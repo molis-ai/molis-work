@@ -4,7 +4,8 @@ import { REFRESH_REFUSED, SEARCH_AUTH_REFUSED, rememberConnectorCheck, withConne
 
 // Connections whose token endpoint refused a refresh (S-70; slice s57-connections-extension X3, hub ruling 2026-10-24; kept across a restart
 // since batch 13, ASC-49). The mark is the connection's last check, remembered like any other: `failed`, authorization `required`, code
-// `connector.refresh_refused`. It is tied to the connection's revision, so reconnecting (which changes `updated_at`) leaves it behind, and a
+// `connector.refresh_refused`. It is tied to the connection's label `updated_at`, so reconnecting leaves it behind (a rename moves that label
+// too and so also leaves it behind; carrying the mark across a rename is a known follow-up, BM-1117), and a
 // refresh that succeeds replaces it with a passing check; no other check is written over it (`rememberConnectorCheck`). Until one of
 // those, the requests that read this mark are refused before they are sent and the token endpoint is not asked again, restart or not:
 // a plugin's `services.connections`, a source's pull with its own account (S-95) and the slot reads. The Host's own readers of an API

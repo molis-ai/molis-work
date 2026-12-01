@@ -232,6 +232,21 @@ test("ASC-10 ASC-25: changing credentials during an account read rejects the old
   assert.equal((await read(home.host, row.connection_id)).connectivity.last_check, undefined);
 });
 
+test("ASC-10 BM-1117: a rename during an account read or a connection check is not a change; both answer and leave a current check", async t => {
+  // The user's 12-01 ruling 「推广，全部统一」: the check is held to the account's authorization; the rename only relabels it.
+  const home = await openTestHome(t), row = withConnectorConnections(home.home, store => store.createToken({ serviceId: "github", displayName: "Work", token: "fixture-status-secret" }));
+  let renames = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    withConnectorConnections(home.home, store => store.rename(row.connection_id, `Renamed ${++renames}`));
+    return reply({ id: 42, login: "work-account" });
+  });
+  await home.host.homeActionClient().invoke(caller, { capability_id: "connectors.account.read", version: 1, provider_id: "system.connectors" }, { connection_id: row.connection_id });
+  assert.equal((await read(home.host, row.connection_id)).connectivity.state, "connected");
+  await home.host.homeActionClient().invoke(caller, connectorManagementActions.check, { connection_id: row.connection_id });
+  assert.equal((await read(home.host, row.connection_id)).connectivity.state, "connected");
+  assert.ok(renames >= 2);
+});
+
 test("ASC-53 PF-A04: a check the service rate limits is remembered with when to look again, not as a broken connection", async t => {
   // A catalog service's identity read (Slack's auth.test) reports the rate limit; GitHub's and Gmail's health reads do too (next test).
   const home = await openTestHome(t), row = withConnectorConnections(home.home, store => store.createToken({ serviceId: "slack", displayName: "Work", token: "fixture-status-secret" }));

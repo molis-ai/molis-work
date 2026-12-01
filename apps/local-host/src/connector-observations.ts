@@ -22,10 +22,16 @@ export const SEARCH_AUTH_REFUSED = "connector.web_search.needs_auth";
  * refresh that went through clears it (`clearsRefreshRefusal`), and reconnecting changes the revision. A check that went through also ends
  * a run of `reauth` or `unavailable` on the last call and settles its notice; a run of `denied` only a call that goes through ends, and
  * the tool listing an MCP call makes before it (`listedBeforeCall`) ends only `reauth` (ASC-58 §13.2 ⑫).
+ *
+ * A check that ran for the person passes `authorization`, the connection's authorization when it started: it is then held to that, so a
+ * rename meanwhile (which moves `updated_at`) does not fail it (BM-1117; the user's 12-01 ruling); it is written under the current label.
  */
-export function rememberConnectorCheck(home: string, id: string, value: ConnectorCheckObservation, options: { clearsRefreshRefusal?: boolean; listedBeforeCall?: boolean } = {}): boolean {
+export function rememberConnectorCheck(home: string, id: string, value: ConnectorCheckObservation, options: { clearsRefreshRefusal?: boolean; listedBeforeCall?: boolean; authorization?: string | null } = {}): boolean {
   const current = withConnectorConnections(home, store => store.get(id), true);
-  if (!current?.enabled || current.disconnected_at || current.updated_at !== value.revision) return false;
+  if (!current?.enabled || current.disconnected_at) return false;
+  if (options.authorization === undefined ? current.updated_at !== value.revision
+    : !options.authorization || withConnectorConnections(home, store => store.authorization(id), true) !== options.authorization) return false;
+  value = { ...value, revision: current.updated_at };
   const ended = withConnectorObservations(home, store => {
     const { check: last, call } = store.read(id);
     if (last?.code === REFRESH_REFUSED && last.revision === value.revision && value.code !== REFRESH_REFUSED && !options.clearsRefreshRefusal) return undefined;

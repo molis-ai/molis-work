@@ -40,6 +40,22 @@ test("ASC-05 ASC-14 ASC-22: prepare does not execute, execution joins the actual
   await assert.rejects(actions.invoke(caller, ref, { note: "removed connection must not write" }));
   assert.equal(readFileSync(join(home.home, "mcp-notes.jsonl"), "utf8").trim().split("\n").length, 2);
 });
+test("ASC-19 BM-1117: an update prepared for a local connection lands after a rename or a disable and enable", async t => {
+  // The user's 12-01 ruling 「推广，全部统一」: the install wait holds to the connection's authorization and enabled state, not its last edit.
+  const home = await openTestHome(t), input = plan(home.home), actions = home.host.homeActionClient();
+  const first = await actions.invoke(caller, connectorLocalActions.prepare, input) as { authorization_id: string };
+  const { connectionId } = await actions.invoke(caller, connectorLocalActions.execute, { authorization_id: first.authorization_id }) as { connectionId: string };
+  const update = await actions.invoke(caller, connectorLocalActions.prepare, { ...input, connection_id: connectionId }) as { authorization_id: string };
+  withConnectorConnections(home.home, store => {
+    store.rename(connectionId, "Renamed meanwhile");
+    store.setEnabled(connectionId, false);
+    store.setEnabled(connectionId, true);
+  });
+  const result = await actions.invoke(caller, connectorLocalActions.execute, { authorization_id: update.authorization_id }) as { status: string };
+  assert.equal(result.status, "connected");
+  assert.equal(withConnectorConnections(home.home, store => store.list().length), 1);
+});
+
 test("S-36 ASC-08 ASC-14: only the protected local form supplies environment values and cannot substitute a prepared launch", async t => {
   const home = await openTestHome(t), input = plan(home.home, true), actions = home.host.homeActionClient();
   const prepared = await actions.invoke(caller, connectorLocalActions.prepare, input) as { authorization_id: string; url: string };

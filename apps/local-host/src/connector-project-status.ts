@@ -1,18 +1,22 @@
 import type { ActionCallContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentMcpServerView, AgentSkillOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { withConnectorConnections } from "./connector-connection-store.js";
+import { connectionAuthorization } from "./connector-oauth-targets.js";
 import { withConnectorObservations } from "./connector-observations.js";
 import { projectConnectorStatus } from "./connector-status-projection.js";
 
 export const projectMcpProviderId = (owner: AgentSkillOwner, id: string) => `${owner.plugin_id}#mcp:${id}`;
 
-/** A linked credential change invalidates observations even when the SDK configuration version stays the same. */
+/**
+ * A linked credential change invalidates observations even when the SDK configuration version stays the same. The credential is the
+ * linked connection's authorization: a rename of it is not a change (BM-1117; the user's 12-01 ruling); a disconnect or new key is.
+ */
 export function projectMcpRevision(home: string, server: AgentMcpServerView): string | undefined {
   if (!server.enabled) return undefined;
   if (!server.auth_connection_id) return String(server.version);
   return withConnectorConnections(home, store => {
     const row = store.get(server.auth_connection_id!);
-    return row?.enabled && !row.disconnected_at ? `${server.version}:${row.updated_at}` : undefined;
+    return row?.enabled && !row.disconnected_at ? `${server.version}:${connectionAuthorization(home, row.connection_id)}` : undefined;
   }, true);
 }
 

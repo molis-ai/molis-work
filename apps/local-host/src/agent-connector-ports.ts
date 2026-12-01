@@ -36,7 +36,8 @@ export function createAgentConnectorPorts(home: string, resolveToken = resolveMc
         // A rename, or a disable and enable meanwhile, is not a change (BM-1117; the user's 12-01 ruling); another authorization is.
         const now = withConnectorConnections(home, store => store.require(id), "required");
         if (!now.enabled || now.disconnected_at || connectionAuthorization(home, id) !== authorization) throw new Error("MCP 账号在检查期间已改变，请重新连接");
-        return { ...(token === null ? {} : { credentialRef: `connector-mcp:${id}` }), revision: source ? `${row.updated_at}:${source.installation_generation}` : row.updated_at,
+        // The revision Prologue holds each call to is the authorization, not `updated_at`, so a rename does not end the session either.
+        return { ...(token === null ? {} : { credentialRef: `connector-mcp:${id}` }), revision: source ? `${authorization}:${source.installation_generation}` : String(authorization),
           assertCurrent: check };
       }
       const assertCurrent = oauthRefreshGuard(home, id);
@@ -44,7 +45,7 @@ export function createAgentConnectorPorts(home: string, resolveToken = resolveMc
         const connection = store.require(id, "mcp-bearer");
         if (store.state(connection) !== "connected") return null;
         store.assertTarget(id, "mcp-bearer", endpoint);
-        return { credentialRef: connection.credential_ref ?? undefined, revision: connection.updated_at, assertCurrent };
+        return { credentialRef: connection.credential_ref ?? undefined, revision: String(store.authorization(id)), assertCurrent };
       });
     },
     async resolveMcpCredential(ref: string): Promise<string | null> {

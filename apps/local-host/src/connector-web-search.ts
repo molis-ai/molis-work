@@ -152,7 +152,7 @@ async function connectedSearch(home: string, source: WebSearchSourceView, query:
       if (!failure) throw webSearchErrors.network(`没连上 ${source.title}，稍后再试`);
       if (failure.kind === "needs_auth") {
         if (failure.status === 401) rememberConnectorCheck(home, id, { at: new Date().toISOString(), revision, outcome: "failed",
-          authorization: "required", code: SEARCH_AUTH_REFUSED });
+          authorization: "required", code: SEARCH_AUTH_REFUSED }, { authorization });
         throw webSearchErrors.needs_auth(`${source.title} 拒绝了这把密钥（${failure.status ?? ""}），请在服务连接里换一把`);
       }
       if (failure.kind === "rate_limited") throw webSearchErrors.rate_limited(`${source.title} 说查得太快了${failure.retryAfterAt ? `，${failure.retryAfterAt} 之后再试` : "，稍后再试"}`);

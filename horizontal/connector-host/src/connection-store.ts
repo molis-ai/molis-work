@@ -340,18 +340,19 @@ export class ConnectorConnectionStore {
     return this.require(input.connectionId);
   }
 
-  /** CLI secrets stay in the official CLI; this records its verified current account under one stable id per CLI account. */
   /** Each CLI connection of the service (removed ones too) by its generation, read when a CLI check starts and compared when it saves. */
   cliGenerations(serviceId: string): ReadonlyMap<string, ConnectionGeneration> {
     const rows = this.db.prepare("SELECT connection_id,authorized_at,enabled FROM connector_connections WHERE service_id=? AND auth_method='cli'").all(serviceId) as Array<{ connection_id: string; authorized_at: string; enabled: number }>;
     return new Map(rows.map(row => [row.connection_id, { authorization: row.authorized_at, enabled: row.enabled === 1 }]));
   }
 
+  /** CLI secrets stay in the official CLI; this records its verified current account under one stable id per CLI account. */
   saveCli(input: { serviceId: string; displayName: string; externalId: string; accountLabel: string; expectedGenerations?: ReadonlyMap<string, ConnectionGeneration> }): ConnectorConnectionRecord {
     if (!SERVICE_ID.test(input.serviceId) || !input.externalId.trim()) throw connectorErrors["connector.connection.invalid"]("外部连接标识无效");
     const connectionId = `external-${createHash("sha256").update(input.serviceId).update("\0external\0").update(input.externalId).digest("hex").slice(0, 24)}`;
     // A rename or a disable and enable meanwhile is not a change (BM-1117); another login, a disconnect, a removal of this account or
-    // leaving it disabled is.
+    // leaving it disabled is. Like an OAuth or token reauthorization, logging in again keeps a listed account's enabled state: a check
+    // that started while it was disabled lands, and the account stays disabled; only an account brought back from removal is enabled.
     const existing = this.db.prepare("SELECT authorized_at,enabled FROM connector_connections WHERE connection_id=?").get(connectionId) as { authorized_at: string; enabled: number } | undefined;
     const expected = input.expectedGenerations?.get(connectionId);
     const holds = expected ? connectionGenerationHolds(expected, existing ? { authorization: existing.authorized_at, enabled: existing.enabled === 1 } : null) : !existing;
@@ -361,7 +362,8 @@ export class ConnectorConnectionStore {
       (connection_id,service_id,display_name,account_label,auth_method,credential_ref,refresh_ref,expires_ref,source,disconnected_at,created_at,updated_at,authorized_at)
       VALUES (?,?,?,?,'cli',NULL,NULL,NULL,'external',NULL,?,?,?)
       ON CONFLICT(connection_id) DO UPDATE SET display_name=excluded.display_name,account_label=excluded.account_label,
-        disconnected_at=NULL,removed_at=NULL,enabled=1,updated_at=excluded.updated_at,authorized_at=excluded.authorized_at`)
+        disconnected_at=NULL,removed_at=NULL,updated_at=excluded.updated_at,authorized_at=excluded.authorized_at,
+        enabled=CASE WHEN connector_connections.removed_at IS NULL THEN connector_connections.enabled ELSE 1 END`)
       .run(connectionId, input.serviceId, requiredText(input.displayName, "连接名称", 100), input.accountLabel, now, now, now);
     if (existing) this.onChange?.(connectionId);
     return this.require(connectionId);

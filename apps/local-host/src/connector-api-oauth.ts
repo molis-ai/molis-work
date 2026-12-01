@@ -183,7 +183,10 @@ function assertDisplayName(value: string): void {
 function assertClientId(value: string): void {
   if (!value.trim() || value.length > 512 || /[\r\n]/u.test(value)) throw new ApiOAuthError("请填写有效的 OAuth Client ID");
 }
-/** A reauthorization names an OAuth connection of this very service; its revision is where a late result must not land on a newer one. */
+/**
+ * A reauthorization names an OAuth connection of this very service; its generation (authorization and enabled state) is what a late result
+ * must still find: a rename or a disable and enable meanwhile is not a change, another authorization, a disconnect or a removal is.
+ */
 function reauthorized(home: string, connectionId: string | undefined, serviceId: string): OAuthConfiguration["reauthorization"] {
   if (!connectionId) return undefined;
   const { current, expected } = withConnectorConnections(home, store => ({ current: store.require(connectionId, serviceId), expected: store.generation(connectionId)! }), "required");
@@ -505,7 +508,7 @@ export async function completeApiOAuth(home: string, input: { origin: string; st
 /**
  * What follows the service's answer with its tokens, for the callback and for a device authorization alike (W5-11 §3.3 rules 8 and 9 and
  * the commit): the account is read, the declaration and the authorization are judged once more, a reauthorization must land on the
- * revision and the account it started from, and only then is the connection committed. A refusal writes nothing of the tokens.
+ * authorization generation and the account it started from (a rename meanwhile is not a change), and only then is the connection committed. A refusal writes nothing of the tokens.
  */
 export async function commitApiOAuth(home: string, state: string, config: OAuthConfiguration, method: PluginOAuthMethodDeclaration, tokens: Json,
   send: typeof fetch, owners: OAuthOwners, staged: ReturnType<typeof connectorProtocolSecrets>, word?: ConnectorWordReader) {

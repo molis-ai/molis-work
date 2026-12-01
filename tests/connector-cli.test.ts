@@ -76,9 +76,9 @@ if(fs.existsSync(gate)){fs.writeFileSync(${JSON.stringify(entered)},'entered');c
 });
 
 
-test("ASC-16 ASC-25: cancelling or toggling a connection aborts an active CLI check before the business read", async () => {
+test("ASC-16 ASC-25 BM-1117: cancelling or toggling a connection aborts an active CLI check before the business read; a rename does not", async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-cli-cancel-")), prior = process.env.PATH;
-  const hold = join(home, "hold"), entered = join(home, "entered"), stopped = join(home, "stopped"), reads = join(home, "reads");
+  const hold = join(home, "hold"), entered = join(home, "entered"), stopped = join(home, "stopped"), reads = join(home, "reads"), gate = join(home, "gate");
   writeFileSync(join(home, "gh"), `#!${process.execPath}
 const fs=require('node:fs');
 if(process.argv.includes('notifications')) fs.appendFileSync(${JSON.stringify(reads)},'read');
@@ -86,6 +86,9 @@ if(fs.existsSync(${JSON.stringify(hold)})) {
   fs.writeFileSync(${JSON.stringify(entered)},'waiting');
   process.on('SIGTERM',()=>{fs.writeFileSync(${JSON.stringify(stopped)},'stopped');process.exit(0);});
   setInterval(()=>{},1000);
+} else if(fs.existsSync(${JSON.stringify(gate)})) {
+  fs.writeFileSync(${JSON.stringify(entered)},'waiting');
+  const wait=setInterval(()=>{if(!fs.existsSync(${JSON.stringify(gate)})){clearInterval(wait);process.stdout.write(JSON.stringify({id:1,login:'same-account'}));}},20);
 } else process.stdout.write(JSON.stringify({id:1,login:'same-account'}));`, { mode: 0o755 });
   process.env.PATH = `${home}:${prior}`;
   const waitFor = async (path: string) => {
@@ -109,6 +112,14 @@ if(fs.existsSync(${JSON.stringify(hold)})) {
     rmSync(hold);
     await inspectCliConnection(home, id, true);
     assert.equal(readFileSync(reads, "utf8"), "read");
+    // BM-1117 (the user's 12-01 ruling 「推广，全部统一」): a rename while the identity check is out is not a change; the read goes on.
+    writeFileSync(gate, "gate");
+    const renamed = inspectCliConnection(home, id, true);
+    await waitFor(entered);
+    withConnectorConnections(home, store => store.rename(id, "Renamed meanwhile"));
+    rmSync(gate);
+    await renamed;
+    assert.equal(readFileSync(reads, "utf8"), "readread");
   } finally { process.env.PATH = prior; rmSync(home, { recursive: true, force: true }); }
 });
 

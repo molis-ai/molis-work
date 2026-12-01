@@ -180,10 +180,16 @@ test("SCAF-07: DeepSeek's query limit is checked in Unicode characters before di
   });
 });
 
-test("ASC-55: an account changed while its search is out is not reported as the search's result", async () => {
+test("ASC-55 BM-1117: an account changed while its search is out is not reported as the search's result; a rename is not a change", async () => {
   await withHome(async (home, _seen, answer, search) => {
     const id = connect(home, "tavily", "tvly-test-key");
     await search.choose(id);
+    // The user's 12-01 ruling 「推广，全部统一」: the search holds to the account's authorization, not to its last edit.
+    answer(async () => {
+      withConnectorConnections(home, store => store.rename(id, "Renamed meanwhile"));
+      return Response.json({ results: [{ title: "T", url: "https://t.example/", content: "t" }] });
+    });
+    await search.query({ query: "molis" });
     answer(async () => {
       withConnectorConnections(home, store => store.replaceToken(id, "tvly-other-key"));
       return Response.json({ results: [{ title: "T", url: "https://t.example/", content: "t" }] });

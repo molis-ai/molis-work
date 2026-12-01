@@ -14,7 +14,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import { ListToolsRequestSchema, CallToolRequestSchema, ListResourcesRequestSchema, ReadResourceRequestSchema, McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 import { createPrologueNodeAdapter, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
-import { createConnectorMcpHost, type McpConfiguration, type McpServerConfiguration } from "../apps/local-host/dist/connector-mcp.js";
+import { createConnectorMcpHost, getMcpConnectionDescriptor, type McpConfiguration, type McpServerConfiguration } from "../apps/local-host/dist/connector-mcp.js";
 import { ActionError, bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { formatMcpToolError } from "@molis-ai/molis-work-app-mcp";
 import { captureHostLog, stdioMcpLaunch, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
@@ -1465,6 +1465,16 @@ test("RAC2879 a new Host MCP declaration runs through directory, setup, authoriz
     assert.notEqual(restarted.installation_generation, source.installation_generation);
     assert.ok(await ports.resolveMcpConnection(connected.connection_id, remote.endpoint),
       "the stable connection remains valid for a new operation on the same source");
+    // BM-1117 (the user's 12-01 ruling 「推广，全部统一」): the Agent's session and its source check hold to the account's authorization, so
+    // a rename keeps both the revision and the check, and the descriptor still reads; a disconnect ends them.
+    type Held = { revision: string; assertCurrent?: () => void };
+    const held = await ports.resolveMcpConnection(connected.connection_id, remote.endpoint) as Held;
+    withConnectorConnections(local.home, store => store.rename(connected.connection_id, "Renamed meanwhile"));
+    held.assertCurrent?.();
+    assert.equal((await ports.resolveMcpConnection(connected.connection_id, remote.endpoint) as Held).revision, held.revision);
+    assert.equal((await getMcpConnectionDescriptor(local.home, connected.connection_id)).available, true);
+    withConnectorConnections(local.home, store => store.disconnect(connected.connection_id));
+    assert.throws(() => held.assertCurrent?.());
   } finally { restore(); await remote.close(); }
 });
 

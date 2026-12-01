@@ -91,10 +91,10 @@ export function createExternalMcpDirectory(options: { localHost: MolisWorkLocalH
             const call = (onBusinessDispatch?: () => void, onBusinessResult?: (outcome: "succeeded" | "failed" | "unknown") => void) =>
               library.call!(owner, tool, input as Record<string, unknown>, { signal: caller.signal, beforeDispatch: caller.beforeEffect,
                 assertCurrent: caller.assert_authority_current, onBusinessDispatch, onBusinessResult });
-            return options.homeDirectory ? observeConnectionCall(options.homeDirectory, server, { capability_id: definition.capability_id, version: definition.version, provider_id: projectMcpProviderId(owner, server) }, caller, async () => {
+            return options.homeDirectory ? observeConnectionCall(options.homeDirectory, server, { capability_id: definition.capability_id, version: definition.version, provider_id: projectMcpProviderId(owner, server) }, caller, { revision: async () => {
               const current = (await library.list(owner)).find(row => row.id === server);
               return current ? projectMcpRevision(options.homeDirectory!, current) : undefined;
-            }, call) : call();
+            } }, call) : call();
           } }],
       }));
     }

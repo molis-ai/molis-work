@@ -55,7 +55,7 @@ test("one service keeps two independent credentials and bindings never cross ser
   } finally { db.close(); }
 });
 
-test("S-37 BM-1117 a CLI account saved after its check lands over a rename or a disable and enable; another login, a removal or a connection left disabled refuses", () => {
+test("S-37 BM-1117 a CLI account saved after its check lands over a rename or a disable and enable; another login, a removal or a connection left disabled refuses; one the person had disabled stays disabled", () => {
   // The user's 12-01 ruling 「推广，全部统一」: the check is held to each account's generation, not to its last edit.
   const db = new DatabaseSync(":memory:");
   db.exec(CONNECTOR_CONNECTIONS_SCHEMA);
@@ -85,6 +85,15 @@ test("S-37 BM-1117 a CLI account saved after its check lands over a rename or a 
       else assert.throws(() => store.saveCli({ ...account, expectedGenerations }), { code: "connector.connection.invalid" }, name);
     }
     assert.equal(store.get(id), null, "a removal during the check is not undone");
+    // Disabled by the person when the check started and still disabled: the check lands, and does not enable the account again.
+    const other = { ...account, externalId: "gh:home" };
+    const kept = store.saveCli(other).connection_id;
+    store.setEnabled(kept, false);
+    const started = store.cliGenerations("github");
+    assert.equal(Boolean(store.saveCli({ ...other, expectedGenerations: started }).enabled), false);
+    // An account brought back from removal by a new login is enabled again.
+    store.remove(kept);
+    assert.equal(Boolean(store.saveCli({ ...other, expectedGenerations: store.cliGenerations("github") }).enabled), true);
   } finally { db.close(); }
 });
 

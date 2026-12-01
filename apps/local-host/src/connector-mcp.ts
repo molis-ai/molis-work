@@ -472,15 +472,18 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
     signal.throwIfAborted(); checkCurrent();
     return client.readResource({ uri }, { timeout: REQUEST_TIMEOUT, signal });
   });
-  const resolveMcpConnectionToken = (home: string, id: string, endpoint: string) => serialized(home, id, async () => {
+  // Like every request on a connection, a refresh in flight is aborted when the connection is disabled, disconnected or given a new
+  // token (C-09), and enabling it again does not revive it; a rename does not touch it (BM-1117).
+  const resolveMcpConnectionToken = (home: string, id: string, endpoint: string) => withConnectorRequest(home, id, undefined, signal => serialized(home, id, async () => {
     const { config, authority } = await active(home, id);
     if (config.transport === "stdio") throw connectorErrors["connector.mcp.configuration"]("本地 MCP 没有可供远程连接复用的令牌");
     if (new URL(endpoint).href !== config.endpoint) throw connectorErrors["connector.mcp.configuration"]("MCP 连接只能用于已绑定的完整服务地址");
-    const ready = await useClient(home, config, authority, async () => true);
+    const ready = await useClient(home, config, authority, async () => true, undefined, { signal });
+    signal.throwIfAborted();
     if (!ready.result) throw connectorErrors["connector.mcp.authorization"]("MCP 需要重新授权");
     authority.check();
     return connectorProtocolSecrets(home, id).get("access") ?? null;
-  });
+  }));
   return { startMcpConnection, completeMcpAuthorization, inspectMcpConnection, callMcpConnectionTool, readMcpConnectionResource, getMcpConnectionDescriptor, resolveMcpConnectionToken };
 }
 

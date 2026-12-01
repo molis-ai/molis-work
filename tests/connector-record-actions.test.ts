@@ -69,6 +69,23 @@ test("ASC-16 ASC-25: stopping a connection aborts its pending record read even i
   assert.equal(withConnectorConnections(home.home, store => store.require(selected.connection_id).enabled), true);
 });
 
+test("ASC-16 BM-1117: a rename while a record read is out does not stop it; a disconnect does", async t => {
+  // The user's 12-01 ruling 「推广，全部统一」: the read holds to the account's authorization, not to its last edit.
+  const home = await openTestHome(t);
+  const selected = withConnectorConnections(home.home, store => store.createToken({ serviceId: "github", displayName: "Work", token: "fixture-rename-records" }));
+  let change: () => void = () => undefined;
+  t.mock.method(globalThis, "fetch", (input: string | URL | Request) => {
+    if (String(input) === "https://api.github.com/user") return Promise.resolve(reply({ id: 23, login: "work-account" }));
+    change();
+    return Promise.resolve(reply([]));
+  });
+  const read = () => home.host.homeActionClient().invoke(caller, connectorRecordActions.read, { connection_id: selected.connection_id });
+  change = () => withConnectorConnections(home.home, store => store.rename(selected.connection_id, "Renamed meanwhile"));
+  await read();
+  change = () => withConnectorConnections(home.home, store => store.disconnect(selected.connection_id));
+  await assert.rejects(read());
+});
+
 // RAC-2417: a cli connection whose service id names a prototype member has no record adapter, exactly like an unregistered service.
 test("RAC-2417 a cli connection whose service id names a prototype member has no record adapter", async t => {
   const home = await openTestHome(t);

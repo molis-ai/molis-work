@@ -50,14 +50,16 @@ export function mcpOperationAuthority(config: McpConfiguration, resolved: Awaite
 
 /** Capture one source generation for the whole operation; address validation belongs to its protocol Host. */
 export async function captureMcpOperationSource(home: string, id: string) {
-  const { config, revision } = activeMcpConfiguration(home, id);
+  // Held to the connection's authorization: a rename, or a disable and enable, between steps is not a change (BM-1117; the user's 12-01
+  // ruling); a disconnect or new authorization is. A disabled connection is refused at each check (`activeMcpConfiguration`).
+  const { config, authorization } = activeMcpConfiguration(home, id);
   const registry = await homeIntegrationRegistry(home);
   const source = config.transport === "stdio" ? undefined : captureMcpSource(registry, config);
   const target = mcpOperationTarget(config);
-  const identity = createHash("sha256").update(JSON.stringify([id, revision, target, source ?? null])).digest("hex");
+  const identity = createHash("sha256").update(JSON.stringify([id, authorization, target, source ?? null])).digest("hex");
   const check = () => {
     const latest = activeMcpConfiguration(home, id);
-    if (latest.revision !== revision || !isDeepStrictEqual(mcpOperationTarget(latest.config), target)) {
+    if (latest.authorization !== authorization || !isDeepStrictEqual(mcpOperationTarget(latest.config), target)) {
       throw connectorErrors["connector.mcp.configuration"]("MCP 连接已改变，请重新读取");
     }
     if (latest.config.transport !== "stdio") assertMcpSource(registry, latest.config, source);
@@ -150,6 +152,6 @@ function activeMcpConfiguration(home: string, id: string) {
     if (connection.auth_method !== "mcp" || !connection.enabled || connection.disconnected_at) throw connectorErrors["connector.mcp.disconnected"]("MCP 连接已断开，请重新连接");
     const config = readProtocol<StoredMcpConfiguration>(id);
     if (!config || config.protocol !== "mcp" || config.serviceId !== connection.service_id) throw connectorErrors["connector.mcp.configuration"]("MCP 连接配置缺失，请重新连接");
-    return { config, revision: connection.updated_at };
+    return { config, authorization: store.authorization(id) };
   }, "required");
 }

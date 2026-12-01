@@ -111,11 +111,13 @@ export async function importLocalArtifactDocument(input: Record<string, unknown>
         const beforeDispatch = async () => { await ports.beforeDispatch?.(); signal.throwIfAborted(); assertConnection(); };
         await beforeDispatch();
         const control = { signal, beforeEffect: beforeDispatch, current: () => { signal.throwIfAborted(); assertConnection(); } };
+        // Read before resolving, so a reauthorization while the token is resolved is caught at the next check, not taken as the start.
+        const authorizationAtStart = connectionAuthorization(home, id);
         let access: Awaited<ReturnType<typeof resolveApiConnection>>;
         try { access = await resolveApiConnection(home, id, control, service); }
         catch { signal.throwIfAborted(); throw artifactImportErrors.credentials_unavailable("所选连接不可用，请在连接器设置中重新授权"); }
         usedConnection = id;
-        usedAuthorization = connectionAuthorization(home, id);
+        usedAuthorization = authorizationAtStart;
         const read = async () => ({ ...await driver.read(document, { token: access.token, fetch: access.fetchImpl, signal, beforeDispatch,
           ...(access.connection.auth_method === "oauth" ? { tokenKind: "access_token" as const } : {}) }), source: document.source });
         try { return { ...await read(), connection_id: id }; }

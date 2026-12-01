@@ -45,7 +45,7 @@ test("ASC-06 ASC-14: actual local stdio setup, discovery and one directory call 
   } finally { if (original === undefined) delete process.env.ASC_PARENT_PRIVATE; else process.env.ASC_PARENT_PRIVATE = original; }
 });
 
-test("ASC-15 ASC-17 ASC-19 BM-1117: a failed local update preserves the working configuration; a connection authorized again cannot start a replacement, a rename can", async t => {
+test("ASC-15 ASC-17 ASC-19 BM-1117: a failed local update preserves the working configuration; a disconnect or a disable left in place, before or during the wait, stops a replacement; a rename does not", async t => {
   const home = await openTestHome(t), plan = input(home.home);
   const result = await connectLocalMcp(home.home, plan, { beforeDispatch() {} });
   const original = withConnectorConnections(home.home, store => store.require(result.connectionId));
@@ -57,7 +57,7 @@ test("ASC-15 ASC-17 ASC-19 BM-1117: a failed local update preserves the working 
   assert.deepEqual(withConnectorConnections(home.home, store => store.require(result.connectionId)), original);
   await home.host.homeActionClient().invoke(caller, connectorManagementActions.check, { connection_id: result.connectionId });
   await home.host.homeActionClient().invoke(caller, reference(result.connectionId), { text: "old remains usable" });
-  // Authorized again meanwhile (the user's 12-01 ruling: a new authorization still voids the wait).
+  // Disconnected meanwhile (the user's 12-01 ruling: a disconnect still voids the wait).
   const stale = submitted();
   withConnectorConnections(home.home, store => store.disconnect(result.connectionId));
   let dispatched = false;
@@ -68,6 +68,32 @@ test("ASC-15 ASC-17 ASC-19 BM-1117: a failed local update preserves the working 
   withConnectorConnections(home.home, store => store.rename(result.connectionId, "Renamed"));
   await connectLocalMcp(home.home, { ...plan, connectionId: result.connectionId, reauthorization: fresh }, { beforeDispatch() {} });
   assert.equal(withConnectorConnections(home.home, store => store.require(result.connectionId)).display_name, "Renamed");
+  // Disabled after the request was submitted and still disabled: refused before the program is started.
+  const beforeDisable = submitted();
+  withConnectorConnections(home.home, store => store.setEnabled(result.connectionId, false));
+  dispatched = false;
+  await assert.rejects(connectLocalMcp(home.home, { ...plan, connectionId: result.connectionId, reauthorization: beforeDisable }, { beforeDispatch() {
+    dispatched = true;
+  } }), /原连接已变化/);
+  assert.equal(dispatched, false);
+  withConnectorConnections(home.home, store => store.setEnabled(result.connectionId, true));
+  // During the wait: a rename is not a change and the replacement lands; a disconnect is, and nothing is committed.
+  const duringRename = submitted();
+  let renamed = false;
+  await connectLocalMcp(home.home, { ...plan, connectionId: result.connectionId, reauthorization: duringRename }, { beforeDispatch() {
+    if (renamed) return;
+    renamed = true;
+    withConnectorConnections(home.home, store => store.rename(result.connectionId, "Renamed again"));
+  } });
+  assert.equal(withConnectorConnections(home.home, store => store.require(result.connectionId)).display_name, "Renamed again");
+  const duringDisconnect = submitted();
+  let cut = false;
+  await assert.rejects(connectLocalMcp(home.home, { ...plan, connectionId: result.connectionId, reauthorization: duringDisconnect }, { beforeDispatch() {
+    if (cut) return;
+    cut = true;
+    withConnectorConnections(home.home, store => store.disconnect(result.connectionId));
+  } }), /验证期间已变化/);
+  assert.ok(withConnectorConnections(home.home, store => store.require(result.connectionId)).disconnected_at);
 });
 
 test("S-36 ASC-25: revoked or cancelled local setup never commits, and disabled connections stop their actual child", async t => {

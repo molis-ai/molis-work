@@ -113,6 +113,7 @@ export function connectorAccountActionProvider(home: string, remember: Connector
         try {
           return await withConnectorRequest(home, id, caller.signal, async signal => {
             const row = withConnectorConnections(home, store => store.get(id), true), revision = row?.updated_at;
+            const authorization = withConnectorConnections(home, store => store.authorization(id), true) ?? null;
             // S-70: an account whose refresh was refused is not read with its old access token; the person logs in again first.
             if (row?.auth_method === "oauth" && refreshRefused(home, row)) throw accountErrors.needs_auth("这个账号的登录已失效，请重新登录");
             const current = () => {
@@ -132,7 +133,7 @@ export function connectorAccountActionProvider(home: string, remember: Connector
             });
             await caller.beforeEffect();
             current();
-            if (revision && !rememberConnectorCheck(home, id, { at: new Date().toISOString(), revision, outcome: "connected", authorization: "verified", account: { login: result.login, ...(result.account_id ? { account_id: result.account_id } : {}) }, ...(result.scopes?.length ? { scopes: result.scopes } : {}) })) throw accountErrors.disconnected("读取期间连接已变化，请重新检查");
+            if (revision && !rememberConnectorCheck(home, id, { at: new Date().toISOString(), revision, outcome: "connected", authorization: "verified", account: { login: result.login, ...(result.account_id ? { account_id: result.account_id } : {}) }, ...(result.scopes?.length ? { scopes: result.scopes } : {}) }, { authorization })) throw accountErrors.disconnected("读取期间连接已变化，请重新检查");
             return result;
           });
         } catch (error) {

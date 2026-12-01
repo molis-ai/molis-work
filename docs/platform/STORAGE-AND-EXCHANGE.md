@@ -8,7 +8,7 @@
 
 `packages/storage` 提供 SQLite、Filesystem、Blob、事务、单一现行结构基线（`applySqliteBaseline`，版本不符即拒绝、不就地升级）和备份恢复的技术端口。打开与基线这一层只拒绝、不升级：低版本的库由启动升级过程先升到当前版本（`apps/local-host/src/platform-upgrade-stores.ts`、`packages/storage/src/sqlite-upgrade.ts`，[U1 设计](../../specs/upgrade-continuity/upgrade-chain-design.md) §3、§4）。每个 Module/Plugin 逻辑隔离自己的 Store 与 schema；共享 SQLite 进程不等于允许跨 Store 查询。
 
-- 分区库的打开走 `packages/storage` 的 `openPartitionLibrary`（`<partition>/libraries/<库名>.db`，WAL + `synchronous=NORMAL`，`CREATE TABLE IF NOT EXISTS` 式初始化，不带版本与基线）与按键懒打开、空闲即关的 `createLibraryPool`（113-4 ①）；`apps/local-host` 的调用点在 X 线切换前仍用旧的 `partitionLibraryPath` / `openPartitionPluginLibrary`。
+- 分区库的打开走 `packages/storage` 的 `openPartitionLibrary`（`<partition>/libraries/<库名>.db`，WAL + `synchronous=NORMAL`，`CREATE TABLE IF NOT EXISTS` 式初始化，不带版本与基线）与按键懒打开、空闲即关的 `createLibraryPool`（113-4 ①；库文件与 `-wal`/`-shm` 不许是链接，池按所属 Home 登记、`releaseHeldHomeSqlite` 一并关闭）；`apps/local-host` 的调用点在 X 线切换前仍用旧的 `partitionLibraryPath` / `openPartitionPluginLibrary`，切换后旧的一半整删（[BL-partition-library-old-open](../../specs/backlog/BL-partition-library-old-open.md)）。
 - Module 是表和字段业务含义的 owner。
 - Plugin 私有 Store 不能成为其他 Plugin 的查询接口。
 - 跨 owner 写入使用本地事务、幂等 Event 和补偿；Durable Outbox 是后续目标（[BL-070](../../specs/BACKLOG.md)）。

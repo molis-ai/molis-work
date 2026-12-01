@@ -1,5 +1,5 @@
-import { chmodSync, lstatSync, mkdirSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, realpathSync, statSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPathInsideRoot } from "./path-containment.js";
@@ -39,7 +39,10 @@ function assertInsidePartition(partitionRoot: string, target: string): void {
   }
 }
 
-/** A library file is never a link: a dangling one would pass the containment check and still lead the writer to create a file elsewhere. */
+/**
+ * A library file and its `-wal` and `-shm` are never links: a dangling one would pass the containment check and still lead SQLite to create
+ * or write a file elsewhere (C-03).
+ */
 function assertNotLink(file: string): void {
   let isLink: boolean;
   try {
@@ -49,6 +52,16 @@ function assertNotLink(file: string): void {
     throw error;
   }
   if (isLink) throw new ActionError("actions.forbidden", "分区库文件不能是链接", { kind: "forbidden" });
+}
+
+/** Narrows a file to its owner through a descriptor opened without following a link, so a link swapped in never changes another file. */
+function ownerOnly(path: string): void {
+  let descriptor: number;
+  try { descriptor = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW); }
+  catch { return; /* Absent, or a link: nothing of the partition's to narrow. */ }
+  try { if (fstatSync(descriptor).isFile()) fchmodSync(descriptor, 0o600); }
+  catch { /* Mode is best-effort on this volume. */ }
+  finally { closeSync(descriptor); }
 }
 
 /**
@@ -66,7 +79,7 @@ export function openPartitionLibrary(input: PartitionLibraryOpenInput): Partitio
   assertInsidePartition(input.partitionRoot, directory);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   assertInsidePartition(input.partitionRoot, file);
-  assertNotLink(file);
+  for (const suffix of ["", "-wal", "-shm"]) assertNotLink(file + suffix);
   const writer = new DatabaseSync(file);
   let reader: DatabaseSync | undefined;
   try {
@@ -83,9 +96,7 @@ export function openPartitionLibrary(input: PartitionLibraryOpenInput): Partitio
     writer.close();
     throw error;
   } finally {
-    for (const suffix of ["", "-wal", "-shm"]) {
-      try { chmodSync(file + suffix, 0o600); } catch { /* Absent, or mode is best-effort on this volume. */ }
-    }
+    for (const suffix of ["", "-wal", "-shm"]) ownerOnly(file + suffix);
   }
   const opened = reader;
   let closed = false;
@@ -107,6 +118,11 @@ export interface LibraryLease<C> {
 }
 
 export interface LibraryPoolOptions<K extends string, C extends { close(): void }> {
+  /**
+   * The Home whose libraries the pool holds. `releaseHeldHomeSqlite(home)` closes the pool's connections along with the Home's held stores,
+   * so a restore swap or a revocation (C-09) never leaves one of them open on the old file.
+   */
+  readonly homeDirectory: string;
   /** Opens one key's connection; called lazily, at most once while the connection stays open. */
   readonly open: (key: K) => C;
   /** How long a connection with no lease stays open before it is closed. */
@@ -124,6 +140,24 @@ export interface LibraryPool<K extends string, C extends { close(): void }> {
   close(key: K): void;
   /** Closes every connection and clears every timer now; a later acquire reopens. */
   closeAll(): void;
+}
+
+/** Every pool this process made, by the canonical path of its Home. */
+const homePools = new Map<string, Set<{ closeAll(): void }>>();
+
+/** The path through any existing ancestor link, so aliases of one Home and a Home not made yet name the same key. */
+function canonicalHome(target: string): string {
+  const resolved = resolve(target);
+  try { return realpathSync.native(resolved); }
+  catch {
+    const parent = dirname(resolved);
+    return parent === resolved ? resolved : join(canonicalHome(parent), basename(resolved));
+  }
+}
+
+/** Closes every pooled connection of the Home now; each pool reopens on its next acquire. Called by `releaseHeldHomeSqlite`. */
+export function closeHomeLibraryPools(home: string): void {
+  for (const key of new Set([resolve(home), canonicalHome(home)])) for (const pool of homePools.get(key) ?? []) pool.closeAll();
 }
 
 interface Entry<C> {
@@ -186,7 +220,7 @@ export function createLibraryPool<K extends string, C extends { close(): void }>
     };
   };
 
-  return {
+  const pool: LibraryPool<K, C> = {
     acquire,
     with<T>(key: K, work: (connection: C) => T): T {
       const lease = acquire(key);
@@ -214,4 +248,7 @@ export function createLibraryPool<K extends string, C extends { close(): void }>
       for (const [key, entry] of [...entries]) closeEntry(key, entry);
     },
   };
+  const home = canonicalHome(options.homeDirectory);
+  homePools.set(home, (homePools.get(home) ?? new Set()).add(pool));
+  return pool;
 }

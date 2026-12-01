@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, symlinkSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { DatabaseSync } from "node:sqlite";
-import { createLibraryPool, ensureStorageSpace, openPartitionLibrary, partitionLibraryFile, readDatabaseSpace } from "@molis-ai/molis-work-storage";
+import { createLibraryPool, ensureStorageSpace, openPartitionLibrary, partitionLibraryFile, readDatabaseSpace, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 
 const UUID = "0b9d6c1e-5f1a-4c77-9a0e-3c1f2d4e5a60";
 
@@ -118,6 +118,23 @@ test("SLIM-05 113-4① a library file that is a link out of the partition is ref
   assert.deepEqual(readdirSync(outside), []);
 });
 
+test("SLIM-05 113-4① C-03 a -wal or -shm that is a link out of the partition is refused, and the file it points to keeps its mode and bytes", t => {
+  for (const suffix of ["-wal", "-shm"]) {
+    const { root, home, partitionRoot } = scratch(t);
+    const outside = join(root, "outside");
+    mkdirSync(outside);
+    const target = join(outside, "victim");
+    writeFileSync(target, "outside the partition");
+    chmodSync(target, 0o644);
+    mkdirSync(join(partitionRoot, "libraries"));
+    symlinkSync(target, partitionLibraryFile(partitionRoot, UUID) + suffix);
+    assert.throws(() => openPartitionLibrary({ homeDirectory: home, partitionRoot, libraryName: UUID }), { code: "actions.forbidden" }, suffix);
+    assert.equal(statSync(target).mode & 0o777, 0o644, `${suffix}: the linked file's mode is untouched`);
+    assert.equal(readFileSync(target, "utf8"), "outside the partition", `${suffix}: the linked file's bytes are untouched`);
+    assert.equal(existsSync(partitionLibraryFile(partitionRoot, UUID)), false, `${suffix}: no library was made`);
+  }
+});
+
 test("SLIM-05 113-4① a failing initialize closes the writer and leaves the library openable later", t => {
   const { home, partitionRoot } = scratch(t);
   assert.throws(() => openPartitionLibrary({ homeDirectory: home, partitionRoot, libraryName: "notes", initialize: () => { throw new Error("boom"); } }), /boom/);
@@ -133,7 +150,7 @@ class Handle {
 
 function trackedPool(idleMs = 20) {
   const opened: Handle[] = [];
-  const pool = createLibraryPool<string, Handle>({ idleMs, open: key => { const handle = new Handle(key); opened.push(handle); return handle; } });
+  const pool = createLibraryPool<string, Handle>({ homeDirectory: join(tmpdir(), "pool-test-home"), idleMs, open: key => { const handle = new Handle(key); opened.push(handle); return handle; } });
   return { pool, opened };
 }
 
@@ -217,7 +234,7 @@ test("SLIM-05 113-4① with() releases after sync results, thrown errors and set
 
 test("SLIM-05 113-4① a connection whose close throws is forgotten and reported, not rethrown from the timer", async t => {
   const errors: unknown[] = [];
-  const pool = createLibraryPool<string, { close(): void }>({ idleMs: 10, open: () => ({ close() { throw new Error("close failed"); } }), onError: (_key, error) => errors.push(error) });
+  const pool = createLibraryPool<string, { close(): void }>({ homeDirectory: join(tmpdir(), "pool-test-home"), idleMs: 10, open: () => ({ close() { throw new Error("close failed"); } }), onError: (_key, error) => errors.push(error) });
   t.after(() => pool.closeAll());
   pool.acquire("one").release();
   await until(() => pool.openCount() === 0);
@@ -226,7 +243,7 @@ test("SLIM-05 113-4① a connection whose close throws is forgotten and reported
 
 test("SLIM-05 113-4① the pool drives real partition libraries and leaves no open handle after idle", async t => {
   const { home, partitionRoot } = scratch(t);
-  const pool = createLibraryPool({ idleMs: 20, open: (name: string) => openPartitionLibrary({ homeDirectory: home, partitionRoot, libraryName: name, initialize: notes }) });
+  const pool = createLibraryPool({ homeDirectory: home, idleMs: 20, open: (name: string) => openPartitionLibrary({ homeDirectory: home, partitionRoot, libraryName: name, initialize: notes }) });
   t.after(() => pool.closeAll());
   assert.equal(existsSync(join(partitionRoot, "libraries")), false);
   pool.with("notes", library => library.writer.prepare("INSERT INTO notes VALUES ('a', 'x')").run());
@@ -234,4 +251,22 @@ test("SLIM-05 113-4① the pool drives real partition libraries and leaves no op
   await until(() => pool.openCount() === 0);
   const body = pool.with("notes", library => (library.reader.prepare("SELECT body FROM notes").get() as { body: string }).body);
   assert.equal(body, "x");
+});
+
+test("SLIM-05 113-4① releaseHeldHomeSqlite closes the pooled libraries of that Home, by any alias, and leaves other Homes' pools open", t => {
+  const { root, home, partitionRoot } = scratch(t);
+  const other = scratch(t);
+  const alias = join(root, "alias");
+  symlinkSync(home, alias);
+  const mine = createLibraryPool({ homeDirectory: alias, idleMs: 60_000, open: (name: string) => openPartitionLibrary({ homeDirectory: home, partitionRoot, libraryName: name, initialize: notes }) });
+  const theirs = createLibraryPool({ homeDirectory: other.home, idleMs: 60_000, open: (name: string) => openPartitionLibrary({ homeDirectory: other.home, partitionRoot: other.partitionRoot, libraryName: name, initialize: notes }) });
+  t.after(() => { mine.closeAll(); theirs.closeAll(); });
+  const lease = mine.acquire("notes");
+  theirs.with("notes", library => library.writer.prepare("INSERT INTO notes VALUES ('b', 'y')").run());
+  releaseHeldHomeSqlite(home);
+  assert.equal(mine.openCount(), 0, "the restore or revocation path leaves none of this Home's libraries open");
+  assert.equal(lease.connection.writer.isOpen, false);
+  assert.equal(theirs.openCount(), 1, "another Home's pool is not touched");
+  lease.release();
+  assert.equal(mine.with("notes", library => library.writer.isOpen), true, "the next acquire reopens");
 });

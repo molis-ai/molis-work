@@ -153,6 +153,7 @@ test("install preview and installedPluginViews localize manifest name_text and p
     textDeclarations: { plugin_uuid: PACKAGE_PLUGIN_ID, name_text: { key: "notes.name" } },
     permissionReasons: { "storage:private": { key: "notes.perm.storage" } },
   });
+  manifest.ui = { ...manifest.ui, locales: { default: "zh", available: ["zh"], text_prefix: "notes" } };
   manifest.permissions = [
     ...manifest.permissions,
     { permission: "issues:write", reason: "记录问题", reason_text: { literal: "Record issues" } },
@@ -172,7 +173,7 @@ test("install preview and installedPluginViews localize manifest name_text and p
   ]);
 
   const publisher = newPublisher();
-  const locales = { default: "en", available: ["en", "zh"] } as const;
+  const locales = { default: "en", available: ["en", "zh"], text_prefix: "notes" } as const;
   const bundle = signedPackage(publisher, (files, baseManifest) => {
     const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
     const nextContract: SandboxPluginContract = {
@@ -187,11 +188,11 @@ test("install preview and installedPluginViews localize manifest name_text and p
         : op),
     };
     files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(nextContract);
-    files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: PACKAGE_PLUGIN_ID, locale: "en", messages: {
+    files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: PACKAGE_PLUGIN_ID, text_prefix: "notes", locale: "en", messages: {
       "notes.perm.storage": "Save notes privately",
       "notes.perm.network": "Connect to api.example.com",
     } });
-    files["locales/zh.json"] = JSON.stringify({ format_version: 1, owner: PACKAGE_PLUGIN_ID, locale: "zh", messages: {
+    files["locales/zh.json"] = JSON.stringify({ format_version: 1, owner: PACKAGE_PLUGIN_ID, text_prefix: "notes", locale: "zh", messages: {
       "notes.perm.storage": "私密保存笔记",
       "notes.perm.network": "连接到 api.example.com",
     } });

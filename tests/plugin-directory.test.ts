@@ -329,7 +329,7 @@ test("RAC-609-BLOCK-01 an installed plugin blocked by a missing dependency leave
     artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(), home: null,
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
   const blockedId = "c79e3f41-6995-416d-9215-f29f657105da", siblingId = "01a78d10-6347-45a6-94ea-bdbf74bc4a0c", starts: string[] = [];
-  const stations = new Map([blockedId, siblingId].map(id => [id, startingStation(id.split(".").pop()!, "Note", { title: `Start ${id}`, hint: "An actual Runtime entry" })]));
+  const stations = new Map<string, ReturnType<typeof startingStation>>(([[blockedId, "blocked"], [siblingId, "sibling"]] as const).map(([id, kind]) => [id, startingStation(kind, "Note", { title: `Start ${kind}`, hint: "An actual Runtime entry" })]));
   const definition = (pluginId: string, missing = false): PluginDefinition => ({
     manifest: { plugin_uuid: pluginId, version: "1.0.0", name: pluginId, kind: "app",
       publisher: { publisher_id: "directory-fixture", signature: pluginId }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],

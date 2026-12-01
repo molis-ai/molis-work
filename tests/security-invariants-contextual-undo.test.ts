@@ -40,9 +40,9 @@ function owner(directory: readonly ActionView[] = DIRECTORY) {
   } };
   return { actions, called, removed: () => called.filter(id => id === "notes.remove").length };
 }
-async function made(fake: ReturnType<typeof owner>, by: UndoOwner = OWNER): Promise<string> {
+async function made(fake: ReturnType<typeof owner>, by: UndoOwner = OWNER, directory: readonly ActionView[] = DIRECTORY): Promise<string> {
   const key = contextualCandidates(DIRECTORY, focus).find(item => item.origin === "intake")!.key;
-  const out = await createChosen(by, DIRECTORY, focus, undefined, key, `req-${Math.random()}`, { actions: fake.actions, ports });
+  const out = await createChosen(by, directory, focus, undefined, key, `req-${Math.random()}`, { actions: fake.actions, ports });
   assert.equal(out.created, true);
   return out.undo_token!;
 }
@@ -75,6 +75,22 @@ test("S-40 once the undo's provider is another installation, or no longer offers
     await assert.rejects(undoCreated(OWNER, token, fake.actions), stale);
     assert.equal(fake.removed(), 0);
   }
+});
+
+test("113 A2-a a token that can no longer be spent is let go: older than the place's last 20 creations, or its provider's installation changed", async () => {
+  const fake = owner(), place: UndoOwner = { project: "project-many", actor: "person-a" }, neighbour: UndoOwner = { ...place, actor: "person-b" };
+  const theirs = await made(fake, neighbour);
+  const tokens: string[] = [];
+  for (let index = 0; index < 21; index += 1) tokens.push(await made(fake, place));
+  await assert.rejects(undoCreated(place, tokens[0]!, fake.actions), stale);
+  assert.deepEqual(await undoCreated(place, tokens[1]!, fake.actions), { undone: true });
+  assert.deepEqual(await undoCreated(neighbour, theirs, fake.actions), { undone: true }, "another person's creations do not count against these");
+  // The next creation sees the undo's provider is another installation now, and lets the old token go; the Host no longer holds
+  // it even were that installation to answer again.
+  const moved = DIRECTORY.map(item => item.capability_id === "notes.remove" ? view("notes.remove", {}, "command", { ...provider, plugin_install_id: "install-2" }) : item);
+  const old = await made(fake, place);
+  await made(fake, place, moved);
+  await assert.rejects(undoCreated(place, old, fake.actions), stale);
 });
 
 test("S-40 the page hands back the token and nothing else: a body that names an undo or its input is refused and runs nothing", async t => {

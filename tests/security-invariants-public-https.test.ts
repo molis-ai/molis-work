@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import type { LookupAddress } from "node:dns";
 import { createServer, type AddressInfo, type Socket } from "node:net";
 import test, { type TestContext } from "node:test";
-import { sendPublicHttps, sendPublicHttpsResponse, type PublicHttpsFailure, type PublicLookup } from "../apps/local-host/src/public-https.js";
+import { sendPublicHttps, sendPublicHttpsResponse, type PublicHttpsFailure, type PublicLookup } from "@molis-ai/molis-work-app-local-host";
 
 /**
  * Addresses no plugin request may reach, in each spelling a resolver can hand back. 198.18.0.0/15 is deliberately absent: the Host

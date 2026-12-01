@@ -396,10 +396,12 @@ export async function recoverHomeRestore(options: { readonly homeDirectory?: str
   try {
     const journal = readJournal(home);
     if (!journal) { clearAbandonedStages(home); return { status: "no_recovery", home_directory: home }; }
+    // The same release a restore makes before and after its swap, so whoever keeps the Home's libraries open rereads them.
+    releaseHeldHomeSqlite(home);
     mkdirSync(journal.originals, { recursive: true, mode: 0o700 });
     finishSwap(home, journal);
     return { ...completeRestore(home, journal), status: "finished" };
-  } finally { owner.release(); }
+  } finally { releaseHeldHomeSqlite(home); owner.release(); }
 }
 
 /** A restore's set-aside contents and stage at the Home's top level, by name (purged with the person's data). */

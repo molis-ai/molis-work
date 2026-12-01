@@ -10,7 +10,7 @@ export declare const OBSERVATION_COVERAGE_STATES: readonly ["complete", "not_con
 
 export declare const OBSERVATION_ENTRIES: readonly ["workbench", "desktop", "assistant", "mcp", "cli", "workflow", "schedule", "plugin", "agent", "background", "host"];
 
-export declare const OBSERVATION_FACT_PATTERN = "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9_-]*)+$";
+export declare const OBSERVATION_FACT_PATTERN = "^[a-z0-9][a-z0-9-]*(\\.[a-z][a-z0-9_-]*)+$";
 
 export declare const OBSERVATION_LIMITS: {
     readonly facts_per_report: 100;

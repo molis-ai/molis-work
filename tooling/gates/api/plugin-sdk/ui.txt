@@ -743,6 +743,8 @@ export declare function cx(...parts: Array<string | false | null | undefined>): 
 
 export declare const dateArg: (at: string, style: TextDateStyle, options?: TextDateOptions) => TextArgValue;
 
+export declare function declareTextPrefix(owner: string, prefix: string | undefined): void;
+
 export declare function directoryPackProblems(manifest: DirectoryWordManifest, pack: UiLocalePack, file: string, sharedDefault?: string): readonly LocaleSetProblem[];
 
 export declare const disclosureHeight: (details: string, body: string) => string;
@@ -1504,13 +1506,15 @@ export declare function textArgs(args: TextArgs): TextArg[];
 
 export declare const textKeyPrefix: (owner: string) => string;
 
+export declare function textPrefixProblem(prefix: unknown): string | null;
+
 export declare function textRefProblems(value: unknown, check?: TextRefCheck): readonly string[];
 
 export declare function tryOwnedTextRef(ref: unknown, owner: string): OwnedTextRef | null;
 
 export declare function tryUiText(key: string, args?: TextArgs): string | undefined;
 
-export declare function uiHelpDeclarationProblems(manifest: Pick<PluginManifest, "plugin_id" | "ui">): string[];
+export declare function uiHelpDeclarationProblems(manifest: Pick<PluginManifest, "plugin_uuid" | "ui">): string[];
 
 export declare function withDevicePreferences(snapshot: UiEnvironmentSnapshot, device: UiDevicePreferences): UiEnvironmentSnapshot;
 
@@ -1542,7 +1546,7 @@ interface MwInputOptions {
     attrs?: Record<string, AttrValue>;
 }
 
-type NameFields = Pick<PluginManifest, "plugin_id" | "name_text" | "summary_text" | "connection_services" | "integrations" | "databases"> & {
+type NameFields = Pick<PluginManifest, "plugin_uuid" | "name_text" | "summary_text" | "connection_services" | "integrations" | "databases"> & {
     readonly permissions?: PluginManifest["permissions"];
     readonly read_groups?: PluginManifest["read_groups"];
     readonly actions?: PluginManifest["actions"];

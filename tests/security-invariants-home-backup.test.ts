@@ -15,7 +15,7 @@ import { MEMORY_PERMISSIONS, memoryActions, type MemoryItem, type MemoryPageResp
 import { changeMcpClientCredential, createHomeSnapshot, createMcpClientProof, createMolisWorkLocalHost, hasMcpClientCredential, listRestoredOriginals,
   homeStores, mcpClientCredentialPath, MolisWorkLocalHost, recoverHomeRestore, removeRestoredOriginals, restoreHomeSnapshot,
   type HomeSnapshotManifest } from "@molis-ai/molis-work-app-local-host";
-import { acquireStorageOwner, createLazyFileSecretStore, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
+import { acquireStorageOwner, createLazyFileSecretStore, registerHomeTables, releaseHeldHomeSqlite, resetSecretStoreCache, withHomeDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { person } from "./fixtures/home-runtime.js";
@@ -364,6 +364,42 @@ test("HB-13 a snapshot whose libraries this build does not open (another version
     writeFileSync(join(f.snapshot, "manifest.json"), original);
   }
   assert.equal((await restoreHomeSnapshot({ homeDirectory: f.home, source: f.snapshot })).status, "restored");
+});
+
+test("HB-17 home.db goes back to the snapshot with the rest; a snapshot whose home.db holds a table no owner registered, or a registered table in another shape, is refused", { timeout: 120_000 }, async t => {
+  const f = await initializedHome(t);
+  const notes: HomeTables = { owner: "tests/hb-17", schema: "CREATE TABLE IF NOT EXISTS hb17_notes (id TEXT PRIMARY KEY, body TEXT NOT NULL);" };
+  const rows = () => withHomeDatabase(f.home, notes, db => db.reader.prepare("SELECT id, body FROM hb17_notes ORDER BY id").all().map(row => ({ ...row })));
+  withHomeDatabase(f.home, notes, db => db.writer.prepare("INSERT INTO hb17_notes VALUES ('a', 'before')").run());
+  await createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot });
+  const path = "home/home.db";
+  assert.equal(manifestOf(f.snapshot).entries.find(entry => entry.path === path)?.sqlite, true, "home.db is in the snapshot as a library");
+  withHomeDatabase(f.home, notes, db => {
+    db.writer.prepare("UPDATE hb17_notes SET body = 'after'").run();
+    db.writer.prepare("INSERT INTO hb17_notes VALUES ('b', 'added')").run();
+  });
+  // A table an owner registers only after the snapshot is no mismatch: the snapshot lacks it, and the next open makes it.
+  const later: HomeTables = { owner: "tests/hb-17-later", schema: "CREATE TABLE IF NOT EXISTS hb17_later (id TEXT PRIMARY KEY);" };
+  registerHomeTables(later);
+  // As when the Host stops: a restore runs with nothing holding home.db, so closing it (its WAL folded in) is not a change a refusal made.
+  releaseHeldHomeSqlite(f.home);
+  const file = join(f.snapshot, "data", path), bytes = readFileSync(file), original = readFileSync(join(f.snapshot, "manifest.json"));
+  for (const [name, change] of Object.entries({ unregistered: "CREATE TABLE hb17_stray (id INTEGER)", reshaped: "ALTER TABLE hb17_notes ADD COLUMN hb17_extra TEXT" })) {
+    const db = new DatabaseSync(file);
+    try { db.exec(change); } finally { db.close(); }
+    const changed = readFileSync(file);
+    rewriteManifest(f.snapshot, manifest => {
+      const entry = manifest.entries.find(one => one.path === path)!;
+      entry.size = changed.length;
+      entry.sha256 = sha256(changed);
+    });
+    await t.test(name, () => assertRefusedUnchanged(f, { code: "host.home_restore.version_mismatch" }));
+    writeFileSync(file, bytes);
+    writeFileSync(join(f.snapshot, "manifest.json"), original);
+  }
+  assert.equal((await restoreHomeSnapshot({ homeDirectory: f.home, source: f.snapshot })).status, "restored");
+  assert.deepEqual(rows(), [{ id: "a", body: "before" }], "home.db is the snapshot's: the change and the row added after it are gone");
+  assert.deepEqual(withHomeDatabase(f.home, later, db => ({ ...db.reader.prepare("SELECT count(*) AS n FROM hb17_later").get() })), { n: 0 });
 });
 
 test("HB-16 S-12 a snapshot whose sealed contents this Home's keys do not open is refused before anything moves", { timeout: 60_000 }, async t => {

@@ -4,7 +4,7 @@ import { rm } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { acquireStorageOwner, acquireStorageOwnerForRecovery, assertStorageOwner, atomicWriteFileSync, backupSnapshotSqlite, HOME_RESTORE_JOURNAL,
-  describeSqliteBaseline, describeSqliteSchema, inspectEvidenceContentSnapshot, inspectSealedSecretsSnapshot, isSnapshotSqlite, readStorageSpace,
+  describeSqliteBaseline, describeSqliteSchema, HOME_DATABASE_STORE, homeDatabaseBaseline, inspectEvidenceContentSnapshot, inspectSealedSecretsSnapshot, isSnapshotSqlite, readStorageSpace,
   readUpgradeStore, readUpgradeStoreVersion, releaseHeldHomeSqlite, snapshotFileDigest, STORAGE_SPACE_SCHEMA_SQL, type SqliteBaseline,
   type StorageOwner } from "@molis-ai/molis-work-storage";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -476,6 +476,13 @@ function assertLibraries(home: string | null, data: string, entries: readonly Ho
       const expected = baselineShape(baseline, then.tables.has("molis_storage_space"));
       if (then.version !== expected.version || then.tables.size !== expected.tables.size
         || [...expected.tables].some(([name, table]) => then.tables.get(name) !== table)) throw mismatch();
+      continue;
+    }
+    if (fold(inner) === fold(`${HOME_DATABASE_STORE}/${HOME_DATABASE_STORE}.db`)) {
+      // `home.db` has no version: every table it holds must be one an owner registered, with that shape; a registered table it lacks yet is
+      // made on its next open, so that is no mismatch.
+      const expected = baselineShape(homeDatabaseBaseline(), then.tables.has("molis_storage_space"));
+      if (then.version !== expected.version || [...then.tables].some(([name, table]) => expected.tables.get(name) !== table)) throw mismatch();
       continue;
     }
     if (partitionMain(inner)) {

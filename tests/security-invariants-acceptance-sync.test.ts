@@ -139,7 +139,7 @@ test("PEQ-16 a synced decision with an unvouched or non-trusted origin is refuse
   assert.equal(b.rows()[3], "[]", "even resolving as remote writes nothing");
 });
 
-test("S-acceptance-evidence-tier EVD-43: replicated checks and deliveries refuse forged tier/gap, missing or malformed evidence, oversized evidence arrays, and bad touches_json at both replica and SQLite CHECK layers", async t => {
+test("S-acceptance-evidence-tier EVD-43: replicated checks and deliveries refuse forged tier/gap, missing or malformed evidence, and bad touches_json at both replica and SQLite CHECK layers", async t => {
   const a = device(t), b = device(t), revision = { value: 0 };
   a.service.set(PROVIDER, { subject: SUBJECT, requirements: [{ id: "r1", statement: "通过检查", requires_person: false }] });
   await a.service.deliver(PROVIDER, { subject: SUBJECT, version: "v1" }, NO_EVIDENCE);
@@ -188,9 +188,6 @@ test("S-acceptance-evidence-tier EVD-43: replicated checks and deliveries refuse
     ["non-array evidence_json", v => { v.checks[0]!.evidence_json = "null"; }],
     ["unknown evidence ref kind", v => { v.checks[0]!.evidence_json = JSON.stringify([{ kind: "file_change", path: "a.ts" }]); }],
     ["artifact_version with version 0", v => { v.checks[0]!.evidence_json = JSON.stringify([{ kind: "artifact_version", artifact_id: "a1", version: 0 }]); }],
-    ["more than 8 evidence refs", v => {
-      v.checks[0]!.evidence_json = JSON.stringify(Array.from({ length: 9 }, (_, i) => ({ kind: "command_receipt", run_id: "r", call_id: `c${i}` })));
-    }],
     ["malformed touches_json on delivery", v => { v.deliveries[0]!.touches_json = "{bad"; }],
     ["non-array touches_json on delivery", v => { v.deliveries[0]!.touches_json = "\"r1\""; }],
   ];
@@ -205,6 +202,13 @@ test("S-acceptance-evidence-tier EVD-43: replicated checks and deliveries refuse
     assert.throws(() => c.replica.resolve(event.key, "remote"), undefined, `resolve refused: ${label}`);
     assert.equal(c.rows()[2], "[]", `no check written for: ${label}`);
   }
+
+  // 113 SUP-08: how many evidence refs a check carries is the reporter's; a check with nine is taken whole, not refused.
+  const nine = structuredClone(basePayload), e = device(t);
+  nine.checks[0]!.evidence_json = JSON.stringify(Array.from({ length: 9 }, (_, i) => ({ kind: "artifact_version", artifact_id: `a${i}`, version: 1 })));
+  e.replica.receive({ ...first, operationId: "evd43-nine", revision: 1, value: nine });
+  assert.equal(e.replica.conflicts().length, 0);
+  assert.equal(JSON.parse(JSON.parse(e.rows()[2]!)[0].evidence_json).length, 9);
 
   // Direct SQLite INSERT bypassing replica is still rejected by schema CHECK constraints.
   const d = device(t);

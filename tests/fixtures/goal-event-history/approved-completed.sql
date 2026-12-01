@@ -666,8 +666,7 @@ CREATE TABLE acceptance_decisions (
     origin_ref TEXT NOT NULL,
     actor_id TEXT NOT NULL,
     decided_at TEXT NOT NULL,
-    UNIQUE (decision_id, requirement_id),
-    CHECK (decision = 'accepted' OR (note IS NOT NULL AND length(trim(note)) > 0))
+    UNIQUE (decision_id, requirement_id)
   );
 INSERT INTO acceptance_decisions VALUES(1,'gedec-fe7294b3-8446-424e-9418-2932bb8027d9',8,51,'imported-policy:MIXED-OWNER',1,1,'goal-event:gevt-75b666e9-56d7-4929-b6d0-7474b5937be3','accepted',NULL,'trusted_decision','gedec-fe7294b3-8446-424e-9418-2932bb8027d9','existing-user','2026-09-10T08:08:53.175Z');
 CREATE TABLE acceptance_sync_resolving (marker INTEGER PRIMARY KEY CHECK (marker = 1));

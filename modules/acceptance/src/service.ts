@@ -224,7 +224,6 @@ export class AcceptanceService {
     const subject = this.subject(request.subject), at = this.now();
     const items = [...request.accepts.map(item => ({ ...item, decision: "accepted" as const, note: null as string | null })), ...request.returns.map(item => ({ ...item, decision: "returned" as const, note: clean(item.note) }))];
     if (!items.length || new Set(items.map(item => item.id)).size !== items.length) throw acceptanceErrors.invalid("要列出认可或退回的要求，同一项只能出现一次");
-    if (items.some(item => item.decision === "returned" && !item.note)) throw acceptanceErrors.note_required("退回要写原因");
     return this.store.write(() => {
       const subjectNo = this.known(caller, subject), rows = this.store.rows(subjectNo), current = currentRequirements(rows.requirements), latest = rows.deliveries.at(-1);
       const prior = rows.decisions.filter(row => row.decision_id === decisionId);

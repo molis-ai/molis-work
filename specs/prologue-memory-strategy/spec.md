@@ -572,6 +572,8 @@ Molis 首期配方如下；这些值归 Molis 配置，不是 Prologue 默认。
 
 首期由 App 声明分类，Molis 提供已声明分类的管理入口；不做终端用户可任意编排规则的矩阵设计器，也不做跨 App 的分类同步平台。
 
+> 2026-11-30 修订（[决定 75](../post-anticorruption-roadmap/reference/decisions.md#decision-75)）：第 [116](../post-anticorruption-roadmap/reference/batches/116.md#batch-116-design) 批起，记忆按「分类 → 卡片 → 记忆」组织：分类与默认卡由插件在 Manifest 申报，用户可改名、加删卡、自建分类，一条记忆可挂多张卡；仍不做规则编排设计器，分类与卡片不改变 owner、namespace 或读取范围。
+
 ## 5. 多策略组合与装配
 
 ### 5.1 预设是配方

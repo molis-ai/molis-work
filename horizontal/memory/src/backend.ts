@@ -36,8 +36,7 @@ export interface MemoryBackendPort {
   resume(input: Formal): Promise<MemoryBackendEntry>;
   previewMutation(input: Scoped<Parameters<AgentMemoryCapability["previewMutation"]>[0]>): Promise<void>;
   tombstone(input: Formal): Promise<MemoryBackendEntry>;
-  /** `moved`: the memory was carried to another scope (its new copy is written first), not deleted. */
-  remove(input: Formal & { moved?: true }): Promise<void>;
+  remove(input: Formal): Promise<void>;
   candidates: MemoryCandidatePort;
   screen?(text: string): Promise<{ hold: boolean; reasons: string[]; redacted: string }>;
   previewBatch(input: Scoped<Parameters<AgentMemoryCapability["previewBatch"]>[0]>): Promise<AgentMemoryBatchPreview>;

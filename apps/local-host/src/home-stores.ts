@@ -3,7 +3,7 @@ import { EVIDENCE_HOME_STORE } from "@molis-ai/molis-work-service-evidence";
 import { PERSON_SETTINGS_HOME_STORE } from "@molis-ai/molis-work-service-person-settings";
 import { MCP_CLIENT_CREDENTIAL_DIRECTORY } from "./mcp-client-credentials.js";
 import { dirname } from "node:path";
-import { HOME_RETENTION_DIRECTORY, HOME_SECURITY_DIRNAME, type HomeStore, type HomeStoreRegistry } from "@molis-ai/molis-work-storage";
+import { HOME_SECURITY_DIRNAME, type HomeStore, type HomeStoreRegistry } from "@molis-ai/molis-work-storage";
 import { homeRestoreLeftovers } from "./home-backup.js";
 import { NATIVE_SESSION_FILE } from "./personal-native-session.js";
 import { APPEARANCE_STATE_PATH, UI_LOCALE_RELATIVE_PATH } from "@molis-ai/molis-work-service-appearance";
@@ -75,8 +75,6 @@ export function homeStores(homeDirectory?: string): HomeStoreRegistry {
     ...owned("packages/storage", MEMORY_LEDGER_HOME_STORE,
       MEMORY_FORGETTING_HOME_STORE, TEXT_SEARCH_HOME_STORE,
       KNOWLEDGE_CARDS_HOME_STORE, ...at(HOME_SECURITY_DIRNAME)),
-    // What a restore must not bring back (§5.9 #18): kept outside every snapshot, cleared with the rest of the person's data.
-    ...owned("packages/storage", ...at(HOME_RETENTION_DIRECTORY)),
     ...owned("server", DISCUSSION_HOME_STORE),
     ...shippedParts().flatMap(entry => {
       const declared = entry.manifest.databases?.home;

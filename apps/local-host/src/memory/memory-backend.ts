@@ -2,7 +2,6 @@ import type { AgentMemoryCandidateEntry, AgentMemoryCapability, AgentMemoryEntry
 import type { MemoryScope } from "@molis-ai/molis-work-contracts/services/memory";
 import { memoryErrors, type MemoryBackendPort, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { pluginMemoryScene } from "./memory-plugin-scene.js";
-import { withoutRetentionRecord } from "../home-retention-memory.js";
 
 /** Prologue Memory of the runtime as the memory service's store: personal memories are its `user` scope. */
 export function prologueMemoryBackend(source: () => Promise<AgentMemoryCapability>, control?: AgentMemoryExecutionControl, caller?: MemoryCaller): MemoryBackendPort {
@@ -58,11 +57,7 @@ export function prologueMemoryBackend(source: () => Promise<AgentMemoryCapabilit
     resume: async input => view(await (await store()).resume({ ...input, scope: prologueScope(input.scope) })),
     previewMutation: async input => (await store()).previewMutation({ ...input, scope: prologueScope(input.scope) }),
     tombstone: async input => view(await (await store()).tombstone({ ...input, scope: prologueScope(input.scope) })),
-    remove: async ({ moved, ...input }) => {
-      const remove = async () => (await store()).remove({ ...input, scope: prologueScope(input.scope) });
-      // A move is not a deletion: a restore puts the memory back where the snapshot had it (§5.9 #18).
-      return moved ? withoutRetentionRecord(remove) : remove();
-    },
+    remove: async input => (await store()).remove({ ...input, scope: prologueScope(input.scope) }),
     screen: async text => { const memory = await source(); if (!memory.screen) throw memoryErrors.off("当前运行时不能筛查"); return memory.screen(text); },
     previewBatch: async input => (await store()).previewBatch({ ...input, scope: prologueScope(input.scope) }),
     applyBatch: async input => (await store()).applyBatch(input),

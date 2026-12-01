@@ -58,7 +58,7 @@ export { pluginTablesDescriptor, projectDatabases, upgradePluginLibraryFile, typ
 export { acquireUpgradedHomeOwner } from "./home-storage-lifetime.js";
 export { bindStandaloneReviewActions, catalogManagementProject, reviewOnly, upgradeOlderCatalog } from "./management-action-client.js";
 export { HOME_MAINTENANCE_PATH, requestResidentHomeSnapshot } from "./home-maintenance-gateway.js";
-export { createHomeSnapshot, createOnlineHomeSnapshot, restoreHomeSnapshot, recoverHomeRestore, type HomeSnapshotOptions, type HomeSnapshotResult,
+export { createHomeSnapshot, createOnlineHomeSnapshot, restoreHomeSnapshot, recoverHomeRestore, listRestoredOriginals, removeRestoredOriginals, type HomeRestoreOriginals, type HomeSnapshotOptions, type HomeSnapshotResult,
   type HomeRestoreOptions, type HomeRestoreResult, type HomeSnapshotEntry, type HomeSnapshotManifest } from "./home-backup.js";
 export { readMaterialLocalPage } from "./material-local-page.js";
 export { readMaterialOrigins, MATERIAL_ORIGINS_DEADLINE_MS, type MaterialOriginPorts, type ProjectFolders } from "./material-origins.js";

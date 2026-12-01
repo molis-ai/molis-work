@@ -8,15 +8,15 @@
 
 `molis-work home snapshot --to /绝对路径/新目录 [--home /原Home] [--json]` 复制整个 Home；`--home` 省略时沿用产品的 Home 解析。`--to` 必填，目标尚不存在、父目录已存在，且目标与 Home 不能互相包含。参数重复、未知或缺值直接拒绝。成功时 stdout 是 JSON（不加 `--json` 时是路径和数量），失败只向 stderr 写错误并返回 1。
 
-Host 在运行时备份经 Host 在线完成（常驻宿主的 `POST /api/internal/home-maintenance`），不必先停服务；Host 未运行时命令取得 Home 写锁离线复制。SQLite 文件用 SQLite 在线备份复制（含已提交 WAL），其余文件用 APFS 克隆（写时复制）并算 SHA-256；复制途中变化的文件先重试，仍变化则拒绝（`host.home_snapshot.changed`）。不复制的有：Home 的密钥与安全目录、拥有者/锁库、设备绑定状态（同步状态、输出目录、原生会话令牌等）、`home-retention/` 和恢复日志，恢复时它们留在原处；锁、SQLite 侧车、缓存和 `node_modules` 直接跳过。因为密钥目录不在备份里，备份不是密钥备份，要自己另外保管。
+Host 在运行时备份经 Host 在线完成（常驻宿主的 `POST /api/internal/home-maintenance`），不必先停服务；Host 未运行时命令取得 Home 写锁离线复制。SQLite 文件用 SQLite 在线备份复制（含已提交 WAL），其余文件用 APFS 克隆（写时复制）并算 SHA-256；复制途中变化的文件先重试，仍变化则拒绝（`host.home_snapshot.changed`）。不复制、恢复时留在原处的只有：不许进快照的凭据（密钥、MCP 客户端凭据、控制令牌、浏览器登录态等）、可再生或可重装的（日志、程序文件与安装记录）、设备同步状态与项目输出目录、恢复自己用的锁与日志；逐项见 [HOME-DATA 第 7 节](system/HOME-DATA.md#7-备份整个-home-的热备份与恢复)。锁、SQLite 侧车、缓存和 `node_modules` 直接跳过。Host 运行时若助理的运行记录正在写，快照会重拍，几次都拍不到停下的时刻就拒绝。因为密钥不在备份里，备份不是密钥备份，要自己另外保管。
 
 输出目录里有 `manifest.json`（`home_directory`、`space_id`、`created_at`，每项 `{path, kind, mode, size, sha256, sqlite}`）和 `data/`。先在目标旁的 `.molis-home-snapshot-<uuid>` 暂存，全部完成后改名发布；目标已存在则拒绝，不覆盖。没有备份的保留期与自动清理，也没有 `snapshots.json`。
 
-`molis-work home restore --from /备份目录 [--home /原Home] [--json]` 只离线运行：必须取得 Home 写锁，Host 在运行时拒绝（先退出 App 并停止服务及其他写入进程）。恢复先核对清单的 `home_directory` 等于该 Home 的真实路径、`space_id` 一致；换机器或换路径不是恢复，是 113-6 的导入。还核对每个路径都是严格相对且不含链接、哈希与大小都对得上，任何一项不过都在改动 Home 之前拒绝。通过后把完整副本暂存在 Home 内，在 `agent-runtime/.molis-home-restore.json` 写持久日志，再逐单元交换（含保留项的目录逐个子项交换），被换下的原内容放进 `<Home>/restore-originals-<op>`。
+`molis-work home restore --from /备份目录 [--home /原Home] [--json]` 只离线运行：必须取得 Home 写锁，Host 在运行时拒绝（先退出 App 并停止服务及其他写入进程）。恢复先核对清单的 `home_directory` 等于该 Home 的真实路径、`space_id` 一致；换机器或换路径不是恢复，是 113-6 的导入。还核对每个路径都是严格相对且不含链接、哈希与大小都对得上，快照里的库与现在这个版本的存储格式一致（旧版本做的备份不升级，`host.home_restore.version_mismatch`），任何一项不过都在改动 Home 之前拒绝。通过后把完整副本暂存在 Home 内，在 `agent-runtime/.molis-home-restore.json` 写持久日志，再逐单元交换（含保留项的目录逐个子项交换），被换下的原内容放进 `<Home>/restore-originals-<op>`，不自动删；`molis-work home originals` 列出每一份及大小，`molis-work home originals --remove <名字>` 清掉其中一份。
 
 恢复中途中断时，所有入口以 `recovery_required` 拒绝，直到运行 `molis-work home restore --recover`，它把恢复向前完成，不会回滚。没有回滚命令。
 
-备份之后被删除或停用的记忆恢复后仍为已删除或已停用：记忆的删除、停用、启用与候选清除（只记标识与状态，不记文本）追加在 `home-retention/deletions.jsonl`，它在被交换的内容之外。恢复后首次启动在读取任何记忆之前由 Host 重放这份记录，期间记忆读取（页面与助理每轮取记忆）等它完成；失败时报告 `host.home_restore.reapply_failed` 并在下次使用时重试，成功后才清除标记并删除 `restore-originals-<op>`。Work 没有会话清除，归档状态回到备份时的样子。浏览器登录态不在备份里，恢复后重新登录；系统不接受原书签时须重新选择目录。恢复不联网重装，也不创建替代安装或替代密钥。开发前阶段不保留旧开发 Home，不兼容时直接清空并干净重建。
+恢复就是换回快照（用户 2026-12-01 裁定）：快照之后新增、修改、删除、撤销的一切（记忆的删除与停用、候选的清除、授权的撤销与新给、归档）都回到快照时的样子，删掉的记忆会回来，撤销的授权会回来，之后新给的授权与新加的内容会消失；跨设备与合并两边变化归以后的服务端同步。命令开始前会把这句话打出来。浏览器登录态不在备份里，恢复后重新登录；系统不接受原书签时须重新选择目录。恢复不联网重装，也不创建替代安装或替代密钥。开发前阶段不保留旧开发 Home，不兼容时直接清空并干净重建。
 
 ## 安装代码的开发边界
 

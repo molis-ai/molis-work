@@ -4,9 +4,9 @@ import { rm } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { acquireStorageOwner, acquireStorageOwnerForRecovery, assertStorageOwner, atomicWriteFileSync, backupSnapshotSqlite, HOME_RESTORE_JOURNAL,
-  HOME_RETENTION_DIRECTORY, homeRetentionLatest, isSnapshotSqlite, markHomeRetentionReapply, MEMORY_FORGETTING_HOME_STORE, mergeMemoryForgetting,
-  parseMemoryForgetting, pendingHomeRetentionReapply, readStorageSpace, releaseHeldHomeSqlite, serializeMemoryForgetting, snapshotFileDigest,
+  describeSqliteSchema, isSnapshotSqlite, readStorageSpace, readUpgradeStore, readUpgradeStoreVersion, releaseHeldHomeSqlite, snapshotFileDigest,
   type StorageOwner } from "@molis-ai/molis-work-storage";
+import { verifyPrologueNodeStorageContents } from "@molis-ai/molis-work-service-agent-host";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { assertHomeLibrarySnapshotReady } from "./home-library-recovery.js";
 import { assertCurrentHomeStorageOwner, retainHomeStorageResources } from "./home-storage-lifetime.js";
@@ -18,40 +18,44 @@ import { resolveConfiguredHome } from "./product-home.js";
 
 /**
  * A Home snapshot is the whole Home, copied (D-57): every SQLite library through SQLite's online backup, every other file as an APFS clone
- * (a plain copy elsewhere), each hashed once. Restore puts it back in place of the Home's contents, offline, under the Home's storage owner.
- * What stays with this machine and this Home is never copied and never replaced (`PRESERVED`); technical files that belong to one running
- * process are neither copied nor kept (`SKIPPED`).
+ * (a plain copy elsewhere), each hashed once. Restore puts it back in place of the Home's contents, offline, under the Home's storage owner:
+ * the Home is exactly as it was at the snapshot, and nothing that changed after it (a grant, a revocation, a deletion) stays in force (user
+ * decision 2026-12-01). Only credential material no snapshot may hold and what is rebuilt or belongs to this device and its installation stay
+ * where they are (`PRESERVED`); technical files that belong to one running process are neither copied nor kept (`SKIPPED`).
  */
 export const homeSnapshotErrors = defineErrorCodes("host.home_snapshot", {
   invalid: "invalid", maintenance_pending: "unavailable", changed: "conflict", destination_exists: "conflict", published_unconfirmed: "internal",
 });
-export const homeRestoreErrors = defineErrorCodes("host.home_restore", { invalid: "invalid" });
+export const homeRestoreErrors = defineErrorCodes("host.home_restore", { invalid: "invalid", version_mismatch: "invalid" });
 
 const MANIFEST = "manifest.json", DATA = "data", KIND = "molis-work-home-snapshot", PARTIAL = ".molis-home-snapshot-";
 const STAGE = "restore-stage-", ORIGINALS = "restore-originals-";
 /** Beside the storage owner, where every entry's startup check (`assertNoPendingHomeRestore`) looks for it. */
 const JOURNAL = "agent-runtime/" + HOME_RESTORE_JOURNAL;
 
-/**
- * Stays where it is: keys and anything holding a credential or an OS grant that only this machine may use (`C-02`), the storage owner
- * (`C-12`), this Home's identity and device state, and the deletion record a restore must not take back (§5.9 #18).
- */
+/** Stays where it is, never copied and never replaced; each group says why (listed with its reason in HOME-DATA §7). */
 const PRESERVED_PATHS = new Set([
-  "storage-space.json", "spaces", "logs", "outputs", "run", "upgrade", "backups", "bin", "releases", "plugin-packages", "sync",
-  "config/native-session-token", "config/web-control-token", "config/installation.json", "config/web-service.json", "config/uninstall.json",
-  "config/rollback-hold.json", "config/desktop.json", "config/casebook.json", "directory-access",
-  MCP_CLIENT_CREDENTIAL_DIRECTORY, "agent-runtime/storage.key", "agent-runtime/logs", "security/secrets.key",
-  "browser/profile", "browser/downloads", "browser/uploads", "runtime/connectors/runtimes", HOME_RETENTION_DIRECTORY, JOURNAL,
+  // Credential material no snapshot may hold (`C-02`, S-07, S-12): keys, tokens, client credentials, sign-ins, a leftover server credential.
+  "agent-runtime/storage.key", "security/secrets.key", MCP_CLIENT_CREDENTIAL_DIRECTORY, "config/native-session-token", "config/web-control-token",
+  "config/casebook.json", "browser/profile",
+  // Rebuilt, reinstalled or temporary: logs, the running Host's address, program files and their installation records.
+  "logs", "agent-runtime/logs", "run", "bin", "releases", "upgrade", "backups", "runtime/connectors/runtimes", "browser/downloads", "browser/uploads",
+  "config/installation.json", "config/web-service.json", "config/uninstall.json", "config/rollback-hold.json",
+  // This device's sync with the service (queues and cursors the service also holds) and the files in each project's output directory (SSC-23).
+  "sync", "spaces", "outputs",
+  // The restore itself: the Home's space (a restore requires the same one, `C-11`), the storage owner (`C-12`) and the restore's own journal.
+  "storage-space.json", JOURNAL,
 ]);
 /**
  * Where keys and credentials live, a snapshot carries only what is known to belong in one (`C-02`): anything else there (a renamed key,
- * a credential file of a newer build) refuses the snapshot, and a manifest naming it refuses the restore.
+ * a credential file of a newer build) refuses the snapshot, and a manifest naming it refuses the restore. Sealed secrets (`secrets.json`,
+ * ciphertext only) do belong: a restore brings back the connections and grants of the snapshot, opened with this Home's own key.
  */
 const CARRIED_ONLY: Readonly<Record<string, ReadonlySet<string>>> = {
   "agent-runtime": new Set(["records", "records.sqlite", "checkpoints", "intake"]),
   security: new Set(["secrets.json", "evidence"]),
   config: new Set(["onboarding.json", "project-arrival.json", "automation-offers.json", "automation-recommendations.json", "ui-locale.json",
-    "plugin-publisher.json", "mcp-tools.json", "external-mcp-tools.json", "connector-mcp-tools.json", "external-mcp-actions.json", "connector-mcp-actions.json"]),
+    "plugin-publisher.json", "desktop.json", "mcp-tools.json", "external-mcp-tools.json", "connector-mcp-tools.json", "external-mcp-actions.json", "connector-mcp-actions.json"]),
 };
 /** Under `agent-runtime/`, `security/` or `config/`, whether this path is one a snapshot may carry. */
 const carried = (path: string) => {
@@ -61,6 +65,7 @@ const carried = (path: string) => {
 };
 const PRESERVED_PATTERNS = [
   /^agent-runtime\/\.molis-runtime-owner\.db(?:-journal|-wal|-shm)?$/u,
+  // A managed tool's private home holds its sign-in; its packages are reinstalled.
   /^runtime\/connectors\/installs\/[^/]+\/(?:\.home|node_modules|\.venv|release)$/u,
   new RegExp(`^(?:${escape(STAGE)}|${escape(ORIGINALS)})[0-9a-f-]+$`, "u"),
 ];
@@ -105,14 +110,20 @@ function holdsPreserved(path: string): boolean {
 const PERSON_FILES = /^(?:plugin-files|plugin-originals\/|conversation-attachments\/|shelf\/files)/u;
 const isLibrary = (path: string, source: string) => /\.(?:db|sqlite)$/u.test(path) && !PERSON_FILES.test(fold(path)) && isSnapshotSqlite(source);
 
-export interface HomeSnapshotEntry { readonly path: string; readonly kind: "file" | "directory"; readonly mode: number; readonly size?: number; readonly sha256?: string; readonly sqlite?: boolean }
+export interface HomeSnapshotEntry {
+  readonly path: string; readonly kind: "file" | "directory"; readonly mode: number; readonly size?: number; readonly sha256?: string; readonly sqlite?: boolean;
+  /** A library's storage version when it was copied: a restore refuses a snapshot whose libraries this build does not open (no upgrade). */
+  readonly user_version?: number;
+}
 export interface HomeSnapshotManifest { readonly kind: typeof KIND; readonly home_directory: string; readonly space_id: string | null; readonly created_at: string; readonly entries: readonly HomeSnapshotEntry[] }
 export interface HomeSnapshotResult {
   readonly status: "created"; readonly home_directory: string; readonly snapshot_directory: string; readonly files: number; readonly databases: number;
 }
 export type HomeRestoreResult =
-  | { readonly status: "restored" | "finished"; readonly home_directory: string; readonly originals_directory: string }
+  | { readonly status: "restored" | "finished"; readonly home_directory: string; readonly originals_directory: string; readonly originals_bytes: number }
   | { readonly status: "no_recovery"; readonly home_directory: string };
+/** What one restore set aside: kept until the person removes it (`molis-work home originals --remove`). */
+export interface HomeRestoreOriginals { readonly name: string; readonly path: string; readonly bytes: number }
 export interface HomeSnapshotOptions { readonly homeDirectory?: string; readonly destination: string; readonly signal?: AbortSignal }
 export interface HomeRestoreOptions {
   readonly homeDirectory?: string; readonly source: string; readonly signal?: AbortSignal;
@@ -204,7 +215,7 @@ async function copyHome(home: string, data: string, online: boolean, signal: Abo
         if (isLibrary(item, source)) {
           if (!online && hotJournal(source)) throw homeSnapshotErrors.changed(`这个库还有没做完的写入，先启动一次 Molis Work 让它收尾，再来做快照：${item}`);
           const copied = await backupSnapshotSqlite(source, target, { online, ...(signal ? { signal } : {}) });
-          entries.push({ path: item, kind: "file", mode: info.mode & 0o777, size: copied.size, sha256: copied.sha256, sqlite: true });
+          entries.push({ path: item, kind: "file", mode: info.mode & 0o777, size: copied.size, sha256: copied.sha256, sqlite: true, user_version: copied.sqlite.user_version });
         } else {
           cloneUnchanged(source, target, item, info);
           entries.push({ path: item, kind: "file", mode: info.mode & 0o777, ...snapshotFileDigest(target) });
@@ -216,17 +227,60 @@ async function copyHome(home: string, data: string, online: boolean, signal: Abo
   return entries;
 }
 
+/**
+ * How many times a snapshot is taken before it gives up on a runtime store that is never at rest. Not a limit on the person: a copy whose
+ * runtime records do not agree with each other (a write caught half way, its claim file still there) would restore a store the runtime
+ * refuses to open (`C-12`), so it is taken again; a write that is still unfinished after these attempts is reported instead of copied.
+ */
+const RUNTIME_SNAPSHOT_ATTEMPTS = 3;
+const RECORDS = "agent-runtime/records";
+/** A runtime write in progress leaves its claim beside the record until it is done. */
+const CLAIM = /\.json(?:\.cas|\.[0-9a-f]{12}\.tmp)$/u;
+
+function runtimeWriteInProgress(home: string): boolean {
+  const records = join(home, RECORDS);
+  if (!lstatSync(records, { throwIfNoEntry: false })?.isDirectory()) return false;
+  return readdirSync(records).some(kind => {
+    const at = join(records, kind);
+    return lstatSync(at).isDirectory() && readdirSync(at).some(name => CLAIM.test(name));
+  });
+}
+
+/**
+ * One consistent point in time for the runtime's records: no write was in progress before or after the copy, and the copied store is one
+ * the runtime itself accepts (every record authenticated under this Home's key, the indexed and the file records not overlapping).
+ */
+async function runtimeConsistent(home: string, data: string, options: HomeSnapshotOptions, assertOwner: () => void, before: boolean): Promise<boolean> {
+  if (before || runtimeWriteInProgress(home)) return false;
+  if (!lstatSync(join(data, "agent-runtime"), { throwIfNoEntry: false })?.isDirectory()) return true;
+  try {
+    await verifyPrologueNodeStorageContents({ storageRoot: join(data, "agent-runtime"), keyRoot: agentRuntimeDirectory(home), assertCurrent: assertOwner,
+      ...(options.signal ? { signal: options.signal } : {}) });
+    return true;
+  } catch (error) {
+    if (error === options.signal?.reason) throw error;
+    hostLog.warn("home", "snapshot_runtime_inconsistent", error);
+    return false;
+  }
+}
+
 async function snapshotUnderOwner(home: string, owner: StorageOwner, assertOwner: () => void, options: HomeSnapshotOptions, online: boolean): Promise<HomeSnapshotResult> {
   const destination = snapshotDestination(home, options.destination);
   assertHomeLibrarySnapshotReady(home, owner);
   if (homeUpgradeUnfinished(home)) throw homeSnapshotErrors.maintenance_pending("上一轮升级还没有做完，所以没有做快照。先启动一次 Molis Work 让它做完，再来做快照。");
-  // Until the last restore's deletion record is re-applied, the Home still holds what was deleted after that snapshot (§5.9 #18).
-  if (pendingHomeRetentionReapply(home)) throw homeSnapshotErrors.maintenance_pending("上次恢复后，之前删掉的记忆还没有重新处理完，所以没有做快照。先启动一次 Molis Work 让它做完，再来做快照。");
   const space = spaceId(home), partial = join(dirname(destination), PARTIAL + randomUUID());
-  mkdirSync(join(partial, DATA), { recursive: true, mode: 0o700 });
   try {
     const created_at = new Date().toISOString();
-    const entries = await copyHome(home, join(partial, DATA), online, options.signal, assertOwner);
+    let entries: HomeSnapshotEntry[] | undefined;
+    for (let attempt = 0; attempt < RUNTIME_SNAPSHOT_ATTEMPTS && !entries; attempt += 1) {
+      rmSync(partial, { recursive: true, force: true });
+      mkdirSync(join(partial, DATA), { recursive: true, mode: 0o700 });
+      const busy = runtimeWriteInProgress(home), copied = await copyHome(home, join(partial, DATA), online, options.signal, assertOwner);
+      if (await runtimeConsistent(home, join(partial, DATA), options, assertOwner, busy)) entries = copied;
+    }
+    if (!entries) throw homeSnapshotErrors.changed(online
+      ? "助理的运行记录一直在写，几次都没能拍到它停下来的那一刻，所以没有做快照。等手头的任务停下来再试。"
+      : "助理的运行记录里有一笔没写完的改动，所以没有做快照。先启动一次 Molis Work 让它收尾，再来做快照。");
     if (spaceId(home) !== space) throw homeSnapshotErrors.changed("快照期间 Home 的存储空间变了");
     const manifest: HomeSnapshotManifest = { kind: KIND, home_directory: home, space_id: space, created_at, entries };
     atomicWriteFileSync(join(partial, MANIFEST), JSON.stringify(manifest, null, 2) + "\n", { durable: true });
@@ -294,10 +348,36 @@ function assertSnapshotEntries(entries: readonly HomeSnapshotEntry[]): void {
       || path.split("/").some(part => !part || part === "." || part === "..") || seen.has(fold(path))
       || entry.kind !== "file" && entry.kind !== "directory" || !Number.isInteger(entry.mode) || entry.mode < 0 || entry.mode > 0o777
       || entry.kind === "file" && (!Number.isSafeInteger(entry.size) || typeof entry.sha256 !== "string" || !/^[0-9a-f]{64}$/u.test(entry.sha256))
+      || entry.user_version !== undefined && (!Number.isSafeInteger(entry.user_version) || entry.user_version < 0)
       || path.includes("/") && seen.get(fold(path.slice(0, path.lastIndexOf("/")))) !== "directory")
       throw homeRestoreErrors.invalid(`快照清单里有无效的路径：${String(path)}`);
     if (!kept(path) || !carried(path)) throw homeRestoreErrors.invalid(`快照清单里有不该带走的条目：${path}`);
     seen.set(fold(path), entry.kind);
+  }
+}
+
+/**
+ * Before anything is staged: every library the snapshot holds opens with this build's storage, as the same library in the Home does now (its
+ * version, and each table both have, the same shape). There is no upgrade (pre-release: zero migration), so a snapshot an older or newer
+ * build made is refused whole and the Home is not touched.
+ */
+function assertSameStorage(home: string, source: string, manifest: HomeSnapshotManifest): void {
+  const shape = (file: string) => {
+    const tables = readUpgradeStore(file, describeSqliteSchema).tables as Record<string, unknown>;
+    return { version: readUpgradeStoreVersion(file).version, tables: new Map(Object.entries(tables).map(([name, table]) => [name, JSON.stringify(table)])) };
+  };
+  for (const entry of manifest.entries) {
+    if (!entry.sqlite) continue;
+    const current = join(home, entry.path);
+    if (!lstatSync(current, { throwIfNoEntry: false })?.isFile() || !isSnapshotSqlite(current)) continue;
+    let now: ReturnType<typeof shape>;
+    try { now = shape(current); } catch { continue; } // The Home's own copy is replaced whatever state it is in.
+    let then: ReturnType<typeof shape>;
+    try { then = shape(join(source, DATA, entry.path)); } catch { throw homeRestoreErrors.invalid(`快照里的库读不出来：${entry.path}`); }
+    const differs = then.version !== now.version || entry.user_version !== undefined && entry.user_version !== then.version
+      || [...then.tables].some(([name, table]) => now.tables.has(name) && now.tables.get(name) !== table);
+    if (differs) throw homeRestoreErrors.version_mismatch("这份备份和现在这个版本的 Molis Work 存的格式不一样（多半是旧版本做的），现在的版本打不开它，"
+      + `所以没有恢复，Home 里的内容一件没动。不一样的是：${entry.path}`, { path: entry.path });
   }
 }
 
@@ -464,39 +544,14 @@ function assertRecoverable(home: string, journal: RestoreJournal, control: () =>
   }
 }
 
-/**
- * Forgetting decisions made after the snapshot stay in force, with the source events a learner must not learn from again (the learner reads
- * them from this file): each one whose memories the deletion record has as removed is merged back from the replaced copy. A decision made by
- * a move is not, so the moved memory is visible where the snapshot had it. Merging is a union, so finishing a restore again changes nothing
- * (§5.9 #18).
- */
-function keepForgettingDecisions(home: string, journal: RestoreJournal): void {
-  const earlier = join(journal.originals, MEMORY_FORGETTING_HOME_STORE.path), restored = join(home, MEMORY_FORGETTING_HOME_STORE.path);
-  if (!lstatSync(earlier, { throwIfNoEntry: false })?.isFile() || !lstatSync(restored, { throwIfNoEntry: false })?.isFile()) return;
-  let removed: ((id: string) => boolean) | undefined;
-  try {
-    const ids = new Set(homeRetentionLatest(home).filter(item => item.state === "purged").map(item => item.id));
-    removed = id => ids.has(id);
-  } catch {
-    // An unreadable record keeps every later decision: a moved memory stays hidden rather than a removed one come back.
-    removed = () => true;
-  }
-  const decisions = parseMemoryForgetting(readFileSync(earlier, "utf8")).decisions
-    .filter(decision => decision.memories.every(item => removed(item.memory_id)));
-  const merged = mergeMemoryForgetting(parseMemoryForgetting(readFileSync(restored, "utf8")), { format_version: 1, decisions });
-  atomicWriteFileSync(restored, serializeMemoryForgetting(merged), { mode: 0o600, durable: true });
-}
-
 function completeRestore(home: string, journal: RestoreJournal): Extract<HomeRestoreResult, { readonly originals_directory: string }> {
-  keepForgettingDecisions(home, journal);
-  markHomeRetentionReapply(home);
   rmSync(journal.stage, { recursive: true, force: true });
   rmSync(join(home, JOURNAL), { force: true });
   syncDirectory(join(home, "agent-runtime"));
   syncDirectory(home);
   // The restored libraries are read into the overview on the next open; the restore is done whether or not this mark lands.
   try { homeRestored(home); } catch (error) { hostLog.warn("home", "restore_overview_mark_failed", error); }
-  return { status: "restored", home_directory: home, originals_directory: journal.originals };
+  return { status: "restored", home_directory: home, originals_directory: journal.originals, originals_bytes: bytesIn(journal.originals) };
 }
 
 /** Only a journal this Home's restore could have written: its own stage and originals, plain relative units that never take a kept item. */
@@ -524,9 +579,10 @@ function clearAbandonedStages(home: string): void {
 }
 
 /**
- * Offline only (`C-12`): the storage owner refuses while a resident Host or any other entry holds the Home. The whole snapshot is staged and
- * checked before anything in the Home moves; the Home's own contents are set aside in `restore-originals-<id>/` until the next start has
- * re-applied the deletion record (§5.9 #18), and then removed.
+ * Offline only (`C-12`): the storage owner refuses while a resident Host or any other entry holds the Home. The whole snapshot is checked
+ * (its storage, then every byte as it is staged) before anything in the Home moves. Afterwards the Home is as it was at the snapshot:
+ * whatever was added, changed, deleted or revoked since is back as it was then. The Home's own contents are set aside in
+ * `restore-originals-<id>/` and kept until the person removes them (user decision 2026-12-01).
  */
 export async function restoreHomeSnapshot(options: HomeRestoreOptions): Promise<HomeRestoreResult> {
   const home = existingHome(options.homeDirectory), source = resolve(options.source), root = agentRuntimeDirectory(home);
@@ -537,6 +593,7 @@ export async function restoreHomeSnapshot(options: HomeRestoreOptions): Promise<
     assertHomeLibrarySnapshotReady(home, owner);
     if (homeUpgradeUnfinished(home)) throw homeSnapshotErrors.maintenance_pending("上一轮升级还没有做完，所以没有恢复。先启动一次 Molis Work 让它做完，再来恢复。");
     const real = realpathSync(source), manifest = readManifest(home, real);
+    assertSameStorage(home, real, manifest);
     const control = () => {
       options.signal?.throwIfAborted();
       assertStorageOwner(root, owner);
@@ -597,7 +654,32 @@ export function homeRestoreLeftovers(home: string): string[] {
   return names.filter(name => new RegExp(`^(?:${escape(STAGE)}|${escape(ORIGINALS)})[0-9a-f-]+$`, "u").test(name)).sort();
 }
 
-/** Once the deletion record is re-applied the replaced contents are no longer needed; removed without holding up the Host. */
-export async function removeRestoredOriginals(home: string): Promise<void> {
-  for (const name of readdirSync(home)) if (name.startsWith(ORIGINALS)) await rm(join(home, name), { recursive: true, force: true });
+/** The bytes of the files under a directory (a clone counts as its own size). */
+function bytesIn(path: string): number {
+  const info = lstatSync(path, { throwIfNoEntry: false });
+  if (!info) return 0;
+  if (!info.isDirectory() || info.isSymbolicLink()) return info.size;
+  return readdirSync(path).reduce((total, name) => total + bytesIn(join(path, name)), 0);
+}
+
+const ORIGINALS_NAME = new RegExp(`^${escape(ORIGINALS)}[0-9a-f-]{36}$`, "u");
+
+/** Every restore's set-aside contents, each kept apart, with where it is and how much it holds. */
+export function listRestoredOriginals(options: { readonly homeDirectory?: string } = {}): HomeRestoreOriginals[] {
+  const home = existingHome(options.homeDirectory);
+  return readdirSync(home).filter(name => ORIGINALS_NAME.test(name) && lstatSync(join(home, name)).isDirectory())
+    .sort().map(name => ({ name, path: join(home, name), bytes: bytesIn(join(home, name)) }));
+}
+
+/**
+ * Removes one restore's set-aside contents, named exactly, at the person's explicit command; nothing else. A restore still in progress
+ * (its journal names these originals) is finished first with `--recover`.
+ */
+export async function removeRestoredOriginals(options: { readonly homeDirectory?: string; readonly name: string }): Promise<HomeRestoreOriginals> {
+  const home = existingHome(options.homeDirectory);
+  const found = listRestoredOriginals({ homeDirectory: home }).find(item => item.name === options.name);
+  if (!found) throw homeRestoreErrors.invalid(`Home 里没有这份换下来的原内容：${options.name}`);
+  if (lstatSync(join(home, JOURNAL), { throwIfNoEntry: false })) throw homeRestoreErrors.invalid("还有一次恢复没做完，先运行 home restore --recover，再来清理。");
+  await rm(found.path, { recursive: true, force: true });
+  return found;
 }

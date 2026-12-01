@@ -66,7 +66,6 @@ Host 持同一 Home 租约，按实际 Catalog 成员和声明的 Home 库检查
 | --- | --- | --- | --- | --- |
 | `assistant/assistant.db` | 宿主的 `apps/local-host/src/assistant/assistant-store.ts#ASSISTANT_STORE_BASELINE` 含 11 张助理表与 `modules/context-ledger` 的 `context_edges`。轮次保存图片与文档引用，原件及提取文字归对话附件库。 | SQLite 带版本 · `user_version` = 1 | 必备份 | purge |
 | `memory/memory.db` | `packages/storage/src/adapters/memory-ledger.ts` 的 `openMemoryLedger`，基线 `MEMORY_LEDGER_BASELINE` | SQLite 带版本 · WAL · 1 | 必备份。记忆的正文在 Prologue 条目里（即 `agent-runtime/`），账本只存修订、候选、使用回执等（`packages/storage/src/adapters/memory-ledger.ts`），两者取同一时点；`memory-forgetting.json` 记录顶层遗忘决定 | purge（`memory` 已登记） |
-| `home-retention/deletions.jsonl`、`home-retention/reapply-memory-runtime.json`、`home-retention/reapply-memory-ledger.json` | `packages/storage/src/adapters/home-retention.ts`；由 `apps/local-host/src/home-retention-memory.ts` 在每次删除、停用、启用记忆与清除或拒绝候选之前追加（只有标识、状态与时间，不存正文），返回后追加结果行；恢复后写两个重做标记 | JSON Lines / JSON · 无版本 | 不复制、恢复时原地保留（第 7 节） | purge（`home-retention` 已登记） |
 | `restore-originals-<op>/`、`restore-stage-<op>/` | `apps/local-host/src/home-backup.ts`：恢复时被换下的 Home 内容与暂存的快照；首次启动重做删除记录后在后台删除原内容 | 目录 | 不复制 | purge（`homeStores(home)` 按名字列入） |
 | `knowledge/knowledge.db` | `packages/storage/src/adapters/knowledge-cards.ts` 的 `openKnowledgeCards`，基线 `KNOWLEDGE_CARDS_BASELINE`，由 `apps/local-host/src/knowledge-actions.ts` 打开 | SQLite 带版本 · WAL · 1 | 必备份。项目资料的卡片（含人改过的字段、「不给 Agent 用」）、每天的整理用量，与资料原文被谁在哪一轮读过的使用记录（保留 30 天、每个项目最多 5000 条）；不存资料正文 | purge（`knowledge` 已登记；删项目时在数据库提交后按 `project_id` 清） |
 | `placement/placement.db` | 宿主；`apps/local-host/src/placement-actions.ts:63-64` 打开，`:58` 基线 | SQLite 带版本 · 1 | 必备份 | purge |
@@ -244,7 +243,7 @@ server 库的表：`mw_server_identity`、`mw_members`、`mw_sessions`、`mw_pro
 | `artifacts/projects/<编码后的 project_id>/originals/<sha256>` | `modules/artifacts/src/artifact-original-store.ts`（`storeArtifactOriginal`、`openArtifactOriginal`）：成果库导入的超过 6 MB 的原文件，按内容摘要存一份；6 MB 以内的仍在版本记录里（`original_file.data_base64`），两种都是现行形状，按大小选 | 文件目录 · 无版本 | 必备份（人导入的原件，版本记录只存摘要） | purge（`artifacts` 已登记；删项目时整个项目目录删掉） |
 | `context-onboarding/journeys/<journey_id>/{files,texts,notes}/<sha256>` | 宿主；`apps/local-host/src/context-onboarding-staging.ts`：新建项目「来源」一轮的暂存（2026-10-22 起不限份数与大小）——人交来的文件、读出的全文、摘要分批的笔记，各按内容摘要存一份；整理记录只记摘要。项目采用完成后整轮目录删掉；超过 30 天没有继续的整理，宿主启动时与每 6 小时清一次暂存、保留记录（`removeIdleJourneyStaging`） | 文件目录 · 无版本 | 不必备份（采用前的暂存，采用后原件在成果库、全文在 Pages） | purge（随 `context-onboarding` 目录） |
 | `lingguang/imports/<sha256><ext>` | 旧版本留下的上传原始副本；现行 `apps/local-host/src/material-home.ts` 不再写，也没有代码读，上传的文件只在内存里提取文字（读取不保存灵光，副本没有读者也没有主人）。旧 Home 里已有的文件可以直接删除 | 文件目录 · 无版本 | 可重建（不会再被读取；删除不影响任何记录） | purge（`lingguang` 目录） |
-| `directory-access/bookmarks.json` | `apps/desktop/adapters/tauri/src/context_directories.rs:109-125`：桌面壳保存的目录授权书签。设了 `MOLIS_WORK_HOME` 时在 Home 里，否则在应用数据目录（第 8 节） | JSON · 无版本 | 含 OS 目录授权能力（C-02）：Home 快照不复制，恢复时原地保留；OS 拒绝后须重选；外部 AppData 不复制 | purge |
+| `directory-access/bookmarks.json` | `apps/desktop/adapters/tauri/src/context_directories.rs:109-125`：桌面壳保存的目录授权书签。设了 `MOLIS_WORK_HOME` 时在 Home 里，否则在应用数据目录（第 8 节） | JSON · 无版本 | 授权：随 Home 快照复制，恢复时换回快照时的书签；OS 拒绝后须重选；外部 AppData 不复制 | purge |
 
 ### 6.3 配置、日志与安装物
 
@@ -312,17 +311,27 @@ MCP 授权当前完整格式固定为 v1，保留 owner 代次、精确动作引
 
 `molis-work home snapshot --to <新目录> [--home <原Home>] [--json]` 复制整个 Home：Host 在运行时经 Host 在线完成（`createOnlineHomeSnapshot`，由 `home-maintenance-gateway.ts` 转发），Host 未运行时在 Home 写锁下离线完成（`createHomeSnapshot`）。SQLite 文件用 SQLite 在线备份复制（含已提交 WAL，不直接拷贝 `.db` 或侧车）；其余文件用 APFS 克隆（写时复制）并算 SHA-256；复制途中变化的文件先重试，仍变化则拒绝（`host.home_snapshot.changed`）。输出目录含 `manifest.json`（`home_directory`、`space_id`、`created_at`，每项 `{path, kind, mode, size, sha256, sqlite}`）和 `data/`；先在目标旁的 `.molis-home-snapshot-<uuid>` 暂存再改名，目标已存在则拒绝。没有备份的保留期与清理，也没有 `snapshots.json`。
 
-**不复制、恢复时留在原处（`PRESERVED_PATHS`）：** 密钥（`security/secrets.key`、`agent-runtime/storage.key`）、MCP 客户端凭据、目录授权书签 `directory-access/`、残留的 `config/casebook.json` 与受管工具的私有 `.home`（C-02）；拥有者/锁库（C-12）；这台机器与这个 Home 的身份和设备状态（`storage-space.json`、`sync/`、`outputs/`、原生会话令牌、`config/desktop.json` 等）；`home-retention/` 与恢复日志。**只带已知项（`CARRIED_ONLY`）：** `agent-runtime/`、`security/`、`config/` 下只复制登记过的条目，出现别的（改名的密钥、新版本写的凭据文件）就拒绝快照，清单里出现也拒绝恢复。**完全跳过：** 锁、SQLite 侧车、缓存、`node_modules`；恢复时 Home 当前的这些随被换下的内容一起移走。所有路径规则按 NFC 加小写比较（APFS 默认不分大小写）。
+**不复制、恢复时留在原处（`PRESERVED_PATHS`，每组的理由也写在代码里）：**
+- 不变量禁止进快照的凭据材料（C-02、S-07、S-12）：`security/secrets.key`、`agent-runtime/storage.key`、MCP 客户端凭据、`config/native-session-token`、`config/web-control-token`、残留的 `config/casebook.json`、浏览器登录态 `browser/profile`、受管 CLI 的私有 `.home`。恢复后这些就是现在这台机器上的样子；快照里的连接或授权若依赖现在已没有的凭据，表现为要重新登录或重新连接。
+- 可再生、可重装或临时的：`logs`、`agent-runtime/logs`、`run`、`bin`、`releases`、`upgrade`、`backups`、`runtime/connectors/runtimes` 与受管工具的 `node_modules`/`.venv`/`release`、`browser/downloads`、`browser/uploads`，以及与 `bin`/`releases` 配套的安装记录 `config/installation.json`、`config/web-service.json`、`config/uninstall.json`、`config/rollback-hold.json`。
+- 这台设备与服务端同步的队列与游标（`sync/`、`spaces/`），以及项目默认输出目录 `outputs/`（SSC-23）。
+- 恢复本身用到的：`storage-space.json`（恢复要求空间一致，C-11）、存储锁（C-12）、恢复日志与暂存区、原内容区。
+
+**随快照换回的授权类：** 插件授权与安装（`plugin-runtime/`、`plugin-packages/`）、目录授权 `directory-access/`、密文 `security/secrets.json`（由本 Home 的原 key 打开）、服务连接 `connectors/`、Runtime 接入与 MCP 登记（`runtime-integrations/`、`config/*mcp*`）、统一权限库 `permissions/`（#2429 合入后）。
+
+**只带已知项（`CARRIED_ONLY`）：** `agent-runtime/`、`security/`、`config/` 下只复制登记过的条目，出现别的（改名的密钥、新版本写的凭据文件）就拒绝快照，清单里出现也拒绝恢复。**完全跳过：** 锁、SQLite 侧车、缓存、`node_modules`；恢复时 Home 当前的这些随被换下的内容一起移走。所有路径规则按 NFC 加小写比较（APFS 默认不分大小写）。
+
+**运行记录在同一时刻：** 复制完 `agent-runtime/` 后，若复制前后有没写完的记录（记录旁的写入认领文件），或 SDK 的只读核对（`verifyPrologueNodeStorageContents`）不认这份副本，整份重拍，至多 `RUNTIME_SNAPSHOT_ATTEMPTS`（3）次，仍不一致就以 `host.home_snapshot.changed` 拒绝并说明。
 
 `molis-work home restore --from <备份目录> [--home <Home>] [--json]` 只离线运行：必须取得 Home 写锁（C-12），Host 在运行时拒绝。先核对备份清单的 `home_directory` 等于该 Home 的真实路径、`space_id` 一致（C-11；换机器或换路径是 113-6 的导入，不是恢复），每个路径都是严格相对且不含链接（C-03），哈希与大小都对得上。通过后把完整副本暂存在 Home 内，在 `agent-runtime/.molis-home-restore.json` 写持久日志（含备份目录与清单条目），再逐单元交换（含保留项的目录逐个子项交换），被换下的原内容放进 `<Home>/restore-originals-<op>`；目录权限一律收窄到 `0o700` 以内。中途中断时，所有入口都以 `recovery_required` 拒绝，直到运行 `molis-work home restore --recover` 向前完成（只向前，不回滚）。`--recover` 先核对日志：单元不能是保留项或含着现存保留项的目录，备份目录不在 Home 内，暂存目录在 Home 内；每个尚未换入的单元必须还在暂存区，丢了就从备份目录重新核对哈希后暂存，备份也不在时在动任何东西之前拒绝。
 
-**恢复后已删除的记忆保持删除（用户裁定 §5.9 #18）：** 记忆被删除、停用、暂停或重新启用的，恢复后保持最后的状态；被清除或拒绝的候选也不会回来。每次这样的改动在执行**之前**追加到 `home-retention/deletions.jsonl`（`packages/storage/src/adapters/home-retention.ts`；只记标识、状态与时间，不记正文），记不下就不执行改动；调用返回后再追加结果行（做成/失败；批量与清空范围逐项记，冲突或未执行的记失败；调用抛错时先核对条目实际状态再记）。读取时失败的改动不算，重新启用只有确认做成才算，删除或停用没有结果行（进程中途停了）仍算；同一条目取最后一条算数的状态。被中断的半行在下次追加前补上换行，读取时跳过。把记忆挪到另一个范围不算删除，不记。这份记录在被交换的内容之外，且不按时间筛选：恢复后重做整份记录的最后状态（重做是幂等的，所以 Host 在线快照拷到某个改动之后的库也不会漏）。
+**恢复就是换回快照：** 恢复就是换回快照（用户 2026-12-01 裁定）：快照之后新增、修改、删除、撤销的一切（记忆的删除与停用、候选的清除、授权的撤销与新给、归档）都回到快照时的样子，删掉的记忆会回来，撤销的授权会回来，之后新给的授权与新加的内容会消失；跨设备与合并两边变化归以后的服务端同步。命令在开始前用白话说这一点。没有删除记录、没有恢复后的重做。
 
-`memory-forgetting.json`（遗忘决定与学习器不可再学的来源事件）随快照复制；恢复完成前，把被换下的那份里其记忆都在删除记录里记为清除的决定并回来（学习器的来源屏蔽读的就是这些决定）（并集，重跑 `--recover` 结果不变），挪动产生的决定不并回，所以挪走的记忆在快照里的位置照常可见；删除记录读不出时全部并回（宁可挪走的暂时看不到，也不让删掉的回来）。
+**版本：** 清单的每个库记 `user_version`。恢复在暂存之前，把快照里每个库与 Home 现在同一路径的库比较：版本不同，或两边都有的表结构不同，就以 `host.home_restore.version_mismatch` 整次拒绝，Home 一个字节不动（开发前阶段零迁移，不升级旧快照）。
 
-恢复后写两个重做标记，各管一处：宿主的记忆账本在第一次被用到之前，忘掉记录里删除的记忆与候选的正文，并丢掉遗忘决定选中的候选记录（含只剩账本里还有的那种）（`retainedMemoryLedger`，标记 `memory-ledger`）；运行时在注册之前，由 `reapplyHomeRetention`（`apps/local-host/src/home-retention-memory.ts`，标记 `memory-runtime`）经正常的在线记忆接口重做每一条（含已逻辑删除的）。各自完成才清自己的标记，一处完成不代替另一处。两处都完成之前，任何读取记忆的入口（HTTP、MCP、助理每轮、变更记录）都拿不到记忆；记录读不出或重做失败时以平白语言报告 `host.home_restore.reapply_failed`，下次使用再试，本次启动的运行时立即关闭。两个标记都清除后在后台删除 `restore-originals-<op>`。重做标记还在时不能再做快照（否则新快照会带着还没重新删掉的内容）。会话方面，Work 没有会话清除，归档状态回到备份时的样子。
+**换下来的原内容：** 放在 `<Home>/restore-originals-<op>`，不自动删；恢复结束时报告位置与大小。`molis-work home originals` 列出每一份（多次恢复各自一份），`molis-work home originals --remove <名字>` 只清那一份，由人明确执行。
 
-测试：`tests/security-invariants-home-backup.test.ts` HB-01..HB-11（C-03 路径、链接、哈希不符、C-12 忙、C-11 他处 Home、C-02 密钥与凭据不复制且未知条目拒绝、中断交换的恢复、保留设备状态的往返、删除记录重放含失败改动与两个标记、目录权限收窄、暂存丢失时 `--recover` 重新暂存或拒绝、伪造日志拒绝）。用法见 [CLI 与开发](../cli-and-development.md#home-备份与恢复)。
+测试：`tests/security-invariants-home-backup.test.ts` HB-01..HB-13（C-03 路径、链接、哈希不符、C-12 忙、C-11 他处 Home、C-02 凭据不复制且未知条目拒绝、中断交换的恢复、记忆/候选/授权换回快照、保留设备状态的往返与原内容的列出和清理、目录权限收窄、暂存丢失时 `--recover` 重新暂存或拒绝、伪造日志拒绝、运行记录没写完时重拍或拒绝、存储版本不一致拒绝）。用法见 [CLI 与开发](../cli-and-development.md#home-备份与恢复)。
 
 下表按类别列出 Home 里有什么，仅供阅读，不是备份策略；逐项登记以 `homeStores()` 为准，不另列静态名单。
 
@@ -337,7 +346,7 @@ MCP 授权当前完整格式固定为 v1，保留 owner 代次、精确动作引
 
 `releases/`、`bin/`（可重装），`search/`、`cache/`（可重建）和所有锁与暂存不是需要保存的内容；缓存、锁与 SQLite 侧车在备份里直接跳过。
 
-浏览器 profile 里是登录态，恢复后若缺失就重新登录，`browser/sites.json` 的站点授权仍保留。`directory-access/bookmarks.json` 含目录授权能力，Home 快照不复制、恢复时原地保留，不能当普通配置导出、刷新或伪造授权；OS 不接受时由用户重选，Home 外 AppData 不复制。受管 CLI 的 `.home` 含独有配置和登录文件，同样不复制、原地保留。预留的 `backups/` 没有现行 owner；若非空，不能默认为派生缓存。
+浏览器 profile 里是登录态，恢复后若缺失就重新登录，`browser/sites.json` 的站点授权仍保留。`directory-access/bookmarks.json` 含目录授权能力，随 Home 快照复制、恢复时换回，不能当普通配置导出、刷新或伪造授权；OS 不接受时由用户重选，Home 外 AppData 不复制。受管 CLI 的 `.home` 含独有配置和登录文件，同样不复制、原地保留。预留的 `backups/` 没有现行 owner；若非空，不能默认为派生缓存。
 
 ## 8. Home 之外的状态
 

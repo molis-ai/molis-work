@@ -192,7 +192,7 @@ pnpm --filter @molis-ai/molis-work-service-memory build
 
 自动形成在原 snapshot 和 formationSources 得到完整 canonical 来源并集后，先调用可选 `bindFormationSources`，再开始原 operation / SDK form。它只把实际选源交给当前 Host 控制，不复制选择算法、不增加权限；SDK 候选回执含集合外来源时拒绝补账或晋升。当前 owner 的同步检查覆盖 SDK 实际写、模型派出与 ledger。
 
-整个 Home 恢复后，备份之后被删除或停用的记忆保持删除或停用：删除、停用、启用与候选清除的记录在 `home-retention/deletions.jsonl`，由 Host 首次启动时经正常的在线记忆接口重放（`reapplyHomeRetention`），本包不打开数据库、不改归档、不管理恢复日志，也没有可关闭这一重放的配置或插件。见 [HOME-DATA 第 7 节](../../docs/system/HOME-DATA.md#7-备份整个-home-的热备份与恢复)；回归：`tests/security-invariants-home-backup.test.ts`（HB-08）。
+整个 Home 恢复就是换回快照（用户 2026-12-01 裁定）：备份之后删除、停用的记忆与清除的候选都回到快照时的样子，遗忘决定（`memory-forgetting.json`）与来源屏蔽也一样；本包对恢复没有任何专门处理。见 [HOME-DATA 第 7 节](../../docs/system/HOME-DATA.md#7-备份整个-home-的热备份与恢复)；回归：`tests/security-invariants-home-backup.test.ts`（HB-08）。
 
 人的遗忘决定由 Storage 的独立文件拥有，ledger marker 是投影。`MemoryForgetting` 在原 beforeEffect 后核 SDK 的固定正式/候选版本，借原 AgentHost 实例的写入观察，在同步 accept 紧前拒绝读取间的并发 Memory 写；不添加锁或自动改选。首次决定必须先于来源抑制和物理 purge；未接受、持久结果未确认、已接受但清理未完成分开报告。已接受后的取消或失败仍封住读取和来源形成，原 operation 继续同一 SDK 条件与投影清理，不能改为后来版本。
 

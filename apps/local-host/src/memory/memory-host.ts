@@ -41,7 +41,6 @@ import { prologueMemoryBackend } from "./memory-backend.js";
 import { memorySceneChoices, pluginMemoryScene } from "./memory-plugin-scene.js";
 import type { MemoryRuntimePolicyOwner } from "./memory-runtime-policy.js";
 import { registerMemoryProjectDeletion } from "./memory-project-deletion.js";
-import { retainedMemoryLedger } from "../home-retention-memory.js";
 export { prologueMemoryBackend } from "./memory-backend.js";
 
 /**
@@ -244,8 +243,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
   let stopped = false, closed = false;
   const businessAlive = () => !stopped && !closed && ports.localHost.lifecycle() === "running";
   const assertBusiness = () => { if (!businessAlive()) throw memoryErrors.unavailable("原记忆服务已关闭"); };
-  // After a Home restore, the deletions recorded since the snapshot are forgotten here before the ledger's first use (§5.9 #18).
-  const ledger = retainedMemoryLedger(openMemoryLedger({ homeDirectory: ports.homeDirectory, storageOwner: ports.storageOwner }), ports.homeDirectory);
+  const ledger = openMemoryLedger({ homeDirectory: ports.homeDirectory, storageOwner: ports.storageOwner });
   const store = async (): Promise<AgentMemoryCapability> => {
     assertBusiness();
     await ports.ready();

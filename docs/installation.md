@@ -53,7 +53,7 @@ pnpm desktop:start:macos    # 启动已安装 App
 
 恢复前退出 App，并停止 Molis Work 服务及其他写入进程；仅退出窗口不保证后台停止。外部工作区文件需单独备份。Keychain 或环境变量提供的原 key 不随 Home 文件复制，不能用新 key 替换丢失的旧 key。
 
-恢复只适用于原 Home 绝对路径和同一空间（清单的 `home_directory` 与 `space_id` 必须一致；换机器或路径是导入，不是恢复）。[`tests/security-invariants-home-backup.test.ts`](../tests/security-invariants-home-backup.test.ts)（HB-01..HB-09）覆盖路径、链接、哈希、写锁、中断续接与往返。开发前阶段不保留旧开发 Home，不兼容时按[检查单第 4 节](releases/CHECKLIST.md#4-真实-home搬开后干净重建)直接清空并干净重建。
+恢复只适用于原 Home 绝对路径和同一空间（清单的 `home_directory` 与 `space_id` 必须一致；换机器或路径是导入，不是恢复）。[`tests/security-invariants-home-backup.test.ts`](../tests/security-invariants-home-backup.test.ts)（HB-01..HB-13）覆盖路径、链接、哈希、写锁、中断续接、换回快照的往返、运行记录没写完与别的版本的存储格式。开发前阶段不保留旧开发 Home，不兼容时按[检查单第 4 节](releases/CHECKLIST.md#4-真实-home搬开后干净重建)直接清空并干净重建。
 
 已经从仓库安装过时，先拉取新内容，再走同一个安装入口。即使版本号没有变化，安装器也会比较实际内容并刷新程序和 Skill；用户项目、Runtime 配置和 demo 都不会被自动改写：
 

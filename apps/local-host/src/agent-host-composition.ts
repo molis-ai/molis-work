@@ -1,5 +1,4 @@
 import { existsSync, readFileSync } from "node:fs";
-import { recordingMemory, reapplyHomeRetention } from "./home-retention-memory.js";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { realpathSync, statSync } from "node:fs";
@@ -148,21 +147,6 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
       });
       const adapter = await initialization;
       if (disposed) return;
-      // After a Home restore, later deletions are made again before anything can read memory (§5.9 #18); then every change is recorded.
-      const home = options.homeDirectory;
-      if (home) {
-        // A start that cannot re-apply closes its runtime at once: no queued task may run on a runtime that never registered.
-        try {
-          await reapplyHomeRetention(home, adapter.memory);
-        } catch (error) {
-          const failed = initialization;
-          initialization = undefined;
-          await failed?.close().catch(() => undefined);
-          throw error;
-        }
-      }
-      if (disposed) return;
-      if (home && adapter.memory) (adapter as { memory?: typeof adapter.memory }).memory = recordingMemory(adapter.memory, home);
       prologue = adapter; agentHost.register(adapter); agentContinuationStarts(agentHost); markStarted();
     })()
       .catch(error => { ready = undefined; throw error; });

@@ -15,8 +15,6 @@ export interface AddProjectGuidanceResult {
     replayed: boolean;
 }
 
-export declare const PROJECT_GUIDANCE_ENTRY_MAX_CHARS = 4000;
-
 export declare const PROJECT_GUIDANCE_ENTRY_SCHEMA: Readonly<Record<string, unknown>>;
 
 export declare const PROJECT_GUIDANCE_KINDS: readonly ["context", "requirement", "constraint", "convention", "workflow", "quality_bar"];
@@ -26,8 +24,6 @@ export declare const PROJECT_GUIDANCE_PROVIDER_ID = "system.project-guidance";
 export declare const PROJECT_GUIDANCE_READ_PERMISSION = "projects:guidance-read";
 
 export declare const PROJECT_GUIDANCE_REVISION_SCHEMA: Readonly<Record<string, unknown>>;
-
-export declare const PROJECT_GUIDANCE_TOTAL_MAX_CHARS = 32000;
 
 export declare const PROJECT_GUIDANCE_WRITE_PERMISSION = "projects:guidance";
 
@@ -104,13 +100,11 @@ export declare const projectGuidanceErrors: import("platform/action-errors").Err
     readonly already_active: "invalid";
     readonly already_inactive: "invalid";
     readonly duplicate: "invalid";
-    readonly entry_too_large: "invalid";
     readonly inactive: "invalid";
     readonly invalid: "invalid";
     readonly kind_invalid: "invalid";
     readonly no_changes: "invalid";
     readonly not_found: "invalid";
-    readonly total_too_large: "invalid";
     readonly user_confirmation_required: "invalid";
     readonly idempotency_key_reused: "invalid";
     readonly record_unreadable: "internal";
@@ -119,8 +113,8 @@ export declare const projectGuidanceErrors: import("platform/action-errors").Err
 // Declarations the exports above refer to, which no entry exports itself:
 
 interface ProjectGuidanceWrite {
-    reason: string;
-    confirmation_summary: string;
+    reason?: string;
+    confirmation_summary?: string;
     user_confirmed: boolean;
     idempotency_key: string;
 }

@@ -11,7 +11,7 @@ import type { ConnectorMcpDirectory } from "./connector-mcp-actions.js";
 import { describeConnectorStatus, type ConnectorActionInspector } from "./connector-status-view.js";
 import type { ConnectorConnectionView, ConnectorConnectionStatus } from "@molis-ai/molis-work-contracts/services/connector-host";
 
-export type ManagedConnectorView = (ConnectorConnectionView & { status: ConnectorConnectionStatus })
+export type ManagedConnectorView = (ConnectorConnectionView & { revision: string | undefined; status: ConnectorConnectionStatus })
   | Awaited<ReturnType<typeof listProjectMcpConnections>>[number];
 
 const managementErrors = defineErrorCodes("connector.management", { authorization_unknown: "not_found" });
@@ -82,9 +82,11 @@ export function connectorManagementHandlers(home: string, remember: ConnectorMcp
     }),
     binding(connectorManagementActions.list, async (caller, input) => {
       const service = (input as { service_id?: string }).service_id;
+      // `revision` only tells a page that a row changed since it drew it; no action compares it (SUP-02).
+      const revisions = withConnectorConnections(home, store => new Map(store.list(service).map(row => [row.connection_id, row.updated_at])), true) ?? new Map();
       const actions = await inspect?.(caller) ?? [];
       const projects = !service || service === "mcp-bearer" ? await listProjectMcpConnections(home, projectMcp, actions, caller) : [];
-      return { connections: [...listConnectorConnectionViews(home, service).map(row => ({ ...row,
+      return { connections: [...listConnectorConnectionViews(home, service).map(row => ({ ...row, revision: revisions.get(row.connection_id),
         status: describeConnectorStatus(home, row.connection_id, actions, caller) })), ...projects] };
     }),
     binding(connectorManagementActions.check, async (caller, input) => {

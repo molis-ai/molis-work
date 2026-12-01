@@ -19,7 +19,7 @@ export async function connectorSettingsView(host: MolisWorkLocalHost, home: stri
   const accounts = connections.map(row => row.source === "project_mcp" ? {
     connection_id: row.connection_id, service_id: row.service_id, display_name: row.display_name, account_label: null,
     auth_method: "mcp", source: "external", enabled: row.enabled, state: row.state === "connected" ? "connected" : "disconnected",
-    project_id: row.project_id, status: row.status,
+    project_id: row.project_id, revision: row.revision, status: row.status,
   } as const : row);
   const cards = home ? await listConnectorSettingsCards(home) : [];
   const documents = home ? Object.values(await documentImports(home)) : [];

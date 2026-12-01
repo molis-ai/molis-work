@@ -14,7 +14,7 @@ const errors = defineErrorCodes("connector.project_mcp", { unknown: "not_found",
 /** The Home's inventory contains provenance, never argv, environment, working-directory content or credentials. */
 const view = (owner: AgentSkillOwner, server: AgentMcpServerView) => ({
   connection_id: server.id, service_id: "mcp-bearer", display_name: server.label, source: "project_mcp" as const,
-  project_id: owner.project_id, source_plugin_id: owner.plugin_id, enabled: server.enabled,
+  project_id: owner.project_id, source_plugin_id: owner.plugin_id, revision: String(server.version), enabled: server.enabled,
   transport: server.transport, state: server.health, credential: server.credential, ...(server.endpoint ? { endpoint: server.endpoint } : {}),
   tools: server.tools.map(tool => ({ tool: tool.tool, version: tool.version })),
 });

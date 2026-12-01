@@ -1,0 +1,218 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import type { DatabaseSync } from "node:sqlite";
+import { createLibraryPool, ensureStorageSpace, openPartitionLibrary, partitionLibraryFile, readDatabaseSpace } from "@molis-ai/molis-work-storage";
+
+const UUID = "0b9d6c1e-5f1a-4c77-9a0e-3c1f2d4e5a60";
+
+function scratch(t: test.TestContext) {
+  const root = mkdtempSync(join(tmpdir(), "partition-library-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const home = join(root, "home");
+  const partitionRoot = join(root, "home", "partitions", "p1");
+  mkdirSync(partitionRoot, { recursive: true });
+  return { root, home, partitionRoot };
+}
+
+const notes = (db: DatabaseSync) => { db.exec("CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY, body TEXT)"); };
+
+function until(condition: () => boolean, limitMs = 400): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const started = Date.now();
+    const poll = () => {
+      if (condition()) return resolve();
+      if (Date.now() - started > limitMs) return reject(new Error("condition not reached"));
+      setTimeout(poll, 5);
+    };
+    poll();
+  });
+}
+
+test("SLIM-05 113-4① the library file lives at libraries/<name>.db and only single safe names are accepted", () => {
+  assert.equal(partitionLibraryFile("/p", UUID), join("/p", "libraries", `${UUID}.db`));
+  assert.equal(partitionLibraryFile("/p", "goals-notes"), join("/p", "libraries", "goals-notes.db"));
+  for (const bad of ["", "..", "../x", "a/b", "a\\b", "Upper", UUID.toUpperCase(), "-lead", "a.b", "a\0b", ".hidden"]) {
+    assert.throws(() => partitionLibraryFile("/p", bad), { code: "actions.input_invalid" }, JSON.stringify(bad));
+  }
+});
+
+test("SLIM-05 113-4① a refused library name creates neither the directory nor a file", t => {
+  const { home, partitionRoot } = scratch(t);
+  assert.throws(() => openPartitionLibrary({ homeDirectory: home, partitionRoot, libraryName: "../escape" }), { code: "actions.input_invalid" });
+  assert.equal(existsSync(join(partitionRoot, "libraries")), false);
+});
+
+test("SLIM-05 113-4① the writer is WAL with synchronous NORMAL and foreign keys on, and the reader cannot write", t => {
+  const { home, partitionRoot } = scratch(t);
+  const library = openPartitionLibrary({ homeDirectory: home, partitionRoot, libraryName: UUID, initialize: notes });
+  t.after(() => library.close());
+  assert.equal((library.writer.prepare("PRAGMA journal_mode").get() as { journal_mode: string }).journal_mode, "wal");
+  assert.equal((library.writer.prepare("PRAGMA synchronous").get() as { synchronous: number }).synchronous, 1);
+  assert.equal((library.writer.prepare("PRAGMA foreign_keys").get() as { foreign_keys: number }).foreign_keys, 1);
+  library.writer.prepare("INSERT INTO notes VALUES (?, ?)").run("a", "hello");
+  assert.deepEqual({ ...(library.reader.prepare("SELECT body FROM notes WHERE id = ?").get("a") as object) }, { body: "hello" });
+  assert.throws(() => library.reader.prepare("INSERT INTO notes VALUES ('b', 'no')").run(), /readonly/i);
+  assert.equal(statSync(partitionLibraryFile(partitionRoot, UUID)).mode & 0o077, 0);
+});
+
+test("SLIM-05 113-4① initialize runs on each open, is idempotent across reopen, and data survives", t => {
+  const { home, partitionRoot } = scratch(t);
+  let runs = 0;
+  const initialize = (db: DatabaseSync) => { runs += 1; notes(db); };
+  const first = openPartitionLibrary({ homeDirectory: home, partitionRoot, libraryName: "notes", initialize });
+  first.writer.prepare("INSERT INTO notes VALUES ('a', 'kept')").run();
+  first.close();
+  first.close();
+  const second = openPartitionLibrary({ homeDirectory: home, partitionRoot, libraryName: "notes", initialize });
+  t.after(() => second.close());
+  assert.equal(runs, 2);
+  assert.deepEqual({ ...(second.reader.prepare("SELECT body FROM notes").get() as object) }, { body: "kept" });
+});
+
+test("SLIM-05 113-4① the library is bound to the Home's storage space", t => {
+  const { home, partitionRoot } = scratch(t);
+  const library = openPartitionLibrary({ homeDirectory: home, partitionRoot, libraryName: UUID });
+  t.after(() => library.close());
+  const space = ensureStorageSpace(home);
+  assert.deepEqual(readDatabaseSpace(library.reader), space);
+});
+
+test("SLIM-05 113-4① a libraries directory that is a link out of the partition is refused before anything is made outside", t => {
+  const { root, home, partitionRoot } = scratch(t);
+  const outside = join(root, "outside");
+  mkdirSync(outside);
+  symlinkSync(outside, join(partitionRoot, "libraries"));
+  assert.throws(() => openPartitionLibrary({ homeDirectory: home, partitionRoot, libraryName: UUID }), { code: "actions.forbidden" });
+  assert.deepEqual(readdirSync(outside), []);
+});
+
+test("SLIM-05 113-4① a library file that is a link out of the partition is refused", t => {
+  const { root, home, partitionRoot } = scratch(t);
+  const outside = join(root, "outside");
+  mkdirSync(outside);
+  mkdirSync(join(partitionRoot, "libraries"));
+  symlinkSync(join(outside, "x.db"), partitionLibraryFile(partitionRoot, UUID));
+  assert.throws(() => openPartitionLibrary({ homeDirectory: home, partitionRoot, libraryName: UUID }), { code: "actions.forbidden" });
+  assert.deepEqual(readdirSync(outside), []);
+});
+
+test("SLIM-05 113-4① a failing initialize closes the writer and leaves the library openable later", t => {
+  const { home, partitionRoot } = scratch(t);
+  assert.throws(() => openPartitionLibrary({ homeDirectory: home, partitionRoot, libraryName: "notes", initialize: () => { throw new Error("boom"); } }), /boom/);
+  const again = openPartitionLibrary({ homeDirectory: home, partitionRoot, libraryName: "notes", initialize: notes });
+  again.close();
+});
+
+class Handle {
+  closed = false;
+  constructor(readonly key: string) {}
+  close() { this.closed = true; }
+}
+
+function trackedPool(idleMs = 20) {
+  const opened: Handle[] = [];
+  const pool = createLibraryPool<string, Handle>({ idleMs, open: key => { const handle = new Handle(key); opened.push(handle); return handle; } });
+  return { pool, opened };
+}
+
+test("SLIM-05 113-4① the pool opens lazily and leases share one connection per key", t => {
+  const { pool, opened } = trackedPool(1000);
+  t.after(() => pool.closeAll());
+  assert.equal(opened.length, 0);
+  assert.equal(pool.openCount(), 0);
+  const a = pool.acquire("one");
+  const b = pool.acquire("one");
+  const c = pool.acquire("two");
+  assert.equal(a.connection, b.connection);
+  assert.notEqual(a.connection, c.connection);
+  assert.equal(opened.length, 2);
+  assert.equal(pool.openCount(), 2);
+  a.release();
+  a.release();
+  assert.equal(b.connection.closed, false);
+  b.release();
+  c.release();
+});
+
+test("SLIM-05 113-4① the pool closes a connection once its last lease has been idle, and holds none afterwards", async t => {
+  const { pool, opened } = trackedPool(20);
+  t.after(() => pool.closeAll());
+  const a = pool.acquire("one");
+  const b = pool.acquire("one");
+  a.release();
+  await new Promise(resolve => setTimeout(resolve, 60));
+  assert.equal(opened[0]!.closed, false, "a lease is still held");
+  b.release();
+  await until(() => pool.openCount() === 0);
+  assert.equal(opened[0]!.closed, true);
+  const again = pool.acquire("one");
+  assert.equal(opened.length, 2);
+  again.release();
+});
+
+test("SLIM-05 113-4① acquiring again before the idle timer fires keeps the connection open", async t => {
+  const { pool, opened } = trackedPool(40);
+  t.after(() => pool.closeAll());
+  pool.acquire("one").release();
+  const second = pool.acquire("one");
+  await new Promise(resolve => setTimeout(resolve, 120));
+  assert.equal(opened.length, 1);
+  assert.equal(opened[0]!.closed, false);
+  assert.equal(pool.openCount(), 1);
+  second.release();
+  await until(() => pool.openCount() === 0);
+  assert.equal(opened[0]!.closed, true);
+});
+
+test("SLIM-05 113-4① closeAll and close(key) close now, and a later acquire reopens", t => {
+  const { pool, opened } = trackedPool(10_000);
+  const held = pool.acquire("one");
+  pool.acquire("two").release();
+  pool.close("two");
+  assert.equal(opened[1]!.closed, true);
+  pool.closeAll();
+  assert.equal(opened[0]!.closed, true);
+  assert.equal(pool.openCount(), 0);
+  held.release();
+  const again = pool.acquire("one");
+  assert.equal(opened.length, 3);
+  assert.equal(again.connection.closed, false);
+  again.release();
+  pool.closeAll();
+});
+
+test("SLIM-05 113-4① with() releases after sync results, thrown errors and settled promises", async t => {
+  const { pool } = trackedPool(10_000);
+  t.after(() => pool.closeAll());
+  assert.equal(pool.with("one", handle => handle.key), "one");
+  assert.throws(() => pool.with("one", () => { throw new Error("nope"); }), /nope/);
+  await assert.rejects(pool.with("one", async () => { throw new Error("late"); }), /late/);
+  assert.equal(await pool.with("one", async handle => handle.key), "one");
+  // All leases are back: closing by key then reopening shows no lease kept the old handle alive.
+  pool.close("one");
+  assert.equal(pool.openCount(), 0);
+});
+
+test("SLIM-05 113-4① a connection whose close throws is forgotten and reported, not rethrown from the timer", async t => {
+  const errors: unknown[] = [];
+  const pool = createLibraryPool<string, { close(): void }>({ idleMs: 10, open: () => ({ close() { throw new Error("close failed"); } }), onError: (_key, error) => errors.push(error) });
+  t.after(() => pool.closeAll());
+  pool.acquire("one").release();
+  await until(() => pool.openCount() === 0);
+  assert.equal(errors.length, 1);
+});
+
+test("SLIM-05 113-4① the pool drives real partition libraries and leaves no open handle after idle", async t => {
+  const { home, partitionRoot } = scratch(t);
+  const pool = createLibraryPool({ idleMs: 20, open: (name: string) => openPartitionLibrary({ homeDirectory: home, partitionRoot, libraryName: name, initialize: notes }) });
+  t.after(() => pool.closeAll());
+  assert.equal(existsSync(join(partitionRoot, "libraries")), false);
+  pool.with("notes", library => library.writer.prepare("INSERT INTO notes VALUES ('a', 'x')").run());
+  assert.equal(existsSync(partitionLibraryFile(partitionRoot, "notes")), true);
+  await until(() => pool.openCount() === 0);
+  const body = pool.with("notes", library => (library.reader.prepare("SELECT body FROM notes").get() as { body: string }).body);
+  assert.equal(body, "x");
+});

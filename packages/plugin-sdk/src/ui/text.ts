@@ -3,7 +3,8 @@ import { PLATFORM_TEXT_OWNER, SHARED_OWNER } from "./text-keys.js";
 import { escapeHtml } from "./html.js";
 import { formatDate, formatMessage, formatNumber } from "./message-format.js";
 import { uiTextErrors } from "./text-errors.js";
-import { findMessage, guarded, languageFor, localeChain, packsProvider, prefixIndex, report, sayText, UI_TEXT_UNAVAILABLE, wordText } from "./text-lookup.js";
+import { findMessage, guarded, languageFor, localeChain, packsProvider, report, sayText, UI_TEXT_UNAVAILABLE, wordText } from "./text-lookup.js";
+import { platformTextOwner, textOwnerIndex, type TextOwner } from "./text-owner.js";
 import { textArgs, textRefProblems } from "./text-ref.js";
 
 export { UI_TEXT_UNAVAILABLE };
@@ -157,9 +158,16 @@ export interface TextForTest {
   /** `null` is what code outside a page sees: `t`, `format` and `say` without a `locale` throw `ui.text_no_context`. */
   readonly locale: string | null;
   readonly problem?: UiTextProvider["problem"];
+  /**
+   * Whose keys `t` finds, with their prefixes: a plugin's `pluginTextOwner(manifest)`. A pack's owner left out here keys its words by its own
+   * name, as a platform owner and a plugin with no `text_prefix` do.
+   */
+  readonly owners?: readonly TextOwner[];
 }
 
 /** For an author's tests and the two-package sample: words and a language in hand. Returns how to take them back. */
 export function installTextForTest(input: TextForTest): () => void {
-  return installUiText(packsProvider({ ...input, noContext: "throw", prefixes: prefixIndex(input.packs) }));
+  const given = new Set((input.owners ?? []).map(({ owner }) => owner));
+  const named = [...new Set(input.packs.map(({ owner }) => owner))].filter((owner) => !given.has(owner)).map(platformTextOwner);
+  return installUiText(packsProvider({ ...input, noContext: "throw", prefixes: textOwnerIndex([...(input.owners ?? []), ...named]).prefixes }));
 }

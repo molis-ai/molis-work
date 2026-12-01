@@ -1,7 +1,6 @@
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { randomUUID } from "node:crypto";
 import { comparePluginVersions } from "@molis-ai/molis-work-plugin-sdk";
-import { declareTextPrefix } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 export { definitionOrigin, isFrozenRegisteredManifest, platformDefinition } from "./platform-definitions.js";
 import { lifecycleGuarded } from "./lifecycle-machine.js";
@@ -119,7 +118,6 @@ export class PluginRuntime implements PluginRuntimeApi {
     const current = this.definitions.get(key);
     if (current && definitionOrigin(current) !== definitionOrigin(definition)) throw pluginErrors.definition_conflict("同一 Plugin ID、Version 和签名不能注册两个实现");
     this.definitions.set(key, definition);
-    adoptTextPrefix(definition.manifest);
   }
 
   install(given: PluginInstallInput, stageDiscard?: (previous: PluginInstanceRecord) => void): PluginLifecycleReceipt {
@@ -127,7 +125,6 @@ export class PluginRuntime implements PluginRuntimeApi {
     assertRuleKeysUnreserved(input.definition.manifest, trust, this.options.reservedRuleKeys?.());
     const receipt = this.installRecord(input, trust, stageDiscard);
     recordInstallConsents(this.options.consents, receipt.install, trust, input.consents ?? [], this.now());
-    adoptTextPrefix(input.definition.manifest);
     return receipt;
   }
 
@@ -781,10 +778,3 @@ function grantCeiling(options: { permissionDeclarations?(definition: PluginDefin
   return projected?.length ? { ...definition.manifest, permissions: [...definition.manifest.permissions, ...projected] } : definition.manifest;
 }
 
-/**
- * A plugin taken in (registered, or installed after its identity checks) has its words keyed by its own prefix from here on. Reading a Manifest
- * records nothing (S-84), so a package refused at its identity checks never names another plugin's words.
- */
-function adoptTextPrefix(manifest: PluginManifest): void {
-  declareTextPrefix(manifest.plugin_uuid, manifest.ui?.locales?.text_prefix);
-}

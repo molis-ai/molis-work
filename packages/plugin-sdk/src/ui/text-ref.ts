@@ -1,27 +1,12 @@
 import { TEXT_DATE_STYLES, TEXT_NUMBER_STYLES, TEXT_REF_LIMITS, type OwnedTextRef, type TextArg, type TextArgs, type TextArgValue, type TextDateOptions, type TextDateStyle, type TextNumberStyle, type TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isRecord } from "../json-value.js";
-import { keyOwnerProblem, messageOwnerOf, PLATFORM_TEXT_OWNER, SHARED_OWNER, STABLE_KEY } from "./text-keys.js";
+import { keyOwnerProblem, PLATFORM_TEXT_OWNER, SHARED_OWNER, STABLE_KEY } from "./text-keys.js";
 import { uiTextErrors } from "./text-errors.js";
+import type { TextOwner } from "./text-owner.js";
 import { isTextTimeZone } from "./message-format.js";
 
 // A piece of text as data (specs/font-and-skin-system/a-section-contract.md §2). `TEXT_REF_SCHEMA` cannot say which fields go together, so
 // `textRefProblems` is what refuses a bad reference, and `ownedTextRef` is the one place an owner is written into one.
-
-/**
- * The first segment of every key an owner writes: the `text_prefix` a plugin declares (`notes`), else its `plugin_uuid`; or a platform owner's
- * own name (the last segment of `system.shelf`). One rule for the SDK, the Host's text context and the author's tools.
- */
-export const textKeyPrefix = (owner: string): string => messageOwnerOf(owner);
-
-/**
- * Where owners are found by the first segment of a key (`t`), two owners of one prefix would answer each other's keys: refuses `owner` when
- * `taken`, the owner that already holds its prefix, is another one.
- */
-export function refuseSharedTextPrefix(taken: string | null | undefined, owner: string): void {
-  if (taken !== null && taken !== undefined && taken !== owner) {
-    throw uiTextErrors.text_owner_conflict(`${taken} 和 ${owner} 的键都以 ${textKeyPrefix(owner)} 开头，t 分不出是谁的：改其中一个的 ui.locales.text_prefix`);
-  }
-}
 
 /** The shape of a placeholder, the same as the locale file parser holds messages to. */
 const ARG_NAME = /^[A-Za-z_]\w*$/u;
@@ -113,17 +98,16 @@ export function textRefProblems(value: unknown, check: TextRefCheck = {}): reado
   return [...problems, ...(hasKey ? keyRefProblems(value, owned) : literalRefProblems(value))];
 }
 
-function bindingProblems(ref: unknown, owner: unknown): readonly string[] {
-  if (!isText(owner, TEXT_REF_LIMITS.owner)) return [`主人必须是 1 到 ${TEXT_REF_LIMITS.owner} 个字符的字符串`];
+function bindingProblems(ref: unknown, owner: TextOwner): readonly string[] {
   const problems = textRefProblems(ref);
   if (problems.length > 0 || !isRecord(ref) || ref.literal !== undefined) return problems;
   const ownerProblem = keyOwnerProblem(owner);
   if (ownerProblem !== null) return [ownerProblem];
   const prefix = String(ref.key).split(".")[0];
-  return prefix === SHARED_OWNER || prefix === messageOwnerOf(owner) ? [] : [`键 ${String(ref.key)} 必须以主人的名字 ${messageOwnerOf(owner)} 开头，通用词以 ${SHARED_OWNER} 开头`];
+  return prefix === SHARED_OWNER || prefix === owner.prefix ? [] : [`键 ${String(ref.key)} 必须以主人的名字 ${owner.prefix} 开头，通用词以 ${SHARED_OWNER} 开头`];
 }
 
-function bound(ref: TextRef, owner: string): OwnedTextRef {
+function bound(ref: TextRef, { owner }: TextOwner): OwnedTextRef {
   if ("literal" in ref && ref.literal !== undefined) return { literal: ref.literal };
   // A `literal` written as undefined beside a key is not one, and is not carried along.
   const { key, args, fallback } = ref as Extract<TextRef, { key: string }>;
@@ -132,15 +116,15 @@ function bound(ref: TextRef, owner: string): OwnedTextRef {
 
 /**
  * Binds a declared reference to the owner from the trusted catalog: the only gate of a value an action returned. `common.*` goes to the platform's
- * owner; any other key has to start with the owner's own name, so a plugin cannot show its words as another's.
+ * owner; any other key has to start with the owner's own prefix (`TextOwner`), so a plugin cannot show its words as another's.
  */
-export function ownedTextRef(ref: TextRef, owner: string): OwnedTextRef {
+export function ownedTextRef(ref: TextRef, owner: TextOwner): OwnedTextRef {
   const problems = bindingProblems(ref, owner);
   if (problems.length > 0) throw uiTextErrors.text_ref_invalid(`文字引用不合规：${problems.join("；")}`);
   return bound(ref, owner);
 }
 
 /** The same check for a page reading a value: a bad reference gives `null`, and the page shows the unavailable text rather than failing. */
-export function tryOwnedTextRef(ref: unknown, owner: string): OwnedTextRef | null {
+export function tryOwnedTextRef(ref: unknown, owner: TextOwner): OwnedTextRef | null {
   return bindingProblems(ref, owner).length === 0 ? bound(ref as TextRef, owner) : null;
 }

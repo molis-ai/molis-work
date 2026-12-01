@@ -2,7 +2,7 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { isDeliveredIntake, type PersonIntake } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OwnedTextRef, TextRef, UiViewDeclaration, UiViewIntakeEntries } from "@molis-ai/molis-work-contracts/platform/ui";
-import { tryOwnedTextRef, withTextPrefix } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pluginTextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
  * What the shell reads of one plugin that runs in the project (W5-06 余项 2, BL-388, BL-542): the declarations of its Manifest
@@ -68,17 +68,14 @@ function personIntakes(manifest: DirectoryWordSource): { readonly intake: Person
 }
 
 /**
- * Project only plain, selected words; a directory never carries a reference or a second language. A plugin listed before it is taken in
- * (a bundled package, a preview) has no recorded prefix yet, so its own keys are read by the prefix its Manifest declares, for this call only;
- * the words still come only from `resolve`, built from that plugin's own language files (S-84).
+ * Project only plain, selected words; a directory never carries a reference or a second language. A plugin is read the same way whether it is
+ * running, stopped or only listed (a bundled package, a preview): its own keys by its Manifest's prefix (`pluginTextOwner`), its words only from
+ * `resolve`, built from that plugin's own language files (S-84).
  */
 export function projectDirectoryWords(manifest: DirectoryWordSource, resolve?: DirectoryWordResolver): Pick<PluginDirectoryEntry, "name" | "summary" | "offers" | "ui" | "dependency_reasons"> {
-  return withTextPrefix(manifest.plugin_uuid, manifest.ui.locales?.text_prefix, () => directoryWords(manifest, resolve));
-}
-
-function directoryWords(manifest: DirectoryWordSource, resolve?: DirectoryWordResolver): Pick<PluginDirectoryEntry, "name" | "summary" | "offers" | "ui" | "dependency_reasons"> {
+  const owner = pluginTextOwner(manifest);
   const copy = (original: string, ref?: TextRef): string => {
-    const word = tryOwnedTextRef(ref, manifest.plugin_uuid);
+    const word = tryOwnedTextRef(ref, owner);
     return word === null ? original : "literal" in word ? word.literal : resolve?.(word, original) ?? original;
   };
   // A plugin's intakes are placed on its first navigator or island view: where the home and 「从目标新建…」 open it.

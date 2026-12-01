@@ -4,7 +4,8 @@ import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { SURFACE_CONSEQUENCES, SURFACE_GENERIC_OPERATIONS } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { SurfaceDescription, SurfaceExclusion, SurfaceGroup, SurfaceInstallationRef, SurfaceItem, SurfaceItemAction, SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { canonicalJsonText, isRecord } from "./json-value.js";
-import { textRefProblems, tryOwnedTextRef } from "./ui/text-ref.js";
+import { textRefProblems } from "./ui/text-ref.js";
+import { PLATFORM_TEXT_OWNER, SHARED_OWNER } from "./ui/text-keys.js";
 
 // The check of a composed surface against its candidates (specs/shared-sources-and-surfaces §6, §7; SSC-10, IUI-05). The composition
 // service runs it on the assistant's choice before showing it, and a plugin runs it in its tests on what is put on its page. The candidates
@@ -173,9 +174,8 @@ function cardWord(value: unknown, owner: string, at: string, literal: boolean): 
     if (!literal) throw malformed(at);
     return;
   }
-  const { owner: named, ...word } = ref;
-  const bound = tryOwnedTextRef(word, owner);
-  if (!bound || !("owner" in bound) || bound.owner !== named) throw malformed(at);
+  // Bound by the service from the group's plugin (`ownedTextRef` with its `TextOwner`): a word of the card is that plugin's, or a shared one.
+  if (ref.owner !== (ref.key.startsWith(`${SHARED_OWNER}.`) ? PLATFORM_TEXT_OWNER : owner)) throw malformed(at);
 }
 
 function checkInstallation(value: unknown, at: string, expectedScope?: SurfaceInstallationRef["scope"]): void {

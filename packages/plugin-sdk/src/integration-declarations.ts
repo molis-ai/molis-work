@@ -3,6 +3,7 @@ import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loop
 import { INTEGRATION_KINDS } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { oauthMethodProblems } from "./oauth-declarations.js";
 import { tryOwnedTextRef } from "./ui/text-ref.js";
+import { draftTextOwner } from "./ui/text-owner.js";
 
 // The shape of a Manifest's `connection_services` and `integrations` (PG-046): the services a plugin works with, the cards shown for
 // them, and what it does with each. Only the shape and the references between the two lists are checked here; whether an id is taken
@@ -29,8 +30,9 @@ export function integrationDeclarationProblems(manifest: { kind?: unknown; plugi
   const problems: string[] = [];
   const word = (input: unknown, optionalEmpty = false) => {
     if (typeof input === "string") return optionalEmpty || text(input);
-    if (typeof manifest.plugin_uuid !== "string") return false;
-    const ref = tryOwnedTextRef(input, manifest.plugin_uuid);
+    const owner = draftTextOwner(manifest);
+    if (owner === null) return false;
+    const ref = tryOwnedTextRef(input, owner);
     return ref !== null && ("literal" in ref ? ref.literal.trim() !== ""
       : ref.args === undefined && ref.fallback === undefined && (ref.key.startsWith("common.") || manifest.ui?.locales !== undefined));
   };

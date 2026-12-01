@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 /// <reference lib="dom.iterable" />
-import { createTextReader, ownedTextRef, t, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { contractTextOwner, createTextReader, ownedTextRef, t, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginSurfaceWord } from './plugin-surface-text.js';
 import type { TextArgs, UiLocalePack, UiPageView } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { SandboxPluginContract, SandboxVisibleText } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
@@ -33,7 +33,7 @@ export function createPluginComponentClient(options: PluginComponentClientOption
   let authored: ReturnType<typeof createTextReader> | undefined;
   const word = (ref?: SandboxVisibleText, args?: TextArgs): string => {
     if (!ref) return '';
-    const owner = state.view!.contract.pluginId;
+    const owner = contractTextOwner(state.view!.contract);
     return authored && typeof ref !== 'string' ? authored.text(ownedTextRef(ref, owner), args ? { extra: textArgs(args) } : undefined) : pluginSurfaceWord(owner, ref, args);
   };
   const selectAuthoringWords = (view?: PluginComponentView) => {

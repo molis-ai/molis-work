@@ -493,7 +493,7 @@ test("UPP-34 parsePluginManifest validates databases.partition SQL safety, overv
   const parsed = parsePluginManifest(base({
     overview_projection: { kinds: ["task", "event"], rolling_window: true, title_text: { key: "sample-todo.overview.title" } },
     market: { category: "plan" },
-    dependencies: [{ plugin_id: "fd13733d-67b3-4d9b-a111-ebe0b8febb87", enable_with: true, reason: "提供日程同步" }],
+    dependencies: [{ plugin_uuid: "fd13733d-67b3-4d9b-a111-ebe0b8febb87", enable_with: true, reason: "提供日程同步" }],
   }));
   assert.equal(parsed.market?.category, "plan");
   assert.equal(parsed.overview_projection?.rolling_window, true);
@@ -533,8 +533,8 @@ test("UPP-34 parsePluginManifest validates databases.partition SQL safety, overv
 
   // market, dependencies, and push checks.
   assert.throws(() => parsePluginManifest(base({ market: { category: "unknown" } })), /market/u);
-  assert.throws(() => parsePluginManifest(base({ dependencies: [{ plugin_id: TODO_PLUGIN, reason: "self" }] })), /不能写插件自己/u);
-  assert.throws(() => parsePluginManifest(base({ dependencies: [{ plugin_id: "fd13733d-67b3-4d9b-a111-ebe0b8febb87", reason: "   " }] })), /reason/u);
+  assert.throws(() => parsePluginManifest(base({ dependencies: [{ plugin_uuid: TODO_PLUGIN, reason: "self" }] })), /不能写插件自己/u);
+  assert.throws(() => parsePluginManifest(base({ dependencies: [{ plugin_uuid: "fd13733d-67b3-4d9b-a111-ebe0b8febb87", reason: "   " }] })), /reason/u);
   const pushBase = { plugin_id: TODO_PLUGIN, actions: [{ capability_id: "todo.push.export" }, { capability_id: "todo.push.put" }] as never };
   assert.deepEqual(partitionDeclarationProblems({
     ...pushBase,

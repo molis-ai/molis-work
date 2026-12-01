@@ -265,7 +265,7 @@ test("PEQ-01 sibling built-in plugins do not require Goals and Inbox consumes no
   // Install means grant (batch 109): a declared goals:* permission is the plugin's own. What would make Goals required is a dependency
   // that is not optional; reading Goals when the project has it (Coding's goals.contract.read) is not one.
   for (const manifest of [pagesManifest, codingManifest, feedManifest, inboxManifest]) {
-    const onGoals = (manifest.dependencies ?? []).filter(entry => entry.plugin_id === "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" && !entry.optional);
+    const onGoals = (manifest.dependencies ?? []).filter(entry => entry.plugin_uuid === "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" && !entry.optional);
     assert.deepEqual(onGoals, [], `${manifest.plugin_uuid} must not require Goals`);
   }
   assert.equal(inboxManifest.capabilities.consumes.includes("goals.contract.read"), false, "Inbox consumes no hardcoded goals.contract.read");

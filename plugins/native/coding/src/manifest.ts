@@ -65,7 +65,7 @@ export const codingManifest: PluginManifest = {
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   // Parallel writers' worktrees and their integration are Git's (batch 109-2): enabling Coding enables Git with it, and without Git a
   // round writes in the main workspace one step after another.
-  dependencies: [{ plugin_id: GIT_PLUGIN_ID, enable_with: true, optional: true, reason: "子任务的独立工作树与成果整合由 Git 提供；没有 Git 时各轮在主工作区依次写入",
+  dependencies: [{ plugin_uuid: GIT_PLUGIN_ID, enable_with: true, optional: true, reason: "子任务的独立工作树与成果整合由 Git 提供；没有 Git 时各轮在主工作区依次写入",
     reason_text: { key: "coding.dependency.git.reason" } }],
   permissions: [
     { permission: SEARCH_READ_PERMISSION, reason: "在引用面板中查找你当前有权查看的引用对象", reason_text: { key: "coding.permission.search-read.reason" } },

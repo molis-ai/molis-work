@@ -218,7 +218,7 @@ test("W5-02-REG-02: loading the Host rejects an invalid catalog before the modul
       const source = typeof loaded.source === "string" ? loaded.source : new TextDecoder().decode(loaded.source);
       const mutation = process.argv[1] === "duplicate"
         ? "PLATFORM_PLUGIN_REGISTRATIONS.push({ ...PLATFORM_PLUGIN_REGISTRATIONS[0] });"
-        : 'PLATFORM_PLUGIN_REGISTRATIONS.splice(0, 1, { ...PLATFORM_PLUGIN_REGISTRATIONS[0], manifest: { ...PLATFORM_PLUGIN_REGISTRATIONS[0].manifest, dependencies: [{ plugin_id: "da96ce9f-a57e-4c3d-b1e1-bcc99a9d7181", enable_with: true, reason: "test" }] } });';
+        : 'PLATFORM_PLUGIN_REGISTRATIONS.splice(0, 1, { ...PLATFORM_PLUGIN_REGISTRATIONS[0], manifest: { ...PLATFORM_PLUGIN_REGISTRATIONS[0].manifest, dependencies: [{ plugin_uuid: "da96ce9f-a57e-4c3d-b1e1-bcc99a9d7181", enable_with: true, reason: "test" }] } });';
       return { ...loaded, source: source + "\\n" + mutation };
     } });
     await import("@molis-ai/molis-work-app-local-host");

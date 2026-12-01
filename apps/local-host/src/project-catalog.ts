@@ -184,10 +184,10 @@ function homeProjectPlugins(homeDirectory: string): ProjectPluginRegistry {
     }) ?? undefined;
   };
   const enabledWith = (pluginId: string, only: "all" | "required") => (installed(pluginId)?.dependencies ?? []).flatMap(dependency => {
-    if (!dependency.enable_with || dependency.plugin_id === pluginId || (only === "required" && dependency.optional)) return [];
-    const builtin = builtinPluginByManifestId(dependency.plugin_id);
+    if (!dependency.enable_with || dependency.plugin_uuid === pluginId || (only === "required" && dependency.optional)) return [];
+    const builtin = builtinPluginByManifestId(dependency.plugin_uuid);
     if (builtin) return [builtin.project_plugin_id];
-    return installed(dependency.plugin_id) ? [dependency.plugin_id] : [];
+    return installed(dependency.plugin_uuid) ? [dependency.plugin_uuid] : [];
   });
   return {
     has: pluginId => BUILTIN_PLUGIN_REGISTRY.has(pluginId) || installed(pluginId) !== undefined,

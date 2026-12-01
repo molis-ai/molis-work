@@ -86,7 +86,7 @@ export function projectDirectoryWords(manifest: DirectoryWordSource, resolve?: D
     return { ...view, title: copy(view.title, title_text), ...(create ? { creates: create } : {}), ...(opening ? { start: opening } : {}) };
   });
   // Only a reason the plugin worded for every language: its plain `reason` is one language and stays where it was written.
-  const reasons = (manifest.dependencies ?? []).filter(dependency => dependency.reason_text).map(dependency => [dependency.plugin_id, copy(dependency.reason, dependency.reason_text)] as const);
+  const reasons = (manifest.dependencies ?? []).filter(dependency => dependency.reason_text).map(dependency => [dependency.plugin_uuid, copy(dependency.reason, dependency.reason_text)] as const);
   return { name: copy(manifest.name, manifest.name_text), ...(manifest.summary === undefined ? {} : { summary: copy(manifest.summary, manifest.summary_text) }),
     ...(offers.length ? { offers } : {}), ...(reasons.length ? { dependency_reasons: Object.fromEntries(reasons) } : {}), ui: { views } };
 }

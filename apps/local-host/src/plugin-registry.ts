@@ -68,7 +68,7 @@ export function catalogProblems(catalog: readonly (PluginRegistration | HostSurf
     for (const id of entry.workbench.clientUses ?? []) if (!listed.has(id)) problems.push(`${entry.project_plugin_id} names ${id} in workbench.clientUses, which is not in the catalog`);
     // A built-in turns on only what this build ships with it: an `enable_with` dependency names a plugin of the catalog.
     for (const dependency of entry.manifest.dependencies ?? []) {
-      if (dependency.enable_with && !catalog.some(other => other.manifest.plugin_uuid === dependency.plugin_id)) problems.push(`${entry.project_plugin_id} enables ${dependency.plugin_id} with it, which is not in the catalog`);
+      if (dependency.enable_with && !catalog.some(other => other.manifest.plugin_uuid === dependency.plugin_uuid)) problems.push(`${entry.project_plugin_id} enables ${dependency.plugin_uuid} with it, which is not in the catalog`);
     }
   }
   // Extra class prefixes a plugin declares for its own rules (PG-070): they decide which rules leave the shared sheet, so one
@@ -209,7 +209,7 @@ export function enabledWith(projectPluginId: ProjectPluginId, catalog: readonly 
   const manifest = catalog.find(entry => entry.project_plugin_id === projectPluginId)?.manifest;
   return (manifest?.dependencies ?? []).flatMap(dependency => {
     if (!dependency.enable_with || (only === "required" && dependency.optional)) return [];
-    const other = catalog.find(entry => entry.manifest.plugin_uuid === dependency.plugin_id);
+    const other = catalog.find(entry => entry.manifest.plugin_uuid === dependency.plugin_uuid);
     return other && other.project_plugin_id !== projectPluginId ? [other.project_plugin_id] : [];
   });
 }

@@ -301,7 +301,7 @@ test("109-3 item 4: a signed package's enable_with dependencies are enabled in t
     partitionResources(files, manifest);
     Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_uuid, name: manifest.name, version: manifest.version, publisher: manifest.publisher, presentation: false,
       upgradesFrom: ["1.0.0"], effects: effectsFromContract(JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!)), partitionDatabase: { version: 1, schema: SCHEMA },
-      dependencies: [{ plugin_id: dependency, enable_with: true, reason: "keeps the notes it reads" }, { plugin_id: inbox, enable_with: true, reason: "puts notes in the inbox" },
+      dependencies: [{ plugin_uuid: dependency, enable_with: true, reason: "keeps the notes it reads" }, { plugin_uuid: inbox, enable_with: true, reason: "puts notes in the inbox" },
         { plugin_id: ID + ".optional", optional: true, reason: "not enabled with it" }] }));
   }, { pluginId: ID });
   await r.install(withDependencies);

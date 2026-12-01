@@ -516,8 +516,9 @@ test("FSS-53 ja parseLocalePack and inspectLocaleSet validate trilingual packs, 
 });
 
 test("FSS-53 translations.mjs enforces 0 missing keys and arg parity across all declared languages and nested workbench sub-packs", () => {
+  // A plugin's pack (a UUID owner) writes the prefix its keys start with; a platform owner's keys start with its own name.
   const pack = (owner: string, locale: string, messages: Record<string, string>) =>
-    JSON.stringify({ format_version: 1, owner, locale, messages });
+    JSON.stringify({ format_version: 1, owner, ...(owner.includes(".") || !owner.includes("-") ? {} : { text_prefix: Object.keys(messages)[0]!.split(".")[0] }), locale, messages });
   const registry = "packages/design-system/resources/registry.json";
   const baseFiles: Record<string, string> = {
     [registry]: JSON.stringify({ resources: [{ kind: "locale", owner: "workbench", package: "@molis/wb", path: "resources/locales" }] }),
@@ -540,11 +541,11 @@ test("FSS-53 translations.mjs enforces 0 missing keys and arg parity across all 
     "apps/workbench/resources/locales/catalog/zh.json": pack("workbench", "zh", { "workbench.catalog-board.title": "标题 {n}" }),
     "apps/workbench/resources/locales/catalog/en.json": pack("workbench", "en", { "workbench.catalog-board.title": "Title {n}" }),
     "apps/workbench/resources/locales/catalog/ja.json": pack("workbench", "ja", { "workbench.catalog-board.title": "タイトル {n}" }),
-    "plugins/native/tri/src/manifest.ts": 'export const manifest = { plugin_uuid: "97d453dc-ec76-4b37-b48b-16c638666355", ui: { contributions: [], locales: { default: "zh", available: ["zh", "en", "ja"] } } };',
+    "plugins/native/tri/src/manifest.ts": 'export const manifest = { plugin_uuid: "97d453dc-ec76-4b37-b48b-16c638666355", ui: { contributions: [], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "tri" } } };',
     "plugins/native/tri/locales/zh.json": pack("97d453dc-ec76-4b37-b48b-16c638666355", "zh", { "tri.main.hello": "你好 {name}", "tri.main.done": "完成" }),
     "plugins/native/tri/locales/en.json": pack("97d453dc-ec76-4b37-b48b-16c638666355", "en", { "tri.main.hello": "Hello {name}", "tri.main.done": "Done" }),
     "plugins/native/tri/locales/ja.json": pack("97d453dc-ec76-4b37-b48b-16c638666355", "ja", { "tri.main.hello": "こんにちは {name}", "tri.main.done": "完了" }),
-    "plugins/native/bi/src/manifest.ts": 'export const manifest = { plugin_uuid: "8fc3f349-9acb-4608-88b2-f4d152ba8cad", ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"] } } };',
+    "plugins/native/bi/src/manifest.ts": 'export const manifest = { plugin_uuid: "8fc3f349-9acb-4608-88b2-f4d152ba8cad", ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: "bi" } } };',
     "plugins/native/bi/locales/zh.json": pack("8fc3f349-9acb-4608-88b2-f4d152ba8cad", "zh", { "bi.main.ok": "好" }),
     "plugins/native/bi/locales/en.json": pack("8fc3f349-9acb-4608-88b2-f4d152ba8cad", "en", { "bi.main.ok": "OK" }),
   };

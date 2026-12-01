@@ -31,8 +31,8 @@ test("S-mainline-own-line another person's and another project's items are not f
     assert.deepEqual((await caller.invoke(mainlineItemActions.read, {})).mainline.items, [], `${why}: a mainline of its own, empty`);
     await assert.rejects(caller.invoke(mainlineItemActions.contents, { item_id: item.item_id }), code("mainline.item_missing"), why);
     await assert.rejects(caller.invoke(mainlineItemActions.subject, { subject_id: item.item_id }), code("mainline.item_missing"), why);
-    await assert.rejects(caller.invoke(mainlineItemActions.rename, { expected_revision: "0", item_id: item.item_id, name: "改掉" }), code("mainline.item_missing"), why);
-    await assert.rejects(caller.invoke(mainlineItemActions.remove, { expected_revision: "0", item_id: item.item_id }), code("mainline.item_missing"), why);
+    await assert.rejects(caller.invoke(mainlineItemActions.rename, { item_id: item.item_id, name: "改掉" }), code("mainline.item_missing"), why);
+    await assert.rejects(caller.invoke(mainlineItemActions.remove, { item_id: item.item_id }), code("mainline.item_missing"), why);
     await assert.rejects(caller.invoke(mainlineItemActions.switch, { item_id: item.item_id }), code("mainline.item_missing"), why);
     await assert.rejects(caller.invoke(mainlineItemActions.holdsBind, { subject: { kind: "note", id: "n1" }, target: at }), code("mainline.item_missing"), why);
     await assert.rejects(caller.invoke(mainlineActions.line, { ...WINDOW, item: item.item_id }), code("mainline.item_missing"), why);

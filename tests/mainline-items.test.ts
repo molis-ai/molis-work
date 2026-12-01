@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, bindActionClient, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MAINLINE_ARRANGE_PERMISSION, MAINLINE_LIMITS, MAINLINE_PLACE_PERMISSION, MAINLINE_READ_PERMISSION, WORK_ITEM_KIND, mainlineActions, mainlineItemActions, type Mainline,
+import { MAINLINE_ARRANGE_PERMISSION, MAINLINE_LIMITS, MAINLINE_PLACE_PERMISSION, MAINLINE_READ_PERMISSION, WORK_ITEM_KIND, mainlineActions, mainlineItemActions, type Mainline, type MainlineResult,
   type WorkLineEvent } from "@molis-ai/molis-work-contracts/services/mainline";
 import { MainlineStore, openMainlineDatabase } from "@molis-ai/molis-work-service-mainline";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
@@ -49,28 +49,28 @@ test("MLC-01 the first read gives the three default groups and no items; a named
 
 test("BL-b36-review-followups item revisions follow renames and conversion; empty names and repeated completion leave the line alone", { timeout: 60_000 }, async t => {
   const { me, notes } = await rigged(t);
-  const { item, mainline } = await me.invoke(mainlineItemActions.create, { name: "初稿" });
+  const { item } = await me.invoke(mainlineItemActions.create, { name: "初稿" });
   const item_id = item.item_id, read = () => me.invoke(mainlineItemActions.subject, { subject_id: item_id });
   const first = await read();
   for (const action of [
     () => me.invoke(mainlineItemActions.create, { name: "  " }),
     () => me.invoke(mainlineItemActions.create, { create_as: { kind: "note", name: "  " } }),
-    () => me.invoke(mainlineItemActions.rename, { item_id, expected_revision: mainline.revision, name: "  " }),
-    () => me.invoke(mainlineItemActions.groups, { op: "add", expected_revision: mainline.revision, name: "  " }),
+    () => me.invoke(mainlineItemActions.rename, { item_id, name: "  " }),
+    () => me.invoke(mainlineItemActions.groups, { op: "add", name: "  " }),
   ]) await assert.rejects(action(), code("actions.input_invalid"));
   assert.deepEqual(notes.state.creates, []);
   assert.deepEqual(await read(), first);
   const other = await me.invoke(mainlineItemActions.create, { name: "另一件事项" });
-  const moved = await me.invoke(mainlineItemActions.move, { item_id: other.item.item_id, expected_revision: other.mainline.revision, group_id: "next", index: 0 });
-  const unchanged = await me.invoke(mainlineItemActions.rename, { item_id, expected_revision: moved.mainline.revision, name: " 初稿 " });
+  const moved = await me.invoke(mainlineItemActions.move, { item_id: other.item.item_id, group_id: "next", index: 0 });
+  const unchanged = await me.invoke(mainlineItemActions.rename, { item_id, name: " 初稿 " });
   assert.equal(unchanged.mainline.revision, moved.mainline.revision, "AP-15: a trimmed, unchanged name does not bump the mainline arrangement revision");
   assert.deepEqual(await read(), first, "unrelated changes and a trimmed, unchanged name preserve this item's revision");
-  const renamed = await me.invoke(mainlineItemActions.rename, { item_id, expected_revision: unchanged.mainline.revision, name: "定稿" });
+  await me.invoke(mainlineItemActions.rename, { item_id, name: "定稿" });
   const second = await read();
   assert.equal(second.title, "定稿");
-  const restored = await me.invoke(mainlineItemActions.rename, { item_id, expected_revision: renamed.mainline.revision, name: first.title });
+  await me.invoke(mainlineItemActions.rename, { item_id, name: first.title });
   const third = await read();
-  const converted = await me.invoke(mainlineItemActions.convert, { item_id, expected_revision: restored.mainline.revision, kind: "note" });
+  const converted = await me.invoke(mainlineItemActions.convert, { item_id, kind: "note" });
   const fourth = await read();
   assert.equal(fourth.title, first.title);
   assert.equal(new Set([first, second, third, fourth].map(subject => subject.revision)).size, 4);
@@ -80,15 +80,14 @@ test("BL-b36-review-followups item revisions follow renames and conversion; empt
   const editedSource = await read();
   assert.equal(editedSource.title, "笔记里的新标题");
   assert.notEqual(editedSource.revision, fourth.revision);
-  const complete = (expected_revision: string, completed: boolean, id = item_id) =>
-    me.invoke(mainlineItemActions.complete, { item_id: id, expected_revision, completed });
-  const done = (await complete(converted.mainline.revision, true)).mainline;
+  const complete = (completed: boolean, id = item_id) => me.invoke(mainlineItemActions.complete, { item_id: id, completed });
+  const done = (await complete(true)).mainline;
   assert.deepEqual(done.completed, [item_id]);
-  assert.deepEqual((await complete(done.revision, true)).mainline, done);
-  const open = (await complete(done.revision, false)).mainline;
+  assert.deepEqual((await complete(true)).mainline, done);
+  const open = (await complete(false)).mainline;
   assert.deepEqual(open.completed, []);
-  assert.deepEqual((await complete(open.revision, false)).mainline, open);
-  assert.deepEqual((await complete(open.revision, true, "missing")).mainline, open);
+  assert.deepEqual((await complete(false)).mainline, open);
+  assert.deepEqual((await complete(true, "missing")).mainline, open);
   assert.deepEqual((await me.invoke(mainlineItemActions.read, {})).mainline, open);
 });
 
@@ -97,66 +96,59 @@ test("MLC-02 MLC-03 moving, pinning and regrouping take effect at once and are k
   const ids: string[] = [];
   for (const name of ["一", "二", "三"]) ids.push((await me.invoke(mainlineItemActions.create, { name })).item.item_id);
   let mainline = (await me.invoke(mainlineItemActions.read, {})).mainline;
-  mainline = (await me.invoke(mainlineItemActions.move, { expected_revision: mainline.revision, item_id: ids[2]!, group_id: "now", index: 0, pinned: true })).mainline;
+  mainline = (await me.invoke(mainlineItemActions.move, { item_id: ids[2]!, group_id: "now", index: 0, pinned: true })).mainline;
   assert.deepEqual(order(mainline, "now"), [[ids[2], true], [ids[0], false], [ids[1], false]], "pinned first");
-  mainline = (await me.invoke(mainlineItemActions.move, { expected_revision: mainline.revision, item_id: ids[1]!, group_id: "now", index: 0 })).mainline;
+  mainline = (await me.invoke(mainlineItemActions.move, { item_id: ids[1]!, group_id: "now", index: 0 })).mainline;
   assert.deepEqual(order(mainline, "now"), [[ids[2], true], [ids[1], false], [ids[0], false]], "an unpinned item moves only among the unpinned");
-  mainline = (await me.invoke(mainlineItemActions.move, { expected_revision: mainline.revision, item_id: ids[0]!, group_id: "next", index: 5 })).mainline;
+  mainline = (await me.invoke(mainlineItemActions.move, { item_id: ids[0]!, group_id: "next", index: 5 })).mainline;
   assert.equal(groupOf(mainline, ids[0]!), "next");
   // Read again from the store: the order holds.
   assert.deepEqual((await me.invoke(mainlineItemActions.read, {})).mainline.groups, mainline.groups);
 
   // A group of the person's own, renamed, moved and deleted: its items go to the group before it.
-  mainline = (await me.invoke(mainlineItemActions.groups, { expected_revision: mainline.revision, op: "add", name: "本周", index: 1 })).mainline;
+  mainline = (await me.invoke(mainlineItemActions.groups, { op: "add", name: "本周", index: 1 })).mainline;
   const mine = mainline.groups[1]!.group_id;
-  mainline = (await me.invoke(mainlineItemActions.groups, { expected_revision: mainline.revision, op: "rename", group_id: mine, name: "这周" })).mainline;
+  mainline = (await me.invoke(mainlineItemActions.groups, { op: "rename", group_id: mine, name: "这周" })).mainline;
   assert.deepEqual([mainline.groups[1]!.name, mainline.groups[1]!.default], ["这周", undefined]);
-  mainline = (await me.invoke(mainlineItemActions.move, { expected_revision: mainline.revision, item_id: ids[1]!, group_id: mine, index: 0 })).mainline;
-  mainline = (await me.invoke(mainlineItemActions.groups, { expected_revision: mainline.revision, op: "move", group_id: mine, index: 3 })).mainline;
+  mainline = (await me.invoke(mainlineItemActions.move, { item_id: ids[1]!, group_id: mine, index: 0 })).mainline;
+  mainline = (await me.invoke(mainlineItemActions.groups, { op: "move", group_id: mine, index: 3 })).mainline;
   assert.equal(mainline.groups.at(-1)!.group_id, mine);
-  mainline = (await me.invoke(mainlineItemActions.groups, { expected_revision: mainline.revision, op: "delete", group_id: mine })).mainline;
+  mainline = (await me.invoke(mainlineItemActions.groups, { op: "delete", group_id: mine })).mainline;
   assert.equal(groupOf(mainline, ids[1]!), "waiting", "to the group before it");
   assert.equal(mainline.groups.flatMap(group => group.items).length, 3, "none lost");
-  mainline = (await me.invoke(mainlineItemActions.groups, { expected_revision: mainline.revision, op: "delete", group_id: "now" })).mainline;
+  mainline = (await me.invoke(mainlineItemActions.groups, { op: "delete", group_id: "now" })).mainline;
   assert.equal(groupOf(mainline, ids[2]!), "next", "the first group's items go to the one after it");
   assert.deepEqual(order(mainline, "next")[0], [ids[2], true], "a pinned item stays ahead");
 });
 
-test("MLC-04 a stale revision is refused with the current mainline; adding an item or switching needs none", { timeout: 60_000 }, async t => {
+test("MLC-04 113 a write lands on the mainline as it stands: none asks for the revision read before, and an old one sent along refuses nothing", { timeout: 60_000 }, async t => {
   const { me } = await rigged(t);
-  const { item, mainline } = await me.invoke(mainlineItemActions.create, { name: "一" });
+  const { item, mainline: old } = await me.invoke(mainlineItemActions.create, { name: "一" });
   await me.invoke(mainlineItemActions.switch, { item_id: item.item_id });
-  const current = (await me.invoke(mainlineItemActions.read, {})).mainline;
-  for (const write of [
-    () => me.invoke(mainlineItemActions.move, { expected_revision: mainline.revision, item_id: item.item_id, group_id: "next", index: 0 }),
-    () => me.invoke(mainlineItemActions.rename, { expected_revision: mainline.revision, item_id: item.item_id, name: "二" }),
-    () => me.invoke(mainlineItemActions.complete, { expected_revision: mainline.revision, item_id: item.item_id, completed: true }),
-    () => me.invoke(mainlineItemActions.groups, { expected_revision: mainline.revision, op: "add", name: "x" }),
-  ]) {
-    await assert.rejects(write(), (error: unknown) => code("mainline.conflict")(error) && (error as ActionError).details?.current !== undefined
-      && ((error as ActionError).details!.current as Mainline).revision === current.revision);
-  }
-  assert.deepEqual((await me.invoke(mainlineItemActions.read, {})).mainline, current, "nothing changed");
+  assert.notEqual((await me.invoke(mainlineItemActions.read, {})).mainline.revision, old.revision, "the line changed after it was read");
+  // A caller still sending the revision it read earlier is not refused: the field is dropped before the handler (batch 113 W1-b).
+  const moved = await me.invoke(mainlineItemActions.move, { expected_revision: old.revision, item_id: item.item_id, group_id: "next", index: 0 } as never) as MainlineResult;
+  assert.equal(groupOf(moved.mainline, item.item_id), "next");
+  const renamed = await me.invoke(mainlineItemActions.rename, { item_id: item.item_id, name: "二" });
+  const added = await me.invoke(mainlineItemActions.groups, { op: "add", name: "x" });
+  assert.equal(added.mainline.groups.at(-1)!.name, "x");
+  const done = await me.invoke(mainlineItemActions.complete, { item_id: item.item_id, completed: true });
+  assert.deepEqual(done.mainline.completed, [item.item_id]);
+  assert.equal((await me.invoke(mainlineItemActions.subject, { subject_id: item.item_id })).title, "二");
+  assert.notEqual(renamed.mainline.revision, done.mainline.revision, "each write still moves the revision a reader can compare");
+  assert.deepEqual((await me.invoke(mainlineItemActions.read, {})).mainline, done.mainline);
 });
 
-test("QEA-149 a stale conversion creates no Goal, and retry with the current arrangement creates it once", { timeout: 60_000 }, async t => {
+test("QEA-149 113 a conversion takes the item as it stands: renamed in between, the Goal is made once under the current name and keeps what it held", { timeout: 60_000 }, async t => {
   const { me, notes } = await rigged(t);
   const original = await me.invoke(mainlineItemActions.create, { name: "旧名字" });
   notes.state.notes.set("held-note", { id: "held-note", title: "相关笔记", status: "open" });
   const held = { kind: "note", id: "held-note" };
   await me.invoke(mainlineItemActions.holdsBind, { subject: held, target: { kind: WORK_ITEM_KIND, id: original.item.item_id } });
-  const { mainline: current } = await me.invoke(mainlineItemActions.rename, {
-    expected_revision: original.mainline.revision, item_id: original.item.item_id, name: "当前事项的名字",
-  });
+  await me.invoke(mainlineItemActions.rename, { item_id: original.item.item_id, name: "当前事项的名字" });
   const request = { item_id: original.item.item_id, kind: "goal", request_id: "qea149-same-conversion" };
   const before = (await me.invoke(goalsActions.list, {})).goals;
-  await assert.rejects(me.invoke(mainlineItemActions.convert, { ...request, expected_revision: original.mainline.revision }),
-    (error: unknown) => error instanceof ActionError && error.code === "mainline.conflict"
-      && (error.details?.current as Mainline | undefined)?.revision === current.revision);
-  assert.deepEqual((await me.invoke(mainlineItemActions.read, {})).mainline, current);
-  assert.deepEqual((await me.invoke(goalsActions.list, {})).goals, before, "an already-stale request cannot write a Goal");
-
-  const converted = await me.invoke(mainlineItemActions.convert, { ...request, expected_revision: current.revision });
+  const converted = await me.invoke(mainlineItemActions.convert, request);
   assert.equal(converted.item.item_id, original.item.item_id);
   assert.equal(converted.item.source?.kind, "goal");
   const after = (await me.invoke(goalsActions.list, {})).goals;
@@ -190,7 +182,7 @@ test("MLC-05 an object becomes an item read as the caller, once; 「建成」 as
   // 「变成笔记」: a light item becomes a note under its name and keeps what it holds.
   const light = await me.invoke(mainlineItemActions.create, { name: "先记下" });
   await me.invoke(mainlineItemActions.holdsBind, { subject: { kind: "note", id: "n1" }, target: { kind: WORK_ITEM_KIND, id: light.item.item_id } });
-  const converted = await me.invoke(mainlineItemActions.convert, { expected_revision: light.mainline.revision, item_id: light.item.item_id, kind: "note" });
+  const converted = await me.invoke(mainlineItemActions.convert, { item_id: light.item.item_id, kind: "note" });
   assert.deepEqual([converted.item.name, converted.item.source, notes.state.notes.get(converted.item.source!.id)?.title], [undefined, { kind: "note", id: "note-2" }, "先记下"]);
   assert.deepEqual((await me.invoke(mainlineItemActions.contents, { item_id: light.item.item_id })).held, [{ kind: "note", id: "n1" }]);
 });
@@ -214,8 +206,8 @@ test("MLC-06 putting in and taking out change only the relation; removing an ite
   assert.deepEqual(await me.invoke(mainlineItemActions.holdsRelease, { subject: N1, target: at }), { targets: [] });
   assert.ok(notes.state.notes.has("n1"), "taken out, not deleted");
   await me.invoke(mainlineItemActions.holdsBind, { subject: N1, target: at });
-  const removed = await me.invoke(mainlineItemActions.remove, { expected_revision: before, item_id: light.item_id });
-  await me.invoke(mainlineItemActions.remove, { expected_revision: removed.mainline.revision, item_id: from.item_id });
+  await me.invoke(mainlineItemActions.remove, { item_id: light.item_id });
+  await me.invoke(mainlineItemActions.remove, { item_id: from.item_id });
   assert.deepEqual([notes.state.notes.has("n1"), notes.state.notes.has("n2")], [true, true], "neither what it held nor its source");
   assert.deepEqual(await me.invoke(mainlineItemActions.holdsList, { subject: N1 }), { targets: [] }, "the relation went with the item");
   await assert.rejects(me.invoke(mainlineItemActions.contents, { item_id: light.item_id }), code("mainline.item_missing"));
@@ -258,12 +250,12 @@ test("MLC-08 another person's item, another project's item and an object the cal
   await assert.rejects(someone.invoke(mainlineItemActions.subject, { subject_id: item.item_id }), code("mainline.item_missing"));
   const b = project("B"), there = bindActionClient(host.actionClient(b), () => person(b.project_id));
   await assert.rejects(there.invoke(mainlineItemActions.contents, { item_id: item.item_id }), code("mainline.item_missing"));
-  await assert.rejects(there.invoke(mainlineItemActions.rename, { expected_revision: "0", item_id: item.item_id, name: "改" }), code("mainline.item_missing"));
+  await assert.rejects(there.invoke(mainlineItemActions.rename, { item_id: item.item_id, name: "改" }), code("mainline.item_missing"));
   await assert.rejects(me.invoke(mainlineItemActions.holdsBind, { subject: { kind: "note", id: "nobody-reads-this" }, target: at }), code("mainline.subject_unreadable"));
   await assert.rejects(me.invoke(mainlineItemActions.holdsBind, { subject: at, target: at }), code("actions.input_invalid"), "an item does not hold an item");
   const unread = as(person(projectId, { permissions: [MAINLINE_READ_PERMISSION, MAINLINE_ARRANGE_PERMISSION] }));
   await assert.rejects(unread.invoke(mainlineItemActions.create, { from: N1 }), code("mainline.subject_unreadable"), "a caller without the owner's grant reads nothing");
-  await assert.rejects(as(person(projectId, { audience: "workflow" })).invoke(mainlineItemActions.move, { expected_revision: mainline.revision, item_id: item.item_id, group_id: "next", index: 0 }),
+  await assert.rejects(as(person(projectId, { audience: "workflow" })).invoke(mainlineItemActions.move, { item_id: item.item_id, group_id: "next", index: 0 }),
     code("actions.forbidden"), "a workflow does not arrange anyone's mainline");
   assert.deepEqual((await me.invoke(mainlineItemActions.read, {})).mainline, mainline, "nothing changed");
   const rows = host.callLog!.list(projectId).filter(row => row.capability_id.startsWith("mainline."));
@@ -377,11 +369,11 @@ test("B36F-06 S-mainline-own-line: failed or unauthorized task placement retains
 test("MLC-12 putting in, moving, switching and completing each leave one work record with the actor and the item, and no object's body; the contract has no status flow, assignee, due or comment", { timeout: 60_000 }, async t => {
   const { me, host, home, notes, projectId } = await rigged(t);
   notes.state.notes.set("n1", { id: "n1", title: "只在插件里的标题", status: "open" });
-  const { item, mainline } = await me.invoke(mainlineItemActions.create, { name: "一件" });
+  const { item } = await me.invoke(mainlineItemActions.create, { name: "一件" });
   await me.invoke(mainlineItemActions.holdsBind, { subject: N1, target: { kind: WORK_ITEM_KIND, id: item.item_id } });
-  const moved = await me.invoke(mainlineItemActions.move, { expected_revision: mainline.revision, item_id: item.item_id, group_id: "next", index: 0 });
+  const moved = await me.invoke(mainlineItemActions.move, { item_id: item.item_id, group_id: "next", index: 0 });
   await me.invoke(mainlineItemActions.switch, { item_id: item.item_id });
-  await me.invoke(mainlineItemActions.complete, { expected_revision: (await me.invoke(mainlineItemActions.read, {})).mainline.revision, item_id: item.item_id, completed: true });
+  await me.invoke(mainlineItemActions.complete, { item_id: item.item_id, completed: true });
   assert.ok(moved);
   const layer = host.observation!.layer; layer.flush();
   const keys = observationKeys(createLazyFileSecretStore(home), () => true), db = layer.writer.database()!.db;
@@ -428,20 +420,20 @@ test("MLC-13 a 「建成」 retried under the same request makes one object; two
   const beforeConversion = notes.state.made.size;
   const created = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
   notes.state.afterCreate = () => { created.resolve(); return finish.promise; };
-  const pending = me.invoke(mainlineItemActions.convert, { expected_revision: light.mainline.revision, item_id: light.item.item_id, kind: "note", request_id: "c-1" });
+  const pending = me.invoke(mainlineItemActions.convert, { item_id: light.item.item_id, kind: "note", request_id: "c-1" });
   try {
     await Promise.race([created.promise, pending.then(() => assert.fail("the source must be held before the arrangement changes"))]);
     assert.equal(notes.state.made.size, beforeConversion + 1);
-    await me.invoke(mainlineItemActions.move, { expected_revision: light.mainline.revision, item_id: light.item.item_id, group_id: "next", index: 0 });
+    await me.invoke(mainlineItemActions.move, { item_id: light.item.item_id, group_id: "next", index: 0 });
   } finally {
     notes.state.afterCreate = undefined;
     finish.resolve();
   }
-  await assert.rejects(pending, code("mainline.conflict"));
-  const current = (await me.invoke(mainlineItemActions.read, {})).mainline.revision, made = notes.state.made.size;
-  const converted = await me.invoke(mainlineItemActions.convert, { expected_revision: current, item_id: light.item.item_id, kind: "note", request_id: "c-1" });
-  assert.equal(notes.state.made.size, made, "the note the conflicted call made is the one the item became");
+  // Batch 113: the move made meanwhile no longer refuses the conversion; both land, and the source made the one note.
+  const converted = await pending;
+  assert.equal(notes.state.made.size, beforeConversion + 1, "the note made while the line moved is the one the item became");
   assert.equal(notes.state.notes.get(converted.item.source!.id)!.title, "先记下");
+  assert.equal(groupOf(converted.mainline, light.item.item_id), "next", "the move made meanwhile stands");
 
   // A next step whose `start` names another provider's action is not shown; the line says so.
   const n1 = (await me.invoke(mainlineItemActions.create, { from: N1 })).item;

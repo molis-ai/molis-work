@@ -150,13 +150,13 @@ test("AUT-02–07: only actual Skill matches, setting state stays with the Skill
   const bareReport = await scan(fixture, bare);
   await assert.rejects(fixture.web.post(pathFor(bare) + "/save", { save_token: bareReport.save_token }), { code: "actions.service_unavailable" },
     "with no plugin in the project that keeps a handed-over text, nothing names one to save to");
-  const set = (choice: "ignored" | "show", expected_revision: string) => fixture.web.post<AutomationPreferences>(pathFor(project) + "/preference",
-    { save_token: first.save_token, suggestion_id: suggestion.id, choice, expected_revision });
-  const hidden = await set("ignored", "absent");
-  await assert.rejects(set("show", "absent"), { status: 409, code: "actions.conflict" });
+  const set = (choice: "ignored" | "show") => fixture.web.post<AutomationPreferences>(pathFor(project) + "/preference",
+    { save_token: first.save_token, suggestion_id: suggestion.id, choice });
+  // Batch 113: a choice is saved over whatever stands, with no revision to send; the last one wins.
+  await set("ignored");
   assert.deepEqual((await scan(fixture, project)).groups.find(group => group.category === "skills")?.suggestions, []);
   assert.equal((await scan(fixture, other)).preferences?.choices.length, 0);
-  await set("show", hidden.revision);
+  await set("show");
   assert.equal((await scan(fixture, project)).groups.find(group => group.category === "skills")?.suggestions[0]?.id, suggestion.id);
   const raw = await readFile(preferencesPath(fixture.home), "utf8");
   assert.doesNotMatch(raw, /package.json|markdown|request_id/);
@@ -164,6 +164,6 @@ test("AUT-02–07: only actual Skill matches, setting state stays with the Skill
   const partial = await scan(fixture, project);
   assert.equal(partial.preferences, null);
   assert.ok(partial.gaps.some(gap => gap.code === "preferences-unavailable"));
-  await assert.rejects(set("ignored", "absent"), { code: "actions.service_unavailable" });
+  await assert.rejects(set("ignored"), { code: "actions.service_unavailable" });
   assert.equal(await readFile(preferencesPath(fixture.home), "utf8"), "{broken");
 });

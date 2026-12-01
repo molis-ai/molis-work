@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ComputerDesk } from "@molis-ai/molis-work-app-local-host";
+import { backgroundTaskRow } from "@molis-ai/molis-work-service-mainline";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MAINLINE_CONTROL_PERMISSION, MAINLINE_PROVIDER_ID, MAINLINE_READ_PERMISSION, mainlineActions, type BackgroundTaskDecideRequest, type BackgroundTaskRow, type BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
@@ -22,6 +23,13 @@ const task = (id: string, extra: Record<string, unknown> = {}, commands: unknown
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
 const person = (projectId: string, permissions: readonly string[] = [MAINLINE_READ_PERMISSION, MAINLINE_CONTROL_PERMISSION, "homebg:read"], change: Partial<ActionCallContext> = {}): ActionCallContext =>
   ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: projectId, permissions: [...permissions], ...change });
+
+test("SUP-09 a task waiting on more than ten held reviews keeps every one of them on its row", () => {
+  const ids = Array.from({ length: 12 }, (_, index) => `review-${index + 1}`);
+  const row = backgroundTaskRow(task("held", { waiting: true, state: "approval", held_reviews: { session_id: "s-1", ids } }),
+    { capability_id: "homebg.tasks", version: 1, provider_id: "plugin:homebg" }, SOURCE, ["homebg_task"]);
+  assert.deepEqual(row?.held_reviews, { session_id: "s-1", ids }, "none is dropped and the row is not hidden for having more than ten");
+});
 
 test("S-49 WLHR-01 WLHR-02: only the page gets the original proposal and only the current task can answer it outside the quiet period", { timeout: 90_000 }, async t => {
   const ids = ["owned", "other-project", "other-plugin", "other-install", "other-session", "cancelled"];

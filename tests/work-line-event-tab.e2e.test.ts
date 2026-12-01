@@ -135,7 +135,7 @@ async function toAssistant(evaluate: <T>(expression: string) => Promise<T>, wait
   await evaluate(`${TAG}.click()`);
   await waitFor(`${SEND_TO}?.matches(':popover-open')`, 15_000);
   await evaluate(`[...${SEND_TO}.querySelectorAll('[role=menuitemradio]')].find(item => item.querySelector('[data-slot=menu-item-label] > span').textContent === '助理').click()`);
-  await waitFor(`${ABOUT} === NEW_TITLE`, 10_000);
+  await waitFor(`${ABOUT} === ${NEW_TITLE}`, 10_000);
 }
 const NEW_TITLE = `'${NEW}'`;
 /** 在办, the one way in to the tasks (POLISH-69): its tab in the information column. */

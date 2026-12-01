@@ -42,6 +42,8 @@ export const ASSISTANT_SEND_CLIENT_SCRIPT = String.raw`
         if (nextChar === intent.character) nextChar = undefined;
         await reload();
       }
+      // A new conversation receipted after the person moved to another item is still that item's: it is what comes back there (MLN-16).
+      if (!visible && !intent.work && !intent.projectOnce && intent.current) store.set(intent.current, res.work.work_id);
       const carrier = res.work.executor?.kind === "plugin" ? executorOffer(res.work.executor.plugin_id) : null;
       if (carrier) window.dispatchEvent(new CustomEvent("molis:assistant-effect", { detail: { work_id: res.work.work_id, capability_id: carrier.capability_ids["run.start"], session_id: res.work.executor.session_id } }));
       // A supplement's fate is its receipt line in the thread, and words kept for the next turn the composer's status line.
@@ -109,7 +111,7 @@ export const ASSISTANT_SEND_CLIENT_SCRIPT = String.raw`
     if (!again && !extra.named) again = pending.find(one => one.target === target && one.route === route && contentOf(one.body) === contentOf(body));
     if (again) recovering = false;
     const intent = again?.body.text === text ? again
-      : { body, unsentKey, projectOnce: extra.projectOnce, work: curId, target, route, character, files: files.slice(), selection: sel, removed: [...removed], joined: [...joined] };
+      : { body, unsentKey, current: scoped("current"), projectOnce: extra.projectOnce, work: curId, target, route, character, files: files.slice(), selection: sel, removed: [...removed], joined: [...joined] };
     if (recovering) {
       if (await recoverSend(kept, unsentKey)) return { consumed: false };
       // The person may have changed receivers during the lookup; this click must not send to that new receiver.

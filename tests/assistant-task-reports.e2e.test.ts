@@ -17,9 +17,12 @@ import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 async function conversations(browser: SendBrowser, projectId: string, n: number): Promise<string[]> {
   const list = `fetch(${JSON.stringify(`/projects/${projectId}/api/assistant/works`)}, { headers: molisWorkControlHeaders() }).then(r => r.json())
     .then(body => body.works.filter(work => work.scope?.project_id === ${JSON.stringify(projectId)}))`;
-  await browser.waitFor(`${list}.then(works => works.length === ${n})`, 60_000);
-  const works = await browser.evaluate<Array<{ work_id: string; created_at: string }>>(list);
-  return works.sort((a, b) => a.created_at.localeCompare(b.created_at)).map(work => work.work_id);
+  for (let attempt = 0; attempt < 600; attempt++) {
+    const works = await browser.evaluate<Array<{ work_id: string; created_at: string }>>(list);
+    if (works.length === n) return works.sort((a, b) => a.created_at.localeCompare(b.created_at)).map(work => work.work_id);
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.fail(`expected ${n} conversations in ${projectId}`);
 }
 
 /** Images enabled in the project and started there, so its library in the partition exists (batch 108: each partition keeps its own). */

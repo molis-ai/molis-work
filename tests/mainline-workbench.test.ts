@@ -252,6 +252,16 @@ test("MLN-03 MLN-04 MLN-08 MLN-09 MLN-10 MLN-11 MLN-12 MLN-21 WLN-19 WLN-20 WLN-
   assert.equal(renamedGroup.status, 200);
   rev = renamedGroup.data.mainline.revision;
 
+  // A delete, rename or move that names no group (a misspelled group_id is dropped as undeclared, batch 113 W1-b) is refused: it never
+  // falls on the last group.
+  for (const edit of [{ op: "delete", groupid: newGroup.group_id }, { op: "rename", group: newGroup.group_id, name: "改错的名字" }, { op: "move", group_ID: newGroup.group_id, index: 0 }]) {
+    const misspelled = await post<MainlineResult>("/api/mainline/groups/edit", { expected_revision: rev, ...edit });
+    assert.notEqual(misspelled.status, 200, `a ${edit.op} with no group_id`);
+  }
+  const unchanged = await post<MainlineViewResponse>("/api/mainline/items/view", {});
+  assert.deepEqual(unchanged.data.mainline.groups.map((g) => [g.group_id, g.name]), renamedGroup.data.mainline.groups.map((g) => [g.group_id, g.name]), "no group was deleted, renamed or moved");
+  assert.equal(unchanged.data.mainline.revision, rev);
+
   const deletedGroup = await post<MainlineResult>("/api/mainline/groups/edit", {
     expected_revision: rev,
     op: "delete",

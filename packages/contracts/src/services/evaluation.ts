@@ -248,11 +248,14 @@ export const evaluationActions = {
       permissions: [],
       subject_kinds: [],
       scheduling: "concurrent",
-      input_schema: inputSchemaFor<EvaluationSampleRemoveInput>()(objectSchema({
+      // Closed on purpose (batch 113 W1-b keeps this one refusing): `version` narrows the removal to one version and a missing one
+      // means every version, and `release_holds` releases unless it is exactly false, so a misspelled field dropped as undeclared
+      // would delete every version and release the holds (C-08).
+      input_schema: inputSchemaFor<EvaluationSampleRemoveInput>()({ ...objectSchema({
         sample_id: token,
         version: { type: "integer", minimum: 1 },
         release_holds: { type: "boolean" },
-      }, ["sample_id"])),
+      }, ["sample_id"]), additionalProperties: false } as const),
       output_schema: objectSchema({
         removed_versions: { type: "array", items: { type: "integer" } },
         released_hold_ids: { type: "array", items: token },

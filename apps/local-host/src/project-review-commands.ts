@@ -239,8 +239,12 @@ async function loadOffer(host: MolisWorkLocalHost, project: LocalHostProjectRefe
     { request_id: lookup.request_id, ...(lookup.draft ? { draft: lookup.draft } : {}) });
   held.assertCurrent();
   if (rules.read(false).revision !== rulesRevision) throw stale();
-  const { request, target, commands, whole_choices, round_id } = reviewOffer(candidate, held.definition.action.subject_kinds, held.targetOwner, decisions.findCommitted, held.caller.actor_id);
-  for (const command of Object.values(commands)) assertActionInput(held.definition.action.input_schema, command);
+  const offer = reviewOffer(candidate, held.definition.action.subject_kinds, held.targetOwner, decisions.findCommitted, held.caller.actor_id);
+  const { request, target, whole_choices, round_id } = offer;
+  // Each command as the action will get it (batch 113 W1-b): undeclared fields are dropped here, so the version the person decides on,
+  // the frozen command and the call that runs are the same value, and the call is not refused after the decision for a dropped field.
+  const commands = Object.fromEntries(Object.entries(offer.commands)
+    .map(([id, command]) => [id, assertActionInput(held.definition.action.input_schema, command)])) as typeof offer.commands;
   const version = createHash("sha256").update(canonicalJsonText([held.owner, lookup.action, lookup.request_id, lookup.draft, rulesRevision, target, request.requirements,
     request.summary, request.approver, request.choices.map(({ id, label, accepts, returns }) => [id, label, accepts, returns]),
     commands, whole_choices, round_id, request.expires_at], "null")).digest("hex");

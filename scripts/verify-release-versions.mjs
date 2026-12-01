@@ -62,7 +62,7 @@ function checkProductVersion() {
 const CARRIERS = [
   { file: "apps/desktop/src-tauri/Cargo.toml", pattern: /\[package\]\nname = "molis-work-desktop"\nversion = "([^"]+)"/ },
   { file: "apps/desktop/src-tauri/Cargo.lock", pattern: /name = "molis-work-desktop"\nversion = "([^"]+)"/ },
-  { file: "apps/local-host/src/product-version.ts", pattern: /export const PRODUCT_VERSION = (?:\/\*[^*]*\*\/ )?"([^"]+)";/ },
+  { file: "apps/local-host/src/product-version.ts", pattern: /export const PRODUCT_VERSION = "([^"]+)";/ },
 ];
 function checkCarriers(version) {
   const tauri = readJson("apps/desktop/src-tauri/tauri.conf.json");

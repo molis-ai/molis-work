@@ -194,9 +194,16 @@ test("APR-17/18 S-17 the real Web and management MCP reach one original review i
   assert.deepEqual(await mcp<ReviewRequest>("molis_work_v1_review_request", { reference: webReview.reference }), applied);
   const replay = await mcp<{ record: ProjectTrustedDecision; replayed: boolean }>("molis_work_v1_review_decide", webCommand);
   assert.deepEqual(replay, { record: web.record, replayed: true });
-  const mcpReview = await mcp<ReviewRequest>("molis_work_v1_review_request", lookup("mcp"));
-  const mcpRecord = (await mcp<{ record: ProjectTrustedDecision }>("molis_work_v1_review_decide",
-    { reference: mcpReview.reference, choice_id: "accept", request_key: "management-choice" })).record;
+  // W1-b review 4: the offered command carries a field the action does not declare. The review holds the command as the action will
+  // get it, so the person's decision commits instead of being refused at the call, and the dropped value is kept nowhere.
+  fixture.present(offer => ({ ...offer, commands: { accept: { ...offer.commands.accept as object, smuggled: "smuggled-by-the-offer" } } }));
+  let mcpRecord: ProjectTrustedDecision;
+  try {
+    const mcpReview = await mcp<ReviewRequest>("molis_work_v1_review_request", lookup("mcp"));
+    mcpRecord = (await mcp<{ record: ProjectTrustedDecision }>("molis_work_v1_review_decide",
+      { reference: mcpReview.reference, choice_id: "accept", request_key: "management-choice" })).record;
+  } finally { fixture.present(); }
+  assertWrittenNowhere(env.home, "smuggled-by-the-offer", "a field the action does not declare");
   assert.equal(mcpRecord.source.entry.source, "management");
   assert.equal(mcpRecord.actor_id, LOCAL_PERSON_ACTOR_ID);
   const reviewHistory = await get("/api/settings/authorizations/reviews?project=" + encodeURIComponent(pid));

@@ -17,6 +17,7 @@ import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { gitHomeHost } from "./fixtures/git-home-host.js";
 import { declaredReviews, reviewPlugins, type ProvidedActions } from "./fixtures/review-plugins.js";
 import { callAs, callerPlugin, issuedCaller, registerProbe, startPlugin } from "./fixtures/plugin-callers.js";
+import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 
 // S-50 (PG-009, specs/coding-migration C5; batch 109-2, specs/unified-partition-plugins/git-plugin-contract-design.md §2(b)): a
 // person-reviewed operation is started only by the installation that declared its kind in its own Manifest (`reviews.kinds`) and holds
@@ -248,7 +249,7 @@ async function openGitHost(t: TestContext, clean = false) {
   const probe = registerProbe(host.actionRegistry(reference), "project");
   t.after(() => store.close());
   return {
-    host, reference, probe, git, projectId, workspaceId, reviews: f.agent.agentHost.reviews, worktrees: f.worktrees,
+    host, reference, probe, git, projectId, workspaceId, root: f.root, reviews: f.agent.agentHost.reviews, worktrees: f.worktrees,
     stage: (revision: string, operation_id: string) => ({ workspace_id: workspaceId, path: ["README.md"], action: "stage" as const, revision, operation_id }),
     branch: (revision: string, operation_id: string) => ({ workspace_id: workspaceId, operation_id, revision, operation: { action: "branch-create" as const, name: "fixture-branch", checkout: false } }),
     worktree: (operation_id: string) => ({ workspace_id: workspaceId, operation_id }),
@@ -337,6 +338,22 @@ test("PG035-GIT-03 the inputs are the actions' schemas: an extra field is droppe
   // A field the schema does not declare is dropped before the handler (batch 113 W1-b): a read naming a plugin reads what the plain read does.
   const plain = await holder.actions.invoke(gitActions.results, { workspace_id: h.workspaceId } as never);
   assert.deepEqual(await holder.actions.invoke(gitActions.results, { workspace_id: h.workspaceId, plugin_id: "io.molis.work.git" } as never), plain, "a read naming a plugin");
+  // The writes too: a staging input naming another plugin starts Git's own review, and the plugin it named is kept nowhere.
+  const forged = "com.example.named-by-the-input";
+  const staged = await holder.actions.invoke(gitActions.prepareIndex, { ...h.stage(revision.index, "index-extra"), plugin_id: forged } as never);
+  const stagedReview = h.reviews.get(staged.review_id)!;
+  assert.equal(stagedReview.plugin_id, GIT, "the review is Git's, not the plugin the input named");
+  assert.equal((await h.reviews.respond({ review_id: staged.review_id, version: stagedReview.reference.version, decision: "reject", actor_id: "web-user" })).status, "rejected");
+  assertWrittenNowhere(h.root, forged, "the plugin a staging input named");
+  // An operation with a field of its own is the declared operation: a pull asking to rebase answers as the plain pull does (Git's pull
+  // is always `--no-rebase`), and starts no review of its own.
+  const outcome = (call: Promise<unknown>) => call.then(value => ({ value }), (error: { code?: string }) => ({ code: error.code }));
+  const pull = (operation_id: string, operation: Record<string, unknown>) =>
+    outcome(holder.actions.invoke(gitActions.prepareOperation, { ...h.branch(revision.operation, operation_id), operation } as never));
+  const plainPull = await pull("operation-pull", { action: "pull" });
+  assert.ok("code" in plainPull, "the fixture repository has no upstream, so a pull stops before any review");
+  assert.deepEqual(await pull("operation-rebase", { action: "pull", rebase: true }), plainPull, "a pull asking to rebase");
+  assert.deepEqual(h.reviews.list(h.projectId).map(review => review.review_id), [staged.review_id], "only the staging review was started");
 });
 
 test("S-35 S-50 PG035-GIT-04 a staging review whose call is withdrawn, or whose caller stops, before it is created is never created", { timeout: 60_000 }, async t => {
@@ -440,11 +457,15 @@ test("PG035-WRITER-03 the writers' inputs are the actions' schemas: a named plug
   for (const [label, action, plain, named] of [
     ["a plugin id in a child's result", gitActions.integrationRead, childResult, { ...childResult, plugin_id: "io.molis.work.coding" }],
     ["a listing naming a plugin", gitActions.writersList, { workspace_id: h.workspaceId }, { workspace_id: h.workspaceId, plugin_id: "io.molis.work.coding" }],
+    // The writes too: an integration naming another installation, or a file choice with a target of its own, is the declared integration.
+    ["an installation id in an integration", gitActions.integrationPrepare, integrate("integration-plain"), { ...integrate("integration-install"), install_id: "another-installation" }],
+    ["a file choice with a field of its own", gitActions.integrationPrepare, integrate("integration-choice"), { ...integrate("integration-field"), files: [{ ...choice, target: "deleted" }] }],
   ] as const) {
     const invoke = (input: unknown) => holder.actions.invoke(action as never, input as never);
     assert.deepEqual(await outcome(invoke(named)), await outcome(invoke(plain)), label);
   }
-  assert.deepEqual(h.reviews.list(h.projectId), [], "a read reaches no review");
+  assert.deepEqual(h.reviews.list(h.projectId), [], "a read, or an integration of a run that does not exist, reaches no review");
+  assertWrittenNowhere(h.root, "another-installation", "the installation an integration named");
 });
 
 test("S-35 S-50 PG035-WRITER-04 a worktree review whose call is withdrawn, or whose caller stops, before it is created is never created", { timeout: 60_000 }, async t => {

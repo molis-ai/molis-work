@@ -652,6 +652,13 @@ test("W1-b: an undeclared field is dropped once, before the handler; the exits s
   assert.doesNotMatch(JSON.stringify([settled, observed]), /forged-/);
   await service.invoke(context, echo, { text: "plain" });
   assert.deepEqual(settled.at(-1), { ok: true }, "nothing dropped, nothing noted");
+  // Review 9: a name is the caller's key, maybe its own text, so the log notes at most twenty, each at most a hundred characters, and a count.
+  const many = Object.fromEntries(Array.from({ length: 25 }, (_, index) => [`${"名".repeat(150)}-${index}`, index]));
+  await service.invoke(context, echo, { text: "many", ...many });
+  const noted = (settled.at(-1) as { undeclared_fields: string[] }).undeclared_fields;
+  assert.equal(noted.length, 21);
+  assert.ok(noted.slice(0, 20).every(name => [...name].length === 100 && name === "名".repeat(100)), "each name cut to a hundred characters");
+  assert.equal(noted[20], "…+5");
   // A tuple input (the Agent service's `[runtime, options]`) is walked place by place, in both dialects' spellings, so an owner written
   // into its object never reaches the handler either.
   const tupled: unknown[] = [];

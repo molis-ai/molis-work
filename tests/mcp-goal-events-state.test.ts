@@ -97,6 +97,9 @@ test("Runtime state tools record progress and close without applying user identi
       based_on_cursor: reported.events[0].journal_seq, summary: "伪造用户",
     }));
     assert.doesNotMatch(JSON.stringify(faked), /"actor_kind":"user"/u);
+    assert.equal(faked.progress_summary.actor_id, reported.events[0].actor_id, "the progress is the Runtime session's own, on this Goal");
+    assert.equal(reported.events[0].actor_kind, "runtime");
+    assert.deepEqual([reported.events[0].project_id, reported.events[0].goal_id], [project_id, goal_id]);
 
     management = new MolisWorkServer("management", connection, null, host);
     const reviews = mcpGoalReviews(management, project_id, project.database_path);

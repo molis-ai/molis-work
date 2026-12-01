@@ -19,6 +19,7 @@ import { validateActionInput } from "./version-precondition.js";
 import { registerActionExecution, type ActionExecutionEffects } from "./action-registered-execution.js";
 import { subjectOfferCompatibilityReason } from "./subject-offer-choices.js";
 import { inspectActionCrossReferences, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk/execution";
+import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 type SceneReference = Pick<ActionSceneDefinition, "scene_id" | "version">;
 
@@ -55,8 +56,19 @@ function declaredOnly(definition: { readonly action?: { readonly input_schema?: 
   const kept = withoutUndeclared(definition.action?.input_schema, given.value);
   const dropped = undeclaredFields(given.value, kept);
   given.value = kept;
-  if (dropped.length) given.undeclared_fields = dropped;
+  if (dropped.length) given.undeclared_fields = notedFields(dropped);
   return kept;
+}
+
+/**
+ * The dropped names as the call log keeps them: a name is the caller's own key, maybe text it wrote, so the log notes the first
+ * `NOTED_FIELDS` of them, each cut to `NOTED_FIELD_CHARACTERS` characters, and how many more there were. A developer reads it to find a
+ * misspelled field; nothing more is needed for that.
+ */
+const NOTED_FIELDS = 20, NOTED_FIELD_CHARACTERS = 100;
+function notedFields(dropped: readonly string[]): string[] {
+  const names = dropped.slice(0, NOTED_FIELDS).map(name => cutCharacters(name, NOTED_FIELD_CHARACTERS));
+  return dropped.length > NOTED_FIELDS ? [...names, `…+${dropped.length - NOTED_FIELDS}`] : names;
 }
 
 export class ActionService implements ActionClient, ActionRegistryPort {

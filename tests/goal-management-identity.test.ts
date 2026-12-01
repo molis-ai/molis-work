@@ -19,6 +19,7 @@ import { callAs, callerPlugin, issuedCaller, registerProbe, startProjectPlugins 
 import { goalApplicationOf } from "./fixtures/goal-application.js";
 import { mcpGoalReviews, projectRulesPage, webGoalReviews } from "./fixtures/project-review-entry.js";
 import { serveTestHost } from "./fixtures/test-home.js";
+import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 
 /**
  * The ten writes that used to have a typed management door of their own. They are registered actions now, and a management caller
@@ -94,6 +95,23 @@ test("every management write records the person on this machine and never an ide
     const recorded = await management.invoke(goalPluginActions.progress, record);
     assert.equal(recorded.progress_summary.actor_id, LOCAL_PERSON_ACTOR_ID);
     assert.equal((await management.invoke(goalPluginActions.progress, record)).replayed, true);
+
+    // With an identity in the arguments the writer is still the person on this machine: the claimed one is dropped, never recorded.
+    for (const identity of [{ actor_id: "someone-else" }, { actor_kind: "runtime" }, { actor_id: "someone-else", actor_kind: "runtime" }]) {
+      const label = Object.keys(identity).join(" and ");
+      const forgedNote = await management.invoke(goalsActions.note, { goal_id, body: `带${label}的便笺`, idempotency_key: `forged-note-${label}`, ...identity } as typeof note);
+      const forgedWritten = await event(forgedNote.event_id);
+      assert.deepEqual([forgedWritten.actor_id, forgedWritten.actor_kind], [LOCAL_PERSON_ACTOR_ID, "user"], `a note claiming ${label}`);
+      const forgedProgress = { goal_id, based_on_cursor: await cursor(), summary: `带${label}的进展`, idempotency_key: `forged-progress-${label}`, ...identity };
+      assert.equal((await management.invoke(goalsActions.progress, forgedProgress as typeof progress)).progress_summary.actor_id, LOCAL_PERSON_ACTOR_ID, `progress claiming ${label}`);
+      const forgedRecord = { goal_id, based_on_cursor: await cursor(), summary: `带${label}的记录`, idempotency_key: `forged-record-${label}`, ...identity };
+      assert.equal((await management.invoke(goalPluginActions.progress, forgedRecord as typeof record)).progress_summary.actor_id, LOCAL_PERSON_ACTOR_ID, `a record claiming ${label}`);
+    }
+    const forgedGoal = "IDENTITY-FORGED";
+    await management.invoke(goalsActions.create, { goal_id: forgedGoal, title: "带身份新建", outcome: "记在本机这个人身上", idempotency_key: "forged-create", actor_id: "someone-else", actor_kind: "runtime" } as typeof intent);
+    const created = (await management.invoke(goalsActions.events, { goal_id: forgedGoal })).events;
+    assert.ok(created.length > 0 && created.every(row => row.actor_id === LOCAL_PERSON_ACTOR_ID), "a goal created claiming someone else is the person's");
+    assertWrittenNowhere(home, "someone-else", "an identity claimed in the arguments");
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 

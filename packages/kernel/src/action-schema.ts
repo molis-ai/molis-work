@@ -15,8 +15,8 @@ export interface ActionValidator {
  * refused; it also never reaches the handler, which keeps identity and owner fields out of a handler that copies its input on (C-05).
  * A field counts as declared when the object, one of its `allOf` branches, or an `anyOf`/`oneOf` branch the value satisfies names it:
  * a field only another branch declares is dropped too, so a handler that tells the branches apart by which fields are present still
- * sees the branch that was checked. A field more than one of them names is kept as it came; a map, an explicitly open object or a
- * `$ref` is left as it came.
+ * sees the branch that was checked. A field more than one of them names is kept as it came; a map, an explicitly open object, a
+ * `$ref`, or an object whose `anyOf`/`oneOf` no branch fits is left as it came (so the check refuses what it would have refused).
  */
 export function withoutUndeclared(schema: unknown, value: unknown, dialect?: unknown): unknown {
   if (!isRecord(schema)) return value;
@@ -61,12 +61,13 @@ function declaredShapes(schema: Record<string, unknown>, value: Record<string, u
   if (schema.additionalProperties !== undefined || Object.hasOwn(schema, "patternProperties") || Object.hasOwn(schema, "$ref")) return null;
   const shapes = new Map<string, unknown>();
   if (isRecord(schema.properties)) for (const [key, shape] of Object.entries(schema.properties)) shapes.set(key, shape);
-  const oneOf = Array.isArray(schema.oneOf) ? schema.oneOf as unknown[] : [], anyOf = Array.isArray(schema.anyOf) ? schema.anyOf as unknown[] : [];
-  const branches = [
-    ...(Array.isArray(schema.allOf) ? schema.allOf as unknown[] : []),
-    ...exclusiveBranches(anyOf, shapes.keys()).filter(branch => satisfies(branch, value, $schema)),
-    ...exclusiveBranches(oneOf, shapes.keys()).filter(branch => satisfies(branch, value, $schema)),
-  ];
+  const { anyOf, oneOf } = branchesOf(schema);
+  const anyMatched = anyOf.filter(branch => satisfies(branch, value, $schema));
+  const oneMatched = oneOf.filter(branch => satisfies(branch, value, $schema));
+  // No branch fits: dropping fields here could turn a value the schema refuses into one it accepts (a field only the right branch
+  // declares, dropped along with the wrong one's), so the value is kept as it came and the check refuses it.
+  if ((anyOf.length && !anyMatched.length) || (oneOf.length && !oneMatched.length)) return null;
+  const branches = [...(Array.isArray(schema.allOf) ? schema.allOf as unknown[] : []), ...anyMatched, ...oneMatched];
   for (const branch of branches) {
     if (!isRecord(branch)) return null;
     const inner = declaredShapes(branch, value, $schema);
@@ -108,11 +109,43 @@ function withExclusiveBranches(schema: unknown, key?: string): unknown {
   };
 }
 
+/**
+ * A registered contract's `anyOf`/`oneOf` as `declaredShapes` reads them, each made exclusive once: the kernel's clone of a contract never
+ * changes (`freezeActionDeclaration`), so neither do they, and their checks are kept with them (review 10: no per-call rebuild or
+ * re-serialising of a branch on the call path). A schema the kernel did not freeze is read afresh each time.
+ */
+const branchesMade = new WeakMap<object, { anyOf: unknown[]; oneOf: unknown[] }>();
+const madeBranches = new WeakSet<object>();
+function branchesOf(schema: Record<string, unknown>): { anyOf: unknown[]; oneOf: unknown[] } {
+  const made = branchesMade.get(schema);
+  if (made) return made;
+  const shared = isRecord(schema.properties) ? Object.keys(schema.properties) : [];
+  const branches = { anyOf: Array.isArray(schema.anyOf) ? exclusiveBranches(schema.anyOf, shared) : [], oneOf: Array.isArray(schema.oneOf) ? exclusiveBranches(schema.oneOf, shared) : [] };
+  if (immutableDeclarations.has(schema)) {
+    for (const branch of [...branches.anyOf, ...branches.oneOf]) if (isRecord(branch)) madeBranches.add(branch);
+    branchesMade.set(schema, branches);
+  }
+  return branches;
+}
+
+/** The check of each branch that never changes, by the dialect it was read in (`null`: it does not compile alone). */
+const branchChecks = new WeakMap<object, Map<unknown, ValidateFunction | null>>();
+
 /** A branch that cannot be checked on its own (it refers elsewhere) counts as satisfied, so its fields are kept rather than lost. */
 function satisfies(branch: unknown, value: unknown, $schema: unknown): boolean {
   if (!isRecord(branch)) return true;
-  try { return compileActionSchema(($schema === undefined ? branch : { ...branch, $schema }) as ActionSchema)(value) === true; }
-  catch { return true; }
+  const kept = immutableDeclarations.has(branch) || madeBranches.has(branch);
+  let checks = kept ? branchChecks.get(branch) : undefined;
+  let validate = checks?.get($schema);
+  if (validate === undefined) {
+    try { validate = compileActionSchema(($schema === undefined ? branch : { ...branch, $schema }) as ActionSchema); }
+    catch { validate = null; }
+    if (kept) {
+      if (!checks) branchChecks.set(branch, checks = new Map());
+      checks.set($schema, validate);
+    }
+  }
+  return validate === null || validate(value) === true;
 }
 
 /** No coercion/default injection: callers must send the data the handler receives. */
@@ -224,7 +257,6 @@ export function validateActionValue(validate: ActionValidator, value: unknown, s
   throw new ActionError(`actions.${side}_invalid`, `${side === "input" ? "输入" : "结果"}不符合能力合同：${detail}`);
 }
 
-/** Consumers preparing inputs use exactly the same validation as actual dispatch. */
 /** Check an input the way the action service does: undeclared fields dropped, then the schema. Answers what the handler would get. */
 export function assertActionInput(schema: ActionSchema, value: unknown): unknown {
   const kept = withoutUndeclared(schema, value);

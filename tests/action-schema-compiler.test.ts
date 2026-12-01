@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ActionCallContext, ActionDefinition, ActionExecutionContext, ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionSchemaAccepts, assertActionInput, compileActionSchema, createActionSchemaCompiler } from "../packages/kernel/dist/action-schema.js";
+import { actionSchemaAccepts, assertActionInput, compileActionSchema, createActionSchemaCompiler, freezeActionDeclaration } from "../packages/kernel/dist/action-schema.js";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 
 const dialects = ["http://json-schema.org/draft-07/schema#", "https://json-schema.org/draft/2020-12/schema"];
@@ -221,4 +221,39 @@ test("oneOf branches told apart by which fields are present stay apart, and only
   assert.equal(compileActionSchema(counts)({ memory_count: 2, candidate_count: 3 }), true);
   assert.equal(compileActionSchema(counts)({ memory_count: 0, candidate_count: 0 }), false, "none above zero still fails");
   assert.deepEqual(assertActionInput(counts, { memory_count: 0, candidate_count: 1, extra: true }), { memory_count: 0, candidate_count: 1 });
+});
+
+test("W1-b review 3: when no oneOf/anyOf branch fits, no declared field is dropped, so a value the schema refuses stays refused", () => {
+  // Outer `kind`; branch a narrows with `limit_to`, branch b takes `x`. Dropping the unmatched branches' fields would leave `{ kind: "a" }`,
+  // which branch a accepts: the input asked for a narrowed a and a b field together, and is refused as it was before W1-b.
+  for (const key of ["oneOf", "anyOf"] as const) {
+    const schema: ActionSchema = { type: "object", required: ["kind"], properties: { kind: { enum: ["a", "b"] } }, [key]: [
+      { type: "object", properties: { kind: { const: "a" }, limit_to: { type: "string" } } },
+      { type: "object", required: ["x"], properties: { kind: { const: "b" }, x: { type: "string" } } },
+    ] };
+    const forged = { kind: "a", limit_to: "proj-1", x: "oops" };
+    assert.equal(compileActionSchema(schema)(forged), false, key);
+    assert.throws(() => assertActionInput(schema, forged), { code: "actions.input_invalid" }, key);
+    // A field no branch declares is still dropped once a branch fits.
+    assert.deepEqual(assertActionInput(schema, { kind: "a", limit_to: "proj-1", note: "dropped" }), { kind: "a", limit_to: "proj-1" }, key);
+  }
+});
+
+test("W1-b review 6: tagged branches stay apart too: another kind's field is refused, a field no kind declares is dropped", () => {
+  // The Agent's subagent commands (`kind` with a value of its own in each branch) were open before W1-b. Every other built-in union was
+  // closed, so a field another branch declares was refused, and session attribution relies on that (SRB-14/15). One rule for all: another
+  // branch's field is refused, a field no branch declares is dropped. Real callers build each kind's input on its own.
+  const command: ActionSchema = { anyOf: [
+    { type: "object", required: ["kind", "text"], properties: { kind: { enum: ["send", "continue"] }, text: { type: "string" } } },
+    { type: "object", required: ["kind"], properties: { kind: { const: "stop" } } },
+    { type: "object", required: ["kind", "attempts"], properties: { kind: { const: "extend-budget" }, attempts: { type: "integer" } } },
+  ] };
+  for (const schema of [command, freezeActionDeclaration(structuredClone(command))]) {
+    assert.deepEqual(assertActionInput(schema, { kind: "stop", note: "n" }), { kind: "stop" }, "a field no kind declares is dropped");
+    assert.throws(() => assertActionInput(schema, { kind: "stop", attempts: 3 }), { code: "actions.input_invalid" }, "another kind's field is refused");
+    assert.deepEqual(assertActionInput(schema, { kind: "send", text: "hi" }), { kind: "send", text: "hi" });
+    // The same answer twice: a frozen contract keeps each branch's check with it (review 10), and gives what a fresh read gives.
+    assert.deepEqual(assertActionInput(schema, { kind: "extend-budget", attempts: 2, x: 1 }), { kind: "extend-budget", attempts: 2 });
+    assert.deepEqual(assertActionInput(schema, { kind: "extend-budget", attempts: 2, x: 1 }), { kind: "extend-budget", attempts: 2 });
+  }
 });

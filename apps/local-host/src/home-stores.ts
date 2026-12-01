@@ -1,6 +1,7 @@
 import { DUE_REGISTRY_HOME_STORE } from "@molis-ai/molis-work-service-scheduler";
 import { EVIDENCE_HOME_STORE } from "@molis-ai/molis-work-service-evidence";
 import { PERSON_SETTINGS_HOME_STORE } from "@molis-ai/molis-work-service-person-settings";
+import { PERMISSIONS_HOME_STORE } from "@molis-ai/molis-work-service-project-approvals";
 import { MCP_CLIENT_CREDENTIAL_DIRECTORY } from "./mcp-client-credentials.js";
 import { basename, dirname } from "node:path";
 import { HOME_SECURITY_DIRNAME, readStorageSpace } from "@molis-ai/molis-work-storage";
@@ -91,6 +92,7 @@ export function homeStores(homeDirectory?: string): HomeSnapshotStoreRegistry {
     ...owned("horizontal/scheduler", DUE_REGISTRY_HOME_STORE),
     ...owned("horizontal/evidence", EVIDENCE_HOME_STORE),
     ...owned("horizontal/person-settings", PERSON_SETTINGS_HOME_STORE),
+    ...owned("horizontal/project-approvals", PERMISSIONS_HOME_STORE),
     ...owned("modules/artifacts", ARTIFACTS_HOME_STORE),
     ...owned("modules/characters", CHARACTERS_HOME_STORE),
     ...owned("packages/storage", MEMORY_LEDGER_HOME_STORE,

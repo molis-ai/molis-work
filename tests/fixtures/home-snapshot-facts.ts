@@ -71,6 +71,9 @@ function libraryFacts(project: string): Record<string, Seed> {
     "due-registry": { table: "due_entries", values: { install_id: id, plugin_id: "io.snapshot.fixture", partition_id: project, entry_key: title, due_at: at, source: "plugin", registered_at: at }, field: "entry_key" },
     evidence: { table: "evidence_holds", values: { content_ref: "molis-work-evidence/sha256/" + "6".repeat(64), partition_id: project, owner_install: id, holder_key: title, held_at: at }, field: "holder_key" },
     "person-settings": { table: "person_settings", values: { install_id: id, plugin_id: "io.snapshot.fixture", key: "default_service", kind: "preference", portable: 1, value_json: body, revision: 2, updated_at: at }, field: "value_json" },
+    // A lasting grant of the unified permission service (batch 113-3): keyed by scope, subject and capability only.
+    permissions: { table: "permission_grants", values: { grant_id: id, scope_key: "partition:" + project, subject_key: "plugin:" + id, capability: "action:" + title,
+      effect: "allow", origin: "explicit_grant", source: "approval_card", subject_label_json: null, coverage_json: null, created_at: at }, field: "capability" },
     "external-sessions": { table: "external_sessions", values: { session_key: id, entry_id: "claude-code", location_key: "local", native_id: id, seen_via: "file", title, activity: "idle", last_activity_at: at }, field: "title" },
   };
 }

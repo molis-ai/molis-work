@@ -117,7 +117,7 @@ function alteredReadReceipt(): ActionSchema {
 test("SPC-C06/SPC-C07: real homepage declarations pass the common adoption validator without weakening protocol branches", () => {
   const { saveDraft, read } = homePageActions;
   const ref = ({ capability_id, version }: ActionDefinition) => ({ capability_id, version });
-  const owner = { plugin_id: "system.home", actions: [saveDraft, read], adopts: [
+  const owner = { plugin_uuid: "system.home", actions: [saveDraft, read], adopts: [
     { type: HOME_PAGE_CONTENT_TYPE, title: { key: "common.home" }, schema: HOME_PAGE_DRAFT_SCHEMA, adopt: ref(saveDraft), read: ref(read) },
   ] };
   assert.deepEqual(validateAdoptsDeclaration(owner), []);

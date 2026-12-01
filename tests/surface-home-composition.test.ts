@@ -7,6 +7,7 @@ import { definePresentationOverviewAction, definePresentationValuesAction, type 
 import { SURFACE_HOME_ORDER_LIMIT, type SurfaceDescription, type SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { readSurfaceValues, startSurfaceRead, SurfaceCompositionService, type SurfaceComposePorts, type SurfaceHomePlugin, type SurfaceHomePorts, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
+import { declareTextPrefix } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 const project = "project-a";
@@ -24,6 +25,8 @@ const card = (result: SurfaceDescription, owner: SurfacePlugin) => result.groups
 
 function installation(name: string, order: number, options: Partial<SurfacePlugin> = {}): SurfacePlugin & { home: SurfaceHomePlugin } {
   const scope = options.scope ?? "project";
+  // Each fixture plugin's Manifest keys its words by its name (`ui.locales.text_prefix`), recorded when it loads.
+  declareTextPrefix(ownerId(name), name);
   return { plugin_id: ownerId(name), install_id: name + "-" + scope, state: "running", slots: [], revision: "release-r1", ...options,
     scope, home: options.home ?? { order, installation_generation: "generation-1", version: "1.0.0", manifest_digest: "digest-" + name, stage_view_id: "stage" } };
 }

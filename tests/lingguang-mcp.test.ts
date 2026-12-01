@@ -40,12 +40,12 @@ test("official stdio MCP clients share Lingguang Runtime, scoped grants and pers
     const a = await connect(first.project_id), b = await connect(second.project_id, "other"), reader = await connect(first.project_id, "reader");
     const available = (await a.listTools()).tools.map(row => row.name);
     assert.ok(available.includes("lingguang.conversation.message__v1"));
-    const { spark } = await call(a, "lingguang.create", { title: "External", body: "Written through MCP" });
+    // A project named in the arguments is dropped before the handler (W1-b): the spark is made in the connection's own project, never in B.
+    const { spark } = await call(a, "lingguang.create", { title: "External", body: "Written through MCP", project_id: "b" });
     assert.equal((await call(reader, "lingguang.get", { id: spark.id })).spark.body, "Written through MCP");
     assert.deepEqual((await call(b, "lingguang.list", {})).sparks, []);
     assert.equal((await b.callTool({ name: "lingguang.get__v1", arguments: { id: spark.id } })).isError, true);
     assert.equal((await reader.callTool({ name: "lingguang.create__v1", arguments: { title: "Denied" } })).isError, true);
-    assert.equal((await a.callTool({ name: "lingguang.create__v1", arguments: { title: "Spoof", project_id: "b" } })).isError, true);
     await call(a, "lingguang.update", { id: spark.id, body: "Updated", expected_updated_at: spark.updated_at });
     const { conversation } = await call(a, "lingguang.conversation.open", { spark_ids: [spark.id] });
     const result = await call(a, "lingguang.conversation.message", { id: conversation.id, body: "Next step?" });

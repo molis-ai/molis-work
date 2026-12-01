@@ -32,6 +32,8 @@
 
 2026-11-30 按提示词与文案资产治理拍板（[决定 74](reference/decisions.md#decision-74)）：新增 [127](reference/batches/127.md)，`113` 全部合入后开工，与 `110`、`111` 并行；`104-1` 与 `123` 改等 `127-1`，`114` 改等 `127` 全部，`126-3` 改等 `127-4`。
 
+2026-12-01 按第 115～127 批逐批产品逻辑、生命周期与跨批架构终审拍板（[决定 76](reference/decisions.md#decision-76)）：上游 `molis-prologue` 窗口 B3（[`62-0`](reference/batches/62.md#batch-62-item-0)）顺车补通用 **Goal 长跑原语**（`SessionObjective` `verifier` 回调 + `Clean Handoff` 携带活跃目标）；从 `120` 批前置抽出 **Prologue Runtime TaskBoard 全平台技术接入 + 即时反馈 + 3+1 运行中插话 + Goal 底座消费** 落入底座批 [`62-4`](reference/batches/62.md#batch-62-item-4)（排在 `114`/`115`/`117` 及各产品专项之前）；同步校准 [115](reference/batches/115.md)～[127](reference/batches/127.md) 全部 13 个专项（Coding 重排 15 步／删 AI 低风险代批／公开基准评测、记忆方案 B 三层卡片与唯一真值多选范围、个人助理去观察试用加轻量 Goal、情境去材料篮旧称与触控板手势、120/121 交互控件划界、主线升级跨主线关联发现、Schedule 收纯定时触发器／人用日程归 Jelly／全平台通用 `notifications.channels` Manifest、126 精简掉本地字体导入、127 定名 `horizontal/prompts` 并升 `127-4` 死词条为 CI 报错）。
+
 | 批次 | 批次内内容 |
 | --- | --- |
 | [01](reference/batches/01.md) | [基线、旧成果与在途需求核对](reference/batches/01.md#batch-01-item-1) |
@@ -174,15 +176,16 @@
 | [57](reference/batches/57.md) | [个人工作完整路径：网页端 + macOS 桌面端双端实走个人空间／零 Goals 项目／三套场景包／v1 真实规模造数基准／三语四皮肤（缺陷拆独立小 PR，收口 PR 结项；M1 在 REL-5）](reference/batches/57.md#batch-57-item-1) |
 | [58](reference/batches/58.md) | [子代理公共交互组件](reference/batches/58.md#batch-58-item-1)：公共视图与交互端口已实现并合入 `6359987103`（[#2108](https://github.com/molis-ai/molis-work/pull/2108)；最终 CI/Full/队列通过）；本人验收保留 |
 | [59](reference/batches/59.md) | [子代理双入口接入](reference/batches/59.md#batch-59-item-1)：助理与 Coding 消费 58 的公共浮窗，真实历史、输入、问卷、审批、回报及重启接续；原目录接续采用 Prologue #134/#135，43-1 的最小业务 SDK 派发随本批交付，完整助理团归 43-1。工程和隔离实操见 [#2115](https://github.com/molis-ai/molis-work/pull/2115)，本人验收单列 |
-| [60](reference/batches/60.md) | [`60-1` · 外部会话直接控制与运行中跨工具／转助理交接（串行 2 PR，PR 1：只走公开接口真控，未开放工具给唤起＋转交 Molis 接着做）](reference/batches/60.md#batch-60-item-1) （**→ [`115-5`](reference/batches/115.md#batch-115-item-5)**，[决定 73](reference/decisions.md#decision-73)） |
+| [60](reference/batches/60.md) | [`60-1` · 外部会话直接控制与运行中跨工具／转助理交接（串行 2 PR，PR 1：只走公开接口真控，未开放工具给唤起＋转交 Molis 接着做）](reference/batches/60.md#batch-60-item-1) （**→ [`115-6`](reference/batches/115.md#batch-115-item-6)**，[决定 76](reference/decisions.md#decision-76)） |
 |  | [`60-2` · 持续跟进增量汇入观测／每日简报与国内外主流工具适配及全表诚实收口（PR 2，等 `60-1`／`52`）](reference/batches/60.md#batch-60-item-2) （**→ [`115-12`](reference/batches/115.md#batch-115-item-12)**，[决定 73](reference/decisions.md#decision-73)） |
 | [61](reference/batches/61.md) | [服务矩阵、现有连接与统一搜索](reference/batches/61.md#batch-61-item-1) |
 |  | [自动化推荐与采用](reference/batches/61.md#batch-61-item-2) |
 |  | [交给 SDK 窗口二的缺口清单](reference/batches/61.md#batch-61-item-3) |
-| [62](reference/batches/62.md) | [`62-0` · Prologue 窗口 B 剩余能力补齐与 SDK 增量换包（有序 4 PR，PR 1，等 `91-2` 并经用户确认提交）](reference/batches/62.md#batch-62-item-0) |
+| [62](reference/batches/62.md) | [`62-0` · Prologue 窗口 B 剩余能力补齐（含 Goal 原语）与 SDK 增量换包（PR 1，等 `91-2` 并经用户确认提交）](reference/batches/62.md#batch-62-item-0) |
 |  | [`62-1A` · 四策略与 Agent 底座核心接线（PR 2：静态工具面 `act__`、对接 `105-1` 并行波、持久压缩检查点／Clean Handoff、Clean v1 合并双 MCP 流水线）](reference/batches/62.md#batch-62-item-1) |
-|  | [`62-2/3` · 项目模型限制与出站外网边界 + 智能组合统一候选目录（PR 3，对齐决定 70：`BL-128` 仅留构建期警告）](reference/batches/62.md#batch-62-item-2) |
-|  | [`62-1B` · 服务矩阵缺口收口（Feed 默认搜索、操作卡三语字段等）与 48 项逐服务闭环验收（PR 4）](reference/batches/62.md#batch-62-item-3) （**→ [`124-2`](reference/batches/124.md#batch-124-item-2)**，[决定 73](reference/decisions.md#decision-73)） |
+|  | [`62-2/3` · 项目模型限制与出站外网边界 + 智能组合统一候选目录（PR 3，与 `62-4` 并行；对齐决定 70：`BL-128` 仅留构建期警告）](reference/batches/62.md#batch-62-item-2) |
+|  | [`62-4` · AI 运行时统一接入底座：Prologue Runtime TaskBoard 全平台技术接入、即时反馈、3+1 运行中插话与 Goal 底座消费（PR 4，与 `62-2/3` 并行；[决定 76](reference/decisions.md#decision-76)）](reference/batches/62.md#batch-62-item-4) |
+|  | [`62-1B` · 服务矩阵缺口收口（Feed 默认搜索、操作卡三语字段等）与核心服务真实闭环验收](reference/batches/62.md#batch-62-item-3) （**→ [`124-2`](reference/batches/124.md#batch-124-item-2)**，[决定 73](reference/decisions.md#decision-73)、[决定 76](reference/decisions.md#decision-76)） |
 | [63](reference/batches/63.md) | [`63-1` · Piece 0 观测埋点补齐与批量证据读取合同（串行 2 PR，PR 1：结清 `BL-evaluation-read-cost` 与 `BL-b42-followups ①`，等 `111`／`91-2`／`104-1`）](reference/batches/63.md#batch-63-item-1) |
 |  | [`63-2` · 全平台评测引擎、校准裁判、Clean v1 实验账本、「设置 › 评测」图形化后台与跨批样本库（PR 2，复用 Isolated Test Sandbox 冒烟评测，等 `63-1`／`62-1A`）](reference/batches/63.md#batch-63-item-2) |
 | [63A](reference/batches/63a.md) | [`63A-0` · 拆分 106KB `MemoryService` 巨类纯结构重构（有序 3 PR，PR 1：清 `BL-memory-p1-residuals`，等 `111`）](reference/batches/63a.md#batch-63a-item-0) （**→ [`116-2`](reference/batches/116.md#batch-116-item-2)**，[决定 73](reference/decisions.md#decision-73)） |
@@ -193,13 +196,13 @@
 |  | [`64-2` · 智能组合第三片：跨插件／MCP／Skill 动态拼操作面与纯文本形态（PR 3，等 `62-2/3`）](reference/batches/64.md#batch-64-item-2) （**→ [`121-3`](reference/batches/121.md#batch-121-item-3)**，[决定 73](reference/decisions.md#decision-73)） |
 |  | [`64-3` · 主线建议与消费 `108` `overview_projection` 的跨项目个人主线视图（PR 4，零休眠唤醒）](reference/batches/64.md#batch-64-item-3) （**→ [`122-3`](reference/batches/122.md#batch-122-item-3)**，[决定 73](reference/decisions.md#decision-73)） |
 | [65](reference/batches/65.md) | [`65-0` · Prologue 窗口 C 双平台 OS 真沙箱与兼容 fake-IP 本地出站域控代理换包（串行 3 PR，PR 1，经用户确认提交）](reference/batches/65.md#batch-65-item-0) |
-|  | [`65-1/2` · 公共搜索联网开关、真沙箱命令规则、隔离依赖下载与默认关闭的 AI 低风险代批（PR 2，复用共用原语零插件样式增长）](reference/batches/65.md#batch-65-item-1) （**→ [`115-2`](reference/batches/115.md#batch-115-item-2)**，[决定 73](reference/decisions.md#decision-73)） |
-|  | [`65-3` · 带脚本内容指纹锁的用户 Hooks 生命周期与第 `61` 批 `G-09` 自动化建议收口（PR 3）](reference/batches/65.md#batch-65-item-3) （**→ [`115-3`](reference/batches/115.md#batch-115-item-3)**，[决定 73](reference/decisions.md#decision-73)） |
-| [66](reference/batches/66.md) | [`66-1` · 写后报错当轮即时自修、有界迭代与简明检查命令／真实结果证据写回同一验收卡（串行 2 PR，PR 1，对齐决定 70 `D-35`）](reference/batches/66.md#batch-66-item-1) （**→ [`115-6`](reference/batches/115.md#batch-115-item-6)**，[决定 73](reference/decisions.md#decision-73)） |
+|  | [`65-1/2` · 公共搜索联网开关、真沙箱命令规则与隔离依赖下载（按决定 76 删除 AI 低风险代批）](reference/batches/65.md#batch-65-item-1) （**→ [`115-2`](reference/batches/115.md#batch-115-item-2)**，[决定 73](reference/decisions.md#decision-73)、[决定 76](reference/decisions.md#decision-76)） |
+|  | [`65-3` · 用户 Hooks 生命周期与 AI 禁改保护及第 `61` 批 `G-09` 自动化建议收口（按决定 76 去掉逐次脚本 SHA-256 哈希硬拦）](reference/batches/65.md#batch-65-item-3) （**→ [`115-3`](reference/batches/115.md#batch-115-item-3)**，[决定 73](reference/decisions.md#decision-73)、[决定 76](reference/decisions.md#decision-76)） |
+| [66](reference/batches/66.md) | [`66-1` · Goal 长跑模式、写后报错当轮即时自修与简明检查命令／真实结果证据写回同一验收卡](reference/batches/66.md#batch-66-item-1) （**→ [`115-7`](reference/batches/115.md#batch-115-item-7)**，[决定 76](reference/decisions.md#decision-76)） |
 |  | [`66-2` · 默认「本地检查＋1 路综合 AI 评审」（共享缓存前缀 5 路多代理评审／简化与安全专科／对抗验证按需手动开启，PR 2，对齐决定 70 `D-43`）](reference/batches/66.md#batch-66-item-2) （**→ [`115-8`](reference/batches/115.md#batch-115-item-8)**，[决定 73](reference/decisions.md#decision-73)） |
-| [67](reference/batches/67.md) | [`67-1A` · `git` 插件提交签名、PR Base 分支防提权清洗与紧凑 PR／CI／评论跟进（有序 3 PR，PR 1：默认只认本人触发执行，无 Git 优雅降级）](reference/batches/67.md#batch-67-item-1a) （**→ [`115-7`](reference/batches/115.md#batch-115-item-7)**，[决定 73](reference/decisions.md#decision-73)） |
+| [67](reference/batches/67.md) | [`67-1A` · `git` 插件提交签名、PR Base 分支防提权清洗与紧凑 PR／CI／评论跟进（支持手动点＋本人 GitHub 评论指令，无 Git 优雅降级）](reference/batches/67.md#batch-67-item-1a) （**→ [`115-9`](reference/batches/115.md#batch-115-item-9)**，[决定 76](reference/decisions.md#decision-76)） |
 |  | [`67-1B` · Coding 挂接 `system.computer` 桌面操控与共用右栏浏览器排队及三语 OCR 围栏（PR 2，守 Coding 样式零增长）](reference/batches/67.md#batch-67-item-1b) （**→ [`115-4`](reference/batches/115.md#batch-115-item-4)**，[决定 73](reference/decisions.md#decision-73)） |
-|  | [`67-2` · 评测集录入：`R12` 八大真实完整任务与全目录技能评测题，及实验账本基线（PR 3，等 `63-2`／`66`／`114-2`；决定 72 ⑤）](reference/batches/67.md#batch-67-item-2) （**→ [`115-13`](reference/batches/115.md#batch-115-item-13)**，[决定 73](reference/decisions.md#decision-73)） |
+|  | [`67-2` · 评测集录入：公开基准（Terminal-Bench／SWE-bench Verified 子集）+ Molis 黄金 E2E 基线（按决定 76 解耦他批技能题）](reference/batches/67.md#batch-67-item-2) （**→ [`115-13`](reference/batches/115.md#batch-115-item-13)**，[决定 76](reference/decisions.md#decision-76)） |
 | [68](reference/batches/68.md) | [新插件交付后半与 14 个样例 → 并入 114](reference/batches/68.md)（2026-11-29，[决定 71](reference/decisions.md#decision-71)） |
 | [69](reference/batches/69.md) | [`69-1` · 情境 W5 跨窗格／iframe 防卡死拖放底座与按落点轻重分级放入（串行 2 PR，PR 1：按需懒加载零首屏增长）](reference/batches/69.md#batch-69-item-1) （**→ [`119-4`](reference/batches/119.md#batch-119-item-4)**，[决定 73](reference/decisions.md#decision-73)） |
 |  | [`69-2` · 情境 W6 纯平台 `modules/shelf` 材料篮、讨论／Coding 输入框双落点、触控板手势与第 `61` 批 `G-03`（`BL-694`）沙箱导入收口（PR 2，衔接 `55-5`）](reference/batches/69.md#batch-69-item-2) （**→ [`119-5`](reference/batches/119.md#batch-119-item-5)**，[决定 73](reference/decisions.md#decision-73)） |
@@ -225,16 +228,16 @@
 | [82](reference/batches/82.md) | [Alchemist 与 CGS 场景 → 并入 114](reference/batches/82.md)（2026-11-29，[决定 71](reference/decisions.md#decision-71)） |
 | [83](reference/batches/83.md) | [`83-A` · 创作台通用性、14 个样例改造实测与评测基线 → 并入 `114-8`](reference/batches/83.md#batch-83-item-1)（2026-11-29，[决定 71](reference/decisions.md#decision-71)） |
 |  | [`83-B` · 全站 20 插件＋5 纯平台入口智能呈现声明、三语引导文案补缺与 Clean v1 去向清账（本批唯一 PR，等 `114`；两条创作路径的走通并入 `114-8`）](reference/batches/83.md#batch-83-item-3) （**→ [`121-4`](reference/batches/121.md#batch-121-item-4)**，[决定 73](reference/decisions.md#decision-73)） |
-| [84](reference/batches/84.md) | [`84-A` · 插件通用 CLI 子命令合同、自动识别终端／脚本的无感非交互 `D1/D7` 与极简一键分叉／只读旁问／脱敏导出／记忆 `C1～C4`（独立并行 2 PR，PR 1）](reference/batches/84.md#batch-84-item-1) （**→ [`115-11`](reference/batches/115.md#batch-115-item-11)**，[决定 73](reference/decisions.md#decision-73)） |
-|  | [`84-B` · `E7` Coding 可交互实施计划页（PR 2：复用 `37` 安全页面底座、零私有 CSS 增长、三语，提前解锁 `85`）](reference/batches/84.md#batch-84-item-2) （**→ [`115-9`](reference/batches/115.md#batch-115-item-9)**，[决定 73](reference/decisions.md#decision-73)） |
-| [85](reference/batches/85.md) | [`85-1` · 代码现代化完整流程（只读前四步一气呵成进 `84-B` 单页一次拍板、分片改造复用 `66` 独立等价／安全证明挂 `32-2`、零私有 CSS 增长，不等 `84-A`）](reference/batches/85.md#batch-85-item-1) （**→ [`115-10`](reference/batches/115.md#batch-115-item-10)**，[决定 73](reference/decisions.md#decision-73)） |
+| [84](reference/batches/84.md) | [`84-A` · 插件通用 CLI 子命令合同、自动识别终端／脚本的无感非交互 `D1/D7` 与极简一键分叉／只读旁问／脱敏导出／记忆 `C1～C4`（独立并行 2 PR，PR 1）](reference/batches/84.md#batch-84-item-1) （**→ [`115-5`](reference/batches/115.md#batch-115-item-5)**，[决定 76](reference/decisions.md#decision-76)） |
+|  | [`84-B` · `E7` Coding 可交互实施计划页（PR 2：复用 `37` 安全页面底座、零私有 CSS 增长、三语，提前解锁 `85`）](reference/batches/84.md#batch-84-item-2) （**→ [`115-10`](reference/batches/115.md#batch-115-item-10)**，[决定 76](reference/decisions.md#decision-76)） |
+| [85](reference/batches/85.md) | [`85-1` · 代码现代化完整流程（只读前四步一气呵成进 `84-B` 单页一次拍板、分片改造复用 `66` 独立等价／安全证明挂 `32-2`、零私有 CSS 增长，不等 `84-A`）](reference/batches/85.md#batch-85-item-1) （**→ [`115-11`](reference/batches/115.md#batch-115-item-11)**，[决定 76](reference/decisions.md#decision-76)） |
 | [86](reference/batches/86.md) | [`86-A` · Coding 效率三组对照（轻量 Repo-Map／Clean Handoff／`code-mode`）与跨模型提示词剪枝实验（独立并行 2 PR，PR 1：败者代码清零、结果进「`设置 › 评测`」，不等 `114-8`）](reference/batches/86.md#batch-86-item-1) （**→ [`115-14`](reference/batches/115.md#batch-115-item-14)**，[决定 73](reference/decisions.md#decision-73)） |
 |  | [`86-B` · 插件创作台流程精简同口径对照实验（PR 2：等 `114-8` 创作基线，以 Isolated Test Sandbox 冒烟测试守底）](reference/batches/86.md#batch-86-item-2) （**→ [`114-9`](reference/batches/114.md#batch-114-item-9)**，[决定 73](reference/decisions.md#decision-73)） |
 | [87](reference/batches/87.md) | [团队记忆形成与融合 → SRV-7](reference/batches/87.md#batch-87-item-1) |
 | [88](reference/batches/88.md) | [团队记忆发布、管理与效果 → SRV-7](reference/batches/88.md#batch-88-item-1) |
 | [89](reference/batches/89.md) | [`89-A` · 情境 `W7` 与总纲收口（独立并行 3 PR，PR 1：按需懒加载保首屏预算、零 `goal` 硬编码、剔除已退役 `Files`/`Text stats`、三语）](reference/batches/89.md#batch-89-item-1) （**→ [`119-7`](reference/batches/119.md#batch-119-item-7)**，[决定 73](reference/decisions.md#decision-73)） |
 |  | [`89-B` · 输入回执阶段 6 剩余场景收口（PR 2：覆盖创作台／`Schedule`／灵光／`Alchemist`／`system.shelf`／引导／`Images`，剔除 `112-2` 已砍掉的 `Jelly` AI 拆解）](reference/batches/89.md#batch-89-item-2) （**→ [`120-5`](reference/batches/120.md#batch-120-item-5)**，[决定 73](reference/decisions.md#decision-73)） |
-|  | [`89-C` · 全目录 Skill 评测结果与弱效分级治理（PR 3：录题并入 `67-2`，现为 `115-13`；内置弱效附证据修准或关默认自动，用户自建绝不自动删停）](reference/batches/89.md#batch-89-item-3) |
+|  | [`89-C` · 全目录 Skill 评测结果与弱效分级治理（PR 3：各专项随末步与 `114-8` 按 `63-2` 统一格式录题，不再绑定 `115-13`；内置弱效附证据修准或关默认自动，用户自建绝不自动删停）](reference/batches/89.md#batch-89-item-3) |
 | [90](reference/batches/90.md) | [`90-1` · 非服务端全路线（`01`～`114`）最终交付对账、精简真护栏与 Bucket C 防回流总核及 M1 前 Clean v1 `version: 1` 封板交接（真缺口禁带病签结）](reference/batches/90.md#batch-90-item-1) |
 | [91](reference/batches/91.md) | [`91-0a` · 设计开发 Skill（`skills/molis-design-ui/`）、规范统一与 59→9 存量设计库收口](reference/batches/91.md#batch-91-item-0a)（已合入 [#2221](https://github.com/molis-ai/molis-work/pull/2221)，[决定 60](reference/decisions.md#decision-60)） |
 |  | [`91-0b` · 4 套皮肤/F1 字体/材质升级 + 原 `91-1` 底座 + 组件板 93 节 + 设置页 30 页](reference/batches/91.md#batch-91-item-0b)（已合入 [#2222](https://github.com/molis-ai/molis-work/pull/2222) + [#2230](https://github.com/molis-ai/molis-work/pull/2230)，[决定 60](reference/decisions.md#decision-60)） |
@@ -311,92 +314,92 @@
 |  | [`114-7` · Alchemist 与 CGS（两个 PR 并行）](reference/batches/114.md#batch-114-item-7) |
 |  | [`114-8` · 整项验收与评测基线](reference/batches/114.md#batch-114-item-8) |
 |  | [`114-9` · 创作台流程精简对照实验（原 `86-B`）](reference/batches/114.md#batch-114-item-9)（2026-11-30 [决定 73](reference/decisions.md#decision-73) ④） |
-| [115](reference/batches/115.md) | [`115-1` · 体检与定样](reference/batches/115.md#batch-115-item-1)（2026-11-30 新增Coding 专项，[决定 73](reference/decisions.md#decision-73)；随第 ② 步合入） |
-|  | [`115-2` · 联网开关、沙箱命令规则与依赖下载、AI 低风险代批](reference/batches/115.md#batch-115-item-2)（原 `65-1/2`） |
+| [115](reference/batches/115.md) | [`115-1` · 体检与第一波定样](reference/batches/115.md#batch-115-item-1)（2026-11-30 新增 Coding 专项，[决定 73](reference/decisions.md#decision-73)、[决定 76](reference/decisions.md#decision-76)；含 `115-2A` 共 16 步、两波定样） |
+|  | [`115-2` · 联网开关、沙箱命令规则与依赖下载（不含 AI 低风险代批）](reference/batches/115.md#batch-115-item-2)（原 `65-1/2`） |
 |  | [`115-2A` · TaskBoard 与长程任务执行](reference/batches/115.md#batch-115-item-2a) |
 |  | [`115-3` · 用户 Hooks 与 AI 禁改保护](reference/batches/115.md#batch-115-item-3)（原 `65-3`） |
-|  | [`115-4` · 桌面操控与右栏浏览器验证](reference/batches/115.md#batch-115-item-4)（原 `67-1B`） |
-|  | [`115-5` · 外部 AI 工具会话直接控制与运行中交接](reference/batches/115.md#batch-115-item-5)（原 `60-1`） |
-|  | [`115-6` · 写后即时自修与检查结果进验收卡](reference/batches/115.md#batch-115-item-6)（原 `66-1`） |
-|  | [`115-7` · Git 插件：提交签名、PR 防提权与 PR／CI／评论工作区](reference/batches/115.md#batch-115-item-7)（原 `67-1A`） |
+|  | [`115-4` · 桌面操控与右栏浏览器验证（人永远最高优先＋单 FIFO 队列）](reference/batches/115.md#batch-115-item-4)（原 `67-1B`） |
+|  | [`115-5` · 会话分叉、旁问、脱敏导出、接通记忆与插件命令行](reference/batches/115.md#batch-115-item-5)（原 `84-A`，前移） |
+|  | [`115-6` · 外部 AI 工具会话直接控制与运行中交接（平台统一会话条）](reference/batches/115.md#batch-115-item-6)（原 `60-1`） |
+|  | [`115-7` · Goal 长跑模式、写后即时自修与检查结果进验收卡](reference/batches/115.md#batch-115-item-7)（原 `66-1`，消费 `62-0`/`62-4` Goal 底座） |
 |  | [`115-8` · 默认 1 路 AI 评审与按需深度复查](reference/batches/115.md#batch-115-item-8)（原 `66-2`） |
-|  | [`115-9` · 可交互的实施计划页](reference/batches/115.md#batch-115-item-9)（原 `84-B`） |
-|  | [`115-10` · 老代码现代化工作流](reference/batches/115.md#batch-115-item-10)（原 `85`） |
-|  | [`115-11` · 会话分叉、旁问、脱敏导出、接通记忆与插件命令行](reference/batches/115.md#batch-115-item-11)（原 `84-A`） |
+|  | [`115-9` · Git 插件：提交签名、PR 防提权与 PR／CI／评论工作区](reference/batches/115.md#batch-115-item-9)（原 `67-1A`） |
+|  | [`115-10` · 可交互的实施计划页（合并旧 Plan／TaskBoard、确认进切片 Goal）](reference/batches/115.md#batch-115-item-10)（原 `84-B`，先过第二波轻定样） |
+|  | [`115-11` · 老代码现代化工作流（只读发现 Skill＋计划页＋切片 Goal）](reference/batches/115.md#batch-115-item-11)（原 `85`） |
 |  | [`115-12` · 外部会话持续跟进汇入简报与全厂商适配表](reference/batches/115.md#batch-115-item-12)（原 `60-2`） |
-|  | [`115-13` · 评测集录入：八类真任务与全目录技能题](reference/batches/115.md#batch-115-item-13)（原 `67-2`） |
+|  | [`115-13` · 公开基准接入与 Molis 黄金 E2E 基线（Terminal-Bench／SWE-bench 子集＋5～6 条黄金 E2E）](reference/batches/115.md#batch-115-item-13)（原 `67-2`，解耦他批技能题） |
 |  | [`115-14` · Coding 效率对照实验](reference/batches/115.md#batch-115-item-14)（原 `86-A`） |
 |  | [`115-15` · 整项验收](reference/batches/115.md#batch-115-item-15) |
-| [116](reference/batches/116.md) | [`116-1` · 体检与定样](reference/batches/116.md#batch-116-item-1)（2026-11-30 新增记忆专项，[决定 73](reference/decisions.md#decision-73)；随第 ② 步合入） |
-|  | [`116-2` · 把记忆核心代码按职责拆开（纯整理，不改功能）](reference/batches/116.md#batch-116-item-2)（原 `63A-0`） |
-|  | [`116-3` · 「AI 记下的约定」当场改，与记得更准](reference/batches/116.md#batch-116-item-3)（原 `105 ③`、`63A-1`） |
-|  | [`116-4` · 空闲整理、按需查原话、四种反馈与常驻层](reference/batches/116.md#batch-116-item-4)（原 `63A-2`） |
-|  | [`116-5` · 整项验收](reference/batches/116.md#batch-116-item-5) |
-| [117](reference/batches/117.md) | [`117-1` · 体检与定样](reference/batches/117.md#batch-117-item-1)（2026-11-30 新增个人助理专项，[决定 73](reference/decisions.md#decision-73)；随第 ② 步合入） |
-|  | [`117-2` · 项目助理团执行与交付](reference/batches/117.md#batch-117-item-2)（原 `43-1`） |
+| [116](reference/batches/116.md) | [`116-1` · 体检与定样](reference/batches/116.md#batch-116-item-1)（2026-11-30 新增记忆专项，[决定 73](reference/decisions.md#decision-73)、[决定 75](reference/decisions.md#decision-75)、[决定 76](reference/decisions.md#decision-76)；方案 B 三层知识库模型） |
+|  | [`116-2` · 记忆核心按职责拆解与旧债死码清扫](reference/batches/116.md#batch-116-item-2)（原 `63A-0`） |
+|  | [`116-3` · 三层卡片模型、唯一真值多选范围、重做「设置 › 记忆」与最省心自动记](reference/batches/116.md#batch-116-item-3)（原 `105 ③`、`63A-1`） |
+|  | [`116-4` · Dreaming 空闲整理、统一历史对话检索与 Zone 1 常驻层](reference/batches/116.md#batch-116-item-4)（原 `63A-2`） |
+|  | [`116-5` · 整项验收（LongMemEval／LoCoMo 精选子集＋5 条黄金场景）](reference/batches/116.md#batch-116-item-5) |
+| [117](reference/batches/117.md) | [`117-1` · 体检与定样](reference/batches/117.md#batch-117-item-1)（2026-11-30 新增个人助理专项，[决定 73](reference/decisions.md#decision-73)、[决定 76](reference/decisions.md#decision-76)；3 个大白话入口＋轻量 Goal） |
+|  | [`117-2` · 项目助理团执行与交付（主助理自动派发＋`@角色`＋轻量 Goal）](reference/batches/117.md#batch-117-item-2)（原 `43-1`） |
 |  | [`117-3` · 日报与工作接续技能包](reference/batches/117.md#batch-117-item-3)（原 `52-2`） |
-|  | [`117-4` · 每日简报、调度、设置与中断恢复](reference/batches/117.md#batch-117-item-4)（原 `52-1`） |
+|  | [`117-4` · 定时简报、调度、设置与多日错过合并补跑](reference/batches/117.md#batch-117-item-4)（原 `52-1`） |
 |  | [`117-5` · 五套主动场景技能与默认配置](reference/batches/117.md#batch-117-item-5)（原 `64-4`） |
-|  | [`117-6` · 首次访谈与工作记忆衔接](reference/batches/117.md#batch-117-item-6)（原 `64-5`） |
-|  | [`117-7` · 主动发现、持续跟进与周期报告](reference/batches/117.md#batch-117-item-7)（原 `64-1`） |
-|  | [`117-8` · 安静准备与观察试用](reference/batches/117.md#batch-117-item-8)（原 `64-7`） |
-|  | [`117-9` · 整项验收](reference/batches/117.md#batch-117-item-9) |
-| [118](reference/batches/118.md) | [`118-1` · 体检与定样](reference/batches/118.md#batch-118-item-1)（2026-11-30 新增引导与场景包专项，[决定 73](reference/decisions.md#decision-73)；随第 ② 步合入） |
+|  | [`117-6` · 30 秒「认识你」访谈与记忆卡片衔接](reference/batches/117.md#batch-117-item-6)（原 `64-5`） |
+|  | [`117-7` · 主动发现、持续跟进与周期简报](reference/batches/117.md#batch-117-item-7)（原 `64-1`） |
+|  | [`117-8` · 安静准备（已删除观察试用 Shadow Trial）](reference/batches/117.md#batch-117-item-8)（原 `64-7`） |
+|  | [`117-9` · 整项验收（6～8 条黄金 E2E）](reference/batches/117.md#batch-117-item-9) |
+| [118](reference/batches/118.md) | [`118-1` · 体检与定样](reference/batches/118.md#batch-118-item-1)（2026-11-30 新增引导与场景包专项，[决定 73](reference/decisions.md#decision-73)、[决定 76](reference/decisions.md#decision-76)；30 秒快进轨＋随时跳过） |
 |  | [`118-2` · 首次／项目／个人空间场景闭环](reference/batches/118.md#batch-118-item-2)（原 `45-1`） |
 |  | [`118-3` · 官方场景包：行业观察与写作、写代码](reference/batches/118.md#batch-118-item-3)（原 `45-2`） |
 |  | [`118-4` · 通用任务引导与场景复用](reference/batches/118.md#batch-118-item-4)（原 `46-2`） |
 |  | [`118-5` · 官方场景包：个人事务与每日简报](reference/batches/118.md#batch-118-item-5)（原 `52-3`） |
 |  | [`118-6` · 连续两期场景实操与按需开新期](reference/batches/118.md#batch-118-item-6)（原 `55-8`） |
 |  | [`118-7` · 整项验收](reference/batches/118.md#batch-118-item-7) |
-| [119](reference/batches/119.md) | [`119-1` · 体检与定样](reference/batches/119.md#batch-119-item-1)（2026-11-30 新增情境与 Shelf 专项，[决定 73](reference/decisions.md#decision-73)；随第 ② 步合入） |
+| [119](reference/batches/119.md) | [`119-1` · 体检与定样](reference/batches/119.md#batch-119-item-1)（2026-11-30 新增情境与 Shelf 专项，[决定 73](reference/decisions.md#decision-73)、[决定 76](reference/decisions.md#decision-76)） |
 |  | [`119-2` · 情境 W4：创建与准备声明](reference/batches/119.md#batch-119-item-2)（原 `46-1`） |
 |  | [`119-3` · Shelf 轮盘与快捷键](reference/batches/119.md#batch-119-item-3)（原 `55-5`） |
 |  | [`119-4` · 情境 W5：跨窗格拖放与轻重分级](reference/batches/119.md#batch-119-item-4)（原 `69-1`） |
-|  | [`119-5` · 情境 W6：Shelf 材料篮与输入框落点](reference/batches/119.md#batch-119-item-5)（原 `69-2`） |
+|  | [`119-5` · 情境 W6：纯平台 Shelf 暂存与输入框落点（无独立材料篮、不含触控板手势）](reference/batches/119.md#batch-119-item-5)（原 `69-2`） |
 |  | [`119-6` · 从 macOS 其他应用送入](reference/batches/119.md#batch-119-item-6)（原 `75-3`） |
-|  | [`119-7` · 情境 W7 与总纲收口](reference/batches/119.md#batch-119-item-7)（原 `89-A`） |
+|  | [`119-7` · 情境 W7 与总纲收口（分清「让 AI 记住」vs 建待办/放收件箱/存 Shelf，「问一句」复用 `/btw`）](reference/batches/119.md#batch-119-item-7)（原 `89-A`） |
 |  | [`119-8` · 整项验收](reference/batches/119.md#batch-119-item-8) |
-| [120](reference/batches/120.md) | [`120-1` · 体检与定样](reference/batches/120.md#batch-120-item-1)（2026-11-30 新增输入与回执专项，[决定 73](reference/decisions.md#decision-73)；随第 ② 步合入） |
+| [120](reference/batches/120.md) | [`120-1` · 体检与定样](reference/batches/120.md#batch-120-item-1)（2026-11-30 新增输入与回执专项，[决定 73](reference/decisions.md#decision-73)、[决定 76](reference/decisions.md#decision-76)；TaskBoard＋即时反馈＋3+1 插话已前移 [`62-4`](reference/batches/62.md#batch-62-item-4)，交互控件移交 [121](reference/batches/121.md)） |
 |  | [`120-2` · 语音输入（系统离线听写 + 可选转写服务）](reference/batches/120.md#batch-120-item-2)（原 `54`） |
-|  | [`120-3` · 回执与交互余项](reference/batches/120.md#batch-120-item-3)（原 `53-1`） |
+|  | [`120-3` · 对话输入与对象关联回执](reference/batches/120.md#batch-120-item-3)（原 `53-1` 回执部分） |
 |  | [`120-4` · 回执阶段 5：材料触发推进与会话历史回查](reference/batches/120.md#batch-120-item-4)（原 `64-6`） |
-|  | [`120-5` · 回执阶段 6：其余场景收口](reference/batches/120.md#batch-120-item-5)（原 `89-B`） |
+|  | [`120-5` · 回执阶段 6：其余场景与增量插件平等收口](reference/batches/120.md#batch-120-item-5)（原 `89-B`） |
 |  | [`120-6` · 整项验收](reference/batches/120.md#batch-120-item-6) |
-| [121](reference/batches/121.md) | [`121-1` · 体检与定样](reference/batches/121.md#batch-121-item-1)（2026-11-30 新增智能呈现专项，[决定 73](reference/decisions.md#decision-73)；随第 ② 步合入） |
-|  | [`121-2` · 智能呈现第二片：各类卡片统一挂载](reference/batches/121.md#batch-121-item-2)（原 `53-2`） |
-|  | [`121-3` · 智能组合第三片：跨插件动态拼面](reference/batches/121.md#batch-121-item-3)（原 `64-2`） |
+| [121](reference/batches/121.md) | [`121-1` · 体检与定样（含动态下一步推荐按钮双方案高保真对照）](reference/batches/121.md#batch-121-item-1)（2026-11-30 新增智能呈现专项，[决定 73](reference/decisions.md#decision-73)、[决定 76](reference/decisions.md#decision-76)） |
+|  | [`121-2` · 智能呈现第二片：各类卡片统一挂载与对话交互控件](reference/batches/121.md#batch-121-item-2)（原 `53-2`＋`53-1` 交互控件） |
+|  | [`121-3` · 智能组合第三片：跨插件动态拼面与分区首页按需「智能整理」](reference/batches/121.md#batch-121-item-3)（原 `64-2`） |
 |  | [`121-4` · 全站呈现声明与三语帮助补缺、旧项清账](reference/batches/121.md#batch-121-item-4)（原 `83-B`） |
 |  | [`121-5` · 整项验收](reference/batches/121.md#batch-121-item-5) |
-| [122](reference/batches/122.md) | [`122-1` · 体检与定样](reference/batches/122.md#batch-122-item-1)（2026-11-30 新增主线专项，[决定 73](reference/decisions.md#decision-73)；随第 ② 步合入） |
+| [122](reference/batches/122.md) | [`122-1` · 体检与定样](reference/batches/122.md#batch-122-item-1)（2026-11-30 新增主线专项，[决定 73](reference/decisions.md#decision-73)、[决定 76](reference/decisions.md#decision-76)） |
 |  | [`122-2` · 主线第二片：整理主线与事项变对象](reference/batches/122.md#batch-122-item-2)（原 `53-3`） |
-|  | [`122-3` · 主线智能建议与跨项目个人主线视图](reference/batches/122.md#batch-122-item-3)（原 `64-3`） |
+|  | [`122-3` · 跨主线关联发现、智能建议与跨项目个人主线视图](reference/batches/122.md#batch-122-item-3)（原 `64-3`，升级跨主线依赖/阻塞/冲突发现） |
 |  | [`122-4` · 整项验收](reference/batches/122.md#batch-122-item-4) |
-| [123](reference/batches/123.md) | [`123-1` · 体检与定样](reference/batches/123.md#batch-123-item-1)（2026-11-30 新增文稿与数据专项，[决定 73](reference/decisions.md#decision-73)；随第 ② 步合入） |
+| [123](reference/batches/123.md) | [`123-1` · 体检与定样](reference/batches/123.md#batch-123-item-1)（2026-11-30 新增文稿与数据专项，[决定 73](reference/decisions.md#decision-73)、[决定 76](reference/decisions.md#decision-76)） |
 |  | [`123-2` · Dataset 逐行存储、汇总、追加与问卷自动进表](reference/batches/123.md#batch-123-item-2)（原 `43-2`） |
-|  | [`123-3` · PPT 图表、Pages 个人模板、版本逐段差异与 Word 导出](reference/batches/123.md#batch-123-item-3)（原 `70-4`、`70-5`、`70-6`、`70-9`） |
+|  | [`123-3` · PPT 图表（草稿一键刷新＋定稿冻结）、Pages 个人模板、版本逐段差异与 Word 导出](reference/batches/123.md#batch-123-item-3)（原 `70-4`、`70-5`、`70-6`、`70-9`） |
 |  | [`123-4` · 工作流查询步骤与结果映射](reference/batches/123.md#batch-123-item-4)（原 `55-6`） |
-|  | [`123-5` · 生成内容出处追溯与可编辑标记](reference/batches/123.md#batch-123-item-5)（原 `70-7`） |
+|  | [`123-5` · 生成内容出处追溯与可编辑标记（改后退场、导出零残留）](reference/batches/123.md#batch-123-item-5)（原 `70-7`） |
 |  | [`123-6` · 整项验收](reference/batches/123.md#batch-123-item-6) |
-| [124](reference/batches/124.md) | [`124-1` · 体检与定样](reference/batches/124.md#batch-124-item-1)（2026-11-30 新增资料与外部连接专项，[决定 73](reference/decisions.md#decision-73)；随第 ② 步合入） |
-|  | [`124-2` · 外部服务缺口收口与逐服务真实验收](reference/batches/124.md#batch-124-item-2)（原 `62-1B`） |
+| [124](reference/batches/124.md) | [`124-1` · 体检与定样](reference/batches/124.md#batch-124-item-1)（2026-11-30 新增资料与外部连接专项，[决定 73](reference/decisions.md#decision-73)、[决定 76](reference/decisions.md#decision-76)） |
+|  | [`124-2` · 外部服务缺口收口与高频核心连接器＋通用 MCP 真实闭环验收](reference/batches/124.md#batch-124-item-2)（原 `62-1B`） |
 |  | [`124-3` · 判断服务没连时的回退](reference/batches/124.md#batch-124-item-3)（原 `55-4`） |
 |  | [`124-4` · 旧版 Office 文件离线提取](reference/batches/124.md#batch-124-item-4)（原 `55-7`） |
 |  | [`124-5` · Gmail 全文附件与 YouTube 字幕轨](reference/batches/124.md#batch-124-item-5)（原 `70-2`、`70-3`） |
-|  | [`124-6` · Cognia 材料变更后结论重看清单](reference/batches/124.md#batch-124-item-6)（原 `70-8`） |
+|  | [`124-6` · Cognia 材料变更后结论重看清单（暴露平台通用变更查询口）](reference/batches/124.md#batch-124-item-6)（原 `70-8`） |
 |  | [`124-7` · 整项验收](reference/batches/124.md#batch-124-item-7) |
-| [125](reference/batches/125.md) | [`125-1` · 体检与定样](reference/batches/125.md#batch-125-item-1)（2026-11-30 新增日程待办与提醒专项，[决定 73](reference/decisions.md#decision-73)；随第 ② 步合入） |
+| [125](reference/batches/125.md) | [`125-1` · 体检与定样](reference/batches/125.md#batch-125-item-1)（2026-11-30 新增日程待办与提醒专项，[决定 73](reference/decisions.md#decision-73)、[决定 76](reference/decisions.md#decision-76)；Schedule 纯触发器化＋人用日程归 Jelly＋通用通知渠道 Manifest） |
 |  | [`125-2` · 等待分组与时长、待办整理样本](reference/batches/125.md#batch-125-item-2)（原 `55-2`、`55-3`） |
-|  | [`125-3` · 到点提醒、克制分级角标与系统通知](reference/batches/125.md#batch-125-item-3)（原 `56-1`） |
-|  | [`125-4` · 月／季／年重复](reference/batches/125.md#batch-125-item-4)（原 `55-1`） |
+|  | [`125-3` · 全平台通用通知渠道 Manifest（`notifications.channels`）、到期核实与用户自选档位](reference/batches/125.md#batch-125-item-3)（原 `56-1`） |
+|  | [`125-4` · 月／季／年重复（`Schedule` 收口纯定时触发器，人用日程统一归 `Jelly`）](reference/batches/125.md#batch-125-item-4)（原 `55-1`） |
 |  | [`125-5` · 整项验收](reference/batches/125.md#batch-125-item-5) |
-| [126](reference/batches/126.md) | [`126-1` · 体检与定样](reference/batches/126.md#batch-126-item-1)（2026-11-30 新增外观与语言专项，[决定 73](reference/decisions.md#decision-73)；随第 ② 步合入） |
-|  | [`126-2` · 外观自定义、可读性提示、中日文字距与助理做皮肤](reference/batches/126.md#batch-126-item-2)（原 `71-1`） |
-|  | [`126-3` · 全站三语与外观总验收](reference/batches/126.md#batch-126-item-3)（原 `71-2`、`56-2`） |
-| [127](reference/batches/127.md) | [`127-1` · 合同与新包：提示词去版本、三类、单正文与 `reply_language`，`horizontal/prompts` 登记与双通道解析，插件声明只剩一种写法](reference/batches/127.md#batch-127-item-1)（2026-11-30 新增，等 `113` 全部合入，与 `110`、`111` 并行；5 项各一个 PR，[决定 74](reference/decisions.md#decision-74)、[需求](../prompt-governance/spec.md)） |
+| [126](reference/batches/126.md) | [`126-1` · 体检与定样](reference/batches/126.md#batch-126-item-1)（2026-11-30 新增外观与语言专项，[决定 73](reference/decisions.md#decision-73)、[决定 76](reference/decisions.md#decision-76)） |
+|  | [`126-2` · 结构化配色自定义、可读性温和提示、中日文字距与助理做皮肤（精简掉本地字体导入）](reference/batches/126.md#batch-126-item-2)（原 `71-1`） |
+|  | [`126-3` · 全站三语与外观总验收（全局三语＋黄金 E2E 与缺键清零）](reference/batches/126.md#batch-126-item-3)（原 `71-2`、`56-2`） |
+| [127](reference/batches/127.md) | [`127-1` · 合同与新包：提示词去版本、三类、单正文与 `reply_language`，正式定名 `horizontal/prompts` 登记与双通道解析，插件声明只剩一种写法](reference/batches/127.md#batch-127-item-1)（2026-11-30 新增，等 `113` 全部合入，与 `110`、`111` 并行；5 项各一个 PR，[决定 74](reference/decisions.md#decision-74)、[决定 76](reference/decisions.md#decision-76)、[需求](../prompt-governance/spec.md)） |
 |  | [`127-2` · 英文化、补登记与去重](reference/batches/127.md#batch-127-item-2) |
-|  | [`127-3` · 角色、技能与场景能力收口](reference/batches/127.md#batch-127-item-3) |
-|  | [`127-4` · 界面文案侧：平台不点名插件、不走词典的出口收回、二元语言分支清零](reference/batches/127.md#batch-127-item-4) |
-|  | [`127-5` · 开发文档英文化与对账](reference/batches/127.md#batch-127-item-5) |
+|  | [`127-3` · 角色、技能与场景能力收口（对齐 115–126 新结构，搬迁前留一次本机默认模型轻量对照）](reference/batches/127.md#batch-127-item-3) |
+|  | [`127-4` · 界面文案侧：平台不点名插件、不走词典的出口收回、二元语言分支清零、未引用词条升 CI 报错](reference/batches/127.md#batch-127-item-4) |
+|  | [`127-5` · 开发文档英文化与对账（补入 125 通知渠道 Manifest 与 `62-4` TaskBoard 接入规范）](reference/batches/127.md#batch-127-item-5) |
 
 <a id="server-batch"></a>
 

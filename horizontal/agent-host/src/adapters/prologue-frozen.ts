@@ -1,3 +1,4 @@
+import { DEFAULT_CONTEXT_WINDOW_TOKENS } from "@prologue/sdk";
 import { agentErrors } from "../errors.js";
 import { promptIncludesCache } from "../inference.js";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
@@ -25,6 +26,15 @@ export function effectiveContextWindow(
     ...(statedWindow !== undefined && statedWindow !== windowTokens ? { stated_window_tokens: statedWindow } : {}),
     ...(windowUnknown ? { window_unknown: true as const } : {}),
   };
+}
+
+/**
+ * How long one reply may be on a model, from its context window (SUP-06): half the stated `context_tokens` (the runtime's default
+ * window when the model states none), never under 1,024. One rule for every caller that sizes a reply by the model rather than
+ * by a number of its own; the build agent narrows it further by role.
+ */
+export function windowOutputCeiling(contextTokens: number | undefined): number {
+  return Math.max(1_024, Math.floor((contextTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS) / 2));
 }
 
 export function effectiveCompactionAboveTokens(

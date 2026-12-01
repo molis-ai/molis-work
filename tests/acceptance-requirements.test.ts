@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AcceptanceReportInput, AcceptanceRequirementState, AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
+import { acceptanceActions, type AcceptanceReportInput, type AcceptanceRequirementState, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
+import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { openAcceptance, type AcceptanceCaller, type AcceptanceEvidencePorts, type AcceptanceService } from "@molis-ai/molis-work-module-acceptance";
 import { writeProjectRoot } from "@molis-ai/molis-work-module-projects";
@@ -247,8 +248,15 @@ test("113 D-24 a requirement is returned with or without a reason, and SUP-08 a 
   const nine = [receipt("c1"), receipt("c3"), ...Array.from({ length: 7 }, (_, index) => ({ kind: "artifact_version" as const, artifact_id: "shot", version: index + 1 }))];
   const reported = await service.report(agent(), { subject: SUBJECT, reports: [report("r1", "v3", { evidence: nine }), report("r2", "v3"), report("r4", "v3")] }, world.ports(agent()));
   assert.equal(item(reported, "r1").check?.evidence.length, 9);
-  const decided = service.decide(me(), { subject: SUBJECT, version: "v3", accepts: [], returns: [{ id: "r2", version: 1 }, { id: "r4", version: 1, note: "  " }] });
-  assert.deepEqual([item(decided, "r2").person, item(decided, "r2").decision?.note, item(decided, "r4").person, item(decided, "r4").decision?.note], ["returned", null, "returned", null]);
+  // The decide input takes a return with no reason, an empty one or a blank one alike; each is kept as no reason at all.
+  const decideInput = compileActionSchema(acceptanceActions.decide.action.input_schema);
+  for (const note of [undefined, "", "  "]) {
+    const returns = [{ id: "r2", version: 1, ...(note === undefined ? {} : { note }) }];
+    assert.equal(decideInput({ subject: SUBJECT, version: "v3", accepts: [], returns }), true, `note ${JSON.stringify(note)}`);
+  }
+  const decided = service.decide(me(), { subject: SUBJECT, version: "v3", accepts: [], returns: [{ id: "r2", version: 1 }, { id: "r4", version: 1, note: "  " }, { id: "r5", version: 1, note: "" }] });
+  assert.deepEqual([item(decided, "r2").person, item(decided, "r2").decision?.note, item(decided, "r4").person, item(decided, "r4").decision?.note, item(decided, "r5").person, item(decided, "r5").decision?.note],
+    ["returned", null, "returned", null, "returned", null]);
 });
 
 test("PWA-144 APR-15 the record is the project's and goes with it: the same object in another project has nothing, a withdrawn requirement leaves the list and keeps its record, and deleting the project clears only that project", async t => {

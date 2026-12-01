@@ -239,6 +239,6 @@ export const acceptanceActions = {
     title: "认可或退回各项要求", description: "用户本人经受保护可信决定入口对列出的要求逐项认可或退回（退回可附原因），一次可以定多项。每项写明所针对的要求版本和正在看的交付版本；其中任何一项在显示之后变过，整次决定不生效。没列出的要求不受影响。",
     kind: "operation", effect: "write", audiences: ["user"], permissions: [ACCEPTANCE_DECIDE_PERMISSION],
     input_schema: inputSchemaFor<AcceptanceDecideRequest>()({ type: "object", properties: { subject: SUBJECT, version: id, accepts: { type: "array", maxItems: ACCEPTANCE_REQUIREMENT_MAX, items: ITEM },
-      returns: { type: "array", maxItems: ACCEPTANCE_REQUIREMENT_MAX, items: { ...ITEM, properties: { ...ITEM.properties, note: text(2000) }, required: ["id", "version"] } } },
+      returns: { type: "array", maxItems: ACCEPTANCE_REQUIREMENT_MAX, items: { ...ITEM, properties: { ...ITEM.properties, note: { type: "string", maxLength: 2000 } }, required: ["id", "version"] } } },
       required: ["subject", "version", "accepts", "returns"], additionalProperties: false } as const), output_schema: VIEW } } as ActionDefinition<AcceptanceDecideRequest, AcceptanceView>,
 };

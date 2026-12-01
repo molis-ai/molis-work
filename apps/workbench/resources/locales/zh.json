@@ -6772,7 +6772,6 @@
     "workbench.settings.edit-project-guidance": "修改项目说明",
     "workbench.settings.enter-project-guidance-text": "请填写项目说明原文。",
     "workbench.settings.entry-will-return-runtime-prompt-after-restoration": "恢复后，AI 接下来会重新参考这条项目说明。",
-    "workbench.settings.explain-why-change-needed": "请说明为什么要做这次变更。",
     "workbench.settings.done": "完成",
     "workbench.settings.no-change": "无变更",
     "workbench.settings.no-change-detail": "当前状态无需写入。",

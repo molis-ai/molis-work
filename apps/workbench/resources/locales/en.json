@@ -7313,7 +7313,6 @@
     "workbench.settings.edit-project-guidance": "Edit project guidance",
     "workbench.settings.enter-project-guidance-text": "Enter the project guidance text.",
     "workbench.settings.entry-will-return-runtime-prompt-after-restoration": "Once restored, AI will include this project guidance again.",
-    "workbench.settings.explain-why-change-needed": "Explain why this change is needed.",
     "workbench.settings.done": "Done",
     "workbench.settings.no-change": "No change",
     "workbench.settings.no-change-detail": "Nothing needs to be written.",

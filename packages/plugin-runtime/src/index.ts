@@ -121,7 +121,7 @@ export class PluginRuntime implements PluginRuntimeApi {
   }
 
   install(given: PluginInstallInput, stageDiscard?: (previous: PluginInstanceRecord) => void): PluginLifecycleReceipt {
-    const input = { ...given, definition: platformDefinition(given.definition) }, trust =assertInstallIdentity(input, this.repository.list(), this.options.hostIds, this.options.scope, this.options.inProcess, this.options.releaseIds);
+    const input = { ...given, definition: platformDefinition(given.definition) }, trust =assertInstallIdentity(input, this.options.hostIds, this.options.scope, this.options.inProcess, this.options.releaseIds);
     assertRuleKeysUnreserved(input.definition.manifest, trust, this.options.reservedRuleKeys?.());
     const receipt = this.installRecord(input, trust, stageDiscard);
     recordInstallConsents(this.options.consents, receipt.install, trust, input.consents ?? [], this.now());
@@ -260,7 +260,7 @@ export class PluginRuntime implements PluginRuntimeApi {
       if (current.plugin_id !== target.plugin_uuid || current.publisher_signature !== target.publisher.signature) {
         throw pluginErrors.definition_conflict("升级目标必须属于同一插件和发布者签名");
       }
-      assertStartIdentity(current, input.definition, this.repository.list(), this.options.hostIds, this.options.scope, this.options.inProcess, this.options.releaseIds);
+      assertStartIdentity(current, input.definition, this.options.hostIds, this.options.scope, this.options.inProcess, this.options.releaseIds);
       const restoration = assertPresentationAdmitted(target, this.options.assertPresentation, { rollback: rollbackCode });
       if (current.version === target.version && current.manifest_digest !== pluginManifestDigest(target)) {
         throw pluginErrors.definition_conflict("同一版本的 Manifest 指纹不同，不能升级");
@@ -440,7 +440,7 @@ export class PluginRuntime implements PluginRuntimeApi {
     assertPresentationAdmitted(definition.manifest, this.options.assertPresentation, { retained: current });
     let startedContext: PluginStartContext | null = null;
     try {
-      assertStartIdentity(current, definition, this.repository.list(), this.options.hostIds, this.options.scope, this.options.inProcess, this.options.releaseIds);
+      assertStartIdentity(current, definition, this.options.hostIds, this.options.scope, this.options.inProcess, this.options.releaseIds);
       if (current.state === "running" && this.hasLiveInstance(installId)) return this.receipt("start", current, true);
       const handle = declaresOnly(definition.manifest) ? undefined : await outsidePluginAction(() => this.executor.start(definition, this.activateContext(current, definition)));
       if (handle) {
@@ -585,7 +585,7 @@ export class PluginRuntime implements PluginRuntimeApi {
     assertStartable(definition.manifest, current);
     const recoveryCount = current.recovery_count + 1;
     try {
-      assertStartIdentity(current, definition, this.repository.list(), this.options.hostIds, this.options.scope, this.options.inProcess, this.options.releaseIds);
+      assertStartIdentity(current, definition, this.options.hostIds, this.options.scope, this.options.inProcess, this.options.releaseIds);
       // Explicit release admits this attempt's start-time jobs; a failed start below restores quarantine.
       if (releaseQuarantine) this.repository.save({ ...current, state: "crashed", updated_at: this.now() });
       const handle = declaresOnly(definition.manifest) ? undefined : await outsidePluginAction(() => this.executor.start(definition, this.activateContext(current, definition)));

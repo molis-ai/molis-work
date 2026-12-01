@@ -5,8 +5,8 @@ import { bundledPackagesDirectory, releasePackageIds, releasePackages } from "./
 import { HOST_SURFACE_REGISTRATIONS } from "./host-surfaces.js";
 
 /**
- * The `plugin_id` of every plugin this build ships (S-75, ac-trust T6). A Runtime is given this set so that an install of any other
- * trust level cannot take one of these ids or nest under one, whichever project or Home the plugin is installed in.
+ * The `plugin_uuid` of every plugin this build ships, with the platform parts' own ids (S-75, ac-trust T6). A Runtime is given this
+ * set so that an install of any other trust level cannot take one of them, whichever project or Home the plugin is installed in.
  */
 export const HOST_PLUGIN_IDS: ReadonlySet<string> = new Set([
   ...PLATFORM_PLUGIN_REGISTRATIONS.map(entry => entry.manifest.plugin_uuid),
@@ -15,9 +15,9 @@ export const HOST_PLUGIN_IDS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The release's own bundled packages under the Host's prefix (the official Skill packs, signed by this Home until the release has a
- * publisher key of its own): the only ids under `io.molis.work.` that an install without the build's trust may take (S-reserved-host-prefix).
- * The install preview lets such an id in only from the bundled folder itself, so an import from elsewhere cannot take one.
+ * The release's own bundled packages (the official Skill packs, signed by this Home until the release has a publisher key of its own):
+ * UUIDs an install without the build's trust takes only from the bundled folder itself, signed as the package there is
+ * (S-reserved-host-prefix), so an import from elsewhere cannot take one.
  */
 export const RELEASE_PACKAGE_IDS: ReadonlySet<string> = releasePackageIds(bundledPackagesDirectory());
 

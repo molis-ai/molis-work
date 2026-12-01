@@ -15,7 +15,7 @@ import { activeLocale } from './web-locale.js';
  */
 import { randomUUID } from 'node:crypto';
 import { ActionError, requireSynchronous, type ActionExecutionContext } from '@molis-ai/molis-work-contracts/platform/actions';
-import { HOST_PLUGIN_ID_PREFIX, PLATFORM_ID_PREFIX, pluginErrors, type PluginManifest, type PluginPackageBundle, type SandboxAgentBody } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { PLATFORM_ID_PREFIX, pluginErrors, type PluginManifest, type PluginPackageBundle, type SandboxAgentBody } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { hostLog } from "./host-log.js";
 import { assertPackageDiscardEntry } from "./plugin-consent-settings-entry.js";
 import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/services/surface-composition';
@@ -214,32 +214,17 @@ function requireHeldPreview(held: Held | undefined, who: PreviewOwner): Held {
 
 const scopeOf = (manifest: KeptSandboxPackage['manifest']): 'home' | 'project' => manifest.runtime?.scope === 'home' ? 'home' : 'project';
 
-/** Two different ids on one dotted path (`io.a.b` and `io.a.b.c`), one below the other: the Runtime's test for ids that may not share a path (S-75). */
-const nested = (a: string, b: string): boolean => a.startsWith(`${b}.`) || b.startsWith(`${a}.`);
-
 /**
- * A plugin id the Host's build ships, or one on its dotted path (`io.a.b` and `io.a.b.c`), is the Host's (S-75.2): a package takes neither,
- * in either range. The Runtime refuses it again when it installs; here it is refused at the preview, before anything is written (S-84).
+ * A plugin UUID the Host's build ships is the Host's (S-75.2): no package takes it. The platform's `system.` prefix is not a package's
+ * either, and a UUID the release carries in its bundled folder is taken only from that folder (S-reserved-host-prefix). The Runtime
+ * refuses these again when it installs; here they are refused at the preview, before anything is written (S-84).
  */
-const assertNotHostId = (pluginId: string, fromRelease: boolean, releaseIds: ReadonlySet<string> = RELEASE_PACKAGE_IDS): void => {
-  const reserved = [...HOST_PLUGIN_IDS].find(id => id === pluginId || nested(id, pluginId));
-  if (reserved) throw pluginErrors.id_namespace_conflict(`插件 ID ${pluginId} 与随宿主发布的 ${reserved} 冲突`);
-  // S-reserved-host-prefix: the Host's prefix is taken only by what the release itself carries, and only from its own bundled folder.
-  if (pluginId.startsWith(PLATFORM_ID_PREFIX))
-    throw pluginErrors.id_namespace_conflict(`插件 ID ${pluginId} 用了平台自己的前缀 ${PLATFORM_ID_PREFIX}，请换成你自己的名字`);
-  if (pluginId.startsWith(HOST_PLUGIN_ID_PREFIX) && !(fromRelease && releaseIds.has(pluginId)))
-    throw pluginErrors.id_namespace_conflict(`插件 ID ${pluginId} 用了只给随宿主发布的插件的前缀 ${HOST_PLUGIN_ID_PREFIX}，请换成你自己的名字`);
-};
-
-/**
- * An installed plugin of another publisher on the dotted path of a package's plugin id (`io.a.b` and `io.a.b.c`, either one below the other) refuses the
- * package: only the same pinned key's ids may nest (S-75). The Runtime refuses it again when it installs; here it is refused at the confirmation, before
- * the publisher is pinned or the package is kept (S-84). `installed` is what the package's Runtime holds that is not uninstalled.
- */
-const assertIdPathFree = (pluginId: string, keyId: string, installed: readonly InstalledPluginEntry[]): void => {
-  const holder = installed.find(({ record }) => record.plugin_id !== pluginId && nested(record.plugin_id, pluginId)
-    && (record.publisher_trust !== 'pinned' || record.publisher_signature !== keyId));
-  if (holder) throw pluginErrors.id_namespace_conflict(`插件 ID ${pluginId} 与另一个发布者已装的 ${holder.record.plugin_id} 在同一条点分路径上，不能安装`);
+const assertNotHostId = (pluginUuid: string, fromRelease: boolean, releaseIds: ReadonlySet<string> = RELEASE_PACKAGE_IDS): void => {
+  if (HOST_PLUGIN_IDS.has(pluginUuid)) throw pluginErrors.id_namespace_conflict(`插件 ${pluginUuid} 是随宿主发布的插件，不能再装一份`);
+  if (pluginUuid.startsWith(PLATFORM_ID_PREFIX))
+    throw pluginErrors.id_namespace_conflict(`插件 ${pluginUuid} 用了平台自己的前缀 ${PLATFORM_ID_PREFIX}`);
+  if (releaseIds.has(pluginUuid) && !fromRelease)
+    throw pluginErrors.id_namespace_conflict(`插件 ${pluginUuid} 是本次发布随包带的，只能从随包的那一份安装`);
 };
 
 /** A package's role materials as the preview lists them, and in an upgrade how each changed against the installed package's. */
@@ -260,7 +245,6 @@ function checkExistingInstall(entries: readonly InstalledPluginEntry[], manifest
   if (present && present.record.publisher_signature !== keyId) {
     throw pluginErrors.definition_conflict(`这个插件已经由另一个发布者装进了${inHome ? ' Home' : '这个项目'}，两边不能互相替换：先卸载，再装`);
   }
-  assertIdPathFree(manifest.plugin_uuid, keyId, entries);
   // A Skill pack is never refused as an upgrade: what is not one replaces the installed pack (user decision 2026-11-28, `isSkillPackReplacement`).
   if (present && manifest.kind !== 'content') {
     assertUpgradeOf(manifest, present.record.version);

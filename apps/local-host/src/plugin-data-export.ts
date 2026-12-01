@@ -475,7 +475,7 @@ export async function exportPluginData(
 
 /** Only the person acting directly may inspect or export plugin data; an Agent, plugin, or delegated call is refused. */
 function assertPersonCaller(caller: ActionCallContext): void {
-  if (caller.audience !== "user" || caller.host_plugin || caller.delegated_by || caller.calling_plugin_id) {
+  if (caller.audience !== "user" || caller.host_plugin || caller.delegated_by || caller.calling_plugin_uuid) {
     throw new ActionError("actions.forbidden", "插件数据分段与导出只能由本人操作");
   }
 }
@@ -492,7 +492,7 @@ export function pluginDataActionProvider(ports: PluginDataExportPorts): ActionPr
     provider: { provider_id: PLUGIN_DATA_PROVIDER_ID, title: "插件数据分段与导出", kind: "system" },
     definitions: [pluginDataActions.sections, pluginDataActions.export],
     availability: caller => {
-      if (caller.audience !== "user" || caller.host_plugin || caller.delegated_by || caller.calling_plugin_id) {
+      if (caller.audience !== "user" || caller.host_plugin || caller.delegated_by || caller.calling_plugin_uuid) {
         return { available: false, code: "actions.forbidden", kind: "forbidden", reason: "插件数据分段与导出只能由本人操作" };
       }
       return { available: true };

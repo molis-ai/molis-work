@@ -5,22 +5,12 @@ import type { PluginPortsDeclaration } from "./plugin-wiring.js";
 import type { AgentManifest } from "./plugin-agent.js";
 import type { PluginLocalesDeclaration, TextRef } from "./ui-text.js";
 export type { PluginLocalesDeclaration } from "./ui-text.js";
-import { PLATFORM_ID_PREFIX } from "./plugin-identity.js";
+import { PLATFORM_ID_PREFIX, type PluginUuid } from "./plugin-identity.js";
 /** Moved to the identity contract (batch 113); re-exported so every caller keeps its import. */
 export { PLATFORM_ID_PREFIX } from "./plugin-identity.js";
 
 /** The permission a Plugin declares to name the websites it uses in the side panel browser (specs/archive/side-panel D16). */
 export const SURFACE_BROWSER_PERMISSION = "surface:browser";
-
-/**
- * What a plugin id looks like (V16, specs/unified-partition-plugins §14.3): a reverse domain name of at least two dotted
- * segments, lowercase letters, digits and dashes (`com.acme.todo`). Every publisher uses a name of its own; the Host's
- * prefix is reserved ({@link HOST_PLUGIN_ID_PREFIX}).
- */
-export const PLUGIN_ID_PATTERN = "^[a-z][a-z0-9-]*(?:\\.[a-z0-9][a-z0-9-]*)+$";
-
-/** The prefix only the Host's own packages may use (S-reserved-host-prefix); an install of any other trust under it is refused. */
-export const HOST_PLUGIN_ID_PREFIX = "io.molis.work.";
 
 /**
  * Where a provider's own routes are served: `/api/plugins/<id>` for a plugin, `/api/platform/<name>` for a platform part the runtime
@@ -186,7 +176,8 @@ export interface PluginManifest {
   demo_seed?: { capability_id: string; version: number };
   /** Portable collections; requires an authorized owner adapter. */
   sync?: import("./plugin-sync.js").PluginSyncDeclaration;
-  plugin_uuid: string;
+  /** The plugin's one identity (batch 113 W1-c): a UUID minted when it was made; a built-in plugin holds a fixed one. */
+  plugin_uuid: PluginUuid;
   version: string;
   name: string;
   /** The displayed Manifest name. Each view's own title is independent. Without usable words, show `name`. */

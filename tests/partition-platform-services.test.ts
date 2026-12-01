@@ -321,15 +321,15 @@ test("UPP-31 Home-level uninstall (partitionId = null) clears due entries, overv
   } finally { dueAfter.close(); ledgerAfter.close(); indexAfter.close(); settingsAfter.close(); }
 }));
 
-test("UPP-06 overview-readers enforces assistant audit_actor_id, calling_plugin_id, authorized-only dirty refresh, empty-field row suppression and UTC sort_at order", async () => withHome(home => {
+test("UPP-06 overview-readers enforces assistant audit_actor_id, calling_plugin_uuid, authorized-only dirty refresh, empty-field row suppression and UTC sort_at order", async () => withHome(home => {
   assert.equal(overviewReaderKind(localPerson), "person");
   assert.equal(overviewReaderKind(personalAssistant), "assistant");
   for (const [label, forged] of [
     ["assistant missing audit_actor_id", { ...localPerson, audience: "agent", actor_kind: "runtime" }],
     ["assistant empty work id", { ...localPerson, audience: "agent", actor_kind: "runtime", audit_actor_id: "assistant:" }],
     ["project agent runtime audit_actor_id", { ...localPerson, audience: "agent", actor_kind: "runtime", audit_actor_id: "agent:rt:s1" }],
-    ["person with calling_plugin_id", { ...localPerson, calling_plugin_id: TODO_PLUGIN }],
-    ["assistant with calling_plugin_id", { ...personalAssistant, calling_plugin_id: TODO_PLUGIN }],
+    ["person with calling_plugin_uuid", { ...localPerson, calling_plugin_uuid: TODO_PLUGIN }],
+    ["assistant with calling_plugin_uuid", { ...personalAssistant, calling_plugin_uuid: TODO_PLUGIN }],
   ] as const) {
     assert.equal(overviewReaderKind(forged as ActionCallContext), null, label);
   }

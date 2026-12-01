@@ -157,7 +157,7 @@ test("S-work-terminals platform work-terminal actions refuse non-person, delegat
     ["workflow", { ...basePerson, audience: "workflow", actor_kind: "runtime" }],
     ["mcp", { ...basePerson, audience: "mcp", actor_kind: "runtime" }],
     ["delegated", { ...basePerson, delegated_by: "io.molis.work.goals" }],
-    ["calling_plugin_id", { ...basePerson, calling_plugin_id: "io.molis.work.goals" }],
+    ["calling_plugin_uuid", { ...basePerson, calling_plugin_uuid: "io.molis.work.goals" }],
     ["host_plugin", {
       ...basePerson,
       host_plugin: {

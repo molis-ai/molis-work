@@ -50,7 +50,7 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
           } : undefined;
           const view = pluginCallbackContext(context, copy => ({
             ...copy, provideSubjectState,
-            ...(context.audience === "plugin" && context.host_plugin ? { calling_plugin_id: context.host_plugin.plugin_id, calling_install_id: context.host_plugin.install_id } : {}),
+            ...(context.audience === "plugin" && context.host_plugin ? { calling_plugin_uuid: context.host_plugin.plugin_id, calling_install_id: context.host_plugin.install_id } : {}),
             ...(source?.direct_person_entry ? { direct_person_entry: true as const } : {}),
             ...(copy.beforeEffect ? { beforeEffect: pluginActionBeforeEffect(copy.beforeEffect, checked) } : {}),
           }));

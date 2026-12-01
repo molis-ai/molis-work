@@ -323,7 +323,7 @@ test("S-observation-records 10: management actions and /api/observation routes r
   }
   for (const [label, badUser] of [
     ["delegated", person({ delegated_by: "io.molis.work.example" })],
-    ["calling_plugin_id", person({ calling_plugin_id: "io.molis.work.example" })],
+    ["calling_plugin_uuid", person({ calling_plugin_uuid: "io.molis.work.example" })],
   ] as const) {
     for (const [action, input] of prefCalls) {
       await assert.rejects(service.invoke(badUser, action as never, input as never), refused("observation.forbidden"), `${label} refused ${action.capability_id}`);

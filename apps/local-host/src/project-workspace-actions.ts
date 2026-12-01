@@ -185,7 +185,7 @@ export function projectPluginMembershipActionProvider(catalogOwner: ProjectCatal
 /** Who a 「最近用过」 list belongs to: the person, or the plugin that made the call, both from the call context and never from input. */
 function recentCaller(caller: ActionCallContext): MaterialRecentCaller {
   if (caller.audience !== "plugin") return { kind: "user", id: caller.actor_id };
-  const plugin = caller.calling_plugin_id;
+  const plugin = caller.calling_plugin_uuid;
   if (!plugin) throw new ActionError("actions.forbidden", "这次调用没有带插件身份");
   return { kind: "plugin", id: plugin };
 }

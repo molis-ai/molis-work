@@ -4,7 +4,7 @@
  * `<name>`; it never sees the namespace and cannot pass it. The id is the installation's own, taken from its Manifest when the
  * service is built and never from an input, so one plugin cannot write, claim or read a name that belongs to another (S-68).
  *
- * The separator is a colon because `PLUGIN_ID` has none, so no plugin's namespace can be a prefix of another's; a dot would let
+ * The separator is a colon because a plugin UUID has none, so no plugin's namespace can be a prefix of another's; a dot would let
  * `io.molis.work.a` cover the names of `io.molis.work.a.b` (BL-506).
  */
 export function pluginNamespace(owner: string): { named(name: string): string; bare(name: string): string; owns(name: string): boolean } {

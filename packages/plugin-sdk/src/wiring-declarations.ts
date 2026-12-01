@@ -4,7 +4,7 @@ import {
   type PluginEventsDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin-events";
 import { isValidPortName, type PluginPortsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-wiring";
-import { PLUGIN_ID } from "./plugin-id.js";
+import { isPluginUuid } from "./plugin-uuid.js";
 
 // The shape checks for a Manifest's `ports` and `events` blocks. `parsePluginManifest` is the one caller; they return every
 // problem so an author sees the whole contract at once. Moved here from the contracts package (W3-03): they run code, so
@@ -36,9 +36,9 @@ export function inspectPortDeclarations(ports: PluginPortsDeclaration | undefine
     // A platform producer (`system.materials`) is named by its own id, and only with a port it offers; any other id must be a plugin's.
     const system = typeof source?.plugin_id === "string" ? systemOutputSource(source.plugin_id) : undefined;
     if (source !== undefined && (typeof source !== "object" || source === null || typeof source.plugin_id !== "string"
-      || (system ? !system.outputs.some(output => output.port === source.port) : !PLUGIN_ID.test(source.plugin_id))
+      || (system ? !system.outputs.some(output => output.port === source.port) : !isPluginUuid(source.plugin_id))
       || source.plugin_id === pluginId || !isValidPortName(source.port))) {
-      problems.push(`输入端口 ${input.port} 的默认来源要写另一个插件的 plugin_id 与输出端口名，或平台资料服务（system.materials）的输出端口`);
+      problems.push(`输入端口 ${input.port} 的默认来源要写另一个插件的 UUID 与输出端口名，或平台资料服务（system.materials）的输出端口`);
     }
     inputs.add(input.port);
   }

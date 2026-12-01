@@ -52,7 +52,7 @@ test("S-acceptance-person-decides APR-15: only the person's own page call accept
     agent: agent(a.project_id), "the Assistant's own round": agent(a.project_id, { skill_round: { consumer: "assistant" } as ActionCallContext["skill_round"] }),
     workflow: person(a.project_id, { audience: "workflow" }), mcp: person(a.project_id, { audience: "mcp" }), plugin: person(a.project_id, { audience: "plugin" }),
     "handed on by a plugin": person(a.project_id, { delegated_by: "plugin.homebg", delegated_audience: "agent" }),
-    "a plugin's caller": person(a.project_id, { calling_plugin_id: "plugin.homebg" }),
+    "a plugin's caller": person(a.project_id, { calling_plugin_uuid: "plugin.homebg" }),
     "person bypassing protected trusted-decision entry": person(a.project_id, { actor_kind: "user", user_action: { source: "web", conversation_ref: "forged", message_ref: "forged" } }),
   })) {
     await assert.rejects(call(caller, acceptanceActions.decide, selection), REFUSED, name);

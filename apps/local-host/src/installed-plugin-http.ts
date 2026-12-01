@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginExecutionControl } from '@molis-ai/molis-work-contracts/platform/plugin';
-import { actionErrorResponse, PLUGIN_ID } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorResponse, isPluginUuid } from "@molis-ai/molis-work-plugin-sdk";
 import { escapeHtml, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { describePluginTablesRefusal, rollbackHrefFor } from "./home-unavailable-owners.js";
 import { installedPageSelection, pluginPageRequest } from "./plugin-page-authority.js";
@@ -104,7 +104,7 @@ export async function handleInstalledPluginHttp(request: IncomingMessage, respon
   const installedPage = /^\/plugins\/([^/]+)$/u.exec(url.pathname);
   const installedCall = /^\/api\/plugins\/([^/]+)\/call$/u.exec(url.pathname);
   const pluginId = (installedPage ?? installedCall)?.[1];
-  if (!pluginId || !PLUGIN_ID.test(pluginId)) return false;
+  if (!pluginId || !isPluginUuid(pluginId)) return false;
   const method = request.method ?? 'GET', prefix = options.routePrefix ?? '';
   // The page is a frame document: opened directly, it opens the workbench at its surface instead (specs/artifact-positioning S3).
   const framed = url.searchParams.get('frame') === 'workbench';

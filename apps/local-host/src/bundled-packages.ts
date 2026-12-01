@@ -10,7 +10,8 @@ import { lstat, open, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
-import { HOST_PLUGIN_ID_PREFIX, pluginErrors, type PluginManifest, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { pluginErrors, type PluginManifest, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { isPluginUuid } from '@molis-ai/molis-work-contracts/platform/plugin-identity';
 import type { LocalPackageSignInput } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { completeContentPackagePayload } from '@molis-ai/molis-work-plugin-sdk';
 import { verifyPluginPackageSignature, type ReleasePackages } from '@molis-ai/molis-work-plugin-runtime';
@@ -29,7 +30,7 @@ export function bundledPackagesDirectory(): string {
 }
 
 /**
- * The plugin ids under the Host's prefix that a release folder carries, read from its file names (`<plugin_id>.json`, `<plugin_id>.draft.json`)
+ * The plugin UUIDs a release folder carries, read from its file names (`<plugin_uuid>.json`, `<plugin_uuid>.draft.json`)
  * without opening them (S-reserved-host-prefix). A package is still verified in full when it is listed or previewed; this only says which
  * ids the release may install without the build's trust. A folder that is not there carries none.
  */
@@ -37,11 +38,11 @@ export function releasePackageIds(directory: string): ReadonlySet<string> {
   let names: string[];
   try { names = readdirSync(directory); } catch { return new Set(); }
   return new Set(names.map(name => name.endsWith(DRAFT_SUFFIX) ? name.slice(0, -DRAFT_SUFFIX.length) : name.endsWith('.json') ? name.slice(0, -'.json'.length) : '')
-    .filter(id => id.startsWith(HOST_PLUGIN_ID_PREFIX)));
+    .filter(isPluginUuid));
 }
 
 /**
- * The release's packages under the Host's prefix as the Runtime checks them at install and at every start (S-reserved-host-prefix, 44C
+ * The release's packages as the Runtime checks them at install and at every start (S-reserved-host-prefix, 44C
  * P-13): an id the folder carries, signed as the folder's package is. A package the folder ships signed (`<plugin_id>.json`) installs
  * only under the key that signed it there, verified for the current release; one it ships unsigned (`<plugin_id>.draft.json`) only under this Home's own
  * publisher key (`localKey`), the one that signs it when the person installs it. A version older than the folder's still passes, since

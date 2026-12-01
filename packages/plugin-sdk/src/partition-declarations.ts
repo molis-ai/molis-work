@@ -4,7 +4,7 @@ import {
   PUSH_POINTER_PATTERN,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isRecord } from "./json-value.js";
-import { PLUGIN_ID } from "./plugin-id.js";
+import { isPluginUuid } from "./plugin-uuid.js";
 import { DIRECTORY_WORD_LIMITS, staticDirectoryTextRefProblem } from "./ui/directory-words.js";
 
 /**
@@ -75,7 +75,7 @@ function dependencyProblems(value: unknown, pluginId: string): string[] {
   if (value.length > PLUGIN_DEPENDENCY_LIMIT) return [`dependencies 至多 ${PLUGIN_DEPENDENCY_LIMIT} 项`];
   const problems: string[] = [], seen = new Set<string>();
   for (const entry of value) {
-    if (!isRecord(entry) || only(entry, ["plugin_id", "enable_with", "optional", "reason", "reason_text"]).length || typeof entry.plugin_id !== "string" || !PLUGIN_ID.test(entry.plugin_id)) {
+    if (!isRecord(entry) || only(entry, ["plugin_id", "enable_with", "optional", "reason", "reason_text"]).length || !isPluginUuid(entry.plugin_id)) {
       problems.push("dependencies 的每一项要有合法的 plugin_id 与 reason，可选 enable_with、optional、reason_text");
       continue;
     }

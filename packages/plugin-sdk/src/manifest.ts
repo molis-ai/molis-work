@@ -1,7 +1,7 @@
 import { directoryWordProblems } from "./ui/directory-words.js";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { parsePluginSyncDeclaration } from "./plugin-sync.js";
-import { SURFACE_BROWSER_PERMISSION, type PluginDeclarationProblem, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLATFORM_ID_PREFIX, SURFACE_BROWSER_PERMISSION, type PluginDeclarationProblem, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { TEXT_REF_LIMITS, UI_VIEW_SLOTS } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isMemoryPluginScene } from "@molis-ai/molis-work-contracts/services/memory";
 import { inspectActionCrossReferences } from "./action-cross-references.js";
@@ -32,7 +32,7 @@ import { pageRouteProblems } from "./page-routes.js";
 import { subjectContextProblems } from "./subject-context.js";
 import { workTerminalDeclarationProblems } from "./work-terminal.js";
 import { settingsReadActions, stageDataPlacementProblems, viewPlacementProblems } from "./view-placement-declarations.js";
-import { PLUGIN_ID } from "./plugin-id.js";
+import { isPluginUuid } from "./plugin-uuid.js";
 import { partitionDeclarationProblems } from "./partition-declarations.js";
 import { inspectStateMachineDeclarations } from "./state-machine-declaration.js";
 import { uiHelpDeclarationProblems } from "./ui/on-demand-help.js";
@@ -48,18 +48,18 @@ const SEMVER = new RegExp(`^${NUMERIC}\\.${NUMERIC}\\.${NUMERIC}(?:-${PRERELEASE
 export function parsePluginManifest(input: unknown): PluginManifest {
   const manifest = record(input, "Manifest");
   const publisher = record(manifest.publisher, "publisher");
-  if (!text(manifest.plugin_id) || !PLUGIN_ID.test(manifest.plugin_id)
+  if (!text(manifest.plugin_uuid) || !(isPluginUuid(manifest.plugin_uuid) || manifest.plugin_uuid.startsWith(PLATFORM_ID_PREFIX))
     || !text(manifest.version) || !SEMVER.test(manifest.version)
     || !text(manifest.name) || !text(publisher.publisher_id) || !text(publisher.signature)
     || (manifest.kind !== "native" && manifest.kind !== "integration" && manifest.kind !== "app" && manifest.kind !== "content")) {
     throw pluginErrors.manifest_invalid("Plugin Manifest 身份、名称、类型或版本不合法");
   }
   // A text reference names its owner by this id and refuses a longer one, so a longer id would fail every page that draws the plugin's words.
-  if (manifest.plugin_id.length > TEXT_REF_LIMITS.owner) invalid(`plugin_id 最长 ${TEXT_REF_LIMITS.owner} 个字符`);
+  if (manifest.plugin_uuid.length > TEXT_REF_LIMITS.owner) invalid(`plugin_uuid 最长 ${TEXT_REF_LIMITS.owner} 个字符`);
   // A plugin with only declarations is held to its own list of keys first, so a key it may not write is refused by name.
   if (manifest.kind === "content") { const problems = inspectContentPlugin(manifest); if (problems.length) refuseDeclarations(problems); }
   inspectOptionalDeclarations(manifest);
-  inspectStateMachineDeclarations(manifest.state_machines, manifest.plugin_id);
+  inspectStateMachineDeclarations(manifest.state_machines, manifest.plugin_uuid);
   inspectUpgradeCompatibility(manifest);
   inspectPresentation(manifest);
   if (manifest.memory_scene !== undefined && !isMemoryPluginScene(manifest.memory_scene)) {
@@ -141,8 +141,8 @@ export function parsePluginManifest(input: unknown): PluginManifest {
   if (ui.embedded_plugins !== undefined) {
     strings(ui.embedded_plugins, "ui.embedded_plugins");
     const ids = ui.embedded_plugins as string[];
-    if (ids.some(id => !PLUGIN_ID.test(id) || id === manifest.plugin_id) || new Set(ids).size !== ids.length) {
-      invalid("ui.embedded_plugins 必须为不含自身、重复项或首尾空白的 Plugin ID");
+    if (ids.some(id => !isPluginUuid(id) || id === manifest.plugin_uuid) || new Set(ids).size !== ids.length) {
+      invalid("ui.embedded_plugins 必须为不含自身、重复项的插件 UUID");
     }
   }
 

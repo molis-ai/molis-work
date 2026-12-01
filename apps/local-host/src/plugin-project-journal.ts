@@ -13,7 +13,7 @@ import type { LocalSqliteJournal } from "@molis-ai/molis-work-storage";
  *
  * The journal is shared by every owner of the project, so each plugin has its own part of it: the names it writes (an event's type
  * and object type, an idempotency operation) are stored under its `plugin_id` and a colon, and it reads, counts and looks up only
- * those. The separator is a colon because a plugin id (`PLUGIN_ID`: letters, digits, dots and hyphens) can never contain one: with a dot,
+ * those. The separator is a colon because a plugin UUID (hex digits and hyphens) can never contain one: with a dot,
  * `io.molis.work.a` would own the names of `io.molis.work.a.b` (its namespace would contain the other's), and bare names would collide.
  * The plugin passes and gets back bare names; it never sees, and cannot pass, the namespace.
  */

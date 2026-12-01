@@ -274,7 +274,7 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
     ["workflow", { ...basePerson, audience: "workflow", actor_kind: "runtime" }],
     ["mcp", { ...basePerson, audience: "mcp", actor_kind: "runtime" }],
     ["delegated", { ...basePerson, delegated_by: "io.molis.work.todo" }],
-    ["calling_plugin_id", { ...basePerson, calling_plugin_id: "io.molis.work.todo" }],
+    ["calling_plugin_uuid", { ...basePerson, calling_plugin_uuid: "io.molis.work.todo" }],
     ["host_plugin", {
       ...basePerson,
       host_plugin: {

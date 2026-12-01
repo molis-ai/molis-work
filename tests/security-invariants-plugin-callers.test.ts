@@ -483,9 +483,9 @@ test("PG110-18 S-15 a plugin's handler is told which plugin called it by the Hos
   const base = receiver.definition;
   receiver.definition = { ...base, manifest: { ...base.manifest, actions: [who] }, async start(context) {
     await base.start(context);
-    return { kind: "app", actions: [{ ...who, handle: caller => caller.calling_plugin_id ?? null }] };
+    return { kind: "app", actions: [{ ...who, handle: caller => caller.calling_plugin_uuid ?? null }] };
   } };
   const { space, client } = await homeSetup(t, [sender, receiver]);
   assert.equal(await sender.actions(space.project_id).invoke(who, {}), sender.id, "the plugin that called is named by the Host");
-  assert.equal(await client.invoke({ ...person([READ], space.project_id), calling_plugin_id: "io.molis.work.feed" }, who, {}), null, "a person's call is told no plugin, whatever it carries");
+  assert.equal(await client.invoke({ ...person([READ], space.project_id), calling_plugin_uuid: "io.molis.work.feed" }, who, {}), null, "a person's call is told no plugin, whatever it carries");
 });

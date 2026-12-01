@@ -124,7 +124,7 @@ test("C-03 T-04 the credential list: 7 exact names, 4 SSH key prefixes and 4 end
     "id_rsa", "/keys/ID_ED25519", "id_ecdsa", "id_dsa", "id_rsa_work", "deploy/id_rsa_ci", "id_ed25519_github",
     ".npmrc", "/repo/.netrc", ".git-credentials", ".pypirc", ".pgpass",
     ".env", "app/.env.production", "deploy/prod.env", "config.env/settings.json",
-    "key.pem", "publisher-key.pem", "republish-signing.pem", "client.P12", "a.pfx",
+    "key.pem", "publisher-key.pem", "republish-signing.pem", "pub-signing-key.pem", "client.P12", "a.pfx",
     "C:\\Users\\a\\.ssh\\id_rsa", "/Users/someone/./.ssh//id_ed25519",
   ]) assert.equal(isCredentialPath(path, { home }), true, path);
 });

@@ -37,8 +37,11 @@ const CREDENTIAL_DOTFILE_NAMES: ReadonlySet<string> = new Set([
  */
 const SSH_KEY_PREFIXES = ["id_rsa", "id_ed25519", "id_ecdsa", "id_dsa"] as const;
 
-/** A `.pem` that names itself public: `pub` or `public` as its own word (`server-pub.pem`, `pub.pem`, `key.public.pem`), not `publisher-key.pem`. */
-const PUBLIC_PEM_NAME = /(^|[._-])pub(lic)?([._-][^.]*)?\.pem$/u;
+/**
+ * A `.pem` that names itself public: `pub` or `public` as its last word (`server-pub.pem`, `pub.pem`, `key.public.pem`). A word earlier in
+ * the name does not count (`pub-signing-key.pem` may be a publishing key), nor does a longer word (`publisher-key.pem`).
+ */
+const PUBLIC_PEM_NAME = /(^|[._-])pub(lic)?\.pem$/u;
 
 /** Public certificate names that end in `.pem` but hold no private key. */
 const PUBLIC_PEM_NAMES: ReadonlySet<string> = new Set(["cert.pem", "ca.pem", "chain.pem", "fullchain.pem"]);

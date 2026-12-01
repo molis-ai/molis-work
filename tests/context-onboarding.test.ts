@@ -131,6 +131,29 @@ test('large materials keep their ending and resume completed model batches after
   assert.match(j.summary!.body,/October 10/);assert.equal(j.summary!.references.length,1);
 });
 
+// 113 A2-b (§5.4, no paid result thrown away): a batch note longer than 8,000 characters is used, and when a round does not get
+// shorter only the notes no shorter than their own batch are let go; the shorter ones stay staged and are not asked for again.
+test('113-6 §5.4 long batch notes are kept, and a round that does not shrink lets go only the notes that did not shrink their batch', async t => {
+  const dir=await home(t),id=randomUUID();withContextJourneys(dir,s=>s.create(id));
+  selectContextSources(dir,id,{sources:[{kind:'files',selected:true,files:[await staged(dir,id,'long.md','# Long material\n\n'+'Ordinary work context.\n'.repeat(12000))]}]});
+  const batchOf=(prompt:string)=>prompt.split('\n').at(-2)!;
+  const asked:string[]=[];let swell=true;
+  const ports={...pagesPorts(dir),model:async()=>({runtimeLabel:'note fixture',completeText:async(input:ModelPromptInput)=>{const prompt=modelPromptText(input);
+    if(typeof input==='string'||input.instruction.prompt_id!=='onboarding.notes')return '# Work\nWork facts retained [S1]';
+    asked.push(batchOf(prompt));
+    // The first batch's note is long (over the old 8,000) and still far shorter than its batch; the others, while swelling, are not.
+    return asked.length===1?'# Evidence\n'+'Kept fact. '.repeat(1000)+'[S1]':swell?'# Evidence\n'+'Padded. '.repeat(12000)+'[S1]':'# Evidence\nShort [S1]';
+  }})};
+  startContextJourney(dir,id,ports);let j=await waitContextJourney(dir,id);
+  assert.equal(j.phase,'failed','a round that did not get shorter stops');
+  const batches=asked.length;assert.ok(batches>=3,'the material went through several batches');
+  assert.equal(j.synthesis!.notes.length,1,'the note that shrank its batch stays staged; the others are let go');
+  swell=false;startContextJourney(dir,id,ports);j=await waitContextJourney(dir,id);
+  assert.equal(j.phase,'review');
+  assert.equal(asked.filter(batch=>batch===asked[0]).length,1,'the kept note is not asked for again');
+  assert.equal(asked.length,batches+batches-1,'only the batches whose notes were let go are asked again');
+});
+
 // The page shows the summary's calls as a bar and times the rest by the calls done (user 2026-10-22). The count of every call, later
 // rounds included, is known from the first batch on and is the same on a restart, which counts staged notes as done without a call.
 test('ONB-LIM-10 the summary counts all its calls from the start, times each one, and a restart neither counts a batch twice nor times a cached one', async t => {

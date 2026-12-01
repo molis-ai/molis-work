@@ -389,7 +389,7 @@ async function organize(home: string, journey: ContextJourney, runEpoch: number,
 
 type Evidence = { body: string; labels: string[]; title?: string; part?: number };
 const BATCH_LIMIT = 80_000;
-/** A batch's note is at most 8,000 characters of at most 80,000 in: a round's notes are about a tenth of its input until measured. */
+/** A round's notes are about a tenth of its input until measured. */
 const NOTE_SHRINK = 0.1;
 
 /** A model call, its time added to the phase's: the page divides the rest by the calls done to say how long it may take. */
@@ -421,12 +421,14 @@ async function* materialEvidence(home: string, id: string, references: ContextRe
 async function* noteEvidence(home: string, id: string, notes: { labels: string[]; key: string }[]): AsyncGenerator<Evidence> {
   for (const note of notes) yield { labels: note.labels, body: (await readStagedNote(home, id, note.key)) ?? "" };
 }
-/** Consecutive evidence in batches whose serialized size stays within one model call. */
+/**
+ * Consecutive evidence in batches whose serialized size stays within one model call. A part that is larger on its own (a long title
+ * or many labels around its text) is a batch by itself (SUP-11): the person never shortens a title for it.
+ */
 async function* batchesOf(items: AsyncIterable<Evidence>): AsyncGenerator<Evidence[]> {
   let batch: Evidence[] = [], size = 2;
   for await (const item of items) {
     const length = JSON.stringify(item).length + 1;
-    if (length > BATCH_LIMIT) throw new Error("单份材料的标题信息过长，请缩短标题后重试；原文已保留。");
     if (batch.length && size + length > BATCH_LIMIT) { yield batch; batch = []; size = 2; }
     batch.push(item); size += length;
   }
@@ -436,7 +438,8 @@ async function* batchesOf(items: AsyncIterable<Evidence>): AsyncGenerator<Eviden
 /**
  * The summary, built in rounds of batches however much there is (no limits, 2026-10-22): the texts are read from staging as the
  * batches need them, each batch's note is staged under the batch's digest, and the checkpoint keeps only the round and counts.
- * A round that is one batch is the final proposal. Only bounded batches ever go to a model.
+ * A round that is one batch is the final proposal. Batches stay within one call's budget, except a single part larger on its own,
+ * which goes alone (SUP-11).
  */
 async function summarizeContext(
   home: string,
@@ -467,7 +470,7 @@ async function summarizeContext(
     for await (const _ of batchesOf(evidence())) total++;
     if (total <= 1) break;
     checkpoint.stage = stage++; checkpoint.completed = 0; checkpoint.total = total; count(); save();
-    const notes: { labels: string[]; key: string }[] = [];
+    const notes: { labels: string[]; key: string; shrank: boolean }[] = [];
     let inSize = 0, outSize = 0;
     for await (const batch of batchesOf(evidence())) {
       signal.throwIfAborted();
@@ -479,7 +482,6 @@ async function summarizeContext(
         signal.throwIfAborted();
         note = answer.value;
         parseContextSummary(note, references.filter(r => labels.includes(r.label)));
-        if (note.length > 8_000) throw new Error("分批整理结果过长，请重试；已完成批次和原文已保留。");
         await stageNote(home, journey.id, bKey, note, async () => {
           await sessionGuard?.check();
           signal.throwIfAborted();
@@ -488,12 +490,15 @@ async function summarizeContext(
         signal.throwIfAborted();
         checkpoint.notes.push(bKey);
       }
-      notes.push({ labels, key: bKey }); inSize += JSON.stringify(batch).length; outSize += JSON.stringify({ labels, body: note }).length;
+      const batchIn = JSON.stringify(batch).length, noteOut = JSON.stringify({ labels, body: note }).length;
+      notes.push({ labels, key: bKey, shrank: noteOut < batchIn }); inSize += batchIn; outSize += noteOut;
       checkpoint.completed++; shrink = Math.min(0.5, Math.max(0.02, outSize / inSize)); count(); save();
     }
     before += total;
     if (outSize >= inSize) {
-      const keys = notes.map(note => note.key);
+      // The round did not get shorter, so another one would not end. Every note that is shorter than its batch is kept (it was paid
+      // for and stays usable); only a note no shorter than what it read is let go, so that a retry asks again for those batches alone.
+      const keys = notes.filter(note => !note.shrank).map(note => note.key);
       await dropStagedNotes(home, journey.id, keys);
       checkpoint.notes = checkpoint.notes.filter(k => !keys.includes(k)); checkpoint.completed = 0; save();
       throw new Error("模型未能归纳长材料，请重试或更换模型；原文与此前完成的批次已保留。");

@@ -5151,7 +5151,7 @@
     "workbench.project-settings-folds.work-rules": "Work rules",
     "workbench.project-settings-pages.back-workbench": "Back to workbench",
     "workbench.project-settings-pages.project-settings": "Project settings",
-    "workbench.project-settings.confirm-enter-project-name": "Confirm and enter a project name",
+    "workbench.project-settings.enter-project-name": "Enter a project name",
     "workbench.project-settings.confirm-project-deletion": "Confirm project deletion",
     "workbench.project-settings.confirm-that-want-create-project": "Confirm that you want to create this project.",
     "workbench.project-settings.confirm-that-want-create-rebuild-delete-demo-data": "Confirm that you want to create, rebuild, or delete demo data",

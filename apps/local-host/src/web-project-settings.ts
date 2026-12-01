@@ -70,8 +70,8 @@ export function createLocalProjectSettingsHttp(withMolisWorkProjectCatalog: Loca
     if (request.method === "POST" && url.pathname === "/api/settings/projects") {
       const body = await readBody(request);
       const displayName = typeof body.display_name === "string" ? body.display_name.trim() : "";
-      if (body.user_confirmed !== true || !displayName) {
-        sendJson(response, 400, { error: uiText.text("workbench.project-settings.confirm-enter-project-name") });
+      if (!displayName) {
+        sendJson(response, 400, { error: uiText.text("workbench.project-settings.enter-project-name") });
         return true;
       }
       try {

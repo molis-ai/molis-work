@@ -104,20 +104,17 @@ test("project guidance is user-confirmed, deduplicated, and rendered as a stable
     2,
   );
 
-  assert.throws(
-    () => addGuidance(guidance, {
-      project_id: "board-1",
-      actor_id: "user-1",
-      kind: "constraint",
-      content: "x".repeat(4_001),
-      reason: "验证长度门禁",
-      confirmation_summary: "用户确认测试超限",
-      user_confirmed: true,
-      idempotency_key: "guidance-too-long",
-    }),
-    (error: unknown) =>
-      error instanceof ActionError && error.code === "projects.guidance.entry_too_large",
-  );
+  const long = addGuidance(guidance, {
+    project_id: "board-1",
+    actor_id: "user-1",
+    kind: "constraint",
+    content: "x".repeat(4_001),
+    reason: "长说明整条保存",
+    confirmation_summary: "用户确认长说明",
+    user_confirmed: true,
+    idempotency_key: "guidance-long",
+  });
+  assert.equal(long.entry.content.length, 4_001);
   store.close();
 });
 
@@ -262,14 +259,11 @@ test("project guidance rejects invalid, empty, and project-total overflow conten
       idempotency_key: `guidance-fill-${index}`,
     });
   }
-  assert.throws(
-    () => addGuidance(guidance, {
-      ...base,
-      content: "超过项目总长度",
-      idempotency_key: "guidance-total-overflow",
-    }),
-    (error: unknown) => error instanceof ActionError && error.code === "projects.guidance.total_too_large",
-  );
-  assert.equal(guidance.read("board-1").entries.length, 8);
+  addGuidance(guidance, {
+    ...base,
+    content: "项目说明没有总长度上限",
+    idempotency_key: "guidance-past-old-total",
+  });
+  assert.equal(guidance.read("board-1").entries.length, 9);
   store.close();
 });

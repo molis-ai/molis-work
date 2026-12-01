@@ -8,10 +8,6 @@ import { defineErrorCodes, type ActionDefinition, type ActionSchema } from "../p
 
 export const PROJECT_GUIDANCE_KINDS = ["context", "requirement", "constraint", "convention", "workflow", "quality_bar"] as const;
 export type ProjectGuidanceKind = (typeof PROJECT_GUIDANCE_KINDS)[number];
-/** One entry, in characters (code points). */
-export const PROJECT_GUIDANCE_ENTRY_MAX_CHARS = 4_000;
-/** All active entries of a project together, in characters. */
-export const PROJECT_GUIDANCE_TOTAL_MAX_CHARS = 32_000;
 
 export interface ProjectGuidanceEntryRecord {
   guidance_id: string;
@@ -59,10 +55,13 @@ export interface ProjectGuidanceView {
   runtime_prompt_prefix: string;
 }
 
-/** What a write carries besides its change: the person's confirmation, why it is kept, and the key a retry repeats. */
+/**
+ * What a write carries besides its change: the person's confirmation, the key a retry repeats, and, when the writer gives them, why
+ * it is kept and what the person was shown (113 asset ⑤: optional; empty when not given).
+ */
 interface ProjectGuidanceWrite {
-  reason: string;
-  confirmation_summary: string;
+  reason?: string;
+  confirmation_summary?: string;
   /** The person saw the exact kind and text and agreed; a write without it is refused. */
   user_confirmed: boolean;
   idempotency_key: string;
@@ -115,13 +114,11 @@ export const projectGuidanceErrors = defineErrorCodes("projects.guidance", {
   already_active: "invalid",
   already_inactive: "invalid",
   duplicate: "invalid",
-  entry_too_large: "invalid",
   inactive: "invalid",
   invalid: "invalid",
   kind_invalid: "invalid",
   no_changes: "invalid",
   not_found: "invalid",
-  total_too_large: "invalid",
   user_confirmation_required: "invalid",
   idempotency_key_reused: "invalid",
   /** A stored row that cannot be read back (broken JSON): the read stops, pointing at the row, rather than reading it as empty. */
@@ -141,7 +138,8 @@ const common = { guidance_id: text, project_id: text, revision: count, active: b
 export const PROJECT_GUIDANCE_ENTRY_SCHEMA = object({ ...common, position: count, created_by: text, updated_by: text, updated_at: text });
 export const PROJECT_GUIDANCE_REVISION_SCHEMA = object({ ...common, revision_id: text, changed_by: text,
   change_kind: { enum: ["created", "edited", "deactivated", "restored"] } });
-const write = { reason: identifier, confirmation_summary: identifier, user_confirmed: boolean, idempotency_key: identifier };
+const write = { reason: text, confirmation_summary: text, user_confirmed: boolean, idempotency_key: identifier };
+const writeRequired = ["user_confirmed", "idempotency_key"];
 const link = { label: "查看项目说明", href_template: "/projects/{project_id}/settings/guidance" };
 
 /** Read, add and change a project's guidance. The project and who acts come from the call context, never from the input. */
@@ -156,10 +154,10 @@ export const projectGuidanceActions = {
   } as ActionDefinition<Record<string, never>, ProjectGuidanceView>,
   add: {
     capability_id: "projects.guidance.add", version: 1, operation: "command",
-    action: { title: "新增项目长期说明", description: "先向用户展示精确分类和原文，说明长期保存原因并获得明确同意，再保存说明。同类同文的已有说明直接返回；重试保留相同 idempotency_key",
+    action: { title: "新增项目长期说明", description: "先向用户展示精确分类和原文，获得明确同意后保存说明，可附上保存原因。同类同文的已有说明直接返回；重试保留相同 idempotency_key",
       kind: "operation", scope: "project", effect: "write", audiences: ["user", "agent", "mcp", "workflow"], authorship: "session", permissions: [PROJECT_GUIDANCE_WRITE_PERMISSION],
       subject_kinds: ["project"],
-      input_schema: object({ ...write, kind, content: identifier, source_refs: strings }, [...Object.keys(write), "kind", "content"]),
+      input_schema: object({ ...write, kind, content: identifier, source_refs: strings }, [...writeRequired, "kind", "content"]),
       output_schema: object({ entry: PROJECT_GUIDANCE_ENTRY_SCHEMA, created: boolean, observed_event_cursor: count, replayed: boolean }),
       result_view: { summary: "项目长期说明已保存", text_pointer: "/entry/content", link } },
   } as ActionDefinition<AddProjectGuidanceInput, AddProjectGuidanceResult>,
@@ -169,7 +167,7 @@ export const projectGuidanceActions = {
       kind: "operation", scope: "project", effect: "write", audiences: ["user", "agent", "mcp", "workflow"], authorship: "session", permissions: [PROJECT_GUIDANCE_WRITE_PERMISSION],
       subject_kinds: ["project"],
       input_schema: object({ ...write, guidance_id: identifier, action: { enum: ["edit", "deactivate", "restore"] }, kind, content: text, source_refs: strings },
-        [...Object.keys(write), "guidance_id", "action"]),
+        [...writeRequired, "guidance_id", "action"]),
       output_schema: object({ entry: PROJECT_GUIDANCE_ENTRY_SCHEMA, revision: PROJECT_GUIDANCE_REVISION_SCHEMA, observed_event_cursor: count, replayed: boolean }),
       result_view: { summary: "项目长期说明变更已保存", text_pointer: "/entry/content", link } },
   } as ActionDefinition<UpdateProjectGuidanceInput, UpdateProjectGuidanceResult>,

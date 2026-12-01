@@ -720,8 +720,6 @@ const WORDING_HISTORY: Readonly<Record<string, ReadonlyArray<readonly [number, s
   "io.molis.work.plugin-builder/choose.component": [[1, "30528fb1319325ba"], [2, "6ddc67034cf55f92"]],
   // N31: the current wording starts at 1. Earlier evaluations remain in specs/prologue-adoption §6.0e.
   "io.molis.work.coding/coding-background": [[1, "1c6292f9e8eeaba8"], [2, "feacb285e133e257"]],
-  // How a round uses the task board (batch 113 task-board refactor PR-1): protected, English only.
-  "system:agent-host/taskboard": [[1, "872c8c75bcf37b5f"]],
 };
 const fingerprint = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 16);
 /** Canonical multi-locale hash: preserves legacy `[body, en]` format for `"en"`-only packs while covering all sorted locales once more are added (IUI-14). */

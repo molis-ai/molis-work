@@ -15,6 +15,8 @@ import type { SandboxPluginContract } from "@molis-ai/molis-work-contracts/platf
 import { platformPermissionMeaning } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pluginTextOwnerOfPrefix } from "@molis-ai/molis-work-ui-host";
 import { PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, SandboxPackageStore, installHostUiText, installedPluginViews, pluginInstallActions, pluginInstallProvider } from "@molis-ai/molis-work-app-local-host";
 import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
 
@@ -140,6 +142,38 @@ test("RAC-2619-VIEW service rows preserve multiple exact origins as text and omi
     await page.wait("document.querySelector('[data-plugin-trust-preview]').hidden");
   }
   assert.equal(pageText("en")("workbench.settings-plugins.service-addresses-may-access"), "Service addresses it may access");
+});
+
+test("W1-c2 a plugin that is not running shows its English name and permission reason in the English UI, keyed by its own Manifest", () => {
+  // Nothing of it runs or is registered: its words are found by the owner its Manifest names (`pluginTextOwner`), not by a table a running
+  // plugin filled (batch 113 W1-c2; before, a stopped plugin's name fell back to the Manifest's original wording).
+  const manifest = sandboxPluginManifest({
+    pluginId: PACKAGE_PLUGIN_ID,
+    version: "1.0.0",
+    name: "示例笔记",
+    publisher: { publisher_id: "example", signature: "ed25519:sha256:aa" },
+    presentation: false,
+    textDeclarations: { plugin_uuid: PACKAGE_PLUGIN_ID, name_text: { key: "notes.name" } },
+    permissionReasons: { "storage:private": { key: "notes.perm.storage" } },
+  });
+  manifest.ui = { ...manifest.ui, locales: { default: "zh", available: ["zh", "en"], text_prefix: "notes" } };
+  const files: Record<string, string> = {
+    "locales/zh.json": JSON.stringify({ format_version: 1, owner: PACKAGE_PLUGIN_ID, locale: "zh", messages: { "notes.name": "示例笔记", "notes.perm.storage": "私密保存笔记" } }),
+    "locales/en.json": JSON.stringify({ format_version: 1, owner: PACKAGE_PLUGIN_ID, locale: "en", messages: { "notes.name": "Example Notes", "notes.perm.storage": "Save notes privately" } }),
+  };
+  const reader = pluginLocaleReader(manifest, path => files[path] ?? null);
+  assert.ok(reader);
+  assert.equal(pluginTextOwnerOfPrefix("notes"), null, "no running plugin registered its words");
+  const english = (ref: { owner: string; key: string }, original: string) => {
+    assert.equal(ref.owner, PACKAGE_PLUGIN_ID, "the key is bound to the plugin that declares it");
+    const word = reader.pack("en")?.messages[ref.key];
+    return typeof word === "string" ? word : original;
+  };
+  for (const state of ["disabled", "crashed", "installed"] as const) {
+    const [view] = installedPluginViews([{ record: record({ state }), manifest }], new MemoryPluginConsentLedger(), () => english);
+    assert.equal(view!.name, "Example Notes", state);
+    assert.equal(view!.permissions.find(item => item.permission === "storage:private")?.reason, "Save notes privately", state);
+  }
 });
 
 test("install preview and installedPluginViews localize manifest name_text and permissions[].reason_text with fallback", async () => {

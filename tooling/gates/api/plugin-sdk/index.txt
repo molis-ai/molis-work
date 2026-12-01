@@ -421,7 +421,7 @@ export type RoleTemplateInspectionOptions = {
     readonly source: "draft";
 } | {
     readonly source: "package";
-    readonly owner: string;
+    readonly owner: TextOwner;
 };
 
 export type { RunDecided } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -894,7 +894,7 @@ export declare function inspectBlueprintLocales(defaultBlueprint: unknown, other
     locale: string;
     blueprint: unknown;
 }[], options: {
-    owner: string;
+    owner: TextOwner;
 }): readonly PluginDeclarationProblem[];
 
 export declare function inspectCharacterTemplateAdoption(input: CharacterTemplateAdoptionInput): readonly PluginDeclarationProblem[];
@@ -1195,6 +1195,7 @@ export declare function validateAdoptsDeclaration(manifest: {
     readonly adopts?: unknown;
     readonly actions?: unknown;
     readonly plugin_uuid?: unknown;
+    readonly ui?: unknown;
 }): readonly PluginDeclarationProblem[];
 
 export declare function validateSettingsDeclaration(manifest: {

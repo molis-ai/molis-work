@@ -76,6 +76,7 @@ export declare const FIRST_PAGE_STYLES = "\n.mw-first-page{container-type:inline
 export type FirstPageTurn = "idle" | "changed" | "waiting" | "blocked";
 
 export interface LocalePackOptions {
+    readonly owner: TextOwner;
     readonly file?: string;
     readonly contentPack?: boolean;
 }
@@ -573,6 +574,7 @@ export type PluginLocaleRead = (path: string) => string | null;
 
 export interface PluginLocaleReader {
     readonly owner: string;
+    readonly textOwner: TextOwner;
     readonly default: string;
     readonly available: readonly string[];
     pack(locale: string): UiLocalePack | null;
@@ -660,14 +662,31 @@ export interface StrictJsonOptions {
     readonly maxDepth?: number;
 }
 
-export type SynchronousResult = {
-    readonly then?: never;
-} | null | undefined | string | number | boolean | bigint | symbol;
-
 export interface TextForTest {
-    readonly packs: readonly UiLocalePack[];
+    readonly packs: readonly (UiLocalePack | UiProjectedLocalePack)[];
     readonly locale: string | null;
     readonly problem?: UiTextProvider["problem"];
+    readonly owners?: readonly TextOwner[];
+}
+
+export interface TextOwner {
+    readonly owner: string;
+    readonly prefix: string;
+    readonly [TEXT_OWNER]: true;
+}
+
+export interface TextOwnerIndex extends TextOwners {
+    ofPrefix(prefix: string): string | null;
+    readonly prefixes: ReadonlyMap<string, string>;
+}
+
+export interface TextOwnerManifest {
+    readonly plugin_uuid: string;
+    readonly ui?: unknown;
+}
+
+export interface TextOwners {
+    of(owner: string): TextOwner | null;
 }
 
 export interface TextReaderInput {
@@ -733,6 +752,8 @@ export interface UiResolvedSkin {
     readonly terminal: Readonly<Record<TerminalAxis, UiTokenMap>>;
 }
 
+export declare const WORKBENCH_TEXT_OWNER: TextOwner;
+
 export declare function activeUiIntlLocale(): string | undefined;
 
 export declare function activeUiLocale(): string | null;
@@ -741,17 +762,25 @@ export declare function assertPluginLocales(manifest: PluginLocaleManifest, read
 
 export declare function calendarTitle(year: number, month: number): string;
 
+export declare const contractTextOwner: (contract: {
+    readonly pluginId: string;
+    readonly ui?: unknown;
+}) => TextOwner;
+
 export declare function createTextReader(input: TextReaderInput): UiSayTool;
 
 export declare function cx(...parts: Array<string | false | null | undefined>): string;
 
 export declare const dateArg: (at: string, style: TextDateStyle, options?: TextDateOptions) => TextArgValue;
 
-export declare function declareTextPrefix(owner: string, prefix: string | undefined): void;
-
 export declare function directoryPackProblems(manifest: DirectoryWordManifest, pack: UiLocalePack, file: string, sharedDefault?: string): readonly LocaleSetProblem[];
 
 export declare const disclosureHeight: (details: string, body: string) => string;
+
+export declare const draftTextOwner: (manifest: {
+    readonly plugin_uuid?: unknown;
+    readonly ui?: unknown;
+}) => TextOwner | null;
 
 export declare function escapeAttribute(value: string | number | undefined): string;
 
@@ -793,11 +822,11 @@ export declare function matchLocale(requested: string | null, available: readonl
 
 export declare const numberArg: (number: number, style?: TextNumberStyle) => TextArgValue;
 
-export declare function ownedTextRef(ref: TextRef, owner: string): OwnedTextRef;
+export declare function ownedTextRef(ref: TextRef, owner: TextOwner): OwnedTextRef;
 
 export declare function parseFontScheme(source: string, options?: UiFileOptions): UiFileResult<UiFontSchemeFile>;
 
-export declare function parseLocalePack(source: string, options?: LocalePackOptions): UiFileResult<UiLocalePack>;
+export declare function parseLocalePack(source: string, options: LocalePackOptions): UiFileResult<UiLocalePack>;
 
 export declare function parseResourceRegistry(source: string, options?: UiFileOptions): UiFileResult<UiResourceRegistry>;
 
@@ -809,11 +838,15 @@ export declare function parseUiLanguageCatalog(source: string, file?: string): U
 
 export declare function parseUiSpecFile(source: string, options?: UiFileOptions): UiFileResult<UiSpecFile>;
 
+export declare function platformTextOwner(name: string): TextOwner;
+
 export declare const pluginLocaleFilePath: (locale: string) => string;
 
 export declare function pluginLocaleFilePaths(manifest: Pick<PluginLocaleManifest, "ui">): readonly string[];
 
-export declare function pluginLocaleReader(manifest: PluginLocaleManifest, read: PluginLocaleRead): PluginLocaleReader | null;
+export declare function pluginLocaleReader(manifest: PluginLocaleManifest, read: PluginLocaleRead, platformOwner?: TextOwner): PluginLocaleReader | null;
+
+export declare function pluginTextOwner(manifest: TextOwnerManifest): TextOwner;
 
 export declare function preferredUiLanguage(catalog: UiLanguageCatalog, requested: readonly string[]): UiLanguageDescriptor | undefined;
 
@@ -826,11 +859,21 @@ export declare const processFold: (scope: string, { group, groupBody, step, step
     stepBody: string;
 }) => string;
 
+export declare const projectedLocalePack: (pack: UiLocalePack, owner: TextOwner) => UiProjectedLocalePack;
+
+export declare function projectedTextOwners(packs: readonly UiProjectedLocalePack[]): TextOwnerIndex;
+
+export declare const providerTextOwner: (provider: {
+    readonly kind: string;
+    readonly plugin_id?: string;
+    readonly text_prefix?: string;
+}) => TextOwner | null;
+
 export declare function redrawInPlace(target: Element, html: string): void;
 
 export declare function refuseLocaleProblems(problems: readonly LocaleSetProblem[]): void;
 
-export declare function refuseSharedTextPrefix(taken: string | null | undefined, owner: string): void;
+export declare function refuseSharedTextPrefix(taken: string | null | undefined, owner: TextOwner): void;
 
 export declare function renderAlert(options: {
     title: string;
@@ -1496,11 +1539,15 @@ export declare function sandboxHelpDeclarationProblems(contract: Pick<SandboxPlu
 
 export declare const say: UiSayTool;
 
+export declare function sentTextOwner(owner: unknown, prefix: unknown): TextOwner | null;
+
 export declare function skinTokenDeclarations(skin: UiResolvedSkin, select?: SkinTokenSelection): string;
 
 export declare function stateRingFamily(state: StateRingState): StateRingFamily;
 
 export declare function stateRingGeometry(id: StateRingFamily, t: number, progress?: number): RingSegment[];
+
+export declare function storedTextRefOf(value: unknown, owner: string): OwnedTextRef | null;
 
 export declare const t: UiTextTool;
 
@@ -1508,21 +1555,19 @@ export declare function takeWordsInPlace(current: Element, next: Element): Eleme
 
 export declare function textArgs(args: TextArgs): TextArg[];
 
-export declare const textKeyPrefix: (owner: string) => string;
+export declare function textOwnerIndex(owners: Iterable<TextOwner>): TextOwnerIndex;
 
 export declare function textPrefixProblem(prefix: unknown): string | null;
 
 export declare function textRefProblems(value: unknown, check?: TextRefCheck): readonly string[];
 
-export declare function tryOwnedTextRef(ref: unknown, owner: string): OwnedTextRef | null;
+export declare function tryOwnedTextRef(ref: unknown, owner: TextOwner): OwnedTextRef | null;
 
 export declare function tryUiText(key: string, args?: TextArgs): string | undefined;
 
 export declare function uiHelpDeclarationProblems(manifest: Pick<PluginManifest, "plugin_uuid" | "ui">): string[];
 
 export declare function withDevicePreferences(snapshot: UiEnvironmentSnapshot, device: UiDevicePreferences): UiEnvironmentSnapshot;
-
-export declare function withTextPrefix<T>(owner: string, prefix: unknown, check: () => T & SynchronousResult): T;
 
 // Declarations the exports above refer to, which no entry exports itself:
 
@@ -1572,5 +1617,7 @@ interface RingSegment {
     z: number;
     tone: string;
 }
+
+declare const TEXT_OWNER: unique symbol;
 
 type TerminalAxis = "unset" | "light" | "dark";

@@ -217,7 +217,7 @@ test("one factory composes the whole v2 platform and it works end to end", async
     ]);
     assert.deepEqual(report.failed, []);
     assert.deepEqual(report.blocked, []);
-    assert.deepEqual(report.running.sort(), [CONSUMER, PRODUCER]);
+    assert.deepEqual(report.running.sort(), [CONSUMER, PRODUCER].sort());
 
     // Ports, events and routes all reach the Plugin through one composition.
     assert.ok(producerServices?.outputs);

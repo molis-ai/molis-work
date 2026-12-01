@@ -101,13 +101,13 @@ function helpTextProblem(value: unknown, owner: TextOwner, field: string, allowS
   if (allowString && typeof value === "string") {
     return value.trim().length > 0 && value.length <= MAX_VISIBLE_LITERAL ? null : `${field} 必须是有效的文字引用`;
   }
+  // A plugin's own key needs its words declared first: without `ui.locales` it has no prefix of its own to be checked against.
+  const key = typeof value === "object" && value !== null ? (value as { key?: unknown }).key : undefined;
+  if (typeof key === "string" && !key.startsWith("common.") && !hasLocales) return `${field} 引用本插件的词须声明 ui.locales`;
   const ref = tryOwnedTextRef(value, owner);
   if (!ref) return `${field} 必须是有效的文字引用`;
   if (!allowString && "literal" in ref) return `${field} 须引用语言文件键，不能直接写原文`;
-  if ("key" in ref) {
-    if (ref.args !== undefined) return `${field} 不接收插值参数`;
-    if (!ref.key.startsWith("common.") && !hasLocales) return `${field} 引用本插件的词须声明 ui.locales`;
-  }
+  if ("key" in ref && ref.args !== undefined) return `${field} 不接收插值参数`;
   return null;
 }
 

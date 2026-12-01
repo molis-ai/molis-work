@@ -866,12 +866,6 @@ importers:
       '@molis-ai/molis-work-contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@molis-ai/molis-work-design-system':
-        specifier: workspace:*
-        version: link:../../packages/design-system
-      '@molis-ai/molis-work-plugin-sandbox':
-        specifier: workspace:*
-        version: link:../../packages/plugin-sandbox
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk

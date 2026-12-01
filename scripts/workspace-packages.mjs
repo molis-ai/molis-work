@@ -607,12 +607,8 @@ export const WORKSPACE_PACKAGES = [
   // The plugin studio is a platform capability (47-1 C, user 2026-11-22): only the plugins it makes are plugins.
   entry("horizontal/plugin-studio", "@molis-ai/molis-work-contracts/platform/plugin-builder", {
     maturity: "slice",
-    capabilities: ["plugin-builder.ui.v1", "plugin-builder.workflow.v1"],
-    extraWorkspaceDependencies: [
-      "@molis-ai/molis-work-design-system",
-      "@molis-ai/molis-work-plugin-sandbox",
-      "@molis-ai/molis-work-plugin-sdk"
-    ]
+    capabilities: ["plugin-builder.ui.v1"],
+    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk"]
   }),
   entry("horizontal/sessions", "@molis-ai/molis-work-contracts/services/sessions", {
     maturity: "slice",

@@ -13,7 +13,7 @@
 | 平台、已安装插件、已连接外部工具公开的业务动作 | 统一动作目录按实际调用者和分区发现，取得提供方、输入、结果、读写影响和费用说明。同名动作按提供方区分。例如签到工具调用 Todo 建跟进，待办记录仍归 Todo。 | 个人空间创作时可用的提供方，发布到项目后未必启用。写清必需和可选依赖，按目标项目复核。缺必需能力说明哪一步受影响，缺可选能力允许其余路径继续使用。设计时看到动作不等于运行时获得授权。[现行动作目录](../../../apps/local-host/src/installed-plugin-catalog.ts) · [动作合同](../../../packages/contracts/src/platform/actions.ts) |
 | 平台提供给插件代码的服务 | 通过公开 SDK、宿主服务或平台动作使用。覆盖自己的分区库与文件、授权目录、资料与来源、成果和过程项、端口与事件、提醒与后台任务、模型与 Agent、账号连接、终端、同步、设置、呈现与交互。 | SDK 函数、业务动作和连接各有自己的使用条件。声明了服务但当前运行时未提供，应如实说明；其他插件的内部代码和数据表继续归原主人。[宿主服务合同](../../../packages/contracts/src/platform/plugin-host-services.ts) · [插件作者手册](../../../docs/platform/PLUGIN-DEVELOPMENT.md) |
 | 页面组件、设计资源和现成界面 | 通过公开 SDK 使用按钮、表单、弹层、设置行、状态和交互组件；从组件板查看用法。其他插件若提供可以嵌入的界面或对象卡片，就通过宿主挂载位使用。插件需要独特表达时仍可自绘。 | 组件解决「怎样画和交互」，业务接口解决「谁来读写」。复用一个创建按钮的样式，并不会取得创建对象的能力。普通插件网页上的内部控件也不会自动成为公共组件。[SDK 的 UI 导出](../../../packages/plugin-sdk/src/ui.ts) · [可嵌入表面和对象挂载位](../../../packages/contracts/src/platform/ui-slots.ts) · [114 自绘约定](batches/114.md#batch-114-decisions) |
-| 已有角色、技能、工作流、场景包和对象 | 能组合的角色、方法、资料、步骤和界面走现有公开协议。只有现有供给确实缺一块业务能力时，再设计新插件，并明确新业务记录由谁拥有。 | 选中的材料、能调用的动作、是否实际执行分开处理。草稿写明哪些用现成能力、哪些要新做。[组合路径与公开合同](../../plugin-builder-upgrade/spec.md#L55-L68) · [应用贡献合同](../../../packages/contracts/src/platform/plugin.ts) |
+| 已有角色、技能、工作流、场景包和对象 | 能组合的角色、方法、资料、步骤和界面走现有公开协议。只有现有供给确实缺一块业务能力时，再设计新插件，并明确新业务记录由谁拥有。 | 选中的材料、能调用的动作、是否实际执行分开处理。草稿写明哪些用现成能力、哪些要新做。[组合路径与公开合同](../../plugin-builder-upgrade/spec.md#32-组合已有能力的创作路径) · [应用贡献合同](../../../packages/contracts/src/platform/plugin.ts) |
 
 仓库当前登记的 20 个内置插件也是候选提供方。工作内容类有 Pages、PPT、Dataset、Form、Images、灵光、Jelly、Cognia；工作推进类有 Goals、Todo、Schedule、Risk、Issues、Work Brief、Workflows；采集与流转有 Feed、Inbox；开发工具有 Coding、Git、Diff。个人、第三方及以后生成的插件只要公开相应能力，也应按同一路径出现。这个列表只说明本次核对的代码范围；创作台按现场目录取数。Shelf、项目服务等平台能力也可通过公开接口成为来源。[内置插件实际登记](../../../apps/local-host/src/plugin-registry.generated.ts) · [平台和插件的归属](../../../docs/SSOT-MATRIX.md)
 
@@ -23,7 +23,7 @@
 
 ## 反过来，生成的插件要提供什么
 
-下表覆盖 113 已定的 22 类平台协作场景。「何时需要」是建议采用的产品判断。表里的接口名称用于对照设计；部分仍是 113 目标。实现时须用届时已交付的公共合同。场景可以组合，也允许以后新增。[22 类协作场景和批次归属](../../slimming-and-unified-permissions/spec.md#L663-L692) · [现行 Manifest](../../../packages/contracts/src/platform/plugin-manifest.ts)
+下表覆盖 113 已定的 22 类平台协作场景。「何时需要」是建议采用的产品判断。表里的接口名称用于对照设计；部分仍是 113 目标。实现时须用届时已交付的公共合同。场景可以组合，也允许以后新增。[22 类协作场景和批次归属](../../slimming-and-unified-permissions/spec.md#574-全场景统一-opt-in-manifest--标准插件接口总表s01s2214-核心--8-源码发现场景) · [现行 Manifest](../../../packages/contracts/src/platform/plugin-manifest.ts)
 
 | 场景 | 何时需要 | 插件给出什么，谁来用 |
 | --- | --- | --- |
@@ -54,7 +54,7 @@
 
 - **Work Brief。** 现行源码按调用者发现概况读取动作，取来源摘要和关联对象。带引用的陈述另经对象读取器核对，下一步执行另走已公开且仍有效的动作。一个签到插件若想让简报写「本周两次例会仍有三条缺席跟进」，须提供可信的概况；若还要点回原会议，就要能按对象标识读取。单有搜索或跨项目总览行并不能满足这条路径。Work Brief 未启用时，签到仍应能使用。[来源与对象读取](../../../plugins/native/work-brief/src/reading.ts) · [简报的下一步](../../../plugins/native/work-brief/src/next.ts)
 - **工作流。** 「给缺席者建待办」是一个业务动作，工作流可将它用作动作步骤。「交出签到汇总文本，让 Pages 接着写」才涉及内容站，按需要实现列举、读取、接收或创建。能被工作流调用的插件，无须因此生成一个空的内容站。[工作流的两条接入路径](../../../plugins/native/workflows/README.md) · [内容站合同](../../../packages/contracts/src/platform/workflow-content.ts)
-- **其他插件、助理、MCP 和用户界面。** 真正要让别人复用的动作由业务主人登记一次，按需要选择受众，写清输入、结果、影响与执行条件。插件可以提供可嵌入的对象卡，也可以仅提供数据和动作，由消费方选择展示方式。私人数据、内部实现和只限本人作出的决定各自遵守原有边界。[动作架构](../../action-architecture/spec.md#L82-L121) · [呈现与对象操作](../../../packages/contracts/src/platform/presentation-declaration.ts)
+- **其他插件、助理、MCP 和用户界面。** 真正要让别人复用的动作由业务主人登记一次，按需要选择受众，写清输入、结果、影响与执行条件。插件可以提供可嵌入的对象卡，也可以仅提供数据和动作，由消费方选择展示方式。私人数据、内部实现和只限本人作出的决定各自遵守原有边界。[动作架构](../../action-architecture/spec.md#基本合同注册一次自动发现配置与执行一致) · [呈现与对象操作](../../../packages/contracts/src/platform/presentation-declaration.ts)
 
 ## 后续产品专项里，还有谁会用到新插件
 

@@ -21,7 +21,8 @@ import { liveObservation } from "./observation-live.js";
 // to the plugin's `per_record` slot for that source, read here and nowhere else; the integration is the Home registry's. The credential
 // is the provider's, read by the provider; the plugin gets the events the provider returned and never a connection or a reference.
 
-export const connectorSourcePullErrors = defineErrorCodes("connector.source_pull", { integration_unavailable: "invalid", connection_changed: "conflict" });
+export const connectorSourcePullErrors = defineErrorCodes("connector.source_pull", { integration_unavailable: "invalid", connection_changed: "conflict",
+  provider_failed: "unavailable", provider_invalid: "invalid" });
 
 export interface ConnectorSourcePortOptions {
   readonly home: string;
@@ -76,11 +77,25 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions): 
         // answers at once even when a driver is slow to notice its signal; whatever it returns later goes nowhere.
         const driver = integration.connector_driver, started_at = new Date().toISOString();
         await run.beforeEffect(); current();
-        const control = { signal, current, beforeEffect: async () => { current(); await run.beforeEffect(); current(); } };
+        // What the call's own checks refuse passes through as it is; anything else a driver throws is the provider's and may carry what it
+        // was sent (a token, a URL with credentials), so it leaves only as a fixed failure (C-02).
+        const ours = new WeakSet<object>();
+        const owned = <T>(step: () => T): T => { try { return step(); } catch (error) { if (error && typeof error === "object") ours.add(error); throw error; } };
+        const control = { signal, current: () => owned(current),
+          beforeEffect: async () => { owned(current); try { await run.beforeEffect(); } catch (error) { owned(() => { throw error; }); } owned(current); } };
         const poll = () => runWithMolisWorkHome(home, () => untilAborted(driver.poll({ cursor: structuredClone(request.cursor), intent: { ...request.intent } }, control), signal));
-        const result = source ? await withObservationSource(source, poll) : await poll();
+        let result: ConnectorPullReceipt["result"];
+        try { result = source ? await withObservationSource(source, poll) : await poll(); }
+        catch (error) {
+          if (signal.aborted) throw signal.reason;
+          if (error && typeof error === "object" && ours.has(error)) throw error;
+          hostLog.warn("connections", "source_pull_provider_failed", undefined, { driver_id: driver.driver_id });
+          throw connectorSourcePullErrors.provider_failed("来源没有取得可信结果，这次拉取没有采用");
+        }
         await run.beforeEffect(); current();
-        const receipt: ConnectorPullReceipt = { receipt_id: `connector-receipt-${randomUUID()}`, driver_id: driver.driver_id, started_at, completed_at: new Date().toISOString(), result };
+        assertProviderEvents(result);
+        const receipt: ConnectorPullReceipt = { receipt_id: `connector-receipt-${randomUUID()}`, driver_id: driver.driver_id, started_at, completed_at: new Date().toISOString(),
+          result: structuredClone(result) };
         recordPull(home, target, account.connection_id, request.integration_id, source, receipt);
         return receipt;
       }, { scope_id: targetScope(target), plugin_id: target.plugin_id, slot_id: target.slot_id });
@@ -105,6 +120,17 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions): 
 }
 
 /** The pending call, or the signal's reason as soon as it is aborted. */
+/** A provider's events are plugin code's output: each must name itself and its times and carry an object, or the whole pull is not taken. */
+function assertProviderEvents(result: ConnectorPullReceipt["result"]): void {
+  if (!result.ok) return;
+  const text = (value: unknown) => typeof value === "string" && value.trim().length > 0;
+  const when = (value: unknown) => typeof value === "string" && Number.isFinite(Date.parse(value));
+  if (!Array.isArray(result.events) || !result.events.every(event => event && typeof event === "object" && text(event.raw_event_id) && text(event.provider_dedupe_id)
+    && when(event.occurred_at) && when(event.observed_at) && event.payload !== null && typeof event.payload === "object" && !Array.isArray(event.payload))) {
+    throw connectorSourcePullErrors.provider_invalid("来源返回的事件不符合约定，这次拉取没有采用");
+  }
+}
+
 function untilAborted<T>(pending: Promise<T>, signal: AbortSignal): Promise<T> {
   pending.catch(() => undefined);
   if (signal.aborted) return Promise.reject(signal.reason);

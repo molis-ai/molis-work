@@ -4,35 +4,41 @@
  * only from the signed call context (`isDirectHuman(caller)` in `./permissions.js`), never here and never from input. This function answers
  * one question, "is this path a credential?", with no subject: who the list applies to is the permission service's step 0.
  *
- * It looks at names only and never touches the file system. `..` and links leaving a root are a separate floor (`isPathInsideRoot`) that
- * holds for everyone, the person included.
+ * It looks at names only and never touches the file system, so the caller passes the resolved real path (after `realpath`, the same one
+ * `isPathInsideRoot` checks): Windows reads `.ssh.` and `.env ` as `.ssh` and `.env`, and NTFS has stream names such as `.env::$DATA`, which
+ * only resolving settles. `..` and links leaving a root are that separate floor, and it holds for everyone, the person included.
  *
- * The list is 15 entries: 11 exact names and 4 endings. The person named `.ssh`, the SSH keys and `.env`; the rest follow the upstream
- * `hitsHardSensitive` list. A path is a credential when any one of its segments (a folder or the file, lower-cased) matches.
+ * The list is 15 entries: 7 exact names, 4 SSH key prefixes and 4 endings. The person named `.ssh`, the SSH keys and `.env`; the rest follow
+ * the upstream `hitsHardSensitive` list, made stricter in two places (a key with a suffix such as `id_rsa_ci`, and a `.pem` whose name only
+ * contains "pub"). A path is a credential when any one of its segments (a folder or the file, lower-cased) matches.
  */
 
-/** Exact segment names. */
-const CREDENTIAL_NAMES: ReadonlySet<string> = new Set([
+/** Exact segment names, all dot-files: written here without the leading dot, which `isCredentialSegment` requires. */
+const CREDENTIAL_DOTFILE_NAMES: ReadonlySet<string> = new Set([
   // Upstream: an npm registry publish token.
-  ".npmrc",
+  "npmrc",
   // Upstream: plain-text logins for FTP and HTTP tools.
-  ".netrc",
+  "netrc",
   // Upstream: Git's plain-text credential store.
-  ".git-credentials",
+  "git-credentials",
   // Upstream: a PyPI upload token.
-  ".pypirc",
+  "pypirc",
   // Upstream: PostgreSQL passwords in plain text.
-  ".pgpass",
-  // Named by the person: SSH private keys under their default names.
-  "id_rsa",
-  "id_ed25519",
-  "id_ecdsa",
-  "id_dsa",
+  "pgpass",
   // Upstream: AWS access keys.
-  ".aws",
+  "aws",
   // Named by the person: the SSH folder, at any depth.
-  ".ssh",
+  "ssh",
 ]);
+
+/**
+ * Named by the person: SSH private keys. A key often carries a suffix (`id_ed25519_work`, a deploy key `id_rsa_ci`), so the default name
+ * is a prefix; only the public half (`.pub`) is not a credential.
+ */
+const SSH_KEY_PREFIXES = ["id_rsa", "id_ed25519", "id_ecdsa", "id_dsa"] as const;
+
+/** A `.pem` that names itself public: `pub` or `public` as its own word (`server-pub.pem`, `pub.pem`, `key.public.pem`), not `publisher-key.pem`. */
+const PUBLIC_PEM_NAME = /(^|[._-])pub(lic)?([._-][^.]*)?\.pem$/u;
 
 /** Public certificate names that end in `.pem` but hold no private key. */
 const PUBLIC_PEM_NAMES: ReadonlySet<string> = new Set(["cert.pem", "ca.pem", "chain.pem", "fullchain.pem"]);
@@ -41,14 +47,15 @@ const PUBLIC_PEM_NAMES: ReadonlySet<string> = new Set(["cert.pem", "ca.pem", "ch
 const ENV_TEMPLATE_ENDINGS = [".example", ".sample", ".template"] as const;
 
 function isCredentialSegment(segment: string): boolean {
-  if (CREDENTIAL_NAMES.has(segment)) return true;
+  if (segment.startsWith(".") && CREDENTIAL_DOTFILE_NAMES.has(segment.slice(1))) return true;
+  if (SSH_KEY_PREFIXES.some((prefix) => segment.startsWith(prefix))) return !segment.endsWith(".pub");
   // Named by the person: `.env`, and upstream: any segment ending in it (`prod.env`), the same kind of environment-secret file.
   if (segment.endsWith(".env")) return true;
   if (segment.startsWith(".env.")) return !ENV_TEMPLATE_ENDINGS.some((ending) => segment.endsWith(ending));
   // Upstream: PKCS#12 bundles carry a private key.
   if (segment.endsWith(".p12") || segment.endsWith(".pfx")) return true;
   // Upstream: a `.pem` is a private key unless it is a public certificate name or names itself public.
-  if (segment.endsWith(".pem")) return !PUBLIC_PEM_NAMES.has(segment) && !segment.includes("pub");
+  if (segment.endsWith(".pem")) return !PUBLIC_PEM_NAMES.has(segment) && !PUBLIC_PEM_NAME.test(segment);
   return false;
 }
 

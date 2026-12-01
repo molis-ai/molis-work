@@ -117,14 +117,14 @@ test("a check carries the signed caller, and a once grant names the call it lets
   assert.equal([request, unsigned, flagged, once, lasting, lastingByDefault, onceWithoutCall, lastingWithCall].length, 8);
 });
 
-test("C-03 T-04 the credential list: 11 exact names and 4 endings, in any segment and any case, with ~ expanded", () => {
+test("C-03 T-04 the credential list: 7 exact names, 4 SSH key prefixes and 4 endings, in any segment and any case, with ~ expanded", () => {
   const home = "/Users/someone";
   for (const path of [
     "~/.ssh/config", "proj/.ssh/known_hosts", "~/.aws/credentials",
-    "id_rsa", "/keys/ID_ED25519", "id_ecdsa", "id_dsa",
+    "id_rsa", "/keys/ID_ED25519", "id_ecdsa", "id_dsa", "id_rsa_work", "deploy/id_rsa_ci", "id_ed25519_github",
     ".npmrc", "/repo/.netrc", ".git-credentials", ".pypirc", ".pgpass",
     ".env", "app/.env.production", "deploy/prod.env", "config.env/settings.json",
-    "key.pem", "client.P12", "a.pfx",
+    "key.pem", "publisher-key.pem", "republish-signing.pem", "client.P12", "a.pfx",
     "C:\\Users\\a\\.ssh\\id_rsa", "/Users/someone/./.ssh//id_ed25519",
   ]) assert.equal(isCredentialPath(path, { home }), true, path);
 });
@@ -133,8 +133,8 @@ test("C-03 T-04 templates, public keys, public certificates and look-alike names
   const home = "/Users/someone";
   for (const path of [
     ".env.example", ".env.sample", "app/.env.template",
-    "~/.ssh-notes.md", "id_rsa.pub", "id_rsa_work",
-    "cert.pem", "ca.pem", "chain.pem", "fullchain.pem", "server-pub.pem",
+    "~/.ssh-notes.md", "id_rsa.pub", "id_ed25519_github.pub",
+    "cert.pem", "ca.pem", "chain.pem", "fullchain.pem", "server-pub.pem", "pub.pem", "key.public.pem",
     "environment.ts", "src/env/config.ts", "docs/ssh.md", "~",
   ]) assert.equal(isCredentialPath(path, { home }), false, path);
 });

@@ -410,6 +410,10 @@ const pages: Record<string, Draw> = {
 // were derived from #2357's verified markup by inserting that one JSON script after the page-session meta tag.
 // 3-day audit platformization (PLAT-24, PR #2363): `apps/workbench/src/shell-page-renderer.ts` renamed `goal-tree-pane` -> `shell-directory-pane`
 // in `id`/`aria-controls` (+12) and `Goal 返回在左上` -> `项目返回在左上` (-3), uniformly shifting all 16 `page-*` records by +9 while all 36 fragment/settings records stayed byte-identical; re-recorded with MOLIS_WORK_GOLDEN_RECORD=1 and re-verified with RECORD unset.
+// Batch 113 A2-e (SUP-01, #2435): the project guidance editor no longer caps the text (`maxlength="4000"`, -17) or requires a reason
+// (`required`, -9), so the four settings-guidance / settings-guidance-embedded records in zh / en are 26 characters shorter. Putting just
+// those two attributes back into each drawn page reproduced main's recorded length and SHA-256; the other 48 records did not move.
+// Re-recorded with MOLIS_WORK_GOLDEN_RECORD=1 and re-verified with RECORD unset.
 const RECORDED = new URL("golden.json", GOLDEN);
 interface Recorded { sha256: string; length: number }
 const recorded: Record<string, Recorded> = record ? {} : JSON.parse(readFileSync(RECORDED, "utf8"));

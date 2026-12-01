@@ -166,12 +166,19 @@ test("QEA-87 PWA-144 PWA-145 PWA-146: the event's card sums up its requirements 
   assert.equal(await evaluate(`${COLUMN}.querySelector('[data-lead]').dataset.requirement`), "r3");
   assert.match(String(await evaluate("document.querySelector('[data-acceptance-overview] .work-reqs-sum').textContent")), /你的认可 1\/3/u, "the card's summary follows");
 
-  // PWA-145: a return needs its reason — nothing is sent without one, and the reason stays on the item.
+  // PWA-145, 113 D-24: a return needs no reason — an empty field is sent as a return with no reason. That one is held back by the
+  // network here, so the field stays open and the reason given next is what stands on the item.
   await click(`[data-acceptance-column] [data-requirement=r4] [data-acceptance-return]`);
   await waitFor(`${card("r4")}.querySelector('[data-acceptance-note]') === document.activeElement`);
   const before = await evaluate<number>("window.__acceptance.filter(one => one.door === 'decide').length");
+  await command("Network.enable", {}, sessionId);
+  await command("Network.setBlockedURLs", { urls: ["*/api/acceptance/decide"] }, sessionId);
   await click(`[data-acceptance-column] [data-requirement=r4] [data-acceptance-note-send]`);
-  assert.equal(await evaluate("window.__acceptance.filter(one => one.door === 'decide').length"), before, "an empty reason is not sent");
+  await waitFor(`window.__acceptance.filter(one => one.door === 'decide').length === ${before + 1}`);
+  const unreasoned = (await evaluate<Array<{ door: string; body: { returns: unknown[] } }>>("window.__acceptance")).filter(one => one.door === "decide").at(-1)!.body;
+  assert.deepEqual(unreasoned.returns, [{ id: "r4", version: 1 }], "an empty reason is sent as a return with no reason");
+  await waitFor(`${card("r4")}.querySelector('[data-acceptance-note]')?.disabled === false`);
+  await command("Network.setBlockedURLs", { urls: [] }, sessionId);
   await evaluate(`(() => { const field = ${card("r4")}.querySelector('[data-acceptance-note]'); field.value = ${JSON.stringify(RETURN_REASON)}; field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
   await waitFor(`${card("r4")}.textContent.includes('已退回 · 在返工')`);
   assert.match(String(await evaluate(`${card("r4")}.textContent`)), /隐私政策的链接是 404/u);

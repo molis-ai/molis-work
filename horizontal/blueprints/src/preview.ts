@@ -76,7 +76,7 @@ function currentValue(current: EffectiveSetting | undefined, unavailable?: strin
 }
 
 export async function previewSettings(store: AdoptionStore, access: SettingsAccess, caller: ActionExecutionContext,
-  input: BlueprintAdoptionPreviewInput, draft: BlueprintDraftResult["draft"], now: number, lifetime: number): Promise<BlueprintAdoptionPreviewResult> {
+  input: BlueprintAdoptionPreviewInput, draft: BlueprintDraftResult["draft"]): Promise<BlueprintAdoptionPreviewResult> {
   if (input.upgrade_of || input.source.kind !== "draft") {
     throw blueprintsErrors.part_unsupported("场景包版本升级尚未开放", undefined, {
       key: "workbench.blueprints.error.upgrade-not-available",
@@ -161,7 +161,7 @@ export async function previewSettings(store: AdoptionStore, access: SettingsAcce
     });
     return { ...details, decision: reuse ? "reuse" : "update" };
   });
-  const preview = { preview_id: randomUUID(), expires_at: new Date(now + lifetime).toISOString(), source: draft.source,
+  const preview = { preview_id: randomUUID(), source: draft.source,
     target: input.target, locale: draft.locale, parts: projected };
   await caller.beforeEffect();
   caller.assert_authority_current?.(); caller.signal?.throwIfAborted();

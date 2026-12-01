@@ -24,7 +24,9 @@ test("VUX-40: a Coding route answers in the language of the page that called it"
     return { status: response.status, body: await response.json() as Record<string, unknown> };
   };
   try {
-    const created = await request("/api/settings/projects", "POST", { display_name: "Locale", user_confirmed: true });
+    // 113 asset ⑦: making a project is the person's own act in the app; it needs a name and no extra confirmation.
+    assert.equal((await request("/api/settings/projects", "POST", { display_name: "  " })).status, 400);
+    const created = await request("/api/settings/projects", "POST", { display_name: "Locale" });
     assert.equal(created.status, 201);
     const project = (created.body.project as { project_id: string }).project_id;
     assert.equal((await request(`/api/settings/projects/${project}/plugins`, "POST", { plugin_id: "coding", expected_revision: await projectPluginRevisionAt(origin, project) })).status, 200);

@@ -146,7 +146,7 @@ export function sceneOnboarding(request: UiRequest, readStream: typeof readEvent
   function restoreReview(savedPreview: BlueprintAdoptionPreviewResult, current: BlueprintDraftResult["draft"]) {
     preview = savedPreview; target = preview.target; draft = current;
     sceneContext(draft.blueprint.title, draft.blueprint.purpose.work);
-    if (savedPreview.source.kind !== "draft" || draft.source.revision !== savedPreview.source.revision || Date.parse(preview.expires_at) <= Date.now()) {
+    if (savedPreview.source.kind !== "draft" || draft.source.revision !== savedPreview.source.revision) {
       stream?.abort(); preview = undefined; chooseTarget(draft); return;
     }
     changes = preview.parts.map(p => ({ part_id: p.part_id, proposal: p.proposal }));

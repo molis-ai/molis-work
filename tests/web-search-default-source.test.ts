@@ -20,8 +20,8 @@ function searchActions(host: MolisWorkLocalHost) {
   return {
     settings: () => client.invoke(person, { capability_id: "connectors.web_search.sources", version: 1 }, {}) as Promise<WebSearchSettingsView>,
     choose: (source_id: string) => client.invoke(person, { capability_id: "connectors.web_search.default.set", version: 1 }, { source_id }) as Promise<WebSearchSettingsView>,
-    query: (input: { query: string; count?: number }, audience: ActionAudience = "agent", assert_authority_current?: () => void) =>
-      client.invoke({ ...person, audience, assert_authority_current }, { capability_id: "connectors.web_search.query", version: 1 }, input) as Promise<WebSearchQueryResponse>,
+    query: (input: { query: string; count?: number }, audience: ActionAudience = "agent", assert_authority_current?: () => void, signal?: AbortSignal) =>
+      client.invoke({ ...person, audience, assert_authority_current, ...(signal ? { signal } : {}) }, { capability_id: "connectors.web_search.query", version: 1 }, input) as Promise<WebSearchQueryResponse>,
   };
 }
 
@@ -85,6 +85,32 @@ test("ASC-54 D5-05: the built-in source answers with one AnySearch search and th
     // A call whose authority is gone is refused as it is, before anything is sent, not reported as AnySearch failing.
     await assert.rejects(search.query({ query: "interview evidence" }, "agent", () => { throw new ActionError("actions.forbidden", "withdrawn"); }), { code: "actions.forbidden" });
     assert.deepEqual(seen.calls, ["search"], "nothing more was sent");
+  } finally {
+    await host.close();
+    if (before === undefined) delete process.env.MOLIS_WORK_HOME; else process.env.MOLIS_WORK_HOME = before;
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test("ASC-54 SUP-06: a search the caller cancels while AnySearch has not answered ends at once as cancelled, with no clock and no last use", async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-work-web-search-"));
+  const before = process.env.MOLIS_WORK_HOME;
+  process.env.MOLIS_WORK_HOME = home;
+  const seen = scriptAnysearchNetwork(t, { system: "1.1.1.1", proxy: false, hold: true });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  try {
+    const search = searchActions(host), stop = new AbortController(), reason = new Error("the person stopped the search");
+    const pending = search.query({ query: "interview evidence" }, "agent", undefined, stop.signal);
+    const outcome = pending.then(() => "answered", (error: unknown) => error);
+    await seen.sent;
+    stop.abort(reason);
+    const error = await outcome;
+    assert.notEqual(error, "answered");
+    assert.notEqual((error as { code?: string }).code, "connector.web_search.provider", "a cancelled search is not reported as AnySearch giving no result");
+    assert.equal(error, reason, "the call ends with the caller's own reason");
+    assert.ok(seen.destroyed >= 1, "the request that was out is torn down");
+    assert.deepEqual(seen.calls, ["search"]);
+    assert.equal((await search.settings()).last_use, null, "a cancelled search records no last use");
   } finally {
     await host.close();
     if (before === undefined) delete process.env.MOLIS_WORK_HOME; else process.env.MOLIS_WORK_HOME = before;

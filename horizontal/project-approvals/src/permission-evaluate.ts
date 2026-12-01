@@ -61,14 +61,16 @@ export function credentialFloorApplies(facts: PermissionCallFacts): boolean {
 
 /**
  * Who the in-scope defaults (steps 3–4) are for: the enabled parts of one scope (§2.4 table). A site and a desktop application pass only on
- * a lasting grant. An outside MCP server the person added here (§2.3 ⑤, its adding is the grant for the whole server) and an outside client
+ * a lasting grant. An outside MCP server the person added here (§2.3 ⑤, its adding is the grant for its own tools, `mcp-tool:<id>:*`) and an outside client
  * calling in (`mcp_client`, BLIND-14) are in scope only while the Host's record says the person enabled them: `enabled` is the Host's, never
  * the caller's.
  */
 function inScope(request: PermissionCheckRequest, facts: PermissionCallFacts): boolean {
   const kind = request.subject.kind;
   if (kind === "browser" || kind === "desktop_app") return false;
-  if (kind === "mcp" || kind === "mcp_client") return facts.enabled === true;
+  if (kind === "mcp_client") return facts.enabled === true;
+  // The whole-server grant covers this server's own tools and nothing else: not a Work action, a project folder or another server's tool.
+  if (request.subject.kind === "mcp") return facts.enabled === true && request.capability.startsWith(capabilities.mcpTool(request.subject.serverId, ""));
   return !(kind === "system" && (request.scope.kind !== "partition" || request.scope.partitionId !== facts.systemPartition));
 }
 

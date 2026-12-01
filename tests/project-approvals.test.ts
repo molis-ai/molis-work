@@ -574,6 +574,11 @@ test("权限服务 C-08 C-09：本人加的 MCP 服务按整个服务授权—�
   assert.equal(service.check(tool("list_issues", "read")).verdict, "prompt", "没有宿主记录说本人启用过，就不默认放行");
   await service.setProjectTrustTier("p1", "workspace-auto");
   assert.equal(service.check(ask(p1, server, capability.exec("ls"), "exec", { resourcePath: "/repo" }), { enabled: true, dirId: "d1" }).verdict, "prompt", "信任档不给外部服务");
+  // The whole-server grant is only this server's own tools.
+  assert.equal(service.check(ask(p1, server, capability.dirRead("d1"), "read", { resourcePath: "/repo/notes.md" }), { enabled: true, dirId: "d1" }).verdict, "prompt", "项目目录读要弹卡");
+  assert.equal(service.check(ask(p1, server, capability.action("notes.read"), "read"), { enabled: true }).verdict, "prompt", "Work 动作要弹卡");
+  assert.equal(service.check(ask(p1, server, capability.mcpTool("gitlab", "list_issues"), "read"), { enabled: true }).verdict, "prompt", "别家服务的工具要弹卡");
+  assert.equal(service.check(ask(p1, server, capability.mcpTool("github-enterprise", "list_issues"), "read"), { enabled: true }).verdict, "prompt", "名字带同样前缀的别家服务也要弹卡");
 });
 
 test("权限服务：显式拒绝只由本人针对这一项的操作解除，安装同意、新建任务与复制过来的允许都解不开", async (t) => {

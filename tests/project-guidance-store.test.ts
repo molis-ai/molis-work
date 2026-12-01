@@ -225,7 +225,7 @@ test("project guidance edits, deactivation, and restoration preserve immutable r
   store.close();
 });
 
-test("project guidance rejects invalid, empty, and project-total overflow content", () => {
+test("project guidance rejects an unknown kind and empty content, and sets no project total", () => {
   const { store, guidance } = fixture();
   const base = {
     project_id: "board-1",

@@ -468,7 +468,7 @@ test("S-git-plugin-command-scope a scratch area belongs to its call and is remov
  * A repository of its own for the once-per-call checks (S-53, ⑤): an isolated HOME whose global configuration is a link into a dotfiles
  * folder, a second project folder, and an executor whose every process start and `vcs.run` record is kept. `call()` is one action call.
  */
-async function vetFixture(t: { after(fn: () => Promise<void> | void): void }) {
+async function vetFixture(t: { after(fn: () => Promise<void> | void): void }, options: { gitVar?: "unanswered" } = {}) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "vcs-vet-")));
   t.after(() => rm(root, { recursive: true, force: true }));
   const home = path.join(root, "home"), repo = path.join(root, "projects", "repo"), other = path.join(root, "projects", "other"), temp = path.join(root, "tmp");
@@ -493,7 +493,20 @@ async function vetFixture(t: { after(fn: () => Promise<void> | void): void }) {
       if (!folders[id]) throw new ActionError("projects.directory_revoked", "not this project's folder");
       return { path: folders[id]!, output: true };
     } },
-    process: request => { requests.push(request); return spawnVcsProcess(request); },
+    process: request => {
+      requests.push(request);
+      if (options.gitVar === "unanswered") {
+        // `git var` as an older Git answers it: no such variable, usage, exit 129.
+        if (request.argv[0] === "var") return Promise.resolve({ exit_code: 129, stdout: "", stderr: "usage: git var" });
+        // And a machine with no system or global file yet: the listing names only the repository's own files.
+        if (request.argv.includes("--show-origin")) return spawnVcsProcess(request).then(result => {
+          const tokens = result.stdout.split("\0"), kept: string[] = [];
+          for (let i = 0; i + 1 < tokens.length; i += 2) if (!tokens[i]!.startsWith("file:") || tokens[i]!.startsWith("file:.git/")) kept.push(tokens[i]!, tokens[i + 1]!);
+          return { ...result, stdout: kept.length ? `${kept.join("\0")}\0` : "" };
+        });
+      }
+      return spawnVcsProcess(request);
+    },
     observe: () => ({ record: (fact: unknown) => { records.push(fact); } }) as never,
     assertInstall: () => {},
   });
@@ -647,4 +660,12 @@ test("S-53 C-02 the configuration listing's values stay inside the check: a toke
     for (const text of [error.message, error.code, JSON.stringify(error.details ?? null), error.stack]) assert.ok(!String(text).includes(token), "no configuration value leaves the check");
   }
   assert.ok(!JSON.stringify(v.records).includes(token), "no configuration value in a record");
+});
+
+test("S-53 S-git-plugin-command-scope ⑤ a Git that cannot say where it keeps system and global configuration (older than 2.42) never reuses the checks", async t => {
+  const old = await vetFixture(t, { gitVar: "unanswered" });
+  const client = old.call();
+  const first = await old.cost(() => client.run(old.diff));
+  // Nothing outside the repository is read now, yet a system or global file Git would read could appear unseen: every run checks again.
+  assert.ok(first > 0 && await old.cost(() => client.run(old.diff)) === first, "every run checks again when a configuration file could appear unseen");
 });

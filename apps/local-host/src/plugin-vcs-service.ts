@@ -186,6 +186,9 @@ export function vcsEnvironment(base: NodeJS.ProcessEnv, input: { readonly ceilin
   return env;
 }
 
+/** The version-control program the platform's own probes run, and the one every run's fixed prefix and filters are for. */
+const GIT: PluginVcsProgram = "git";
+
 const NO_HOOKS: ReadonlyArray<readonly [string, string]> = [["core.hooksPath", "/dev/null"]];
 const NO_SIGNATURES: ReadonlyArray<readonly [string, string]> = [["gpg.program", "false"], ["gpg.ssh.program", "false"], ["gpg.x509.program", "false"]];
 
@@ -235,8 +238,12 @@ interface Vetting {
 /** One call's vettings by place, and its write generation: raised around every write of the call that may change configuration or work tree. */
 interface CallVetting { generation: number; readonly places: Map<string, Promise<Vetting>> }
 
-/** Where this machine's Git reads system and global configuration, asked once per executor (`git var`, Git 2.42 and later). */
-interface ConfigLocations { readonly system: string | null; readonly global: readonly string[] }
+/**
+ * Where this machine's Git reads system and global configuration, asked once per executor (`git var`, Git 2.42 and later). `known: false`
+ * when either question failed (an older Git): then no place's checks are reused, since a file Git would read could appear unseen.
+ * Answered but empty is known: that Git reads no such file.
+ */
+interface ConfigLocations { readonly known: boolean; readonly system: readonly string[]; readonly global: readonly string[] }
 
 /** One installation's executor: the ports it was given and the scratch areas its calls hold. Handed to `createVcsWriteClient`. */
 export interface VcsInstall {
@@ -381,7 +388,7 @@ class VcsExecutor {
   /** The platform's own read in a place: hooks off, no signatures, the same environment and prefix as a run. */
   private async probe(call: VcsCall, place: Pick<VcsPlace, "root">, args: readonly string[], options: { indexFile?: string; configuration?: ReadonlyArray<readonly [string, string]> } = {}) {
     this.alive(call);
-    return this.process({ program: "git", argv: [...VCS_GIT_PREFIX, ...args], cwd: place.root,
+    return this.process({ program: GIT, argv: [...VCS_GIT_PREFIX, ...args], cwd: place.root,
       env: vcsEnvironment(this.environment(), { ceiling: path.dirname(place.root), configuration: [...NO_HOOKS, ...NO_SIGNATURES, ...(options.configuration ?? [])], ...(options.indexFile ? { indexFile: options.indexFile } : {}) }),
       timeout_ms: VCS_READ_TIMEOUT_MS, ...(call.signal ? { signal: call.signal } : {}), purpose: "probe" });
   }
@@ -439,7 +446,8 @@ class VcsExecutor {
    * keys and the origins of the listing are kept: no configuration value leaves this function (C-02).
    */
   private async inspect(call: VcsCall, place: VcsPlace, generation: number): Promise<Vetting> {
-    const fixed = configFiles(place, await this.configLocations());
+    const locations = await this.configLocations();
+    const fixed = configFiles(place, locations);
     const before = await fingerprintOf(fixed);
     const listing = await this.probe(call, place, ["config", "--null", "--list", "--show-origin"]);
     if (listing.exit_code !== 0 && listing.exit_code !== 1) throw vcsErrors.unavailable("读不到仓库的过滤器配置");
@@ -451,7 +459,8 @@ class VcsExecutor {
     // this Git did not say where it keeps) could have changed between the listing and its fingerprint.
     const steady = watched.length === fixed.length && after.every((value, index) => value === before[index]);
     const filters = facts.drivers.flatMap(driver => [[`${driver}.clean`, ""], [`${driver}.smudge`, ""], [`${driver}.process`, ""], [`${driver}.required`, "false"]] as const);
-    return Object.freeze({ filters, fingerprint: steady && !facts.includes ? after.join("\n") : null, watched, generation });
+    const reusable = steady && !facts.includes && locations.known;
+    return Object.freeze({ filters, fingerprint: reusable ? after.join("\n") : null, watched, generation });
   }
 
   /** Only the top level, never stored: a write that changes the repository anyway and turns no filter off checks just this, as before. */
@@ -486,23 +495,28 @@ class VcsExecutor {
     if (!this.locations) {
       const asking = this.askConfigLocations();
       this.locations = asking;
-      // A run that failed to start (a deadline, a missing program) is asked again; a Git too old for `git var` answers once.
-      asking.catch(() => { if (this.locations === asking) this.locations = undefined; });
+      // A question that could not be asked (a deadline, a missing program) is asked again next time; a Git that answered keeps its answer.
+      void asking.then(({ asked }) => { if (!asked && this.locations === asking) this.locations = undefined; });
     }
     return this.locations;
   }
 
-  private async askConfigLocations(): Promise<ConfigLocations> {
+  private async askConfigLocations(): Promise<ConfigLocations & { readonly asked: boolean }> {
     const environment = this.environment(), cwd = await this.tempRoot();
-    const ask = async (name: string) => {
-      const result = await this.process({ program: "git", argv: ["var", name], cwd, env: vcsEnvironment(environment, { ceiling: cwd, configuration: [] }),
-        timeout_ms: VCS_READ_TIMEOUT_MS, purpose: "probe" });
-      return result.exit_code === 0 ? result.stdout.split("\n").filter(Boolean).map(file => path.resolve(cwd, file)) : null;
+    let asked = true;
+    /** The files Git names; null when it did not answer (an older Git has no such variable, or the question could not be asked). */
+    const ask = async (name: string): Promise<string[] | null> => {
+      try {
+        const result = await this.process({ program: GIT, argv: ["var", name], cwd, env: vcsEnvironment(environment, { ceiling: cwd, configuration: [] }),
+          timeout_ms: VCS_READ_TIMEOUT_MS, purpose: "probe" });
+        return result.exit_code === 0 ? result.stdout.split("\n").filter(Boolean).map(file => path.resolve(cwd, file)) : null;
+      } catch {
+        asked = false;
+        return null;
+      }
     };
     const [system, global] = await Promise.all([ask("GIT_CONFIG_SYSTEM"), ask("GIT_CONFIG_GLOBAL")]);
-    const home = environment.HOME, xdg = environment.XDG_CONFIG_HOME;
-    const fallback = [...(xdg ? [path.join(xdg, "git", "config")] : home ? [path.join(home, ".config", "git", "config")] : []), ...(home ? [path.join(home, ".gitconfig")] : [])];
-    return Object.freeze({ system: system?.[0] ?? null, global: global?.length ? global : fallback });
+    return Object.freeze({ known: system !== null && global !== null, system: system ?? [], global: global ?? [], asked });
   }
 
   private async remotes(call: VcsCall, place: VcsPlace): Promise<string[]> {
@@ -579,7 +593,7 @@ class VcsExecutor {
       // Reading never runs a program the repository configures: hooks, content filters and signature programs are off (S-53).
       if (!writing) configuration.push(...NO_HOOKS, ...NO_SIGNATURES);
       else if (presets.hooks) configuration.push(...NO_HOOKS);
-      const filtersOff = plan.program === "git" && (!writing || presets.filters);
+      const filtersOff = plan.program === GIT && (!writing || presets.filters);
       // A write that may change configuration, work tree or HEAD; the three that only fill a scratch index and the object store change none.
       const effecting = writing && plan.scratchIndex !== "required";
       await this.substitute(call, plan, place, argv, presets.pinned, configuration);
@@ -602,7 +616,7 @@ class VcsExecutor {
       const env = vcsEnvironment(this.environment(), { ceiling: path.dirname(place.root), configuration, ...(indexFile ? { indexFile } : {}) });
       started = true;
       const program = plan.program;
-      const start = () => this.process({ program, argv: program === "git" ? [...VCS_GIT_PREFIX, ...argv] : argv, cwd: place.root, env,
+      const start = () => this.process({ program, argv: program === GIT ? [...VCS_GIT_PREFIX, ...argv] : argv, cwd: place.root, env,
         ...(typeof input.stdin === "string" ? { stdin: input.stdin } : {}), timeout_ms: writing ? VCS_WRITE_TIMEOUT_MS : VCS_READ_TIMEOUT_MS,
         ...(call.signal ? { signal: call.signal } : {}), purpose: "run" });
       const result = effecting ? await this.effect(call, start) : await start();
@@ -872,7 +886,7 @@ const placeKey = (place: VcsPlace) => [place.kind, place.root, place.gitdir, pla
 function configFiles(place: VcsPlace, locations: ConfigLocations): string[] {
   const common = path.basename(path.dirname(place.gitdir)) === "worktrees" ? path.dirname(path.dirname(place.gitdir)) : place.gitdir;
   return [...new Set([path.join(common, "config"), path.join(common, "config.worktree"), path.join(place.gitdir, "config.worktree"), ...locations.global,
-    ...(locations.system ? [locations.system] : [])])];
+    ...locations.system])];
 }
 
 /**

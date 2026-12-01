@@ -667,7 +667,8 @@ export type AssistantSavedText = AssistantTextKey | { readonly original: string;
 export interface AssistantNotice {
   notice_id: string;
   kind: AssistantNoticeKind;
-  /** The work it is about; empty for a reminder. */ work_id: string;
+  /** The conversation it is about; absent when it is about none (a reminder, a connection, a directory read, a task told by notice only). */
+  work_id?: string;
   /** The work's title, or for a reminder the Plugin that holds it. */
   work_title: string;
   /** A partition reminder names its original installation in the reader's language. */

@@ -365,7 +365,7 @@ export type AssistantMethodSelection = {
 export interface AssistantNotice {
     notice_id: string;
     kind: AssistantNoticeKind;
-    work_id: string;
+    work_id?: string;
     work_title: string;
     reminder_source?: {
         plugin_id: string;

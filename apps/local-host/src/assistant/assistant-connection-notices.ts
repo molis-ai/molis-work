@@ -53,7 +53,7 @@ export function raiseConnectionNotice(home: string, input: ConnectionNoticeInput
     const version = `${dedupePrefix(input.connection_id)}${input.revision}:`;
     return withAssistantNotices(home, true, store => {
       store.settleNoticesByDedupe(LOCAL_PERSON_ACTOR_ID, dedupePrefix(input.connection_id), "resolved", version);
-      return store.raiseNotice(LOCAL_PERSON_ACTOR_ID, { kind: "connection", work_id: "", work_title: input.name,
+      return store.raiseNotice(LOCAL_PERSON_ACTOR_ID, { kind: "connection", work_title: input.name,
         text: assistantWords(`workbench.assistant-connection.${input.failure_class}`, { name: input.name }), ...(path ? { settings_path: path } : {}) },
       `${version}${input.failure_class}:${input.failing_since}`) !== null;
     }) ?? false;

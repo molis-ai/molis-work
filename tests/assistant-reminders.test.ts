@@ -26,7 +26,7 @@ test("a reminder that fell due in a partition is told once, where to open it, un
     timeZone: "Asia/Shanghai" }, "web-user", () => clock);
   assert.equal(service.followUps.tellReminder(reminder({})), true);
   let notices = service.notices.notices("pages");
-  assert.deepEqual(notices.map(notice => [notice.kind, notice.work_id, noticeText(notice), notice.open]), [["reminder", "", "提醒（待办 · 17:03）：给王总回电话", { surface: "todo", id: "t1", title: "给王总回电话", project_id: "project-a" }]]);
+  assert.deepEqual(notices.map(notice => [notice.kind, notice.work_id, noticeText(notice), notice.open]), [["reminder", undefined, "提醒（待办 · 17:03）：给王总回电话", { surface: "todo", id: "t1", title: "给王总回电话", project_id: "project-a" }]]);
   // Told once, however often the same occurrence is handed over (a wake retried after a failure, say).
   assert.equal(service.followUps.tellReminder(reminder({})), false);
   assert.equal(service.notices.notices("pages").length, 1);

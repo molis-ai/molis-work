@@ -458,6 +458,7 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **对调用方：** 发送时不带 `work_id` 就开一段新对话，不再落到「这个范围的主对话」；带了 `main` 的请求，这个字段按未声明字段丢掉。读工作时不再有 `main`。
   - **宿主：** `mainWorkOf`、`mainSendInput`、`assistant-main` 角色与提示词、汇报口 `reportsTo` 删去；没有对话来源的任务办完后，`AssistantReportRounds` 在项目里新开一段对话起只读汇报的一轮（S-task-report-read-only）。
   - **存储：** `assistant_works.body` 是 JSON，不动表结构；旧开发 Home 里带 `main` 的工作不迁、不兼容读取。
+  - **`AssistantNotice.work_id` 改可选**（统筹评审 12-01）：提醒不关于任何对话时（提醒、连接、目录读取、只发提醒的任务汇报）不再写空串 `""`，字段缺省；助理库 `assistant_notices.work_id` 列随之可空（原位改基线，零迁移）。读提醒的一方按「有没有 `work_id`」判断，不比空串。
   - **快照：** `tooling/gates/api/contracts/services/assistant.txt` 已刷新。
 - **第 113 批 A2-e / A2-f / A2-h（A 线批二）：项目说明、验收与场景预览去非安全上限**（[瘦身与统一权限](../../specs/slimming-and-unified-permissions/spec.md) SUP-01、SUP-08、D-24）：
   - **`modules/project-guidance`：** 删 `PROJECT_GUIDANCE_ENTRY_MAX_CHARS`、`PROJECT_GUIDANCE_TOTAL_MAX_CHARS` 与错误码 `projects.guidance.entry_too_large`、`total_too_large`；`add`/`update` 的 `reason`、`confirmation_summary` 改选填，仍要 `user_confirmed`。

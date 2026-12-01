@@ -77,7 +77,7 @@ export class AssistantNotices {
       // What waited too long is no longer news: it goes quietly instead of arriving in a burst.
       if (Date.parse(notice.created_at) < stale) { this.store.settleNotices(this.actorId, { notice_id: notice.notice_id }, "resolved"); return []; }
       // New material for one work is one notice, however many items arrived (newest first).
-      if (notice.kind === "material") {
+      if (notice.kind === "material" && notice.work_id) {
         if (shownMaterial.has(notice.work_id)) return [];
         shownMaterial.set(notice.work_id, 1);
       }
@@ -173,7 +173,7 @@ export class AssistantNotices {
       // Acting on a parent's earlier artifact does not read a child's later execution result.
       && !("key" in notice.text && notice.text.owner === "workbench" && notice.text.key === SUBTASK_RESULT));
     let settled = 0;
-    for (const workId of [...new Set(open.map(notice => notice.work_id))].slice(0, 5)) {
+    for (const workId of [...new Set(open.flatMap(notice => notice.work_id ? [notice.work_id] : []))].slice(0, 5)) {
       // A work that is gone leaves its notices as they are; one that cannot be read is written once and passed over, so the others still settle.
       let work: StoredWork | null;
       try { work = whenThere(() => this.store.get(this.actorId, workId)); this.#unreadableWorks.worked(workId); }

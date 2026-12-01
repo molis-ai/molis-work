@@ -48,7 +48,7 @@ CREATE TABLE assistant_settings (
   actor_id TEXT NOT NULL, key TEXT NOT NULL, revision INTEGER NOT NULL, value TEXT NOT NULL, PRIMARY KEY(actor_id, key)
 );
 CREATE TABLE assistant_notices (
-  notice_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, work_id TEXT NOT NULL, kind TEXT NOT NULL, state TEXT NOT NULL,
+  notice_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, work_id TEXT, kind TEXT NOT NULL, state TEXT NOT NULL,
   dedupe TEXT NOT NULL, created_at TEXT NOT NULL, body TEXT NOT NULL, UNIQUE(actor_id, dedupe)
 );
 CREATE INDEX assistant_notices_open ON assistant_notices(actor_id, state, created_at);
@@ -271,14 +271,14 @@ export class AssistantStore {
   }
 
   /**
-   * Take back a conversation the system opened that never had a round (a report whose round did not start): nothing in it was said or
-   * kept, so nothing is lost. One with a round is left as it is. Returns whether it was taken back.
+   * The person's open conversation in a project that a surface opened and in which no round has started yet (one statement, however many
+   * conversations there are): a report whose round could not start is retried in it rather than in another one.
    */
-  discardUnstarted(actorId: string, workId: string): boolean {
-    const changed = this.db.prepare("DELETE FROM assistant_works WHERE work_id=? AND actor_id=? AND NOT EXISTS (SELECT 1 FROM assistant_rounds WHERE work_id=?)")
-      .run(workId, actorId, workId).changes > 0;
-    if (changed) attentionChanged(null);
-    return changed;
+  unstartedFrom(actorId: string, surface: string, projectId: string): StoredWork | null {
+    const row = this.db.prepare(`SELECT body FROM assistant_works w WHERE actor_id=? AND archived=0 AND json_extract(body,'$.origin.surface')=?
+      AND json_extract(body,'$.scope.project_id')=? AND NOT EXISTS (SELECT 1 FROM assistant_rounds r WHERE r.work_id=w.work_id) ORDER BY updated_at DESC LIMIT 1`)
+      .get(actorId, surface, projectId);
+    return row ? JSON.parse(String(row.body)) as StoredWork : null;
   }
 
   get(actorId: string, workId: string): StoredWork {
@@ -369,7 +369,7 @@ export class AssistantStore {
   raiseNotice(actorId: string, notice: Omit<StoredNotice, "notice_id" | "state" | "created_at">, dedupe: string): StoredNotice | null {
     const stored: StoredNotice = { ...notice, notice_id: randomUUID(), state: "new", created_at: this.now().toISOString() };
     const changed = this.db.prepare("INSERT OR IGNORE INTO assistant_notices(notice_id,actor_id,work_id,kind,state,dedupe,created_at,body) VALUES (?,?,?,?,?,?,?,?)")
-      .run(stored.notice_id, actorId, stored.work_id, stored.kind, stored.state, dedupe, stored.created_at, JSON.stringify(stored)).changes;
+      .run(stored.notice_id, actorId, stored.work_id ?? null, stored.kind, stored.state, dedupe, stored.created_at, JSON.stringify(stored)).changes;
     if (changed) attentionChanged(null);
     return changed ? stored : null;
   }

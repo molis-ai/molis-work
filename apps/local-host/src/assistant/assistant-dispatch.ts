@@ -242,8 +242,9 @@ export class AssistantDispatch {
       return replyLocale ? runBackgroundWork(replyLocale, execute) : execute();
     }
     assertStoredCharacter(work.character);
-    // A report is the first round of the conversation opened for it: one someone has spoken in since is theirs, and the report waits.
-    if (intent?.report_only && work.session_id) throw assistantErrors.state("汇报只在为它新开的对话里开始");
+    // A report is the first round of the conversation opened for it: one with a round already (someone has spoken in it since) is
+    // theirs, and the report waits for a conversation of its own.
+    if (intent?.report_only && this.store.rounds(work.work_id, 1).length) throw assistantErrors.state("汇报只在为它开、还没有一轮的对话里开始");
     const host = await this.ports.host();
     const adapter = host.adapter(RUNTIME);
     const assertLifetime = intent?.delivery === "after-run" && intent?.target !== "answer" ? undefined : await holdAssistantWorkLifetime(host, work);

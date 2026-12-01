@@ -208,7 +208,7 @@ export class AssistantTaskReports {
 }
 
 interface ReportRoundPorts {
-  store: Pick<AssistantStore, "list" | "noticeReceipts" | "raiseNotice" | "discardUnstarted">;
+  store: Pick<AssistantStore, "noticeReceipts" | "raiseNotice" | "unstartedFrom" | "update">;
   actorId: string;
   /** A new conversation the system opens for the person in the project, titled by what ended. */
   open(project: LocalHostProjectReference, title: string): Promise<StoredWork>;
@@ -225,11 +225,7 @@ interface ReportRoundPorts {
  * found ended. A job some conversation started and follows is that conversation's news, not reported here.
  */
 export class AssistantReportRounds {
-  constructor(private readonly ports: ReportRoundPorts) {
-    // A conversation opened for a report whose round never started before the Host last stopped: nothing was said in it, so it goes.
-    for (const work of ports.store.list(ports.actorId, { archived: "any", limit: Number.MAX_SAFE_INTEGER }))
-      if (work.origin?.surface === REPORT_SURFACE) ports.store.discardUnstarted(ports.actorId, work.work_id);
-  }
+  constructor(private readonly ports: ReportRoundPorts) {}
 
   async report(report: TaskReport, project: LocalHostProjectReference): Promise<"reported" | "noticed" | "later" | "none"> {
     const keyOf = ({ row, end }: EndedTask) => `task-report-${createHash("sha256").update(JSON.stringify([report.project_id, row.id, end, row.updated_at])).digest("base64url").slice(0, 32)}`;
@@ -240,15 +236,18 @@ export class AssistantReportRounds {
     const followed = await this.ports.followed(report.project_id);
     const news = unseen.filter(task => !followed.has(task.row.subject.id)).slice(0, REPORT_BATCH_LIMIT);
     if (!news.length) return "none";
-    // The conversation is opened for this round only, titled by what this batch reports: a round that does not start takes it back,
-    // so no empty conversation is left, and a later try opens its own for what it reports then.
-    const work = await this.ports.open(project, clipReportField(news[0]!.row.title, 120));
+    // The conversation is the report's own, titled by what this batch reports. Like any conversation whose first round did not start,
+    // one opened for an earlier try (busy, refused, or the Host stopped before it began) stays as it was and the next try goes on in
+    // it, under what it reports now: nothing is deleted, and at most one such conversation waits in a project.
+    const title = clipReportField(news[0]!.row.title, 120);
+    const waiting = this.ports.store.unstartedFrom(this.ports.actorId, REPORT_SURFACE, report.project_id);
+    const work = !waiting ? await this.ports.open(project, title)
+      : waiting.title === title ? waiting : this.ports.store.update(this.ports.actorId, waiting.work_id, null, { title }, false);
     let startedRound = false;
     try {
       await this.ports.start(work, reportWords(news));
       startedRound = true;
     } catch (error) {
-      this.ports.store.discardUnstarted(this.ports.actorId, work.work_id);
       const code = String((error as { code?: unknown } | undefined)?.code ?? "");
       // The round could not start yet: the report waits for the next change.
       if (BUSY_REPORT_CODES.has(code)) return "later";
@@ -261,7 +260,7 @@ export class AssistantReportRounds {
         kind: end === "failed" ? "failed" : "completed",
         // Reported: the notice opens the conversation. Told by notice only: there is no conversation; it opens the task's own place.
         ...(startedRound ? { work_id: work.work_id, work_title: work.title }
-          : { work_id: "", work_title: row.title, ...(row.open?.id ? { open: { surface: row.open.surface, id: row.open.id, title: row.open.title, project_id: report.project_id } } : {}) }),
+          : { work_title: row.title, ...(row.open?.id ? { open: { surface: row.open.surface, id: row.open.id, title: row.open.title, project_id: report.project_id } } : {}) }),
         text: assistantWords(`workbench.assistant-notice.task-report-${end}`, { title: row.title, from: row.origin.title }),
       }, key);
     }

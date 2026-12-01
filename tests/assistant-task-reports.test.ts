@@ -26,6 +26,10 @@ const opener = (store: AssistantStore, opened: StoredWork[] = []) => async (proj
   return work;
 };
 
+/** What a started round leaves in the store, as the dispatcher's own `addRound` does: the conversation then has its first round. */
+const roundIn = (store: AssistantStore, work: StoredWork, text: string) =>
+  store.addRound(work.work_id, { run_id: `run-${work.work_id}`, text, materials: [], context: null, started_at: new Date().toISOString(), written_by: "host", report_only: true });
+
 const SOURCE = { capability_id: "demo.tasks", version: 1, provider_id: "plugin:demo" };
 const ORIGIN = { surface: "demo", title: "示例", icon: "list" };
 const task = (over: Record<string, unknown> = {}) => ({ subject: { kind: "demo_task", id: "t1" }, title: "整理周报", state: "done", details: [], waiting: false, updated_at: "2026-11-15T10:00:00.000Z",
@@ -110,7 +114,7 @@ test("PWA-155 PWA-157 the Assistant tells the person once and starts one round t
   let refuse: Error | undefined;
   const started: Array<{ work: string; text: string }> = [], followed = new Set<string>(), opened: StoredWork[] = [];
   const rounds = (on: AssistantStore) => new AssistantReportRounds({ store: on, actorId: "user", open: opener(on, opened),
-    start: async (work, text) => { if (refuse) throw refuse; started.push({ work: work.work_id, text }); }, followed: async () => followed });
+    start: async (work, text) => { if (refuse) throw refuse; roundIn(on, work, text); started.push({ work: work.work_id, text }); }, followed: async () => followed });
   const reportRounds = rounds(store);
   const report: TaskReport = { project_id: "p", tasks: [{ row: row(), end: "done" }] };
   try {
@@ -120,23 +124,24 @@ test("PWA-155 PWA-157 the Assistant tells the person once and starts one round t
     assert.match(started[0]!.text, /整理周报[\s\S]*新开了这段对话[\s\S]*只汇报/u);
     const notices = () => (db.prepare("SELECT kind, work_id FROM assistant_notices").all() as Array<{ kind: string; work_id: string }>).map(one => [one.kind, one.work_id]);
     assert.deepEqual(notices(), [["completed", opened[0]!.work_id]], "the notice opens the conversation the report is in");
-    // A round that could not start yet: the report waits, nothing is marked told, and the conversation opened for it is taken back.
-    const other: TaskReport = { project_id: "p", tasks: [{ row: row({ subject: { kind: "demo_task", id: "t9" } }), end: "failed" }] };
+    // A round that could not start yet: the report waits and nothing is marked told. The conversation opened for it stays as it was,
+    // like any conversation whose first round did not start, and the retry goes on in it.
+    const other: TaskReport = { project_id: "p", tasks: [{ row: row({ title: "核对发票", subject: { kind: "demo_task", id: "t9" } }), end: "failed" }] };
     refuse = Object.assign(new Error("busy"), { code: "assistant.state" });
     assert.equal(await reportRounds.report(other, P), "later");
     assert.deepEqual([opened.length, notices().length], [2, 1]);
-    assert.deepEqual(store.list("user").map(work => work.work_id), [opened[0]!.work_id], "no empty conversation is left");
     refuse = undefined;
     assert.equal(await reportRounds.report(other, P), "reported");
-    assert.deepEqual([opened.length, started.at(-1)!.work], [3, opened[2]!.work_id], "the retry opens its own, titled by what it reports");
-    assert.deepEqual(store.list("user").map(work => work.work_id).sort(), [opened[0]!.work_id, opened[2]!.work_id].sort());
+    assert.deepEqual([opened.length, started.at(-1)!.work], [2, opened[1]!.work_id], "the retry goes on in the conversation opened for it, not another");
+    assert.equal(store.get("user", opened[1]!.work_id).title, "核对发票");
+    assert.deepEqual(store.list("user").map(work => work.work_id).sort(), [opened[0]!.work_id, opened[1]!.work_id].sort());
     // PWA-155: a job a conversation started and follows is that conversation's news, whatever its row says.
     followed.add("t7");
     assert.equal(await reportRounds.report({ project_id: "p", tasks: [{ row: row({ subject: { kind: "demo_task", id: "t7" } }), end: "done" }] }, P), "none");
-    assert.deepEqual([started.length, notices().length, opened.length], [2, 2, 3], "nothing opened, started or told");
+    assert.deepEqual([started.length, notices().length, opened.length], [2, 2, 2], "nothing opened, started or told");
     // Restarted: the same end is not reported again.
     assert.equal(await rounds(new AssistantStore(db)).report(report, P), "none");
-    assert.deepEqual([started.length, notices().length, opened.length], [2, 2, 3]);
+    assert.deepEqual([started.length, notices().length, opened.length], [2, 2, 2]);
   } finally { db.close(); }
 });
 
@@ -145,7 +150,7 @@ test("PWA-156 the Assistant opens each report's conversation and starts its roun
   const host = { adapter: () => ({ readSession: async () => ({ latest_run: null }) }) };
   const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host as never, authority: async () => { throw new Error("not reached"); } }, "user");
   const intents: unknown[] = [];
-  service.dispatcher.dispatch = async (...args: Parameters<typeof service.dispatcher.dispatch>) => { intents.push(args[9]); return {} as never; };
+  service.dispatcher.dispatch = async (...args: Parameters<typeof service.dispatcher.dispatch>) => { intents.push(args[9]); roundIn(store, args[0], args[1]); return {} as never; };
   try {
     assert.equal(await service.reports.report({ project_id: "p", tasks: [{ row: row(), end: "done" }] }, P), "reported");
     assert.equal(await service.reports.report({ project_id: "p", tasks: [{ row: row({ subject: { kind: "demo_task", id: "t2" }, title: "导出名单" }), end: "done" }] }, P), "reported");
@@ -282,7 +287,7 @@ test("WRB-01 WRB-03 WRB-04 one round lists every result, a round that cannot sta
   let refuse: Error | undefined;
   const started: Array<{ work: string; text: string }> = [], opened: StoredWork[] = [];
   const rounds = (on: AssistantStore) => new AssistantReportRounds({ store: on, actorId: "user", open: opener(on, opened),
-    start: async (work, text) => { if (refuse) throw refuse; started.push({ work: work.work_id, text }); }, followed: async () => new Set() });
+    start: async (work, text) => { if (refuse) throw refuse; roundIn(on, work, text); started.push({ work: work.work_id, text }); }, followed: async () => new Set() });
   const reportRounds = rounds(store);
   const notices = () => (db.prepare("SELECT work_id, body FROM assistant_notices ORDER BY created_at").all() as Array<{ work_id: string; body: string }>)
     .map(one => [one.work_id, [...one.body.matchAll(/任务[a-z]/gu)].at(-1)?.[0]]); // the task told, not the conversation it is in
@@ -291,8 +296,6 @@ test("WRB-01 WRB-03 WRB-04 one round lists every result, a round that cannot sta
     refuse = Object.assign(new Error("busy"), { code: "agent.session_busy" });
     assert.equal(await reportRounds.report(both, P), "later", "the round could not start: all of it waits");
     assert.deepEqual([started.length, notices().length], [0, 0], "nothing started, nobody told");
-    const takenBack = opened.shift()!.work_id;
-    assert.throws(() => store.get("user", takenBack), { code: "assistant.not_found" }, "the conversation opened for it is taken back");
     refuse = undefined;
     assert.equal(await reportRounds.report(both, P), "reported");
     assert.deepEqual([opened.length, started.length], [1, 1], "one conversation and one round for both");
@@ -617,35 +620,46 @@ test("WRB-07 notice-only overflow batches drain all 25 notices without stalling,
   }
 });
 
-test("WRB-08 a report that cannot start takes back the conversation opened for it: a permanent refusal is told by notice only, opening the task's own place; one left unstarted by a stop is gone after the restart", async () => {
+test("WRB-08 a report that cannot start leaves its conversation as it was and the next try goes on in it: a permanent refusal is told by notice only, opening the task's own place; nothing is deleted, and after a restart the same one is used", async () => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db), opened: StoredWork[] = [];
   const refuse = Object.assign(new Error("no model"), { code: "agent.model_not_configured" });
-  const rounds = new AssistantReportRounds({ store, actorId: "user", open: opener(store, opened), start: async () => { throw refuse; }, followed: async () => new Set() });
+  let starts: string[] = [];
+  const rounds = (start: (work: StoredWork) => Promise<void>) => new AssistantReportRounds({ store, actorId: "user", open: opener(store, opened), start, followed: async () => new Set() });
   try {
     const open = { kind: "item" as const, surface: "demo", id: "t1", title: "整理周报", label: "打开" };
-    assert.equal(await rounds.report({ project_id: "p", tasks: [{ row: row({ open }), end: "done" }] }, P), "noticed");
+    assert.equal(await rounds(async () => { throw refuse; }).report({ project_id: "p", tasks: [{ row: row({ open }), end: "done" }] }, P), "noticed");
     assert.equal(opened.length, 1);
-    assert.deepEqual(store.list("user"), [], "the conversation that never had a round is taken back");
-    const [notice] = db.prepare("SELECT body FROM assistant_notices").all().map(one => JSON.parse(String(one.body)));
-    assert.deepEqual([notice.kind, notice.work_id, notice.work_title, notice.open], ["completed", "", "整理周报", { surface: "demo", id: "t1", title: "整理周报", project_id: "p" }],
-      "told once by notice, which opens the task's own place, not an empty conversation");
+    assert.deepEqual(store.list("user").map(work => [work.work_id, store.rounds(work.work_id).length]), [[opened[0]!.work_id, 0]], "the conversation stays, nothing deleted");
+    const [notice] = db.prepare("SELECT work_id, body FROM assistant_notices").all() as Array<{ work_id: string | null; body: string }>;
+    const told = JSON.parse(notice!.body);
+    assert.deepEqual([notice!.work_id, "work_id" in told, told.work_title, told.open], [null, false, "整理周报", { surface: "demo", id: "t1", title: "整理周报", project_id: "p" }],
+      "told once by notice, about no conversation (no work_id at all), opening the task's own place");
 
-    // A stop between opening a report's conversation and its round leaves it empty: the next start takes it back, and nothing else.
-    const left = await opener(store)(P, "停在半路的汇报");
-    const spoken = await opener(store)(P, "人已经说过话的汇报");
+    // After a restart the next report goes on in that same conversation, under what it reports now; a report conversation with a round,
+    // the person's own empty conversation and another project's are not used.
+    const spoken = await opener(store)(P, "已经汇报过的");
     store.addRound(spoken.work_id, { run_id: "r1", text: "t", materials: [], context: null, started_at: new Date().toISOString(), written_by: "host", report_only: true });
-    const mine = store.create({ actor_id: "user", title: "我自己的空对话", scope: { kind: "project", project_id: "p" }, project_ref: P, origin: null });
-    new AssistantReportRounds({ store, actorId: "user", open: opener(store), start: async () => undefined, followed: async () => new Set() });
-    assert.deepEqual(store.list("user").map(work => work.work_id).sort(), [spoken.work_id, mine.work_id].sort(), `${left.title} goes; a report with a round, and the person's own, stay`);
+    store.create({ actor_id: "user", title: "我自己的空对话", scope: { kind: "project", project_id: "p" }, project_ref: P, origin: null });
+    const elsewhere = await opener(store)(Q, "别的项目的汇报");
+    starts = [];
+    assert.equal(await rounds(async work => { starts.push(work.work_id); }).report({ project_id: "p", tasks: [{ row: row({ title: "核对发票", subject: { kind: "demo_task", id: "t2" } }), end: "done" }] }, P), "reported");
+    assert.deepEqual(starts, [opened[0]!.work_id]);
+    assert.equal(opened.length, 1, "no other conversation opened");
+    assert.equal(store.get("user", opened[0]!.work_id).title, "核对发票");
+    assert.equal(store.rounds(elsewhere.work_id).length, 0);
   } finally { db.close(); }
 });
 
-test("WRB-08 a report's round starts only in the conversation opened for it: one someone has spoken in since is refused before anything is asked", async () => {
+test("WRB-08 a report's round starts only in a conversation opened for it with no round yet: one someone has spoken in since is refused before anything is asked", async () => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => { throw new Error("not reached"); }, authority: async () => { throw new Error("not reached"); } }, "user");
+  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => { throw new Error("asked the Host"); }, authority: async () => { throw new Error("asked the Host"); } }, "user");
+  const report = (work: StoredWork) => service.dispatcher.dispatch(work, "report", [], null, undefined, "host", undefined, undefined, undefined, { byHost: true, report_only: true });
   try {
     const spoken = store.update("user", (await opener(store)(P, "整理周报")).work_id, null, { session_id: "s-person" });
-    await assert.rejects(service.dispatcher.dispatch(spoken, "report", [], null, undefined, "host", undefined, undefined, undefined, { byHost: true, report_only: true }),
-      { code: "assistant.state" });
+    store.addRound(spoken.work_id, { run_id: "r-person", text: "我先问一句", materials: [], context: null, started_at: new Date().toISOString() });
+    await assert.rejects(report(spoken), { code: "assistant.state" });
+    // One whose earlier try made its session but started no round is still the report's own: it goes on to ask the Host.
+    const waiting = store.update("user", (await opener(store)(P, "核对发票")).work_id, null, { session_id: "s-earlier-try" });
+    await assert.rejects(report(waiting), /asked the Host/u);
   } finally { service.continuations.close(); db.close(); }
 });

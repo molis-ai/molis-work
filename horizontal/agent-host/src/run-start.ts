@@ -430,7 +430,11 @@ function childWorkspacesOf(adapter: AgentRuntimeAdapter, role: AgentRoleDeclarat
   });
 }
 
-/** The child roles a parent role may dispatch, each frozen with no tool its parent does not hold (unless it writes in its own directory). */
+/**
+ * The child roles a parent role may dispatch, each frozen with no tool its parent does not hold (unless it writes in its own directory),
+ * and the round's tools to match: a round that hands no child out (a Character left out what every child needs) is not offered the
+ * tools that hand work out either. Both come from this one judgment; the adapters only repeat it as a check.
+ */
 export function frozenSubagents(adapter: AgentRuntimeAdapter, role: AgentRoleDeclaration, execution: AgentRoleExecution, request: AgentStartRequest,
   authority: PromptAuthority, hostTools: readonly string[], worktrees: readonly AgentHostWorktree[] = []) {
   const childWorkspaces = childWorkspacesOf(adapter, role, execution, request, authority.manifest, worktrees);
@@ -455,10 +459,10 @@ export function frozenSubagents(adapter: AgentRuntimeAdapter, role: AgentRoleDec
         prompts: composeRolePrompts({ ...child, prompts: [...(role.prompts ?? []).filter(id => authority.prompts?.some(p => p.prompt_id === id && p.layer === "base")), child.role_id] }, authority) }];
     });
     if (!declared.length) throw agentErrors.role_not_declared("没有可分派的子角色");
-    // Every child left out by the Character: this round hands nothing out.
-    if (!subagents.length) subagents = undefined;
-  } else if (hostTools.some(tool => ["dispatch-subagent", "await-subagents", "steer-subagent"].includes(tool))) throw agentErrors.role_not_declared("没有声明子角色的执行方式不能分派子任务");
-  return { subagents, childWorkspaces };
+    // Every child left out by the Character: this round hands nothing out, so it holds no tool to hand work out with.
+    if (!subagents.length) return { subagents: undefined, childWorkspaces, hostTools: hostTools.filter(tool => !(BUSINESS_SUBAGENT_HOST_TOOLS as readonly string[]).includes(tool)) };
+  } else if (hostTools.some(tool => (BUSINESS_SUBAGENT_HOST_TOOLS as readonly string[]).includes(tool))) throw agentErrors.role_not_declared("没有声明子角色的执行方式不能分派子任务");
+  return { subagents, childWorkspaces, hostTools: [...hostTools] };
 }
 
 /** What the Host froze for the round, which the runtime's frozen record must repeat exactly. */

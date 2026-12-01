@@ -309,3 +309,18 @@ test("a Character that leaves out the tools a delegated part needs still runs it
     assert.doesNotMatch(JSON.stringify(f.requests.at(-1)?.system ?? ""), /可分派的固定子角色/, "no child role is listed");
   } finally { await f.close(); }
 });
+
+test("a Character that keeps the tools to hand work out but leaves out one a delegated part needs is not offered them: no child, no dispatch", { timeout: 60_000 }, async t => {
+  const f = await fixture(t);
+  try {
+    // It keeps asking the person and the three hand-out tools, but not the rest the delegated part works with.
+    f.tools(["ask-user", "dispatch-subagent", "await-subagents", "steer-subagent"]);
+    const sent = await f.service.send({ text: "看看这份稿子的结构", request_id: "half-narrow-character", character: editorRef }, { project_ref: f.project });
+    const view = await until(async () => { const read = await f.service.read(sent.work.work_id); return read.work.state === "completed" && read.rounds.length === 1 ? read : undefined; }, "the round");
+    assert.equal(view.rounds[0]?.character?.title, "严格的编辑");
+    const tools = (f.requests.at(-1)?.tools ?? []).map((tool: { name: string }) => tool.name);
+    assert.ok(tools.includes("ask-user"), "what the Character keeps and the round can use is offered");
+    assert.deepEqual(["dispatch-subagent", "await-subagents", "steer-subagent"].filter(tool => tools.includes(tool)), [], "nothing to hand out, so nothing to hand out with");
+    assert.doesNotMatch(JSON.stringify(f.requests.at(-1)?.system ?? ""), /可分派的固定子角色/, "no child role is listed");
+  } finally { await f.close(); }
+});

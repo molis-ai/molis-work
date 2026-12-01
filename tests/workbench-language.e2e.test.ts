@@ -183,7 +183,7 @@ test("FSS-36 an open missed follow-up notice keeps its original label and time t
   const db = openHomeSqliteDatabase(b.homeDirectory, ASSISTANT_STORE_NAME);
   const notices = new AssistantStore(db);
   t.after(() => db.close());
-  const notice = notices.raiseNotice(LOCAL_PERSON_ACTOR_ID, { kind: "failed", work_id: "", work_title: "原始提醒 <raw>", text }, "fixture:followup-missed-language");
+  const notice = notices.raiseNotice(LOCAL_PERSON_ACTOR_ID, { kind: "failed", work_title: "原始提醒 <raw>", text }, "fixture:followup-missed-language");
   assert.ok(notice);
   // B2R-05 / UPP-32. The shell reads the producing installation's name even while its Images page is closed.
   const subject = "夜景 🌃";

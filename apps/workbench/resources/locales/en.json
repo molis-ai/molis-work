@@ -1106,6 +1106,8 @@
     "workbench.agent-review.workspace": "Project folder",
     "workbench.agent-review.workspace-root": "project folder root",
     "workbench.agent-review.write": "Read and write",
+    "workbench.agent-agent-host-prompt.taskboard.purpose": "Tells every turn that works on the task board, sub-tasks included, when to report, when to hand work out, how to wait, and why what a sub-task says about itself is not evidence",
+    "workbench.agent-agent-host-prompt.taskboard.title": "Using the task board",
     "workbench.agent-sessions-prompt.sessions-attribution-suggest.purpose": "When the user asks for AI filing suggestions on the external sessions page, match unfiled folder names and session titles against current projects; only propose matches for the user to confirm",
     "workbench.agent-sessions-prompt.sessions-attribution-suggest.title": "External session filing suggestions",
     "workbench.agent-skills-prompt.skills-draft.purpose": "Turn one sentence from the user into a first skill draft with name, when to use, when not to use, audience and body; only propose a draft for the user to edit and save",

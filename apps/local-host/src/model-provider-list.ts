@@ -34,10 +34,7 @@ export function modelListKey(catalog: MolisWorkProjectCatalog, home: string | un
   form: ReturnType<typeof readModelListBody>): ModelListAsk {
   const { base_url, api_format, api_key, connection_id } = form;
   if (api_key && connection_id) throw new Error(uiText.text("workbench.model-provider-list.choose-saved-connection-enter-new-api-key-not"));
-  if (api_key) {
-    if (api_key.length < 8) throw new Error(uiText.text("workbench.model-provider-list.api-key-too-short"));
-    return { base_url, api_format, api_key };
-  }
+  if (api_key) return { base_url, api_format, api_key };
   if (!home) throw new Error(uiText.text("workbench.model-provider-list.local-connection-store-unavailable"));
   let origin: string;
   try { origin = new URL(base_url).origin; } catch { throw new Error(uiText.text("workbench.model-provider-list.base-url-must-be-full-address")); }

@@ -161,23 +161,23 @@ export declare const RESERVED_CAPABILITY_PREFIXES: readonly ["dir:", "local:", "
 
 export interface UnifiedPermissionService {
     check(request: PermissionCheckRequest): PermissionDecision;
-    recordGrant(input: PermissionGrantInput): Promise<{
+    recordGrant(caller: PermissionCaller, input: PermissionGrantInput): Promise<{
         readonly grantId: string;
         readonly lifespan: GrantLifespan;
     }>;
     recordActionGrant(caller: PermissionCaller, input: PermissionActionGrantInput): Promise<{
         readonly grantId: string;
     }>;
-    copyGrantsFrom?(fromPluginUuid: PluginUuid, toPluginUuid: PluginUuid): Promise<number>;
-    setDirectoryAccess(partitionId: string, dirId: string, mode: "read-only" | "read-write"): Promise<void>;
-    setProjectTrustTier(partitionId: string, tier: "cautious" | "workspace-auto"): Promise<void>;
-    patchToggle(input: {
+    copyGrantsFrom?(caller: PermissionCaller, fromPluginUuid: PluginUuid, toPluginUuid: PluginUuid): Promise<number>;
+    setDirectoryAccess(caller: PermissionCaller, partitionId: string, dirId: string, mode: "read-only" | "read-write"): Promise<void>;
+    setProjectTrustTier(caller: PermissionCaller, partitionId: string, tier: "cautious" | "workspace-auto"): Promise<void>;
+    patchToggle(caller: PermissionCaller, input: {
         readonly scope: PermissionScope;
         readonly subjectKey: string;
         readonly capability: string;
         readonly enabled: boolean;
     }): Promise<void>;
-    revoke(grantId: string): Promise<void>;
+    revoke(caller: PermissionCaller, grantId: string): Promise<void>;
     onRevoked(listener: (event: PermissionRevokedEvent) => void): () => void;
     revocationSignal(filter: PermissionRevocationFilter, done?: AbortSignal): AbortSignal;
     listGrants(query: PermissionGrantQuery, page?: PageRequest): Promise<Page<PermissionGrantRecord>>;

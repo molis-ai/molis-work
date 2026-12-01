@@ -204,17 +204,25 @@ export interface UnifiedPermissionService {
    * without one is refused without a prompt, and a model's change is a suggestion the person adopts.
    */
   check(request: PermissionCheckRequest): PermissionDecision;
+  /*
+   * Every write takes the signed caller first (C-05): the person's decisions reach the service only through their own protected entries,
+   * and identity comes from the call context, never from input. A caller `isDirectHuman` does not accept is refused
+   * (`actions.forbidden`, `details.floor` C-05) before anything is stored or revoked.
+   */
   /** Records a grant; lasting unless `once`. Uninstalling, reinstalling, restarting or upgrading never removes one. */
-  recordGrant(input: PermissionGrantInput): Promise<{ readonly grantId: string; readonly lifespan: GrantLifespan }>;
-  /** Records the grant the person's own action is; refused for any caller `isDirectHuman` does not accept (C-05). */
+  recordGrant(caller: PermissionCaller, input: PermissionGrantInput): Promise<{ readonly grantId: string; readonly lifespan: GrantLifespan }>;
+  /** Records the grant the person's own action is. */
   recordActionGrant(caller: PermissionCaller, input: PermissionActionGrantInput): Promise<{ readonly grantId: string }>;
   /** Copies a predecessor plugin's lasting grants to its successor, only when the person chooses to (`supersedes`). */
-  copyGrantsFrom?(fromPluginUuid: PluginUuid, toPluginUuid: PluginUuid): Promise<number>;
-  setDirectoryAccess(partitionId: string, dirId: string, mode: "read-only" | "read-write"): Promise<void>;
-  setProjectTrustTier(partitionId: string, tier: "cautious" | "workspace-auto"): Promise<void>;
-  patchToggle(input: { readonly scope: PermissionScope; readonly subjectKey: string; readonly capability: string; readonly enabled: boolean }): Promise<void>;
+  copyGrantsFrom?(caller: PermissionCaller, fromPluginUuid: PluginUuid, toPluginUuid: PluginUuid): Promise<number>;
+  setDirectoryAccess(caller: PermissionCaller, partitionId: string, dirId: string, mode: "read-only" | "read-write"): Promise<void>;
+  setProjectTrustTier(caller: PermissionCaller, partitionId: string, tier: "cautious" | "workspace-auto"): Promise<void>;
+  patchToggle(
+    caller: PermissionCaller,
+    input: { readonly scope: PermissionScope; readonly subjectKey: string; readonly capability: string; readonly enabled: boolean },
+  ): Promise<void>;
   /** Only the person's own revocation removes a lasting grant; it notifies `onRevoked` at once (C-09). */
-  revoke(grantId: string): Promise<void>;
+  revoke(caller: PermissionCaller, grantId: string): Promise<void>;
   /** The one subscription for long or later work: it stops on revocation instead of keeping its own grant snapshot. */
   onRevoked(listener: (event: PermissionRevokedEvent) => void): () => void;
   /** A signal that aborts on the first matching revocation (C-09); it stops listening once `done` aborts. */

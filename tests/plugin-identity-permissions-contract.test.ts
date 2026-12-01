@@ -6,7 +6,7 @@ import { isPluginUuid, pluginLibraryPath, pluginSubjectKey } from "@molis-ai/mol
 import { isAssetUuid } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import {
   capability, isDirectHuman, isReservedCapability, permissionScopeKey, permissionSubjectOf, subjectKeyOf, type CallPrincipal, type PermissionCaller,
-  type PermissionCheckRequest, type PermissionGrantInput, type PermissionSubject,
+  type PermissionCheckRequest, type PermissionGrantInput, type PermissionSubject, type UnifiedPermissionService,
 } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { CREDENTIAL_PATH_NAMES, isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { mintAssetUuid, mintPluginUuid, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
@@ -115,6 +115,26 @@ test("a check carries the signed caller, and a once grant names the call it lets
   // @ts-expect-error A lasting grant is not bound to one call.
   const lastingWithCall: PermissionGrantInput = { ...base, call_id: "call-1" };
   assert.equal([request, unsigned, flagged, once, lasting, lastingByDefault, onceWithoutCall, lastingWithCall].length, 8);
+});
+
+type PermissionWriter = "recordGrant" | "recordActionGrant" | "copyGrantsFrom" | "setDirectoryAccess" | "setProjectTrustTier" | "patchToggle" | "revoke";
+type WriterCaller<K extends PermissionWriter> = Parameters<NonNullable<UnifiedPermissionService[K]>>[0];
+type IsCaller<T> = [T] extends [PermissionCaller] ? ([PermissionCaller] extends [T] ? true : false) : false;
+
+test("C-05 every permission write takes the signed caller first, so the person's decisions arrive only with their own signed context", () => {
+  const writersTakeCaller: { readonly [K in PermissionWriter]: IsCaller<WriterCaller<K>> } = {
+    recordGrant: true, recordActionGrant: true, copyGrantsFrom: true, setDirectoryAccess: true, setProjectTrustTier: true, patchToggle: true, revoke: true,
+  };
+  assert.equal(Object.values(writersTakeCaller).every(Boolean), true);
+  const unsignedWrites = (service: UnifiedPermissionService) => {
+    // @ts-expect-error A revocation without the caller does not compile.
+    void service.revoke("grant-1");
+    // @ts-expect-error Nor does setting a folder read-write.
+    void service.setDirectoryAccess("partition-1", "dir-1", "read-write");
+    // @ts-expect-error Nor does a grant.
+    void service.recordGrant({ scope: { kind: "home" }, subjectKey: "assistant", capability: capability.localFiles, origin: "explicit_grant" });
+  };
+  assert.equal(typeof unsignedWrites, "function");
 });
 
 // The Prologue SDK's hard-sensitive list as molis-prologue main has it (packages/sdk/src/kernel/core/hard-sensitive.ts at f040fbf83).

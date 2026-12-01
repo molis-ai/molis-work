@@ -294,6 +294,8 @@ export type PermissionCaller = { readonly principal: CallPrincipal } & Pick<Acti
 /** 全仓唯一的「是不是本人直接操作」判断，取代 9 处口径不一的 isPerson：human 主体，且不是插件转交（delegated_by）、不是场景代跑（scene_binding）。 */
 export function isDirectHuman(caller: PermissionCaller): boolean;
 export function permissionSubjectOf(principal: CallPrincipal): PermissionSubject;
+// 写方法（recordGrant、recordActionGrant、copyGrantsFrom、setDirectoryAccess、setProjectTrustTier、patchToggle、revoke）第一个参数都是 caller；
+// isDirectHuman(caller) 为假时在落库或撤销之前以 actions.forbidden（details.floor 为 C-05）拒（统筹 12-01）。
 export type EffectClass = "read" | "local_write" | "exec" | "external_send" | "destructive";
 ```
 
@@ -326,13 +328,13 @@ SDK `manifest.ts` 接受并校验它的形状。`113-3A` 合入后没人读它�
 **两项授权可单项撤销（总规范 §3.4，用户 11-29；统筹 11-30 对照第 109 批后确认）。** 安装时同意的 `local:files`、`local:network` 在「权限与放行」页逐项可见、逐项可撤，插件保持启用；不是第 109 批「不想用就停用或卸载」那样只能整体处理。合同这一半如下，界面写法归 U，给作者的写法随 `113-5` 实施 PR 同步进 `skills/molis-plugin-dev/`：
 
 1. **撤销后切到无授权的运行方式。** 本人撤掉任一项，插件就按 §3.4 第 3 条照没声明 `local_access` 的插件那样运行：代码碰不到那一项，其余照常，插件不停用。
-   - **撤销记成显式拒绝，不是删掉记录**：同一个键（作用域 `home`、`plugin:<plugin_uuid>`、`local:files` 或 `local:network`）写 `recordGrant({ effect: "deny", origin: "explicit_grant", source: "ui_toggle" })`，并按原 `grantId` 通知 `onRevoked`。安装与随应用自带插件的落账只在这个键**没有任何记录**时写允许，所以重启、升级、卸载重装都不会悄悄把它改回允许；卸载重装后照旧是撤销的状态，不再问，要用就在权限页「重新允许」。
+   - **撤销记成显式拒绝，不是删掉记录**：同一个键（作用域 `home`、`plugin:<plugin_uuid>`、`local:files` 或 `local:network`）写 `recordGrant(caller, { effect: "deny", origin: "explicit_grant", source: "ui_toggle" })`（`caller` 是本人那次操作的签名调用方），并按原 `grantId` 通知 `onRevoked`。安装与随应用自带插件的落账只在这个键**没有任何记录**时写允许，所以重启、升级、卸载重装都不会悄悄把它改回允许；卸载重装后照旧是撤销的状态，不再问，要用就在权限页「重新允许」。
    - `local:` 能力只认存下的允许记录：统一权限服务对它不走第 3 步 `scope_default`、第 4 步 `tier_default`，没有允许记录就是没有。
    - 即时生效，撤后零后续写入（`C-09`）：`onRevoked` 返回之前，持有授权的那份运行已停下或已碰不到文件 / 网络，之后的调用只进无授权的那份；进行中的那次调用被取消。已经交给操作系统的单次原子写可能已完成，那不算撤后写入。
    - 怎样切（重启到无授权实例，或别的最轻做法）由 X 在 `113-5` 定，和 §3.4 第 3 条的拦法一起；本稿只定语义与归属。
 2. **插件能查到自己现在有没有这两项。** 由 X 在 `113-5` 随拦法一起在插件的启动上下文里给一个只读值，形如 `localAccess: { files: boolean; network: boolean }`，作者据此在自己界面上说清楚「本机文件已被关掉」，而不是只等调用被拒。它是这份运行起来时的值：统一权限服务在宿主进程里（`C-02`），扩展进程不能同步读它；撤销与重新允许都会切换运行方式（第 1、4 条），所以这个值在一份运行的整个生命里都对。类型随那个 PR 进 `platform/plugin-host-services`，不进 `113-3A`，因为它的形状取决于 X 怎么拦、怎么切。
 3. **被拒时的错误码。** 插件代码没有授权却去碰文件或网络，拒绝是 `plugin.local_access_not_granted`（`forbidden` 类，`details.access` 为 `"files"` 或 `"network"`），归 `plugin` 前缀（见 `tooling/gates/error-owners.json`）：码声明在 `packages/contracts/src/platform/plugin-errors.ts`，由 `packages/plugin-runtime` 的扩展进程抛出；拦在 Node 或系统层时，原生错误（如 `EACCES`、连接被拒）也在 `packages/plugin-runtime` 换成这个码，不在 `apps/local-host` 里做。界面词条照现有的平铺写法用 `common.error.plugin-local-access-not-granted`，登进 `COMMON_ERROR_KEYS`（`apps/local-host/src/ui-error-words.ts`），三语同加。码与词条随拦法一起在 `113-5` 落（零死代码：没人抛之前不先登记）。
-4. **「重新允许」是本人在可信界面的动作，行为即授权。** 落同一个键的 `recordGrant({ scope: { kind: "home" }, subjectKey: "plugin:<plugin_uuid>", capability: "local:files" | "local:network", effect: "allow", origin: "action_as_grant", source: "ui_toggle" })`，覆盖第 1 条的显式拒绝，不另建表、不再弹安装那一问；切回有授权的运行方式同第 1 条反过来，由 X 定。
+4. **「重新允许」是本人在可信界面的动作，行为即授权。** 落同一个键的 `recordGrant(caller, { scope: { kind: "home" }, subjectKey: "plugin:<plugin_uuid>", capability: "local:files" | "local:network", effect: "allow", origin: "action_as_grant", source: "ui_toggle" })`，覆盖第 1 条的显式拒绝，不另建表、不再弹安装那一问；切回有授权的运行方式同第 1 条反过来，由 X 定。
 5. **第 109 批要替换的地方**（P 定语义，X 让出文件，U 改界面）：
    - 安装单文案 `workbench.package-install-card.switch-off-or-uninstall-anytime`（「不想用时可以随时停用或卸载」，`apps/workbench/src/package-install-card.ts`，三语）：对声明了 `local_access` 的插件，改为说清这两项可以单独关掉；
    - `apps/local-host/src/plugin-install-actions.ts` 里 `plugins.install.confirm` 的动作说明「不想用就停用或卸载」同改；

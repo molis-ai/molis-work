@@ -233,17 +233,21 @@ export interface UnifiedPermissionService {
    * 其他主体没有授权记录时直接 DENY（只读、不弹窗），模型的修改建议走本人一步采纳。
    */
   check(req: PermissionCheckRequest): PermissionDecision;
+  /*
+   * 所有写方法第一个参数都是宿主签发的调用方（C-05）：本人决定只经受保护入口到达，身份只从调用上下文来、不从输入读；
+   * isDirectHuman(caller) 为假时，在落库或撤销之前以 actions.forbidden 拒（details.floor 为 C-05）。
+   */
   /** 写入授权：lifespan 缺省默认 "permanent" 持久化落库（卸载重装/重启/升级绝不清理）；"once" 必带 call_id、只放行那一次调用（类型上缺了编译不过） */
-  recordGrant(input: PermissionGrantInput): Promise<{ readonly grantId: string; readonly lifespan: GrantLifespan }>;
-  /** 本人的自然操作即授权：isDirectHuman(caller) 为假时以 actions.forbidden 拒（details.floor 为 C-05） */
+  recordGrant(caller: PermissionCaller, input: PermissionGrantInput): Promise<{ readonly grantId: string; readonly lifespan: GrantLifespan }>;
+  /** 本人的自然操作即授权 */
   recordActionGrant(caller: PermissionCaller, input: PermissionActionGrantInput): Promise<{ readonly grantId: string }>;
   /** 供声明 supersedes 的新插件按用户显式选择一键复制旧 UUID 持久授权 */
-  copyGrantsFrom?(fromPluginUuid: string, toPluginUuid: string): Promise<number>;
-  setDirectoryAccess(partitionId: string, dirId: string, mode: "read-only" | "read-write"): Promise<void>;
-  setProjectTrustTier(partitionId: string, tier: "cautious" | "workspace-auto"): Promise<void>;
-  patchToggle(input: { readonly scope: PermissionScope; readonly subjectKey: string; readonly capability: string; readonly enabled: boolean }): Promise<void>;
+  copyGrantsFrom?(caller: PermissionCaller, fromPluginUuid: string, toPluginUuid: string): Promise<number>;
+  setDirectoryAccess(caller: PermissionCaller, partitionId: string, dirId: string, mode: "read-only" | "read-write"): Promise<void>;
+  setProjectTrustTier(caller: PermissionCaller, partitionId: string, tier: "cautious" | "workspace-auto"): Promise<void>;
+  patchToggle(caller: PermissionCaller, input: { readonly scope: PermissionScope; readonly subjectKey: string; readonly capability: string; readonly enabled: boolean }): Promise<void>;
   /** 仅用户显式手动撤销可移除持久授权：触发同步失效事件 -> 即时中止在途写盘 (C-09) */
-  revoke(grantId: string): Promise<void>;
+  revoke(caller: PermissionCaller, grantId: string): Promise<void>;
   /** 跨时间/长耗时业务动作的唯一防线订阅：仅在手动 revoke 时触发 abort，零私有权限表与快照 */
   onRevoked(listener: (ev: { readonly scopeKey: string; readonly subjectKey: string; readonly capability: string; readonly grantId: string }) => void): () => void;
   /** 在途工作的撤权信号：第一条匹配的撤权即 abort（C-09），done 结束后不再监听 */

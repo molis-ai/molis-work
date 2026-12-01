@@ -14,7 +14,7 @@ test("a minted plugin or asset UUID is accepted; names, uppercase and other spel
   assert.ok(isPluginUuid(plugin));
   assert.ok(isAssetUuid(mintAssetUuid()));
   assert.notEqual(plugin, mintPluginUuid());
-  for (const value of ["3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", plugin.toUpperCase(), `{${plugin}}`, plugin.replaceAll("-", ""), "", 42, null]) {
+  for (const value of ["io.molis.work.notes", plugin.toUpperCase(), `{${plugin}}`, plugin.replaceAll("-", ""), "", 42, null]) {
     assert.equal(isPluginUuid(value), false, String(value));
   }
   assert.equal(pluginSubjectKey(plugin), `plugin:${plugin}`);

@@ -16,6 +16,7 @@ import path from "node:path";
 import {
   createCipheriv,
   createDecipheriv,
+  createHash,
   randomBytes,
   scryptSync,
 } from "node:crypto";
@@ -404,6 +405,13 @@ function openSnapshotEnvelope(sealed: string, key: Buffer, message: string): str
   catch { throw snapshotErrors.integrity_failed(message); }
 }
 
+export interface SealedSecretsSnapshotInspection {
+  version: 1;
+  backend: SecretStoreBackendKind;
+  entries: number;
+  key_reference: { location: string; sha256: string } | null;
+}
+
 function snapshotHome(homeDirectory: string): string {
   if (typeof homeDirectory !== "string" || !path.isAbsolute(homeDirectory)) throw snapshotErrors.invalid("密文预检需要明确的绝对 Home 路径");
   try {
@@ -428,7 +436,7 @@ function openSnapshot(homeDirectory: string, contents: string) {
 
 function openSnapshotFile(homeDirectory: string, file: SecretsFile) {
   const opened = new Map<string, string>();
-  if (Object.keys(file.entries).length === 0) return { file, opened };
+  if (Object.keys(file.entries).length === 0) return { file, opened, master: null };
   let master: ResolvedMaster;
   try { master = runWithMolisWorkHome(homeDirectory, () => readExistingMasterKey(file.backend)); }
   catch { throw snapshotErrors.key_unavailable("原 Home 的凭据主密钥不可用；不会创建替代密钥"); }
@@ -436,7 +444,19 @@ function openSnapshotFile(homeDirectory: string, file: SecretsFile) {
     const value = openSnapshotEnvelope(sealed, master.key, "原密钥与凭据快照不匹配，或密文已损坏");
     opened.set(ref, value);
   }
-  return { file, opened };
+  return { file, opened, master };
+}
+
+/** No store initialization, cache, lock database, write, key generation or returned plaintext (a restore's check before anything moves). */
+export function inspectSealedSecretsSnapshot(homeDirectory: string, contents: string): SealedSecretsSnapshotInspection {
+  const { file, opened, master } = openSnapshot(homeDirectory, contents);
+  return { version: FORMAT_VERSION, backend: file.backend, entries: opened.size, key_reference: master ? masterReference(master) : null };
+}
+
+function masterReference(master: ResolvedMaster): NonNullable<SealedSecretsSnapshotInspection["key_reference"]> {
+  const location = master.kind === "aes-gcm-file" ? "home:security/secrets.key" : master.kind === "env-key+aes-gcm"
+    ? "env:MOLIS_WORK_ENCRYPTION_KEY" : "keychain:" + KEYCHAIN_SERVICE + "/" + KEYCHAIN_ACCOUNT;
+  return { location, sha256: createHash("sha256").update(master.key).digest("hex") };
 }
 
 /** An explicit owner read shares the same read-only integrity check; normal diagnostics return no plaintext. */

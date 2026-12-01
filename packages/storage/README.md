@@ -74,7 +74,7 @@ LocalSqliteStorage 打开连接并配置 WAL、FULL synchronous、外键和 busy
 冲突确认指纹通过 `SyncConflictState` 端口由可信组合根传入；组合根复用公开 SDK 的同一份工具，Storage 不复制算法。缺少端口时拒绝生成比较确认，不回退到旧内容覆盖。其他运行依赖见 [package.json](package.json)。
 
 `createLocalPayloadProtection` 复用与既有 Search AEAD 相同的内部 AES-GCM 字节实现，既有 Search 密文前缀保持不变。可信组合根明确提供 Home 固定的 SecretStore、密钥引用、作用域、授权尾检和完整的已存保护数据检查；首次初始化通过原 SecretStore 的跨进程 `createIfAbsent` 保存密钥与独立身份指纹。密钥身份指纹仍在，或仍有受保护数据时，缺失、无效或被替换的密钥均拒绝读写，即使业务缓存暂为空也不自动换 key。只有密钥、指纹均不存在且没有任何受保护数据时，才允许作为全新状态初始化。保护不传密钥、不创建另一份凭据库；它本身不代表某个业务 owner 已接线。`createSyncBodySerialization` 公开复用同一个严格 JSON 密封序列化器，供共同协调器的延迟事件使用；用途与稳定键绑定，不另写第二套密文 JSON 格式。
-`readSealedSecretSnapshotEntry(home, ciphertext, authRef)` 只读核对所给的现行第1版 vault 与同 Home 原主密钥，逐条验证 AES-GCM 后返回那一条正文，不创建目录、锁库或替代 key，不依赖现 Home 的 vault 是否完好；单独空 vault 没有密文依赖。`readExistingSecret(home, authRef)` 对当前 vault 做同样的只读检查，并拒绝软/硬链接文件，不借用 store 缓存。它们不是普通诊断或 HTTP 返回接口；调用方仍负责自己的引用归属。已密封的 Runtime 原配置备份由其 owner 使用这些端口读取。
+`inspectSealedSecretsSnapshot(home, ciphertext)` 只读核对快照里的 vault：用同 Home 原主密钥逐条验证 AES-GCM，只返回后端、条目数和 `{location, sha256}` 密钥身份引用，不返回 key 或正文；Home 恢复在动任何东西之前用它认证快照密文。`inspectEvidenceContentSnapshot(home, feedDirectory, vault)` 同样只读认证快照里的证据正文。`readSealedSecretSnapshotEntry(home, ciphertext, authRef)` 只读核对所给的现行第1版 vault 与同 Home 原主密钥，逐条验证 AES-GCM 后返回那一条正文，不创建目录、锁库或替代 key，不依赖现 Home 的 vault 是否完好；单独空 vault 没有密文依赖。`readExistingSecret(home, authRef)` 对当前 vault 做同样的只读检查，并拒绝软/硬链接文件，不借用 store 缓存。它们不是普通诊断或 HTTP 返回接口；调用方仍负责自己的引用归属。已密封的 Runtime 原配置备份由其 owner 使用这些端口读取。
 
 已有 vault 的 backend 在 entries 为空时也保持绑定：正常重开不按新的环境偏好切换，原 key 缺失/无效即拒绝，不生成替代值；只有从未存在 vault 的首次初始化走原选择规则。单独空 vault inspection 的无密文依赖结论不代表 vault 外的 owner payload 没有依赖。
 

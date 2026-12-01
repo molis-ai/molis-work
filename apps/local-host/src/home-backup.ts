@@ -1,19 +1,24 @@
 import { randomUUID } from "node:crypto";
-import { chmodSync, closeSync, constants, copyFileSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, type Stats } from "node:fs";
+import { chmodSync, closeSync, constants, copyFileSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmdirSync, rmSync, type Stats } from "node:fs";
 import { rm } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { acquireStorageOwner, acquireStorageOwnerForRecovery, assertStorageOwner, atomicWriteFileSync, backupSnapshotSqlite, HOME_RESTORE_JOURNAL,
-  describeSqliteSchema, isSnapshotSqlite, readStorageSpace, readUpgradeStore, readUpgradeStoreVersion, releaseHeldHomeSqlite, snapshotFileDigest,
+  describeSqliteBaseline, describeSqliteSchema, inspectEvidenceContentSnapshot, inspectSealedSecretsSnapshot, isSnapshotSqlite, readStorageSpace,
+  readUpgradeStore, readUpgradeStoreVersion, releaseHeldHomeSqlite, snapshotFileDigest, STORAGE_SPACE_SCHEMA_SQL, type SqliteBaseline,
   type StorageOwner } from "@molis-ai/molis-work-storage";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { listCatalogPartitions, listProjectRoots, matchesPartitionPattern, PARTITION_PATTERN, partitionOfRelativePath, PERSONAL_SPACE_DIRECTORY, PROJECTS_DIRECTORY } from "@molis-ai/molis-work-module-projects";
 import { verifyPrologueNodeStorageContents } from "@molis-ai/molis-work-service-agent-host";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { assertHomeLibrarySnapshotReady } from "./home-library-recovery.js";
 import { assertCurrentHomeStorageOwner, retainHomeStorageResources } from "./home-storage-lifetime.js";
+import { homeStores } from "./home-stores.js";
 import { homeUpgradeUnfinished } from "./home-upgrade-ledger.js";
 import { MCP_CLIENT_CREDENTIAL_DIRECTORY } from "./mcp-client-credentials.js";
 import { homeRestored } from "./partition-plugin-host.js";
 import { hostLog } from "./host-log.js";
+import { PROJECT_DATABASE_BASELINE } from "./project-database-schema.js";
 import { resolveConfiguredHome } from "./product-home.js";
 
 /**
@@ -41,8 +46,10 @@ const PRESERVED_PATHS = new Set([
   // Rebuilt, reinstalled or temporary: logs, the running Host's address, program files and their installation records.
   "logs", "agent-runtime/logs", "run", "bin", "releases", "upgrade", "backups", "runtime/connectors/runtimes", "browser/downloads", "browser/uploads",
   "config/installation.json", "config/web-service.json", "config/uninstall.json", "config/rollback-hold.json",
-  // This device's sync with the service (queues and cursors the service also holds) and the files in each project's output directory (SSC-23).
-  "sync", "spaces", "outputs",
+  // This device's current agreement with the service (sync queues, cursors, the space's sync policy and payload modes): realigning after a
+  // rollback belongs to the service sync to come. The files in each project's output directory stay as they are and are not backed up
+  // (SSC-23). Both user decisions 2026-12-01. An account's Home under `spaces/` follows the same rules (`within`): only its `sync/` stays.
+  "sync", "outputs",
   // The restore itself: the Home's space (a restore requires the same one, `C-11`), the storage owner (`C-12`) and the restore's own journal.
   "storage-space.json", JOURNAL,
 ]);
@@ -59,7 +66,9 @@ const CARRIED_ONLY: Readonly<Record<string, ReadonlySet<string>>> = {
 };
 /** Under `agent-runtime/`, `security/` or `config/`, whether this path is one a snapshot may carry. */
 const carried = (path: string) => {
-  const [top, next] = fold(path).split("/");
+  const inner = within(path);
+  if (inner === null) return true;
+  const [top, next] = inner.split("/");
   const known = top === undefined ? undefined : CARRIED_ONLY[top];
   return !known || next === undefined || known.has(next);
 };
@@ -84,13 +93,21 @@ function escape(text: string): string { return text.replace(/[.*+?^${}()|[\]\\]/
  * `security/secrets.key`: every rule below compares the folded form, never the spelling a manifest chose (`C-02`, `C-03`).
  */
 const fold = (path: string) => path.normalize("NFC").toLowerCase();
+/**
+ * `spaces/<id>/` is a signed-in account's own Home (`space-web-server.ts`): every rule here applies to the path inside it as to the top-level
+ * Home's, so its keys, sync state and storage owner stay in place and everything else in it is backed up. `null` is an account's Home itself.
+ */
+function within(path: string): string | null {
+  const folded = fold(path), match = /^spaces\/[^/]+(?:\/(.*))?$/u.exec(folded);
+  return match ? match[1] ?? null : folded;
+}
 const preserved = (path: string) => {
-  const folded = fold(path);
-  return PRESERVED_PATHS.has(folded) || PRESERVED_PATTERNS.some(pattern => pattern.test(folded));
+  const folded = within(path);
+  return folded !== null && (PRESERVED_PATHS.has(folded) || PRESERVED_PATTERNS.some(pattern => pattern.test(folded)));
 };
 const skipped = (path: string) => {
-  const folded = fold(path);
-  return SKIPPED_PATTERNS.some(pattern => pattern.test(folded));
+  const folded = within(path);
+  return folded !== null && SKIPPED_PATTERNS.some(pattern => pattern.test(folded));
 };
 /** Neither the path nor any directory above it is kept in place or left out. */
 const kept = (path: string) => {
@@ -102,20 +119,67 @@ const kept = (path: string) => {
 };
 /** A directory with something preserved inside: swapped child by child, so the preserved item never moves. */
 function holdsPreserved(path: string): boolean {
-  const folded = fold(path), prefix = folded + "/";
+  const folded = within(path);
+  if (folded === null || folded === "spaces") return true;
+  const prefix = folded + "/";
   return [...PRESERVED_PATHS].some(item => item.startsWith(prefix)) || folded === "agent-runtime"
     || /^runtime(?:\/connectors(?:\/installs(?:\/[^/]+)?)?)?$/u.test(folded);
 }
 /** The person's own files (plugin files, attachments, original materials) are copied byte for byte even when they happen to be SQLite files. */
 const PERSON_FILES = /^(?:plugin-files|plugin-originals\/|conversation-attachments\/|shelf\/files)/u;
-const isLibrary = (path: string, source: string) => /\.(?:db|sqlite)$/u.test(path) && !PERSON_FILES.test(fold(path)) && isSnapshotSqlite(source);
+const isLibrary = (path: string, source: string) => /\.(?:db|sqlite)$/u.test(path) && !PERSON_FILES.test(within(path) ?? "") && isSnapshotSqlite(source);
+const INSTALLS = "runtime/connectors/installs";
+/** The names in one of the Home's own directories (none when it is missing or a link). */
+function namesIn(home: string, path: string): string[] {
+  const info = lstatSync(join(home, path), { throwIfNoEntry: false });
+  return info?.isDirectory() && !info.isSymbolicLink() ? readdirSync(join(home, path)).sort() : [];
+}
+/** The Homes in this one, by path prefix: itself (`""`) and each signed-in account's under `spaces/` (`"spaces/<id>/"`). */
+function homeRoots(home: string): string[] {
+  return ["", ...namesIn(home, "spaces").filter(name => {
+    const info = lstatSync(join(home, "spaces", name));
+    return info.isDirectory() && !info.isSymbolicLink();
+  }).map(name => `spaces/${name}/`)];
+}
+/** The Homes a snapshot holds, by the same prefixes. */
+const snapshotRoots = (entries: readonly HomeSnapshotEntry[]) =>
+  ["", ...entries.filter(entry => entry.kind === "directory" && /^spaces\/[^/]+$/u.test(entry.path)).map(entry => entry.path + "/")];
+/** Each MCP client credential kept in place, by its path in the Home (never its contents). */
+const credentialPaths = (home: string) => homeRoots(home).flatMap(prefix =>
+  namesIn(home, prefix + MCP_CLIENT_CREDENTIAL_DIRECTORY).map(name => `${prefix}${MCP_CLIENT_CREDENTIAL_DIRECTORY}/${name}`));
+const CREDENTIAL_PATH = new RegExp(`^(?:spaces/[^/\\\\\\0]+/)?${escape(MCP_CLIENT_CREDENTIAL_DIRECTORY)}/[^/\\\\\\0]+$`, "u");
+const credentialList = (paths: unknown): paths is string[] => Array.isArray(paths) && paths.every(item => typeof item === "string"
+  && item.length <= 1024 && CREDENTIAL_PATH.test(item) && item.split("/").every(part => part !== "." && part !== ".."));
+
+/**
+ * Each account's Home under `spaces/` keeps its own storage owner: held as well while a snapshot or restore works offline, so no entry
+ * writes there meanwhile (`C-12`).
+ */
+function holdSpaceOwners(home: string, acquire: typeof acquireStorageOwner): { assert(): void; release(): void } {
+  const held: { root: string; owner: StorageOwner }[] = [];
+  const release = () => { for (const { owner } of held.splice(0)) owner.release(); };
+  try {
+    for (const prefix of homeRoots(home).slice(1)) {
+      const root = agentRuntimeDirectory(join(home, prefix));
+      if (lstatSync(root, { throwIfNoEntry: false })?.isDirectory()) held.push({ root, owner: acquire(root) });
+    }
+  } catch (error) {
+    release();
+    throw error;
+  }
+  return { assert: () => { for (const { root, owner } of held) assertStorageOwner(root, owner); }, release };
+}
 
 export interface HomeSnapshotEntry {
   readonly path: string; readonly kind: "file" | "directory"; readonly mode: number; readonly size?: number; readonly sha256?: string; readonly sqlite?: boolean;
   /** A library's storage version when it was copied: a restore refuses a snapshot whose libraries this build does not open (no upgrade). */
   readonly user_version?: number;
 }
-export interface HomeSnapshotManifest { readonly kind: typeof KIND; readonly home_directory: string; readonly space_id: string | null; readonly created_at: string; readonly entries: readonly HomeSnapshotEntry[] }
+export interface HomeSnapshotManifest {
+  readonly kind: typeof KIND; readonly home_directory: string; readonly space_id: string | null; readonly created_at: string; readonly entries: readonly HomeSnapshotEntry[];
+  /** Where (never what) the MCP client credentials kept in place were when the snapshot was taken, by path in the Home: see `orphansOf`. */
+  readonly client_credentials: readonly string[];
+}
 export interface HomeSnapshotResult {
   readonly status: "created"; readonly home_directory: string; readonly snapshot_directory: string; readonly files: number; readonly databases: number;
 }
@@ -205,6 +269,8 @@ async function copyHome(home: string, data: string, online: boolean, signal: Abo
       if (preserved(item) || skipped(item)) continue;
       const source = join(home, item), info = lstatSync(source), target = join(data, item);
       if (info.isSymbolicLink()) throw homeSnapshotErrors.invalid(`Home 里有链接，没有做快照：${item}`);
+      // A hard link shares its bytes with a file elsewhere, possibly outside the Home: never copied as if it were the Home's own (S-11).
+      if (info.isFile() && info.nlink !== 1) throw homeSnapshotErrors.invalid(`Home 里有硬链接，没有做快照：${item}`);
       if (!carried(item) && !(info.isFile() && isSidecar(home, item))) throw homeSnapshotErrors.invalid(`Home 里放密钥和凭据的目录下有不认识的条目，为了不把它带进快照，没有做快照：${item}`);
       if (info.isDirectory()) {
         mkdirSync(target, { mode: 0o700 });
@@ -238,11 +304,13 @@ const RECORDS = "agent-runtime/records";
 const CLAIM = /\.json(?:\.cas|\.[0-9a-f]{12}\.tmp)$/u;
 
 function runtimeWriteInProgress(home: string): boolean {
-  const records = join(home, RECORDS);
-  if (!lstatSync(records, { throwIfNoEntry: false })?.isDirectory()) return false;
-  return readdirSync(records).some(kind => {
-    const at = join(records, kind);
-    return lstatSync(at).isDirectory() && readdirSync(at).some(name => CLAIM.test(name));
+  return homeRoots(home).some(prefix => {
+    const records = join(home, prefix, RECORDS);
+    if (!lstatSync(records, { throwIfNoEntry: false })?.isDirectory()) return false;
+    return readdirSync(records).some(kind => {
+      const at = join(records, kind);
+      return lstatSync(at).isDirectory() && readdirSync(at).some(name => CLAIM.test(name));
+    });
   });
 }
 
@@ -252,16 +320,18 @@ function runtimeWriteInProgress(home: string): boolean {
  */
 async function runtimeConsistent(home: string, data: string, options: HomeSnapshotOptions, assertOwner: () => void, before: boolean): Promise<boolean> {
   if (before || runtimeWriteInProgress(home)) return false;
-  if (!lstatSync(join(data, "agent-runtime"), { throwIfNoEntry: false })?.isDirectory()) return true;
-  try {
-    await verifyPrologueNodeStorageContents({ storageRoot: join(data, "agent-runtime"), keyRoot: agentRuntimeDirectory(home), assertCurrent: assertOwner,
-      ...(options.signal ? { signal: options.signal } : {}) });
-    return true;
-  } catch (error) {
-    if (error === options.signal?.reason) throw error;
-    hostLog.warn("home", "snapshot_runtime_inconsistent", error);
-    return false;
+  for (const prefix of homeRoots(home)) {
+    if (!lstatSync(join(data, prefix, "agent-runtime"), { throwIfNoEntry: false })?.isDirectory()) continue;
+    try {
+      await verifyPrologueNodeStorageContents({ storageRoot: join(data, prefix, "agent-runtime"), keyRoot: agentRuntimeDirectory(join(home, prefix)),
+        assertCurrent: assertOwner, ...(options.signal ? { signal: options.signal } : {}) });
+    } catch (error) {
+      if (error === options.signal?.reason) throw error;
+      hostLog.warn("home", "snapshot_runtime_inconsistent", error);
+      return false;
+    }
   }
+  return true;
 }
 
 async function snapshotUnderOwner(home: string, owner: StorageOwner, assertOwner: () => void, options: HomeSnapshotOptions, online: boolean): Promise<HomeSnapshotResult> {
@@ -271,10 +341,12 @@ async function snapshotUnderOwner(home: string, owner: StorageOwner, assertOwner
   const space = spaceId(home), partial = join(dirname(destination), PARTIAL + randomUUID());
   try {
     const created_at = new Date().toISOString();
-    let entries: HomeSnapshotEntry[] | undefined;
+    let entries: HomeSnapshotEntry[] | undefined, client_credentials: string[] = [];
     for (let attempt = 0; attempt < RUNTIME_SNAPSHOT_ATTEMPTS && !entries; attempt += 1) {
       rmSync(partial, { recursive: true, force: true });
       mkdirSync(join(partial, DATA), { recursive: true, mode: 0o700 });
+      // Read before the records that point to them are copied: a connection made meanwhile then has no credential after a restore, never the reverse.
+      client_credentials = credentialPaths(home);
       const busy = runtimeWriteInProgress(home), copied = await copyHome(home, join(partial, DATA), online, options.signal, assertOwner);
       if (await runtimeConsistent(home, join(partial, DATA), options, assertOwner, busy)) entries = copied;
     }
@@ -282,7 +354,10 @@ async function snapshotUnderOwner(home: string, owner: StorageOwner, assertOwner
       ? "助理的运行记录一直在写，几次都没能拍到它停下来的那一刻，所以没有做快照。等手头的任务停下来再试。"
       : "助理的运行记录里有一笔没写完的改动，所以没有做快照。先启动一次 Molis Work 让它收尾，再来做快照。");
     if (spaceId(home) !== space) throw homeSnapshotErrors.changed("快照期间 Home 的存储空间变了");
-    const manifest: HomeSnapshotManifest = { kind: KIND, home_directory: home, space_id: space, created_at, entries };
+    // What a restore would refuse is not written as a snapshot either (S-12): another version's libraries, a partition out of place.
+    assertPartitions(join(partial, DATA), entries, homeSnapshotErrors.invalid);
+    assertLibraries(null, join(partial, DATA), entries, message => homeSnapshotErrors.invalid(message));
+    const manifest: HomeSnapshotManifest = { kind: KIND, home_directory: home, space_id: space, created_at, entries, client_credentials };
     atomicWriteFileSync(join(partial, MANIFEST), JSON.stringify(manifest, null, 2) + "\n", { durable: true });
     for (const entry of [...entries].reverse()) if (entry.kind === "directory") syncDirectory(join(partial, DATA, entry.path));
     syncDirectory(join(partial, DATA));
@@ -305,8 +380,15 @@ export async function createHomeSnapshot(options: HomeSnapshotOptions): Promise<
   snapshotDestination(home, options.destination);
   options.signal?.throwIfAborted();
   const root = agentRuntimeDirectory(home), owner = acquireStorageOwner(root);
-  try { return await snapshotUnderOwner(home, owner, () => assertStorageOwner(root, owner), options, false); }
-  finally { owner.release(); }
+  try {
+    const spaces = holdSpaceOwners(home, acquireStorageOwner);
+    const control = () => {
+      assertStorageOwner(root, owner);
+      spaces.assert();
+    };
+    try { return await snapshotUnderOwner(home, owner, control, options, false); }
+    finally { spaces.release(); }
+  } finally { owner.release(); }
 }
 
 /** Online, inside the resident Host that holds the storage owner; the Host's close waits until the copy settles (S-07). */
@@ -330,7 +412,8 @@ function readManifest(home: string, source: string): HomeSnapshotManifest {
   let manifest: HomeSnapshotManifest;
   try { manifest = JSON.parse(readFileSync(join(source, MANIFEST), "utf8")) as HomeSnapshotManifest; }
   catch { throw homeRestoreErrors.invalid("快照缺少可读的清单"); }
-  if (manifest?.kind !== KIND || typeof manifest.created_at !== "string" || !Number.isFinite(Date.parse(manifest.created_at)) || !Array.isArray(manifest.entries))
+  if (manifest?.kind !== KIND || typeof manifest.created_at !== "string" || !Number.isFinite(Date.parse(manifest.created_at)) || !Array.isArray(manifest.entries)
+    || !credentialList(manifest.client_credentials))
     throw homeRestoreErrors.invalid("快照清单不是 Molis Work 的 Home 快照");
   // The same Home only: another path or machine is an import (D-57, batch 113-6), not this restore.
   if (manifest.home_directory !== home) throw homeRestoreErrors.invalid("这份快照不是在这个 Home 做的，不能恢复到这里");
@@ -356,39 +439,130 @@ function assertSnapshotEntries(entries: readonly HomeSnapshotEntry[]): void {
   }
 }
 
+/** The libraries this build registers (`homeStores()`), by their path inside a Home, each with the one baseline it opens with. */
+function registeredLibraries(): ReadonlyMap<string, SqliteBaseline> {
+  return new Map(homeStores().stores.flatMap(store => store.library
+    ? [[fold(`${store.path}/${store.library.file ?? `${store.path}.db`}`), store.library.baseline as SqliteBaseline] as const] : []));
+}
+/** A partition's main library (a project's, or the personal space's) and a partition's own plugin library, by path inside a Home. */
+const partitionMain = (path: string) => matchesPartitionPattern(`${PARTITION_PATTERN}/molis-work.db`, path);
+const partitionLibrary = (path: string) => matchesPartitionPattern(`${PARTITION_PATTERN}/libraries/*`, path) && path.endsWith(".db");
+type Shape = { readonly version: number; readonly tables: ReadonlyMap<string, string> };
+const shapeOf = (file: string): Shape => ({ version: readUpgradeStoreVersion(file).version,
+  tables: new Map(Object.entries(readUpgradeStore(file, describeSqliteSchema).tables as Record<string, unknown>).map(([name, table]) => [name, JSON.stringify(table)])) });
+const baselineShape = (baseline: SqliteBaseline, bound: boolean): Shape => ({ version: baseline.version,
+  tables: new Map(Object.entries(describeSqliteBaseline(bound ? { ...baseline, schema: STORAGE_SPACE_SCHEMA_SQL + baseline.schema } : baseline).tables as Record<string, unknown>)
+    .map(([name, table]) => [name, JSON.stringify(table)])) });
+
 /**
- * Before anything is staged: every library the snapshot holds opens with this build's storage, as the same library in the Home does now (its
- * version, and each table both have, the same shape). There is no upgrade (pre-release: zero migration), so a snapshot an older or newer
- * build made is refused whole and the Home is not touched.
+ * Every library a snapshot holds opens with this build's storage, compared with what the build itself registers, not with what the Home has
+ * now: a registered library is at its baseline's version with exactly its baseline's tables (and the space binding, when it has one); a
+ * partition's main library has every table of the project baseline as it is (its plugins' tables come on top). Any other library (a
+ * plugin's own, the catalog) is compared with the Home's own copy when there is one: same version, and every table both have the same.
+ * There is no upgrade (pre-release: zero migration), so a snapshot an older or newer build made is refused whole, before anything moves.
+ * `home` is null when a snapshot checks its own copy: that one has nothing else to compare with.
  */
-function assertSameStorage(home: string, source: string, manifest: HomeSnapshotManifest): void {
-  const shape = (file: string) => {
-    const tables = readUpgradeStore(file, describeSqliteSchema).tables as Record<string, unknown>;
-    return { version: readUpgradeStoreVersion(file).version, tables: new Map(Object.entries(tables).map(([name, table]) => [name, JSON.stringify(table)])) };
-  };
-  for (const entry of manifest.entries) {
+function assertLibraries(home: string | null, data: string, entries: readonly HomeSnapshotEntry[], refuse: (message: string, path: string) => Error): void {
+  const registered = registeredLibraries();
+  for (const entry of entries) {
     if (!entry.sqlite) continue;
+    const inner = within(entry.path) ?? "", mismatch = () => refuse("这份备份和现在这个版本的 Molis Work 存的格式不一样（多半是旧版本做的），现在的版本打不开它，"
+      + `所以没有恢复，Home 里的内容一件没动。不一样的是：${entry.path}`, entry.path);
+    let then: Shape;
+    try { then = shapeOf(join(data, entry.path)); } catch { throw refuse(`快照里的库读不出来：${entry.path}`, entry.path); }
+    if (entry.user_version !== undefined && entry.user_version !== then.version) throw mismatch();
+    const baseline = registered.get(inner);
+    if (baseline) {
+      const expected = baselineShape(baseline, then.tables.has("molis_storage_space"));
+      if (then.version !== expected.version || then.tables.size !== expected.tables.size
+        || [...expected.tables].some(([name, table]) => then.tables.get(name) !== table)) throw mismatch();
+      continue;
+    }
+    if (partitionMain(inner)) {
+      const expected = baselineShape(PROJECT_DATABASE_BASELINE, false);
+      if (then.version !== expected.version || [...expected.tables].some(([name, table]) => then.tables.get(name) !== table)) throw mismatch();
+      continue;
+    }
+    if (home === null) continue;
     const current = join(home, entry.path);
     if (!lstatSync(current, { throwIfNoEntry: false })?.isFile() || !isSnapshotSqlite(current)) continue;
-    let now: ReturnType<typeof shape>;
-    try { now = shape(current); } catch { continue; } // The Home's own copy is replaced whatever state it is in.
-    let then: ReturnType<typeof shape>;
-    try { then = shape(join(source, DATA, entry.path)); } catch { throw homeRestoreErrors.invalid(`快照里的库读不出来：${entry.path}`); }
-    const differs = then.version !== now.version || entry.user_version !== undefined && entry.user_version !== then.version
-      || [...then.tables].some(([name, table]) => now.tables.has(name) && now.tables.get(name) !== table);
-    if (differs) throw homeRestoreErrors.version_mismatch("这份备份和现在这个版本的 Molis Work 存的格式不一样（多半是旧版本做的），现在的版本打不开它，"
-      + `所以没有恢复，Home 里的内容一件没动。不一样的是：${entry.path}`, { path: entry.path });
+    let now: Shape;
+    try { now = shapeOf(current); } catch { continue; } // The Home's own copy is replaced whatever state it is in.
+    if (then.version !== now.version || [...then.tables].some(([name, table]) => now.tables.has(name) && now.tables.get(name) !== table)) throw mismatch();
   }
 }
 
-/** Copies the snapshot's entries (all, or those at and below one unit) into the stage, checking every byte against the manifest. */
+/**
+ * Each Home's partitions are where the catalog says (S-personal-partition-reserved): nothing under `projects/personal` (the personal space
+ * lives only in `personal-space/`); every partition the catalog lists has its main library, whose one root is that partition; every main
+ * library and every partition library belongs to a partition the catalog has.
+ */
+function assertPartitions(data: string, entries: readonly HomeSnapshotEntry[], refuse: (message: string) => Error): void {
+  const reserved = `${PROJECTS_DIRECTORY}/${PERSONAL_SPACE_PROJECT_ID}`;
+  for (const prefix of snapshotRoots(entries)) {
+    const inside = entries.map(entry => entry.path).filter(path => path.startsWith(prefix) && path !== prefix.slice(0, -1)).map(path => path.slice(prefix.length));
+    const forged = inside.find(path => fold(path) === reserved || fold(path).startsWith(reserved + "/"));
+    if (forged !== undefined) throw refuse(`个人空间只能在 ${PERSONAL_SPACE_DIRECTORY}/ 里，这里出现了：${prefix}${forged}`);
+    const byPartition = (test: (path: string) => boolean) => inside.filter(test).map(path => [fold(partitionOfRelativePath(path)!), path] as const);
+    const mains = new Map(byPartition(partitionMain)), libraries = byPartition(partitionLibrary);
+    if (!mains.size && !libraries.length) continue;
+    const personal = fold(PERSONAL_SPACE_PROJECT_ID), hasCatalog = inside.some(path => fold(path) === `${PROJECTS_DIRECTORY}/catalog.db`);
+    // The personal space is always a catalog row, so its libraries need the catalog. A project library no catalog lists is inert (the
+    // Host never opens it) and goes back as it was; what the catalog says is live must be there.
+    if (hasCatalog || mains.has(personal) || libraries.some(([id]) => id === personal)) {
+      let listed: { all: Set<string>; live: Set<string> };
+      try {
+        if (!hasCatalog) throw new Error("no catalog");
+        const rows = readUpgradeStore(join(data, prefix, PROJECTS_DIRECTORY, "catalog.db"), listCatalogPartitions);
+        listed = { all: new Set(rows.map(row => fold(row.project_id))), live: new Set(rows.filter(row => !row.recycled).map(row => fold(row.project_id))) };
+      } catch { throw refuse(`快照里有个人空间的库，却没有能读的项目目录库：${prefix}${PROJECTS_DIRECTORY}/catalog.db`); }
+      for (const id of listed.live) if (!mains.has(id)) throw refuse(`项目目录里有的分区，快照里没有它的主库：${prefix}${id}`);
+      if (mains.has(personal) && !listed.all.has(personal)) throw refuse(`快照里的个人空间不在项目目录里：${prefix}${mains.get(personal)}`);
+    }
+    for (const [id, path] of mains) {
+      let roots: string[];
+      try { roots = readUpgradeStore(join(data, prefix, path), db => listProjectRoots(db).map(row => fold(row.project_id))); }
+      catch { throw refuse(`快照里的分区主库读不出来：${prefix}${path}`); }
+      if (roots.length !== 1 || roots[0] !== id) throw refuse(`快照里的分区主库属于别的分区：${prefix}${path}`);
+    }
+    for (const [id, path] of libraries) if (!mains.has(id)) throw refuse(`快照里有不属于任何分区的库：${prefix}${path}`);
+  }
+}
+
+/**
+ * The snapshot's sealed contents open under this Home's own keys before anything moves (S-12): each Home's vault, its evidence and its
+ * runtime records. A key is never taken from a snapshot or made up, so a snapshot sealed under another key is refused here, not after.
+ */
+async function assertSealedContent(home: string, source: string, entries: readonly HomeSnapshotEntry[], control: () => void, signal?: AbortSignal): Promise<void> {
+  for (const prefix of snapshotRoots(entries)) {
+    const data = join(source, DATA, prefix), target = join(home, prefix);
+    const security = join(data, "security"), vaultFile = join(security, "secrets.json");
+    const vault = lstatSync(vaultFile, { throwIfNoEntry: false })?.isFile() ? readFileSync(vaultFile, "utf8") : undefined;
+    try {
+      if (vault !== undefined) inspectSealedSecretsSnapshot(target, vault);
+      if (lstatSync(security, { throwIfNoEntry: false })?.isDirectory()) inspectEvidenceContentSnapshot(target, security, vault);
+    } catch {
+      throw homeRestoreErrors.invalid(`快照里的加密内容用这个 Home 现在的密钥打不开（密钥从不随快照走，也不会另造），所以没有恢复，Home 里的内容一件没动：${prefix}security`);
+    }
+    if (!lstatSync(join(data, "agent-runtime"), { throwIfNoEntry: false })?.isDirectory()) continue;
+    try {
+      await verifyPrologueNodeStorageContents({ storageRoot: join(data, "agent-runtime"), keyRoot: agentRuntimeDirectory(target), assertCurrent: control,
+        ...(signal ? { signal } : {}) });
+    } catch (error) {
+      if (error === signal?.reason) throw error;
+      throw homeRestoreErrors.invalid(`快照里助理的运行记录用这个 Home 现在的密钥认证不过，所以没有恢复，Home 里的内容一件没动：${prefix}agent-runtime`);
+    }
+  }
+}
+
 function stageEntries(source: string, entries: readonly HomeSnapshotEntry[], stage: string, control: () => void): void {
   const data = join(source, DATA), root = lstatSync(data, { throwIfNoEntry: false });
   if (!root?.isDirectory() || root.isSymbolicLink()) throw homeRestoreErrors.invalid("快照缺少内容目录");
   for (const entry of entries) {
     control();
     const from = join(data, entry.path), to = join(stage, entry.path), info = lstatSync(from, { throwIfNoEntry: false });
-    if (!info || info.isSymbolicLink() || (entry.kind === "directory" ? !info.isDirectory() : !info.isFile())) throw homeRestoreErrors.invalid(`快照内容和清单对不上：${entry.path}`);
+    if (!info || info.isSymbolicLink() || (entry.kind === "directory" ? !info.isDirectory() : !info.isFile() || info.nlink !== 1))
+      throw homeRestoreErrors.invalid(`快照内容和清单对不上：${entry.path}`);
     if (entry.kind === "directory") {
       mkdirSync(to, { mode: 0o700 });
       continue;
@@ -396,7 +570,8 @@ function stageEntries(source: string, entries: readonly HomeSnapshotEntry[], sta
     copyFileSync(from, to, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE);
     const digest = snapshotFileDigest(to);
     if (digest.size !== entry.size || digest.sha256 !== entry.sha256) throw homeRestoreErrors.invalid(`快照文件已损坏或被改过：${entry.path}`);
-    chmodSync(to, entry.mode);
+    // Like a directory, a file is never opened wider than its owner, whatever mode the manifest names.
+    chmodSync(to, entry.mode & 0o700);
     syncFile(to);
   }
   // A directory is never opened wider than its owner: the Home's own directories hold keys (`C-02`).
@@ -416,7 +591,7 @@ function stageSnapshot(source: string, manifest: HomeSnapshotManifest, stage: st
 interface RestoreJournal {
   readonly kind: typeof KIND; readonly operation_id: string; readonly stage: string; readonly originals: string;
   /** The snapshot it came from and what it holds, so an interrupted swap can prove each unit is staged or already in place. */
-  readonly source: string; readonly entries: readonly HomeSnapshotEntry[];
+  readonly source: string; readonly entries: readonly HomeSnapshotEntry[]; readonly client_credentials: readonly string[];
   readonly units: readonly { readonly path: string; readonly incoming: boolean }[]; readonly modes: Readonly<Record<string, number>>;
 }
 
@@ -482,21 +657,45 @@ function holdsSnapshot(root: string, path: string, entries: readonly HomeSnapsho
   return visit(path) && seen.size === expected.size;
 }
 
+/**
+ * Credentials and managed tools' sign-ins stay in place, while the records that point to them come back as the snapshot has them. One the
+ * restored Home has no record for (an MCP client connected, or a managed tool installed, after the snapshot) is set aside with the replaced
+ * contents, so it no longer answers for a connection the Home does not have (`C-02`, `C-09`). Kept for the person like the rest.
+ */
+function orphansOf(home: string, journal: RestoreJournal): string[] {
+  const known = new Set(journal.client_credentials.map(fold));
+  return homeRoots(home).flatMap(prefix => [
+    ...namesIn(home, prefix + MCP_CLIENT_CREDENTIAL_DIRECTORY).map(name => `${prefix}${MCP_CLIENT_CREDENTIAL_DIRECTORY}/${name}`).filter(path => !known.has(fold(path))),
+    ...namesIn(home, prefix + INSTALLS).map(name => `${prefix}${INSTALLS}/${name}`).filter(path => !under(journal.entries, path).length),
+  ]);
+}
+
 function moveAside(home: string, originals: string, path: string): void {
-  if (!lstatSync(join(home, path), { throwIfNoEntry: false })) return;
-  mkdirSync(dirname(join(originals, path)), { recursive: true, mode: 0o700 });
-  renameSync(join(home, path), join(originals, path));
+  const from = join(home, path), to = join(originals, path), source = lstatSync(from, { throwIfNoEntry: false });
+  if (!source) return;
+  mkdirSync(dirname(to), { recursive: true, mode: 0o700 });
+  const target = lstatSync(to, { throwIfNoEntry: false });
+  // An orphan whose record the swap already set aside joins it there, item by item (a tool installed after the snapshot).
+  if (target?.isDirectory() && !target.isSymbolicLink() && source.isDirectory() && !source.isSymbolicLink()) {
+    for (const name of readdirSync(from)) moveAside(home, originals, path + "/" + name);
+    rmdirSync(from);
+    return;
+  }
+  renameSync(from, to);
 }
 
 /** Idempotent: the journal is written before the first rename, and every unit can be finished again from any point (roll forward only). */
 function finishSwap(home: string, journal: RestoreJournal, afterSwap?: (path: string) => void): void {
   const touched = new Set<string>([home, journal.originals]);
+  // The parents of both ends, and the originals' new directories up to the Home.
+  const touch = (path: string) => {
+    for (let at = dirname(join(journal.originals, path)); at !== home && inside(home, at); at = dirname(at)) touched.add(at);
+    touched.add(dirname(join(home, path)));
+  };
   for (const { path, incoming } of journal.units) {
     // A unit never takes a kept item with it, whatever the journal says (`C-02`, `C-12`).
     if (takesKept(home, path)) throw homeRestoreErrors.invalid(`恢复记录要挪动不该挪动的条目，没有继续：${path}`);
-    // The parents of both ends, and the originals' new directories up to the Home.
-    for (let at = dirname(join(journal.originals, path)); at !== home && inside(home, at); at = dirname(at)) touched.add(at);
-    touched.add(dirname(join(home, path)));
+    touch(path);
     const staged = join(journal.stage, path);
     if (!incoming) moveAside(home, journal.originals, path);
     // Still staged: whatever the Home has there is its own copy. Already moved in: nothing left to do for it.
@@ -505,6 +704,10 @@ function finishSwap(home: string, journal: RestoreJournal, afterSwap?: (path: st
       renameSync(staged, join(home, path));
     }
     afterSwap?.(path);
+  }
+  for (const path of orphansOf(home, journal)) {
+    touch(path);
+    moveAside(home, journal.originals, path);
   }
   for (const [path, mode] of Object.entries(journal.modes)) {
     const target = path ? join(home, path) : home;
@@ -527,7 +730,7 @@ function assertRecoverable(home: string, journal: RestoreJournal, control: () =>
     return !(staged ? holdsSnapshot(journal.stage, path, journal.entries) : holdsSnapshot(home, path, journal.entries));
   });
   if (!lost.length) return;
-  const refuse = (path: string) => homeRestoreErrors.invalid(`上次恢复中断后，暂存的快照内容不完整，原来的快照也读不到了，所以没有继续，Home 里的内容一件没动：${path}。`
+  const refuse = (path: string) => homeRestoreErrors.invalid(`上次恢复中断后，暂存的快照内容不完整，原来的快照也读不到了，所以没有继续，这次没有再挪动 Home 里的任何内容没动：${path}。`
     + "请把那份快照放回原处后再运行 home restore --recover。");
   const data = lstatSync(join(journal.source, DATA), { throwIfNoEntry: false });
   if (!data?.isDirectory() || data.isSymbolicLink()) throw refuse(lost[0]!.path);
@@ -565,6 +768,7 @@ function readJournal(home: string): RestoreJournal | null {
     && path.split("/").every((part: string) => !!part && part !== "." && part !== "..");
   if (journal?.kind !== KIND || typeof journal.operation_id !== "string" || !/^[0-9a-f-]{36}$/u.test(journal.operation_id) || !own(journal.stage, STAGE) || !own(journal.originals, ORIGINALS) || !Array.isArray(journal.units)
     || typeof journal.source !== "string" || !isAbsolute(journal.source) || inside(home, journal.source) || !Array.isArray(journal.entries)
+    || !credentialList(journal.client_credentials)
     || !journal.modes || typeof journal.modes !== "object" || Object.entries(journal.modes).some(([path, mode]) => path !== "" && !relativePath(path)
       || !Number.isInteger(mode) || mode < 0 || mode > 0o777)
     || journal.units.some(unit => typeof unit?.incoming !== "boolean" || !relativePath(unit.path) || takesKept(home, unit.path)))
@@ -588,16 +792,21 @@ export async function restoreHomeSnapshot(options: HomeRestoreOptions): Promise<
   const home = existingHome(options.homeDirectory), source = resolve(options.source), root = agentRuntimeDirectory(home);
   options.signal?.throwIfAborted();
   const owner = acquireStorageOwner(root);
+  let spaces: ReturnType<typeof holdSpaceOwners> | undefined;
   try {
+    spaces = holdSpaceOwners(home, acquireStorageOwner);
     releaseHeldHomeSqlite(home);
     assertHomeLibrarySnapshotReady(home, owner);
     if (homeUpgradeUnfinished(home)) throw homeSnapshotErrors.maintenance_pending("上一轮升级还没有做完，所以没有恢复。先启动一次 Molis Work 让它做完，再来恢复。");
-    const real = realpathSync(source), manifest = readManifest(home, real);
-    assertSameStorage(home, real, manifest);
+    const real = realpathSync(source), manifest = readManifest(home, real), held = spaces;
     const control = () => {
       options.signal?.throwIfAborted();
       assertStorageOwner(root, owner);
+      held.assert();
     };
+    assertPartitions(join(real, DATA), manifest.entries, homeRestoreErrors.invalid);
+    assertLibraries(home, join(real, DATA), manifest.entries, (message, path) => homeRestoreErrors.version_mismatch(message, { path }));
+    await assertSealedContent(home, real, manifest.entries, control, options.signal);
     clearAbandonedStages(home);
     const operation = randomUUID(), stage = join(home, STAGE + operation), originals = join(home, ORIGINALS + operation);
     try { stageSnapshot(real, manifest, stage, control); }
@@ -608,7 +817,8 @@ export async function restoreHomeSnapshot(options: HomeRestoreOptions): Promise<
     control();
     const modes: Record<string, number> = { "": lstatSync(home).mode & 0o700 };
     for (const entry of manifest.entries) if (entry.kind === "directory" && holdsPreserved(entry.path)) modes[entry.path] = entry.mode & 0o700;
-    const journal: RestoreJournal = { kind: KIND, operation_id: operation, stage, originals, source: real, entries: manifest.entries, units: swapUnits(home, stage), modes };
+    const journal: RestoreJournal = { kind: KIND, operation_id: operation, stage, originals, source: real, entries: manifest.entries,
+      client_credentials: manifest.client_credentials, units: swapUnits(home, stage), modes };
     mkdirSync(originals, { mode: 0o700 });
     atomicWriteFileSync(join(home, JOURNAL), JSON.stringify(journal) + "\n", { durable: true });
     syncDirectory(join(home, "agent-runtime"));
@@ -617,6 +827,7 @@ export async function restoreHomeSnapshot(options: HomeRestoreOptions): Promise<
     return completeRestore(home, journal);
   } finally {
     releaseHeldHomeSqlite(home);
+    spaces?.release();
     owner.release();
   }
 }
@@ -626,7 +837,9 @@ export async function recoverHomeRestore(options: { readonly homeDirectory?: str
   const home = existingHome(options.homeDirectory), root = agentRuntimeDirectory(home);
   options.signal?.throwIfAborted();
   const owner = acquireStorageOwnerForRecovery(root);
+  let spaces: ReturnType<typeof holdSpaceOwners> | undefined;
   try {
+    spaces = holdSpaceOwners(home, acquireStorageOwnerForRecovery);
     const journal = readJournal(home);
     if (!journal) {
       clearAbandonedStages(home);
@@ -634,15 +847,18 @@ export async function recoverHomeRestore(options: { readonly homeDirectory?: str
     }
     // The same release a restore makes before and after its swap, so whoever keeps the Home's libraries open rereads them.
     releaseHeldHomeSqlite(home);
+    const held = spaces;
     assertRecoverable(home, journal, () => {
       options.signal?.throwIfAborted();
       assertStorageOwner(root, owner);
+      held.assert();
     });
     mkdirSync(journal.originals, { recursive: true, mode: 0o700 });
     finishSwap(home, journal);
     return { ...completeRestore(home, journal), status: "finished" };
   } finally {
     releaseHeldHomeSqlite(home);
+    spaces?.release();
     owner.release();
   }
 }

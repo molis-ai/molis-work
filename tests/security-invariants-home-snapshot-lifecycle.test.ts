@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -7,7 +8,7 @@ import { lstat, readFile, readdir, rm } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { join, resolve } from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { createDesktopWebHost } from "@molis-ai/molis-work-app-desktop";
 import { attachHostPresence, createHomeSnapshot, createMolisWorkLocalHost, HOME_MAINTENANCE_PATH, readHostEndpoint, requestResidentHomeSnapshot, sendWebHealth, writeHostEndpoint } from "@molis-ai/molis-work-app-local-host";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
@@ -257,9 +258,15 @@ test("102-2 S-07: live resident Host serves online CLI home snapshot via control
   const created = JSON.parse(onlineCli.stdout) as { status: string; snapshot_directory: string; databases: number };
   assert.equal(created.status, "created");
   assert.ok(created.databases >= 1, "online snapshot captures SQLite databases");
-  // Each library is listed as one only after its copy passed SQLite's integrity and foreign-key checks (backupSnapshotSqlite).
-  const manifest = JSON.parse(await readFile(join(f.snapshot, "manifest.json"), "utf8")) as { entries: Array<{ sqlite?: boolean }> };
-  assert.ok(manifest.entries.filter(entry => entry.sqlite === true).length >= 1);
+  // Every library the online snapshot lists passes SQLite's own integrity check, each one opened from the snapshot.
+  const manifest = JSON.parse(await readFile(join(f.snapshot, "manifest.json"), "utf8")) as { entries: Array<{ path: string; sqlite?: boolean }> };
+  const libraries = manifest.entries.filter(entry => entry.sqlite === true);
+  assert.ok(libraries.length >= 1);
+  for (const library of libraries) {
+    const uri = pathToFileURL(join(f.snapshot, "data", library.path)); uri.searchParams.set("immutable", "1");
+    const db = new DatabaseSync(uri.href, { readOnly: true });
+    try { assert.deepEqual(db.prepare("PRAGMA integrity_check").all().map(row => row.integrity_check), ["ok"], library.path); } finally { db.close(); }
+  }
   assert.equal(fs.existsSync(join(f.snapshot, "data", "config", "web-control-token")), false, "control token never enters snapshot");
 });
 

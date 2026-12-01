@@ -9286,7 +9286,7 @@
     "workbench.cli.home-og-removed": "置き換えた元の内容を削除しました：{path}（約 {size} MB）。",
     "workbench.cli.home-og-item": "{path}（約 {size} MB）— 削除：molis-work home originals --remove {name}",
     "workbench.cli.home-og-none": "この Home に、復元で置き換えた元の内容はありません。",
-    "workbench.cli.home-rs-notice": "復元すると Home はスナップショット時点の状態に戻ります。その後に追加・変更・削除・取り消した内容はすべてその時点に戻ります（削除した記憶は戻り、取り消した許可も戻り、後から与えた許可や追加した内容は消えます）。ログイン情報はスナップショットに含まれないため、再ログインまたは再接続が必要です。",
+    "workbench.cli.home-rs-notice": "復元すると Home はスナップショット時点の状態に戻ります。その後に追加・変更・削除・取り消したものはすべてその時点に戻ります。バックアップ後に取り消した許可や削除した内容は戻り、後から与えた許可や追加した内容は消えます。サービス接続とそこに保存されたログイン情報もスナップショットと一緒に戻ります。復元の影響を受けないもの：出力フォルダーと同期の進み具合、ブラウザーとインストール済みツールの現在のログイン状態。スナップショット後に接続した Runtime は再接続、後から入れたツールは再インストールが必要です。",
     "workbench.cli.home-rs-originals": "置き換えた元の内容は次の場所に残っています：{path}（約 {size} MB）。自動では削除されません。不要になったら molis-work home originals --remove {name} を実行してください。",
     "workbench.cli.install-help": "既定では Molis Work 本体のみ ~/.molis-work に書き込み、プロジェクト作成や外部設定変更は行いません。",
     "workbench.cli.service-help": "変更操作は既定でプレビューのみです。macOS ユーザー LaunchAgent の変更には --confirm を付けてください。",

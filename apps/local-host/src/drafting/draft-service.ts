@@ -14,8 +14,8 @@ import { fillableFields, materialValue, requiredFields, type Fillable } from "./
  */
 
 export interface DraftModel {
-  (prompt: string, options: Required<Pick<HostTextRequestOptions, "system" | "structured">> & { readonly timeoutMs: "until-cancelled"; readonly maxOutputTokens: "model-window" }
-    & Pick<HostTextRequestOptions, "signal">):
+  (prompt: string, options: Required<Pick<HostTextRequestOptions, "system" | "structured">>
+    & { readonly timeoutMs: "until-cancelled"; readonly maxOutputTokens: "model-window"; readonly signal: AbortSignal }):
   Promise<{ readonly structured?: unknown; readonly configuredModel?: string }>;
 }
 
@@ -75,7 +75,7 @@ function accepted(returned: Record<string, unknown>, fields: Fillable): Record<s
 
 type Filled = { readonly values: Record<string, unknown>; readonly notes: string[]; readonly model?: string } | { readonly failed: NonNullable<ContextualDraft["fallback"]>["reason"]; readonly notes: string[] };
 
-async function fillByModel(input: DraftInput, fields: Fillable, ports: DraftPorts, signal?: AbortSignal): Promise<Filled> {
+async function fillByModel(input: DraftInput, fields: Fillable, ports: DraftPorts, signal: AbortSignal): Promise<Filled> {
   if (!ports.generate) return { failed: "unconfigured", notes: [] };
   const { data, notes } = draftData(input.target, input.material, ports.today(), ports.screen);
   let returned: unknown, model: string | undefined;
@@ -83,11 +83,11 @@ async function fillByModel(input: DraftInput, fields: Fillable, ports: DraftPort
     // No drafting clock and no drafting number on the reply (SUP-06): the wait ends when the model answers or the person moves on
     // (the signal), and the reply may be as long as the selected model's window allows.
     const result = await ports.generate(data, { system: ports.instruction(), timeoutMs: "until-cancelled", maxOutputTokens: "model-window",
-      structured: { mode: "local", name: "intake_draft", schema: fields.request as never }, ...(signal ? { signal } : {}) });
+      structured: { mode: "local", name: "intake_draft", schema: fields.request as never }, signal });
     returned = result.structured; model = result.configuredModel;
   } catch (error) {
     // The person moved on: nobody waits for this draft, and nothing is returned for it.
-    if (signal?.aborted) throw error;
+    if (signal.aborted) throw error;
     return { failed: "failed", notes };
   }
   const values = isRecord(returned) ? accepted(returned, fields) : {};
@@ -112,7 +112,7 @@ function summaryOf(input: DraftInput, values: Record<string, unknown>, fields: F
  * otherwise a model fills the text and date fields the schema allows. The result is always a draft the person can read and
  * change: a field nobody could fill is named in `missing`, and nothing is asked back.
  */
-export async function draftIntake(input: DraftInput, ports: DraftPorts, signal?: AbortSignal): Promise<DraftOutcome> {
+export async function draftIntake(input: DraftInput, ports: DraftPorts, signal: AbortSignal): Promise<DraftOutcome> {
   const { target, material } = input;
   const fields = fillableFields(target.input_schema, target.material_field ? [target.material_field] : []);
   const base = baseInput(input);

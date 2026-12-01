@@ -7,6 +7,8 @@ import { FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, type ActionReference, 
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
 import { screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
 import { contextualCandidates } from "@molis-ai/molis-work-kernel/contextual";
+/** Drafting sets no clock of its own (SUP-06): every draft is given the signal that ends it; nothing here cancels it. */
+const live = new AbortController().signal;
 
 /**
  * S-40 (docs/system/SECURITY-INVARIANTS.md; specs/context-program W4-1): a creation entry the bar made at once keeps its owner's
@@ -42,7 +44,7 @@ function owner(directory: readonly ActionView[] = DIRECTORY) {
 }
 async function made(fake: ReturnType<typeof owner>, by: UndoOwner = OWNER, directory: readonly ActionView[] = DIRECTORY): Promise<string> {
   const key = contextualCandidates(DIRECTORY, focus).find(item => item.origin === "intake")!.key;
-  const out = await createChosen(by, directory, focus, undefined, key, `req-${Math.random()}`, { actions: fake.actions, ports });
+  const out = await createChosen(by, directory, focus, undefined, key, `req-${Math.random()}`, { actions: fake.actions, ports, signal: live });
   assert.equal(out.created, true);
   return out.undo_token!;
 }

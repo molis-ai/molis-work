@@ -12,7 +12,7 @@ import { configuredTextModelSnapshot, openConfiguredModels, selectConfiguredText
 import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { hostLog } from "./host-log.js";
 
-export interface HostTextRequestOptions {
+interface HostTextRequestBase {
   signal?: AbortSignal;
   beforeDispatch?(): void | Promise<void>;
   system?: string;
@@ -22,11 +22,14 @@ export interface HostTextRequestOptions {
   onProgress?(event: PrologueTextProgress): void;
   /** The terminal Prologue receipt, when obtained. No prompt or reply crosses this callback. */
   onReceipt?(receipt: HostTextReceipt): void;
-  /** Milliseconds, or `"until-cancelled"`: no clock of this call's own, so the wait ends with the reply or with `signal` (SUP-06). */
-  timeoutMs?: number | "until-cancelled";
   /** Tokens, or `"model-window"`: sized from the selected model's context window (`windowOutputCeiling`), not by a number of the caller's. */
   maxOutputTokens?: number | "model-window";
 }
+/**
+ * `timeoutMs` in milliseconds, or `"until-cancelled"`: no clock of this call's own, so the wait ends with the reply or with `signal`
+ * (SUP-06). A wait with no clock must have a way to end, so `"until-cancelled"` takes the caller's signal.
+ */
+export type HostTextRequestOptions = HostTextRequestBase & ({ timeoutMs?: number } | { timeoutMs: "until-cancelled"; signal: AbortSignal });
 export type HostCompleteText = (prompt: string, options?: HostTextRequestOptions) => Promise<string>;
 export type HostTextReceipt = Readonly<PrologueExecutionReceipt & { protocol: string; prompt_includes_cache: boolean }>;
 /** `prompt_includes_cache` says how this call's protocol reports input (see `promptIncludesCache`); absent where no Host call stands behind it. */
@@ -223,16 +226,14 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
   const protocol = prologueProtocolFor(config.api_format), prompt_includes_cache = promptIncludesCache(protocol);
   // "until-cancelled" sets no Host clock. Prologue's text inference still takes a positive `timeout_ms`, so it is given the longest a
   // JavaScript timer can wait (the 32-bit clamp, about 24.8 days): in practice only the person's signal ends the wait.
-  const asked = { timeout: request.timeoutMs, output: request.maxOutputTokens };
-  const untilCancelled = asked.timeout === "until-cancelled";
-  const timeoutMs: number = asked.timeout === "until-cancelled" ? TIMER_MAX_MS : asked.timeout ?? 120_000;
-  const maxOutputTokens: number = asked.output === "model-window" ? windowOutputCeiling(config.context_tokens) : asked.output ?? 5000;
+  const timeoutMs = request.timeoutMs === "until-cancelled" ? TIMER_MAX_MS : request.timeoutMs ?? 120_000;
+  const maxOutputTokens = request.maxOutputTokens === "model-window" ? windowOutputCeiling(config.context_tokens) : request.maxOutputTokens ?? 5000;
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > TIMER_MAX_MS || !Number.isSafeInteger(maxOutputTokens) || maxOutputTokens <= 0) throw new Error("模型调用限制无效");
   if (request.system !== undefined && request.system.length > 64_000) throw new Error("模型指令过长");
   signal?.throwIfAborted();
   // Before dispatch a revoked source keeps its own reason; once sent, a failure after a change is that change.
   let dispatched = false;
-  const boundedSignal = untilCancelled ? signal ?? new AbortController().signal
+  const boundedSignal = request.timeoutMs === "until-cancelled" ? request.signal
     : signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
   let authorityFailure: { cause: unknown } | undefined;
   const checkAuthority = async () => {

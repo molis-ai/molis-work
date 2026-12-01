@@ -89,7 +89,8 @@ test("SUP-06 a request sized by the model window and waiting until cancelled: no
     if (input.prompt === "wait") await new Promise<void>(resolve => { release = resolve; });
     return "ok";
   }) })!;
-  assert.equal(await complete("sized", { timeoutMs: "until-cancelled", maxOutputTokens: "model-window" }), "ok");
+  // A wait with no clock is ended by the caller's signal, so the type asks for one with "until-cancelled".
+  assert.equal(await complete("sized", { timeoutMs: "until-cancelled", maxOutputTokens: "model-window", signal: new AbortController().signal }), "ok");
   // An environment model states no window: the runtime's default window (120,000) gives half of it; the timer's own longest wait stands in for no clock.
   assert.deepEqual([seen[0]!.max_output_tokens, seen[0]!.timeout_ms], [windowOutputCeiling(undefined), 2_147_483_647]);
   assert.deepEqual([windowOutputCeiling(undefined), windowOutputCeiling(200_000), windowOutputCeiling(1_000)], [60_000, 100_000, 1_024]);

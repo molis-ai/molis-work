@@ -305,13 +305,6 @@ const connectionFailures = defineErrorCodes("connector.connection", {
   not_found: "invalid",
   service_mismatch: "invalid",
 });
-const hostFailures = defineErrorCodes("connector", {
-  connection_missing: "invalid",
-  driver_duplicate: "invalid",
-  driver_missing: "invalid",
-  invocation_failed: "invalid",
-  timeout: "invalid",
-});
 const mcpFailures = defineErrorCodes("connector.mcp", {
   authorization: "invalid",
   configuration: "invalid",
@@ -325,11 +318,6 @@ export const connectorErrors = {
   "connector.connection.invalid": connectionFailures.invalid,
   "connector.connection.not_found": connectionFailures.not_found,
   "connector.connection.service_mismatch": connectionFailures.service_mismatch,
-  "connector.connection_missing": hostFailures.connection_missing,
-  "connector.driver_duplicate": hostFailures.driver_duplicate,
-  "connector.driver_missing": hostFailures.driver_missing,
-  "connector.invocation_failed": hostFailures.invocation_failed,
-  "connector.timeout": hostFailures.timeout,
   "connector.mcp.authorization": mcpFailures.authorization,
   "connector.mcp.configuration": mcpFailures.configuration,
   "connector.mcp.disconnected": mcpFailures.disconnected,

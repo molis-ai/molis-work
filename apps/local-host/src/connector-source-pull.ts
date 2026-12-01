@@ -7,7 +7,6 @@ import type { ConnectorConnectionRecord } from "@molis-ai/molis-work-contracts/s
 import type { ObservationOwnerSourceClass } from "@molis-ai/molis-work-contracts/services/observation";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { ConnectorHost } from "@molis-ai/molis-work-service-connector-host";
 import { homeSqlitePath, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import type { PluginConnectionTarget, PluginConnectorPort } from "@molis-ai/molis-work-plugin-runtime";
 import { lastConnectorCheck, withConnectorConnections } from "./connector-connection-store.js";
@@ -73,16 +72,16 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions): 
           if (!now || markerOf(now) !== marker) throw connectorSourcePullErrors.connection_changed("账号连接已断开或改变，请重新确认来源账号后拉取");
         };
         const integration = await registry.bind(request.integration_id, "source", bindingOf(account, source_id, request.settings), run.retainProvider, target.project_id ?? undefined);
-        const connector = new ConnectorHost(), connection_id = `source:${source_id}`;
-        connector.registerDriver(integration.connector_driver);
-        connector.connect({ connection_id, driver_id: integration.connector_driver.driver_id });
+        // The provider's driver is called directly: the call's own signal ends it, and the Host adds no clock of its own.
+        const driver = integration.connector_driver, started_at = new Date().toISOString();
         await run.beforeEffect(); current();
-        const invoke = () => runWithMolisWorkHome(home, () => connector.invoke({ connection_id, cursor: request.cursor, intent: { ...request.intent } }, { signal, current, beforeEffect: async () => { current(); await run.beforeEffect(); current(); } }));
-        const receipt = source ? await withObservationSource(source, invoke) : await invoke();
+        const control = { signal, current, beforeEffect: async () => { current(); await run.beforeEffect(); current(); } };
+        const poll = () => runWithMolisWorkHome(home, () => driver.poll({ cursor: structuredClone(request.cursor), intent: { ...request.intent } }, control));
+        const result = source ? await withObservationSource(source, poll) : await poll();
         await run.beforeEffect(); current();
+        const receipt: ConnectorPullReceipt = { receipt_id: `connector-receipt-${randomUUID()}`, driver_id: driver.driver_id, started_at, completed_at: new Date().toISOString(), result };
         recordPull(home, target, account.connection_id, request.integration_id, source, receipt);
-        const { receipt_id, driver_id, started_at, completed_at, result } = receipt;
-        return { receipt_id, driver_id, started_at, completed_at, result };
+        return receipt;
       }, { scope_id: targetScope(target), plugin_id: target.plugin_id, slot_id: target.slot_id });
     },
     async adapt(target, integration_id, event) {

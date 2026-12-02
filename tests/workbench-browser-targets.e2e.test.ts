@@ -167,7 +167,8 @@ test("W2-18-BROWSER-GRANT-01: a real Host rejection of the site save does not ap
   await browser.reloadPage();
   await observedSideBrowser(t, browser, a.origin + "/");
   await browser.waitFor("!!document.querySelector('[data-browser-action=approve-site]')", 15_000);
-  // The page is done loading: a load finishing later says "opened …" politely, in place of the refusal this test reads (#2432, shard 56).
+  // The page is done loading first: a load finishing after the refusal says "opened …" politely in its place (#2432, shard 56). That is a
+  // defect this case steps around, not one that is gone: BL-side-browser-alert-overwritten.
   await browser.waitFor("document.querySelector('[data-browser-action=stop]')?.hidden === true && document.querySelector('[data-browser-action=reload]')?.hidden === false", 15_000);
   await browser.evaluate(`(() => { const send=window.fetch;
     window.fetch=(input,init={})=>{if(String(input).endsWith('/api/browser/sites')&&init.method==='POST') {

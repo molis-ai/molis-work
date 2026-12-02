@@ -153,6 +153,26 @@ test("drafts are the person's: rows in home.db, files under the Studio's owner f
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
+test("C-03: a link at drafts/ or builds/ inside the Studio's owner folder is refused, and nothing outside is written or deleted", async () => {
+  for (const which of ["drafts", "builds"]) {
+    const home = mkdtempSync(join(tmpdir(), "molis-work-studio-home-"));
+    const partition = join(realpathSync(home), "personal-space"), outside = join(realpathSync(home), "outside");
+    try {
+      const drafts = new StudioDrafts(home, () => partition);
+      const { build_uuid } = await drafts.create("Counter");
+      mkdirSync(join(outside, build_uuid), { recursive: true });
+      writeFileSync(join(outside, build_uuid, "keep"), "x");
+      const owner = join(partition, "plugin-files", "plugin-studio");
+      rmSync(join(owner, which), { recursive: true, force: true });
+      symlinkSync(outside, join(owner, which));
+      await assert.rejects(drafts.build(build_uuid), (error: { code?: string }) => error.code === "plugin_builder.build_path_escape");
+      await assert.rejects(drafts.remove(build_uuid), (error: { code?: string }) => error.code === "plugin_builder.build_path_escape");
+      await assert.rejects(drafts.create("Other"), (error: { code?: string }) => error.code === "plugin_builder.build_path_escape");
+      assert.equal(readFileSync(join(outside, build_uuid, "keep"), "utf8"), "x");
+    } finally { rmSync(home, { recursive: true, force: true }); }
+  }
+});
+
 test("C-03: a draft id that is not the Host's UUID never becomes a path", async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-work-studio-home-"));
   const partition = join(realpathSync(home), "personal-space");

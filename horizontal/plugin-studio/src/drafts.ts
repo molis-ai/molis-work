@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { lstatSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { ensureOwnerFilesBase, withHomeDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
@@ -56,7 +57,12 @@ export class StudioDrafts {
   folders(buildUuid: string): { draft: string; build: string } {
     if (!BUILD_UUID.test(buildUuid)) throw studioErrors.draft_missing("没有这份草稿", { build_uuid: buildUuid });
     const base = ensureOwnerFilesBase(this.partitionRoot(), PLUGIN_STUDIO_OWNER);
-    return { draft: join(base, "drafts", buildUuid), build: join(base, "builds", buildUuid) };
+    const folders = { draft: join(base, "drafts", buildUuid), build: join(base, "builds", buildUuid) };
+    // The owner folder is checked by storage; nothing below it may be a link either, or a write or delete could follow it out.
+    for (const path of [join(base, "drafts"), join(base, "builds"), folders.draft, folders.build]) {
+      if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) throw studioErrors.build_path_escape("草稿文件夹是一个链接", { build_uuid: buildUuid });
+    }
+    return folders;
   }
 
   async create(title: string): Promise<StudioDraft> {
@@ -71,7 +77,7 @@ export class StudioDrafts {
       withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, db => db.writer.prepare(`INSERT INTO plugin_studio_drafts (${COLUMNS}) VALUES (?, ?, ?, ?, ?)`)
         .run(draft.build_uuid, draft.plugin_uuid, draft.title, draft.created_at, draft.updated_at));
     } catch (error) {
-      await rm(root, { recursive: true, force: true });
+      await rm(root, { recursive: true, force: true }).catch(() => undefined);
       throw error;
     }
     return draft;

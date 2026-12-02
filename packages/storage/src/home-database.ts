@@ -193,7 +193,8 @@ function poolOf(home: string): LibraryPool<"home", PartitionLibrary> {
  * so a table an owner uses but the Host's list lacks is refused at its first open, not later by a backup or restore; a listed registration
  * `resolveListed` refused is refused here with its reason. Then lends the Home's shared connection (a WAL writer with
  * `synchronous=NORMAL` and a read-only reader, see `openPartitionLibrary`). Give the lease back when done. The Home must already exist;
- * `releaseHeldHomeSqlite(home)` closes the connection (a restore swap, a revocation), and the next lease opens it again.
+ * `releaseHeldHomeSqlite(home)` closes the connection (a restore swap, a revocation), and the next lease opens it again. A lease asked for
+ * while the shared writer is in a transaction is refused (and given back): its writes would join that transaction and leave with its rollback.
  */
 export function openHomeDatabase(home: string, tables: HomeTables): LibraryLease<PartitionLibrary> {
   const entry = listed.find(known => sameTables(known, tables));
@@ -208,6 +209,12 @@ export function openHomeDatabase(home: string, tables: HomeTables): LibraryLease
     throw new ActionError("actions.forbidden", "Home 不存在，不能打开 home.db", { kind: "forbidden" });
   }
   const lease = poolOf(home).acquire("home");
+  if (lease.connection.writer.isTransaction) {
+    // Every owner shares this writer: a borrow taken while a transaction is open would put its writes into that transaction, and the
+    // transaction's rollback would take them away. A borrow only starts with the writer outside any transaction.
+    lease.release();
+    throw new ActionError("actions.definition_invalid", `${tables.owner} 在 home.db 的事务里借用 home.db；借用只在事务之外开始，事务里的读写用事务自己的连接`);
+  }
   try {
     refreshRegistered(lease.connection);
   } catch (error) {

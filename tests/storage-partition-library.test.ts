@@ -373,19 +373,49 @@ test("SLIM-05 113-4② home.db is one WAL library per Home, gets tables register
   assert.equal(existsSync(missing), false, "opening never makes a Home");
 });
 
+// home.db closes its connection 30 s after the last lease is given back (packages/storage/src/home-database.ts); a lease kept by mistake keeps it open.
+const HOME_DATABASE_IDLE_MS = 30_000;
+
 test("SLIM-05 C-12 113-4② a home.db borrow takes synchronous work only: work that returns a promise is refused and the connection is given back", t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const { home } = scratch(t);
   mkdirSync(home, { recursive: true });
   t.after(() => releaseHeldHomeSqlite(home));
   const tables = { owner: "tests/home-borrow", schema: "CREATE TABLE IF NOT EXISTS slim05_borrow (id TEXT PRIMARY KEY)" };
   registerHomeTables(tables);
+  let lent: DatabaseSync | undefined;
   // @ts-expect-error a borrow only takes synchronous work
-  assert.throws(() => withHomeDatabase(home, tables, async () => 1), { code: "actions.definition_invalid" });
-  const lease = openHomeDatabase(home, tables);
-  try {
-    assert.equal(withHomeDatabase(home, tables, library => library === lease.connection), true, "the refused borrow gave the connection back: the next one shares it");
-    assert.equal(lease.connection.writer.isTransaction, false, "and left no transaction on it");
-  } finally { lease.release(); }
+  assert.throws(() => withHomeDatabase(home, tables, async ({ writer }) => { lent = writer; return 1; }), { code: "actions.definition_invalid" });
+  assert.equal(lent?.isTransaction, false, "the refused borrow left no transaction on the shared writer");
+  t.mock.timers.tick(HOME_DATABASE_IDLE_MS);
+  assert.equal(lent?.isOpen, false, "the refused borrow gave its lease back: with no lease left, the idle close ran");
+});
+
+test("SLIM-05 C-12 113-4② a borrow asked for while the shared writer is in a transaction is refused, so another owner's write never joins that transaction or leaves with its rollback", t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { home } = scratch(t);
+  mkdirSync(home, { recursive: true });
+  t.after(() => releaseHeldHomeSqlite(home));
+  const mine = { owner: "tests/home-nested-a", schema: "CREATE TABLE IF NOT EXISTS slim05_nested_a (id TEXT PRIMARY KEY)" };
+  const theirs = { owner: "tests/home-nested-b", schema: "CREATE TABLE IF NOT EXISTS slim05_nested_b (id TEXT PRIMARY KEY)" };
+  registerHomeTables(mine);
+  registerHomeTables(theirs);
+  const theirWrite = (writer: DatabaseSync, id: string) => writer.prepare("INSERT INTO slim05_nested_b VALUES (?)").run(id);
+  let shared: DatabaseSync | undefined;
+  assert.throws(() => withHomeTransaction(home, mine, db => {
+    shared = db;
+    db.prepare("INSERT INTO slim05_nested_a VALUES ('mine')").run();
+    assert.throws(() => withHomeDatabase(home, theirs, ({ writer }) => { theirWrite(writer, "plain"); }), { code: "actions.definition_invalid" });
+    assert.throws(() => withHomeTransaction(home, theirs, writer => { theirWrite(writer, "transaction"); }), { code: "actions.definition_invalid" });
+    assert.throws(() => openHomeDatabase(home, theirs), { code: "actions.definition_invalid" });
+    throw new Error("mine rolls back");
+  }), /mine rolls back/);
+  withHomeDatabase(home, theirs, ({ writer }) => { theirWrite(writer, "after"); });
+  const read = (table: string) => withHomeDatabase(home, mine, ({ reader }) => (reader.prepare(`SELECT id FROM ${table} ORDER BY id`).all() as { id: string }[]).map(row => row.id));
+  assert.deepEqual(read("slim05_nested_a"), [], "my rolled-back write is gone");
+  assert.deepEqual(read("slim05_nested_b"), ["after"], "their write, refused inside my transaction, lands on its own once it ends");
+  t.mock.timers.tick(HOME_DATABASE_IDLE_MS);
+  assert.equal(shared?.isOpen, false, "every refused borrow gave its lease back: with no lease left, the idle close ran");
 });
 
 test("SLIM-05 C-12 113-4② a home.db transaction commits synchronous work, rolls back a throw, refuses and rolls back work that returns a promise, and does not nest", t => {
@@ -430,7 +460,7 @@ test("SLIM-05 C-12 113-4② one owner's transaction on the shared writer gives n
     turns.push(Promise.resolve().then(() => theirWrite("then")));
     turns.push(new Promise(resolve => setTimeout(() => { theirWrite("timer"); resolve(); }, 0)));
     turns.push(new Promise(resolve => setImmediate(() => { theirWrite("immediate"); resolve(); })));
-    const during = withHomeDatabase(home, theirs, ({ reader }) => (reader.prepare("SELECT count(*) AS n FROM slim05_iso_b").get() as { n: number }).n);
+    const during = (db.prepare("SELECT count(*) AS n FROM slim05_iso_b").get() as { n: number }).n;
     assert.equal(during, 0, "none of their writes ran inside my transaction");
     throw new Error("mine rolls back");
   }), /mine rolls back/);

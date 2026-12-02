@@ -483,6 +483,9 @@ test("MLC-16 deleting a project clears every person's mainline rows in that proj
   });
   const before = counts();
   assert.deepEqual(before.mainline_items, { "p-gone": 2, "p-kept": 1, personal: 1 });
+  for (const table of ["mainline_arrangements", "mainline_holds"] as const) for (const project of ["p-gone", "p-kept", "personal"]) {
+    assert.ok((before[table]![project] ?? 0) > 0, `${table}: ${project} has rows before the deletion, so what follows is about rows that were there`);
+  }
   const owner = projectDeletedHooksFor(home).owners().find(item => item.id === "mainline");
   assert.ok(owner, "the mainline is a project-deleted owner");
   owner.clear("p-gone");

@@ -365,9 +365,10 @@ for (const stage of ["Request", "Response"]) test(`B10-R3: after reload a lost $
     await browser.waitFor("document.querySelector('[data-assistant-composer] textarea').value === ''");
     assert.equal(await browser.evaluate("document.querySelectorAll('[data-assistant-composer] .mw-upload').length"), 0);
     const work = await waitWork(browser, await browser.evaluate<string>(CURRENT_WORK), view => view.work.state === "completed");
-    // What is said at 「现在」 goes to the project's main conversation (WLN-06): after a lost Response its first round is there
-    // already and the new content is its next round; a lost Request never reached it, so the new content is its first.
+    // A lost Response's words started a conversation: reading the old request by its key finds it, and the page goes back to it, so
+    // the new content is its next round (no main conversation, user decision 2026-12-01); a lost Request started none.
     assert.equal(work.rounds.length, stage === "Response" ? 2 : 1); assert.equal(work.rounds.at(-1)!.materials?.[0]?.title, "new-after-reload.txt");
+    assert.equal((await browser.evaluate<unknown[]>("fetch('/api/assistant/works').then(r => r.json()).then(b => b.works)")).length, 1, "one conversation either way");
     assert.match(JSON.stringify(browser.model!.requests.at(-1)), /刷新后新加的正文/, "the submitted attachment reaches the actual model request");
   } finally { await barrier.close(); }
 });
@@ -670,18 +671,18 @@ test("MLN-16: a late receipt for the first send in item A preserves item B's foc
   }
 });
 
-// PWA-130 (specs/proactive-assistant §6「查看或固定某个任务不会暗中改变主对话的输入接收目标」, §12.8): opening a background task's
-// card to read how it stands leaves 「发给：助理」 and the main conversation's draft as they were, and the words sent from the same
-// input are the main conversation's round — the task gets nothing. Only 「打开」 on that card, which enters the task's own
+// PWA-130 (specs/proactive-assistant §6「查看或固定某个任务不会暗中改变对话的输入接收目标」, §12.8): opening a background task's
+// card to read how it stands leaves the conversation in front and its draft as they were, and the words sent from the same
+// input are that conversation's round — the task gets nothing. Only 「打开」 on that card, which enters the task's own
 // conversation, makes the task the receiver. Keeping each draft across switching is the A→B→A case above.
-test("PWA-130: viewing a background task's progress does not change where the main conversation's words go; entering the task's conversation does", { timeout: 120_000 }, async t => {
+test("PWA-130: viewing a background task's progress does not change where the conversation's words go; entering the task's conversation does", { timeout: 120_000 }, async t => {
   const behavior: IssueModelBehavior = {};
   const browser = await sendBrowser(t, true, ["pages"], behavior); if (!browser) return;
   const { projectId } = browser;
   const post = (body: object) => browser.evaluate<AssistantSendResult>(`fetch(${JSON.stringify(`/projects/${projectId}/api/assistant/send`)}, { method: 'POST', headers: molisWorkControlHeaders(),
     body: JSON.stringify(${JSON.stringify({ ...body, scope: { kind: "project", project_id: projectId } })}) }).then(r => r.json())`);
-  const main = (await post({ text: "你好", request_id: crypto.randomUUID(), main: true })).work.work_id;
-  await waitWork(browser, main, view => view.work.state === "completed");
+  const talk = (await post({ text: "你好", request_id: crypto.randomUUID() })).work.work_id;
+  await waitWork(browser, talk, view => view.work.state === "completed");
   // From here every Assistant call is held, so the task stays under way and stands in the task table.
   let release!: () => void;
   behavior.held = new Promise<void>(resolve => { release = resolve; }); t.after(() => release());
@@ -689,13 +690,13 @@ test("PWA-130: viewing a background task's progress does not change where the ma
   await waitWork(browser, task, view => view.rounds.at(-1)?.phase === "running");
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/` }, browser.sessionId));
   await browser.waitFor("document.querySelector('[data-assistant-composer] .mw-composer__input')");
-  await openWork(browser, main);
+  await openWork(browser, talk);
   const TO = "document.querySelector('[data-assistant-composer] .mw-composer__to')", FIELD = "document.querySelector('[data-assistant-composer] .mw-composer__input')";
   const receiver = () => browser.evaluate<{ about: string; current: string; to: string; leave: boolean }>(`({ about: document.querySelector('[data-assistant-head]')?.dataset.about,
     current: ${CURRENT_WORK}, to: ${TO}.textContent.trim(), leave: Boolean(${TO}.querySelector('[data-tag-remove]')) })`);
   const before = await receiver();
-  assert.deepEqual({ ...before, to: before.to.includes("助理") }, { about: "main", current: main, to: true, leave: false }, "the main conversation is in front, sending to 助理");
-  const SAID = "PWA-130 主对话的补充：预算按季度拆开";
+  assert.deepEqual({ ...before, to: before.to.includes("你好") }, { about: talk, current: talk, to: true, leave: true }, "the conversation is in front, sending to it");
+  const SAID = "PWA-130 对话的补充：预算按季度拆开";
   await putInput(browser, SAID);
 
   // The task's row in the information column opens its card: what it is doing now, and its controls.
@@ -710,21 +711,21 @@ test("PWA-130: viewing a background task's progress does not change where the ma
   })()`;
   await browser.waitFor(REACH, 20_000);
   assert.deepEqual(await receiver(), before, "viewing the task changes neither the conversation in front nor 「发给」");
-  assert.equal(await browser.evaluate(`${FIELD}.value`), SAID, "the main conversation's draft stays in the input");
+  assert.equal(await browser.evaluate(`${FIELD}.value`), SAID, "the conversation's draft stays in the input");
 
   const barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Request" }]);
   const sendFromInput = async () => {
     await browser.click("[data-assistant-composer] [data-composer-send]");
     const sent = await barrier.next(); await barrier.release(sent);
-    return JSON.parse(sent.request.postData!) as { work_id?: string; main?: boolean };
+    return JSON.parse(sent.request.postData!) as { work_id?: string };
   };
   try {
     const sent = await sendFromInput();
     assert.notEqual(sent.work_id, task, "the request does not name the task being viewed");
-    // What the Host kept: the words are the main conversation's newest round, and nothing of them reached the task.
-    const kept = await waitWork(browser, main, view => view.rounds.at(-1)?.text === SAID);
+    // What the Host kept: the words are the conversation's newest round, and nothing of them reached the task.
+    const kept = await waitWork(browser, talk, view => view.rounds.at(-1)?.text === SAID);
     assert.equal(kept.rounds.length, 2);
-    assert.doesNotMatch(JSON.stringify(await readWork(browser, task)), /PWA-130 主对话的补充/u, "the viewed task did not receive the main conversation's words");
+    assert.doesNotMatch(JSON.stringify(await readWork(browser, task)), /PWA-130 对话的补充/u, "the viewed task did not receive the conversation's words");
 
     // The contrast: 「打开」 on the same card enters the task's conversation, and only then does the task receive what is sent.
     await browser.waitFor(REACH, 20_000);
@@ -734,6 +735,6 @@ test("PWA-130: viewing a background task's progress does not change where the ma
     await putInput(browser, TOLD);
     assert.equal((await sendFromInput()).work_id, task, "entered explicitly, the task is the receiver");
     await waitWork(browser, task, view => JSON.stringify(view).includes(TOLD));
-    assert.doesNotMatch(JSON.stringify(await readWork(browser, main)), /PWA-130 给任务的补充/u, "and the main conversation did not take the task's words");
+    assert.doesNotMatch(JSON.stringify(await readWork(browser, talk)), /PWA-130 给任务的补充/u, "and the conversation did not take the task's words");
   } finally { await barrier.close(); }
 });

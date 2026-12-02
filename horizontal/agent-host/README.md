@@ -108,7 +108,7 @@ Run 的启动/读取/控制/等待、接续的等待。每一条只给插件、�
 
 - 负责：Agent Runtime 注册、能力矩阵、冻结的启动授权、宿主审查队列与 Prologue 推理接线。
 - MCP 连接的 Host 解析结果可带同步 `assertCurrent`；这是本次原来源/世代的可信运行期闭包，不进入 SDK 配置。连接、刷新和工具调用在后续等待、实际网络派发及结果交付前复查同一闭包，不以新世代替换旧快照。回归：`tests/connector-mcp.test.ts` 的 RAC2885 Agent source withdrawal 两组真实交错。
-- 不负责：编码业务含义、角色与提示词正文、模型选择与凭据、批准决定本身。
+- 不负责：编码业务含义、角色与提示词正文（任务板用法那一份除外，见下）、模型选择与凭据、批准决定本身。
 - 生命周期与回执的集成测试通过 `@molis-ai/molis-work-service-agent-host/testing` 注入可控的 SDK 事件和资源，核对释放次数、等待和回放。
 - 公开入口：`@molis-ai/molis-work-service-agent-host`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/services/agent-host`。
 - 审查生命周期（BL-359）：拒绝、取消和期限到达会释放执行 handler 与原授权引用；批准保留一次消费和实际结算来源，结算通知后释放。未知结果不能重发，Host caller 只由原签发对象的弱引用核当前活性。`settleNotDispatched` 仅供执行 owner 已确认取消且未派发时静默结算；单凭送达错误不能调用它。Git 关闭等待已开始的决定、核对和刷新，共享 queue 只在最终 Host 关闭时关闭，初始化重试不关闭它。新增回归 `tests/agent-review-lifecycle.test.ts`、`tests/prologue-git.test.ts` 的 BL-359 用例；真实 Host 关闭接线随本批完成后一起验收。派发记录暂不可读时保持待核对。原 SDK 回执恢复可读后，同一 Host 刷新即可结算，已覆盖暂存区和工作树创建。原回执始终缺失时保留待核对。暂存区另有本人提交未发生依据的入口。
@@ -116,6 +116,7 @@ Run 的启动/读取/控制/等待、接续的等待。每一条只给插件、�
 - 不变量：
   - 目录 Action 的工具时限取提供方 `execution.timeout_ms` 与 Agent 入口上限中的较小者；完整声明参与冻结合同，不按能力名称猜测成本。
   - 仓库里唯一依赖 `@prologue/sdk` 的包。
+  - 任务板用法（第 113 批任务板重构 PR-1）：怎样在任务板上干活（什么时候报告、什么算完成、什么时候分派、怎样等、子任务自述不算证据）只写在 `prompts/taskboard.md` 一处，英文单份，本包是主人（`src/taskboard-prompt.ts`）。已登记为 `system:agent-host/taskboard`、`protected`（不能在设置里改，规矩与板工具的语义一起在代码里改）；protected 提示词在设置里隐藏与否由 U 线统一做。凡绑了计划、能分派、或拿着工具目录里标了 `board` 的任一工具（`src/tool-catalog.ts`，含能力网关的四个委派工具）的一轮，以及每个子任务，都在固定指令里带上它；各角色提示词与宿主拼的计划说明不再重复这些规矩，只说各自特有的事实。板工具「做什么、参数、会被什么拒」归上游工具说明，不在这里写。
   - 证据核对（`agent.evidence.check@1`，`src/recovery-actions.ts`，安全不变量 S-agent-evidence-own-session）：给别的 owner（现在是 Goals 的逐项依据）问「某一轮跑过的几条命令」的唯一入口。只回答宿主给这次调用绑定的会话（`runtime_session_id`，不从输入读）里的轮次：宿主绑定的只有 Agent 轮次自己的会话（含插件替它转交的调用），外部客户端经 MCP 自报的会话号不算（插件 SDK `@molis-ai/molis-work-plugin-sdk` 的 `hostBoundSession`，宿主和 Goals 用同一份）；没有绑定会话的调用和插件一律拒绝，别的会话或项目的轮次按找不到拒绝且不读回执，会话读不到时按无法核对拒绝、不答成找不到；只给事实（有没有回执、退出码、超时、取消、之后这一轮有没有再写文件），不给命令文本和输出，不运行任何东西。读不到回执、没跑过、读不出先后位置的命令都不算「之后没改」；「之后写过文件」只有一处口径：`src/tool-catalog.ts` 的 `mayWriteFiles`（写、改、前台与后台命令、交给子任务），这一轮起过后台命令或子任务的（`mayKeepWriting`）不论先后都算；一并被引用的命令互不计入。改这里跑 `tests/security-invariants-agent-evidence.test.ts`。
   - 前台 SDK 写入保留原调用控制到实际 Node storage commit；最终 checker 必须同步。只有初始 Run 持久记录提交后，drive 才脱离前台信号，派出仍核独立安装授权。Session 以 SDK 记录和 owner 索引都已提交为接受点；索引前拒绝时由 SDK 清理本次未接受 Session，清理失败明确报出。尚未接受的排队效果不会因包装函数返回而丢失原 checker。
   - thinking 与显式输出预算合成同一个 params。本包不解析文档：第 35 批（#2123）起附件文字由宿主的材料读取器读（`apps/local-host/src/material-attachments.ts`），不为文档创建 SDK 资源；图片只按附件引用每轮进 SDK、结束释放。

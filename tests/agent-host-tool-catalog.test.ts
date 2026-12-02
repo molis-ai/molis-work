@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import test from "node:test";
-import { AGENT_RUNTIME, AGENT_TOOLS, AgentHost, emptyCapabilityMatrix, isAgentTool, RUNTIME_TOOLS_NOT_OFFERED } from "@molis-ai/molis-work-service-agent-host";
+import { AGENT_RUNTIME, AGENT_TOOLS, AgentHost, emptyCapabilityMatrix, isAgentTool, RUNTIME_TOOLS_NOT_OFFERED, worksOnBoard } from "@molis-ai/molis-work-service-agent-host";
 import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { KIT_TOOL_ORIGINS } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { BUSINESS_HOST_TOOLS, SKILL_TOOLS, type AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -75,3 +75,13 @@ function probe(started: () => void = () => undefined): AgentRuntimeAdapter {
     createSession: unused, read: unused, observe: unused, control: unused, readCommandOutput: unused, readSession: unused,
     async start() { started(); return unused(); } };
 }
+
+test("the tools that work on the task board are marked once in the set: a round offered any of them, dispatching or delegating included, is told how the board is used", () => {
+  const board = AGENT_TOOLS.filter(tool => tool.board).map(tool => tool.name).sort();
+  // Reading or reporting a step, waiting on one, and handing work out, to a child role (dispatch-subagent) or to a separate work (delegate-work).
+  assert.deepEqual(board, ["await-subagents", "board-read", "board-report", "board-wait", "check-delegated-work", "delegate-work", "dispatch-subagent",
+    "follow-up-delegated-work", "steer-subagent", "stop-delegated-work"]);
+  for (const name of board) assert.equal(worksOnBoard([name]), true, name);
+  assert.equal(worksOnBoard(["read-file", "find-capabilities", "ask-user", "session-send"]), false, "no board tool, no board text");
+  assert.equal(worksOnBoard([]), false);
+});

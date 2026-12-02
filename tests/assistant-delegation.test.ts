@@ -277,9 +277,10 @@ test("the person takes a sub-task back: it stops, the board says so, no more fol
     await until(async () => { const view = await service.read(sent.work.work_id); return view.rounds.length === 2 && view.work.state === "completed"; }, "second round");
     const told = parentBodies.find(body => roundParts(body).data.includes("用户收回的子任务"));
     assert.ok(told && roundParts(told).data.includes("起草结论"), "the round is told the part is back");
-    // ADH-12: that it is back is the data; finishing it here, not delegating it again, is the work layer's, said once.
+    // ADH-12: that it is back is the data; finishing it here is the work layer's, and not handing it out again is the task-board prompt's, each said once.
     assert.doesNotMatch(roundParts(told).data, /不要再委托出去/);
-    assert.match(roundParts(told).role, /用户收回的子任务由这项工作接着做完（可以读取它们已产出的对象），不再委托出去，也不再对它们追加要求。/);
+    assert.match(roundParts(told).role, /用户收回的子任务由这项工作接着做完（可以读取它们已产出的对象），不再对它们追加要求。/);
+    assert.match(roundParts(told).role, /Do not hand out again work that is already done, or that the person took back\./);
     const last = parentBodies.at(-1)!;
     assert.match(last, /用户已把这个子任务收回到这项工作/, "the follow-up was refused");
     assert.equal((await service.read(sent.work.work_id)).delegated![0]!.follow_ups, 0);

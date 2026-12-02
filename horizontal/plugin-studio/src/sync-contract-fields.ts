@@ -10,7 +10,7 @@ export function validateBuilderContractFields(contract: SandboxPluginContract): 
   fields(contract, ['version', 'pluginId', 'revision', 'operations', 'entities', 'state_machines', 'pages', 'acceptance', 'ui', 'help']);
   for (const machine of contract.state_machines ?? []) fields(machine, ['field', 'version', 'states', 'initial', 'terminal']);
   for (const operation of contract.operations) {
-    fields(operation, ['id', 'kind', 'description', 'input', 'output', 'errors', 'effects', 'examples']);
+    fields(operation, ['id', 'kind', 'description', 'input', 'output', 'errors', 'effects', 'effect', 'examples']);
     if (operation.description !== undefined && typeof operation.description !== 'string') builderSyncInvalid();
     for (const error of operation.errors) fields(error, ['code', 'description']);
     for (const example of operation.examples) fields(example, ['input', 'output', 'outputIncludes', 'error']);

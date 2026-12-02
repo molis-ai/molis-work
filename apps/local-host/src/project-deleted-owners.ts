@@ -17,7 +17,7 @@ import { randomUUID } from "node:crypto";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_LEDGER_STORE, TEXT_SEARCH_STORE, clearKnowledgeProject, forgetHomeProject, hasStorageBusinessFiles, homeSqlitePath, openMemoryLedger, type HomeBlock, type HomeProjectForgetting, type HomeTables } from "@molis-ai/molis-work-storage";
 import { HOME_DATABASE_TABLES } from "./home-stores.js";
-import type { ProjectDeletedOwner } from "./project-deleted-hooks.js";
+import { WORK_RECORDS_PRIORITY, type ProjectDeletedOwner } from "./project-deleted-hooks.js";
 import { ProjectDeletedDeferred } from "./project-deleted-deferred.js";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { namedProjectDataLabel, projectDataLabel } from "./project-deletion-words.js";
@@ -130,7 +130,8 @@ function declaredProjectOwners(home: string): ProjectDeletedOwner[] {
  */
 function homeBlockProjectOwners(home: string, block: HomeBlock): ProjectDeletedOwner[] {
   return HOME_DATABASE_TABLES.filter((tables): tables is HomeTables & { readonly forgetProject: HomeProjectForgetting } => tables.block === block && tables.forgetProject !== undefined)
-    .map(tables => ({ id: tables.forgetProject.id, label: tables.forgetProject.label, clear: (projectId: string) => forgetHomeProject(home, tables, projectId) }));
+    .map(tables => ({ id: tables.forgetProject.id, label: tables.forgetProject.label, ...block === "observation" ? { priority: WORK_RECORDS_PRIORITY } : {},
+      clear: (projectId: string) => forgetHomeProject(home, tables, projectId) }));
 }
 
 /** A module of the Host's own: its label is in the Host's words. */
@@ -163,9 +164,6 @@ export function homeProjectOwners(home: string): ProjectDeletedOwner[] {
     // What the person let the project's background tasks read (task grant subjects of this project, in the Home's action grants).
     { id: "task-grants", label: null, clear: async projectId => { await forgetTaskGrantSubjects(home, subject => subject.project_id === projectId, "project_deleted"); } },
     { id: "automation-recommendations", label: null, clear: projectId => { forgetAutomationPreferences(home, projectId); forgetAutomationOffers(home, projectId); } },
-    // The project's work records and their evaluation (observation.db), after the steps above that may still record work of the project; a
-    // running Host's observation layer and evaluation service take these steps over by id, to drop what they hold in memory too.
-    ...homeBlockProjectOwners(home, "observation"),
     { id: "blueprints", label: null, clear: projectId => new AdoptionStore(home).clearProject(projectId) },
     // The platform's records of the partition (batch 106): its due entries, its overview rows and its evidence holds; the bodies stay in the pool.
     { id: "partition-platform", label: null, clear: projectId => { forgetPartitionPlatformRecords(home, projectId); } },
@@ -173,5 +171,8 @@ export function homeProjectOwners(home: string): ProjectDeletedOwner[] {
     // Their services exist only in a Host: here they wait for it (the Host's own owners take these ids over while it runs).
     memoryOwnerWithoutService(home),
     searchOwnerWithoutService(home),
+    // The project's work records and their evaluation (observation.db): last of all (`WORK_RECORDS_PRIORITY`), since any step before may still
+    // record work of the project. A running Host's observation layer and evaluation service take these steps over by id, with the same priority.
+    ...homeBlockProjectOwners(home, "observation"),
   ];
 }

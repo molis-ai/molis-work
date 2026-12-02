@@ -2,7 +2,7 @@ import type { ActionCallContext, ActionClient, ActionProviderRegistration } from
 import { EVALUATION_HOME_TABLES, EvaluationService, type EvaluationReplayScenario } from "@molis-ai/molis-work-service-evaluation";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 import { resolveConfiguredHome } from "./product-home.js";
-import { projectDeletedHooksFor } from "./project-deleted-hooks.js";
+import { WORK_RECORDS_PRIORITY, projectDeletedHooksFor } from "./project-deleted-hooks.js";
 
 export interface HostEvaluationOwner {
   readonly service: EvaluationService;
@@ -34,6 +34,7 @@ export function evaluationForHome(
   const { id, label } = EVALUATION_HOME_TABLES.forgetProject!;
   const disposeProjectOwner = projectDeletedHooksFor(home).register({
     id, label,
+    priority: WORK_RECORDS_PRIORITY,
     survivesRebuild: false,
     alive: () => !closed,
     clear: (projectId) => {

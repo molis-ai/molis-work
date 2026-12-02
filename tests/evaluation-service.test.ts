@@ -1664,8 +1664,9 @@ test("QRF-02: recovering first-put holds by exact version or all versions also w
   const [record] = (await fx.user.invoke(observationActions.recordsQuery, { project_id: "p1", fact: "assistant.work", use: "evaluation" })).records;
   const sample = workEvaluationSample(sample_id, { fact: "assistant.work" }, { hold_records: true, pinned_record_ids: [record!.record_id] });
   const holdId = (version: number | string) => `eval:${sample_id}:v${version}`;
-  // The block is shared with the work records now: a revoked first put shows as no sample row, not as no file.
-  const samples = () => observed(fx.layer, db => Number(db.prepare("SELECT count(*) AS n FROM evaluation_samples").get()!.n))!.value;
+  // The block is shared with the work records now: a revoked first put shows as no evaluation row (samples, runs, reviews), not as no file.
+  const samples = () => observed(fx.layer, db => ["evaluation_samples", "evaluation_runs", "evaluation_reviews"]
+    .reduce((n, table) => n + Number(db.prepare(`SELECT count(*) AS n FROM ${table}`).get()!.n), 0))!.value;
   const revokeAfterHold = async (version: number) => {
     const caller = person({ validate_authority: () => {
       if (observed(fx.layer, db => db.prepare("SELECT 1 FROM evaluation_holds WHERE hold_id=?").get(holdId(version)))?.value) throw new Error("first put revoked");

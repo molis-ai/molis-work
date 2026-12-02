@@ -10,6 +10,7 @@ import {
   ObservationLayer, observationKeys, readCoverage, readCoverageGaps, readRecords, snapshotText, withObservationSource,
   type ExitAction, type ExitObservation, type ObservationEnvironment,
 } from "@molis-ai/molis-work-service-observation";
+import { releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { observationBlock, observed } from "./fixtures/observation-block.js";
 
 /** An in-memory secret store: the layer only asks for `get` and `createIfAbsent`. */
@@ -97,6 +98,19 @@ test("OCL-05: a successful command keeps its input and result, sealed and compre
   const [, same] = f.records({ fact: "action.call" });
   assert.equal((same!.evidence.find(item => item.role === "input")!.ref as { digest: string }).digest, input.digest);
   assert.equal(f.db().prepare("SELECT COUNT(*) AS n FROM evidence_blobs").get()!.n, 2, "input and result, each stored once");
+});
+
+test("OCL-05 SLIM-05: the first evidence of a new Home is kept after the block's connection was closed and opened again", t => {
+  const f = fixture(t);
+  // The layer starts on its first borrow, then the pooled connection closes (the idle close, or a restore swap) before any evidence exists.
+  assert.ok(observed(f.layer, () => undefined));
+  releaseHeldHomeSqlite(f.home);
+  f.layer.observed(agent(), write, done({ title: "第一条" }, { id: "n1" }));
+  const [record] = f.records({ fact: "action.call" });
+  const input = record!.evidence.find(item => item.role === "input")!.ref;
+  assert.equal(input.kind, "snapshot", "the keys ask whether sealed bodies exist through the connection borrowed now, not the closed one");
+  assert.ok(!readCoverageGaps(f.db()).some(gap => gap.reason === "evidence_key"));
+  assert.equal(f.db().prepare("SELECT COUNT(*) AS n FROM evidence_blobs").get()!.n, 2);
 });
 
 test("OCL-06: a person's page read keeps the result's digest only, by rule, and the register counts it; an Agent's read keeps both", t => {

@@ -46,6 +46,8 @@ export class ObservationWriter {
   /** Set once this run first reached the block: what it found then (an unclean last run, the pause, the keys) is loaded once per run. */
   private started = false;
   private keys: ObservationKeys | undefined;
+  /** The connection of the borrow in progress: the keys ask it whether sealed bodies exist. The pool closes an idle block, so no borrow's connection outlives it. */
+  private borrowed: DatabaseSync | undefined;
   private queue: PendingRecord[] = [];
   private gaps: Gap[] = [];
   private readonly folds = new Map<string, { record_id: string; at: number }>();
@@ -229,9 +231,15 @@ export class ObservationWriter {
     let reached = false;
     try {
       const value = withHomeDatabase<T>(this.options.home, OBSERVATION_HOME_TABLES, ({ writer: db }) => {
-        if (!this.started) this.start(db);
-        reached = true;
-        return work(db);
+        const outer = this.borrowed;
+        this.borrowed = db;
+        try {
+          if (!this.started) this.start(db);
+          reached = true;
+          return work(db);
+        } finally {
+          this.borrowed = outer;
+        }
       });
       return { value };
     } catch (error) {
@@ -248,7 +256,11 @@ export class ObservationWriter {
     const now = this.options.env.now().toISOString();
     if (state("open") === "1") this.gaps.push({ key: { ...WRITER_KEY, project_id: "" }, state: "lost", reason: "unknown_exit", started: state("last_write_at") ?? now, ended: now, count: 0 });
     db.prepare("INSERT INTO writer_state (key, value) VALUES ('open', '1') ON CONFLICT (key) DO UPDATE SET value = '1'").run();
-    this.keys = this.options.keys(() => db.prepare("SELECT 1 FROM evidence_blobs LIMIT 1").get() !== undefined);
+    // Asked inside a later batch's transaction, so it reads through that borrow's connection and never borrows again.
+    this.keys = this.options.keys(() => {
+      if (this.borrowed === undefined) throw new Error("observation keys asked outside a borrow of the block");
+      return this.borrowed.prepare("SELECT 1 FROM evidence_blobs LIMIT 1").get() !== undefined;
+    });
     this.paused = readStoredSettings(db).paused;
     try { sweepExpiredRecords(db, this.options.env.now()); } catch { /* retention sweep retries on next open */ }
     this.started = true;

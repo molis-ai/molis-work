@@ -67,13 +67,13 @@ test("RAC-384 the declarations that ask for consent are written one way, and a c
   } as Partial<PluginManifest>);
   const signatureOf = (pluginId: string) => pluginId === "94020ba8-1177-4976-a21a-f2ee58b702e2" ? "pages-signature" : undefined;
   assert.deepEqual(declarationsNeedingConsent(value, signatureOf).map(({ kind, subject }) => [kind, subject]), [
-    ["default_wiring", "docs<-io.molis.work.pages:doc@pages-signature"],
+    ["default_wiring", "docs<-94020ba8-1177-4976-a21a-f2ee58b702e2:doc@pages-signature"],
     ["default_group", "ask"],
   ]);
-  assert.equal(consentSubject.defaultWiring("docs", { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", port: "doc" }, "pages-signature"), "docs<-io.molis.work.pages:doc@pages-signature");
+  assert.equal(consentSubject.defaultWiring("docs", { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", port: "doc" }, "pages-signature"), "docs<-94020ba8-1177-4976-a21a-f2ee58b702e2:doc@pages-signature");
   assert.deepEqual(declarationsNeedingConsent(value, () => undefined).map(item => item.kind), ["default_group"], "a wiring whose source cannot be named cannot be agreed to");
   assert.deepEqual(declarationsNeedingConsent(manifest(), signatureOf), []);
-  assert.deepEqual(hostBuildConsents(value, signatureOf).map(item => item.subject), ["docs<-io.molis.work.pages:doc@pages-signature", "ask"]);
+  assert.deepEqual(hostBuildConsents(value, signatureOf).map(item => item.subject), ["docs<-94020ba8-1177-4976-a21a-f2ee58b702e2:doc@pages-signature", "ask"]);
 });
 
 test("RAC-384 a consent is accepted only for a declaration of this Manifest, exactly as written", () => {

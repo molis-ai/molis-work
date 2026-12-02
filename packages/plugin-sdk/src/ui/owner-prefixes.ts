@@ -8,6 +8,9 @@
  *   an installed package loaded, language files given to a text context): reading a Manifest records nothing, so a package that claims
  *   someone else's UUID cannot rename that plugin's words by being read (S-84).
  * - Checking: the prefix a check in progress reads its own Manifest's words by; empty between checks.
+ *
+ * Both tables are for showing words only: no permission, ownership or identity decision reads them (S-84). Code in the same realm that could
+ * change them could change the text context itself, so keeping them on `globalThis` opens nothing new.
  */
 const TABLES_KEY = "molis.work.ui-text-prefixes.v1";
 
@@ -30,8 +33,14 @@ export const recordedPrefix = (owner: string): string | undefined => tables().ch
 /** Records an already validated prefix. */
 export const recordPrefix = (owner: string, prefix: string): void => { tables().declared.set(owner, prefix); };
 
-/** Runs `run` with `owner`'s words keyed by an already validated `prefix`, and restores what was there before. */
-export function withCheckingPrefix<T>(owner: string, prefix: string, run: () => T): T {
+/**
+ * What a check run under a checking prefix may return: anything but a thenable. The prefix is taken back when `run` returns, so code that
+ * went on after an `await` would read the table without it; an async check is refused by its type here and by a throw in `withTextPrefix`.
+ */
+export type SynchronousResult = { readonly then?: never } | null | undefined | string | number | boolean | bigint | symbol;
+
+/** Runs the synchronous `run` with `owner`'s words keyed by an already validated `prefix`, and restores what was there before. */
+export function withCheckingPrefix<T>(owner: string, prefix: string, run: () => T & SynchronousResult): T {
   const { checking } = tables();
   const before = checking.get(owner);
   checking.set(owner, prefix);

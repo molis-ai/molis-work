@@ -14,6 +14,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { assertActionInput, compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { inspectBlueprint, validateAdoptsDeclaration } from "@molis-ai/molis-work-plugin-sdk";
+import { declareTextPrefix } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const title = { literal: "Weekly review" };
 const note = { kind: "content", type: "notes.outline.v1", body: { markdown: "Review the week." } } as const;
@@ -92,7 +93,7 @@ test("SPC-C07: preview separates verified bundled candidates from installed owne
   const installed = { kind: "owner", action, subject, current: { state: "present", value: editedNote.body, origin: null, revision: 8 } } as const;
   const bundled = { kind: "bundled", plugin_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", version: "2.0.0" } as const;
   const result: BlueprintAdoptionPreviewResult = {
-    preview_id: "preview-4", expires_at: "2026-11-09T12:00:00Z", source, target, locale: "en",
+    preview_id: "preview-4", source, target, locale: "en",
     parts: [{ part_id: "note", proposal: note, layer: "project", candidates: [installed, bundled],
       decision: "needs_choice", consequences: ["external"], affected_step_ids: ["write"] }],
     upgrade: { adoption_id: adoption.adoption_id, locale: "zh", parts: [
@@ -151,6 +152,8 @@ test("SPC-C07: apply, read and undo keep original writes separate from later res
 const contentSchema = { type: "object", properties: { markdown: { type: "string" } },
   required: ["markdown"] } satisfies SandboxSchema;
 const owner = "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c";
+// The owner's Manifest keys its words `notes.*` (`ui.locales.text_prefix`), recorded when it loads.
+declareTextPrefix(owner, "notes");
 const declaration: AdoptsDeclaration = {
   type: note.type, title: { key: "notes.outline.title" }, schema: contentSchema,
   adopt: { capability_id: action.capability_id, version: 1 },
@@ -170,7 +173,7 @@ const revertAction = definition(declaration.revert!, "command", CONTENT_ADOPTION
 
 test("SPC-C07: adopter declarations pin owner's exact actions, body schema, effect and scope", () => {
   const actions = [adoptAction, readAction, revertAction];
-  const manifest = { plugin_id: owner, adopts: [declaration], actions };
+  const manifest = { plugin_uuid: owner, adopts: [declaration], actions };
   assert.deepEqual(validateAdoptsDeclaration(manifest), []);
   const edit = { type: "object", properties: { draft: contentSchema }, required: ["draft"] };
   const dualUse = (editBranch: ActionSchema): ActionDefinition => ({ ...adoptAction,

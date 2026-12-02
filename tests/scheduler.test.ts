@@ -624,6 +624,31 @@ test("F-horiz-runtime-03: interval job with historical due_at advances in O(1) w
   }
 });
 
+// L5-12 (specs/slimming-and-unified-permissions/spec.md §5.7.2): `setTimeout` keeps its delay in a signed 32-bit integer, and a longer one
+// overflows to one millisecond. A plugin may register a due time months away; the registry's one timer must then wait, not fire at once
+// and spin re-arming itself. Asserted on the Node warning the overflow raises and on the registry never being read before its time.
+test("L5-12 a due time past the timer's 32-bit range waits: the timer neither overflows nor reads the registry early", async t => {
+  const home = mkdtempSync(join(tmpdir(), "due-registry-far-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const due = openDueRegistry(home);
+  t.after(() => due.close());
+  due.register({ install_id: "inst-far", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", partition_id: "personal" },
+    { entry_key: "far", due_at: new Date(Date.now() + 90 * 24 * 60 * 60_000).toISOString() });
+  const overflowed: string[] = [];
+  const onWarning = (warning: Error) => { if (warning.name === "TimeoutOverflowWarning") overflowed.push(warning.message); };
+  process.on("warning", onWarning);
+  t.after(() => process.off("warning", onWarning));
+  const reads = t.mock.method(due, "dueNow");
+  const woken: string[] = [];
+  const timer = new DueTimer(due, { wake: async entry => { woken.push(entry.entry_key); } });
+  t.after(() => timer.close());
+  timer.arm();
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.deepEqual(overflowed, [], "no timer was set past the 32-bit range");
+  assert.equal(reads.mock.callCount(), 0, "the registry was not read before anything was due");
+  assert.deepEqual(woken, []);
+});
+
 test("F-horiz-runtime-07: DueRegistry enforces timezone suffix and DueTimer isolates expired failures and stops after close", async () => {
   const home = mkdtempSync(join(tmpdir(), "due-registry-hardening-"));
   const now = new Date("2026-11-26T10:00:00.000Z");

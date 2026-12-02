@@ -2,7 +2,7 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { isDeliveredIntake, type PersonIntake } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OwnedTextRef, TextRef, UiViewDeclaration, UiViewIntakeEntries } from "@molis-ai/molis-work-contracts/platform/ui";
-import { tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { tryOwnedTextRef, withTextPrefix } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
  * What the shell reads of one plugin that runs in the project (W5-06 余项 2, BL-388, BL-542): the declarations of its Manifest
@@ -51,7 +51,7 @@ export type PluginDirectory = readonly PluginDirectoryEntry[];
 
 export type DirectoryWordResolver = (reference: Extract<OwnedTextRef, { key: string }>, original: string) => string;
 export type DirectoryWordSource = Pick<PluginManifest, "plugin_uuid" | "name" | "name_text" | "summary" | "summary_text">
-  & { readonly ui: Pick<PluginManifest["ui"], "views">; readonly actions?: PluginManifest["actions"];
+  & { readonly ui: Pick<PluginManifest["ui"], "views" | "locales">; readonly actions?: PluginManifest["actions"];
     readonly permissions?: PluginManifest["permissions"]; readonly image_generation?: PluginManifest["image_generation"]; readonly dependencies?: PluginManifest["dependencies"] };
 
 /**
@@ -67,8 +67,16 @@ function personIntakes(manifest: DirectoryWordSource): { readonly intake: Person
   });
 }
 
-/** Project only plain, selected words; a directory never carries a reference or a second language. */
+/**
+ * Project only plain, selected words; a directory never carries a reference or a second language. A plugin listed before it is taken in
+ * (a bundled package, a preview) has no recorded prefix yet, so its own keys are read by the prefix its Manifest declares, for this call only;
+ * the words still come only from `resolve`, built from that plugin's own language files (S-84).
+ */
 export function projectDirectoryWords(manifest: DirectoryWordSource, resolve?: DirectoryWordResolver): Pick<PluginDirectoryEntry, "name" | "summary" | "offers" | "ui" | "dependency_reasons"> {
+  return withTextPrefix(manifest.plugin_uuid, manifest.ui.locales?.text_prefix, () => directoryWords(manifest, resolve));
+}
+
+function directoryWords(manifest: DirectoryWordSource, resolve?: DirectoryWordResolver): Pick<PluginDirectoryEntry, "name" | "summary" | "offers" | "ui" | "dependency_reasons"> {
   const copy = (original: string, ref?: TextRef): string => {
     const word = tryOwnedTextRef(ref, manifest.plugin_uuid);
     return word === null ? original : "literal" in word ? word.literal : resolve?.(word, original) ?? original;

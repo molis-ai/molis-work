@@ -32,6 +32,7 @@ import { advanceReadCheckGeneration, currentReadCheckGeneration, MemoryPluginEve
 import { DEMO_PROJECT_ID, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { installRecordsOf } from "./fixtures/plugin-installations.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 const SOURCE_ID = "source-fd3-github";
 const CONNECTION_ID = "connection-fd3-github";
@@ -936,7 +937,7 @@ test("ensureStarted that finishes after revoke cannot register an active instanc
 test("PRERR-02: Runtime distinguishes its current refusals from foreign common errors", async () => {
   const failures = [pluginErrors.state_invalid("原始状态拒绝"), pluginErrors.storage_denied("private-store-fixture-detail"), new ActionError("actions.forbidden", "foreign-fixture-detail", { kind: "forbidden" })];
   for (const [index, failure] of failures.entries()) {
-    const pluginId = "90a99d30-5bd9-4330-a23c-916c436c2b29" + index;
+    const pluginId = testPluginUuid(`prerr-02-${index}`);
     const repository = new MemoryPluginRuntimeRepository();
     const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS });
     const definition: PluginDefinition = { manifest: probeManifest(pluginId), async start() { throw failure; } };

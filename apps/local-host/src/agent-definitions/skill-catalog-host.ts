@@ -31,7 +31,7 @@ import { SYSTEM_PACK_SIGNATURE, systemPackInstallId, systemSkillPacks, type Syst
 export function systemSkillPackWords(pack: SystemSkillPack, callerLocale?: string): { name: string; summary?: string } {
   const { manifest, localePacks: reader } = pack;
   const locale = matchLocale(callerLocale ?? activeLocale(), manifest.ui.locales?.available ?? [], reader?.default ?? DEFAULT_WEB_LOCALE);
-  return projectDirectoryWords({ ...manifest, ui: {} }, reader ? directoryWordResolver(reader, locale) : undefined);
+  return projectDirectoryWords({ ...manifest, ui: manifest.ui.locales ? { locales: manifest.ui.locales } : {} }, reader ? directoryWordResolver(reader, locale) : undefined);
 }
 
 /**
@@ -105,7 +105,7 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
         } catch { availability = { available: false, reason: "resource_invalid" }; bodies = []; }
       }
       const locale = matchLocale(caller.locale ?? activeLocale(), manifest.ui.locales?.available ?? [], reader?.default ?? DEFAULT_WEB_LOCALE);
-      const title = projectDirectoryWords({ ...manifest, ui: {} }, reader ? directoryWordResolver(reader, locale) : undefined).name;
+      const title = projectDirectoryWords({ ...manifest, ui: manifest.ui.locales ? { locales: manifest.ui.locales } : {} }, reader ? directoryWordResolver(reader, locale) : undefined).name;
       for (const declaration of manifest.methods) {
         const method = bodies.find(value => value.skill_id === declaration.skill_id && value.version === declaration.version);
         const body = method?.body;

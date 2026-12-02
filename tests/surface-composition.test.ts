@@ -5,8 +5,11 @@ import { ActionError, defineSubjectContextAction, type ActionAvailability, type 
 import { definePresentationValuesAction, type PresentationObject, type PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { SurfaceDescription, SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { SurfaceCompositionService, type SurfaceComposePorts, type SurfaceCorrectionsSnapshot, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
+import { declareTextPrefix } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const pluginId = "a8cc26cb-5dc2-431e-896d-48ce7879fded";
+// The plugin's Manifest keys its words `surface-notes.*` (`ui.locales.text_prefix`), recorded when it loads.
+declareTextPrefix(pluginId, "surface-notes");
 const active = { available: true } as const;
 const scope = { actor_id: "person", audience: "user", project_id: "project-a" } as const;
 const note = (id: string): ActionSubject => ({ kind: "note", id });

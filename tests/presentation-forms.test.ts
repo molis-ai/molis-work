@@ -46,8 +46,8 @@ const platform = ["zh", "en"].map(locale => {
   return pack.value;
 });
 const packs: UiLocalePack[] = [
-  { owner, locale: "de", format_version: 1, messages: ownerWords },
-  { owner, locale: "en", format_version: 1, messages: ownerWords },
+  { owner, text_prefix: "notes", locale: "de", format_version: 1, messages: ownerWords },
+  { owner, text_prefix: "notes", locale: "en", format_version: 1, messages: ownerWords },
   ...platform,
 ];
 const textScope = (context: TestContext) =>

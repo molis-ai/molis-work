@@ -4,8 +4,11 @@ import { BLUEPRINT_LIMITS, type Blueprint, type BlueprintPart, type BlueprintPro
 import type { RoleTemplate } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { inspectBlueprint, inspectBlueprintLocales } from "@molis-ai/molis-work-plugin-sdk";
+import { declareTextPrefix } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const packageOptions = { source: "package", owner: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c" } as const;
+// The package's Manifest keys its words `notes.*` (`ui.locales.text_prefix`), recorded when the package loads.
+declareTextPrefix(packageOptions.owner, "notes");
 const draftOptions = { source: "draft" } as const;
 
 function fixture(options: Parameters<typeof inspectBlueprint>[1] = packageOptions) {

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { checkedOwnerFilesBase, createLibraryPool, ensureOwnerFilesBase, ensureStorageSpace, homeDatabaseBaseline, ownerFilesBase, removeOwnerFiles, stageOwnerFiles, openHomeDatabase, openPartitionLibrary, partitionLibraryFile, readDatabaseSpace, registerHomeTables,
-  releaseHeldHomeSqlite, withHomeDatabase, withHomeTransaction } from "@molis-ai/molis-work-storage";
+  releaseHeldHomeSqlite, homeTransaction, withHomeDatabase, withHomeTransaction } from "@molis-ai/molis-work-storage";
 
 const UUID = "0b9d6c1e-5f1a-4c77-9a0e-3c1f2d4e5a60";
 
@@ -373,7 +373,22 @@ test("SLIM-05 113-4② home.db is one WAL library per Home, gets tables register
   assert.equal(existsSync(missing), false, "opening never makes a Home");
 });
 
-test("SLIM-05 113-4② a home.db transaction commits synchronous work, rolls back a throw, and refuses and rolls back work that returns a promise", t => {
+test("SLIM-05 C-12 113-4② a home.db borrow takes synchronous work only: work that returns a promise is refused and the connection is given back", t => {
+  const { home } = scratch(t);
+  mkdirSync(home, { recursive: true });
+  t.after(() => releaseHeldHomeSqlite(home));
+  const tables = { owner: "tests/home-borrow", schema: "CREATE TABLE IF NOT EXISTS slim05_borrow (id TEXT PRIMARY KEY)" };
+  registerHomeTables(tables);
+  // @ts-expect-error a borrow only takes synchronous work
+  assert.throws(() => withHomeDatabase(home, tables, async () => 1), { code: "actions.definition_invalid" });
+  const lease = openHomeDatabase(home, tables);
+  try {
+    assert.equal(withHomeDatabase(home, tables, library => library === lease.connection), true, "the refused borrow gave the connection back: the next one shares it");
+    assert.equal(lease.connection.writer.isTransaction, false, "and left no transaction on it");
+  } finally { lease.release(); }
+});
+
+test("SLIM-05 C-12 113-4② a home.db transaction commits synchronous work, rolls back a throw, refuses and rolls back work that returns a promise, and does not nest", t => {
   // Every owner writes through the Home's one shared writer, so a transaction never spans an await (packages/storage/README.md).
   const { home } = scratch(t);
   mkdirSync(home, { recursive: true });
@@ -381,12 +396,49 @@ test("SLIM-05 113-4② a home.db transaction commits synchronous work, rolls bac
   const tables = { owner: "tests/home-transaction", schema: "CREATE TABLE IF NOT EXISTS slim05_tx (id TEXT PRIMARY KEY)" };
   registerHomeTables(tables);
   const ids = () => withHomeDatabase(home, tables, ({ reader }) => (reader.prepare("SELECT id FROM slim05_tx ORDER BY id").all() as { id: string }[]).map(row => row.id));
-  assert.equal(withHomeTransaction(home, tables, db => { db.prepare("INSERT INTO slim05_tx VALUES ('kept')").run(); return 1; }), 1);
-  assert.throws(() => withHomeTransaction(home, tables, db => { db.prepare("INSERT INTO slim05_tx VALUES ('thrown')").run(); throw new Error("refused"); }), /refused/);
+  const insert = (db: DatabaseSync, id: string) => db.prepare("INSERT INTO slim05_tx VALUES (?)").run(id);
+  assert.equal(withHomeTransaction(home, tables, db => { insert(db, "kept"); return 1; }), 1);
+  assert.throws(() => withHomeTransaction(home, tables, db => { insert(db, "thrown"); throw new Error("refused"); }), /refused/);
   // @ts-expect-error the transaction entry only takes synchronous work
-  assert.throws(() => withHomeTransaction(home, tables, async db => { db.prepare("INSERT INTO slim05_tx VALUES ('awaited')").run(); }), { code: "actions.definition_invalid" });
-  assert.deepEqual(ids(), ["kept"], "only the synchronous transaction's row is there");
+  assert.throws(() => withHomeTransaction(home, tables, async db => { insert(db, "awaited"); }), { code: "actions.definition_invalid" });
+  // Nesting is refused at the inner start, before it writes; the outer transaction is left as it was and commits its own work.
+  withHomeTransaction(home, tables, db => {
+    insert(db, "outer");
+    assert.throws(() => homeTransaction(db, () => { insert(db, "inner"); }), { code: "actions.definition_invalid" });
+    assert.equal(db.isTransaction, true, "the outer transaction is still open after the refused inner one");
+  });
+  assert.deepEqual(ids(), ["kept", "outer"], "only the synchronous transactions' rows are there");
   assert.equal(withHomeDatabase(home, tables, ({ writer }) => writer.isTransaction), false, "no transaction is left open on the shared writer");
+});
+
+test("SLIM-05 C-12 113-4② one owner's transaction on the shared writer gives no other owner a turn before it returns, so a rollback never takes another owner's write", async t => {
+  const { home } = scratch(t);
+  mkdirSync(home, { recursive: true });
+  t.after(() => releaseHeldHomeSqlite(home));
+  const mine = { owner: "tests/home-isolation-a", schema: "CREATE TABLE IF NOT EXISTS slim05_iso_a (id TEXT PRIMARY KEY)" };
+  const theirs = { owner: "tests/home-isolation-b", schema: "CREATE TABLE IF NOT EXISTS slim05_iso_b (id TEXT PRIMARY KEY, in_transaction INTEGER NOT NULL)" };
+  registerHomeTables(mine);
+  registerHomeTables(theirs);
+  // The other owner asks to write at every point it could be scheduled while mine runs: a microtask, a promise continuation, a timer, an immediate.
+  const turns: Promise<void>[] = [];
+  const theirWrite = (id: string) => withHomeDatabase(home, theirs, ({ writer }) => {
+    writer.prepare("INSERT INTO slim05_iso_b VALUES (?, ?)").run(id, writer.isTransaction ? 1 : 0);
+  });
+  assert.throws(() => withHomeTransaction(home, mine, db => {
+    db.prepare("INSERT INTO slim05_iso_a VALUES ('mine')").run();
+    turns.push(new Promise(resolve => queueMicrotask(() => { theirWrite("microtask"); resolve(); })));
+    turns.push(Promise.resolve().then(() => theirWrite("then")));
+    turns.push(new Promise(resolve => setTimeout(() => { theirWrite("timer"); resolve(); }, 0)));
+    turns.push(new Promise(resolve => setImmediate(() => { theirWrite("immediate"); resolve(); })));
+    const during = withHomeDatabase(home, theirs, ({ reader }) => (reader.prepare("SELECT count(*) AS n FROM slim05_iso_b").get() as { n: number }).n);
+    assert.equal(during, 0, "none of their writes ran inside my transaction");
+    throw new Error("mine rolls back");
+  }), /mine rolls back/);
+  await Promise.all(turns);
+  const read = (table: string) => withHomeDatabase(home, mine, ({ reader }) => reader.prepare(`SELECT * FROM ${table} ORDER BY id`).all().map(row => ({ ...row })));
+  assert.deepEqual(read("slim05_iso_a"), [], "my rolled-back write is gone");
+  assert.deepEqual(read("slim05_iso_b"), ["immediate", "microtask", "then", "timer"].map(id => ({ id, in_transaction: 0 })),
+    "each of their writes landed on its own, after my transaction ended, and none was rolled back with mine");
 });
 
 test("SLIM-05 C-03 an owner's files are <root>/plugin-files/<owner>/, made owner-only, and a link out of the root is refused before anything is made or removed", t => {

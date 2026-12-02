@@ -35,12 +35,16 @@ import {
 } from "@molis-ai/molis-work-contracts/services/home";
 import { inspectHomePageDraft } from "@molis-ai/molis-work-plugin-sdk";
 import { inspectHomePageDesign } from "./design-check.js";
+import type { HomeDatabaseResult } from "@molis-ai/molis-work-storage";
 import { actionKey, type HomePagesStore } from "./store.js";
 
 export interface HomePagesPorts {
   readonly palettes?: readonly import("@molis-ai/molis-work-contracts/platform/ui").UiTokenMap[];
-  /** Runs `work` on the project's home pages over `home.db`, borrowed for the call and given back once `work` settles. */
-  withStore<T>(projectId: string, work: (store: HomePagesStore) => T): T;
+  /**
+   * Runs synchronous `work` on the project's home pages over `home.db`, borrowed for it and given back when it returns. Nothing waits while
+   * it is borrowed: a handler reads, waits (checks, `beforeEffect()`) outside, then borrows again to write against what it read.
+   */
+  withStore<T>(projectId: string, work: (store: HomePagesStore) => HomeDatabaseResult<T>): T;
   discover(caller: ActionCallContext, mode: "save" | "approve"): Promise<readonly ActionView[]>;
   openPreviewSession(caller: ActionExecutionContext, version: HomePageVersion): { page_session_id: string };
   onSelectionChanged?(projectId: string): void;
@@ -111,7 +115,7 @@ export async function readHomePages(
   input: HomePageReadInput,
 ): Promise<HomePageReadResult> {
   const projectId = requireProjectId(caller);
-  return ports.withStore(projectId, async store => {
+  return ports.withStore<HomePageReadResult>(projectId, store => {
     if (!("queries" in input)) {
       return store.readOverview();
     }
@@ -219,7 +223,7 @@ export async function saveHomePageDraft(
   requireSynchronous(caller.assert_authority_current?.(), "首页草稿最终授权检查必须同步完成");
   caller.signal?.throwIfAborted();
 
-  return ports.withStore(projectId, async store => {
+  return ports.withStore<HomePageDraftSaveResult>(projectId, store => {
     const author: "assistant" | "person" = caller.audience === "agent" ? "assistant" : "person";
     if (isContentAdoptionInput(input)) {
       return store.saveAdoptionDraft({
@@ -247,21 +251,20 @@ export async function previewHomePage(
 ): Promise<HomePagePreviewResult> {
   const projectId = requireProjectId(caller);
   assertDirectUserOnly(caller, "只有本人可以打开生成首页草稿的试用会话");
-  return ports.withStore(projectId, async store => {
-    const verified = store.readFilesVerified(input);
-    const designReport = inspectHomePageDesign(verified.files, { entry: verified.version.entry, palettes: ports.palettes });
-    if (!designReport.ok) {
-      const reasons = designReport.issues.filter(item => item.severity === "error").map(item => `${item.path}: ${item.reason}`);
-      throw homeErrors.draft_invalid(reasons.join("；") || "页面未通过安全与样式检查，不能进入预览", {
-        details: { issues: designReport.issues },
-      });
-    }
-    await caller.beforeEffect();
-    requireSynchronous(caller.assert_authority_current?.(), "打开首页试用会话前必须完成同步授权检查");
-    caller.signal?.throwIfAborted();
-    const { page_session_id } = ports.openPreviewSession(caller, verified.version);
-    return { page: { page_id: verified.version.page_id, version: verified.version.version }, page_session_id, ...(input.include_files && { loaded: verified }) };
-  });
+  // A version's files never change once saved: read and checked in one borrow, then the session opens on what was read.
+  const verified = ports.withStore(projectId, store => store.readFilesVerified(input));
+  const designReport = inspectHomePageDesign(verified.files, { entry: verified.version.entry, palettes: ports.palettes });
+  if (!designReport.ok) {
+    const reasons = designReport.issues.filter(item => item.severity === "error").map(item => `${item.path}: ${item.reason}`);
+    throw homeErrors.draft_invalid(reasons.join("；") || "页面未通过安全与样式检查，不能进入预览", {
+      details: { issues: designReport.issues },
+    });
+  }
+  await caller.beforeEffect();
+  requireSynchronous(caller.assert_authority_current?.(), "打开首页试用会话前必须完成同步授权检查");
+  caller.signal?.throwIfAborted();
+  const { page_session_id } = ports.openPreviewSession(caller, verified.version);
+  return { page: { page_id: verified.version.page_id, version: verified.version.version }, page_session_id, ...(input.include_files && { loaded: verified }) };
 }
 
 export async function approveHomePage<Op extends HomePageApprovalOperation>(
@@ -272,37 +275,40 @@ export async function approveHomePage<Op extends HomePageApprovalOperation>(
 ): Promise<HomePageApprovalReceipt<Op>> {
   const projectId = requireProjectId(caller);
   assertTopLevelUserApproval(caller, ports);
-  return ports.withStore(projectId, async store => {
-    const decision = { ...input, operation, actor_id: caller.actor_id };
-    // The store verifies the original request contents on replay. No new approval or selection is made.
-    if (store.readApprovalReceipt(caller.actor_id, operation, input.request_id)) return store.approveAndSelect(decision).receipt;
-    // Ensure the target version exists and its stored files pass SHA-256 integrity before approving.
-    const verified = store.readFilesVerified({ page_id: input.page_id, version: input.version });
-    const designReport = inspectHomePageDesign(verified.files, { entry: verified.version.entry, palettes: ports.palettes });
-    if (!designReport.ok) {
-      const reasons = designReport.issues.filter(item => item.severity === "error").map(item => `${item.path}: ${item.reason}`);
-      throw homeErrors.draft_invalid(reasons.join("；") || "页面未通过安全与样式检查，不能采用", {
-        details: { issues: designReport.issues },
-      });
+  const decision = { ...input, operation, actor_id: caller.actor_id };
+  // Read: a replay is answered from its receipt (the store verifies the original request contents; nothing new is approved or selected).
+  // Otherwise the target version must exist and its stored files pass SHA-256 integrity before approving.
+  const read = ports.withStore(projectId, store => store.readApprovalReceipt(caller.actor_id, operation, input.request_id)
+    ? { kind: "replay" as const, receipt: store.approveAndSelect(decision).receipt }
+    : { kind: "verify" as const, verified: store.readFilesVerified({ page_id: input.page_id, version: input.version }) });
+  if (read.kind === "replay") return read.receipt;
+  const { verified } = read;
+  const designReport = inspectHomePageDesign(verified.files, { entry: verified.version.entry, palettes: ports.palettes });
+  if (!designReport.ok) {
+    const reasons = designReport.issues.filter(item => item.severity === "error").map(item => `${item.path}: ${item.reason}`);
+    throw homeErrors.draft_invalid(reasons.join("；") || "页面未通过安全与样式检查，不能采用", {
+      details: { issues: designReport.issues },
+    });
+  }
+  const declared = new Set(verified.version.actions.map(actionKey));
+  for (const action of input.approved_actions) {
+    if (!declared.has(actionKey(action))) {
+      throw homeErrors.draft_invalid(`批准的动作 ${action.capability_id}@${action.version} 不在这一版声明的清单里`);
     }
-    const declared = new Set(verified.version.actions.map(actionKey));
-    for (const action of input.approved_actions) {
-      if (!declared.has(actionKey(action))) {
-        throw homeErrors.draft_invalid(`批准的动作 ${action.capability_id}@${action.version} 不在这一版声明的清单里`);
-      }
-    }
-    await verifyDeclaredActions(caller, ports, input.approved_actions, { mode: "approve", requireAvailable: true });
-    await caller.beforeEffect();
-    requireSynchronous(caller.assert_authority_current?.(), "首页批准前必须完成同步授权检查");
-    caller.signal?.throwIfAborted();
+  }
+  // Wait outside the borrow, then write in one transaction against what was read: `approveAndSelect` checks the selection's
+  // `expected_revision`, that the version is still there and the request id is unused, and refuses with the existing conflicts.
+  await verifyDeclaredActions(caller, ports, input.approved_actions, { mode: "approve", requireAvailable: true });
+  await caller.beforeEffect();
+  requireSynchronous(caller.assert_authority_current?.(), "首页批准前必须完成同步授权检查");
+  caller.signal?.throwIfAborted();
 
-    const { receipt, changed } = store.approveAndSelect(decision);
-    if (changed) {
-      ports.onSelectionChanged?.(projectId);
-      ports.recordSelection?.(caller, operation === "adopt" ? "adopted" : "restored", receipt.selection, receipt.revision, receipt.request_id);
-    }
-    return receipt;
-  });
+  const { receipt, changed } = ports.withStore(projectId, store => store.approveAndSelect(decision));
+  if (changed) {
+    ports.onSelectionChanged?.(projectId);
+    ports.recordSelection?.(caller, operation === "adopt" ? "adopted" : "restored", receipt.selection, receipt.revision, receipt.request_id);
+  }
+  return receipt;
 }
 
 export async function selectBasicHomePage(
@@ -316,18 +322,16 @@ export async function selectBasicHomePage(
   requireSynchronous(caller.assert_authority_current?.(), "切回基础首页前必须完成同步授权检查");
   caller.signal?.throwIfAborted();
 
-  return ports.withStore(projectId, async store => {
-    const { result, changed, previous } = store.selectBasic({
-      actor_id: caller.actor_id,
-      request_id: input.request_id,
-      expected_revision: input.expected_revision,
-    });
-    if (changed) {
-      ports.onSelectionChanged?.(projectId);
-      if (previous?.kind === "page") ports.recordSelection?.(caller, "undone", previous, result.revision, input.request_id);
-    }
-    return result;
-  });
+  const { result, changed, previous } = ports.withStore(projectId, store => store.selectBasic({
+    actor_id: caller.actor_id,
+    request_id: input.request_id,
+    expected_revision: input.expected_revision,
+  }));
+  if (changed) {
+    ports.onSelectionChanged?.(projectId);
+    if (previous?.kind === "page") ports.recordSelection?.(caller, "undone", previous, result.revision, input.request_id);
+  }
+  return result;
 }
 
 export async function diffHomePageVersions(

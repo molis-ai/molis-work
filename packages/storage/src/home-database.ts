@@ -217,48 +217,56 @@ export function openHomeDatabase(home: string, tables: HomeTables): LibraryLease
   return lease;
 }
 
-/** Runs `work` on `home.db` and gives the lease back afterwards (after a returned promise settles). */
-export function withHomeDatabase<T>(home: string, tables: HomeTables, work: (library: PartitionLibrary) => T): T {
+/** What a borrow or a transaction on `home.db` may hand back: anything but a promise. */
+export type HomeDatabaseResult<T> = T extends PromiseLike<unknown> ? never : T;
+
+const isThenable = (value: unknown): value is PromiseLike<unknown> => typeof (value as { then?: unknown } | null)?.then === "function";
+const notSynchronous = (owner: string, what: string, value: PromiseLike<unknown>) => {
+  value.then(undefined, () => undefined);
+  return new ActionError("actions.definition_invalid", `${owner} ${what}返回了 Promise；home.db 的借用与事务只收同步函数，等外部结果放在借用之外`);
+};
+
+/**
+ * Borrows the Home's shared `home.db` connection for synchronous work and gives it back before returning. Every owner in the Home reads and
+ * writes through that one connection, so nothing that waits (another owner's action, a model, `beforeEffect()`) happens while it is borrowed:
+ * the type refuses a function that returns a promise, and one that gets through anyway is refused when it returns (the connection is given
+ * back either way). Read synchronously, wait outside, then borrow again to write and commit against what was read.
+ */
+export function withHomeDatabase<T>(home: string, tables: HomeTables, work: (library: PartitionLibrary) => HomeDatabaseResult<T>): T {
   const lease = openHomeDatabase(home, tables);
-  let result: T;
   try {
-    result = work(lease.connection);
-  } catch (error) {
-    lease.release();
-    throw error;
-  }
-  if (typeof (result as { then?: unknown } | null)?.then === "function") {
-    const settle = () => lease.release();
-    (result as PromiseLike<unknown>).then(settle, settle);
-  } else {
+    const result: unknown = work(lease.connection);
+    if (isThenable(result)) throw notSynchronous(tables.owner, "借用 home.db 时", result);
+    return result as T;
+  } finally {
     lease.release();
   }
-  return result;
 }
 
 /**
- * One write transaction on the Home's shared `home.db` writer: `BEGIN IMMEDIATE`, the owner's work, then `COMMIT`, or `ROLLBACK` when the
- * work throws. Every owner in the Home writes through the same connection, so a transaction must end before control goes back to the event
- * loop, or another owner's statements would land inside it. The work is synchronous: the type refuses a function that returns a promise, and
- * one that gets through anyway is rolled back and refused, never committed after an `await`.
+ * The one place a `home.db` transaction begins, commits and rolls back, on the writer a borrow handed out: `BEGIN IMMEDIATE`, the synchronous
+ * work, `COMMIT`, or `ROLLBACK` when it throws. Work that returns a promise is rolled back and refused, never committed after an `await`.
+ * Transactions do not nest: starting one while the writer is already in one is refused and the outer one is left as it was.
  */
-export function withHomeTransaction<T>(home: string, tables: HomeTables,
-  work: (db: PartitionLibrary["writer"]) => T extends PromiseLike<unknown> ? never : T): T {
-  return withHomeDatabase(home, tables, ({ writer }) => {
-    writer.exec("BEGIN IMMEDIATE");
-    let result: T;
-    try {
-      result = work(writer);
-    } catch (error) {
-      if (writer.isTransaction) writer.exec("ROLLBACK");
-      throw error;
-    }
-    if (typeof (result as { then?: unknown } | null)?.then === "function") {
-      writer.exec("ROLLBACK");
-      (result as PromiseLike<unknown>).then(undefined, () => undefined);
-      throw new ActionError("actions.definition_invalid", `${tables.owner} 在 home.db 的事务里返回了 Promise；共用写连接上的事务必须同步完成、不跨 await，已回滚`);
-    }
-    writer.exec("COMMIT");
-    return result;
-  });
+export function homeTransaction<T>(db: PartitionLibrary["writer"], work: () => HomeDatabaseResult<T>, owner = "home.db"): T {
+  if (db.isTransaction) throw new ActionError("actions.definition_invalid", `${owner} 在 home.db 的事务里又开事务；home.db 的事务不嵌套`);
+  db.exec("BEGIN IMMEDIATE");
+  let result: unknown;
+  try {
+    result = work();
+  } catch (error) {
+    if (db.isTransaction) db.exec("ROLLBACK");
+    throw error;
+  }
+  if (isThenable(result)) {
+    if (db.isTransaction) db.exec("ROLLBACK");
+    throw notSynchronous(owner, "在 home.db 的事务里", result);
+  }
+  db.exec("COMMIT");
+  return result as T;
+}
+
+/** A borrow that is one transaction: `withHomeDatabase` and `homeTransaction` together. */
+export function withHomeTransaction<T>(home: string, tables: HomeTables, work: (db: PartitionLibrary["writer"]) => HomeDatabaseResult<T>): T {
+  return withHomeDatabase<T>(home, tables, ({ writer }) => homeTransaction<T>(writer, () => work(writer), tables.owner) as HomeDatabaseResult<T>);
 }

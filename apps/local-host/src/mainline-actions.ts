@@ -35,7 +35,7 @@ export function mainlineItemPorts(host: MainlineHostPorts): MainlineItemPorts {
     withStore: (caller, work) => {
       const projectId = caller.project_id;
       if (!projectId) throw new ActionError("actions.project_required", "主线在项目里读写");
-      // `home.db`'s shared connection, lent for the call and given back once the work settles.
+      // `home.db`'s shared connection, lent for this synchronous work only.
       return withHomeDatabase(host.homeDirectory, MAINLINE_HOME_TABLES, library => work(new MainlineStore(library.writer, caller.actor_id, projectId)));
     },
     declarations: caller => host.declarations(caller),

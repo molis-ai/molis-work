@@ -25,7 +25,7 @@ import {
   type HomeSelectionState,
 } from "@molis-ai/molis-work-contracts/services/home";
 import { canonicalJsonText, compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
-import type { HomeTables } from "@molis-ai/molis-work-storage";
+import { homeTransaction, type HomeTables } from "@molis-ai/molis-work-storage";
 
 // Generated home pages' tables in `home.db` (113-4 ②; user decision 2026-11-23, Batch 37): partitioned strictly by `project_id` on every
 // table; purged atomically on project deletion.
@@ -205,24 +205,6 @@ export class HomePagesStore {
     private readonly now: () => string = () => new Date().toISOString(),
   ) {
     if (!projectId) throw homeErrors.session_invalid("首页服务必须在项目范围内运行");
-  }
-
-  private inTx<T>(fn: () => T): T {
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
-      const value = fn();
-      this.db.exec("COMMIT");
-      return value;
-    } catch (error) {
-      if (this.db.isTransaction) {
-        try {
-          this.db.exec("ROLLBACK");
-        } catch {
-          /* preserve original error */
-        }
-      }
-      throw error;
-    }
   }
 
   selectionState(): HomeSelectionState {
@@ -464,7 +446,7 @@ export class HomePagesStore {
     expected_version?: number;
     based_on?: number;
   }): HomePageVersion {
-    return this.inTx(() => {
+    return homeTransaction(this.db, () => {
       if (input.page_id === undefined) {
         if (this.countPages() >= HOME_PAGE_RETENTION.maxPagesPerProject) {
           throw homeErrors.page_limit(`一个项目最多保存 ${HOME_PAGE_RETENTION.maxPagesPerProject} 个生成首页`);
@@ -504,7 +486,7 @@ export class HomePagesStore {
       .update(canonicalJsonText({ blueprint: input.blueprint, selection: input.selection, draft: input.draft })!)
       .digest("hex");
 
-    return this.inTx(() => {
+    return homeTransaction(this.db, () => {
       const existing = this.readReceiptInTx(input.actor_id, "draft_adopt", "adopt", input.request_id);
       if (existing) {
         if (existing.fingerprint !== fingerprint) {
@@ -599,7 +581,7 @@ export class HomePagesStore {
       )
       .digest("hex");
 
-    return this.inTx(() => {
+    return homeTransaction(this.db, () => {
       const existing = this.readReceiptInTx(input.actor_id, "approval", input.operation, input.request_id);
       if (existing) {
         if (existing.fingerprint !== fingerprint) {
@@ -664,7 +646,7 @@ export class HomePagesStore {
 
   selectBasic(input: { actor_id: string; request_id: string; expected_revision: string }): { result: HomePageSelectResult; changed: boolean; previous?: HomeSelection } {
     const fingerprint = createHash("sha256").update(canonicalJsonText({ kind: "basic" })!).digest("hex");
-    return this.inTx(() => {
+    return homeTransaction(this.db, () => {
       const existing = this.readReceiptInTx(input.actor_id, "select", "basic", input.request_id);
       if (existing) {
         if (existing.fingerprint !== fingerprint) throw homeErrors.request_conflict("请求编号已用于其他首页切换");

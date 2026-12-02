@@ -13,6 +13,7 @@ import {
   bindActionHandler,
   bindActionClient,
   type ActionCallContext,
+  type ActionExecutionContext,
   type ActionDefinition,
   type ExactActionReference,
 } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -34,6 +35,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import {
   HOME_PAGES_HOME_TABLES,
   HomePagesStore,
+  approveHomePage,
   homePageActionHandlers,
   inspectHomePageDesign,
   purgeHomePagesProject,
@@ -394,7 +396,7 @@ test("SPC-10 ONB-25 ONB-26 ONB-27 WBR-26: home page lifecycle — draft save, bl
   assert.equal(personalAdopt.status, 200, await personalAdopt.clone().text());
   const personalChoice = { kind: "page", page_id: personalDraft.version.page_id, version: 1 };
   const projectChoice = ((await (await post(project.project_id, "/api/home-pages/read", {})).json()) as HomePageOverview).selection;
-  const reread = (projectId: string) => withHomeDatabase(f.home, HOME_PAGES_HOME_TABLES, ({ writer }) => new HomePagesStore(writer, projectId).readOverview());
+  const reread = (projectId: string) => withHomeDatabase(f.home, HOME_PAGES_HOME_TABLES, ({ reader }) => new HomePagesStore(reader, projectId).readOverview());
   assert.deepEqual(reread(PERSONAL_SPACE_PROJECT_ID).selection, personalChoice, "the personal space's choice is on disk");
   assert.deepEqual(reread(project.project_id).selection, projectChoice, "and the project's, kept apart");
   const hooks = projectDeletedHooksFor(f.home);
@@ -865,7 +867,7 @@ test("UPP-06 #home-pages-owner: real project deletion preserves personal space h
   const post = (partitionId: string, path: string, body: unknown) =>
     f.request(`/projects/${partitionId}${path}`, { method: "POST", body });
   const reread = (partitionId: string) => {
-    return withHomeDatabase(f.home, HOME_PAGES_HOME_TABLES, ({ writer }) => new HomePagesStore(writer, partitionId).readOverview());
+    return withHomeDatabase(f.home, HOME_PAGES_HOME_TABLES, ({ reader }) => new HomePagesStore(reader, partitionId).readOverview());
   };
 
   // 1. Save + adopt distinct home pages in both `personal` and `projectA`.
@@ -940,4 +942,28 @@ test("UPP-06 #home-pages-owner: real project deletion preserves personal space h
   assert.deepEqual(personalAfterDelete.selection, personalChoice, "real project deletion leaves personal space home page selection intact");
   assert.deepEqual(personalAfterDelete.versions.find(v => v.version === 1)?.approval?.approved_actions, [QUERY_ACTION],
     "real project deletion leaves personal space approval intact");
+});
+
+test("SPC-11 113-4② adopting reads, waits outside the borrow, then writes against what it read: a selection another call changed in between is refused and nothing is written", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "home-page-race-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const lease = openHomeDatabase(dir, HOME_PAGES_HOME_TABLES);
+  t.after(() => { lease.release(); releaseHeldHomeSqlite(dir); });
+  const db = lease.connection.writer, projectId = "p-race", store = () => new HomePagesStore(db, projectId);
+  const mine = store().saveDirectDraft({ draft: sampleDraft("我要采用的页", "", []), author: "person" });
+  const theirs = store().saveDirectDraft({ draft: sampleDraft("别处采用的页", "", []), author: "person" });
+  const before = store().selectionState().revision;
+  const ports: HomePagesPorts = { withStore: (partition, work) => work(new HomePagesStore(db, partition)), discover: async () => [],
+    openPreviewSession: () => { throw new Error("not used"); } };
+  // While this adoption waits in beforeEffect() (outside the borrow), another call adopts a different page.
+  const caller: ActionExecutionContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user", permissions: ["home:read", "home:write"],
+    beforeEffect: async () => {
+      assert.equal(db.isTransaction, false, "nothing is borrowed in a transaction while the adoption waits");
+      store().approveAndSelect({ operation: "adopt", actor_id: LOCAL_PERSON_ACTOR_ID, page_id: theirs.page_id, version: 1, approved_actions: [],
+        request_id: "adopted-elsewhere", expected_revision: before });
+    } };
+  await assert.rejects(approveHomePage("adopt", caller, ports, { page_id: mine.page_id, version: 1, approved_actions: [], request_id: "race-adopt", expected_revision: before }),
+    { code: "home.revision_conflict" });
+  assert.deepEqual(store().selectionState().selection, { kind: "page", page_id: theirs.page_id, version: 1 }, "the other call's choice stands");
+  assert.equal(store().readApprovalReceipt(LOCAL_PERSON_ACTOR_ID, "adopt", "race-adopt"), null, "the refused adoption wrote no receipt");
 });

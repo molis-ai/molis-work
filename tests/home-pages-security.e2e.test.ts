@@ -8,7 +8,7 @@ import type { HomePageDraft, HomePageOverview, HomePageVersion } from "@molis-ai
 import type { SurfaceGroup } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { HOME_PAGES_HOME_TABLES } from "@molis-ai/molis-work-service-home";
-import { registerHomeTables, releaseHeldHomeSqlite, withHomeDatabase } from "@molis-ai/molis-work-storage";
+import { registerHomeTables, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { createProject, LocalHostHttpClient, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 
@@ -384,7 +384,6 @@ test("S-home-page-files S-home-page-authority S-home-page-approval SPC-10 SPC-11
     `window.parent.postMessage({ type: "hp-test-probe", mode: "tampered" }, "*");`,
     jsMeta.sha256,
   ));
-  releaseHeldHomeSqlite(homeDirectory);
 
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/` }, browser.sessionId));
   await browser.waitFor(`Boolean(document.querySelector('[data-home-generated-notice] .mw-alert'))`, WAIT_MS);

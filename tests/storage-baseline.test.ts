@@ -7,6 +7,7 @@ import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import type { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { applySqliteBaseline, describeSqliteSchema, ensureStorageSpace, isPathInsideRoot, openOverviewIndex, openTextSearchIndex, readDatabaseSpace, homeSqlitePath, openHomeSqliteDatabase, openBaselineHomeSqlite, isSqliteVersionRefusal, heldHomeSqlite, onHeldHomeSqliteReleased, releaseHeldHomeSqlite, TEXT_SEARCH_STORE, withHeldHomeSqlite } from "@molis-ai/molis-work-storage";
+import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 
 test('binding a new Home store before first use does not masquerade as an old business schema', t => {
   const home = mkdtempSync(join(tmpdir(), 'molis-bound-baseline-'));
@@ -534,7 +535,7 @@ test("F-cf-02 search.db rebuilds only on SQLite corruption and refuses foreign s
 
   assert.throws(() => openTextSearchIndex({ homeDirectory: homeB }), /SPACE_OWNERSHIP_MISMATCH/);
   assert.deepEqual(readFileSync(foreignPath), beforeBytes, "openTextSearchIndex must not delete a foreign-space search.db");
-  assert.throws(() => openOverviewIndex({ homeDirectory: homeB }), /SPACE_OWNERSHIP_MISMATCH/);
+  assert.throws(() => openOverviewIndex({ homeDirectory: homeB, partitionRoot }), /SPACE_OWNERSHIP_MISMATCH/);
   assert.deepEqual(readFileSync(foreignPath), beforeBytes, "openOverviewIndex must not delete a foreign-space search.db");
 
   const homeCorrupt = join(root, "home-corrupt");
@@ -544,7 +545,7 @@ test("F-cf-02 search.db rebuilds only on SQLite corruption and refuses foreign s
   const healed = openTextSearchIndex({ homeDirectory: homeCorrupt });
   healed.close();
   writeFileSync(corruptPath, "corrupted again");
-  const healedOverview = openOverviewIndex({ homeDirectory: homeCorrupt });
+  const healedOverview = openOverviewIndex({ homeDirectory: homeCorrupt, partitionRoot });
   healedOverview.close();
 });
 

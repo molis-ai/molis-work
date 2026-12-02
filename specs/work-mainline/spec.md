@@ -4,6 +4,9 @@
 
 验收编号见 §10，前缀 `MLN`。
 
+> [!NOTE]
+> **2026-12-01 后续裁决覆写（第 113 批总规范 §5.9 第 31～32 条 & [决定 76](../post-anticorruption-roadmap/reference/decisions.md#decision-76)／[决定 78](../post-anticorruption-roadmap/reference/decisions.md#decision-78)）**：① **已删除「每件事项一条助理主对话（`AssistantWork.main`）」特例**（覆写本文 §4.3／§9 第 5 条／MLN-16 中「每件事项主对话」子句）：「在：事项名」小片保留用于决定新开对话归属哪个事项，不再按事项查唯一主对话；闲聊不上事项线；对话仅 `active | archived | deleted` 三态；② 项目常驻板（`molis-project:<id>`）实时活跃对话与跨对话等待链并入主线工作线（[`122-2`](../post-anticorruption-roadmap/reference/batches/122.md#batch-122-item-2)）与跨主线冲突发现（[`122-3`](../post-anticorruption-roadmap/reference/batches/122.md#batch-122-item-3)）。
+
 ## 1. 要解决的问题
 
 对照 main `b7072661f` 的现状：

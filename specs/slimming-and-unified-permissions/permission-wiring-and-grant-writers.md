@@ -165,9 +165,12 @@ caller 是宿主从受保护的本人入口签出的本人：已登录本人会�
   - 创作台 K2-b 依赖 #2429、W1-e、P3f 第一刀和 S-PR3。
 - **换包后的权限端口适配 PR（P 线写、R 线会审）：**
   - 上游运行的写入交给 `check`。
-  - `createRuntime({ boardAccess })` 的同步规则口 `(who, board, action) => boolean` 只问统一权限服务。`check` 是同步的，只读内存索引；判成 `prompt` 的按「不许」处理。
-  - 规则：两个普通项目之间拒；个人空间勾选了某项目时，可读、可交办；取消勾选后拒。配拒绝测试。
-  - A 线 PR-2 的 `conversationBoardAccess` 同样只问这个服务，两边分工另行对齐。
+- **对话板 `createRuntime({ boardAccess })`（统筹 12-01 定分工）：**
+  - 上游的同步规则口 `(who, board, action) => boolean` 只问统一权限服务。`check` 是同步的，只读内存索引；判成 `prompt` 的按「不许」处理。
+  - 规则：两个普通项目之间拒；个人空间勾选了某项目时可读、可交办；取消勾选后拒。
+  - A 线在 PR-2 里写 `conversationBoardAccess` 适配口与装配：用会话索引和开板时给的板键对回调用方与目标分区；端到端拒绝测试也由 A 线写。
+  - P 线在 #2429 写服务这一侧的四条测试（已加）。换包后的适配 PR 不再列这一项。
+- **调用方所在分区只从签名调用方来：** #2446 把宿主签发的项目 id（`ActionCallContext.project_id`，个人空间也用它表达）加进 `PermissionCaller`。#2429「一次改到位」时删掉 `facts.callerPartition` 这条旁路，不留两种取法。不走动作的调用方（如对话板）由宿主从会话索引填写，不接受输入里带的值。
 
 ### 信任档只管命令（用户 12-01 弹窗定「不再问」）
 

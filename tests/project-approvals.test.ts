@@ -535,6 +535,27 @@ test("权限服务 C-11：跨账号一律拒；普通空间互不跨；个人空
   assert.equal(personal(p1, "personal").verdict, "deny");
 });
 
+test("权限服务 C-11 C-09：对话板（boardAccess）只问统一检查——普通项目之间拒；个人空间勾选后可读可交办；取消勾选即拒；外发仍要问", async (t) => {
+  const { open } = permissionLibrary(t), service = open(), heard: PermissionRevokedEvent[] = [];
+  service.onRevoked(event => heard.push(event));
+  // What the board adapter asks: the calling conversation's subject and partition, the board's partition, read or hand over (local_write).
+  const board = (scope: PermissionScope, from: string, tool: string, effect: EffectClass) =>
+    service.check(ask(scope, { kind: "assistant" }, capability.tool(tool), effect), { callerPartition: from });
+  assert.equal(board(p1, "p2", "board-read", "read").verdict, "deny", "两个普通项目之间读板被拒");
+  assert.equal(board(p1, "p2", "board-plan", "local_write").verdict, "deny", "两个普通项目之间交办被拒");
+  assert.equal(board(p1, "personal", "board-read", "read").verdict, "deny", "个人空间没勾选这个项目，读板被拒");
+  const space = { kind: "partition", partitionId: "personal" } as const;
+  await service.patchToggle({ scope: space, subjectKey: "space:personal", capability: capability.spaceCross, enabled: true });
+  await service.patchToggle({ scope: space, subjectKey: "space:personal", capability: capability.spaceUse("p1"), enabled: true });
+  assert.deepEqual(board(p1, "personal", "board-read", "read"), { verdict: "allow", via: "scope_default" }, "勾选后可读");
+  assert.deepEqual(board(p1, "personal", "board-plan", "local_write"), { verdict: "allow", via: "scope_default" }, "勾选后可交办");
+  assert.equal(board(p1, "personal", "board-send", "external_send").verdict, "prompt", "外发仍要本人拍板（C-08），适配口把 prompt 当不许");
+  await service.patchToggle({ scope: space, subjectKey: "space:personal", capability: capability.spaceUse("p1"), enabled: false });
+  assert.equal(heard.length, 1, "取消勾选当场撤权");
+  assert.equal(board(p1, "personal", "board-read", "read").verdict, "deny", "取消勾选后读板被拒");
+  assert.equal(board(p1, "personal", "board-plan", "local_write").verdict, "deny", "取消勾选后交办被拒");
+});
+
 test("权限服务：本机文件与网络只认存下的允许；关掉记成显式拒绝，重装不会自己打开", async (t) => {
   const { open } = permissionLibrary(t), service = open(), home = { kind: "home" } as const;
   const files = ask(home, plugin, capability.localFiles, "local_write");

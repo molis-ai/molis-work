@@ -1,6 +1,7 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.github",
+  "owner": "07f1ab23-3499-4e60-b804-8c6150d9c277",
+  "text_prefix": "github",
   "locale": "zh",
   "messages": {
     "github.connection.inbound": "Feed 拉取未读通知",

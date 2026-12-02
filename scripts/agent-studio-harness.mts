@@ -26,11 +26,11 @@ export function studioHarnessPage(home: string, projectId: string, routePrefix: 
   // The studio is the platform's framed surface (47-1 C), not a catalog plugin.
   const entry = HOST_FRAMED_SURFACES.find(entry => entry.project_plugin_id === "plugin-builder")!;
   const reader = registeredBuiltinText(entry.manifest)!;
-  const authorization = preview ? { page_id: "studio-language-preview", storage_scope: "studio-language-preview" } : pluginPagesFor(home).open(entry.manifest.plugin_id, projectId, "web-user", undefined, {
+  const authorization = preview ? { page_id: "studio-language-preview", storage_scope: "studio-language-preview" } : pluginPagesFor(home).open(entry.manifest.plugin_uuid, projectId, "web-user", undefined, {
     manifest: entry.manifest, install_id: null, project_id: projectId, actor_id: "web-user", assertCurrent() {}, registeredText: reader,
     requestAllowed: (method, path) => entry.workbench.pageRequests!.some(route => route.method === method && new RegExp("^" + route.path.replace(/:[a-z]+/gu, "[^/]+") + "$", "u").test(path)),
   });
-  return runWithLocale(locale, () => runWithRegisteredText(reader, () => renderPluginDocumentShell({ id: "plugin-builder", plugin_id: entry.manifest.plugin_id, bundle: "plugin-builder",
+  return runWithLocale(locale, () => runWithRegisteredText(reader, () => renderPluginDocumentShell({ id: "plugin-builder", plugin_id: entry.manifest.plugin_uuid, bundle: "plugin-builder",
     title: readText("plugin-builder.workbench.plugin-studio"), html: renderAgentStudio(readText),
     lang: htmlLang(), project_id: projectId, route_prefix: routePrefix, page: {}, control_token: proof, authorization })));
 }

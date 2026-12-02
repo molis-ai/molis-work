@@ -1,6 +1,7 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.canva",
+  "owner": "6dc9acaf-114d-4844-8a69-62340855497a",
+  "text_prefix": "canva",
   "locale": "zh",
   "messages": {
     "canva.connection.auth-help": "Canva 没有 PAT。推荐在上方使用自己的 Connect App 完成 OAuth；已有访问令牌也可粘贴，到期后需要更新。",

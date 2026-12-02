@@ -90,7 +90,7 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
     return (script[turn++] ?? (() => reply()))(body);
   }));
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.side-surface-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ app: { appId: "82822624-1d56-4820-985f-0b476042c6d8", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only",
     surfaces: { driverFor: owner => owner === "board" && browser.on ? page.driver : null, siteDecisions: () => decisions, ...(desk ? { desktop: () => desk } : {}) } });
@@ -220,7 +220,7 @@ test("a later round's look at the desk it holds is a desktop step without listin
 
     const session = done.work.session_id!;
     await f.adapter.close();
-    const reopened = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.side-surface-test", appVersion: "1.0.0" }, storageRoot: join(f.home, "sdk"), reviewQueue: new AgentReviewQueue(),
+    const reopened = await createPrologueNodeAdapter({ app: { appId: "82822624-1d56-4820-985f-0b476042c6d8", appVersion: "1.0.0" }, storageRoot: join(f.home, "sdk"), reviewQueue: new AgentReviewQueue(),
       modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
       resolveCredential: () => "fixture-only" });
     try {

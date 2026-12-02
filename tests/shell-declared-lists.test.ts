@@ -14,6 +14,7 @@ import { CODING_SETTINGS_UI_CONTRIBUTION_ID, codingAgentManifest, renderCodingSe
 import { SHELF_SETTINGS_UI_CONTRIBUTION_ID, renderShelfSettings } from "@molis-ai/molis-work-module-shelf/surface";
 import { defaultShelfDeviceSettings } from "@molis-ai/molis-work-module-shelf";
 import { withPageText } from "./fixtures/page-text.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 const source = (path: string) => readFileSync(fileURLToPath(new URL(`../apps/workbench/src/${path}`, import.meta.url)), "utf8");
 const pack = (id: string) => pluginWorkbenchPacks().find(item => item.project_plugin_id === id);
@@ -104,7 +105,7 @@ test("RAC-698 the Shelf and Coding settings pages come out as before when drawn 
 }));
 
 test("RAC-695 the directory the shell takes in drops a backbone place and an extend place from a plugin installed at run time, and a default pin from every plugin", () => {
-  const entry = (id: string, chosen: boolean) => ({ id, plugin_id: `io.molis.work.probe.${id}`, name: id, chosen,
+  const entry = (id: string, chosen: boolean) => ({ id, plugin_id: testPluginUuid(`io.molis.work.probe.${id}`), name: id, chosen,
     ui: { views: [{ view_id: "directory", slot: "navigator" as const, title: id, order: 20, rail: "core" as const, pinned_default: true as const }] } });
   const cleaned = sanitizePluginDirectory([entry("rogue", false), entry("kept", true)]);
   const view = (id: string) => cleaned.find(item => item.id === id)!.ui.views[0]!;

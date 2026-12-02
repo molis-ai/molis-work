@@ -18,7 +18,7 @@ type Adapter = (id: string, create: (db: ReplicaDatabase, context: Context) => S
 
 /** Only structural owner relations are compiled. The shared journal is always the installation's namespace. */
 function definitions(manifest: PluginManifest, value: SyncSectionsDefinition): ProjectReplicaDefinition[] {
-  const namespace=manifest.plugin_id+':';
+  const namespace=manifest.plugin_uuid+':';
   const result: ProjectReplicaDefinition[]=value.business.map(owner=>({ ...owner, assetKind:value.kind,
     journalTypes:owner.journalTypes.map(type=>namespace+type), receiptOperations:owner.receiptOperations.map(type=>namespace+type),
     tables:owner.tables.map(table=>({ name:table.name, columns:table.columns, keys:table.keys, keepRoot:table.keepRoot,
@@ -27,7 +27,7 @@ function definitions(manifest: PluginManifest, value: SyncSectionsDefinition): P
         projectExpression:`(SELECT ${table.parent.projectColumn??'project_id'} FROM ${table.parent.table} WHERE ${table.parent.key}=$row.${table.parent.column})`}:{}),
       // A table that names no partition holds only its library's (U3, batch 109-1): read whole, journaled under the library's one root.
       ...(!table.parent&&!table.columns.includes(table.projectColumn??'project_id')?{where:`? = ${SINGLE_PROJECT_ROOT_SQL.id}`,projectExpression:SINGLE_PROJECT_ROOT_SQL.id}:{}) })) }));
-  for(const platform of value.platform){if(platform==='relation-edges')result.push(relationEdgesReplicationDefinition(value.kind,manifest.plugin_id));}
+  for(const platform of value.platform){if(platform==='relation-edges')result.push(relationEdgesReplicationDefinition(value.kind,manifest.plugin_uuid));}
   return result;
 }
 function exact(input:unknown,keys:readonly string[]):Record<string,unknown>{
@@ -75,7 +75,7 @@ function owner(db:ReplicaDatabase,context:Context,projectId:string,definition:Sy
 export function createPluginSectionsBinding(port:Port,collectionId:string,definition:SyncSectionsDefinition,adapter:Adapter):PluginSyncBinding{
   const parts=definitions(port.manifest,definition);
   const collection = port.manifest.sync!.collections.find(row => row.id === collectionId)!;
-  const identity = { plugin_id: port.manifest.plugin_id, publisher_id: port.manifest.publisher.publisher_id,
+  const identity = { plugin_id: port.manifest.plugin_uuid, publisher_id: port.manifest.publisher.publisher_id,
     publisher_signature: port.manifest.publisher.signature, collection_id: collectionId, schema_version: collection.schema_version };
   const grants=()=>{
     port.assertActive();
@@ -115,8 +115,8 @@ export function sectionsPlatformSchema(manifest:PluginManifest,collectionId:stri
   let sql='';
   if(declared.platform.includes('relation-edges'))for(const operation of ['INSERT','UPDATE','DELETE']){
     const row=operation==='DELETE'?'OLD':'NEW';
-    sql+=`CREATE TRIGGER ${namespace}_context_${operation.toLowerCase()} ${operation==='DELETE'?'BEFORE':'AFTER'} ${operation} ON context_edges WHEN ${relationEdgesTriggerCondition(row,manifest.plugin_id)} BEGIN ${mark(row+'.scope_id')} END;\n`;
+    sql+=`CREATE TRIGGER ${namespace}_context_${operation.toLowerCase()} ${operation==='DELETE'?'BEFORE':'AFTER'} ${operation} ON context_edges WHEN ${relationEdgesTriggerCondition(row,manifest.plugin_uuid)} BEGIN ${mark(row+'.scope_id')} END;\n`;
   }
-  if(declared.journal){const prefix=(manifest.plugin_id+':').replaceAll("'","''"), ignored=(declared.journalIgnoredTypes??[]).map(type=>"'"+prefix+type.replaceAll("'","''")+"'").join(',');sql+=`CREATE TRIGGER ${namespace}_journal AFTER INSERT ON events WHEN substr(NEW.type,1,${manifest.plugin_id.length+1})='${prefix}'${ignored?' AND NEW.type NOT IN ('+ignored+')':''} BEGIN ${mark('NEW.project_id')} END;\n`;}
+  if(declared.journal){const prefix=(manifest.plugin_uuid+':').replaceAll("'","''"), ignored=(declared.journalIgnoredTypes??[]).map(type=>"'"+prefix+type.replaceAll("'","''")+"'").join(',');sql+=`CREATE TRIGGER ${namespace}_journal AFTER INSERT ON events WHEN substr(NEW.type,1,${manifest.plugin_uuid.length+1})='${prefix}'${ignored?' AND NEW.type NOT IN ('+ignored+')':''} BEGIN ${mark('NEW.project_id')} END;\n`;}
   return sql;
 }

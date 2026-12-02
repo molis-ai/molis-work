@@ -236,8 +236,8 @@ export class PluginHostExecutor implements PluginExecutor {
     // The plugin owns its cleanup hook, so it may yield indefinitely. Revoke
     // invocation authority before waiting for it, while retaining cleanup data.
     session?.revoke();
-    this.options.events?.revoke(this.options.project_id, definition.manifest.plugin_id);
-    this.options.hostEvents?.revoke(this.options.project_id, definition.manifest.plugin_id);
+    this.options.events?.revoke(this.options.project_id, definition.manifest.plugin_uuid);
+    this.options.hostEvents?.revoke(this.options.project_id, definition.manifest.plugin_uuid);
     try {
       await awaitPluginStopHook(definition, session?.context ?? context, "project", this.executions.get(context.install_id) ?? definition.execution);
     } finally {
@@ -265,7 +265,7 @@ export class PluginHostExecutor implements PluginExecutor {
   async commitDatabaseUpgrade(definition: PluginDefinition, change: PluginDatabaseVersionSwitch): Promise<void> {
     const { home, projectLibrary, project_id: projectId, partitionScope } = this.options;
     if (definition.manifest.databases?.partition || change.previous.databases?.partition) {
-      if (!home || !partitionScope || partitionScope.plugin_id !== definition.manifest.plugin_id || partitionScope.install_id !== change.current.install_id || !this.options.commitInstall) {
+      if (!home || !partitionScope || partitionScope.plugin_id !== definition.manifest.plugin_uuid || partitionScope.install_id !== change.current.install_id || !this.options.commitInstall) {
         throw new ActionError("actions.service_unavailable", "分区插件库升级缺少当前 Home 或分区作用域");
       }
       const previous = change.previous.databases?.partition, next = definition.manifest.databases?.partition;
@@ -276,7 +276,7 @@ export class PluginHostExecutor implements PluginExecutor {
       const { assertCurrent, ...expected } = change;
       assertCurrent();
       home.assertStorageOwner();
-      const libraries = await upgradeSandboxPartitionLibraries(home.directory, definition.manifest.plugin_id, next,
+      const libraries = await upgradeSandboxPartitionLibraries(home.directory, definition.manifest.plugin_uuid, next,
         { install_id: expected.next.install_id, manifest_digest: expected.next.manifest_digest }, INSTALLED_UPGRADE_LIMITS);
       try {
         assertCurrent();
@@ -310,12 +310,12 @@ export class PluginHostExecutor implements PluginExecutor {
         assertCurrent();
         home.assertStorageOwner();
       }, INSTALLED_UPGRADE_LIMITS, () => {
-        staged.settled = recordProjectLibraryCommit(home.directory, { path: projectLibrary.path, plugin_id: definition.manifest.plugin_id, declared,
+        staged.settled = recordProjectLibraryCommit(home.directory, { path: projectLibrary.path, plugin_id: definition.manifest.plugin_uuid, declared,
           previous: expected.current, next: expected.next });
         staged.undo = commitInstall({ ...expected, approval: undefined });
       });
     } catch (error) {
-      if (staged.undo && projectTablesVersion(projectLibrary.path, definition.manifest.plugin_id) !== declared) staged.undo();
+      if (staged.undo && projectTablesVersion(projectLibrary.path, definition.manifest.plugin_uuid) !== declared) staged.undo();
       throw error;
     } finally { staged.settled?.(); }
   }

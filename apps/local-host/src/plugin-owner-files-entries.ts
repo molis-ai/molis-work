@@ -42,7 +42,7 @@ export function assertOwnerFilesEntries(homeEntries: readonly PluginOwnerFilesEn
   for (const entry of all) {
     const { definition } = entry, files = definition.manifest.owner_files;
     if (!files) continue;
-    const id = definition.manifest.plugin_id;
+    const id = definition.manifest.plugin_uuid;
     if (projectEntries.includes(entry)) continue;
     if (!home) throw new Error(`插件 ${id} 的文件服务需要 Home`);
     if (definition.execution === "sandbox") throw new Error(`沙箱插件 ${id} 不能声明主人文件服务`);
@@ -54,7 +54,7 @@ export function assertOwnerFilesEntries(homeEntries: readonly PluginOwnerFilesEn
     if (store.library && definition.manifest.databases?.home?.store_name !== files.store_name) {
       throw new Error(`主人文件根 ${files.store_name} 里的数据库不是插件 ${id} 的 Manifest 声明的`);
     }
-    if (all.some(other => other !== entry && other.definition.manifest.plugin_id !== id && other.definition.manifest.databases?.home?.store_name === files.store_name)) {
+    if (all.some(other => other !== entry && other.definition.manifest.plugin_uuid !== id && other.definition.manifest.databases?.home?.store_name === files.store_name)) {
       throw new Error(`主人文件根 ${files.store_name} 不能同时用于其他插件的数据库`);
     }
     if (taken.has(files.store_name)) throw new Error(`主人文件根 ${files.store_name} 在启动名单中重复`);

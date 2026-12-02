@@ -46,7 +46,7 @@ function codingHostFixture(root: string) {
       turns: [{ turn_id: "u", kind: "user", text: input.task, at: null }, { turn_id: "a", kind: "assistant", text: "只读取了本轮目标", at: null }], activity: [], usage: { tokens: { input: 0, output: 0 } }, awaiting_input: [], command_outputs: [] };
     runs.push(run); return { ref: run.ref, frozen: run.frozen } as any;
   });
-  host.registerAction(agent.readSession, (_runtime, [session]) => ({ session, owner: { project_id: DEMO_PROJECT_ID, plugin_id: "io.molis.work.coding", install_id: "fixture" }, title: "", latest_run: null,
+  host.registerAction(agent.readSession, (_runtime, [session]) => ({ session, owner: { project_id: DEMO_PROJECT_ID, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "fixture" }, title: "", latest_run: null,
     runs: runs.filter(run => run.ref.session_id === session.session_id).map(run => run.ref) }));
   host.registerAction(agent.readRun, (_runtime, [, runRef]) => structuredClone(runs.find(run => run.ref.run_id === runRef.run_id)!));
   return { host, starts, runs, sessionCount: () => sdkSessions, codingCaller: () => captured, holdProgress() {
@@ -124,7 +124,7 @@ test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
   const request = async (path: string, method = "GET", body?: unknown) => {
-    const response = await fetch(`http://127.0.0.1:${address.port}/api/plugins/io.molis.work.coding${path}`, { method,
+    const response = await fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8${path}`, { method,
       ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) });
     return { status: response.status, body: await response.json() };
   };

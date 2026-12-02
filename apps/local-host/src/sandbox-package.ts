@@ -289,7 +289,7 @@ export function readSandboxPackage(payload: PluginPackagePayload): SandboxPackag
 
   if (!isDeepStrictEqual(jsonFile(files, SANDBOX_PACKAGE_FILES.manifest), JSON.parse(JSON.stringify(manifest)))) refuse('manifest.json 与包的清单不一致');
   const contract = validated('contract.json', () => { const raw = jsonFile(files, SANDBOX_PACKAGE_FILES.contract); assertContract(raw); return raw; });
-  if (contract.pluginId !== manifest.plugin_id) refuse('contract.json 的 pluginId 与清单的 plugin_id 不一致');
+  if (contract.pluginId !== manifest.plugin_uuid) refuse('contract.json 的 pluginId 与清单的 plugin_id 不一致');
 
   const shape = jsonFile(files, SANDBOX_PACKAGE_FILES.interface);
   if (!plain(shape) || Object.keys(shape).some(key => !['parts', 'nodes', 'presentation', 'acceptance', 'ui'].includes(key))) return refuse('interface.json 只能有 parts、nodes、presentation、acceptance、ui');
@@ -318,7 +318,7 @@ export function readSandboxPackage(payload: PluginPackagePayload): SandboxPackag
     refuse('界面引用缺少主人默认词：' + ref.key);
   const named = manifest.ui.views?.[0]?.icon;
   const icon = PLUGIN_ICON_NAMES.find(name => name === named);
-  const expected = sandboxPluginManifest({ pluginId: manifest.plugin_id, version: manifest.version, name: manifest.name, publisher: manifest.publisher,
+  const expected = sandboxPluginManifest({ pluginId: manifest.plugin_uuid, version: manifest.version, name: manifest.name, publisher: manifest.publisher,
     presentation: presentation !== undefined, upgradeCompatibility: manifest.upgrade_compatibility, stateMachines: manifest.state_machines,
     ...(manifest.memory_scene === undefined ? {} : { memoryScene: manifest.memory_scene }),
     effects: permissions, contract,
@@ -402,8 +402,8 @@ export function readSandboxIntegrationPackage(payload: PluginPackagePayload): Sa
   if (!isDeepStrictEqual(jsonFile(files, SANDBOX_PACKAGE_FILES.manifest), JSON.parse(JSON.stringify(manifest)))) refuse('manifest.json 与包的清单不一致');
   const services = manifest.connection_services ?? [], integrations = manifest.integrations ?? [];
   const contract = validated('contract.json', () => { const raw = jsonFile(files, SANDBOX_PACKAGE_FILES.contract); assertContract(raw); return raw; });
-  if (contract.pluginId !== manifest.plugin_id) refuse('contract.json 的 pluginId 与清单的 plugin_id 不一致');
-  const expected = sandboxIntegrationManifest({ pluginId: manifest.plugin_id, version: manifest.version, name: manifest.name, publisher: manifest.publisher, contract, textDeclarations: manifest,
+  if (contract.pluginId !== manifest.plugin_uuid) refuse('contract.json 的 pluginId 与清单的 plugin_id 不一致');
+  const expected = sandboxIntegrationManifest({ pluginId: manifest.plugin_uuid, version: manifest.version, name: manifest.name, publisher: manifest.publisher, contract, textDeclarations: manifest,
     upgradesFrom: manifest.upgrade_compatibility?.compatible_from_versions, stateMachines: manifest.state_machines, connection_services: services, integrations, source_presentations: manifest.source_presentations });
   if (!isDeepStrictEqual(JSON.parse(JSON.stringify(manifest)), JSON.parse(JSON.stringify(expected)))) {
     refuseManifestShape(manifest.permissions, '清单不是沙箱集成的形状：入口、权限要是平台的，不写运行范围，不能有路由或界面');

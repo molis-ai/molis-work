@@ -18,7 +18,7 @@ const AFTER = [
 const review = (review_id: string, before_text: string | null, after_text: string) => ({ review_id, before_text, after_text, decision: "approved" as const, execution: "applied" as const });
 
 export function diffBoardSpecimens(p: PluginBoardSpecimenPorts): readonly PluginBoardSpecimen[] {
-  const view = compareRunChangeSet({ source_plugin_id: "io.molis.work.coding", content_version: 3, content: { scope: "run-frozen", run_id: "board-run", applied: true, coverage: "text-reviews",
+  const view = compareRunChangeSet({ source_plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", content_version: 3, content: { scope: "run-frozen", run_id: "board-run", applied: true, coverage: "text-reviews",
     origin: { session_id: "board-session", runtime_session_id: "board-runtime", workspace_id: "board-workspace", workspace_name: "molis-auth" },
     files: [
       { path: LONG, kind: "modified", added_lines: 3, removed_lines: 1, diff: "", review: review("board-1", BEFORE, AFTER) },

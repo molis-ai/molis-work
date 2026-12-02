@@ -4,7 +4,7 @@ import { defineInstructionPrompt, type InstructionPrompt } from "@molis-ai/molis
 const promptBody = (id: string) => readNativeMarkdown("prompts", id, ["en"]);
 
 
-const OWNER = "io.molis.work.pages";
+const OWNER = "94020ba8-1177-4976-a21a-f2ee58b702e2";
 
 /** The editor's writing helper: one command applied to the selected text. The command and the text are the call's data. */
 export const PAGES_WRITING_ASSISTANT = defineInstructionPrompt({

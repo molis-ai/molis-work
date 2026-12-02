@@ -56,8 +56,8 @@ export type ObservationWriterMissingReason = (typeof OBSERVATION_WRITER_MISSING_
 export const OBSERVATION_COVERAGE_STATES = ["complete", "not_connected", "unavailable", "lost", "truncated", "redacted", "expired", "purged", "not_applicable", "by_rule"] as const;
 export type ObservationCoverageState = (typeof OBSERVATION_COVERAGE_STATES)[number];
 
-/** A fact name: `<owner prefix>.<name>`, lower case, dot-joined. A plugin's prefix is its own `plugin_id`; the services' are listed below. */
-export const OBSERVATION_FACT_PATTERN = "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9_-]*)+$";
+/** A fact name: `<owner prefix>.<name>`, lower case, dot-joined. A plugin's prefix is its own `plugin_uuid`; the services' are listed below. */
+export const OBSERVATION_FACT_PATTERN = "^[a-z0-9][a-z0-9-]*(\\.[a-z][a-z0-9_-]*)+$";
 
 /**
  * The prefixes the platform's own writers use. The shell writes `ui.*` only; the action gateway's exit writes `action.*`. A service is given

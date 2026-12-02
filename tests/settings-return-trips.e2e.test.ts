@@ -340,7 +340,7 @@ test("S-return-trip-source ④ a pane naming another pane is put on its own, and
   };
   const own = await browser.evaluate<string>(`document.querySelector('#side-panel iframe[data-pane-owner="side"]').dataset.paneOwner`);
   const asked = (paneId: string) => ({ type: "workbench-open-settings", paneId, href: "/settings/models", need: { kind: "setup", authorization_id: "a-1" },
-    from: { kind: "page", mount: "m-1", scope: "forged-scope", plugin: "io.molis.work.schedule", surface: SURFACE, place: { pane: "forged-pane", surface: SURFACE } } });
+    from: { kind: "page", mount: "m-1", scope: "forged-scope", plugin: "4bf2ba62-9fbf-4992-afb8-a439d8224336", surface: SURFACE, place: { pane: "forged-pane", surface: SURFACE } } });
   // Neither the outer document itself nor a forged iframe[data-pane-owner] outside #side-panel may open settings.
   await browser.evaluate(`(() => {
     window.postMessage(${JSON.stringify(asked(own))}, location.origin);

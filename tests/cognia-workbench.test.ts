@@ -40,10 +40,10 @@ test("RAC-43: the Host keeps one Cognia Runtime surface and loads its registered
   // The built client asks the Host for its route and never names the plugin; the form of the call is read from the source, not from
   // what the minifier made of it.
   assert.match(client, /\.pluginRoute\(/);
-  assert.doesNotMatch(client, /io\.molis\.work\.cognia/);
+  assert.doesNotMatch(client, /1057ecf4-58a6-4c70-9d49-8f55c16483f6/);
   const browser = "plugins/native/cognia/src/browser";
   assert.match(readFileSync(join(browser, "request.ts"), "utf8"), /host\.pluginRoute\(\s*"\/library"/, "library requests are built from the Host's own plugin route");
-  assert.deepEqual(readdirSync(browser).filter(file => /io\.molis\.work|\/api\/plugins/u.test(readFileSync(join(browser, file), "utf8"))), [], "no browser module writes the plugin id or a plugin route");
+  assert.deepEqual(readdirSync(browser).filter(file => /[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|\/api\/plugins/u.test(readFileSync(join(browser, file), "utf8"))), [], "no browser module writes the plugin id or a plugin route");
 });
 
 test("directory_preview@3: the Cognia page sends the granted directory root as a stable local: locator", () => {

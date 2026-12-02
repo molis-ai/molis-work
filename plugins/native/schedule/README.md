@@ -6,7 +6,7 @@
 
 ## 一次典型调用
 
-Host 把任务和 job 记录交给隔离页中的 UI contribution；Plugin Runtime 按 Manifest 在 `/api/plugins/io.molis.work.schedule` 挂载路由，调用同一份任务动作。其他插件用公共 `services.scheduler` 登记自己的动作闹钟，或消费 `reminders.add/cancel` 与 `schedules.add/cancel`。旧 typed `schedule.register` 入口已删除。
+Host 把任务和 job 记录交给隔离页中的 UI contribution；Plugin Runtime 按 Manifest 在 `/api/plugins/<plugin_uuid>` 挂载路由，调用同一份任务动作。其他插件用公共 `services.scheduler` 登记自己的动作闹钟，或消费 `reminders.add/cancel` 与 `schedules.add/cancel`。旧 typed `schedule.register` 入口已删除。
 
 ## 从哪里读代码
 

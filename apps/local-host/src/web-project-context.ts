@@ -67,9 +67,9 @@ export function projectRequestContext(context: WebRequestContext, options: Resol
     try { await home?.ready(); } catch { /* A failed Home retains its registered unavailable stages. */ }
     const withExternal = (plugins: readonly string[]) => {
       // The Home's hosted surfaces (Shelf) are every partition's: they are platform parts, not plugins a partition enables.
-      const external = (home?.registered() ?? []).filter(entry => !builtinPluginByManifestId(entry.manifest.plugin_id)).map(entry => entry.key);
+      const external = (home?.registered() ?? []).filter(entry => !builtinPluginByManifestId(entry.manifest.plugin_uuid)).map(entry => entry.key);
       // A Host's test fixture for each partition is outside the build's catalog and enabled wherever it runs (`partitionPluginMembers`).
-      const fixtures = projectFixtureEntries(homeDirectory).map(entry => entry.definition.manifest.plugin_id);
+      const fixtures = projectFixtureEntries(homeDirectory).map(entry => entry.definition.manifest.plugin_uuid);
       return [...new Set([...plugins, ...external, ...fixtures])];
     };
     // An explicitly served single-database fixture has no Catalog record; expose all registered project-scoped plugins.

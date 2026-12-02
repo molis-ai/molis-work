@@ -8,14 +8,14 @@ import test from "node:test";
 import { titlesOf, walk, type Shipped } from "./fixtures/shipped-lifecycle.js";
 
 const PERSONAL: Record<string, Shipped> = {
-  issues: { key: "issues", plugin_id: "io.molis.work.issues", scope: "project", joins: true,
+  issues: { key: "issues", plugin_id: "1af96624-4c5a-46a1-a53e-e5e5c6fdb973", scope: "project", joins: true,
     write: (web, routes, title) => web.post(`${routes}/create`, { title, type: "bug", description: "第一稿" }),
     titles: async (web, routes) => titlesOf((await web.get<{ items: Array<{ title: string }> }>(`${routes}/list`)).items) },
-  cognia: { key: "cognia", plugin_id: "io.molis.work.cognia", scope: "project", joins: true,
+  cognia: { key: "cognia", plugin_id: "1057ecf4-58a6-4c70-9d49-8f55c16483f6", scope: "project", joins: true,
     write: (web, routes, title) => web.post(`${routes}/library/materials`, { title, body: "材料" }),
     titles: async (web, routes) => titlesOf((await web.get<{ materials: Array<{ title: string }> }>(`${routes}/library`)).materials) },
   // What the walk writes of Images is a generation service (the person's own setting); the name is what the list shows.
-  images: { key: "images", plugin_id: "io.molis.work.images", scope: "project", joins: true,
+  images: { key: "images", plugin_id: "9be7b865-e8f0-45b5-9a69-56d79237ad94", scope: "project", joins: true,
     write: (web, routes, name) => web.post(`${routes}/connections`, { name, api_format: "openai-images", base_url: "http://127.0.0.1:9/v1", model: "fixture" }),
     titles: async (web, routes) => (await web.get<{ connections: Array<{ name: string }> }>(`${routes}/connections`)).connections.map(connection => connection.name) },
 };

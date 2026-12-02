@@ -122,7 +122,7 @@ function capturedEmbedded(activations: ReadonlySet<Activation>, page: Activation
   return (selection?.embedded ?? []).map(selected => {
     if (!page.manifest.ui.embedded_plugins?.includes(selected.plugin_id)) throw refused();
     selected.assertCurrent();
-    const exact = [...activations].find(active => active.manifest.plugin_id === selected.plugin_id && active.actor_id === page.actor_id
+    const exact = [...activations].find(active => active.manifest.plugin_uuid === selected.plugin_id && active.actor_id === page.actor_id
       && active.project_id === page.project_id && active.install_id === selected.install_id
       && active.instance?.installation_generation === selected.installation_generation);
     if (!exact) throw refused();
@@ -175,7 +175,7 @@ export class PluginPageAuthority {
   /** Prove only a real input form of the original signed activation, without opening a page or parsing a submission. */
   installedStartForm(pluginId: string, projectId: string | null, actorId: string, release: PageRelease,
     panel: string, target: { capability_id: string; version: number }) {
-    const matches = [...this.activations].filter(item => item.manifest.plugin_id === pluginId && item.project_id === projectId
+    const matches = [...this.activations].filter(item => item.manifest.plugin_uuid === pluginId && item.project_id === projectId
       && item.actor_id === actorId && sameInstalledRelease(release, item.release));
     const activation = matches.length === 1 ? matches[0] : undefined;
     const form = activation?.componentForm?.(panel, target);
@@ -195,13 +195,13 @@ export class PluginPageAuthority {
 
   open(pluginId: string, projectId: string | null, actorId: string, assertScope?: AssertPageScope, registered?: Activation & { readonly exact?: true },
     selected?: PageSelection): { page_id: string; storage_scope: string } {
-    const candidates = [...this.activations].filter(item => item.install_id && item.manifest.plugin_id === pluginId && item.actor_id === actorId);
+    const candidates = [...this.activations].filter(item => item.install_id && item.manifest.plugin_uuid === pluginId && item.actor_id === actorId);
     const activation = registered?.exact ? registered : selected ? candidates.find(item => item.install_id === selected.install_id && item.project_id === selected.project_id
       && item.instance?.installation_generation === selected.installation_generation
       && (!selected.release || sameInstalledRelease(selected.release, item.release)))
       : candidates.find(item => item.project_id === null && item.resolveFiles)
         ?? candidates.find(item => item.project_id === projectId) ?? candidates.find(item => item.project_id === null) ?? registered;
-    if (!activation || activation.manifest.plugin_id !== pluginId || activation.actor_id !== actorId
+    if (!activation || activation.manifest.plugin_uuid !== pluginId || activation.actor_id !== actorId
       || activation === registered && (selected || activation.install_id !== null || activation.project_id !== projectId)) throw refused();
     selected?.assertCurrent();
     activation.assertCurrent();
@@ -212,7 +212,7 @@ export class PluginPageAuthority {
     const id = randomUUID();
     this.pages.set(id, { activation, embedded, project_id: projectId, requests: new Set(), sessionCurrent: captureWebSessionAuthority(), expiresAt: Date.now() + PAGE_IDLE_MS,
       match: activation.install_id ? pluginRouteMatcher(activation.manifest) : () => null, assertScope, selection: selected });
-    return { page_id: id, storage_scope: `${this.storageScope}:${activation.install_id ?? activation.manifest.plugin_id}:${activation.project_id ?? "home"}` };
+    return { page_id: id, storage_scope: `${this.storageScope}:${activation.install_id ?? activation.manifest.plugin_uuid}:${activation.project_id ?? "home"}` };
   }
 
   /** Ends the page and its requests, for `reason`: a withdrawal unless the caller says the person left it (`left`). */
@@ -287,7 +287,7 @@ export class PluginPageAuthority {
    */
   grantText(requester: string | null, source: { plugin_id: string; project_id: string | null; actor_id: string; install_id: string; installation_generation: string },
     keys: ReadonlySet<string>, assertCurrent: () => void): string | undefined {
-    const matches = [...this.activations].filter(item => item.manifest.plugin_id === source.plugin_id && item.project_id === source.project_id
+    const matches = [...this.activations].filter(item => item.manifest.plugin_uuid === source.plugin_id && item.project_id === source.project_id
       && item.actor_id === source.actor_id && item.install_id === source.install_id && item.instance?.installation_generation === source.installation_generation);
     const activation = matches.length === 1 ? matches[0]! : undefined;
     if (!activation || !keys.size || keys.size > 512) return undefined;
@@ -348,7 +348,7 @@ export class PluginPageAuthority {
       page.sessionCurrent(); page.activation.assertCurrent(); page.selection?.assertCurrent();
     };
     check();
-    return { install_id: page.activation.install_id, plugin_id: page.activation.manifest.plugin_id, project_id: page.project_id, actor_id: page.activation.actor_id,
+    return { install_id: page.activation.install_id, plugin_id: page.activation.manifest.plugin_uuid, project_id: page.project_id, actor_id: page.activation.actor_id,
       async assertCurrent() { check(); await page.assertScope?.(); check(); page.expiresAt = Date.now() + PAGE_IDLE_MS; } };
   }
 
@@ -366,14 +366,14 @@ export class PluginPageAuthority {
     const prefix = page.project_id === null ? "" : `/projects/${encodeURIComponent(page.project_id)}`;
     if (!url.pathname.startsWith(`${prefix}/api/`)) throw refused();
     const pathname = url.pathname.slice(prefix.length);
-    const ownPrefix = `/api/plugins/${page.activation.manifest.plugin_id}/`;
+    const ownPrefix = `/api/plugins/${page.activation.manifest.plugin_uuid}/`;
     const operation = pathname.startsWith(ownPrefix) ? pathname.slice(ownPrefix.length) : null;
     if (operation !== null && PLUGIN_MANAGEMENT_OPERATIONS.has(operation)) throw refused();
     const embeddedRevision = page.activation.manifest.ui.embedded_plugins?.some(id => pathname === `/api/plugins/${id}/view-revision`);
     const revision = Boolean(page.activation.install_id) && (operation === "view-revision" || embeddedRevision) && request.method === "GET";
     // A toolbar callback never uses a route (the gate below lets it only its own owner choices), so its path is not matched. For any other
     // request, bad percent-encoding is answered by `matchPluginRoute`: 400 for this plugin's declared shape, otherwise no route and the gate refuses it.
-    const route = contextual === undefined ? matchPluginRoute(page.match, page.activation.manifest.plugin_id, request.method ?? "GET", pathname) : null;
+    const route = contextual === undefined ? matchPluginRoute(page.match, page.activation.manifest.plugin_uuid, request.method ?? "GET", pathname) : null;
     const directory = Boolean(page.activation.install_id) && request.method === "POST" && pathname === "/api/host/directory-grants";
     const action = Boolean(page.activation.invoke) && request.method === "POST" && pathname === "/api/host/plugin-page-actions";
     const files = request.method === "POST" && pathname === "/api/host/plugin-page-files" && page.activation.resolveFiles;
@@ -428,7 +428,7 @@ export function pluginPageRequest(request: IncomingMessage) {
   const authority = requests.get(request);
   if (!authority) return undefined;
   authority.check();
-  return { plugin_id: authority.page.activation.manifest.plugin_id, project_key: authority.page.selection?.project_key, project_id: authority.page.project_id,
+  return { plugin_id: authority.page.activation.manifest.plugin_uuid, project_key: authority.page.selection?.project_key, project_id: authority.page.project_id,
     signal: authority.signal, assertCurrent: authority.check,
     async beforeEffect() { await authority.page.assertScope?.(); authority.check(); },
     /** The signed activation routing uses, even when a Home page is drawn inside a project. */
@@ -445,7 +445,7 @@ export function pluginPageRequest(request: IncomingMessage) {
       const state = page.surfaceSlots ??= pageSurfaceSlotState();
       return {
         reserve: (mount: number, slotId: string, subjects: Parameters<typeof state.reserve>[4]) =>
-          state.reserve(mount, page.activation.manifest.plugin_id, source, slotId, subjects, pageCurrent),
+          state.reserve(mount, page.activation.manifest.plugin_uuid, source, slotId, subjects, pageCurrent),
         require: state.require, close: state.close,
       };
     },
@@ -462,7 +462,7 @@ export function pluginPageRequest(request: IncomingMessage) {
       if (!slot || !authority.page.activation.install_id) throw refused();
       // Granted, not only declared (§13.5 C2): an installation the person has not given `connections:use` has no account to choose.
       authority.page.activation.assertCurrent(PLUGIN_CONNECTIONS_PERMISSION);
-      return { install_id: authority.page.activation.install_id, plugin_id: authority.page.activation.manifest.plugin_id, slot };
+      return { install_id: authority.page.activation.install_id, plugin_id: authority.page.activation.manifest.plugin_uuid, slot };
     },
     /** The installation whose tasks this page's reads area is on: the page's own, never one the request names. */
     taskGrantsInstall() {
@@ -475,7 +475,7 @@ export function pluginPageRequest(request: IncomingMessage) {
       authority.check();
       const { activation } = authority.page;
       if (!activation.install_id) throw refused();
-      return { install_id: activation.install_id, plugin_id: activation.manifest.plugin_id, manifest: activation.manifest, image_generation: activation.image_generation,
+      return { install_id: activation.install_id, plugin_id: activation.manifest.plugin_uuid, manifest: activation.manifest, image_generation: activation.image_generation,
         granted(permission: string) { authority.check(); try { activation.assertCurrent(permission); return true; } catch { return false; } } };
     },
     ownedObject(object: {kind: string; id: string; project_id?: string | null}) {

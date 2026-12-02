@@ -14,7 +14,7 @@ function imWords(): PluginLocaleReader {
     const tag = file.endsWith(".json") ? file.slice(0, -5) : "";
     return LOCALE_TAG.test(tag) ? [tag] : [];
   });
-  words = pluginLocaleReader({ plugin_id: IM_TEXT_OWNER, kind: "service", ui: { locales: { default: IM_DEFAULT_LOCALE, available } } }, file => {
+  words = pluginLocaleReader({ plugin_uuid: IM_TEXT_OWNER, kind: "service", ui: { locales: { default: IM_DEFAULT_LOCALE, available } } }, file => {
     try { return readFileSync(new URL(file.slice(file.lastIndexOf("/") + 1), directory), "utf8"); }
     catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return null; throw error; }
   })!;

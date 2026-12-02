@@ -303,7 +303,7 @@ test("RAC-197 F-horiz-runtime-01: dual-plugin same-project isolation on real Pro
   const composition = composeAgentHost({ localHost, workspaceFor: () => null });
   const queue = composition.agentHost.reviews;
   const adapter = await createPrologueNodeAdapter({
-    app: { appId: "io.molis.work.p0-01-isolation", appVersion: "1.0.0" },
+    app: { appId: "17d4c274-699c-4667-8aac-41941d49a6af", appVersion: "1.0.0" },
     storageRoot: join(root, "runtime"),
     reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
@@ -524,7 +524,7 @@ test("merged original-input Action shapes reject prior fixed versions through th
 });
 
 test("current original-input Actions carry protected Coding words and same-session continuation through production HTTP", { timeout: 60_000 }, async t => {
-  const f = await codingProductHost(t, () => cogniaModelResponse("已读。")), prefix = "/api/plugins/io.molis.work.coding";
+  const f = await codingProductHost(t, () => cogniaModelResponse("已读。")), prefix = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   const created = await f.call<{ session: { session_id: string } }>(f.project.project_id, prefix + "/sessions", {});
   assert.equal(created.status, 200, JSON.stringify(created.body));
   const id = created.body.session.session_id, task = "  本项目统一用 pnpm。\r\n只解释约定。  ", inputId = randomUUID();

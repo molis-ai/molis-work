@@ -72,9 +72,9 @@ test("SSC-03 SSC-24 SSC-26 SSC-27 inputs and output: add, make output, refuse a 
   const ids = await evaluate<Record<string, string>>(`Object.fromEntries(["alpha","beta"].map(name=>[name,${section}.querySelector('[data-directories-inputs] [data-directory-row]:has([title$="/'+name+'"])').dataset.directoryRow]))`);
 
   t.diagnostic("a Coding session keeps the folder it was given");
-  const session = await api("/api/plugins/io.molis.work.coding/sessions", { title: "独立目录" });
+  const session = await api("/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions", { title: "独立目录" });
   assert.equal(session.status, 200);
-  const sessionPath = "/api/plugins/io.molis.work.coding/sessions/" + session.body.session.session_id;
+  const sessionPath = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/" + session.body.session.session_id;
   assert.equal((await api(sessionPath, { configuration: { intent: "discuss", workspace_id: ids.alpha, provider_id: "", model_id: "" } }, "PATCH")).status, 200);
 
   t.diagnostic("make beta the output");

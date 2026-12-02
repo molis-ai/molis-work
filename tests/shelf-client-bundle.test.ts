@@ -71,7 +71,7 @@ test("RAC-165 the Shelf page's client is typed browser code bundled by esbuild, 
     assert.doesNotMatch(source, /\bfetch\(/u, `${file} calls fetch directly`);
     assert.doesNotMatch(source, /:\s*any\b|as any\b|as unknown as|catch\s*(\([^)]*\))?\s*\{\s*\}/u, `${file} has an untyped escape or an empty catch`);
     assert.doesNotMatch(source, /window\.(confirm|alert|prompt)\(/u, `${file} opens a browser dialog`);
-    assert.doesNotMatch(source, /io\.molis\.work\.|molisWorkControlHeaders/u, `${file} writes a plugin id or builds the control headers`);
+    assert.doesNotMatch(source, /[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|molisWorkControlHeaders/u, `${file} writes a plugin id or builds the control headers`);
   }
   assert.match(readFileSync(join(BROWSER, "request.ts"), "utf8"), /molisWorkRequest/);
   const pkg = JSON.parse(readFileSync("modules/shelf/package.json", "utf8")) as { scripts: Record<string, string>; devDependencies?: Record<string, string> };
@@ -86,7 +86,7 @@ test("RAC-165 the Shelf page's client is typed browser code bundled by esbuild, 
   for (const mark of ["data-assistant-context", "application/x-molis-shelf", "data-shelf-act-rule", "molis:shelf-refresh", "molis:shelf-send-tui", "molis:placement-request", "shelf.request.shelf-request-failed"]) {
     assert.ok(SHELF_CLIENT_FACTORY_SCRIPT.includes(mark), `the bundle carries ${mark}`);
   }
-  assert.doesNotMatch(SHELF_CLIENT_FACTORY_SCRIPT, /molisWorkControlHeaders|io\.molis\.work\./u, "requests go through molisWorkRequest and the plugin id comes from the host");
+  assert.doesNotMatch(SHELF_CLIENT_FACTORY_SCRIPT, /molisWorkControlHeaders|[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/u, "requests go through molisWorkRequest and the plugin id comes from the host");
 });
 
 test("RAC-166 the Shelf settings page's client is bundled the same way, with the chord tables and the route put in front of it", () => {

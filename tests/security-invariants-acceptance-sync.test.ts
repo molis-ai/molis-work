@@ -14,8 +14,8 @@ import { writeProjectRoot } from "@molis-ai/molis-work-module-projects";
 // conflict that stops that subject until the person picks a side, and a synced decision counts once its trusted-decision record is here.
 
 const at = "2026-11-18T09:00:00.000Z";
-const SUBJECT: AcceptanceSubject = { provider_id: "plugin.sample", subject: { kind: "task", id: "t1" } };
-const PROVIDER = { project_id: "p1", actor_id: "plugin.sample", person: false, session: null };
+const SUBJECT: AcceptanceSubject = { provider_id: "e4f33757-f554-470b-ba29-2d5b10310fb8", subject: { kind: "task", id: "t1" } };
+const PROVIDER = { project_id: "p1", actor_id: "e4f33757-f554-470b-ba29-2d5b10310fb8", person: false, session: null };
 const PERSON = { project_id: "p1", actor_id: "web-user", person: true, session: null };
 const NO_EVIDENCE = { artifactReadable: async () => false, checkRun: async () => "none" as const, stopped: () => false };
 

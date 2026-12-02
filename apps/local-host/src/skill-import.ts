@@ -111,8 +111,9 @@ export class SkillImportService {
     if (input.source.kind !== 'runtime') throw skillErrors.import_source_unavailable('暂不支持直接从项目文件夹导入技能，请从外部 AI 工具的技能文件夹导入');
     const runtime = input.source.runtime_id, found = this.ports.scan(runtime);
     if (!found) throw skillErrors.import_source_unavailable(`这台电脑上没有 ${externalTool(runtime).display_name} 的技能目录`);
-    // The source's kind and root name the plugin, so importing the same source again is its upgrade.
-    const plugin_id = `imported.${runtime}-${createHash('sha256').update(`runtime\0${runtime}\0${found.root}`).digest('hex').slice(0, 12)}`;
+    // The source's kind and root name the plugin, so importing the same source again is its upgrade: its UUID is derived from them
+    // (an RFC 9562 version 8 UUID over their SHA-256), not minted.
+    const plugin_id = sourcePluginUuid(createHash('sha256').update(`runtime\0${runtime}\0${found.root}`).digest('hex'));
     const isPersonal = who.project_id === PERSONAL_SPACE_PROJECT_ID;
     const installed = (isPersonal ? undefined : await this.ports.installed(plugin_id, 'project', who.project_id)) ?? await this.ports.installed(plugin_id, 'home', who.project_id);
     const active = this.ports.activeScenes ? await this.ports.activeScenes(isPersonal ? 'home' : 'project', who.project_id, locale) : builtinActiveSkillScenes();
@@ -176,7 +177,7 @@ export class SkillImportService {
       }
     }
     const installed = await this.ports.installed(held.plugin_id, input.scope, who.project_id);
-    const packageFields = { plugin_id: held.plugin_id, name: held.name, scope: input.scope,
+    const packageFields = { plugin_uuid: held.plugin_id, name: held.name, scope: input.scope,
       ...(installed ? { compatible_from: [installed.manifest.version] } : {}) };
     const keyId = this.ports.publisherKeyId() ?? await this.ports.readSealedPublisherKeyId(
       contentPackageDraft({ ...packageFields, version: nextVersion(installed ? [installed] : []), skills: chosen }), caller);
@@ -198,4 +199,9 @@ export class SkillImportService {
 /** The package version an import makes: the first, or the next major after the installed one. */
 function nextVersion(retained: NonNullable<InstalledRelease['packaged']>[]): string {
   return `${Math.max(0, ...retained.map(pkg => Number(pkg.manifest.version.split('.')[0]))) + 1}.0.0`;
+}
+
+/** A plugin UUID derived from a SHA-256 in hex: version 8, standard variant, so the same source always names the same plugin. */
+function sourcePluginUuid(hex: string): string {
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-${'89ab'[parseInt(hex[16]!, 16) & 3]}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }

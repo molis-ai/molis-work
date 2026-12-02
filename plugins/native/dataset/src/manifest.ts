@@ -19,7 +19,7 @@ const DATASET_BODY_BYTES = 1_000_000;
 const DATASET_IMPORT_BODY_BYTES = 8_000_000;
 
 export const datasetManifest: PluginManifest = {
-  plugin_id: DATASET_PLUGIN_ID,
+  plugin_uuid: DATASET_PLUGIN_ID,
   sync: datasetSync,
   version: "0.1.0",
   name: "Dataset",
@@ -58,7 +58,7 @@ export const datasetManifest: PluginManifest = {
       compare: { capability_id: "dataset.artifacts.compare", version: 1 } }],
     consumes: [],
   },
-  ui: { locales: { default: "zh", available: ["zh", "en", "ja"] },
+  ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "dataset" },
     help: {
       default_topic: "page",
       topics: [{

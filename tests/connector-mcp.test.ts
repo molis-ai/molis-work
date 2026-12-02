@@ -41,6 +41,7 @@ import { definePollingIntegrationPlugin } from "@molis-ai/molis-work-plugin-sdk"
 import { CATALOG_CONNECTORS } from "@molis-ai/molis-work-integration-catalog";
 import { openTestHome } from "./fixtures/test-home.js";
 import { connectorDefinition, connectorText } from "./fixtures/connector-text.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 async function body(request: IncomingMessage): Promise<string> {
   const chunks: Buffer[] = [];
@@ -628,7 +629,7 @@ test("official MCP OAuth flows through Host into Agent selections, refreshes, an
     adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.connector-agent-review", appVersion: "1.0.0" },
       reviewQueue: new AgentReviewQueue(), storageRoot: join(temp, "runtime"), modelConfiguration: async () => null,
       resolveMcpConnection: ports.resolveMcpConnection, resolveCredential: ports.resolveMcpCredential, subscribeMcpConnections: ports.subscribeMcpConnections });
-    const owner = { project_id: "review", plugin_id: "io.molis.work.coding" };
+    const owner = { project_id: "review", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" };
     const library = adapter.mcpLibrary!;
     const saved = await library.save(owner, { expected_version: 0, label: "Notion tools", transport: "http", enabled: true, timeout_ms: 5000,
       endpoint: remote.endpoint, auth: { kind: "connection", connection_id: started.connectionId } });
@@ -1220,9 +1221,9 @@ function declaredMcpPlugin(serviceId: string, method: PluginMcpMethodDeclaration
   pluginId?: string; publisherId?: string; signature?: string; version?: string;
 } = {}): PluginDefinition {
   const manifest: PluginManifest = {
-    plugin_id: identity.pluginId ?? "com.example." + serviceId,
+    plugin_uuid: identity.pluginId ?? testPluginUuid(serviceId),
     name: "Declared MCP fixture", version: identity.version ?? "1.0.0", kind: "integration",
-    publisher: { publisher_id: identity.publisherId ?? "io.example.mcp", signature: identity.signature ?? "fixture-mcp-signature-v1" },
+    publisher: { publisher_id: identity.publisherId ?? "5360f0b5-876e-497f-b1ad-48759200017e", signature: identity.signature ?? "fixture-mcp-signature-v1" },
     entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }], permissions: [],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     connection_services: [{ service_id: serviceId, title: "Declared MCP", group_id: "work", summary: "Controlled MCP service",
@@ -1458,7 +1459,7 @@ test("RAC2879 a new Host MCP declaration runs through directory, setup, authoriz
     const ports = createAgentConnectorPorts(local.home);
     assert.ok(await ports.resolveMcpConnection(connected.connection_id, remote.endpoint));
     assert.equal(remote.stats().callCount, 1);
-    await registry.disable(definition.manifest.plugin_id);
+    await registry.disable(definition.manifest.plugin_uuid);
     await registry.enable(definition);
     const restarted = registry.mcpOwner(serviceId)!;
     assert.equal(restarted.install_id, source.install_id);
@@ -1471,7 +1472,7 @@ test("RAC2879 a new Host MCP declaration runs through directory, setup, authoriz
 test("RAC2881 product MCP clients are read and sent only for the original running identity and original default", async t => {
   for (const variant of ["original", "other-plugin", "other-publisher", "other-signature", "other-default"] as const) {
     await t.test(variant, async t => {
-      const temp = home(), originalPlugin = "io.molis.work.integration.huggingface";
+      const temp = home(), originalPlugin = "f1e01d7d-e0dc-4b3a-8ce4-6e3b0bdc7679";
       const endpoint = variant === "other-default" ? "https://changed-mcp.example.test/mcp" : "https://huggingface.co/mcp";
       const remote = await fixture({ oauth: true, publicOrigin: new URL(endpoint).origin });
       const destinations = routeDeclaredMcp(t, remote);
@@ -1486,8 +1487,8 @@ test("RAC2881 product MCP clients are read and sent only for the original runnin
         if (variant !== "original") {
           await registry.disable(originalPlugin);
           await registry.enable(declaredMcpPlugin("huggingface", { kind: "mcp", endpoint, auth: "either" }, {
-            pluginId: variant === "other-plugin" ? "com.example.claimant" : originalPlugin,
-            publisherId: variant === "other-publisher" ? "io.example.other" : "io.adeptify",
+            pluginId: variant === "other-plugin" ? "9b907683-a00c-43d2-a520-c1b64f2eebdc" : originalPlugin,
+            publisherId: variant === "other-publisher" ? "f64208a8-629a-4b23-84e8-8ac6d9331bfc" : "io.adeptify",
             signature: variant === "other-signature" ? "different-publisher-signature" : "adeptify-official-signature-v1", version: "9.0.0",
           }));
         }
@@ -1532,10 +1533,10 @@ test("RAC2882 an authorization cannot commit after source ABA, owner, endpoint, 
         const completion = host.completeMcpAuthorization(temp, { state, code: "valid-code", origin: callbackOrigin });
         const refusal = assert.rejects(completion, { code: "connector.mcp.configuration" });
         await entered.promise;
-        await registry.disable(definition.manifest.plugin_id);
+        await registry.disable(definition.manifest.plugin_uuid);
         const changed: PluginMcpMethodDeclaration = { ...method, ...(change === "endpoint" ? { endpoint: remote.endpoint + "/changed" } : {}),
           ...(change === "auth" ? { auth: "either" as const } : {}), ...(change === "registration" ? { registration: "manual" as const } : {}) };
-        await registry.enable(declaredMcpPlugin("source-race", changed, { pluginId: change === "owner" ? "com.example.other-owner" : definition.manifest.plugin_id, version: change === "reenable" ? "1.0.0" : "1.1.0" }));
+        await registry.enable(declaredMcpPlugin("source-race", changed, { pluginId: change === "owner" ? "34a3ede6-ac87-4bf4-b6c1-841dda53edc2" : definition.manifest.plugin_uuid, version: change === "reenable" ? "1.0.0" : "1.1.0" }));
         if (change === "reenable") {
           assert.equal(registry.mcpOwner("source-race")!.install_id, original.install_id);
           assert.notEqual(registry.mcpOwner("source-race")!.installation_generation, original.installation_generation);
@@ -1576,7 +1577,7 @@ test("RAC2882 a refresh retains its original source generation and cannot overwr
     const operation = host.callMcpConnectionTool(temp, connected.connectionId, "echo", { message: "never dispatched" });
     const refused = assert.rejects(operation, { code: "connector.mcp.configuration" });
     await entered.promise;
-    await registry.disable(definition.manifest.plugin_id); await registry.enable(definition);
+    await registry.disable(definition.manifest.plugin_uuid); await registry.enable(definition);
     release.resolve(); await refused;
     assert.deepEqual(withConnectorConnections(temp, store => store.require(connected.connectionId)), before);
     assert.deepEqual(withConnectorProtocols(temp, store => store.get(connected.connectionId)), config);
@@ -1617,7 +1618,7 @@ test("RAC2882 held MCP results recheck their source at release; an unchanged res
         assert.deepEqual(withConnectorConnections(local.home, store => store.list()), []);
         for (const name of ["oauth", "access", "client"]) assert.equal(connectorProtocolSecrets(local.home, pending.sessionId).get(name), null);
         if (change !== "unchanged") {
-          await registry.disable(definition.manifest.plugin_id);
+          await registry.disable(definition.manifest.plugin_uuid);
           await registry.enable(declaredMcpPlugin("held-source", { ...method, ...(change === "auth" ? { auth: "either" as const } : {}) }, { version: change === "auth" ? "1.1.0" : "1.0.0" }));
         }
         const decision = { authorization_id: plan.authorization_id, intent_revision: "t068-latest", decision: "retain" };
@@ -1662,14 +1663,14 @@ test("RAC2885 fresh operations reject changed persistent source pins and never g
           const { source: _removed, ...withoutPin } = config;
           withConnectorProtocols(temp, store => store.save(withoutPin));
         } else {
-          await registry.disable(definition.manifest.plugin_id);
+          await registry.disable(definition.manifest.plugin_uuid);
           const changed: PluginMcpMethodDeclaration = { ...method,
             ...(change === "auth" ? { auth: "bearer" as const } : {}),
             ...(change === "registration" ? { registration: "manual" as const } : {}),
             ...(change === "pattern" ? { endpoint_pattern: { source: "^https://stable-source\\.example\\.test/mcp$", flags: "iu" as const } } : {}) };
           await registry.enable(declaredMcpPlugin("stable-source", changed, {
-            pluginId: change === "owner" ? "com.example.new-source" : definition.manifest.plugin_id,
-            publisherId: change === "publisher" ? "io.example.new-publisher" : definition.manifest.publisher.publisher_id,
+            pluginId: change === "owner" ? "bee1a2de-238f-4e8c-bfd4-f7d2848f44e0" : definition.manifest.plugin_uuid,
+            publisherId: change === "publisher" ? "8a165832-fa1a-4bc1-8bc8-96ef721a6a1c" : definition.manifest.publisher.publisher_id,
             signature: change === "signature" ? "changed-source-signature" : definition.manifest.publisher.signature, version: "1.1.0",
           }));
         }
@@ -1816,7 +1817,7 @@ test("RAC2885 Agent source withdrawal after validate blocks cached dispatch, inc
         reviewQueue: new AgentReviewQueue(), storageRoot: join(temp, "runtime"), modelConfiguration: async () => null,
         resolveMcpConnection: ports.resolveMcpConnection, resolveCredential: ports.resolveMcpCredential,
         subscribeMcpConnections: ports.subscribeMcpConnections });
-      const owner = { project_id: "source-tail", plugin_id: "io.molis.work.coding" }, library = adapter.mcpLibrary!;
+      const owner = { project_id: "source-tail", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, library = adapter.mcpLibrary!;
       const saved = await library.save(owner, { expected_version: 0, label: "Cached source tools", transport: "http", enabled: true,
         timeout_ms: 5000, endpoint: remote.endpoint, auth: { kind: "connection", connection_id: started.connectionId } });
       await library.control(owner, saved.id, "connect");
@@ -1877,7 +1878,7 @@ test("RAC2885 Agent source withdrawal during an actual in-flight tool never deli
       reviewQueue: new AgentReviewQueue(), storageRoot: join(temp, "runtime"), modelConfiguration: async () => null,
       resolveMcpConnection: ports.resolveMcpConnection, resolveCredential: ports.resolveMcpCredential,
       subscribeMcpConnections: ports.subscribeMcpConnections });
-    const owner = { project_id: "source-flight", plugin_id: "io.molis.work.coding" }, library = adapter.mcpLibrary!;
+    const owner = { project_id: "source-flight", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, library = adapter.mcpLibrary!;
     const saved = await library.save(owner, { expected_version: 0, label: "In-flight tools", transport: "http", enabled: true,
       timeout_ms: 5000, endpoint: remote.endpoint, auth: { kind: "connection", connection_id: started.connectionId } });
     await library.control(owner, saved.id, "connect");

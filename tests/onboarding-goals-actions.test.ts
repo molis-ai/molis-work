@@ -20,7 +20,7 @@ import { callerPlugin, issuedCaller, registerProbe, startPlugin, withReaderRole 
 // Runtime plugins (Goals is one of them). The project guidance a Run starts with is the platform's since batch 44 (contract-design §9).
 
 // Shelf is a platform part (44B): its one Home instance is there from the Host's start, in every project, so it is not among these.
-const RUNTIME_PLUGINS = ["io.molis.work.coding", "io.molis.work.diff"];
+const RUNTIME_PLUGINS = ["4195638c-0ef3-4d89-9f95-e97baad5e8c8", "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb"];
 
 const personCaller = (projectId: string): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience: "user", project_id: projectId,
   permissions: ["goals:read", "goals:write", "artifact:read", "files:read", "git:read"] });

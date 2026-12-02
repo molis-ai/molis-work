@@ -22,7 +22,7 @@ import { openTestHome } from "./fixtures/test-home.js";
  */
 
 const PROJECT = "project-goals-person";
-const THIRD_PARTY = "com.example.delegating";
+const THIRD_PARTY = "87f75554-c5b1-4c80-b873-67a5cb314af5";
 
 test("S-99 Goals takes the person only from the source owner's delegation: another plugin handing in for the person proposes and names no channel", async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-work-goals-person-"));

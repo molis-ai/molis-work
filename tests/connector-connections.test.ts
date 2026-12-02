@@ -100,7 +100,7 @@ test("Images uses the chosen Connector credential for each generation and surviv
       store.createToken({ serviceId: "image-api", displayName: "图片账号 B", token: "image-token-b" }),
     ]);
     const runtime = await imageRuntimeFixture(t, { home, inference: false });
-    assert.equal(runtime.supervisor.installation(imagesManifest.plugin_id)?.state, "running");
+    assert.equal(runtime.supervisor.installation(imagesManifest.plugin_uuid)?.state, "running");
     const settings = runtime.client(null), images = runtime.client("board-one");
     const config = { name: "生图服务", api_format: "openai-images" as const, base_url: "https://images.example/v1", model: "image-model" };
     const { connection } = await settings.invoke(imagesActions.saveConnection, { ...config, auth_connection_id: a!.connection_id });

@@ -1,6 +1,7 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.zoom",
+  "owner": "86b6be7a-3a16-4fa8-8acb-534015d67351",
+  "text_prefix": "zoom",
   "locale": "ja",
   "messages": {
     "zoom.connection.auth-help": "Zoom の OAuth ユーザーアクセストークンを入力してください。アカウント確認には /v2/users/me を使います。Server-to-Server トークンは /users/me にアクセスできず接続確認に失敗するため、ユーザーコンテキストのトークンを使ってください。",

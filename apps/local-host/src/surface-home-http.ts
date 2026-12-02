@@ -98,7 +98,7 @@ async function enablePackage({ client, caller, runtime, transport, deliver }: Ho
  */
 async function enableMembership({ owner, project, runtime, transport, deliver }: HomeClick, entry: HomeDirectoryEntry,
   target: Extract<SurfaceHomeEnable, { kind: "project_membership" }>, card: { assertCurrent(): void; isShownMember(member: string): boolean }) {
-  const member = PLATFORM_PLUGIN_REGISTRATIONS.find(item => item.manifest.plugin_id === entry.plugin.plugin_id && item.project_runtime)?.project_plugin_id;
+  const member = PLATFORM_PLUGIN_REGISTRATIONS.find(item => item.manifest.plugin_uuid === entry.plugin.plugin_id && item.project_runtime)?.project_plugin_id;
   if (!member) throw changed();
   const records = pluginInstallRecords(runtime.store.db);
   const assertCurrent = () => {

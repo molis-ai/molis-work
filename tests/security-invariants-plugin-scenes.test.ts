@@ -18,7 +18,7 @@ import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { deferred } from "./fixtures/home-runtime.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 
-const ID = "com.example.sceneprobe", EVENT = `${ID}.written`, PERMISSION = "sceneprobe:write";
+const ID = "3b27a6b4-a678-4dea-bb94-b2de3c12f928", EVENT = `${ID}.written`, PERMISSION = "sceneprobe:write";
 const scene: ActionSceneDefinition = { scene_id: `${ID}.scene`, version: 1, title: "场景探针", description: "检查场景回调", trigger: "manual",
   scope: "project", subject_kinds: [], input_schema: { type: "object" }, result_schema: { type: "boolean" },
   event_schema: { type: "object" }, permissions: [PERMISSION], configuration_permissions: [PERMISSION] };
@@ -109,7 +109,7 @@ async function setup(t: TestContext) {
     write();
   };
   const definition: PluginDefinition = { manifest: {
-    plugin_id: ID, version: "1.0.0", name: "Scene probe", kind: "app",
+    plugin_uuid: ID, version: "1.0.0", name: "Scene probe", kind: "app",
     publisher: { publisher_id: "sceneprobe", signature: "sceneprobe-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: ["storage:private", "artifact:read", "artifact:write", "model:invoke", PERMISSION].map(permission => ({ permission, reason: "场景验证" })),
     capabilities: { provides: [], consumes: consumedDefinitions.map(value => value.capability_id) }, artifacts: { produces: [preview.type], consumes: [] }, ui: { contributions: [] },

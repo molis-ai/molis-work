@@ -84,7 +84,7 @@ async function fixture(t: TestContext, projectIdentity?: string) {
     const db = openSqliteConnection(homeSqlitePath(home.home, "plugin-runtime"), { fileMustExist: true });
     try {
       const installs = new SqlitePluginRuntimeRepository(db);
-      const install = installs.list().find(record => record.plugin_id === manifest.plugin_id);
+      const install = installs.list().find(record => record.plugin_id === manifest.plugin_uuid);
       assert.ok(install);
       installs.save({ ...install, installation_generation: "replacement" });
     } finally { db.close(); }

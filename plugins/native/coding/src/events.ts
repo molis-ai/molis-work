@@ -15,10 +15,10 @@ import { CODING_ROLE_IDS } from "./roles.js";
  * Event ids owned by Coding, living in this Plugin's own namespace (enforced by the Host).
  * Validators stay with the publisher: only Coding knows what its payloads mean.
  */
-export const CODING_RUN_UPDATED_EVENT = "io.molis.work.coding.run-updated";
-export const CODING_FILE_CHANGED_EVENT = "io.molis.work.coding.file-changed";
-export const CODING_WORKSPACE_INVALIDATED_EVENT = "io.molis.work.coding.workspace-invalidated";
-export const CODING_PREFERENCE_EVENT = "io.molis.work.coding.preference";
+export const CODING_RUN_UPDATED_EVENT = "4195638c-0ef3-4d89-9f95-e97baad5e8c8.run-updated";
+export const CODING_FILE_CHANGED_EVENT = "4195638c-0ef3-4d89-9f95-e97baad5e8c8.file-changed";
+export const CODING_WORKSPACE_INVALIDATED_EVENT = "4195638c-0ef3-4d89-9f95-e97baad5e8c8.workspace-invalidated";
+export const CODING_PREFERENCE_EVENT = "4195638c-0ef3-4d89-9f95-e97baad5e8c8.preference";
 
 export interface CodingFileChanged {
   project_id: string;

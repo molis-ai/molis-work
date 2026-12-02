@@ -51,7 +51,7 @@ export async function seedDemoProject(databasePath: string, projectId = DEMO_PRO
     for (const [platform, state] of platforms.flatMap(platform => platform.supervisor.states().map(state => [platform, state] as const))) {
       if (state.status !== "running" || !state.install_id) continue;
       const manifest = platform.supervisor.manifest(state.plugin_id);
-      if (!manifest?.demo_seed || manifest.runtime?.scope || options.leaveOut?.includes(manifest.plugin_id)) continue;
+      if (!manifest?.demo_seed || manifest.runtime?.scope || options.leaveOut?.includes(manifest.plugin_uuid)) continue;
       const ref = manifest.demo_seed;
       const definition = manifest.actions?.find(action => action.capability_id === ref.capability_id && action.version === ref.version);
       if (!definition) continue;

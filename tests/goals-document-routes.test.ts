@@ -99,7 +99,7 @@ test("declared route matches decode once, preserve collection/offset boundaries 
   assert.deepEqual(page("/goals/" + long), { status: 404, error: "Goal 页面不存在" });
   assert.deepEqual(read("/api/goals/" + long + "/document"), { status: 404, error: "Goal 内容不存在" });
   assert.deepEqual(read("/api/board/refresh?goal_id=" + long), { status: 400, error: "Goal 请求参数无效" });
-  const other = { plugin_id: "io.example.other", route_id: "goal-page", params: { goal_id: "a" } };
+  const other = { plugin_id: "f64208a8-629a-4b23-84e8-8ac6d9331bfc", route_id: "goal-page", params: { goal_id: "a" } };
   assert.equal(goalsPageRouteOf(other), null);
   assert.equal(goalsReadRouteOf({ ...other, route_id: "board-refresh" }), null);
 });
@@ -146,8 +146,8 @@ test("Goal document HTTP routes retain bad-encoding, collection, offset, missing
     ["/api/goals/V1/document?offset=-1", 200, null],
     // Outside a project there is no Goals instance to ask since batch 41 (its Home half went with the method library), so the Host's
     // own 404 answers instead of the plugin's.
-    ["/api/plugins/io.molis.work.goals/goals/V1/records", 404, "页面或接口不存在"],
-    ["/api/plugins/io.molis.work.goals/goals/V1/quick-record", 404, "页面或接口不存在"],
+    ["/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/V1/records", 404, "页面或接口不存在"],
+    ["/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/V1/quick-record", 404, "页面或接口不存在"],
     ["/api/goals/V1/panels/completion", 404, "页面或接口不存在"],
     ["/goals/%", 404, "页面不存在"], ["/archive/goals/%", 404, "页面不存在"],
     ["/trash/goals/%", 404, "页面不存在"], ["/goals/missing", 404, "找不到这个 Goal: missing"],
@@ -164,7 +164,7 @@ test("Goal document HTTP routes retain bad-encoding, collection, offset, missing
       if (path.includes("offset=9007199254740991")) assert.match(html, /data-has-more="false"/);
     }
   }
-  const archive = await fetchProject(origin + "/api/plugins/io.molis.work.goals/goals/CORE/archive", {
+  const archive = await fetchProject(origin + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/CORE/archive", {
     method: "POST",
     headers: { "content-type": "application/json", origin,
       "x-molis-work-control-token": served.controlToken,

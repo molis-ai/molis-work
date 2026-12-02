@@ -4,7 +4,7 @@
 
 export declare const LINGGUANG_BODY_LIMIT = 200000;
 
-export declare const LINGGUANG_PLUGIN_ID = "io.molis.work.lingguang";
+export declare const LINGGUANG_PLUGIN_ID = "1664eed4-14e6-4a1d-816d-0583cff24bab";
 
 export declare const LINGGUANG_PROJECT_PLUGIN_ID = "lingguang";
 

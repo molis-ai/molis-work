@@ -26,7 +26,7 @@ const entry = (projectPluginId: string) => {
   return found;
 };
 const view = (projectPluginId: string): Pick<ActionView, "provider"> => {
-  const pluginId = entry(projectPluginId).manifest.plugin_id;
+  const pluginId = entry(projectPluginId).manifest.plugin_uuid;
   return { provider: { provider_id: pluginId, plugin_id: pluginId, title: projectPluginId, kind: "plugin" } };
 };
 // Shelf is a platform part (44B): no catalog entry, the same id in every project.
@@ -35,8 +35,8 @@ const callerIn = (projectId: string | null): ActionCallContext => ({ actor_id: "
 const projectPlugins = (projectId: string) => `/api/settings/projects/${encodeURIComponent(projectId)}/plugins`;
 const hide = async (home: TestHome, project: TestProject, plugin: string) => home.web.delete(projectPlugins(project.project_id), { plugin_id: plugin, expected_revision: await projectPluginRevision(home.web, project.project_id) });
 const unhide = async (home: TestHome, project: TestProject, plugin: string) => home.web.post(projectPlugins(project.project_id), { plugin_id: plugin, expected_revision: await projectPluginRevision(home.web, project.project_id) });
-const formList = (project: TestProject) => `/projects/${encodeURIComponent(project.project_id)}/api/plugins/io.molis.work.form/forms`;
-const todoItems = (project: TestProject) => `/projects/${encodeURIComponent(project.project_id)}/api/plugins/io.molis.work.todo/items`;
+const formList = (project: TestProject) => `/projects/${encodeURIComponent(project.project_id)}/api/plugins/320281a5-951e-4d88-8059-982a0578e75e/forms`;
+const todoItems = (project: TestProject) => `/projects/${encodeURIComponent(project.project_id)}/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items`;
 
 function mcpFor(home: TestHome, project: TestProject) {
   return new LocalMcpServer(home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog), "runtime", { projectId: project.project_id, databasePath: project.database_path, webBaseUrl: home.origin },
@@ -52,8 +52,8 @@ const callsOf = (home: TestHome, capabilityId: string) => home.host.callLog!.rec
 
 test("RAC-580 S-72 a plugin the project took out is reached only through a plugin the project has that embeds it", () => {
   const goals = entry("goals"), todo = entry("todo");
-  const embedding = { ...goals, project_plugin_id: "embedding", manifest: { ...goals.manifest, plugin_id: "io.example.embedding",
-    ui: { ...goals.manifest.ui, embedded_plugins: [todo.manifest.plugin_id] } } };
+  const embedding = { ...goals, project_plugin_id: "embedding", manifest: { ...goals.manifest, plugin_uuid: "7c52a5b4-074f-4afb-8c14-10ca94f06007",
+    ui: { ...goals.manifest.ui, embedded_plugins: [todo.manifest.plugin_uuid] } } };
   // Without Todo (the person took it out) and with nothing that embeds it: out of reach.
   assert.deepEqual([...availableProjectPluginIds(["goals"], [goals, todo])], ["goals"]);
   // With Todo: reached.
@@ -108,7 +108,7 @@ test("RAC-580 S-72 the availability both the action directory and discovery use 
   assert.deepEqual({ live: await availability(callerIn(hiding.project_id), SHELF_VIEW), snapshot: shelfDiscovery(callerIn(hiding.project_id), SHELF_VIEW) },
     { live: { available: true }, snapshot: { available: true } });
   // A plugin the catalog does not know (a runtime-installed one) is not this list's to decide.
-  const unknown = { provider: { provider_id: "io.example.unknown", plugin_id: "io.example.unknown", title: "Unknown", kind: "plugin" as const } };
+  const unknown = { provider: { provider_id: "db1dd7ef-c3ea-4c11-9b30-d76f80aaadbf", plugin_id: "db1dd7ef-c3ea-4c11-9b30-d76f80aaadbf", title: "Unknown", kind: "plugin" as const } };
   assert.deepEqual(await availability(callerIn(hiding.project_id), unknown), { available: true });
   // No project, or a project that no longer exists: no built-in plugin is reached there, Todo no more than Goals (batch 108: none is personal).
   for (const caller of [callerIn(null), callerIn("deleted-project")]) {

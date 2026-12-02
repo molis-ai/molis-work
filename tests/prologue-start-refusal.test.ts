@@ -26,7 +26,7 @@ test("a round the runtime refuses while packing its context leaves the session u
   const directory = { canonical_path: root, realpath_verified: true };
   const role = { role_id: "reader", version: 1, execution: "read-only" as const, host_tools: ["read-file"],
     prompts: [{ prompt_id: "base", version: 1, layer: "base" as const, body: "Keep this instruction. ".repeat(200) }] };
-  const start = (history?: "digest") => adapter.start({ plugin_id: "io.molis.work.coding", session, directory, role_id: "reader", task: "Say done.", role, ...(history ? { history } : {}) } as never);
+  const start = (history?: "digest") => adapter.start({ plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", session, directory, role_id: "reader", task: "Say done.", role, ...(history ? { history } : {}) } as never);
   const settle = async (ref: { session_id: string; run_id: string }) => {
     for (const until = Date.now() + 20_000; ; await new Promise(resolve => setTimeout(resolve, 10))) {
       const view = await adapter.read(ref);
@@ -34,7 +34,7 @@ test("a round the runtime refuses while packing its context leaves the session u
       if (Date.now() > until) throw new Error("run did not finish");
     }
   };
-  const session = await adapter.createSession({ title: "Refusal", project_id: "test", plugin_id: "io.molis.work.coding", install_id: "test", actor_id: "test", directory });
+  const session = await adapter.createSession({ title: "Refusal", project_id: "test", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "test", actor_id: "test", directory });
   try {
     // A 200-token window cannot hold the role's instructions: refused before any run exists.
     await assert.rejects(start(), (error: { code?: string }) => error.code === "CONTEXT_BUDGET_EXCEEDED");
@@ -75,7 +75,7 @@ test("AC-07 AC-11 a round parked on its question at shutdown comes back with tha
     resolveCredential: () => "test-only" });
   let adapter = await make();
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
-  const owner = { project_id: "parked", plugin_id: "io.molis.work.test", install_id: "test", actor_id: "person" };
+  const owner = { project_id: "parked", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
   const session = await adapter.createSession({ ...owner, workspace: "business", title: "Parked" });
   const role = { role_id: "helper", version: 1, workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
   const start = () => adapter.start({ ...owner, session, workspace: "business", role_id: "helper", role, task: "安排会议" });
@@ -127,7 +127,7 @@ test("RCPT-363, 3e-0: a business role still gets no directory or command tool; a
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only" });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
-  const owner = { project_id: "business", plugin_id: "io.molis.work.test", install_id: "test", actor_id: "person" };
+  const owner = { project_id: "business", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
   const session = await adapter.createSession({ ...owner, workspace: "business", title: "Business tools" });
   const start = (host_tools: string[]) => adapter.start({ ...owner, session, workspace: "business", role_id: "helper", task: "安排会议",
     role: { role_id: "helper", version: 1, workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools } });

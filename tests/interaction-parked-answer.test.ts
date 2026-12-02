@@ -44,7 +44,7 @@ async function parkedWork(t: TestContext, name: string) {
   });
   const open = async () => {
     const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-    const adapter = await createPrologueNodeAdapter({ app: { appId: `io.molis.work.parked-${name}-test`, appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+    const adapter = await createPrologueNodeAdapter({ app: { appId: `be2b7509-c08c-4daa-8a20-f8b94ad81e45${name}-test`, appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
       questionTypes: hostQuestionTypes(), modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
       resolveCredential: () => "fixture-only" });
     host.register(adapter);

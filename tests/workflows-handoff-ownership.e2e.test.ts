@@ -14,7 +14,7 @@ import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
 async function handoffs(t: TestContext) {
   const browser = await openWorkflowsBrowser(t, { open: false });
   await browser.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, browser.sessionId);
-  const project = browser.projectId!, path = `/projects/${project}/api/plugins/io.molis.work.native.workflows/workflows`;
+  const project = browser.projectId!, path = `/projects/${project}/api/plugins/738c293f-f4f6-4752-9526-2580d65c2ae4/workflows`;
   const source = createLocalFeedSourceService(browser.store.db, project).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "handoff-ownership" }).source;
   const feed = createLocalFeedApplication(browser.store.db);
   const runs: WorkflowInstance[] = [], flows: Workflow[] = [];

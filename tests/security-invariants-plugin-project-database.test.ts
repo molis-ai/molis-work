@@ -16,6 +16,7 @@ import { assertContract, createSandboxRunner, sandboxDatabase } from "@molis-ai/
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { PENDING, within } from "./fixtures/stopped-calls.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 // S-46, the per-statement half (PLIB-06, PLIB-08; specs/archive/plugin-project-database §2.4): a plugin given `services.project_database`
 // reaches its own tables in the project's library and nothing else. Every statement is read through `EXPLAIN` before it runs and
@@ -29,9 +30,9 @@ interface Probe { readonly id: string; readonly declaration: PluginDatabaseDecla
 
 /** A plugin that exists only for the test: it declares its tables in the project's library and keeps the services it started with. */
 function probe(name: string, schema: string): Probe {
-  const id = `com.example.${name}`;
+  const id = testPluginUuid(`com.example.${name}`);
   const declaration: PluginDatabaseDeclaration = { store_name: name, version: 1, read_permission: `${name}:read`, write_permission: `${name}:write`, schema };
-  const manifest: PluginManifest = { plugin_id: id, version: "1.0.0", name: id, kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: id, version: "1.0.0", name: id, kind: "app",
     publisher: { publisher_id: "molis", signature: `probe-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", declaration.read_permission, declaration.write_permission].map(permission => ({ permission, reason: "读写自己的表" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [],
@@ -307,7 +308,7 @@ test("PLIB-06 the step list is read against one SQLite, the Host's", async t => 
 });
 
 test("PLIB-06 SQLD-06 a Host on another SQLite than the step list was read against refuses every statement; what the Host says at start does not change that", () => {
-  const record = notesRecord("com.example.libprobe");
+  const record = notesRecord("af1a93b5-d527-4046-a3f9-30927003deae");
   for (const version of ["3.51.2", "3.53.4", "3.54.1", ""]) {
     // The guard asks the connection for its own version before it hands out a single check, so no statement of this plugin gets one.
     const other = { exec: () => undefined, prepare: (sql: string) => ({ get: () => sql.includes("sqlite_version()") ? { version } : undefined, all: () => [], run: () => undefined }) };

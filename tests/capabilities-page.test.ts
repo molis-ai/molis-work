@@ -31,7 +31,7 @@ test("system capability pages derive unknown capabilities, bindings, lifecycle a
     output_schema: { type: "object", properties: { status: { enum: ["ok", "needs_review"] }, suggested_behavior_ids: { type: "array", items: { enum: ["inbox.done"] } } }, required: ["status", "suggested_behavior_ids"] },
     output_type: inboxNextScene.result_type,
   } };
-  const stop = host.actionRegistry().registerProvider({ provider: { provider_id: "unknown.provider", title: "测试服务", kind: "plugin" },
+  const stop = host.actionRegistry().registerProvider({ provider: { provider_id: "24f0bbe3-43dd-4308-9a25-cd1040e01b82", title: "测试服务", kind: "plugin" },
     definitions: [definition], handlers: [{ ...definition, handle: () => { calls++; return { status: "ok", suggested_behavior_ids: ["inbox.done"] }; } }],
     availability: () => enabled ? { available: true } : { available: false, code: "test.disconnected", reason: "测试服务已断开" },
   });
@@ -150,12 +150,12 @@ test("capabilities library renders localized action title_text, description_text
     },
   };
   const stopLocalized = host.actionRegistry().registerProvider({
-    provider: { provider_id: "com.example.localized", title: "原始提供方", title_text: { literal: "Localized Provider Name" }, kind: "plugin", plugin_id: "com.example.localized" },
+    provider: { provider_id: "1dfe1dc3-9109-40a1-8fe2-11111ee3879e", title: "原始提供方", title_text: { literal: "Localized Provider Name" }, kind: "plugin", plugin_id: "1dfe1dc3-9109-40a1-8fe2-11111ee3879e" },
     definitions: [localizedDef],
     handlers: [{ ...localizedDef, handle: () => ({}) }],
   });
   const stopFallback = host.actionRegistry().registerProvider({
-    provider: { provider_id: "com.example.fallback", title: "回退提供方", kind: "plugin", plugin_id: "com.example.fallback" },
+    provider: { provider_id: "91919436-0df6-417c-8fb7-2fd964e715b9", title: "回退提供方", kind: "plugin", plugin_id: "91919436-0df6-417c-8fb7-2fd964e715b9" },
     definitions: [fallbackDef],
     handlers: [{ ...fallbackDef, handle: () => ({}) }],
   });

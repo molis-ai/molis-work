@@ -18,7 +18,7 @@ const reader = (locale: "zh" | "en", ...plugins: string[]) => createTextReader({
   ...plugins.flatMap(plugin => [pagePack(plugin, "zh"), pagePack(plugin, "en")])] }).text;
 const zh = reader("zh"), en = reader("en");
 
-const reference = { capability_id: "todo.items.update", version: 1, provider_id: "io.molis.work.todo" };
+const reference = { capability_id: "todo.items.update", version: 1, provider_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" };
 const view = (extra: Partial<ActionView> = {}): ActionView => ({ ...reference, operation: "command", provider: { provider_id: reference.provider_id, title: "Todo" },
   action: { title: "改待办", description: "", subject_kinds: ["todo_item"], permissions: [], audiences: ["agent"],
     input_schema: { type: "object", properties: { todo_item_id: { type: "string" }, title: { type: "string" }, due: { type: "string", format: "date" }, at: { type: "string", format: "date-time" } } } },

@@ -107,7 +107,7 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   await writeFile(join(workspace, "note.txt"), "staged\n中文🙂\n");
   git("add", "note.txt");
   await writeFile(join(workspace, "note.txt"), "second\n中文🙂\n");
-  await command("Network.setBlockedURLs", { urls: [prefix + "/api/plugins/io.molis.work.git/state"] }, sessionId);
+  await command("Network.setBlockedURLs", { urls: [prefix + "/api/plugins/920e5488-c8d1-41dc-a336-5bcfd3581a69/state"] }, sessionId);
   await open("git");
   await waitFor("/连不上/.test(document.querySelector('[data-companion=git] [data-git-status]').textContent) && !/fetch/i.test(document.querySelector('[data-companion=git] [data-git-status]').textContent)");
   await command("Network.setBlockedURLs", { urls: [] }, sessionId);
@@ -212,11 +212,11 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   await b.click(`${CODING_COMPOSER} [data-composer-send]`);
   await b.waitFor(`document.querySelector('${CODING_COMPOSER} .mw-composer__status')?.textContent.includes('请先选择可用的模型')`);
   assert.equal(await b.evaluate(`document.querySelector('${CODING_COMPOSER} .mw-composer__input').value`), 'second session draft', "no model cannot execute a run");
-  const sessionsResponse = await fetch(`${prefix}/api/plugins/io.molis.work.coding/state`);
+  const sessionsResponse = await fetch(`${prefix}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/state`);
   const sessionState = await sessionsResponse.json();
   assert.equal(sessionState.sessions.length, 3, "two drafted sessions plus one reused untouched session: opening and restoring never creates extra sessions");
   for (const row of sessionState.sessions) {
-    const detail = await (await fetch(`${prefix}/api/plugins/io.molis.work.coding/sessions/${row.session_id}`)).json();
+    const detail = await (await fetch(`${prefix}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/${row.session_id}`)).json();
     assert.equal(detail.runs.length, 0, "opening and typing do not launch a model");
   }
   await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 780, deviceScaleFactor: 1, mobile: false }, sessionId);
@@ -294,7 +294,7 @@ test('received saved history is readable on a narrow new-device page without rev
  const b=await openGoalBrowser(t,'seeded');if(!b)return;
  const frame=await pluginFrameBrowser(t,b,'coding');
  await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{const original=fetch.bind(window);window.historyCalls=[];window.fetch=async(url,init)=>{const response=await original(url,init),path=new URL(String(url),location.href).pathname;
- if((init?.method||'GET')==='GET'&&/\\/api\\/plugins\\/io\\.molis\\.work\\.coding\\/sessions\\/[^/]+(?:\\/runs)?$/.test(path)&&(response.ok||path.endsWith('/runs'))){const value=await response.json();window.historyCalls.push(path);value.runs=[];value.saved_history={total:25,offset:path.endsWith('/runs')?0:5,runs:[{run_id:path.endsWith('/runs')?'earlier-source-run':'saved-source-run',outcome:'completed',messages:[{role:'user',text:'原设备的完整请求 <script>window.historyXss=true</script>'},{role:'assistant',text:'已保存的完整答复 — 尾部标记'},{role:'tool',text:'原执行回执只供阅读'}]}]};return Response.json(value);}return response;};})();`},b.sessionId);
+ if((init?.method||'GET')==='GET'&&/\\/api\\/plugins\\/4195638c-0ef3-4d89-9f95-e97baad5e8c8\\/sessions\\/[^/]+(?:\\/runs)?$/.test(path)&&(response.ok||path.endsWith('/runs'))){const value=await response.json();window.historyCalls.push(path);value.runs=[];value.saved_history={total:25,offset:path.endsWith('/runs')?0:5,runs:[{run_id:path.endsWith('/runs')?'earlier-source-run':'saved-source-run',outcome:'completed',messages:[{role:'user',text:'原设备的完整请求 <script>window.historyXss=true</script>'},{role:'assistant',text:'已保存的完整答复 — 尾部标记'},{role:'tool',text:'原执行回执只供阅读'}]}]};return Response.json(value);}return response;};})();`},b.sessionId);
  await b.navigate(()=>b.command('Page.navigate',{url:b.origin+'/projects/'+b.projectId+'/'},b.sessionId));await b.click('[data-plugin-strip] [data-plugin-id="coding"]');await b.surfaceReady('coding');await frame.click('[data-coding-new]');
  await frame.waitFor("document.querySelector('[data-coding-saved-history]')?.textContent.includes('尾部标记')");assert.equal(await frame.evaluate('Boolean(window.historyXss)'),false);assert.equal(await frame.evaluate("Boolean(document.querySelector('[data-coding-turns] [data-coding-welcome]'))"),false,'saved history is not an empty new conversation');
  assert.equal(await frame.evaluate("document.querySelector('[data-coding-saved-history]').querySelectorAll('[data-coding-continue], [data-coding-approve], [data-coding-question], [data-coding-nudge]').length"),0);

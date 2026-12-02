@@ -105,7 +105,7 @@ operations[${JSON.stringify(operation)}] = async (input, sdk) => {
     if (editorDialog) plans.nodes.find(node => node.id === "editor")!.kind = "dialog";
     files[SANDBOX_PACKAGE_FILES.interface] = JSON.stringify(plans);
   }
-  const derived = sandboxPluginManifest({ contract, pluginId: manifest.plugin_id, name: manifest.name, version: manifest.version, publisher: manifest.publisher,
+  const derived = sandboxPluginManifest({ contract, pluginId: manifest.plugin_uuid, name: manifest.name, version: manifest.version, publisher: manifest.publisher,
     ...(scope === "home" ? { runtime: { scope } } : {}) });
   return signPluginPackage({ payload: payloadOf(derived, files), signature: null, publisher_key: null }, publisher.signer);
 }

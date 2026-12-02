@@ -192,7 +192,7 @@ test('FSS-74 BL-1049 BL-1057 a generated notebook publishes its words and icon, 
       await writeFile(new URL(name + '.png', shots), Buffer.from(image.data, 'base64'));
     }
     const account = withConnectorConnections(browser.homeDirectory, store => store.createToken({ serviceId: 'github', displayName: 'Reading account', token: 'test-only-studio-token' }));
-    const pluginId = bundle.payload.manifest.plugin_id;
+    const pluginId = bundle.payload.manifest.plugin_uuid;
     await browser.navigate(() => browser.command('Page.navigate', { url: browser.origin + prefix + '/plugins/' + pluginId }, browser.sessionId));
     const surface = await browser.evaluate<string>(`document.querySelector('[data-installed-plugin="${pluginId}"]').dataset.workSurface`);
     const frame = await pluginFrameBrowser(checked, browser, surface);
@@ -306,6 +306,7 @@ test('FSS-74 studio: a request becomes a working, published plugin that the pers
   } });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const origin = 'http://127.0.0.1:' + (server.address() as { port: number }).port;
+  let failed = false;
   try {
     const outer = await browser.page(), page = await framedStudioPage(t, browser, outer), gatewayOrigin = 'http://127.0.0.1:' + (gateway.address() as { port: number }).port;
     // The install sheet is the workbench's, in the outer document: read there, and pressed as a person presses (a real, trusted press).
@@ -474,7 +475,7 @@ test('FSS-74 studio: a request becomes a working, published plugin that the pers
     await installedPage.command('Page.navigate', { url: gatewayOrigin + framedStagePath });
     await installedPage.wait('globalThis.__molisPluginReady===true');
     // SYS-15: a generated plugin is equally isolated and cannot call the authoring or another plugin API.
-    assert.deepEqual(await installedPage.evaluate(`(async()=>{let parentDenied=false;try{void parent.document.body}catch{parentDenied=true}const denied=[];for(const path of ['/api/plugin-builder/studio/state','/api/plugins/io.molis.work.schedule/tasks']){try{const r=await fetch('${options.routePrefix}'+path);denied.push(r.status)}catch{denied.push(403)}}return {parentDenied,token:document.querySelector('meta[name=molis-work-page-session]')?.content??null,denied};})()`), {parentDenied:true,token:null,denied:[403,403]});
+    assert.deepEqual(await installedPage.evaluate(`(async()=>{let parentDenied=false;try{void parent.document.body}catch{parentDenied=true}const denied=[];for(const path of ['/api/plugin-builder/studio/state','/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/tasks']){try{const r=await fetch('${options.routePrefix}'+path);denied.push(r.status)}catch{denied.push(403)}}return {parentDenied,token:document.querySelector('meta[name=molis-work-page-session]')?.content??null,denied};})()`), {parentDenied:true,token:null,denied:[403,403]});
     assert.equal(await installedPage.evaluate(`Boolean(document.querySelector('.as-installed-bar, a[href*="/plugin-builder/studio"]'))`), false, 'the frame shows only the plugin: no own header or link back');
     await installedPage.wait(`globalThis.__molisPluginReady===true&&document.querySelector('[data-component-id="notes"] .pc-output')?.innerText.includes('还没有笔记')`);
     const oldCallStatus = await installedPage.evaluate<number>(`(async()=>{const r=await fetch(${JSON.stringify(gatewayOrigin + pluginHref.replace('/plugins/', '/api/plugin-builder/installed/') + '/call')},{method:'POST',headers:globalThis.molisWorkControlHeaders(),body:JSON.stringify({componentId:'notes',binding:'read',payload:{}})});await r.text();return r.status})()`);
@@ -580,16 +581,22 @@ test('FSS-74 studio: a request becomes a working, published plugin that the pers
     }});
 
   } catch (error) {
+    failed = true;
     const state = await (await fetch(origin + '/api/plugin-builder/studio/state')).json() as { builds: any[] };
     t.diagnostic(JSON.stringify(state.builds.map(b => ({phase:b.phase,error:b.error,steps:b.steps.slice(-3),browser:b.browserResult}))));
 
     throw error;
   } finally {
-    releaseModel();
-    await stopGateway();
-    await releaseAgentStudio(store, projectId); await releaseInstalledPlugins(store, projectId);
-    server.closeAllConnections();
-    await new Promise<void>(resolve => server.close(() => resolve())); store.close();
+    // Every step runs even when one before it throws, so the store and the server always close and the run can exit. A failed
+    // test keeps its own error; a closing error is reported after all the steps, as the test's error only when nothing else failed.
+    const closing: unknown[] = [];
+    const step = async (close: () => unknown) => { try { await close(); } catch (error) { closing.push(error); } };
+    await step(releaseModel); await step(stopGateway);
+    await step(() => releaseAgentStudio(store, projectId)); await step(() => releaseInstalledPlugins(store, projectId));
+    await step(() => server.closeAllConnections());
+    await step(() => new Promise<void>(resolve => server.close(() => resolve()))); await step(() => store.close());
+    for (const error of closing) t.diagnostic('closing: ' + String((error as Error)?.stack ?? error));
+    if (closing.length && !failed) throw closing[0];
   }
 });
 
@@ -753,9 +760,9 @@ test('studio in English: its controls, labels, phases and boards are English', {
         pinStudioPublisher(home, publisher);
         packages.save(bundle, plugin);
         const installed = await ensureInstalledPlugins(options);
-        const release = packages.load(plugin.manifest.plugin_id, publisher.identity, plugin.manifest.version);
+        const release = packages.load(plugin.manifest.plugin_uuid, publisher.identity, plugin.manifest.version);
         await installed.lifecycle('install', release, { consent: true });
-        assert.ok(installed.installations().some(item => item.pluginId === plugin.manifest.plugin_id));
+        assert.ok(installed.installations().some(item => item.pluginId === plugin.manifest.plugin_uuid));
       }
       await page.evaluate(`(async()=>{const fetch=window.fetch;try{await new Promise(resolve=>{
         window.fetch=async(...args)=>{const response=await fetch(...args);if(String(args[0]).endsWith('/api/plugin-builder/studio/state'))await response.clone().json().then(resolve);return response;};
@@ -812,7 +819,7 @@ test('W2-18-UPGRADE-SECRETS-01 an upgrade saves the key the person typed and the
   const file = join(home, 'project.db'); seedDemoBoard(file); const store = new LocalProjectDatabase(file);
   cleanups.push(async () => { await releaseAgentStudio(store, DEMO_PROJECT_ID); await releaseInstalledPlugins(store, DEMO_PROJECT_ID); store.close(); });
   const options = { store, projectId: DEMO_PROJECT_ID, homeDirectory: home, routePrefix: '/projects/' + DEMO_PROJECT_ID, ...agentStudioFixture(0) }, installed = await ensureInstalledPlugins(options);
-  const buildId = randomUUID(), pluginId = 'studio.' + buildId;
+  const buildId = randomUUID(), pluginId = buildId;
   // A design always has at least one page (agent-experience refuses one without); the studio canvas draws from the first.
   const contract: SandboxPluginContract = { version: 1, pluginId, revision: 'one', entities: [], pages: [{ id: 'main', title: '天气', regions: [{ id: 'main', title: '天气', operationIds: ['fetch'] }] }], acceptance: [], operations: [
     { id: 'fetch', kind: 'query', input: { type: 'null' }, output: { type: 'string' }, effects: {}, errors: [], examples: [{ input: null, output: 'v1' }] }] };

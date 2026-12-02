@@ -20,7 +20,7 @@ export interface PluginMarketDeclaration {
  * when the platform asks to enable it or warns that removing it changes this plugin (batch 109-2).
  */
 export interface PluginDependencyDeclaration {
-  readonly plugin_id: string;
+  readonly plugin_uuid: string;
   readonly enable_with?: true;
   readonly optional?: true;
   readonly reason: string;

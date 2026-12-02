@@ -95,7 +95,7 @@ test("W3-B1 step 6: /api/contextual/attach writes only once the landing object i
     const { document } = await bound.invoke(actions.create, { title: "Notes", body: doc("Hello world") });
     const views = await client.discover(caller);
     const insert = views.find(view => view.capability_id === "pages.landing.insert")!;
-    const focus = { context_id: "side:1", plugin_id: "io.molis.work.files", activity: "selecting", granularity: "range", place: "side",
+    const focus = { context_id: "side:1", plugin_id: "4d58cf59-d69d-4fb8-8bfe-246a66520f93", activity: "selecting", granularity: "range", place: "side",
       object: { kind: "file", id: "f1", title: "Interview" }, targets: [{ kind: "text_range", role: "paragraph", text: " brave" }] };
     const at = { pane_id: "p", plugin_id: insert.provider.plugin_id ?? insert.provider.provider_id, position: "cursor", version: document.version,
       object: { kind: "pages_document", id: document.id, title: "Notes" }, targets: [{ kind: "text_range", role: "paragraph", text: "", anchor: 6, head: 6 }] };

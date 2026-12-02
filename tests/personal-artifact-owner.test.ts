@@ -16,7 +16,7 @@ import { GoalProjectApplication } from "./fixtures/goal-application.js";
 // Who a personal 成果 belongs to (specs/artifact-positioning, 2026-10-07): in a Home it is the person, whoever produced it.
 // The producing workflow, Agent or MCP client is provenance in `created_by`.
 const person = LOCAL_PERSON_ACTOR_ID;
-const producer = { plugin_id: "io.example.writer", plugin_version: "1.0.0", binding_signature: "writer-binding" };
+const producer = { plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4", plugin_version: "1.0.0", binding_signature: "writer-binding" };
 
 function harness() {
   const db = openTestSqlite(":memory:");
@@ -27,7 +27,7 @@ function harness() {
   const append = (event: { projectId: string }) => Number(db.prepare("INSERT INTO events (project_id) VALUES (?)").run(event.projectId).lastInsertRowid);
   const open = (homeOwner?: string) => new ArtifactsModule({ db: db as unknown as ArtifactsSqliteDatabase, appendEvent: append, eventCursor: eventCursorOf(db), ...(homeOwner ? { homeOwner } : {}) });
   const registration = (actor: string, version: number, extra: Partial<RegisterArtifactVersionInput> = {}): RegisterArtifactVersionInput => ({
-    project_id: "p", actor_id: actor, artifact_id: "report", version, artifact_type_id: "io.example.report", schema_version: 1, producer,
+    project_id: "p", actor_id: actor, artifact_id: "report", version, artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1, producer,
     content: { kind: "inline", payload: { text: `version ${version} by ${actor}` } }, ...pinnedArtifact("Report"), ...extra });
   const stored = () => db.prepare("SELECT owner_actor_id FROM library_artifacts WHERE artifact_id = 'report'").all() as Array<{ owner_actor_id: string }>;
   return { db, open, registration, stored };
@@ -93,7 +93,7 @@ test("the team-shared rule is unchanged: a shared 成果 stays with the actor th
   assert.equal(codeOf(() => artifacts.commands.registerVersion(h.registration("workflow", 2, { artifact_id: "shared", scope: "team_project", team_share_authorized: true }))), "artifacts.artifact.not_owner");
 
   const items = new ProcessItemsModule({ db: h.db as unknown as ArtifactsSqliteDatabase, appendEvent: event => Number(h.db.prepare("INSERT INTO events (project_id) VALUES (?)").run(event.projectId).lastInsertRowid), eventCursor: eventCursorOf(h.db) });
-  const { origin: _origin, title: _title, media_type: _mediaType, ...item } = h.registration("shelf", 1, { artifact_id: "item", artifact_type_id: "io.example.item" });
+  const { origin: _origin, title: _title, media_type: _mediaType, ...item } = h.registration("shelf", 1, { artifact_id: "item", artifact_type_id: "fd845efb-31fa-43ae-8293-afa9bcd67ee1" });
   assert.equal(items.commands.registerVersion(item).artifact.owner_actor_id, "shelf", "an exchange item belongs to the plugin that produced it");
   assert.equal(codeOf(() => items.commands.registerVersion({ ...item, actor_id: person, version: 2 })), "artifacts.artifact.not_owner");
 });
@@ -135,11 +135,11 @@ test("a document imported before the Home named its owner is re-imported by the 
 
 test("a real Home's coordinator reads the person as the owner of every personal 成果", async () => {
   const storage = new LocalProjectDatabase(":memory:"), project = new GoalProjectApplication(storage), library = openProjectVersionStores(storage);
-  installProducers(storage.db, { plugin_id: "io.example.writer", artifact_types: ["io.example.report"] });
+  installProducers(storage.db, { plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4", artifact_types: ["d91a8c21-a846-4afb-8463-25cf375569c2"] });
   project.initializeBoard({ project_id: "p", actor_id: person, idempotency_key: "p" });
   try {
     const registration = (actor: string, version: number): RegisterArtifactVersionInput => ({ project_id: "p", actor_id: actor, artifact_id: "report", version,
-      artifact_type_id: "io.example.report", schema_version: 1, producer, content: { kind: "inline", payload: { version } }, ...pinnedArtifact("Report") });
+      artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1, producer, content: { kind: "inline", payload: { version } }, ...pinnedArtifact("Report") });
     library.artifacts.commands.registerVersion(registration("workflow-events", 1));
     library.artifacts.commands.registerVersion(registration("claude-code", 2));
     library.artifacts.commands.registerVersion(registration(person, 3));

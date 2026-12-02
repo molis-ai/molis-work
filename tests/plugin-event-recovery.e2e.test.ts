@@ -26,8 +26,8 @@ test("event recovery uses real project HTTP and SQLite, preserves failed confirm
   t.after(() => db.close());
   // The installations are the Home's one install table (batch 109-3); a partition's library keeps none, and its reader reads the Home's rows.
   const installs = pluginInstallRecords(db).list();
-  const source = installs.find(record => record.plugin_id === "io.molis.work.coding")!;
-  const subscriber = installs.find(record => record.plugin_id === "io.molis.work.git")!;
+  const source = installs.find(record => record.plugin_id === "4195638c-0ef3-4d89-9f95-e97baad5e8c8")!;
+  const subscriber = installs.find(record => record.plugin_id === "920e5488-c8d1-41dc-a336-5bcfd3581a69")!;
   assert.ok(source && subscriber);
   const event = repository.append({ event_id: `browser-event-${randomUUID()}`, project_id: projectId!,
     source_plugin_id: source.plugin_id, source_install_id: source.install_id, event_type_id: CODING_FILE_CHANGED_EVENT,

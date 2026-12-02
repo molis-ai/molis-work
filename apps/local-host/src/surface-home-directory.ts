@@ -123,7 +123,7 @@ export const UNSTARTED_GENERATION = "unstarted";
  * user 2026-11-29): its 「加回」 card is drawn from the build's own Manifest, switched off, as the row it would have had.
  */
 function unstartedBuiltinRecord(manifest: PluginManifest): PluginInstanceRecord {
-  return { install_id: installIdentity(manifest), installation_generation: UNSTARTED_GENERATION, plugin_id: manifest.plugin_id, version: manifest.version,
+  return { install_id: installIdentity(manifest), installation_generation: UNSTARTED_GENERATION, plugin_id: manifest.plugin_uuid, version: manifest.version,
     publisher_id: manifest.publisher.publisher_id, publisher_signature: manifest.publisher.signature, manifest_digest: pluginManifestDigest(manifest),
     deployment: "local", selected_entrypoint: "", grants: [], execution: "host", publisher_trust: "host", state: "disabled", recovery_count: 0,
     last_error_code: null, installed_at: "", updated_at: "", uninstalled_at: null, retain_private_data: true };
@@ -137,22 +137,22 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
   const halves = currentHomeStageHalves(home);
   // The Home's one install table lists every installation (batch 109), but since 109-3 the Home runs only its own surfaces: a package
   // installed for projects is this partition's entry alone, never a second Home card over it (a partition's 「停用」 keeps its enable).
-  const homeOwn = new Set((home?.registered() ?? []).map(entry => entry.manifest.plugin_id));
+  const homeOwn = new Set((home?.registered() ?? []).map(entry => entry.manifest.plugin_uuid));
   const installedHere = installedPluginEntries(store.db);
   const entries = [
     ...installedHere.map(item => ({ ...item, scope: "project" as const })),
     // Taken out before it ever ran here: no row to keep, so its card comes from the build's Manifest (the catalog read only when one was taken out).
     ...(membership.removed.size ? PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => entry.project_runtime && membership.removed.has(entry.project_plugin_id)
-      && !installedHere.some(item => item.record.plugin_id === entry.manifest.plugin_id)) : [])
+      && !installedHere.some(item => item.record.plugin_id === entry.manifest.plugin_uuid)) : [])
       .map(entry => ({ record: unstartedBuiltinRecord(entry.manifest), manifest: entry.manifest, scope: "project" as const })),
     ...(home?.installations(false, true) ?? []).filter(record => record.state !== "uninstalled" && homeOwn.has(record.plugin_id)).map(record =>
       ({ record, manifest: home?.manifest(record.plugin_id), scope: "home" as const })),
   ];
   const rows = entries.flatMap(({ record, manifest, scope }) => {
     const id = record.plugin_id;
-    const builtin = PLATFORM_PLUGIN_REGISTRATIONS.find(item => item.manifest.plugin_id === id && item.manifest.publisher.signature === record.publisher_signature
+    const builtin = PLATFORM_PLUGIN_REGISTRATIONS.find(item => item.manifest.plugin_uuid === id && item.manifest.publisher.signature === record.publisher_signature
       && record.publisher_trust === "host");
-    const fromHome = halves?.entries.find(item => item.manifest.plugin_id === id && item.manifest.publisher.signature === record.publisher_signature);
+    const fromHome = halves?.entries.find(item => item.manifest.plugin_uuid === id && item.manifest.publisher.signature === record.publisher_signature);
     const sandbox = record.execution === "sandbox" && record.publisher_trust !== "host";
     // A plugin outside the build's catalog that the partition's platform runs in its process is a Host's test fixture, enabled where it runs
     // (`partitionPluginMembers`): its stage is the one its running Manifest declares.

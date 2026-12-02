@@ -70,8 +70,8 @@ test("configureMemberActions fails closed for viewer on third-party command or u
       res.end(JSON.stringify({
         grants: [],
         entries: [
-          { capability_id: "thirdparty.states.read", version: 1, provider_id: "io.thirdparty.milestones", kind: "query" },
-          { capability_id: "thirdparty.progress.record", version: 1, provider_id: "io.thirdparty.milestones", kind: "operation" },
+          { capability_id: "thirdparty.states.read", version: 1, provider_id: "3f7aec5c-88da-4fb1-b64a-3b73ac2ddc8a", kind: "query" },
+          { capability_id: "thirdparty.progress.record", version: 1, provider_id: "3f7aec5c-88da-4fb1-b64a-3b73ac2ddc8a", kind: "operation" },
         ],
       }));
       return;
@@ -91,9 +91,9 @@ test("configureMemberActions fails closed for viewer on third-party command or u
       hostUrl: `http://127.0.0.1:${address.port}`, homeDirectory: home, controlTokenFile: tokenFile,
       memberId: "viewer-1", projectId: "proj-1", role: "viewer",
       actions: [
-        { capability_id: "thirdparty.states.read", version: 1, provider_id: "io.thirdparty.milestones" },
-        { capability_id: "thirdparty.progress.record", version: 1, provider_id: "io.thirdparty.milestones" },
-        { capability_id: "thirdparty.unknown.write", version: 1, provider_id: "io.thirdparty.milestones" },
+        { capability_id: "thirdparty.states.read", version: 1, provider_id: "3f7aec5c-88da-4fb1-b64a-3b73ac2ddc8a" },
+        { capability_id: "thirdparty.progress.record", version: 1, provider_id: "3f7aec5c-88da-4fb1-b64a-3b73ac2ddc8a" },
+        { capability_id: "thirdparty.unknown.write", version: 1, provider_id: "3f7aec5c-88da-4fb1-b64a-3b73ac2ddc8a" },
       ],
     });
     assert.deepEqual(posted, [

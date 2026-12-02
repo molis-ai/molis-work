@@ -21,7 +21,8 @@
 //       counted by the same definition as the contracts purity gate (contracts-purity.mjs purityOf). Caches, timers, cancel
 //       and model calls live in apps/local-host/src/contextual/.
 //   K5  The files that derive from the directory (contextual ranking and subject-offer-choices.ts) name no capability: no
-//       lower-case dotted string such as "pages.discard", none starting with io.molis.work., no plugin package name. The only
+//       lower-case dotted string such as "pages.discard", none starting with io.molis.work. or a plugin_uuid (batch 113 W1-c),
+//       no plugin package name. The only
 //       places allowed are the kernel's own error codes: the first argument of `new ActionError(…)` and the value of `code:`.
 //       Module specifiers and string types do not count. This is a PARTIAL guard of the basic contract C1 ("register once"):
 //       candidates come from the directory, not from a list of plugins.
@@ -60,6 +61,8 @@ const CONTRACT_SERVICES = "@molis-ai/molis-work-contracts/services/";
 const CONTEXTUAL_CONTRACT = "@molis-ai/molis-work-contracts/services/contextual";
 const CAPABILITY_ID = /^[a-z][a-z0-9_-]*(?:\.[a-z0-9_-]+)+$/;
 const OWNER_PREFIXES = ["io.molis.work.", "@molis-ai/molis-work-plugin-"];
+/** A plugin's identity since batch 113 W1-c, alone or starting a derived id (`<plugin_uuid>.run-updated`). */
+const PLUGIN_UUID_START = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?:\.|$)/;
 
 const lineOf = (source, node) => source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
 const isModuleLiteral = (node) => node && ts.isStringLiteralLike(node);
@@ -240,7 +243,7 @@ function namesNoCapability(kernel) {
       if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || isHead) {
         // A template that starts "pages.discard." still names one: the dot that joins the next piece is not part of the id.
         const text = isHead ? node.text.replace(/\.$/, "") : node.text;
-        if (!isAllowedLiteral(node) && (CAPABILITY_ID.test(text) || OWNER_PREFIXES.some((prefix) => node.text.startsWith(prefix)))) {
+        if (!isAllowedLiteral(node) && (CAPABILITY_ID.test(text) || OWNER_PREFIXES.some((prefix) => node.text.startsWith(prefix)) || PLUGIN_UUID_START.test(node.text))) {
           problems.push(`${file}:${lineOf(source, node)} K5: "${node.text}" looks like a capability id, an owner id or a plugin package; the directory is the only source of candidates, `
             + `so code that derives from it names no capability (the kernel's own error codes, in \`new ActionError(…)\` or \`code:\`, are the exception)`);
         }

@@ -18,14 +18,14 @@ const releaseKey = (pluginId: string, signature: string, version: string) => JSO
 
 /** What the Host's sandboxed definition builders call on the definition they return: the rows its release's operations ask for. */
 export function projectInstalledPermissions(definition: PluginDefinition, release: { design: { contract: SandboxPluginContract } }): void {
-  const { plugin_id, publisher, version } = definition.manifest;
+  const { plugin_uuid: plugin_id, publisher, version } = definition.manifest;
   byRelease.set(releaseKey(plugin_id, publisher.signature, version),
     Object.freeze(sandboxProjectedPermissions(definition.manifest, effectsFromContract(release.design.contract), release.design.contract.permission_reasons).map(row => Object.freeze(row))));
 }
 
 /** The Runtime's `permissionDeclarations` port: only for a sandboxed definition, the only kind the Host projects rows for. */
 export const projectedPermissionDeclarations = (definition: PluginDefinition): readonly PluginPermissionDeclaration[] | undefined =>
-  definition.execution === 'sandbox' ? byRelease.get(releaseKey(definition.manifest.plugin_id, definition.manifest.publisher.signature, definition.manifest.version)) : undefined;
+  definition.execution === 'sandbox' ? byRelease.get(releaseKey(definition.manifest.plugin_uuid, definition.manifest.publisher.signature, definition.manifest.version)) : undefined;
 
 /** The rows a settings list shows for an installation beyond its Manifest's; none when its release was not built in this process. */
 export const projectedPermissionsOf = (record: Pick<PluginInstanceRecord, 'execution' | 'plugin_id' | 'publisher_signature' | 'version'>): readonly PluginPermissionDeclaration[] =>

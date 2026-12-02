@@ -12,7 +12,7 @@ import { MemoryService, defaultPrefs, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION } 
 import { acquireStorageOwner, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-storage";
 import { memoryRuntimePolicy, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 
-const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "frozen-policy", consumer: "agent", plugin_id: "io.molis.work.coding", current_scene: "coding" } as const;
+const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "frozen-policy", consumer: "agent", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", current_scene: "coding" } as const;
 const person = { ...caller, consumer: "ui", person: true, purpose: "management" } as const;
 const restriction: MemoryClassRestriction = { selector: { consumer: "agent", current_scene: "coding", kind: "convention" }, read: "off", form: "inherit" };
 

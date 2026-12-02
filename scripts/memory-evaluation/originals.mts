@@ -9,7 +9,7 @@ import type { MemoryCaller, MemoryService } from "@molis-ai/molis-work-service-m
 import { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 
 export const EVALUATION_ACTOR = LOCAL_PERSON_ACTOR_ID;
-export const EVALUATION_CODING = "io.molis.work.coding";
+export const EVALUATION_CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 export const evaluationPerson = (project_id: string | null, current_scene = "common") => ({
   actor_id: EVALUATION_ACTOR, project_id, consumer: "ui" as const, person: true, current_scene, purpose: "management" as const,
 });

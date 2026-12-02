@@ -48,7 +48,7 @@ test("ordinary saves receive trusted App scenes without taxonomy defaults and re
   assert.equal(f.options.policy.taxonomy!.scenes.default, undefined);
   assert.equal(f.options.policy.taxonomy!.lifecycles.default, undefined);
   const scenes = [
-    { who: caller("coding", { current_scene: "coding", plugin_id: "io.molis.work.coding" }), scene: "coding" },
+    { who: caller("coding", { current_scene: "coding", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }), scene: "coding" },
     { who: caller("assistant", { current_scene: undefined, consumer: "assistant" }), scene: "assistant" },
     { who: caller("common", { current_scene: undefined }), scene: "common" },
   ];

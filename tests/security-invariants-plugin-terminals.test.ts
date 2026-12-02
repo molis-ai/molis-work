@@ -139,10 +139,10 @@ test("S-work-terminals platform work-terminal actions refuse non-person, delegat
   const projectClient = f.host.actionClient(project.reference);
   const homeClient = f.host.homeActionClient();
   const refs = [
-    [workTerminalActions.open, { plugin_id: "io.molis.work.goals", subject: { kind: "goal", id: "G-1" }, runtime_id: "codex" }],
-    [workTerminalActions.list, { plugin_id: "io.molis.work.goals", subject: { kind: "goal", id: "G-1" } }],
+    [workTerminalActions.open, { plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", subject: { kind: "goal", id: "G-1" }, runtime_id: "codex" }],
+    [workTerminalActions.list, { plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", subject: { kind: "goal", id: "G-1" } }],
     [workTerminalActions.close, { panel_id: "missing-panel" }],
-    [workTerminalActions.prompt, { plugin_id: "io.molis.work.goals", subject: { kind: "goal", id: "G-1" } }],
+    [workTerminalActions.prompt, { plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", subject: { kind: "goal", id: "G-1" } }],
   ] as const;
 
   const basePerson: ActionCallContext = {
@@ -156,13 +156,13 @@ test("S-work-terminals platform work-terminal actions refuse non-person, delegat
     ["plugin", { ...basePerson, audience: "plugin", actor_kind: "runtime" }],
     ["workflow", { ...basePerson, audience: "workflow", actor_kind: "runtime" }],
     ["mcp", { ...basePerson, audience: "mcp", actor_kind: "runtime" }],
-    ["delegated", { ...basePerson, delegated_by: "io.molis.work.goals" }],
-    ["calling_plugin_id", { ...basePerson, calling_plugin_id: "io.molis.work.goals" }],
+    ["delegated", { ...basePerson, delegated_by: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" }],
+    ["calling_plugin_uuid", { ...basePerson, calling_plugin_uuid: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" }],
     ["host_plugin", {
       ...basePerson,
       host_plugin: {
-        plugin_id: "io.molis.work.goals",
-        install_id: "builtin:io.molis.work.goals",
+        plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891",
+        install_id: "builtin:1bb0edb2-133e-4ec8-a8aa-f6461b1ba891",
         actor_id: LOCAL_PERSON_ACTOR_ID,
         project_id: project.project_id,
         declaration: { manifest: {} as never },

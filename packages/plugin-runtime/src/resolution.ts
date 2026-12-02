@@ -80,7 +80,7 @@ function requirementsOf(manifest: PluginManifest): readonly PluginRequirementDec
 export function resolvePluginActivation(input: PluginResolutionInput): PluginResolution {
   const diagnostics: PluginResolutionDiagnostic[] = [];
   const manifests = [...input.manifests].sort((left, right) =>
-    left.plugin_id.localeCompare(right.plugin_id));
+    left.plugin_uuid.localeCompare(right.plugin_uuid));
 
   const providersByCapability = new Map<string, string[]>();
   for (const provider of input.hostCapabilities ?? []) {
@@ -93,7 +93,7 @@ export function resolvePluginActivation(input: PluginResolutionInput): PluginRes
       const provided = parseProvided(entry);
       if (!provided) continue;
       const key = capabilityKey(provided.capability_id, provided.version);
-      providersByCapability.set(key, [...(providersByCapability.get(key) ?? []), manifest.plugin_id]);
+      providersByCapability.set(key, [...(providersByCapability.get(key) ?? []), manifest.plugin_uuid]);
     }
     for (const output of manifest.ports?.outputs ?? []) {
       producedPortTypes.add(portTypeKey(output.artifact_type_id, output.schema_version));
@@ -110,40 +110,40 @@ export function resolvePluginActivation(input: PluginResolutionInput): PluginRes
     for (const requirement of requirementsOf(manifest)) {
       const key = capabilityKey(requirement.capability_id, requirement.version);
       const providers = (providersByCapability.get(key) ?? [])
-        .filter((provider) => provider !== manifest.plugin_id);
-      const selfProvided = (providersByCapability.get(key) ?? []).includes(manifest.plugin_id);
+        .filter((provider) => provider !== manifest.plugin_uuid);
+      const selfProvided = (providersByCapability.get(key) ?? []).includes(manifest.plugin_uuid);
       if (selfProvided) {
         diagnostics.push({
           code: "plugin.capability_self_provided",
-          plugin_id: manifest.plugin_id,
+          plugin_id: manifest.plugin_uuid,
           contract: key,
-          message: `${manifest.plugin_id} 不能依赖自己提供的 Capability ${key}`,
+          message: `${manifest.plugin_uuid} 不能依赖自己提供的 Capability ${key}`,
         });
       }
       if (providers.length === 0) {
         if (requirement.optional === true) {
           diagnostics.push({
             code: "plugin.capability_optional_missing",
-            plugin_id: manifest.plugin_id,
+            plugin_id: manifest.plugin_uuid,
             contract: key,
-            message: `可选依赖 ${key} 没有提供者：${manifest.plugin_id} 以降级方式运行`,
+            message: `可选依赖 ${key} 没有提供者：${manifest.plugin_uuid} 以降级方式运行`,
           });
           continue;
         }
         diagnostics.push({
           code: "plugin.capability_missing",
-          plugin_id: manifest.plugin_id,
+          plugin_id: manifest.plugin_uuid,
           contract: key,
           message: `必需依赖 ${key} 没有提供者：${requirement.reason}`,
         });
-        blocked.add(manifest.plugin_id);
+        blocked.add(manifest.plugin_uuid);
         continue;
       }
       for (const provider of providers) {
         if (provider !== "@host") needs.add(provider);
       }
     }
-    dependencies.set(manifest.plugin_id, needs);
+    dependencies.set(manifest.plugin_uuid, needs);
 
     for (const port of manifest.ports?.inputs ?? []) {
       if (port.optional === true) continue;
@@ -151,7 +151,7 @@ export function resolvePluginActivation(input: PluginResolutionInput): PluginRes
       if (!producedPortTypes.has(key)) {
         diagnostics.push({
           code: "plugin.port_type_unsatisfiable",
-          plugin_id: manifest.plugin_id,
+          plugin_id: manifest.plugin_uuid,
           contract: key,
           message: `输入端口 ${port.port} 需要 ${key}，当前没有任何插件产出该类型`,
         });
@@ -188,7 +188,7 @@ export function resolvePluginActivation(input: PluginResolutionInput): PluginRes
     order.push(pluginId);
   };
 
-  for (const manifest of manifests) visit(manifest.plugin_id, []);
+  for (const manifest of manifests) visit(manifest.plugin_uuid, []);
 
   for (const member of inCycle) blocked.add(member);
 
@@ -198,13 +198,13 @@ export function resolvePluginActivation(input: PluginResolutionInput): PluginRes
   while (changed) {
     changed = false;
     for (const manifest of manifests) {
-      if (blocked.has(manifest.plugin_id)) continue;
-      for (const dependency of dependencies.get(manifest.plugin_id) ?? []) {
+      if (blocked.has(manifest.plugin_uuid)) continue;
+      for (const dependency of dependencies.get(manifest.plugin_uuid) ?? []) {
         if (blocked.has(dependency)) {
-          blocked.add(manifest.plugin_id);
+          blocked.add(manifest.plugin_uuid);
           diagnostics.push({
             code: "plugin.capability_missing",
-            plugin_id: manifest.plugin_id,
+            plugin_id: manifest.plugin_uuid,
             contract: dependency,
             message: `依赖的插件 ${dependency} 未能激活`,
           });

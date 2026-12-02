@@ -230,7 +230,7 @@ const runWorkbenchFillPage = async (record: FormRecord) => {
     document, window, molisWorkRequest, setTimeout, clearTimeout, crypto, HTMLElement: FakeElement, HTMLInputElement: FakeInput,
     HTMLLabelElement: FakeLabel, HTMLSelectElement: FakeSelect, requestAnimationFrame: (callback: () => void) => callback(),
   }) as (host: unknown) => void;
-  factory({ translate: pageText("zh", "form"), download: async () => {}, pluginId: "io.molis.work.form", projectId: () => "p",
+  factory({ translate: pageText("zh", "form"), download: async () => {}, pluginId: "320281a5-951e-4d88-8059-982a0578e75e", projectId: () => "p",
     route: (path: string) => path, pluginRoute: (path: string) => path, confirmBox: async () => false });
   await settle();
   const row = rows.querySelectorAll("button").find(candidate => candidate.dataset.formId === record.id);

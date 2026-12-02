@@ -68,8 +68,8 @@ test("A4-K the actual Coding subject reader rejects archive after its last async
     } });
     return definition.start({ ...context, services: { ...services, actions: controlled } });
   } }) });
-  const row = await f.create("s1"), install = f.platform.supervisor.state("io.molis.work.coding")!.install_id!;
-  const session = await f.adapter.createSession({ project_id: row.project_id, plugin_id: "io.molis.work.coding", install_id: install, actor_id: "web-user", directory: { canonical_path: f.home, realpath_verified: true }, title: "guarded source" });
+  const row = await f.create("s1"), install = f.platform.supervisor.state("4195638c-0ef3-4d89-9f95-e97baad5e8c8")!.install_id!;
+  const session = await f.adapter.createSession({ project_id: row.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: install, actor_id: "web-user", directory: { canonical_path: f.home, realpath_verified: true }, title: "guarded source" });
   await f.sessions.setRuntimeSession(noEffect, row.project_id, row.session_id, session.session_id, new Date().toISOString());
   const pending = f.call("/sessions/s1/subject");
   const reached = await Promise.race([started.promise.then(() => true), pending.then(result => { t.diagnostic("A4_SOURCE_BEFORE_HOLD " + JSON.stringify(result)); return false; })]);

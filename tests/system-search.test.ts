@@ -325,7 +325,7 @@ test("a partition plugin's source is searched with its partition: Todo's todos s
   for (const partition of ["a", "b", "personal"]) {
     const store = openTodoStore(f.home, () => new Date("2026-10-01T10:00:00Z"), partition);
     t.after(() => store.close());
-    f.actions.registerProvider({ provider: { provider_id: todoManifest.plugin_id, plugin_id: todoManifest.plugin_id, title: "待办", kind: "plugin", project_id: partition },
+    f.actions.registerProvider({ provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin", project_id: partition },
       definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)), today: () => "2026-10-01" }) });
   }
   await f.actions.invoke(person("a"), todoActions.create, { title: "复盘付款节奏（A）" });
@@ -806,7 +806,7 @@ for (const where of ["validate_authority", "assert_authority_current"] as const)
 for (const where of ["validate_authority", "assert_authority_current"] as const) {
   test(`RAC-2715 a discarded reader leaves one record with its plugin id and code, and nothing of its message or the query (${where})`, async t => {
     for (const scenario of [
-      { label: "a provider with its own plugin id", plugin_id: "io.molis.work.notes" as string | undefined, expected: "search.reader:io.molis.work.notes" },
+      { label: "a provider with its own plugin id", plugin_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c" as string | undefined, expected: "search.reader:3fa81c26-b3c3-4aa7-acca-772ed57b1d6c" },
       { label: "a provider without one", plugin_id: undefined as string | undefined, expected: "search.reader:notes" },
     ]) {
       const records: Array<{ error: unknown; where: string }> = [];
@@ -834,7 +834,7 @@ test("RAC-2737 a discarded reader's record carries the code only, never the deta
   const records: Array<{ error: unknown; where: string }> = [];
   const f = await fixture(t, { onError: (error, where) => { records.push({ error, where }); } });
   register(f.actions, source([{ id: "a1", title: "A 项目合同", body: "甲方付款条款", version: 1 }]),
-    { provider_id: "notes", project_id: "a", plugin_id: "io.molis.work.notes" });
+    { provider_id: "notes", project_id: "a", plugin_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c" });
   const original = new ActionError("fixture.reader_withheld", "不再交给这个调用者",
     { kind: "forbidden", details: { ids: ["a1"] }, cause: new Error("the notes store broke") });
   await ask(f, readerRefusing("validate_authority", original), "合同");
@@ -922,7 +922,7 @@ test("T405-FULL-08 closing search waits for knowledge's real Catalog borrow and 
   const inode = statSync(lock).ino;
   t.mock.timers.enable({ apis: ["setTimeout"] });
   armed = true;
-  search.changed("io.molis.work.todo", project.project_id);
+  search.changed("e09bb1cc-e709-492a-a1f8-b27ed89514c8", project.project_id);
   t.mock.timers.tick(2_000);
   await entered.promise;
   t.mock.timers.reset();

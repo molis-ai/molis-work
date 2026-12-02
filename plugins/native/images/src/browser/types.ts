@@ -23,7 +23,7 @@ export interface ImagesHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDia
 /** A failed request: the Host's plain Error with its `code` and HTTP `status` (0 when there was no answer). */
 export type Failure = Error & { status?: number; code?: string };
 
-/** One request to the Images routes; `path` follows `/api/plugins/io.molis.work.images`. */
+/** One request to the Images routes; `path` follows `/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94`. */
 export type ImagesRequest = <T>(method: "GET" | "POST" | "DELETE", path: string, body?: Record<string, unknown>, signal?: AbortSignal) => Promise<T>;
 
 /** A submission that may have reached the Host: its key, so a repeat of the same words reuses the same job. */

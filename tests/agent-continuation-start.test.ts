@@ -9,7 +9,7 @@ import { createCollaborationHost, createContinuationStarts } from "@molis-ai/mol
 // specs/work-line/spec.md, result return (user decisions 2026-11-15): the runtime asks the Home's one starter to start a continuation
 // that may go on by itself; the Assistant starts its own sessions, a plugin's are told to the installation that owns them.
 
-const OWNER = { project_id: "p", plugin_id: "io.molis.work.coding", install_id: "install-coding" };
+const OWNER = { project_id: "p", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "install-coding" };
 const asked = (session = "s1", key = "k1") => ({ continuation: { target: { session: { kind: "session", id: session } }, requestKey: key, wait: { ref: { kind: "wait", id: "w1" } } },
   scope: { board: "g1", node: "n1" } }) as never;
 const checks = { forRun: () => undefined } as never;

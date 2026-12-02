@@ -23,7 +23,7 @@ export const STUDIO_CLIENT_STATE = String.raw` const $=s=>root.querySelector(s);
  const componentName=kind=>componentWord(state.components.find(c=>c.kind===kind)?.name)||kind;
  const collaborationCopy=(key,args)=>'<span data-as-collaboration-copy="'+esc(JSON.stringify([key,args]))+'" translate="no">'+esc(globalThis.t.text(key,args))+'</span>';
  const agentCopy=agent=>Object.hasOwn(AGENT,agent)?collaborationCopy(AGENT[agent]):esc(agent);
- const studioWord=ref=>globalThis.say.text({...ref,owner:'io.molis.work.plugin-builder'});
+ const studioWord=ref=>globalThis.say.text({...ref,owner:'0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca'});
  const componentPlaced='plugin-builder.studio-step.component-placed', repairOperation='plugin-builder.studio-step.repair-operation';
  function stepWord(s){
   const text=studioWord(s.label);

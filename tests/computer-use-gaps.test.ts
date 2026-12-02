@@ -84,10 +84,10 @@ test("a confirm opened from another project still resolves for the round that ho
 
 function pending(reviewId: string, projectId: string, sessionId: string): AgentReviewRequest {
   return {
-    reference: { owner: { kind: "agent-review" as const, project_id: projectId, plugin_id: "io.molis.work.coding", install_id: "install" }, id: reviewId, version: "proposal-1" }, review_id: reviewId,
+    reference: { owner: { kind: "agent-review" as const, project_id: projectId, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "install" }, id: reviewId, version: "proposal-1" }, review_id: reviewId,
     run: { run_id: `run-${reviewId}`, session_id: sessionId },
     project_id: projectId,
-    plugin_id: "io.molis.work.coding",
+    plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
     kind: "text-edit",
     document: { kind: "text-edit", target_path: "a.ts", exists: true, before_text: "old", after_text: "new" },
     requested_at: "2026-10-10T00:00:00Z",

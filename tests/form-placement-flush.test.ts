@@ -81,7 +81,7 @@ test("LOGIC-08 moving the open form stores its unsaved editor edits first", asyn
       },
     });
     const factory = Function(`return (${FORM_CLIENT_FACTORY_SCRIPT})`)() as (host: { translate: (text: string) => string; projectId: () => string; pluginId: string; route: (path: string) => string; pluginRoute: (path: string) => string }) => void;
-    factory({ translate: pageTextForPacks("zh", packs), projectId: () => "p", pluginId: "io.molis.work.form", route: path => path, pluginRoute: path => path });
+    factory({ translate: pageTextForPacks("zh", packs), projectId: () => "p", pluginId: "320281a5-951e-4d88-8059-982a0578e75e", route: path => path, pluginRoute: path => path });
     for (let i = 0; i < 8; i += 1) await new Promise(resolve => setImmediate(resolve));
     const row = element();
     row.dataset.formId = "f1";

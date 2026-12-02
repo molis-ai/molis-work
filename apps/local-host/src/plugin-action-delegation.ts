@@ -57,7 +57,7 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
     const own: ActionCallContext = { ...inherited, validate_authority: async target => { await original.validate_authority?.(target); source(); },
       assert_authority_current: original.assert_authority_current };
     const caller: ActionCallContext = { ...inherited, ...(plugin ? { plugin_install_id, host_plugin } : { audience: "workflow" as const }), locale: activeLocale() ?? undefined,
-      delegated_by: manifest.plugin_id, delegated_audience: original.audience, ...(scope.source ? { delegated_action: scope.source } : {}),
+      delegated_by: manifest.plugin_uuid, delegated_audience: original.audience, ...(scope.source ? { delegated_action: scope.source } : {}),
       ...(signal ? { signal } : {}), ...(control?.query_only ? { query_only: true as const } : {}), ...withControlChecks(own, fence),
       validate_permissions: async permissions => { source(); await original.validate_permissions?.(permissions); source(); } };
     return { caller, check, source, audience: plugin ? undefined : { audience: "workflow" as const } };

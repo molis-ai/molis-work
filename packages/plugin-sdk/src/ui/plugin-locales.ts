@@ -44,7 +44,8 @@ function readLocaleFile(manifest: PluginLocaleManifest, locale: string, read: Pl
   if (!parsed.ok) return { pack: null, problems: parsed.problems.map((problem) => fileProblem(problem, locale)) };
   const problems = [
     ...(parsed.value.locale === locale ? [] : [blocked("ui.locale_file_mismatch", `文件名是 ${locale}，文件里写的 locale 是 ${parsed.value.locale}`, `把 locale 改成 ${locale}`)]),
-    ...(parsed.value.owner === manifest.plugin_id ? [] : [blocked("ui.locale_owner", `owner 是 ${parsed.value.owner}，Manifest 的 plugin_id 是 ${manifest.plugin_id}`, `把 owner 改成 ${manifest.plugin_id}`)]),
+    ...(parsed.value.owner === manifest.plugin_uuid ? [] : [blocked("ui.locale_owner", `owner 是 ${parsed.value.owner}，Manifest 的 plugin_uuid 是 ${manifest.plugin_uuid}`, `把 owner 改成 ${manifest.plugin_uuid}`)]),
+    ...(parsed.value.text_prefix === manifest.ui?.locales?.text_prefix ? [] : [blocked("ui.locale_owner", `text_prefix 是 ${parsed.value.text_prefix ?? "（没写）"}，Manifest 的 ui.locales.text_prefix 是 ${manifest.ui?.locales?.text_prefix ?? "（没写）"}`, "两处写同一个，或者都不写")]),
     ...directoryPackProblems(manifest, parsed.value, file),
   ];
   return { pack: problems.length > 0 ? null : parsed.value, problems };
@@ -77,7 +78,7 @@ export function refuseLocaleProblems(problems: readonly LocaleSetProblem[]): voi
 
 /** The running side of a plugin's languages. A word's language may never be asked for, so its file is not read until it is. */
 export interface PluginLocaleReader {
-  /** The owner of the words: the plugin_id, from the Manifest and never from a file. */
+  /** The owner of the words: the plugin_uuid, from the Manifest and never from a file. */
   readonly owner: string;
   readonly default: string;
   readonly available: readonly string[];
@@ -91,10 +92,12 @@ export interface PluginLocaleReader {
 export function pluginLocaleReader(manifest: PluginLocaleManifest, read: PluginLocaleRead): PluginLocaleReader | null {
   const declared = manifest.ui?.locales;
   if (declared === undefined) return null;
+  // Reading a plugin's files records nothing: each file is checked against the Manifest's own text_prefix. Whoever takes the plugin in after its
+  // identity checks records the prefix (`declareTextPrefix`), so a package being previewed cannot rename another plugin's words (S-84).
   const loaded = new Map<string, UiLocalePack | null>();
   const found: LocaleSetProblem[] = [];
   return {
-    owner: manifest.plugin_id,
+    owner: manifest.plugin_uuid,
     default: declared.default,
     available: declared.available,
     pack(locale) {

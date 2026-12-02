@@ -73,7 +73,7 @@ function fixture(answers: (url: string, method: string) => Answer, locale: "zh" 
 }
 
 const NOT_ENABLED_ANSWER = answer(403, { error: "此项目未启用该插件", code: "actions.plugin_disabled" });
-const STATE = "/projects/project-1/api/plugins/io.molis.work.coding/state";
+const STATE = "/projects/project-1/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/state";
 const MEMBERSHIP = "/api/settings/project-plugins";
 const ENABLE = "/api/settings/projects/project-1/plugins";
 const observation = (revision: string) => answer(200, { projects: [{ project_id: "project-1", plugins: ["goals"], revision }] });

@@ -114,7 +114,7 @@ export function hostBuildGrants(manifest: PluginManifest): string[] {
  */
 export function defaultGrants(manifest: PluginManifest, installs: readonly PluginInstanceRecord[]): string[] {
   const declared = new Set(declaredPermissions(manifest));
-  const held = installs.find(record => record.plugin_id === manifest.plugin_id
+  const held = installs.find(record => record.plugin_id === manifest.plugin_uuid
     && record.publisher_signature === manifest.publisher.signature && record.state !== "uninstalled")?.grants;
   return held && held.every(permission => declared.has(permission)) ? [...held] : [...declared];
 }
@@ -194,7 +194,7 @@ export function assertPresentationAdmitted(manifest: PluginManifest, admit: Pres
   { retained, rollback = false }: { retained?: PluginInstanceRecord | null; rollback?: boolean } = {}): PresentationRestoration | undefined {
   if (manifest.presentation === undefined) return;
   if (!admit) throw pluginErrors.declaration_invalid("这个宿主核对不了完整的呈现动作目录");
-  if (retained && retained.state !== "uninstalled" && retained.plugin_id === manifest.plugin_id
+  if (retained && retained.state !== "uninstalled" && retained.plugin_id === manifest.plugin_uuid
     && retained.publisher_id === manifest.publisher.publisher_id && retained.publisher_signature === manifest.publisher.signature
     && retained.version === manifest.version && retained.manifest_digest === pluginManifestDigest(manifest)) return;
   return admit(manifest, rollback);
@@ -222,12 +222,12 @@ export interface DeclarationOwner {
 
 function declarationClaimRefusal(manifest: PluginManifest, owners: readonly DeclarationOwner[]): string | undefined {
   for (const type of manifest.artifacts.produces) {
-    const owner = owners.find(item => item.plugin_id !== manifest.plugin_id && item.artifacts?.produces.some(other => other.artifact_type_id === type.artifact_type_id));
-    if (owner) return `成果类型 ${type.artifact_type_id} 已由 ${owner.plugin_id} 声明，${manifest.plugin_id} 不能再声明`;
+    const owner = owners.find(item => item.plugin_id !== manifest.plugin_uuid && item.artifacts?.produces.some(other => other.artifact_type_id === type.artifact_type_id));
+    if (owner) return `成果类型 ${type.artifact_type_id} 已由 ${owner.plugin_id} 声明，${manifest.plugin_uuid} 不能再声明`;
   }
   for (const link of manifest.artifacts.links ?? []) {
-    const owner = owners.find(item => item.plugin_id !== manifest.plugin_id && item.artifacts?.links?.some(other => other.kind === link.kind));
-    if (owner) return `链接种类 ${link.kind} 已由 ${owner.plugin_id} 声明，${manifest.plugin_id} 不能再声明`;
+    const owner = owners.find(item => item.plugin_id !== manifest.plugin_uuid && item.artifacts?.links?.some(other => other.kind === link.kind));
+    if (owner) return `链接种类 ${link.kind} 已由 ${owner.plugin_id} 声明，${manifest.plugin_uuid} 不能再声明`;
   }
   return undefined;
 }

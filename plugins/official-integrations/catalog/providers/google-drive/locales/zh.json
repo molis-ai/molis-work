@@ -1,6 +1,7 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.google-drive",
+  "owner": "edecb1ed-0d50-4b19-934e-6c615cb09397",
+  "text_prefix": "google-drive",
   "locale": "zh",
   "messages": {
     "google-drive.connection.auth-help": "查看列表可使用 drive.metadata.readonly；导入 Google Docs 正文需要 drive.readonly 或 drive.file。",

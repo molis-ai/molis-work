@@ -1,4 +1,4 @@
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -23,9 +23,9 @@ import { PENDING, within } from "./fixtures/stopped-calls.js";
 // plugin (Shelf has three) cannot be mistaken for an installation.
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
-const BUILT_IN = "com.example.shipped";
+const BUILT_IN = "d816edfb-1ff5-4964-bb10-5e9ffe1f0617";
 const WRITE = "shipped:write";
-const DEPENDENCY_PROVIDER = "com.example.host-fixture";
+const DEPENDENCY_PROVIDER = "0238f32c-ac6e-4166-82a2-d4392736228d";
 
 const shape = { scope: "project" as const, audiences: ["user" as const], subject_kinds: [], input_schema: { type: "object" } };
 const SAVE: ActionDefinition<Record<string, never>, number> = {
@@ -43,7 +43,7 @@ const DEPENDENCY: ActionDefinition<Record<string, never>, string> = {
 };
 
 function manifestOf(pluginId: string, signature: string): PluginManifest {
-  return { plugin_id: pluginId, version: "1.0.0", name: pluginId, kind: "app",
+  return { plugin_uuid: pluginId, version: "1.0.0", name: pluginId, kind: "app",
     publisher: { publisher_id: "molis", signature }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: WRITE, reason: "保存记录" }], capabilities: { provides: [], consumes: [DEPENDENCY.capability_id] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [SAVE, READ] };
@@ -125,16 +125,16 @@ test("a plugin that declares a built-in plugin's id but is not on the Host's own
   withDirectory(async directory => {
     const host = hostProcess(directory);
     try {
-      const copy = await host.platform.start([{ definition: plugin({ pluginId: "io.molis.work.todo", signature: "an-unsigned-copy" }) }]);
+      const copy = await host.platform.start([{ definition: plugin({ pluginId: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", signature: "an-unsigned-copy" }) }]);
       assert.deepEqual([copy.running, copy.failed.map(state => state.code)], [[], ["plugin.id_namespace_conflict"]], "the entry is not bundled, so it cannot be called what a bundled plugin is called");
       assert.equal(host.registered.length, 0);
 
       // An installation made the way generated plugins are (explicit grants, sandboxed execution), outside the Host's list.
-      const sandboxed = plugin({ pluginId: "com.example.generated", signature: "generated-copy", execution: "sandbox" });
+      const sandboxed = plugin({ pluginId: "bd6899d5-6347-48e4-9e31-470ff3492e16", signature: "generated-copy", execution: "sandbox" });
       const id = host.platform.runtime.install({ trust: { level: "unsigned" }, definition: sandboxed, deployment: "local", grants: [WRITE] }).install.install_id;
       await host.platform.runtime.start(id);
       const provider = host.registered.at(-1)!;
-      assert.deepEqual([provider.provider_id, provider.plugin_install_id, provider.plugin_id], ["plugin:com.example.generated", id, "com.example.generated"]);
+      assert.deepEqual([provider.provider_id, provider.plugin_install_id, provider.plugin_id], ["plugin:bd6899d5-6347-48e4-9e31-470ff3492e16", id, "bd6899d5-6347-48e4-9e31-470ff3492e16"]);
       assert.equal(resolveActionProviderId(host.platform.runtime.get(id)), provider.provider_id, "every reader works it out from the record by the one rule");
     } finally { host.store.close(); }
   }));
@@ -144,17 +144,17 @@ test("a PluginRuntime works a provider id out from the install record alone: the
   const providers: ActionProvider[] = [];
   const registry: ActionRegistryPort = { registerProvider: registration => { if (registration.provider.kind === "plugin") providers.push(registration.provider); return service.registerProvider(registration); } };
   service.registerProvider({ provider: { provider_id: DEPENDENCY_PROVIDER, title: "Host fixture", kind: "system" }, definitions: [DEPENDENCY], handlers: [{ ...DEPENDENCY, handle: () => "dependency" }] });
-  const plain = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry, project_id: "p" } });
-  const first = plain.install({ trust: { level: "unsigned" }, definition: plugin({ pluginId: "com.example.plain", signature: "plain" }), deployment: "local", grants: [WRITE] }).install.install_id;
+  const plain = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS, actions: { registry, project_id: "p" } });
+  const first = plain.install({ trust: { level: "unsigned" }, definition: plugin({ pluginId: "6d8fc0d1-9047-48a1-8973-f2145d42a989", signature: "plain" }), deployment: "local", grants: [WRITE] }).install.install_id;
   await plain.start(first);
   assert.deepEqual([providers[0]!.provider_id, providers[0]!.plugin_install_id], [first, first]);
   await plain.stop(first);   // the capability ids are the fixture's, so only one copy at a time
 
   const hosted = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined,
-    { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry, project_id: "p"} });
-  const second = hosted.install({ trust: { level: "host" }, definition: plugin({ pluginId: "com.example.hosted", signature: "hosted" }), deployment: "local", grants: [WRITE] }).install.install_id;
+    { hostIds: ISOLATED_HOST_IDS, actions: { registry, project_id: "p"} });
+  const second = hosted.install({ trust: { level: "host" }, definition: plugin({ pluginId: "6ef7a3d7-6aa5-48e2-96c0-8a8b628e8d22", signature: "hosted" }), deployment: "local", grants: [WRITE] }).install.install_id;
   await hosted.start(second);
-  assert.deepEqual([providers[1]!.provider_id, providers[1]!.plugin_install_id], ["com.example.hosted", second]);
+  assert.deepEqual([providers[1]!.provider_id, providers[1]!.plugin_install_id], ["6ef7a3d7-6aa5-48e2-96c0-8a8b628e8d22", second]);
 });
 
 test("the nested check of an owner action asks the caller's authority about the provider it is registered under: the plugin_id for a bundled plugin",

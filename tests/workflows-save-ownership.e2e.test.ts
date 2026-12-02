@@ -16,7 +16,7 @@ async function watchSaves(editor: Editor, { hold = false, refuse = false } = {})
     window.molisWorkRequest = Object.assign(async (url, init = {}) => {
       const target = new URL(String(url), "http://plugin.invalid");
       const id = target.pathname.split('/').at(-1);
-      const owned = target.pathname.includes('/api/plugins/io.molis.work.native.workflows/workflows/') && [${JSON.stringify(editor.a.workflow_id)}, ${JSON.stringify(editor.b.workflow_id)}].includes(id);
+      const owned = target.pathname.includes('/api/plugins/738c293f-f4f6-4752-9526-2580d65c2ae4/workflows/') && [${JSON.stringify(editor.a.workflow_id)}, ${JSON.stringify(editor.b.workflow_id)}].includes(id);
       if (!owned || init.method !== 'POST') {
         const answer = await original(url, init);
         if (owned) window.__wfReads.push(id);
@@ -85,7 +85,7 @@ for (const target of ["B", "directory"] as const) {
 
 test("W2-18-WFSAVE-02: title and link debounces belong to A when B opens before either timer", { timeout: 90_000 }, async t => {
   const editor = await openEditor(t);
-  await editor.web.post(`/projects/${editor.projectId}/api/plugins/io.molis.work.native.workflows/workflows/${editor.a.workflow_id}`, {
+  await editor.web.post(`/projects/${editor.projectId}/api/plugins/738c293f-f4f6-4752-9526-2580d65c2ae4/workflows/${editor.a.workflow_id}`, {
     revision: editor.a.revision, chain: { stations: [{ plugin: "feed" }, { plugin: "inbox" }],
       links: [{ kind: "function", title_template: "", body_template: "{正文}", instructions: "" }] },
   });

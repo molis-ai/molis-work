@@ -148,7 +148,7 @@ test("W4-05-01 a follow-up removed before its time does not run, and archiving s
 
 test("W4-05-02 due reminders are told once each occurrence; the same item at a new time, or in another partition, is told again", () => {
   const h = harness("2026-10-15T08:00:00.000Z");
-  const reminder = (over: object) => ({ partition_id: "personal", plugin_id: "io.molis.work.todo", install_id: "todo", entry_key: "task:r1", due_at: "2026-10-15T07:58:00.000Z",
+  const reminder = (over: object) => ({ partition_id: "personal", plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", install_id: "todo", entry_key: "task:r1", due_at: "2026-10-15T07:58:00.000Z",
     late: false, source_title: "待办", title: "交周报", open: null, ...over });
   assert.equal(h.followUps.tellReminder(reminder({})), true);
   assert.equal(h.followUps.tellReminder(reminder({})), false, "a retried wake does not tell it twice");

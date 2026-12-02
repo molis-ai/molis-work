@@ -52,8 +52,8 @@ test("IUI-21: the presentation board separates sample data from the complete bui
     // Each plugin is named as the workbench's directory names it in the board's language (its own words since batch 16).
     const directory = runWithLocale(lang, () => builtinPluginDirectory());
     const expected = BUILTIN_PLUGIN_CATALOG.map(({ manifest }) => ({
-      id: manifest.plugin_id,
-      name: directory.find(entry => entry.plugin_id === manifest.plugin_id)?.name ?? manifest.name,
+      id: manifest.plugin_uuid,
+      name: directory.find(entry => entry.plugin_id === manifest.plugin_uuid)?.name ?? manifest.name,
       status: manifest.presentation && manifest.presentation.objects.length > 0 ? words[lang].declared : words[lang].missing,
     }));
     assert.equal(board.example, words[lang].example, label);

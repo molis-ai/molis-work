@@ -39,9 +39,9 @@ test('PCSYNC-01/11/15/25 independent public-SDK owner is discovered by actual Ho
   const clients = await Promise.all(homes.map((home, i) => createPersonalSync(home, space, lease, readers[i], check,
     authorize => discoverRuntimeSyncCollections(home, space.spaceId, hosts[i], readers[i], authorize),undefined,catalogs[i].read)));
   t.after(() => clients.forEach(client => client.close()));
-  assert.equal(clients[0].status().collections.some(row => row.selection.plugin_id === samples[0].definition.manifest.plugin_id), false, 'construction does not activate or approve an independent collection');
+  assert.equal(clients[0].status().collections.some(row => row.selection.plugin_id === samples[0].definition.manifest.plugin_uuid), false, 'construction does not activate or approve an independent collection');
   await clients[0].run(); await clients[1].run();
-  const selection = clients[0].status().collections.find(row => row.selection.plugin_id === samples[0].definition.manifest.plugin_id).selection;
+  const selection = clients[0].status().collections.find(row => row.selection.plugin_id === samples[0].definition.manifest.plugin_uuid).selection;
   assert.deepEqual(clients[0].policy().selections, []);
   const bytes = Buffer.alloc(700_001, 173); bytes[0] = 0; bytes[1] = 255;
   samples[0].edit('portable', { text: '完整笔记'.repeat(30_000), attachment: bytes.toString('base64') });

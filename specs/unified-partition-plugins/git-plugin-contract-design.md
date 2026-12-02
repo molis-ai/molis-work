@@ -228,7 +228,7 @@
 
 **整合来源（B3）**
 
-- 平台从**当前调用上下文**自己读 `calling_plugin_id` 和 `calling_install_id`，绝不读 Git 传来的任何东西。`calling_install_id` 是新加的上下文字段，`actions.ts:201` 目前只有 `calling_plugin_id`。
+- 平台从**当前调用上下文**自己读 `calling_plugin_uuid` 和 `calling_install_id`，绝不读 Git 传来的任何东西。`calling_install_id` 是新加的上下文字段，`actions.ts:201` 目前只有 `calling_plugin_uuid`。
 - 核对内容照现在的宿主实现：会话主人是这个调用方；这一轮和会话的最新一轮都已结束；没有仍在跑的子任务；不在待核对状态（`workspace-git-writers.ts:112,139,143,184-189`）。
 - 核对时机照 S-50：发起时、人批准时、执行前各做一遍。
 - Coding 永远不传 `worktree_id`。

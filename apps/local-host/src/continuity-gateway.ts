@@ -7,7 +7,7 @@ import { shippedParts } from "./plugin-registry.js";
 /** Continuity actions discovered from registered plugins implementing `WORK_PROGRESS_CONTINUITY_PROTOCOL`, plus base platform actions. */
 export function hostContinuityActions(): readonly ActionReference[] {
   return continuityActionsFrom(shippedParts().map(entry => ({
-    plugin_id: entry.manifest.plugin_id,
+    plugin_id: entry.manifest.plugin_uuid,
     actions: entry.manifest.actions,
   })));
 }

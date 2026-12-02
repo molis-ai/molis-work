@@ -25,7 +25,7 @@ test("Goal document tabs retry lazy loading, restore selection, and keep the cur
   // A Goal opens on its Frame tab; the event document lives in its workspace view.
   await openGoalWork();
   assert.equal(await evaluate(dom("[data-goal-event-document]") + ".dataset.goalView"), "V1");
-  await command("Network.setBlockedURLs", { urls: [origin + "/api/plugins/io.molis.work.goals/goals/V1/event-state*"] }, sessionId);
+  await command("Network.setBlockedURLs", { urls: [origin + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/V1/event-state*"] }, sessionId);
   await evaluate(`document.querySelector(".goal-more").open = true; document.querySelector('.goal-more [data-event-reader="planning"]').click();`);
   await waitFor(dom("[data-event-reader-root]") + " && !" + dom("[data-event-reader-root]") + ".hasAttribute('hidden')");
   assert.deepEqual(boardSnapshot(store, DEMO_PROJECT_ID).goals, before.goals);
@@ -261,7 +261,7 @@ test("F-goals-10 & F-goals-11: decision conflict retry refreshes review_version 
       if (url.pathname === '/api/project-approvals/decide') {
         return new Response(JSON.stringify({ record: { decision_id: 'd-2' }, result: { event_id: 'ev-2' } }), { status: 200, headers: { 'content-type': 'application/json' } });
       }
-      if (url.pathname === '/api/plugins/io.molis.work.goals/goals/V1/event-state') {
+      if (url.pathname === '/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/V1/event-state') {
         return new Response(JSON.stringify({
           agreement: { outcome: 'Updated outcome', version: 2 },
           config: { version: 1 },

@@ -1,4 +1,4 @@
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
@@ -57,7 +57,7 @@ function eventPlugin(input: {
   const publishes = input.publishes ?? [];
   const subscribes = input.subscribes ?? [];
   const manifest: PluginManifest = {
-    plugin_id: input.id,
+    plugin_uuid: input.id,
     version: "1.0.0",
     name: input.id,
     kind: "app",
@@ -113,7 +113,7 @@ function eventPlugin(input: {
 }
 
 function harness(definitions: PluginDefinition[]) {
-  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS });
   const supervisor = new PluginSupervisor(runtime);
   const repository = new MemoryPluginEventsRepository();
   const bus = new PluginEventBus({ projectId: BOARD, lifecycle: supervisor, repository });
@@ -137,9 +137,9 @@ function harness(definitions: PluginDefinition[]) {
   };
 }
 
-const FILES = "io.molis.work.files";
-const CODING = "io.molis.work.coding";
-const BYSTANDER = "io.molis.work.bystander";
+const FILES = "4d58cf59-d69d-4fb8-8bfe-246a66520f93";
+const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
+const BYSTANDER = "3d7fefc4-e312-411b-8b31-a7cbce2450e4";
 const CHANGED = `${CODING}.file-changed`;
 
 test("an event reaches its declared subscriber and nobody else", async () => {
@@ -524,7 +524,7 @@ test('a real process killed after subscriber commit leaves an uncertain delivery
   child.once('exit', () => { if (!output.includes('committed\n')) committed.reject(new Error(errors || 'child exited before commit')); ended.resolve(); });
   t.after(async () => { child.kill('SIGKILL'); await ended.promise; rmSync(directory, { recursive: true, force: true }); });
   await committed.promise; child.kill('SIGKILL'); await ended.promise;
-  const db = openTestSqlite(file), repository = new SqlitePluginEventsRepository(db), runtime = new PluginRuntime(installRecordsOf(db), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS }), supervisor = new PluginSupervisor(runtime);
+  const db = openTestSqlite(file), repository = new SqlitePluginEventsRepository(db), runtime = new PluginRuntime(installRecordsOf(db), undefined, { hostIds: ISOLATED_HOST_IDS }), supervisor = new PluginSupervisor(runtime);
   const bus = new PluginEventBus({ projectId: EVENT_BOARD, lifecycle: supervisor, repository });
   try {
     assert.equal(repository.listCursors(EVENT_BOARD, EVENT_SUBSCRIBER)[0]!.state, 'delivering');

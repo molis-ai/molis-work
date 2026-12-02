@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { ActionError, bindActionHandler, retainActionAuthority, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { localPackageSignAction, type LocalPackageSignInput, type LocalPackageSignResult } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
-import { SKILL_AUTHORED_PLUGIN_IDS, skillImportActions } from "@molis-ai/molis-work-contracts/services/skills";
+import { SKILL_AUTHORED_PLUGIN_UUIDS, skillImportActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { completeContentPackagePayload } from "@molis-ai/molis-work-plugin-sdk";
 import { parsePluginPackage, signPluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginKitHeaders, pluginsKitReport } from "./kit-actions.js";
@@ -122,11 +122,11 @@ export function skillAuthoringFor(home: string, source: ProjectPluginHost, insta
       // The personal pack is the Home's one installation, a member of every partition (user decision 2026-11-28): it comes off at the
       // partition's door like the project's pack, and the uninstall applies in every partition.
       uninstall: async (scope, who, caller) => {
-        await install.control({ action: "uninstall", plugin_id: SKILL_AUTHORED_PLUGIN_IDS[scope], keep_data: false }, who, caller);
+        await install.control({ action: "uninstall", plugin_id: SKILL_AUTHORED_PLUGIN_UUIDS[scope], keep_data: false }, who, caller);
       },
       installedPublisher: async (scope, projectId) => {
         const rows = scope === "home" ? await installedHomePlugins(source.homePlugins()) : await installedPluginsInProject(source, projectId);
-        return rows.find(({ record }) => record.plugin_id === SKILL_AUTHORED_PLUGIN_IDS[scope] && record.state !== "uninstalled" && record.publisher_trust === "pinned")?.record.publisher_signature;
+        return rows.find(({ record }) => record.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS[scope] && record.state !== "uninstalled" && record.publisher_trust === "pinned")?.record.publisher_signature;
       } }),
     drafts: homeAgentDefinitions(home).skillDrafts,
     draft: async (intent, caller) => {

@@ -9,7 +9,7 @@ import { createContextualJudgmentService } from "@molis-ai/molis-work-app-local-
 
 /** W1-5 (context-program §18): destinations are candidates derived from declarations, and only ever take a recommended slot. */
 const provider = (id: string, title: string, plugin_id = id) => ({ provider_id: id, title, plugin_id }) as ActionView["provider"];
-const todo = provider("io.molis.work.todo", "Todo"), pages = provider("io.molis.work.pages", "Pages"), shelf = provider("system.shelf", "Shelf");
+const todo = provider("e09bb1cc-e709-492a-a1f8-b27ed89514c8", "Todo"), pages = provider("94020ba8-1177-4976-a21a-f2ee58b702e2", "Pages"), shelf = provider("system.shelf", "Shelf");
 const view = (p: ActionView["provider"], capability_id: string, action: Partial<ActionView["action"]> = {}, operation: ActionView["operation"] = "command", available = true): ActionView => ({
   capability_id, version: 1, provider_id: p.provider_id, operation, provider: p,
   availability: available ? { available: true } : { available: false, code: "actions.disabled", reason: `${p.title} 已停用` },
@@ -31,7 +31,7 @@ const hand = (over: Partial<SurfaceFocus> = {}): SurfaceFocus => ({
   targets: [{ kind: "block", role: "paragraph", text: "8 位受访者停在了导入数据这一步。" }], place: "side", ...over,
 });
 const landing = (over: Partial<SurfaceLanding> = {}): SurfaceLanding => ({
-  pane_id: "main", plugin_id: "io.molis.work.pages", object: { kind: "pages_document", id: "d1", title: "计划" }, position: "cursor", version: 7,
+  pane_id: "main", plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", object: { kind: "pages_document", id: "d1", title: "计划" }, position: "cursor", version: 7,
   targets: [{ kind: "text_range", text: "", anchor: 42, head: 42 }], ...over,
 });
 const titles = (candidates: readonly ContextualCandidate[], origin?: string) => candidates.filter(item => !origin || item.origin === origin).map(item => item.title);
@@ -59,7 +59,7 @@ test("W1-05: an append needs the thing to be on the right or in the Assistant, a
     ["no landing", contextualCandidates(directory(), hand())],
     ["nothing to land: the thing is on the left itself", contextualCandidates(directory(), hand({ place: "main" }), landing())],
     ["no place claimed means the left", contextualCandidates(directory(), hand({ place: undefined }), landing())],
-    ["another plugin's document", contextualCandidates(directory(), hand(), landing({ plugin_id: "io.molis.work.goals" }))],
+    ["another plugin's document", contextualCandidates(directory(), hand(), landing({ plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" }))],
     ["another kind", contextualCandidates(directory(), hand(), landing({ object: { kind: "goal", id: "g1" } }))],
   ] as const) assert.deepEqual(titles(found, "attach"), [], why);
   const attached = contextualCandidates(directory(), hand(), landing()).find(item => item.origin === "attach")!;
@@ -281,7 +281,7 @@ test("W4-2-09: an entry that always needs a card but is unavailable is listed wi
 /** W4-2 (context-program §21.10, decision D-5): the rules' one destination is another plugin's, so the plugin the passage is in does not offer itself. */
 test("W4-2-10: with rules only, the one destination pushed for a passage is another plugin's when there is one", () => {
   const entry = view(pages, "pages.create", { intake: intake("page") }), other = view(todo, "todo.items.create", { intake: intake("todo") });
-  const inPages = hand({ plugin_id: "io.molis.work.pages" });
+  const inPages = hand({ plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" });
   const pushed = (directory: readonly ActionView[], focus: SurfaceFocus) => {
     const candidates = contextualCandidates(directory, focus), plan = planContextualLayout({ focus, candidates });
     return plan.primary.map(key => candidates.find(item => item.key === key)!).filter(item => item.origin === "intake").map(item => item.action.capability_id);
@@ -298,7 +298,7 @@ test("W4-2-10: with rules only, the one destination pushed for a passage is anot
   assert.equal(pushedPlan.primary[2], capabilityOf(spread, "todo.items.create").key, "pushed into the last slot");
   assert.equal(pushedPlan.candidates.some(item => item.key === capabilityOf(spread, "pages.create").key), false, "and its own entry is not offered at all");
   // A word is not a passage: the rule is about what the rules push for a passage, so its slots are not touched.
-  const wordFocus = hand({ plugin_id: "io.molis.work.pages", granularity: "word" });
+  const wordFocus = hand({ plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", granularity: "word" });
   const wordCandidates = contextualCandidates([entry, other], wordFocus), word = planContextualLayout({ focus: wordFocus, candidates: wordCandidates });
   assert.deepEqual(word.primary.map(key => wordCandidates.find(item => item.key === key)!.action.capability_id), ["pages.create", "todo.items.create"]);
   // The mark is the declaration's owner against the plugin the passage is in, and it goes with the candidate.
@@ -330,7 +330,7 @@ test("W1-05: a kind read at Home scope is a person's own space, found from the d
 test("W1-05 AC-P05: what is in a person's own space reaches the judgment as shape and kind only", () => {
   const secret = "合同里写着 SECRET-WORDS 与 SECRET-TITLE";
   const mine = hand({ object: { kind: "shelf_item", id: "i1", title: "SECRET-TITLE" }, targets: [{ kind: "block", role: "paragraph", text: secret }],
-    surroundings: { heading_path: ["SECRET-HEADING"], before: "SECRET-BEFORE", after: "SECRET-AFTER" }, belongs_to: { plugin_id: "io.example.owner", kind: "goal", id: "g", title: "SECRET-GOAL" } });
+    surroundings: { heading_path: ["SECRET-HEADING"], before: "SECRET-BEFORE", after: "SECRET-AFTER" }, belongs_to: { plugin_id: "ef5be640-8624-45a8-8206-e738eef2d8ce", kind: "goal", id: "g", title: "SECRET-GOAL" } });
   const text = judgmentState(mine, { personal: true, landing: landing({ surroundings: { heading_path: ["计划"], before: "左边的前文" } }) }).text;
   assert.equal(text.includes("SECRET"), false, text);
   assert.ok(text.includes("【对象】shelf_item · （仅本人可见，不进判断）") && text.includes("【选中内容 1（paragraph）】（仅本人可见，不进判断）"));

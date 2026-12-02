@@ -56,7 +56,7 @@ export function pluginSchedulerOwner(manifest: PluginManifest, context: PluginSt
   };
   const assertAction = (reference: ActionReference) => current(definitionFor(reference).action.permissions, true);
   const owner: ScheduleActionOwner = {
-    plugin_id: manifest.plugin_id, install_id: context.install_id, installation_generation: generation,
+    plugin_id: manifest.plugin_uuid, install_id: context.install_id, installation_generation: generation,
     actions: declarations.map(item => item.action), assertCurrent: assertAction,
     async invoke(reference, input, control) {
       const definition = definitionFor(reference);

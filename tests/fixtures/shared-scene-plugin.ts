@@ -8,7 +8,7 @@ import {
   type MemoryLearningOwnedSource,
 } from "@molis-ai/molis-work-contracts/services/memory";
 
-export const ALT_CODER_PLUGIN_ID = "com.example.alt-coder";
+export const ALT_CODER_PLUGIN_ID = "3f52cc3e-c84a-4602-96ec-9309f2eaa4a0";
 export const ALT_CODER_NAME = "Alt Coder";
 
 const idSchema = { type: "string", minLength: 1, maxLength: 200 } as const;
@@ -141,7 +141,7 @@ export function createSharedScenePlugin(options: { pluginId?: string; name?: str
     [...sessions.values()].find(row => row.project_id === projectId && row.runtime_session_id === runtimeSessionId);
 
   const manifest: PluginManifest = {
-    plugin_id: pluginId,
+    plugin_uuid: pluginId,
     version: "1.0.0",
     name,
     summary: "与内置 Coding 共享同一 coding 记忆场景的独立测试插件。",

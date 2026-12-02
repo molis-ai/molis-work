@@ -8,7 +8,7 @@ import { PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionExecution
 import type { PluginMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { PluginPublisherPin } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { SKILL_AUTHORED_PLUGIN_IDS, SKILL_EXCERPT_CHARS, SKILL_ROUND_AUTO_LIMIT, SKILL_SETTINGS_LOCKED_REASONS, skillErrors, type SkillAuthoredFields, type SkillAuthoredSource, type SkillAvailability, type SkillBodyReadResult,
+import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILL_EXCERPT_CHARS, SKILL_ROUND_AUTO_LIMIT, SKILL_SETTINGS_LOCKED_REASONS, skillErrors, type SkillAuthoredFields, type SkillAuthoredSource, type SkillAvailability, type SkillBodyReadResult,
   type SkillCatalogEntry, type SkillCatalogListRequest, type SkillReadRefusal, type SkillResourceContent, type SkillSceneChoice, type SkillSettingsSetRequest } from "@molis-ai/molis-work-contracts/services/skills";
 import type { AgentDefinitions } from "./agent-definitions.js";
 import { skillUseVersionKey, USES_KEPT, type SkillSetting } from "./skill-settings.js";
@@ -116,7 +116,7 @@ function entry(skill: CatalogSkill, setting: SkillSetting | undefined): SkillCat
 }
 
 /** One of the person's own: in the scope's package of Skills written in settings, signed by this Home. */
-export const isOwnSkill = (skill: CatalogSkill): boolean => skill.pack.plugin_id === SKILL_AUTHORED_PLUGIN_IDS[skill.pack.scope] && skill.pack.trust === "home_local";
+export const isOwnSkill = (skill: CatalogSkill): boolean => skill.pack.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS[skill.pack.scope] && skill.pack.trust === "home_local";
 
 /**
  * A catalog Skill as the form's fields, in the caller's language. Packaged and system Skills keep a YAML frontmatter block before

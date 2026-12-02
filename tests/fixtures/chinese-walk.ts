@@ -4,6 +4,7 @@ import { layoutFindings } from "./layout-audit.js";
 import { TEXT_WRAP_AUDIT, type TextWrapIssue } from "./text-wrap-audit.js";
 import { TRUNCATION_AUDIT, type TruncationIssue } from "./truncation-audit.js";
 import { GoalProjectApplication } from "./goal-application.js";
+import { builtinPluginUuid } from "./builtin-plugin-uuids.js";
 
 /**
  * The Chinese walk (specs/visual-ui-experience VUX-40 in Chinese, with VUX-04 and VUX-05): what a person writes in Chinese
@@ -55,7 +56,7 @@ export async function writeLongChinese(evaluate: Evaluate, projectId: string): P
     for (const value of Object.values(record)) { const found = idOf(value); if (found) return found; }
     return undefined;
   };
-  const plugin = (id: string, path: string) => `/projects/${projectId}/api/plugins/io.molis.work.${id}${path}`;
+  const plugin = (id: string, path: string) => `/projects/${projectId}/api/plugins/${builtinPluginUuid(id)}${path}`;
   await api(`/api/settings/projects/${projectId}/rename`, { display_name: PROJECT, expected_display_name: "目录交互验证" });
   const opened: Record<string, string | undefined> = { goals: "CN-1" };
   for (const title of TITLES) {
@@ -67,7 +68,7 @@ export async function writeLongChinese(evaluate: Evaluate, projectId: string): P
       issues: await api(plugin("issues", "/create"), { title, description: `${LONG}。${MARKS}`, type: "feature" }),
       ppt: await api(plugin("ppt", "/ppt"), { title: short }),
       form: await api(plugin("form", "/forms"), { title: short }),
-      workflows: await api(plugin("native.workflows", "/workflows"), { title }),
+      workflows: await api(plugin("workflows", "/workflows"), { title }),
     };
     for (const [id, reply] of Object.entries(made)) opened[id] ??= idOf(reply);
   }

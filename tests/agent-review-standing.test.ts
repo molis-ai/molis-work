@@ -5,7 +5,7 @@ import test from "node:test";
 import type { AgentReviewDocument, AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 
-const BOARD = "board-coding", PLUGIN = "io.molis.work.coding", AT = "2026-09-24T00:00:00.000Z";
+const BOARD = "board-coding", PLUGIN = "4195638c-0ef3-4d89-9f95-e97baad5e8c8", AT = "2026-09-24T00:00:00.000Z";
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 
 function harness() {

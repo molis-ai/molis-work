@@ -23,8 +23,8 @@ import {
   seedDemoBoard,
 } from "@molis-ai/molis-work-app-local-host";
 
-const PRODUCER = "com.example.producer";
-const CONSUMER = "com.example.consumer";
+const PRODUCER = "0f5af56e-5d56-4b3e-b4b2-8481f1954201";
+const CONSUMER = "d2d5f1e5-3d4e-492a-9361-fa9eddb79310";
 const TYPE = "demo.payload";
 const EVENT = `${PRODUCER}.updated`;
 
@@ -51,7 +51,7 @@ function manifestFor(input: {
   const hasOutputs = (input.outputs ?? []).length > 0;
   const hasInputs = (input.inputs ?? []).length > 0;
   return {
-    plugin_id: input.id,
+    plugin_uuid: input.id,
     version: "1.0.0",
     name: input.id,
     kind: "app",
@@ -118,7 +118,7 @@ function definitionFor(
       onStart?.(context.services);
       const contribution: PluginAppContribution = {
         kind: "app",
-        views: [view(manifest.plugin_id)],
+        views: [view(manifest.plugin_uuid)],
         ...((manifest.events?.subscribes ?? []).length > 0
           ? { onEvent: (event) => { recorder.received.push(event.payload); } }
           : {}),
@@ -132,7 +132,7 @@ function definitionFor(
           ? {
             routes: [{
               route_id: "demo.read",
-              handle: () => ({ status: 200, body: { plugin: manifest.plugin_id } }),
+              handle: () => ({ status: 200, body: { plugin: manifest.plugin_uuid } }),
             }],
           }
           : {}),
@@ -217,7 +217,7 @@ test("one factory composes the whole v2 platform and it works end to end", async
     ]);
     assert.deepEqual(report.failed, []);
     assert.deepEqual(report.blocked, []);
-    assert.deepEqual(report.running.sort(), [CONSUMER, PRODUCER]);
+    assert.deepEqual(report.running.sort(), [CONSUMER, PRODUCER].sort());
 
     // Ports, events and routes all reach the Plugin through one composition.
     assert.ok(producerServices?.outputs);

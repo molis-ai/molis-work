@@ -12,7 +12,7 @@ test("W2-18-NATIVE-BODY-01 Runtime Schedule accepts Chinese within budget and re
   const edge = await serveHomeRuntime(t, { completeText: async () => { modelCalls++; throw new Error('no model request expected'); } });
   const project = await edge.project('Schedule body test');
   assert.equal((await edge.request(`/api/settings/projects/${project.project_id}/plugins`, { method: 'POST', body: { plugin_id: 'schedule', expected_revision: await projectPluginRevisionAt(edge.origin, project.project_id) } })).status, 200);
-  const path = `/projects/${project.project_id}/api/plugins/io.molis.work.schedule`;
+  const path = `/projects/${project.project_id}/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336`;
   const input = { title: '中文任务', instructions: '读取中文内容', time: '08:30' };
   const saved = await edge.request(path + '/tasks', { method: 'POST', body: input });
   assert.equal(saved.status, 201, await saved.text());

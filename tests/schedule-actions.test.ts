@@ -37,7 +37,7 @@ test("Schedule tasks register as project actions shared by HTTP, Host callers an
   const client = host.actionClient(ref), bound = bindActionClient(client, () => caller);
   const clients: Client[] = [];
   try {
-    const directory = (await client.discover(caller)).filter(row => row.provider.plugin_id === "io.molis.work.schedule");
+    const directory = (await client.discover(caller)).filter(row => row.provider.plugin_id === "4bf2ba62-9fbf-4992-afb8-a439d8224336");
     // The two runs actions (第 25 批, RES-01/02) are the person's too: the panel reads and decides through them.
     assert.deepEqual(directory.map(row => row.capability_id).sort(), [...SCHEDULE_ACTIONS, ...Object.values(scheduleRunsActions)].map(row => row.capability_id).sort());
     assert.ok(directory.every(row => row.availability.available && row.provider.project_id === project.project_id));
@@ -52,19 +52,19 @@ test("Schedule tasks register as project actions shared by HTTP, Host callers an
       try { return await routes.handle({ method: "POST", pathname, query: new URLSearchParams(), body }); }
       catch (error) { return actionErrorResponse(error); }
     };
-    const created = await post("/api/plugins/io.molis.work.schedule/tasks", { title: "晨报", instructions: "把未读收成三条", time: "08:30" });
+    const created = await post("/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/tasks", { title: "晨报", instructions: "把未读收成三条", time: "08:30" });
     assert.equal(created?.status, 201);
     const task = (created?.body as { task: ScheduleConversationTaskView }).task;
     assert.equal(task.clock_label, "08:30");
     assert.equal(task.notify_important, true);
     assert.equal(changed, 1);
-    const blank = await post("/api/plugins/io.molis.work.schedule/tasks", { title: "  ", instructions: "x", time: "09:00" });
+    const blank = await post("/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/tasks", { title: "  ", instructions: "x", time: "09:00" });
     assert.deepEqual([blank?.status, (blank?.body as { code: string }).code], [400, "schedule.task_invalid"]);
     assert.match(String((blank?.body as { error: string }).error), /1 到 80 字的标题/);
-    const conversationJob = await post(`/api/plugins/io.molis.work.schedule/jobs/${encodeURIComponent(task.job_id!)}/enabled`, { enabled: false });
+    const conversationJob = await post(`/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/jobs/${encodeURIComponent(task.job_id!)}/enabled`, { enabled: false });
     assert.deepEqual([conversationJob?.status, (conversationJob?.body as { code: string }).code], [400, "schedule.task_invalid"]);
     assert.match(String((conversationJob?.body as { error: string }).error), /任务自己的开关/);
-    const absent = await post("/api/plugins/io.molis.work.schedule/tasks/missing/open", {});
+    const absent = await post("/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/tasks/missing/open", {});
     assert.deepEqual([absent?.status, (absent?.body as { code: string }).code], [404, "schedule.task_not_found"]);
 
     // Callers, not arguments, carry project and authority.

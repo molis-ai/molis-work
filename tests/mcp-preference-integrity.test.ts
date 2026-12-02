@@ -26,7 +26,7 @@ async function fixture(t: TestContext) {
     }
     return { available: true };
   } } });
-  const dispose = home.host.actionRegistry().registerProvider({ provider: { provider_id: "fixture.mcp-config", title: "Configuration fixture", kind: "system" },
+  const dispose = home.host.actionRegistry().registerProvider({ provider: { provider_id: "5594cfde-97a9-4ed2-9381-3608d2492480", title: "Configuration fixture", kind: "system" },
     definitions: [publicAction, peer], handlers: [{ ...publicAction, handle: async caller => {
       state.beforeEffect = true;
       try { await caller.beforeEffect(); return ++state.publicWrites; }

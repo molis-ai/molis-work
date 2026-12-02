@@ -13,7 +13,7 @@ import { FeedModule } from "@molis-ai/molis-work-plugin-feed/store";
  * Feed's own, so one rollback covers all of them: what these cases pin is that Feed hands every write to the transaction it is bound to.
  * The platform's own checks (grants, owner, the original caller) are `tests/security-invariants-plugin-project-services.test.ts`.
  */
-const PROJECT = "project", AT = "2026-10-25T00:00:00.000Z", ACTOR = "person-1", GOALS = "io.molis.work.goals";
+const PROJECT = "project", AT = "2026-10-25T00:00:00.000Z", ACTOR = "person-1", GOALS = "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891";
 
 type Params = readonly PluginSqlValue[];
 type Entry = AttentionEntryRecord;

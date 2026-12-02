@@ -627,7 +627,7 @@ test("S-sessions-person-decides 1: plugins, workflows, MCP, project agents and d
         { actor_id: "workflow:wf-1", project_id: "proj-1", audience: "workflow", permissions: [] },
         { actor_id: "runtime:codex", project_id: "proj-1", audience: "mcp", permissions: [] },
         { actor_id: "plugin:io.example", project_id: "proj-1", audience: "plugin", permissions: [] },
-        { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "proj-1", audience: "user", delegated_by: "io.molis.work.native.workflows", permissions: [] },
+        { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "proj-1", audience: "user", delegated_by: "738c293f-f4f6-4752-9526-2580d65c2ae4", permissions: [] },
       ];
 
       for (const caller of nonPersonCallers) {
@@ -746,7 +746,7 @@ test("S-sessions-person-decides 5: plugins with knowledge:read cannot proxy-read
       host: {
         sessions: { homeRoot: userHome, env: {} },
         actionAvailability: caller => {
-          if (caller.audience === "plugin" && caller.host_plugin?.plugin_id === "io.molis.work.coding") {
+          if (caller.audience === "plugin" && caller.host_plugin?.plugin_id === "4195638c-0ef3-4d89-9f95-e97baad5e8c8") {
             capturedPlugin = caller.host_plugin;
           }
           return { available: true };
@@ -756,7 +756,7 @@ test("S-sessions-person-decides 5: plugins with knowledge:read cannot proxy-read
     const proj = await home.createProject("Alpha", ["coding", "goals"]);
     const ref = proj.reference;
     const personProjectCaller = await home.host.localPersonContext(ref);
-    await home.web.get(`/projects/${proj.project_id}/api/plugins/io.molis.work.coding/goals`);
+    await home.web.get(`/projects/${proj.project_id}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/goals`);
     assert.ok(capturedPlugin, "captured real Host-issued Coding plugin caller holding knowledge:read");
 
     const svc = home.host.sessions!.service;

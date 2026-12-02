@@ -1,6 +1,6 @@
 {
   "reference": "Independent PR1b B full HTML executed at d5a1ee558a622aa264d19da42921b3ab8aaa2d32 and reused for reviewed 80e3bf2197d2d0ae9adf789fe1c4814288e53568 with unchanged rendering inputs; reviewed migration items in T116 PLAN 2026-11-01 12:30Z. Values and consumption come from B, never candidate dictionaries.",
-  "owner": "io.molis.work.goals",
+  "owner": "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891",
   "words": {
     "搜索标题或来源": "Search titles or sources",
     "内容来源": "Content source",

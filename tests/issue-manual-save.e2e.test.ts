@@ -103,7 +103,7 @@ for (const [recovery, receipt] of [["retry", "lost"], ["reload", "lost"], ["retr
     const pendingId = await v.ask("JSON.parse(localStorage.getItem('molis:issue-unsent'))[0].id");
     if (recovery === "retry") {
       // The Runtime no longer holds the saved draft: its persistent row still settles the request.
-      await v.api("/projects/personal/api/plugins/io.molis.work.issues/cancel-capture", { draft_id: id });
+      await v.api("/projects/personal/api/plugins/1af96624-4c5a-46a1-a53e-e5e5c6fdb973/cancel-capture", { draft_id: id });
       await v.press("[data-issue-save]"); await v.until("$('[data-issue-detail]').hidden && !$('[data-state]')");
       assert.equal(await recordIsIntact(b, v, image), id);
       assert.deepEqual(await v.ask("d.defaultView.issueCaptures"), [id], "checking an existing record must not capture again");

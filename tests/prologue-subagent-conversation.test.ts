@@ -15,7 +15,7 @@ import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-respons
 
 interface Wire { system?: unknown; tools?: Array<{ name: string }>; messages: Array<{ role: string; content: string | Array<{ type: string; text?: string }> }> }
 const userTexts = (body: Wire) => body.messages.filter(one => one.role === "user").map(one => typeof one.content === "string" ? one.content : one.content.map(part => part.text ?? "").join(""));
-const owner = { project_id: "p", plugin_id: "io.molis.work.fixture", install_id: "i", actor_id: "person" };
+const owner = { project_id: "p", plugin_id: "98ad8919-eae1-4129-8894-3bfc9dcdb860", install_id: "i", actor_id: "person" };
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
 const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
 const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
@@ -37,7 +37,7 @@ async function fixture(script: (body: Wire) => Response | Promise<Response>, che
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
   let queue = new AgentReviewQueue();
-  const make = () => createPrologueNodeAdapter({ app: { appId: "io.molis.work.sai", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue, questionTypes: ["choice", "number", "reference"],
+  const make = () => createPrologueNodeAdapter({ app: { appId: "447ce6ba-36b1-4820-9f7b-4935d04de356", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue, questionTypes: ["choice", "number", "reference"],
     ...(checks === undefined ? {} : { checks }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/messages`, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   let adapter = await make(), host = new AgentHost({ reviews: queue }); host.register(adapter);
@@ -131,7 +131,7 @@ test("subtask original requests deliver once, continue the same child and surviv
     // SAI-03/10: corrupt optional provenance cannot manufacture personal authorship; raw history remains readable.
     await f.adapter.close();
     const inspector = createNodeHost({ storageRoot: join(f.root, "sdk") });
-    const kind = `molis-agent-index-${createHash("sha256").update("io.molis.work.sai").digest("hex").slice(0, 24)}`;
+    const kind = `molis-agent-index-${createHash("sha256").update("447ce6ba-36b1-4820-9f7b-4935d04de356").digest("hex").slice(0, 24)}`;
     const bytes = await inspector.storage.readSecure({ kind, id: parent.ref.session_id });
     type Index = { attempts: Array<{ refused?: { code: string; at: string }; subagent_person_continuations?: unknown }> };
     let index: Index; try { index = JSON.parse(new TextDecoder().decode(bytes)) as Index; } finally { bytes.fill(0); }
@@ -154,7 +154,7 @@ test("subtask original requests deliver once, continue the same child and surviv
     }
     await saveIndex(index);
     // Public Session adoption supplies a historical fixture with two caller prompts, as a prompt hook can write.
-    const runtime = await createRuntime({ app: { appId: "io.molis.work.sai", appVersion: "1.0.0" }, host: inspector, preset: "local-agent" });
+    const runtime = await createRuntime({ app: { appId: "447ce6ba-36b1-4820-9f7b-4935d04de356", appVersion: "1.0.0" }, host: inspector, preset: "local-agent" });
     const parentSession = await runtime.sessions.open({ kind: "session", id: parent.ref.session_id, revision: 1 }); assert.ok(parentSession);
     const originalParentRun = { kind: "run", id: parent.ref.run_id, revision: 1 } as const;
     const parentEvents = await parentSession.replay(originalParentRun);
@@ -196,7 +196,7 @@ test("subtask original requests deliver once, continue the same child and surviv
       ...Array.from({ length: 6 }, () => ["notice", "", "peer-update"]),
     ], "each historical attempt keeps its own summary; incomplete and foreign facts cannot expose model protocol");
     await f.adapter.close();
-    const changedRuntime = await createRuntime({ app: { appId: "io.molis.work.sai", appVersion: "1.0.0" }, host: inspector, preset: "local-agent" });
+    const changedRuntime = await createRuntime({ app: { appId: "447ce6ba-36b1-4820-9f7b-4935d04de356", appVersion: "1.0.0" }, host: inspector, preset: "local-agent" });
     const changedSession = await changedRuntime.sessions.open(childSession.ref); assert.ok(changedSession);
     await changedSession.adoptRun(run, [{ type: "prompt", role: "user", text: "HOOK_EXTRA_CALLER", atMs: 1 }, ...events]);
     await changedRuntime.shutdown(); await f.reopen();
@@ -218,7 +218,7 @@ test("subtask original requests deliver once, continue the same child and surviv
     assert.deepEqual((await f.adapter.read(followup.ref)).turns.map(turn => [turn.kind, turn.text, turn.notice]), currentParent.turns.map(turn => [turn.kind, turn.text, turn.notice]));
     // SAI-03/10: an old SDK wrote task + board protocol into caller prompts, including later Host retries.
     await f.adapter.close();
-    const legacyRuntime = await createRuntime({ app: { appId: "io.molis.work.sai", appVersion: "1.0.0" }, host: inspector, preset: "local-agent" });
+    const legacyRuntime = await createRuntime({ app: { appId: "447ce6ba-36b1-4820-9f7b-4935d04de356", appVersion: "1.0.0" }, host: inspector, preset: "local-agent" });
     const legacySession = await legacyRuntime.sessions.open(childSession.ref); assert.ok(legacySession);
     const legacyTask = "LEGACY_TASK\n\nTask board: private-board-id. Use board-read before working.";
     const legacyRetry = "Retry the prior task: " + legacyTask;

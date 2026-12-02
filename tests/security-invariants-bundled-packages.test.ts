@@ -28,7 +28,7 @@ import { caller, mac } from "./fixtures/signed-package-host.js";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const PACK = join(root, "plugins/content/design-accessibility");
-const PLUGIN_ID = "io.molis.work.content.design-accessibility";
+const PLUGIN_ID = "ab5074d0-0b24-4126-88f0-451866f53709";
 const SKILLS = ["accessibility-review", "design-critique", "design-handoff", "design-system", "ux-copy"];
 const who = { project_id: "project-one", actor_id: LOCAL_PERSON_ACTOR_ID };
 const refused = (code: string) => (error: unknown) => error instanceof ActionError && error.code === code;
@@ -53,7 +53,7 @@ async function bundledFolder() {
 function service(folder: string | undefined, home: string) {
   const ledger = new MemoryPluginConsentLedger(), installed: string[] = [];
   const install = new PluginInstallService({ ledger, packages: new SandboxPackageStore(home), now: () => "2026-11-08T00:00:00.000Z", ...(folder ? { bundledDirectory: folder } : {}),
-    installInProject: async (_project, release) => { installed.push(`project ${release.packaged!.manifest.plugin_id}`); },
+    installInProject: async (_project, release) => { installed.push(`project ${release.packaged!.manifest.plugin_uuid}`); },
     installed: async () => [], homeInstalled: async () => [], control: async () => ({ state: "disabled" }) });
   const nothingWritten = () => {
     assert.deepEqual(ledger.publishers(), [], "no publisher was pinned");
@@ -117,28 +117,28 @@ test("08-10 S-bundled-packages a link, a file that is not a package, an unsigned
   const b = await bundledFolder();
   try {
     const publisher = newPublisher(), outside = join(b.base, "outside.json");
-    const unsigned = signedContentPackage(publisher, { pluginId: "com.example.unsigned" });
-    await writeFile(outside, JSON.stringify(signedContentPackage(publisher, { pluginId: "com.example.linked" })));
-    await symlink(outside, join(b.folder, "com.example.linked.json"));
+    const unsigned = signedContentPackage(publisher, { pluginId: "4d5587e9-8f38-4cfb-bfa1-3115dbacea8c" });
+    await writeFile(outside, JSON.stringify(signedContentPackage(publisher, { pluginId: "ff809ece-496a-460a-bd78-8520e0fd2b05" })));
+    await symlink(outside, join(b.folder, "ff809ece-496a-460a-bd78-8520e0fd2b05.json"));
     await writeFile(join(b.folder, "notes.txt"), "not a package\n");
-    await writeFile(join(b.folder, "com.example.unsigned.json"), JSON.stringify({ ...unsigned, signature: null, publisher_key: null }));
-    await writeFile(join(b.folder, "com.example.renamed.json"), JSON.stringify(signedContentPackage(publisher, { pluginId: "com.example.other" })));
+    await writeFile(join(b.folder, "4d5587e9-8f38-4cfb-bfa1-3115dbacea8c.json"), JSON.stringify({ ...unsigned, signature: null, publisher_key: null }));
+    await writeFile(join(b.folder, "8ac99420-3784-42f9-a28d-0a040ed89686"), JSON.stringify(signedContentPackage(publisher, { pluginId: "ec816a07-64a6-4a90-a5d1-0df59fc85458" })));
     const app = signedPackage(publisher);
-    await writeFile(join(b.folder, `${app.payload.manifest.plugin_id}.json`), JSON.stringify(app));
+    await writeFile(join(b.folder, `${app.payload.manifest.plugin_uuid}.json`), JSON.stringify(app));
     await mkdir(join(b.folder, "nested.json"));
     const s = service(b.folder, b.home);
     const list = await s.install.bundled();
     assert.deepEqual(list.plugins.map(item => item.plugin_id), [PLUGIN_ID], "the good one is still listed");
     assert.deepEqual(Object.fromEntries(list.refused.map(item => [item.file, item.code])), {
-      "com.example.linked.json": "plugin.package_invalid",
-      "com.example.renamed.json": "plugin.package_invalid",
-      "com.example.unsigned.json": "plugin.signature_invalid",
-      [`${app.payload.manifest.plugin_id}.json`]: "plugin.declaration_invalid",
+      "ff809ece-496a-460a-bd78-8520e0fd2b05.json": "plugin.package_invalid",
+      "8ac99420-3784-42f9-a28d-0a040ed89686": "plugin.package_invalid",
+      "4d5587e9-8f38-4cfb-bfa1-3115dbacea8c.json": "plugin.signature_invalid",
+      [`${app.payload.manifest.plugin_uuid}.json`]: "plugin.declaration_invalid",
       "nested.json": "plugin.package_invalid",
       "notes.txt": "plugin.package_invalid",
     });
-    for (const [plugin_id, code] of [["com.example.linked", "plugin.package_invalid"], ["com.example.unsigned", "plugin.signature_invalid"],
-      ["com.example.other", "plugin.definition_missing"], ["com.example.nowhere", "plugin.definition_missing"]] as const) {
+    for (const [plugin_id, code] of [["ff809ece-496a-460a-bd78-8520e0fd2b05", "plugin.package_invalid"], ["4d5587e9-8f38-4cfb-bfa1-3115dbacea8c", "plugin.signature_invalid"],
+      ["ec816a07-64a6-4a90-a5d1-0df59fc85458", "plugin.definition_missing"], ["de325989-5045-4369-9147-cd49f22a6534", "plugin.definition_missing"]] as const) {
       await assert.rejects(s.install.preview({ bundled: { plugin_id, version: "1.0.0" } }, who), refused(code), plugin_id);
     }
     await assert.rejects(s.install.preview({ bundled: { plugin_id: PLUGIN_ID, version: "0.9.0" } }, who), refused("plugin.definition_missing"), "only the version the person saw");
@@ -357,7 +357,7 @@ test("S-reserved-host-prefix custom bundled directory IDs are recognized and a c
   await mkdir(home, { recursive: true });
   const person = { ...caller, permissions: PLUGIN_INSTALL_PERMISSIONS, user_action: { source: "management" as const, conversation_ref: "ap01:install", message_ref: "ap01:confirm" } };
   const ref = (action: { capability_id: string; version: number }) => ({ capability_id: action.capability_id, version: action.version });
-  const customSignedId = "io.molis.work.content.custom-signed";
+  const customSignedId = "35c236fb-70b3-4b2c-9e62-a41869f523fd";
   const publisher = newPublisher();
   const otherPublisher = newPublisher();
   try {
@@ -373,9 +373,9 @@ test("S-reserved-host-prefix custom bundled directory IDs are recognized and a c
       const pSigned = await client.invoke(person, ref(pluginInstallActions.preview), { bundled: { plugin_id: customSignedId, version: "1.0.0" } }) as { preview_id: string };
       await client.invoke(person, ref(pluginInstallActions.confirm), { preview_id: pSigned.preview_id, consent: true, pin_label: "Custom Publisher" });
       await assert.rejects(
-        client.invoke(person, ref(pluginInstallActions.preview), { bundle: signedContentPackage(otherPublisher, { pluginId: "io.molis.work.content.absent-pack" }) }),
+        client.invoke(person, ref(pluginInstallActions.preview), { bundle: signedContentPackage(otherPublisher, { pluginId: customSignedId }) }),
         refused("plugin.id_namespace_conflict"),
-        "an ID absent from the custom bundled directory is refused under io.molis.work.*",
+        "a UUID the custom bundled directory carries is taken only from that folder",
       );
       // Install the draft pack under this Home's own localKey, then corrupt <id>.json beside the draft before reopening the Host.
       const pDraft = await client.invoke(person, ref(pluginInstallActions.preview), { bundled: { plugin_id: PLUGIN_ID, version: "1.0.0" } }) as { preview_id: string };

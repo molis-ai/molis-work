@@ -87,7 +87,7 @@ export function homeStores(homeDirectory?: string): HomeStoreRegistry {
     ...owned("packages/storage", MEMORY_LEDGER_HOME_STORE,
       MEMORY_FORGETTING_HOME_STORE, TEXT_SEARCH_HOME_STORE,
       KNOWLEDGE_CARDS_HOME_STORE, ...at(HOME_SECURITY_DIRNAME)),
-    ...owned("server", DISCUSSION_HOME_STORE),
+    ...owned("modules/local-collab", DISCUSSION_HOME_STORE),
     ...shippedParts().flatMap(entry => {
       const declared = entry.manifest.databases?.home;
       const library = declared && pluginSyncDatabaseDeclaration(entry.manifest, declared);

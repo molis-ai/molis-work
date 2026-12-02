@@ -176,7 +176,7 @@
     "@biomejs/biome": "2.5.14",
     "@modelcontextprotocol/sdk": "^1.31.0",
     "@molis-ai/molis-work-im-ui": "workspace:*",
-    "@molis-ai/molis-work-server": "workspace:*",
+    "@molis-ai/molis-work-module-local-collab": "workspace:*",
     "@molis-ai/molis-work-test-kit": "workspace:*",
     "@tauri-apps/cli": "2.11.4",
     "@types/node": "^22.13.0",

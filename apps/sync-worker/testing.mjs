@@ -3,11 +3,11 @@ import {readdirSync,readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {personalStorageSpace} from '@molis-ai/molis-work-storage';
 
-const MIGRATIONS_DIR=new URL('../../server/migrations/sync/',import.meta.url);
+const MIGRATIONS_DIR=new URL('../../server/migrations/',import.meta.url);
 
 /** Run one sync migration file as separate statements, in file order (D1's local binding takes one statement per prepare). */
 export async function applySql(db,file){
-  const sql=readFileSync(new URL('../../server/migrations/sync/'+file,import.meta.url),'utf8');
+  const sql=readFileSync(new URL('../../server/migrations/'+file,import.meta.url),'utf8');
   for(const [statement] of sql.matchAll(/CREATE TRIGGER[\s\S]*?\nEND;|CREATE (?:TABLE|INDEX)[\s\S]*?;|DROP TRIGGER \w+;|INSERT INTO sync_schema[\s\S]*?;/g))await db.prepare(statement).run();
 }
 

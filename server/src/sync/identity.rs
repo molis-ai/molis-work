@@ -1,4 +1,4 @@
-use crate::protocol::{ApiResult, Failure, require, string};
+use super::protocol::{ApiResult, Failure, require, string};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use worker::*;
@@ -59,7 +59,7 @@ pub(crate) async fn identity(req: &Request, env: &Env) -> ApiResult<String> {
         && matches!(req.path().as_str(), "/v1/round" | "/v1/changes")
     {
         let token_hash = hex::encode(Sha256::digest(&authorization.as_bytes()[7..]));
-        let user = crate::signed_identity::sync_read_identity(
+        let user = super::signed_identity::sync_read_identity(
             &origin,
             &application,
             &authorization,

@@ -1,7 +1,7 @@
 import { currentLocale, DEFAULT_WEB_LOCALE, webLanguage } from "./web-locale.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
-import { openServerDatabase, SERVER_DATABASE_BASELINE, Identity, ServerEvents, ContinuityService, createServerRequestHandler, createImDomain, type ServerOptions } from "@molis-ai/molis-work-server";
+import { openServerDatabase, SERVER_DATABASE_BASELINE, Identity, ServerEvents, ContinuityService, createServerRequestHandler, createImDomain, type ServerOptions } from "@molis-ai/molis-work-module-local-collab";
 import { renderImPage, IM_STYLES, IM_CLIENT_SCRIPT } from "@molis-ai/molis-work-im-ui";
 import { frameUiLanguage } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";

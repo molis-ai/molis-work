@@ -13,14 +13,14 @@ import { IM_STYLES } from "@molis-ai/molis-work-im-ui";
 const root = new URL("..", import.meta.url);
 const SCROLLBAR_PROPERTY = /scrollbar-width|scrollbar-color|::-webkit-scrollbar|-ms-overflow-style/;
 // The rule itself, and the continuity page, a static file served by the remote server that cannot import it.
-const OWNERS = new Set(["packages/design-system/src/styles/scrollbars.ts", "server/public/style.css"]);
+const OWNERS = new Set(["packages/design-system/src/styles/scrollbars.ts", "modules/local-collab/public/style.css"]);
 
 test("only the design system's one rule styles scrollbars", () => {
   const files = execFileSync("git", ["ls-files", "--", "apps", "packages", "plugins", "server"], { cwd: root, encoding: "utf8" })
     .split("\n").filter(file => /\.(ts|tsx|js|mjs|css|html)$/.test(file) && !file.includes("/dist/") && !file.includes("/tests/"));
   const offenders = files.filter(file => !OWNERS.has(file) && SCROLLBAR_PROPERTY.test(readFileSync(new URL(file, root), "utf8")));
   assert.deepEqual(offenders, [], "a region that should scroll quietly needs nothing: the shared rule already hides its bar");
-  assert.ok(readFileSync(new URL("server/public/style.css", root), "utf8").includes(HIDDEN_SCROLLBAR_STYLES), "the continuity page carries the same rule");
+  assert.ok(readFileSync(new URL("modules/local-collab/public/style.css", root), "utf8").includes(HIDDEN_SCROLLBAR_STYLES), "the continuity page carries the same rule");
 });
 
 test("the rule hides bars outside forced colours only", () => {

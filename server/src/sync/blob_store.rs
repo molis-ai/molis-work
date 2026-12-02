@@ -1,4 +1,4 @@
-use crate::protocol::{ApiResult, Failure, require};
+use super::protocol::{ApiResult, Failure, require};
 use wasm_bindgen::JsCast;
 use worker::{
     Bucket, D1Database,

@@ -15,7 +15,7 @@ const HOST_WRITERS: Readonly<Record<string, string>> = {
   "apps/local-host/src/demo-deliverable.ts": "seeds the demo project",
   "apps/local-host/src/project-version-stores.ts": "the restore from a work-assets bundle (S-81)",
   "apps/local-host/src/system-materials-actions.ts": "the platform materials service (system.materials) pins its own snapshots; it is a Host producer, not a plugin (batch 06)",
-  "server/tooling/continuity-demo.mts": "a demo script",
+  "modules/local-collab/tooling/continuity-demo.mts": "a demo script",
 };
 
 function sources(directory: string): string[] {

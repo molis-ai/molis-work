@@ -319,7 +319,7 @@ test("PEQ-03 platform directories never import native plugin packages outside ge
       { file: "apps/local-host/src/web-project-pages.ts", source: 'import { goalsActions } from "@molis-ai/molis-work-plugin-goals";\n' },
       { file: "packages/design-system/src/index.ts", source: 'import { FEED_STYLES } from "@molis-ai/molis-work-plugin-feed";\n' },
       { file: "apps/local-host/src/plugin-registry.generated.ts", source: 'import { goalsActions } from "@molis-ai/molis-work-plugin-goals";\n' },
-      { file: "server/src/index.ts", source: 'import { goalsManifest } from "@molis-ai/molis-work-plugin-goals";\n' },
+      { file: "modules/local-collab/src/index.ts", source: 'import { goalsManifest } from "@molis-ai/molis-work-plugin-goals";\n' },
       { file: "apps/workbench/src/scripts/client/bootstrap.ts", source: 'import x from "../../../../../plugins/native/goals/src/index.js";\n' },
       { file: "horizontal/observation/src/index.ts", source: 'const m = await import("@molis-ai/molis-work-plugin-goals");\n' },
       { file: "modules/projects/src/index.ts", source: 'const c = require("@molis-ai/molis-work-plugin-feed");\n' },

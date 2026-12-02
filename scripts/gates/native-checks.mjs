@@ -32,7 +32,7 @@ export const RUST_MANIFEST = "apps/desktop/src-tauri/Cargo.toml";
 export const RUST_CRATES = [
   { root: RUST_ROOT, manifest: RUST_MANIFEST },
   { root: "apps/sync-worker", manifest: "apps/sync-worker/Cargo.toml", target: "wasm32-unknown-unknown" },
-  { root: "server/src/sync", manifest: "server/Cargo.toml", target: "wasm32-unknown-unknown" },
+  { root: "server/src", manifest: "server/Cargo.toml", target: "wasm32-unknown-unknown" },
 ];
 /** The Swift files and what checks them: `typecheck` (a standalone file) or `executable` (sources typechecked together). */
 export const SWIFT_UNITS = [

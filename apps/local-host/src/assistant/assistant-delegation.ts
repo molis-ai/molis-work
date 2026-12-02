@@ -443,7 +443,7 @@ async function placeOn(graphsOf: () => Promise<AgentWorkGraphPort>, ports: Deleg
   if (!work.session_id || !work.delegated_by && work.graph_id) return { work };
   const graphs = await graphsOf();
   if (!work.delegated_by) {
-    const { graph_id } = await graphs.open({ key: `assistant-work:${work.work_id}`, session_id: work.session_id, title: promptTitle(work) });
+    const { graph_id } = await graphs.open({ session_id: work.session_id, title: promptTitle(work) });
     assertCurrent();
     return { work: ports.store.update(ports.actorId, work.work_id, null, { graph_id }, false) };
   }

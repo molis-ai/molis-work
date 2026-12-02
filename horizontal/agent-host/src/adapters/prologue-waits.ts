@@ -2,7 +2,6 @@ import type { BackgroundTask, ExactRef, HeldWait, Runtime, WaitCondition } from 
 import type { AgentBackgroundTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentCollaborationCondition, AgentCollaborationControl, AgentCollaborationPort, AgentCollaborationSessionView, AgentCollaborationWait, AgentContinuationView } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentErrors } from "../errors.js";
-import { readyStep } from "./prologue-collaboration.js";
 
 /** What the waits need to know about a session: its project, and how the person knows it. */
 interface WaitSessions {
@@ -116,7 +115,11 @@ export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions) {
           return sessionView(wait.session.id);
         }
         if (!continuation || !stillHeld(wait, continuation)) throw agentErrors.collaboration_conflict("这个等待已经结束");
-        if (control.kind === "cancel-wait") await readyStep(runtime, wait.scope.board, wait.scope.node, actorId, control.note ?? "用户取消了等待");
+        // The step the wait held for the person goes back to ready: the person giving the wait up is their decision, on its record.
+        const held = control.kind === "cancel-wait" ? nodeOf(wait.scope.board, wait.scope.node) : undefined, ref = boardRef(wait.scope.board);
+        if (held?.state === "blocked") await runtime.boards.report({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId: held.id, by: undefined,
+          human: { kind: "human", id: actorId }, override: true, note: control.note ?? "用户取消了等待", atMs: at, to: "ready" });
+        else if (held?.state === "needs-reconciliation") await runtime.boards.transition({ ref, nodeId: held.id, to: "ready" });
         return sessionView(wait.session.id);
       }
       if (control.kind === "cancel-wait") await runtime.waits.cancel(wait.ref.id, at, control.note ?? "用户取消了等待");

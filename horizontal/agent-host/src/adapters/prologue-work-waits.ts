@@ -1,7 +1,6 @@
 import type { ExactRef, Runtime } from "@prologue/sdk";
 import type { AgentWorkGraphPort } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentErrors } from "../errors.js";
-import { holdContinuation } from "./prologue-collaboration.js";
 import { APP_WAIT_MS } from "./prologue-waits.js";
 
 const ENDED: readonly string[] = ["succeeded", "failed", "cancelled"];
@@ -111,9 +110,11 @@ export function createWorkWaits(runtime: Runtime, root: string, isWorkGraph: (gr
     }),
     hold: (input => serially(input.graph_id, async () => {
       await cancelOwn(input.graph_id, input.note.slice(0, 200));
-      // Over already: taken from the work's next round and held for the person (the root follows it), if the Host armed it.
-      const continuation = rootOf(input.graph_id)?.continuation;
-      if (continuation && runtime.waits.get(continuation.wait.ref.id)?.by === "app") await holdContinuation(runtime, input.graph_id, root, { code: "HELD_FOR_PERSON", note: input.note.slice(0, 200) });
+      // Over already: taken from the work's next round (what it brought is in the session already), if the Host armed it.
+      const step = rootOf(input.graph_id), continuation = step?.continuation;
+      if (step && continuation?.state === "eligible" && runtime.waits.get(continuation.wait.ref.id)?.by === "app")
+        await runtime.boards.handOver({ ref: boardRef(input.graph_id), nodeId: root, from: step.assignee, to: step.assignee, scope: { node: root, generation: step.generation },
+          note: input.note.slice(0, 200), atMs: await now() });
     })) satisfies AgentWorkGraphPort["hold"],
     onReady: (listener => {
       const look = (graph: string) => void isWorkGraph(graph).then(work => {

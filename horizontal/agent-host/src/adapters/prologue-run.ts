@@ -23,7 +23,8 @@ import { mcpConnectionId, type createPrologueMcpLibrary } from "./prologue-mcp.j
 import type { createPrologueMemory } from "./prologue-memory.js";
 import type { createSessionMessages } from "./prologue-messages.js";
 import { inlineMethods } from "./prologue-methods.js";
-import type { ConversationBoards } from "./prologue-conversation-board.js";
+import { workPaths, type ConversationBoards } from "./prologue-conversation-board.js";
+import type { createWorkGraphs } from "./prologue-work-graphs.js";
 import { createPrologueWriteCheckers } from "./prologue-write-checkers.js";
 import { withInteractionRepairLimit } from "./prologue-questions.js";
 import { roundReferenceKinds } from "./prologue-reference-kinds.js";
@@ -82,6 +83,7 @@ export interface RunDeps {
   readonly credentials: PrologueCredentialBridge;
   readonly stepBoards: ReturnType<typeof createPrologueTaskBoards>;
   readonly conversationBoards: ConversationBoards;
+  readonly workGraphs: ReturnType<typeof createWorkGraphs>;
   readonly messages: ReturnType<typeof createSessionMessages>;
   readonly waitsPort: ReturnType<typeof createPrologueWaits>;
   readonly checkpoints: ReturnType<typeof createPrologueCheckpoints> | undefined;
@@ -208,7 +210,7 @@ async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: S
   readonly excludedHostTools?: ReadonlySet<string>;
 }) {
   const { runtime, stepBoards, mcpLibrary } = deps;
-  const { mode: { none, business }, surface, stepBoard, onBoard } = parts;
+  const { mode: { none, business }, surface, stepBoard, onBoard, childRoles } = parts;
   const instructions = await stageInstructions(runtime, [input.character.instructions, ...(onBoard ? [TASKBOARD_PROMPT.body] : []), parts.childInstructions, ...parts.methods,
     ...(surface.surfaces.includes("browser") ? [SURFACE_GUIDANCE] : []), ...(surface.surfaces.includes("desktop") ? [DESKTOP_GUIDANCE] : []), ...(surface.note ? [`## 界面控制\n${surface.note}`] : []),
     ...(stepBoard ? [stepBoards.instructions(stepBoard)] : []), (none || business ? "" : await deps.checkpoints?.context(input.session_id) ?? "")].join("\n\n"));
@@ -482,7 +484,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
 }
 
 /** After the SDK started the run: its root, its id in the index, its controls, and in a main round its project work. */
-export async function attachStartedRound(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, at: {
+export async function attachStartedRound(deps: RunDeps, input: PrologueStartInput, at: {
   readonly started: Started; readonly session: Session; readonly root: { ref: ExactRef<"authorized-root"> } | undefined; readonly attemptIndex: number;
   readonly actionController: AbortController; readonly surface: SurfaceAttachment; readonly hasActions: boolean; readonly projectDirectory?: string;
   readonly plan: PrologueStartInput["provenance"]["frozen"]["execution_plan"]; readonly stepBoard: Awaited<ReturnType<typeof roundMaterials>>["stepBoard"]; readonly stopping: () => boolean;
@@ -511,8 +513,13 @@ export async function attachStartedRound(deps: RunDeps, input: PrologueStartInpu
     },
     steer: async text => { await started.control.steer({ text, source: "app" }); } });
   if (at.stepBoard) deps.stepBoards.follow(at.stepBoard, { session_id: session.ref.id, run_id: started.run.ref.id });
-  // A main round is live in its conversation until it ends; a subtask's is its parent's.
-  if (at.projectDirectory) state.liveSessions.set(session.ref.id, started.run.ref.id);
+  // A main round is live in its conversation until it ends, and what it covers is its conversation's scope; a subtask's is its parent's.
+  if (at.projectDirectory) {
+    state.liveSessions.set(session.ref.id, started.run.ref.id);
+    const named = `${input.task}\n${(at.plan?.steps ?? []).map(step => `${step.title}\n${step.acceptance}`).join("\n")}`;
+    await deps.conversationBoards.project.begin(session.ref.id, { run_id: started.run.ref.id, task: input.task, directory: at.projectDirectory, paths: workPaths(named) })
+      .catch(() => { /* the scope is a courtesy to the other conversations; a failed save leaves the round running */ });
+  }
 }
 
 /** When the round ends: its actions and plan let go, the page released, and its messages settled. */
@@ -526,6 +533,7 @@ function roundEnded(deps: RunDeps, at: RoundLifecycle, type: TerminalRunState): 
   deps.options.reviewQueue?.permissions.releaseRun(started.run.ref.id);
   state.childAdmissions.delete(started.run.ref.id);
   if (stepBoard) deps.stepBoards.unfollow(started.run.ref.id);
+  deps.workGraphs.ended(started.run.ref, type);
   if (state.liveSessions.get(session.ref.id) === started.run.ref.id) state.liveSessions.delete(session.ref.id);
   // The side panel stops saying the Assistant is using the page the moment its round is over, and this run's app approvals are dropped.
   void surface.release(end).catch(() => undefined);
@@ -767,6 +775,9 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const onBoard = Boolean(plan) || childRoles.size > 0 || worksOnBoard([...input.character.tools, ...(actionTools?.names ?? [])]);
     const materials = await roundMaterials(deps, input, index, session, mode.none, onBoard, plan, textResources);
     surface = await roundSurface(deps, input, index, session, mode.business, surfaceControl);
+    // A round the person queued and starts now anyway: its queue's wait goes, so nothing starts it a second time.
+    if (input.queued_work_id && !index.parent_run)
+      await deps.waitsPort.queueTakenOver(session.ref.id, { board: (await deps.conversationBoards.open(session.ref.id)).id, node: input.queued_work_id }).catch(() => undefined);
     const binding = await roundBinding(deps, index, session, onBoard);
     const { character, runTools, pinnedMemory } = await roundCharacter(deps, input, index, { mode, methods, childInstructions, childRoles, surface, stepBoard: materials.stepBoard, onBoard, actionTools,
       toolOverrides, excludedHostTools });
@@ -828,7 +839,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       });
     });
 
-    await attachStartedRound(deps, input, index, { started, session, root, attemptIndex, actionController, surface, appliedPolicies, exactPermissions, work, mcp,
+    await attachStartedRound(deps, input, { started, session, root, attemptIndex, actionController, surface, appliedPolicies, exactPermissions, work, mcp,
       hasActions: Boolean(actionTools?.names.length), projectDirectory: materials.projectDirectory,
       plan, stepBoard: materials.stepBoard, stopping: () => stopping.current !== undefined || aborted });
     lifecycle.markReady();

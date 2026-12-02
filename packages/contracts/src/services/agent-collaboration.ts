@@ -178,7 +178,7 @@ export interface AgentWorkJobQuery {
 }
 
 /**
- * One standing graph per work (specs/prologue-adoption §6.0k): its root, held by the work's session, and the parts the
+ * One graph per work, on its session's conversation board (specs/prologue-adoption §6.0k): its root, held by the work's session, and the parts the
  * work hands to other sessions, each a step under the root (or under another part) held by that session. A round of a
  * session that holds an unfinished step on its work's graph stands on that step. A part's step ends with the round that
  * stands on it, as that round ended; the root stays open while the work goes on. The graph owns states, holders and
@@ -191,8 +191,8 @@ export interface AgentWorkJobQuery {
  * changes only the waits it armed, and hands nothing out while the root waits on one its round armed.
  */
 export interface AgentWorkGraphPort {
-  /** The work's graph and its root, held by `session_id`; the same key gives the same graph. */
-  open(input: { key: string; session_id: string; title: string }): Promise<{ graph_id: string }>;
+  /** The work's graph (its session's conversation board) and its root, held by `session_id`; the same session gives the same graph. */
+  open(input: { session_id: string; title: string }): Promise<{ graph_id: string }>;
   /**
    * A part handed to `session_id`: a step under `under`, or under the root when absent. Adding it again changes nothing.
    * With `wait_reason` the work waits for it: the root's wait is armed again on every unfinished part under it. Refused

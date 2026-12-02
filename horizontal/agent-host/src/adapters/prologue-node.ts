@@ -21,7 +21,8 @@ import { createMcpRequestGuard } from "./prologue-mcp-dispatch.js";
 import { createPrologueMemory } from "./prologue-memory.js";
 import { createPrologueMemoryAuthority } from "./prologue-memory-authority.js";
 import { readResource, readResourceText, createRoundState, type DispatchGuards, type PrologueNodeAdapterOptions } from "./prologue-node-kit.js";
-import { createNodeCoordination, createNodeInference, createNodeProjectWork } from "./prologue-node-parts.js";
+import { createNodeConversationBoards, createNodeCoordination, createNodeInference } from "./prologue-node-parts.js";
+import type { ConversationBoards } from "./prologue-conversation-board.js";
 import { createWorkGraphs } from "./prologue-work-graphs.js";
 import { createContinuationStarts } from "./prologue-collaboration.js";
 import { createNodePluginOperations, createNodePort, createNodeRuntime, directoriesIdle } from "./prologue-node-port.js";
@@ -179,6 +180,8 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     owner: async id => (await index.read(id).catch(() => undefined))?.owner });
   // Who starts a continuation that may go on by itself: the starter the composition root serves, asked per session owner.
   const starts = createContinuationStarts(async id => (await index.read(id).catch(() => undefined))?.owner);
+  // The board rule needs the boards, and the boards need the runtime: the rule reads them once they exist, and refuses before.
+  let boardRule: ((who: { session: import("@prologue/sdk").ExactRef<"session"> }, board: string, action: "read" | "write") => boolean) | undefined;
   runtime = await createNodeRuntime(options, host, effects.storageGuard, task => dispatchGuards.exit(() => schedule.run(task)), () => surfaceHost, {
     forRun: runId => state.dispatchChecks.get(runId),
     onAdmitted: async request => {
@@ -189,7 +192,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
         if (attempt) (attempt.subagent_nodes ??= {})[childSessionId] = node;
       });
     },
-  }, checks.checkers, memoryAuthority, state.modelRequests, starts);
+  }, checks.checkers, memoryAuthority, state.modelRequests, starts, (who, board, action) => boardRule?.(who, board, action) ?? false);
   starts.bind(runtime);
   let runtimeClosing: Promise<unknown> | undefined;
   const surfaceFailures = new Set<unknown>();
@@ -226,14 +229,17 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const platformMemory = createPrologueMemory(runtime, effects, memoryAuthority.binding);
   const pluginOperations = createNodePluginOperations(options, effects.host, runtime, decisions);
   const closePluginOperations = onFailureClose(() => pluginOperations?.close());
-  const projectWork = createNodeProjectWork(options, host, runtime, state);
-  const workGraphs = createWorkGraphs(runtime, index);
+  const conversationBoards: ConversationBoards = createNodeConversationBoards(options, host, runtime, index, state);
+  boardRule = conversationBoards.access(options.boardPermission);
+  // Board events live only in the process: each conversation board is matched with its project cell again.
+  const boardFailures = await conversationBoards.resync();
+  const workGraphs = createWorkGraphs(runtime, index, conversationBoards);
   // A part's round that ended while the Host stopped before its step's end was written: its step ends now (§6.0n).
   await workGraphs.reconcile();
-  const { messages, waitsPort, stepBoards } = createNodeCoordination(runtime, index, state, projectWork);
+  const { messages, waitsPort, stepBoards } = createNodeCoordination(runtime, index, state, conversationBoards);
   const closeMessages = onFailureClose(() => messages.close());
   const closeStepBoards = onFailureClose(() => stepBoards.close());
-  const reviews = { runtime, host, state, index, options, surfaces, projectWork, decisions };
+  const reviews = { runtime, host, state, index, options, surfaces, conversationBoards, decisions };
   const pendings = createPendingPort(reviews);
   const remember = createReviewMemory(reviews);
   const approvals = createApprovals(reviews, pendings, remember);
@@ -250,7 +256,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const closeInference = onFailureClose(stopInference);
   const recovery = createPrologueRecovery({ runtime, index, state, checkpoints });
   const readQuestion = questionReader(runtime);
-  const port = createNodePort({ runtime, starts, effects, memoryAuthority, host, options, state, index, dispatchGuards, surfaces, mcpLibrary, platformMemory, credentials, stepBoards, projectWork, workGraphs, delegations,
+  const port = createNodePort({ runtime, starts, effects, memoryAuthority, host, options, state, index, dispatchGuards, surfaces, mcpLibrary, platformMemory, credentials, stepBoards, conversationBoards, workGraphs, delegations,
     messages, waitsPort, checkpoints, approvals, schedule, recovery, readQuestion,
     shutdown: async () => {
       await closeReceipts();
@@ -284,7 +290,8 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     answerPending: answerPending({ runtime, host, state, readQuestion, index, options, effects }),
   }), { inference, savedHistory:createPrologueSavedHistory(runtime,index), createBuilderAgent, pluginOperations, delegations, writeCheckers: createPrologueWriteCheckers(runtime), diagnostics: () => {
     const seen = runtimeDiagnostics(runtime);
-    return { ...seen, ledger_failures: [...seen.ledger_failures, ...workGraphs.failures().map((entry, at) => ({ ...entry, seq: seen.ledger_failures.length + at + 1 }))] };
+    const ours = [...boardFailures.map(entry => ({ kind: "conversation-board-resync-failed", code: null, detail: `board ${entry.board}: ${entry.error}` })), ...workGraphs.failures()];
+    return { ...seen, ledger_failures: [...seen.ledger_failures, ...ours.map((entry, at) => ({ ...entry, seq: seen.ledger_failures.length + at + 1 }))] };
   },
     /** The person's standing site decisions for the side panel's browser, applied to the running runtime. */
     surfaces: surfaceHost ? { decide: (decision: Parameters<PrologueSurfaces["decide"]>[0]) => surfaceHost!.decide(decision) } : undefined,

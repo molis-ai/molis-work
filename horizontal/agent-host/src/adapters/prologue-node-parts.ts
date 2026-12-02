@@ -1,12 +1,11 @@
 import { createHash } from "node:crypto";
-import type { ExactRef, Runtime } from "@prologue/sdk";
-import { sessionBlock } from "./prologue-collaboration.js";
+import type { Runtime } from "@prologue/sdk";
+import { createConversationBoards, type ConversationBoards } from "./prologue-conversation-board.js";
 import { createPluginBuilderAgent, type PluginBuilderAgentOptions } from "./plugin-builder.js";
 import { prepareInferenceCredential, type PrologueCredentialBridge } from "./prologue-credentials.js";
 import { createPrologueInference } from "./prologue-inference.js";
 import { withDispatchControl } from "./prologue-dispatch.js";
 import { createSessionMessages } from "./prologue-messages.js";
-import { createProjectWork } from "./prologue-project-work.js";
 import { createPrologueTaskBoards } from "./prologue-taskboard.js";
 import { applyUnknownCommandOutcomes, mergeReconciledSteps, shape, type PlanPlace, type ReconciledStepMap } from "./prologue-plan-steps.js";
 import { restorePrologueRun } from "./prologue-restored-session.js";
@@ -16,15 +15,15 @@ import { readResource, unexecutedApprovalCallOf, type CommandEvent, type Dispatc
 import type { SessionIndexStore } from "./prologue-session-index.js";
 
 /**
- * The coordination parts of the Node composition (W4-06): the project's work under way, messages between sessions,
- * parked sessions and background commands, the rounds' step boards, and the inference client with its builder agents.
+ * The coordination parts of the Node composition (W4-06): the conversations' and projects' boards, messages between
+ * sessions, parked sessions and background commands, the rounds' plans, and the inference client with its builder agents.
  */
 
-/** The project's work under way, on one standing SDK graph per project; what each item covers is kept beside it. */
-export function createNodeProjectWork(options: PrologueNodeAdapterOptions, host: NodeHost, runtime: Runtime, state: RoundState) {
-  const workKind = `molis-project-work-${createHash("sha256").update(options.app.appId).digest("hex").slice(0, 24)}`;
+/** Every conversation's board and every project's board; what each conversation's round covers is kept beside them. */
+export function createNodeConversationBoards(options: PrologueNodeAdapterOptions, host: NodeHost, runtime: Runtime, index: SessionIndexStore, state: RoundState): ConversationBoards {
+  const workKind = `molis-conversation-scopes-${createHash("sha256").update(options.app.appId).digest("hex").slice(0, 24)}`;
   const workVersions = new Map<string, number>();
-  return createProjectWork(runtime, {
+  return createConversationBoards(runtime, index, {
     async load(project) {
       const record = await host.storage.get({ kind: workKind, id: project });
       if (!record || record.tombstoned) return {};
@@ -39,11 +38,11 @@ export function createNodeProjectWork(options: PrologueNodeAdapterOptions, host:
         workVersions.set(project, record.version);
       } finally { bytes.fill(0); }
     },
-  }, runId => state.runWork.has(runId));
+  }, session => state.liveSessions.has(session));
 }
 
 /** Messages between sessions, waits and background commands, and the rounds' step boards. */
-export function createNodeCoordination(runtime: Runtime, index: SessionIndexStore, state: RoundState, projectWork: ReturnType<typeof createProjectWork>) {
+export function createNodeCoordination(runtime: Runtime, index: SessionIndexStore, state: RoundState, boards: ConversationBoards) {
   /** Tell a session's main round that is running now; false when it has none. */
   const steerSession = async (sessionId: string, text: string) => {
     const run = state.liveSessions.get(sessionId), active = run ? state.activeRuns.get(run) : undefined;
@@ -60,41 +59,36 @@ export function createNodeCoordination(runtime: Runtime, index: SessionIndexStor
       const parent = child && await index.read(child.parentSession.id).catch(() => undefined);
       return parent ? { project: parent.owner.project_id, ref: child!.session, subtask: true } : undefined;
     },
-    async title(project, sessionId) {
-      const listed = (await projectWork.read(project).catch(() => ({ items: [] }))).items.find(item => item.session_id === sessionId);
-      return listed?.title ?? (await index.read(sessionId).catch(() => undefined))?.title ?? sessionId;
+    async title(_project, sessionId) {
+      return (await index.read(sessionId).catch(() => undefined))?.title ?? sessionId;
     },
     steer: (sessionId, text) => steerSession(sessionId, text),
     async overlapping(sessionId) {
       // The files this session's round under way names or wrote, against the other work under way in its directory.
       const saved = await index.read(sessionId).catch(() => undefined);
       if (!saved) return [];
-      const project = saved.owner.project_id, mine = (await projectWork.read(project)).items.find(item => item.session_id === sessionId && item.state === "running");
+      const project = saved.owner.project_id, mine = (await boards.project.read(project)).items.find(item => item.session_id === sessionId && item.state === "running");
       if (!mine) return [];
-      const seen = await projectWork.read(project, { session_id: sessionId, directory: mine.directory, paths: mine.paths });
+      const seen = await boards.project.read(project, { session_id: sessionId, directory: mine.directory, paths: mine.paths });
       return [...new Set(seen.overlaps.map(overlap => overlap.work.session_id))];
     },
     async place(sessionId) {
       const saved = await index.read(sessionId).catch(() => undefined);
       if (!saved || saved.parent_run) return;
       await runtime.sessions.open(saved.ref);
-      await sessionBlock(runtime, { kind: "task-board", id: await projectWork.projectId(saved.owner.project_id), revision: 1 } as ExactRef<"task-board">, saved.ref, saved.title);
+      await boards.open(sessionId);
     },
   });
   /** The project's waits and continuations, and background commands (the SDK hands a wait that is over to a live round). */
   const waitsPort = createPrologueWaits(runtime, {
     project: async sessionId => (await index.read(sessionId).catch(() => undefined))?.owner.project_id,
-    title: async sessionId => {
-      const saved = await index.read(sessionId).catch(() => undefined);
-      if (!saved) return sessionId;
-      return (await projectWork.read(saved.owner.project_id).catch(() => ({ items: [] }))).items.find(item => item.session_id === sessionId)?.title ?? saved.title;
-    },
+    title: async sessionId => (await index.read(sessionId).catch(() => undefined))?.title ?? sessionId,
   });
-  const stepBoards = createPrologueTaskBoards(runtime, async run => {
+  const stepBoards = createPrologueTaskBoards(runtime, boards, async run => {
     const saved = await index.read(run.session_id), attempt = saved?.attempts.find(item => item.run_id === run.run_id);
     if (!attempt || !saved) return undefined;
-    const mergedReconciled: ReconciledStepMap | undefined = attempt.step_prefix
-      ? mergeReconciledSteps(saved.attempts.filter(item => item.step_prefix === attempt.step_prefix).map(item => item.reconciled_steps))
+    const mergedReconciled: ReconciledStepMap | undefined = attempt.plan_revision !== undefined
+      ? mergeReconciledSteps(saved.attempts.filter(item => item.plan_revision === attempt.plan_revision).map(item => item.reconciled_steps))
       : attempt.reconciled_steps;
     return {
       ...attempt,
@@ -107,9 +101,6 @@ export function createNodeCoordination(runtime: Runtime, index: SessionIndexStor
     if (!active?.live()) return false;
     await active.steer(text);
     return true;
-  }, async sessionId => {
-    const saved = await index.read(sessionId);
-    return saved ? projectWork.projectId(saved.owner.project_id) : undefined;
   }, sessionId => state.liveSessions.has(sessionId), async (run, stepId, entry) => {
     await index.update(run.session_id, saved => {
       const attempt = saved.attempts.find(item => item.run_id === run.run_id);
@@ -127,7 +118,7 @@ async function readPlanUnknownStepIds(
   sessionId: string,
 ): Promise<ReadonlySet<string>> {
   const saved = await index.read(sessionId).catch(() => undefined);
-  const attempts = saved?.attempts.filter(item => item.step_prefix === place.prefix && item.run_id) ?? [];
+  const attempts = saved?.attempts.filter(item => item.plan_revision === place.revision && item.run_id) ?? [];
   if (!saved || !attempts.length) return new Set();
   const reconciled = mergeReconciledSteps(attempts.map(item => item.reconciled_steps));
   let projected = shape(runtime, runtime.boards.get(place.ref), place, sessionId, id => state.liveSessions.has(id), reconciled);

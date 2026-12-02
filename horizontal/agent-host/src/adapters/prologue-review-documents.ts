@@ -8,7 +8,7 @@ import { mcpConnectionId } from "./prologue-mcp.js";
 import type { PrologueSurfaces } from "./prologue-surfaces.js";
 import { presentReview, presentToolReview, reviewField, reviewText, type ReviewWord } from "../review-presentation.js";
 import { createSurfaceReview, type SurfaceReview } from "./prologue-surface-review.js";
-import type { createProjectWork } from "./prologue-project-work.js";
+import type { ConversationBoards } from "./prologue-conversation-board.js";
 import { readResource, type NodeHost, type PrologueNodeAdapterOptions, type RoundState } from "./prologue-node-kit.js";
 import type { SessionIndexStore } from "./prologue-session-index.js";
 import { prologueReviewReference } from "./prologue-review-decisions.js";
@@ -29,7 +29,7 @@ interface ReviewDeps {
   readonly index: SessionIndexStore;
   readonly options: PrologueNodeAdapterOptions;
   readonly surfaces: () => PrologueSurfaces | undefined;
-  readonly projectWork: ReturnType<typeof createProjectWork>;
+  readonly conversationBoards: ConversationBoards;
   readonly decisions: ReviewDecisionStore;
 }
 
@@ -162,14 +162,17 @@ async function workspaceCard(deps: ReviewDeps, pending: Pending, ref: ExactRef<"
   }
   if (review.kind !== "workspace-patch" || review.version !== 1 || typeof review.path !== "string"
     || typeof review.baseExists !== "boolean" || typeof review.baseText !== "string" || typeof review.nextText !== "string") throw new Error("这类操作的完整审查尚未接通，不能批准");
-  // A file this round writes joins its work's scope; other work under way that covers it is named on the card.
-  const work = pending.origin?.run && deps.state.activeRuns.get(pending.origin.run)?.live() ? deps.state.runWork.get(pending.origin.run) : undefined;
+  // A file a conversation's main round writes joins its scope; other conversations under way that cover it are named on the card.
+  const origin = pending.origin, sessionId = origin?.run && origin.session && deps.state.liveSessions.get(origin.session) === origin.run ? origin.session : undefined;
   let concurrent: string[] = [];
   const concurrencyWords: ReviewWord[] = [];
-  if (work) {
-    void deps.projectWork.touch(work.project, work.id, review.path).catch(() => undefined);
+  if (sessionId) {
+    const boards = deps.conversationBoards;
+    void boards.project.touch(sessionId, review.path).catch(() => undefined);
     try {
-      const seen = await deps.projectWork.read(work.project, { session_id: work.session.id, directory: work.directory, paths: [review.path] });
+      const project = (await deps.index.read(sessionId))?.owner.project_id;
+      const mine = project === undefined ? undefined : (await boards.project.read(project)).items.find(item => item.session_id === sessionId);
+      const seen = project === undefined || !mine ? { overlaps: [] } : await boards.project.read(project, { session_id: sessionId, directory: mine.directory, paths: [review.path] });
       concurrent = seen.overlaps.map(({ work }) => {
         const title = work.title.slice(0, 40), running = work.state === "running";
         if (concurrencyWords.length) concurrencyWords.push({ owner: "workbench", key: "common.list.separator" });

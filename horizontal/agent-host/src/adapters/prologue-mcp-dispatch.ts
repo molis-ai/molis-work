@@ -15,6 +15,8 @@ export type McpTransport = {
 export interface HeldMcpTool extends ReviewDecisionControl {
   readonly transport: McpTransport;
   readonly tool: string;
+  /** The tool's declared input shape when it was held: an exact permission names this shape, and a changed one ends the hold. */
+  readonly digest: string;
   readonly args: Readonly<Record<string, unknown>>;
   onDispatch?(): void;
 }

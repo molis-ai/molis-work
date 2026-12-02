@@ -15,11 +15,11 @@ import type { AgentCommandOutput, AgentReviewReceipt, AgentRunRef } from "@molis
 import { MAX_SKILL_BODY_CHARS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { GATEWAY_TOOLS, HOST_GOVERNED_TOOLS } from "./prologue-action-gateway.js";
 import type { createPrologueCheckpoints } from "./prologue-checkpoints.js";
-import { createCollaborationHost, readyStep, sessionBlock, type ContinuationStarts, type DispatchChecks } from "./prologue-collaboration.js";
+import { createCollaborationHost, type ContinuationStarts, type DispatchChecks } from "./prologue-collaboration.js";
 import { createPrologueImageIntake } from "./prologue-images.js";
 import { createProloguePluginOperations, PLUGIN_OPERATION_REVIEW_RULE } from "./prologue-plugin-operations.js";
 import { MAX_BROADCAST } from "./prologue-messages.js";
-import { workPaths } from "./prologue-project-work.js";
+import { workPaths } from "./prologue-conversation-board.js";
 import { queuedInput, type createPrologueRecovery } from "./prologue-recovery.js";
 import { startPrologueRun, type RunDeps } from "./prologue-run.js";
 import { watchRoundFacts } from "./prologue-stop-guard.js";
@@ -47,7 +47,8 @@ import type { ReviewDecisionStore } from "../review-decisions.js";
 export const SUBAGENT_DEFAULT_TURNS = 20;
 
 /** The Prologue runtime on the Node host, with the Host's limits, posture and the rules every round runs under. */
-export function createNodeRuntime(options: PrologueNodeAdapterOptions, host: NodeHost, storageGuard: StorageGuard, runScheduled: (task: QueuedTask) => Promise<void>, surfaceHost: () => PrologueSurfaces | undefined, dispatchChecks: DispatchChecks, conditionCheckers: ConditionCheckers, memoryAccess: ReturnType<typeof createPrologueMemoryAuthority>, modelRequests: RoundState["modelRequests"], starts: ContinuationStarts) {
+export function createNodeRuntime(options: PrologueNodeAdapterOptions, host: NodeHost, storageGuard: StorageGuard, runScheduled: (task: QueuedTask) => Promise<void>, surfaceHost: () => PrologueSurfaces | undefined, dispatchChecks: DispatchChecks, conditionCheckers: ConditionCheckers, memoryAccess: ReturnType<typeof createPrologueMemoryAuthority>, modelRequests: RoundState["modelRequests"], starts: ContinuationStarts,
+  boardAccess: NonNullable<Parameters<typeof createRuntime>[0]["boardAccess"]>) {
   return createRuntime({
     app: options.app,
     host,
@@ -58,6 +59,8 @@ export function createNodeRuntime(options: PrologueNodeAdapterOptions, host: Nod
     // Before each child a round dispatches, the Host asks that round's own check again (specs/prologue-adoption §4.6.10); a
     // continuation that may go on by itself goes to the starter the composition root serves (specs/work-line, result return).
     collaborationHost: createCollaborationHost(dispatchChecks, starts),
+    // Which boards a conversation's round may read or write: the conversation boards' rule, answered by the Host (prologue-conversation-board.ts).
+    boardAccess,
     // What a step may wait on outside the runtime: the Host's checkers, each look checked again against the round (prologue-checkers.ts).
     conditionCheckers,
     // Screenshots leave only after the driver covered password, card and one-time-code fields (spec D10).
@@ -147,13 +150,13 @@ interface PortDeps extends RunDeps {
 /** Marking a session as priority: only the caller's own other sessions working on the same files are asked to give them up for now (R8 rules 3, 4). */
 function prioritize(deps: PortDeps): NonNullable<PrologueRuntimePort["messages"]>["prioritize"] {
   return async (project, sessionId, actorId) => {
-    const { projectWork, state } = deps;
+    const { conversationBoards: boards, state } = deps;
     const index = await deps.index.read(sessionId).catch(() => undefined);
     if (!index || index.owner.project_id !== project) throw agentErrors.session_unknown("会话不属于这个项目");
     // Its work under way (or waiting): the files it names, against the other work under way in its directory.
-    const mine = (await projectWork.read(project)).items.find(item => item.session_id === sessionId && ["running", "waiting"].includes(item.state));
+    const mine = (await boards.project.read(project)).items.find(item => item.session_id === sessionId && ["running", "waiting"].includes(item.state));
     if (!mine) return { notified: [], paths: [] };
-    const seen = await projectWork.read(project, { session_id: sessionId, directory: mine.directory, paths: mine.paths });
+    const seen = await boards.project.read(project, { session_id: sessionId, directory: mine.directory, paths: mine.paths });
     // Never expose overlapping paths or inject steers into sessions of another plugin, installation or person.
     const ownOverlaps = [];
     for (const overlap of seen.overlaps) {
@@ -175,38 +178,33 @@ function prioritize(deps: PortDeps): NonNullable<PrologueRuntimePort["messages"]
   };
 }
 
-/** The project's work under way: read, queued behind another work (the session's step waits on it), released. */
+/** The project's conversations under way: read, a round queued behind another conversation's work (its cell waits on it), released. */
 function projectWorkPort(deps: PortDeps): NonNullable<PrologueRuntimePort["projectWork"]> {
-  const { projectWork } = deps;
+  const { conversationBoards: boards } = deps;
   return {
-    read: (project, probe) => projectWork.read(project, probe && { ...(probe.session_id ? { session_id: probe.session_id } : {}), directory: probe.directory, paths: workPaths(probe.text) }),
+    read: (project, probe) => boards.project.read(project, probe && { ...(probe.session_id ? { session_id: probe.session_id } : {}), directory: probe.directory, paths: workPaths(probe.text) }),
     async queue(project, input, actorId) {
       const index = await deps.index.read(input.session.session_id);
       if (!index || index.owner.project_id !== project) throw new Error("会话不属于这个项目");
-      const item = await projectWork.queue(project, { session: index.ref, title: input.title?.slice(0, 120) ?? index.title, task: input.task, directory: input.directory, paths: workPaths(input.task), after: input.after, person: actorId });
-      // The session's own step waits on the work's step; whoever queued the round starts it once the step may go on.
-      const target = (await projectWork.read(project)).items.find(work => work.work_id === input.after);
+      const queued = await boards.project.queueCell(index.ref.id, { after: input.after, task: input.task, directory: input.directory, paths: workPaths(input.task), person: actorId });
+      const projectRef = await boards.projectBoard(project), target = deps.runtime.boards.get(projectRef).nodes.find(node => node.id === input.after);
       let armed: { waitId: string; already: boolean };
       try {
-        // The project's work board holds both: the session's block, and the work it waits for.
-        const board = { kind: "task-board", id: await projectWork.projectId(project), revision: 1 } as ExactRef<"task-board">;
-        const block = await sessionBlock(deps.runtime, board, index.ref, index.title);
-        await readyStep(deps.runtime, board.id, block, actorId);
-        armed = await deps.waitsPort.queueBehind(index.ref, { board: board.id, node: block }, { board: board.id, node: input.after },
-          `等「${(target?.title ?? input.after).slice(0, 40)}」那一轮完成后再开始`);
+        armed = await deps.waitsPort.queueBehind(index.ref, { board: queued.board.id, node: queued.cell }, { board: projectRef.id, node: input.after },
+          `等「${(target?.title ?? input.after).slice(0, 40)}」办完后再开始`);
       } catch (error) {
-        // That work's session is already waiting on this one: they would wait on each other for ever.
-        await projectWork.release(project, item.work_id, actorId, "没有排上：会互相等待").catch(() => undefined);
-        if ((error as { code?: unknown }).code === "WAIT_CYCLE") throw new Error(`不能这样等：「${(target?.title ?? input.after).slice(0, 40)}」那边已经在等这个会话，两边会一直互相等。先让其中一边继续，或者不等直接开始。`);
+        // That conversation is already waiting on this one: they would wait on each other for ever.
+        await boards.project.release(project, queued.cell, actorId, "没有排上：会互相等待").catch(() => undefined);
+        if ((error as { code?: unknown }).code === "WAIT_CYCLE") throw new Error(`不能这样等：「${(target?.title ?? input.after).slice(0, 40)}」那边已经在等这段对话，两边会一直互相等。先让其中一边继续，或者不等直接开始。`);
         throw error;
       }
       if (armed.already) {
-        await projectWork.release(project, item.work_id, actorId, "要等待的那项工作已经结束").catch(() => undefined);
-        throw new Error("要等待的那项工作已经结束，可以直接开始");
+        await boards.project.release(project, queued.cell, actorId, "要等待的那段对话手上的事已经办完").catch(() => undefined);
+        throw new Error("要等待的那段对话手上的事已经办完，可以直接开始");
       }
-      return { ...item, wait_id: armed.waitId };
+      return { ...queued.work, wait_id: armed.waitId };
     },
-    release: (project, workId, actorId, note) => projectWork.release(project, workId, actorId, note),
+    release: (project, workId, actorId, note) => boards.project.release(project, workId, actorId, note),
   };
 }
 

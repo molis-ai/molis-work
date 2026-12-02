@@ -250,17 +250,19 @@ function holdMcpTransport(state: McpState, owner: AgentSkillOwner, ref: AgentMcp
 
 async function holdMcpTool(state: McpState, owner: AgentSkillOwner, ref: AgentMcpToolRef, args: Readonly<Record<string, unknown>>): Promise<HeldMcpTool> {
   const transport = await holdMcpTransport(state, owner, ref);
-  const assertCurrent = () => {
+  const shapeNow = () => {
     const conn = findConnection(state.runtime, transport.connection);
-    if (state.transports.get(transport.connection) !== transport || conn?.health !== "connected"
-      || !state.runtime.mcp.snapshotOf(conn.ref).tools.some(tool => tool.name === ref.tool)) {
-      throw new Error("原 MCP 工具或连接已改变，请重新选择");
-    }
+    const tool = conn?.health === "connected" ? state.runtime.mcp.snapshotOf(conn.ref).tools.find(one => one.name === ref.tool) : undefined;
+    return tool && createHash("sha256").update(JSON.stringify(tool.inputShape)).digest("hex");
+  };
+  const digest = shapeNow();
+  const assertCurrent = () => {
+    if (state.transports.get(transport.connection) !== transport || !digest || shapeNow() !== digest) throw new Error("原 MCP 工具或连接已改变，请重新选择");
     transport.control.assertCurrent();
   };
   const beforeEffect = async () => { assertCurrent(); await transport.control.beforeEffect(); assertCurrent(); };
   assertCurrent();
-  return { transport, tool: ref.tool, args: structuredClone(args), beforeEffect, assertCurrent };
+  return { transport, tool: ref.tool, digest: digest!, args: structuredClone(args), beforeEffect, assertCurrent };
 }
 
 async function validateMcpSources(state: McpState, owner: AgentSkillOwner, selected: readonly AgentMcpSourceRef[]) {

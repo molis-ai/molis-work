@@ -24,6 +24,11 @@ import type { PrologueWorkDelegation } from "./prologue-work-delegation.js";
  */
 
 export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
+  /**
+   * The Host's answer to the runtime's board rule: may a conversation read or write a board of this project. The Host
+   * answers it with its unified permission check (prologue-conversation-board.ts `access`).
+   */
+  boardPermission: import("./prologue-conversation-board.js").BoardPermission;
   /** App taxonomy and live memory authority; absent means memory is unavailable. */
   memory?: import("./prologue-memory-authority.js").PrologueMemoryOptions;
   /** Host-owned surface; absence keeps all writes unavailable. */
@@ -131,8 +136,6 @@ export interface RoundState {
   readonly subagentBridgeErrors: Map<string, Record<string, string>>;
   /** Each session's main round running now, for messages that should reach it at once. */
   readonly liveSessions: Map<string, string>;
-  /** Main rounds registered as project work: which item, in which project and directory. */
-  readonly runWork: Map<string, { project: string; id: string; session: ExactRef<"session">; directory: string }>;
   /** Each running round's own pre-dispatch check, asked again before every child it dispatches. */
   readonly dispatchChecks: Map<string, DispatchGuard>;
   /** Runs' first-dispatch bindings; invoked before the SDK freezes the child's first run. */
@@ -149,7 +152,7 @@ export function createRoundState(): RoundState {
     gatewayHooks: new Set(), actionReviews: new Map(), writeChecks: new Map(), heldLabels: new Map(), memoryRounds: new Map(), changeRounds: new Map(),
     stopGuards: new Map(), stopHooks: new Set(), roundFacts: new Map(), actionControllers: new Map(), runRoots: new Map(), activeRuns: new Map(), sessionRuns: new Set(), runSessions: new Map(),
     runRefs: new Map(), reviewEffects: new Map(), deadlines: new Map(), commandEvents: new Map(), subagentBridgeErrors: new Map(),
-    liveSessions: new Map(), runWork: new Map(), dispatchChecks: new Map(), childAdmissions: new Map(), subagentListeners: new Set(), childActionControllers: new Map(), modelRequests: new Set(),
+    liveSessions: new Map(), dispatchChecks: new Map(), childAdmissions: new Map(), subagentListeners: new Set(), childActionControllers: new Map(), modelRequests: new Set(),
   };
 }
 

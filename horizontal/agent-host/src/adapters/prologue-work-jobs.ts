@@ -48,8 +48,8 @@ export function createWorkJobs(runtime: Runtime, root: string, isWorkGraph: (gra
       const holder = board.nodes.find(node => node.id === root)?.assignee;
       if (holder?.kind !== "session") throw agentErrors.collaboration_unknown("工作的任务图上没有根，不能跟进后台任务");
       try {
-        await runtime.boards.addNode({ ref, expectedVersion: board.version,
-          node: { id: node_id, title: input.title.slice(0, 120) || "后台任务", dependsOn: [], parent: root, onFailure: "block-for-human" } });
+        await runtime.boards.add({ ref, expectedVersion: board.version,
+          nodes: [{ id: node_id, title: input.title.slice(0, 120) || "后台任务", dependsOn: [], parent: root, onFailure: "block-for-human" }] });
       } catch (error) {
         // Followed meanwhile (the same job reported twice at once): that follow arms its wait.
         if (runtime.boards.get(ref).nodes.some(node => node.id === node_id)) return { node_id };

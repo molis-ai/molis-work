@@ -1,4 +1,6 @@
+import { randomUUID } from "node:crypto";
 import type { ExactRef, Runtime } from "@prologue/sdk";
+import type { AgentProjectWork, AgentProjectWorkOverlap } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { hostStarting } from "./prologue-collaboration.js";
 import type { SessionIndex, SessionIndexStore } from "./prologue-session-index.js";
@@ -16,6 +18,47 @@ export const ENDED_CELL: readonly Node["state"][] = ["succeeded", "failed", "can
 const NOT_OURS: readonly unknown[] = ["TASKBOARD_CONFLICT", "TASKBOARD_STALE_GENERATION"];
 export const boardRef = (id: string) => ({ kind: "task-board", id, revision: 1 }) as ExactRef<"task-board">;
 const codeOf = (error: unknown) => (error as { code?: unknown } | undefined)?.code;
+
+/** What a conversation's latest main round covers: the directory it runs in, the files it named or wrote. */
+export interface ConversationScope {
+  run_id?: string;
+  task: string;
+  directory: string;
+  paths: string[];
+  touched: string[];
+}
+/** Where the scopes live: one record per project, by conversation, beside the Host's other records. */
+export interface ConversationScopeStore {
+  load(project: string): Promise<Record<string, ConversationScope>>;
+  save(project: string, scopes: Record<string, ConversationScope>): Promise<void>;
+}
+
+const MAX_PATHS = 40;
+const FILE = /(?:^|[\s`'"(（「【：:，,；;@])((?:[\w.@-]+\/)*[\w@-][\w.@-]*\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|json|md|mdx|css|scss|html|vue|svelte|py|rs|go|java|kt|swift|rb|php|c|cc|cpp|h|hpp|yml|yaml|toml|sh|sql|txt|csv))(?=$|[\s`'")）」】：:，,。；;!?！？]|#)/g;
+const FOLDER = /(?:^|[\s`'"(（「【：:，,；;@])((?:[\w.@-]+\/)+)(?=$|[\s`'")）」】：:，,。；;])/g;
+
+/** The files and folders a task or plan names, as relative paths (a folder ends with "/"). */
+export function workPaths(text: string): string[] {
+  const found = new Set<string>();
+  for (const pattern of [FILE, FOLDER]) {
+    for (const match of text.matchAll(pattern)) {
+      const path = match[1]!.replace(/^\.\//, "");
+      if (!path || path.startsWith("/") || path.includes("..") || /^https?:/.test(path)) continue;
+      found.add(path);
+    }
+  }
+  return [...found].slice(0, MAX_PATHS);
+}
+
+/** Two paths overlap when they are the same file, or one is a folder holding the other. */
+function overlapping(a: readonly string[], b: readonly string[]): string[] {
+  const hit = new Set<string>();
+  for (const left of a) for (const right of b) {
+    if (left === right || left.endsWith("/") && right.startsWith(left)) hit.add(right);
+    else if (right.endsWith("/") && left.startsWith(right)) hit.add(left);
+  }
+  return [...hit];
+}
 
 /** Whose a board is, as its key says. Kept for every board this process opened or found again after a restart. */
 export type BoardOwner = { kind: "conversation"; session: string; project: string } | { kind: "project"; project: string };
@@ -35,8 +78,23 @@ export type BoardPermission = (request: BoardPermissionRequest) => boolean;
  * Conversation boards and project boards (the user's 12-01 plan): a conversation's AI keeps its own work on its own
  * board; the project's board carries one cell per conversation that has unfinished work there, kept by the Host.
  */
-export function createConversationBoards(runtime: Runtime, index: SessionIndexStore) {
+export function createConversationBoards(runtime: Runtime, index: SessionIndexStore, store: ConversationScopeStore,
+  /** Whether a conversation has a main round running now. */
+  live: (session: string) => boolean) {
   const owners = new Map<string, BoardOwner>();
+  const scopes = new Map<string, Record<string, ConversationScope>>();
+  const writes = new Map<string, Promise<unknown>>();
+  // One project's scopes change one after another.
+  const serial = <T>(projectId: string, work: () => Promise<T>): Promise<T> => {
+    const next = (writes.get(projectId) ?? Promise.resolve()).catch(() => undefined).then(work);
+    writes.set(projectId, next.catch(() => undefined));
+    return next;
+  };
+  const scopesOf = async (projectId: string) => {
+    let held = scopes.get(projectId);
+    if (!held) { held = await store.load(projectId); scopes.set(projectId, held); }
+    return held;
+  };
   const opening = new Map<string, Promise<ExactRef<"task-board">>>();
   const open = (key: string, keepFinished: number, owner: BoardOwner) => {
     let held = opening.get(key);
@@ -91,6 +149,82 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
       }
       if (cell) await settleCell(ref, cell.id, "succeeded", "这段对话手上的事都办完了");
     },
+    /**
+     * The project's conversations under way, newest first: running while a main round runs, waiting while it has unfinished
+     * cells; with what overlaps a given scope when one is asked about.
+     */
+    async read(projectId: string, probe?: { session_id?: string; directory: string; paths: string[] }): Promise<{ items: AgentProjectWork[]; overlaps: AgentProjectWorkOverlap[] }> {
+      const held = await scopesOf(projectId), cells = runtime.boards.get(await projectBoard(projectId)).nodes, items: AgentProjectWork[] = [];
+      for (const [session, scope] of Object.entries(held)) {
+        const saved = await index.read(session).catch(() => undefined);
+        if (!saved) continue;
+        const mine = await conversation(session), cell = cells.find(node => node.id === mine.id);
+        const state = live(session) ? "running" : cell && !ENDED_CELL.includes(cell.state) ? "waiting" : "done";
+        items.push({ work_id: mine.id, session_id: session, ...(scope.run_id ? { run_id: scope.run_id } : {}), title: saved.title, task: scope.task, state,
+          directory: scope.directory, paths: [...new Set([...scope.paths, ...scope.touched])], updated_at_ms: cell?.reports.at(-1)?.atMs ?? 0 });
+      }
+      items.sort((a, b) => b.updated_at_ms - a.updated_at_ms);
+      const overlaps = probe ? items.flatMap(work => {
+        if (work.session_id === probe.session_id || !["running", "waiting"].includes(work.state) || work.directory !== probe.directory) return [];
+        const paths = overlapping(probe.paths, work.paths);
+        return paths.length ? [{ work, paths }] : [];
+      }) : [];
+      return { items, overlaps };
+    },
+    /** A main round begins: what it covers becomes its conversation's scope. */
+    async begin(session: string, round: { run_id: string; task: string; directory: string; paths: string[] }): Promise<void> {
+      const projectId = (await indexOf(session)).owner.project_id;
+      await serial(projectId, async () => {
+        const held = await scopesOf(projectId), before = held[session];
+        held[session] = { run_id: round.run_id, task: round.task.slice(0, 200), directory: round.directory, paths: round.paths.slice(0, MAX_PATHS),
+          touched: before?.directory === round.directory ? before.touched : [] };
+        await store.save(projectId, held);
+      });
+    },
+    /** A file a conversation's round is about to write joins its scope. */
+    async touch(session: string, path: string): Promise<void> {
+      const projectId = (await indexOf(session)).owner.project_id;
+      await serial(projectId, async () => {
+        const held = await scopesOf(projectId), scope = held[session];
+        if (!scope || scope.touched.includes(path) || scope.paths.includes(path)) return;
+        scope.touched = [...scope.touched, path].slice(-MAX_PATHS);
+        await store.save(projectId, held);
+      });
+    },
+    /**
+     * The person holds a conversation's next round back until another conversation's work is done: a cell on its own board
+     * that the queue's wait hangs on. Which conversation it waits for is its cell on the project board.
+     */
+    async queueCell(session: string, input: { after: string; task: string; directory: string; paths: string[]; person: string }): Promise<{ board: ExactRef<"task-board">; cell: string; work: AgentProjectWork }> {
+      const saved = await indexOf(session), projectId = saved.owner.project_id, projectRef = await projectBoard(projectId);
+      const target = runtime.boards.get(projectRef).nodes.find(node => node.id === input.after);
+      if (!target || ENDED_CELL.includes(target.state)) throw agentErrors.collaboration_conflict("要等待的那段对话手上的事已经办完，可以直接开始");
+      const ref = await conversation(session), cell = `queue-${randomUUID().slice(0, 12)}`;
+      await runtime.boards.add({ ref, expectedVersion: runtime.boards.get(ref).version, nodes: [{ id: cell,
+        title: `等「${target.title.slice(0, 40)}」办完后再开始：${input.task.split("\n")[0]!.slice(0, 70)}`, dependsOn: [], onFailure: "block-for-human", assignee: saved.ref }] });
+      await runtime.boards.report({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId: cell, by: undefined, human: { kind: "human", id: input.person }, override: true,
+        note: `你决定等「${target.title.slice(0, 40)}」办完后再开始`, atMs: Date.now() });
+      await serial(projectId, async () => {
+        const held = await scopesOf(projectId);
+        held[session] = { task: input.task.slice(0, 200), directory: input.directory, paths: input.paths.slice(0, MAX_PATHS), touched: held[session]?.touched ?? [] };
+        await store.save(projectId, held);
+      });
+      await project.sync(projectId, session);
+      return { board: ref, cell, work: { work_id: cell, session_id: session, title: saved.title, task: input.task.slice(0, 200), state: "waiting", directory: input.directory,
+        paths: input.paths.slice(0, MAX_PATHS), waits_for: [input.after], updated_at_ms: Date.now() } };
+    },
+    /** A queued round given up: its cell is cancelled, and the wait on it with it. */
+    async release(projectId: string, cell: string, person: string, note: string): Promise<void> {
+      for (const [board, owner] of owners) {
+        if (owner.kind !== "conversation" || owner.project !== projectId) continue;
+        const ref = boardRef(board), node = runtime.boards.get(ref).nodes.find(one => one.id === cell);
+        if (!node) continue;
+        if (!ENDED_CELL.includes(node.state)) await runtime.boards.report({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId: cell, by: undefined,
+          human: { kind: "human", id: person }, override: true, note: note.slice(0, 480), atMs: Date.now(), to: "cancelled" });
+        await project.sync(projectId, owner.session);
+        return;
+      }
+    },
   };
 
   return {
@@ -101,18 +235,24 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
     projectBoard,
     /**
      * Where a round of this conversation stands: on a cell whose wait is over (its continuation, or one the runtime claimed
-     * to ask the Host to start it while that ask lasts), under its request key; else on the board alone. The runtime claims
+     * to ask the Host to start it while that ask lasts), under its request key; else on a cell it holds on another
+     * conversation's board (a part of a work handed to it), whose round ends with it; else on its own board alone. The runtime claims
      * the continuation as the round starts and gives it back if the start fails.
      */
     async bindingFor(session: string): Promise<{ board: string; node?: string; requestKey?: string }> {
-      const ref = await conversation(session);
-      for (const node of runtime.boards.get(ref).nodes) {
-        const continuation = node.continuation;
-        const asked = continuation?.state === "claimed" && continuation.claim?.mode === "start" && hostStarting(runtime, continuation.requestKey);
-        if ((continuation?.state === "eligible" || asked) && continuation!.target.session.id === session)
-          return { board: ref.id, node: node.id, requestKey: continuation!.requestKey };
+      const saved = await indexOf(session), ref = await conversation(session);
+      // Cells this conversation holds on another conversation's board (a part of a work handed to it), latest last.
+      const elsewhere = runtime.boards.assignedTo(saved.ref).filter(held => held.ref.id !== ref.id && owners.get(held.ref.id)?.kind === "conversation");
+      for (const board of [runtime.boards.get(ref), ...elsewhere.map(held => runtime.boards.get(held.ref))]) {
+        for (const node of board.nodes) {
+          const continuation = node.continuation;
+          const asked = continuation?.state === "claimed" && continuation.claim?.mode === "start" && hostStarting(runtime, continuation.requestKey);
+          if ((continuation?.state === "eligible" || asked) && continuation!.target.session.id === session)
+            return { board: board.ref.id, node: node.id, requestKey: continuation!.requestKey };
+        }
       }
-      return { board: ref.id };
+      const handed = elsewhere.flatMap(held => held.nodes.filter(node => ["ready", "running", "waiting"].includes(node.state)).map(node => ({ board: held.ref.id, node: node.id }))).at(-1);
+      return handed ?? { board: ref.id };
     },
     async read(session: string): Promise<Board> { return runtime.boards.get(await conversation(session)); },
     /** This conversation's board and its project's board, by id (opaque), for the round's dynamic context. */
@@ -146,12 +286,17 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
       await settleCell(projectRef, ref.id, "cancelled", "这段对话已删除");
       await runtime.boards.remove(ref);
       owners.delete(ref.id); opening.delete(conversationBoardKey(session));
+      await serial(saved.owner.project_id, async () => {
+        const held = await scopesOf(saved.owner.project_id);
+        if (held[session]) { delete held[session]; await store.save(saved.owner.project_id, held); }
+      });
     },
     /** A project is deleted: its board goes. Each conversation's board went with its own `remove`. */
     async removeProject(projectId: string): Promise<void> {
       const ref = await projectBoard(projectId);
       await runtime.boards.remove(ref);
       owners.delete(ref.id); opening.delete(projectBoardKey(projectId));
+      await serial(projectId, async () => { scopes.set(projectId, {}); await store.save(projectId, {}); });
     },
     /**
      * After the Host starts: board events live only in the process, so every conversation board is matched with its

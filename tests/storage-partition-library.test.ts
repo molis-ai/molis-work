@@ -307,25 +307,45 @@ test("SLIM-05 113-4② listing home.db tables opens no SQLite: importing the Hos
     "listing, even a statement that will be refused, made no connection and threw nothing; only the first use works the statements out");
 });
 
-test("SLIM-05 113-4② home.db refuses a table name another owner registered, a second shape of one name, and statements that cannot run twice, at that owner's first open", t => {
+test("SLIM-05 113-4② home.db refuses a table name another owner registered, a second shape of one name, and statements that cannot run twice: at that owner's open, and at every whole-list check", t => {
+  // Its own process: a refused entry stays in the list, and the baseline and the backup comparison throw it from then on.
   const { home } = scratch(t);
   mkdirSync(home, { recursive: true });
-  t.after(() => releaseHeldHomeSqlite(home));
-  const owned = { owner: "tests/owner-a", schema: "CREATE TABLE IF NOT EXISTS slim05_shared (id TEXT PRIMARY KEY)" };
-  const taken = { owner: "tests/owner-b", schema: "CREATE TABLE IF NOT EXISTS slim05_shared (id TEXT PRIMARY KEY)" };
-  const reshaped = { owner: "tests/owner-a", schema: "CREATE TABLE IF NOT EXISTS slim05_shared (id TEXT PRIMARY KEY, extra TEXT)" };
-  const once = { owner: "tests/owner-c", schema: "CREATE TABLE slim05_plain (id TEXT)" };
-  const empty = { owner: "tests/owner-d", schema: "SELECT 1" };
-  for (const tables of [owned, owned, taken, reshaped, once, empty]) registerHomeTables(tables);
-  assert.throws(() => openHomeDatabase(home, taken), { code: "actions.input_invalid", message: /tests\/owner-a/u }, "another owner cannot take the name");
-  assert.throws(() => openHomeDatabase(home, reshaped), { code: "actions.input_invalid" }, "one name never has two shapes");
-  assert.throws(() => openHomeDatabase(home, once), { code: "actions.input_invalid" }, "every open runs it again");
-  assert.throws(() => openHomeDatabase(home, empty), { code: "actions.input_invalid" }, "it has to make a table");
-  assert.throws(() => openHomeDatabase(home, taken), { code: "actions.input_invalid", message: /tests\/owner-a/u }, "the refusal is kept, not worked out again");
-  assert.equal(withHomeDatabase(home, owned, library => (library.reader.prepare("SELECT count(*) AS n FROM slim05_shared").get() as { n: number }).n), 0,
-    "the owner that listed it first is not held up by the refused ones");
-  assert.match(homeDatabaseBaseline().schema, /slim05_shared/u);
-  assert.doesNotMatch(homeDatabaseBaseline().schema, /slim05_plain|extra TEXT|SELECT 1/u, "nothing refused is registered");
+  const storage = import.meta.resolve("@molis-ai/molis-work-storage");
+  const child = `
+    import { DatabaseSync } from "node:sqlite";
+    const storage = await import(${JSON.stringify(storage)});
+    const home = ${JSON.stringify(home)};
+    const owned = { owner: "tests/owner-a", schema: "CREATE TABLE IF NOT EXISTS slim05_shared (id TEXT PRIMARY KEY)" };
+    const taken = { owner: "tests/owner-b", schema: "CREATE TABLE IF NOT EXISTS slim05_shared (id TEXT PRIMARY KEY)" };
+    const reshaped = { owner: "tests/owner-a", schema: "CREATE TABLE IF NOT EXISTS slim05_shared (id TEXT PRIMARY KEY, extra TEXT)" };
+    const once = { owner: "tests/owner-c", schema: "CREATE TABLE slim05_plain (id TEXT)" };
+    const empty = { owner: "tests/owner-d", schema: "SELECT 1" };
+    for (const tables of [owned, owned, taken, reshaped, once, empty]) storage.registerHomeTables(tables);
+    const outcome = run => { try { return { ok: run() }; } catch (error) { return { code: error.code, message: error.message }; } };
+    const result = {
+      taken: outcome(() => storage.openHomeDatabase(home, taken)),
+      reshaped: outcome(() => storage.openHomeDatabase(home, reshaped)),
+      once: outcome(() => storage.openHomeDatabase(home, once)),
+      empty: outcome(() => storage.openHomeDatabase(home, empty)),
+      kept: (() => { const caught = []; for (let i = 0; i < 2; i += 1) try { storage.openHomeDatabase(home, taken); } catch (error) { caught.push(error); } return caught.length === 2 && caught[0] === caught[1]; })(),
+      owned: outcome(() => storage.withHomeDatabase(home, owned, library => library.reader.prepare("SELECT count(*) AS n FROM slim05_shared").get().n)),
+      baseline: outcome(() => storage.homeDatabaseBaseline()),
+      mismatch: outcome(() => { const db = new DatabaseSync(":memory:"); try { return storage.homeDatabaseMismatch(db) ?? null; } finally { db.close(); } }),
+    };
+    storage.releaseHeldHomeSqlite(home);
+    process.stdout.write(JSON.stringify(result));`;
+  const result = JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", child], { encoding: "utf8" })) as
+    Record<string, { ok?: unknown; code?: string; message?: string }> & { kept: boolean };
+  assert.equal(result.taken!.code, "actions.input_invalid");
+  assert.match(result.taken!.message!, /slim05_shared 已由 tests\/owner-a 登记，tests\/owner-b 不能再用这个名字/u, "another owner cannot take the name");
+  assert.equal(result.reshaped!.code, "actions.input_invalid", "one name never has two shapes");
+  assert.equal(result.once!.code, "actions.input_invalid", "every open runs it again");
+  assert.equal(result.empty!.code, "actions.input_invalid", "it has to make a table");
+  assert.equal(result.kept, true, "the refusal is worked out once and kept");
+  assert.deepEqual(result.owned, { ok: 0 }, "the owner that listed it first opens as before; only the refused owners fail");
+  assert.deepEqual(result.baseline, result.taken, "the baseline throws the first refusal in the list, never leaves an owner out");
+  assert.deepEqual(result.mismatch, result.taken, "so does the backup and restore comparison");
 });
 
 test("SLIM-05 113-4② home.db is one WAL library per Home, gets tables registered later on the next lease, is closed by releaseHeldHomeSqlite and never makes a missing Home", t => {

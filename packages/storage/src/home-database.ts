@@ -105,10 +105,24 @@ function accept(tables: HomeTables): void {
   accepted.push(tables);
 }
 
-/** The statements `home.db` is made with: every accepted registration's, in the order listed. There is no version. */
-export function homeDatabaseBaseline(): SqliteBaseline {
+/**
+ * Works out the list and throws the first refusal in it: a backup or restore check never compares fewer owners than the Host listed
+ * without anyone knowing. Only an open goes on past a refused entry, for the other owners (`openHomeDatabase`).
+ */
+function resolveWhole(): void {
   resolveListed();
-  return { version: 0, schema: accepted.map(tables => `${tables.schema};`).join("\n") };
+  for (const tables of listed) {
+    const refusal = refused.get(tables);
+    if (refusal !== undefined) throw refusal;
+  }
+}
+
+const acceptedSchema = () => accepted.map(tables => `${tables.schema};`).join("\n");
+
+/** The statements `home.db` is made with: every listed registration's, in order; a refused one is thrown (`resolveWhole`). There is no version. */
+export function homeDatabaseBaseline(): SqliteBaseline {
+  resolveWhole();
+  return { version: 0, schema: acceptedSchema() };
 }
 
 const pools = new Map<string, LibraryPool<"home", PartitionLibrary>>();
@@ -119,11 +133,15 @@ const IDLE_MS = 30_000;
 /**
  * The first registered table a `home.db` holds in another structure than its registration (columns, CHECKs, foreign keys, indexes), with
  * its owner; `undefined` when every registered table there matches. The one comparison for `home.db`: an open, a backup and a restore all
- * use it. A registered table not there yet is no mismatch (an open makes it), and a table nobody registers is left as it is: nobody reads
+ * use it, and a refused entry in the Host's list is thrown, not skipped (`resolveWhole`). A registered table not there yet is no mismatch (an open makes it), and a table nobody registers is left as it is: nobody reads
  * it, so there is nothing to refuse it for (an owner that drops a table leaves it on disk).
  */
 export function homeDatabaseMismatch(db: SqliteBaselineDatabase): { readonly table: string; readonly owner: string } | undefined {
-  resolveListed();
+  resolveWhole();
+  return mismatchOf(db);
+}
+
+function mismatchOf(db: SqliteBaselineDatabase): { readonly table: string; readonly owner: string } | undefined {
   const found = shapesOf(db);
   for (const [table, { owner, shape }] of tableShapes) {
     const there = found.get(table);
@@ -138,8 +156,9 @@ export function homeDatabaseMismatch(db: SqliteBaselineDatabase): { readonly tab
  * refused here, naming the table and its owner, instead of being read and written in its old shape.
  */
 function applyRegistered(db: SqliteBaselineDatabase): void {
-  db.exec(homeDatabaseBaseline().schema);
-  const mismatch = homeDatabaseMismatch(db);
+  resolveListed();
+  db.exec(acceptedSchema());
+  const mismatch = mismatchOf(db);
   if (mismatch === undefined) return;
   throw storageErrors.schema_structure_mismatch(`home.db 里的 ${mismatch.table} 与 ${mismatch.owner} 现在登记的建表语句结构不同；home.db 没有版本、不迁移，不会就地修改。请移走这个 Home 的 home/home.db 让它重建。`,
     { path: `${HOME_DATABASE_STORE}/${HOME_DATABASE_STORE}.db`, ...mismatch });

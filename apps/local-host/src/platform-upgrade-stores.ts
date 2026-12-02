@@ -16,7 +16,7 @@ import { COMPUTER_RECORD_FILE, COMPUTER_RECORD_ID } from "./computer/computer-re
 import { COMPUTER_SETTINGS_FILE } from "./computer/computer-settings.js";
 import { MCP_TOOL_PREFERENCE_FILE } from "./mcp-settings-store.js";
 import { sandboxModelDeclaration } from "./sandbox-model-settings.js";
-import { isSandboxOwnerSegment } from "./plugin-sandbox-owner-files.js";
+import { isOwnerFilesSegment, OWNER_FILES_DIRECTORY } from "@molis-ai/molis-work-storage";
 import { MODEL_PREFERENCE_FILE } from "./model-configuration.js";
 import { ONBOARDING_FILE } from "./onboarding.js";
 import { PROJECT_ARRIVAL_FILE } from "./project-arrival.js";
@@ -167,9 +167,9 @@ function runtimeReceipts(home: string): readonly string[] {
 
 /** The Host owns this reserved path, even for disabled installations or uninstalls which kept their data. */
 function installedModelPreferences(home: string): string[] {
-  const root = join(home, "plugin-files");
+  const root = join(home, OWNER_FILES_DIRECTORY);
   if (!entryAt(root)?.isDirectory()) return [];
-  return readdirSync(root, { withFileTypes: true }).filter(entry => entry.isDirectory() && isSandboxOwnerSegment(entry.name))
+  return readdirSync(root, { withFileTypes: true }).filter(entry => entry.isDirectory() && isOwnerFilesSegment(entry.name))
     .map(entry => sandboxModelDeclaration(entry.name).preference)
     .map(({ store_name, file_name }) => join(store_name, file_name)).sort();
 }

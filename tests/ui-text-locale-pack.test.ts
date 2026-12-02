@@ -67,6 +67,11 @@ test("W1-c2: whose file it is comes from the caller: another owner's file, and a
   // The prefix is the Manifest's alone (`ui.locales.text_prefix`): a language file that repeats one is not in the format.
   refused(parseLocalePack(file({ text_prefix: "notes" })), "ui.file_unknown_field", "$.text_prefix");
   refused(parseLocalePack(file({ text_prefix: "todo" }, { "todo.a": "x" })), "ui.locale_key_owner");
+  // A caller without type checks (plain JS) that leaves the owner out is told what to pass, not handed a property of undefined.
+  const missing = /parseLocalePack options\.owner needs a TextOwner[\s\S]*pluginTextOwner\(manifest\)/u;
+  for (const options of [{ file: "locales/en.json" }, { owner: "notes", file: "locales/en.json" }, undefined]) {
+    assert.throws(() => parsePack(file(), options as never), (error: unknown) => error instanceof TypeError && missing.test(error.message));
+  }
 });
 
 test("FSS-43: a pack's keys start with its owner's name; common is the platform's; a last segment of common or one too long is refused clearly", () => {

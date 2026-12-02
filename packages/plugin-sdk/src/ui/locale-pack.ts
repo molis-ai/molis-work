@@ -1,6 +1,6 @@
 import { LOCALE_TAG, TEXT_REF_LIMITS, UI_FILE_LIMITS, UI_FORMAT_VERSIONS, type UiFileResult, type UiLocalePack, type UiMessage } from "@molis-ai/molis-work-contracts/platform/ui";
 import { keyOwnerProblem, PLATFORM_TEXT_OWNER, SHARED_OWNER, STABLE_KEY } from "./text-keys.js";
-import type { TextOwner } from "./text-owner.js";
+import { assertTextOwner, type TextOwner } from "./text-owner.js";
 import { checkFormatVersion, childPath, finishFile, readObject, readStrictJson, type ProblemSink } from "./file-reader.js";
 import { isRecord } from "../json-value.js";
 import { localeChain } from "./text-lookup.js";
@@ -79,6 +79,8 @@ function packFieldProblems(sink: ProblemSink, pack: Record<string, unknown>, own
 
 /** One language file of `options.owner`. `pack.owner` is what the file says of itself: it is held to the owner from the trusted catalog, and grants nothing. */
 export function parseLocalePack(source: string, options: LocalePackOptions): UiFileResult<UiLocalePack> {
+  // Whose words these are comes from the caller, never from the file; an author without type checks learns that here, not from a property of undefined.
+  assertTextOwner(options?.owner, "parseLocalePack options.owner");
   const read = readStrictJson(source, options.file ?? "locale.json", UI_FILE_LIMITS.locale);
   if (!read.ok) return read;
   const { sink, value } = read;

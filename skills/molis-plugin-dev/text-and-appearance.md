@@ -223,7 +223,7 @@ plugin_state="$(mktemp -d)"
 - **存盘与异步通知用 `OwnedTextRef`**：消息存下来以后才显示时，用 `OwnedTextRef` / `TextRef` 保存键和参数（例如 `{ owner, key: "greeting.sync.done", args: { count } }`），不存译好的句子。在拥有它的作用域用 `t` 或 `say` 显示，换语言后仍用同一条记录。用户原文按原文保留。
 - **业务报错抛结构化 `ActionError`，平台出口统一转译**：动作处理器抛 `ActionError(code, kind, details)`（使用 `defineErrorCodes`），不在各业务处把报错强转成固定单语种句子或把原始 `PrologueErrorCode`、AJV 字段路径、本机路径透传给前端。Host 在 HTTP / SSE / WS 出口及 Prologue 边界按当前请求语言统一映射到 `common.error.*` 的温和三语文案，原始技术详情只进服务端日志并向用户提供可复制的「诊断编号（`call_id`）」。
 
-测试用 `installTextForTest({ packs, locale })` 装上用 `parseLocalePack` 读出的词包，并在结束时撤回；`locale: null` 模拟无语言上下文。
+测试用 `installTextForTest({ packs, locale })` 装上用 `parseLocalePack` 读出的词包，并在结束时撤回；`locale: null` 模拟无语言上下文。两处都要告诉它这是谁的词：`const owner = pluginTextOwner(manifest)`（`manifest` 是插件自己的 Manifest，键按它 `ui.locales.text_prefix` 的前缀查），读文件写 `parseLocalePack(text, { owner, file })`，装词写 `installTextForTest({ packs, locale, owners: [owner] })`。`parseLocalePack` 没传 `owner` 会直接报错并说明要传什么；`installTextForTest` 漏了 `owners`，`t` 找不到以前缀开头的键，显示「不可用」的文字。
 
 ## 逻辑不碰译文，切换原地生效
 

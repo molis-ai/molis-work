@@ -9,6 +9,8 @@ import { openBoardBrowser } from "./fixtures/board-browser.js";
 // foot's three blocks and its lists below.
 
 const FRAME = "/__ui/catalog/navigation?sheet=work-line&lang=";
+// The whole-line specimen draws three feet: all fine, something needs the person, nothing on the line yet. The fourth, the
+// Assistant's main conversation waiting in the stack, went with the main conversation itself (#2450).
 const LINES = `[...document.querySelectorAll('[data-nav-specimen="wl-line"] .work-line[data-work-line]')]`;
 const FRAMES = "new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))";
 async function open(t: Parameters<typeof openBoardBrowser>[0], width: number, lang = "zh", motion = false) {
@@ -18,7 +20,7 @@ async function open(t: Parameters<typeof openBoardBrowser>[0], width: number, la
   const size = (to: number) => command("Emulation.setDeviceMetricsOverride", { width: to, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
   await size(width);
   await navigate(() => command("Page.navigate", { url: `${origin}${FRAME}${lang}` }, sessionId));
-  await waitFor(`document.readyState === 'complete' && ${LINES}.length === 4`, 15_000);
+  await waitFor(`document.readyState === 'complete' && ${LINES}.length === 3`, 15_000);
   await evaluate("document.fonts.ready.then(() => true)");
   const settle = async () => { await evaluate(FRAMES); await evaluate(FRAMES); };
   await settle();
@@ -44,7 +46,7 @@ for (const lang of ["zh", "en"]) test(`§4「底栏第十三版」(${lang}): the
   for (const width of [1440, 1100, 900, 390]) {
     await size(width); await settle(); await settle();
     const feet = await evaluate<Foot[]>(FEET);
-    assert.equal(feet.length, 4, `${width}: the four foot specimens`);
+    assert.equal(feet.length, 3, `${width}: the three foot specimens`);
     for (const [index, foot] of feet.entries()) {
       const note = `${width}, line ${index}`, { line, slot, counts, stack } = foot;
       const tier = width >= 1280 ? 640 : width >= 960 ? 480 : Math.min(640, line.width);
@@ -121,7 +123,7 @@ test("non-anchor fallback measures --counts-top and --counts-left when CSS Ancho
   }, sessionId);
   await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}${FRAME}zh` }, sessionId));
-  await waitFor(`document.readyState === 'complete' && ${LINES}.length === 4`, 15_000);
+  await waitFor(`document.readyState === 'complete' && ${LINES}.length === 3`, 15_000);
   await evaluate("document.fonts.ready.then(() => true)");
   const settle = async () => { await evaluate(FRAMES); await evaluate(FRAMES); };
   await settle();

@@ -17,7 +17,7 @@ async function post(origin: string, path: string, body: object, key: string) {
 }
 
 async function addGoal(origin: string, prefix: string, goalId: string) {
-  await post(origin, prefix + "/api/plugins/io.molis.work.goals/goals", {
+  await post(origin, prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals", {
     goal_id: goalId, title: goalId, outcome: "Appear after another user's update",
     why: "Exercise refresh against real changed state", business_logic: "Read the new Goal without starting work",
     priority: 10, acceptance_criteria: ["The updated directory is visible"],
@@ -55,7 +55,7 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
     const prefix = `/projects/${projectId}`;
     await navigate(() => command("Page.navigate", { url: origin + prefix + "/goals/CORE" }, sessionId));
     for (const archived of [true, false]) {
-      await post(origin, prefix + "/api/plugins/io.molis.work.goals/goals/CORE/archive", { archived, reason: "Another user's archive action" }, "refresh-archive-" + archived);
+      await post(origin, prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/CORE/archive", { archived, reason: "Another user's archive action" }, "refresh-archive-" + archived);
       const afterExternalWrite = boardSnapshot(store, projectId!);
       await navigate(() => evaluate("document.dispatchEvent(new Event('visibilitychange'))"));
       const path = prefix + (archived ? "/archive/goals/CORE" : "/goals/CORE");
@@ -482,7 +482,7 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
       };
     })()`);
     try {
-      await b.web.post(prefix + "/api/plugins/io.molis.work.goals/goals/CORE/archive", { archived: true, reason: "Archive while the Frame response is in flight" });
+      await b.web.post(prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/CORE/archive", { archived: true, reason: "Archive while the Frame response is in flight" });
       await b.waitFor("globalThis.__held", 12_000);
       assert.equal(await b.evaluate("globalThis.__heldProjection"), "collection");
       await b.openGoalFrame('.tree-node[data-select-goal="RELEASE"]');

@@ -55,7 +55,7 @@ const technical = (db: Pick<DatabaseSync, "prepare">, manifest: PluginManifest) 
 
 test("UPG1-14 ADD COLUMN, a backfill, a new table with its index, a renamed and a dropped column: the tables are what v2 declares, and the plugin opens", t => {
   const { db, file, v2 } = notes(t);
-  const before = libraryState(db), mine = ["probe_notes", "probe_tags", ledgerRow(v2.plugin_id)];
+  const before = libraryState(db), mine = ["probe_notes", "probe_tags", ledgerRow(v2.plugin_uuid)];
   assert.equal(upgradeCode(db, v2), "ok");
   assert.equal(openCode(db, file, v2), "ok", "the open's own check: ledger, shape and triggers are v2's");
   assert.deepEqual(rows(db, "SELECT * FROM probe_notes ORDER BY id"), [{ id: 1, body: "first", new_name: "a", tag: "FIRST" }, { id: 2, body: "second", new_name: "b", tag: "SECOND" }]);
@@ -94,7 +94,7 @@ test("UPG1-14 a rebuild (new table, copy, drop the old, rename) and a table rena
   assert.equal(openCode(db, file, v2), "ok");
   assert.deepEqual(rows(db, "SELECT * FROM probe_b ORDER BY id"), [{ id: 1, body: "one" }, { id: 2, body: "two" }]);
   assert.deepEqual(rows(db, "SELECT * FROM probe_keep"), [{ id: 1, n: 10 }]);
-  assert.ok(ledgerObjects(db, v2.plugin_id).includes("probe_b") && !ledgerObjects(db, v2.plugin_id).includes("probe_a"), "the ledger records what v2 made");
+  assert.ok(ledgerObjects(db, v2.plugin_uuid).includes("probe_b") && !ledgerObjects(db, v2.plugin_uuid).includes("probe_a"), "the ledger records what v2 made");
 });
 
 test("UPG1-14 rebuilding the parent of ON DELETE SET NULL and CASCADE children keeps every child's value: foreign keys are off for the steps", t => {
@@ -283,7 +283,7 @@ test("UPG1-14 a Home library's steps run through the same function, on their own
     open += 1; opened += 1;
     return Object.assign(connection, { close: () => { open -= 1; close(); } });
   };
-  useDescriptors(t, { owner: v2.plugin_id, pattern: relative, baseline: { version: 2, schema: pluginSyncDatabaseDeclaration(v2, v2home).schema, upgrades: v2home.upgrades }, open: counted,
+  useDescriptors(t, { owner: v2.plugin_uuid, pattern: relative, baseline: { version: 2, schema: pluginSyncDatabaseDeclaration(v2, v2home).schema, upgrades: v2home.upgrades }, open: counted,
     upgrade: target => { seen = open; upgradePluginLibraryFile(target, v2); } });
   const report = runHomeUpgrade(home);
   assert.deepEqual(report.units.map(unit => [unit.relative_path, unit.kind, unit.state]), [[relative, "sqlite", "committed"]]);

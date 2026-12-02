@@ -38,7 +38,7 @@ test("QEA-91 Inbox yields between committed judgments so a pending cancellation 
       input_schema: inboxNextScene.input_schema, output_schema: inboxNextScene.result_schema, output_type: inboxNextScene.result_type } };
     const controller = new AbortController(), cancellation = new Error("cancel batch between entries");
     let calls = 0, cancel = true;
-    const stop = host.actionRegistry(reference).registerProvider({ provider: { provider_id: "fixture.inbox.batch", title: "fixture", kind: "plugin", project_id: reference.project_id },
+    const stop = host.actionRegistry(reference).registerProvider({ provider: { provider_id: "f965ea19-504a-4f6b-bbf8-692002a43653", title: "fixture", kind: "plugin", project_id: reference.project_id },
       definitions: [definition], handlers: [{ ...definition, handle: () => {
         if (++calls === 1 && cancel) pending = setImmediate(() => controller.abort(cancellation));
         return { status: "ok", suggested_behavior_ids: ["inbox.verify"] };
@@ -84,7 +84,7 @@ test("BFP-05 BL-inbox-update-blocks-host mid-batch permission revocation or plug
     let calls = 0;
     let onSecondJudgment: (() => void | Promise<void>) | undefined;
     const stopProvider = host.actionRegistry(reference).registerProvider({
-      provider: { provider_id: "fixture.inbox.batch.fence", title: "fixture", kind: "plugin", project_id: reference.project_id },
+      provider: { provider_id: "28995763-53f6-4b35-9dfb-efd1d8a7b418", title: "fixture", kind: "plugin", project_id: reference.project_id },
       definitions: [definition],
       handlers: [{ ...definition, handle: async () => {
         if (++calls === 2) await onSecondJudgment?.();
@@ -123,9 +123,9 @@ test("BFP-05 BL-inbox-update-blocks-host mid-batch permission revocation or plug
       calls = 0;
       onSecondJudgment = () => new Promise<void>((resolve, reject) => {
         setImmediate(() => {
-          void host.withProject(reference, runtime => runningPluginPlatform(runtime.store, reference.project_id, "io.molis.work.inbox"))
+          void host.withProject(reference, runtime => runningPluginPlatform(runtime.store, reference.project_id, "41df8c2c-f1c7-4cd6-8f20-e59848760bc1"))
             .then(inboxPlatform => {
-              const inboxInstall = inboxPlatform!.runtime.list().find(item => item.plugin_id === "io.molis.work.inbox")!;
+              const inboxInstall = inboxPlatform!.runtime.list().find(item => item.plugin_id === "41df8c2c-f1c7-4cd6-8f20-e59848760bc1")!;
               return inboxPlatform!.runtime.stop(inboxInstall.install_id);
             })
             .then(() => resolve(), reject);
@@ -164,7 +164,7 @@ test("FI-1 RAC-482 binding a published rule goes through the plugin's own scene 
       service.updateDraft(draft.id, { instructions: "Choose the next Inbox step", subject_kinds: ["inbox_entry"], scene_id: "inbox.next",
         criteria: [{ key: "inbox.done", description: "Done" }, { key: "inbox.compose", description: "Compose" }] }, service.get(draft.id).updated_at);
       await service.preview(draft.id, "A real publication fixture", service.get(draft.id).updated_at);
-      return service.publish(draft.id, service.get(draft.id).updated_at, { scene_id: "inbox.next", version: 1, provider_id: "io.molis.work.inbox" });
+      return service.publish(draft.id, service.get(draft.id).updated_at, { scene_id: "inbox.next", version: 1, provider_id: "41df8c2c-f1c7-4cd6-8f20-e59848760bc1" });
     };
     const target = await publish("fi1_target"), unrelated = await publish("fi1_unrelated");
     const draft = service.createChoice({ name: "Not published", function_key: "fi1_draft" });
@@ -314,7 +314,7 @@ test("QEA-147 Inbox consumes a registered judgment, retains the original binding
     let revoked = false;
     unknownEffect = () => { revoked = true; };
     const revocableCaller: ActionCallContext = { ...caller, validate_authority: reference => {
-      if (revoked && reference.capability_id === inboxActions.evaluateJudgment.capability_id && reference.provider_id === "io.molis.work.inbox") {
+      if (revoked && reference.capability_id === inboxActions.evaluateJudgment.capability_id && reference.provider_id === "41df8c2c-f1c7-4cd6-8f20-e59848760bc1") {
         throw Object.assign(new Error("origin revoked"), { code: "fixture.origin_revoked" });
       }
     } };
@@ -440,7 +440,7 @@ test("BRC-05 Inbox and Feed HTTP candidate catalogs do the same full reads at ei
   const host: MolisWorkLocalHost = home.host;
   const project = await home.createProject("Scene candidate budget", ["feed"]);
   const prefix = `/projects/${encodeURIComponent(project.project_id)}/api/plugins/`;
-  const inboxId = "io.molis.work.inbox", feedId = "io.molis.work.feed";
+  const inboxId = "41df8c2c-f1c7-4cd6-8f20-e59848760bc1", feedId = "04e96c4f-993a-405f-8b01-d65d1b47ef51";
   const inbox = prefix + inboxId + "/judgment", feed = prefix + feedId, catalog = feed + "/out-rules/judgments";
   const inboxKey = "system_pick_inbox_next", inboxRef = functionRef(inboxKey), feedRef = functionRef("system_admit_inbox");
   await home.web.get(inbox);
@@ -536,7 +536,7 @@ test("F-plugins-rest-w2-02: disabling Feed degrades Inbox list/search/events cle
   const home = await mkdtemp(join(tmpdir(), "inbox-feed-disabled-"));
   let feedDisabled = false;
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null,
-    actionAvailability: (_caller, view) => feedDisabled && view.provider.plugin_id === "io.molis.work.feed"
+    actionAvailability: (_caller, view) => feedDisabled && view.provider.plugin_id === "04e96c4f-993a-405f-8b01-d65d1b47ef51"
       ? { available: false, code: "actions.plugin_disabled", reason: "Feed 已停用" } : { available: true } });
   const databasePath = join(home, "project.db"); seedDemoBoard(databasePath);
   const reference = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });

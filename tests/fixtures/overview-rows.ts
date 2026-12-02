@@ -11,10 +11,10 @@ export async function writeMainOverviewRows(home: string, store: Pick<LocalProje
   write: (rows: PluginOverviewRows) => void): Promise<void> {
   const library = openPluginProjectLibrary({ db: store.db, path: store.path }, manifest, () => {}, { install_id: "overview-test-seed", installation_generation: "1" }).client;
   const installId = installIdentity(manifest);
-  const record = { install_id: installId, plugin_id: manifest.plugin_id, state: "running" } as PluginInstanceRecord;
+  const record = { install_id: installId, plugin_id: manifest.plugin_uuid, state: "running" } as PluginInstanceRecord;
   const context = { install_id: installId };
   const client = pluginOverviewFor(manifest, context, library, store.db, () => {}, () => record,
     id => runningPartitionPlatformServices(home)?.partitionChanged(projectId, id, [mainOverviewLibrary(home, projectId, id, manifest)]));
-  if (!client) throw new Error(`${manifest.plugin_id} 没有声明主库总览`);
+  if (!client) throw new Error(`${manifest.plugin_uuid} 没有声明主库总览`);
   await library.transaction(async () => {}, tx => client.join(tx, write));
 }

@@ -128,7 +128,7 @@ const subjectStorageKey = (subject: ActionSubject): string => `${subject.kind}:$
 
 /** Only the person at their own page may drive object work terminals; an Agent, workflow, MCP client or plugin is refused. */
 function assertPersonCaller(caller: ActionCallContext): string {
-  if (caller.audience !== "user" || caller.host_plugin || caller.delegated_by || caller.calling_plugin_id) {
+  if (caller.audience !== "user" || caller.host_plugin || caller.delegated_by || caller.calling_plugin_uuid) {
     throw new ActionError("actions.forbidden", "工作终端只能由本人在页面里操作");
   }
   if (!caller.project_id) throw new ActionError("actions.scope_mismatch", "工作终端只在项目里可用");

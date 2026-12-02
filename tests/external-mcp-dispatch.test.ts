@@ -60,7 +60,7 @@ test("real Prologue HTTP dispatch rechecks persisted action grants after DNS pre
   const reference = project.reference;
   const directory = createExternalMcpDirectory({ localHost: host, homeDirectory: home });
   try {
-    const owner = { project_id: project.project_id, plugin_id: "io.molis.work.coding" }, library = adapter.mcpLibrary!;
+    const owner = { project_id: project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, library = adapter.mcpLibrary!;
     const saved = await library.save(owner, { expected_version: 0, label: "写笔记", transport: "http", enabled: true, timeout_ms: 5000,
       endpoint: `http://localhost:${address.port}/mcp`, auth: { kind: "none" } });
     await library.control(owner, saved.id, "connect");

@@ -10,6 +10,7 @@ import { UiHost } from "@molis-ai/molis-work-ui-host";
 import type { PluginDatabaseTransaction, PluginDefinition, PluginHostServices, PluginNotificationReceipt } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ActionCallContext, ActionDefinition, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginActions } from "./fixtures/plugin-actions.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 const notice = { key: "one", title: "A reminder", summary: "Read the result", body: "The result is ready." };
 
@@ -27,14 +28,14 @@ function fixture(t: TestContext, projectId = DEMO_PROJECT_ID) {
     store.close(); rmSync(directory, { recursive: true, force: true });
   });
   const start = async (name: string, declare = true) => {
-    const id = "com.example." + name;
+    const id = testPluginUuid(name);
     let services: PluginHostServices, work: (caller: ActionExecutionContext) => Promise<void> = async () => {};
     const command: ActionDefinition = { capability_id: name + ".deliver", version: 1, operation: "command", action: {
       title: "Deliver", description: "Deliver a notification with a business record", kind: "operation", scope: "project", audiences: ["user"],
       permissions: declare ? ["notifications:write"] : [], scheduling: "concurrent", subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "object" } } };
     const query: ActionDefinition = { ...command, capability_id: name + ".read", operation: "query", action: { ...command.action, kind: "query" } };
     const serial: ActionDefinition = { ...command, capability_id: name + ".serial", action: { ...command.action, scheduling: undefined } };
-    const definition: PluginDefinition = { manifest: { plugin_id: id, name, version: "1.0.0", kind: "app",
+    const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, version: "1.0.0", kind: "app",
       publisher: { publisher_id: "example", signature: "fixture-" + name }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: ["storage:private", "example:read", "example:write", ...declare ? ["notifications:write"] : []].map(permission => ({ permission, reason: "Store and deliver" })),
       capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [command, query, serial],
@@ -104,7 +105,7 @@ test("SYS-15-N2: notification transactions and clients reject foreign, copied an
   await a.invoke(async caller => {
     receipt = await a.database.transaction(caller.beforeEffect, tx => {
       retained = tx;
-      assert.throws(() => a.notifications!.deliver(tx, { ...notice, open_plugin_id: "io.molis.work.not-installed" }), { code: "actions.input_invalid" });
+      assert.throws(() => a.notifications!.deliver(tx, { ...notice, open_plugin_id: "9a903d36-2794-4606-886d-299f0c0e6422" }), { code: "actions.input_invalid" });
       assert.throws(() => b.notifications!.deliver(tx, notice), { code: "actions.forbidden" });
       assert.throws(() => elsewhere.notifications!.deliver(tx, notice), { code: "actions.forbidden" });
       assert.throws(() => a.notifications!.deliver({ ...tx }, notice), { code: "actions.forbidden" });

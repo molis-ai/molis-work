@@ -39,7 +39,7 @@ function todoHost(t: { after(fn: () => void): void }) {
   const home = mkdtempSync(join(tmpdir(), "action-error-edges-"));
   const store = openTodoStore(home);
   const service = new ActionService();
-  service.registerProvider({ provider: { provider_id: todoManifest.plugin_id, plugin_id: todoManifest.plugin_id, title: "待办", kind: "plugin" },
+  service.registerProvider({ provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
     definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)) }) });
   t.after(() => { store.close(); rmSync(home, { recursive: true, force: true }); });
   // Todo works in a partition (batch 108): these calls are made in the personal space.
@@ -90,7 +90,7 @@ test("the Host's own MCP server: a Todo failure carries its code line", async t 
   const grant = await fetch(`${origin}/api/settings/mcp/actions`, { method: "POST", headers: { origin, "content-type": "application/json",
     "x-molis-work-control-token": token, "x-molis-work-idempotency-key": randomUUID() },
   body: JSON.stringify({ client_id: "runtime:external", project_id: project.project_id, capability_id: todoActions.get.capability_id, version: 1,
-    provider_id: todoManifest.plugin_id, enabled: true, expected: { expected_absent: true } }) });
+    provider_id: todoManifest.plugin_uuid, enabled: true, expected: { expected_absent: true } }) });
   assert.equal(grant.status, 200, await grant.clone().text());
   changeMcpClientCredential(home, "runtime:external", "connect");
   external = new LocalMcpServer(withMolisWorkProjectCatalog, "runtime", { projectId: project.project_id, databasePath: project.database_path, webBaseUrl: origin },

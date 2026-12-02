@@ -20,7 +20,7 @@ test('Coding compares another writer against the original editor premise before 
  await hostClick('[data-plugin-strip] [data-plugin-id="coding"]');await waitFor("Boolean(document.querySelector('[data-coding-input][data-composer-remote]'))");
  await click('[data-coding-new]');await waitFor("Boolean(document.querySelector('[data-coding-session]'))");await hostWaitFor(CODING_OPEN);
  const id=await evaluate<string>("document.querySelector('[data-coding-session]').dataset.codingSession");
- const path=`/projects/${projectId}/api/plugins/io.molis.work.coding/sessions/${id}`;
+ const path=`/projects/${projectId}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/${id}`;
  const request=async(body?:object)=>{
   const response=await fetch(origin+path,{method:body?'PATCH':'GET',headers:{origin,'content-type':'application/json','x-molis-work-control-token':controlToken,'x-molis-work-idempotency-key':randomUUID()},...(body?{body:JSON.stringify(body)}:{})});
   const data=await response.json();assert.equal(response.status,200,JSON.stringify(data));return data as {draft:string;input_revision:number;question_drafts:object};

@@ -38,7 +38,7 @@ test("RAC-163 the Schedule page's client is typed browser code bundled by esbuil
     assert.doesNotMatch(source, /\bfetch\(/u, `${file} calls fetch directly`);
     assert.doesNotMatch(source, /:\s*any\b|as any\b|as unknown as|catch\s*(\([^)]*\))?\s*\{\s*\}/u, `${file} has an untyped escape or an empty catch`);
     assert.doesNotMatch(source, /window\.(confirm|alert|prompt)\(/u, `${file} opens a browser dialog`);
-    assert.doesNotMatch(source, /io\.molis\.work\.|\/api\/plugins\/|molisWorkControlHeaders/u, `${file} writes a plugin id or the plugin route prefix`);
+    assert.doesNotMatch(source, /[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|\/api\/plugins\/|molisWorkControlHeaders/u, `${file} writes a plugin id or the plugin route prefix`);
   }
   assert.match(readFileSync(join(BROWSER, "request.ts"), "utf8"), /molisWorkRequest/);
   const pkg = JSON.parse(readFileSync("plugins/native/schedule/package.json", "utf8")) as { scripts: Record<string, string>; devDependencies?: Record<string, string>; dependencies: Record<string, string> };
@@ -53,5 +53,5 @@ test("RAC-163 the Schedule page's client is typed browser code bundled by esbuil
   for (const mark of ["data-assistant-context", "data-schedule-operation-decision", "mw-schedule-open", "molis-work:model-ready", "schedule.error.restore-operation"]) {
     assert.ok(SCHEDULE_CLIENT_FACTORY_SCRIPT.includes(mark), `the bundle carries ${mark}`);
   }
-  assert.doesNotMatch(SCHEDULE_CLIENT_FACTORY_SCRIPT, /molisWorkControlHeaders|io\.molis\.work\./u, "requests go through molisWorkRequest and the plugin id comes from the host");
+  assert.doesNotMatch(SCHEDULE_CLIENT_FACTORY_SCRIPT, /molisWorkControlHeaders|[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/u, "requests go through molisWorkRequest and the plugin id comes from the host");
 });

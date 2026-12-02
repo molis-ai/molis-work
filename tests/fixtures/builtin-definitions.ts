@@ -30,6 +30,6 @@ export const BUILTIN_DEFINITIONS: readonly PluginDefinition[] = [createCogniaPlu
 
 /** Catalog plugins with no runtime definition to carry Agent texts, and why; with BUILTIN_DEFINITIONS they are the whole catalog. */
 export const BUILTIN_WITHOUT_DEFINITION: Readonly<Record<string, string>> = {
-  "io.molis.work.goals": "包里没有 PluginDefinition",
-  "io.molis.work.inbox": "包里没有 PluginDefinition",
+  "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891": "包里没有 PluginDefinition",
+  "41df8c2c-f1c7-4cd6-8f20-e59848760bc1": "包里没有 PluginDefinition",
 };

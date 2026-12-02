@@ -2,8 +2,8 @@ import { existsSync, readFileSync } from "node:fs";
 import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createTextReader, pluginLocaleReader, textArgs, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-const CATALOG_OWNER = "io.molis.work.integration.catalog";
-const CATALOG_LOCALES = { default: "zh", available: ["zh", "en", "ja"] } as const;
+const CATALOG_OWNER = "bbf17499-9103-410e-a91d-7f34b49bffb7";
+const CATALOG_LOCALES = { default: "zh", available: ["zh", "en", "ja"], text_prefix: "catalog" } as const;
 
 let cachedReader: PluginLocaleReader | null | undefined;
 const cachedTextReaders = new Map<string, ReturnType<typeof createTextReader> | null>();
@@ -11,7 +11,7 @@ const cachedTextReaders = new Map<string, ReturnType<typeof createTextReader> | 
 function catalogReader(): PluginLocaleReader | null {
   if (cachedReader !== undefined) return cachedReader;
   cachedReader = pluginLocaleReader(
-    { plugin_id: CATALOG_OWNER, kind: "integration", ui: { locales: CATALOG_LOCALES } },
+    { plugin_uuid: CATALOG_OWNER, kind: "integration", ui: { locales: CATALOG_LOCALES } },
     (path) => {
       const url = new URL(`../${path}`, import.meta.url);
       return existsSync(url) ? readFileSync(url, "utf8") : null;

@@ -12,9 +12,8 @@ import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { ensureStorageSpace } from "@molis-ai/molis-work-storage";
 import { projectReplicationOwner } from "@molis-ai/molis-work-module-projects";
-import { PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { HOST_BUILD_TRUST, PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { githubIntegrationManifest } from "@molis-ai/molis-work-integration-github";
-import { HOST_STAND_IN_IDS } from "./fixtures/isolated-host.js";
 
 /** 项目设置 in the first place's list: from 960px the right end has no project, so this is where a person opens it (POLISH-05 as rewritten, POLISH-71). */
 const PROJECT_SETTINGS = "[data-top-corner-list] [data-directory-open=project-settings]";
@@ -31,16 +30,17 @@ test("PCSYNC-20 missing plugin hints inspect actual local installations without 
         const { db } = openHomePluginStore(homeDirectory);
         try {
           const repository = new SqlitePluginRuntimeRepository(db);
-          const runtime = new PluginRuntime(repository, undefined, { hostIds: HOST_PLUGIN_IDS, releaseIds: HOST_STAND_IN_IDS, scope: "project" });
-          installed = runtime.install({ definition: { manifest: githubIntegrationManifest, execution: "sandbox", async start() { starts++; throw new Error("inspection must not start plugin code"); }, async stop() {} },
-            trust: { level: "unsigned" }, grants: [], deployment: "local" }).install;
+          const runtime = new PluginRuntime(repository, undefined, { hostIds: HOST_PLUGIN_IDS, scope: "project" });
+          installed = runtime.install({ definition: { manifest: githubIntegrationManifest, async start() { starts++; throw new Error("inspection must not start plugin code"); }, async stop() {} },
+            // A built-in integration is one of the Host's own plugins (`HOST_PLUGIN_IDS`): only the Host's build installs it.
+            trust: HOST_BUILD_TRUST, grants: [], deployment: "local" }).install;
           repository.save({ ...installed, state: "disabled" });
         } finally { db.close(); }
         const fixture = openTestSqlite(join(homeDirectory, "projects", "catalog.db"));
         try {
           const owner = projectReplicationOwner(fixture, { spaceId: ensureStorageSpace(homeDirectory).spaceId, authorize: () => {}, excludedProjectIds: [] });
           const value = owner.read(project.project_id)!;
-          owner.apply(project.project_id, { ...value, plugins: ["goals", githubIntegrationManifest.plugin_id, "missing.example.plugin", "missing." + "x".repeat(180), "pages"].sort() });
+          owner.apply(project.project_id, { ...value, plugins: ["goals", githubIntegrationManifest.plugin_uuid, "missing.example.plugin", "missing." + "x".repeat(180), "pages"].sort() });
         } finally { fixture.close(); }
         assert.ok(catalog.projectPluginRequirements(project.project_id).some(plugin => plugin.plugin_id === "missing.example.plugin" && !plugin.installed));
       });
@@ -55,7 +55,7 @@ test("PCSYNC-20 missing plugin hints inspect actual local installations without 
   await click(PROJECT_SETTINGS);
   await waitFor("!!document.querySelector('[data-project-missing-plugins]') && !document.body.dataset.navigationPending");
   const hint = await evaluate<string>("document.querySelector('[data-project-missing-plugins]').textContent");
-  assert.match(hint, /missing\.example\.plugin/);assert.doesNotMatch(hint, new RegExp(githubIntegrationManifest.plugin_id));
+  assert.match(hint, /missing\.example\.plugin/);assert.doesNotMatch(hint, new RegExp(githubIntegrationManifest.plugin_uuid));
   assert.doesNotMatch(hint, /pages/);assert.equal(starts, 0);
   await mkdir(".impeccable/qa/review", { recursive: true });
   for (const width of [1440, 1024, 390]) for (const theme of ["light", "dark"]) {
@@ -426,7 +426,7 @@ for (const mode of ["A", "B"] as const) test(`RAC-2848 RAC-2849 FSS-35 ${mode}: 
   const directories = "/projects/" + b.projectId + "/api/project-settings/directories";
   const { revision } = await b.web.get<{ revision: string }>(directories);
   await b.web.post(directories, { change: "add_input", input: { workspace_path: workspace, expected_revision: revision } });
-  const prefix = "/projects/" + b.projectId, api = prefix + "/api/plugins/io.molis.work.coding";
+  const prefix = "/projects/" + b.projectId, api = prefix + "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   let surface = await settingsSurface(b, "/settings/coding-settings?project=" + b.projectId, mode === "B");
   if (mode === "A") assert.ok(traffic.responses.some(item => item.frame === surface.frameId && item.status === 200 && item.url === b.origin + "/settings/coding-settings?project=" + b.projectId));
   // The MCP form has read the project's folders (the method library that was here is gone with the Runtime library, SKC-11).
@@ -501,7 +501,7 @@ for (const mode of ["B", "C"] as const) test(`RAC-2849 ${mode}: platform project
   assert.equal(traffic.posts(api, surface.frameId).length, 1, "one intent reaches the registered rules client once");
   const after = await projectRulesPage(b, b.projectId!).read();
   assert.ok(after.rules.some(rule => rule.scope.kind === "project_default" && rule.state === "active" && rule.requires_person === !current && rule.reason === reason));
-  assert.equal(traffic.requests.filter(item => item.method === "POST" && /\/api\/plugins\/io\.molis\.work\.(coding|shelf)\//u.test(item.url)).length, 0);
+  assert.equal(traffic.requests.filter(item => item.method === "POST" && /\/api\/plugins\/(?:4195638c-0ef3-4d89-9f95-e97baad5e8c8|system\.shelf)\//u.test(item.url)).length, 0);
   assert.deepEqual(traffic.errors, []);
   await settingsShot(b, mode + "-goals-rules");
   await writeFile(join(REVIEW_EVIDENCE, "pg070-current", mode + "-rules-traffic.json"), JSON.stringify({ requests: traffic.requests, existingShelfGets: traffic.requests.filter(item => item.method === "GET" && item.url.endsWith("/system.shelf/settings")) }, null, 2));

@@ -101,7 +101,7 @@ export function testGitEditDrafts(surface: "git" | "coding") {
       const handlers = browser.server.listeners("request");
       browser.server.removeAllListeners("request");
       browser.server.on("request", async (request, response) => {
-        if (request.url?.split("?")[0]?.endsWith("/api/plugins/io.molis.work.coding/state")) {
+        if (request.url?.split("?")[0]?.endsWith("/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/state")) {
           stateRequested = true;
           await state.promise;
         }

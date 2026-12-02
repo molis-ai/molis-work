@@ -12,6 +12,7 @@ import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module
 import { homeStoreRegistry } from "@molis-ai/molis-work-storage";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 // S-90 (PG-032 P2): a plugin reads and records the judgments of the scenes its own Manifest declares only through `services.judgments`,
 // in the project of the call, from a call that may write; the function key is the platform's; a cancelled, revoked or stopped call
@@ -33,7 +34,7 @@ interface ProbeOptions { readonly grants?: readonly string[]; readonly scene?: b
 
 /** A plugin of the test: actions that make the ledger call `step` names, and a scene whose callbacks do what `state.sceneStep` says, with a table of its own. */
 function probe(short: string, options: ProbeOptions = {}) {
-  const id = `com.example.${short}`, grants = options.grants ?? [JR, JW], hasScene = options.scene ?? true, write = grants.includes(JW);
+  const id = testPluginUuid(`com.example.${short}`), grants = options.grants ?? [JR, JW], hasScene = options.scene ?? true, write = grants.includes(JW);
   const scene: ActionSceneDefinition = { scene_id: options.sceneId ?? `${id}.arrived`, version: 1, title: "到达", description: "处理到达的文字", trigger: "arrived", scope: "project",
     subject_kinds: ["feedback", "feed_item"], event_schema: textInput, input_schema: textInput, result_schema: decisionOutput, permissions: [...options.scenePermissions ?? (write ? [JW] : [])] };
   const state = { services: undefined as PluginHostServices | undefined, value: undefined as unknown, error: undefined as unknown, hook: () => {}, sceneStep: "scene-record" as SceneStep,
@@ -47,7 +48,7 @@ function probe(short: string, options: ProbeOptions = {}) {
   // `wait` declares the write permission, `bare` is concurrent without it, `serial` declares it but does not wait, `look` is a query.
   const wait = define("wait", "command", write ? [JW] : [], "concurrent"), bare = define("bare", "command", [], "concurrent");
   const serial = define("serial", "command", write ? [JW] : []), look = define("look", "query", []);
-  const manifest: PluginManifest = { plugin_id: id, version: "1.0.0", name: id, kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: id, version: "1.0.0", name: id, kind: "app",
     publisher: { publisher_id: "molis", signature: `probe-${short}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", `${short}:read`, `${short}:write`, ...grants].map(permission => ({ permission, reason: "记自己场景的判断" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [wait, bare, serial, look],

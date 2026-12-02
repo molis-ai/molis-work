@@ -572,7 +572,7 @@ test("Feed rule preview matches recent source messages without writes or backfil
     });
     data.feed.ingestItem({ source: another, externalId: "foreign", title: "launch from another source", summary: "foreign", occurredAt: "2026-09-30T00:00:00.000Z", attention: false });
     const service = new ActionService();
-    service.registerProvider({ provider: { provider_id: "io.molis.work.feed", title: "Feed", kind: "plugin", project_id: "preview-project" },
+    service.registerProvider({ provider: { provider_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", title: "Feed", kind: "plugin", project_id: "preview-project" },
       definitions: Object.values(feedRuleActions), handlers: createFeedRuleHandlers(data.feed, DEMO_PROJECT_ID, item => item) });
     const routes = feedTestRoutes(bindActionClient(service, () => ({ actor_id: "preview", project_id: "preview-project", audience: "user", permissions: ["feed:read"] })));
     const writesBefore = data.store.db.prepare("SELECT total_changes() AS n").get();
@@ -597,7 +597,7 @@ test("Feed rule validation cannot overwrite a rule edited while its selected cap
     const service = new ActionService();
     let entered!: () => void, release!: () => void;
     const ready = new Promise<void>(resolve => { entered = resolve; });
-    service.registerProvider({ provider: { provider_id: "fixture.feed", title: "Feed", kind: "plugin", project_id: DEMO_PROJECT_ID },
+    service.registerProvider({ provider: { provider_id: "be12dc48-72ad-4a8e-a0ad-13586feddc6c", title: "Feed", kind: "plugin", project_id: DEMO_PROJECT_ID },
       definitions: Object.values(feedRuleActions), handlers: createFeedRuleHandlers(data.feed, DEMO_PROJECT_ID, item => item, {
         catalog: async () => ({ choices: [], usages: [] }), recommendations: async () => ({ recommendations: [] }),
         preview: async () => ({ status: "ok", suggested_behavior_ids: [] }),

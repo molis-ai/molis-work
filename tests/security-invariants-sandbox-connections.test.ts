@@ -16,13 +16,13 @@ import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host"
 // slot and the shape of the request, then the Host's own client asks what it asks every plugin (the Manifest's slot, the grant, the running
 // concurrent action, the address, the call's authority). What these tests assert is the refusal, with the real client behind the broker.
 
-const PLUGIN_ID = "com.example.sbxconnections";
+const PLUGIN_ID = "af56412c-a036-47f7-aa20-efeb0a8c0cc3";
 const IDENTITY: SandboxIdentity = { projectId: "p", installationId: "install-sbx", pluginId: PLUGIN_ID, namespace: "installed" };
 const code = (expected: string) => (error: unknown) => (error as { code?: string } | undefined)?.code === expected;
 const BEARER = "fixture-bearer-for-s60";
 
 const manifest: PluginManifest = {
-  plugin_id: PLUGIN_ID, version: "1.0.0", name: "Sandbox connections probe", kind: "app",
+  plugin_uuid: PLUGIN_ID, version: "1.0.0", name: "Sandbox connections probe", kind: "app",
   publisher: { publisher_id: "example", signature: "probe-sbxconnections" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: ["storage:private", "connections:use"].map(permission => ({ permission, reason: "probe" })),
   capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },

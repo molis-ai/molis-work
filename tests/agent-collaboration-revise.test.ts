@@ -8,7 +8,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentCollaborationActions } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentHostCapabilities, type AgentRuntimeAdapter, type AgentStepAmendment } from "@molis-ai/molis-work-contracts/services/agent-host";
 
-const owner = { project_id: "p", plugin_id: "io.molis.work.coding", install_id: "i", actor_id: "owner" };
+const owner = { project_id: "p", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "owner" };
 const input = { runtime_id: "fixture", session_id: "own-session", run_id: "own-run", amendment: { kind: "skip", node: "step-2", reason: "这次不做" }, expected_version: 4 };
 
 function registered() {

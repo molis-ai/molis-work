@@ -116,7 +116,7 @@ function stageReadAuthority(owner: LocalWebStageRead, reference: LocalHostProjec
     : undefined;
   return accepted.filter(view => {
     if (ownActions.has(`${view.capability_id}@${view.version}`)) {
-      return view.provider.plugin_id === owner.manifest.plugin_id && view.provider.plugin_install_id === owner.install_id
+      return view.provider.plugin_id === owner.manifest.plugin_uuid && view.provider.plugin_install_id === owner.install_id
         && (owner.scope === "home" ? !view.provider.project_id : view.provider.project_id === reference?.project_id);
     }
     const declared = owner.manifest.capabilities.consumes.includes(view.capability_id)
@@ -182,7 +182,7 @@ function buildLocalWebAuthority(host: MolisWorkLocalHost, reference: LocalHostPr
   const permissions = [...new Set([...builtinPermissions, ...accepted.flatMap(view => view.action.permissions), ...scenePermissions])];
   const stage = owner && stageAction && owner.manifest.ui.views?.some(view => view.stage_data?.action === stageAction.capability_id)
     ? authority.find(view => view.capability_id === stageAction.capability_id && view.version === stageAction.version
-      && view.provider.plugin_id === owner.manifest.plugin_id && view.provider.plugin_install_id === owner.install_id
+      && view.provider.plugin_id === owner.manifest.plugin_uuid && view.provider.plugin_install_id === owner.install_id
       && (owner.scope === "home" ? !view.provider.project_id : view.provider.project_id === reference?.project_id)) : undefined;
   // Only the authenticated stage can inspect the person's wider metadata; execution keeps the original cap and refs.
   const metadata = stage ? catalog.filter(view => accepted.includes(view) || accept(view, LOCAL_OWNER_PERMISSIONS)) : [];
@@ -233,7 +233,7 @@ function buildLocalWebAuthority(host: MolisWorkLocalHost, reference: LocalHostPr
     allowed_actions: Object.freeze(authority.map(view => Object.freeze({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }))),
     ...(stage && owner ? { stage_scene_metadata: Object.freeze({ actor_id: base.actor_id, audience: base.audience, project_id: base.project_id,
       entry: Object.freeze({ capability_id: stage.capability_id, version: stage.version, provider_id: stage.provider.provider_id }),
-      owner: Object.freeze({ plugin_id: owner.manifest.plugin_id, install_id: owner.install_id, installation_generation: owner.installation_generation, scope: owner.scope }),
+      owner: Object.freeze({ plugin_id: owner.manifest.plugin_uuid, install_id: owner.install_id, installation_generation: owner.installation_generation, scope: owner.scope }),
       scenes: Object.freeze((owner.manifest.action_scenes ?? []).map(scene => Object.freeze({ scene_id: scene.scene_id, version: scene.version }))),
       actions: Object.freeze(metadata.map(view => Object.freeze({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }))) }) } : {}),
     validate_authority: async action => { assertAuthority(action); },

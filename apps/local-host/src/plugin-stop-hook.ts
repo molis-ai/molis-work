@@ -27,7 +27,7 @@ export async function awaitPluginStopHook(definition: PluginDefinition, context:
   const lifetime = createExecutionLifetime({ timeout: { milliseconds: timeoutMs, reason: expired } });
   try { await lifetime.wait(pending as PromiseLike<void>); } catch (error) {
     if (error !== expired) throw error;
-    hostLog.warn("plugins", "plugin_stop_timeout", undefined, { code: "plugin.stop_timeout", plugin_id: definition.manifest.plugin_id,
+    hostLog.warn("plugins", "plugin_stop_timeout", undefined, { code: "plugin.stop_timeout", plugin_id: definition.manifest.plugin_uuid,
       install_id: context.install_id, installation_generation: context.installation_generation, scope, timeout_ms: timeoutMs });
   } finally { lifetime.dispose(); }
 }

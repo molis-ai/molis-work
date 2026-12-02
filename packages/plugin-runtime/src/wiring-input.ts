@@ -24,7 +24,7 @@ export function resolvePortInput(input: {
 }): { scope: string | null; record: FixedVersionRecord | null; reason?: PluginUpstreamUnavailableReason } {
   const { projectId, manifest, port, repository, artifacts } = input;
   let system: SystemOutputSource | undefined;
-  const pluginId = manifest.plugin_id;
+  const pluginId = manifest.plugin_uuid;
   const fixed = repository.getArtifactBinding(projectId, pluginId, port);
   const unavailable = (code: PluginUpstreamUnavailableReason["code"], message: string) => ({
     scope: null, record: null, reason: { binding_id: `${pluginId}:${port}`, code, message },

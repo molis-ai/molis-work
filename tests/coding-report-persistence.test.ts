@@ -60,7 +60,7 @@ test("AC-09: formal report routes freeze real Artifact versions, distinguish mis
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
   const request = async (id: string, runId: string, method = "GET") => {
-    const res = await fetch(`http://127.0.0.1:${address.port}/api/plugins/io.molis.work.coding/sessions/${id}/runs/${runId}/report`, {
+    const res = await fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/${id}/runs/${runId}/report`, {
       method, ...(method === "POST" ? { headers: { "content-type": "application/json" }, body: "{}" } : {}),
     });
     return { status: res.status, body: await res.json() };
@@ -171,7 +171,7 @@ test("RCPT-341–343: the report's 补充要求 keeps the ledger's fact, the AI'
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
   try {
-    const res = await fetch(`http://127.0.0.1:${address.port}/api/plugins/io.molis.work.coding/sessions/app/runs/r1/report`, {
+    const res = await fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/app/runs/r1/report`, {
       method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
     const saved = await res.json() as { report: { body_markdown: string }; html: string; reference: { artifact_id: string; version: number } };
     assert.equal(res.status, 200);

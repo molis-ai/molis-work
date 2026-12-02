@@ -39,7 +39,7 @@ function turn(text: string, tool?: { name: string; input: unknown }): string {
   return events.join("");
 }
 
-const read = (capability_id: string, input: unknown = {}, provider_id = "io.molis.work.goals") => ({ name: "read-capability", input: { capability_id, version: 1, provider_id, input } });
+const read = (capability_id: string, input: unknown = {}, provider_id = "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891") => ({ name: "read-capability", input: { capability_id, version: 1, provider_id, input } });
 const P = "[data-assistant-panel] .assistant-round";
 const LINES = `${P} [data-entry^="a:"]`;
 const GROUP = `${P} > details.assistant-steps`;
@@ -504,7 +504,7 @@ test("FSS-36 FSS-39: an Assistant group abbreviates three real operations and ke
     () => turn("", read("goals.trash.list")),
     () => turn("", read("goals.document.read", { nope: true })),
     () => turn("", { name: "find-capabilities", input: { query: "Goal" } }),
-    () => turn("", { name: "suggest-action", input: { capability_id: "todo.items.create", version: 1, provider_id: "io.molis.work.todo", title: "待办原文", summary: "只准备操作卡", input: { title: "原文待办" } } }),
+    () => turn("", { name: "suggest-action", input: { capability_id: "todo.items.create", version: 1, provider_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", title: "待办原文", summary: "只准备操作卡", input: { title: "原文待办" } } }),
     () => turn("已核对三个操作。"),
   ]);
   if (!b) return;

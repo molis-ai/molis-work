@@ -72,7 +72,7 @@ test("S-mainline-own-line an object the caller cannot read does not go into an i
 test("S-mainline-own-line a next step that starts another provider's action is not shown", { timeout: 60_000 }, async t => {
   const { a, as, notes } = await rigged(t), me = as(a);
   const { item } = await me.invoke(mainlineItemActions.create, { from: { kind: "note", id: "n1" } });
-  notes.state.next.set("n1", { text: "去别处开工", start: { action: { capability_id: "goals.list", version: 1, provider_id: "io.molis.work.goals" }, input: {} } });
+  notes.state.next.set("n1", { text: "去别处开工", start: { action: { capability_id: "goals.list", version: 1, provider_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" }, input: {} } });
   const line = await me.invoke(mainlineActions.line, { ...WINDOW, item: item.item_id });
   assert.deepEqual(line.events.filter(event => event.suggestion), []);
   assert.deepEqual(line.issues.map(issue => issue.code), ["mainline.owner_answer_invalid"]);

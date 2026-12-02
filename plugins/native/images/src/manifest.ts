@@ -23,7 +23,7 @@ const routes: PluginRouteDeclaration[] = [
   {route_id:"images.images.shelf",method:"POST",path:"/jobs/:id/images/:image_id/shelf",permission:"images:read"},
 ];
 export const imagesManifest: PluginManifest = {
-  plugin_id: IMAGES_PLUGIN_ID,
+  plugin_uuid: IMAGES_PLUGIN_ID,
   version: "0.1.0",
   name: "图片",
   sync: imagesSync,
@@ -50,7 +50,7 @@ export const imagesManifest: PluginManifest = {
   ], PERMISSION_REASONS),
   capabilities: { provides: [], consumes: [] },
   artifacts: { produces: [], consumes: [] },
-  ui: { locales: { default: "zh", available: ["zh", "en", "ja"] },
+  ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "images" },
     help: {
       default_topic: "page",
       topics: [{

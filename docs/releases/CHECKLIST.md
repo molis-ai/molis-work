@@ -121,7 +121,7 @@ node --input-type=module -e '
 import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 for (const { manifest } of BUILTIN_PLUGIN_CATALOG) {
-  console.log(manifest.plugin_id, manifest.version, pluginManifestDigest(manifest));
+  console.log(manifest.plugin_uuid, manifest.version, pluginManifestDigest(manifest));
 }'
 ```
 

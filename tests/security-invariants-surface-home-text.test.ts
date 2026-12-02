@@ -22,11 +22,11 @@ const words = (half: string) => (locale: string) => ({
 });
 
 function withLocales(definition: PluginDefinition, half: string) {
-  const manifest = { ...definition.manifest, ui: { ...definition.manifest.ui, locales: { default: "zh", available: ["zh", "en"] } } };
+  const manifest = { ...definition.manifest, ui: { ...definition.manifest.ui, locales: { default: "zh", available: ["zh", "en"], text_prefix: "surface-dual" } } };
   const messages = words(half);
   return { definition: { ...definition, manifest }, localePacks: () => pluginLocaleReader(manifest, path => {
     const locale = /^locales\/(zh|en)\.json$/u.exec(path)?.[1];
-    return locale ? JSON.stringify({ format_version: 1, owner: manifest.plugin_id, locale, messages: messages(locale) }) : null;
+    return locale ? JSON.stringify({ format_version: 1, owner: manifest.plugin_uuid, text_prefix: "surface-dual", locale, messages: messages(locale) }) : null;
   }) };
 }
 

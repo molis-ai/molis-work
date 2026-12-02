@@ -15,7 +15,7 @@ import { homeStores, installedLibrarySnapshots, openSandboxHomeLibrary } from "@
 
 const declaration: HomePluginDatabaseDeclaration = { store_name: "schema-probe", version: 1, schema: "CREATE TABLE own_rows (id INTEGER PRIMARY KEY, text TEXT);",
   read_permission: "own:read", write_permission: "own:write" };
-const owner = { plugin_id: "io.molis.work.schema-probe", publisher_signature: "test-publisher" };
+const owner = { plugin_id: "0db4ca08-6063-42a1-8cd2-af4250362f80", publisher_signature: "test-publisher" };
 const instance = { install_id: "schema-probe", installation_generation: "first" };
 const inspector: PluginProjectSchemaInspector = { scratch: () => new DatabaseSync(":memory:"), objects: listSqliteObjects, shape: describeSqliteSchema };
 const invalid = { code: "plugin.project_database.declaration_invalid" };

@@ -59,7 +59,7 @@ test("整理前面的对话由模型写摘要：接着上次的摘要写，宿�
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
   const send = async (task: string) => {
-    const result = await fetch(`http://127.0.0.1:${address.port}/api/plugins/io.molis.work.coding/sessions/long/runs`, { method: "POST", headers: { "content-type": "application/json" },
+    const result = await fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/long/runs`, { method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ task, intent: "execute", workspace_id: "work", provider_id: "p", model_id: "m" }) });
     return { status: result.status, body: await result.json() };
   };
@@ -98,7 +98,7 @@ test("整理前面的对话由模型写摘要：接着上次的摘要写，宿�
     assert.ok(starts[2]!.task.startsWith(HISTORY_DIGEST_MARKER + "本会话前 3 轮的记录由宿主根据执行记录整理"));
 
     // What the summaries cost is the session's: two calls, counted in its usage beside the rounds.
-    const read = await (await fetch(`http://127.0.0.1:${address.port}/api/plugins/io.molis.work.coding/sessions/long?window=20`)).json();
+    const read = await (await fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/long?window=20`)).json();
     // AC-24: both model-written digests contribute to this session, independently of its round count.
     assert.deepEqual(read.usage_total.digests, { calls: 2, tokens: { input: 10_000, output: 800 } });
     assert.deepEqual(read.usage_total.tokens, { input: 3 * 1000 + 10_000, output: 3 * 100 + 800 }, "the budget counts the summaries too");
@@ -150,7 +150,7 @@ test("a round whose digest the model is still writing runs beside the project's 
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
   const send = async (task: string) => {
-    const result = await fetch(`http://127.0.0.1:${address.port}/api/plugins/io.molis.work.coding/sessions/long/runs`, { method: "POST", headers: { "content-type": "application/json" },
+    const result = await fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/long/runs`, { method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ task, intent: "execute", workspace_id: "work", provider_id: "p", model_id: "m" }) });
     return { status: result.status, body: await result.json() };
   };
@@ -168,7 +168,7 @@ test("a round whose digest the model is still writing runs beside the project's 
 
     // The call is cancelled while the model is still writing: nothing is recorded and no round starts.
     gate = Promise.withResolvers<void>(); asked = Promise.withResolvers<void>(); cancel = new AbortController();
-    const usageBefore = JSON.stringify((await (await fetch(`http://127.0.0.1:${address.port}/api/plugins/io.molis.work.coding/sessions/long?window=20`)).json()).usage_total.digests);
+    const usageBefore = JSON.stringify((await (await fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/long?window=20`)).json()).usage_total.digests);
     const withdrawn = send("再跑一遍测试");
     await asked.promise;
     cancel.abort();
@@ -177,7 +177,7 @@ test("a round whose digest the model is still writing runs beside the project's 
     assert.notEqual(refused.status, 200, JSON.stringify(refused.body));
     assert.equal(starts.length, 1, "a call that no longer stands starts no round");
     cancel = new AbortController();
-    const usageAfter = JSON.stringify((await (await fetch(`http://127.0.0.1:${address.port}/api/plugins/io.molis.work.coding/sessions/long?window=20`)).json()).usage_total.digests);
+    const usageAfter = JSON.stringify((await (await fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/long?window=20`)).json()).usage_total.digests);
     assert.equal(usageAfter, usageBefore, "the model's cost is not recorded for a call that was withdrawn");
 
     // The model cannot write the digest and the call is withdrawn meanwhile: the Host's record-based digest does not carry a
@@ -218,7 +218,7 @@ test("PG035-07 Coding holds model:invoke as installed, so its two drafts run and
   actions.registry.registerProvider({ provider: { provider_id: "agent-fixture", title: "Agent", kind: "system" }, definitions: [agent.draftText],
     handlers: [{ ...agent.draftText, handle: (_caller, input) => { drafts.push(structuredClone(input as AgentDraftTextRequest)); return { text: "补上归档", usage: { input: 50, output: 5 } }; } }] });
   // Each round wrote one file and the write was applied: what a commit message is drafted from.
-  const applied = (view: AgentRunView) => [{ request: { reference: { owner: { kind: "agent-review" as const, project_id: DEMO_PROJECT_ID, plugin_id: "io.molis.work.coding", install_id: "install" }, id: `review-${view.ref.run_id}`, version: "proposal-1" }, review_id: `review-${view.ref.run_id}`, project_id: DEMO_PROJECT_ID, plugin_id: "io.molis.work.coding", run: view.ref, kind: "text-edit",
+  const applied = (view: AgentRunView) => [{ request: { reference: { owner: { kind: "agent-review" as const, project_id: DEMO_PROJECT_ID, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "install" }, id: `review-${view.ref.run_id}`, version: "proposal-1" }, review_id: `review-${view.ref.run_id}`, project_id: DEMO_PROJECT_ID, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", run: view.ref, kind: "text-edit",
     document: { kind: "text-edit", target_path: `src/f-${view.ref.run_id}.ts`, exists: true, before_text: "a\n", after_text: "b\n" }, requested_at: "2026-09-26T00:00:00.000Z", expires_at: null },
     receipt: { review_id: `review-${view.ref.run_id}`, status: "approved", decided_by: "web-user", decided_at: "2026-09-26T00:00:30.000Z", note: null, effect_settled: true, effect_error: null } }];
   const host = () => ({ store, ...openProjectVersionStores(store), homeDirectory: root, projectId: DEMO_PROJECT_ID, actions, actorId: "web-user",
@@ -240,7 +240,7 @@ test("PG035-07 Coding holds model:invoke as installed, so its two drafts run and
   const server = createServer((request, response) => { void handleProjectPluginHttp(request, response, new URL(request.url!, "http://localhost"), withFakeAgentHost(host(), [agent.draftText])).catch(error => { response.writeHead(500); response.end(String(error)); }); });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
-  const base = `http://127.0.0.1:${address.port}/api/plugins/io.molis.work.coding/sessions/long`;
+  const base = `http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/long`;
   const post = async (path: string, body: unknown) => {
     const result = await fetch(`${base}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     return { status: result.status, body: await result.json() };
@@ -258,7 +258,7 @@ test("PG035-07 Coding holds model:invoke as installed, so its two drafts run and
     const again = await commitDraft();
     assert.equal(again.status, 200, JSON.stringify(again.body));
     assert.equal(drafts.length, 2);
-    const coding = pluginInstallRecords(store.db).list().find(record => record.plugin_id === "io.molis.work.coding" && record.state !== "uninstalled");
+    const coding = pluginInstallRecords(store.db).list().find(record => record.plugin_id === "4195638c-0ef3-4d89-9f95-e97baad5e8c8" && record.state !== "uninstalled");
     assert.ok(coding?.grants.includes("model:invoke"), "a start of the Host's build holds every permission it declares");
     // The digest of earlier rounds is drafted too; the round starts.
     const drafted = await round("把 unarchiveHabit 也补上");

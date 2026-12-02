@@ -8,6 +8,7 @@ import {
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { assertJson, assertMatches, assertSchema, SandboxError } from "@molis-ai/molis-work-plugin-sandbox";
 import { defineSettingsActions, resolveEffectiveSetting, validateSettingsDeclaration } from "@molis-ai/molis-work-plugin-sdk";
+import { declareTextPrefix } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const action = (capability_id: string) => ({ capability_id, version: 1, title: "Fixture settings", description: "Fixture settings", permissions: [] });
 const read = action("fixture.settings.read"), write = action("fixture.settings.write");
@@ -19,7 +20,9 @@ const entry: SettingEntryDeclaration = {
 const declaration: SettingsDeclaration = {
   entries: [entry], read: { capability_id: read.capability_id, version: 1 }, write: { capability_id: write.capability_id, version: 1 },
 };
-const manifest = { settings_entries: declaration, actions: [actions.read, actions.write], plugin_id: "io.molis.work.fixture" };
+// The fixture plugin's Manifest keys its words `fixture.*` (`ui.locales.text_prefix`); a running plugin's prefix is recorded when it loads.
+const manifest = { settings_entries: declaration, actions: [actions.read, actions.write], plugin_uuid: "98ad8919-eae1-4129-8894-3bfc9dcdb860" };
+declareTextPrefix(manifest.plugin_uuid, "fixture");
 
 function assertProblem(override: Partial<Parameters<typeof validateSettingsDeclaration>[0]>, path: string, reason: RegExp): void {
   const problems = validateSettingsDeclaration({ ...manifest, ...override });

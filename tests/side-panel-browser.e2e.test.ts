@@ -640,12 +640,12 @@ test("BL-101: delayed text approval types into the approved field or refuses; it
   });
   const queue = new AgentReviewQueue();
   const adapter = await createPrologueNodeAdapter({
-    app: { appId: "io.molis.work.bl101", appVersion: "1.0.0" }, storageRoot: root, reviewQueue: queue,
+    app: { appId: "770ba3b6-4fc4-4132-8571-fad48e56c3a1", appVersion: "1.0.0" }, storageRoot: root, reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only", surfaces: { driverFor: () => surface, siteDecisions: () => [] },
   });
   t.after(() => adapter.close());
-  const owner = { project_id: "project", plugin_id: "io.molis.work.test", install_id: "test", actor_id: "person" };
+  const owner = { project_id: "project", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
   const role = { role_id: "helper", version: 1, workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: [] };
   const fields = async () => JSON.parse(String(await page.evaluate("JSON.stringify(Object.fromEntries([...document.querySelectorAll('textarea,input')].map(el => [el.id + (el.dataset.gen ? '#' + el.dataset.gen : ''), el.value])))"))) as Record<string, string>;
   const focused = async () => String(await page.evaluate("(() => { const el = document.activeElement; return el && el !== document.body ? el.id + (el.dataset.gen ? '#' + el.dataset.gen : '') : 'body'; })()"));

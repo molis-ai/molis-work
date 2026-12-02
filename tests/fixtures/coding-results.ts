@@ -10,7 +10,7 @@ import type { ShelfStore } from "@molis-ai/molis-work-module-shelf";
 
 /** Fixed Coding results and a fake platform around them, for the tests of Coding's text action and of the copy Shelf makes of it (W5-01-CODING). */
 
-export const CODING_PLUGIN = "io.molis.work.coding";
+export const CODING_PLUGIN = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 export const SHELF_PLUGIN = "system.shelf";
 export const PROJECT_ID = "project-1";
 export const PROJECT_PATH = "/projects/project-1";

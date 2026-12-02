@@ -26,7 +26,7 @@ function stubPorts(answers: Record<string, unknown> = {}) {
 }
 
 function request(method: string, params: Record<string, string>, body: unknown = null, query: Record<string, string> = {}): PluginRouteRequest {
-  return { method: method as PluginRouteRequest["method"], pathname: "/api/plugins/io.molis.work.goals/goals", params, query, body, actor_id: LOCAL_PERSON_ACTOR_ID };
+  return { method: method as PluginRouteRequest["method"], pathname: "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals", params, query, body, actor_id: LOCAL_PERSON_ACTOR_ID };
 }
 
 function binding(route_id: string, ports: GoalsRoutePorts) {

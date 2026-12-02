@@ -422,7 +422,7 @@ test("packed release completes fresh install, Web setup, Runtime dialogue, resta
         for (const capability_id of ["goals.create", "goals.note", "goals.list", "goals.resume.summary", "goals.state.read", "goals.events.list", "goals.events.read", "goals.events.configure", "goals.events.report", "goals.progress.record", "goals.concerns.apply", "goals.decisions.request", "goals.decisions.cite", "goals.agreement.set", "goals.closure.submit", "goals.work.resume"]) {
           const granted = await post(origin, token, "/api/settings/mcp/actions", {
             client_id: "runtime:codex", project_id: created.project.project_id, capability_id,
-            provider_id: "io.molis.work.goals", version: 1, enabled: true, expected: { expected_absent: true },
+            provider_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", version: 1, enabled: true, expected: { expected_absent: true },
           });
           assert.equal(granted.status, 200, await granted.clone().text());
         }
@@ -450,7 +450,7 @@ test("packed release completes fresh install, Web setup, Runtime dialogue, resta
         const context = await firstMcp.call("molis_work_v1_context_resolve", {}) as { connection: Record<string, unknown>;
           resume: { sections: Array<{ plugin_id: string; focus: { subject: { id: string }; title: string; url: string } | null; next: Array<{ subject: { id: string }; title: string; url: string }> }> } | null };
         assert.equal(Object.hasOwn(context.connection, "goal_url_template"), false);
-        const goals = context.resume?.sections.find(section => section.plugin_id === "io.molis.work.goals");
+        const goals = context.resume?.sections.find(section => section.plugin_id === "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891");
         const listed = [goals?.focus, ...(goals?.next ?? [])].find(item => item?.subject.id === started.goal.goal_id);
         assert.ok(listed, "the new Goal is in Goals' resume summary");
         assert.equal(listed.url, new URL(objectLink(created.project.project_id, { surface: "goals", id: started.goal.goal_id, title: listed.title }), origin).toString());

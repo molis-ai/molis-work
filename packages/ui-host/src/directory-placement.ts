@@ -19,7 +19,7 @@ export function directoryRegistry(directory: PluginDirectory, enabled: readonly 
 }
 
 /**
- * The directory's views in one slot, in the order the Manifests declare (then plugin and view id). A plugin the project chooses
+ * The directory's views in one slot, in the order the Manifests declare (ties as `UiViewRegistry` breaks them). A plugin the project chooses
  * counts only when `enabled` names it; one in the project because it runs there always counts. The shell's rail and the Host's
  * project home both place plugins by this one rule.
  */

@@ -33,7 +33,7 @@ async function world(t: TestContext, script: (hold: () => PromiseWithResolvers<v
   const job = { state: "running", looks: 0, inputs: [] as unknown[] };
   const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
   const project = { project_id: "project", storage_key: "memory:project" };
-  local.actionRegistry(project).registerProvider({ provider: { provider_id: "fixture.jobs", kind: "plugin", title: "Jobs" }, definitions: [status],
+  local.actionRegistry(project).registerProvider({ provider: { provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278", kind: "plugin", title: "Jobs" }, definitions: [status],
     handlers: [{ ...status, handle(_context, input) { job.looks++; job.inputs.push(input); return { status: job.state }; } }] });
   const caller = { actor_id: "agent:assistant", actor_kind: "runtime" as const, audience: "agent" as const, project_id: project.project_id, permissions: [] };
   /** The work's authority: none once the work is gone; asked at every look, with where the look is. */
@@ -51,7 +51,7 @@ async function world(t: TestContext, script: (hold: () => PromiseWithResolvers<v
   let adapter = await open();
   const host = new AgentHost({ reviews: queue }); host.register(adapter);
   t.after(async () => { for (const go of held) go(); await adapter.close(); await local.close(); await rm(root, { recursive: true, force: true }); });
-  const owner = { project_id: "project", plugin_id: "io.molis.work.coding", install_id: "installed", actor_id: "person" };
+  const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "person" };
   const directory = { canonical_path: root, realpath_verified: true };
   const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
   const session = await adapter.createSession({ ...owner, directory, title: "Work" });
@@ -61,7 +61,7 @@ async function world(t: TestContext, script: (hold: () => PromiseWithResolvers<v
   const read = () => works().read(graph_id);
   const step = async (id: string) => (await read()).find(node => node.node_id === id);
   const follow = (key = "k1", job_id = "job-1", deadline_ms = 3_600_000) => works().follow({ graph_id, key, job_id, title: "Jobs · Start research", deadline_ms, every: { first_ms: 1000, max_ms: 1000 },
-    query: { action: { capability_id: "fixture.jobs.status", version: 1, provider_id: "fixture.jobs" }, input: { id: job_id }, path: ["status"], done: ["completed"], failed: ["failed"] } });
+    query: { action: { capability_id: "fixture.jobs.status", version: 1, provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278" }, input: { id: job_id }, path: ["status"], done: ["completed"], failed: ["failed"] } });
   const start = (task: string) => host.start("prologue", { ...owner, directory, session, role_id: "builder", task }, authority);
   const ended = async (ref: AgentRunRef) => {
     await until("the round ends", async () => {

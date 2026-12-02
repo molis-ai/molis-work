@@ -63,7 +63,7 @@ async function harness(hooks: { installed?(): Promise<void>; committing?(): Prom
       check?.();
       const records = recordsFor(project);
       const manifest = release.packaged!.manifest;
-      records.splice(0, records.length, { install_id: `install-${manifest.plugin_id}`, installation_generation: "1", plugin_id: manifest.plugin_id, version: manifest.version,
+      records.splice(0, records.length, { install_id: `install-${manifest.plugin_uuid}`, installation_generation: "1", plugin_id: manifest.plugin_uuid, version: manifest.version,
         publisher_id: manifest.publisher.publisher_id, publisher_signature: manifest.publisher.signature, manifest_digest: "digest", deployment: "local", selected_entrypoint: "",
         grants: [], execution: "sandbox", publisher_trust: "pinned", state: "running", recovery_count: 0, last_error_code: null, installed_at: AT, updated_at: AT,
         uninstalled_at: null, retain_private_data: false });
@@ -147,7 +147,7 @@ test("SKC-10 S-skill-import the preview lists every Skill found, each that canno
     assert.equal(by.get("leaky")!.file_count, 1, "a resource linking out of its Skill is not read");
     assert.equal(by.get("leaky")!.compatibility, "native-only", "and the Skill says it is incomplete");
     assert.deepEqual([preview.package.version, preview.package.installed_version], ["1.0.0", null]);
-    assert.match(preview.package.plugin_id, /^imported\.claude-code-[0-9a-f]{12}$/u);
+    assert.match(preview.package.plugin_id, /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u);
     h.nothingWritten();
 
     // Confirming a Skill the preview did not find importable, someone else's preview, or another project's: refused, nothing written.
@@ -283,7 +283,7 @@ test("SKC-10 S-skill-import CLI pack-content packs a folder of Skills with the s
     const folder = join(h.root, "pack"), output = join(h.root, "out.json"), lines: string[] = [], publisher = newPublisher();
     await writeSkill(folder, "notes", good("notes"), { "references/template.md": "## 模板\n" });
     const out = { stdout: (value: string) => lines.push(value), stderr: (value: string) => lines.push(value) };
-    const options = ["--plugin-id", "com.example.packed-skills", "--name", "打包的技能", "--version", "1.0.0", "--publisher-id", "example", "--publisher-key-id", publisher.identity];
+    const options = ["--plugin-id", "aa3e670a-4aa5-43ff-869d-b039ad24b771", "--name", "打包的技能", "--version", "1.0.0", "--publisher-id", "example", "--publisher-key-id", publisher.identity];
     // `--scope home` packs the person's own Skill pack, a member of every partition (user decision 2026-11-28); any other scope is refused.
     assert.equal(await runPluginCli(["pack-content", folder, join(h.root, "personal.json"), ...options, "--scope", "home"], out), 0, lines.join(""));
     const personal = JSON.parse(await readFile(join(h.root, "personal.json"), "utf8")) as PluginPackageBundle;
@@ -299,7 +299,7 @@ test("SKC-10 S-skill-import CLI pack-content packs a folder of Skills with the s
     assert.equal(parseContentPackage(bundle.payload).manifest.runtime, undefined, "packed for a project's partition");
     // The import's packer makes the same package from the same folder.
     const files = new Map([["SKILL.md", Buffer.from(good("notes"))], ["references/template.md", Buffer.from("## 模板\n")]]);
-    assert.deepEqual(contentPackagePayload({ plugin_id: "com.example.packed-skills", version: "1.0.0", name: "打包的技能", scope: "project",
+    assert.deepEqual(contentPackagePayload({ plugin_uuid: "aa3e670a-4aa5-43ff-869d-b039ad24b771", version: "1.0.0", name: "打包的技能", scope: "project",
       publisher: { publisher_id: "example", signature: publisher.identity }, skills: [skillFromFolder(files)] }), bundle.payload);
     const signed = signPluginPackage(bundle, publisher.signer);
     assert.equal(verifyPluginPackageSignature(signed).key_id, publisher.identity);
@@ -320,7 +320,7 @@ for (const scope of ["project", "home"] as const) test(`SKC-10 SPC-15 S-skill-im
     await writeSkill(join(userHome, ".claude", "skills"), "plain", skillMd(["name: plain", "description: 用户要整理时使用。"]));
     const h = await installedPackageHost();
     try {
-      const prior = contentPackageDraft({ plugin_id: "com.example.previously-signed", version: "1.0.0", name: "Previous publication",
+      const prior = contentPackageDraft({ plugin_uuid: "2b5e6c27-adfc-43cc-94c1-2c66accc9b4d", version: "1.0.0", name: "Previous publication",
         scope: "home", skills: [skillFromFolder(new Map([["SKILL.md", Buffer.from(good("prior"))]]))] });
       const { preview_id: priorPreview } = await h.client.invoke(h.person, signing, prior) as LocalPackageSignResult;
       await h.client.invoke(h.person, pluginInstallActions.confirm, { preview_id: priorPreview, consent: true, pin_label: "My existing publisher" });
@@ -395,7 +395,7 @@ test("SPC-15 S-skill-import a retained 9.0.0 makes the final import exceed the b
   const person: ActionCallContext = { ...h.person, permissions: [...h.person.permissions, SKILLS_MANAGE_PERMISSION] };
   const preview = async () => await h.client.invoke(person, skillImportActions.preview, { source: { kind: "runtime", runtime_id: "claude-code" } }) as SkillImportPreview;
   const pluginId = (await preview()).package.plugin_id, body = Buffer.from(markdown);
-  const pack = { plugin_id: pluginId, name: `从 ${externalTool("claude-code").display_name} 导入的技能`, scope: "project" as const };
+  const pack = { plugin_uuid: pluginId, name: `从 ${externalTool("claude-code").display_name} 导入的技能`, scope: "project" as const };
   const retained = contentPackageDraft({ ...pack, version: "9.0.0", skills: [skillFromFolder(new Map([["SKILL.md", body]]), { version: 9 })] });
   const { preview_id } = await h.client.invoke(person, signing, retained) as LocalPackageSignResult;
   const { publisher_key_id } = await h.client.invoke(person, pluginInstallActions.confirm, { preview_id, consent: true, pin_label: "Previous publisher" }) as { publisher_key_id: string };
@@ -501,7 +501,7 @@ test("BL-skill-settings-installed-plugin-scenes S-skill-import: local Skill impo
       const previewRef = { capability_id: skillImportActions.preview.capability_id, version: skillImportActions.preview.version };
       const input = { source: { kind: "runtime", runtime_id: "claude-code" } };
 
-      await h.install(signedPackage(newPublisher(), undefined, { pluginId: "com.example.import-scene", name: "Import Scene", memoryScene: "import-scene" }));
+      await h.install(signedPackage(newPublisher(), undefined, { pluginId: "385463a2-081a-4f64-9ec0-c017954d5bc8", name: "Import Scene", memoryScene: "import-scene" }));
 
       const preview = await h.client.invoke(person, previewRef, input) as { preview_id: string; scenes?: Array<{ scene: string; name: string; scope?: string }> };
       assert.ok(preview.scenes?.some(row => row.scene === "import-scene" && row.name === "Import Scene" && row.scope === "project"));
@@ -521,7 +521,7 @@ test("BL-skill-settings-installed-plugin-scenes S-skill-import: local Skill impo
       assert.equal(catalog.skills.find(skill => skill.pack.plugin_id === imported.plugin_id && skill.ref.skill_id === "plain")?.applies_to, "import-scene");
 
       // Disabling the plugin immediately removes the scene from preview and refuses confirm.
-      await h.control("disable", { plugin_id: "com.example.import-scene" });
+      await h.control("disable", { plugin_id: "385463a2-081a-4f64-9ec0-c017954d5bc8" });
       const preview3 = await h.client.invoke(person, previewRef, input) as { preview_id: string; scenes?: Array<{ scene: string }> };
       assert.equal(preview3.scenes?.some(row => row.scene === "import-scene"), false);
       await assert.rejects(

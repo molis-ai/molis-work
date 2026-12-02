@@ -25,7 +25,7 @@ test("plugin market is a catalog directory, not a centered landing form", () => 
   assert.match(html, /data-market-scope="added"/);
   assert.match(html, /class="plugin-market-list"/);
   assert.match(html, /data-market-add="coding"/);
-  assert.match(html, /data-market-runtime-id="io\.molis\.work\.coding"/);
+  assert.match(html, /data-market-runtime-id="4195638c-0ef3-4d89-9f95-e97baad5e8c8"/);
   assert.doesNotMatch(html, /data-market-add="artifacts"/);
   assert.match(html, /data-market-version hidden/);
   assert.match(html, /#icon-rss/);

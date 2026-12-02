@@ -647,8 +647,7 @@ export declare const ROLE_TEMPLATE_SCHEMA: {
                 readonly properties: {
                     readonly pack: {
                         readonly type: "string";
-                        readonly pattern: "^[a-z][a-z0-9-]*(?:\\.[a-z0-9][a-z0-9-]*)+$";
-                        readonly maxLength: 200;
+                        readonly pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$";
                     };
                     readonly skill_id: {
                         readonly type: "string";

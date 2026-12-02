@@ -19,7 +19,7 @@ const PROJECT_ACTIONS = [...Object.values(workBriefActions), ...workBriefPresent
  * home overview, an object reader), so a partition without Goals is complete.
  */
 export const workBriefManifest: PluginManifest = {
-  plugin_id: WORK_BRIEF_PLUGIN_ID,
+  plugin_uuid: WORK_BRIEF_PLUGIN_ID,
   version: "0.1.0",
   name: "Work Brief",
   summary: "项目此刻怎么样、要你处理什么、下一步做什么，每句话都能核对来源。", summary_text: { key: "work-brief.directory.summary" },
@@ -49,7 +49,7 @@ export const workBriefManifest: PluginManifest = {
       preview: { capability_id: briefArtifactPreview.capability_id, version: briefArtifactPreview.version } }],
     consumes: [],
   },
-  ui: { locales: { default: "zh", available: ["zh", "en", "ja"] },
+  ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "work-brief" },
     help: {
       default_topic: "page",
       topics: [{

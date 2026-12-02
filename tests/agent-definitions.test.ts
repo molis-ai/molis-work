@@ -38,7 +38,7 @@ function registry(now = () => new Date("2026-09-28T00:00:00.000Z")) {
   const definitions = new AgentDefinitions(new DatabaseSync(":memory:"), now);
   for (const agent of builtinAgents()) definitions.register(agentRegistration(agent.owner_id, agent.source, agent.manifest, agent.prompts));
   // A plugin's Agent comes with its running definition (PG-051): Coding's, as its definition registers it.
-  definitions.register(agentRegistration(codingManifest.plugin_id, { kind: "plugin", plugin_id: codingManifest.plugin_id, plugin_version: codingManifest.version,
+  definitions.register(agentRegistration(codingManifest.plugin_uuid, { kind: "plugin", plugin_id: codingManifest.plugin_uuid, plugin_version: codingManifest.version,
     title: codingManifest.name, state: "enabled" }, codingManifest.agent!, codingPrompts), "coding-install");
   return definitions;
 }
@@ -53,7 +53,7 @@ test("every built-in Agent is registered: its prompts named for the roles that u
   assert.deepEqual(prompts.find(prompt => prompt.key === `${ASSISTANT_PLUGIN_ID}/assistant-work`)!.used_by, ["个人工作助理", "主对话里的个人助理"], "delegating and memory are the person's own work's layer, a main conversation's too (read-only reports carry only the base)");
   assert.deepEqual(prompts.find(prompt => prompt.key === `${ASSISTANT_PLUGIN_ID}/assistant-delegated`)!.used_by, ["委派的子任务"], "being delegated is that role's own layer");
   assert.equal(assistant.effective, "default");
-  const coding = prompts.filter(prompt => prompt.owner_id === "io.molis.work.coding");
+  const coding = prompts.filter(prompt => prompt.owner_id === "4195638c-0ef3-4d89-9f95-e97baad5e8c8");
   assert.ok(coding.length >= 5, "Coding's base, role and compaction prompts");
   assert.ok(coding.some(prompt => prompt.prompt_id === "coding-base" && prompt.title === "基础约束"));
   assert.ok(coding.some(prompt => prompt.title === "上下文整理"));
@@ -65,12 +65,12 @@ test("every built-in Agent is registered: its prompts named for the roles that u
   assert.deepEqual(delegated[0]!.prompt_keys, [
     `${ASSISTANT_PLUGIN_ID}/assistant-base`, `${ASSISTANT_PLUGIN_ID}/assistant-delegated`,
   ]);
-  assert.ok(roles.some(role => role.owner_id === "io.molis.work.coding" && role.subagent), "child roles are listed");
+  assert.ok(roles.some(role => role.owner_id === "4195638c-0ef3-4d89-9f95-e97baad5e8c8" && role.subagent), "child roles are listed");
   // Every role's prompts are registered, so nothing a role runs with escapes the settings.
   const keys = new Set(prompts.map(prompt => prompt.key));
   for (const role of roles) for (const key of role.prompt_keys) assert.ok(keys.has(key), `${role.key} → ${key}`);
   // The system's Agents and the running plugin's, nothing else.
-  assert.deepEqual([...new Set(prompts.map(prompt => prompt.owner_id))].sort(), [...builtinAgents().map(agent => agent.owner_id), codingManifest.plugin_id].sort());
+  assert.deepEqual([...new Set(prompts.map(prompt => prompt.owner_id))].sort(), [...builtinAgents().map(agent => agent.owner_id), codingManifest.plugin_uuid].sort());
 });
 
 const NEXT_KEY = "system:contextual/contextual.next", SURFACE_KEY = "system:contextual/contextual.surface";
@@ -124,12 +124,12 @@ test("the two questions of the selection bar are listed under 选区推荐 with 
 });
 
 // A pane with a page open and a selection in it: the candidates are Pages' own writing choices.
-const pagesProvider = { provider_id: "io.molis.work.pages", title: "Pages" } as ActionView["provider"];
+const pagesProvider = { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", title: "Pages" } as ActionView["provider"];
 const pagesView = (capability_id: string, extra: Partial<ActionView["action"]> = {}): ActionView => ({
   capability_id, version: 1, provider_id: pagesProvider.provider_id, operation: extra.fragment_offer_choices ? "query" : "command", provider: pagesProvider, availability: { available: true },
   action: { title: capability_id, description: capability_id, kind: "query", scope: "project", audiences: ["user"], permissions: [], subject_kinds: ["doc"], input_schema: { type: "object" }, ...extra } as ActionView["action"],
 });
-const selection = (): SurfaceFocus => ({ context_id: "ctx-wording", plugin_id: "io.molis.work.pages", activity: "selecting", granularity: "range",
+const selection = (): SurfaceFocus => ({ context_id: "ctx-wording", plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", activity: "selecting", granularity: "range",
   object: { kind: "pages_document", id: "d1", version: 3, title: "计划" }, targets: [{ kind: "text_range", role: "paragraph", text: "我们认为主因是上手困难。" }] });
 
 const FROZEN_FIRST = "先看内容本身是什么：观点或判断（需要检验或推敲）、事实或数据（可以作为依据）、计划或步骤（需要落地跟踪）、风险、进展、用户原话、结论、术语，或者是正在写的草稿。";
@@ -207,7 +207,7 @@ test("the person's edit is kept apart from the default: saved, conflict-checked,
   const effective = definitions.effective(ASSISTANT_PLUGIN_ID, { prompt_id: "assistant-base", version: BASE_VERSION, layer: "base", body: "default" });
   assert.deepEqual([effective.body, effective.user_revision], ["只用中文回答，简短。", 2]);
   assert.throws(
-    () => definitions.effective("io.molis.work.unknown", { prompt_id: "x", version: 1, body: "as given" }),
+    () => definitions.effective("b91f4a24-cfdc-4dc9-aa26-8e9335dd5113", { prompt_id: "x", version: 1, body: "as given" }),
     (error: unknown) => typeof error === "object" && error !== null && Reflect.get(error, "code") === "agent_definitions.not_found",
   );
   assert.throws(
@@ -253,7 +253,7 @@ test("a run starts with the person's version of a registered prompt, and its rec
   definitions.save(`${ASSISTANT_PLUGIN_ID}/assistant-base`, "你是测试用的助理：每句话都以「收到」开头。", null, "web-user");
   const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue, prompts: definitions });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.definitions-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ app: { appId: "f42cfae2-1d0a-49a7-882c-b5e300c7a4ff", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture", prompt_cache: "best-effort" }),
     resolveCredential: () => "fixture-only" });
   host.register(adapter);
@@ -287,7 +287,7 @@ test("the ending review runs with the person's version of its instructions, and 
   definitions.save(key, "测试用的收尾核对：对照事实读这段话，只输出一行 JSON。", null, "web-user");
   const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue, prompts: definitions });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.definitions-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ app: { appId: "f42cfae2-1d0a-49a7-882c-b5e300c7a4ff", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture", prompt_cache: "best-effort" }),
     resolveCredential: () => "fixture-only" });
   host.register(adapter);
@@ -359,7 +359,7 @@ test("SKC-12: Skill use history retains the accepted reference after uninstall",
   const db = new DatabaseSync(":memory:");
   try {
     const store = new AgentDefinitions(db).skills;
-    const ref = { source: { kind: "plugin" as const, plugin_id: "example.review", plugin_version: "1.0.0", publisher_signature: "signer" },
+    const ref = { source: { kind: "plugin" as const, plugin_id: "884fd18d-8ea6-41e0-a481-49b57b410149", plugin_version: "1.0.0", publisher_signature: "signer" },
       skill_id: "review", version: 1, install_id: "install", installation_generation: "generation" };
     store.set("project-a", "install", "review", "manual", 0, "person");
     store.recordUse({ ref, name: "Review", scope_ref: "project-a", caller: "assistant", run_ref: "round-1", at: "2026-11-08T10:00:00.000Z" });
@@ -409,7 +409,7 @@ test("AgentDeclarations preserves body_by_locale on prompts and methods across d
   const home = await mkdtemp(join(tmpdir(), "agent-declarations-locale-"));
   t.after(() => rm(home, { recursive: true, force: true }));
   const declarations = agentDeclarationsFor(home);
-  const pluginId = "com.example.localized";
+  const pluginId = "1dfe1dc3-9109-40a1-8fe2-11111ee3879e";
   declarations.remember("install-1", {
     owner_id: pluginId,
     source: { kind: "plugin", plugin_id: pluginId, plugin_version: "1.0.0", title: "Localized Plugin", state: "enabled" },

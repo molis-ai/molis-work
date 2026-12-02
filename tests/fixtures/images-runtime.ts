@@ -52,7 +52,7 @@ export async function imageRuntimeFixture(t: TestContext, options: {
         const store = new LocalProjectDatabase(join(partitionRoot(home, id), "molis-work.db")), definition = definitionFor();
         const actions = pluginActions(store, id);
         const ports = { store, ...openProjectVersionStores(store), projectId: id, actorId: LOCAL_PERSON_ACTOR_ID, homeDirectory: home, actions };
-        const scope = partitionPluginScope(home, id, imagesManifest.plugin_id, installIdentity(definition.manifest));
+        const scope = partitionPluginScope(home, id, imagesManifest.plugin_uuid, installIdentity(definition.manifest));
         const instance = await startPartitionPluginInstance(ports, scope, [{ definition, trust: HOST_BUILD_TRUST, localePacks: () => registeredBuiltinText(imagesManifest) }], installs.db);
         return { store, registry: actions.registry, instance, scope };
       })();
@@ -83,7 +83,7 @@ export async function imageRuntimeFixture(t: TestContext, options: {
   const first = await partition("project-a");
   await partition("project-b");
   const platform = first.instance.platform;
-  assert.equal(platform.supervisor.state(imagesManifest.plugin_id)?.status, "running");
+  assert.equal(platform.supervisor.state(imagesManifest.plugin_uuid)?.status, "running");
   // A partition's instance, as the old Home supervisor answered for the one instance there was.
   const supervisor = { installation: (pluginId: string) => {
     const installId = platform.supervisor.state(pluginId)?.install_id;
@@ -102,7 +102,7 @@ export async function imageRuntimeFixture(t: TestContext, options: {
   });
   const client = (projectId: string | null = "project-a", extra: Partial<ActionCallContext> = {}) => bindActionClient(service(where(projectId)), () => caller(projectId, extra));
   const input = { name: "本机受控生图", api_format: "openai-images" as const, base_url: `http://127.0.0.1:${address.port}/v1`, model: "fixture-image" };
-  const scopeOf = (projectId: string) => partitionPluginScope(home, projectId, imagesManifest.plugin_id, first.scope.install_id);
+  const scopeOf = (projectId: string) => partitionPluginScope(home, projectId, imagesManifest.plugin_uuid, first.scope.install_id);
   return { home, contexts, calls, provider, supervisor, platform, registry: first.registry, caller, client, input,
     /** Starts (or returns) the partition's instance, as the Host does when the partition is opened. */
     start: partition,
@@ -148,7 +148,7 @@ export async function imageSyncFixture(runtime:Awaited<ReturnType<typeof imageRu
  return {binding,close(){closed=true;},replica(scope:AggregateReplicaContext){
   check();if(!context.sync||scope.spaceId!==context.sync.spaceId)throw new Error('同步空间不匹配');
   return new Proxy(binding.replica,{get(target,key){const method=Reflect.get(target,key);return typeof method==='function'? (...args:unknown[])=>{
-   check();return withPluginSyncAuthority({home:runtime.home,context:scope,assertCollection(identity){check();const declared=imagesManifest.sync!.collections[0]!;assert.equal(identity.plugin_id,imagesManifest.plugin_id);assert.equal(identity.schema_version,declared.schema_version);assert.equal(identity.collection_id,declared.id);}},()=>Reflect.apply(method,target,args));
+   check();return withPluginSyncAuthority({home:runtime.home,context:scope,assertCollection(identity){check();const declared=imagesManifest.sync!.collections[0]!;assert.equal(identity.plugin_id,imagesManifest.plugin_uuid);assert.equal(identity.schema_version,declared.schema_version);assert.equal(identity.collection_id,declared.id);}},()=>Reflect.apply(method,target,args));
   }:method;}});
  },async prepare(key:string,value:unknown){check();await binding.content?.prepare?.(key,value);check();}};
 }
@@ -159,5 +159,5 @@ import type {AggregateReplicaContext,AggregateCopyContext} from '@molis-ai/molis
 export async function imageCopyFixture(runtime:Awaited<ReturnType<typeof imageRuntimeFixture>>,context:AggregateCopyContext,projectId:string){
  const {instance}=await runtime.start(projectId);
  const directory=await openRuntimeProjectCopyDirectory({home:runtime.home,platform:instance.platform,direction:context.direction,context});
- const item=directory.owners.find(row=>row.ownerId===imagesManifest.plugin_id);assert.ok(item);return {owner:item.owner,close:()=>directory.close()};
+ const item=directory.owners.find(row=>row.ownerId===imagesManifest.plugin_uuid);assert.ok(item);return {owner:item.owner,close:()=>directory.close()};
 }

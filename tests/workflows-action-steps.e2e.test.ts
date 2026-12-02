@@ -161,7 +161,7 @@ test('FSS-36 held judgments follow both language changes and keep the run, verdi
       window.holdRunRequests = [];
       window.fetch = (input, init) => {
         const path = new URL(String(input?.url || input), location.href).pathname, method = init?.method || 'GET';
-        if (path.includes('/api/plugins/io.molis.work.workflows/workflows')) holdRunRequests.push(method);
+        if (path.includes('/api/plugins/6079ae78-aa2e-4339-8c0a-da40e1ab87e0/workflows')) holdRunRequests.push(method);
         const response = fetchOriginal(input, init);
         if (window.holdNullLocale && method === 'GET' && path.endsWith('/workflows/instances/${runs[2]!.instance_id}')) {
           return response.then(value => new Promise(resolve => { window.releaseHeldRun = () => resolve(value); }));
@@ -227,7 +227,7 @@ test('FSS-36 unknown plugin results keep their original words beside English con
     output_schema: { type: 'object', properties: { note: { type: 'string' } }, required: ['note'] },
     result_view: { summary: '长结果已保存', text_pointer: '/note' },
   } }, () => ({ note }));
-  const plugin = definePlugin({ manifest: { plugin_id: 'com.example.fixture.long-result', version: '1.0.0', name: '长结果', kind: 'app',
+  const plugin = definePlugin({ manifest: { plugin_uuid: 'd9b07811-c9df-482f-b931-2afa909aac46', version: '1.0.0', name: '长结果', kind: 'app',
     publisher: { publisher_id: 'test', signature: 'test' }, entrypoints: [{ deployment: 'local', entrypoint: './index.js' }], permissions: [],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action.definition] },
     async start() { return { kind: 'app', actions: [action.handler] }; } });
@@ -246,7 +246,7 @@ test('FSS-36 unknown plugin results keep their original words beside English con
   await command('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }, sessionId);
   await mkdir('/tmp/action-workflow-result-review', { recursive: true });
   const reference = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId: b.projectId! });
-  await grantPartitionFixture(b.localHost!, { project_id: b.projectId!, reference }, plugin.manifest.plugin_id);
+  await grantPartitionFixture(b.localHost!, { project_id: b.projectId!, reference }, plugin.manifest.plugin_uuid);
   const actions = bindActionClient(b.localHost!.actionClient(reference), () => ({ actor_id: 'web-user', project_id: b.projectId, audience: 'user',
     permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...NATIVE_CONTENT_PERMISSIONS] }));
   const { workflow, prior, instance } = await runWithLocale('en', async () => {
@@ -285,7 +285,7 @@ test('FSS-36 unknown plugin results keep their original words beside English con
       window.__workflowOldReadDone = false;
       window.molisWorkRequest = Object.assign(async (url, init) => {
         const answer = await original(url, init);
-        if (String(url).endsWith('/api/plugins/io.molis.work.native.workflows/workflows/${prior.workflow_id}')) {
+        if (String(url).endsWith('/api/plugins/738c293f-f4f6-4752-9526-2580d65c2ae4/workflows/${prior.workflow_id}')) {
           requestAnimationFrame(() => requestAnimationFrame(() => { window.__workflowOldReadDone = true; }));
         }
         return answer;

@@ -41,10 +41,10 @@ const putPicture = (name: string, side: number, noise = false, drop = false) => 
     : "new ClipboardEvent('paste',{clipboardData:dt,bubbles:true,cancelable:true})"});return blob.size;})()`;
 
 /** A script (the Coding frame) that answers the page's state reads with these models from now on; the seeded Home has none. */
-const modelsAre = (models: ReadonlyArray<Record<string, unknown>>) => `(async()=>{const made=posts.find(one=>one.path.endsWith('/api/plugins/io.molis.work.coding/sessions')).path.replace(/\\/sessions$/,'');
+const modelsAre = (models: ReadonlyArray<Record<string, unknown>>) => `(async()=>{const made=posts.find(one=>one.path.endsWith('/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions')).path.replace(/\\/sessions$/,'');
   const state=await (await fetch(made+'/state')).json();state.models=${JSON.stringify(models)}.map(one=>({provider_id:'local-only',reasoning_effort:false,...one}));
-  for(let i=fakes.length-1;i>=0;i--)if(fakes[i].path==='/api/plugins/io.molis.work.coding/state')fakes.splice(i,1);
-  fakes.push({method:'GET',path:'/api/plugins/io.molis.work.coding/state',body:state});})()`;
+  for(let i=fakes.length-1;i>=0;i--)if(fakes[i].path==='/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/state')fakes.splice(i,1);
+  fakes.push({method:'GET',path:'/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/state',body:state});})()`;
 const UNMARKED = [{ model_id: "fixture", label: "本机 · fixture" }];
 
 test("A3 pictures in Coding's composer: thumbnails, the too-large shrink, the viewer, the model's sight, and a send by reference", { timeout: 300_000 }, async t => {

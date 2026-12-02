@@ -348,7 +348,7 @@ test("MEM-05 recall is scoped, filtered and bounded, honours each consumer's swi
   const memory = await env.open();
   const style = (await keep(memory, assistant(), { scope: "personal", text: "回答用要点列表", said: "回答用要点列表" })).memory!;
   const nsm = (await keep(memory, assistant(), { scope: "project", text: "NSM 指北极星指标", kind: "fact", said: "NSM 指北极星指标" })).memory!;
-  const pages = (await memory.write(person(), { scope: "personal", text: "在 Pages 里标题不超过十个字", applies: { plugin_ids: ["io.molis.work.pages"] } })).memory!;
+  const pages = (await memory.write(person(), { scope: "personal", text: "在 Pages 里标题不超过十个字", applies: { plugin_ids: ["94020ba8-1177-4976-a21a-f2ee58b702e2"] } })).memory!;
   const old = (await memory.write(person(), { scope: "personal", text: "九月底前周报发给王总", expires_at: "2026-01-01T00:00:00.000Z" })).memory!;
   now = new Date("2026-01-02T00:00:00.000Z");
 
@@ -362,7 +362,7 @@ test("MEM-05 recall is scoped, filtered and bounded, honours each consumer's swi
   assert.ok(!(await memory.recall(assistant(), { query: "写一封邮件" })).items.some(item => item.memory_id === nsm.memory_id));
   // Limited to a plugin: only there. Expired: never.
   assert.ok(!inA.items.some(item => item.memory_id === pages.memory_id));
-  assert.ok((await memory.recall(assistant(), { query: "起个标题", situation: { plugin_id: "io.molis.work.pages" } })).items.some(item => item.memory_id === pages.memory_id));
+  assert.ok((await memory.recall(assistant(), { query: "起个标题", situation: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" } })).items.some(item => item.memory_id === pages.memory_id));
   assert.ok(!(await memory.recall(assistant(), { query: "周报发给王总" })).items.some(item => item.memory_id === old.memory_id));
   assert.equal((await memory.list(person())).items.find(item => item.memory_id === old.memory_id)!.state, "disabled", "an expired one is shown as off");
   // The task a memory applies to is a relevance hint, not a filter: a request worded differently still recalls it.
@@ -385,12 +385,12 @@ test("MEM-05 recall is scoped, filtered and bounded, honours each consumer's swi
   // facts (user 2026-11-12, BL-1073); never a personal fact.
   const personalFact = (await memory.write(person(), { scope: "personal", kind: "fact", text: "NSM 北极星是我个人在跟的指标" })).memory!;
   assert.ok((await memory.recall(assistant(), { query: "NSM 北极星" })).items.some(item => item.memory_id === personalFact.memory_id), "the personal fact itself is recallable");
-  const plugin = await memory.recall({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "plugin", plugin_id: "io.example.notes" }, { query: "NSM 北极星" });
+  const plugin = await memory.recall({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "plugin", plugin_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e" }, { query: "NSM 北极星" });
   assert.ok(plugin.items.some(item => item.memory_id === nsm.memory_id), "a plugin reads the project's approved fact");
   assert.ok(!plugin.items.some(item => item.memory_id === personalFact.memory_id), "a plugin never reads a personal fact");
   await memory.change(person(), { memory_id: personalFact.memory_id, action: "remove" });
-  memory.savePrefs(person(), "project", { plugins: { "io.example.notes": { allowed: false } } as never });
-  assert.ok(!(await memory.recall({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "plugin", plugin_id: "io.example.notes" }, { query: "NSM" })).items.some(item => item.scope === "project"));
+  memory.savePrefs(person(), "project", { plugins: { "36c0caec-8f06-4e7a-b6a8-e3842d06334e": { allowed: false } } as never });
+  assert.ok(!(await memory.recall({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "plugin", plugin_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e" }, { query: "NSM" })).items.some(item => item.scope === "project"));
   // External clients never read personal memories unless the person allows it.
   const mcp = await memory.recall({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "mcp" }, { query: "NSM 北极星 要点" });
   assert.ok(mcp.items.every(item => item.scope === "project"));
@@ -454,7 +454,7 @@ test("interface signals are counted once per event; single events never form a m
   const env = await memoryHome(t);
   const memory = await env.open();
   const report = (event: string, occurrence: string) => memory.signal(person(), { event_id: event, signal: "accepted", subject: { capability_id: "pages.polish", label: "润色选中文字" },
-    situation: { plugin_id: "io.molis.work.pages", object_kind: "page" }, occurrence });
+    situation: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", object_kind: "page" }, occurrence });
   assert.equal((await report("event-0001", "ctx-1")).state, "counted");
   assert.equal((await report("event-0001", "ctx-1")).state, "duplicate");
   const two = await report("event-0002", "ctx-1");
@@ -927,8 +927,8 @@ test("moving a memory to the other scope says so on the earlier changes it leave
 test("MEM-10 MEM-11 generic applies.objects filters recall and forRun for both non-Goal objects and Goals", { timeout: 60_000 }, async t => {
   const env = await memoryHome(t);
   const memory = await env.open();
-  const docObj = { plugin_id: "io.molis.work.pages", kind: "doc", id: "doc-arch" };
-  const goalObj = { plugin_id: "io.molis.work.goals", kind: "goal", id: "goal-q4" };
+  const docObj = { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "doc", id: "doc-arch" };
+  const goalObj = { plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", kind: "goal", id: "goal-q4" };
   await memory.write(person(), { scope: "project", text: "架构文档用 Mermaid 画图", kind: "convention", applies: { objects: [docObj] } });
   await memory.write(person(), { scope: "project", text: "Q4 目标周报附里程碑表", kind: "convention", applies: { objects: [goalObj] } });
 

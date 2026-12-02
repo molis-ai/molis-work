@@ -42,7 +42,7 @@ async function fixture(t: TestContext) {
       output_schema: { type: "object", properties: { ok: { const: true } }, required: ["ok"] } } };
   const definitions = [station.list, station.read, create, sink];
   await host.withProject(reference, () => {
-    host.actionRegistry(reference).registerProvider({ provider: { provider_id: "fixture-authored-notes", title: "署名笔记", kind: "plugin", plugin_id: "io.molis.work.fixture.authored-notes" },
+    host.actionRegistry(reference).registerProvider({ provider: { provider_id: "fixture-authored-notes", title: "署名笔记", kind: "plugin", plugin_id: "1e693456-4eea-4a7e-a874-9d1da83a9fdf" },
       definitions, handlers: [
         { ...station.list, handle: () => [] },
         { ...station.read, handle: () => ({ title: "笔记", body: "正文" }) },

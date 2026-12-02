@@ -160,10 +160,10 @@ test("W5-02-REG-02: the built catalog has no repeated key, Manifest id or positi
   const coding = BUILTIN_PLUGIN_CATALOG.find(entry => entry.workbench.clientUses?.length)!;
   const without = (id: string) => BUILTIN_PLUGIN_CATALOG.filter(entry => entry.project_plugin_id !== id);
   const cases: Array<[string, readonly PluginRegistration[], RegExp]> = [
-    ["repeated key", [...BUILTIN_PLUGIN_CATALOG, { ...feedEntry, catalog_order: 9999, manifest: { ...feedEntry.manifest, plugin_id: "io.molis.copy" } }], /two plugins have the project key feed/],
-    ["repeated Manifest id", [...BUILTIN_PLUGIN_CATALOG, { ...feedEntry, project_plugin_id: "copy", catalog_order: 9999 }], new RegExp(`two plugins have the Manifest id ${feedEntry.manifest.plugin_id.replaceAll(".", "\\.")}`)],
-    ["repeated position", [...BUILTIN_PLUGIN_CATALOG, { ...feedEntry, project_plugin_id: "copy", manifest: { ...feedEntry.manifest, plugin_id: "io.molis.copy" } }], new RegExp(`two plugins have the catalog position ${feedEntry.catalog_order}`)],
-    ["dangling enable_with", without("inbox"), /feed enables io\.molis\.work\.inbox with it, which is not in the catalog/],
+    ["repeated key", [...BUILTIN_PLUGIN_CATALOG, { ...feedEntry, catalog_order: 9999, manifest: { ...feedEntry.manifest, plugin_uuid: "506664e9-68c4-40d2-817b-347a13904555" } }], /two plugins have the project key feed/],
+    ["repeated Manifest id", [...BUILTIN_PLUGIN_CATALOG, { ...feedEntry, project_plugin_id: "copy", catalog_order: 9999 }], new RegExp(`two plugins have the Manifest id ${feedEntry.manifest.plugin_uuid.replaceAll(".", "\\.")}`)],
+    ["repeated position", [...BUILTIN_PLUGIN_CATALOG, { ...feedEntry, project_plugin_id: "copy", manifest: { ...feedEntry.manifest, plugin_uuid: "506664e9-68c4-40d2-817b-347a13904555" } }], new RegExp(`two plugins have the catalog position ${feedEntry.catalog_order}`)],
+    ["dangling enable_with", without("inbox"), /feed enables 41df8c2c-f1c7-4cd6-8f20-e59848760bc1 with it, which is not in the catalog/],
     ["dangling clientUses", without(coding.workbench.clientUses![0]!), new RegExp(`${coding.project_plugin_id} names ${coding.workbench.clientUses![0]} in workbench.clientUses, which is not in the catalog`)],
     // PG-070 RAC-767: a plugin's extra class prefixes decide what leaves the shared sheet, so one catalog entry may not take
     // another plugin's id or the platform's own prefixes, and the same prefix cannot be listed twice or by two plugins.
@@ -171,7 +171,7 @@ test("W5-02-REG-02: the built catalog has no repeated key, Manifest id or positi
     ["prefix takes the platform's", [...BUILTIN_PLUGIN_CATALOG, { ...feedEntry, project_plugin_id: "copy", workbench: { ...feedEntry.workbench, stylesheetPrefixes: ["mw-"] } }], /copy: stylesheet prefix mw- is the platform's/],
     ["prefix repeats a plugin's id", [...BUILTIN_PLUGIN_CATALOG, { ...feedEntry, project_plugin_id: "copy", workbench: { ...feedEntry.workbench, stylesheetPrefixes: ["inbox-"] } }], /copy: stylesheet prefix inbox- repeats a plugin's id/],
     ["prefix listed twice", [...BUILTIN_PLUGIN_CATALOG, { ...feedEntry, project_plugin_id: "copy", workbench: { ...feedEntry.workbench, stylesheetPrefixes: ["cd-", "cd-"] } }], /copy lists stylesheet prefix cd- twice/],
-    ["two plugins claim one prefix", [...BUILTIN_PLUGIN_CATALOG, { ...feedEntry, project_plugin_id: "copy", workbench: { ...feedEntry.workbench, stylesheetPrefixes: ["shared-"] } }, { ...feedEntry, project_plugin_id: "copy2", catalog_order: 9999, manifest: { ...feedEntry.manifest, plugin_id: "io.molis.copy2" }, workbench: { ...feedEntry.workbench, stylesheetPrefixes: ["shared-"] } }], /copy and copy2 both claim stylesheet prefix shared-/],
+    ["two plugins claim one prefix", [...BUILTIN_PLUGIN_CATALOG, { ...feedEntry, project_plugin_id: "copy", workbench: { ...feedEntry.workbench, stylesheetPrefixes: ["shared-"] } }, { ...feedEntry, project_plugin_id: "copy2", catalog_order: 9999, manifest: { ...feedEntry.manifest, plugin_uuid: "940309d5-ff7f-41a8-a796-7ab1fbb8546e" }, workbench: { ...feedEntry.workbench, stylesheetPrefixes: ["shared-"] } }], /copy and copy2 both claim stylesheet prefix shared-/],
   ];
   for (const [label, catalog, expected] of cases) assert.match(catalogProblems(catalog).join("\n"), expected, label);
 });
@@ -191,7 +191,7 @@ test("PG070-NB-01 RAC-767 a prefix cannot cover another plugin's hyphenated name
   for (const prefix of ["wor-", "brief-", "workbrief-"]) assert.deepEqual(catalogProblems(withPrefix(prefix)), [], prefix);
   const feedEntry = BUILTIN_PLUGIN_CATALOG.find(entry => entry.project_plugin_id === "feed")!;
   const middleOnly = { ...feedEntry, project_plugin_id: "text-middle-extra", catalog_order: NEXT_POSITION,
-    manifest: { ...feedEntry.manifest, plugin_id: "io.molis.work.prefix-control" } };
+    manifest: { ...feedEntry.manifest, plugin_uuid: "05310961-1024-412f-9f45-19f4ccac5237" } };
   const otherNamespace = ".text-middle-extra-card{color:green}";
   assert.deepEqual(splitPluginStylesheet(otherNamespace, "feed", [], ["middle-"]), { scoped: "", shared: otherNamespace });
   assert.deepEqual(catalogProblems([...withPrefix("middle-"), middleOnly]), [], "a prefix in the middle of another id is unrelated");
@@ -203,8 +203,8 @@ test("PG070-NB-01 RAC-767 a prefix cannot cover another plugin's hyphenated name
   assert.deepEqual(catalogProblems([...BUILTIN_PLUGIN_CATALOG, { ...studio, workbench: { ...studio.workbench, stylesheetPrefixes: ["feed-"] } }]),
     ["plugin-builder: stylesheet prefix feed- repeats a plugin's id"], "a platform surface cannot claim a plugin's namespace");
   // The Host's list and the shell's are the same declarations, so the shell never frames a surface the Host gives no requests or words.
-  assert.deepEqual(HOST_SURFACE_REGISTRATIONS.map(entry => [entry.project_plugin_id, entry.manifest.plugin_id]),
-    HOST_FRAMED_SURFACES.map(entry => [entry.project_plugin_id, entry.manifest.plugin_id]), "the two platform surface lists agree");
+  assert.deepEqual(HOST_SURFACE_REGISTRATIONS.map(entry => [entry.project_plugin_id, entry.manifest.plugin_uuid]),
+    HOST_FRAMED_SURFACES.map(entry => [entry.project_plugin_id, entry.manifest.plugin_uuid]), "the two platform surface lists agree");
   assert.deepEqual(HOST_SURFACE_REGISTRATIONS.map(entry => entry.package_name), ["@molis-ai/molis-work-plugin-studio", "@molis-ai/molis-work-module-shelf"]);
 });
 
@@ -218,7 +218,7 @@ test("W5-02-REG-02: loading the Host rejects an invalid catalog before the modul
       const source = typeof loaded.source === "string" ? loaded.source : new TextDecoder().decode(loaded.source);
       const mutation = process.argv[1] === "duplicate"
         ? "PLATFORM_PLUGIN_REGISTRATIONS.push({ ...PLATFORM_PLUGIN_REGISTRATIONS[0] });"
-        : 'PLATFORM_PLUGIN_REGISTRATIONS.splice(0, 1, { ...PLATFORM_PLUGIN_REGISTRATIONS[0], manifest: { ...PLATFORM_PLUGIN_REGISTRATIONS[0].manifest, dependencies: [{ plugin_id: "io.example.missing-catalog-dependency", enable_with: true, reason: "test" }] } });';
+        : 'PLATFORM_PLUGIN_REGISTRATIONS.splice(0, 1, { ...PLATFORM_PLUGIN_REGISTRATIONS[0], manifest: { ...PLATFORM_PLUGIN_REGISTRATIONS[0].manifest, dependencies: [{ plugin_uuid: "da96ce9f-a57e-4c3d-b1e1-bcc99a9d7181", enable_with: true, reason: "test" }] } });';
       return { ...loaded, source: source + "\\n" + mutation };
     } });
     await import("@molis-ai/molis-work-app-local-host");
@@ -232,7 +232,7 @@ test("W5-02-REG-02: loading the Host rejects an invalid catalog before the modul
   assert.equal(valid.stdout, "host loaded");
   for (const [mode, expected] of [
     ["duplicate", /Built-in plugin catalog: two plugins have the project key /],
-    ["dangling", /Built-in plugin catalog: .* enables io\.example\.missing-catalog-dependency with it, which is not in the catalog/],
+    ["dangling", /Built-in plugin catalog: .* enables da96ce9f-a57e-4c3d-b1e1-bcc99a9d7181 with it, which is not in the catalog/],
   ] as const) {
     const invalid = load(mode);
     assert.equal(invalid.status, 1, invalid.stderr);

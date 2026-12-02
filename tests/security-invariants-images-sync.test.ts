@@ -39,7 +39,7 @@ test('S-128 PCSYNC-IMG-READ-01/02 restored images are readable without a local s
  assert.equal(validate({job:{...job,status:'running'}}),false,'a running job must have a service binding');
  assert.equal(validate({job:{...job,status:'running',connection_id:connection.id}}),true);
  assert.equal(validate({job:{...job,connection_id:'  '}}),false,'blank IDs are not the explicit absent binding');
- await target.platform.supervisor.restart('io.molis.work.images');
+ await target.platform.supervisor.restart('9be7b865-e8f0-45b5-9a69-56d79237ad94');
  assert.equal((await right.invoke(imagesActions.image,input)).base64,IMAGE_PNG);assert.equal(target.calls.length,0);assert.equal(source.calls.length,1);
 });
 

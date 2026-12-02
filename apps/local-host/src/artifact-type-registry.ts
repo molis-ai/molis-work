@@ -99,7 +99,7 @@ class InstalledArtifactDirectory {
 
   effective(projectId?: string | null): PluginManifest[] {
     const seen = new Set<string>();
-    return this.#ask(projectId, view => view.effectiveManifests()).filter(manifest => !seen.has(manifest.plugin_id) && seen.add(manifest.plugin_id));
+    return this.#ask(projectId, view => view.effectiveManifests()).filter(manifest => !seen.has(manifest.plugin_uuid) && seen.add(manifest.plugin_uuid));
   }
 
   known(projectId?: string | null): Set<string> {
@@ -144,7 +144,7 @@ export function supervisedArtifacts(supervisor: PluginSupervisor, runtime: Plugi
   };
 }
 
-export const artifactManifestSource = (manifest: PluginManifest, surface: string): ArtifactProducerSource => ({ plugin_id: manifest.plugin_id, name: manifest.name, surface,
+export const artifactManifestSource = (manifest: PluginManifest, surface: string): ArtifactProducerSource => ({ plugin_id: manifest.plugin_uuid, name: manifest.name, surface,
   artifacts: manifest.artifacts, ...manifest.process_items ? { process_items: manifest.process_items } : {}, actions: manifest.actions ?? [] });
 
 /**
@@ -153,17 +153,17 @@ export const artifactManifestSource = (manifest: PluginManifest, surface: string
  * longer in effect (disabled, uninstalled) declares nothing, so its types and link kinds are no longer written.
  */
 export function artifactProducerSources(projectId?: string | null): readonly ArtifactProducerSource[] {
-  const effective = installedArtifacts.effective(projectId), byId = new Map(effective.map(manifest => [manifest.plugin_id, manifest] as const)), known = installedArtifacts.known(projectId);
+  const effective = installedArtifacts.effective(projectId), byId = new Map(effective.map(manifest => [manifest.plugin_uuid, manifest] as const)), known = installedArtifacts.known(projectId);
   const shipped = shippedParts().flatMap(entry => {
-    const installed = byId.get(entry.manifest.plugin_id);
+    const installed = byId.get(entry.manifest.plugin_uuid);
     if (installed) return [artifactManifestSource(installed, entry.project_plugin_id)];
-    return known.has(entry.manifest.plugin_id) ? [] : [artifactManifestSource(entry.manifest, entry.project_plugin_id)];
+    return known.has(entry.manifest.plugin_uuid) ? [] : [artifactManifestSource(entry.manifest, entry.project_plugin_id)];
   });
-  const shippedIds = new Set(shippedParts().map(entry => entry.manifest.plugin_id));
+  const shippedIds = new Set(shippedParts().map(entry => entry.manifest.plugin_uuid));
   return [
     ...shipped,
     ...HOST_ARTIFACT_PRODUCERS.map(host => ({ plugin_id: host.plugin_id, name: host.name, surface: host.surface, artifacts: { produces: host.produces, consumes: [] }, actions: host.actions })),
-    ...effective.filter(manifest => !shippedIds.has(manifest.plugin_id)).map(manifest => artifactManifestSource(manifest, manifest.plugin_id)),
+    ...effective.filter(manifest => !shippedIds.has(manifest.plugin_uuid)).map(manifest => artifactManifestSource(manifest, manifest.plugin_uuid)),
   ];
 }
 

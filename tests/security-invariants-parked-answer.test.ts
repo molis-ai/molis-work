@@ -14,7 +14,7 @@ import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-m
 // authority of the moment the answer is written, never the authority it had when it asked. Revoked, switched off, the wrong
 // project, an answer its own checks refuse, or a round closed instead: refused, and nothing new is written anywhere.
 
-const owner = { project_id: "parked", plugin_id: "io.molis.work.test", install_id: "test", actor_id: "person" };
+const owner = { project_id: "parked", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
 const role = { role_id: "helper", version: 1, workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
 const ASKED = { why: "约复盘会", questions: [{ id: "minutes", type: "number", prompt: "时长", min: 15, max: 120, integer: true, unit: "分钟" },
   { id: "goal", type: "reference", prompt: "关联的 Goal", refKinds: ["goal"], required: false }] };

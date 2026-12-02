@@ -41,7 +41,7 @@ async function runtime(t: test.TestContext, reply: (request: number) => { tool?:
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "test" }), resolveCredential: () => "test-only" });
   let adapter = await open();
   t.after(async () => { await adapter.close?.(); await rm(root, { recursive: true, force: true }); });
-  const owner = { project_id: "board", plugin_id: "io.molis.work.coding", install_id: "installed", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
+  const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
   const session = await adapter.createSession({ ...owner, directory, title: "withdraw" });
   const start = (task: string) => adapter.start({ ...owner, directory, session, task, role_id: "reader", queued: "carry",
     role: { role_id: "reader", version: 1, execution: "read-only", prompts: [], host_tools: ["read-file"] } });

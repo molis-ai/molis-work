@@ -25,7 +25,7 @@ import type {
  */
 
 const BOARD = "board-coding";
-const PLUGIN = "io.molis.work.coding";
+const PLUGIN = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 const REFERENCE = { owner: { kind: "agent-review" as const, project_id: BOARD, plugin_id: PLUGIN, install_id: "install" }, id: "prologue:pending-1", version: "proposal-1" };
 const APPROVAL = { beforeEffect: async () => {}, assertCurrent() {} };
 const DIRECTORY = { canonical_path: "/tmp/workspace", realpath_verified: true } as const;

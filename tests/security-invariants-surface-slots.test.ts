@@ -30,7 +30,7 @@ test("IUI-07 IUI-08 IUI-10 IUI-13: Inbox's real mount has one current trusted re
 
   const mount = { contribution_id: "io.molis.work.native.inbox.ui.v1", surface: "workbench", target_slot_id: "workbench.main" };
   const issue = (selection?: typeof mount, producer?: string) => f.request(pages, { method: "POST",
-    body: { plugin_id: "io.molis.work.inbox", ...(selection ? { mount: selection } : {}), ...(producer ? { producer } : {}) } });
+    body: { plugin_id: "41df8c2c-f1c7-4cd6-8f20-e59848760bc1", ...(selection ? { mount: selection } : {}), ...(producer ? { producer } : {}) } });
   await read(await issue({ ...mount, contribution_id: "io.molis.work.native.feed.ui.v1" }), 403);
   await read(await issue(mount, "an-old-runtime"), 409);
   const unbound = await read<{ page_id: string }>(await issue());

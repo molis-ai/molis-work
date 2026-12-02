@@ -12,13 +12,13 @@ import { walk, type Shipped } from "./fixtures/shipped-lifecycle.js";
 const written = "first";
 
 const LIFECYCLE: Record<string, Shipped> = {
-  feed: { key: "feed", plugin_id: "io.molis.work.feed", scope: "project", joins: true, stops_when_removed: true,
+  feed: { key: "feed", plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", scope: "project", joins: true, stops_when_removed: true,
     write: (web, routes, title) => web.post(`${routes}/sources`, { kind: "custom_rss", name: title, feed_url: "https://example.com/feed.xml" }),
     titles: async (web, routes) => (await web.get<{ sources: Array<{ name: string }> }>(`${routes}/snapshot`)).sources
       .map(source => source.name).filter(name => name.startsWith(written) || name.endsWith(written)) },
   // Nothing of Inbox's own is written by the person here: its entries come from Feed's messages and source faults, so the walk writes
   // nothing and reads the empty list it still answers with.
-  inbox: { key: "inbox", plugin_id: "io.molis.work.inbox", scope: "project", joins: true, stops_when_removed: true, kept: [],
+  inbox: { key: "inbox", plugin_id: "41df8c2c-f1c7-4cd6-8f20-e59848760bc1", scope: "project", joins: true, stops_when_removed: true, kept: [],
     write: async () => undefined,
     titles: async (web, routes) => (await web.get<{ entries: Array<{ entry_id: string }> }>(`${routes}/entries`)).entries.map(entry => entry.entry_id),
   },

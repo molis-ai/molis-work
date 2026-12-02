@@ -12,7 +12,7 @@ import { setProjectOutputFolder } from "./fixtures/project-directories-http.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
 
 type State = { environment_readiness: { status: string; is_git_repo?: boolean; head_commit?: string | null; worktrees?: { active: number } } };
-const pathOf = (project: string) => `/projects/${project}/api/plugins/io.molis.work.coding/state`;
+const pathOf = (project: string) => `/projects/${project}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/state`;
 
 for (const action of [gitActions.inspect, workspaceReadActions.file, gitActions.writersList]) {
   test(`QEA-55 · actual ${action.capability_id} refusal stays unavailable, and the next permitted read recovers`, { timeout: 60_000 }, async t => {

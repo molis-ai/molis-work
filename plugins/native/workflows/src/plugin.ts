@@ -56,7 +56,7 @@ function controlOf(caller: ActionExecutionContext): PluginExecutionControl {
  * Awaited so it rides the running call's authority, but never decides the step: a refused, full or failed report leaves it as it was.
  */
 function stepReport(actions: BoundActionClient): WorkflowStepReport {
-  const plugin = { id: workflowsManifest.plugin_id, version: workflowsManifest.version };
+  const plugin = { id: workflowsManifest.plugin_uuid, version: workflowsManifest.version };
   return async fact => {
     try { await actions.invoke(observationActions.report, { facts: [{ ...fact, conditions: { ...fact.conditions, plugin } }] }); }
     catch { /* the work record is only lost here; the step it describes has already been written or refused on its own */ }

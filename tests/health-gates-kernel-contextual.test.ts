@@ -125,6 +125,9 @@ test("K5: a capability id, an owner id or a plugin package written as a string i
   failsWith(problems(append(CONTEXTUAL, 'export const DISCARD = "pages.discard";')), /contextual\.ts:\d+ K5: "pages\.discard" looks like a capability id/);
   failsWith(problems(append(CONTEXTUAL, 'export const RECALL = "memory.recall";')), /contextual\.ts:\d+ K5: "memory\.recall"/);
   failsWith(problems(append(CONTEXTUAL, 'export const OWNER = "io.molis.work.pages";')), /contextual\.ts:\d+ K5: "io\.molis\.work\.pages"/);
+  // Batch 113 W1-c: a plugin_uuid, alone or starting a derived id, is an owner id too.
+  failsWith(problems(append(CONTEXTUAL, 'export const OWNER = "94020ba8-1177-4976-a21a-f2ee58b702e2";')), /contextual\.ts:\d+ K5: "94020ba8-1177-4976-a21a-f2ee58b702e2"/);
+  failsWith(problems(append(CONTEXTUAL, 'export const EVENT = "4195638c-0ef3-4d89-9f95-e97baad5e8c8.run-updated";')), /contextual\.ts:\d+ K5: "4195638c-0ef3-4d89-9f95-e97baad5e8c8\.run-updated"/);
   failsWith(problems(append(CONTEXTUAL, 'export const PLUGIN = "@molis-ai/molis-work-plugin-pages";')), /contextual\.ts:\d+ K5: "@molis-ai\/molis-work-plugin-pages"/);
   failsWith(problems(append(CONTEXTUAL, "export const FIXED = `pages.discard`;")), /contextual\.ts:\d+ K5: "pages\.discard"/);
   failsWith(problems(append(CONTEXTUAL, "export const built = (name: string) => `pages.discard.${name}`;")), /contextual\.ts:\d+ K5: "pages\.discard\."/);

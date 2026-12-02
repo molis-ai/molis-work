@@ -1,6 +1,7 @@
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { randomUUID } from "node:crypto";
 import { comparePluginVersions } from "@molis-ai/molis-work-plugin-sdk";
+import { declareTextPrefix } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 export { definitionOrigin, isFrozenRegisteredManifest, platformDefinition } from "./platform-definitions.js";
 import { lifecycleGuarded } from "./lifecycle-machine.js";
@@ -85,9 +86,9 @@ export class PluginRuntime implements PluginRuntimeApi {
       consents?: PluginConsentLedger;
       /** Rows the Host projects onto a sandboxed definition it built from a verified release (BL-701): counted with its Manifest's in every grant ceiling, never in its digest. */
       permissionDeclarations?(definition: PluginDefinition): readonly PluginPermissionDeclaration[] | undefined;
-      /** The Host's actual shipped `plugin_id`s; required even for a Host shipping no plugins (S-75). `inProcess`: the definitions its own code lets run in the process without `host` trust, exactly these objects (BL-588, S-75 ⑥); none given, nothing is checked (a test's bare Runtime; a gate has every production construction name it). */
+      /** The Host's actual shipped `plugin_uuid`s (native plugins, platform surfaces, built-in integrations, system Skill packs); required even for a Host shipping no plugins (S-75). `inProcess`: the definitions its own code lets run in the process without `host` trust, exactly these objects (BL-588, S-75 ⑥); none given, nothing is checked (a test's bare Runtime; a gate has every production construction name it). */
       hostIds: ReadonlySet<string>; scope?: "home" | "project"; inProcess?: InProcessAdmission;
-      /** The release's own bundled packages under the Host's prefix (`io.molis.work.`), which a non-host install may carry only under that package's signer (S-reserved-host-prefix, P-13). */
+      /** The release's own bundled packages (their fixed UUIDs), which a non-host install may carry only under that package's signer (S-reserved-host-prefix, P-13). */
       releaseIds?: ReleasePackages;
       actions?: PluginRuntimeActions },
   ) {
@@ -118,13 +119,15 @@ export class PluginRuntime implements PluginRuntimeApi {
     const current = this.definitions.get(key);
     if (current && definitionOrigin(current) !== definitionOrigin(definition)) throw pluginErrors.definition_conflict("同一 Plugin ID、Version 和签名不能注册两个实现");
     this.definitions.set(key, definition);
+    adoptTextPrefix(definition.manifest);
   }
 
   install(given: PluginInstallInput, stageDiscard?: (previous: PluginInstanceRecord) => void): PluginLifecycleReceipt {
-    const input = { ...given, definition: platformDefinition(given.definition) }, trust =assertInstallIdentity(input, this.repository.list(), this.options.hostIds, this.options.scope, this.options.inProcess, this.options.releaseIds);
+    const input = { ...given, definition: platformDefinition(given.definition) }, trust =assertInstallIdentity(input, this.options.hostIds, this.options.scope, this.options.inProcess, this.options.releaseIds);
     assertRuleKeysUnreserved(input.definition.manifest, trust, this.options.reservedRuleKeys?.());
     const receipt = this.installRecord(input, trust, stageDiscard);
     recordInstallConsents(this.options.consents, receipt.install, trust, input.consents ?? [], this.now());
+    adoptTextPrefix(input.definition.manifest);
     return receipt;
   }
 
@@ -206,7 +209,7 @@ export class PluginRuntime implements PluginRuntimeApi {
     const record: PluginInstanceRecord = {
       install_id: installId,
       installation_generation: randomUUID(),
-      plugin_id: manifest.plugin_id,
+      plugin_id: manifest.plugin_uuid,
       version: manifest.version,
       publisher_id: manifest.publisher.publisher_id,
       publisher_signature: manifest.publisher.signature,
@@ -257,10 +260,10 @@ export class PluginRuntime implements PluginRuntimeApi {
       if (current.state === "uninstalled" || current.state === "quarantined") {
         throw pluginErrors.state_invalid(`Plugin 当前状态 ${current.state} 不允许升级`);
       }
-      if (current.plugin_id !== target.plugin_id || current.publisher_signature !== target.publisher.signature) {
+      if (current.plugin_id !== target.plugin_uuid || current.publisher_signature !== target.publisher.signature) {
         throw pluginErrors.definition_conflict("升级目标必须属于同一插件和发布者签名");
       }
-      assertStartIdentity(current, input.definition, this.repository.list(), this.options.hostIds, this.options.scope, this.options.inProcess, this.options.releaseIds);
+      assertStartIdentity(current, input.definition, this.options.hostIds, this.options.scope, this.options.inProcess, this.options.releaseIds);
       const restoration = assertPresentationAdmitted(target, this.options.assertPresentation, { rollback: rollbackCode });
       if (current.version === target.version && current.manifest_digest !== pluginManifestDigest(target)) {
         throw pluginErrors.definition_conflict("同一版本的 Manifest 指纹不同，不能升级");
@@ -440,7 +443,7 @@ export class PluginRuntime implements PluginRuntimeApi {
     assertPresentationAdmitted(definition.manifest, this.options.assertPresentation, { retained: current });
     let startedContext: PluginStartContext | null = null;
     try {
-      assertStartIdentity(current, definition, this.repository.list(), this.options.hostIds, this.options.scope, this.options.inProcess, this.options.releaseIds);
+      assertStartIdentity(current, definition, this.options.hostIds, this.options.scope, this.options.inProcess, this.options.releaseIds);
       if (current.state === "running" && this.hasLiveInstance(installId)) return this.receipt("start", current, true);
       const handle = declaresOnly(definition.manifest) ? undefined : await outsidePluginAction(() => this.executor.start(definition, this.activateContext(current, definition)));
       if (handle) {
@@ -585,7 +588,7 @@ export class PluginRuntime implements PluginRuntimeApi {
     assertStartable(definition.manifest, current);
     const recoveryCount = current.recovery_count + 1;
     try {
-      assertStartIdentity(current, definition, this.repository.list(), this.options.hostIds, this.options.scope, this.options.inProcess, this.options.releaseIds);
+      assertStartIdentity(current, definition, this.options.hostIds, this.options.scope, this.options.inProcess, this.options.releaseIds);
       // Explicit release admits this attempt's start-time jobs; a failed start below restores quarantine.
       if (releaseQuarantine) this.repository.save({ ...current, state: "crashed", updated_at: this.now() });
       const handle = declaresOnly(definition.manifest) ? undefined : await outsidePluginAction(() => this.executor.start(definition, this.activateContext(current, definition)));
@@ -760,7 +763,7 @@ export class PluginRuntime implements PluginRuntimeApi {
 function forgetUninstalledDefinitions(definitions: Map<string, PluginDefinition>, current: PluginInstanceRecord): void {
   // No implementation survives its installation. A later explicit reinstall may supply a new in-memory object.
   for (const [key, definition] of definitions) {
-    if (definition.manifest.plugin_id === current.plugin_id && definition.manifest.publisher.signature === current.publisher_signature) definitions.delete(key);
+    if (definition.manifest.plugin_uuid === current.plugin_id && definition.manifest.publisher.signature === current.publisher_signature) definitions.delete(key);
   }
 }
 
@@ -776,4 +779,12 @@ export { inspectPluginProjectDatabaseSet } from "./project-snapshot.js";
 function grantCeiling(options: { permissionDeclarations?(definition: PluginDefinition): readonly PluginPermissionDeclaration[] | undefined }, definition: PluginDefinition): PluginManifest {
   const projected = options.permissionDeclarations?.(definitionOrigin(definition));
   return projected?.length ? { ...definition.manifest, permissions: [...definition.manifest.permissions, ...projected] } : definition.manifest;
+}
+
+/**
+ * A plugin taken in (registered, or installed after its identity checks) has its words keyed by its own prefix from here on. Reading a Manifest
+ * records nothing (S-84), so a package refused at its identity checks never names another plugin's words.
+ */
+function adoptTextPrefix(manifest: PluginManifest): void {
+  declareTextPrefix(manifest.plugin_uuid, manifest.ui?.locales?.text_prefix);
 }

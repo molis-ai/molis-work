@@ -129,7 +129,7 @@ export function testVcs(options: TestVcsOptions): TestVcs {
   };
   const derivedPath = (workspaceId: string, name: string) => path.join(vcsDerivedNamespace(folder(workspaceId), installId), name);
   const install = createVcsInstall({
-    plugin_id: "io.molis.work.git", install_id: installId, project_id: PROJECT, programs: ["git", "gh"], assertInstall: () => {}, tempRoot: area,
+    plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", install_id: installId, project_id: PROJECT, programs: ["git", "gh"], assertInstall: () => {}, tempRoot: area,
     directories: { async workspace(_projectId, workspaceId, mode) {
       const where = folder(workspaceId), output = !inputs.has(workspaceId);
       if (mode === "write" && !output) throw directoryInputOnly(workspaceId);
@@ -141,14 +141,14 @@ export function testVcs(options: TestVcsOptions): TestVcs {
       return { directory: place.derived ? derivedPath(place.workspace_id, place.derived) : folder(place.workspace_id) };
     } },
   });
-  const origin = { kind: "background", entry: "background", actor_id: "plugin:io.molis.work.git", project_id: PROJECT, install_id: installId } as const;
+  const origin = { kind: "background", entry: "background", actor_id: "plugin:920e5488-c8d1-41dc-a336-5bcfd3581a69", project_id: PROJECT, install_id: installId } as const;
   // The plugin whose action calls Git, as the Host issued its caller: a `{source_run}` names one of its finished runs (design §2(b) B3).
-  const calling = { plugin_id: "io.molis.work.coding", install_id: "test-calling-install" };
+  const calling = { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "test-calling-install" };
   const call: VcsReadCall = { project_id: PROJECT, origin, calling, check: () => {}, beforeEffect: async () => {}, open: () => true };
   const read = createVcsReadClient(install, () => call);
   const available = (program: Parameters<PluginVcsClient["available"]>[0]) => options.available === false ? Promise.resolve(false) : read.available(program);
   const firstFolder = () => Object.keys(options.folders)[0] ?? "out";
-  const operationCard: PluginReviewDocument = { shape: "operation", action_text: { owner: "io.molis.work.git", key: "git.review.operation.action" }, fields: [] };
+  const operationCard: PluginReviewDocument = { shape: "operation", action_text: { owner: "920e5488-c8d1-41dc-a336-5bcfd3581a69", key: "git.review.operation.action" }, fields: [] };
   return {
     runs,
     derivedPath,

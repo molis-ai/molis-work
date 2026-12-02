@@ -29,7 +29,7 @@ export interface RedemptionScope {
 
 export function viewContributionId(manifest: PluginManifest, viewId: string): string {
   const declared = (manifest.ui.views ?? []).find((view) => view.view_id === viewId);
-  return declared?.contribution_id ?? `${manifest.plugin_id}.${viewId}`;
+  return declared?.contribution_id ?? `${manifest.plugin_uuid}.${viewId}`;
 }
 
 function assertKind(manifest: PluginManifest, contribution: PluginContribution): void {
@@ -163,7 +163,7 @@ function assertStateMachines(manifest: PluginManifest, contribution: PluginContr
   const problems: string[] = [], seen = new Set<string>();
   for (const [index, machine] of delivered.entries()) {
     const id = isRecord(machine) && typeof machine.machine_id === "string" ? machine.machine_id : undefined;
-    try { inspectStateMachineDeclarations([machine], manifest.plugin_id); }
+    try { inspectStateMachineDeclarations([machine], manifest.plugin_uuid); }
     catch (error) {
       problems.push(`状态机 ${id?.slice(0, STATE_MACHINE_DECLARATION_LIMITS.id) ?? index}：${error instanceof Error ? error.message : "声明无效"}`);
       continue;

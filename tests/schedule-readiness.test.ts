@@ -73,9 +73,9 @@ test("the readiness action is a project query that reports what the Host reports
     const routes = new SchedulePluginRouteTable(createScheduleRouteHandlers({ actions: bound, changed: () => undefined }));
     assert.ok(SCHEDULE_NATIVE_PLUGIN_ROUTES.some(route => route.route_id === "schedule.readiness" && route.method === "GET"));
     const get = (pathname: string) => routes.handle({ method: "GET", pathname, query: new URLSearchParams(), body: {} });
-    assert.deepEqual((await get("/api/plugins/io.molis.work.schedule/readiness"))?.body, { model: false, workspace: false });
+    assert.deepEqual((await get("/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/readiness"))?.body, { model: false, workspace: false });
     workspace = verified;
-    assert.deepEqual((await get("/api/plugins/io.molis.work.schedule/readiness"))?.body, { model: false, workspace: true }, "read each time, so a model or folder added later shows up");
+    assert.deepEqual((await get("/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/readiness"))?.body, { model: false, workspace: true }, "read each time, so a model or folder added later shows up");
     workspace = { ...verified, realpath_verified: false };
     assert.deepEqual(await bound.invoke(s.readiness, {}), { model: false, workspace: false }, "an unverified directory does not count");
     workspace = verified;
@@ -84,7 +84,7 @@ test("the readiness action is a project query that reports what the Host reports
 
     // Missing both never stops a task from being made: the hint is advice, not a gate.
     workspace = null;
-    const created = await routes.handle({ method: "POST", pathname: "/api/plugins/io.molis.work.schedule/tasks", query: new URLSearchParams(),
+    const created = await routes.handle({ method: "POST", pathname: "/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/tasks", query: new URLSearchParams(),
       body: { title: "晨报", instructions: "汇总未读", time: "08:30" } });
     assert.equal(created?.status, 201);
     const listed = await bound.invoke(s.list, {});
@@ -98,7 +98,7 @@ test("a Host that gives no readiness check answers the way other missing host po
   const bound = directScheduleActions({ listJobs: () => [], setEnabled: unused, listTasks: () => [], getTask: unused, recoverReminder: unused, createTask: unused, updateTask: unused,
     archiveTask: unused, setTaskEnabled: unused, openTask: unused });
   const routes = new SchedulePluginRouteTable(createScheduleRouteHandlers({ actions: bound, changed: () => undefined }));
-  const answered = await routes.handle({ method: "GET", pathname: "/api/plugins/io.molis.work.schedule/readiness", query: new URLSearchParams(), body: {} }).catch(actionErrorResponse);
+  const answered = await routes.handle({ method: "GET", pathname: "/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/readiness", query: new URLSearchParams(), body: {} }).catch(actionErrorResponse);
   assert.deepEqual([answered?.status, (answered?.body as { code: string }).code], [503, "actions.unredeemed"]);
 });
 
@@ -199,7 +199,7 @@ async function scheduleDialog() {
   globalThis.fetch = (async (url: string) => {
     // What each task reads is read once when the page starts; this page has no task rows to mark, so its answer does not matter.
     if (/\/grants$/.test(String(url))) return new Response(JSON.stringify({ tasks: [] }), { status: 200, headers: { "content-type": "application/json" } });
-    assert.match(String(url), /\/api\/plugins\/io\.molis\.work\.schedule\/readiness$/);
+    assert.match(String(url), /\/api\/plugins\/4bf2ba62-9fbf-4992-afb8-a439d8224336\/readiness$/);
     return new Promise<Response>(resolve => {
       asked.push(async answer => { resolve(new Response(JSON.stringify(answer), { status: 200, headers: { "content-type": "application/json" } })); await flush(); });
     });

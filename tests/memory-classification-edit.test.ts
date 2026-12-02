@@ -175,7 +175,7 @@ test("stale versions, expired or Session targets, invalid classes, off and cance
   assert.equal((await f.raw().list("project", "project-a"))[0]!.version, current.version);
   service.savePrefs(caller("off"), "project", "off"); await assert.rejects(service.change(caller("off-change"), target(current.memory_id, current.version)));
   service.savePrefs(caller("on"), "project", "reviewed"); now = START;
-  const session = await f.adapter().createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id: "io.molis.work.coding",
+  const session = await f.adapter().createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
     install_id: "coding", workspace: "none", role_id: "coding", title: "Session classification boundary" });
   const who = caller("session", { session_id: session.session_id, current_scene: "coding" });
   const original = await f.raw(who).write({ scope: "personal", owner: who.actor_id, text: "Session-only assumption", origin: "Session", operation_id: "session-original",
@@ -188,10 +188,10 @@ test("stale versions, expired or Session targets, invalid classes, off and cance
 for (const lifecycle of ["long-term", "short-term"] as const)
 test(`Session to ${lifecycle} repairs only the original canonical CAS after post-commit control failure and reopen`, async t => {
   const f = await memoryServiceHome(t, { projects: ["project-a"] }); const base = await f.open();
-  const session = await f.adapter().createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id: "io.molis.work.coding",
+  const session = await f.adapter().createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
     install_id: "coding", workspace: "none", role_id: "coding", title: "Original Session classification" });
   const who = caller("original-classify", { current_scene: "coding", session_id: session.session_id, memory_session: {
-    session, current_scene: "coding", target: { kind: "coding", id: "business", project_id: "project-a", plugin_id: "io.molis.work.coding", provider_id: "io.molis.work.coding" } } });
+    session, current_scene: "coding", target: { kind: "coding", id: "business", project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" } } });
   const saved = (await base.write({ ...who, operation_id: "seed-session" }, { scope: "project", text: `Original ${lifecycle} retention body`, kind: "preference",
     classification: { scenes: ["coding"], lifecycle: "session" }, expires_at: "2099-01-01T00:00:00.000Z" })).memory!;
   let sdkCommitted = false;

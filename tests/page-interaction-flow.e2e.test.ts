@@ -227,7 +227,7 @@ test("QEA-143 a plugin's page keeps what was open in it across switches and a re
   await click("[data-workspace-history=back]");
   await lingguang.waitFor("document.querySelector('[data-work-surface=lingguang]').dataset.expanded === 'false'");
   const savedSparks = async () => (await browser.web.get<{ sparks: { id: string; body: string; updated_at: string }[] }>(
-    `/projects/${projectId}/api/plugins/io.molis.work.lingguang/sparks`,
+    `/projects/${projectId}/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks`,
   )).sparks;
   const before = await savedSparks();
   assert.equal(before.find(spark => spark.id === noteId)?.body, "第一条灵光");

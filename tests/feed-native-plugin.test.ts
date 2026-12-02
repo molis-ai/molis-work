@@ -620,7 +620,7 @@ test("Feed's Manifest declares exactly the routes Feed answers, matched under it
   assert.deepEqual(Object.keys(handlers).sort(), (feedManifest.routes ?? []).map(({ route_id }) => route_id).sort());
   assert.ok(!Object.keys(handlers).some((routeId) => routeId === "feed.workbench" || routeId === "feed.item.detail"));
   const match = pluginRouteMatcher(feedManifest);
-  const routed = match("POST", "/api/plugins/io.molis.work.feed/items/item%2Fone/archive");
+  const routed = match("POST", "/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/item%2Fone/archive");
   assert.equal(routed?.route_id, "feed.item.action");
   assert.deepEqual(routed?.params, { item_id: "item/one", action: "archive" });
   const echo: FeedPluginRouteHandler = ({ params }) => {
@@ -631,8 +631,8 @@ test("Feed's Manifest declares exactly the routes Feed answers, matched under it
   assert.deepEqual(observed, { itemId: "item/one", action: "archive" });
   assert.equal(match("GET", "/api/not-feed"), null);
   assert.equal(match("GET", "/api/feed/out-rules"), null, "the Host's retired edge is not Feed's");
-  assert.equal(match("GET", "/api/plugins/io.molis.work.feed/out-rules")?.route_id, "feed.out-rules.list");
-  assert.equal(match("GET", "/api/plugins/io.molis.work.feed/workbench"), null);
+  assert.equal(match("GET", "/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/out-rules")?.route_id, "feed.out-rules.list");
+  assert.equal(match("GET", "/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/workbench"), null);
 });
 
 
@@ -651,7 +651,7 @@ test("RAC-2507 RAC-2512 Feed stage and reader keep instance data, current sugges
   const catalog = [{ id: "instance-only", name: "This instance's vocabulary", kind: "rss" as const, feed_url: "https://example.com/feed.xml", category: "technology", category_label: "技术", limitations: [] }];
   const definitions = Object.values(feedQueryActions);
   const service = new ActionService();
-  const dispose = service.registerProvider({ provider: { provider_id: feedManifest.plugin_id, plugin_id: feedManifest.plugin_id, kind: "plugin", title: "Feed", project_id: projectId }, definitions,
+  const dispose = service.registerProvider({ provider: { provider_id: feedManifest.plugin_uuid, plugin_id: feedManifest.plugin_uuid, kind: "plugin", title: "Feed", project_id: projectId }, definitions,
     handlers: createFeedQueryHandlers(feed, projectId, { hydrate: async value => value, authStatus: () => ({ github: { bound: true }, gmail: { bound: false } }), linkedContext: async () => null,
       stage: { sourceCatalog: () => { catalogReads++; return catalog; }, recommendations: async () => {
         if (recommendationsFailure) throw recommendationsFailure;

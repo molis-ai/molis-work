@@ -238,7 +238,7 @@ test("DOCK-08 Feed comes in place: its pages fill, its source directory joins th
   const projection = () => evaluate<{ section: boolean; panels: string[]; mounts: Array<{ contribution: string; surface: string; slot: string; producer: string }> }>(`({
     section: Boolean(document.querySelector('.directory-content-scroll > [data-plugin-section="feed"]')),
     panels: [...document.querySelectorAll('[data-directory-panel]')].map(panel => panel.dataset.directoryPanel),
-    mounts: [...document.querySelectorAll('[data-plugin-owner="io.molis.work.feed"]')].map(root=>({contribution:root.dataset.pluginContribution,surface:root.dataset.pluginSurface,slot:root.dataset.pluginSlot,producer:root.dataset.pluginProducer})),
+    mounts: [...document.querySelectorAll('[data-plugin-owner="04e96c4f-993a-405f-8b01-d65d1b47ef51"]')].map(root=>({contribution:root.dataset.pluginContribution,surface:root.dataset.pluginSurface,slot:root.dataset.pluginSlot,producer:root.dataset.pluginProducer})),
   })`);
   type Feed = { section: boolean; rows: number; details: number; header: number; choices: number; panels: string[] };
   const feed = async (): Promise<Feed> => {
@@ -314,7 +314,7 @@ test("DOCK-08 Feed comes in place: its pages fill, its source directory joins th
     assert.equal(answered.moved, true, "an arrow moves the selection");
     assert.match(answered.setup, /^add:false$/, "the add button opens the setup panel, which is the page's own");
     assert.equal(answered.closed, true, "and it closes");
-    await evaluate(`window.t403PreviousFeedFrames=[...document.querySelectorAll('[data-plugin-owner="io.molis.work.feed"] iframe[data-plugin-frame]')]`);
+    await evaluate(`window.t403PreviousFeedFrames=[...document.querySelectorAll('[data-plugin-owner="04e96c4f-993a-405f-8b01-d65d1b47ef51"] iframe[data-plugin-frame]')]`);
     await click("[data-plugin-picker-toggle]");
     await waitFor("!document.querySelector('[data-plugin-picker-popover]').hidden");
     await press(`${tile("feed")} [data-plugin-toggle]`); await press(`${tile("feed")} [data-plugin-toggle]`);

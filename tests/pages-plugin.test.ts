@@ -571,7 +571,7 @@ test("Pages 是分区插件（第 107 批起），按分区启用，不再是个
   assert.equal(entry?.label, "Pages");
   assert.equal(entry?.glyph, "note");
   const market = runWithLocale("zh", () => pluginMarketCards(builtinMarketDirectory()).find((card) => card.id === "pages"));
-  assert.equal(market?.runtime_id, pagesManifest.plugin_id);
+  assert.equal(market?.runtime_id, pagesManifest.plugin_uuid);
   assert.equal(market?.copy, "写文档，可导出 Markdown / PDF。");
 });
 
@@ -586,7 +586,7 @@ test("工作台 HTML 挂上 Pages 舞台和编辑器内核脚本", () => {
   // The editor kernel loads with Pages' own client when its surface opens, not with every page (#150).
   assert.doesNotMatch(html, /molis-work-pages-editor\.js/);
   const client = deferredSurfaceClients().find(row => row.id === "pages");
-  assert.equal(client?.plugin_id, "io.molis.work.pages");
+  assert.equal(client?.plugin_id, "94020ba8-1177-4976-a21a-f2ee58b702e2");
   assert.equal(client.bundle, "pages");
   assert.ok(client.assets.includes("/assets/molis-work-pages-editor.js"));
   assert.ok(pluginWorkbenchClientAsset("pages"), "Pages' client is served on its own");

@@ -39,7 +39,7 @@ const PLATFORM_ENTRIES: readonly StateMachineRegistryEntry[] = Object.freeze([Ob
 
 /** What a Manifest declares, copied field by field after the declaration check: a stored Manifest is data, and only these five fields leave. */
 function declaredMachines(manifest: PluginManifest): { machines: readonly StateMachineDeclaration[]; unknown?: "declaration_invalid" } {
-  try { inspectStateMachineDeclarations(manifest.state_machines, manifest.plugin_id); }
+  try { inspectStateMachineDeclarations(manifest.state_machines, manifest.plugin_uuid); }
   catch { return { machines: [], unknown: "declaration_invalid" }; }
   return { machines: (manifest.state_machines ?? []).map(machine => ({
     machine_id: machine.machine_id, version: machine.version, states: { ...machine.states }, initial: machine.initial, terminal: [...machine.terminal],
@@ -52,20 +52,20 @@ function declaredMachines(manifest: PluginManifest): { machines: readonly StateM
  * host ships, with the state of its installation in the caller's scope when it has one.
  */
 export function projectStateMachines(sources: StateMachineRegistrySources): StateMachineRegistryEntry[] {
-  const builtin = new Map(sources.builtin.map(manifest => [manifest.plugin_id, manifest]));
+  const builtin = new Map(sources.builtin.map(manifest => [manifest.plugin_uuid, manifest]));
   const live = sources.installations.filter(({ record }) => record.state !== "uninstalled");
   const entries: StateMachineRegistryEntry[] = [...PLATFORM_ENTRIES];
   for (const manifest of sources.builtin) {
     const scope = manifest.runtime?.scope === "home" ? "home" : "project";
-    const installed = live.find(({ record, scope: at }) => record.plugin_id === manifest.plugin_id && record.publisher_trust === "host" && at === scope)?.record;
-    entries.push({ owner: "plugin", owner_id: manifest.plugin_id, version: manifest.version, scope, source: "builtin",
+    const installed = live.find(({ record, scope: at }) => record.plugin_id === manifest.plugin_uuid && record.publisher_trust === "host" && at === scope)?.record;
+    entries.push({ owner: "plugin", owner_id: manifest.plugin_uuid, version: manifest.version, scope, source: "builtin",
       install_id: installed?.install_id ?? null, installation_state: installed?.state ?? null, ...declaredMachines(manifest) });
   }
   for (const { scope, record, manifest } of live) {
     if (record.publisher_trust === "host" && builtin.has(record.plugin_id)) continue;
     const base = { owner: "plugin", owner_id: record.plugin_id, version: record.version, scope, source: "installed",
       install_id: record.install_id, installation_state: record.state } as const;
-    entries.push(manifest && manifest.plugin_id === record.plugin_id && manifest.version === record.version
+    entries.push(manifest && manifest.plugin_uuid === record.plugin_id && manifest.version === record.version
       ? { ...base, ...declaredMachines(manifest) } : { ...base, machines: [], unknown: "manifest_unavailable" });
   }
   return entries;

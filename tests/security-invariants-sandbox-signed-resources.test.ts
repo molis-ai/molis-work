@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SANDBOX_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SandboxPluginContract } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
@@ -23,7 +24,9 @@ import { serveTestHost } from "./fixtures/test-home.js";
 import { signedResourceHttps } from "./fixtures/signed-resource-https.js";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
 
-const ID = "com.example.resources";
+const ID = "a2aa1b9f-b332-47fc-8eb9-68522bd71d77";
+/** Another package beside ID: a UUID of its own, derived from what it is for. */
+const idFor = (name: string) => testPluginUuid(`sandbox-signed-resources.${name}`);
 const SCHEMA = "CREATE TABLE notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE);";
 const FILES = ["owner-files:read", "owner-files:write"];
 const ALL = ["storage:private", ...FILES, "connections:use", "materials:read", "materials:fetch", "materials:fetch_local", "materials:original"];
@@ -62,7 +65,7 @@ function changeResources(files: PackageFiles, manifest: PluginManifest, options:
     read.effects.materials = ["read"]; write.effects.materials = ["read", "fetch", "fetch_local", "original"];
     read.effects.networkDomains = write.effects.networkDomains = ["docs.t397.example"];
   }
-  const rebuilt = sandboxPluginManifest({ pluginId: manifest.plugin_id, name: manifest.name, version: manifest.version, publisher: manifest.publisher, presentation: false,
+  const rebuilt = sandboxPluginManifest({ pluginId: manifest.plugin_uuid, name: manifest.name, version: manifest.version, publisher: manifest.publisher, presentation: false,
     upgradesFrom: ["1.0.0"], effects: effectsFromContract(contract), ownerFiles: [{ name: "notes.txt", kind: "file" }, { name: "data", kind: "directory" }],
     ...(options.services ? { connections: { slots: [{ slot_id: "github", service_id: "github", reason: "查看本人账号", ...(options.binding ? { binding: options.binding } : {}) }] } } : {}) });
   Object.assign(manifest, rebuilt);
@@ -87,7 +90,7 @@ function partitionResources(files: PackageFiles, manifest: PluginManifest, optio
   // A release that moves its library declares where it migrates from and checks the earlier release's private data first (UPG-09).
   if (options.migratesFrom) contract.operations.unshift({ id: SANDBOX_VALIDATE_UPGRADE, kind: "query", input: { type: "string" }, output: { type: "boolean" },
     effects: {}, errors: [], examples: [{ input: options.migratesFrom, output: true }] });
-  const rebuilt = sandboxPluginManifest({ pluginId: manifest.plugin_id, name: manifest.name, version: manifest.version, publisher: manifest.publisher, presentation: false,
+  const rebuilt = sandboxPluginManifest({ pluginId: manifest.plugin_uuid, name: manifest.name, version: manifest.version, publisher: manifest.publisher, presentation: false,
     ...(options.migratesFrom ? { contract, upgradeCompatibility: { migratable_from_versions: [options.migratesFrom] } } : { upgradesFrom: options.upgradesFrom ?? ["1.0.0"] }),
     effects: effectsFromContract(contract), partitionDatabase: { version: options.libraryVersion ?? 1, schema: options.schema ?? SCHEMA, ...(options.upgrades ? { upgrades: options.upgrades } : {}) } });
   Object.assign(manifest, rebuilt);
@@ -158,7 +161,7 @@ test("RAC2866 RAC2870 real signed partition libraries persist and remain isolate
   const available = await operationsOf(client, { ...who, permissions: ["storage:private"] }, ID), write = available.find(view => view.action.local_id === "notes.add")!;
   await assert.rejects(client.invoke(who, { capability_id: write.capability_id, version: write.version, provider_id: write.provider.provider_id }, { text: JSON.stringify({ op: "db.write", text: "caller lacks write" }) }));
   assert.deepEqual(await r.query({ op: "db.read" }), [{ text: "one" }]);
-  const second = ID + ".second"; await r.install(partitionBundle(publisher, { id: second }));
+  const second = idFor("second"); await r.install(partitionBundle(publisher, { id: second }));
   assert.deepEqual(await r.query({ op: "db.read" }, second), [], "another package's library is its own");
   await r.call({ op: "db.write", text: "two" }, second);
   await r.reopen();
@@ -169,22 +172,22 @@ test("RAC2866 RAC2870 real signed partition libraries persist and remain isolate
   assert.equal(existsSync(r.library(ID, 1)), false, "another partition has no library of it");
   assert.equal(existsSync(homeSqlitePath(r.h.home, partitionStore())), false, "and the Home has none");
   await assert.rejects(r.install(partitionBundle(newPublisher())), { code: "plugin.definition_conflict" });
-  const homeScoped = signedPackage(publisher, (files, manifest) => { partitionResources(files, manifest); manifest.runtime = { scope: "home" }; }, { pluginId: ID + ".home" });
+  const homeScoped = signedPackage(publisher, (files, manifest) => { partitionResources(files, manifest); manifest.runtime = { scope: "home" }; }, { pluginId: idFor("home") });
   await assert.rejects(r.install(homeScoped), (error: { code?: string }) => ["plugin.declaration_invalid", "plugin.home_scope_unavailable"].includes(error.code ?? ""));
   // Nor does a package get a library in the Home: reading the package refuses a `databases.home` declaration before preview (the sandbox Manifest
   // shape check), so one never installs to run nowhere (user 2026-11-29).
-  const homeLibrary = signedPackage(publisher, (files, manifest) => { partitionResources(files, manifest); manifest.databases = { home: { ...manifest.databases!.partition! } }; }, { pluginId: ID + ".homelib" });
+  const homeLibrary = signedPackage(publisher, (files, manifest) => { partitionResources(files, manifest); manifest.databases = { home: { ...manifest.databases!.partition! } }; }, { pluginId: idFor("homelib") });
   await assert.rejects(r.install(homeLibrary), { code: "plugin.declaration_invalid" });
-  assert.equal(existsSync(homeSqlitePath(r.h.home, partitionStore(ID + ".homelib"))), false, "a refused Home library leaves no file");
+  assert.equal(existsSync(homeSqlitePath(r.h.home, partitionStore(idFor("homelib")))), false, "a refused Home library leaves no file");
   // DDL that reaches outside its own file cannot even be packaged: the SDK refuses it before a package, a publisher or a record exists.
-  assert.throws(() => partitionBundle(publisher, { id: ID + ".bad", schema: "CREATE TABLE own(id); ATTACH DATABASE '/tmp/forbidden' AS other;" }), { code: "plugin.declaration_invalid" });
-  await assert.rejects(r.install(partitionBundle(publisher, { id: ID + ".foreign", schema: "CREATE TABLE own(id REFERENCES project_root(project_id));" })), { code: "plugin.project_database.declaration_invalid" });
-  for (const id of [ID + ".home", ID + ".bad", ID + ".foreign"]) assert.equal(existsSync(r.library(id)), false, `${id} left no library`);
+  assert.throws(() => partitionBundle(publisher, { id: idFor("bad"), schema: "CREATE TABLE own(id); ATTACH DATABASE '/tmp/forbidden' AS other;" }), { code: "plugin.declaration_invalid" });
+  await assert.rejects(r.install(partitionBundle(publisher, { id: idFor("foreign"), schema: "CREATE TABLE own(id REFERENCES project_root(project_id));" })), { code: "plugin.project_database.declaration_invalid" });
+  for (const id of [idFor("home"), idFor("bad"), idFor("foreign")]) assert.equal(existsSync(r.library(id)), false, `${id} left no library`);
   assert.deepEqual(await r.query({ op: "db.read" }), [{ text: "one" }]);
 });
 
 test("B27-UN-02 S-94 keeping data keeps the package's partition library; discarding removes it and its side files, and another package's library is untouched (batch 109-3)", mac, async t => {
-  const r = await partitionRig(t), publisher = newPublisher(), pkg = partitionBundle(publisher), second = ID + ".second";
+  const r = await partitionRig(t), publisher = newPublisher(), pkg = partitionBundle(publisher), second = idFor("second");
   await r.install(pkg); await r.call({ op: "db.write", text: "one" });
   await r.install(partitionBundle(publisher, { id: second })); await r.call({ op: "db.write", text: "beside" }, second);
   await r.control("uninstall", true);
@@ -259,7 +262,7 @@ function observeStarts(t: TestContext) {
   const original = PluginSupervisor.prototype.start;
   t.mock.method(PluginSupervisor.prototype, "start", function(this: PluginSupervisor, ...args: Parameters<PluginSupervisor["start"]>) {
     const seen = starts.get(this) ?? new Set<string>();
-    for (const entry of args[0]) seen.add(entry.definition.manifest.plugin_id);
+    for (const entry of args[0]) seen.add(entry.definition.manifest.plugin_uuid);
     starts.set(this, seen);
     return original.apply(this, args);
   });
@@ -292,30 +295,30 @@ test("109-3 ruling (b) item 1: a signed package with a partition library runs as
 });
 
 test("109-3 item 4: a signed package's enable_with dependencies are enabled in the partition it is installed into, built-in and installed alike", mac, async t => {
-  const r = await partitionRig(t), publisher = newPublisher(), dependency = ID + ".dependency";
+  const r = await partitionRig(t), publisher = newPublisher(), dependency = idFor("dependency");
   const [first, second] = r.projects.map(project => project.project_id) as [string, string];
   await r.install(partitionBundle(publisher, { id: dependency }), 1);
   assert.equal(membersOf(r.h.home, first).includes(dependency), false);
-  const inbox = "io.molis.work.inbox";
+  const inbox = "41df8c2c-f1c7-4cd6-8f20-e59848760bc1", OPTIONAL_DEPENDENCY = "5d2a9c1e-7b3f-4e8a-9c6d-2f1e0a3b4c5d";
   const withDependencies = signedPackage(publisher, (files, manifest) => {
     partitionResources(files, manifest);
-    Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_id, name: manifest.name, version: manifest.version, publisher: manifest.publisher, presentation: false,
+    Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_uuid, name: manifest.name, version: manifest.version, publisher: manifest.publisher, presentation: false,
       upgradesFrom: ["1.0.0"], effects: effectsFromContract(JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!)), partitionDatabase: { version: 1, schema: SCHEMA },
-      dependencies: [{ plugin_id: dependency, enable_with: true, reason: "keeps the notes it reads" }, { plugin_id: inbox, enable_with: true, reason: "puts notes in the inbox" },
-        { plugin_id: ID + ".optional", optional: true, reason: "not enabled with it" }] }));
+      dependencies: [{ plugin_uuid: dependency, enable_with: true, reason: "keeps the notes it reads" }, { plugin_uuid: inbox, enable_with: true, reason: "puts notes in the inbox" },
+        { plugin_uuid: OPTIONAL_DEPENDENCY, optional: true, reason: "not enabled with it" }] }));
   }, { pluginId: ID });
   await r.install(withDependencies);
   const members = membersOf(r.h.home, first);
   assert.ok(members.includes(ID));
   assert.ok(members.includes(dependency), "the installed package marked enable_with is enabled in the same partition");
   assert.ok(members.includes("inbox"), "a built-in marked enable_with is enabled under its catalog key");
-  assert.equal(members.includes(ID + ".optional"), false, "a dependency without enable_with is not");
+  assert.equal(members.includes(OPTIONAL_DEPENDENCY), false, "a dependency without enable_with is not");
   assert.deepEqual(await r.query({ op: "db.read" }, dependency), [], "the dependency now runs here, over this partition's own library");
   assert.equal(membersOf(r.h.home, second).includes(ID), false, "nothing is enabled anywhere else");
 });
 
 test("109-3 user decision (3): a signed integration package's sources belong to its installation, and each partition where it is enabled binds them through its own instance", mac, async t => {
-  const r = await partitionRig(t), pkg = integrationPackage(newPublisher()), pluginId = pkg.payload.manifest.plugin_id, integration = "example-feed";
+  const r = await partitionRig(t), pkg = integrationPackage(newPublisher()), pluginId = pkg.payload.manifest.plugin_uuid, integration = "example-feed";
   const [first, second] = r.projects.map(project => project.project_id) as [string, string];
   const registry = await homeIntegrationRegistry(realpathSync(r.h.home));
   const binds = (partition: string) => registry.bind(integration, "source", { source_id: "s1", connection_id: null, credential_ref: null, config: {} }, undefined, partition);
@@ -401,7 +404,7 @@ test("RAC2868 true signed slots use the person's existing service binding over c
   assert.equal(Buffer.from(await r.call({ op: "material.original", key: "original" })).toString(), "original only for this installation");
   await r.reopen();
   assert.equal(Buffer.from(await r.call({ op: "material.original", key: "original" })).toString(), "original only for this installation");
-  const isolated = ID + ".recordslot";
+  const isolated = idFor("recordslot");
   await r.install(bundle(publisher, { id: isolated, services: true, binding: "per_record" }));
   // Its per-record slot has no account for this record: the request goes out with none (S-71), never with the person's account bound above.
   const unbound = await r.call({ op: "connection", record: "record" }, isolated);
@@ -416,7 +419,7 @@ test("RAC2869 true signed owner files survive keep/reinstall; links, traversal a
   await r.install(pkg);
   assert.equal(await r.call(writeFile("kept")), "written");
   assert.equal(Buffer.from((await r.query({ op: "files.read" })).data_base64, "base64").toString(), "kept");
-  const beside = ID + ".files-beside";
+  const beside = idFor("files-beside");
   await r.install(bundle(publisher, { id: beside })); await r.call(writeFile("beside"), beside);
   const besideId = (await r.installation(beside)).install_id;
   const otherFile = join(r.ownerFiles(besideId), "files", "notes.txt");

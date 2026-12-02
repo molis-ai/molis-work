@@ -28,7 +28,7 @@ const WS = { workspace_id: "ws-1", name: "项目" };
 test("Git permission-only changes and renames remain visible in fixed comparisons", () => {
   const content = { workspace: WS, path: ["new.sh"], before_exists: true, after_exists: true, before: "echo hello\n", after: "echo hello\n",
     source: { kind: "comparison", comparison_id: "fixed" }, file_meta: { before_mode: "100644", after_mode: "100755", previous_path: ["old.sh"] } };
-  const input = { content, source_plugin_id: "io.molis.work.git", content_version: 2 };
+  const input = { content, source_plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", content_version: 2 };
   const view = compareChangeSet(input);
   assert.equal(view.identical, false); assert.equal(view.before?.path, "old.sh"); assert.equal(view.after?.path, "new.sh");
   assert.deepEqual(view.metadata_changes, ["重命名：old.sh → new.sh", "文件权限：新增执行权限（100644 → 100755）", "正文未改变"]);
@@ -41,7 +41,7 @@ test("Git permission-only changes and renames remain visible in fixed comparison
 });
 
 function snapshotInput(text: string, workspace = WS, path = ["a.ts"]) {
-  return { content: { workspace, path, text }, source_plugin_id: "io.molis.work.files", content_version: 1 };
+  return { content: { workspace, path, text }, source_plugin_id: "4d58cf59-d69d-4fb8-8bfe-246a66520f93", content_version: 1 };
 }
 
 test("CRLF 和 LF 是不同的行，不会被悄悄统一", () => {
@@ -127,7 +127,7 @@ test("新建与删除各自标出来，缺的一侧文本被当成空", () => {
       workspace: WS, path: ["new.ts"], before_exists: false, after_exists: true,
       before: "不该被读到", after: "hello\n", source: { kind: "operation", operation_id: "op-1" },
     },
-    source_plugin_id: "io.molis.work.git",
+    source_plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69",
     content_version: 3,
   });
   assert.equal(created.created, true);
@@ -139,7 +139,7 @@ test("新建与删除各自标出来，缺的一侧文本被当成空", () => {
       workspace: WS, path: ["gone.ts"], before_exists: true, after_exists: false,
       before: "bye\n", after: "", source: { kind: "operation", operation_id: "op-2" },
     },
-    source_plugin_id: "io.molis.work.git",
+    source_plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69",
     content_version: 4,
   });
   assert.equal(removed.removed, true);
@@ -250,7 +250,7 @@ test("折叠只收起远离改动的未改变行，行号按钮仍在原处可�
   const after = lines.map((line, n) => n === 9 ? "changed" : line);
   const view = compareRunChangeSet({ content: { scope: "run-frozen", run_id: "r", applied: true, coverage: "text-reviews", origin: { session_id: "s", runtime_session_id: "r", workspace_id: "w", workspace_name: "w" }, files: [{ path: "a.ts", kind: "modified", added_lines: 1, removed_lines: 1, diff: "",
     review: { review_id: "v", before_text: lines.join("\n") + "\n", after_text: after.join("\n") + "\n", decision: "approved", execution: "applied" } }] },
-  source_plugin_id: "io.molis.work.coding", content_version: 1 }, undefined, 0);
+  source_plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", content_version: 1 }, undefined, 0);
   const primitives = { escape: (value: unknown) => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"), text: diffPageText("zh"), icon: (name: string) => `<svg data-icon="${name}"></svg>` };
   const html = renderDiff({ labels: DIFF_LABELS, view, primitives, line_feedback: true, fold_context: 3, sides: false });
   assert.doesNotMatch(html, /mw-diff-sides/, "宿主已写明文件时不重复对比两侧");
@@ -264,7 +264,7 @@ test("折叠只收起远离改动的未改变行，行号按钮仍在原处可�
   assert.match(plain, /mw-diff-sides/);
   const tiny = compareRunChangeSet({ content: { scope: "run-frozen", run_id: "r", applied: true, coverage: "text-reviews", origin: { session_id: "s", runtime_session_id: "r", workspace_id: "w", workspace_name: "w" }, files: [{ path: "b.ts", kind: "modified", added_lines: 1, removed_lines: 1, diff: "",
     review: { review_id: "w", before_text: "a\nb\nc\nd\ne\n", after_text: "a\nb\nc\nd\nE\n", decision: "approved", execution: "applied" } }] },
-  source_plugin_id: "io.molis.work.coding", content_version: 1 }, undefined, 0);
+  source_plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", content_version: 1 }, undefined, 0);
   assert.doesNotMatch(renderDiff({ labels: DIFF_LABELS, view: tiny, primitives, fold_context: 3 }), /data-diff-unfold/, "少于四行不值得折叠");
 });
 
@@ -272,7 +272,7 @@ test("VUX-33 行的几何共用一份：行号列按最长的行号定宽；并�
   const primitives = { escape: (value: unknown) => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"), text: diffPageText("zh"), icon: (name: string) => `<svg data-icon="${name}"></svg>` };
   const compare = (before: string, after: string) => compareRunChangeSet({ content: { scope: "run-frozen", run_id: "r", applied: true, coverage: "text-reviews", origin: { session_id: "s", runtime_session_id: "r", workspace_id: "w", workspace_name: "w" }, files: [{ path: "a.ts", kind: "modified", added_lines: 1, removed_lines: 1, diff: "",
     review: { review_id: "v", before_text: before, after_text: after, decision: "approved", execution: "applied" } }] },
-  source_plugin_id: "io.molis.work.coding", content_version: 1 }, undefined, 0);
+  source_plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", content_version: 1 }, undefined, 0);
   const many = Array.from({ length: 10_020 }, (_, n) => `line ${n + 1}`);
   const wide = compare(many.join("\n") + "\n", many.map((line, n) => n === 10_010 ? "changed" : line).join("\n") + "\n");
   assert.match(renderDiff({ labels: DIFF_LABELS, view: wide, primitives, fold_context: 3 }), /<ol class="mw-diff-rows" style="--diff-digits:5">/, "五位行号的列和四位的一样对齐，不溢出");
@@ -324,7 +324,7 @@ test("VUX-33: one 120,000-character line in a normal diff (under the line-pair b
   const after = normal.map((line, index) => index % 10 === 3 ? line.replace("compute", "measure") : line).toSpliced(200, 0, minified);
   const view = compareRunChangeSet({ content: { scope: "run-frozen", run_id: "r", applied: true, coverage: "text-reviews", origin: { session_id: "s", runtime_session_id: "r", workspace_id: "w", workspace_name: "w" }, files: [{ path: "a.ts", kind: "modified", added_lines: 41, removed_lines: 40, diff: "",
     review: { review_id: "v", before_text: normal.join("\n") + "\n", after_text: after.join("\n") + "\n", decision: "approved", execution: "applied" } }] },
-  source_plugin_id: "io.molis.work.coding", content_version: 1 }, undefined, 0);
+  source_plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", content_version: 1 }, undefined, 0);
   const primitives = { escape: (value: unknown) => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"), text: diffPageText("zh"), icon: (name: string) => `<svg data-icon="${name}"></svg>` };
   const started = performance.now();
   const html = renderDiff({ labels: DIFF_LABELS, view, primitives, line_feedback: true, fold_context: 3, sides: false });

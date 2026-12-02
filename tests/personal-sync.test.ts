@@ -91,7 +91,7 @@ test('Host sync: delayed fixed Artifact versions restore a waiting document with
   const store=new LocalProjectDatabase(project.database_path);
   try{
     const owner=new ArtifactsModule({db:store.db,appendEvent:e=>store.appendEvent(e)});
-    for(const version of [1,2])owner.commands.registerVersion({project_id:project.project_id,artifact_id:'linked-artifact',version,actor_id:'alice',artifact_type_id:'io.molis.work.document',schema_version:1,origin:{kind:'imported',file_name:'report.json'},title:'Report',media_type:'application/json',producer:{plugin_id:'io.molis.work.pages',plugin_version:'1.0.0',binding_signature:'official-pages-binding'},content:{kind:'inline',payload:{title:'固定成果',version,text:'完整正文'}}});
+    for(const version of [1,2])owner.commands.registerVersion({project_id:project.project_id,artifact_id:'linked-artifact',version,actor_id:'alice',artifact_type_id:'io.molis.work.document',schema_version:1,origin:{kind:'imported',file_name:'report.json'},title:'Report',media_type:'application/json',producer:{plugin_id:'94020ba8-1177-4976-a21a-f2ee58b702e2',plugin_version:'1.0.0',binding_signature:'official-pages-binding'},content:{kind:'inline',payload:{title:'固定成果',version,text:'完整正文'}}});
     owner.commands.archiveVersion({project_id:project.project_id,artifact_id:'linked-artifact',version:1,actor_id:'alice'});
   }finally{store.close();}
   const page=f.withStore(0,s=>{const p=s.create({title:'有成果的文档',body:body('完整正文')});return s.update(p.id,{artifact_id:'linked-artifact',artifact_version:1});},project.project_id);
@@ -147,9 +147,9 @@ test('S-140 PCSYNC-14 Host refuses malformed fixed content before creating any t
   const project=await withMolisWorkProjectCatalog({homeDirectory:f.homes[0]},c=>c.createProject({display_name:'Validated before creation',actor_id:'alice'}));
   const source=new LocalProjectDatabase(project.database_path);t.after(()=>source.close());
   new ArtifactsModule({db:source.db,appendEvent:e=>source.appendEvent(e)}).commands.registerVersion({
-    project_id:project.project_id,artifact_id:'fixed-report',version:1,actor_id:'alice',artifact_type_id:'io.example.report',schema_version:1,
+    project_id:project.project_id,artifact_id:'fixed-report',version:1,actor_id:'alice',artifact_type_id:'d91a8c21-a846-4afb-8463-25cf375569c2',schema_version:1,
     origin:{kind:'imported',file_name:'report.json'},title:'Report',media_type:'application/json',
-    producer:{plugin_id:'io.example.writer',plugin_version:'1.0.0',binding_signature:'writer-signature'},content:{kind:'inline',payload:{text:'Complete report'}},
+    producer:{plugin_id:'db155760-96b5-4c7f-aa1c-ce05ad88f8c4',plugin_version:'1.0.0',binding_signature:'writer-signature'},content:{kind:'inline',payload:{text:'Complete report'}},
   });
   const artifact=createArtifactReplication(source.db,{spaceId:f.space.spaceId,projectId:project.project_id,authorize:check},{appendEvent:e=>source.appendEvent(e)}).read('fixed-report')!;
   const target=createPersonalArtifactRegistration(f.homes[1],f.space.spaceId,'alice',check,withMolisWorkProjectCatalog).registration;

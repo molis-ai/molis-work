@@ -1,6 +1,7 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.discord",
+  "owner": "db1dd390-e7b4-4453-8ee1-0bbc9270c548",
+  "text_prefix": "discord",
   "locale": "ja",
   "messages": {
     "discord.connection.auth-help": "Discord Bot Token を入力してください。このアプリは Bot プレフィックス付きで呼び出します。読み取りたいサーバーに Bot が参加している必要があります。",

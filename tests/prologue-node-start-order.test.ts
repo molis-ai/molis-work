@@ -16,7 +16,7 @@ const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node")
 test("W4-06-01: refusing overlapping child directories leaves no durable plan or credential exchange", { timeout: 15_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "molis-child-plan-refusal-")), parent = join(root, "parent"), storageRoot = join(root, "runtime");
   await mkdir(parent);
-  const app = { appId: "io.molis.work.child-plan-refusal", appVersion: "1.0.0" };
+  const app = { appId: "c4f281cc-b800-4cd1-a0c1-49f31f035569", appVersion: "1.0.0" };
   let credentialExchanges = 0;
   const adapter = await createPrologueNodeAdapter({ app, storageRoot, reviewQueue: new AgentReviewQueue(),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => { credentialExchanges++; return "test-only"; } });
@@ -28,7 +28,7 @@ test("W4-06-01: refusing overlapping child directories leaves no durable plan or
     const writer = manifest.prompts?.find(prompt => prompt.prompt_id === "coding-writer");
     assert.ok(writer);
     manifest.subagents!.roles = [{ role_id: writer.prompt_id, version: writer.version, name: "独立写入", execution: "text-edit", host_tools: ["read-file", "write"] }];
-    const owner = { project_id: "b", plugin_id: "io.molis.work.coding", install_id: "i", actor_id: "user" }, directory = { canonical_path: parent, realpath_verified: true };
+    const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: parent, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: "Refused plan" });
     const plan = { source: { artifact_id: "confirmed-plan", version: 1 }, title: "Confirmed plan", steps: [{ id: "step-1", title: "Inspect", acceptance: "Report the evidence" }] };
     await assert.rejects(host.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "Follow the confirmed plan.",
@@ -104,7 +104,7 @@ test("CORE-01 CORE-16: setup failure before startAgentRun cleans up code-intelli
   const root = await mkdtemp(join(tmpdir(), "molis-start-setup-cleanup-")), parent = join(root, "parent"), storageRoot = join(root, "runtime");
   await mkdir(parent);
   const fakeLsp = join(fileURLToPath(new URL(".", import.meta.url)), "fixtures/fake-format-lsp-server.mjs");
-  const app = { appId: "io.molis.work.start-setup-cleanup", appVersion: "1.0.0" };
+  const app = { appId: "8e54560e-cd49-40b3-b43e-599ffc9f28f1", appVersion: "1.0.0" };
   let credentialCalls = 0;
   const adapter = await createPrologueNodeAdapter({
     app,
@@ -116,7 +116,7 @@ test("CORE-01 CORE-16: setup failure before startAgentRun cleans up code-intelli
   });
   try {
     const host = new AgentHost(); host.register(adapter);
-    const owner = { project_id: "b", plugin_id: "io.molis.work.coding", install_id: "i", actor_id: "user" }, directory = { canonical_path: parent, realpath_verified: true };
+    const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: parent, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: "Failed setup" });
     await assert.rejects(
       host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "Check setup cleanup." },

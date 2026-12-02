@@ -39,7 +39,7 @@ async function until(read: () => boolean | Promise<boolean>): Promise<void> {
   throw new Error("The expected state was not reached");
 }
 
-const USE = "executor:use", EXECUTOR_ID = "com.example.executor", PREFIX = "example.executor";
+const USE = "executor:use", EXECUTOR_ID = "e55dc738-7398-4f4e-b097-8b5e031a354c", PREFIX = "example.executor";
 
 /** A plugin that takes on a work through the work-executor protocol, as any installed plugin may: each of its actions needs its installation's one grant, and counts its runs. */
 function executorPlugin() {
@@ -55,7 +55,7 @@ function executorPlugin() {
     if (name === "run.start") { runs.push(String(input.task)); return { run_id: `run-${runs.length}` }; }
     return { accepted: true };
   };
-  const definition = definePlugin({ manifest: { plugin_id: EXECUTOR_ID, version: "1.0.0", name: "执行方样例",
+  const definition = definePlugin({ manifest: { plugin_uuid: EXECUTOR_ID, version: "1.0.0", name: "执行方样例",
     kind: "app", publisher: { publisher_id: "example", signature: "executor" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: USE, reason: "接手助理交来的工作" }], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: [] }, actions: definitions },
@@ -72,7 +72,7 @@ test("S-51 a follow-up scheduled before its executor plugin is revoked, or the p
   const local = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { project: [executor.definition] } });
   t.mock.method(globalThis, "fetch", answeringEndingReviews(() => reply(), async () => reply()));
   const reviews = new AgentReviewQueue(), agents = new AgentHost({ reviews });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.executor-revoked-test", appVersion: "1.0.0" },
+  const adapter = await createPrologueNodeAdapter({ app: { appId: "1344c4be-2dad-45a9-ad4b-c4eef2a75704", appVersion: "1.0.0" },
     storageRoot: join(home, "sdk"), reviewQueue: reviews,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only" });

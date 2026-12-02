@@ -89,7 +89,7 @@ export async function taskGrantDeclarations(
       const pack = (locale ? reader.pack(locale) : null) ?? reader.pack(reader.default);
       return Boolean(pack && Object.hasOwn(pack.messages, key));
     };
-    const owner = manifest.plugin_id;
+    const owner = manifest.plugin_uuid;
     const result: ProviderDeclaration = {
       ...(record.execution === "sandbox" ? { installation: JSON.stringify([project ? reference.project_id : null, record.install_id, record.installation_generation, record.manifest_digest]) } : {}),
       description: manifest.summary?.trim() ? manifest.summary : undefined,

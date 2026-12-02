@@ -40,6 +40,11 @@ export type UiLanguageTag = string;
 export interface PluginLocalesDeclaration {
   readonly default: string;
   readonly available: readonly string[];
+  /**
+   * The first segment of the plugin's keys (`notes` for `notes.page.title`); every language file of the plugin writes the same `text_prefix`.
+   * Left out, the keys start with the `plugin_uuid` itself (batch 113 W1-c, user 2026-12-01).
+   */
+  readonly text_prefix?: string;
 }
 
 const TEXT_ARG_SCHEMA: SandboxSchema = {

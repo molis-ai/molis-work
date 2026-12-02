@@ -90,7 +90,7 @@ export async function authorizationOwnerTitles(host: MolisWorkLocalHost, project
     for (const id of [provider.provider_id, provider.plugin_id, provider.plugin_install_id]) if (id && provider.title) names.set(id, provider.title);
   }
   for (const { manifest } of shippedParts()) {
-    names.set(manifest.plugin_id, drawRegisteredText(manifest, resolve => projectDirectoryWords({ ...manifest, ui: {} }, resolve).name));
+    names.set(manifest.plugin_uuid, drawRegisteredText(manifest, resolve => projectDirectoryWords({ ...manifest, ui: {} }, resolve).name));
   }
   const home = host.homePlugins;
   for (const record of home?.installations() ?? []) {

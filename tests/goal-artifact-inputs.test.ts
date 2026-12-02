@@ -34,15 +34,15 @@ test("a 成果 version becomes a Goal's input from its detail, shows on the Goal
   t.after(async () => { store.close(); });  await (await fetchProject(origin + "/health")).text();
   for (const version of [1, 2]) library.artifacts.commands.registerVersion({ project_id: DEMO_PROJECT_ID, actor_id: "web-user", artifact_id: "pages-brief", version,
     artifact_type_id: "io.molis.work.pages.document", schema_version: 1,
-    producer: { plugin_id: "io.molis.work.pages", plugin_version: "1.0.0", binding_signature: "official-pages-binding" },
+    producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", plugin_version: "1.0.0", binding_signature: "official-pages-binding" },
     content: { kind: "inline", payload: { title: "需求说明", body: { type: "doc", content: [] } } }, ...pinnedArtifact("需求说明", { kind: "pages_document", id: "brief" }, String(version)),
     ...(version > 1 ? { supersedes_version: 1 } : {}) });
-  const post = (body: unknown) => fetchProject(`${origin}/api/plugins/io.molis.work.goals/goals/V1/artifact-inputs`, { method: "POST",
+  const post = (body: unknown) => fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/V1/artifact-inputs`, { method: "POST",
     headers: { "content-type": "application/json", origin, "x-molis-work-control-token": controlToken, "x-molis-work-idempotency-key": randomUUID() }, body: JSON.stringify(body) });
   const detail = async (version: number) => await (await fetchProject(`${origin}/artifacts/pages-brief/versions/${version}`, { headers: { "x-molis-work-fragment": "artifact-workbench" } })).text();
 
   // The picker lists the project's Goals; the detail offers the control for a usable version.
-  const goals = (await (await fetchProject(`${origin}/api/plugins/io.molis.work.goals/goals/directory`)).json() as { goals: Array<{ goal_id: string; title: string }> }).goals;
+  const goals = (await (await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/directory`)).json() as { goals: Array<{ goal_id: string; title: string }> }).goals;
   const v1 = goals.find(goal => goal.goal_id === "V1");
   assert.ok(v1?.title, JSON.stringify(goals));
   assert.match(await detail(2), /data-artifact-attach-target-form[^>]*data-artifact-reference="\{&quot;artifact_id&quot;:&quot;pages-brief&quot;,&quot;version&quot;:2\}"/);
@@ -54,7 +54,7 @@ test("a 成果 version becomes a Goal's input from its detail, shows on the Goal
   assert.equal((await (await post({ reference: { artifact_id: "pages-brief", version: 2 }, used: true })).json() as { replayed: boolean }).replayed, true);
   assert.match(await (await fetchProject(`${origin}/api/goals/V1/document`)).text(), /data-placement-input-fixed>[\s\S]*?<strong>[^<]+<\/strong><\/a><span class="goal-input-mode" data-placement-input-mode="fixed">固定的第 2 版<\/span>/);
   // Listed under Goals and opened as a workbench item (BL-646, RAC-2085).
-  assert.match(await detail(2), /data-artifact-linked-plugin="io\.molis\.work\.goals"><li><a href="#" data-workbench-item-plugin="goals" data-workbench-item-id="V1" data-workbench-item-title="[^"]+" translate="no">[^<]+<\/a><span>输入<\/span>/u);
+  assert.match(await detail(2), /data-artifact-linked-plugin="1bb0edb2-133e-4ec8-a8aa-f6461b1ba891"><li><a href="#" data-workbench-item-plugin="goals" data-workbench-item-id="V1" data-workbench-item-title="[^"]+" translate="no">[^<]+<\/a><span>输入<\/span>/u);
 
   // An archived version is neither offered nor accepted; removing keeps the version itself.
   library.artifacts.commands.archiveVersion({ project_id: DEMO_PROJECT_ID, actor_id: "web-user", artifact_id: "pages-brief", version: 1 });
@@ -67,7 +67,7 @@ test("a 成果 version becomes a Goal's input from its detail, shows on the Goal
   const refreshed = await (await fetchProject(`${origin}/api/board/refresh?view=current&goal_id=V1`)).text();
   assert.match(refreshed, /data-placement-input-fixed>[\s\S]*?固定的第 2 版[\s\S]*?<small>[^<]*归档/);
   assert.equal((await (await post({ reference: { artifact_id: "pages-brief", version: 2 }, used: false })).json() as { removed: boolean }).removed, true);
-  assert.deepEqual((await (await fetchProject(`${origin}/api/plugins/io.molis.work.goals/goals/V1/artifact-inputs`)).json() as { inputs: unknown[] }).inputs, []);
+  assert.deepEqual((await (await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/V1/artifact-inputs`)).json() as { inputs: unknown[] }).inputs, []);
   assert.ok(library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, { artifact_id: "pages-brief", version: 2 }));
 });
 
@@ -85,9 +85,9 @@ test("a document taken as a Goal's input 「固定这一版」 is pinned by Page
   const projectOrigin = `${origin}/projects/${encodeURIComponent(DEMO_PROJECT_ID)}`;
   const fetchProject = (path: string, init?: RequestInit) => globalThis.fetch(path.startsWith(origin) ? projectOrigin + path.slice(origin.length) : path, init);
   const headers = () => ({ "content-type": "application/json", origin, "x-molis-work-control-token": controlToken, "x-molis-work-idempotency-key": randomUUID() });
-  const created = await (await fetchProject(`${origin}/api/plugins/io.molis.work.pages/pages`, { method: "POST", headers: headers(), body: JSON.stringify({ title: "访谈纪要", markdown: "用户最在意交付时间" }) })).json() as { document: { id: string } };
+  const created = await (await fetchProject(`${origin}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages`, { method: "POST", headers: headers(), body: JSON.stringify({ title: "访谈纪要", markdown: "用户最在意交付时间" }) })).json() as { document: { id: string } };
 
-  const pinned = await fetchProject(`${origin}/api/plugins/io.molis.work.goals/goals/V1/artifact-inputs`, { method: "POST", headers: headers(),
+  const pinned = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/V1/artifact-inputs`, { method: "POST", headers: headers(),
     body: JSON.stringify({ subject: { kind: "pages_document", id: created.document.id }, used: true }) });
   assert.equal(pinned.status, 200, await pinned.clone().text());
   const input = (await pinned.json() as { input: GoalDeliverable }).input;
@@ -152,7 +152,7 @@ test("a proposed Feed input shows on the Goal as pending with 认可 and 移除;
   coordinator.goalInputs.register(receipt("binding-feed-b", "item-b", "proposed"));
   coordinator.goalInputs.register(receipt("binding-feed-c", "item-c", "confirmed"));
   const headers = () => ({ "content-type": "application/json", origin, "x-molis-work-control-token": controlToken, "x-molis-work-idempotency-key": randomUUID() });
-  const post = (body: unknown) => fetchProject(`${origin}/api/plugins/io.molis.work.goals/goals/V1/inputs`, { method: "POST", headers: headers(), body: JSON.stringify(body) });
+  const post = (body: unknown) => fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/V1/inputs`, { method: "POST", headers: headers(), body: JSON.stringify(body) });
   const page = async (locale?: "en") => (await fetchProject(`${origin}/api/goals/V1/document`, locale ? { headers: { cookie: `molis_work_locale=${locale}` } } : undefined)).text();
   const rowOf = (html: string, binding: string) => html.match(new RegExp(`<article[^>]*data-placement-input-binding="${binding}"[\\s\\S]*?</article>`))?.[0] ?? "";
 

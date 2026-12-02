@@ -228,7 +228,7 @@ test("B2R-06 remote settings notify an active installation after commit and isol
     selected: () => ({ revision: 1, selections }), personSettings: () => ({ install_id: install.install_id, declarations: imagesManifest.person_settings }),
   }).find(row => row.selection.collection_id === "person_settings")!;
   selections.push(registration.selection);
-  const event = { key: imagesManifest.plugin_id + "/connections", base: 0, revision: 1, operationId: "remote-images-1",
+  const event = { key: imagesManifest.plugin_uuid + "/connections", base: 0, revision: 1, operationId: "remote-images-1",
     value: { space_id: space.spaceId, data: { value: { services: [] } } } };
   const store = openPersonSettings(home);
   try {
@@ -279,7 +279,7 @@ test("ARF-4 an unfinished account switch or deletion survives restart and refuse
   failWrite = 2;
   await assert.rejects(client.invoke(actions.saveConnection, update), { code: "images.connection_pending" });
   assert.equal(bound(), b);
-  await f.platform.supervisor.restart(imagesManifest.plugin_id);
+  await f.platform.supervisor.restart(imagesManifest.plugin_uuid);
   const [pending] = (await runWithLocale("en", () => client.invoke(actions.connections, {}))).connections;
   assert.ok(pending);
   assert.equal(pending.available, false);
@@ -291,7 +291,7 @@ test("ARF-4 an unfinished account switch or deletion survives restart and refuse
   failWrite = 2;
   await assert.rejects(client.invoke(actions.deleteConnection, { id }), { code: "images.connection_pending" });
   assert.equal(bound(), undefined);
-  await f.platform.supervisor.restart(imagesManifest.plugin_id);
+  await f.platform.supervisor.restart(imagesManifest.plugin_uuid);
   const [deleting] = (await runWithLocale("en", () => client.invoke(actions.connections, {}))).connections;
   assert.ok(deleting);
   assert.equal(deleting.available, false);

@@ -22,7 +22,7 @@ function schedulerLibrary(path = ":memory:") {
 
 function service(clock: { now: Date }, calls: Array<Record<string, string>> = []) {
   const db = schedulerLibrary();
-  const installation = wakeupInstallation("io.molis.work.test.owner");
+  const installation = wakeupInstallation("0b4c2a17-dfa5-41b2-931c-80029130d658");
   installation.action("test.wakeup", async (input) => {
     calls.push({ ...input });
   });
@@ -49,13 +49,13 @@ test("long wakeups renew through a second database connection without another ow
   const released = Promise.withResolvers<void>();
   const clock = { now: new Date("2026-09-22T00:00:00Z") };
   let calls = 0;
-  const installation = wakeupInstallation("io.molis.work.test.owner");
+  const installation = wakeupInstallation("0b4c2a17-dfa5-41b2-931c-80029130d658");
   installation.action("test.wakeup", async (_input, control) => {
     calls++; await released.promise; control.beforeEffect();
   });
   const owner = installation.scheduler(db, { now: () => clock.now, leaseMs: 300 });
   const other = installation.scheduler(observer, { now: () => clock.now, leaseMs: 300 });
-  const job = owner.register({ plugin_id: "io.molis.work.test.owner", capability_id: "test.wakeup", object_ref: "slow",
+  const job = owner.register({ plugin_id: "0b4c2a17-dfa5-41b2-931c-80029130d658", capability_id: "test.wakeup", object_ref: "slow",
     title: "slow", due_at: clock.now.toISOString(), recurrence: { kind: "interval", interval_ms: MIN_SCHEDULE_INTERVAL_MS } });
   const running = owner.tick();
   try {
@@ -73,7 +73,7 @@ for (const afterExpiry of ["commit", "renew", "return"] as const) test(`expired 
   const db = schedulerLibrary(join(home, "jobs.sqlite")), observer = openTestSqlite(join(home, "jobs.sqlite"));
   const released = Promise.withResolvers<void>();
   const clock = { now: new Date("2026-09-22T00:00:00Z") };
-  const installation = wakeupInstallation("io.molis.work.test.owner");
+  const installation = wakeupInstallation("0b4c2a17-dfa5-41b2-931c-80029130d658");
   db.exec("CREATE TABLE test_effects (call INTEGER NOT NULL)");
   const effects = () => (observer.prepare("SELECT call FROM test_effects ORDER BY call").all() as { call: number }[]).map(row => row.call);
   let calls = 0, firstSignal: AbortSignal | undefined;
@@ -88,7 +88,7 @@ for (const afterExpiry of ["commit", "renew", "return"] as const) test(`expired 
   });
   const owner = installation.scheduler(db, { now: () => clock.now, leaseMs: 300 });
   const other = installation.scheduler(observer, { now: () => clock.now, leaseMs: 300 });
-  const job = owner.register({ plugin_id: "io.molis.work.test.owner", capability_id: "test.wakeup", object_ref: "expired",
+  const job = owner.register({ plugin_id: "0b4c2a17-dfa5-41b2-931c-80029130d658", capability_id: "test.wakeup", object_ref: "expired",
     title: "expired", due_at: clock.now.toISOString(), recurrence: { kind: "interval", interval_ms: MIN_SCHEDULE_INTERVAL_MS } });
   const running = owner.tick();
   try {
@@ -117,7 +117,7 @@ for (const operation of ["pause", "cancel", "replace"] as const) test(`scheduler
   installation.action("test.wakeup", async (_input, control) => {
     await released.promise; control.beforeEffect(); effects.push("late");
   });
-  const input = { plugin_id: "io.molis.work.test.owner", capability_id: "test.wakeup", object_ref: "late", title: "late", due_at: clock.now.toISOString() };
+  const input = { plugin_id: "0b4c2a17-dfa5-41b2-931c-80029130d658", capability_id: "test.wakeup", object_ref: "late", title: "late", due_at: clock.now.toISOString() };
   const job = schedule.register(input), running = schedule.tick();
   try {
     if (operation === "pause") schedule.setEnabled(job.job_id, false);
@@ -134,7 +134,7 @@ test("登记后拨钟会叫醒 owner，参数带 object_ref 和 job_id", async (
   const clock = { now: new Date("2026-09-20T03:00:00.000Z") };
   const { schedule, calls } = service(clock);
   const job = schedule.register({
-    plugin_id: "io.molis.work.test.owner",
+    plugin_id: "0b4c2a17-dfa5-41b2-931c-80029130d658",
     capability_id: "test.wakeup",
     object_ref: "source:alpha",
     title: "拉一次",
@@ -157,7 +157,7 @@ test("interval 漏打只叫醒一次，并跳到现在之后的下一拍", async
   const clock = { now: new Date("2026-09-20T03:00:00.000Z") };
   const { schedule, calls } = service(clock);
   const job = schedule.register({
-    plugin_id: "io.molis.work.test.owner",
+    plugin_id: "0b4c2a17-dfa5-41b2-931c-80029130d658",
     capability_id: "test.wakeup",
     object_ref: "source:beta",
     title: "周期",
@@ -175,7 +175,7 @@ test("interval 漏打只叫醒一次，并跳到现在之后的下一拍", async
 test("重叠 tick 不会把还在执行的 job 再叫醒一次", async () => {
   const clock = { now: new Date("2026-09-20T03:00:00.000Z") };
   const db = schedulerLibrary();
-  const installation = wakeupInstallation("io.molis.work.test.owner");
+  const installation = wakeupInstallation("0b4c2a17-dfa5-41b2-931c-80029130d658");
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
   installation.action("test.wakeup", async () => {
@@ -183,7 +183,7 @@ test("重叠 tick 不会把还在执行的 job 再叫醒一次", async () => {
   });
   const schedule = installation.scheduler(db, { now: () => clock.now });
   schedule.register({
-    plugin_id: "io.molis.work.test.owner",
+    plugin_id: "0b4c2a17-dfa5-41b2-931c-80029130d658",
     capability_id: "test.wakeup",
     object_ref: "source:gamma",
     title: "重叠",
@@ -201,7 +201,7 @@ test("没有安装提供的叫醒动作不能登记；提供者不在时，到�
   const { schedule } = service(clock);
   assert.throws(
     () => schedule.register({
-      plugin_id: "io.molis.work.missing",
+      plugin_id: "05886b24-0ec3-48a5-b7c3-708cee407978",
       capability_id: "test.wakeup",
       object_ref: "x",
       title: "没有人接",
@@ -219,7 +219,7 @@ test("没有安装提供的叫醒动作不能登记；提供者不在时，到�
   );
   assert.deepEqual(schedule.list(), [], "I7-01: rejected registration persists no job");
   const job = schedule.register({
-    plugin_id: "io.molis.work.test.owner",
+    plugin_id: "0b4c2a17-dfa5-41b2-931c-80029130d658",
     capability_id: "test.wakeup",
     object_ref: "source:delta",
     title: "会卸掉",
@@ -237,7 +237,7 @@ test("绝对路径和 .. 的 object_ref 被拒", () => {
   for (const object_ref of ["/tmp/secret", "../escape", "C:\\\\Windows\\\\x", "~/file"]) {
     assert.throws(
       () => schedule.register({
-        plugin_id: "io.molis.work.test.owner",
+        plugin_id: "0b4c2a17-dfa5-41b2-931c-80029130d658",
         capability_id: "test.wakeup",
         object_ref,
         title: "路径",
@@ -253,14 +253,14 @@ test("同一把钥匙再登记是改期，不是第二份", () => {
   const clock = { now: new Date("2026-09-20T03:00:00.000Z") };
   const { schedule } = service(clock);
   const first = schedule.register({
-    plugin_id: "io.molis.work.test.owner",
+    plugin_id: "0b4c2a17-dfa5-41b2-931c-80029130d658",
     capability_id: "test.wakeup",
     object_ref: "source:same",
     title: "第一次",
     due_at: "2026-09-20T03:00:05.000Z",
   });
   const second = schedule.register({
-    plugin_id: "io.molis.work.test.owner",
+    plugin_id: "0b4c2a17-dfa5-41b2-931c-80029130d658",
     capability_id: "test.wakeup",
     object_ref: "source:same",
     title: "改期",
@@ -276,7 +276,7 @@ test("暂停后不再叫醒，恢复后按下次时间继续", async () => {
   const clock = { now: new Date("2026-09-20T03:00:00.000Z") };
   const { schedule, calls } = service(clock);
   const job = schedule.register({
-    plugin_id: "io.molis.work.test.owner",
+    plugin_id: "0b4c2a17-dfa5-41b2-931c-80029130d658",
     capability_id: "test.wakeup",
     object_ref: "source:pause",
     title: "可暂停",
@@ -316,7 +316,7 @@ test("长执行在租约到期前持续续租，同一服务不重叠且下一�
   let started = 0;
   let active = 0;
   let maxActive = 0;
-  const installation = wakeupInstallation("io.molis.work.test.owner");
+  const installation = wakeupInstallation("0b4c2a17-dfa5-41b2-931c-80029130d658");
   installation.action("test.wakeup", async () => {
     started += 1;
     active += 1;
@@ -326,7 +326,7 @@ test("长执行在租约到期前持续续租，同一服务不重叠且下一�
   });
   const schedule = installation.scheduler(db, { now: () => clock.now });
   const job = schedule.register({
-    plugin_id: "io.molis.work.test.owner",
+    plugin_id: "0b4c2a17-dfa5-41b2-931c-80029130d658",
     capability_id: "test.wakeup",
     object_ref: "source:long",
     title: "超长",
@@ -359,7 +359,7 @@ test("执行者消失后过期租约可以接管，旧结束不能清掉新租�
   const firstGate = new Promise<void>((resolve) => { releaseFirst = resolve; });
   const nextGate = new Promise<void>((resolve) => { releaseNext = resolve; });
   let started = 0;
-  const installation = wakeupInstallation("io.molis.work.test.owner");
+  const installation = wakeupInstallation("0b4c2a17-dfa5-41b2-931c-80029130d658");
   installation.action("test.wakeup", async () => {
     started += 1;
     if (started === 1) await firstGate;
@@ -367,7 +367,7 @@ test("执行者消失后过期租约可以接管，旧结束不能清掉新租�
   });
   const running = installation.scheduler(db, { now: () => clock.now });
   const job = running.register({
-    plugin_id: "io.molis.work.test.owner",
+    plugin_id: "0b4c2a17-dfa5-41b2-931c-80029130d658",
     capability_id: "test.wakeup",
     object_ref: "source:crash",
     title: "崩溃后接管",
@@ -407,14 +407,14 @@ test("取消或停止后，迟到的执行结果不能把任务复活", async ()
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
   let started = 0;
-  const installation = wakeupInstallation("io.molis.work.test.owner");
+  const installation = wakeupInstallation("0b4c2a17-dfa5-41b2-931c-80029130d658");
   installation.action("test.wakeup", async () => {
     started += 1;
     await gate;
   });
   const schedule = installation.scheduler(db, { now: () => clock.now });
   const paused = schedule.register({
-    plugin_id: "io.molis.work.test.owner",
+    plugin_id: "0b4c2a17-dfa5-41b2-931c-80029130d658",
     capability_id: "test.wakeup",
     object_ref: "source:stop",
     title: "停止",
@@ -437,7 +437,7 @@ test("取消或停止后，迟到的执行结果不能把任务复活", async ()
     await cancelGate;
   });
   const cancelled = schedule.register({
-    plugin_id: "io.molis.work.test.owner",
+    plugin_id: "0b4c2a17-dfa5-41b2-931c-80029130d658",
     capability_id: "test.wakeup",
     object_ref: "source:cancel",
     title: "取消",
@@ -462,14 +462,14 @@ test("超长执行仍不重叠", async () => {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
   let started = 0;
-  const installation = wakeupInstallation("io.molis.work.test.owner");
+  const installation = wakeupInstallation("0b4c2a17-dfa5-41b2-931c-80029130d658");
   installation.action("test.wakeup", async () => {
     started += 1;
     await gate;
   });
   const schedule = installation.scheduler(db, { now: () => clock.now });
   schedule.register({
-    plugin_id: "io.molis.work.test.owner",
+    plugin_id: "0b4c2a17-dfa5-41b2-931c-80029130d658",
     capability_id: "test.wakeup",
     object_ref: "source:long-run",
     title: "超长执行",
@@ -489,7 +489,7 @@ test("超长执行仍不重叠", async () => {
 // The Scheduler keeps the due point until the action answers, so it redelivers; the action's own ledger keeps the effect single.
 test("W2-18-SCHEDULE-02: close revokes waits before SQLite release; a dispatched one-shot is redelivered and its action's ledger keeps the effect single", async () => {
   const home = mkdtempSync(join(tmpdir(), "schedule-close-")), file = join(home, "project.sqlite");
-  const db = schedulerLibrary(file), installation = wakeupInstallation("io.molis.work.test.owner"), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const db = schedulerLibrary(file), installation = wakeupInstallation("0b4c2a17-dfa5-41b2-931c-80029130d658"), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   db.exec("CREATE TABLE owner_results (job_id TEXT PRIMARY KEY, value TEXT NOT NULL)");
   let lateRejected = false;
   installation.action("test.wakeup", async (input, control) => {
@@ -499,7 +499,7 @@ test("W2-18-SCHEDULE-02: close revokes waits before SQLite release; a dispatched
     catch { lateRejected = true; }
   });
   const service = installation.scheduler(db, { leaseMs: 300 });
-  const job = service.register({ plugin_id: "io.molis.work.test.owner", capability_id: "test.wakeup", object_ref: "once", title: "Once",
+  const job = service.register({ plugin_id: "0b4c2a17-dfa5-41b2-931c-80029130d658", capability_id: "test.wakeup", object_ref: "once", title: "Once",
     due_at: new Date(Date.now() - 1000).toISOString(), recurrence: { kind: "once" } });
   const running = service.tick(); await entered.promise;
   try {
@@ -510,7 +510,7 @@ test("W2-18-SCHEDULE-02: close revokes waits before SQLite release; a dispatched
     const reopened = openTestSqlite(file);
     try {
       let redelivered = 0;
-      const after = wakeupInstallation("io.molis.work.test.owner");
+      const after = wakeupInstallation("0b4c2a17-dfa5-41b2-931c-80029130d658");
       after.action("test.wakeup", async (input, control) => {
         control.beforeEffect(); redelivered++;
         reopened.prepare("INSERT OR IGNORE INTO owner_results VALUES (?, ?)").run(input.job_id, "replayed owner result");
@@ -535,7 +535,7 @@ async function keptNote(act: NoteAct) {
   const { db, installation, schedule } = service(clock);
   installation.action("test.wakeup", act);
   const job = schedule.register({
-    plugin_id: "io.molis.work.test.owner",
+    plugin_id: "0b4c2a17-dfa5-41b2-931c-80029130d658",
     capability_id: "test.wakeup",
     object_ref: "note:cut",
     title: "cut",
@@ -604,7 +604,7 @@ test("F-horiz-runtime-03: interval job with historical due_at advances in O(1) w
   const { db, schedule, calls } = service(clock);
   try {
     const job = schedule.register({
-      plugin_id: "io.molis.work.test.owner",
+      plugin_id: "0b4c2a17-dfa5-41b2-931c-80029130d658",
       capability_id: "test.wakeup",
       object_ref: "source:historical",
       title: "历史周期",
@@ -624,10 +624,35 @@ test("F-horiz-runtime-03: interval job with historical due_at advances in O(1) w
   }
 });
 
+// L5-12 (specs/slimming-and-unified-permissions/spec.md §5.7.2): `setTimeout` keeps its delay in a signed 32-bit integer, and a longer one
+// overflows to one millisecond. A plugin may register a due time months away; the registry's one timer must then wait, not fire at once
+// and spin re-arming itself. Asserted on the Node warning the overflow raises and on the registry never being read before its time.
+test("L5-12 a due time past the timer's 32-bit range waits: the timer neither overflows nor reads the registry early", async t => {
+  const home = mkdtempSync(join(tmpdir(), "due-registry-far-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const due = openDueRegistry(home);
+  t.after(() => due.close());
+  due.register({ install_id: "inst-far", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", partition_id: "personal" },
+    { entry_key: "far", due_at: new Date(Date.now() + 90 * 24 * 60 * 60_000).toISOString() });
+  const overflowed: string[] = [];
+  const onWarning = (warning: Error) => { if (warning.name === "TimeoutOverflowWarning") overflowed.push(warning.message); };
+  process.on("warning", onWarning);
+  t.after(() => process.off("warning", onWarning));
+  const reads = t.mock.method(due, "dueNow");
+  const woken: string[] = [];
+  const timer = new DueTimer(due, { wake: async entry => { woken.push(entry.entry_key); } });
+  t.after(() => timer.close());
+  timer.arm();
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.deepEqual(overflowed, [], "no timer was set past the 32-bit range");
+  assert.equal(reads.mock.callCount(), 0, "the registry was not read before anything was due");
+  assert.deepEqual(woken, []);
+});
+
 test("F-horiz-runtime-07: DueRegistry enforces timezone suffix and DueTimer isolates expired failures and stops after close", async () => {
   const home = mkdtempSync(join(tmpdir(), "due-registry-hardening-"));
   const now = new Date("2026-11-26T10:00:00.000Z");
-  const owner = { install_id: "inst-1", plugin_id: "io.molis.work.test", partition_id: "personal" };
+  const owner = { install_id: "inst-1", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", partition_id: "personal" };
   const due = openDueRegistry(home, { now: () => now });
   try {
     assert.throws(

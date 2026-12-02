@@ -90,7 +90,7 @@ test("RAC-2639/2641/2642 S-105 signed supplements keep an 8000-unit body, reject
   await h.install(signedAgentPackage(publisher, { bodies: { "agent/role.md": body } }));
   const enteredModel = Promise.withResolvers<void>(), releaseModel = Promise.withResolvers<void>(), enteredSend = Promise.withResolvers<void>(), releaseSend = Promise.withResolvers<void>();
   const requests: string[] = [], queue = new AgentReviewQueue(), agentHost = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.signed-supplement-test", appVersion: "1.0.0" }, storageRoot: join(h.home, "test-sdk"), reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ app: { appId: "1b90b094-2392-451e-aa8d-71009784da6a", appVersion: "1.0.0" }, storageRoot: join(h.home, "test-sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   agentHost.register(adapter);
   t.mock.method(globalThis, "fetch", answeringEndingReviews(text => reply(text), async (_url: unknown, init: RequestInit) => {

@@ -7,20 +7,20 @@ import test from "node:test";
 import { titlesOf, walk, type Shipped } from "./fixtures/shipped-lifecycle.js";
 
 const CONTENT: Record<string, Shipped> = {
-  dataset: { key: "dataset", plugin_id: "io.molis.work.dataset", scope: "project", joins: true,
+  dataset: { key: "dataset", plugin_id: "2c190cf4-acdf-4090-b805-ddfbc6327da3", scope: "project", joins: true,
     write: (web, routes, title) => web.post(`${routes}/datasets`, { title }),
     titles: async (web, routes) => titlesOf((await web.get<{ datasets: Array<{ title: string }> }>(`${routes}/datasets`)).datasets) },
-  ppt: { key: "ppt", plugin_id: "io.molis.work.ppt", scope: "project", joins: true,
+  ppt: { key: "ppt", plugin_id: "a1be8c16-c50b-45ea-9235-3bc9a4df9e89", scope: "project", joins: true,
     write: (web, routes, title) => web.post(`${routes}/ppt`, { title }),
     titles: async (web, routes) => titlesOf((await web.get<{ presentations: Array<{ title: string }> }>(`${routes}/ppt`)).presentations) },
-  form: { key: "form", plugin_id: "io.molis.work.form", scope: "project", joins: true,
+  form: { key: "form", plugin_id: "320281a5-951e-4d88-8059-982a0578e75e", scope: "project", joins: true,
     write: (web, routes, title) => web.post(`${routes}/forms`, { title }),
     titles: async (web, routes) => titlesOf((await web.get<{ forms: Array<{ title: string }> }>(`${routes}/forms`)).forms) },
-  workflows: { key: "workflows", plugin_id: "io.molis.work.native.workflows", scope: "project", joins: true,
+  workflows: { key: "workflows", plugin_id: "738c293f-f4f6-4752-9526-2580d65c2ae4", scope: "project", joins: true,
     write: (web, routes, title) => web.post(`${routes}/workflows`, { title }),
     titles: async (web, routes) => titlesOf((await web.get<{ workflows: Array<{ title: string }> }>(`${routes}/workflows`)).workflows) },
   // In every new project by its plugin list; a daily task is what the person writes here.
-  schedule: { key: "schedule", plugin_id: "io.molis.work.schedule", scope: "project", stops_when_removed: true,
+  schedule: { key: "schedule", plugin_id: "4bf2ba62-9fbf-4992-afb8-a439d8224336", scope: "project", stops_when_removed: true,
     write: (web, routes, title) => web.post(`${routes}/tasks`, { title, instructions: "每天看一遍", time: "09:00" }),
     titles: async (web, routes) => titlesOf((await web.get<{ tasks: Array<{ title: string }> }>(`${routes}/list`)).tasks) },
 };

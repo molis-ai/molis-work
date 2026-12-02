@@ -4,7 +4,7 @@ import test from "node:test";
 import { PrologueAgentAdapter, runViewVersion, type PrologueControlPort, type PrologueEvent, type PrologueRunTiming, type PrologueRuntimePort } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 
-const owner = { project_id: "timing-project", plugin_id: "io.molis.work.coding", install_id: "timing-install", actor_id: "user" };
+const owner = { project_id: "timing-project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "timing-install", actor_id: "user" };
 const model = { protocol: "anthropic-compatible", endpoint: "https://127.0.0.1:1/v1/messages", model: "offline-fixture", credential_ref: "fixture" };
 
 const scenarios = ["completed", "failed", "cancelled", "stopped", "reconcile-required"] as const;

@@ -240,7 +240,7 @@ function projectWebView({ options, webViewCache, localHost, hostReference, shown
     const plugins = await ensureProjectPlugins(pluginPorts);
     const home = await homeStageHalves(localHost.homePlugins);
     const stagePlugins = scope === "page" ? shown.filter(key =>
-      stageEntryFor(plugins, key, home)?.manifest.plugin_id === pageMatch?.plugin_id) : shown;
+      stageEntryFor(plugins, key, home)?.manifest.plugin_uuid === pageMatch?.plugin_id) : shown;
     const prepared = await readRuntimeStageData(plugins, stagePlugins, home,
       (action, owner) => bindLocalWebAction(localHost, hostReference, action, { stage_read: ownerRead(owner) }), stage_request);
     view = { ...view, stage_data: prepared.data, plugin_stage_views: prepared.views };

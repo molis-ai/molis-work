@@ -23,7 +23,7 @@ test("W2-18-TODO-DRAFT-01: failed save and empty title preserve every field and 
   await evaluate(`(() => { window.todoRequest = window.molisWorkRequest; window.todoWrites = []; window.todoFailures = []; window.todoErrors = []; window.todoMode = '500';
     addEventListener('unhandledrejection', event => window.todoErrors.push(String(event.reason)));
     window.molisWorkRequest = Object.assign(async (url, options) => {
-      if (options?.method === 'POST' && String(url).includes('/api/plugins/io.molis.work.todo/')) {
+      if (options?.method === 'POST' && String(url).includes('/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/')) {
         window.todoWrites.push({ url: String(url), body: options.body || {} });
         if (String(url).endsWith('/items/' + ${JSON.stringify(first!.id)})) {
           if (window.todoMode === 'network') { window.todoFailures.push('network'); throw new TypeError('fixture offline'); }
@@ -162,7 +162,7 @@ test("QA-034: two tabs refuse a stale Todo edit, then reload and save without a 
   const quickDraft = "Keep this quick entry";
   const ownerRoute = `/items/${id}`;
   const calls: { method: string; route: string }[] = [];
-  const todoRoute = (url: string) => url.split("/api/plugins/io.molis.work.todo")[1];
+  const todoRoute = (url: string) => url.split("/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8")[1];
   t.after(b.on("Network.requestWillBeSent", (event, session) => {
     if (session !== b.sessionId) return;
     const request = event.request as { url: string; method: string };
@@ -236,7 +236,7 @@ test("QA-034: two tabs refuse a stale Todo edit, then reload and save without a 
       if (session === b.sessionId) held.resolve(String(event.requestId));
     });
     const failure = "Todo detail could not be read right now";
-    await b.command("Fetch.enable", { patterns: [{ urlPattern: `*api/plugins/io.molis.work.todo${ownerRoute}`, requestStage: "Request" }] }, b.sessionId);
+    await b.command("Fetch.enable", { patterns: [{ urlPattern: `*api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8${ownerRoute}`, requestStage: "Request" }] }, b.sessionId);
     const timer = setTimeout(() => held.reject(new Error("Confirmed Todo read did not reach the browser transport")), 10_000);
     try {
       const [, requestId] = await Promise.all([primary.click(confirmOk), held.promise]);

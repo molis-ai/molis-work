@@ -171,7 +171,7 @@ test("RAC-31 real Runtime HTTP shares Host actions, rejects project tampering an
         headers: { origin, "content-type": "application/json", "x-molis-work-control-token": token, "x-molis-work-idempotency-key": crypto.randomUUID() } });
       const result = await response.json() as any; assert.equal(response.status, status, JSON.stringify(result)); return result;
     };
-    const path = `/projects/${project.project_id}/api/plugins/io.molis.work.lingguang/sparks`;
+    const path = `/projects/${project.project_id}/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks`;
     const { spark } = await http(path, { title: "Canonical", body: "Same data" });
     const ref = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
     const bound = bindActionClient(host.actionClient(ref), () => ({ actor_id: "owner", project_id: project.project_id, audience: "user", permissions: LINGGUANG_ACTION_PERMISSIONS }));
@@ -179,7 +179,7 @@ test("RAC-31 real Runtime HTTP shares Host actions, rejects project tampering an
     await http(`${path}?project_id=other`, { title: "Denied" }, 403);
     await http(path, { project_id: "other", title: "Denied" }, 403);
     // Only the project's own URL reaches 灵光; there is no unscoped one that picks a project from the request.
-    assert.notEqual((await fetch(origin + `/api/plugins/io.molis.work.lingguang/sparks?project_id=${project.project_id}`)).status, 200);
+    assert.notEqual((await fetch(origin + `/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks?project_id=${project.project_id}`)).status, 200);
     const state = await http(`${path}/conversations`, { spark_ids: [spark.id] });
     // W3-02-D: no model is `actions.connection_required`, whose kind (unavailable) is 503 at every plugin; 灵光 answered 400 through its own mapper.
     const stream = await fetch(origin + `${path}/conversations/${state.conversation.id}/messages`, { method: "POST", body: JSON.stringify({ body: "No model" }),
@@ -267,7 +267,7 @@ test("a streamed reply shows the model's text as it comes; closing the request s
     const headers = { origin, "content-type": "application/json", "x-molis-work-control-token": token };
     const post = (path: string, body: unknown, signal?: AbortSignal) => fetch(origin + path, { method: "POST", body: JSON.stringify(body), signal,
       headers: { ...headers, "x-molis-work-idempotency-key": crypto.randomUUID() } });
-    const path = `/projects/${project.project_id}/api/plugins/io.molis.work.lingguang/sparks`;
+    const path = `/projects/${project.project_id}/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks`;
     const { spark } = await (await post(path, { title: "Stream", body: "A thought" })).json() as { spark: { id: string } };
     const { conversation } = await (await post(`${path}/conversations`, { spark_ids: [spark.id] })).json() as { conversation: { id: string } };
     const ref = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });

@@ -28,6 +28,7 @@ import type { NativeHttpAnswer } from "./fixtures/native-http.js";
 import { pagesTestPorts } from "./fixtures/pages-actions.js";
 import { pptTestPorts } from "./fixtures/ppt-actions.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 
 // specs/archive/repository-anti-corruption W3-02-D: the document plugins (Pages, PPT, Dataset, Form, Lingguang, Workflows) lose their route-error mappers and
 // their error classes. Their failures are ActionErrors whose codes the plugins declare (`defineErrorCodes`); the Host's edge answers every one through the
@@ -171,11 +172,11 @@ function lines(text: string): Array<Record<string, unknown>> {
 
 const MISSING = "00000000-0000-4000-8000-000000000000";
 
-/** Forms on the Plugin Runtime (W4-04): a project in a test Home, reached under its `/api/plugins/io.molis.work.form/forms`, as the page reaches it. */
+/** Forms on the Plugin Runtime (W4-04): a project in a test Home, reached under its `/api/plugins/320281a5-951e-4d88-8059-982a0578e75e/forms`, as the page reaches it. */
 async function formRoutes(t: test.TestContext) {
   const home = await openTestHome(t);
   const project = await home.createProject("Form error model", ["form"]);
-  const forms = `/projects/${project.project_id}/api/plugins/io.molis.work.form/forms`;
+  const forms = `/projects/${project.project_id}/api/plugins/320281a5-951e-4d88-8059-982a0578e75e/forms`;
   /** One request as the page sends it, with its raw body; the answer as it comes back. */
   const raw = async (path: string, body: string): Promise<NativeHttpAnswer> => {
     const response = await fetch(home.origin + forms + path, { method: "POST", body, headers: { "content-type": "application/json", origin: home.origin,
@@ -185,11 +186,11 @@ async function formRoutes(t: test.TestContext) {
   return { raw, post: (path: string, body: unknown) => raw(path, JSON.stringify(body)) };
 }
 
-/** Dataset on the Plugin Runtime (W5-01): a project in a test Home, under `/api/plugins/io.molis.work.dataset/datasets`. */
+/** Dataset on the Plugin Runtime (W5-01): a project in a test Home, under `/api/plugins/2c190cf4-acdf-4090-b805-ddfbc6327da3/datasets`. */
 async function datasetRoutes(t: test.TestContext) {
   const home = await openTestHome(t);
   const project = await home.createProject("Dataset error model", ["dataset"]);
-  const base = `/projects/${project.project_id}/api/plugins/io.molis.work.dataset/datasets`;
+  const base = `/projects/${project.project_id}/api/plugins/2c190cf4-acdf-4090-b805-ddfbc6327da3/datasets`;
   const raw = async (path: string, body: string): Promise<NativeHttpAnswer> => {
     const response = await fetch(home.origin + base + path, { method: "POST", body, headers: { "content-type": "application/json", origin: home.origin,
       "x-molis-work-control-token": home.controlToken, "x-molis-work-idempotency-key": randomUUID() } });
@@ -198,11 +199,11 @@ async function datasetRoutes(t: test.TestContext) {
   return { raw, post: (path: string, body: unknown) => raw(path, JSON.stringify(body)) };
 }
 
-/** Workflows on the Plugin Runtime (W5-01): a project in a test Home, under `/api/plugins/io.molis.work.native.workflows/workflows`. */
+/** Workflows on the Plugin Runtime (W5-01): a project in a test Home, under `/api/plugins/738c293f-f4f6-4752-9526-2580d65c2ae4/workflows`. */
 async function workflowsRoutes(t: test.TestContext) {
   const home = await openTestHome(t);
   const project = await home.createProject("Workflows error model", ["workflows"]);
-  const base = `/projects/${project.project_id}/api/plugins/io.molis.work.native.workflows/workflows`;
+  const base = `/projects/${project.project_id}/api/plugins/738c293f-f4f6-4752-9526-2580d65c2ae4/workflows`;
   const raw = async (path: string, body: string): Promise<NativeHttpAnswer> => {
     const response = await fetch(home.origin + base + path, { method: "POST", body, headers: { "content-type": "application/json", origin: home.origin,
       "x-molis-work-control-token": home.controlToken, "x-molis-work-idempotency-key": randomUUID() } });
@@ -211,11 +212,11 @@ async function workflowsRoutes(t: test.TestContext) {
   return { raw, post: (path: string, body: unknown) => raw(path, JSON.stringify(body)) };
 }
 
-/** PPT on the Plugin Runtime (W5-01): a project in a test Home, under `/api/plugins/io.molis.work.ppt/ppt`. */
+/** PPT on the Plugin Runtime (W5-01): a project in a test Home, under `/api/plugins/a1be8c16-c50b-45ea-9235-3bc9a4df9e89/ppt`. */
 async function pptRoutes(t: test.TestContext) {
   const home = await openTestHome(t);
   const project = await home.createProject("PPT error model", ["ppt"]);
-  const base = `/projects/${project.project_id}/api/plugins/io.molis.work.ppt/ppt`;
+  const base = `/projects/${project.project_id}/api/plugins/a1be8c16-c50b-45ea-9235-3bc9a4df9e89/ppt`;
   const raw = async (path: string, body: string): Promise<NativeHttpAnswer> => {
     const response = await fetch(home.origin + base + path, { method: "POST", body, headers: { "content-type": "application/json", origin: home.origin,
       "x-molis-work-control-token": home.controlToken, "x-molis-work-idempotency-key": randomUUID() } });
@@ -224,11 +225,11 @@ async function pptRoutes(t: test.TestContext) {
   return { raw, post: (path: string, body: unknown) => raw(path, JSON.stringify(body)) };
 }
 
-/** Pages on the Plugin Runtime (W5-01): a project in a test Home, under `/api/plugins/io.molis.work.pages/pages`. */
+/** Pages on the Plugin Runtime (W5-01): a project in a test Home, under `/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages`. */
 async function pagesRoutes(t: test.TestContext) {
   const home = await openTestHome(t);
   const project = await home.createProject("Pages error model", ["pages"]);
-  const base = `/projects/${project.project_id}/api/plugins/io.molis.work.pages/pages`;
+  const base = `/projects/${project.project_id}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages`;
   const raw = async (path: string, body: string): Promise<NativeHttpAnswer> => {
     const response = await fetch(home.origin + base + path, { method: "POST", body, headers: { "content-type": "application/json", origin: home.origin,
       "x-molis-work-control-token": home.controlToken, "x-molis-work-idempotency-key": randomUUID() } });
@@ -262,8 +263,8 @@ test("BSH-09 Runtime document routes reject mismatching query or body project fi
     ["ppt", "ppt", "演示稿"], ["lingguang", "sparks", "请求"],
   ];
   for (const [owner, route, label] of owners) {
-    const path = `/projects/${project.project_id}/api/plugins/io.molis.work.${owner}/${route}`;
-    const otherPath = `/projects/${other.project_id}/api/plugins/io.molis.work.${owner}/${route}`;
+    const path = `/projects/${project.project_id}/api/plugins/${builtinPluginUuid(owner)}/${route}`;
+    const otherPath = `/projects/${other.project_id}/api/plugins/${builtinPluginUuid(owner)}/${route}`;
     const refusal = { status: 403, code: "actions.scope_mismatch", message: `${label}项目与当前项目不一致` };
     const before = await home.web.get(path);
     const beforeOther = await home.web.get(otherPath);
@@ -403,7 +404,7 @@ test("MCP action port: a Pages failure comes out as its own code and message, no
   const store = openPagesStore(home, "a");
   t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
   const service = new ActionService();
-  service.registerProvider({ provider: { provider_id: pagesManifest.plugin_id, title: "Pages", kind: "plugin", project_id: "a" }, definitions: pagesManifest.actions!,
+  service.registerProvider({ provider: { provider_id: pagesManifest.plugin_uuid, title: "Pages", kind: "plugin", project_id: "a" }, definitions: pagesManifest.actions!,
     handlers: [...createPagesActionHandlers({ ...ownPagesStores(run => run(store)), prepareImport: async () => { throw new Error("Import is not used by this fixture"); },
       modelAvailability: () => ({ available: false, code: "actions.connection_required", reason: "请先配置文字模型" }) }),
       ...createPagesContentHandlers(bindActionClient(service, () => ({ actor_id: "mcp-client", project_id: "a", audience: "mcp", permissions: PAGES_ACTION_PERMISSIONS })))] });

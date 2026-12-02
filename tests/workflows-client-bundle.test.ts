@@ -37,7 +37,7 @@ test("RAC-157 the Workflows page's client is typed browser code bundled by esbui
     assert.doesNotMatch(source, /\bfetch\(/u, `${file} calls fetch directly`);
     assert.doesNotMatch(source, /:\s*any\b|as any\b|as unknown as|catch\s*(\([^)]*\))?\s*\{\s*\}/u, `${file} has an untyped escape or an empty catch`);
     assert.doesNotMatch(source, /window\.(confirm|alert|prompt)\(/u, `${file} opens a browser dialog`);
-    assert.doesNotMatch(source, /io\.molis\.work\.|\/api\/plugins\//u, `${file} writes a plugin id or the plugin route prefix`);
+    assert.doesNotMatch(source, /[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|\/api\/plugins\//u, `${file} writes a plugin id or the plugin route prefix`);
   }
   // Batch 06 (N13): the shared request helper is the SDK's `pluginRequest`, which goes through `molisWorkRequest`.
   assert.match(readFileSync(join(BROWSER, "request.ts"), "utf8"), /import \{ pluginRequest \} from "@molis-ai\/molis-work-plugin-sdk\/browser";/u);
@@ -52,5 +52,5 @@ test("RAC-157 the Workflows page's client is typed browser code bundled by esbui
   for (const mark of ["data-assistant-context", "molis-work:model-ready", "molis-work:select-item", "molis-work:item-unreadable", "workflows.save.failed", "data-wf-chain"]) {
     assert.ok(WORKFLOWS_CLIENT_FACTORY_SCRIPT.includes(mark), `the bundle carries ${mark}`);
   }
-  assert.doesNotMatch(WORKFLOWS_CLIENT_FACTORY_SCRIPT, /molisWorkControlHeaders|io\.molis\.work\.native/u, "requests go through the SDK's pluginRequest and the plugin id comes from the host");
+  assert.doesNotMatch(WORKFLOWS_CLIENT_FACTORY_SCRIPT, /molisWorkControlHeaders|738c293f-f4f6-4752-9526-2580d65c2ae4/u, "requests go through the SDK's pluginRequest and the plugin id comes from the host");
 });

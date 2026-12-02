@@ -11,7 +11,7 @@ const caller: ActionCallContext = { actor_id: "local-plan-person", audience: "ag
   permissions: ["connectors:management:read", "connectors:management:write", "mcp:external"] };
 function plan(home: string, secret = false) {
   writeFileSync(join(home, "tool.mjs"), (secret ? "if(process.env.SERVICE_KEY!=='fixture-page-only')process.exit(1);\n" : "") + MCP_FIXTURE);
-  return { display_name: "My local tool", expected_revision: null, source: { kind: "executable", executable: realpathSync(process.execPath) },
+  return { display_name: "My local tool", source: { kind: "executable", executable: realpathSync(process.execPath) },
     args: ["tool.mjs"], cwd: realpathSync(home), environment_names: secret ? ["SERVICE_KEY"] : [] };
 }
 test("ASC-05 ASC-14 ASC-22: prepare does not execute, execution joins the actual directory and cannot be repeated", async t => {
@@ -27,20 +27,15 @@ test("ASC-05 ASC-14 ASC-22: prepare does not execute, execution joins the actual
   assert.equal(withConnectorConnections(home.home, store => store.list().length), 1);
   // ASC-20 ASC-23: the settings HTTP path must control Home connections without a selected project.
   const manage = `/api/settings/connectors/connections/${result.connectionId}/manage`;
-  const revision = () => withConnectorConnections(home.home, store => store.require(result.connectionId).updated_at);
-  const initial = revision();
-  await assert.rejects(home.web.post(manage, { action: "disable", expected_revision: "stale-revision" }), { status: 409 });
-  assert.equal(revision(), initial);
-  await home.web.post(manage, { action: "disable", expected_revision: initial });
+  await home.web.post(manage, { action: "disable" });
   const ref = { capability_id: `mcp.connector.${result.connectionId}.record_review_note`, provider_id: `system.connectors#mcp:${result.connectionId}`, version: 1 };
   await assert.rejects(actions.invoke(caller, ref, { note: "must not write" }));
   assert.equal(readFileSync(join(home.home, "mcp-notes.jsonl"), "utf8").trim().split("\n").length, 1);
-  await assert.rejects(home.web.post(manage, { action: "enable", expected_revision: initial }), { status: 409 });
-  await home.web.post(manage, { action: "enable", expected_revision: revision() });
+  await home.web.post(manage, { action: "enable" });
   await actions.invoke(caller, ref, { note: "after re-enabling" });
   assert.deepEqual(readFileSync(join(home.home, "mcp-notes.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line)),
     [{ note: "through the common directory" }, { note: "after re-enabling" }]);
-  await home.web.post(manage, { action: "remove", expected_revision: revision() });
+  await home.web.post(manage, { action: "remove" });
   assert.deepEqual(withConnectorConnections(home.home, store => store.list()), []);
   await assert.rejects(actions.invoke(caller, ref, { note: "removed connection must not write" }));
   assert.equal(readFileSync(join(home.home, "mcp-notes.jsonl"), "utf8").trim().split("\n").length, 2);

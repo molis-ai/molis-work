@@ -13,7 +13,7 @@ test("K4: a confirmed save leaves no window copy; words whose save failed come b
   const id = await start("先存进会话的一版");
   const key = `'molis-coding-draft:'+document.querySelector('${coding}').dataset.codingPrefix+':'+${JSON.stringify(id)}`;
   const buffer = () => evaluate<string | null>(`sessionStorage.getItem(${key})`);
-  const path = `/projects/${owner.projectId}/api/plugins/io.molis.work.coding/sessions/${encodeURIComponent(id)}?window=1`;
+  const path = `/projects/${owner.projectId}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/${encodeURIComponent(id)}?window=1`;
   const server = () => evaluate<string>(`fetch(${JSON.stringify(path)}).then((r) => r.json()).then((b) => b.draft ?? '')`);
 
   // Confirmed: the service holds the words and the window keeps no copy of them.

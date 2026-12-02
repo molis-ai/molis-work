@@ -82,7 +82,7 @@ test("四个插件在真平台上一起起来，没有一个被依赖挡住", as
     ]);
     assert.deepEqual(report.failed, []);
     assert.deepEqual(report.blocked, []);
-    assert.equal(report.running.includes("io.molis.work.workspace"), false);
+    assert.equal(report.running.includes("3e87f140-196c-40c1-afe6-0d25d1fd00c2"), false);
     assert.equal(report.running.includes(DIFF_PLUGIN_ID), true);
     assert.equal(report.running.includes(GIT_PLUGIN_ID), true);
     assert.equal(report.running.includes(SNAPSHOT_READER.plugin_id), true, "an app with a required input starts before anything is bound");
@@ -114,7 +114,7 @@ test("Coding fixed output reaches Diff through the production default binding wi
     await platform.wiring.drain();
     platform.wiring.selectInputGroup(DIFF_PLUGIN_ID, "change-set");
     await platform.wiring.drain();
-    const response = await platform.router().dispatch({ method: "GET", pathname: "/api/plugins/io.molis.work.diff/state", actor_id: "tester", query: {} });
+    const response = await platform.router().dispatch({ method: "GET", pathname: "/api/plugins/b146d5da-fb05-4e3a-9e7a-1b1038f79ceb/state", actor_id: "tester", query: {} });
     assert.equal(response?.status, 200, JSON.stringify(response?.body));
     const view = (response?.body as { view: { rows: Array<{ text: string }>; group: string; partial: boolean } }).view;
     assert.equal(view.group, "change-set"); assert.equal(view.partial, false);
@@ -133,9 +133,9 @@ test("the default wiring leaves a 成果 version the person gave an input in pla
     const diffPort = (name: string) => platform.wiring.view().plugins.find(plugin => plugin.plugin_id === DIFF_PLUGIN_ID)!.ports.find(port => port.port === name)!;
     const changeset = () => diffPort("changeset");
     bindDeclaredDefaults(platform, DEMO_PROJECT_ID, "tester");
-    assert.equal(changeset().source?.source_plugin_id, "io.molis.work.coding", "an input that reads nothing follows the default source");
+    assert.equal(changeset().source?.source_plugin_id, "4195638c-0ef3-4d89-9f95-e97baad5e8c8", "an input that reads nothing follows the default source");
     artifacts.commands.registerVersion({ ...pinnedArtifact("固定的修改"), project_id: DEMO_PROJECT_ID, actor_id: "tester", artifact_id: "changes-1", version: 2,
-      artifact_type_id: "coding.changeset.v1", schema_version: 1, producer: { plugin_id: "io.molis.work.coding", plugin_version: "1.50.0", binding_signature: "official-coding-binding" },
+      artifact_type_id: "coding.changeset.v1", schema_version: 1, producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", plugin_version: "1.50.0", binding_signature: "official-coding-binding" },
       content: { kind: "inline", payload: { scope: "run-frozen", run_id: "run", applied: true, coverage: "text-reviews", origin: { session_id: "s", runtime_session_id: "r", workspace_id: "w", workspace_name: "w" }, files: [{ path: "a.ts", kind: "modified", diff: "", added_lines: 1, removed_lines: 1,
         review: { review_id: "review", before_text: "original\r\n", after_text: "fixed\n", decision: "approved", execution: "applied" } }] } } });
     platform.wiring.bindArtifact({ target_plugin_id: DIFF_PLUGIN_ID, target_port: "changeset", artifact_id: "changes-1", version: 2, actor_id: "tester" });
@@ -150,7 +150,7 @@ test("the default wiring leaves a 成果 version the person gave an input in pla
     platform.wiring.unbind(DIFF_PLUGIN_ID, "git-changeset");                         // another port is put back to its default
     bindDeclaredDefaults(platform, DEMO_PROJECT_ID, "tester");
     assert.deepEqual(changeset().artifact, pinned, "putting back another port does not replace the given version");
-    assert.equal(diffPort("git-changeset").source?.source_plugin_id, "io.molis.work.git", "the port that was put back follows its default source again");
+    assert.equal(diffPort("git-changeset").source?.source_plugin_id, "920e5488-c8d1-41dc-a336-5bcfd3581a69", "the port that was put back follows its default source again");
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
@@ -165,7 +165,7 @@ test("端口声明里的类型两两对得上，连线才可能是合法的", ()
   ];
   for (const manifest of manifests) {
     for (const port of manifest.ports?.outputs ?? []) {
-      outputs.set(`${manifest.plugin_id}:${port.port}`, {
+      outputs.set(`${manifest.plugin_uuid}:${port.port}`, {
         type: port.artifact_type_id,
         version: port.schema_version,
       });
@@ -179,7 +179,7 @@ test("端口声明里的类型两两对得上，连线才可能是合法的", ()
       assert.equal(
         produced.has(`${port.artifact_type_id}@${port.schema_version}`),
         true,
-        `${manifest.plugin_id}.${port.port} 等的是没人发布的 ${port.artifact_type_id}`,
+        `${manifest.plugin_uuid}.${port.port} 等的是没人发布的 ${port.artifact_type_id}`,
       );
     }
   }
@@ -194,9 +194,9 @@ test("每个插件声明的视图都有对应的 contribution", () => {
     const declared = new Set(manifest.ui.contributions);
     for (const view of manifest.ui.views ?? []) {
       assert.equal(
-        declared.has(view.contribution_id ?? `${manifest.plugin_id}.${view.view_id}`),
+        declared.has(view.contribution_id ?? `${manifest.plugin_uuid}.${view.view_id}`),
         true,
-        `${manifest.plugin_id} 的视图 ${view.view_id} 没有对应的 contribution`,
+        `${manifest.plugin_uuid} 的视图 ${view.view_id} 没有对应的 contribution`,
       );
     }
   }

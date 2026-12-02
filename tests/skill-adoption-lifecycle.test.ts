@@ -1,7 +1,7 @@
 // @requires-platform darwin
 import assert from "node:assert/strict";
 import test from "node:test";
-import { SKILL_AUTHORED_PLUGIN_IDS, SKILLS_PERMISSIONS, skillDraftActions, type SkillDraft, type SkillDraftAdoptResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
+import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILLS_PERMISSIONS, skillDraftActions, type SkillDraft, type SkillDraftAdoptResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { LocalHost, PluginInstallService, homeAgentDefinitions } from "@molis-ai/molis-work-app-local-host";
 import { LOCALE_COOKIE } from "@molis-ai/molis-work-app-workbench";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
@@ -31,7 +31,7 @@ type HomeRuntimeProject = Awaited<ReturnType<HomeRuntime["project"]>>;
  * and is part of every project; the Home's plugin host has no installation of it.
  */
 const personalPack = (f: HomeRuntime) => runtimeStore(f.home, db => new SqlitePluginRuntimeRepository(db).list()
-  .find(record => record.plugin_id === SKILL_AUTHORED_PLUGIN_IDS.home && record.state !== "uninstalled"));
+  .find(record => record.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS.home && record.state !== "uninstalled"));
 
 /**
  * Let the real exposure read finish, then hold the final directory refresh for the running candidate. The pack is installed by the adopting
@@ -108,7 +108,7 @@ for (const { stage, upgrade } of [{ stage: "before", upgrade: false }, { stage: 
     assert.equal(beforeFinish.body.revision, 1);
     assert.equal(read.status, 404);
     const catalog = await post<{ skills: SkillCatalogEntry[] }>(b.project_id, "skills/list", {});
-    const own = catalog.body.skills.filter(item => item.pack.plugin_id === SKILL_AUTHORED_PLUGIN_IDS.home);
+    const own = catalog.body.skills.filter(item => item.pack.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS.home);
     assert.equal(own.length, 1);
     assert.equal(own[0]!.ref.version, upgrade ? 2 : 1);
     assert.equal(own[0]!.excerpt, fields.body);
@@ -177,7 +177,7 @@ test("QEA-105 a failed adoption releases only its draft after refusing all its w
     const adopted = await post<SkillDraftAdoptResult>(a.project_id, "plugin-trust/skills/drafts/adopt", { draft_id: draft.draft_id, expected_revision: 2 });
     assert.equal(adopted.status, 200); assert.equal(adopted.body.skill_version, 1);
     const catalog = await post<{ skills: SkillCatalogEntry[] }>(b.project_id, "skills/list", {});
-    assert.equal(catalog.body.skills.filter(item => item.pack.plugin_id === SKILL_AUTHORED_PLUGIN_IDS.home).length, 1);
+    assert.equal(catalog.body.skills.filter(item => item.pack.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS.home).length, 1);
   } finally {
     modelRelease.resolve(); installRelease.resolve();
     await Promise.allSettled([replaying, adopting]);
@@ -209,7 +209,7 @@ test("QEA-105 cancelling the real adoption request before installation retains t
     const current = await post<SkillDraft>(a.project_id, "skills/drafts/read", { draft_id: draft.draft_id });
     assert.equal(current.status, 200); assert.deepEqual(current.body.fields, draft.fields); assert.equal(current.body.revision, 1);
     const beforeRetry = await post<{ skills: SkillCatalogEntry[] }>(b.project_id, "skills/list", {});
-    assert.deepEqual(beforeRetry.body.skills.filter(item => item.pack.plugin_id === SKILL_AUTHORED_PLUGIN_IDS.home), []);
+    assert.deepEqual(beforeRetry.body.skills.filter(item => item.pack.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS.home), []);
     delayed.mock.restore();
     const changed = await post<{ revision: number }>(b.project_id, "skills/drafts/update", { draft_id: draft.draft_id, expected_revision: 1, fields: { ...fields, body: "# 取消后明确重试的正文" }, replacements: {} });
     assert.equal(changed.status, 200); assert.equal(changed.body.revision, 2);
@@ -231,7 +231,7 @@ for (const stage of ["new", "upgrade", "committed"] as const) test(`QEA-119 disc
   const mine = async () => {
     const result = await post<{ skills: SkillCatalogEntry[] }>(project.project_id, "skills/list", {});
     assert.equal(result.status, 200, JSON.stringify(result.body));
-    return result.body.skills.filter(item => item.pack.plugin_id === SKILL_AUTHORED_PLUGIN_IDS.home);
+    return result.body.skills.filter(item => item.pack.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS.home);
   };
   const old = stage === "upgrade" ? await adopt(await create({ kind: "new" }, fields.body)) : undefined;
   if (old) assert.equal(old.status, 200);
@@ -300,7 +300,7 @@ test("QEA-119 a real Home settings disable during a new install's final refresh 
   const f = await serveHomeRuntime(t), project = await f.project("采用期间停用"), other = await f.project("别处停用"), post = api(f);
   const opened = await post<SkillDraft>(project.project_id, "skills/drafts/create", { scope: "home", target: { kind: "new" }, fields });
   assert.equal(opened.status, 200);
-  const draft = opened.body, pluginId = SKILL_AUTHORED_PLUGIN_IDS.home;
+  const draft = opened.body, pluginId = SKILL_AUTHORED_PLUGIN_UUIDS.home;
   const refresh = holdHomeSkillRefresh(t, f, project, "1.0.0");
   const pending = post<SkillDraftAdoptResult>(project.project_id, "plugin-trust/skills/drafts/adopt", { draft_id: draft.draft_id, expected_revision: draft.revision });
   const doorOf = (projectId: string) => `/projects/${projectId}/api/plugin-trust`;

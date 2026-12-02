@@ -336,7 +336,7 @@ test("W2-18-GOAL-PIN-RETRY-01 a lost real Pages/Goal receipt must be reconciled 
   const prefix = `/projects/${projectId}`;
   const goal = app.goalEvents.createIntent({ project_id: DEMO_PROJECT_ID, title: "固定回包恢复", outcome: "重复收尾不重复固定", requirements: [{ requirement_id: "pending", statement: "仍待验收" }],
     actor_id: "web-user", actor_kind: "user", idempotency_key: "pin-retry-goal" }).goal;
-  const created = await fetch(origin + prefix + "/api/plugins/io.molis.work.pages/pages", { method: "POST", headers: { "content-type": "application/json", origin,
+  const created = await fetch(origin + prefix + "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages", { method: "POST", headers: { "content-type": "application/json", origin,
     "x-molis-work-control-token": controlToken, "x-molis-work-idempotency-key": "pin-retry-create-page" }, body: JSON.stringify({ title: "真实交付稿", markdown: "保留这个固定版本" }) });
   assert.equal(created.status, 200, await created.clone().text());
   const document = (await created.json() as { document: { id: string } }).document, subject = { kind: "pages_document", id: document.id }, artifactId = "pages-" + document.id;
@@ -356,7 +356,7 @@ test("W2-18-GOAL-PIN-RETRY-01 a lost real Pages/Goal receipt must be reconciled 
   await openClosure();
   await evaluate(`(() => { const original=window.fetch; window.__pinPosts=0; window.__pinLost=true; window.__rejectDeliverableRead=false;
     window.fetch=async(url, options)=>{
-      const endpoint=String(url).endsWith(${JSON.stringify("/api/plugins/io.molis.work.goals/goals/" + goal.goal_id + "/deliverables")});
+      const endpoint=String(url).endsWith(${JSON.stringify("/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/" + goal.goal_id + "/deliverables")});
       if(endpoint && options?.method === 'POST' && JSON.parse(options.body).subject){
         window.__pinPosts++; const response=await original(url,options);
         if(window.__pinLost && response.ok){window.__pinLost=false; await response.text(); throw new TypeError('reply lost after commit');} return response;
@@ -369,7 +369,7 @@ test("W2-18-GOAL-PIN-RETRY-01 a lost real Pages/Goal receipt must be reconciled 
   await click(submit);
   await waitFor("document.querySelector('[data-event-form=closure] [data-form-status]')?.textContent.includes('暂时不确定是否固定成功') && !document.querySelector('[data-event-form=closure] [type=submit]').disabled");
   const versions = () => openProjectVersionStores(store).artifacts.query.listArtifactVersions(DEMO_PROJECT_ID, artifactId).map(row => row.version);
-  const linked = async () => (await (await fetch(origin + prefix + "/api/plugins/io.molis.work.goals/goals/" + goal.goal_id + "/deliverables")).json() as { deliverables: Array<{ reference: { version: number } }> }).deliverables.map(row => row.reference.version);
+  const linked = async () => (await (await fetch(origin + prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/" + goal.goal_id + "/deliverables")).json() as { deliverables: Array<{ reference: { version: number } }> }).deliverables.map(row => row.reference.version);
   assert.deepEqual(versions(), [1]); assert.deepEqual(await linked(), [1]);
   await click(submit); await waitFor("!document.querySelector('[data-event-form=closure] [type=submit]').disabled");
   assert.equal(await evaluate("window.__pinPosts"), 1);
@@ -465,7 +465,7 @@ test("timeline pagination retries in place and preserves dates, type markers and
   for (let index = 0; index < 42; index += 1) {
     app.goalEvents.recordNote({ project_id: DEMO_PROJECT_ID, goal_id: goal.goal_id, actor_id: "web-user", actor_kind: "user", idempotency_key: "paged-note-" + index, body: "最近的工作记录 " + index });
   }
-  store.appendEvent({ eventId: "paged-historical-result", projectId: DEMO_PROJECT_ID, actorId: "web-user", type: "io.molis.work.goals:goal.updated", objectType: "io.molis.work.goals:goal",
+  store.appendEvent({ eventId: "paged-historical-result", projectId: DEMO_PROJECT_ID, actorId: "web-user", type: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891:goal.updated", objectType: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891:goal",
     objectId: goal.goal_id, reason: "更早的说明修订", payload: {}, at: "2026-09-01T16:40:00.000Z" });
   const before = boardSnapshot(store, DEMO_PROJECT_ID);
   await command("Network.enable", {}, sessionId);
@@ -474,7 +474,7 @@ test("timeline pagination retries in place and preserves dates, type markers and
     if (await evaluate("document.querySelector('[data-frame-goal-work]')?.getBoundingClientRect().width > 0")) await click("[data-frame-goal-work]");
   if (await evaluate("document.querySelector('[data-document-pane]').hidden")) await click("[data-goal-details-toggle]");
   await waitFor("document.querySelector('[data-load-more-timeline]') && !document.querySelector('[data-load-more-timeline]').hidden");
-  await command("Network.setBlockedURLs", { urls: [origin + prefix + "/api/plugins/io.molis.work.goals/goals/" + goal.goal_id + "/event-timeline*"] }, sessionId);
+  await command("Network.setBlockedURLs", { urls: [origin + prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/" + goal.goal_id + "/event-timeline*"] }, sessionId);
   await click("[data-load-more-timeline]");
   await waitFor("!document.querySelector('[data-load-more-timeline]').disabled && document.querySelector('[data-toast]').textContent.length > 0");
   assert.equal(await evaluate("document.querySelectorAll('[data-timeline-item]').length"), 40);

@@ -20,7 +20,7 @@ export async function readyWithin(collaboration: Pick<AgentCollaborationPort, "r
  * whose task graph is a table: `tell` is what the runtime's start request does for a plugin's session that may go on now — the
  * Host tells the installation that owns it (`host.agent.continuation.ready@1`). False when that plugin is not running.
  */
-export function continuationEvents(store: LocalProjectDatabase, projectId: string, pluginId = "io.molis.work.coding") {
+export function continuationEvents(store: LocalProjectDatabase, projectId: string, pluginId = "4195638c-0ef3-4d89-9f95-e97baad5e8c8") {
   const listeners = new Set<(request: AgentContinuationStartRequest) => void>();
   return {
     observeContinuations: (listener: (request: AgentContinuationStartRequest) => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },

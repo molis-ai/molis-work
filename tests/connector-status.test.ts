@@ -39,7 +39,7 @@ for (const change of ["cancel", "revoke"] as const) test(`ASC-10 ASC-16: ${chang
   t.after(() => { remote.closeAllConnections(); remote.close(); });
   const address = remote.address(); assert.ok(address && typeof address === "object");
   const library = (await ensureSystemAgentService(home.host, home.home).mcpLibrary())!;
-  const owner = { project_id: project.project_id, plugin_id: "io.molis.work.coding" };
+  const owner = { project_id: project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" };
   const saved = await library.save(owner, { expected_version: 0, label: "Observation service", transport: "http", enabled: true,
     timeout_ms: 3000, endpoint: `http://127.0.0.1:${address.port}/mcp`, auth: { kind: "none" } });
   const scope = { ...caller, project_id: project.project_id, permissions: [...caller.permissions, "mcp:external"] };
@@ -170,7 +170,7 @@ test("ASC-10 ASC-13 ASC-32: project MCP reports live state, caller scope and rea
   t.after(() => { remote.closeAllConnections(); remote.close(); });
   const address = remote.address(); assert.ok(address && typeof address === "object");
   const library = (await ensureSystemAgentService(home.host, home.home).mcpLibrary())!;
-  const owner = { project_id: project.project_id, plugin_id: "io.molis.work.coding" };
+  const owner = { project_id: project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" };
   const saved = await library.save(owner, { expected_version: 0, label: "Project service", transport: "http", enabled: true,
     timeout_ms: 3000, endpoint: `http://127.0.0.1:${address.port}/mcp`, auth: { kind: "none" } });
   const scope = { ...caller, project_id: project.project_id, permissions: [...caller.permissions, "mcp:external"] };
@@ -209,14 +209,13 @@ test("ASC-10 ASC-13 ASC-32: project MCP reports live state, caller scope and rea
   const management = `/api/settings/connectors/connections/${saved.id}`;
   const preview = await home.web.post<{ tools: unknown[] }>(management + "/preview", {});
   assert.equal(preview.tools.length, 1); assert.equal(calls, 3, "a preview never calls the service tool");
-  await home.web.post(management + "/manage", { expected_revision: "1", action: "disable" });
+  await home.web.post(management + "/manage", { action: "disable" });
   assert.equal((await status()).configuration.enabled, false); assert.equal((await status()).connectivity.state, "disconnected");
   assert.equal((await status()).last_call?.current_revision, false);
-  await assert.rejects(home.web.post(management + "/manage", { expected_revision: "1", action: "enable" }), { status: 409 });
-  await home.web.post(management + "/manage", { expected_revision: "2", action: "enable" });
+  await home.web.post(management + "/manage", { action: "enable" });
   assert.equal((await status()).connectivity.state, "connected"); assert.equal(calls, 3);
   assert.equal(withConnectorConnections(home.home, store => store.list().length), 0, "project configuration is never copied to the Home connection table");
-  await home.web.post(management + "/manage", { expected_revision: "3", action: "remove" });
+  await home.web.post(management + "/manage", { action: "remove" });
   assert.deepEqual(await library.list(owner), []);
 });
 

@@ -20,7 +20,7 @@ import { HomeConsentLedger, MolisWorkLocalHost } from "@molis-ai/molis-work-app-
 import { newPublisher, signedPackage, type PackageFiles } from "./fixtures/sandbox-package.js";
 import { residentManagement } from "./fixtures/resident-management.js";
 
-const PROBE_ID = "com.example.probe";
+const PROBE_ID = "65b41545-0e29-478d-833b-1c2d053ba665";
 /** Adding a note reads the notes first, so its operation declares reading the plugin's storage as well as writing it. */
 function readsBeforeAdding(files: PackageFiles) {
   const contract = JSON.parse(files["contract.json"]!) as { operations: Array<{ id: string; effects: { storage: string[] } }> };

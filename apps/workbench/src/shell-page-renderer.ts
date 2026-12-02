@@ -44,13 +44,13 @@ function stagedFrameSource(view: WorkbenchShellPageView, id: string) {
 function projectedPageText(view: WorkbenchShellPageView, packsFor: ProjectSettingsPagePorts["catalogTextPacks"]): string {
   const pages = Object.entries(view.plugin_stage_views ?? {}).flatMap(([slot, source]) =>
     source?.producer && source.textPacks ? [{ slot, producer: source.producer, packs: source.textPacks() }] : []);
-  const station = HOST_FRAMED_SURFACES.find(entry => entry.manifest.plugin_id === PLATFORM_RECEIVE_STATION)?.manifest;
+  const station = HOST_FRAMED_SURFACES.find(entry => entry.manifest.plugin_uuid === PLATFORM_RECEIVE_STATION)?.manifest;
   const title = station?.name_text;
   const key = title && "key" in title ? title.key : undefined;
   if (station && key) {
     const packs = packsFor(station).flatMap(pack => Object.hasOwn(pack.messages, key)
       ? [{ ...pack, messages: { [key]: pack.messages[key]! } }] : []);
-    pages.push({ slot: "mainline:receive", producer: station.plugin_id, packs });
+    pages.push({ slot: "mainline:receive", producer: station.plugin_uuid, packs });
   }
   return renderInlinePageText(pages);
 }
@@ -67,7 +67,7 @@ function deferredSurfaces(enabledPlugins: readonly string[], view: WorkbenchShel
     if (!isolatedIds.has(match[3]!)) return match[1]!.replace(/>$/, ' data-deferred-surface>') + '<template data-deferred-content>' + match[4] + '</template>' + match[5];
     const id = match[3]!, entry = WORKBENCH_SURFACE_CATALOG.find(plugin => plugin.project_plugin_id === id);
     const source = stagedFrameSource(view, id), settings = listPluginSettingsNavItems(enabledPlugins).some(item => item.section_id === id);
-    return renderPluginFrameSurface(html, id, (titles[id] ?? entry?.manifest.name ?? id), true, settings, id, source?.mount, entry?.manifest.plugin_id, source?.producer, Boolean(source));
+    return renderPluginFrameSurface(html, id, (titles[id] ?? entry?.manifest.name ?? id), true, settings, id, source?.mount, entry?.manifest.plugin_uuid, source?.producer, Boolean(source));
   };
   return (html: string): string => defer(html).replace(/^(\s*<[a-z][^>]*\bdata-work-surface="([^"]+)"[^>]*)(>)/u,
     (tag, start: string, id: string, close: string) => Object.hasOwn(summaries, id) ? `${start} data-work-surface-description="${escapeHtml(summaries[id]!.summary)}"${close}` : tag);

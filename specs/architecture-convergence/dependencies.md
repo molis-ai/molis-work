@@ -27,7 +27,7 @@
 | [horizontal/person-settings](../../horizontal/person-settings/package.json) | `packages/contracts`、`packages/storage` |
 | [horizontal/placement](../../horizontal/placement/package.json) | `packages/contracts`、`packages/plugin-sdk` |
 | [horizontal/plugin-studio](../../horizontal/plugin-studio/package.json) | `packages/contracts`、`packages/design-system`、`packages/plugin-sandbox`、`packages/plugin-sdk` |
-| [horizontal/project-approvals](../../horizontal/project-approvals/package.json) | `packages/contracts`、`packages/plugin-sdk`、`packages/storage` |
+| [horizontal/project-approvals](../../horizontal/permissions/package.json) | `packages/contracts`、`packages/plugin-sdk`、`packages/storage` |
 | [horizontal/runtime-host](../../horizontal/runtime-host/package.json) | `packages/contracts` |
 | [horizontal/scheduler](../../horizontal/scheduler/package.json) | `packages/contracts`、`packages/plugin-sdk`、`packages/storage` |
 | [horizontal/search](../../horizontal/search/package.json) | `packages/contracts`、`packages/plugin-sdk` |

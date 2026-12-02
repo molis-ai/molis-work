@@ -1,0 +1,154 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
+import {
+  capability as capabilities, isDirectHuman, permissionScopeKey, subjectKeyOf,
+  type EffectClass, type PermissionCheckRequest, type PermissionDecision, type PermissionDenyFloor, type PermissionScope, type PermissionScopeKey,
+  type PermissionSubject,
+} from "@molis-ai/molis-work-contracts/platform/permissions";
+
+/**
+ * What only the Host knows, asked through one port handed in when the service is built: never from the request or a caller's input (C-05).
+ * Who is calling, the space they call from, the call itself and its one-time grant are on `request.caller` and `request.once_grant_id`.
+ */
+export interface PermissionHost {
+  /**
+   * Whether the subject is enabled in this scope by the Host's own records; false is refused (C-09). A plugin is enabled while it is turned on
+   * here; an outside MCP server or client (BLIND-14) only once the person enabled it here. A subject with nothing to enable (the person, the
+   * assistant, a task, a site) is enabled.
+   */
+  enabled(subject: PermissionSubject, scope: PermissionScope): boolean;
+  /**
+   * The Layer 0 floors that need the file system, held for every subject, the person included: a path out of its folder's root or through a
+   * link (`isPathInsideRoot` on the resolved path) and the other C-02..C-07 refusals.
+   */
+  pathFloor(request: PermissionCheckRequest): PermissionDenyFloor | undefined;
+}
+
+/** A stored row as the evaluation needs it. */
+export interface GrantView {
+  readonly grantId: string;
+  readonly origin: "action_as_grant" | "explicit_grant";
+}
+
+/** The grants the evaluation may read; the service hands in its in-memory index. */
+export interface GrantLookup {
+  find(scopeKey: PermissionScopeKey, subjectKey: string, capability: string): { readonly allow?: GrantView; readonly deny?: GrantView };
+  /** Spends a one-time grant bound to exactly this key and call; undefined when there is none to spend. */
+  spendOnce(grantId: string, key: { scopeKey: PermissionScopeKey; subjectKey: string; capability: string; callId: string }): GrantView | undefined;
+}
+
+/**
+ * Who the in-scope defaults (steps 3–4) are for, once step 1 found the subject enabled: the enabled parts of one scope (§2.4 table). A site
+ * and a desktop application pass only on a lasting grant. An outside MCP server the person added here (§2.3 ⑤, its adding is the grant for its
+ * own tools, `mcp-tool:<id>:*`) is in scope for its own tools only. The runtime's own identity (`system`) stays inside the space its call came from.
+ */
+function inScope(request: PermissionCheckRequest): boolean {
+  const { subject } = request;
+  if (subject.kind === "browser" || subject.kind === "desktop_app") return false;
+  // The whole-server grant covers this server's own tools and nothing else: not a Work action, a project folder or another server's tool.
+  if (subject.kind === "mcp") return request.capability.startsWith(capabilities.mcpTool(subject.serverId, ""));
+  if (subject.kind === "system") return request.scope.kind === "partition" && request.scope.partitionId === request.caller.project_id;
+  return true;
+}
+
+/** The subject key of a partition's own settings: its trust tier, its folders' modes and, for the personal space, its cross-space switch. */
+export const spaceSubjectKey = (partitionId: string) => `space:${partitionId}`;
+
+const ASKS: ReadonlySet<EffectClass> = new Set(["external_send", "destructive"]);
+const deny = (floorId: PermissionDenyFloor, reason: string): PermissionDecision => ({ verdict: "deny", floorId, reasonKey: `permissions.deny.${reason}` });
+const prompt = (effect: EffectClass): PermissionDecision => ({ verdict: "prompt", promptKey: `permissions.prompt.${effect}`, defaultLifespan: "permanent", allowedLifespans: ["permanent", "once"] });
+const allowed = (grant: GrantView): PermissionDecision => ({ verdict: "allow", grantId: grant.grantId, via: grant.origin === "action_as_grant" ? "action_as_grant" : "persistent_grant" });
+
+/** The folder a request writes into, named by its `dir:write:<dir_id>` capability. */
+function folderOf(capability: string): string | undefined {
+  const prefix = capabilities.dirWrite("");
+  return capability.startsWith(prefix) ? capability.slice(prefix.length) : undefined;
+}
+
+/** Whether the personal space has ticked `other` (or every space) under its switch. */
+function personalAllows(other: string, grants: GrantLookup): boolean {
+  const scope = permissionScopeKey({ kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID }), subject = spaceSubjectKey(PERSONAL_SPACE_PROJECT_ID);
+  const on = (capability: string) => {
+    const found = grants.find(scope, subject, capability);
+    return Boolean(found.allow && !found.deny);
+  };
+  return on(capabilities.spaceCross) && (on(capabilities.spaceUse(other)) || on(capabilities.spaceUse("all")));
+}
+
+/**
+ * C-11 between spaces: only where the personal space ticked the other one, or by the person's own hand. Across accounts is held by the Home
+ * itself: one service serves one Home, and one Home is one account's (StorageSpace), so every scope it sees is the same account's.
+ */
+function crossFloor(request: PermissionCheckRequest, person: boolean, grants: GrantLookup): PermissionDecision | undefined {
+  const target = request.scope.kind === "partition" ? request.scope.partitionId : undefined, from = request.caller.project_id;
+  if (target === undefined || from === null || target === from) return undefined;
+  // The person's own cross-project push, move, reference or ⌘K jump is an act of theirs, ticked or not (§2.3 4); the switch is for AI and plugins.
+  if (person) return undefined;
+  if (from === PERSONAL_SPACE_PROJECT_ID || target === PERSONAL_SPACE_PROJECT_ID) {
+    return personalAllows(from === PERSONAL_SPACE_PROJECT_ID ? target : from, grants) ? undefined : deny("cross_space_not_allowed", "cross_space");
+  }
+  // Two ordinary spaces stay apart.
+  return deny("cross_space_not_allowed", "cross_space");
+}
+
+/**
+ * The one order a permission is decided in (contract `UnifiedPermissionService.check`). Everything it needs is in the request (with its
+ * signed caller), the Host's port and the grant index.
+ */
+export function evaluatePermission(request: PermissionCheckRequest, host: PermissionHost, grants: GrantLookup): PermissionDecision {
+  const scopeKey = permissionScopeKey(request.scope), subjectKey = subjectKeyOf(request.subject), { capability, effect, caller } = request;
+  const person = isDirectHuman(caller);
+  // 0. Safety floors: path and link escapes for everyone, the person included; the credential list (C-03, user 12-01 "只拦 AI 和插件") for
+  //    everyone but the person acting directly.
+  const floor = host.pathFloor(request) ?? (!person && request.resourcePath !== undefined && isCredentialPath(request.resourcePath) ? "C-03" : undefined);
+  if (floor) return deny(floor, "floor");
+  const crossing = crossFloor(request, person, grants);
+  if (crossing) return crossing;
+  // 1. An explicit deny, a disabled plugin, or a write into a folder set to read-only.
+  const own = grants.find(scopeKey, subjectKey, capability);
+  if (own.deny) return deny("explicit_deny", "explicit");
+  if (!host.enabled(request.subject, request.scope)) return deny("C-09", "disabled");
+  const folder = folderOf(capability), partition = request.scope.kind === "partition" ? request.scope.partitionId : undefined;
+  const folderMode: { readonly allow?: GrantView; readonly deny?: GrantView } = folder !== undefined && partition !== undefined
+    ? grants.find(scopeKey, spaceSubjectKey(partition), capabilities.dirWrite(folder)) : {};
+  // A folder set to read-only is a deny on the space: no one writes into it, the person included, until the person sets it read-write.
+  if (folderMode.deny) return deny("directory_read_only", "read_only");
+  const assetEdit = capability.startsWith("asset:edit:"), localAccess = capability.startsWith("local:");
+  // The person's own act is itself the grant, past the floors and denies above; their external or destructive act needs the press on it that
+  // the Host's protected entry signs into the call (`user_action`).
+  if (person && !localAccess && (!ASKS.has(effect) || caller.user_action !== undefined)) return { verdict: "allow", via: "action_as_grant" };
+  // A file write or delete is answered by its folder first (SUP-03, spec §5.9 item 38, user 12-01): the Host resolves the path to the folder
+  // it lies in and asks for `dir:write:<dir_id>` (`local_write` to write, `destructive` to delete or overwrite-move); `resourcePath` is there
+  // for the floors only. Read-write is the person's allow on the space; without it nobody but the person writes or deletes there, and no
+  // grant, one-time grant, trust tier or prompt opens another road. A path the Host did not resolve to a folder of this space is not writable.
+  const touchesFile = folder !== undefined
+    || ((effect === "local_write" || effect === "destructive") && request.resourcePath !== undefined && !localAccess && !assetEdit);
+  if (touchesFile) {
+    if (!(folderMode.allow && inScope(request) && request.subject.kind !== "mcp")) return deny("directory_read_only", "read_only");
+    // In a read-write folder a write passes; a delete is C-08 and goes on to step 2 or the prompt like any other destructive act.
+    if (effect !== "destructive") return allowed(folderMode.allow);
+  }
+  // 2. A lasting grant, an action that was itself the grant, or this call's one-time grant.
+  if (own.allow) return allowed(own.allow);
+  if (request.once_grant_id !== undefined && caller.call_id !== undefined) {
+    const once = grants.spendOnce(request.once_grant_id, { scopeKey, subjectKey, capability, callId: caller.call_id });
+    if (once) return { verdict: "allow", grantId: once.grantId, via: "once" };
+  }
+  // Who may change a Skill, a Character or a judgment rule is the person alone unless a grant says otherwise: refused, not asked.
+  if (assetEdit) return deny("explicit_deny", "asset_edit");
+  // Local files and network pass only on the stored allow the install asked for (never steps 3–4).
+  if (localAccess) return deny("explicit_deny", "local_access");
+  const defaults = inScope(request);
+  // 3. Between enabled parts of one scope, reading and ordinary writing pass; a command or a path follows the rules for folders instead.
+  const touchesFolder = request.resourcePath !== undefined || capability.startsWith("dir:") || capability.startsWith("exec:");
+  if ((effect === "read" || effect === "local_write") && !touchesFolder && defaults) return { verdict: "allow", via: "scope_default" };
+  // 4. A command inside a project folder: the efficient workspace lets it through, the cautious tier asks (the tier governs commands only).
+  if (partition !== undefined && touchesFolder && effect === "exec") {
+    const tier = grants.find(scopeKey, spaceSubjectKey(partition), capabilities.workspaceAuto);
+    // An outside MCP server reads and writes through its own tools, never this machine's project folders by the trust tier.
+    if (tier.allow && !tier.deny && defaults && request.subject.kind !== "mcp") return { verdict: "allow", via: "tier_default" };
+  }
+  if (effect === "read" && defaults) return { verdict: "allow", via: "scope_default" };
+  // 5. External or destructive (C-08), and anything not let through above, asks: "allow, lasting" first.
+  return prompt(effect);
+}

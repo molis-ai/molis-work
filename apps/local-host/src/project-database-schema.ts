@@ -9,7 +9,7 @@ import { attentionContentReplicationDefinition, ATTENTION_SCHEMA_SQL } from "@mo
 import { ACCEPTANCE_SCHEMA_SQL } from "@molis-ai/molis-work-module-acceptance";
 import { SCHEDULER_SCHEMA_SQL } from "@molis-ai/molis-work-service-scheduler";
 import { SURFACE_CORRECTIONS_SCHEMA_SQL, SURFACE_CONFIG_JOURNAL, surfaceConfigJournal } from "@molis-ai/molis-work-service-surfaces";
-import { PROJECT_APPROVALS_SCHEMA_SQL } from "@molis-ai/molis-work-service-project-approvals";
+import { PROJECT_APPROVALS_SCHEMA_SQL } from "@molis-ai/molis-work-service-permissions";
 import { PROJECT_RUNTIME_SETTINGS_SCHEMA_SQL } from "./project-runtime-settings.js";
 import {
   PLUGIN_EVENTS_SCHEMA_SQL,
@@ -28,7 +28,7 @@ import {
  * No plugin's table is here (PLIB-01): a plugin declares its own in its Manifest (`databases.project`), and the platform makes
  * them the first time the library opens with that plugin and records them in `plugin_project_databases`
  * (`project-plugin-databases.ts`). The project's root row comes first; every project table points its foreign key at it.
- * Platform project approvals (`horizontal/project-approvals`), project guidance (`modules/projects`), and acceptance
+ * Platform project approvals (`horizontal/permissions`), project guidance (`modules/projects`), and acceptance
  * (`modules/acceptance`) live in this baseline; plugin-owned tables (Goals, Feed, Coding, Inbox, Risk, Schedule) are declared by their plugins.
  */
 const surfaceTracking = surfaceConfigJournal(SINGLE_PROJECT_ROOT_SQL);

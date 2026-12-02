@@ -65,6 +65,8 @@ export interface SessionIndexStore {
   read(id: string): Promise<SessionIndex | undefined>;
   /** Changes the latest index under the session's own queue. */
   update(id: string, change: (index: SessionIndex) => void): Promise<void>;
+  /** The index already loaded in this process, read synchronously (a board rule asks in a synchronous step); not loaded → undefined. */
+  peek(id: string): Pick<SessionIndex, "ref" | "owner" | "title" | "parent_run"> | undefined;
 }
 
 export function createSessionIndexStore(host: NodeHost, appId: string): SessionIndexStore {
@@ -119,7 +121,11 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
     try { await next; }
     finally { if (indexUpdates.get(id) === next) indexUpdates.delete(id); }
   };
-  return { save, read, update };
+  const peek = (id: string) => {
+    const held = indexes.get(id)?.value;
+    return held ? structuredClone({ ref: held.ref, owner: held.owner, title: held.title, ...(held.parent_run ? { parent_run: held.parent_run } : {}) }) : undefined;
+  };
+  return { save, read, update, peek };
 }
 
 function validRunTiming(value: unknown): value is PrologueRunTiming {

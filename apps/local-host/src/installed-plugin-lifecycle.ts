@@ -9,7 +9,8 @@ import { ActionError, requireSynchronous } from '@molis-ai/molis-work-contracts/
 import { pluginErrors, type PluginManifest, type PluginDefinition, type PluginInstanceRecord, type PluginPrivateStorage } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { SandboxEffects } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
 import type { PluginRetainedItem, PluginUninstallTarget } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
-import { stageSandboxOwnerFiles } from './plugin-sandbox-owner-files.js';
+import { stageOwnerFiles } from "@molis-ai/molis-work-storage";
+import { ownerFilesRoot } from './plugin-sandbox-owner-files.js';
 import { projectedPermissionDeclarations } from './installed-permission-projection.js';
 import { stageSandboxImageBindings } from './sandbox-image-generation.js';
 import { currentDiscardCleanup, flushPreExposeDiscardCleanup, forgetRetainedInstallationRecords } from './plugin-installation-cleanup.js';
@@ -240,11 +241,11 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
     const stageDiscard = (previous: PluginInstanceRecord) => {
       const database = c.discardDatabase(previous, packaged.manifest);
       if (database) staged.push(database);
-      staged.push(stageSandboxOwnerFiles(c.home, c.project_id, previous.install_id));
+      staged.push(stageOwnerFiles(ownerFilesRoot(c.home, c.project_id), previous.install_id));
       // The discarded installation is installed nowhere, so what it kept in the Home (its image slots, S-91, and its model choice, S-60) goes
       // whichever scope installs again.
       staged.push(stageSandboxImageBindings(c.home, previous.install_id));
-      if (c.project_id !== null) staged.push(stageSandboxOwnerFiles(c.home, null, previous.install_id));
+      if (c.project_id !== null) staged.push(stageOwnerFiles(ownerFilesRoot(c.home, null), previous.install_id));
       c.privateStorage.deleteInstallationData(previous.install_id);
     };
     let startedGeneration: number | undefined;

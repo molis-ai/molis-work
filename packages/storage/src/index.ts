@@ -25,6 +25,7 @@ export {
   type HomeSqliteOpenOptions,
 } from "./home-sqlite.js";
 export { HOME_DATABASE_STORE, homeDatabaseBaseline, openHomeDatabase, registerHomeTables, withHomeDatabase, type HomeTables } from "./home-database.js";
+export { checkedOwnerFilesBase, ensureOwnerFilesBase, isOwnerFilesSegment, OWNER_FILES_DIRECTORY, ownerFilesBase, removeOwnerFiles, stageOwnerFiles } from "./owner-files.js";
 export { isPathInsideRoot } from "./path-containment.js";
 export {
   createLibraryPool,

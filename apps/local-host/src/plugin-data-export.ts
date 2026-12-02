@@ -17,7 +17,8 @@ import { installedHomeLibraryName, installedLibrarySnapshots } from "./installed
 import { installedPluginManifest } from "./plugin-installation-directory.js";
 import { openPluginOwnerFiles } from "./plugin-owner-files.js";
 import { shippedParts } from "./plugin-registry.js";
-import { checkedOwnerFilesBase } from "./plugin-sandbox-owner-files.js";
+import { checkedOwnerFilesBase } from "@molis-ai/molis-work-storage";
+import { ownerFilesRoot } from "./plugin-sandbox-owner-files.js";
 import { LocalProjectDatabase } from "./project-database.js";
 import { partitionPluginScope } from "./partition-plugin-assembly.js";
 import { SandboxPackageStore } from "./sandbox-package-store.js";
@@ -247,7 +248,7 @@ function readOwnerFileSnapshots(
     throw new ActionError("actions.scope_mismatch", `插件 ${manifest.plugin_id} 的 Home 级文件不按项目隔离，不能在项目范围内导出`);
   }
   const installation = builtinPartition ? installIdentity(manifest) : scopeRecord?.sandboxInstallId;
-  const base = installation ? checkedOwnerFilesBase(homeDirectory, section.scope === "project" ? projectId : null, installation)
+  const base = installation ? checkedOwnerFilesBase(ownerFilesRoot(homeDirectory, section.scope === "project" ? projectId : null), installation)
     : discovered.builtin ? homeDirectory : null;
   if (!base || !existsSync(base)) return { files: [], truncated: false };
   const reader = openPluginOwnerFiles(base, declaration);

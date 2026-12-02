@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { DatabaseSync } from "node:sqlite";
-import { createLibraryPool, ensureStorageSpace, homeDatabaseBaseline, openHomeDatabase, openPartitionLibrary, partitionLibraryFile, readDatabaseSpace, registerHomeTables,
+import { checkedOwnerFilesBase, createLibraryPool, ensureOwnerFilesBase, ensureStorageSpace, homeDatabaseBaseline, ownerFilesBase, removeOwnerFiles, stageOwnerFiles, openHomeDatabase, openPartitionLibrary, partitionLibraryFile, readDatabaseSpace, registerHomeTables,
   releaseHeldHomeSqlite, withHomeDatabase } from "@molis-ai/molis-work-storage";
 
 const UUID = "0b9d6c1e-5f1a-4c77-9a0e-3c1f2d4e5a60";
@@ -322,4 +322,46 @@ test("SLIM-05 113-4② home.db is one WAL library per Home, gets tables register
   const missing = join(root, "gone");
   assert.throws(() => openHomeDatabase(missing, first), { code: "actions.forbidden" });
   assert.equal(existsSync(missing), false, "opening never makes a Home");
+});
+
+test("SLIM-05 C-03 an owner's files are <root>/plugin-files/<owner>/, made owner-only, and a link out of the root is refused before anything is made or removed", t => {
+  // The caller passes the root canonical (the Host resolves the Home's real path first); the temporary area may sit behind a link.
+  const scratched = scratch(t), root = realpathSync(scratched.root), partitionRoot = realpathSync(scratched.partitionRoot);
+  assert.equal(ownerFilesBase(partitionRoot, "plugin-studio"), join(partitionRoot, "plugin-files", "plugin-studio"));
+  for (const owner of ["", "..", "a/b", ".hidden"]) assert.throws(() => ownerFilesBase(partitionRoot, owner), { code: "actions.input_invalid" }, owner);
+  const base = ensureOwnerFilesBase(partitionRoot, "plugin-studio");
+  assert.equal(statSync(base).mode & 0o777, 0o700);
+  writeFileSync(join(base, "draft.txt"), "mine");
+
+  const outside = join(root, "outside");
+  mkdirSync(join(outside, "plugin-files", "victim"), { recursive: true });
+  writeFileSync(join(outside, "plugin-files", "victim", "kept.txt"), "not yours");
+  const other = join(root, "home", "partitions", "p2");
+  mkdirSync(other, { recursive: true });
+  symlinkSync(join(outside, "plugin-files"), join(other, "plugin-files"));
+  assert.throws(() => ensureOwnerFilesBase(other, "intruder"), { code: "actions.forbidden" });
+  assert.equal(existsSync(join(outside, "plugin-files", "intruder")), false, "nothing is made through the link");
+  assert.throws(() => checkedOwnerFilesBase(other, "victim"), { code: "actions.forbidden" });
+  assert.throws(() => removeOwnerFiles(other, "victim"), { code: "actions.forbidden" });
+  assert.equal(readFileSync(join(outside, "plugin-files", "victim", "kept.txt"), "utf8"), "not yours", "nothing is removed through the link");
+
+  symlinkSync(join(outside, "plugin-files", "victim"), join(partitionRoot, "plugin-files", "linked"));
+  removeOwnerFiles(partitionRoot, "linked");
+  assert.equal(existsSync(join(partitionRoot, "plugin-files", "linked")), false, "a link is unlinked");
+  assert.equal(readFileSync(join(outside, "plugin-files", "victim", "kept.txt"), "utf8"), "not yours", "never what it points at");
+});
+
+test("SLIM-05 staging an owner's files holds them out of reach until restore puts them back or close lets them go", t => {
+  const partitionRoot = realpathSync(scratch(t).partitionRoot);
+  const base = ensureOwnerFilesBase(partitionRoot, "owner-a");
+  writeFileSync(join(base, "old.txt"), "old");
+  const staged = stageOwnerFiles(partitionRoot, "owner-a");
+  assert.equal(existsSync(base), false, "held out of reach");
+  writeFileSync(join(ensureOwnerFilesBase(partitionRoot, "owner-a"), "new.txt"), "new");
+  staged.restore();
+  assert.deepEqual(readdirSync(base), ["old.txt"], "restore brings the old folder back and drops what the replacement wrote");
+  const again = stageOwnerFiles(partitionRoot, "owner-a");
+  again.close();
+  assert.equal(existsSync(base), false);
+  assert.deepEqual(readdirSync(join(partitionRoot, "plugin-files")), [], "close leaves nothing behind");
 });

@@ -14,7 +14,7 @@ import { HomeConsentLedger } from "./home-plugin-store.js";
 import { publisherStanding } from "./installed-publisher-standing.js";
 import { openPluginDatabase } from "./plugin-home-database-client.js";
 import { refuseUngivenSandboxServices } from "./plugin-sandbox-start.js";
-import { removeSandboxOwnerFiles, sandboxOwnerFilesFor } from "./plugin-sandbox-owner-files.js";
+import { removeInstallationFiles, sandboxOwnerFilesFor } from "./plugin-sandbox-owner-files.js";
 import { discardInstallationOwnerData, forgetInstallationRecords, forgetLeftoverInstallationBindings } from "./plugin-installation-cleanup.js";
 import { homeLibraryFor } from "./plugin-database-entries.js";
 import { commitInstalledDatabaseUpgrade, withInstalledHomeSnapshot } from "./plugin-sandbox-database-upgrade.js";
@@ -240,7 +240,7 @@ export class HomePluginExecutor implements PluginExecutor {
     // A following install can discard even a retained library. Its statement process must have exited.
     await this.libraryExits.get(record.install_id); this.libraryExits.delete(record.install_id);
     if (record.execution === "sandbox" && !record.retain_private_data) {
-      removeSandboxOwnerFiles({ home: { directory: this.options.home }, project_id: null }, record.install_id);
+      removeInstallationFiles(this.options.home, null, record.install_id);
       forgetSandboxImageBindings(this.options.home, record.install_id);
       // Its own library goes too, once its statement process has exited, and only the one the ledger and its verified Manifest agree on (BL-915 A).
       const manifest = new SandboxPackageStore(this.options.home).installedManifest(record), declared = manifest?.databases?.home;

@@ -16,7 +16,7 @@ const SCROLLBAR_PROPERTY = /scrollbar-width|scrollbar-color|::-webkit-scrollbar|
 const OWNERS = new Set(["packages/design-system/src/styles/scrollbars.ts", "modules/local-collab/public/style.css"]);
 
 test("only the design system's one rule styles scrollbars", () => {
-  const files = execFileSync("git", ["ls-files", "--", "apps", "packages", "plugins", "server"], { cwd: root, encoding: "utf8" })
+  const files = execFileSync("git", ["ls-files", "--", "apps", "packages", "plugins", "server", "modules/local-collab"], { cwd: root, encoding: "utf8" })
     .split("\n").filter(file => /\.(ts|tsx|js|mjs|css|html)$/.test(file) && !file.includes("/dist/") && !file.includes("/tests/"));
   const offenders = files.filter(file => !OWNERS.has(file) && SCROLLBAR_PROPERTY.test(readFileSync(new URL(file, root), "utf8")));
   assert.deepEqual(offenders, [], "a region that should scroll quietly needs nothing: the shared rule already hides its bar");

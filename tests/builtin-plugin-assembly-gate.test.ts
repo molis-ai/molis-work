@@ -336,7 +336,7 @@ test("PEQ-03 platform directories never import native plugin packages outside ge
   assert.match(disallowed[0]!, /web-project-pages\.ts.*PEQ-03/);
   assert.match(disallowed[1]!, /design-system\/src\/index\.ts.*PEQ-03/);
   assert.match(disallowed[2]!, /generated registry may only import.*\/registration/);
-  assert.match(disallowed[3]!, /server\/src\/index\.ts.*PEQ-03/);
+  assert.match(disallowed[3]!, /modules\/local-collab\/src\/index\.ts.*PEQ-03/);
   assert.match(disallowed[4]!, /bootstrap\.ts.*plugins\/native\/goals.*PEQ-03/);
   assert.match(disallowed[5]!, /observation\/src\/index\.ts.*PEQ-03/);
   assert.match(disallowed[6]!, /projects\/src\/index\.ts.*PEQ-03/);

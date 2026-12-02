@@ -109,7 +109,7 @@ ${SHELL} .work-line-slot .mw-composer__text{padding-inline-end:var(--counts-room
 .work-expand[aria-expanded="true"]>svg{rotate:180deg}
 /* A reply came while the conversation was closed: a dot; amber when the Assistant waits for the person's confirmation (POLISH-65). */
 .work-expand-dot{position:absolute;top:3px;right:3px;width:6px;height:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 1.5px var(--popover)}
-.work-expand-dot[data-waits]{background:var(--amber)}
+
 .work-expand-dot[hidden]{display:none}
 @media (min-width:541px){.work-line[data-dialog-open] .work-count[data-work-list]{display:none}}
 /* The right column: the card stack; the information column stands right above it and as wide (§4「底栏第十三版」第 4 条). */

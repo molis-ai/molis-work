@@ -13,7 +13,7 @@ export function tellDirectoryRead(home: string, actorId: string, read: { plugin_
   try {
     const key = read.outcome === "denied" ? "workbench.assistant-directory.denied"
       : ["directory", "text", "bytes"].includes(read.outcome) ? "workbench.assistant-directory.read" : "workbench.assistant-directory.incomplete";
-    new AssistantStore(db).raiseNotice(actorId, { kind: "directory-read", work_id: "", work_title: read.plugin_name,
+    new AssistantStore(db).raiseNotice(actorId, { kind: "directory-read", work_title: read.plugin_name,
       text: assistantWords(key, { plugin: read.plugin_name, folder: read.folder }), directory_origin: read.origin }, `directory-read:${randomUUID()}`);
   } finally { db.close(); }
 }

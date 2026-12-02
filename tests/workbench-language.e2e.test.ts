@@ -183,12 +183,12 @@ test("FSS-36 an open missed follow-up notice keeps its original label and time t
   const db = openHomeSqliteDatabase(b.homeDirectory, ASSISTANT_STORE_NAME);
   const notices = new AssistantStore(db);
   t.after(() => db.close());
-  const notice = notices.raiseNotice(LOCAL_PERSON_ACTOR_ID, { kind: "failed", work_id: "", work_title: "原始提醒 <raw>", text }, "fixture:followup-missed-language");
+  const notice = notices.raiseNotice(LOCAL_PERSON_ACTOR_ID, { kind: "failed", work_title: "原始提醒 <raw>", text }, "fixture:followup-missed-language");
   assert.ok(notice);
   // B2R-05 / UPP-32. The shell reads the producing installation's name even while its Images page is closed.
   const subject = "夜景 🌃";
   const source = { plugin_id: imagesManifest.plugin_uuid, install_id: installIdentity(imagesManifest) };
-  const image = notices.raiseNotice(LOCAL_PERSON_ACTOR_ID, { kind: "reminder", work_id: "", work_title: imagesManifest.name, reminder_source: source,
+  const image = notices.raiseNotice(LOCAL_PERSON_ACTOR_ID, { kind: "reminder", work_title: imagesManifest.name, reminder_source: source,
     text: { owner: "workbench", key: "workbench.assistant-notice.reminder-interrupted", args: [
       { name: "source", kind: "text", text: imagesManifest.name }, text.args[1], { name: "title", kind: "text", text: subject },
     ] }, open: { surface: "images", id: "night", title: subject, project_id: b.projectId } }, "fixture:images-interrupted-language");
@@ -244,7 +244,7 @@ test("FSS-36 an open missed follow-up notice keeps its original label and time t
   assert.deepEqual(notices.openNotices(LOCAL_PERSON_ACTOR_ID).find(row => row.notice_id === notice.notice_id)?.text, text);
 
   const lateLabel = "迟到提醒 <raw>";
-  const late = notices.raiseNotice(LOCAL_PERSON_ACTOR_ID, { kind: "failed", work_id: "", work_title: lateLabel,
+  const late = notices.raiseNotice(LOCAL_PERSON_ACTOR_ID, { kind: "failed", work_title: lateLabel,
     text: { ...text, args: [{ ...text.args[0], text: lateLabel }, { ...text.args[1], at: "2026-03-08T10:00:39.000Z" }] } }, "fixture:late-followup-language");
   assert.ok(late);
   const lateDismiss = `[data-notice-id=${JSON.stringify(late.notice_id)}][data-notice-action=dismiss]`;

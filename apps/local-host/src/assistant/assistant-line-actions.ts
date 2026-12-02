@@ -1,24 +1,23 @@
-import type { AssistantCharacterRef } from "@molis-ai/molis-work-contracts/services/assistant";
-import { roleKey, storedCharacter } from "./assistant-characters.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { bindActionHandler, defineBackgroundTasksAction, inputSchemaFor, defineTaskServesAction, defineWorkEventsAction, withinWorkEventWindow, assertWorkEventWindow, requireSynchronous,
+import { bindActionHandler, defineBackgroundTasksAction, inputSchemaFor, defineTaskServesAction, defineWorkEventsAction, assertWorkEventWindow, requireSynchronous,
   type ActionDefinition, type ActionHandlerBinding, type ActionSubject, type BackgroundTask, type BackgroundTaskCollection, type BackgroundTaskDecision, type OpenTarget,
-  type TaskServesBindInput, type TaskServesInput, type TaskServesResult, type WorkEvent, type WorkEventCollection, type WorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
+  type TaskServesBindInput, type TaskServesInput, type TaskServesResult, type WorkEvent, type WorkEventCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ReviewRequest, StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
 import { ASSISTANT_NEXT_STEP_REVIEW, type AssistantPendingReview, type AssistantScope, type AssistantSendInput, type AssistantWorkState, assistantUnderWay, assistantWaitsOnPerson } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MAINLINE_PROVIDER_ID, mainlineActions, mainlineItemActions, type BackgroundTasksReadResult, type MainlineReadResult, type WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { assistantErrors } from "./assistant-errors.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
-import { workTitle } from "./assistant-work-title.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 /**
  * The Assistant on the work line (specs/work-line §5, §6; contract-design §2, §4, §5): it reports its works like any registrant
  * and any task provider, through actions found by their types. The Host has no branch for it.
  *
- * - A work the person started for one thing (not a main conversation, not handed out by one) is an event; so is a background
- *   task registered as one (`line_event`). A main conversation is the conversation itself, never an event or a task.
+ * - A conversation the person started (not said for another event, not a reply into a thread) is an event; so is a background
+ *   task registered as one (`line_event`). It is on the line only while something in it is under way, waits on the person, or
+ *   a part it handed out has not ended: a conversation that only chatted, or has finished, is not on the line, and is still
+ *   there to talk in (user decision 2026-12-01, specs/slimming-and-unified-permissions §5.9 item 31). There is no main conversation.
  * - Every such work that is under way or waits on the person is a row of the task table. A work that is an event serves
  *   itself; a background task serves what its record says (`serves`), or nothing.
  * - Which event a background task is done for is kept on the task (the `serves` relation, here).
@@ -105,35 +104,30 @@ const RING: Readonly<Record<AssistantWorkState, StateRingState>> = { idle: "idle
   completed: "done", failed: "failed", stopped: "stopped", "needs-check": "verify", unreadable: "unavailable" };
 /** The state as one phrase, said in the reader's language when the line or the table is read (not kept). */
 const words = (state: AssistantWorkState) => uiText.text(`workbench.assistant-line.state-${state}`);
-const nameOf = (work: StoredWork) => workTitle(work) || uiText.text("workbench.assistant-line.untitled");
-/** How many ended works the line is told of at most; what is under way is always told. */
-const ENDED_SHOWN = 20;
+const nameOf = (work: StoredWork) => work.title || uiText.text("workbench.assistant-line.untitled");
 
 const subjectOf = (work: StoredWork): ActionSubject => ({ kind: ASSISTANT_WORK_KIND, id: work.work_id });
 /** A work as the object its requirements hang on (`modules/acceptance`): the name its task row carries on the page. */
 export const acceptanceSubjectOf = (work: StoredWork): { provider_id: string; subject: ActionSubject } => ({ provider_id: PROVIDER, subject: subjectOf(work) });
 const openOf = (work: StoredWork): OpenTarget => ({ kind: "item", surface: "assistant", id: work.work_id, title: nameOf(work), label: uiText.text("workbench.assistant-line.open") });
 /** A work that is an event on the line in its own right: one the person started for one thing (not said about another event), or a background task registered as one. */
-const isEvent = (work: StoredWork) => !work.main && !work.reply_target && (work.delegated_by ? work.line_event === true : !work.serves?.length);
-/** A work that can be a row of the task table: anything but the conversation itself and a reply into someone's thread. */
-const isTask = (work: StoredWork) => !work.main && !work.reply_target;
-/**
- * The event a part handed out by `parent` is done for when the round names none: the event `parent` itself is, or the one it is
- * done for. A main conversation is no event, so what it hands out belongs to none until it is placed.
- */
+const isEvent = (work: StoredWork) => !work.reply_target && (work.delegated_by ? work.line_event === true : !work.serves?.length);
+/** A work that can be a row of the task table: anything but a reply into someone's thread. */
+const isTask = (work: StoredWork) => !work.reply_target;
+/** The event a part handed out by `parent` is done for when the round names none: the event `parent` itself is, or the one it is done for. */
 export const eventBehind = (parent: StoredWork): StoredWork["serves"] =>
-  parent.main || parent.reply_target || parent.delegated_by ? undefined : parent.serves?.length ? parent.serves.map(one => ({ ...one })) : [{ kind: ASSISTANT_WORK_KIND, id: parent.work_id }];
+  parent.reply_target || parent.delegated_by ? undefined : parent.serves?.length ? parent.serves.map(one => ({ ...one })) : [{ kind: ASSISTANT_WORK_KIND, id: parent.work_id }];
 const servesOf = (work: StoredWork): ActionSubject[] => isEvent(work) ? [subjectOf(work)] : (work.serves ?? []).map(one => ({ kind: one.kind, id: one.id }));
 
-export function assistantWorkEvents(works: ReadonlyArray<{ work: StoredWork; state: AssistantWorkState }>, window: WorkEventWindow): WorkEvent[] {
-  const events = works.filter(({ work }) => isEvent(work)).map(({ work, state }): WorkEvent & { under_way: boolean } => ({
+export function assistantWorkEvents(works: ReadonlyArray<{ work: StoredWork; state: AssistantWorkState }>): WorkEvent[] {
+  // A part still going keeps the event it is done for on the line, though the conversation itself has paused.
+  const partsGoing = new Set(works.filter(({ work, state }) => !isEvent(work) && assistantUnderWay(state))
+    .flatMap(({ work }) => (work.serves ?? []).filter(one => one.kind === ASSISTANT_WORK_KIND).map(one => one.id)));
+  return works.filter(({ work, state }) => isEvent(work) && (assistantUnderWay(state) || partsGoing.has(work.work_id))).map(({ work, state }): WorkEvent => ({
     event_id: work.work_id, subject: subjectOf(work), title: nameOf(work), summary: words(state), content: "", facts: [], category: "personal",
-    placement: assistantUnderWay(state) ? "active" : "occurred", occurred_at: work.updated_at, state: RING[state],
+    placement: "active", occurred_at: work.updated_at, state: RING[state],
     // What waits on the person is said by the task table's row for the same work, so the line counts it once.
-    needs_attention: false, open: openOf(work), under_way: assistantUnderWay(state) }));
-  const ended = events.filter(event => !event.under_way && event.state !== "idle" && withinWorkEventWindow(event.occurred_at, window))
-    .sort((a, b) => b.occurred_at.localeCompare(a.occurred_at)).slice(0, ENDED_SHOWN);
-  return [...events.filter(event => event.under_way), ...ended].map(({ under_way: _underWay, ...event }) => event);
+    needs_attention: false, open: openOf(work) }));
 }
 
 /** The held effects of a work as what its row asks (WLN-10): one decision an effect, by the review's own id, so an answer reaches that effect only. */
@@ -210,7 +204,7 @@ export function assistantLineRegistration(source: () => AssistantLineSource): { 
   return { definitions, handlers: [
     bindActionHandler(A.events, async (window, caller): Promise<WorkEventCollection> => {
       assertWorkEventWindow(window);
-      return { source: sourceNamed(), events: assistantWorkEvents(await source().works(project(caller), caller), window) };
+      return { source: sourceNamed(), events: assistantWorkEvents(await source().works(project(caller), caller)) };
     }),
     bindActionHandler(A.tasks, async (_input, caller): Promise<BackgroundTaskCollection> => ({ source: sourceNamed(), tasks: assistantBackgroundTasks(await source().works(project(caller), caller)) })),
     bindActionHandler(A.stop, async (input, caller) => {
@@ -312,45 +306,9 @@ export function workItemIdOf(raw: unknown): string | undefined {
   return raw;
 }
 
-/** The standing main conversation of a scope (and optional work item) with a counterpart (the Assistant: null), if open. */
-export function mainWorkOf(
-  store: Pick<AssistantStore, "list">,
-  actorId: string,
-  scope: AssistantScope,
-  character: AssistantCharacterRef | null,
-  workItemId: string | null = null,
-): StoredWork | undefined {
-  return store.list(actorId, { limit: Number.MAX_SAFE_INTEGER }).find(work => work.main && !work.delegated_by && work.scope.kind === scope.kind
-    && (scope.kind !== "project" || work.scope.kind === "project" && work.scope.project_id === scope.project_id)
-    && (work.work_item_id ?? null) === workItemId
-    && (work.character === undefined || storedCharacter(work.character)) && roleKey(work.character?.ref) === roleKey(character));
-}
-/**
- * Where a message said at 「现在」 goes (specs/work-line §3.2, specs/work-mainline §4.3 / MLN-16): the standing conversation of its
- * scope (and work item, when set) with its counterpart, once there is one. Naming another counterpart in a main conversation routes
- * to that counterpart's own main conversation in the same scope and work item; `work_item_id` on an existing work is immutable.
- */
-export function mainSendInput(store: Pick<AssistantStore, "list">, actorId: string, input: AssistantSendInput, scope: (input: AssistantSendInput) => AssistantScope): AssistantSendInput {
-  const requestedItemId = workItemIdOf(input.work_item_id);
-  if (input.work_id) {
-    const held = store.list(actorId, { limit: Number.MAX_SAFE_INTEGER }).find(work => work.work_id === input.work_id);
-    if (held && requestedItemId !== undefined && (held.work_item_id ?? null) !== requestedItemId) {
-      throw assistantErrors.invalid("不能修改已有工作所属的事项");
-    }
-    if (input.character !== undefined && held?.main && (held.character === undefined || storedCharacter(held.character)) && roleKey(held.character?.ref) !== roleKey(input.character)) {
-      const { work_id: _work, draft_revision: _revision, target: _target, delivery: _delivery, ...rest } = input;
-      input = { ...rest, main: true, scope: held.scope, ...(held.work_item_id ? { work_item_id: held.work_item_id } : {}) };
-    }
-  }
-  if (!input.main || input.work_id) return input;
-  if (input.executor?.kind === "plugin") throw assistantErrors.invalid("主对话由助理或一个 Character 承担，不交给执行方插件");
-  const resolvedScope = scope(input);
-  const itemId = workItemIdOf(input.work_item_id);
-  if (itemId !== undefined && resolvedScope.kind !== "project") {
-    throw assistantErrors.invalid("个人工作不能关联项目事项");
-  }
-  const standing = mainWorkOf(store, actorId, resolvedScope, input.character ?? null, itemId ?? null);
-  return standing ? { ...input, work_id: standing.work_id } : input;
+/** `work_item_id` on an existing work is immutable (MLN-16): a send that names another one is refused. */
+export function assertSameWorkItem(work: Pick<StoredWork, "work_item_id">, requested: string | undefined): void {
+  if (requested !== undefined && (work.work_item_id ?? null) !== requested) throw assistantErrors.invalid("不能修改已有工作所属的事项");
 }
 
 /**
@@ -380,13 +338,13 @@ export async function verifyWorkItem(
 }
 /**
  * A new work said in an event's tab (specs/work-line §4.4, WLN-12): it is done for that event. The event has to be on the person's
- * own line now, read with their authority before anything is written; a main conversation is never done for an event.
+ * own line now, read with their authority before anything is written.
  */
 export async function eventServes(input: AssistantSendInput, actions: (() => Promise<Pick<AgentActionClient, "invoke">>) | undefined): Promise<StoredWork["serves"]> {
   const wanted = input.for_event;
   if (wanted === undefined || input.work_id) return undefined;
-  if (input.main || typeof wanted !== "object" || wanted === null || typeof wanted.kind !== "string" || typeof wanted.id !== "string" || !wanted.kind || !wanted.id)
-    throw assistantErrors.invalid("for_event 要写事件的 kind 与 id，主对话不为某个事件办");
+  if (typeof wanted !== "object" || wanted === null || typeof wanted.kind !== "string" || typeof wanted.id !== "string" || !wanted.kind || !wanted.id)
+    throw assistantErrors.invalid("for_event 要写事件的 kind 与 id");
   const events = await lineEventsFor(await actions?.());
   if (!events.some(event => event.kind === wanted.kind && event.id === wanted.id)) throw assistantErrors.not_found("事项线上没有这个事件，或你读不到它");
   return [{ kind: wanted.kind, id: wanted.id }];

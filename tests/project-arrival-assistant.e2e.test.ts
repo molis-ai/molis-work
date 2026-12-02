@@ -54,7 +54,6 @@ test("PWA-71 D0309 the chooser resumes the original project work after switching
   await click("[data-assistant-panel-close]");
   await click("#row-" + projectId);
   await waitFor(`document.querySelector('.chooser')?.dataset.selected === ${JSON.stringify(projectId)} && ${CURRENT_WORK} === ${JSON.stringify(original.work_id)} && document.querySelector('[data-assistant-head]')?.dataset.about !== 'new'`);
-  // (The main conversation's tag has no cross since 36A-3: 另起一件 is in the conversation's 更多 menu.)
   await click("[data-assistant-composer] .mw-composer__input");
   await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: 2 }, sessionId);
   await command("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: 2 }, sessionId);

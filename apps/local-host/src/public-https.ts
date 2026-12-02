@@ -17,8 +17,9 @@
  * with `follow`; there is no other way out. It holds no error codes of its own: each caller turns a failure into its own refusal (`failure`).
  */
 import { lookup as dnsLookup, type LookupAddress } from 'node:dns';
-import { request as httpsRequest } from 'node:https';
-import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
+import { Agent as HttpsAgent, request as httpsRequest, type RequestOptions } from 'node:https';
+import type { ClientRequest, IncomingHttpHeaders, IncomingMessage } from 'node:http';
+import type { Duplex } from 'node:stream';
 import { isIP } from 'node:net';
 import { Readable, type Transform } from 'node:stream';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
@@ -220,6 +221,24 @@ class Outcome {
   }
 }
 
+/**
+ * The one connection of one request: never pooled (a reused connection would skip the recheck), and its errors listened to from the
+ * moment it is made. A connection can fail before the request has taken it (an address the system refuses to connect to); unheard, that
+ * error would end the Host's process instead of the request. Here it ends the request (`onError`), which reports it as its failure.
+ */
+class OneConnection extends HttpsAgent {
+  readonly #onError: (error: Error) => void;
+  constructor(onError: (error: Error) => void) {
+    super({ keepAlive: false });
+    this.#onError = onError;
+  }
+  override createConnection(options: RequestOptions, callback?: (error: Error | null, stream: Duplex) => void): Duplex | null | undefined {
+    const connection = super.createConnection(options, callback);
+    connection?.on('error', this.#onError);
+    return connection;
+  }
+}
+
 const systemLookup: PublicLookup = (hostname, callback) => dnsLookup(hostname, { all: true, verbatim: true }, callback);
 
 /**
@@ -235,7 +254,8 @@ async function openPinned(hop: Hop, way: Way): Promise<IncomingMessage> {
     : await Promise.race([new Promise<LookupAddress[]>((done, fail) => way.resolve(host, (error, rows) => {
         if (error) fail(way.failure('connect', '网站地址解析失败')); else done(rows);
       })), way.stopped]);
-  if (!addresses.length || addresses.some(item => !way.allowed(item.address))) throw way.failure('private_address', '不能访问本机或内网地址');
+  // An answer whose family is not its address's is malformed: refused like an address that is not public, before anything connects.
+  if (!addresses.length || addresses.some(item => isIP(item.address) !== item.family || !way.allowed(item.address))) throw way.failure('private_address', '不能访问本机或内网地址');
   await Promise.race([Promise.resolve(way.beforeEffect?.()), way.stopped]);
   if (way.stop.aborted) throw way.timedOut() ? way.failure('timeout', way.timeoutDetail) : way.signal.reason;
   way.current();
@@ -256,31 +276,42 @@ async function openPinned(hop: Hop, way: Way): Promise<IncomingMessage> {
       }
     };
     // Waiting for an answer ends with the call or the time limit; the answer itself is bounded by the door.
-    const unanswered = () => { if (!answered) outgoing.destroy(); };
-    const outgoing = httpsRequest({ protocol: 'https:', hostname: host, port: way.testServer?.port ?? (hop.url.port ? Number(hop.url.port) : 443),
-      path: hop.url.pathname + hop.url.search, method: hop.method, headers, lookup: lookup as never, servername: literal ? undefined : host,
-      signal: way.connection, agent: false, ...(way.testServer ? { ca: way.testServer.ca } : {}) }, response => {
-      if (way.stop.aborted) { response.destroy(); return; }
-      // A response proves this transport reached the server, including an early response during an upload.
-      answered = true;
-      way.outcome.sent(hop.method);
-      way.stop.removeEventListener('abort', unanswered);
-      done(response);
-    });
+    const unanswered = () => { if (!answered) outgoing?.destroy(); };
+    // The connection's own errors end the request; one raised before the request exists is held for it.
+    let outgoing: ClientRequest | undefined, early: Error | undefined;
+    const agent = new OneConnection(error => { if (outgoing) outgoing.destroy(error); else early ??= error; });
+    try {
+      outgoing = httpsRequest({ protocol: 'https:', hostname: host, port: way.testServer?.port ?? (hop.url.port ? Number(hop.url.port) : 443),
+        path: hop.url.pathname + hop.url.search, method: hop.method, headers, lookup: lookup as never, servername: literal ? undefined : host,
+        signal: way.connection, agent, ...(way.testServer ? { ca: way.testServer.ca } : {}) }, response => {
+        if (way.stop.aborted) { response.destroy(); return; }
+        // A response proves this transport reached the server, including an early response during an upload.
+        answered = true;
+        way.outcome.sent(hop.method);
+        way.stop.removeEventListener('abort', unanswered);
+        done(response);
+      });
+    } catch (error) {
+      // Making the connection can throw as it is made (the system refused it at once): nothing was sent.
+      fail(way.failure('connect', '访问网站失败：' + (error instanceof Error ? error.message : String(error))));
+      return;
+    }
+    const request = outgoing;
     way.stop.addEventListener('abort', unanswered, { once: true });
     // ClientRequest finish means flushed to the underlying system; constructing or queueing the request is not dispatch evidence.
-    outgoing.once('finish', () => way.outcome.sent(hop.method));
+    request.once('finish', () => way.outcome.sent(hop.method));
     // Nothing is written before the socket is handed over; a reused one would have skipped the recheck, so it is never written to.
-    outgoing.once('socket', () => { if (outgoing.reusedSocket) outgoing.destroy(new Error('连接被复用，发出前没有复核原调用')); });
-    outgoing.on('error', error => {
+    request.once('socket', () => { if (request.reusedSocket) request.destroy(new Error('连接被复用，发出前没有复核原调用')); });
+    request.on('error', error => {
       way.stop.removeEventListener('abort', unanswered);
       if ((error as { code?: string }).code === 'INVOCATION_REVOKED') fail(revoked ? revoked.error : error);
       else if (way.timedOut()) fail(way.failure('timeout', way.timeoutDetail));
       else if (way.signal.aborted) fail(way.signal.reason);
       else fail(way.failure('connect', '访问网站失败：' + error.message));
     });
-    if (hop.body !== undefined) outgoing.write(hop.body);
-    outgoing.end();
+    if (early) { request.destroy(early); return; }
+    if (hop.body !== undefined) request.write(hop.body);
+    request.end();
   }), way.stopped]);
 }
 

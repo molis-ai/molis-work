@@ -114,6 +114,32 @@ test("C-04 S-10 sendPublicHttpsResponse refuses the same answers, and an address
   assert.equal(connections(), 0, "no refused request opened a connection");
 });
 
+test("C-04 S-10 an answer whose family is not its address's is refused before anything connects, and a connection that fails as it is made ends the request, not the process", async t => {
+  const { port, connections } = await site(t);
+  const uncaught: unknown[] = [];
+  const heard = (error: unknown) => { uncaught.push(error); };
+  process.on("uncaughtException", heard);
+  t.after(() => { process.off("uncaughtException", heard); });
+  for (const answer of [[{ address: "127.0.0.1", family: 6 }], [{ address: "1.1.1.1", family: 6 }], [{ address: "::1", family: 4 }], [{ address: "93.184.216.34", family: 4 }, { address: "127.0.0.1", family: 6 }]] as LookupAddress[][]) {
+    for (const door of DOORS) {
+      const request = { url: new URL("https://plugin-api.example/"), method: "GET", headers: {}, signal: new AbortController().signal, lookup: resolver(answer),
+        allowAddress: () => true, testServer: { port, ca: "" }, current: () => undefined, redirect: "manual" as const, failure };
+      await assert.rejects(door === "sendPublicHttps" ? sendPublicHttps(request) : sendPublicHttpsResponse(request), refusedAs("private_address"), `${door} ${JSON.stringify(answer)}`);
+    }
+  }
+  assert.equal(connections(), 0, "no malformed answer opened a connection");
+  // A connection the system cannot even start (a port out of range, thrown as it is made) or refuses (port 0): the caller gets its failure.
+  for (const testPort of [65_536, 0]) {
+    for (const door of DOORS) {
+      const request = { url: new URL("https://plugin-api.example/"), method: "GET", headers: {}, signal: new AbortController().signal, lookup: resolver(LOOPBACK),
+        allowAddress: LOCAL_ONLY, testServer: { port: testPort, ca: "" }, current: () => undefined, redirect: "manual" as const, failure };
+      await assert.rejects(door === "sendPublicHttps" ? sendPublicHttps(request) : sendPublicHttpsResponse(request), refusedAs("connect"), `${door} port ${testPort}`);
+    }
+  }
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual(uncaught, [], "nothing reached the process uncaught");
+});
+
 test("C-04 S-10 the connection is pinned to the answer that was checked: the name is resolved once, and a second, private answer is never asked for", async t => {
   const { port, connections } = await site(t);
   // The first answer is the stand-in site (let through for this test only); any later one would be a private address.

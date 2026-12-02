@@ -4,11 +4,11 @@ import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { describeSqliteSchema, openBaselineHomeSqlite, STORAGE_SPACE_SCHEMA_SQL } from "@molis-ai/molis-work-storage";
+import { describeSqliteSchema, openBaselineHomeSqlite, registerHomeTables, releaseHeldHomeSqlite, STORAGE_SPACE_SCHEMA_SQL, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { AssistantStore, ASSISTANT_STORE_BASELINE, homeStores } from "@molis-ai/molis-work-app-local-host";
 import { createFunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
 import { openCharacters } from "@molis-ai/molis-work-module-characters";
-import { MainlineStore, openMainlineDatabase } from "@molis-ai/molis-work-service-mainline";
+import { MAINLINE_HOME_TABLES, MainlineStore } from "@molis-ai/molis-work-service-mainline";
 
 const cases = [
   // V7 (batch 106, user 2026-11-24): functions.db was reset to its v1 baseline.
@@ -21,9 +21,6 @@ const cases = [
   { name: "characters", version: 1, file: "characters/characters.sqlite", table: "character_drafts",
     seed: "INSERT INTO character_drafts VALUES ('draft', 'owner', 1, 'time', '{}')",
     open: (home: string) => { const store = openCharacters(home, "owner"); return () => store.close(); } },
-  { name: "mainline", version: 1, file: "mainline/mainline.db", table: "mainline_items",
-    seed: "INSERT INTO mainline_items VALUES ('owner', 'project', 'item', 'name', NULL, NULL, 'time', 1)",
-    open: (home: string) => { const db = openMainlineDatabase(home); return () => db.close(); } },
 ];
 const shape = (sql: string) => { const db = new DatabaseSync(":memory:"); try { db.exec(sql); return describeSqliteSchema(db); } finally { db.close(); } };
 for (const item of cases) {
@@ -60,38 +57,39 @@ for (const item of cases) {
   });
 }
 
-test("MLC-15 mainline refuses pre-revision v1 and starts fresh after its owner sets the old store aside", t => {
-  const home = mkdtempSync(join(tmpdir(), "mainline-clean-v1-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
-  const file = join(home, "mainline", "mainline.db");
-  const old = openMainlineDatabase(home);
-  try {
-    const store = new MainlineStore(old, "owner", "project");
-    store.createLight("保留在旧库里的事项");
-    old.exec("ALTER TABLE mainline_items DROP COLUMN revision");
-  } finally { old.close(); }
+test("MLC-15 mainline's tables in home.db refuse an older shape and start fresh after the old home.db is set aside", t => {
+  // The mainline keeps no library of its own since 113-4 ②: its tables are in home.db, which has no version and compares each registered
+  // table's structure on open (packages/storage/src/home-database.ts).
+  const home = mkdtempSync(join(tmpdir(), "mainline-clean-home-db-"));
+  t.after(() => { releaseHeldHomeSqlite(home); rmSync(home, { recursive: true, force: true }); });
+  registerHomeTables(MAINLINE_HOME_TABLES);
+  const file = join(home, "home", "home.db");
+  withHomeDatabase(home, MAINLINE_HOME_TABLES, ({ writer }) => {
+    new MainlineStore(writer, "owner", "project").createLight("保留在旧库里的事项");
+    writer.exec("ALTER TABLE mainline_items DROP COLUMN revision");
+  });
+  releaseHeldHomeSqlite(home);
 
   const before = readFileSync(file);
-  assert.throws(() => openMainlineDatabase(home), { code: "storage.schema_structure_mismatch" });
+  assert.throws(() => withHomeDatabase(home, MAINLINE_HOME_TABLES, () => undefined),
+    { code: "storage.schema_structure_mismatch", details: { path: "home/home.db", table: "mainline_items", owner: "horizontal/mainline" } });
   assert.deepEqual(readFileSync(file), before);
 
-  const backup = join(home, "mainline-backup");
+  const backup = join(home, "home-backup");
   renameSync(dirname(file), backup);
-  const fresh = openMainlineDatabase(home);
-  let itemId: string;
-  try {
-    const store = new MainlineStore(fresh, "owner", "project");
-    assert.equal(fresh.prepare("SELECT count(*) AS n FROM mainline_items").get()?.n, 0);
-    itemId = store.createLight("新事项").item_id;
-    assert.equal(store.itemWithRevision(itemId)?.revision, "1");
-    store.rename(itemId, "改名后的事项");
-  } finally { fresh.close(); }
-  const reopened = openMainlineDatabase(home);
-  try {
-    const item = new MainlineStore(reopened, "owner", "project").itemWithRevision(itemId);
-    assert.equal(reopened.prepare("PRAGMA user_version").get()?.user_version, 1);
+  const itemId = withHomeDatabase(home, MAINLINE_HOME_TABLES, ({ writer }) => {
+    const store = new MainlineStore(writer, "owner", "project");
+    assert.equal(writer.prepare("SELECT count(*) AS n FROM mainline_items").get()?.n, 0);
+    const id = store.createLight("新事项").item_id;
+    assert.equal(store.itemWithRevision(id)?.revision, "1");
+    store.rename(id, "改名后的事项");
+    return id;
+  });
+  releaseHeldHomeSqlite(home);
+  withHomeDatabase(home, MAINLINE_HOME_TABLES, ({ writer }) => {
+    const item = new MainlineStore(writer, "owner", "project").itemWithRevision(itemId);
     assert.equal(item?.item.name, "改名后的事项");
     assert.equal(item?.revision, "2");
-  } finally { reopened.close(); }
-  assert.deepEqual(readFileSync(join(backup, "mainline.db")), before);
+  });
+  assert.deepEqual(readFileSync(join(backup, "home.db")), before);
 });

@@ -4,7 +4,7 @@ import { projectedPermissionsOf } from './installed-permission-projection.js';
 import { platformPermissionMeaning, type PluginConsentRecord, type PluginInstalledView, type PluginJobView, type PluginPendingDefaultSource, type PluginPermissionView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { systemOutputSource } from '@molis-ai/molis-work-contracts/platform/project-materials';
 import { consentSubject, resolveManifestText, UNINSTALL_PENDING, type ManifestTextResolver, type PluginConsentLedger } from '@molis-ai/molis-work-plugin-runtime';
-import { type SynchronousResult, withTextPrefix } from '@molis-ai/molis-work-plugin-sdk/ui';
+import { pluginTextOwner } from '@molis-ai/molis-work-plugin-sdk/ui';
 
 /** One installation of a project or of the Home, the Manifest it was installed with (undefined when that cannot be read), and why it is not running when its plugin host knows. */
 export interface InstalledPluginEntry { record: PluginInstanceRecord; manifest: PluginManifest | undefined;
@@ -23,17 +23,13 @@ function uninstallFields(record: PluginInstanceRecord): Pick<PluginInstalledView
  * Host projected from a sandboxed package's verified release (`projected`, BL-701). Install means grant (user decision 2026-11-28):
  * an installation holds every one of them while it is enabled, so there is no per-permission state to show.
  */
-export const permissionViews = (manifest: PluginManifest, projected: readonly PluginPermissionDeclaration[] = [], resolve?: ManifestTextResolver): PluginPermissionView[] =>
-  ownWords(manifest, () => [...manifest.permissions, ...projected].map(item => ({
+export const permissionViews = (manifest: PluginManifest, projected: readonly PluginPermissionDeclaration[] = [], resolve?: ManifestTextResolver): PluginPermissionView[] => {
+  const owner = pluginTextOwner(manifest);
+  return [...manifest.permissions, ...projected].map(item => ({
     permission: item.permission,
-    reason: resolveManifestText(manifest.plugin_uuid, item.reason, item.reason_text, resolve), meaning: platformPermissionMeaning(item.permission),
-  })));
-
-/**
- * Reads `manifest`'s own words with its Manifest's `text_prefix`: a package being previewed, or an installation that is stopped or could
- * not start, never declared its prefix in this process (the same overlay as the directory words, display only).
- */
-const ownWords = <T>(manifest: PluginManifest, read: () => T & SynchronousResult): T => withTextPrefix(manifest.plugin_uuid, manifest.ui.locales?.text_prefix, read);
+    reason: resolveManifestText(owner, item.reason, item.reason_text, resolve), meaning: platformPermissionMeaning(item.permission),
+  }));
+};
 
 /** The background jobs a Manifest declares. */
 export const jobViews = (manifest: PluginManifest): PluginJobView[] =>
@@ -63,7 +59,7 @@ export function installedPluginViews(entries: readonly InstalledPluginEntry[], l
     const resolve = resolveFor?.(entry);
     return {
       install_id: record.install_id, plugin_id: record.plugin_id,
-      name: manifest ? ownWords(manifest, () => resolveManifestText(manifest.plugin_uuid, manifest.name, manifest.name_text, resolve)) : record.plugin_id, version: record.version, state: record.state,
+      name: manifest ? resolveManifestText(pluginTextOwner(manifest), manifest.name, manifest.name_text, resolve) : record.plugin_id, version: record.version, state: record.state,
       trust: record.publisher_trust, publisher_signature: record.publisher_signature, publisher_label: pins.get(record.publisher_signature)?.label ?? null,
       manifest_available: manifest !== undefined, permissions: manifest ? permissionViews(manifest, projectedPermissionsOf(record), resolve) : [], jobs: manifest ? jobViews(manifest) : [],
       consents, pending_defaults: pendingDefaultSources(record, manifest, consents), recovery_error: recoveryCode ? (recoveryCode === "plugin.package_invalid" && record.last_error_code && ACTION_ERROR_CODE.test(record.last_error_code) ? record.last_error_code : recoveryCode) : null,

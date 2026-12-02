@@ -8,7 +8,7 @@ import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { verifyPluginPackageSignature } from "@molis-ai/molis-work-plugin-runtime";
-import { parseLocalePack } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { parseLocalePack, pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { parseContentPackage } from "@molis-ai/molis-work-plugin-sdk";
 import { BUNDLED_PACK_OPTIONS_FILE, packBundledContent } from "@molis-ai/molis-work-plugin-cli";
 import { newPublisher } from "./fixtures/sandbox-package.js";
@@ -95,7 +95,7 @@ test("08-10 BL-165 the signed pack carries only its own matching Chinese and Eng
       expected.set(`design-accessibility.skill.${method.skill_id}.${field.replaceAll("_", "-")}`, method[field]);
     }
     for (const locale of ["zh", "en", "ja"]) {
-      const result = parseLocalePack(files![`locales/${locale}.json`]!, { contentPack: true });
+      const result = parseLocalePack(files![`locales/${locale}.json`]!, { contentPack: true, owner: pluginTextOwner(manifest) });
       assert.ok(result.ok, locale);
       assert.equal(result.value.owner, PLUGIN_ID);
       assert.deepEqual(Object.keys(result.value.messages).sort(), [...expected.keys()].sort());

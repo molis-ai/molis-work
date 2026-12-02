@@ -70,7 +70,7 @@
 ### 项目的第一页与当前事项（第 37 批）
 
 - **生成页。** 场景按提供方的 `adopts` 声明找到 `system.home`。首页主人保存项目的文件、版本、选择修订与本人批准回执。工作台读取精确版本并校验文件，检查通过才挂载预览。采用后，第一页正文里的沙箱经宿主会话和统一动作目录交给业务主人；结果重新向该主人读取。组合首页卡片时，宿主只传该版另外获准的、主人明确开放的本项目呈现查询。换版、撤下或离开项目撤销旧会话；回默认和恢复历史版本经本人入口更新选择，重放原请求先查回执。[页面合同](../../specs/scene-and-page-contract/spec.md) · [宿主会话](../../apps/local-host/src/home-page-authority.ts) · [呈现组合](../../horizontal/surfaces/src/home.ts)
-- **事项。** 左上切换器把选择送到项目受保护入口。服务按调用者权限执行主线动作，`horizontal/mainline` 保存事项容器、引用与排列；来源的名称、完成态和呈现由声明该来源的插件读取。工作台按项目与事项保存页签、草稿、焦点和右栏。助理以 `work_item_id` 找该事项的主对话，输入栏清除范围只改变本条发送。已开始的工作沿原会话或任务引用读回。[主线合同](../../specs/work-mainline/spec.md) · [切换器](../../apps/workbench/src/browser/mainline-switcher.ts) · [项目读取入口](../../apps/local-host/src/mainline-view-http.ts) · [助理输入](../../apps/workbench/src/scripts/client/assistant-composer.ts)
+- **事项。** 左上切换器把选择送到项目受保护入口。服务按调用者权限执行主线动作，`horizontal/mainline` 保存事项容器、引用与排列；来源的名称、完成态和呈现由声明该来源的插件读取。工作台按项目与事项保存页签、草稿、焦点和右栏。助理把在这件事项下开的对话记上 `work_item_id`，输入栏清除范围只改变本条发送。已开始的工作沿原会话或任务引用读回。[主线合同](../../specs/work-mainline/spec.md) · [切换器](../../apps/workbench/src/browser/mainline-switcher.ts) · [项目读取入口](../../apps/local-host/src/mainline-view-http.ts) · [助理输入](../../apps/workbench/src/scripts/client/assistant-composer.ts)
 
 ## 3. 链 2：外部 Runtime 经 MCP → 逐客户端授权 → 同一条业务路径
 
@@ -246,7 +246,7 @@
 - 记忆服务里的写入门和候选规则是跨插件的产品策略，不是业务事实；按 N-03 的决定归「平台产品服务」，代码位置不动。
 - **记忆的 `plugin` 受众与 MCP 受众（决定 19，2026-10-08，W2-03 已落地）。**
   - **MCP 受众保留。** 外部 AI 客户端只能召回：目录对 MCP 只提供 `memory.recall`，读列表、写入和管理都不对它开放。客户端要先有本人在 `<home>/config/mcp-tools.json` 里给它的授权（逐客户端；`memory.recall` 是 Home 范围，所以是 Home 级授权）才看得到、调得了这个工具；撤销后工具立即消失。它读什么由本人的开关决定：项目记忆默认可读，个人记忆默认不可读，要本人对「外部 AI 客户端」单独打开。用例 `tests/memory-mcp.test.ts` 用真实 Host 与 MCP 服务器走完这条路（授权前不可见也调不了、授权后只召回、开关、伪造的 `consumer`/`actor_id`/`project_id` 参数被拒、撤销）。
-  - **`plugin` 受众未启用，目录里关上了。** 没有内置插件调用 `memory.*`，创作台生成插件的调用上下文（`catalogCapabilities`）不带宿主确认的插件身份（`host_plugin`；产品代码里只有 `LocalHost.invoke` 在带 `plugin_caller` 的类型化调用上设置它），所以 `apps/local-host/src/memory/memory-host.ts` 的 `caller()` 取到 `plugin_id: null`：`memory.write` 会被 `MemoryService.write` 拒绝，`memory.recall`、`memory.list` 套不上用户对单个插件的设置（`prefs.plugins[<插件 id>]`）。因此 `memory.recall`、`memory.list`、`memory.write` 都加了 `plugin: false`（三个都对 `agent` 开放，只去掉 `plugin` 声明还会被 `actionReachesAudience` 带进来），`memory.recall`、`memory.write` 另从 `audiences` 去掉 `plugin`。后果：目录和元数据检查对插件都看不到它们，调用得 `actions.forbidden`；创作台的「能力板」不再把它们提供给生成插件，而是和别的「Agent 能用、插件不能用」的动作一样列在「不开放给插件」里，写明「提供方没有开放给插件」（实现取舍：保持能力板对这类动作的统一规则，不为这三项另写名单；要在板上整个隐藏它们是产品取舍，待用户定，见 roadmap W2-03）。用例 `tests/memory-scopes.test.ts`（真实 Host 的目录与调用）、`tests/agent-built-plugins-catalog.test.ts`（能力板）。
+  - **`plugin` 受众未启用，目录里关上了。** 没有内置插件调用 `memory.*`，创作台生成插件的调用上下文（`catalogCapabilities`）不带宿主确认的插件身份（`host_plugin`；产品代码里只有 `LocalHost.invoke` 在带 `plugin_caller` 的类型化调用上设置它），所以 `apps/local-host/src/memory/memory-host.ts` 的 `caller()` 取到 `plugin_id: null`：`memory.write` 会被 `MemoryService.write` 拒绝，`memory.recall`、`memory.list` 套不上用户对单个插件的设置（`prefs.plugins[<插件 id>]`）。因此 `memory.recall`、`memory.list`、`memory.write` 都加了 `plugin: false`（三个都对 `agent` 开放，只去掉 `plugin` 声明还会被 `actionReachesAudience` 带进来），`memory.recall`、`memory.write` 另从 `audiences` 去掉 `plugin`。后果：目录和元数据检查对插件都看不到它们，调用得 `actions.forbidden`；创作台的「能力板」不再把它们提供给生成插件，而是和别的「Agent 能用、插件不能用」的动作一样列在「不开放给插件」里，写明「提供方没有开放给插件」（实现取舍：保持能力板对这类动作的统一规则，不为这三项另写名单；要在板上整个隐藏它们是产品取舍，待用户定，见 roadmap W2-03）。用例 `tests/memory-scopes.test.ts`（真实 Host 的目录与调用）；旧创作台的能力板及其用例已随 113-5 波 2 删除，新创作台经同一动作目录取数。
   - **重新打开的条件：** 有插件要用记忆，并且调用上下文带宿主确认的插件身份。到那时 `plugin` 回到 `memory.recall`、`memory.write` 的 `audiences`，三个动作去掉 `plugin: false`，同时给用例补上经目录的插件路径。`MemoryService` 里按插件命名空间和类别的规则（`tests/memory-scopes.test.ts` 的服务层用例）一直保留着。
   - 插件开发 Skill 不写插件怎么用记忆：插件今天用不了，重新打开时再写。
 - 已定未做：自动写入的建议不再由模型的 `same_as` 决定保留别人的建议、撤销自动记忆不删本人明说的内容、`memory.recall` 补写入前复查（#24、#27、#32）。
@@ -340,7 +340,7 @@
 
 ##### 插件创作台
 
-创作台是平台能力（第 47 批 47-1 C，用户 2026-11-22）：外壳按「宿主界面」名单（`apps/workbench/src/host-surfaces.ts`）画它的入口与舞台，宿主按自己的名单（`apps/local-host/src/host-surfaces.ts`）给它的页面请求、界面文字与草稿同步；地址与界面编号仍是 `plugin-builder`，不改链接与已存状态。入口为 `apps/local-host/src/plugin-builder/agent-surface.ts`，前四行路径相对于 `/api/plugin-builder/studio`。构建和发布记录由 `horizontal/plugin-studio/src/agent-workflow.ts` 与它的存储持有。旧 `/secrets` 独立写路由已在 `9247de39a` 移除，必要的密钥由人随安装或升级授权交给 `apps/local-host/src/installed-plugin-lifecycle.ts`，密钥值在宿主的封存存储内。
+创作台是平台能力（第 47 批 47-1 C，用户 2026-11-22）：外壳按「宿主界面」名单（`apps/workbench/src/host-surfaces.ts`）画它的入口与舞台，宿主按自己的名单（`apps/local-host/src/host-surfaces.ts`）给它的页面请求、界面文字与草稿同步；地址与界面编号仍是 `plugin-builder`，不改链接与已存状态。旧 DSL 创作台的入口、构建与发布记录已随 113-5 波 2 删除；新创作台（Coding Agent + Isolated Test Sandbox）的入口随 113-5 ⑤ 后续片落地后补写本节。旧 `/secrets` 独立写路由已在 `9247de39a` 移除，必要的密钥由人随安装或升级授权交给 `apps/local-host/src/installed-plugin-lifecycle.ts`，密钥值在宿主的封存存储内。
 
 | 路径 | 主人和实际效果 | 接入时保留 |
 | --- | --- | --- |
@@ -364,7 +364,7 @@
 
 **首页事项与动作**。`apps/local-host/src/web-request.ts` 从已认证的项目上下文绑定调用者。`apps/local-host/src/home-dock-http.ts` 的四个 POST 路径都经现行 `system.home` 动作。动作选项与准备分别调用 `home.actions.choices`、`home.actions.prepare` 查询。公开的 `home.events.read/open` 继续供 MCP 等动作调用者使用，旧 Events HTTP 转发已移除。`POST /api/home/actions/execute` 调 `home.actions.execute`，最终写入由所选动作的主人执行。`POST /api/home/dock-judgment` 调 `home.judgment.write`，由场景绑定服务保存选择，然后经 `home.judgment.read` 读回。HTTP 负责收发和刷新工作台视图。
 
-B9 其余三组的写入已接入动作，见 §10.1.1；插件创作台一组是平台自带的创作台自己的页面路由（`apps/local-host/src/plugin-builder/agent-surface.ts`，47-1 C 起不再是插件，也不在构建期例外名单上），写入改走动作仍随 BL-377。
+B9 其余三组的写入已接入动作，见 §10.1.1；插件创作台一组的旧页面路由已随 113-5 波 2 删除，新创作台的写入直接走动作。
 
 ## 11. 横切链（2026-11-11 补）
 

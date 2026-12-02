@@ -77,7 +77,7 @@ export function operationsFor(object: PresentationObject, owner: SurfacePlugin, 
     const notice = item.declaration.unavailable;
     if (!item.notice || !notice) continue;
     const next = usable.find(candidate => candidate.declaration.ref === notice.next && safeNext(candidate.declaration, candidate.view));
-    notices.push({ reason: ownedTextRef(notice.reason, owner.plugin_id), ...(next ? { next: actionFor(next.declaration, next.view, false) } : {}) });
+    notices.push({ reason: ownedTextRef(notice.reason, owner.text_owner), ...(next ? { next: actionFor(next.declaration, next.view, false) } : {}) });
   }
   // A notice's next action is drawn from these same usable operations.
   actions.push(...genericOperations(form, views, dependencies));

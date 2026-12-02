@@ -10,7 +10,7 @@ import { isRecord } from "./json-value.js";
 import { parsePluginManifest } from "./manifest.js";
 import { packagePathProblem } from "./skill-declarations.js";
 import { readPackagedSkills, type PackagedSkillBody } from "./skill-files.js";
-import { withTextPrefix } from "./ui/text-keys.js";
+import { pluginTextOwner } from "./ui/text-owner.js";
 import { inspectPluginLocales, pluginLocaleFilePaths } from "./ui/plugin-locales.js";
 
 // The package a plugin with only declarations is installed from (`CONTENT_PACKAGE_FILES`, specs/skill-packs/contract-design.md §3).
@@ -81,8 +81,8 @@ function readBlueprintPack(manifest: PluginManifest, files: ReadonlyMap<string, 
   const original = read(blueprintFilePath());
   const others = manifest.blueprint.locales.map(locale => ({ locale, blueprint: read(blueprintFilePath(locale)) }));
   if (original === undefined || others.some(item => item.blueprint === undefined)) return undefined;
-  // The package is not installed yet, so its keys are checked against its own Manifest's `text_prefix` for this check only.
-  const blueprintProblems = withTextPrefix(manifest.plugin_uuid, manifest.ui.locales?.text_prefix, () => inspectBlueprintLocales(original, others, { owner: manifest.plugin_uuid }));
+  // The package is not installed yet: its keys are checked against its own Manifest's prefix, the same way whether or not it ever is.
+  const blueprintProblems = inspectBlueprintLocales(original, others, { owner: pluginTextOwner(manifest) });
   problems.push(...blueprintProblems);
   return blueprintProblems.length === 0 ? { default: original as Blueprint, others: others as readonly { locale: string; blueprint: Blueprint }[] } : undefined;
 }

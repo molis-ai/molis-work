@@ -123,7 +123,6 @@
 {
   "format_version": 1,
   "owner": "6f1c2a9e-3b7d-4e58-9a21-0c4d8e7f5b36",
-  "text_prefix": "greeting",
   "locale": "en",
   "messages": {
     "greeting.main.title": "Greeting",
@@ -140,7 +139,6 @@
 {
   "format_version": 1,
   "owner": "6f1c2a9e-3b7d-4e58-9a21-0c4d8e7f5b36",
-  "text_prefix": "greeting",
   "locale": "zh",
   "messages": {
     "greeting.main.title": "问候",
@@ -157,7 +155,6 @@
 {
   "format_version": 1,
   "owner": "6f1c2a9e-3b7d-4e58-9a21-0c4d8e7f5b36",
-  "text_prefix": "greeting",
   "locale": "ja",
   "messages": {
     "greeting.main.title": "あいさつ",
@@ -170,7 +167,7 @@
 
 中文和日语都不区分英文式单复数，日语复数词条写 `forms: { "other": "…" }` 并保留 `{count}`；`level` 的参数顺序可以和英文不同，但参数名必须完全一致。
 
-- `owner` 是完整的 `plugin_uuid`，写了 `text_prefix` 的插件每个语言文件也写同一个 `text_prefix`，`locale` 和文件名相同。
+- `owner` 是完整的 `plugin_uuid`，`locale` 和文件名相同。语言文件不写 `text_prefix`：前缀只在 Manifest 的 `ui.locales` 写一处，平台按 Manifest 读出它，再随语言包交给页面和沙箱（第 113 批 W1-c2）；语言文件里写了 `text_prefix` 会被当作多余字段拒绝。
 - 键是 `<text_prefix>.<位置>.<元素>`：小写，2 到 5 段，最长 120 个字符。键说意思，不抄措辞；整句一个键，不拼半句（不写 `t("a") + "：" + title`）。
 - 参数写 `{name}`，各语言用同一组参数名。跟着数变的句子写 `{ "plural_arg": "count", "forms": { … } }`，每种形式写整句，并且写出 `{count}`；旧的 `{count|a|b}` 不收。
 - **文字里不许有 `<`、`>`、`&`、`"`、`'`。** 这样 `t` 的结果才能直接拼进 HTML。换成 `’`、`“ ”`、`and`、`›`；真要带这些字符的（人名、标题），写成参数。
@@ -226,7 +223,7 @@ plugin_state="$(mktemp -d)"
 - **存盘与异步通知用 `OwnedTextRef`**：消息存下来以后才显示时，用 `OwnedTextRef` / `TextRef` 保存键和参数（例如 `{ owner, key: "greeting.sync.done", args: { count } }`），不存译好的句子。在拥有它的作用域用 `t` 或 `say` 显示，换语言后仍用同一条记录。用户原文按原文保留。
 - **业务报错抛结构化 `ActionError`，平台出口统一转译**：动作处理器抛 `ActionError(code, kind, details)`（使用 `defineErrorCodes`），不在各业务处把报错强转成固定单语种句子或把原始 `PrologueErrorCode`、AJV 字段路径、本机路径透传给前端。Host 在 HTTP / SSE / WS 出口及 Prologue 边界按当前请求语言统一映射到 `common.error.*` 的温和三语文案，原始技术详情只进服务端日志并向用户提供可复制的「诊断编号（`call_id`）」。
 
-测试用 `installTextForTest({ packs, locale })` 装上用 `parseLocalePack` 读出的词包，并在结束时撤回；`locale: null` 模拟无语言上下文。
+测试用 `installTextForTest({ packs, locale })` 装上用 `parseLocalePack` 读出的词包，并在结束时撤回；`locale: null` 模拟无语言上下文。两处都要告诉它这是谁的词：`const owner = pluginTextOwner(manifest)`（`manifest` 是插件自己的 Manifest，键按它 `ui.locales.text_prefix` 的前缀查），读文件写 `parseLocalePack(text, { owner, file })`，装词写 `installTextForTest({ packs, locale, owners: [owner] })`。`parseLocalePack` 没传 `owner` 会直接报错并说明要传什么；`installTextForTest` 漏了 `owners`，键不以主人名开头的那份词包会被直接拒绝，并说明要传 `owners: [pluginTextOwner(manifest)]`。
 
 ## 逻辑不碰译文，切换原地生效
 

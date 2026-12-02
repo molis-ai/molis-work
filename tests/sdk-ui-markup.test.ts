@@ -309,10 +309,10 @@ test("RISK-01 the severity grid lights one place, reads without colour, and carr
 });
 
 test("VUX-55: ui.help and sandbox help declarations validate structure, owner keys, locales, and default_topic", () => {
-  // Each plugin's words are keyed by its own prefix, as its `ui.locales.text_prefix` would declare: the Manifest's `schedule.*`, the sandbox contract's `tracker.*`.
-  const schedule = "4fe020a0-9f6b-4955-95ea-8787418f8e31", tracker = "14612bbf-0d52-44e1-b33f-3058253a6677";
-  sdkUi.declareTextPrefix(schedule, "schedule"); sdkUi.declareTextPrefix(tracker, "tracker");
-  const locales = { default: "zh", available: ["zh", "en"] };
+  // Each plugin's words are keyed by the prefix its own `ui.locales.text_prefix` declares: the Manifest's `schedule.*`, the sandbox contract's `tracker.*`.
+  const schedule = "4fe020a0-9f6b-4955-95ea-8787418f8e31";
+  const locales = { default: "zh", available: ["zh", "en"], text_prefix: "schedule" };
+  const trackerLocales = { ...locales, text_prefix: "tracker" };
   const validManifest = {
     plugin_uuid: schedule,
     ui: {
@@ -372,7 +372,7 @@ test("VUX-55: ui.help and sandbox help declarations validate structure, owner ke
   }).some((msg) => msg.includes("ui.locales")), "P2-9: sandbox contract help keys still require ui.locales");
   assert.deepEqual(sdkUi.sandboxHelpDeclarationProblems({
     pluginId: "14612bbf-0d52-44e1-b33f-3058253a6677",
-    ui: { locales },
+    ui: { locales: trackerLocales },
     help: { topics: [{ id: "page", title: { key: "tracker.help.title" }, sections: [{ id: "what", heading: { key: "common.help.section-what" }, body: { key: "tracker.help.what" } }] }] },
   }), [], "P2-9: sandbox contract help keys pass when ui.locales is declared");
   const declScript = sdkUi.renderHelpDeclarationScript({

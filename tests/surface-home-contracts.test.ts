@@ -7,12 +7,13 @@ import { PLACEMENT_PROVIDER_ID, placementActions } from "@molis-ai/molis-work-co
 import { SURFACE_HOME_ORDER_LIMIT, SURFACES_PROVIDER_ID, surfaceCompositionActions, type SurfaceDescription, type SurfaceGroup, type SurfaceInstallationRef, type SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { assertSurfaceDescription, isPresentationOverviewReader, validatePresentationDeclaration } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { SurfaceCompositionService, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
-import { declareTextPrefix } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 const owner = "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c";
-// The notes owner keys its words with `notes`, as its Manifest's ui.locales.text_prefix would declare when it is taken in.
-declareTextPrefix(owner, "notes");
+// The notes owner keys its words with `notes`: its Manifest's ui.locales.text_prefix, which the Host reads into its catalog entry.
+const NOTES_LOCALES = { default: "zh", available: ["zh"], text_prefix: "notes" };
+const words = pluginTextOwner({ plugin_uuid: owner, ui: { locales: NOTES_LOCALES } });
 const release = { scope: "project", install_id: "notes-project", installation_generation: "gen-2", version: "1.2.0", manifest_digest: "notes-digest" } satisfies SurfaceInstallationRef;
 const overview = definePresentationOverviewAction("notes.overview", 1, "Overview", []);
 const open = { view_id: "stage", panel: "create-dialog" };
@@ -28,7 +29,7 @@ const declaration = { capability_id: "notes.overview", version: 1,
   start: [{ capability_id: "notes.create", version: 1 }] } satisfies PresentationOverviewDeclaration;
 
 test("SSC-18 overview declarations require the common free read protocol and an own Manifest stage for the start form", () => {
-  const manifest = { plugin_uuid: owner, actions: [overview, formAction], ui: { views: [{ view_id: "stage", slot: "stage" }] },
+  const manifest = { plugin_uuid: owner, actions: [overview, formAction], ui: { views: [{ view_id: "stage", slot: "stage" }], locales: NOTES_LOCALES },
     presentation: { objects: [], overview: declaration } };
   assert.equal(overview.action.execution?.cost, "none");
   assert.equal(isPresentationOverviewReader(overview), true);
@@ -50,7 +51,7 @@ test("SSC-18 overview declarations require the common free read protocol and an 
     assert.match(validatePresentationDeclaration({ ...manifest, actions: [overview, formWith(route)] }).join("\n"),
       /presentation\.overview\.start\[0\] 的 intake\.start\.open/);
   }
-  assert.match(validatePresentationDeclaration({ ...manifest, ui: { views: [{ view_id: "stage", slot: "settings" }] } }).join("\n"), /stage/);
+  assert.match(validatePresentationDeclaration({ ...manifest, ui: { views: [{ view_id: "stage", slot: "settings" }], locales: NOTES_LOCALES } }).join("\n"), /stage/);
 });
 
 const card = {
@@ -221,7 +222,7 @@ test("SCS-09 SCS-17 the Kernel binds the original directory row across a same-re
     intake: { ...formAction.action.intake!, start: { title: "Write a note", hint: "Write it down first." } } } } as ActionDefinition;
   const capability = { capability_id: start.capability_id, version: start.version };
   const startProvider = "notes-start", overviewProvider = "notes-overview";
-  const plugin: SurfacePlugin = { plugin_id: owner, install_id: release.install_id, scope: release.scope, revision: "release-r1", state: "running", slots: [],
+  const plugin: SurfacePlugin = { plugin_id: owner, text_owner: words, install_id: release.install_id, scope: release.scope, revision: "release-r1", state: "running", slots: [],
     presentation: { objects: [], overview: { ...declaration, start: [capability] } },
     home: { installation_generation: release.installation_generation, version: release.version, manifest_digest: release.manifest_digest, order: 0 } };
   for (const selected of [true, false]) {
@@ -283,7 +284,7 @@ test("SCS-09 SCS-17 only displayed object operations retain registrations after 
       { ref: "notes.accept@1", when: { status: ["ready"] } },
     ],
   } as const;
-  const plugin: SurfacePlugin = { plugin_id: owner, install_id: release.install_id, scope: release.scope, revision: "release-r1", state: "running", slots: [],
+  const plugin: SurfacePlugin = { plugin_id: owner, text_owner: words, install_id: release.install_id, scope: release.scope, revision: "release-r1", state: "running", slots: [],
     presentation: { objects: [noteDeclaration], overview: { capability_id: overview.capability_id, version: overview.version } },
     home: { installation_generation: release.installation_generation, version: release.version, manifest_digest: release.manifest_digest, order: 0 } };
   const operations = [conversation, draft, accepted, placementActions.link];

@@ -1,7 +1,6 @@
 {
   "format_version": 1,
   "owner": "1664eed4-14e6-4a1d-816d-0583cff24bab",
-  "text_prefix": "lingguang",
   "locale": "ja",
   "messages": {
     "lingguang.action.brainstorm": "ブレスト",

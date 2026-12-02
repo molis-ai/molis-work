@@ -12,7 +12,7 @@ import { actionEffect } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { SandboxIdentity, SandboxJson } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
 import type { HostPluginCaller } from '@molis-ai/molis-work-contracts/platform/app-host';
 import { SandboxError, type SandboxServiceContext, type SandboxServices } from '@molis-ai/molis-work-plugin-sandbox';
-import { MODEL_STAND_IN_PREFIX, studioCapability, type AgentBuilderPorts } from '@molis-ai/molis-work-plugin-studio';
+import { MODEL_STAND_IN_PREFIX, studioCapability } from './installed-release-shape.js';
 import { isMcpToolCapability } from './mcp-tool-actions.js';
 import { issuePluginCaller } from './plugin-callers.js';
 import { latestCapability, type ModelGenerateInput, type CapabilityImplementations } from './installed-plugin-capabilities.js';
@@ -122,15 +122,6 @@ export function installedCapabilityCatalog(home: string, read: () => Promise<Cat
     pending.set(locale, next);
     return next;
   };
-}
-
-/**
- * What the design AI may use: only what the board offers to plugins, in the words it designs with. An entry the board shows
- * but does not offer (an action its provider did not open to plugins, with the reason) is left out, so no design names it.
- */
-export function designerCatalog(board: readonly CatalogCapability[]): Awaited<ReturnType<AgentBuilderPorts['catalog']>> {
-  return board.filter(entry => entry.offered).map(entry => ({ id: entry.id, title: entry.title, source: entry.source.title + (entry.installed ? '' : '（这个项目还没启用；用到时会先问用户要不要启用）'), effect: entry.effect, execution: entry.execution,
-    description: entry.description + (entry.execution.cost === 'metered' ? '（会产生费用：只放在由用户点击触发的 command 里）' : entry.execution.cost === 'unknown' ? '（提供方未声明费用）' : ''), input: entry.input, ...(entry.output ? { output: entry.output } : {}) }));
 }
 
 /** A valid value for a JSON schema: what a stand-in answers wherever the real capability must not run. */

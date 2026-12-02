@@ -324,9 +324,15 @@ test("PEQ-03 platform directories never import native plugin packages outside ge
       { file: "horizontal/observation/src/index.ts", source: 'const m = await import("@molis-ai/molis-work-plugin-goals");\n' },
       { file: "modules/projects/src/index.ts", source: 'const c = require("@molis-ai/molis-work-plugin-feed");\n' },
       { file: "server/src/routes.ts", source: 'const d = await import(`@molis-ai/molis-work-plugin-${name}`);\n' },
+      // A specifier put together with `+` names no single specifier, and an absolute path names the folder by another spelling.
+      { file: "horizontal/mainline/src/index.ts", source: 'const e = await import("@molis-ai/molis-work-plugin-goals/" + part);\n' },
+      { file: "apps/local-host/src/goals-bridge.ts", source: 'import f from "/work/repo/plugins/native/goals/src/index.js";\n' },
+      { file: "modules/projects/src/goals-bridge.ts", source: 'const w = require("C:\\\\work\\\\plugins\\\\native\\\\goals\\\\dist\\\\index.js");\n' },
+      // Not a plugin: a local file put together with `+`, and an absolute path to a platform package.
+      { file: "apps/local-host/src/local-parts.ts", source: 'const g = await import("./parts/" + name + ".js");\nimport h from "/work/repo/packages/kernel/src/index.js";\n' },
     ],
   });
-  assert.equal(disallowed.length, 8, disallowed.join("\n"));
+  assert.equal(disallowed.length, 11, disallowed.join("\n"));
   assert.match(disallowed[0]!, /web-project-pages\.ts.*PEQ-03/);
   assert.match(disallowed[1]!, /design-system\/src\/index\.ts.*PEQ-03/);
   assert.match(disallowed[2]!, /generated registry may only import.*\/registration/);
@@ -335,4 +341,7 @@ test("PEQ-03 platform directories never import native plugin packages outside ge
   assert.match(disallowed[5]!, /observation\/src\/index\.ts.*PEQ-03/);
   assert.match(disallowed[6]!, /projects\/src\/index\.ts.*PEQ-03/);
   assert.match(disallowed[7]!, /server\/src\/routes\.ts.*dynamically import.*PEQ-03/);
+  assert.match(disallowed[8]!, /mainline\/src\/index\.ts.*dynamically import native plugin via concatenation.*PEQ-03/);
+  assert.match(disallowed[9]!, /local-host\/src\/goals-bridge\.ts.*\/work\/repo\/plugins\/native\/goals.*PEQ-03/);
+  assert.match(disallowed[10]!, /projects\/src\/goals-bridge\.ts.*C:.*PEQ-03/);
 });

@@ -2,7 +2,7 @@ import { activeLocale } from "./web-locale.js";
 import type { ActionSubject, BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PresentationValues, PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { isPresentationValuesReader, presentationFormFields } from "@molis-ai/molis-work-plugin-sdk/presentation";
-import { renderPresentationForm, stateRingFamily } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pluginTextOwner, renderPresentationForm, stateRingFamily } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readSurfaceValues, startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
 import type { ProjectPluginHost } from "./project-plugin-ports.js";
 import { kitPluginWords, scopeInstallationsFor } from "./scope-installations.js";
@@ -28,7 +28,8 @@ export async function mainlinePresentations(
       if (record.state !== "running") return [];
       const object = manifest?.presentation?.objects.find((entry) => entry.kind === subject.kind);
       const form = object && presentationFormFields(object, "row");
-      if (!object || !form) return [];
+      if (!manifest || !object || !form) return [];
+      const ownerPrefix = pluginTextOwner(manifest).prefix;
       return directory
         .filter(
           (action) =>
@@ -40,7 +41,7 @@ export async function mainlinePresentations(
         )
         .map((action) => ({
           install,
-          object: { ...object, owner: record.plugin_id },
+          object: { ...object, owner: record.plugin_id, owner_prefix: ownerPrefix },
           subject,
           action,
           fields: form.fields,

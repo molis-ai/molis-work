@@ -25,7 +25,7 @@ export function connectorText(definition: { manifest: PluginManifest; connection
   const words = createTextReader({ locale: "zh", packs: [common, pack] });
   return (word: PluginConnectionWord): string => {
     if (typeof word === "string") return word;
-    const ref = ownedTextRef(word, pack.owner);
+    const ref = ownedTextRef(word, source.textOwner);
     if ("key" in ref) assert.equal(typeof (ref.owner === common.owner ? common : pack).messages[ref.key], "string", ref.key);
     return words.text(ref);
   };

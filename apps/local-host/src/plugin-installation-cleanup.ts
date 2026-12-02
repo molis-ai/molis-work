@@ -7,8 +7,9 @@ import { forgetInstallationBindings, forgetInstallationProjectBindings, installa
 import { forgetInstallationOriginalFiles } from "./material-original-files.js";
 import { forgetInstallationAttachments } from "./material-attachments.js";
 import { hostLog } from "./host-log.js";
-import { heldInstalls, installedIdentities, sameInstallScope, type InstallScope } from "./plugin-holders.js";
-import { forgetSandboxImageBindings } from "./sandbox-image-generation.js";
+import { installedIdentities, installedIn, readHolders, sameInstallScope, type InstallHolders, type InstallScope } from "./plugin-holders.js";
+import { forgetSandboxImageBindings, hasSandboxImageBindings } from "./sandbox-image-generation.js";
+import { hasSandboxModelChoice } from "./sandbox-model-settings.js";
 import { removeInstallationFiles, type SandboxOwnerFilesScope } from "./plugin-sandbox-owner-files.js";
 import { noteRetained } from "./uninstall-retained.js";
 import { forgetInstallationPlatformRecords, forgetRetainedPlatformRecords } from "./partition-platform-services.js";
@@ -47,27 +48,19 @@ export interface RetainedCleanupOptions {
   readonly excludeScopes?: readonly InstallScope[];
 }
 
-function installedElsewhereExcluding(home: string, installId: string, excludeScopes: readonly InstallScope[]): boolean {
-  try {
-    return heldInstalls(home).some(held => held.record.state !== "uninstalled"
-      && held.record.install_id === installId
-      && !excludeScopes.some(scope => sameInstallScope(held.scope, scope)));
-  } catch (error) {
-    hostLog.warn("connections", "installation_holders_unreadable", error, { install_id: installId });
-    return true;
-  }
+/** A Home that could not be read (`holders` null) counts the installation as installed elsewhere: what it would take stays. */
+function installedElsewhereExcluding(holders: InstallHolders, installId: string, excludeScopes: readonly InstallScope[]): boolean {
+  return holders === null || holders.some(held => held.record.state !== "uninstalled"
+    && held.record.install_id === installId
+    && !excludeScopes.some(scope => sameInstallScope(held.scope, scope)));
 }
 
-function pluginHeldElsewhereExcluding(home: string, pluginId: string, installId: string, excludeScopes: readonly InstallScope[]): boolean {
-  try {
-    // Every row is the Home's one install table's since batch 109 (scope `home`), so the installation being cleaned is its own row whichever
-    // partition cleans it: it never holds the rules against itself. Another installation of the plugin (another signature) still holds.
-    return heldInstalls(home).some(held => held.record.plugin_id === pluginId
-      && !(held.record.install_id === installId && (held.scope.kind === "home" || excludeScopes.some(scope => sameInstallScope(held.scope, scope)))));
-  } catch (error) {
-    hostLog.warn("functions", "plugin_holders_unreadable", error, { plugin_id: pluginId, install_id: installId });
-    return true;
-  }
+/** A Home that could not be read (`holders` null) counts the plugin as held: its rules stay. */
+function pluginHeldElsewhereExcluding(holders: InstallHolders, pluginId: string, installId: string, excludeScopes: readonly InstallScope[]): boolean {
+  // Every row is the Home's one install table's since batch 109 (scope `home`), so the installation being cleaned is its own row whichever
+  // partition cleans it: it never holds the rules against itself. Another installation of the plugin (another signature) still holds.
+  return holders === null || holders.some(held => held.record.plugin_id === pluginId
+    && !(held.record.install_id === installId && (held.scope.kind === "home" || excludeScopes.some(scope => sameInstallScope(held.scope, scope)))));
 }
 
 /**
@@ -76,28 +69,32 @@ function pluginHeldElsewhereExcluding(home: string, pluginId: string, installId:
  * selection and binding. Files and accounts themselves stay. The installation slots go with the last installation of the same identity (BL-596).
  * The default rules the plugin declared and the judgments it recorded are data, not authorization: they go only when the data goes
  * (`dataGoes`, by default what the record says; the discard of kept data says it does), never with an uninstall that keeps the data (RAC-503).
+ * `holders` is the step's one read of the Home (`readHolders`), made by the entry that runs this: every decision here is taken on it.
  */
-export function forgetInstallationRecords(scope: SandboxOwnerFilesScope, record: PluginInstanceRecord, dataGoes: boolean = !record.retain_private_data): void {
+export function forgetInstallationRecords(scope: SandboxOwnerFilesScope, record: PluginInstanceRecord, holders: InstallHolders, dataGoes: boolean = !record.retain_private_data): void {
   if (!scope.home) return;
   // An uninstalled installation is installed nowhere (the Home's one install row, BL-b47): its Skill settings go in every scope, the
   // Home's own layer included (a personal Skill pack's, user decision 2026-11-28).
   const settingsScope = record.state === "uninstalled" ? "home" : scope.project_id ?? "home";
   reconcileSkillSettings(scope.home.directory, settingsScope, record.install_id, null);
   forgetInstallationOriginalFiles(scope.home.directory, record.plugin_id, record.install_id, scope.project_id ?? null);
-  forgetInstallationConnections(scope.home.directory, record.install_id, scope.project_id ? { kind: "project", project_id: scope.project_id } : { kind: "home" });
+  forgetInstallationConnections(scope.home.directory, record.install_id, scope.project_id ? { kind: "project", project_id: scope.project_id } : { kind: "home" }, holders);
   forgetInstallationPlatformRecords(scope.home.directory, record.install_id, scope.project_id, { dataGoes: false, installedElsewhere: true });
-  if (dataGoes) void forgetRetainedInstallationRecords(scope.home.directory, scope.project_id, record)
+  if (dataGoes) void forgetRetainedInstallationRecords(scope.home.directory, scope.project_id, record, holders)
     .catch(error => hostLog.warn("plugins", "attachments_not_removed", error));
 }
 
-/** Retained data in platform services follows the old installation once its replacement has started and before exposure. */
-export function forgetRetainedInstallationRecords(home: string, projectId: string | null, record: PluginInstanceRecord, options?: RetainedCleanupOptions): Promise<void> {
+/**
+ * Retained data in platform services follows the old installation once its replacement has started and before exposure. `holders` is the
+ * caller's one read of the Home (`readHolders`); a Home that could not be read keeps the rules and the person's settings.
+ */
+export function forgetRetainedInstallationRecords(home: string, projectId: string | null, record: PluginInstanceRecord, holders: InstallHolders, options?: RetainedCleanupOptions): Promise<void> {
   const scope: InstallScope = projectId ? { kind: "project", project_id: projectId } : { kind: "home" };
   const excludeScopes = options?.excludeScopes?.length ? options.excludeScopes : [scope];
   observationPluginDataCleared(home, record, projectId ?? undefined);
-  forgetInstallationRules(home, record, projectId, excludeScopes);
+  forgetInstallationRules(home, record, projectId, holders, excludeScopes);
   if (projectId) forgetInstallJudgmentsIn(home, record.install_id, projectId);
-  const installedElsewhere = installedElsewhereExcluding(home, record.install_id, excludeScopes);
+  const installedElsewhere = installedElsewhereExcluding(holders, record.install_id, excludeScopes);
   forgetRetainedPlatformRecords(home, record.install_id, projectId ?? undefined, installedElsewhere);
   return forgetInstallationAttachments(home, record.plugin_id, record.install_id, projectId);
 }
@@ -107,10 +104,13 @@ export function forgetRetainedInstallationRecords(home: string, projectId: strin
  * place has the same installation (`install_id`, the same in every project and the Home) still installed, all the rest, its installation
  * slots and its record bindings under every project (BL-596). While one place keeps it, the slots stay: they are shared. A Home that cannot
  * be read all the way through keeps them (a binding left is an unused row; one taken from an installation still in use is not).
+ * Only `forgetInstallationRecords` runs this, once per uninstall: what it kept and told the person is not decided again later in the same
+ * uninstall (B27-UN-02). An uninstall that did not finish keeps them too; the next install of the identity, a project's deletion or the next
+ * uninstall takes them.
  */
-export function forgetInstallationConnections(home: string, installId: string, scope: InstallScope): void {
+function forgetInstallationConnections(home: string, installId: string, scope: InstallScope, holders: InstallHolders): void {
   if (scope.kind === "project") forgetInstallationProjectBindings(home, installId, scope.project_id);
-  const installed = installedIdentities(home, { scope, install_id: installId });
+  const installed = holders && installedIn(holders, { scope, install_id: installId });
   if (installed && !installed.has(installId)) forgetInstallationBindings(home, installId);
   // Kept: said so to the person taking it off (BL-915), only when it has any binding to keep.
   else if (installationIdsWithBindings(home).includes(installId)) {
@@ -124,10 +124,11 @@ export function forgetInstallationConnections(home: string, installId: string, s
  * one place has it installed, its slots are that place's and stay (BL-596). Nothing is read unless the identity has a binding. A Home that
  * still cannot be read refuses the install, as the installs that name things do: it is not guessed whether the old bindings are in use.
  * The refusal says why, so the person mends the library rather than retrying: every attempt is refused until it can be read.
+ * `holders` gives the entry's one read of the Home (a reinstall's, already made) or makes it (a first install's, only now that it is needed).
  */
-export function forgetLeftoverInstallationBindings(home: string, installId: string, scope: InstallScope): void {
+export function forgetLeftoverInstallationBindings(home: string, installId: string, scope: InstallScope, holders: () => InstallHolders): void {
   if (!installationIdsWithBindings(home).includes(installId)) return;
-  const installed = installedIdentities(home, { scope, install_id: installId });
+  const read = holders(), installed = read && installedIn(read, { scope, install_id: installId });
   if (!installed) throw pluginErrors.executor_failed("Home 里有插件库读不了（日志 installation_holders_unreadable），不能确认这个插件早先留下的连接绑定还有没有安装在用；修好那个库后再装");
   if (!installed.has(installId)) forgetInstallationBindings(home, installId);
 }
@@ -149,8 +150,8 @@ export function forgetOrphanedInstallationBindings(home: string): void {
  * they stay with whatever that installation put on them. A plugin that keeps its data leaves everything (the provider is gone, so nothing
  * calls them); a reinstall registers it again and finds them.
  */
-function forgetInstallationRules(home: string, record: PluginInstanceRecord, projectId: string | null, excludeScopes: readonly InstallScope[]): void {
-  const forgotten = forgetDeclaredRulesIn(home, record.plugin_id, projectId, pluginHeldElsewhereExcluding(home, record.plugin_id, record.install_id, excludeScopes));
+function forgetInstallationRules(home: string, record: PluginInstanceRecord, projectId: string | null, holders: InstallHolders, excludeScopes: readonly InstallScope[]): void {
+  const forgotten = forgetDeclaredRulesIn(home, record.plugin_id, projectId, pluginHeldElsewhereExcluding(holders, record.plugin_id, record.install_id, excludeScopes));
   if (forgotten && (forgotten.removed.length || forgotten.kept.length || forgotten.bindings)) hostLog.debug("functions", "declared_rules_forgotten", { plugin_id: record.plugin_id, project_id: projectId, ...forgotten });
   if (forgotten?.kept.length) noteRetained(projectId, record.install_id, { kind: "declared_rule", reason: "other_holder" });
 }
@@ -158,13 +159,28 @@ function forgetInstallationRules(home: string, record: PluginInstanceRecord, pro
 /**
  * What a signed package keeps in the Home for its installation, which every partition it is enabled in shares: its image slots (S-91) and its own
  * model choice (`<Home>/plugin-files/<installation>/.model-settings`, S-60). An uninstall that keeps no data takes them once the installation is
- * installed nowhere (a Home that cannot be read keeps them); the person's accounts and models stay.
+ * installed nowhere (a Home that cannot be read keeps them); the person's accounts and models stay. `holders` is the uninstall's one read.
  */
-export function forgetSandboxHomeChoicesOf(scope: SandboxOwnerFilesScope, installId: string): void {
+export function forgetSandboxHomeChoicesOf(scope: SandboxOwnerFilesScope, installId: string, holders: InstallHolders): void {
   if (!scope.home) return;
-  if (scope.project_id !== null && installedIdentities(scope.home.directory)?.has(installId) !== false) return;
+  if (scope.project_id !== null && (holders === null || installedIn(holders).has(installId))) {
+    // Kept because the Home could not be read: said to the person taking it off when there is a choice to keep (user 2026-12-02). Another place
+    // that still has it installed shares them; that is not said.
+    if (holders === null && hasSandboxHomeChoices(scope.home.directory, installId)) noteRetained(scope.project_id, installId, { kind: "model_choice", reason: "inventory_unavailable" });
+    return;
+  }
   forgetSandboxImageBindings(scope.home.directory, installId);
   removeInstallationFiles(scope.home.directory, null, installId);
+}
+
+/** Whether the installation has an image slot bound or a model choice saved. A check that cannot tell counts as having one: what is kept is said. */
+function hasSandboxHomeChoices(home: string, installId: string): boolean {
+  try {
+    return hasSandboxImageBindings(home, installId) || hasSandboxModelChoice(home, installId);
+  } catch (error) {
+    hostLog.warn("plugins", "model_choice_unreadable", error, { install_id: installId });
+    return true;
+  }
 }
 
 /** The synchronous install boundary: verify the KV owner is available before touching files, then finish the person's non-retaining cleanup. */
@@ -177,5 +193,6 @@ export function discardInstallationOwnerData(scope: SandboxOwnerFilesScope, reco
     if (scope.home && scope.project_id !== null) removeInstallationFiles(scope.home.directory, null, record.install_id);
   }
   if (!record.retain_private_data) deleteInstallationData?.(record.install_id);
-  forgetInstallationRecords(scope, record, true);
+  // This discard's one read of the Home, for every decision its clean-up makes (B27-UN-02).
+  forgetInstallationRecords(scope, record, scope.home ? readHolders(scope.home.directory, record.install_id) : null, true);
 }

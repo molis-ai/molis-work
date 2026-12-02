@@ -7,6 +7,7 @@ import { PluginHostExecutor, type PluginHostExecutorOptions } from "./plugin-exe
 import { developmentDeclarationOwners } from "./declaration-owners.js";
 import { HOST_PLUGIN_IDS } from "./host-plugin-ids.js";
 import { hostReservedRuleKeys } from "./scene-rule-admission.js";
+import { PLATFORM_TEXT_PREFIXES } from "./ui-text-provider.js";
 import type { InstalledArtifactView } from "./artifact-type-registry.js";
 import { runDevelopmentText } from "./web-locale.js";
 
@@ -70,7 +71,7 @@ function refuseBrokenLocaleFiles(words: PluginLocaleReader, locale: string): voi
 
 async function developPlugin(input: PluginDevelopmentInput, options: Parameters<typeof runPluginDevelopment>[1], definition: Awaited<ReturnType<typeof loadDevelopmentPlugin>>,
   words: PluginLocaleReader | null, locale: string | null): Promise<PluginDevelopmentResult> {
-  const runtime = new PluginRuntime(options.repository, new PluginHostExecutor({ ...options, record: id => options.repository.get(id), localePacks: given => definitionOrigin(given) === definition ? words : null }), { declarationOwners: developmentDeclarationOwners(), actions: options.actions, hostIds: HOST_PLUGIN_IDS, inProcess: { admit: new Set([definition]) }, reservedRuleKeys: hostReservedRuleKeys });
+  const runtime = new PluginRuntime(options.repository, new PluginHostExecutor({ ...options, record: id => options.repository.get(id), localePacks: given => definitionOrigin(given) === definition ? words : null }), { declarationOwners: developmentDeclarationOwners(), actions: options.actions, hostIds: HOST_PLUGIN_IDS, inProcess: { admit: new Set([definition]) }, reservedRuleKeys: hostReservedRuleKeys, reservedTextPrefixes: () => PLATFORM_TEXT_PREFIXES });
   const installed = runtime.install({ definition, deployment: "local", trust: UNSIGNED_TRUST, grants: input.grants, retain_private_data: true });
   const id = installed.install.install_id;
   const inEffect = () => { const state = runtime.get(id)?.state; return state === "installed" || state === "running"; };

@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { TEXT_REF_LIMITS, UI_FORMAT_VERSIONS, type TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { dateArg, declareTextPrefix, numberArg, ownedTextRef, parseLocalePack, textArgs, textRefProblems, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { WORKBENCH_TEXT_OWNER, dateArg, numberArg, ownedTextRef, parseLocalePack, platformTextOwner, pluginTextOwner, textArgs, textPrefixProblem, textRefProblems, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 // The code half of FSS-42, FSS-43 and FSS-45 (specs/font-and-skin-system/spec.md §11). The schema half is tests/ui-text-ref-contract.test.ts.
 
 const OWNER = "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9";
-// The plugin was taken in with `ui.locales.text_prefix: "notes"` (batch 113 W1-c option H): its keys start with notes.
-declareTextPrefix(OWNER, "notes");
+// Its Manifest declares `ui.locales.text_prefix: "notes"` (batch 113 W1-c option H): its keys start with notes, whoever binds them (W1-c2).
+const NOTES = { locales: { default: "en", available: ["en"], text_prefix: "notes" } };
+const WORDS = pluginTextOwner({ plugin_uuid: OWNER, ui: NOTES });
 const BAD_REFS: Readonly<Record<string, unknown>> = {
   "an empty reference": {},
   "a key and a literal": { key: "notes.a", literal: "x" },
@@ -36,24 +37,24 @@ const BAD_REFS: Readonly<Record<string, unknown>> = {
 for (const [name, ref] of Object.entries(BAD_REFS)) {
   test(`FSS-42: ${name} is refused by textRefProblems and by ownedTextRef`, () => {
     assert.notDeepEqual(textRefProblems(ref), []);
-    assert.throws(() => ownedTextRef(ref as TextRef, OWNER), { code: "ui.text_ref_invalid" });
-    assert.equal(tryOwnedTextRef(ref, OWNER), null);
+    assert.throws(() => ownedTextRef(ref as TextRef, WORDS), { code: "ui.text_ref_invalid" });
+    assert.equal(tryOwnedTextRef(ref, WORDS), null);
   });
 }
 
 test("FSS-42: an owner in a declaration is refused, and only ownedTextRef fills it from the trusted catalog", () => {
   assert.match(textRefProblems({ owner: OWNER, key: "notes.a" }).join(), /owner/);
   assert.match(textRefProblems({ owner: OWNER, literal: "冒充" }).join(), /owner/);
-  assert.throws(() => ownedTextRef({ owner: "workbench", key: "notes.a" } as TextRef, OWNER), { code: "ui.text_ref_invalid" });
-  assert.deepEqual(ownedTextRef({ key: "notes.a", fallback: "甲" }, OWNER), { key: "notes.a", fallback: "甲", owner: OWNER });
-  assert.deepEqual(ownedTextRef({ literal: "甲" }, OWNER), { literal: "甲" }, "a literal shows as it is and has no owner to bind");
+  assert.throws(() => ownedTextRef({ owner: "workbench", key: "notes.a" } as TextRef, WORDS), { code: "ui.text_ref_invalid" });
+  assert.deepEqual(ownedTextRef({ key: "notes.a", fallback: "甲" }, WORDS), { key: "notes.a", fallback: "甲", owner: OWNER });
+  assert.deepEqual(ownedTextRef({ literal: "甲" }, WORDS), { literal: "甲" }, "a literal shows as it is and has no owner to bind");
 });
 
 test("FSS-42: a key written beside a literal of undefined is a key: it binds its owner and keeps its key", () => {
   // A JavaScript caller can hand { key, literal: undefined }; JSON cannot. Whether a literal is there is one rule: its value, not its name.
   const ref: unknown = { key: "notes.a", literal: undefined };
   assert.deepEqual(textRefProblems(ref), []);
-  const bound = ownedTextRef(ref as TextRef, OWNER) as { owner?: string; key?: string };
+  const bound = ownedTextRef(ref as TextRef, WORDS) as { owner?: string; key?: string };
   assert.equal(bound.owner, OWNER);
   assert.equal(bound.key, "notes.a");
 });
@@ -69,25 +70,39 @@ test("FSS-42: in a bound position a key needs its owner, and a literal still has
 test("FSS-43: a key has one rule, the prefix decides whose it is, and common goes to the platform's owner", () => {
   for (const key of ["notes", "Notes.a", "notes.A", "notes.中文", "notes.a.b.c.d.e", "notes..a"]) assert.notDeepEqual(textRefProblems({ key }), [], key);
   assert.deepEqual(textRefProblems({ key: "notes.a.b.c.d" }), []);
-  assert.throws(() => ownedTextRef({ key: "todo.a" }, OWNER), (error: Error & { code?: string }) => {
+  assert.throws(() => ownedTextRef({ key: "todo.a" }, WORDS), (error: Error & { code?: string }) => {
     assert.equal(error.code, "ui.text_ref_invalid");
     assert.match(error.message, /notes/);
     return true;
   });
-  assert.equal(tryOwnedTextRef({ key: "todo.a" }, OWNER), null);
-  assert.deepEqual(ownedTextRef({ key: "common.save" }, OWNER), { key: "common.save", owner: "workbench" });
-  assert.deepEqual(ownedTextRef({ key: "workbench.a" }, "workbench"), { key: "workbench.a", owner: "workbench" });
+  assert.equal(tryOwnedTextRef({ key: "todo.a" }, WORDS), null);
+  assert.deepEqual(ownedTextRef({ key: "common.save" }, WORDS), { key: "common.save", owner: "workbench" });
+  assert.deepEqual(ownedTextRef({ key: "workbench.a" }, WORKBENCH_TEXT_OWNER), { key: "workbench.a", owner: "workbench" });
   // Two plugins that declare one prefix are two owners: the full UUID is bound, not the prefix.
   const other = "6b36f1b1-6cc8-42da-9e60-9e8b02029dd6";
-  declareTextPrefix(other, "notes");
-  assert.deepEqual(ownedTextRef({ key: "notes.a" }, other), { key: "notes.a", owner: other });
+  assert.deepEqual(ownedTextRef({ key: "notes.a" }, pluginTextOwner({ plugin_uuid: other, ui: NOTES })), { key: "notes.a", owner: other });
+});
+
+test("W1-c2: binding a reference needs a TextOwner; a plugin id or nothing is refused with what to pass, for a key and a literal alike", () => {
+  // An author without type checks (plain JS) gets this message, not a property of undefined from inside the SDK.
+  for (const owner of [OWNER, undefined, { owner: OWNER }]) {
+    for (const ref of [{ key: "notes.main.title" }, { literal: "Notes" }]) {
+      assert.throws(() => ownedTextRef(ref, owner as never), (error: unknown) => error instanceof TypeError && /^ownedTextRef needs a TextOwner[\s\S]*pluginTextOwner\(manifest\)/u.test(error.message));
+      assert.throws(() => tryOwnedTextRef(ref, owner as never), (error: unknown) => error instanceof TypeError && /^tryOwnedTextRef needs a TextOwner/u.test(error.message));
+    }
+  }
+  assert.deepEqual(tryOwnedTextRef({ key: "notes.main.title" }, WORDS), { key: "notes.main.title", owner: OWNER });
 });
 
 test("FSS-43: an owner whose prefix would be common is refused, whichever key it writes", () => {
-  // A plugin cannot declare it; an owner that names itself common writes no key of its own either.
-  assert.throws(() => declareTextPrefix("b10187d7-cc1e-4152-a79b-79281e09f5e9", "common"), { code: "ui.text_ref_invalid" });
-  for (const key of ["common.a", "other.a"]) assert.throws(() => ownedTextRef({ key }, "common"), { code: "ui.text_ref_invalid" });
-  assert.deepEqual(ownedTextRef({ literal: "甲" }, "common"), { literal: "甲" });
+  // A plugin cannot declare it (its Manifest is refused, and a reader keys its words by its UUID); an owner that names itself common writes no
+  // key of its own either.
+  assert.notEqual(textPrefixProblem("common"), null);
+  const declared = "b10187d7-cc1e-4152-a79b-79281e09f5e9";
+  assert.equal(pluginTextOwner({ plugin_uuid: declared, ui: { locales: { text_prefix: "common" } } }).prefix, declared);
+  const common = platformTextOwner("common");
+  for (const key of ["common.a", "other.a"]) assert.throws(() => ownedTextRef({ key }, common), { code: "ui.text_ref_invalid" });
+  assert.deepEqual(ownedTextRef({ literal: "甲" }, common), { literal: "甲" });
 });
 
 test("FSS-43: each limit is refused, and one prefix too long to leave room for a key says so", () => {
@@ -105,13 +120,13 @@ test("FSS-43: each limit is refused, and one prefix too long to leave room for a
     assert.deepEqual(textRefProblems(build(limit)), []);
     assert.notDeepEqual(textRefProblems(build(limit + 1)), []);
   }
-  assert.deepEqual(ownedTextRef({ literal: "甲" }, "o".repeat(TEXT_REF_LIMITS.owner)), { literal: "甲" });
-  for (const owner of ["o".repeat(TEXT_REF_LIMITS.owner + 1), ""]) assert.throws(() => ownedTextRef({ literal: "甲" }, owner), { code: "ui.text_ref_invalid" });
+  assert.deepEqual(ownedTextRef({ literal: "甲" }, platformTextOwner("o".repeat(TEXT_REF_LIMITS.owner))), { literal: "甲" });
+  for (const owner of ["o".repeat(TEXT_REF_LIMITS.owner + 1), ""]) assert.throws(() => platformTextOwner(owner), TypeError);
 
   const longest = "a".repeat(TEXT_REF_LIMITS.key - 2);
   // A platform owner's keys take its own name: one at the longest still leaves room for a key, one more does not and says so.
-  assert.deepEqual(ownedTextRef({ key: `${longest}.x` }, longest), { key: `${longest}.x`, owner: longest });
-  assert.throws(() => ownedTextRef({ key: "a.x" }, `${longest}a`), (error: Error) => {
+  assert.deepEqual(ownedTextRef({ key: `${longest}.x` }, platformTextOwner(longest)), { key: `${longest}.x`, owner: longest });
+  assert.throws(() => ownedTextRef({ key: "a.x" }, platformTextOwner(`${longest}a`)), (error: Error) => {
     assert.match(error.message, /键前缀长 119/);
     return true;
   });
@@ -119,8 +134,8 @@ test("FSS-43: each limit is refused, and one prefix too long to leave room for a
 
 test("FSS-43: language files and text references share the limits of keys and words", () => {
   const read = (key: string, text: string) => parseLocalePack(JSON.stringify({
-    format_version: UI_FORMAT_VERSIONS.locale, owner: OWNER, text_prefix: "notes", locale: "en", messages: { [key]: text },
-  }));
+    format_version: UI_FORMAT_VERSIONS.locale, owner: OWNER, locale: "en", messages: { [key]: text },
+  }), { owner: WORDS });
   const key = "notes." + "a".repeat(TEXT_REF_LIMITS.key - "notes.".length);
   const word = "w".repeat(TEXT_REF_LIMITS.literal);
   assert.ok(read(key, word).ok);
@@ -148,7 +163,7 @@ test("FSS-45: the uses of the design's §2.4 pass textRefProblems and bind", () 
   ];
   for (const ref of uses) {
     assert.deepEqual(textRefProblems(ref), [], JSON.stringify(ref));
-    assert.notEqual(tryOwnedTextRef(ref, OWNER), null, JSON.stringify(ref));
+    assert.notEqual(tryOwnedTextRef(ref, WORDS), null, JSON.stringify(ref));
   }
 });
 

@@ -24,7 +24,7 @@ const install = (runtime: PluginRuntime, pluginId: string, signature: string, tr
   runtime.install({ definition: definition(manifest(pluginId, signature)), deployment: "local", grants: [], trust });
 
 /** Observe all writes through the actual Runtime ports, including the kept-data hook that must never run on an identity refusal. */
-function observed(hostIds: ReadonlySet<string> = ISOLATED_HOST_IDS, releaseIds?: ReleasePackages) {
+function observed(hostIds: ReadonlySet<string> = ISOLATED_HOST_IDS, releaseIds?: ReleasePackages, reservedTextPrefixes?: ReadonlySet<string>) {
   const repository = new MemoryPluginRuntimeRepository(), consents = new MemoryPluginConsentLedger(), actions = new ActionService();
   const effects: string[] = [], privateData = new Map<string, string>();
   const rows = new Map<string, PluginInstanceRecord>();
@@ -39,7 +39,8 @@ function observed(hostIds: ReadonlySet<string> = ISOLATED_HOST_IDS, releaseIds?:
   const storage = { get: repository.get.bind(repository), list: repository.list.bind(repository), save: (r: PluginInstanceRecord) => {
     effects.push("save"); rows.set(r.install_id, structuredClone(r)); repository.save(r);
   } };
-  const runtime = new PluginRuntime(storage, executor, { hostIds, ...(releaseIds ? { releaseIds } : {}), consents: ledger, actions: { registry: actions, project_id: "p" } });
+  const runtime = new PluginRuntime(storage, executor, { hostIds, ...(releaseIds ? { releaseIds } : {}),
+    ...(reservedTextPrefixes ? { reservedTextPrefixes: () => reservedTextPrefixes } : {}), consents: ledger, actions: { registry: actions, project_id: "p" } });
   const snapshot = () => ({ installs: runtime.list(), effects: [...effects], rows: [...rows.values()], privateData: [...privateData],
     consents: runtime.list().flatMap(r => consents.consents(r.plugin_id)), publishers: consents.publishers() });
   function refused(run: () => unknown, expected = "plugin.id_namespace_conflict") {
@@ -95,6 +96,21 @@ test("PSD-04a S-reserved-host-prefix a UUID this release ships in its package fo
   assert.equal(install(h.runtime, "6f847bc6-d6e6-45fe-9f2e-98fc57c5fda7", FINGERPRINT, PINNED).install.publisher_trust, "pinned");
   assert.equal(install(h.runtime, "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", "someone").install.plugin_id, "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9");
   assert.equal(install(h.runtime, "294ae82b-b3fe-4dd6-8e65-28613de2a18e", FINGERPRINT, PINNED).install.plugin_id, "294ae82b-b3fe-4dd6-8e65-28613de2a18e");
+});
+
+test("W1-c2 S-reserved-host-prefix the Runtime refuses a platform text_prefix to every installation but the Host's build, whatever path reached it", () => {
+  // Batch 113 W1-c2: the signed preview is not the only way in (plugin dev installs straight into the Runtime), so the Runtime checks it too.
+  const h = observed(new Set<string>(), undefined, new Set(["workbench", "shelf"]));
+  const worded = (pluginId: string, signature: string, prefix: string): PluginManifest =>
+    ({ ...manifest(pluginId, signature), ui: { contributions: [], locales: { default: "en", available: ["en"], text_prefix: prefix } } });
+  const installWorded = (pluginId: string, signature: string, prefix: string, trust: Parameters<PluginRuntime["install"]>[0]["trust"]) =>
+    h.runtime.install({ definition: definition(worded(pluginId, signature, prefix)), deployment: "local", grants: [], trust });
+  for (const prefix of ["workbench", "shelf"]) {
+    h.refused(() => installWorded("0b4f7d1e-7a6d-4c0e-9d3c-5b1f2a7e8c90", "someone", prefix, UNSIGNED_TRUST));
+    h.refused(() => installWorded("0b4f7d1e-7a6d-4c0e-9d3c-5b1f2a7e8c90", FINGERPRINT, prefix, PINNED));
+  }
+  assert.equal(installWorded("0b4f7d1e-7a6d-4c0e-9d3c-5b1f2a7e8c90", "someone", "notes", UNSIGNED_TRUST).install.publisher_trust, "unsigned", "its own prefix installs");
+  assert.equal(installWorded("9e2c4a51-3f7b-4d8e-a0c6-1b5d7f9e2a43", "host-label", "shelf", HOST_BUILD_TRUST).install.publisher_trust, "host", "the Host's build holds its own prefix");
 });
 
 test("P-13 S-reserved-host-prefix a release id is taken only under that package's signer, at install and again at every start, so a record that skipped the preview never runs", async () => {

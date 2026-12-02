@@ -3,7 +3,7 @@
 Molis Work：本地优先的 **Agent OS**、**人机与团队协作工作台**及**多插件能力基座**。
 
 - **Agent OS**：一个 Home 的常驻宿主、统一动作服务与授权护栏、Plugin Runtime、同一个 Prologue AI 运行时（个人助理、子代理、后台任务、记忆、工作记录与评测、技能与能力包），以及外部 AI 开发工具会话（`horizontal/sessions`）的接入与治理。
-- **协作工作台**：工作台外壳围绕项目、主线与事项线（`horizontal/mainline`）组织人机持续协作（明确交办、结果回流、项目指导 `modules/projects`、可信用户决定 `horizontal/project-approvals`、要求/证据/逐项认可 `modules/acceptance`、对象工作终端服务 `apps/local-host/src/work-terminal-service.ts` 与底层 PTY 宿主 `horizontal/runtime-host`、项目讨论 IM），并向个人同步与多人实时团队协作演进（当前以单 Home 本机协作为主，团队共享项目与团队记忆仍在演进中）。
+- **协作工作台**：工作台外壳围绕项目、主线与事项线（`horizontal/mainline`）组织人机持续协作（明确交办、结果回流、项目指导 `modules/projects`、可信用户决定 `horizontal/permissions`、要求/证据/逐项认可 `modules/acceptance`、对象工作终端服务 `apps/local-host/src/work-terminal-service.ts` 与底层 PTY 宿主 `horizontal/runtime-host`、项目讨论 IM），并向个人同步与多人实时团队协作演进（当前以单 Home 本机协作为主，团队共享项目与团队记忆仍在演进中）。
 - **多插件基座**：业务内容与事实归插件或 Module，每项事实只有一个主人（`docs/SSOT-MATRIX.md`）。Goals 与其他项目插件同等地位（新项目不默认安装，可按需添加与移除，移除后数据保留），拥有 Goal 的事实；新平台能力不得绑定任何特定插件（见 `specs/plugin-equal-standing/spec.md`）。
 
 ## 先读哪里
@@ -53,7 +53,7 @@ Molis Work：本地优先的 **Agent OS**、**人机与团队协作工作台**�
 - **跨模块只走公开合同。** 插件不 import 另一个插件的实现。能力注册一次，由动作目录供页面、工作流、Agent、MCP 使用，不另写名单或宿主分支；新动作输入优先用 `InferActionInput<typeof schema>` 推导（`packages/contracts` 公开合同接口除外），不再新增处理器输入 `as` 强转，错误码前缀按 `tooling/gates/error-owners.json` 归属。
 - **平台产品服务不拥有业务事实。** 记忆、放置、搜索、资料、呈现组合、能力包、主线、外观、观测、评测、外部会话、自动化建议、项目审批等平台产品服务（`docs/system/ARCHITECTURE.md` §3）只持有策略与机制记录，对象事实一律向主人读取。
 - **平台协作与治理能力不各自重造：**
-  - 可信用户决定与项目审批归 `horizontal/project-approvals`，要求/证据/逐项认可归 `modules/acceptance`；本人决定只经受保护入口并核对精确版本；验收证据不分档，如实显示谁报的、跑了什么、结果如何（2026-11-29 用户裁决）。
+  - 可信用户决定与项目审批归 `horizontal/permissions`，要求/证据/逐项认可归 `modules/acceptance`；本人决定只经受保护入口并核对精确版本；验收证据不分档，如实显示谁报的、跑了什么、结果如何（2026-11-29 用户裁决）。
   - 主线/事项线与后台任务总表（`horizontal/mainline`）按调用方权限现读提供方声明，不另存业务状态；执行命令前向提供方复核。
   - 外部 AI 会话（`horizontal/sessions`）通过统一轻量权限服务层的单开关授权读取，在 `@session` 引用时支持按需带入脱敏后的实时正文，检索支持按需扫描源文件或本机脱敏临时索引；仍严格受范围、项目 AI 许可与脱敏边界约束。
   - 工作记录/观测层（`horizontal/observation`）：新增或修改入口、动作、后台任务、触发条件、Skill 生效方式或模型上下文时，同步在 `OBSERVATION_COVERAGE_PLAN` 登记覆盖；只经三条写入路（动作出口、`ObservationSink`、`observation.report@1`）记录，不复制业务事实、不改变或拖慢业务结果（`docs/horizontal/observation.md`）。
@@ -87,7 +87,7 @@ Molis Work：本地优先的 **Agent OS**、**人机与团队协作工作台**�
 - **原生与脚本检查：** 改 Rust（`apps/desktop`、`server/src/sync`、`apps/sync-worker`）、Swift 或 `.sh`/`.py` 时，跑 `node scripts/gates/native-checks.mjs <rust|swift|shell|python>`（对应 CI 的 `native-checks` 与 `shell-checks`）。
 - spec 的验收标准逐条带编号，证明它的测试在名字或注释里写出编号（`specs/README.md`「验收编号」）。
 - 不为变绿而跳过、放宽或删除断言；先分清产品回归、预期变化、测试缺陷、环境与时序。偶发失败写进 `tests/quarantine.json`（带 owner 与到期日），不从 `tests/ci-product-subset.txt` 删行（规则见 `docs/system/PACKAGE-BOUNDARIES.md`「产品子集作业」）。
-- 插件创作台的旧 380 条回放门禁（`pnpm studio:replay`）随 `113-5` 波 2 删除旧 DSL 退役，改由 Isolated Test Sandbox 冒烟测试接替（仅在旧 DSL 尚未删除前、改动旧创作台章节或 `agent-prompts.ts` 时按需执行）；提示词默认正文改动不再要求手工升 `version` 或维护 `content-versions`（`113-2` 退役版本脚本、`127-1` 改由正文哈希自动检测，见决定 74）。
+- 插件创作台的旧 380 条回放门禁（`studio:replay`）已随 `113-5` 波 2 删除旧 DSL 退役，改由 Isolated Test Sandbox 冒烟测试接替；提示词默认正文改动不再要求手工升 `version` 或维护 `content-versions`（`113-2` 退役版本脚本、`127-1` 改由正文哈希自动检测，见决定 74）。
 - 测试截图默认写进已忽略的 `.impeccable/qa/review/`；常规评审截图使用 `shouldSaveReviewScreenshots()`（`MOLIS_WORK_SAVE_SCREENSHOTS=1` 按需开启），仅失败诊断和像素断言测试无条件截屏；入库的评审图只许刷新已有的（`docs/system/REPOSITORY-HYGIENE.md`）。
 - **测试卫生防膨胀与「三不写」铁律：** 修 bug 或加断言优先并入对应功能/owner 测试文件，不按单次修复或单次收口新开一次性小文件；浏览器测试同夹具场景复用单个 Chrome 实例，不用超过 500ms 的硬编码 `sleep` 替代真实 DOM/事件就绪条件；不把抓图脚本写进 `*.test.ts`。坚持测试**「三不写」**：① 不写锁死任意数值、字面风格/文案细节或内部私有实现的脆弱测试；② 不写服务于非安全机械限流、人工冷却或伪严谨拦截的测试；③ 不写用源码字符串正则或机械计数充数的测试（如收口清单 / spec 文案正则检查）。真安全测试聚焦断言 `C-01..C-12` 的真实拒绝语义本身。
 - 推送前先 `git fetch origin main`，再 `pnpm secrets:check`。

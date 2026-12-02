@@ -200,7 +200,7 @@ Linux 先构建一次，`gates` 和 `gate-rules` 并行使用同一次构建的�
 | `hybridPlugins` | 已由 Plugin Runtime 启动、宿主却还有同名文件或手工 `registerProvider(<插件>…Provider(…))` 的插件（门禁 `tests/builtin-plugin-assembly-gate.test.ts` 的 `HYBRID_RUNTIME_PLUGINS` 现为空），报告里标出 | 混合装配既不是 Runtime 形状也不是构建期形状，名单看不出来。Goals 已随第 44 批复核与第 44B 批清零宿主私路并离开名单；Shelf 已收归纯平台模块 `modules/shelf`，Coding、Git 已收拢，Characters 并进了宿主和 `modules/characters`，不再是 Runtime 插件 |
 | `pluginOutsideMentions` | 每个内置插件的包名在它自己的包之外出现在多少个源码或配置文件里（import、`package.json` 依赖、工作区清单） | 加一个插件除了它自己的包还要改几处。新插件的额度是 0（W5-02 PR-C，统筹 10-23 定）：生成器写的两份文件不算，两个应用与根的 `package.json` 只在插件依赖正好等于生成文件 import 的那一组（根是两份的并集）时不算 |
 
-安装生命周期和发布类型这条链沿用 `apps/local-host/src/installed-plugin-host.ts` 作为创作台类型接缝：由它 `export type` 转出 `AgentBuilderPorts`、`AgentRelease`，`installed-plugin-lifecycle.ts`、`installed-plugin-version.ts`、`installed-release.ts` 再以 `import type` 取得所需类型，不增加运行时依赖。这一约定只限定上述类型链；其他创作台调用方和私路的后续处理见[特权清单](../../specs/archive/repository-anti-corruption/privileges.md)。不得为压低 `pluginOutsideMentions` 数字，借该接缝加入新的运行时依赖。
+已装沙箱包运行时（`installed-*.ts`）读的旧发行物形状（`AgentRelease`）及几样常量暂放在 `apps/local-host/src/installed-release-shape.ts`（`113-5` 波 2 删旧创作台时原样搬入，不再从创作台包取）；这个文件随 X 线单扩展进程（`113-5` ②，波 3）连同 `installed-*` 运行时一起删，`model.generate` 的定义除外（搬到平台模型能力提供方），期间不许新增引用。
 
 这些数字**看不到**的（没有类型检查器和跨文件数据流，靠评审；每个模块的文件头写得更细）：
 
@@ -284,7 +284,7 @@ Repository 仅内部可见是目标约束；当前 Goals/Artifacts 等 public en
 | `horizontal/person-settings` | 横向 | 1 | 178 | `index.ts` 178 | 1 | 2 | 1 | 在用 | 浅 | 待审 |
 | `horizontal/placement` | 横向 | 6 | 908 | `index.ts` 617 | 1 | 2 | 1 | 在用 | 中 | 已审 |
 | `horizontal/plugin-studio` | 横向 | 19 | 2,960 | `agent-authoring.ts` 800 | 2 | 2 | 2 | 在用 | 中 | 已审 |
-| `horizontal/project-approvals` | 横向 | 5 | 248 | `rules.ts` 85 | 1 | 3 | 1 | 在用 | 中 | 待审 |
+| `horizontal/permissions` | 横向 | 5 | 248 | `rules.ts` 85 | 1 | 3 | 1 | 在用 | 中 | 待审 |
 | `horizontal/runtime-host` | 横向 | 2 | 436 | `adapters/terminal-pty.ts` 424 | 1 | 1 | 2 | 在用 | 浅 | 已审 |
 | `horizontal/scheduler` | 横向 | 2 | 622 | `index.ts` 541 | 1 | 2 | 1 | 在用 | 中 | 已审 |
 | `horizontal/search` | 横向 | 2 | 722 | `index.ts` 648 | 1 | 1 | 1 | 在用 | 中 | 已审 |
@@ -353,7 +353,7 @@ Repository 仅内部可见是目标约束；当前 Goals/Artifacts 等 public en
 
 | 主链 | 唯一入口 | 落在哪些包 | 不得再有的第二条路 |
 | --- | --- | --- | --- |
-| 权限 | `UnifiedPermissionService` 的 `check`、`recordGrant`、`onRevoked` | 实现：`horizontal/project-approvals`；类型：`packages/contracts` 的 `platform/permissions`；HTTP 与装配：`apps/local-host`；Prologue 一侧：`horizontal/agent-host` 里唯一的薄适配器 | 各包私建的 `*-authority`、`*-policy`、`*-grants`；私有 TTL 与委托账本；Prologue 自己持久化规则；卸载清权钩子 |
+| 权限 | `UnifiedPermissionService` 的 `check`、`recordGrant`、`onRevoked` | 实现：`horizontal/permissions`；类型：`packages/contracts` 的 `platform/permissions`；HTTP 与装配：`apps/local-host`；Prologue 一侧：`horizontal/agent-host` 里唯一的薄适配器 | 各包私建的 `*-authority`、`*-policy`、`*-grants`；私有 TTL 与委托账本；Prologue 自己持久化规则；卸载清权钩子 |
 | 插件 | `PartitionPluginHost` 装配 → `ExtensionHost` 扩展进程 → `srcdoc` 帧 | 装配：`apps/local-host`；扩展进程与安装记录：`packages/plugin-runtime`；作者 API 与帧内运行时：`packages/plugin-sdk`、`packages/ui-host`；帧挂载：`apps/workbench`；身份与 Manifest 类型：`packages/contracts`（`platform/plugin-identity`） | `packages/plugin-sandbox`；重复宿主；按来源或官方标签分叉 |
 | 模型 | `horizontal/agent-host` | `horizontal/agent-host`（唯一依赖 `@prologue/sdk`）、`vendor/prologue-sdk/` | 别处直调模型；独立的图像供应商孤岛 |
 | 动作 | `ActionService` ＋ `/api/internal/action-service` | 目录与调度：`packages/kernel`；HTTP 网关：`apps/local-host`；适配：`apps/mcp`、`apps/cli`、工作流、Agent；合同：`packages/contracts` 的 `platform/actions` | 另外的 `/api/internal/*` 网关；MCP 分流；哈希动作 |

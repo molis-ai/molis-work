@@ -1,7 +1,6 @@
 {
   "format_version": 1,
   "owner": "94020ba8-1177-4976-a21a-f2ee58b702e2",
-  "text_prefix": "pages",
   "locale": "en",
   "messages": {
     "pages.action.cancel": "Cancel",

@@ -12,6 +12,7 @@ import { renderMenu, renderMenuItem, renderPreviewCard } from "./overlay.js";
 import { stateRingFamily, type StateRingState } from "./state-ring-states.js";
 import { ownerFormatLocale, say } from "./text.js";
 import { tryOwnedTextRef } from "./text-ref.js";
+import { sentTextOwner } from "./text-owner.js";
 
 interface PresentationControl {
   /** A key local to this rendering position, carrying no authority to execute. */
@@ -202,7 +203,8 @@ export function renderPresentationForm(object: OwnedPresentationObject, form: Fo
 
   const locale = ownerFormatLocale(object.owner, values.locale);
   const word = (key: string) => say.text(platformWord(key), { locale });
-  const text: DisplayContext = { locale, word, owned: ref => say.text(tryOwnedTextRef(ref, object.owner) ?? unavailableWord, { locale }), compactTime: values.compactTime };
+  const words = sentTextOwner(object.owner, object.owner_prefix);
+  const text: DisplayContext = { locale, word, owned: ref => say.text((words && tryOwnedTextRef(ref, words)) ?? unavailableWord, { locale }), compactTime: values.compactTime };
   const shown = read.values ?? {};
   const value = (key: string) => Object.hasOwn(shown, key) ? shown[key] : undefined;
   const fields = selected.fields.flatMap(key => object.fields.find(field => field.key === key) ?? []);

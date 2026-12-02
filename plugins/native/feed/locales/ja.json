@@ -1,7 +1,6 @@
 {
   "format_version": 1,
   "owner": "04e96c4f-993a-405f-8b01-d65d1b47ef51",
-  "text_prefix": "feed",
   "locale": "ja",
   "messages": {
     "feed.add-source.channel-id": "チャンネルID",

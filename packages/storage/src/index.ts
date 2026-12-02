@@ -24,7 +24,7 @@ export {
   openReadOnlyHomeSqlite,
   type HomeSqliteOpenOptions,
 } from "./home-sqlite.js";
-export { HOME_DATABASE_STORE, homeDatabaseBaseline, homeDatabaseMismatch, openHomeDatabase, registerHomeTables, withHomeDatabase, type HomeTables } from "./home-database.js";
+export { HOME_DATABASE_STORE, homeDatabaseBaseline, homeDatabaseMismatch, openHomeDatabase, registerHomeTables, homeTransaction, withHomeDatabase, withHomeTransaction, type HomeDatabaseResult, type HomeTables } from "./home-database.js";
 export { checkedOwnerFilesBase, ensureOwnerFilesBase, isOwnerFilesSegment, OWNER_FILES_DIRECTORY, ownerFilesBase, removeOwnerFiles, stageOwnerFiles } from "./owner-files.js";
 export { isPathInsideRoot } from "./path-containment.js";
 export {
@@ -149,4 +149,4 @@ export {
 export { rollbackPreservingError } from "./transaction-errors.js";
 
 export { openExistingBaselineHomeSqlite } from "./sqlite-baseline.js";
-export { heldHomeSqlite, releaseHeldHomeSqlite, withHeldHomeSqlite } from "./sqlite-baseline.js";
+export { heldHomeSqlite, onHeldHomeSqliteReleased, releaseHeldHomeSqlite, withHeldHomeSqlite, type ReleasedHomes } from "./sqlite-baseline.js";

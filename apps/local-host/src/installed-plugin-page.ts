@@ -8,7 +8,7 @@ import { pluginPagesFor, type installedPageSelection } from "./plugin-page-autho
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { assertStageInstallation } from "./installed-stage-identity.js";
 import { directoryWordResolver } from "./ui-text-provider.js";
-import { inDesignOrder } from "./plugin-builder-surface.js";
+import { inDesignOrder } from "./installed-release-shape.js";
 /** The signed release already selected by this instance, never a catalog lookup by name. Only signed packages are installed (47-1 B). */
 function signed(release: InstalledRelease) {
   if (!release.packaged) throw new ActionError("actions.provider_changed", "插件的已安装版本已更改，请重新打开");
@@ -33,7 +33,7 @@ export function installedPluginPage(input: { home: string; actorId: string; proj
     || !release.packaged || record.publisher_signature !== release.packaged.manifest.publisher.signature) throw unavailable();
   if (input.expected) assertStageInstallation(input.scope, record, input.expected);
   const { install_id, installation_generation, manifest_digest } = record;
-  const authorization = pluginPagesFor(input.home).open(release.pluginId, projectId, input.actorId, input.assertProject, undefined, input.selection ?? {
+  const authorization = pluginPagesFor(input.home).open(release.pluginId, projectId, input.actorId, input.assertProject, input.selection ?? {
     install_id, installation_generation, project_id: input.scope === "home" ? null : projectId,
     assertCurrent() {
       const current = input.running();

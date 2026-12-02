@@ -11,6 +11,7 @@ import { validVersion } from "./declaration-problems.js";
 import { canonicalJsonText } from "./json-value.js";
 import { assertJson, assertSchema, isJsonObject, type SandboxSchemaFailure } from "./sandbox-schema.js";
 import { textRefProblems, tryOwnedTextRef } from "./ui/text-ref.js";
+import { draftTextOwner, type TextOwner } from "./ui/text-owner.js";
 
 const schemaFailure: SandboxSchemaFailure = (_kind, reason) => { throw pluginErrors.declaration_invalid(reason); };
 const entryFields = ["type", "title", "schema", "adopt", "read", "revert"];
@@ -21,16 +22,18 @@ export function validateAdoptsDeclaration(manifest: {
   readonly adopts?: unknown;
   readonly actions?: unknown;
   readonly plugin_uuid?: unknown;
+  readonly ui?: unknown;
 }): readonly PluginDeclarationProblem[] {
   if (manifest.adopts === undefined) return [];
   if (!Array.isArray(manifest.adopts)) return [{ path: "adopts", reason: "内容采用声明必须是列表" }];
   const entries: readonly unknown[] = manifest.adopts;
   const actions = Array.isArray(manifest.actions) ? manifest.actions.filter(isJsonObject) : [];
   const seen = new Set<string>();
-  return entries.flatMap((entry, index) => inspectEntry(entry, `adopts[${index}]`, manifest.plugin_uuid, actions, seen));
+  const owner = draftTextOwner(manifest);
+  return entries.flatMap((entry, index) => inspectEntry(entry, `adopts[${index}]`, owner, actions, seen));
 }
 
-function inspectEntry(entry: unknown, path: string, owner: unknown, actions: readonly Record<string, unknown>[], seen: Set<string>): PluginDeclarationProblem[] {
+function inspectEntry(entry: unknown, path: string, owner: TextOwner | null, actions: readonly Record<string, unknown>[], seen: Set<string>): PluginDeclarationProblem[] {
   if (!isJsonObject(entry)) return [{ path, reason: "内容采用条目必须是对象" }];
   const problems = extraFields(entry, entryFields, path);
   if (!isBlueprintContentType(entry.type)) problems.push({ path: `${path}.type`, reason: "内容类型必须是 <主人>.<名字>.v<正整数>" });
@@ -45,10 +48,10 @@ function inspectEntry(entry: unknown, path: string, owner: unknown, actions: rea
   return [...problems, ...endpointProblems(entry, path, body, actions)];
 }
 
-function titleProblems(title: unknown, owner: unknown, path: string): PluginDeclarationProblem[] {
+function titleProblems(title: unknown, owner: TextOwner | null, path: string): PluginDeclarationProblem[] {
   const problems = textRefProblems(title, { literal: false });
   if (problems.length > 0) return problems.map(reason => ({ path, reason }));
-  return typeof owner === "string" && tryOwnedTextRef(title, owner) !== null
+  return owner !== null && tryOwnedTextRef(title, owner) !== null
     ? [] : [{ path, reason: "内容标题的键必须使用本主人的前缀或平台共有的 common." }];
 }
 

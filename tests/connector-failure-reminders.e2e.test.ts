@@ -60,7 +60,7 @@ test("ASC-58 a connection notice waits on the person, opens its service's connec
     }
     // The page's own check: an address that is not a path of this origin under /settings/ gets no "打开".
     const shown = await page.evaluate<Array<[string, boolean]>>(`(() => {
-      const base = { notice_id: "", kind: "connection", work_id: "", work_title: "Work GitHub", text: { original: ${JSON.stringify(texts.zh)} }, created_at: new Date().toISOString() };
+      const base = { notice_id: "", kind: "connection", work_title: "Work GitHub", text: { original: ${JSON.stringify(texts.zh)} }, created_at: new Date().toISOString() };
       const paths = ["https://evil.example/settings/connectors", "//evil.example/settings/connectors", "/projects/p1/", "javascript:alert(1)", 42, "/settings/connectors?connector=github"];
       document.dispatchEvent(new CustomEvent('molis-work:attention', { detail: { notices: paths.map((settings_path, index) => ({ ...base, notice_id: "n" + index, settings_path })) } }));
       return [...document.querySelectorAll('[data-assistant-notices] [data-notice-action=open]')].map(button => [button.dataset.noticeId, !button.hidden]);

@@ -1,7 +1,6 @@
 {
   "format_version": 1,
   "owner": "4848c7e1-507f-4622-9885-a525bdb07220",
-  "text_prefix": "stripe",
   "locale": "ja",
   "messages": {
     "stripe.connection.auth-help": "Stripe secret key を入力してください。アカウント情報とイベントのみを読み取り専用で取得します。キーは Git にコミットしないでください。",

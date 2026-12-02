@@ -10,7 +10,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { KitSource } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import type { PluginPublisherPin } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { pluginManifestDigest, type PluginHostLifecycle } from "@molis-ai/molis-work-plugin-runtime";
-import { pluginTextReader, projectDirectoryWords, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
+import { pluginTextReader, pluginNameWords, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { runningProjectPluginPlatforms } from "./project-plugins.js";
 import { directoryWordResolver, registeredInstallationText } from "./ui-text-provider.js";
 import { isPersonalSkillPack } from "./installed-plugin-common.js";
@@ -152,5 +152,5 @@ export function kitPluginSource(record: PluginInstanceRecord, manifest: PluginMa
 }
 
 export function kitPluginWords({ manifest, record, readLocalePacks }: ScopeInstallation, locale?: string): { name: string; summary?: string } {
-  return manifest ? projectDirectoryWords({ ...manifest, ui: {} }, directoryWordResolver(readLocalePacks(), locale)) : { name: record.plugin_id };
+  return manifest ? pluginNameWords(manifest, directoryWordResolver(readLocalePacks(), locale)) : { name: record.plugin_id };
 }

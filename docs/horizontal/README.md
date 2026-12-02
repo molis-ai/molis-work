@@ -20,15 +20,15 @@
 - [Placement](placement.md)：对象放在哪里、谁能看到、和哪些工作有关，以及移动、复制、转成。
 - [Observation](observation.md)：把工作过程逐条记成工作记录，带证据快照、覆盖登记与样本留存；分清真实、模拟、导入与新变化。
 - [Evaluation](evaluation.md)：经公开动作消费采集层工作记录与证据快照，运行冻结样本判定、六阶段对比、隔离回放与人工复查。
-- [Mainline](../../horizontal/mainline/README.md)：拥有项目事项容器与排列（库 `mainline/mainline.db`），按各来源声明现读事项线与后台任务总表，不复制业务对象正文。
-- [Home](../../horizontal/home/README.md)：项目首页选择、生成页面不可变版本、按 SHA-256 核验的文件正文、设计检查与顶层本人批准回执；库为 `home-pages/home-pages.db`。
+- [Mainline](../../horizontal/mainline/README.md)：拥有项目事项容器与排列（表 `mainline_*` 在 Home 共用库 `home/home.db`），按各来源声明现读事项线与后台任务总表，不复制业务对象正文。
+- [Home](../../horizontal/home/README.md)：项目首页选择、生成页面不可变版本、按 SHA-256 核验的文件正文、设计检查与顶层本人批准回执；表 `home_*` 在 Home 共用库 `home/home.db`。
 - [Appearance](../../horizontal/appearance/README.md)：Home 的外观选择、应用与撤销，以及没有页面的工作所用的最近语言。
 - [Surfaces](../../horizontal/surfaces/README.md)：按调用方、位置和对象排出确定呈现组合，并保存本人的位置纠正；合同见 [surface-composition](../../specs/surface-composition/spec.md) §2、§3、§14。
 - [Kit](../../horizontal/kit/README.md)：现算某个范围里的能力包，给条目盖来源与所属的包、读出包状态；不存注册表。
 - [Blueprints](../../horizontal/blueprints/README.md)：场景包草稿、采用预览、逐项进度与撤销回执（库 `blueprints/blueprints.db`）；设置值归声明它的主人。
 - [Sessions](sessions.md)：在本人打开的读取范围内发现外部 AI 开发工具的会话，按来源实时只读正文、做项目归属与模型归属建议，供个人检索与个人助理单轮显式引用；不存对话正文，不发消息，不管理运行进程。
 - [项目自动化建议](automation-recommender.md)：只读扫描与推荐偏好，报告由 Pages 保存。
-- [项目审批](../../horizontal/project-approvals/README.md)：保存受保护入口的本人决定及项目审批规则。
+- [项目审批](../../horizontal/permissions/README.md)：保存受保护入口的本人决定及项目审批规则。
 - [Evidence](../../horizontal/evidence/README.md)：跨分区证据正文持有账本与平台回收入口（库 `evidence/evidence.db`）。
 - [Person Settings](../../horizontal/person-settings/README.md)：插件声明的随本人设置与可携偏好同步日志（库 `person-settings/person-settings.db`）。
 

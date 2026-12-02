@@ -9,7 +9,7 @@ import type { BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/s
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { ACCEPTANCE_DECIDE_PERMISSION, ACCEPTANCE_PROVIDER_ID, ACCEPTANCE_READ_PERMISSION, ACCEPTANCE_REPORT_PERMISSION, acceptanceActions, acceptanceRequestId, type AcceptanceReadResult, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
-import { projectApprovalRules, projectReviewDecisions } from "@molis-ai/molis-work-service-project-approvals";
+import { projectApprovalRules, projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { backgroundPlugin, backgroundRig } from "./fixtures/home-background-plugin.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
@@ -149,8 +149,8 @@ test("S-acceptance-person-decides APR-15 APR-16: same ReviewReference across Ass
   });
   const listedWorks = await fetch(`${env.origin}/projects/${encodeURIComponent(pid)}/api/assistant/works`, {
     headers: { connection: "close", "x-molis-work-control-token": env.controlToken },
-  }).then(res => res.json() as Promise<{ works: Array<{ work_id: string; main?: boolean }> }>);
-  const workId = listedWorks.works.find(work => !work.main)!.work_id;
+  }).then(res => res.json() as Promise<{ works: Array<{ work_id: string; title: string }> }>);
+  const workId = listedWorks.works.find(work => work.title === "整理定价对比表")!.work_id;
   const workSubject = { provider_id: "system.assistant.rules", subject: { kind: "assistant_work", id: workId } };
   await invoke(person(pid), acceptanceActions.set, { subject: workSubject, requirements: [
     { id: "r1", statement: "包含三档月付与年付", requires_person: true },

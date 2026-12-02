@@ -50,10 +50,49 @@ function collectPlatformFiles(repositoryRoot) {
 
 /**
  * PEQ-03: Platform directories (`apps/`, `packages/`, `horizontal/`, `modules/`, `server/`) must not import
- * native plugin packages (`plugins/native/*`), whether by package name, relative path, or dynamic import/require,
+ * native plugin packages (`plugins/native/*`), whether by package name, relative or absolute path, or dynamic import/require
+ * (a literal, a template or a `+` sum),
  * outside the two generated registries, the spec §3 whitelist, and the explicit migration-only exception list.
  */
 const DYNAMIC_PLUGIN_TEMPLATE = /\b(?:import|require)\s*\(\s*`([^`]*?(?:@molis-ai\/molis-work-plugin-|plugins\/native\/)[^`]*)`/gu;
+const DYNAMIC_CALL = /\b(?:import|require)\s*\(/gu;
+const PLUGIN_MARKERS = ["@molis-ai/molis-work-plugin-", "plugins/native/"];
+const LITERAL = /(["'])((?:\\.|(?!\1)[^\\\n])*)\1|`((?:\\.|[^`\\])*)`/gu;
+
+/** The text of a call's argument list, from just after its `(` to the matching `)`, skipping quoted text; none when it never closes. */
+function callArguments(source, start) {
+  let depth = 1;
+  let quote;
+  for (let index = start; index < source.length; index++) {
+    const char = source[index];
+    if (quote) {
+      if (char === "\\") index++;
+      else if (char === quote) quote = undefined;
+      continue;
+    }
+    if (char === '"' || char === "'" || char === "`") quote = char;
+    else if (char === "(") depth++;
+    else if (char === ")" && --depth === 0) return source.slice(start, index);
+  }
+  return undefined;
+}
+
+/**
+ * A dynamic import or require whose specifier is put together with `+` (`import("@molis-ai/molis-work-plugin-" + name)`,
+ * `require(root + "/plugins/native/goals")`) names no single specifier, so the extractor does not see it: any quoted piece of the
+ * sum that names the plugin package prefix or the plugins/native folder is the import.
+ */
+function concatenatedPluginImports(source, reported) {
+  const found = [];
+  for (const call of source.matchAll(DYNAMIC_CALL)) {
+    if (reported.has(call.index)) continue;
+    const argumentsText = callArguments(source, call.index + call[0].length);
+    if (argumentsText === undefined || !argumentsText.replace(LITERAL, "").includes("+")) continue;
+    const pieces = [...argumentsText.matchAll(LITERAL)].map((literal) => literal[2] ?? literal[3] ?? "");
+    if (pieces.some((piece) => PLUGIN_MARKERS.some((marker) => piece.includes(marker)))) found.push(argumentsText.trim());
+  }
+  return found;
+}
 
 export function checkPlatformNoPluginPackageImports(repositoryRoot, packages, overrides = {}) {
   const nativePlugins = packages.filter((pkg) => pkg.path.startsWith("plugins/native/"));
@@ -65,6 +104,12 @@ export function checkPlatformNoPluginPackageImports(repositoryRoot, packages, ov
     if (specifier.startsWith(".")) {
       const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(file), specifier));
       const match = /^plugins\/native\/([^/]+)(?:\/|$)/u.exec(resolved);
+      if (match) return nativePluginByPath.get(`plugins/native/${match[1]}`) ?? `plugins/native/${match[1]}`;
+    }
+    // An absolute path (POSIX, a drive letter or a file: URL) into a checkout's plugins/native/<name> is the same import by another spelling.
+    const absolute = specifier.replace(/[\\/]+/gu, "/"); // source text writes a Windows separator as a doubled backslash
+    if (/^(?:\/|file:|[A-Za-z]:\/)/u.test(absolute)) {
+      const match = /\/plugins\/native\/([^/]+)(?:\/|$)/u.exec(absolute);
       if (match) return nativePluginByPath.get(`plugins/native/${match[1]}`) ?? `plugins/native/${match[1]}`;
     }
     return undefined;
@@ -97,10 +142,15 @@ export function checkPlatformNoPluginPackageImports(repositoryRoot, packages, ov
       }
       errors.push(`${file}: platform code must not import native plugin package ${specifier} (PEQ-03)`);
     }
+    const reported = new Set();
     for (const match of source.matchAll(DYNAMIC_PLUGIN_TEMPLATE)) {
       const template = match[1] ?? "";
       if (!template.includes("${")) continue;
+      reported.add(match.index);
       errors.push(`${file}: platform code must not dynamically import native plugin via template \`${template}\` (PEQ-03)`);
+    }
+    for (const sum of concatenatedPluginImports(source, reported)) {
+      errors.push(`${file}: platform code must not dynamically import native plugin via concatenation \`${sum}\` (PEQ-03)`);
     }
   }
 

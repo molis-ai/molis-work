@@ -49,8 +49,8 @@ test("every built-in Agent is registered: its prompts named for the roles that u
   const assistant = prompts.find(prompt => prompt.key === `${ASSISTANT_PLUGIN_ID}/assistant-base`)!;
   assert.equal(assistant.source.kind, "system");
   assert.equal(assistant.layer, "base");
-  assert.deepEqual(assistant.used_by, ["个人工作助理", "主对话里的个人助理", "主对话里的汇报", "委派的子任务"], "a main conversation, its reports and a delegated work run on the same base");
-  assert.deepEqual(prompts.find(prompt => prompt.key === `${ASSISTANT_PLUGIN_ID}/assistant-work`)!.used_by, ["个人工作助理", "主对话里的个人助理"], "delegating and memory are the person's own work's layer, a main conversation's too (read-only reports carry only the base)");
+  assert.deepEqual(assistant.used_by, ["个人工作助理", "后台任务的汇报", "委派的子任务"], "a conversation, a background task's report and a delegated work run on the same base");
+  assert.deepEqual(prompts.find(prompt => prompt.key === `${ASSISTANT_PLUGIN_ID}/assistant-work`)!.used_by, ["个人工作助理"], "delegating and memory are the person's own work's layer (read-only reports carry only the base)");
   assert.deepEqual(prompts.find(prompt => prompt.key === `${ASSISTANT_PLUGIN_ID}/assistant-delegated`)!.used_by, ["委派的子任务"], "being delegated is that role's own layer");
   assert.equal(assistant.effective, "default");
   const coding = prompts.filter(prompt => prompt.owner_id === "4195638c-0ef3-4d89-9f95-e97baad5e8c8");
@@ -475,9 +475,6 @@ test("agentRegistration propagates override_policy: protected on kind: agent pro
   const workbenchEn = readMessages("../apps/workbench/resources/locales/en.json");
   const workbenchJa = readMessages("../apps/workbench/resources/locales/ja.json");
   for (const key of [
-    "workbench.agent-assistant-prompt.assistant-main.title",
-    "workbench.agent-assistant-role.assistant-main.name",
-    "workbench.agent-assistant-role.assistant-main.purpose",
     "workbench.agent-assistant-role.assistant-report.name",
     "workbench.agent-assistant-role.assistant-report.purpose",
     "workbench.agent-sessions-prompt.sessions-attribution-suggest.title",
@@ -495,14 +492,6 @@ test("agentRegistration propagates override_policy: protected on kind: agent pro
     assert.ok(enValue, `missing English locale key: ${key}`);
     assert.doesNotMatch(enValue, cjk, `English locale key must not contain CJK: ${key}=${enValue}`);
     assert.ok(workbenchJa[key], `missing Japanese locale key: ${key}`);
-  }
-  const studioEn = readMessages("../horizontal/plugin-studio/locales/en.json");
-  const studioJa = readMessages("../horizontal/plugin-studio/locales/ja.json");
-  for (const key of ["plugin-builder.agent-prompt.mockup-generate.title", "plugin-builder.agent-prompt.mockup-generate.purpose"]) {
-    const enValue = studioEn[key];
-    assert.ok(enValue, `missing English locale key: ${key}`);
-    assert.doesNotMatch(enValue, cjk, `English locale key must not contain CJK: ${key}=${enValue}`);
-    assert.ok(studioJa[key], `missing Japanese locale key: ${key}`);
   }
   const codingEn = readMessages("../plugins/native/coding/locales/en.json");
   const codingJa = readMessages("../plugins/native/coding/locales/ja.json");

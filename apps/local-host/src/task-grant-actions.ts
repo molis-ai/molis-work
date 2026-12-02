@@ -5,7 +5,7 @@ import {
   agentTaskGrantActions, type TaskGrantCategoryReference, type TaskGrantClearRequest, type TaskGrantListRequest, type TaskGrantListResult, type TaskGrantSetCategory, type TaskGrantSetRequest, type TaskGrantSubject,
 } from "@molis-ai/molis-work-contracts/services/agent-task-grants";
 import { resolveActionProviderId, resolveManifestText, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
-import { textKeyPrefix } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
 import { createMcpActionGrant } from "./mcp-action-grants.js";
 import { actionGrantKey, readMcpToolPreference, removeMcpActionGrants, replaceMcpClientGrants, type McpActionGrant, type McpToolPreference } from "./mcp-settings-store.js";
@@ -89,7 +89,7 @@ export async function taskGrantDeclarations(
       const pack = (locale ? reader.pack(locale) : null) ?? reader.pack(reader.default);
       return Boolean(pack && Object.hasOwn(pack.messages, key));
     };
-    const owner = manifest.plugin_uuid;
+    const words = pluginTextOwner(manifest), owner = words.owner;
     const result: ProviderDeclaration = {
       ...(record.execution === "sandbox" ? { installation: JSON.stringify([project ? reference.project_id : null, record.install_id, record.installation_generation, record.manifest_digest]) } : {}),
       description: manifest.summary?.trim() ? manifest.summary : undefined,
@@ -97,24 +97,24 @@ export async function taskGrantDeclarations(
       display: group => {
         if (!group) {
           return {
-            title: manifest.name_text !== undefined ? resolveManifestText(owner, manifest.name, manifest.name_text, resolve) : undefined,
-            description: manifest.summary_text !== undefined ? resolveManifestText(owner, manifest.summary ?? "", manifest.summary_text, resolve) : undefined,
+            title: manifest.name_text !== undefined ? resolveManifestText(words, manifest.name, manifest.name_text, resolve) : undefined,
+            description: manifest.summary_text !== undefined ? resolveManifestText(words, manifest.summary ?? "", manifest.summary_text, resolve) : undefined,
           };
         }
-        const conventional = `${textKeyPrefix(owner)}.read-group.${group.group_id}`;
+        const conventional = `${words.prefix}.read-group.${group.group_id}`;
         const title = group.title_text !== undefined
-          ? resolveManifestText(owner, group.title, group.title_text, resolve)
+          ? resolveManifestText(words, group.title, group.title_text, resolve)
           : resolve && hasPackKey(`${conventional}.title`)
             ? resolve({ owner, key: `${conventional}.title` }, group.title)
             : group.title;
         const description = group.description_text !== undefined
-          ? resolveManifestText(owner, group.description, group.description_text, resolve)
+          ? resolveManifestText(words, group.description, group.description_text, resolve)
           : resolve && hasPackKey(`${conventional}.description`)
             ? resolve({ owner, key: `${conventional}.description` }, group.description)
             : group.description;
         return { title, description };
       },
-      actionTitle: view => resolveManifestText(owner, view.action.title, view.action.title_text, resolve),
+      actionTitle: view => resolveManifestText(words, view.action.title, view.action.title_text, resolve),
       separator: readWorkbenchText("common.list.separator", locale),
     };
     declarations.set(record, result);

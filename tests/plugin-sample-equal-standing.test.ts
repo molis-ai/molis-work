@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { HOST_PLUGIN_IDS, pluginInstallActions, readStudioDistribution, withFunctionsService, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { HOST_PLUGIN_IDS, pluginInstallActions, withFunctionsService, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { MolisWorkServer } from "../apps/desktop/launchers/mcp/server.js";
 import { effectsFromContract, parsePluginManifest, sandboxPackageBuildId, sandboxPluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginComponentChoices, type PluginComponentPlan } from "@molis-ai/molis-work-design-system";
@@ -23,7 +23,6 @@ import { SETTINGS_READ_INPUT_SCHEMA, SETTINGS_READ_OUTPUT_SCHEMA, SETTINGS_WRITE
 import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import { mac, person as sandboxPerson, ref } from "./fixtures/home-sandbox.js";
 import { fixturePublisher, newPublisher, packageMethod, signedPackage, type PackageFiles } from "./fixtures/sandbox-package.js";
-import { readyPublication } from "./fixtures/studio-publishing.js";
 import type { CharacterRoleCatalog, CharacterRoleVersionEntry, SignedCharacterTemplate } from "@molis-ai/molis-work-contracts/modules/characters";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
@@ -423,7 +422,7 @@ function signedStandingPackage(publisher = newPublisher()): PluginPackageBundle 
     files[SANDBOX_PACKAGE_FILES.entrypoint] = SANDBOX_CODE;
     files[SANDBOX_PACKAGE_FILES.interface] = JSON.stringify({ parts, nodes });
     files["locales/en.json"] = JSON.stringify({
-      format_version: 1, owner: manifest.plugin_uuid, text_prefix: "sandbox-standing", locale: "en",
+      format_version: 1, owner: manifest.plugin_uuid, locale: "en",
       messages: { "sandbox-standing.greeting": "Greeting", "sandbox-standing.greeting-summary": "Signed sandbox greeting" },
     });
   }, { pluginId: SIGNED_SANDBOX_ID });
@@ -660,13 +659,10 @@ test("P1-1 & P0-5: signed third-party sandbox package gets settings_entries (Wor
 // 44C-3 (PSD-03, PSD-04a; BL-b44-psd03-sample-plugin): a third-party package under its own UUID and a plugin studio package under
 // its build id (a UUID too, batch 113 W1-c) are each installed from the real entry (the install preview, then the person's confirm), and each opens its own page in
 // the workbench frame and answers a call from it, through the same routes a built-in plugin's page uses. Neither id is the Host's.
-test("44C-3 PSD-03 PSD-04a a signed third-party package and a studio package install from the real entry, open their pages and answer their calls", { ...mac, timeout: 120_000 }, async t => {
+test("44C-3 PSD-03 PSD-04a a signed third-party package installs from the real entry, opens its page and answers its calls", { ...mac, timeout: 120_000 }, async t => {
   const f = await serveHomeRuntime(t), project = await f.project("Third-party standing");
   const prefix = "/projects/" + project.project_id, client = f.host.actionClient(project.reference), caller = { ...sandboxPerson(), project_id: project.project_id };
   const publisher = fixturePublisher("PSD-04a");
-  const studioRole = { name: "谨慎校对员", purpose: "校对文稿时保留作者的表达", body: "逐句对照原文。引用原句，说明修改依据。保留作者的语气。" };
-  const author = readyPublication(f.home, "role-publication", "project", design => ({ ...design, roleTemplates: [studioRole] }));
-  const distributed = await author.publish().then(release => readStudioDistribution(author.root, release)).finally(() => author.workflow.close());
   const sampleRole = { name: "Archive editor", purpose: "Keep citations intact", body: "Compare the original wording before annotating any quotation." };
   const ordinary = signedPackage(publisher, (files, manifest) => {
     Object.assign(manifest, { agent: [{ name: sampleRole.name, purpose: sampleRole.purpose, body: "agent/editor.md" }] });
@@ -677,7 +673,7 @@ test("44C-3 PSD-03 PSD-04a a signed third-party package and a studio package ins
   try {
     const tab = await browser.page(), api = prefix + "/api/platform/characters/roles";
     const readRoles = async () => await (await f.request(api)).json() as CharacterRoleCatalog;
-    for (const [bundle, role] of [[ordinary, sampleRole], [distributed, studioRole]] as const) {
+    for (const [bundle, role] of [[ordinary, sampleRole]] as const) {
       const pluginId = bundle.payload.manifest.plugin_uuid;
       assert.ok(!HOST_PLUGIN_IDS.has(pluginId), `${pluginId} is not a UUID the Host's build ships`);
       const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
@@ -729,7 +725,7 @@ function partitionSettingsPackage() {
       { id: "settings.write", kind: "command", action_protocol: { kind: "settings", role: "write" }, input: SETTINGS_WRITE_INPUT_SCHEMA, output: SETTINGS_READ_OUTPUT_SCHEMA,
         effects: { storage: ["read", "write"] }, errors: [], examples: [{ input: { key, layer: "project", change: { set: "Hello" }, expected_revision: "1", request_id: "set" }, output: example }] });
     files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(complete);
-    files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: pluginId, text_prefix: "settings", locale: "en", messages: { "settings.title": title } });
+    files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: pluginId, locale: "en", messages: { "settings.title": title } });
     files[SANDBOX_PACKAGE_FILES.entrypoint] = files[SANDBOX_PACKAGE_FILES.entrypoint]!.replace("export const operations", `
       const initial = ${JSON.stringify(example)};
       async function get(sdk) { return JSON.parse(await sdk.storage.get("setting") || JSON.stringify(initial)); }

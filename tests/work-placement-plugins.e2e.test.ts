@@ -187,13 +187,10 @@ test("QEA-184: placement per plugin, Goal materials, Form to Dataset, Lingguang 
   const fromSpark = await describe({ kind: "pages_document", id: page!.id, project_id: projectId });
   assert.ok(fromSpark.associations.some(link => link.label.includes("来自《展台改成开放式》")), `document says where it came from: ${text(fromSpark.associations)}`);
   await openPlugin("lingguang", projectId!);
-  // A restored Lingguang tab can open directly in the editor.
-  const sparkRow = `[data-lingguang-id="${spark!.id}"]`;
-  const backToList = "[data-lingguang-back]";
-  const rowVisible = `Boolean(${visible(sparkRow)})`;
-  await views.lingguang.waitFor(`${rowVisible} || Boolean(${visible(backToList)})`, 15_000);
-  if (!await views.lingguang.evaluate(rowVisible)) await press(backToList);
-  await press(sparkRow);
+  // The spark was open on Lingguang's page when the person went to the document, so after this reload the workbench reopens it
+  // there (tab-workspace's `reopenRecord`). The list is drawn first and the spark is asked for about 1.5 s later: a row pressed in
+  // between is covered by its editor mid-click. The step starts from the reopened spark, the state the reopen ends in.
+  await views.lingguang.waitFor(`Boolean(${visible("[data-lingguang-back]")}) && ${visible("[data-lingguang-title]")}?.value === ${text("展台改成开放式")}`, 15_000);
   await press("[data-lingguang-to-goal]");
   await card("已建成 Goal《展台改成开放式》");
   const kept = await describe({ kind: "lingguang_spark", id: spark!.id, project_id: projectId });

@@ -28,7 +28,7 @@ function connectText(home: string, projectId: string, title: string) {
   const reader = pluginLocaleReader(manifest, path => {
     read.push(path);
     const locale = path.endsWith("en.json") ? "en" : "zh";
-    return JSON.stringify({ format_version: 1, owner, text_prefix: "text-page", locale, messages: { "text-page.stage.title": locale === "en" ? title : "界面词" } });
+    return JSON.stringify({ format_version: 1, owner, locale, messages: { "text-page.stage.title": locale === "en" ? title : "界面词" } });
   });
   const disposeText = registerPluginText(reader!, { activation: instance, t: false });
   const disposePage = pluginPagesFor(home).connect({ manifest, install_id: instance.install_id, instance, project_id: projectId, actor_id: "web-user", assertCurrent() {} });
@@ -90,9 +90,9 @@ test("S-ui-text-page FSS-09 a scope that ends during the batch check delivers no
     const fixture = connectText(f.home, project.project_id, "Never delivered");
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), completed = Promise.withResolvers<void>();
     const session = await pageSession(f.origin, prefix + "/");
-    pages.open = (plugin, project, actor, scope, registered, selected) => open(plugin, project, actor, async shown => {
+    pages.open = (plugin, project, actor, scope, selected) => open(plugin, project, actor, async shown => {
       await scope?.(shown); entered.resolve(); await release.promise;
-    }, registered, selected);
+    }, selected);
     pages.withPageText = async (...args) => {
       try { await batch(...args); } finally { completed.resolve(); }
     };

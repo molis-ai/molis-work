@@ -1,8 +1,8 @@
 import type { OwnedTextRef, TextArg, UiLocalePack, UiMessage, UiSayOptions, UiTextProvider } from "@molis-ai/molis-work-contracts/platform/ui";
-import { declareTextPrefix, PLATFORM_TEXT_OWNER } from "./text-keys.js";
+import { PLATFORM_TEXT_OWNER } from "./text-keys.js";
 import { formatMessage } from "./message-format.js";
 import { uiTextErrors } from "./text-errors.js";
-import { refuseSharedTextPrefix, textKeyPrefix, textRefProblems } from "./text-ref.js";
+import { textRefProblems } from "./text-ref.js";
 
 // Finding a word (specs/font-and-skin-system/a-section-contract.md §2.3, §5.2). Not published: `t` and `say` read a provider from the global context,
 // `createTextReader` builds one from language packs, and both come here. Everything answers in plain text; a caller escapes once, on the whole text.
@@ -107,23 +107,12 @@ export function sayText(provider: UiTextProvider, ref: OwnedTextRef, options: Ui
   }, keyed.fallback ?? UI_TEXT_UNAVAILABLE);
 }
 
-/** For `t`: the first segment of a key to its full owner. Two owners of one name would answer each other's keys, so this is where that stops. */
-export function prefixIndex(packs: readonly UiLocalePack[]): ReadonlyMap<string, string> {
-  const owners = new Map<string, string>();
-  for (const { owner, text_prefix } of packs) {
-    declareTextPrefix(owner, text_prefix);
-    const name = textKeyPrefix(owner);
-    refuseSharedTextPrefix(owners.get(name), owner);
-    owners.set(name, owner);
-  }
-  return owners;
-}
-
 export interface PacksProviderInput {
   readonly packs: readonly UiLocalePack[];
   readonly locale: string | null;
   readonly intlLocale?: UiTextProvider["intlLocale"];
   readonly noContext: "default" | "throw";
+  /** For `t`: the first segment of a key to its owner (`TextOwnerIndex.prefixes`). Left out, `t` finds only `common.*`. */
   readonly prefixes?: ReadonlyMap<string, string>;
   readonly problem?: UiTextProvider["problem"];
 }
@@ -131,7 +120,6 @@ export interface PacksProviderInput {
 /** A provider over language packs in hand. The first pack of an owner is its default language. */
 export function packsProvider(input: PacksProviderInput): UiTextProvider {
   const byOwner = new Map<string, Map<string, UiLocalePack>>();
-  for (const pack of input.packs) declareTextPrefix(pack.owner, pack.text_prefix);
   for (const pack of input.packs) byOwner.set(pack.owner, (byOwner.get(pack.owner) ?? new Map<string, UiLocalePack>()).set(pack.locale, pack));
   return {
     locale: () => input.locale,

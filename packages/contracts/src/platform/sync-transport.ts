@@ -59,20 +59,6 @@ export interface SyncLocalProtection {
 /** Trusted owner declarations for a project-consistent replication unit. Never supplied over the wire. */
 export type ProjectReplicaRow = Record<string, string | number | null>;
 export type ProjectReplicaRows = Record<string, ProjectReplicaRow[]>;
-/** A trusted host-owned KV namespace. The Runtime owns its table; the author owns only its JSON document. */
-export interface PrivateValueReplicationOwner {
-  id: string;
-  assetKind: string;
-  namespacePrefix: string;
-  key: string;
-  /** Trusted array/id selectors; Runtime derives per-item change keys in the original KV transaction. */
-  journal: readonly { array: string; id: string }[];
-  project(value: unknown, projectId: string, itemId: string): unknown | null;
-  validate(value: unknown, projectId: string, itemId: string): void;
-  beforeClear?(local: unknown | null, projectId: string, itemId: string): void;
-  /** Return the target's local document, including retained editing floors; null means no record. */
-  restore(value: unknown | null, local: unknown | null, projectId: string, itemId: string): unknown | null;
-}
 export interface ProjectReplicaTable {
   name: string;
   columns: readonly string[];

@@ -15,7 +15,7 @@ import {
   type AgentReviewQueue, type ProloguePluginOperationPort, type ReviewAuthority,
 } from "@molis-ai/molis-work-service-agent-host";
 import { assertCapturedPluginActionCurrent, assertPluginReadCurrent, currentPluginInvocation, inPluginInstance, pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
-import { ownedTextRef, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { ownedTextRef, pluginTextOwner, type TextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { reviewAuthority } from "./plugin-callers.js";
 import { holdFolders } from "./folder-busy.js";
 import { vcsErrors } from "./plugin-vcs-errors.js";
@@ -136,7 +136,7 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
       if (typeof request.operation_id !== "string" || !OPERATION_ID.test(request.operation_id)) throw invalid("操作标识要是 8 到 80 位的字母、数字或连字符");
       if (typeof request.workspace_id !== "string" || !request.workspace_id) throw invalid("要写明操作所在的目录");
       if (typeof request.proposal_fingerprint !== "string" || !request.proposal_fingerprint || request.proposal_fingerprint.length > 512) throw invalid("要写明提案指纹");
-      const document = boundDocument(request.document, declaration, manifest.plugin_uuid);
+      const document = boundDocument(request.document, declaration, pluginTextOwner(manifest));
       if (request.quiet_directories !== undefined && (!Array.isArray(request.quiet_directories) || request.quiet_directories.length > 16
         || request.quiet_directories.some(id => typeof id !== "string" || !id))) throw invalid("quiet_directories 要是目录标识的列表");
       const sourceRun = request.source_run === undefined ? undefined : sourceRunOf(request.source_run);
@@ -263,10 +263,9 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
   return { client };
 }
 
-/** The owner plugin's own name for the folder-busy notice: its `name_text` when it declares one, else its name as written. */
 /** The plugin's own name as its Manifest words it (`name_text`), else its plain name: who a card or a busy folder is from. */
 export function pluginNameText(manifest: PluginManifest): OwnedTextRef {
-  return (manifest.name_text && tryOwnedTextRef(manifest.name_text, manifest.plugin_uuid)) || { literal: manifest.name };
+  return (manifest.name_text && tryOwnedTextRef(manifest.name_text, pluginTextOwner(manifest))) || { literal: manifest.name };
 }
 
 function sourceRunOf(value: unknown): PluginVcsSourceRun {
@@ -277,14 +276,14 @@ function sourceRunOf(value: unknown): PluginVcsSourceRun {
 }
 
 /** A text on the card, bound to the plugin itself: a key of its own (or a shared `common.*` word), never a literal or another owner's. */
-function ownText(value: unknown, pluginId: string, field: string): OwnedTextRef {
+function ownText(value: unknown, owner: TextOwner, field: string): OwnedTextRef {
   if (!plain(value) || typeof value.key !== "string" || value.literal !== undefined) throw invalid(`${field} 要写成本插件语言文件里的键`);
   const { owner: _owner, ...ref } = value;
-  try { return ownedTextRef(ref as TextRef, pluginId); } catch { throw invalid(`${field} 的键要以本插件的名字开头`); }
+  try { return ownedTextRef(ref as TextRef, owner); } catch { throw invalid(`${field} 的键要以本插件的名字开头`); }
 }
 
 /** The plugin's document in the shape its declared kind names, with every text bound to the plugin and its size bounded. */
-function boundDocument(value: unknown, declaration: PluginReviewKindDeclaration, pluginId: string): AgentPluginReviewDocument {
+function boundDocument(value: unknown, declaration: PluginReviewKindDeclaration, owner: TextOwner): AgentPluginReviewDocument {
   if (!plain(value) || value.shape !== declaration.document) throw invalid(`种类 ${declaration.kind} 的审查文档形状是 ${declaration.document}`);
   if (Buffer.byteLength(JSON.stringify(value)) > DOCUMENT_BYTES) throw invalid("审查文档太大");
   const fields = (list: unknown, required: boolean) => {
@@ -293,15 +292,15 @@ function boundDocument(value: unknown, declaration: PluginReviewKindDeclaration,
     return list.map((field, index): PluginReviewField => {
       if (!plain(field) || (field.value === undefined) === (field.value_text === undefined)
         || field.value !== undefined && (typeof field.value !== "string" || field.value.length > VALUE_LIMIT)) throw invalid(`第 ${index + 1} 项 field 要有 value 或 value_text 之一`);
-      const label_text = ownText(field.label_text, pluginId, "field.label_text");
+      const label_text = ownText(field.label_text, owner, "field.label_text");
       // Data the plugin read is shown as it is; the plugin's own words about it are a key of its own, drawn in the viewer's language.
-      return typeof field.value === "string" ? { label_text, value: field.value } : { label_text, value_text: ownText(field.value_text, pluginId, "field.value_text") };
+      return typeof field.value === "string" ? { label_text, value: field.value } : { label_text, value_text: ownText(field.value_text, owner, "field.value_text") };
     });
   };
   const common = {
-    title_text: { owner: pluginId, key: declaration.title_text.key } as OwnedTextRef,
-    action_text: ownText(value.action_text, pluginId, "action_text"),
-    ...(value.boundary_text === undefined ? {} : { boundary_text: ownText(value.boundary_text, pluginId, "boundary_text") }),
+    title_text: { owner: owner.owner, key: declaration.title_text.key } as OwnedTextRef,
+    action_text: ownText(value.action_text, owner, "action_text"),
+    ...(value.boundary_text === undefined ? {} : { boundary_text: ownText(value.boundary_text, owner, "boundary_text") }),
   };
   if (declaration.document === "operation") return { kind: "operation", ...common, fields: fields(value.fields, true)! };
   const mode = (mode: unknown, text: unknown, which: string) => {
@@ -319,8 +318,8 @@ function boundDocument(value: unknown, declaration: PluginReviewKindDeclaration,
       before_mode: mode(file.before_mode, file.before_text, "before"), after_mode: mode(file.after_mode, file.after_text, "after") };
   });
   return { kind: "file-changes", ...common,
-    ...(value.before_label_text === undefined ? {} : { before_label_text: ownText(value.before_label_text, pluginId, "before_label_text") }),
-    ...(value.after_label_text === undefined ? {} : { after_label_text: ownText(value.after_label_text, pluginId, "after_label_text") }),
+    ...(value.before_label_text === undefined ? {} : { before_label_text: ownText(value.before_label_text, owner, "before_label_text") }),
+    ...(value.after_label_text === undefined ? {} : { after_label_text: ownText(value.after_label_text, owner, "after_label_text") }),
     ...(value.fields === undefined ? {} : { fields: fields(value.fields, false)! }), files };
 }
 

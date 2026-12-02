@@ -34,7 +34,7 @@ function isSelection(value: unknown): value is PluginModelSelection {
   return isRecord(value) && typeof value.provider_id === "string" && !!value.provider_id.trim()
     && typeof value.model_id === "string" && !!value.model_id.trim();
 }
-function preferencePath(home: string, declaration: ConsumerModelConfigurationDeclaration): string { return join(home, declaration.preference.store_name, declaration.preference.file_name); }
+export function preferencePath(home: string, declaration: ConsumerModelConfigurationDeclaration): string { return join(home, declaration.preference.store_name, declaration.preference.file_name); }
 function readModelPreference(home: string, declaration: ConsumerModelConfigurationDeclaration): ModelPreferenceFile {
   const path = preferencePath(home, declaration);
   if (!existsSync(path)) return { schema_version: MODEL_PREFERENCE_SCHEMA_VERSION, selection: null, revision: 0 };

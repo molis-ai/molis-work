@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import type { ExactRef, Runtime } from "@prologue/sdk";
 import { sessionBlock } from "./prologue-collaboration.js";
-import { createPluginBuilderAgent, type PluginBuilderAgentOptions } from "./plugin-builder.js";
 import { prepareInferenceCredential, type PrologueCredentialBridge } from "./prologue-credentials.js";
 import { createPrologueInference } from "./prologue-inference.js";
 import { withDispatchControl } from "./prologue-dispatch.js";
@@ -173,25 +172,8 @@ async function readPlanUnknownStepIds(
   return new Set(projected.nodes.filter(node => node.unknown_outcome).map(node => node.id));
 }
 
-/** The inference client, and the plugin builder agents it hands out (closed with the runtime). */
-export function createNodeInference(runtime: Runtime, options: PrologueNodeAdapterOptions, credentials: PrologueCredentialBridge, dispatchGuards: DispatchGuards) {
+/** The inference client (closed with the runtime). */
+export function createNodeInference(runtime: Runtime, credentials: PrologueCredentialBridge, dispatchGuards: DispatchGuards) {
   const inference = createPrologueInference(runtime, prepareInferenceCredential(credentials), (guard, operation) => withDispatchControl(dispatchGuards, guard, operation));
-  const builders = new Set<Awaited<ReturnType<typeof createPluginBuilderAgent>>>();
-  let closingBuilders = false;
-  const createBuilderAgent = async (input: PluginBuilderAgentOptions) => {
-    if (closingBuilders) throw new Error("Agent 服务已关闭");
-    const builder = await createPluginBuilderAgent(input, { runtime, writable: Boolean(options.reviewQueue),
-      credentialRefFor: ref => credentials.prologueRefFor(ref, input.resolveCredential),
-      withDispatchGuard: (guard, operation) => withDispatchControl(dispatchGuards, guard, operation) });
-    if (closingBuilders) { await builder.close(); throw new Error("Agent 服务已关闭"); }
-    builders.add(builder);
-    const close = builder.close.bind(builder);
-    builder.close = async () => { try { await close(); } finally { builders.delete(builder); } };
-    return builder;
-  };
-  const close = async () => {
-    closingBuilders = true;
-    await Promise.all([inference.close(), ...[...builders].map(builder => builder.close())]);
-  };
-  return { inference, createBuilderAgent, close };
+  return { inference, close: () => inference.close() };
 }

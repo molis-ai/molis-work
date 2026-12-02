@@ -6,7 +6,7 @@
 
 ## 存储
 
-独立 Home 级 SQLite 库 `home-pages/home-pages.db`（`HOME_PAGES_HOME_STORE`，基线版本 1），所有表按 `project_id` 分区隔离，删项目时经 `purgeHomePagesProject` 原子清理：
+表在 Home 共用库 `home/home.db`（`HOME_PAGES_HOME_TABLES`，主人 `horizontal/home`；库无版本，打开时核对登记结构，见 `docs/system/HOME-DATA.md`）。宿主经 `withHomeDatabase` 借用共用连接，服务只经 `HomePagesPorts.withStore` 拿到本项目的 `HomePagesStore`。所有表按 `project_id` 分区隔离，删项目时宿主在一个事务里经 `purgeHomePagesProject` 清理：
 
 - `home_selections`：项目当前首页选择与修订凭据（`revision`）
 - `home_page_versions`：页面不可变版本元数据（标题、入口、声明动作、文件清单与 SHA-256 摘要、作者、`based_on`、来源）

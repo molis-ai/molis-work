@@ -14,12 +14,12 @@ import { memoryErrors, purgeProjectMemories } from "@molis-ai/molis-work-service
 import { clearObservationProjectFile } from "@molis-ai/molis-work-service-observation";
 import { AdoptionStore } from "@molis-ai/molis-work-service-blueprints";
 import { clearEvaluationProjectFile } from "@molis-ai/molis-work-service-evaluation";
-import { MAINLINE_HOME_STORE, openMainlineDatabase, purgeMainlineProject } from "@molis-ai/molis-work-service-mainline";
-import { HOME_PAGES_HOME_STORE, openHomePagesDatabase, purgeHomePagesProject } from "@molis-ai/molis-work-service-home";
+import { MAINLINE_HOME_TABLES, purgeMainlineProject } from "@molis-ai/molis-work-service-mainline";
+import { HOME_PAGES_HOME_TABLES, purgeHomePagesProject } from "@molis-ai/molis-work-service-home";
 import { clearExternalSessionsProjectFile, sessionsProjectData } from "@molis-ai/molis-work-service-sessions";
 import { randomUUID } from "node:crypto";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MEMORY_LEDGER_STORE, TEXT_SEARCH_STORE, clearKnowledgeProject, hasStorageBusinessFiles, homeSqlitePath, openMemoryLedger } from "@molis-ai/molis-work-storage";
+import { HOME_DATABASE_STORE, MEMORY_LEDGER_STORE, TEXT_SEARCH_STORE, clearKnowledgeProject, hasStorageBusinessFiles, homeSqlitePath, openMemoryLedger, withHomeTransaction, type HomeTables, type PartitionLibrary } from "@molis-ai/molis-work-storage";
 import type { ProjectDeletedOwner } from "./project-deleted-hooks.js";
 import { ProjectDeletedDeferred } from "./project-deleted-deferred.js";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
@@ -130,28 +130,20 @@ function declaredProjectOwners(home: string): ProjectDeletedOwner[] {
     .map(({ order: _order, position: _position, ...owner }) => owner);
 }
 
-/** Every person's work items in the project go; a Home that never kept a mainline has nothing to open. */
+/** Runs one owner's purge of the project in one `home.db` transaction; a Home that never made `home.db` has nothing to open. */
+function purgeInHomeDatabase(home: string, tables: HomeTables, purge: (db: PartitionLibrary["writer"]) => void): void {
+  if (!existsSync(homeSqlitePath(home, HOME_DATABASE_STORE))) return;
+  withHomeTransaction(home, tables, purge);
+}
+
+/** Every person's work items in the project go. */
 function purgeMainline(home: string, projectId: string): void {
-  if (!existsSync(homeSqlitePath(home, MAINLINE_HOME_STORE.path))) return;
-  const db = openMainlineDatabase(home);
-  try { db.exec("BEGIN IMMEDIATE"); purgeMainlineProject(db, projectId); db.exec("COMMIT"); }
-  catch (error) { db.exec("ROLLBACK"); throw error; } finally { db.close(); }
+  purgeInHomeDatabase(home, MAINLINE_HOME_TABLES, db => purgeMainlineProject(db, projectId));
 }
 
 /** Generated home pages, versions, blobs and approval receipts of the deleted project go atomically. */
 function purgeHomePages(home: string, projectId: string): void {
-  if (!existsSync(homeSqlitePath(home, HOME_PAGES_HOME_STORE.path))) return;
-  const db = openHomePagesDatabase(home);
-  try {
-    db.exec("BEGIN IMMEDIATE");
-    purgeHomePagesProject(db, projectId);
-    db.exec("COMMIT");
-  } catch (error) {
-    db.exec("ROLLBACK");
-    throw error;
-  } finally {
-    db.close();
-  }
+  purgeInHomeDatabase(home, HOME_PAGES_HOME_TABLES, db => purgeHomePagesProject(db, projectId));
 }
 
 /** A module of the Host's own: its label is in the Host's words. */

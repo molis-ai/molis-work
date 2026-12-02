@@ -3,8 +3,8 @@ import { BASELINE_SKIN } from "@molis-ai/molis-work-design-system";
 import type { ActionCallContext, ActionExecutionContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { liveObservation } from "./observation-live.js";
 import { HOME_PAGE_SUBJECT_KIND, type HomePageVersion } from "@molis-ai/molis-work-contracts/services/home";
-import { HOME_PAGES_BASELINE, HOME_PAGES_HOME_STORE, HomePagesStore, type HomePagesPorts } from "@molis-ai/molis-work-service-home";
-import { heldHomeSqlite } from "@molis-ai/molis-work-storage";
+import { HOME_PAGES_HOME_TABLES, HomePagesStore, type HomePagesPorts } from "@molis-ai/molis-work-service-home";
+import { withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 
@@ -14,14 +14,10 @@ export const homePagePalettes = [BASELINE_SKIN.light, BASELINE_SKIN.dark];
 function homePagesStorePort(
   homeDirectory: string,
   clock: () => Date = () => new Date(),
-): Pick<HomePagesPorts, "open"> {
+): Pick<HomePagesPorts, "withStore"> {
   return {
-    open: (projectId: string) =>
-      new HomePagesStore(
-        heldHomeSqlite(homeDirectory, HOME_PAGES_HOME_STORE.path, HOME_PAGES_BASELINE),
-        projectId,
-        () => clock().toISOString(),
-      ),
+    withStore: (projectId, work) =>
+      withHomeDatabase(homeDirectory, HOME_PAGES_HOME_TABLES, library => work(new HomePagesStore(library.writer, projectId, () => clock().toISOString()))),
   };
 }
 
@@ -35,7 +31,7 @@ export function homePageReads(home: string, project: string) {
 }
 
 /**
- * Host wiring for `horizontal/home`: borrows the Home's held SQLite connection (`home-pages/home-pages.db`), inspects
+ * Host wiring for `horizontal/home`: borrows `home.db` for each call (`withHomeDatabase`), inspects
  * explicit-plugin actions in the project's catalog, opens `home-page-preview` sessions in `PluginPageAuthority`,
  * and revokes active `home-page` sessions immediately whenever selection changes.
  */
@@ -44,9 +40,9 @@ export function homePagesPorts(
   inspectActions: (caller: ActionCallContext) => Promise<readonly ActionView[]>,
   clock: () => Date = () => new Date(),
 ): HomePagesPorts {
-  const { open } = homePagesStorePort(homeDirectory, clock);
+  const { withStore } = homePagesStorePort(homeDirectory, clock);
   return {
-    open, palettes: homePagePalettes,
+    withStore, palettes: homePagePalettes,
     discover: async (caller: ActionCallContext, mode: "save" | "approve") => {
       const permissions = mode === "save" ? [...new Set([...LOCAL_OWNER_PERMISSIONS, ...caller.permissions])] : caller.permissions;
       return await inspectActions({

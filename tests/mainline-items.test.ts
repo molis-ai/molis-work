@@ -1,13 +1,17 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, bindActionClient, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MAINLINE_ARRANGE_PERMISSION, MAINLINE_LIMITS, MAINLINE_PLACE_PERMISSION, MAINLINE_READ_PERMISSION, WORK_ITEM_KIND, mainlineActions, mainlineItemActions, type Mainline, type MainlineResult,
   type WorkLineEvent } from "@molis-ai/molis-work-contracts/services/mainline";
-import { MainlineStore, openMainlineDatabase } from "@molis-ai/molis-work-service-mainline";
+import { MAINLINE_HOME_TABLES, MainlineStore } from "@molis-ai/molis-work-service-mainline";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { observationKeys, readRecords, snapshotText } from "@molis-ai/molis-work-service-observation";
-import { createLazyFileSecretStore } from "@molis-ai/molis-work-storage";
+import { projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
+import { createLazyFileSecretStore, releaseHeldHomeSqlite, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { backgroundPlugin, type BackgroundPlugin } from "./fixtures/home-background-plugin.js";
 import { mainlineRig, notesPlugin } from "./fixtures/mainline-items-plugin.js";
 
@@ -226,8 +230,7 @@ test("MLC-07 the store keeps names, references and the arrangement only: no obje
   const light = (await me.invoke(mainlineItemActions.create, { name: "我自己起的名字" })).item;
   await me.invoke(mainlineItemActions.holdsBind, { subject: N1, target: { kind: WORK_ITEM_KIND, id: light.item_id } });
   await me.invoke(mainlineActions.line, { ...WINDOW, item: item.item_id });
-  const db = openMainlineDatabase(home);
-  try {
+  withHomeDatabase(home, MAINLINE_HOME_TABLES, ({ writer: db }) => {
     const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'mainline_%' ORDER BY name").all() as Array<{ name: string }>).map(row => row.name);
     assert.deepEqual(tables, ["mainline_arrangements", "mainline_holds", "mainline_items"]);
     const columns = tables.flatMap(table => (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map(column => column.name));
@@ -235,7 +238,7 @@ test("MLC-07 the store keeps names, references and the arrangement only: no obje
     const dump = JSON.stringify(tables.map(table => db.prepare(`SELECT * FROM ${table}`).all()));
     assert.ok(dump.includes("我自己起的名字") && dump.includes("\"n1\""), "a light item's name and the references are there");
     for (const words of ["只在插件里的标题", "正文", "review", "2027-03-09", "m1"]) assert.ok(!dump.includes(words), `nothing of the object: ${words}`);
-  } finally { db.close(); }
+  });
 });
 
 test("MLC-08 another person's item, another project's item and an object the caller cannot read are refused, each with a diagnostic row", { timeout: 60_000 }, async t => {
@@ -335,11 +338,10 @@ test("B36F-06 S-mainline-own-line: failed or unauthorized task placement retains
   const { item: from } = await me.invoke(mainlineItemActions.create, { name: "原事项" });
   const { item: full } = await me.invoke(mainlineItemActions.create, { name: "已满" });
   await me.invoke(mainlineActions.place, { task: T1, item: { kind: "item", item_id: from.item_id } });
-  const db = openMainlineDatabase(home);
-  try {
+  withHomeDatabase(home, MAINLINE_HOME_TABLES, ({ writer: db }) => {
     const store = new MainlineStore(db, LOCAL_PERSON_ACTOR_ID, projectId);
     for (let i = 0; i < MAINLINE_LIMITS.held; i++) store.hold(full.item_id, { kind: "note", id: `fixture-${i}` });
-  } finally { db.close(); }
+  });
 
   await assert.rejects(me.invoke(mainlineActions.place, { task: T1, item: { kind: "item", item_id: full.item_id } }), code("mainline.limit"));
   // MR21-04: an event and a full item together are refused before the task's owner records the event.
@@ -464,4 +466,34 @@ test("MLC-05 MLC-13 Goals is a source like any other: 「建成目标」 under o
   const line = await me.invoke(mainlineActions.line, { ...WINDOW, item: first.item.item_id });
   assert.deepEqual(line.issues, []);
   assert.ok(line.events.filter(event => event.suggestion).every(event => event.wing === "next" && event.rank === 0 && event.source.capability_id === "goals.items.next"));
+});
+
+test("MLC-16 deleting a project clears every person's mainline rows in that project, in one home.db transaction, and leaves other projects and the personal space", t => {
+  const home = mkdtempSync(join(tmpdir(), "mainline-project-deleted-"));
+  t.after(() => { releaseHeldHomeSqlite(home); rmSync(home, { recursive: true, force: true }); });
+  const counts = () => withHomeDatabase(home, MAINLINE_HOME_TABLES, ({ reader }) => Object.fromEntries(["mainline_items", "mainline_arrangements", "mainline_holds"]
+    .map(table => [table, Object.fromEntries((reader.prepare(`SELECT project_id, count(*) AS n FROM ${table} GROUP BY project_id ORDER BY project_id`).all() as { project_id: string; n: number }[])
+      .map(row => [row.project_id, row.n]))])));
+  withHomeDatabase(home, MAINLINE_HOME_TABLES, ({ writer }) => {
+    for (const [owner, project] of [["me", "p-gone"], ["someone", "p-gone"], ["me", "p-kept"], ["me", "personal"]]) {
+      const store = new MainlineStore(writer, owner!, project!);
+      const item = store.createLight(`${owner} 在 ${project} 的事项`);
+      store.hold(item.item_id, { kind: "note", id: `${owner}-${project}` });
+    }
+  });
+  const before = counts();
+  assert.deepEqual(before.mainline_items, { "p-gone": 2, "p-kept": 1, personal: 1 });
+  for (const table of ["mainline_arrangements", "mainline_holds"] as const) for (const project of ["p-gone", "p-kept", "personal"]) {
+    assert.ok((before[table]![project] ?? 0) > 0, `${table}: ${project} has rows before the deletion, so what follows is about rows that were there`);
+  }
+  const owner = projectDeletedHooksFor(home).owners().find(item => item.id === "mainline");
+  assert.ok(owner, "the mainline is a project-deleted owner");
+  owner.clear("p-gone");
+  const after = counts();
+  for (const table of ["mainline_items", "mainline_arrangements", "mainline_holds"] as const) {
+    assert.equal(after[table]!["p-gone"], undefined, `${table}: nothing of the deleted project, whoever's it was`);
+    assert.equal(after[table]!["p-kept"], before[table]!["p-kept"], `${table}: the other project is kept`);
+    assert.equal(after[table]!.personal, before[table]!.personal, `${table}: the personal space is kept`);
+  }
+  assert.equal(withHomeDatabase(home, MAINLINE_HOME_TABLES, ({ writer }) => writer.isTransaction), false, "the purge's transaction ended");
 });

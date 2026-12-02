@@ -193,7 +193,8 @@ function poolOf(home: string): LibraryPool<"home", PartitionLibrary> {
  * so a table an owner uses but the Host's list lacks is refused at its first open, not later by a backup or restore; a listed registration
  * `resolveListed` refused is refused here with its reason. Then lends the Home's shared connection (a WAL writer with
  * `synchronous=NORMAL` and a read-only reader, see `openPartitionLibrary`). Give the lease back when done. The Home must already exist;
- * `releaseHeldHomeSqlite(home)` closes the connection (a restore swap, a revocation), and the next lease opens it again.
+ * `releaseHeldHomeSqlite(home)` closes the connection (a restore swap, a revocation), and the next lease opens it again. A lease asked for
+ * while the shared writer is in a transaction is refused (and given back): its writes would join that transaction and leave with its rollback.
  */
 export function openHomeDatabase(home: string, tables: HomeTables): LibraryLease<PartitionLibrary> {
   const entry = listed.find(known => sameTables(known, tables));
@@ -207,7 +208,20 @@ export function openHomeDatabase(home: string, tables: HomeTables): LibraryLease
   if (!statSync(home, { throwIfNoEntry: false })?.isDirectory()) {
     throw new ActionError("actions.forbidden", "Home 不存在，不能打开 home.db", { kind: "forbidden" });
   }
-  const lease = poolOf(home).acquire("home");
+  const pool = poolOf(home);
+  let lease = pool.acquire("home");
+  if (!lease.connection.writer.isOpen) {
+    // A transaction that could neither commit nor roll back closed the writer (`abandon`): home.db is opened again.
+    lease.release();
+    pool.close("home");
+    lease = pool.acquire("home");
+  }
+  if (lease.connection.writer.isTransaction) {
+    // Every owner shares this writer: a borrow taken while a transaction is open would put its writes into that transaction, and the
+    // transaction's rollback would take them away. A borrow only starts with the writer outside any transaction.
+    lease.release();
+    throw new ActionError("actions.definition_invalid", `${tables.owner} 在 home.db 的事务里借用 home.db；借用只在事务之外开始，事务里的读写用事务自己的连接`);
+  }
   try {
     refreshRegistered(lease.connection);
   } catch (error) {
@@ -217,21 +231,74 @@ export function openHomeDatabase(home: string, tables: HomeTables): LibraryLease
   return lease;
 }
 
-/** Runs `work` on `home.db` and gives the lease back afterwards (after a returned promise settles). */
-export function withHomeDatabase<T>(home: string, tables: HomeTables, work: (library: PartitionLibrary) => T): T {
+/** What a borrow or a transaction on `home.db` may hand back: anything but a promise. */
+export type HomeDatabaseResult<T> = T extends PromiseLike<unknown> ? never : T;
+
+const isThenable = (value: unknown): value is PromiseLike<unknown> => typeof (value as { then?: unknown } | null)?.then === "function";
+const notSynchronous = (owner: string, what: string, value: PromiseLike<unknown>) => {
+  value.then(undefined, () => undefined);
+  return new ActionError("actions.definition_invalid", `${owner} ${what}返回了 Promise；home.db 的借用与事务只收同步函数，等外部结果放在借用之外`);
+};
+
+/**
+ * Borrows the Home's shared `home.db` connection for synchronous work and gives it back before returning. Every owner in the Home reads and
+ * writes through that one connection, so nothing that waits (another owner's action, a model, `beforeEffect()`) happens while it is borrowed:
+ * the type refuses a function that returns a promise, and one that gets through anyway is refused when it returns (the connection is given
+ * back either way). Read synchronously, wait outside, then borrow again to write and commit against what was read.
+ */
+export function withHomeDatabase<T>(home: string, tables: HomeTables, work: (library: PartitionLibrary) => HomeDatabaseResult<T>): T {
   const lease = openHomeDatabase(home, tables);
-  let result: T;
   try {
-    result = work(lease.connection);
-  } catch (error) {
+    const result: unknown = work(lease.connection);
+    if (isThenable(result)) throw notSynchronous(tables.owner, "借用 home.db 时", result);
+    return result as T;
+  } finally {
     lease.release();
+  }
+}
+
+/**
+ * The one place a `home.db` transaction begins, commits and rolls back, on the writer a borrow handed out: `BEGIN IMMEDIATE`, the synchronous
+ * work, `COMMIT`, or `ROLLBACK` when it throws. Work that returns a promise is rolled back and refused, never committed after an `await`.
+ * Transactions do not nest: starting one while the writer is already in one is refused and the outer one is left as it was.
+ */
+export function homeTransaction<T>(db: PartitionLibrary["writer"], work: () => HomeDatabaseResult<T>, owner = "home.db"): T {
+  if (db.isTransaction) throw new ActionError("actions.definition_invalid", `${owner} 在 home.db 的事务里又开事务；home.db 的事务不嵌套`);
+  db.exec("BEGIN IMMEDIATE");
+  let result: unknown;
+  try {
+    result = work();
+  } catch (error) {
+    abandon(db);
     throw error;
   }
-  if (typeof (result as { then?: unknown } | null)?.then === "function") {
-    const settle = () => lease.release();
-    (result as PromiseLike<unknown>).then(settle, settle);
-  } else {
-    lease.release();
+  if (isThenable(result)) {
+    abandon(db);
+    throw notSynchronous(owner, "在 home.db 的事务里", result);
   }
-  return result;
+  try {
+    db.exec("COMMIT");
+  } catch (error) {
+    // A COMMIT that fails (a disk full, an I/O error, a deferred constraint) can leave the transaction open on the shared writer, and every
+    // later borrow is refused while it is: the work is undone instead, and the error is the caller's.
+    abandon(db);
+    throw error;
+  }
+  return result as T;
+}
+
+/**
+ * Undoes a transaction that will not commit, so the shared writer is never left in one. When the rollback itself fails, the writer is closed:
+ * SQLite discards a closed connection's open transaction, and the next borrow finds the writer closed and opens home.db again
+ * (`openHomeDatabase`). Keeping it open would refuse every borrow of home.db for as long as anyone kept borrowing it.
+ */
+function abandon(db: PartitionLibrary["writer"]): void {
+  if (!db.isTransaction) return;
+  try { db.exec("ROLLBACK"); } catch { /* closed below */ }
+  if (db.isTransaction) db.close();
+}
+
+/** A borrow that is one transaction: `withHomeDatabase` and `homeTransaction` together. */
+export function withHomeTransaction<T>(home: string, tables: HomeTables, work: (db: PartitionLibrary["writer"]) => HomeDatabaseResult<T>): T {
+  return withHomeDatabase<T>(home, tables, ({ writer }) => homeTransaction<T>(writer, () => work(writer), tables.owner) as HomeDatabaseResult<T>);
 }

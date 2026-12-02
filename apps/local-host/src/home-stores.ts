@@ -12,8 +12,8 @@ import { pluginSyncDatabaseDeclaration } from './plugin-sync-database.js';
 import { ARTIFACTS_HOME_STORE } from "@molis-ai/molis-work-module-artifacts";
 import { shippedParts } from "./plugin-registry.js";
 import { CHARACTERS_HOME_STORE } from "@molis-ai/molis-work-module-characters";
-import { MAINLINE_HOME_STORE } from "@molis-ai/molis-work-service-mainline";
-import { HOME_PAGES_HOME_STORE } from "@molis-ai/molis-work-service-home";
+import { MAINLINE_HOME_TABLES } from "@molis-ai/molis-work-service-mainline";
+import { HOME_PAGES_HOME_TABLES } from "@molis-ai/molis-work-service-home";
 import { FUNCTIONS_HOME_STORE } from "@molis-ai/molis-work-module-judgment-rules";
 import { HOME_DATABASE_STORE, KNOWLEDGE_CARDS_HOME_STORE, OWNER_FILES_DIRECTORY, MEMORY_FORGETTING_HOME_STORE, MEMORY_LEDGER_HOME_STORE, TEXT_SEARCH_HOME_STORE,
   homeStoreRegistry, registerHomeTables, type HomeStoreDeclaration, type HomeTables } from "@molis-ai/molis-work-storage";
@@ -30,7 +30,7 @@ import { OBSERVATION_HOME_STORE } from "@molis-ai/molis-work-service-observation
 import { BLUEPRINTS_HOME_STORE } from "@molis-ai/molis-work-service-blueprints";
 import { EVALUATION_HOME_STORE } from "@molis-ai/molis-work-service-evaluation";
 import { EXTERNAL_SESSIONS_HOME_STORE } from "@molis-ai/molis-work-service-sessions";
-import { CONTEXT_ONBOARDING_HOME_STORE } from "./context-onboarding-store.js";
+import { CONTEXT_ONBOARDING_HOME_STORE, CONTEXT_ONBOARDING_HOME_TABLES } from "./context-onboarding-store.js";
 import { HOME_PLUGIN_RUNTIME_HOME_STORE } from "./home-plugin-store.js";
 import { INSTALLED_LIBRARIES_HOME_STORE, installedLibrarySnapshots } from "./installed-plugin-libraries.js";
 import { ORIGINAL_FILES_HOME_STORE } from "./material-original-files.js";
@@ -50,7 +50,7 @@ const owned = (owner: string, ...stores: readonly HomeStoreDeclaration[]): HomeS
  * loads, before any request reaches a package: `openHomeDatabase` refuses tables not listed here, and a backup or restore knows them even in
  * a process that never opened `home.db`.
  */
-const HOME_DATABASE_TABLES: readonly HomeTables[] = [PERMISSIONS_HOME_TABLES, PLUGIN_STUDIO_HOME_TABLES];
+const HOME_DATABASE_TABLES: readonly HomeTables[] = [PERMISSIONS_HOME_TABLES, MAINLINE_HOME_TABLES, HOME_PAGES_HOME_TABLES, CONTEXT_ONBOARDING_HOME_TABLES, PLUGIN_STUDIO_HOME_TABLES];
 for (const tables of HOME_DATABASE_TABLES) registerHomeTables(tables);
 const at = (...paths: string[]): HomeStoreDeclaration[] => paths.map(path => ({ path }));
 
@@ -103,10 +103,6 @@ export function homeStores(homeDirectory?: string): HomeStoreRegistry {
     ...owned("horizontal/agent-host", ...at("agent-runtime")),
     ...owned("horizontal/automation-recommender", ...at(AUTOMATION_PREFERENCES_PATH, AUTOMATION_OFFERS_PATH)),
     ...owned("horizontal/observation", OBSERVATION_HOME_STORE),
-    // Each person's work items of each project (specs/work-mainline §6): names, references and the arrangement only.
-    ...owned("horizontal/mainline", MAINLINE_HOME_STORE),
-    // Generated project home pages, versions, verified SHA-256 blobs and approval receipts (Batch 37).
-    ...owned("horizontal/home", HOME_PAGES_HOME_STORE),
     ...owned("horizontal/blueprints", BLUEPRINTS_HOME_STORE),
     ...owned("horizontal/evaluation", EVALUATION_HOME_STORE),
     ...owned("horizontal/sessions", EXTERNAL_SESSIONS_HOME_STORE),

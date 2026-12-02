@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import test from "node:test";
-import { openServerDatabase } from "@molis-ai/molis-work-server";
+import { openServerDatabase } from "@molis-ai/molis-work-module-local-collab";
 import type { ImMessage, ImMessagePage, ImRoom, ImThreadState } from "@molis-ai/molis-work-contracts/services/im";
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";

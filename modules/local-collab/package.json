@@ -1,5 +1,5 @@
 {
-  "name": "@molis-ai/molis-work-server",
+  "name": "@molis-ai/molis-work-module-local-collab",
   "version": "0.0.0",
   "private": true,
   "description": "Local deployable identity, shared project continuity and IM composition.",
@@ -22,7 +22,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "node --import tsx --test ../tests/cross-device-*.test.ts",
+    "test": "node --import tsx --test ../../tests/cross-device-*.test.ts",
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\""
   },
   "dependencies": {

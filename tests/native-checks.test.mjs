@@ -93,10 +93,10 @@ const workerFiles = (source = "pub fn one() -> i32 {\n    1\n}\n") => ({
   [`${WORKER_ROOT}/Cargo.lock`]: WORKER_LOCK,
   [`${WORKER_ROOT}/src/lib.rs`]: source,
 });
-const SYNC_ROOT = "server/src/sync";
+const SYNC_ROOT = "server/src";
 const SYNC_MANIFEST = "server/Cargo.toml";
 const syncFiles = (source = "pub fn one() -> i32 {\n    1\n}\n") => ({
-  [SYNC_MANIFEST]: WORKER_MANIFEST.replaceAll("scratch-worker", "scratch-server-sync") + 'path = "src/sync/lib.rs"\n',
+  [SYNC_MANIFEST]: WORKER_MANIFEST.replaceAll("scratch-worker", "scratch-server-sync") + 'path = "src/lib.rs"\n',
   "server/Cargo.lock": WORKER_LOCK.replaceAll("scratch-worker", "scratch-server-sync"),
   [`${SYNC_ROOT}/lib.rs`]: source,
 });

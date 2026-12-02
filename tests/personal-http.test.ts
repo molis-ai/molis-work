@@ -235,12 +235,31 @@ test('web sessions expire, reject duplicate cookies and do not survive restart',
   const auth=new PersonalAuth(config,{get:()=>null,put:()=>{},delete:()=>{},assertWritable:()=>{}});
   const a=sessions.adopt(auth),b=sessions.adopt(auth);
   const before=sessions.cookie(a,true).split(';')[0];
-  assert.equal(sessions.get(before),a);assert.match(sessions.cookie(a,true),/HttpOnly; SameSite=Lax; Max-Age=28800; Secure/);
+  assert.equal(sessions.get(before),a);assert.match(sessions.cookie(a,true),/HttpOnly; SameSite=Lax; Secure$/,'the cookie lasts the browser session: the Host\'s idle end is the only one');
+  assert.match(sessions.cookie(null,true),/=; Path=\/; HttpOnly; SameSite=Lax; Max-Age=0; Secure$/,'signing out still clears it');
   assert.equal(sessions.get(before+'; '+before),null);
   assert.equal(sessions.get(sessions.cookie(b,false).split(';')[0]),b);
   assert.equal(new PersonalWebSessions().get(sessions.cookie(a,false).split(';')[0]),null);
   const current=sessions.cookie(a,false).split(';')[0];now+=8*60*60*1000;
   assert.equal(sessions.get(current),null);assert.equal(a.auth.identity(),null);
+});
+
+test("S-account-refresh an account session's timer does not end a session used since it was made, and removes one left idle",t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  let now=0;const hours=60*60*1000,sessions=new PersonalWebSessions(()=>now);
+  const auth=new PersonalAuth(trialAccountConfig('http://127.0.0.1:8787','http://127.0.0.1:4173'),{get:()=>null,put:()=>{},delete:()=>{},assertWritable:()=>{}});
+  t.after(()=>sessions.close());
+  const session=sessions.adopt(auth),cookie=sessions.cookie(session,false).split(';')[0];
+  // Removing a session clears its pending navigation: that is how this test sees the timer act, without a read that would renew it.
+  session.navigation={id:'synthetic-navigation',returnTo:'/',complete:false,expires:Number.MAX_SAFE_INTEGER};
+  now=5*hours;assert.equal(sessions.get(cookie),session);
+  // Its first 8 hours run out: the timer finds the end moved to 13 hours and waits again.
+  now=8*hours+1;t.mock.timers.tick(8*hours);
+  assert.notEqual(session.navigation,null,'a session used since it was made outlives its first timer');
+  // Left idle past its end, the timer removes it.
+  now=13*hours+1;t.mock.timers.tick(8*hours);
+  assert.equal(session.navigation,null,'a session idle for 8 hours is removed by its timer');
+  assert.equal(sessions.get(cookie),null);
 });
 
 test('account scripts parse and return destinations reject external and auth routes',()=>{

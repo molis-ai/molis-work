@@ -39,6 +39,27 @@ test('V2U-04 entry nonce is local, canceled before reuse, and never a remote cod
  const f=fixture();const url=new URL(await f.auth.begin(config.productOrigin+'/account/callback'));assert.equal(url.origin,config.productOrigin);assert.equal(url.pathname,'/');assert.equal(url.searchParams.get('accountLogin'),f.auth.callbackState());assert.throws(()=>f.auth.cancel('forged'));f.auth.cancelLogin();assert.equal(f.auth.loginPending(),false);f.auth.suspend();
 });
 
+// S-account-refresh (the user's choice, 2026-12-02): an account page session lasts as long as it is used. Each request that finds it
+// current (same account generation, a lease still current) moves its end to now + 8 hours; idle for 8 hours it ends. Renewing never
+// stands in for the lease: a lease that is no longer current refuses the session at once, however recently it was used.
+test('S-account-refresh an account page session in use outlives 8 hours, ends 8 idle hours later, and a lease no longer current refuses it however recently it was used',async()=>{
+ const f=fixture();await login(f.auth);let now=0;const web=new PersonalWebSessions(()=>now),hours=60*60*1000;
+ try{
+  const used=web.adopt(f.auth),cookie=web.cookie(used,false).split(';')[0];
+  for(let step=1;step<=5;step++){now+=5*hours;assert.equal(web.get(cookie),used,`in use after ${step*5} hours`);}
+  now+=8*hours;assert.equal(web.get(cookie),null,'idle for 8 hours');
+  const kept=web.adopt(f.auth),keptCookie=web.cookie(kept,false).split(';')[0];
+  now+=hours;assert.equal(web.get(keptCookie),kept);
+  // Signing in again replaces the lease (WUA-30): the session in use is refused at once, and using it again does not bring it back.
+  await login(f.auth);
+  assert.equal(web.get(keptCookie),null,'a lease no longer current refuses the session one hour into use');
+  now+=hours;assert.equal(web.get(keptCookie),null,'and it stays refused');
+  // The same after a logout.
+  const last=web.adopt(f.auth),lastCookie=web.cookie(last,false).split(';')[0];now+=hours;assert.equal(web.get(lastCookie),last);
+  await f.auth.logout();assert.equal(web.get(lastCookie),null,'logged out while in use');
+ }finally{web.close();f.auth.suspend();}
+});
+
 test('WUA-30 signing in to the same user replaces the login lease and refuses old browser cookies',async()=>{
  const f=fixture(),web=new PersonalWebSessions();
  try{await login(f.auth);const lease=f.auth.accountLease(),cookie=web.cookie(web.adopt(f.auth),false);await login(f.auth);

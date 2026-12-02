@@ -4,6 +4,7 @@ import { type PersonalAuth, type PersonalAccountLease } from './personal-auth.js
 export interface AccountNavigation { id:string;returnTo:string;complete:boolean;expires:number }
 export interface WebAccountSession { id:string;auth:PersonalAuth;expires:number;navigation:AccountNavigation|null;space:'local'|'account'; generation:number; authenticated:boolean; lease?:PersonalAccountLease }
 export const WEB_ACCOUNT_COOKIE='molis-work-session';
+/** How long an account page session lives without being used: each request that finds it current moves its end to now + TTL (the user's choice, 2026-12-02). */
 const TTL=8*60*60*1000;
 
 /** Local web-host sessions. No OS credential access, no tokens in cookies or on disk.
@@ -25,19 +26,32 @@ export class PersonalWebSessions {
     if(session.generation!==session.auth.accountGeneration()){this.remove(session);return null;}
     try{session.lease?.assertCurrent();}
     catch{this.remove(session);return null;}
+    // Only a session that passed every check above is in use: one of another account generation or with a lease no longer current
+    // was removed, and renewing never stands in for the lease's own refresh with Auth.
+    session.expires=this.now()+TTL;
     return session;
+  }
+  /** The timer is only a sweep: when it fires it reads the session's end, which use may have moved, and waits again or removes it. */
+  private expireAt(session:WebAccountSession,delay:number):void {
+    const timer=setTimeout(()=>{
+      if(this.sessions.get(session.id)!==session)return;
+      const left=session.expires-this.now();
+      if(left>0)this.expireAt(session,left);else this.remove(session);
+    },delay);
+    timer.unref();this.expiryTimers.set(session,timer);
   }
   adopt(auth:PersonalAuth,authenticated=true):WebAccountSession {
     this.sweep();
     if(this.sessions.size>=256)throw new Error('WEB_SESSION_CAPACITY');
     const session:WebAccountSession={id:randomBytes(32).toString('base64url'),auth,expires:this.now()+TTL,navigation:null,space:authenticated&&auth.identity()?'account':'local',authenticated,generation:auth.accountGeneration(),...(authenticated&&auth.identity()?{lease:auth.accountLease()}:{})};
     this.sessions.set(session.id,session);
-    const timer=setTimeout(()=>this.remove(session),TTL);timer.unref();this.expiryTimers.set(session,timer);
+    this.expireAt(session,TTL);
     return session;
   }
   remove(session:WebAccountSession):void { clearTimeout(this.expiryTimers.get(session));this.expiryTimers.delete(session);this.sessions.delete(session.id);session.navigation=null; }
   close():void { for(const session of this.sessions.values())this.remove(session); }
   cookie(session:WebAccountSession|null,secure:boolean):string {
-    return `${WEB_ACCOUNT_COOKIE}=${session?.id??''}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${session?Math.max(0,Math.floor((session.expires-this.now())/1000)):0}${secure?'; Secure':''}`;
+    // A session's cookie lasts the browser's session: the Host's idle end is the only one. Signing out still clears it (Max-Age=0).
+    return `${WEB_ACCOUNT_COOKIE}=${session?.id??''}; Path=/; HttpOnly; SameSite=Lax${session?'':'; Max-Age=0'}${secure?'; Secure':''}`;
   }
 }

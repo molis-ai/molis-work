@@ -102,7 +102,11 @@ export function createLocalImServer(homeDirectory: string, projectFor?: Discussi
       return true;
     },
     /** End SSE before http.Server.close waits for its active connections. */
-    stop(): void { stopping = true; cloud?.close(); resources?.events.close(); },
+    stop(): void {
+      stopping = true;
+      cloud?.close();
+      resources?.events.close();
+    },
     /** The host calls this after HTTP requests finish; no request can use a closed DB. */
     close(): void {
       cloud?.close();

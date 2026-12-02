@@ -16,7 +16,7 @@ export function cloudImFailure(status: number) {
   return actionErrorFromResponse(status, { error: "Discussion request failed", details: { upstreamStatus: status } });
 }
 export function cloudImStatus(error: unknown) {
-  if (!(error instanceof ActionError)) return actionHttpStatus(cloudImFailure(503));
+  if (!(error instanceof ActionError)) return actionHttpStatus(new ActionError("actions.unavailable", "Discussion service unavailable"));
   const upstream = error.details?.upstreamStatus;
   return typeof upstream === "number" ? upstream : actionHttpStatus(error);
 }

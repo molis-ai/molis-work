@@ -1,6 +1,6 @@
 {
   "note": "Recorded per-file TypeScript diagnostics for tooling/types/tsconfig.tests.json (Batch 100-2). May only shrink; update with `node scripts/gates/test-typecheck.mjs --update --base origin/main`.",
-  "total": 3775,
+  "total": 3772,
   "files": {
     "apps/workbench/src/browser/characters/action-client.ts": 8,
     "scripts/memory-evaluation/baseline.mts": 2,
@@ -838,7 +838,6 @@
     "tests/work-placement-restart.test.ts": 9,
     "tests/work-terminal-client.test.ts": 1,
     "tests/workbench-asset-cache.test.ts": 1,
-    "tests/workbench-browser-targets.e2e.test.ts": 3,
     "tests/workbench-current-tabs.e2e.test.ts": 1,
     "tests/workbench-entry-exports.test.ts": 1,
     "tests/workbench-frame-container.e2e.test.ts": 2,

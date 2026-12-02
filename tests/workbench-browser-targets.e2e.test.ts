@@ -114,7 +114,7 @@ test("W2-18-BROWSER-GRANT-01 / W2-18-BROWSER-GRANT-02: A's delayed site grant de
   const browser = await openAuditBrowser(t); if (!browser) return;
   const a = await site(t, "Review A"), b = await site(t, "Review B"), queue = queueOf(browser);
   queue.request(review(browser, "review-A", a.origin));
-  queue.registerDecisionHandler("review-A", async (input, commit) => await commit());
+  queue.registerDecisionHandler("review-A", async (_input, commit) => await commit());
   await browser.reloadPage();
   await observedSideBrowser(t, browser, a.origin + "/");
   await browser.waitFor("document.querySelector('[data-browser-approval]').textContent.includes('review-A')", 15_000);
@@ -163,7 +163,7 @@ test("W2-18-BROWSER-GRANT-01: a real Host rejection of the site save does not ap
   const browser = await openAuditBrowser(t); if (!browser) return;
   const a = await site(t, "Denied grant"), queue = queueOf(browser);
   queue.request(review(browser, "save-rejected", a.origin));
-  queue.registerDecisionHandler("save-rejected", async (input, commit) => await commit());
+  queue.registerDecisionHandler("save-rejected", async (_input, commit) => await commit());
   await browser.reloadPage();
   await observedSideBrowser(t, browser, a.origin + "/");
   await browser.waitFor("!!document.querySelector('[data-browser-action=approve-site]')", 15_000);
@@ -219,7 +219,7 @@ test("BBA-01 / BBA-02: a narrow Assistant leaves the browser's review choices re
   const a = await site(t, "Narrow review"), queue = queueOf(browser);
   const id = "narrow-review";
   queue.request(review(browser, id, a.origin));
-  queue.registerDecisionHandler(id, async (input, commit) => await commit());
+  queue.registerDecisionHandler(id, async (_input, commit) => await commit());
   await browser.setViewport(740, 900);
   await browser.reloadPage();
   await observedSideBrowser(t, browser, a.origin + "/");
@@ -265,7 +265,7 @@ test("BL-side-browser-alert-overwritten: a refused site save stays announced as 
   t.after(() => new Promise<void>((resolve, reject) => { server.close(error => error ? reject(error) : resolve()); server.closeAllConnections(); }));
   const queue = queueOf(browser);
   queue.request(review(browser, "refused-then-loaded", origin));
-  queue.registerDecisionHandler("refused-then-loaded", async (input, commit) => await commit());
+  queue.registerDecisionHandler("refused-then-loaded", async (_input, commit) => await commit());
   await browser.reloadPage();
   // Opened without openSideBrowser's frame-size wait: this case reads only the bar and the announcement, not the page's frames.
   await browser.evaluate(`document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'browser', target: { url: ${JSON.stringify(origin + "/")} }, focus: true } }))`);

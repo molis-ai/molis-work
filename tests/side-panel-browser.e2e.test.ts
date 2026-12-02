@@ -541,6 +541,39 @@ test("the side panel browser shows and drives a real page, and the Assistant's d
   }
 });
 
+test("BL-side-browser-stale-frame-after-resize: on a still page the picture follows the view getting shorter and back", { skip: !locateBrowser() && "no Chrome-family browser on this machine", timeout: 120_000 }, async () => {
+  const home = await mkdtemp(join(tmpdir(), "side-panel-browser-"));
+  const site = await serve();
+  const browsers = new BrowserHost({ homeDirectory: home });
+  let state: BrowserPageState | null = null;
+  // The size of the last frame the panel would draw, read from its JPEG header.
+  let last = { width: 0, height: 0 };
+  const listener: BrowserListener = { state: next => { state = next; }, frame: (bytes: Buffer) => {
+    for (let i = 2; i < bytes.length && bytes[i] === 0xff;) { const marker = bytes[i + 1]!, length = bytes.readUInt16BE(i + 2);
+      if (marker >= 0xc0 && marker <= 0xc3) { last = { height: bytes.readUInt16BE(i + 5), width: bytes.readUInt16BE(i + 7) }; break; } i += 2 + length; } } };
+  // A second window of the same project shows the same page.
+  const other: BrowserListener = { state: () => undefined, frame: () => undefined };
+  try {
+    const page = browsers.page("p1");
+    // Two panels attaching in the same tick each ask for the screencast once the page is up: the overlap that once left
+    // Chrome casting while the record said nothing was, so the next size change was never cast.
+    page.attach(listener, { width: 800, height: 600, dpr: 1 });
+    page.attach(other, { width: 800, height: 600, dpr: 1 });
+    await page.navigate(`${site.origin}/`);
+    await until(() => state, value => !!value && value.title === "侧栏测试页" && !value.loading, "the test page");
+    await until(() => last, size => size.width === 800 && size.height === 600, "a frame at the first size");
+    // A card above the page makes the view shorter while nothing on the page moves.
+    await page.resize({ width: 800, height: 400, dpr: 1 });
+    await until(() => last, size => size.width === 800 && size.height === 400, "a frame at the shorter size");
+    await page.resize({ width: 800, height: 600, dpr: 1 });
+    await until(() => last, size => size.width === 800 && size.height === 600, "a frame back at the first size");
+  } finally {
+    await browsers.close();
+    site.server.close();
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
 test("sign-ins last: a site's cookies survive the browser closing, and a browser left behind by a Host that stopped", { skip: !locateBrowser() && "no Chrome-family browser on this machine", timeout: 120_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "side-panel-cookies-"));
   const site = createServer((request, response) => {

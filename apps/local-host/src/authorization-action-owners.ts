@@ -4,7 +4,7 @@ import type { AuthorizationChange, AuthorizationDetail, AuthorizationEntry } fro
 import type { TaskGrantSubject } from "@molis-ai/molis-work-contracts/services/agent-task-grants";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
+import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { actionGrantKey, type McpGrantIdentity, type McpToolPreference } from "./mcp-settings-store.js";
 import { actionClientAudience, openByDefault } from "./mcp-action-grants.js";
@@ -90,18 +90,18 @@ export async function authorizationOwnerTitles(host: MolisWorkLocalHost, project
     for (const id of [provider.provider_id, provider.plugin_id, provider.plugin_install_id]) if (id && provider.title) names.set(id, provider.title);
   }
   for (const { manifest } of shippedParts()) {
-    names.set(manifest.plugin_uuid, drawRegisteredText(manifest, resolve => projectDirectoryWords({ ...manifest, ui: {} }, resolve).name));
+    names.set(manifest.plugin_uuid, drawRegisteredText(manifest, resolve => pluginNameWords(manifest, resolve).name));
   }
   const home = host.homePlugins;
   for (const record of home?.installations() ?? []) {
     const manifest = home?.manifest(record.plugin_id);
-    const title = manifest ? projectDirectoryWords({ ...manifest, ui: {} }, directoryWordResolver(registeredInstallationText(record))).name : record.plugin_id;
+    const title = manifest ? pluginNameWords(manifest, directoryWordResolver(registeredInstallationText(record))).name : record.plugin_id;
     names.set(record.install_id, title); names.set(record.plugin_id, title);
   }
   const selected = project ? await host.withProject(project, runtime => installedPluginEntries(runtime.store.db)).catch(() => []) : [];
   const other = otherScopes ? heldInstalls(otherScopes.home, undefined, { home: false, projects: otherScopes.projects }) : [];
   for (const { record, manifest } of [...selected, ...other]) {
-    const title = manifest ? projectDirectoryWords({ ...manifest, ui: {} }, directoryWordResolver(registeredInstallationText(record))).name : record.plugin_id;
+    const title = manifest ? pluginNameWords(manifest, directoryWordResolver(registeredInstallationText(record))).name : record.plugin_id;
     names.set(record.install_id, title); names.set(record.plugin_id, title);
   }
   names.set(ASSISTANT_PLUGIN_ID, t.text("workbench.settings-renderer.assistant"));

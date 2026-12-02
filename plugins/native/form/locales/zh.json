@@ -1,7 +1,6 @@
 {
   "format_version": 1,
   "owner": "320281a5-951e-4d88-8059-982a0578e75e",
-  "text_prefix": "form",
   "locale": "zh",
   "messages": {
     "form.action.delete": "删除",

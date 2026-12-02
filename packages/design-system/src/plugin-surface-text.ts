@@ -1,33 +1,33 @@
 import type { PluginComponentPlan } from './plugin-components.js';
 import type { SandboxDataOperation, SandboxPluginContract, SandboxSchema, SandboxVisibleText } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
 import type { TextArgs, TextRef, UiLocalePack } from '@molis-ai/molis-work-contracts/platform/ui';
-import { ownedTextRef, say, textArgs, textKeyPrefix, tryUiText } from '@molis-ai/molis-work-plugin-sdk/ui';
+import { contractTextOwner, ownedTextRef, say, textArgs, tryUiText, type TextOwner } from '@molis-ai/molis-work-plugin-sdk/ui';
 
 /** Paths are language independent; an id containing a separator must still identify exactly one slot. */
 export const pluginTextSlot = (...path: readonly string[]): string => path.map(value => encodeURIComponent(value)).join('/');
 
 /** A short stable key over the same slot in Node and the browser, independent of order and wording. */
-export function pluginTextSlotKey(owner: string, slot: string): string {
+export function pluginTextSlotKey(owner: TextOwner, slot: string): string {
   let identity = 0xcbf29ce484222325n;
   for (let index = 0; index < slot.length; index++) identity = BigInt.asUintN(64, (identity ^ BigInt(slot.charCodeAt(index))) * 0x100000001b3n);
-  return textKeyPrefix(owner) + '.studio.k' + identity.toString(16);
+  return owner.prefix + '.studio.k' + identity.toString(16);
 }
 
 /** Source wording before the designer's locale files are frozen. */
 export const literalPluginWord = (word: SandboxVisibleText | undefined): string => typeof word === "string" ? word : word && 'literal' in word ? word.literal ?? '' : '';
-export const pluginSurfaceWord = (owner: string, word?: SandboxVisibleText, args?: TextArgs): string => typeof word === 'string' ? word : word
+export const pluginSurfaceWord = (owner: TextOwner, word?: SandboxVisibleText, args?: TextArgs): string => typeof word === 'string' ? word : word
   ? say.text(ownedTextRef(word, owner), args ? { extra: textArgs(args) } : undefined) : '';
 
 /** The interface uses derived field names when its own default pack carries the frozen name slot. */
 export const usesPluginFieldWords = (contract: SandboxPluginContract, pack?: UiLocalePack | null): boolean => !!pack
   && pack.owner === contract.pluginId && pack.locale === contract.ui?.locales.default
-  && Object.hasOwn(pack.messages, pluginTextSlotKey(contract.pluginId, pluginTextSlot('plugin', 'name')));
+  && Object.hasOwn(pack.messages, pluginTextSlotKey(contractTextOwner(contract), pluginTextSlot('plugin', 'name')));
 
 export function pluginFieldWords(contract: SandboxPluginContract, operation: string, field: string, schema: SandboxSchema, derive = false) {
   const [name, ...rest] = (schema.description || field).split('，');
   const label = name!.trim() || field, hint = rest.join('，').trim();
   const ref = (kind: 'label' | 'hint', fallback: string): TextRef => derive
-    ? { key: pluginTextSlotKey(contract.pluginId, pluginTextSlot('field', operation, field, kind)) } : { literal: fallback };
+    ? { key: pluginTextSlotKey(contractTextOwner(contract), pluginTextSlot('field', operation, field, kind)) } : { literal: fallback };
   return { label: ref('label', label), ...(hint ? { hint: ref('hint', hint) } : {}) };
 }
 

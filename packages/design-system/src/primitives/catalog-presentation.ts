@@ -6,6 +6,7 @@ import { section } from "./catalog-parts.js";
 const title = "Mobile pricing table · review the third column on narrow windows, split panes and long customer names";
 const declaration: OwnedPresentationObject = {
   owner: "769402f6-4a20-40fd-b71d-43e5c07df80f",
+  owner_prefix: "769402f6-4a20-40fd-b71d-43e5c07df80f",
   kind: "draft",
   fields: [
     { key: "title", role: "title" }, { key: "status", role: "status" },

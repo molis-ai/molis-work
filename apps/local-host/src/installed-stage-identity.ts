@@ -4,7 +4,7 @@ import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/serv
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { isFrozenRegisteredManifest, pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { installedVersion, sameInstalledRelease, type InstalledRelease } from "./installed-release.js";
-import { FRAME_QUERY } from "./plugin-builder-surface.js";
+import { FRAME_PARAM, FRAME_QUERY, FRAME_VALUE } from "./installed-release-shape.js";
 
 type Release = Omit<SurfaceInstallationRef, "scope">;
 
@@ -26,7 +26,7 @@ export function requestedStageInstallation(url: URL): SurfaceInstallationRef | u
   const values = url.searchParams.getAll(STAGE_INSTALLATION);
   if (!values.length) return undefined;
   const invalid = () => new ActionError("actions.input_invalid", "原舞台安装引用无效");
-  if (values.length !== 1 || values[0]!.length > 1200 || url.searchParams.get("frame") !== "workbench") throw invalid();
+  if (values.length !== 1 || values[0]!.length > 1200 || url.searchParams.get(FRAME_PARAM) !== FRAME_VALUE) throw invalid();
   let value: unknown;
   try { value = JSON.parse(values[0]!); } catch { throw invalid(); }
   if (!isRecord(value) || Object.keys(value).length !== 5) throw invalid();

@@ -139,6 +139,9 @@ test("BL-033: Tab and Shift+Tab walk through a confirmation card and a suggestio
   assert.deepEqual(onCards(backward), [...ORDER].reverse(), "Shift+Tab walks the same stops in reverse");
   assert.deepEqual(backward.map(stop => stop.name), forward.slice(0, -1).reverse().map(stop => stop.name), "and every stop outside the cards too");
   assert.deepEqual(await state(), { cards: [[SUGGESTED, "ready"]], reviews: 1, todos: [] }, "walking never acts");
+  // The held write is this conversation's own work waiting: its confirmation card is right here (and by now the line has long read it waiting: the walks took dozens of reads), so the conversation carries no
+  // 「去处理」 row pointing back at itself (WLN-06 rows are for other tasks; #2450 shows them in any conversation in front).
+  assert.equal(await evaluate<number>("document.querySelectorAll('[data-assistant-thread] [data-waiting-task]').length"), 0, "no 去处理 row for the conversation's own waiting work");
 
   // Enter on the suggestion's run: that card runs once; focus stays on it; the confirmation stays held and reachable both ways.
   await key("Tab"); assert.equal(`${(await here()).where}:${(await here()).action}`, "suggest:run");

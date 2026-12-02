@@ -54,7 +54,7 @@ Coding 的 TaskBoard 按每项任务的 Story Point 加权展示整体预计进�
 | 浏览器/桌面只挂给 business 工作区，真实目录 Coding 被排除 | 最新主线 `roundSurface` 仍有此条件；SDK 与 Host 已有 surface 能力 | R8，接入已有能力 |
 | 讨论模式不能执行，过多逐项审查影响连贯；结束检查偏重表达 | 机制与角色可确认；不能推断为所有真实任务失败的根因；不得降低已有安全边界换取成功率 | R3、R5、R12 |
 | Dataset 列表读取完整行数据，所有单元格建控件，筛选全量重建并重复查找旧行 | 最新主线静态确认；未测大数据性能。[存储](../../plugins/native/dataset/src/store.ts)、[界面](../../plugins/native/dataset/src/client.ts) | R9，待测量与优化 |
-| Builder 已有多阶段、检查、修复、浏览器与视觉验收，但配置与阶段上下文需要核对 | 流程存在；尚无用户失败任务的端到端归因，不能宣称缺少 Harness。[适配器](../../horizontal/agent-host/src/adapters/plugin-builder.ts) | R11、R12 |
+| Builder 已有多阶段、检查、修复、浏览器与视觉验收，但配置与阶段上下文需要核对 | 流程存在；尚无用户失败任务的端到端归因，不能宣称缺少 Harness。适配器（旧 `plugin-builder.ts`，已随 113-5 波 2 删除） | R11、R12 |
 | Git 已有本地关键操作和 `gh` 建 PR，缺完整 PR/CI/CD 后半段 | 已审查现有动作与 Git 操作（`apps/local-host/src/workspace-git-operations.ts`，已删）；平台连接与本机 `gh` 登录不是同一事实 | R10 |
 | 工具并发、循环保护、延迟加载工具 schema、检查点与未知副作用恢复 | 当前 SDK/适配器已具备相关机制，不列作从零建设项 | 复用；按真实任务验证接入 |
 

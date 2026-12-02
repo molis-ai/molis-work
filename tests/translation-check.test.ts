@@ -8,7 +8,7 @@ const manifest = DIR + "/src/manifest.ts";
 const messages = (locale: string, words: Record<string, unknown>, owner = ID) =>
   JSON.stringify({ format_version: 1, owner, locale, messages: words });
 const core = () => ({
-  [manifest]: 'import { OWNER as id } from "./id.js"; export const manifest = { plugin_uuid: id, ui: { contributions: [], locales: { default: "zh", available: ["en", "zh"] } } };',
+  [manifest]: 'import { OWNER as id } from "./id.js"; export const manifest = { plugin_uuid: id, ui: { contributions: [], locales: { default: "zh", available: ["en", "zh"], text_prefix: "alpha" } } };',
   [DIR + "/src/id.ts"]: 'export const OWNER = "example.publisher.alpha";',
   [ZH]: messages("zh", { "alpha.page.open": "打开{name}", "alpha.page.close": "关闭", "alpha.page.unused": "旧" }),
   [EN]: messages("en", { "alpha.page.open": "Open {name}", "alpha.page.close": "Close", "alpha.page.unused": "Old" }),
@@ -52,6 +52,9 @@ test("FSS-53 the locale gate refuses missing English, invalid key shapes and dro
   const dropped = read({ ...files, [manifest]: files[manifest].replace(/, locales: \{.*?\}/u, "") });
   assert.ok(dropped.problems.some(problem => problem.includes("declare the owner's ui.locales")));
   assert.ok(dropped.problems.some(problem => problem.includes(EN + ": no locale declaration")));
+  // Batch 113 W1-c2: whose keys a file holds comes only from its owner's Manifest, so a pack whose owner names no prefix is refused.
+  const unprefixed = read({ ...files, [manifest]: files[manifest].replace(', text_prefix: "alpha"', "") }).problems;
+  assert.ok(unprefixed.some(problem => problem.includes(manifest + ": declare ui.locales.text_prefix")), unprefixed.join("\n"));
 });
 
 test("FSS-53 duplicate words, argument mismatches and a foreign file fail the locale gate", () => {

@@ -6,6 +6,7 @@ import {
 import { isRecord } from "./json-value.js";
 import { isPluginUuid } from "./plugin-uuid.js";
 import { DIRECTORY_WORD_LIMITS, staticDirectoryTextRefProblem } from "./ui/directory-words.js";
+import { pluginTextOwner, type TextOwner } from "./ui/text-owner.js";
 
 /**
  * The Manifest fields of the unified partitions (specs/unified-partition-plugins §4–§7, batch 106): `overview_projection`, `market`,
@@ -20,7 +21,7 @@ export type PartitionDeclarationFields = Pick<PluginManifest, "plugin_uuid">
 
 export function partitionDeclarationProblems(manifest: PartitionDeclarationFields): string[] {
   return [
-    ...overviewProblems(manifest.overview_projection, manifest.databases?.partition?.schema, manifest.databases?.project !== undefined, manifest.plugin_uuid, Boolean(manifest.ui?.locales)),
+    ...overviewProblems(manifest.overview_projection, manifest.databases?.partition?.schema, manifest.databases?.project !== undefined, pluginTextOwner(manifest), Boolean(manifest.ui?.locales)),
     ...marketProblems(manifest.market),
     ...dependencyProblems(manifest.dependencies, manifest.plugin_uuid),
     ...personSettingProblems(manifest.person_settings),
@@ -30,7 +31,7 @@ export function partitionDeclarationProblems(manifest: PartitionDeclarationField
 
 const only = (value: Record<string, unknown>, fields: readonly string[]) => Object.keys(value).filter(field => !fields.includes(field));
 
-function overviewProblems(value: unknown, partitionSchema: unknown, mainDatabase: boolean, pluginId: string, hasLocales: boolean): string[] {
+function overviewProblems(value: unknown, partitionSchema: unknown, mainDatabase: boolean, owner: TextOwner, hasLocales: boolean): string[] {
   if (value === undefined) return [];
   // The table lives in the plugin's own partition library, written exactly as the platform gives it, so the platform can read it; a plugin
   // that keeps its data in the partition's main database (`databases.project`) writes the platform's table there through `services.overview` (V17).
@@ -52,7 +53,7 @@ function overviewProblems(value: unknown, partitionSchema: unknown, mainDatabase
     seen.add(String(kind));
   }
   if (value.title_text !== undefined) {
-    const problem = staticDirectoryTextRefProblem("overview_projection.title_text", value.title_text, pluginId, DIRECTORY_WORD_LIMITS.actionTitle, hasLocales);
+    const problem = staticDirectoryTextRefProblem("overview_projection.title_text", value.title_text, owner, DIRECTORY_WORD_LIMITS.actionTitle, hasLocales);
     if (problem !== null) problems.push(problem);
   }
   return problems;

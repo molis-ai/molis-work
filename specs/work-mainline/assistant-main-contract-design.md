@@ -1,6 +1,6 @@
 # 合同设计稿：每件事项自己的助理主对话（第 37 批 37-2）
 
-状态：设计稿待审（2026-11-23；**2026-12-01 已被第 113 批总规范 §5.9 第 31 条取代**）。来源：[路线书第 37 批](../post-anticorruption-roadmap/reference/batches/37.md#review-2026-11-18)、[主线需求 §4.3 / §9 第 5 条 / MLN-16](spec.md)、[路线书决定 53](../post-anticorruption-roadmap/reference/decisions.md#decision-53)。
+状态：已被取代（2026-12-01）。用户裁定没有主对话（[事项线 §17](../work-line/spec.md)）：`AssistantWork.main`、`AssistantSendInput.main` 与 `mainWorkOf` 已删，本稿里「按事项找主对话」的部分作废；`work_item_id` 照旧记在每段新对话上。原状态：设计稿待审（2026-11-23）。来源：[路线书第 37 批](../post-anticorruption-roadmap/reference/batches/37.md#review-2026-11-18)、[主线需求 §4.3 / §9 第 5 条 / MLN-16](spec.md)、[路线书决定 53](../post-anticorruption-roadmap/reference/decisions.md#decision-53)。
 
 > [!WARNING]
 > **已取代（2026-12-01，第 113 批总规范 §5.9 第 31～32 条 & [`specs/taskboard-refactor/spec.md`](../taskboard-refactor/spec.md)）**：`AssistantWork.main` 与 `AssistantSendInput.main`（「主对话」特例与按事项唯一定位一条主对话的 `mainWorkOf` 机制）已在第 113 批整项删除；`work_item_id` 仍可用于标注新开对话所属事项，但不维护每事项唯一常驻「主对话」。本文仅作第 37 批历史合同参考，后续开发不得恢复 `main: true` 特例。

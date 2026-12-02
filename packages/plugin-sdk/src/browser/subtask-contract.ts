@@ -38,7 +38,7 @@ export interface SubtaskConversationOptions {
     update?(view: MwSubtaskConversationView, detail: MwSubtaskDetail): void;
     destroy(): void;
   } | undefined;
-  /** The shell owns the existing task card / parent float. This component never touches the main conversation or its input. */
+  /** The shell owns the existing task card / parent float. This component never touches the conversation in front or its input. */
   onBack(parent: MwSubtaskLink | undefined): void;
   onClose(): void;
 }

@@ -479,7 +479,7 @@ export const DOM_EVENTS = [
   {
     name: "molis:assistant-subtask-open", kind: "request", owner: "task-float", on: "document",
     detail: "{ base, signal, focus, interaction, reviews, work_id, parent_run_id?, child_id? }; Native Host entry supplies the frozen route, lifetime and original UI factories; never forwarded through a plugin frame. Work alone selects a delegated Work; both execution fields select that Work's original SDK child.",
-    summary: "Open an authorized child in the shared task float without changing the main conversation or its input receiver. The original service checks every supplied reference.",
+    summary: "Open an authorized child in the shared task float without changing the conversation in front or its input receiver. The original service checks every supplied reference.",
   },
   {
     name: "molis:assistant-surface-changed", kind: "request", owner: "assistant", on: "window",

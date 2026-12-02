@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { LOCALE_TAG, type TextArgs, type UiFrameLanguage, type UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import { BASELINE_REGISTRY } from "@molis-ai/molis-work-design-system";
-import { createTextReader, matchLocale, pluginLocaleReader, textArgs, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createTextReader, matchLocale, platformTextOwner, pluginLocaleReader, textArgs, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { IM_DEFAULT_LOCALE, IM_TEXT_OWNER, imIntlLocale, type ImLanguageProjection } from "./locale-owner.js";
 
 let words: PluginLocaleReader | undefined;
@@ -17,7 +17,7 @@ function imWords(): PluginLocaleReader {
   words = pluginLocaleReader({ plugin_uuid: IM_TEXT_OWNER, kind: "service", ui: { locales: { default: IM_DEFAULT_LOCALE, available } } }, file => {
     try { return readFileSync(new URL(file.slice(file.lastIndexOf("/") + 1), directory), "utf8"); }
     catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return null; throw error; }
-  })!;
+  }, platformTextOwner(IM_TEXT_OWNER))!;
   return words;
 }
 

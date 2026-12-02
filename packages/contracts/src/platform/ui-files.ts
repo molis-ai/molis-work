@@ -213,11 +213,6 @@ export interface UiLocalePack {
   readonly format_version: typeof UI_FORMAT_VERSIONS.locale;
   /** The file's own statement, only compared with the owner from the trusted catalog and used for import and export. It grants no identity. */
   readonly owner: string;
-  /**
-   * The first segment of the owner's keys when it is not the owner's last dot segment: a plugin owner is its `plugin_uuid`, and one that wants
-   * short keys (`notes.page.title`) writes the prefix here and in its Manifest's `ui.locales.text_prefix` (batch 113 W1-c, user 2026-12-01).
-   */
-  readonly text_prefix?: string;
   /** `LOCALE_TAG`. */
   readonly locale: string;
   /** Left out means `ltr`. */
@@ -225,6 +220,15 @@ export interface UiLocalePack {
   /** Not written in a file that ships in a package: only a managed copy in a Home increments it. */
   readonly revision?: number;
   readonly messages: Readonly<Record<string, UiMessage>>;
+}
+
+/**
+ * A pack as the Host projects it to a page or a worker (batch 113 W1-c2): `prefix` is the first segment of the owner's keys, from the Host's
+ * `TextOwner` (the plugin's Manifest, or the platform owner's name). A language file never carries it, so the page finds a key's owner by what
+ * the Host says, not by what a file says of itself.
+ */
+export interface UiProjectedLocalePack extends UiLocalePack {
+  readonly prefix: string;
 }
 
 export type UiResourceKind = (typeof UI_RESOURCE_KINDS)[number];

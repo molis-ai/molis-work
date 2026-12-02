@@ -229,32 +229,23 @@ test("IUI-02 IUI-03 IUI-06 IUI-21 IUI-26: discussion picks and quotes a Goal and
   const { goal } = await b.web.post<{ goal: { goal_id: string } }>(prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals", { title, outcome: "Same object's actual outcome", idempotency_key: randomUUID() });
   await b.waitFor("document.querySelector('[data-side-tabs] [data-side-tab][aria-selected=true]')");
   // Scheme C: the side opens from its switch and picks a view from the side-ear list (handled by click()).
+  // The discussion is a same-origin frame: its controls are pressed with the frame fixture's click, which measures the target again
+  // right before pressing (a name chip still loading its live data can move between a measure and a press).
+  const im = await pluginFrameBrowser(t, b, undefined, undefined, imFrame);
   await b.click('[data-side-tab="discussion"]');
   const frame = `document.querySelector(${quoted(imFrame)})`, doc = `${frame}?.contentDocument`, query = (selector: string) => `${doc}?.querySelector(${quoted(selector)})`;
-  const imClick = async (selector: string) => {
-    const node = query(selector);
-    await b.waitFor(`${node}?.checkVisibility() && !${node}.disabled`);
-    await b.evaluate(`${node}.scrollIntoView({block:"nearest", inline:"nearest"})`);
-    const point = await b.evaluate<{ x: number; y: number; covered: string | null }>(`(() => {
-      const outer = ${frame}.getBoundingClientRect(), button = ${node}, box = button.getBoundingClientRect();
-      const x = box.left + box.width / 2, y = box.top + box.height / 2, hit = ${doc}.elementFromPoint(x, y);
-      return { x: outer.left + x, y: outer.top + y, covered: button.contains(hit) ? null : hit?.outerHTML.slice(0, 250) ?? "not visible" };
-    })()`);
-    assert.equal(point.covered, null, "the real discussion control must receive the pointer press: " + selector);
-    for (const type of ["mousePressed", "mouseReleased"]) await b.command("Input.dispatchMouseEvent", { type, button: "left", clickCount: 1, x: point.x, y: point.y }, b.sessionId);
-  };
   const identity = query("[data-name-form]");
   await b.waitFor(`${identity}?.querySelector('input')`, 25_000);
   await b.evaluate(`(() => { const form = ${identity}; form.querySelector('input').value = 'Discussion tester'; form.requestSubmit(); })()`);
   const composer = '[data-composer="group"]';
-  await imClick(composer + ' [data-im-add-object]');
+  await im.click(composer + ' [data-im-add-object]');
   await b.waitFor(`${query('[data-dialog] input[type="search"]')}?.matches(':focus')`);
   await b.command("Input.insertText", { text: title }, b.sessionId);
   await b.waitFor(`${query('[data-im-object-choices] button')}?.textContent.includes(${quoted(title)})`);
-  await imClick('[data-im-object-choices] button');
+  await im.click('[data-im-object-choices] button');
   assert.equal(await b.evaluate(`${query('#im-group-input')}.value`), "");
   assert.match(await b.evaluate<string>(`${query(composer + ' [data-im-draft-objects]')}.textContent`), new RegExp(title, "u"));
-  await imClick(composer + ' [type="submit"]');
+  await im.click(composer + ' [type="submit"]');
   const card = '[data-im-object-part="message"] [data-home-subject-id="' + goal.goal_id + '"]';
   await b.waitFor(`${query(card)}?.innerText.includes(${quoted(title)})`, 20_000);
   assert.equal(await b.evaluate(`${query(composer + ' [data-im-draft-objects]')}.textContent`), "");
@@ -265,19 +256,19 @@ test("IUI-02 IUI-03 IUI-06 IUI-21 IUI-26: discussion picks and quotes a Goal and
     return { x: outer.left + row.x + row.width / 2, y: outer.top + row.y + row.height / 2 }; })()`);
   await b.command("Input.dispatchMouseEvent", { type: "mouseMoved", ...hover }, b.sessionId);
   await b.waitFor(`getComputedStyle(${query(quote)}.parentElement).pointerEvents !== 'none'`);
-  await imClick(quote);
+  await im.click(quote);
   await b.waitFor(`${query('#im-group-input')}?.matches(':focus') && !${query('[data-quote="group"]')}.hidden`);
   await b.command("Input.insertText", { text: "Discuss this reference" }, b.sessionId);
-  await imClick(composer + ' [type="submit"]');
+  await im.click(composer + ' [type="submit"]');
   const quotedObject = '[data-im-object-part="quote"] [data-home-subject-id="' + goal.goal_id + '"]';
   await b.waitFor(`${query(quotedObject)}?.innerText.includes(${quoted(title)})`, 15_000);
   const menu = quotedObject + " .mw-presentation__more summary", chip = quotedObject + " .mw-presentation--chip";
   const choose = async (label: string) => {
     await b.evaluate(`${query(menu)}.scrollIntoView({block: "center"})`);
-    await imClick(menu);
+    await im.click(menu);
     const options = quotedObject + ' [role="menuitem"]';
     await b.evaluate(`[...${doc}.querySelectorAll(${quoted(options)})].find(item => item.textContent.trim() === ${quoted(label)}).dataset.testPreference = ""`);
-    await imClick("[data-test-preference]");
+    await im.click("[data-test-preference]");
   };
   const quoteId = await b.evaluate<string>(`${query(quotedObject)}.closest('[data-message]').dataset.message`);
   const reveal = (id: string) => b.evaluate(`${query('[data-message="' + id + '"]')}.scrollIntoView({block: "center"})`);
@@ -314,17 +305,17 @@ test("IUI-02 IUI-03 IUI-06 IUI-21 IUI-26: discussion picks and quotes a Goal and
   const pageTitle = "Live Pages reference for the browser", pageBody = "Private body appears only in the original editor";
   const { document } = await b.web.post<{ document: { id: string } }>(prefix + "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages",
     { title: pageTitle, markdown: pageBody });
-  await imClick(composer + ' [data-im-add-object]');
+  await im.click(composer + ' [data-im-add-object]');
   await b.waitFor(`${query('[data-dialog] input[type="search"]')}?.matches(':focus')`);
   await b.command("Input.insertText", { text: pageTitle }, b.sessionId);
   await b.waitFor(`${query('[data-im-object-choices] button')}?.textContent.includes(${quoted(pageTitle)})`);
-  await imClick('[data-im-object-choices] button');
-  await imClick(composer + ' [type="submit"]');
+  await im.click('[data-im-object-choices] button');
+  await im.click(composer + ' [type="submit"]');
   const pageChip = '[data-im-object-part="message"] [data-home-subject-id="' + document.id + '"]';
   await b.waitFor(`${query(pageChip)}?.innerText.includes(${quoted(pageTitle)})`, 15_000);
   assert.doesNotMatch(await b.evaluate<string>(`${query(pageChip)}.innerText`), new RegExp(pageBody, "u"));
   assert.equal(await b.evaluate(`${query(pageChip)}.querySelectorAll("[data-presentation-action]").length`), 6);
-  await imClick(pageChip + ' [data-presentation-action$=":open"]');
+  await im.click(pageChip + ' [data-presentation-action$=":open"]');
   await b.waitFor(`[...document.querySelectorAll('[data-tab-id]')].some(tab => tab.dataset.itemId === ${quoted(document.id)})`);
 });
 
@@ -582,14 +573,20 @@ test("IUI-07 IUI-08 IUI-10: an Attention peek clears old content on close and a 
 
   await peek(1);
   // A refresh can clear the offers between opening the peek and choosing Save. Mark the current visible choice in the same turn.
-  await b.waitFor(`(() => {
+  const markSave = () => b.waitFor(`(() => {
     const buttons = document.querySelectorAll(${quoted(dialog + "[open] [data-position-offer]")});
     const save = [...buttons].find(button => button.textContent.trim() === "保存为资料" && button.checkVisibility() && !button.disabled);
     if (!save) return false;
     save.setAttribute("data-tested-position-save", "");
     return true;
   })()`);
-  await b.click("[data-tested-position-save]");
+  // The refresh can also redraw the offers between marking Save and pressing it (#2463, shard 12): the marked button is then gone, and
+  // the Save now shown is marked again. Any other failure, or a mark lost three times, is the test's failure.
+  for (let attempt = 1; ; attempt++) {
+    await markSave();
+    try { await b.click("[data-tested-position-save]"); break; }
+    catch (error) { if (attempt === 3 || !/Missing click target|Click target disappeared/u.test(String((error as Error).message))) throw error; }
+  }
   const { item, entry } = samples[1]!;
   assert.equal(feed.getFeedItem(projectId, item.item_id).revision, item.revision);
   const confirm = dialog + ' [data-position-offer="confirm"]';

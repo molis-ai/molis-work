@@ -163,10 +163,6 @@ export type {
   AgentRecoveryCapability,
 } from "./agent-host-ports.js";
 export type {
-  BuilderAgentActivity,
-  BuilderSkill,
-  BuilderAgentRequest,
-  BuilderAgentRecord,
   BoundedInferenceReceipt,
   InferenceUsageSource,
   InferenceTokenCount,

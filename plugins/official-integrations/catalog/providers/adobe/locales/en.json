@@ -1,7 +1,6 @@
 {
   "format_version": 1,
   "owner": "c5b11601-93ec-42d1-beb8-81e810e673de",
-  "text_prefix": "adobe",
   "locale": "en",
   "messages": {
     "adobe.connection.auth-help": "The official Adobe IMS UserInfo call requires client_id. Enter api-key|access-token. A token alone may work, but usually returns 401.",

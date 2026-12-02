@@ -1,7 +1,6 @@
 {
   "format_version": 1,
   "owner": "edecb1ed-0d50-4b19-934e-6c615cb09397",
-  "text_prefix": "google-drive",
   "locale": "ja",
   "messages": {
     "google-drive.connection.auth-help": "ファイル一覧の取得には drive.metadata.readonly を使えます。Google Docs 本文の取り込みには drive.readonly または drive.file が必要です。",

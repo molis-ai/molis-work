@@ -1,7 +1,6 @@
 {
   "format_version": 1,
   "owner": "095c4e7c-405d-4d84-a518-90b46a381532",
-  "text_prefix": "brave-search",
   "locale": "zh",
   "messages": {
     "brave-search.connection.auth-help": "在 Brave Search API 控制台建一把 API Key（需要绑卡，每月有 5 美元额度）。连接时会搜一次来核对密钥，算一次查询。",

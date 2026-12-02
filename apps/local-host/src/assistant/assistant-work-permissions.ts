@@ -3,7 +3,7 @@ import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentRunRef, 
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { requireSynchronous, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import { ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_MAIN_ROLE_ID, ASSISTANT_ROLE_ID } from "./assistant-agent.js";
+import { ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_ROLE_ID } from "./assistant-agent.js";
 import { ownerOf } from "./assistant-round-start.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { assistantErrors } from "./assistant-errors.js";
@@ -16,7 +16,7 @@ export function assistantWorkPermission(work: StoredWork): AgentStartExecution["
     session_owner_id: ownerOf(work),
     subject: { kind: "work", work: { owner_id: ASSISTANT_PLUGIN_ID, id: work.work_id }, actor_id: work.actor_id,
       project_id: work.project_ref?.project_id ?? null, executor: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID,
-        installation_generation: ASSISTANT_INSTALL_ID, role_id: work.delegated_by ? ASSISTANT_DELEGATED_ROLE_ID : work.main ? ASSISTANT_MAIN_ROLE_ID : ASSISTANT_ROLE_ID } },
+        installation_generation: ASSISTANT_INSTALL_ID, role_id: work.delegated_by ? ASSISTANT_DELEGATED_ROLE_ID : ASSISTANT_ROLE_ID } },
   };
 }
 

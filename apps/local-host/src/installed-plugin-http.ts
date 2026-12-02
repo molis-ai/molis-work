@@ -6,6 +6,7 @@ import { escapeHtml, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { describePluginTablesRefusal, rollbackHrefFor } from "./home-unavailable-owners.js";
 import { installedPageSelection, pluginPageRequest } from "./plugin-page-authority.js";
 import { installedRepairStage, installedStageSurface } from './installed-stage-section.js';
+import { FRAME_PARAM, FRAME_VALUE } from './installed-release-shape.js';
 import { INSTALLED_PLUGIN_BUNDLE, INSTALLED_PLUGIN_PAGE_CLASS, installedStageSection, renderInstalledPluginBody, renderPluginDocumentShell,
   type PluginDirectoryEntry, type UnavailablePluginStage } from './workbench-renderer.js';
 import { assertStageInstallation, installedStageIdentity, installedStageReleaseMatches, requestedStageInstallation, sameInstalledRelease } from './installed-stage-identity.js';
@@ -107,7 +108,7 @@ export async function handleInstalledPluginHttp(request: IncomingMessage, respon
   if (!pluginId || !isPluginUuid(pluginId)) return false;
   const method = request.method ?? 'GET', prefix = options.routePrefix ?? '';
   // The page is a frame document: opened directly, it opens the workbench at its surface instead (specs/artifact-positioning S3).
-  const framed = url.searchParams.get('frame') === 'workbench';
+  const framed = url.searchParams.get(FRAME_PARAM) === FRAME_VALUE;
   const projection = installedPage && framed && request.headers.accept === 'application/json';
   if (projection && (method !== 'GET' || !shellPageRead(request, 'http://' + requestHost(request)))) {
     refuseLocalWebRequest(response);

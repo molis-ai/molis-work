@@ -25,8 +25,6 @@ export interface AgentToolEntry {
 /** The Agent runtime the runtime tools come from: the vendored SDK (vendor/prologue-sdk), as the AI kit names their source. */
 export const AGENT_RUNTIME = { package: "@prologue/sdk", version: "0.1.0-rc.4" } as const;
 
-/** The capability-checking tool of the plugin creation desk's code role (adapters/plugin-builder.ts). */
-export const PLUGIN_CHECKS_TOOL = "plugin-checks";
 
 type Marks = { unasked?: true; board?: true };
 const marks = (more: Marks): Marks => ({ ...(more.unasked ? { unasked: true } : {}), ...(more.board ? { board: true } : {}) });
@@ -86,7 +84,6 @@ export const AGENT_TOOLS: readonly AgentToolEntry[] = [
   host(MEMORY_TOOLS.list, "gateway", false, "List the person's memories."),
   host(MEMORY_TOOLS.forget, "gateway", true, "Forget one of the person's memories."),
   host(MEMORY_TOOLS.propose, "gateway", false, "Suggest a memory for the person to keep."),
-  host(PLUGIN_CHECKS_TOOL, "builder", false, "Run the Host's checks on the plugin being built."),
 ];
 
 /** The side panel's interface tools: attached by the surface the person opened (prologue-surfaces.ts), never by a role. */

@@ -3,7 +3,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { build, type BuildOptions } from "esbuild";
 
-import { UI_FORMAT_VERSIONS, type UiLocalePack, type UiSkinFile, type UiSpecFile } from "@molis-ai/molis-work-contracts/platform/ui";
+import { UI_FORMAT_VERSIONS, type UiProjectedLocalePack, type UiSkinFile, type UiSpecFile } from "@molis-ai/molis-work-contracts/platform/ui";
 import * as nodeUi from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installTextForTest, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
@@ -112,7 +112,8 @@ test("FSS-69: a copy of the SDK bundled into one module and loaded from data: re
   const copy = await load(text) as Pick<typeof nodeUi, "t" | "say" | "format">;
   assert.notEqual(copy.t, t, "it is another copy");
   assert.throws(() => copy.t("notes.a"), { code: "ui.text_no_context" }, "nothing installed yet");
-  const pack: UiLocalePack = { format_version: UI_FORMAT_VERSIONS.locale, owner: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", text_prefix: "notes", locale: "en", messages: { "notes.a": "Hello {who}" } };
+  // As the Host projects it to a page: with the prefix its Manifest declares.
+  const pack: UiProjectedLocalePack = { format_version: UI_FORMAT_VERSIONS.locale, owner: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", prefix: "notes", locale: "en", messages: { "notes.a": "Hello {who}" } };
   const uninstall = installTextForTest({ packs: [pack], locale: "en" });
   try {
     assert.equal(copy.t("notes.a", { who: "A&B" }), "Hello A&amp;B");

@@ -28,6 +28,7 @@ import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { REMINDER_LATE_MS, tellPartitionReminder } from "./partition-reminders.js";
 import { dueWakeupRecord, partitionLifecycleRecords } from "./partition-observation.js";
 import type { DueEntryRecord } from "@molis-ai/molis-work-service-scheduler";
+import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
  * The Host's per-partition assembly (specs/unified-partition-plugins §4.2 第 2 条, batch 107): one for each Home, holding the assembly that runs
@@ -263,7 +264,7 @@ export class PartitionPluginHost {
     if (!entry || installIdentity(entry.definition.manifest) !== installId) return undefined;
     const { manifest } = entry.definition;
     const reader = entry.localePacks?.(entry.definition) ?? installedLocalePacks(entry.definition);
-    return resolveManifestText(pluginId, manifest.name, manifest.name_text, manifestWordResolver(reader));
+    return resolveManifestText(pluginTextOwner(manifest), manifest.name, manifest.name_text, manifestWordResolver(reader));
   }
 
   /**

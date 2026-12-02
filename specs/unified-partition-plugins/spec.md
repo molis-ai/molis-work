@@ -406,7 +406,7 @@ CREATE TABLE push_operations (            -- 只记已完成的操作（V2：不
 
 <a id="author-delivery"></a>
 
-**插件作者手册随合同交付。** 第 106 批发布声明、依赖与启用约束时给出 Manifest 和 SDK 用例；第 107 批交付独立库存储与事务示例；第 108 批补总览投影、到期提醒及授权读摘要的例子；第 111 批随推送合同交付原生、签名包两条可复用样例，核对旧写法退出。各批按实际发布的合同更新[插件开发手册](../../skills/molis-plugin-dev/SKILL.md)，并在影响创作台挂载时运行[回放与隔离冒烟](../../docs/platform/STUDIO-SKILL-REPLAY.md)。
+**插件作者手册随合同交付。** 第 106 批发布声明、依赖与启用约束时给出 Manifest 和 SDK 用例；第 107 批交付独立库存储与事务示例；第 108 批补总览投影、到期提醒及授权读摘要的例子；第 111 批随推送合同交付原生、签名包两条可复用样例，核对旧写法退出。各批按实际发布的合同更新[插件开发手册](../../skills/molis-plugin-dev/SKILL.md)，并在影响创作台挂载时运行回放与隔离冒烟（`docs/platform/STUDIO-SKILL-REPLAY.md`，已删）。
 
 **每批都要自带**（不留到最后）：`pnpm api:update`／`actions:update`／`versions:generate`（所有持久化库与格式固定 v1、零 `upgrades`，不再有开发金样与存储结构快照更新，见[决定 69](../post-anticorruption-roadmap/reference/decisions.md#decision-69)）；`OBSERVATION_COVERAGE_PLAN` 登记；新状态在 `docs/platform/STATE-VOCABULARY.md` 与 Manifest 申报；`node scripts/generate-plugin-registry.mjs`；新包的 owner 与成熟度登记；改到的界面跑首屏字节、`plugin-styles:check`、`visual:compare`、`audit-ui-copy` 与界面翻译门禁。
 

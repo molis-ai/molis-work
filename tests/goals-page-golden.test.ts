@@ -65,6 +65,10 @@ import type { MolisWorkWebView } from "./workbench-renderer-fixture.js";
 // attachment and import lines): each page shrinks by that table's change alone, -630 characters in Chinese and -634 in English. They were recorded again.
 // Batch 112-2 changed the model-API words in the workbench's text table, which every page carries (Jelly is no longer named, a
 // "choose in model settings" line replaces Jelly's): on top of 112-1, each page changes by that alone, +2 characters in Chinese and -10 in English. Recorded again.
+// Batch 113-5 K1 took the old studio out: its framed stage (the studio's document, sheet link and controls) became the rebuilding notice
+// drawn in the shell. Drawn on main and on this branch and compared token by token, only that stage changed, -5114 characters in Chinese
+// and -5434 in English, in the 16 page records; the other records are byte for byte the same. Recorded again,
+// and again after main took W1-c2 (1a21344de6): the same 16 records, the same two differences from main.
 // The view is the demo project read once by the real owners (times and ids fixed), so the pages have a Goal tree with children, a decision
 // waiting, an archived and a trashed Goal and a proposal.
 const GOLDEN = new URL("./fixtures/goals-page-golden/", import.meta.url);
@@ -419,6 +423,11 @@ const pages: Record<string, Draw> = {
 // `io.molis.work.*` id in the page's JSON and data attributes is its Manifest UUID; (3) the Shelf receiver's locale entry carries
 // `text_prefix: "shelf"`; (4) the hashed `workbench.<lang>.*.js` bundle name. Nothing else, and no visible order, moved; the 36
 // fragment and settings records did not change. The 16 were recorded with MOLIS_WORK_GOLDEN_RECORD=1 and re-verified with RECORD unset.
+// Batch 113 W1-c2 (TextOwner): W1-c's head and this branch were drawn with MOLIS_WORK_GOLDEN_DUMP=1 and compared token by token.
+// The 16 page-* draws differ in two places only: the Shelf receiver's locale entry no longer carries `text_prefix: "shelf"` and
+// instead carries the prefix the Host projects from the owner (`"prefix": "shelf"`, UiProjectedLocalePack), and the hashed
+// `workbench.<lang>.*.js` bundle name. The 36 fragment and settings records did not change. Recorded with
+// MOLIS_WORK_GOLDEN_RECORD=1 and re-verified with RECORD unset.
 const RECORDED = new URL("golden.json", GOLDEN);
 interface Recorded { sha256: string; length: number }
 const recorded: Record<string, Recorded> = record ? {} : JSON.parse(readFileSync(RECORDED, "utf8"));

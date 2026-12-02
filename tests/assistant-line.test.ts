@@ -6,7 +6,8 @@ import { isWorkEventSource } from "@molis-ai/molis-work-service-mainline";
 import { isProjectReadQuery } from "@molis-ai/molis-work-plugin-sdk";
 
 // specs/work-line §5, §6 (WLN-37, WLN-38, WLN-39): the Assistant reports its works on the line like any registrant and any
-// task provider, through actions found by their types; which event a background task is done for is kept on the task.
+// task provider, through actions found by their types; which event a background task is done for is kept on the task. There is
+// no main conversation (user decision 2026-12-01): a conversation is on the line while something in it goes on, and leaves it after.
 
 type Works = Awaited<ReturnType<AssistantLineSource["works"]>>;
 type Work = Works[number]["work"];
@@ -17,9 +18,12 @@ function harness() {
   const base = (id: string, title: string, minute: number, more: Partial<Work> = {}): Work => ({ work_id: id, revision: 1, title, scope: { kind: "project", project_id: "p1" }, origin: null,
     executor: { kind: "assistant" }, session_id: `s-${id}`, draft: "", draft_revision: 1, created_at: at(0), updated_at: at(minute), archived: false, actor_id: "local-person",
     project_ref: { project_id: "p1", storage_key: "memory:p1" }, ...more });
-  const delegated = (node: string) => ({ delegated_by: { board_id: "g-main", node_id: node, title: "与助理的对话", acceptance: "完成" } });
+  const delegated = (node: string) => ({ delegated_by: { board_id: "g-chat", node_id: node, title: "起草通知", acceptance: "完成" } });
   const works: Works = [
-    { work: base("main", "", 50, { main: true }), state: "running" },
+    // A question asked and answered: the conversation stays, and is not on the line.
+    { work: base("chat", "今天周几", 50), state: "completed" },
+    // A reply into someone's comment thread: never an event or a task.
+    { work: base("thread", "评论里的讨论", 51, { reply_target: { provider_id: "docs", subject_kind: "doc", subject_id: "d1", thread_id: "th1", title: "方案文档" } }), state: "running" },
     { work: base("report", "季度报告", 40), state: "completed" },
     { work: base("plan", "发布计划", 45), state: "waiting-input" },
     { work: base("errand", "查一下汇率", 46, { ...delegated("p-1"), character: { artifact_id: "character:project:editor", version: 2, title: "严格的编辑" } }), state: "running" },
@@ -30,6 +34,9 @@ function harness() {
     { work: base("done-errand", "查了天气", 30, delegated("p-4")), state: "completed" },
     // Said by the person in a plugin event's tab (specs/work-line §4.4): a work done for that event, not an event of its own.
     { work: base("about-todo", "先问预算", 49, { serves: [{ kind: "todo_item", id: "t1" }] }), state: "running" },
+    // A conversation that has paused while a part it handed out still goes on: on the line until that part ends.
+    { work: base("drafting", "起草通知", 41), state: "completed" },
+    { work: base("for-drafting", "核对名单", 42, { ...delegated("p-5"), serves: [{ kind: ASSISTANT_WORK_KIND, id: "drafting" }] }), state: "running" },
   ];
   const placed: Array<{ work_id: string; to: { serves: unknown[]; line_event: boolean } }> = [], stopped: string[] = [], asked: string[] = [], tables: string[] = [], decided: Array<{ work_id: string; review_id: string; version: string; decision: string; note?: string }> = [];
   const source: AssistantLineSource = {
@@ -78,8 +85,8 @@ test("WLN-37 WLN-39: the Assistant's events and task rows are worded in the read
   assert.equal(step(en, "tracked").decisions[0]!.why, "This step changes content, so it asks you first, as you set it");
   assert.equal(step(en, "errand").commands[0]!.summary, "Stop “查一下汇率”", "the person's own words stay as written");
   const text = JSON.stringify(en);
-  for (const own of ["查一下汇率", "整理访谈", "季度报告", "发布计划", "补发布说明", "先问预算", "把访谈整理成三段", "访谈纪要", "三段", "改 notes.md", "标题", "正文", "严格的编辑"]) assert.ok(text.includes(own) || !own, own);
-  assert.doesNotMatch(text.replace(/查一下汇率|整理访谈|季度报告|发布计划|补发布说明|先问预算|把访谈整理成三段|访谈纪要|三段|改 notes\.md|标题|正文|严格的编辑|查了天气/g, ""), /[\u4e00-\u9fff]/, "nothing the Host words is left in Chinese");
+  for (const own of ["查一下汇率", "整理访谈", "发布计划", "补发布说明", "先问预算", "把访谈整理成三段", "访谈纪要", "三段", "改 notes.md", "标题", "正文", "严格的编辑", "起草通知", "核对名单"]) assert.ok(text.includes(own) || !own, own);
+  assert.doesNotMatch(text.replace(/查一下汇率|整理访谈|季度报告|发布计划|补发布说明|先问预算|把访谈整理成三段|访谈纪要|三段|改 notes\.md|标题|正文|严格的编辑|查了天气|起草通知|核对名单/g, ""), /[\u4e00-\u9fff]/, "nothing the Host words is left in Chinese");
 });
 
 test("WLN-37: the Assistant registers its events and tasks by the same typed actions as any plugin, on its own provider", () => {
@@ -95,23 +102,23 @@ test("WLN-37: the Assistant registers its events and tasks by the same typed act
   assert.equal(harness().registration.definitions.length, Object.keys(A).length + 1, "and the reading copy of the task table for its own Agent");
 });
 
-test("WLN-37 WLN-38: a work the person started and a background task registered as an event are events; the main conversation and a passing errand are not", async () => {
+test("WLN-37 WLN-38: a conversation is on the line while something in it is under way, waits on the person, or a part it handed out goes on; one that only chatted or has ended is not, nor is a passing errand", async () => {
   const { invoke } = harness();
   const answer = await invoke<WorkEventCollection>("assistant.events", WINDOW);
   assert.equal(answer.source.surface, "assistant");
   assert.deepEqual(answer.events.map(event => [event.subject.id, event.placement, event.state, event.needs_attention]),
-    [["plan", "active", "answer", false], ["tracked", "active", "approval", false], ["report", "occurred", "done", false]]);
-  // Outside the window an ended work is not told; what is under way always is.
+    [["plan", "active", "answer", false], ["tracked", "active", "approval", false], ["drafting", "active", "done", false]]);
+  // Whatever the window, the same: the line is what goes on now, not what ended in it.
   const later = await invoke<WorkEventCollection>("assistant.events", { from: "2026-11-15T00:00:00.000Z", to: "2026-11-16T00:00:00.000Z", now: "2026-11-15T09:00:00.000Z" });
-  assert.deepEqual(later.events.map(event => event.subject.id), ["plan", "tracked"]);
+  assert.deepEqual(later.events.map(event => event.subject.id), ["plan", "tracked", "drafting"]);
 });
 
 // PWA-138: task rows are the real works, with the owner's own controls.
-test("WLN-39: every work under way is a row of the task table with whom it serves and its stop; the conversation itself and ended works are not", async () => {
+test("WLN-39: every work under way is a row of the task table with whom it serves and its stop; a reply into a thread and ended works are not", async () => {
   const { invoke } = harness();
   const table = await invoke<BackgroundTaskCollection>("assistant.background.tasks", {});
   assert.deepEqual(table.tasks.map(task => [task.subject.id, task.state, task.waiting, task.serves.map(one => one.id)]), [
-    ["plan", "answer", true, ["plan"]], ["errand", "running", false, []], ["tracked", "approval", true, ["tracked"]], ["for-plan", "running", false, ["plan"]], ["about-todo", "running", false, ["t1"]]]);
+    ["plan", "answer", true, ["plan"]], ["errand", "running", false, []], ["tracked", "approval", true, ["tracked"]], ["for-plan", "running", false, ["plan"]], ["about-todo", "running", false, ["t1"]], ["for-drafting", "running", false, ["drafting"]]]);
   for (const task of table.tasks) {
     assert.deepEqual(task.commands.map(command => [command.role, command.action.capability_id, command.input]), [["stop", "assistant.background.stop", { work_id: task.subject.id }]]);
     // WLN-40: a task a Character carries says so; the rest are the Assistant's.
@@ -136,7 +143,7 @@ test("WLN-34 WLN-38: which event a task is done for is kept on the task; a work 
   // The refusals: each is checked before the effect gate, and writes nothing.
   await assert.rejects(invoke("assistant.serves.release", { task: subject("plan") }), (error: unknown) => (error as { code?: string }).code === "assistant.invalid");
   await assert.rejects(invoke("assistant.serves.bind", { task: subject("errand"), event: subject("errand") }), (error: unknown) => (error as { code?: string }).code === "assistant.invalid");
-  await assert.rejects(invoke("assistant.serves.bind", { task: subject("main"), event: subject("plan") }), (error: unknown) => (error as { code?: string }).code === "assistant.not_found");
+  await assert.rejects(invoke("assistant.serves.bind", { task: subject("thread"), event: subject("plan") }), (error: unknown) => (error as { code?: string }).code === "assistant.not_found");
   await assert.rejects(invoke("assistant.serves.list", { task: subject("nowhere") }), (error: unknown) => (error as { code?: string }).code === "assistant.not_found");
   await assert.rejects(invoke("assistant.serves.list", { task: { kind: "coding_session", id: "errand" } }), (error: unknown) => (error as { code?: string }).code === "assistant.not_found");
   const elsewhere: ActionCallContext = { actor_id: "local-person", project_id: "p2", audience: "user", permissions: [] };
@@ -151,11 +158,11 @@ test("WLN-39: the stop on a row stops that work; a work of another project is no
   const { invoke, stopped } = harness();
   assert.deepEqual(await invoke("assistant.background.stop", { work_id: "errand" }), { stopped: true });
   await assert.rejects(invoke("assistant.background.stop", { work_id: "errand" }, { actor_id: "local-person", project_id: "p2", audience: "user", permissions: [] }), (error: unknown) => (error as { code?: string }).code === "assistant.not_found");
-  await assert.rejects(invoke("assistant.background.stop", { work_id: "main" }), (error: unknown) => (error as { code?: string }).code === "assistant.not_found");
+  await assert.rejects(invoke("assistant.background.stop", { work_id: "thread" }), (error: unknown) => (error as { code?: string }).code === "assistant.not_found");
   assert.deepEqual(stopped, ["errand"]);
 });
 
-test("WLN-10, PWA-135: a work that waits on a confirmation lists each held effect as a decision of its row, by the review's own id; an answer reaches that effect of the caller's own work only, and a work of another project or the conversation itself is refused with nothing recorded", async () => {
+test("WLN-10, PWA-135: a work that waits on a confirmation lists each held effect as a decision of its row, by the review's own id; an answer reaches that effect of the caller's own work only, and a work of another project or a reply into a thread is refused with nothing recorded", async () => {
   const { invoke, decided, effects } = harness();
   const tasks = (await invoke<BackgroundTaskCollection>("assistant.background.tasks", {})).tasks;
   const tracked = tasks.find(task => task.subject.id === "tracked")!;
@@ -173,7 +180,7 @@ test("WLN-10, PWA-135: a work that waits on a confirmation lists each held effec
   assert.equal(effects(), before + 2, "each answer passes beforeEffect");
   const missing = (error: unknown) => (error as { code?: string }).code === "assistant.not_found";
   await assert.rejects(invoke("assistant.background.decide", { work_id: "tracked", review_id: "r1", version: "v-r1", decision: "approve" }, { actor_id: "local-person", project_id: "p2", audience: "user", permissions: [] }), missing);
-  await assert.rejects(invoke("assistant.background.decide", { work_id: "main", review_id: "r1", version: "v-r1", decision: "approve" }), missing);
+  await assert.rejects(invoke("assistant.background.decide", { work_id: "thread", review_id: "r1", version: "v-r1", decision: "approve" }), missing);
   await assert.rejects(invoke("assistant.background.decide", { work_id: "nope", review_id: "r1", version: "v-r1", decision: "approve" }), missing);
   assert.deepEqual(decided, [{ work_id: "tracked", review_id: "r1", version: "v-r1", decision: "approve" }, { work_id: "tracked", review_id: "r2", version: "v-r2", decision: "reject", note: "别动这个文件" }]);
 });

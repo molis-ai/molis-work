@@ -17,7 +17,7 @@ import { MemoryPluginConsentLedger, pluginLocaleReader, signPluginPackage, verif
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
 import { newPublisher } from "./fixtures/sandbox-package.js";
 import { integrationKeyOf } from "@molis-ai/molis-work-plugin-feed";
-import { UI_TEXT_UNAVAILABLE, textKeyPrefix } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pluginTextOwner, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { definePollingIntegrationPlugin, parsePluginManifest, pollingIntegrationBinding } from "@molis-ai/molis-work-plugin-sdk";
 import { rssIntegrationManifest, rssSourcePresentation } from "@molis-ai/molis-work-integration-rss";
 import { gmailIntegrationManifest, gmailSourcePresentation } from "@molis-ai/molis-work-integration-gmail";
@@ -605,7 +605,7 @@ test("RAC-2615-HELD a binding retains its provider before waiting; replacement c
 test("FSS-36 a signed connection service projects only its exact Home and current release words", async () => {
   const publisher = newPublisher(), original = integrationPackage(publisher);
   const manifest = original.payload.manifest as PluginManifest;
-  const service = manifest.connection_services![0]!, prefix = textKeyPrefix(manifest.plugin_uuid), key = prefix + ".card.title";
+  const service = manifest.connection_services![0]!, prefix = pluginTextOwner(manifest).prefix, key = prefix + ".card.title";
   const localized = (version: string, words: Partial<Record<"zh" | "en", unknown>>, title: PluginConnectionServiceDeclaration["title"] = { key }) => {
     const changed: PluginManifest = { ...manifest, version, ui: { ...manifest.ui, locales: { default: "en", available: ["en", "zh"], text_prefix: prefix } },
       connection_services: [{ ...service, title }] };
@@ -616,7 +616,7 @@ test("FSS-36 a signed connection service projects only its exact Home and curren
       const contract = JSON.parse(Buffer.from(entry.content_base64, "base64").toString());
       return file(entry.path, { ...contract, ui: { locales: changed.ui.locales } });
     });
-    for (const locale of ["zh", "en"] as const) files.push(file(`locales/${locale}.json`, { format_version: 1, owner: changed.plugin_uuid, text_prefix: prefix, locale, messages: words[locale] }));
+    for (const locale of ["zh", "en"] as const) files.push(file(`locales/${locale}.json`, { format_version: 1, owner: changed.plugin_uuid, locale, messages: words[locale] }));
     const bundle = signPluginPackage({ payload: { ...original.payload, manifest: changed, files }, signature: null, publisher_key: null }, publisher.signer);
     return readSandboxIntegrationPackage(verifyPluginPackageSignature(bundle).bundle.payload);
   };

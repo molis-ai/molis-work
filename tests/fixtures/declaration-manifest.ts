@@ -1,11 +1,13 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { declareTextPrefix } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 export const DECLARATION_PLUGIN_ID = "b442d637-76e3-4d7f-b123-87f99b193c4b";
-/** Its words are keyed `declaration-rules.*`, as a Manifest with `ui.locales.text_prefix: "declaration-rules"` would declare. */
+/** The first segment of its keys, which `DECLARATION_UI` declares: a Manifest without it keys its words by its UUID. */
 export const DECLARATION_TEXT_PREFIX = "declaration-rules";
-declareTextPrefix(DECLARATION_PLUGIN_ID, DECLARATION_TEXT_PREFIX);
+/** `ui` declaring Chinese words keyed `declaration-rules.*`, for a test of declarations that name the plugin's own keys. */
+export const DECLARATION_UI = { contributions: [], locales: { default: "zh", available: ["zh"], text_prefix: DECLARATION_TEXT_PREFIX } } as const;
+export const DECLARATION_TEXT_OWNER = pluginTextOwner({ plugin_uuid: DECLARATION_PLUGIN_ID, ui: DECLARATION_UI });
 
 /**
  * The smallest Manifest that parses, with `parts` laid over it field by field (a part replaces the field it names,

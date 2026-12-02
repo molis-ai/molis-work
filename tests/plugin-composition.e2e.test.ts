@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { build } from 'esbuild';
 import { VISUAL_FOUNDATION_STYLES, renderIconSprite, PLUGIN_COMPONENT_STYLES, PLUGIN_COMPONENT_CLIENT_FACTORY_SCRIPT } from '@molis-ai/molis-work-design-system';
-import { builderBrowserExecutable, openStudioChrome } from './fixtures/plugin-builder-browser.js';
+import { openStudioChrome } from './fixtures/plugin-builder-browser.js';
 import { chinesePagePacks, pageTextScriptForPacks } from './fixtures/page-text-packs.js';
 import { readingContract, readingNodes, readingPresentation, readingSamples } from './fixtures/plugin-composition.js';
 
@@ -59,20 +59,6 @@ test('composed reading plugin retains input, opens and returns from details, sur
     assert.equal(await page.evaluate('document.querySelectorAll(".pc-stat").length'), 0);
     assert.doesNotMatch(await page.evaluate<string>('document.querySelector("#root").innerText'), /private-id/);
   } finally { await browser.close(); await rm(directory, { recursive: true, force: true }); }
-});
-
-test('visual inspection detects real viewport overflow and a covered action on the isolated canvas', { timeout: 90_000 }, async () => {
-  const { createServer } = await import('node:http');
-  const { inspectBuilderPresentation } = await import('../apps/local-host/src/plugin-builder/browser.js');
-  let fault = false;
-  const server = createServer((_request, response) => { response.setHeader('content-type', 'text/html; charset=utf-8'); response.end('<!doctype html><html><style>body{margin:0}.pc-view{width:100%;min-height:200px}button{height:40px;width:120px}' + (fault ? 'body{width:2400px}.cover{position:absolute;top:0;left:0;width:120px;height:40px;background:black}' : '') + '</style><main class="pc-view"><div class="pc-page" data-page="home"><section data-component-id="notes"><span data-record-id="sample">示例</span><button>新建</button></section><section data-component-id="reader"><article class="pc-single-record">完整正文</article></section></div></main><div class="cover"></div><script>globalThis.__molisPluginReady=true;globalThis.__molisPluginPending=0</script></html>'); });
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const build = { design: { contract: readingContract, acceptance: [{ id: 'visible', description: '示例显示', steps: [{ action: 'expect', componentId: 'notes', text: '示例' }, { action: 'expect', componentId: 'reader', text: '完整正文' }] }] }, nodes: readingNodes } as any;
-  const options = { url: 'http://127.0.0.1:' + (server.address() as { port: number }).port, signal: new AbortController().signal, executable: builderBrowserExecutable };
-  try {
-    const clean = await inspectBuilderPresentation(build, options); assert.equal(clean.structural, true); assert.equal(clean.images.length, 6, 'captures the list and the completed article state');
-    fault = true; const broken = await inspectBuilderPresentation(build, options); assert.equal(broken.structural, false); assert.ok(broken.issues.some(issue => issue.includes('横向溢出'))); assert.ok(broken.issues.some(issue => issue.includes('遮挡')));
-  } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
 });
 
 test('directory previews preserve full reading, overlay renaming preserves drafts, and reduced-motion feedback expires', { timeout: 60_000 }, async () => {
@@ -139,28 +125,6 @@ test('directory previews preserve full reading, overlay renaming preserves draft
     await page.evaluate('new Promise(resolve=>setTimeout(resolve,3600))');
     assert.match(await page.evaluate<string>('document.querySelector("[data-pc-feedback=open]").textContent'), /读取失败/, 'an earlier success timer must not clear a later error');
   } finally { await browser.close(); await rm(directory, { recursive: true, force: true }); }
-});
-
-test('G7 waits for selection reads before acting on a repainted record and refuses covered controls', { timeout: 45_000 }, async () => {
-  const { createServer } = await import('node:http');
-  const { runBuilderBrowserAcceptance } = await import('../apps/local-host/src/plugin-builder/browser.js');
-  let calls = 0, covered = false;
-  const server = createServer((request, response) => {
-    if (request.url === '/action') { calls++; response.end('ok'); return; }
-    response.setHeader('content-type', 'text/html; charset=utf-8');
-    response.end(`<!doctype html><html><style>button{height:40px}.cover{position:fixed;inset:0;background:white;z-index:10}</style>
-      <main class="pc-view"><div class="pc-page" data-page="home"><section data-component-id="notes"></section><section data-component-id="open"><p data-pc-feedback="open"></p></section></div></main>${covered ? '<div class="cover"></div>' : ''}
-      <script>globalThis.__molisPluginReady=true;globalThis.__molisPluginPending=0;function render(){document.querySelector('[data-component-id=notes]').innerHTML='<div data-record-id="one">示例<button data-pc-select onclick="choose()">选择</button><button data-pc-action="open" onclick="act()">展开</button></div>'}function choose(){globalThis.__molisPluginPending=1;document.querySelector('[data-pc-action]').disabled=true;setTimeout(()=>{render();globalThis.__molisPluginPending=0},250)}async function act(){await fetch('/action');const feedback=document.querySelector('[data-pc-feedback=open]');feedback.className='pc-success';feedback.textContent='已展开'}render()</script></html>`);
-  });
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const build = { design: { contract: readingContract, acceptance: [{ id: 'open', description: '选择后展开', steps: [{ action: 'select', componentId: 'notes', text: '示例' }, { action: 'submit', componentId: 'open' }, { action: 'expect', componentId: 'open', text: '已展开' }] }] }, nodes: readingNodes } as any;
-  const options = { url: 'http://127.0.0.1:' + (server.address() as { port: number }).port, signal: new AbortController().signal, executable: builderBrowserExecutable };
-  try {
-    const result = await runBuilderBrowserAcceptance(build, options);
-    assert.equal(result.passed, true, JSON.stringify(result.cases)); assert.equal(calls, 1, 'exactly one operation after selection has settled');
-    covered = true; const blocked = await runBuilderBrowserAcceptance(build, options);
-    assert.equal(blocked.passed, false); assert.match(blocked.cases[0]!.detail, /被遮挡/); assert.equal(calls, 1, 'covered controls cause no operation');
-  } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
 });
 
 test('RAC-2927 W2-18-COMPONENT-DRAFT-01, W2-18-COMPONENT-DRAFT-02: delayed query and command receipts preserve newer drafts in forms, sheets and dialogs', { timeout: 90_000 }, async () => {

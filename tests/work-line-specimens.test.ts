@@ -53,19 +53,16 @@ test("WLN-17: an event's accessible name says who registered it, what kind it is
   assert.doesNotMatch(html, /data-state="running" data-attn/u);
 });
 
-test("POLISH-43 (the parts): the card stack's card answers one question in place, says how many are behind it, and has a card for the main conversation, one for what wants a look, and one quiet line when nothing waits", () => {
+test("POLISH-43 (the parts): the card stack's card answers one question in place, says how many are behind it, and has a card for what wants a look, and one quiet line when nothing waits", () => {
   for (const locale of ["zh", "en"] as const) {
     const stack = part(main(frame(locale)), "wl-stack");
-    assert.deepEqual([...stack.matchAll(/data-work-stack-card="([a-z]+)"/gu)].map(match => match[1]), ["quote", "talk", "main", "look"], locale);
-    const [direct, behind, mainCard, look] = stack.split('<article class="work-stack-card"').slice(1) as [string, string, string, string];
+    assert.deepEqual([...stack.matchAll(/data-work-stack-card="([a-z]+)"/gu)].map(match => match[1]), ["quote", "talk", "look"], locale);
+    const [direct, behind, look] = stack.split('<article class="work-stack-card"').slice(1) as [string, string, string];
     // One question with at most two answers is answered on the card: the same decision as on the event's card (the page's one handler for [data-task-decision]).
     assert.match(direct, /data-task-decision="d-quote" data-task="t-quote"[\s\S]*data-decision-answer="approve"[\s\S]*data-decision-answer="reject"[\s\S]*data-work-stack-open="quote"/u);
     assert.doesNotMatch(direct, /data-work-stack-next/u, "with nothing behind it the corner only says it is your turn");
     assert.match(behind, /data-behind="2"[\s\S]*<button type="button" class="work-stack-more" data-work-stack-next>/u, "with more behind it the corner turns to the next");
     assert.match(bare(behind), locale === "zh" ? /该你 · 还有 2 件/u : /2 more/u);
-    // 等你的八种 (specs/screen-polish 第九节): the Assistant's main conversation waiting for a confirmation is one card with 打开 and no answer on it (user 2026-11-21, 方案 A).
-    assert.match(mainCard, /^[^>]* data-main [^>]*>[\s\S]*class="work-stack-dot"[\s\S]*data-work-stack-main/u);
-    assert.doesNotMatch(mainCard, /data-decision-answer|data-task-decision/u, "the answer is given in that conversation, where the confirmation card is");
     // …and the objects that want a look (the bell's objects, user 2026-11-17 第 19 条) are one card whose 打开 lists them.
     assert.match(look, /^[^>]* data-look [^>]*>[\s\S]*data-work-stack-look aria-haspopup="true"/u);
     assert.match(bare(look), locale === "zh" ? /有 3 样东西要你看/u : /3 things for you to look at/u);
@@ -76,7 +73,7 @@ test("POLISH-43 (the parts): the card stack's card answers one question in place
 test("WLN-37 (as specs/work-line §16 rewrote it), POLISH-16: the three lists are keys inside the input's slot; in the open list a source that cannot be read stands above what scrolls, the rest reads, and 办完 ends in 更早 N (their behaviour: tests/work-line-layout.e2e.test.ts)", () => {
   const html = main(frame("zh"));
   const lines = part(html, "wl-line").split('<div class="work-line" data-work-line').slice(1);
-  assert.equal(lines.length, 4);
+  assert.equal(lines.length, 3);
   for (const line of lines) {
     assert.match(line, /^ role="region" aria-label="底栏"/u);
     // 办完, 在办 and 接下来 are inside the input's top right, after the input itself; the expand key carries the dot.
@@ -86,8 +83,8 @@ test("WLN-37 (as specs/work-line §16 rewrote it), POLISH-16: the three lists ar
     assert.doesNotMatch(line, /class="work-lists"|data-work-lists\b/u, "POLISH-69: the foot holds no list of its own; the lists are the information column's");
   }
   assert.deepEqual(tags(lines[0]!, /<button type="button" class="work-count"[^>]*>/gu).map(tag => attr(tag, "aria-label")), ["办完 · 3 件", "在办 · 2 件", "接下来 · 4 件"], "each key says its list and how many");
-  // POLISH-20 / 第九节: the expand key shows one dot for a reply that came while closed, amber while the main conversation waits; no words stay above the input.
-  assert.deepEqual(lines.map(line => /data-work-expand-dot data-waits/u.test(line)), [false, false, true, false]);
+  // POLISH-20 / 第九节: the expand key shows one dot for a reply that came while closed; a conversation that waits on you is on the line, so no words stay above the input.
+  assert.deepEqual(lines.map(line => /data-work-expand-dot hidden/u.test(line)), [true, true, true]);
   for (const line of lines) assert.doesNotMatch(line, /work-reply-mini|work-reply-peek|data-task-mark/u);
   // The disconnected conversation shows 在办 with a source that cannot be read.
   const offline = part(html, "wl-dialog").split('<section class="assistant-panel"').at(-1)!;
@@ -184,7 +181,7 @@ test("WLN-03: what goes with the next message stands in the product's own strip 
 test("POLISH-11, POLISH-18, POLISH-68, POLISH-69, WLN-07: the conversation is two columns — one line that names what is talked about with three keys, then only what was said; the information column's four tabs, one thing at a time; no tab row, no list in the conversation column", () => {
   for (const locale of ["zh", "en"] as const) {
     const dialogs = part(main(frame(locale)), "wl-dialog").split('<section class="assistant-panel"').slice(1);
-    assert.equal(dialogs.length, 5, "main, a list, an event, a page that takes the words, disconnected");
+    assert.equal(dialogs.length, 5, "a new conversation, a list, an event, a page that takes the words, disconnected");
     for (const dialog of dialogs) {
       assert.doesNotMatch(dialog, /assistant-tabbar|class="assistant-tab\b|data-assistant-tabs/u, "there is no tab row above the conversation");
       const head = dialog.slice(dialog.indexOf('<header class="assistant-head">'), dialog.indexOf("</header>"));
@@ -198,10 +195,10 @@ test("POLISH-11, POLISH-18, POLISH-68, POLISH-69, WLN-07: the conversation is tw
       assert.equal(tabs.filter(tag => attr(tag, "aria-selected") === "true").length, 1, "one thing at a time");
       assert.deepEqual(tabs.map(tag => attr(tag, "tabindex")), tabs.map(tag => attr(tag, "aria-selected") === "true" ? "0" : "-1"), "the selected tab is the one stop of the row");
     }
-    const [mainTalk, list, event, takes] = dialogs as [string, string, string, string, string];
-    // The main conversation is no event: 信息 says how the place stands, and the tasks handed out from it.
-    assert.match(mainTalk, /<aside class="assistant-side" data-info="info"[\s\S]*class="work-card work-place-card"[\s\S]*class="work-place-n" data-waits[\s\S]*data-place-list="now"[\s\S]*data-place-list="next"[\s\S]*data-place-list="done"[\s\S]*data-task-open="t-notes"/u);
-    assert.doesNotMatch(mainTalk.slice(mainTalk.indexOf('<aside class="assistant-side"')), /data-event-card=/u);
+    const [fresh, list, event, takes] = dialogs as [string, string, string, string, string];
+    // A new conversation is no event yet: 信息 says how the place stands, and the tasks handed out from it.
+    assert.match(fresh, /<aside class="assistant-side" data-info="info"[\s\S]*class="work-card work-place-card"[\s\S]*class="work-place-n" data-waits[\s\S]*data-place-list="now"[\s\S]*data-place-list="next"[\s\S]*data-place-list="done"[\s\S]*data-task-open="t-notes"/u);
+    assert.doesNotMatch(fresh.slice(fresh.indexOf('<aside class="assistant-side"')), /data-event-card=/u);
     assert.match(list, /<aside class="assistant-side" data-info="now"[\s\S]*data-info-tab="now" aria-selected="true"[\s\S]*data-work-list-rows="now"/u, "a list takes the column while the conversation stays");
     assert.match(event, /class="assistant-head-mark"[^>]*><span class="work-event-mark"[\s\S]*<aside class="assistant-side" data-info="info"[\s\S]*data-event-card="quote"/u, "an event's conversation carries its owner's mark and its information");
     assert.match(takes, /class="assistant-main" data-page-takes>[\s\S]*<p class="assistant-page-takes"><span>[^<]+<\/span><button/u, "a page that takes the words itself says so once, with the way to ask the Assistant instead");
@@ -221,7 +218,7 @@ test("every button in the specimens has a name, in both languages, and no key is
   const en = main(frame("en"));
   assert.match(en, /aria-label="In progress · 2"/u);
   assert.match(en, /New event “Fix/u);
-  assert.match(en, /The Assistant is waiting for you to confirm/u);
+  assert.match(en, /A new conversation/u);
   assert.doesNotMatch(en.replace(/林夏|Lin Xia/gu, ""), /[一-鿿]/u, "the English frame has no Chinese left");
 });
 

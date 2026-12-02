@@ -36,9 +36,8 @@ test("every action that waits on a model runs beside the serial queue unless it 
   assert.equal(found.get("images.jobs.start@1"), "concurrent", "Runtime background acceptance uses a concurrent model-authorized action");
 });
 
-test("real Native AI declarations reach the Builder catalog and stop metered automatic queries", async () => {
+test("real Native AI declarations reach the plugin capability catalog as metered", async () => {
   const { capabilityCatalog } = await import('../apps/local-host/dist/installed-plugin-catalog.js');
-  const { normalizeEffects } = await import('@molis-ai/molis-work-plugin-studio');
   const home = await mkdtemp(join(tmpdir(), 'native-execution-policy-'));
   const host = new MolisWorkLocalHost({ homeDirectory: home });
   const ref = molisWorkHostProjectReference({ databasePath: join(home, 'a.sqlite'), projectId: 'a' });
@@ -47,10 +46,8 @@ test("real Native AI declarations reach the Builder catalog and stop metered aut
     for (const id of ['pages.ai', 'pages.generate', 'form.questions.draft', 'dataset.columns.ai', 'lingguang.conversation.message', 'cognia.knowledge.query', 'images.jobs.start']) {
       const entry = catalog.find(item => item.id === id); assert.ok(entry, id);
       assert.equal(entry.execution.cost, 'metered', id);
-      assert.throws(() => normalizeEffects({ capabilities: [id] }, 'query', 'page load', catalog), /不能调用收费能力/, id);
     }
     const history = catalog.find(item => item.id === 'images.jobs.get'); assert.ok(history);
     assert.notEqual(history.execution.cost, 'metered');
-    assert.deepEqual(normalizeEffects({ capabilities: [history.id] }, 'query', 'page load', catalog), { capabilities: [history.id] });
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });

@@ -89,12 +89,18 @@ export class AssistantContinuations {
     const current = () => this.inputs.get(work.work_id) === token;
     const end = () => { if (current()) this.inputs.delete(work.work_id); this.end(work.work_id); };
     try {
+      const before = work.continuation_hold;
       const updated = this.ports.store.update(this.ports.actorId, work.work_id, null, { ...(writeDraft ? { draft: text } : {}), continuation_hold: "input", step_gate: undefined }, false);
       if (updated.session_id) this.ports.holdSetups?.(updated.session_id, String(updated.revision));
-      return { work: updated, current, accept: () => {
+      const settle = (to: StoredWork["continuation_hold"]) => {
         if (current() && this.ports.store.get(this.ports.actorId, work.work_id).continuation_hold === "input")
-          this.ports.store.update(this.ports.actorId, work.work_id, null, { continuation_hold: undefined }, false);
-      }, end };
+          this.ports.store.update(this.ports.actorId, work.work_id, null, { continuation_hold: to }, false);
+      };
+      // Taken: the round goes on. Not taken (the Send failed before a round took the words): a conversation with no session yet is as
+      // it was before, so one whose first words never ran is not left looking paused, and so on the line (it keeps the words as its
+      // draft). One with a session keeps the pause: the person's newer words stand over whatever it was waiting on, so that wait does
+      // not go on with the older intent (ASC-34).
+      return { work: updated, current, accept: () => settle(undefined), release: () => { if (!updated.session_id) settle(before); }, end };
     } catch (error) { end(); throw error; }
   }
   invalidateInput(id: string): void { this.inputs.delete(id); }

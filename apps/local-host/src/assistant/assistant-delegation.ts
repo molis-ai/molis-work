@@ -20,7 +20,6 @@ import { assistantWords } from "./assistant-saved-text.js";
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
 import { identity } from "./assistant-relations.js";
 import { assistantEndControl, holdAssistantWorkLifetime, inAssistantWorkEffect, stopOriginalRun } from "./assistant-work-permissions.js";
-import { promptTitle } from "./assistant-work-title.js";
 import { repeatingFailure } from "../host-log.js";
 import type { AssistantStepGate } from "./assistant-step-gate.js";
 
@@ -30,8 +29,8 @@ const continueFailures = repeatingFailure("assistant", "hand_back_round_failed")
  * How much one work may hand out: the Assistant's own product rule, defined here and nowhere else. `active` sub-tasks
  * going at once (the SDK's wait takes at most eight), `followUps` follow-ups on each, and `autoRounds` rounds the Host
  * writes in a row before the work stops and reports to the person (specs/work-line/contract-design.md §9, §10). There is
- * no cap on how many a work hands out in all: a main conversation stands for as long as its scope, and what it spends is
- * bounded by the usage caps.
+ * no cap on how many a work hands out in all: a conversation stands for as long as the person keeps it, and what it spends
+ * is bounded by the usage caps.
  */
 export const DELEGATION_LIMITS = { active: 5, followUps: 2, autoRounds: 8 } as const;
 
@@ -169,22 +168,22 @@ export class AssistantDelegations {
         const hung = listed.length > 0 && Boolean(parent.project_ref && this.ports.acceptance);
         const node_id = `p-${randomUUID().slice(0, 12)}`;
         const child = store.create({ actor_id: actorId, title: cutHead(input.title, 80), scope: parent.scope, ...(parent.scope_title ? { scope_title: parent.scope_title } : {}),
-          origin: { surface: "assistant", title: `「${promptTitle(parent)}」委托` }, ...(parent.project_ref ? { project_ref: parent.project_ref } : {}),
-          delegated_by: { board_id, node_id, title: promptTitle(parent), acceptance: cutHead(input.acceptance, 2000), ...(hung ? { requirements: listed.length } : {}) },
+          origin: { surface: "assistant", title: `「${parent.title}」委托` }, ...(parent.project_ref ? { project_ref: parent.project_ref } : {}),
+          delegated_by: { board_id, node_id, title: parent.title, acceptance: cutHead(input.acceptance, 2000), ...(hung ? { requirements: listed.length } : {}) },
           // Done for the event the round named; else, unless it is registered as an event of its own, for the event this work is (or is done for).
           ...(input.for_event ? { serves: [{ kind: input.for_event.kind, id: input.for_event.id }] } : input.track || !parent.project_ref ? {} : { serves: eventBehind(parent) }),
           ...(input.track && parent.project_ref ? { line_event: true as const } : {}) });
         const materials: AssistantMaterial[] = (input.materials ?? []).slice(0, 4).map((material, index) => ({ material_id: `delegated-${index + 1}`, kind: "text", title: cutHead(material.title, 200),
-          text: cutHead(material.text, 20_000), explicit: true, source: { surface: "assistant", title: promptTitle(parent) } }));
+          text: cutHead(material.text, 20_000), explicit: true, source: { surface: "assistant", title: parent.title } }));
         try {
-          // A Character's own main conversation hands its parts to itself unless it names another role: the task is done, and
+          // A conversation with a Character hands its parts to that Character unless it names another role: the task is done, and
           // reported back, by the one the person is talking to (WLN-40).
-          const carrier = role?.ref ?? (parent.main && parent.character ? parent.character.ref : undefined);
+          const carrier = role?.ref ?? parent.character?.ref;
           const assigned = carrier ? await this.ports.chooseCharacter(child, carrier) : child;
           // What being delegated means is the delegated role's own layer; the message is only this part's brief and its bar.
           // Written as the sub-task itself, before its first round: what it is measured against stands before it starts.
           if (hung) { await hangRequirements(this.ports, child, listed); assertCurrent(); }
-          await this.ports.dispatch(assigned, [`「${promptTitle(parent)}」委托的子任务`, input.brief, `验收标准：${input.acceptance}`, requirementsBrief(listed, hung)].filter(Boolean).join("\n\n"), materials, "assistant", undefined, () => { assertCurrent(); return true; });
+          await this.ports.dispatch(assigned, [`「${parent.title}」委托的子任务`, input.brief, `验收标准：${input.acceptance}`, requirementsBrief(listed, hung)].filter(Boolean).join("\n\n"), materials, "assistant", undefined, () => { assertCurrent(); return true; });
         } catch (error) {
           // A part that never started leaves no step behind on the graph.
           await graphs.end({ board_id, node_id, note: "子任务没能开始" }).catch(() => undefined);
@@ -443,7 +442,7 @@ async function placeOn(graphsOf: () => Promise<AgentConversationBoardPort>, port
   if (!work.session_id || !work.delegated_by && work.board_id) return { work };
   const graphs = await graphsOf();
   if (!work.delegated_by) {
-    const { board_id } = await graphs.open({ session_id: work.session_id, title: promptTitle(work) });
+    const { board_id } = await graphs.open({ session_id: work.session_id, title: work.title });
     assertCurrent();
     return { work: ports.store.update(ports.actorId, work.work_id, null, { board_id }, false) };
   }
@@ -453,7 +452,7 @@ async function placeOn(graphsOf: () => Promise<AgentConversationBoardPort>, port
   // starts, so it cannot have ended first); one the person starts later, on a step under it (its result reaches the
   // delegating work as material of its next round, which does not wait for it).
   const added = steps.length ? { board_id, node_id: `${node_id}.r${steps.filter(step => /\.r\d+$/.test(step.node_id)).length + 1}`, under: node_id, session_id: work.session_id, title: "用户接着做" }
-    : { board_id, node_id, session_id: work.session_id, title: promptTitle(work), wait_reason: WAITS_FOR_PARTS };
+    : { board_id, node_id, session_id: work.session_id, title: work.title, wait_reason: WAITS_FOR_PARTS };
   await graphs.add(added);
   return { work, added: { board_id, node_id: added.node_id } };
 }

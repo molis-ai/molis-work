@@ -59,9 +59,9 @@ test("two live Coding Runs expand explicit reads into their own Context, with bo
   }
   await managerFor("A").invoke(memoryActions.write, { scope: "personal", kind: "convention", text: "TASK_BASE_SHARED_ALLOWANCE：每次发布先完成检查" });
   const start = async (key: "A" | "B") => {
-    const created = await f.call<{ session: { session_id: string } }>(projects[key].project_id, "/api/plugins/io.molis.work.coding/sessions", { title: `C1_RUN_${key}` });
+    const created = await f.call<{ session: { session_id: string } }>(projects[key].project_id, "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions", { title: `C1_RUN_${key}` });
     assert.equal(created.status, 200, JSON.stringify(created.body));
-    const started = await f.call<{ run: AgentRunView }>(projects[key].project_id, `/api/plugins/io.molis.work.coding/sessions/${created.body.session.session_id}/runs`, {
+    const started = await f.call<{ run: AgentRunView }>(projects[key].project_id, `/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/${created.body.session.session_id}/runs`, {
       intent: "discuss", task: `C1_RUN_${key} 请两次调用所选能力核对项目记忆。`, workspace_id: workspaces[key],
       action_tools: [action], provider_id: "fixture", model_id: "fixture-model",
     });

@@ -26,7 +26,7 @@ test("packed SDK consumes the Host-frozen Character instructions and narrowed to
     requests.push(JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)));
     return completionResponse();
   }));
-  const make = () => createPrologueNodeAdapter({ app: { appId: "io.molis.work.character-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
+  const make = () => createPrologueNodeAdapter({ app: { appId: "c1075047-a79e-4f3f-899c-71ca74f5b58f", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture-model", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   let adapter: Awaited<ReturnType<typeof make>> | undefined;
   try {
@@ -77,13 +77,13 @@ test("packed SDK sends full Coding prompts and the current Character on consecut
     return completionResponse();
   }));
   const host = new AgentHost({ reviews: new AgentReviewQueue() });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.character-wire", appVersion: "1.0.0" },
+  const adapter = await createPrologueNodeAdapter({ app: { appId: "36150fc9-5642-4e92-aa07-590cd61cd052", appVersion: "1.0.0" },
     storageRoot: join(root, "runtime"), reviewQueue: host.reviews,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture-model", credential_ref: "fixture", prompt_cache: "off" }),
     resolveCredential: () => "fixture-only" });
   try {
     host.register(adapter);
-    const owner = { project_id: "b", plugin_id: "io.molis.work.coding", install_id: "i", actor_id: "u" };
+    const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "u" };
     const directory = { canonical_path: root, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: "Coding Character delivery" });
     const instructions = [

@@ -33,7 +33,7 @@ async function world(t: TestContext, script: (hold: () => PromiseWithResolvers<v
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   t.after(async () => { for (const go of held) go(); await adapter.close(); await rm(root, { recursive: true, force: true }); });
-  const owner = { project_id: "project", plugin_id: "io.molis.work.coding", install_id: "installed", actor_id: "person" };
+  const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "person" };
   const directory = { canonical_path: root, realpath_verified: true };
   const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
   const session = await adapter.createSession({ ...owner, directory, title: "Work" });

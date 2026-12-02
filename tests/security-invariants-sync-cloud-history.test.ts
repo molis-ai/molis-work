@@ -11,7 +11,7 @@ import {createSyncJsonContent} from '@molis-ai/molis-work-plugin-sdk';
 
 async function fixture(t:TestContext){
  const home=mkdtempSync(join(tmpdir(),'cloud-history-client-')),space=personalStorageSpace('https://auth.example.test','work','alice');ensureStorageSpace(home,space);
- const selection={plugin_id:'io.example.history',publisher_id:'example',publisher_signature:'history-binding',collection_id:'content',schema_version:1},namespace=syncNamespace(selection);
+ const selection={plugin_id:'5079f23d-b962-4eb2-bc95-a97949994d1c',publisher_id:'example',publisher_signature:'history-binding',collection_id:'content',schema_version:1},namespace=syncNamespace(selection);
  let available=true,prepared=0,applied=0,corrupt=false;const calls:string[]=[];
  const content=createSyncJsonContent({spaceId:space.spaceId,authorize(){if(!available)throw new Error('OWNER_STOPPED');}}),original={text:'complete history'.repeat(7000)},encoded=content.encode('asset',original);
  const version={event:{operationId:'archive',key:'asset',base:1,revision:2,value:encoded.value,attachments:encoded.blobs.map(({digest,size})=>({digest,size}))},createdAt:1000,currentRevision:1,retained:true};

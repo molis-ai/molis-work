@@ -16,7 +16,7 @@ import { publicationStorage, readyPublication } from "./fixtures/studio-publishi
 test("IUI-13: signed app install reading refuses illegal slot declarations and bindings, and still accepts unchanged packages", () => {
   const noSlots = verifyPluginPackageSignature(signedPackage()).bundle.payload;
   assert.equal(readSandboxPackage(noSlots).ui, undefined);
-  const options = { pluginId: noSlots.manifest.plugin_id };
+  const options = { pluginId: noSlots.manifest.plugin_uuid };
   type Authored = ReturnType<typeof authoredObjectSlot>;
   const cases: ReadonlyArray<(source: Authored) => void> = [
     ({ surface }) => Object.assign(surface.ui, { surfaces: [] }),

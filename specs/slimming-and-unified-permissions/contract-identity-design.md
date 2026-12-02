@@ -61,7 +61,7 @@ SDK 新文件 `packages/plugin-sdk/src/plugin-uuid.ts`：`mintPluginUuid()`（`c
 | 内置插件常量 | 各插件 `src/contract.ts` 的 `X_PLUGIN_ID = "io.molis.work.x"` 改为 `X_PLUGIN_UUID = "<固定 UUID>"`；固定值铸造一次写死，官方名单就是 `node scripts/generate-plugin-registry.mjs` 生成的内置登记（不另建名单文件） | C，M-ID |
 | 保留身份检查 | `HOST_PLUGIN_ID_PREFIX` 前缀检查（`assertNotHostId`、`assertInstallIdentity`，守 `S-reserved-host-prefix`）换成「外来包不得占用内置登记里的 UUID」（§3.2 ③）；同 PR 改写该不变量与它的拒绝测试 | C 出 M-ID，X 与 T 合审 |
 | 动作提供方 | `provider_id` 的值就是 `plugin_uuid`；`ActionProvider.plugin_id` 并入 `provider_id`。今天 `resolveActionProviderId` 按信任级别给插件号、沙箱提供方号或 `install_id`，授权管理按它匹配，所以这一步会改运行期身份，不是机械改名 | X，波 3，与删安装号同一个 PR；同时改 `CapabilityRegistry` 主键为 `[provider_id, capability_id, project_id]` |
-| 调用上下文 | `calling_plugin_id` 改名 `calling_plugin_uuid` | C，M-ID |
+| 调用上下文 | `calling_plugin_uuid` 改名 `calling_plugin_uuid` | C，M-ID |
 | 权限主体键 | `plugin:<plugin_uuid>` | P，波 2 起写入时直接用 |
 | 分区库 | `<partition>/libraries/<plugin_uuid>.db`，取代按 `store_name` | S，波 2 分库原语 |
 | 路由 | `/api/plugins/<plugin_uuid>/...`（`pluginRouteBase` 不改写法，值变了自然跟着变） | M-ID 后自动生效；U 线外壳里写死的路径在波 3 动态目录时清 |
@@ -77,7 +77,7 @@ SDK 新文件 `packages/plugin-sdk/src/plugin-uuid.ts`：`mintPluginUuid()`（`c
 /** 作用域的稳定字符串键，持久化与 onRevoked 事件里用这个。 */
 export type PermissionScopeKey = "home" | `partition:${string}`;
 export function permissionScopeKey(scope: PermissionScope): PermissionScopeKey;
-/** 主体到主体键：plugin:<uuid> | assistant | subagent | scheduled_task:<task_id> | workflow:<id> | system:unbound | mcp:<server_id> | mcp_client:<client_id> | browser:<origin> | desktop_app:<bundle_id> | human */
+/** 主体到主体键：plugin:<uuid> | assistant | scheduled_task:<task_id> | workflow:<id> | system:unbound | mcp:<server_id> | mcp_client:<client_id> | browser:<origin> | desktop_app:<bundle_id> | human */
 export function subjectKeyOf(subject: PermissionSubject): string;
 /** 撤权事件的形状，onRevoked 的入参（守 C-09）。 */
 export interface PermissionRevokedEvent { readonly scopeKey: PermissionScopeKey; readonly subjectKey: string; readonly capability: string; readonly grantId: string }
@@ -284,15 +284,18 @@ listGrants(query: { scopeKey?: PermissionScopeKey; subjectKey?: string; capabili
 export type CallPrincipal =
   | { readonly kind: "human"; readonly entry: "workbench" | "desktop" | "cli" }
   | { readonly kind: "assistant" }
-  | { readonly kind: "subagent"; readonly parent_run_id: string }
   | { readonly kind: "scheduled_task"; readonly task_id: string }
   | { readonly kind: "workflow"; readonly workflow_id: string }
   | { readonly kind: "plugin"; readonly plugin_uuid: PluginUuid }
   | { readonly kind: "mcp_client"; readonly client_id: string }
   | { readonly kind: "system" };
-/** 全仓唯一的「是不是本人直接操作」判断，取代 9 处口径不一的 isPerson。 */
-export function isDirectHuman(principal: CallPrincipal): boolean;
+/** 检查时带上的调用方：宿主签发的主体，加上调用上下文里的 project_id（所在空间，个人空间为 "personal"，Home 级为 null；跨空间底线只从这里取）、delegated_by、scene_binding、user_action、call_id（合同小 PR，113 波 1）。 */
+export type PermissionCaller = { readonly principal: CallPrincipal } & Pick<ActionCallContext, "project_id" | "delegated_by" | "scene_binding" | "user_action" | "call_id">;
+/** 全仓唯一的「是不是本人直接操作」判断，取代 9 处口径不一的 isPerson：human 主体，且不是插件转交（delegated_by）、不是场景代跑（scene_binding）。 */
+export function isDirectHuman(caller: PermissionCaller): boolean;
 export function permissionSubjectOf(principal: CallPrincipal): PermissionSubject;
+// 写方法（recordGrant、recordActionGrant、copyGrantsFrom、setDirectoryAccess、setProjectTrustTier、patchToggle、revoke）第一个参数都是 caller；
+// isDirectHuman(caller) 为假时在落库或撤销之前以 actions.forbidden（details.floor 为 C-05）拒（统筹 12-01）。
 export type EffectClass = "read" | "local_write" | "exec" | "external_send" | "destructive";
 ```
 
@@ -325,13 +328,13 @@ SDK `manifest.ts` 接受并校验它的形状。`113-3A` 合入后没人读它�
 **两项授权可单项撤销（总规范 §3.4，用户 11-29；统筹 11-30 对照第 109 批后确认）。** 安装时同意的 `local:files`、`local:network` 在「权限与放行」页逐项可见、逐项可撤，插件保持启用；不是第 109 批「不想用就停用或卸载」那样只能整体处理。合同这一半如下，界面写法归 U，给作者的写法随 `113-5` 实施 PR 同步进 `skills/molis-plugin-dev/`：
 
 1. **撤销后切到无授权的运行方式。** 本人撤掉任一项，插件就按 §3.4 第 3 条照没声明 `local_access` 的插件那样运行：代码碰不到那一项，其余照常，插件不停用。
-   - **撤销记成显式拒绝，不是删掉记录**：同一个键（作用域 `home`、`plugin:<plugin_uuid>`、`local:files` 或 `local:network`）写 `recordGrant({ effect: "deny", origin: "explicit_grant", source: "ui_toggle" })`，并按原 `grantId` 通知 `onRevoked`。安装与随应用自带插件的落账只在这个键**没有任何记录**时写允许，所以重启、升级、卸载重装都不会悄悄把它改回允许；卸载重装后照旧是撤销的状态，不再问，要用就在权限页「重新允许」。
+   - **撤销记成显式拒绝，不是删掉记录**：同一个键（作用域 `home`、`plugin:<plugin_uuid>`、`local:files` 或 `local:network`）写 `recordGrant(caller, { effect: "deny", origin: "explicit_grant", source: "ui_toggle" })`（`caller` 是本人那次操作的签名调用方），并按原 `grantId` 通知 `onRevoked`。安装与随应用自带插件的落账只在这个键**没有任何记录**时写允许，所以重启、升级、卸载重装都不会悄悄把它改回允许；卸载重装后照旧是撤销的状态，不再问，要用就在权限页「重新允许」。
    - `local:` 能力只认存下的允许记录：统一权限服务对它不走第 3 步 `scope_default`、第 4 步 `tier_default`，没有允许记录就是没有。
    - 即时生效，撤后零后续写入（`C-09`）：`onRevoked` 返回之前，持有授权的那份运行已停下或已碰不到文件 / 网络，之后的调用只进无授权的那份；进行中的那次调用被取消。已经交给操作系统的单次原子写可能已完成，那不算撤后写入。
    - 怎样切（重启到无授权实例，或别的最轻做法）由 X 在 `113-5` 定，和 §3.4 第 3 条的拦法一起；本稿只定语义与归属。
 2. **插件能查到自己现在有没有这两项。** 由 X 在 `113-5` 随拦法一起在插件的启动上下文里给一个只读值，形如 `localAccess: { files: boolean; network: boolean }`，作者据此在自己界面上说清楚「本机文件已被关掉」，而不是只等调用被拒。它是这份运行起来时的值：统一权限服务在宿主进程里（`C-02`），扩展进程不能同步读它；撤销与重新允许都会切换运行方式（第 1、4 条），所以这个值在一份运行的整个生命里都对。类型随那个 PR 进 `platform/plugin-host-services`，不进 `113-3A`，因为它的形状取决于 X 怎么拦、怎么切。
 3. **被拒时的错误码。** 插件代码没有授权却去碰文件或网络，拒绝是 `plugin.local_access_not_granted`（`forbidden` 类，`details.access` 为 `"files"` 或 `"network"`），归 `plugin` 前缀（见 `tooling/gates/error-owners.json`）：码声明在 `packages/contracts/src/platform/plugin-errors.ts`，由 `packages/plugin-runtime` 的扩展进程抛出；拦在 Node 或系统层时，原生错误（如 `EACCES`、连接被拒）也在 `packages/plugin-runtime` 换成这个码，不在 `apps/local-host` 里做。界面词条照现有的平铺写法用 `common.error.plugin-local-access-not-granted`，登进 `COMMON_ERROR_KEYS`（`apps/local-host/src/ui-error-words.ts`），三语同加。码与词条随拦法一起在 `113-5` 落（零死代码：没人抛之前不先登记）。
-4. **「重新允许」是本人在可信界面的动作，行为即授权。** 落同一个键的 `recordGrant({ scope: { kind: "home" }, subjectKey: "plugin:<plugin_uuid>", capability: "local:files" | "local:network", effect: "allow", origin: "action_as_grant", source: "ui_toggle" })`，覆盖第 1 条的显式拒绝，不另建表、不再弹安装那一问；切回有授权的运行方式同第 1 条反过来，由 X 定。
+4. **「重新允许」是本人在可信界面的动作，行为即授权。** 落同一个键的 `recordGrant(caller, { scope: { kind: "home" }, subjectKey: "plugin:<plugin_uuid>", capability: "local:files" | "local:network", effect: "allow", origin: "action_as_grant", source: "ui_toggle" })`，覆盖第 1 条的显式拒绝，不另建表、不再弹安装那一问；切回有授权的运行方式同第 1 条反过来，由 X 定。
 5. **第 109 批要替换的地方**（P 定语义，X 让出文件，U 改界面）：
    - 安装单文案 `workbench.package-install-card.switch-off-or-uninstall-anytime`（「不想用时可以随时停用或卸载」，`apps/workbench/src/package-install-card.ts`，三语）：对声明了 `local_access` 的插件，改为说清这两项可以单独关掉；
    - `apps/local-host/src/plugin-install-actions.ts` 里 `plugins.install.confirm` 的动作说明「不想用就停用或卸载」同改；
@@ -423,13 +426,13 @@ SDK 的 `plugin-uuid.ts` 一并给 `mintAssetUuid()`。`113-3A` 合入后没人�
 
 ## 4. 机械窗口：全仓一次性改动的范围与时机
 
-窗口内只合这一个 PR；脚本连同运行记录写进 PR 描述；别的线可以照常在本地写，只是不合。每个窗口 PR 改完都跑 `pnpm api:update`（动作快照门禁退役前还要跑 `pnpm actions:update`）。
+窗口内只合这一个 PR；脚本连同运行记录写进 PR 描述；别的线可以照常在本地写，只是不合。每个窗口 PR 改完都跑 `pnpm api:update`（动作快照门禁已随 `113-2` G1 退役，没有 `actions:update` 了）。
 
 | 窗口 | 改动 | 估计触及文件 | 前置 | 执行 |
 | --- | --- | --- | --- | --- |
 | **W1-a** M-VER | 删 `/* @version */` 注解（值留下，如 `version: 1`）、Manifest `schema_version`/`host_api_version`、包格式号；`product.release` 不动（G 线答复：GA 草案里 `verify-release-versions` 只核对产品版本五处一致，`PRODUCT_VERSION` 前有没有注解都能过，版本号直接写在 `apps/local-host/src/product-version.ts`） | 约 900 | GA 已删 `tooling/versions.json`、`generate-versions.mjs`、`initial-versions.mjs`、`version-declarations.mjs`、`content-versions.mjs` 与合并驱动里的版本规则 | G 出脚本里门禁那一半，C 出合同那一半，合成一个 PR |
 | **W1-b** M-AP | 删 `additionalProperties: false` 与 `closedObjectSchema`；快照重生成 | 约 410 | 无 | C |
-| **W1-c** M-ID | Manifest `plugin_id` → `plugin_uuid`（按类型改名）；内置与官方集成插件的反向域名换成固定 UUID（按一张旧名→新值对照表替换字面量，不按前缀替换，因为 `io.molis.work.` 前缀也出现在类型名和语言键里）；`calling_plugin_id` → `calling_plugin_uuid`；删反向域名正则，保留前缀检查换成内置 UUID 名单检查并改写 `S-reserved-host-prefix`。**不**合并 `provider_id`（X 波 3） | 约 1,000（测试约 780） | 读 Manifest `plugin_id` 或反向域名前缀的门禁要么 GA 已删，要么本 PR 里一起改：`plugin-name-exceptions`、`translations.mjs`（按 `plugin_id` 键找语言文件主人）、`check-package-boundaries.mjs`（要求 `io.molis.work.integration.` 前缀）、`plugin-styles`、`artifacts-platform-ui`、`page-assets-measure`；本窗口跑完重建开发 Home（零迁移） | G 出门禁那一半，C 出合同与替换那一半，合成一个 PR；X、T 合审身份检查。G 线答复：`plugin-name-exceptions`、`plugin-styles`（要求 `project_plugin_id` 以小写字母开头，UUID 会红）、边界脚本的 `io.molis.work.integration.` 前缀检查，并入 GA 时删门禁自测被拒，待用户定；这是 G 线的门禁改动，由 G 线按红线问用户；C 线不等它：默认就按本行合成一个 PR，用户放行后改为 GA 先删、W1-c 只剩替换，两种都不改 W1-c 的范围。`page-assets`、`first-screen` 预算表里没有插件包名，不受影响 |
+| **W1-c** M-ID | Manifest `plugin_id` → `plugin_uuid`（按类型改名）；内置与官方集成插件的反向域名换成固定 UUID（按一张旧名→新值对照表替换字面量，不按前缀替换，因为 `io.molis.work.` 前缀也出现在类型名和语言键里）；`calling_plugin_uuid` → `calling_plugin_uuid`；删反向域名正则，保留前缀检查换成内置 UUID 名单检查并改写 `S-reserved-host-prefix`。**不**合并 `provider_id`（X 波 3） | 约 1,000（测试约 780） | 读 Manifest `plugin_id` 或反向域名前缀的门禁要么 GA 已删，要么本 PR 里一起改：`plugin-name-exceptions`、`translations.mjs`（按 `plugin_id` 键找语言文件主人）、`check-package-boundaries.mjs`（要求 `io.molis.work.integration.` 前缀）、`plugin-styles`、`artifacts-platform-ui`、`page-assets-measure`；本窗口跑完重建开发 Home（零迁移） | G 出门禁那一半，C 出合同与替换那一半，合成一个 PR；X、T 合审身份检查。G 线答复：`plugin-name-exceptions`、`plugin-styles`（要求 `project_plugin_id` 以小写字母开头，UUID 会红）、边界脚本的 `io.molis.work.integration.` 前缀检查，并入 GA 时删门禁自测被拒，待用户定；这是 G 线的门禁改动，由 G 线按红线问用户；C 线不等它：默认就按本行合成一个 PR，用户放行后改为 GA 先删、W1-c 只剩替换，两种都不改 W1-c 的范围。`page-assets`、`first-screen` 预算表里没有插件包名，不受影响 |
 | **W1-d** M-EFF | 现有 `ActionMetadata.effect` 原地改成必填 `EffectClass`，每个动作写明；按现有值推：`read`→`read`，`write`→`local_write`，起进程的→`exec`，`irreversible` 逐个分到 `external_send` 或 `destructive`（清单列在 PR 里）；同 PR 改完 22 个 `actionEffect(` 读取文件与 `withActionEffect` 调用，删 `IRREVERSIBLE_ID` 推测（判断「不可逆」改用一个 `external_send \|\| destructive` 的小函数） | 动作定义所在的约 150 个文件 + 22 个读取文件 + 测试 | P 线主会话在波 1 到位，并看过 `irreversible` 的分法 | C 与 P 合写 |
 | **W1-e** M-PRN | `ActionCallContext` 加必填 `principal`，按 `audience` + `actor_kind` + `direct_person_entry` 推 | 约 40 个构造点 + 约 534 个测试 | P 线确认推法 | C 跑脚本，P 合审 |
 | **W2** | X 去签名（第 3 节第 3 行）；P 删 `consumes`（第 6 行）。各是**一个原子 PR**：合同删除 + 全部消费者 + 夹具一起合（`publisher` 在合同里是必填、SDK 还要求 `publisher.signature`，夹具和合同分开合哪边先都会红） | 约 280 + 约 260 | C 在波 2 第一天先合自己的 SDK 长度条数硬拒删除 PR（同碰 `plugin-manifest.ts` 与 SDK `manifest.ts`）；之后两个 W2 PR 串行 | X、P 各出各的，C 合审 |
@@ -485,7 +488,7 @@ W1-d、W1-e 并进波 1 已定（第 9 节第 2 点）；P 线主会话没能在
 | --- | --- |
 | 本人从工作台、桌面、CLI 或管理 MCP 直接操作 | `human`，`entry` 按入口填 |
 | 插件 | `plugin`（`plugin_uuid`） |
-| 子代理 | `subagent`（`parent_run_id`） |
+| 子代理 | 发起它的那一方的 `principal` 原样带过去（没有 `subagent` 主体，合同小 PR 删去） |
 | 助理或插件起的一轮 | `assistant`；插件自己起的一轮用 `plugin`（不设 `coding` 主体） |
 | 委托的嵌套调用 | 原调用者的 `principal` 原样带过去，再加 `delegated_by` |
 | 工作流引擎 | `workflow` |
@@ -496,7 +499,7 @@ W1-d、W1-e 并进波 1 已定（第 9 节第 2 点）；P 线主会话没能在
 
 **`system` 相对 `human`（按 `113-3A` 合同，交 P 线确认确实更严）：**
 - **少的：**
-  - `isDirectHuman()` 为假，所以凡是只认「本人直接操作」的地方都不认它：受保护的本人决定入口、项目审批的决定、本人点击即授权（`isDirectHumanUi`）、不可逆动作的本人确认。
+  - `isDirectHuman()` 为假，所以凡是只认「本人直接操作」的地方都不认它：受保护的本人决定入口、项目审批的决定、本人点击即授权（`recordActionGrant`）、不可逆动作的本人确认。
   - 主体键是 `system:unbound`，不持有任何长期授权，本人给 `human` 的授权它也用不上。所以要授权的检查只会落到「问」（C-11）。
 - **多的：** 没有。合同里没有任何「只有 `system` 才能做」的放行。
 - **代价：** 归错成 `system` 的调用，最坏是多问一次或被挡下，不会越权。所以拿不准时先归 `system`。
@@ -526,7 +529,7 @@ W1-d、W1-e 并进波 1 已定（第 9 节第 2 点）；P 线主会话没能在
   - 插件密钥与提示词按 `install_id` 登记（`109-3` 设计稿 4.2⑥）：`113` 要求卸载重装不丢授权，按 `install_id` 存的东西重装后会对不上，S 与 X 在波 3 改按 `plugin_uuid`。
   - 新合同文件 `plugin-vcs.ts`、`plugin-reviews.ts`、`partition-library-declarations.ts`：合入后归合同台，列入[终态包清单](end-state-packages.md)的合同包说明。
 - **`109` 合入后本稿要跟着改的地方**（C 线 2026-11-29 合审 PR #2371 头 `47c69bae` 时对出，2026-11-30 按合入后的 main 逐项核过，涉及的文件与符号都还在）：
-  - 第 2.1 节调用上下文：除 `calling_plugin_id` 改名外，删 `calling_install_id`；Git 插件把它存成 `caller_install_id`（`plugins/native/git/src/writers.ts`），X 波 3 删安装号时一起改键。
+  - 第 2.1 节调用上下文：除 `calling_plugin_uuid` 改名外，删 `calling_install_id`；Git 插件把它存成 `caller_install_id`（`plugins/native/git/src/writers.ts`），X 波 3 删安装号时一起改键。
   - 第 2.1 节与 W1-c M-ID：Manifest `dependencies[].plugin_id`（按反向域名指向另一个插件）也要换成 `plugin_uuid`。
   - 第 2.1 节 `project_plugin_id` 那一行：新加的 `ProjectPluginRegistry.requires?`、`disabledPartitionPlugins`、`setPartitionPluginDisabled` 都按 `ProjectPluginId` 键，X 波 3 一起换。
   - 第 3 节第 5 行（安装身份）补三处要改按 `plugin_uuid` 的，否则重装后对不上：`PluginReviewsClient.list` 按安装过滤（`plugin-reviews-service.ts`）、审查队列核对 `owner.install_id`、vcs 派生目录路径里的安装哈希（`.molis-work-writers/<root>/<install sha256>/`）。

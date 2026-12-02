@@ -48,7 +48,7 @@ for (const fault of ["wrong frame", "synthetic after a previous trusted move", "
       return b.command(method, params, session, timeout);
     };
     child = await pluginFrameBrowser(t, {...b,command}, "lingguang");
-    b.server.on("request", request => { if (request.method === "POST" && request.url?.endsWith("/api/plugins/io.molis.work.lingguang/sparks")) posts++; });
+    b.server.on("request", request => { if (request.method === "POST" && request.url?.endsWith("/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks")) posts++; });
     const count = () => { const store=openLingguangStore(b.homeDirectory, b.projectId!); try { return store.list().length; } finally { store.close(); } };
     // Keep the emulation-only geometry of plugin-small-ux; no native resize or Chrome configuration workaround.
     await b.command("Emulation.setDeviceMetricsOverride", {width:1280,height:900,deviceScaleFactor:1,mobile:false}, b.sessionId);
@@ -123,7 +123,7 @@ for (const fault of ["before final guard", "immediately before press"] as const)
       return b.command(method, params, session, timeout);
     };
     child = await pluginFrameBrowser(t, {...b,command}, "lingguang");
-    b.server.on("request", request => { if (request.method === "POST" && request.url?.endsWith("/api/plugins/io.molis.work.lingguang/sparks")) posts++; });
+    b.server.on("request", request => { if (request.method === "POST" && request.url?.endsWith("/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks")) posts++; });
     const count = () => { const store=openLingguangStore(b.homeDirectory, b.projectId!); try { return store.list().length; } finally { store.close(); } };
     await b.command("Emulation.setDeviceMetricsOverride", {width:1280,height:900,deviceScaleFactor:1,mobile:false}, b.sessionId);
     await b.navigate(() => b.command("Page.navigate", {url:`${b.origin}/projects/${b.projectId}/`}, b.sessionId));
@@ -180,7 +180,7 @@ test("plugin frame input receipt keeps its ordinary CDP budget for a delayed rea
     return result;
   };
   const child = await pluginFrameBrowser(t, { ...b, command }, "lingguang");
-  b.server.on("request", request => { if (request.method === "POST" && request.url?.endsWith("/api/plugins/io.molis.work.lingguang/sparks")) posts++; });
+  b.server.on("request", request => { if (request.method === "POST" && request.url?.endsWith("/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks")) posts++; });
   await b.command("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }, b.sessionId);
   await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/` }, b.sessionId));
   await b.waitFor("document.querySelector('[data-plugin-picker-popover] [data-plugin-id=lingguang]')", 20_000);
@@ -230,7 +230,7 @@ test("plugin frame input receipt preserves input and both cleanup failures", {ti
     return result;
   };
   const child = await pluginFrameBrowser(t, {...b, command}, "lingguang");
-  b.server.on("request", request => { if (request.method === "POST" && request.url?.endsWith("/api/plugins/io.molis.work.lingguang/sparks")) posts++; });
+  b.server.on("request", request => { if (request.method === "POST" && request.url?.endsWith("/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks")) posts++; });
   await b.command("Emulation.setDeviceMetricsOverride", {width:1280,height:900,deviceScaleFactor:1,mobile:false}, b.sessionId);
   await b.navigate(() => b.command("Page.navigate", {url:`${b.origin}/projects/${b.projectId}/`}, b.sessionId));
   await b.waitFor("document.querySelector('[data-plugin-picker-popover] [data-plugin-id=lingguang]')",20_000);

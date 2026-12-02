@@ -28,7 +28,7 @@ async function withHome<T>(run: (home: string) => Promise<T> | T): Promise<T> {
 
 // BFTC-01: the Feed and Inbox declarations come from the catalog; the Host rule uses the shared, manually maintained test input.
 /** The provider the rules below are declared by: one stand-in for the Host and the shipped plugins, since these tests read what is seeded, not who declared it. */
-const DECLARING_PROVIDER = { provider_id: "test.declarer", title: "测试", kind: "system" } as const;
+const DECLARING_PROVIDER = { provider_id: "27b2633f-0945-489b-a4b0-8f49094c4183", title: "测试", kind: "system" } as const;
 const shippedScenes = (): ActionSceneDefinition[] => [...BUILTIN_PLUGIN_CATALOG.flatMap(entry => entry.manifest.action_scenes ?? []), HOME_DOCK];
 
 test("RAC-170 the Feed entry exports no Repository or Store, and no second evidence-content store", () => {
@@ -51,7 +51,7 @@ test("RAC-171 the Functions entry exports no Repository or Store; the service op
 test("RAC-172 the Home rule is seeded with the targets the Inbox declaration gives, as when its provider id was written out", async () => {
   await withHome(home => {
     // How the targets were written before they were found by declaration: the one Inbox provider, spelled out.
-    const pinned = (offer_id: string) => subjectOfferChoiceKey({ capability_id: "inbox.actions.prepare", version: 1, provider_id: "io.molis.work.inbox" },
+    const pinned = (offer_id: string) => subjectOfferChoiceKey({ capability_id: "inbox.actions.prepare", version: 1, provider_id: "41df8c2c-f1c7-4cd6-8f20-e59848760bc1" },
       { offer_id, title: offer_id, action: { capability_id: "inbox.entry.status", version: 1 } });
     seedSceneRules(home, DECLARING_PROVIDER, shippedScenes(), { env: {}, credential: () => null });
     withFunctionsService(home, service => {
@@ -67,7 +67,7 @@ test("RAC-172 the Home rule is seeded with the targets the Inbox declaration giv
 test("RAC-172 neither the Functions Module nor its Host file names a plugin id", async () => {
   const files = (await readdir(new URL("modules/judgment-rules/src/", ROOT))).map(name => `modules/judgment-rules/src/${name}`);
   for (const file of [...files, "apps/local-host/src/judgment-rules-host.ts"]) {
-    assert.doesNotMatch(await readFile(new URL(file, ROOT), "utf8"), /io\.molis\.work\.[a-z]/, `${file} names a plugin id`);
+    assert.doesNotMatch(await readFile(new URL(file, ROOT), "utf8"), /[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/, `${file} names a plugin id`);
   }
 });
 
@@ -113,11 +113,11 @@ test("RAC-173 the resolver is given each rule's scene, subject kinds and option 
  * there for this test and removed in `finally`; no test-only entry point is added.
  */
 test("RAC-176 an offer id that two declarations answer to is left unmapped, not guessed", async () => {
-  const inbox = PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.manifest.plugin_id === "io.molis.work.inbox");
+  const inbox = PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === "41df8c2c-f1c7-4cd6-8f20-e59848760bc1");
   assert.ok(inbox, "the Inbox plugin is in the built-in catalog");
   const offers = inbox.manifest.actions?.find(definition => definition.capability_id === "inbox.actions.prepare");
   assert.ok(offers?.action.subject_offer_choices?.some(choice => choice.offer_id === INBOX_DONE_OPTION_ID), "Inbox declares the Home rule's done option");
-  const second: PluginRegistration = { ...inbox, manifest: { ...inbox.manifest, plugin_id: "io.molis.work.inbox.second" } };
+  const second: PluginRegistration = { ...inbox, manifest: { ...inbox.manifest, plugin_uuid: "8763c28d-5a5a-4581-a8b0-caba05d683dd" } };
   const declarations = PLATFORM_PLUGIN_REGISTRATIONS as PluginRegistration[];
   declarations.push(second);
   try {

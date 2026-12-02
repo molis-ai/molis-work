@@ -1,4 +1,4 @@
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -44,27 +44,27 @@ test("real Plugin executor binds unknown Agent declarations and rejects forged o
   const contexts: PluginStartContext[] = [], definitions: PluginDefinition[] = [];
   let stopWait: Promise<void> | undefined, stopEntered = () => {};
   const make = (plugin_id: string) => {
-    const definition: PluginDefinition = { manifest: { plugin_id, version: "1.0.0", name: "Unknown agent", kind: "app",
+    const definition: PluginDefinition = { manifest: { plugin_uuid: plugin_id, version: "1.0.0", name: "Unknown agent", kind: "app",
       publisher: { publisher_id: "example", signature: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [], capabilities: { provides: [], consumes: Object.values(agent).map(item => item.capability_id) }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       agent: { roles: [{ role_id: "private-reader", version: 1, execution: "read-only", prompts: ["reader"], host_tools: [] }], prompts: [{ prompt_id: "reader", version: 1 }] } },
       agent_prompts: [{ prompt_id: "reader", version: 1, body: "Answer from supplied context only.", layer: "role" }],
       async start(context) { contexts.push(context); return { kind: "app" }; },
-      async stop() { if (plugin_id === "com.example.own-agent") { stopEntered(); await stopWait; } } };
+      async stop() { if (plugin_id === "a30d53cd-22ad-4f7f-9b41-45e9c9d06f6a") { stopEntered(); await stopWait; } } };
     definitions.push(definition); return definition;
   };
   const actions = { registry: local.actionRegistry(project), client: { ...local.actionClient(project), ...local.syncActionClient(project) }, project_id: project.project_id };
   const executor = new PluginHostExecutor({ actions, project_id: project.project_id, actor_id: "web-user", artifacts, processItems, ui: new UiHost(), dependencyCheck: hostDependencyCheck(local.client(project)),
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
-  const runtime = new PluginRuntime(undefined, executor, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
-  const first = runtime.install({ trust: { level: "unsigned" }, definition: make("com.example.own-agent"), deployment: "local", grants: [] }).install;
-  const second = runtime.install({ trust: { level: "unsigned" }, definition: make("com.example.other-agent"), deployment: "local", grants: [] }).install;
+  const runtime = new PluginRuntime(undefined, executor, { hostIds: ISOLATED_HOST_IDS });
+  const first = runtime.install({ trust: { level: "unsigned" }, definition: make("a30d53cd-22ad-4f7f-9b41-45e9c9d06f6a"), deployment: "local", grants: [] }).install;
+  const second = runtime.install({ trust: { level: "unsigned" }, definition: make("19e0b2be-d028-4e05-bfbf-bc4d17db3ce5"), deployment: "local", grants: [] }).install;
   try {
     await runtime.start(first.install_id); await runtime.start(second.install_id);
     const a = contexts[0]!, b = contexts[1]!, api = a.services!.actions!, other = b.services!.actions!;
     const owner = { project_id: project.project_id, plugin_id: a.plugin_id, install_id: a.install_id, actor_id: "web-user", directory: { canonical_path: home, realpath_verified: true } };
     assert.deepEqual(await api.invoke(agent.availableRoles, ["prologue"]), [{ role_id: "private-reader", available: true }], "the caller's own roles");
-    const forged = { ...owner, plugin_id: "io.molis.work.coding", install_id: "forged-install" };
+    const forged = { ...owner, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "forged-install" };
     // RAC-180: who a session is for is never an input. W1-b: an owner written into it is dropped before anything is asked, so the session
     // is the caller's own.
     const invalid = { code: "actions.input_invalid" }, place = { directory: owner.directory };
@@ -72,7 +72,7 @@ test("real Plugin executor binds unknown Agent declarations and rejects forged o
     const named = await api.invoke(agent.createSession, ["prologue", { ...forged, title: "Forged" } as never]);
     assert.deepEqual((await api.invoke(agent.readSession, [named])).owner, ownerOf);
     // RAC-182: nor is the plugin whose roles are read; naming one is an input the action does not take.
-    await assert.rejects(api.invoke(agent.availableRoles, ["prologue", "io.molis.work.coding"] as never), invalid);
+    await assert.rejects(api.invoke(agent.availableRoles, ["prologue", "4195638c-0ef3-4d89-9f95-e97baad5e8c8"] as never), invalid);
     const forgedControl = { beforeEffect: async () => {}, host_plugin: { ...forged, project_id: project.project_id, assertActive() {}, declaration: { manifest: definitions[0]!.manifest } } };
     // A caller in the call's control is not the plugin's to give either: its SDK drops it, and the session is the plugin's own.
     const unforged = await api.invoke(agent.createSession, ["prologue", { ...place, title: "Forged options" }], forgedControl);

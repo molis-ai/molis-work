@@ -163,7 +163,7 @@ test("ASC-01 ASC-12 ASC-13 ASC-14 ASC-32: Home management checks a saved project
   const address = server.address(); assert.ok(address && typeof address === "object");
   const service = ensureSystemAgentService(home.host, home.home);
   const library = (await service.mcpLibrary())!;
-  const owner = { project_id: project.project_id, plugin_id: "io.molis.work.coding" };
+  const owner = { project_id: project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" };
   const saved = await library.save(owner, { expected_version: 0, label: "Project notes", transport: "http", endpoint: `http://127.0.0.1:${address.port}/mcp`,
     enabled: true, timeout_ms: 3000, auth: { kind: "none" } });
   const caller: ActionCallContext = { actor_id: "assistant:inventory", audience: "agent", project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, "mcp:external"] };

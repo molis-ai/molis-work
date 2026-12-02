@@ -19,9 +19,9 @@ export function projectPluginSyncFixture(input: {
   writeProjectRoot(db, input.projectId, '2026-10-18T00:00:00.000Z');
   let closed = false;
   const check = (permission?: string) => { if (closed) throw new Error('SYNC_INSTANCE_CLOSED'); input.authorize?.(permission); };
-  const instance = {install_id: input.manifest.plugin_id + '-test', installation_generation: 'one'};
+  const instance = {install_id: input.manifest.plugin_uuid + '-test', installation_generation: 'one'};
   const library = openPluginProjectLibrary({db, path}, input.manifest, check, instance, {}, home);
-  const context = {...instance, plugin_id: input.manifest.plugin_id, provider_id: input.manifest.plugin_id, version: input.manifest.version, deployment: 'local',
+  const context = {...instance, plugin_id: input.manifest.plugin_uuid, provider_id: input.manifest.plugin_uuid, version: input.manifest.version, deployment: 'local',
     project_id: input.projectId, actor_id: input.space.ownerUserId ?? 'local-person', grants: input.manifest.permissions.map(p=>p.permission),
     sync: {spaceId: input.space.spaceId, assertActive: check}, requireGrant: check,
     services: {...input.services, project_database: library.client, sync: library.sync}} as PluginStartContext;
@@ -32,7 +32,7 @@ export function projectPluginSyncFixture(input: {
     hasArtifact:()=>false, hasReference:()=>false};
   const run = <T>(operation:()=>T):T => withPluginSyncAuthority({home, context:scope, assertCollection(identity) {
     check(); const declaration=input.manifest.sync!.collections.find(row=>row.id===input.collectionId)!;
-    if(identity.plugin_id!==input.manifest.plugin_id || identity.publisher_id!==input.manifest.publisher.publisher_id || identity.publisher_signature!==input.manifest.publisher.signature || identity.collection_id!==input.collectionId || identity.schema_version!==declaration.schema_version)throw new Error('TEST_COLLECTION_SCOPE');
+    if(identity.plugin_id!==input.manifest.plugin_uuid || identity.publisher_id!==input.manifest.publisher.publisher_id || identity.publisher_signature!==input.manifest.publisher.signature || identity.collection_id!==input.collectionId || identity.schema_version!==declaration.schema_version)throw new Error('TEST_COLLECTION_SCOPE');
   }}, operation);
   const guarded=<T extends object>(value:T):T=>new Proxy(value,{get(target,key){const method=Reflect.get(target,key);return typeof method==='function'?(...args:unknown[])=>run(()=>Reflect.apply(method,target,args)):method;}});
   return {home,db,store,client:library.client,replica:guarded(binding.replica),content:binding.content?guarded(binding.content):undefined,run,

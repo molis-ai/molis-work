@@ -75,7 +75,7 @@ test("OCL-08 OCL-11 OCL-12 OCL-13 OCL-14 OCL-15 OCL-16 PWA-111 PWA-112: Global S
   };
   layer.observed(
     seedCaller,
-    { capability_id: "goals.note", version: 1, provider_id: "io.molis.work.goals", operation: "command" },
+    { capability_id: "goals.note", version: 1, provider_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", operation: "command" },
     {
       invocation_id: "inv-seed-old-write",
       started_at: oldMs - 12,
@@ -89,7 +89,7 @@ test("OCL-08 OCL-11 OCL-12 OCL-13 OCL-14 OCL-15 OCL-16 PWA-111 PWA-112: Global S
   );
   layer.observed(
     seedCaller,
-    { capability_id: "goals.state.read", version: 1, provider_id: "io.molis.work.goals", operation: "query" },
+    { capability_id: "goals.state.read", version: 1, provider_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", operation: "query" },
     {
       invocation_id: "inv-seed-recent-read",
       started_at: recentMs - 8,
@@ -307,9 +307,9 @@ test("OCL-08 OCL-11 OCL-12 OCL-13 OCL-14 OCL-15 OCL-16 PWA-111 PWA-112: Global S
 
   // 3. Verify `purged` state badge/effect and all writer/report/sink gap reasons render localized copy in zh and en (zero snake_case or generic fallback).
   layer.purgePlugin({
-    plugin_id: "io.molis.work.native.workflows",
+    plugin_id: "738c293f-f4f6-4752-9526-2580d65c2ae4",
     install_ids: ["inst-wf-seed"],
-    provider_ids: ["io.molis.work.native.workflows"],
+    provider_ids: ["738c293f-f4f6-4752-9526-2580d65c2ae4"],
     project_id: projectId!,
   });
   const gapKey = { owner: "service:gateway", fact: "action.call", entry: "host" as const, project_id: projectId! };

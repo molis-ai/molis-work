@@ -1,5 +1,5 @@
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
@@ -22,8 +22,8 @@ async function scheduleSdk(t: Parameters<typeof openTestHome>[0], home: TestHome
   const actions = { registry: home.host.actionRegistry(project.reference), client: home.host.actionClient(project.reference, false), project_id: project.project_id };
   const runtime = await home.host.withProject(project.reference, owner => new PluginRuntime(undefined, new PluginHostExecutor({ actions,
     project_id: project.project_id, actor_id: "schedule-sdk-owner", artifacts: owner.artifacts, processItems: owner.processItems,
-    ui: new UiHost(), privateStorageFor: () => { throw new Error("This consumer declares no private storage"); } }), { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions }));
-  const definition: PluginDefinition = { manifest: { plugin_id: "com.example.fixture.schedule-sdk", version: "1.0.0", name: "Schedule consumer", kind: "app",
+    ui: new UiHost(), privateStorageFor: () => { throw new Error("This consumer declares no private storage"); } }), { hostIds: ISOLATED_HOST_IDS, actions }));
+  const definition: PluginDefinition = { manifest: { plugin_uuid: "133dbe5c-6e23-4645-85f1-2a500d1ac090", version: "1.0.0", name: "Schedule consumer", kind: "app",
     publisher: { publisher_id: "fixture", signature: "schedule-sdk" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "schedule:read", reason: "Read the original task" }, { permission: "schedule:write", reason: "Save the authorized task" }],
     capabilities: { provides: [], consumes: [subject.create.capability_id, subject.archive.capability_id, subject.list.capability_id] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] },
@@ -74,7 +74,7 @@ test("W3-09-1-01 T1: page, actual MCP tool and the bound plugin SDK action clien
   const mcp = mcpFor(home, project); t.after(() => mcp.close());
   assert.ok(home.host.search);
   const changed = t.mock.method(home.host.search, "changed");
-  const assertChanged = (expected: number) => assert.equal(changed.mock.calls.filter(call => call.arguments[0] === "io.molis.work.schedule" && call.arguments[1] === project.project_id).length, expected);
+  const assertChanged = (expected: number) => assert.equal(changed.mock.calls.filter(call => call.arguments[0] === "4bf2ba62-9fbf-4992-afb8-a439d8224336" && call.arguments[1] === project.project_id).length, expected);
   const target = new Date(Date.now() + 12 * 60 * 60_000);
   const time = `${String(target.getHours()).padStart(2, "0")}:${String(target.getMinutes()).padStart(2, "0")}`;
   const input = subject.input("同一个真实任务", time), results: Array<{ task: Record<string, unknown>; callId: unknown; actor: string; audience: string }> = [];
@@ -114,7 +114,7 @@ test("W3-09-1-01 T1: page, actual MCP tool and the bound plugin SDK action clien
 test("W3-09-1-01 T4: the Agent service records refusals, requires its original plugin identity and leaves successful reads unrecorded", { timeout: 60_000 }, async t => {
   let actions: BoundActionClient | undefined;
   const definition: PluginDefinition = {
-    manifest: { plugin_id: "com.example.cross-entry-service", version: "1.0.0", name: "Typed service fixture", kind: "app",
+    manifest: { plugin_uuid: "dadb60f5-d9b1-46dd-b6d8-b54f3bfaa100", version: "1.0.0", name: "Typed service fixture", kind: "app",
       publisher: { publisher_id: "fixture", signature: "typed-service-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
       permissions: [], capabilities: { provides: [], consumes: [service.createSession.capability_id, service.listRuntimes.capability_id] },
       artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] },
@@ -134,7 +134,7 @@ test("W3-09-1-01 T4: the Agent service records refusals, requires its original p
   // The plugin's own call cannot name another owner (W1-b): the forged identity is dropped before the service, which answers exactly as it
   // does for the same call without it, as the plugin; the row names the dropped fields and none of their values.
   const native = actions, forgedId = newCallId(), plainId = newCallId();
-  const forged = ["prologue", { project_id: "foreign", plugin_id: "com.example.other", install_id: "foreign", actor_id: "foreign", title: "refused" }] as never;
+  const forged = ["prologue", { project_id: "foreign", plugin_id: "ec816a07-64a6-4a90-a5d1-0df59fc85458", install_id: "foreign", actor_id: "foreign", title: "refused" }] as never;
   const code = (call: Promise<unknown>) => call.then(() => "ok", (error: { code?: string }) => error.code);
   const answers = [await withCallId(forgedId, () => code(native.invoke(service.createSession, forged))),
     await withCallId(plainId, () => code(native.invoke(service.createSession, ["prologue", { title: "refused" }] as never)))];
@@ -144,7 +144,7 @@ test("W3-09-1-01 T4: the Agent service records refusals, requires its original p
   assert.deepEqual(fields(forgedRow), fields(row(home, plainId, service.createSession.capability_id)));
   assert.deepEqual(fields(forgedRow).slice(1, 3), ["web-user", "plugin"]);
   assert.deepEqual([...(forgedRow as { undeclared_fields?: string[] }).undeclared_fields ?? []].sort(), ["[].actor_id", "[].install_id", "[].plugin_id", "[].project_id"]);
-  assert.doesNotMatch(JSON.stringify(home.host.callLog!.find(forgedId)), /foreign|com\.example\.other/u);
+  assert.doesNotMatch(JSON.stringify(home.host.callLog!.find(forgedId)), /foreign|ec816a07-64a6-4a90-a5d1-0df59fc85458/u);
   // Without a forged owner the same call reaches the service as the plugin, whose refusal is recorded as the service's own.
   const missingId = newCallId();
   await withCallId(missingId, () => assert.rejects(native.invoke(service.createSession, ["no-such-runtime", { title: "own" }] as never), { code: "agent.runtime_unknown" }));
@@ -181,7 +181,7 @@ test("W3-09-1-01 T2: an owner refusal preserves its literal error and each page/
 test("W3-09-1-01 T7: stale Todo revisions in a project refuse page and actual MCP equally, with no new item or history", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t), project = await home.createProject("Home scope caller", ["todo"]);
   // Todo answers in the partition it is in (batch 108): the page and the MCP client both reach this project's.
-  const items = `/projects/${project.project_id}/api/plugins/io.molis.work.todo/items`;
+  const items = `/projects/${project.project_id}/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items`;
   await home.grant(clientId, project.project_id, [todo.create, todo.get, todo.status]);
   const mcp = mcpFor(home, project); t.after(() => mcp.close());
   const created = await page(home, items, { title: "本人保留的真实待办" });
@@ -272,7 +272,7 @@ test("W3-09-2-01: a stopped Runtime removes the MCP tool even with a saved grant
 test("W3-09-3-01/02: actual Todo MCP writes in a project require complete read revisions while the person's page keeps its contract", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t), project = await home.createProject("Versioned external caller", ["todo"]);
   // Todo answers in the partition it is in (batch 108): the page and the MCP client both reach this project's.
-  const items = `/projects/${project.project_id}/api/plugins/io.molis.work.todo/items`;
+  const items = `/projects/${project.project_id}/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items`;
   await home.grant(clientId, project.project_id, [todo.create, todo.get, todo.status, todo.batch]);
   const mcp = mcpFor(home, project); t.after(() => mcp.close());
   const first = await page(home, items, { title: "第一个真实待办" }), second = await page(home, items, { title: "第二个真实待办" });

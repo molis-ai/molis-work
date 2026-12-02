@@ -242,7 +242,7 @@ test("S-30 RAC-916-L5: a known side owner relays the complete Assistant offer; f
   const forwarded = vm.runInNewContext(SIDE_FORWARD_SCRIPT, { window: top, document, location: { origin: ORIGIN }, CustomEvent }) as {
     from(event: unknown): unknown; event(name: unknown, detail: unknown): CustomEvent | null;
   };
-  const detail = { message_id: "offer-1", purpose: "suggest", source: { surface: "pages", title: "评论与备注", plugin_id: "io.molis.work.pages" },
+  const detail = { message_id: "offer-1", purpose: "suggest", source: { surface: "pages", title: "评论与备注", plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" },
     object: { kind: "pages_document", id: "doc-1", title: "周报" }, text: '评论"\n全文',
     thread: { thread_id: "t1", message_id: "m1", draft: { text: '草稿"\n全文', revision: "7" } } };
   const relay = (origin: string, source: unknown, name: unknown) => {
@@ -305,8 +305,8 @@ function contextPage() {
   const documentListeners: Record<string, Array<(event: unknown) => void>> = {};
   class PageElement {}
   // A write, and 「插入到光标处」 for the landing on the left (W3-C2).
-  const plan = { context_id: "ctx-1", primary: ["k"], more: [], candidates: [{ key: "k", title: "放进 Goal", available: true, source: { provider_id: "io.molis.work.goals" } },
-    { key: "attach.cursor", origin: "attach", title: "插入到光标处", available: true, source: { provider_id: "io.molis.work.pages" } }] };
+  const plan = { context_id: "ctx-1", primary: ["k"], more: [], candidates: [{ key: "k", title: "放进 Goal", available: true, source: { provider_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" } },
+    { key: "attach.cursor", origin: "attach", title: "插入到光标处", available: true, source: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" } }] };
   const context = vm.createContext({
     window: top, document, location: { origin: ORIGIN, href: ORIGIN + "/projects/p/" }, innerWidth: 1440, innerHeight: 900,
     matchMedia: () => ({ matches: false }), getSelection: () => null, addEventListener() {}, MutationObserver: class { observe() {} },
@@ -330,7 +330,7 @@ function contextPage() {
   // Pages on the left reports where a thing in hand would go: its editor is the landing's element, and hears the flash.
   const flashes: string[] = [];
   const editor = Object.setPrototypeOf(element({ dispatchEvent: (event: { type: string }) => { flashes.push(event.type); return true; } }), PageElement.prototype);
-  const land = () => (documentListeners["molis:surface-landing"] ?? []).forEach(fn => fn({ target: editor, detail: { plugin_id: "io.molis.work.pages", object: { kind: "pages_document", id: "doc-1" }, position: "cursor", version: 1 } }));
+  const land = () => (documentListeners["molis:surface-landing"] ?? []).forEach(fn => fn({ target: editor, detail: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", object: { kind: "pages_document", id: "doc-1" }, position: "cursor", version: 1 } }));
   const hold = (source: unknown, pointed: unknown, context_id = focus.context_id) =>
     windowListeners.forEach(fn => fn({ origin: ORIGIN, source, data: { type: "workbench-context-hold", context_id, interacting: true, pinned: [], pointed } }));
   // A card in the Assistant on this page.

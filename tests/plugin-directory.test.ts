@@ -25,6 +25,7 @@ import { GoalProjectApplication } from "./fixtures/goal-application.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { buildMolisWorkWebView } from "./fixtures/web-view.js";
 import { renderMolisWorkWeb, type MolisWorkWebView } from "./workbench-renderer-fixture.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 /**
  * A station whose blank `create` is one of 「从目标新建…」's kinds and, with `start`, the home's starting point too: what a view's `creates`
@@ -45,7 +46,7 @@ const PROJECT = "project-plugin-directory";
 
 /** A plugin that runs in the project without the project choosing it, as the Host reports it. */
 function installed(id: string, over: Partial<PluginDirectoryEntry["ui"]["views"][number]> = {}, name = "Notes"): PluginDirectoryEntry {
-  return { id, plugin_id: `com.example.${id}`, name, chosen: false,
+  return { id, plugin_id: testPluginUuid(`com.example.${id}`), name, chosen: false,
     ui: { views: [{ view_id: "main", slot: "navigator", title: name, icon: "note", ...over }] } };
 }
 
@@ -160,10 +161,10 @@ test("RAC-605-KEY-01 a Runtime publisher sharing a built-in Manifest id is refus
     artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(), home: null,
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
   const builtin = BUILTIN_PLUGIN_CATALOG.find(entry => entry.project_plugin_id === "pages")!;
-  const pluginId = builtin.manifest.plugin_id;
+  const pluginId = builtin.manifest.plugin_uuid;
   const station = startingStation("publisher-notes", "Other note", { title: "Start other publisher", hint: "Keep this publisher's surface" });
   const definition: PluginDefinition = {
-    manifest: { plugin_id: pluginId, version: "1.0.0", name: "Other publisher", kind: "app",
+    manifest: { plugin_uuid: pluginId, version: "1.0.0", name: "Other publisher", kind: "app",
       publisher: { publisher_id: "directory-fixture", signature: "different-publisher-signature" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, actions: station.definitions,
       ui: { contributions: [`${pluginId}.main`], views: [{ view_id: "main", slot: "navigator", title: "Other publisher", icon: "note", group: "make" }] } },
@@ -198,7 +199,7 @@ test("RAC-605-KEY-01 a Runtime publisher sharing a built-in Manifest id is refus
 });
 
 test("RAC-605-KEY-02 equal Manifest ids retain each entry's slots, chosen state, view identity and the original ordering", () => {
-  const pluginId = "com.example.shared";
+  const pluginId = "1f3cf3e8-ff31-4d04-80cd-bbe328f9657c";
   const entry = (id: string, chosen: boolean, order: number): PluginDirectoryEntry => ({ id, plugin_id: pluginId, name: id, chosen, ui: { views: [
     { view_id: "main", slot: "navigator", title: `${id} nav`, order },
     { view_id: "island", slot: "island", title: `${id} island`, order },
@@ -259,13 +260,13 @@ test("RAC-619 the directory keeps declared companions and Home scope, and strips
 
 // V10 (batch 109): a chosen entry keeps its one-line reason for each dependency, so removing Git can say what Coding loses; a page's own entry keeps none.
 test("the directory keeps a chosen entry's dependency reasons as one line per plain key, and none on an entry the project does not choose", () => {
-  const given: Record<string, unknown> = { "io.molis.work.git": "子任务的独立工作树\n由 Git 提供", 'bad"key': "dropped", "io.example.empty": "   ", "io.example.number": 7 };
+  const given: Record<string, unknown> = { "920e5488-c8d1-41dc-a336-5bcfd3581a69": "子任务的独立工作树\n由 Git 提供", 'bad"key': "dropped", "9ff33873-1eea-4e42-9690-484c0cbf8291": "   ", "13b20210-6032-4e39-81e1-9a68d633bca1": 7 };
   const reasons = given as Record<string, string>;
   const [chosen, other] = sanitizePluginDirectory([
     { ...installed("coding"), chosen: true, companions: ["git"], requires: [], dependency_reasons: reasons },
     { ...installed("page-own"), chosen: false, dependency_reasons: reasons },
   ]);
-  assert.deepEqual(chosen!.dependency_reasons, { "io.molis.work.git": "子任务的独立工作树 由 Git 提供" });
+  assert.deepEqual(chosen!.dependency_reasons, { "920e5488-c8d1-41dc-a336-5bcfd3581a69": "子任务的独立工作树 由 Git 提供" });
   assert.equal("dependency_reasons" in other!, false);
 });
 
@@ -279,10 +280,10 @@ test("RAC-605 the Host reads the directory from the Manifests the project's Runt
   const admit = (value: PluginDefinition): PluginDefinition => { installedByHand.add(value); return value; };
   const ports = { store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, actorId: "web-user", actions: pluginActions(store, DEMO_PROJECT_ID),
     escapeHtml: String, translate: (value: string) => value, installedByHand };
-  const pluginId = "com.example.directory-fixture";
+  const pluginId = "59b27d03-3be2-4c00-b815-5a9035999fdc";
   const station = startingStation("directory-notes", "笔记", { title: "写一条笔记", hint: "先写下来。" });
   const definition = (name: string): PluginDefinition => admit({
-    manifest: { plugin_id: pluginId, version: "1.0.0", name, kind: "app",
+    manifest: { plugin_uuid: pluginId, version: "1.0.0", name, kind: "app",
       publisher: { publisher_id: "example", signature: "plugin-directory" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, actions: station.definitions,
       ui: { contributions: [`${pluginId}.main`], views: [{ view_id: "main", slot: "navigator", title: name, icon: "note", group: "make", accepts_objects: true }] } },
@@ -327,10 +328,10 @@ test("RAC-609-BLOCK-01 an installed plugin blocked by a missing dependency leave
   const platform = createPluginPlatform({ db: store.db, project_id: DEMO_PROJECT_ID, actor_id: "tester", actions: pluginActions(store, DEMO_PROJECT_ID),
     artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(), home: null,
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
-  const blockedId = "com.example.directory-blocked", siblingId = "com.example.directory-sibling", starts: string[] = [];
+  const blockedId = "c79e3f41-6995-416d-9215-f29f657105da", siblingId = "01a78d10-6347-45a6-94ea-bdbf74bc4a0c", starts: string[] = [];
   const stations = new Map([blockedId, siblingId].map(id => [id, startingStation(id.split(".").pop()!, "Note", { title: `Start ${id}`, hint: "An actual Runtime entry" })]));
   const definition = (pluginId: string, missing = false): PluginDefinition => ({
-    manifest: { plugin_id: pluginId, version: "1.0.0", name: pluginId, kind: "app",
+    manifest: { plugin_uuid: pluginId, version: "1.0.0", name: pluginId, kind: "app",
       publisher: { publisher_id: "directory-fixture", signature: pluginId }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [], capabilities: { provides: [], consumes: missing ? ["directory.missing.v1"] : [] }, artifacts: { produces: [], consumes: [] },
       ...(missing ? { requires: [{ capability_id: "directory.missing.v1", version: 1, reason: "Directory regression" }] } : {}),

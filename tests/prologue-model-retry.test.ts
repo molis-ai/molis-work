@@ -24,11 +24,11 @@ test("a model call whose connection drops before any response is sent again, and
     return response("第二次就回来了。");
   });
   const queue = new AgentReviewQueue();
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.model-retry-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ app: { appId: "c9b528ab-bf85-4ce4-93b2-4d4f2cd463ce", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   try {
     const host = new AgentHost({ reviews: queue }); host.register(adapter);
-    const owner = { project_id: "b", plugin_id: "io.molis.work.coding", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
+    const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: "重试" });
     const started = await host.start("prologue", { ...owner, session, directory, role_id: "reader", task: "说一句话" } as never,
       { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] });

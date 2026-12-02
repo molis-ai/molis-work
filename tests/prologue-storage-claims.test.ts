@@ -32,7 +32,7 @@ test("a write claim left by a crashed owner does not lock a session's index afte
   const role = { role_id: "reader", version: 1, execution: "read-only" as const, host_tools: [], prompts: [] };
   let adapter = await make();
   try {
-    const session = await adapter.createSession({ title: "Claims", project_id: "test", plugin_id: "io.molis.work.coding", install_id: "test", actor_id: "test", directory });
+    const session = await adapter.createSession({ title: "Claims", project_id: "test", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "test", actor_id: "test", directory });
     await adapter.close();
     // What a kill inside the index commit leaves beside the record: the claim file, the record itself unchanged.
     const records = join(storageRoot, "records");
@@ -41,7 +41,7 @@ test("a write claim left by a crashed owner does not lock a session's index afte
     writeFileSync(claim, "");
     adapter = await make();
     assert.equal(existsSync(claim), false, "the restarted owner cleared the dead owner's claim");
-    const handle = await adapter.start({ plugin_id: "io.molis.work.coding", project_id: "test", install_id: "test", actor_id: "test",
+    const handle = await adapter.start({ plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", project_id: "test", install_id: "test", actor_id: "test",
       session, directory, role_id: "reader", task: "Say done.", role } as never);
     for (const until = Date.now() + 20_000; ; await new Promise(resolve => setTimeout(resolve, 10))) {
       const view = await adapter.read(handle.ref);

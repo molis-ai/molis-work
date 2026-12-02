@@ -22,7 +22,7 @@ test("new material that shares a Goal with a live work raises one merged notice;
   const noteReader = defineSubjectContextAction("fixture.note.read", 1, "note", "笔记", []);
   const itemReader = defineSubjectContextAction("fixture.item.read", 1, "feed_item", "Feed 条目", []);
   const events = defineWorkEventsAction("fixture.feed.events", 1, ["feed_item"], "Feed 首页事项", []);
-  local.actionRegistry(project).registerProvider({ provider: { provider_id: "fixture.feed", kind: "plugin", title: "Feed" }, definitions: [goalReader, noteReader, itemReader, events], handlers: [
+  local.actionRegistry(project).registerProvider({ provider: { provider_id: "be12dc48-72ad-4a8e-a0ad-13586feddc6c", kind: "plugin", title: "Feed" }, definitions: [goalReader, noteReader, itemReader, events], handlers: [
     { ...goalReader, handle: (_c, input) => { const id = (input as { subject_id: string }).subject_id; return subjectContext({ subject: { kind: "goal", id }, revision: "1", title: goals.get(id)!, content: "", attached_to: onGoals([id]) }); } },
     { ...noteReader, handle: (_c, input) => { const id = (input as { subject_id: string }).subject_id; return subjectContext({ subject: { kind: "note", id }, revision: "1", title: id, content: "", attached_to: onGoals(notes.get(id) ?? []) }); } },
     { ...itemReader, handle: (_c, input) => { const id = (input as { subject_id: string }).subject_id; const item = feed.find(row => row.subject.id === id)!; return subjectContext({ subject: { kind: "feed_item", id }, revision: "1", title: item.title, content: "", attached_to: onGoals(item.goal_ids) }); } },
@@ -109,7 +109,7 @@ test("F-host-subsystems-07 ambiguous subject readers across multiple plugins are
   const noteReaderA = defineSubjectContextAction("fixture.notes_a.read", 1, "note", "笔记 A", []);
   const noteReaderB = defineSubjectContextAction("fixture.notes_b.read", 1, "note", "笔记 B", []);
   local.actionRegistry(project).registerProvider({
-    provider: { provider_id: "fixture.notes.a", kind: "plugin", title: "Notes A" },
+    provider: { provider_id: "daf89e6f-7119-4b0c-84e2-6ccae64852e5", kind: "plugin", title: "Notes A" },
     definitions: [noteReaderA],
     handlers: [{
       ...noteReaderA,
@@ -120,7 +120,7 @@ test("F-host-subsystems-07 ambiguous subject readers across multiple plugins are
     }],
   });
   local.actionRegistry(project).registerProvider({
-    provider: { provider_id: "fixture.notes.b", kind: "plugin", title: "Notes B" },
+    provider: { provider_id: "a646f043-3206-4169-9db1-0bc6816cba31", kind: "plugin", title: "Notes B" },
     definitions: [noteReaderB],
     handlers: [{
       ...noteReaderB,
@@ -158,7 +158,7 @@ test("F-host-subsystems-07 ambiguous subject readers across multiple plugins are
       provider: "Notes B",
       capability_title: "Update",
       effect: "write",
-      reference: { capability_id: "fixture.notes_b.update", version: 1, provider_id: "fixture.notes.b" },
+      reference: { capability_id: "fixture.notes_b.update", version: 1, provider_id: "a646f043-3206-4169-9db1-0bc6816cba31" },
       input: {},
       input_schema: { type: "object" },
       editable: [],

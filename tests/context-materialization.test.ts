@@ -6,8 +6,8 @@ import type { ContextObjectRead, ObjectRef } from "@molis-ai/molis-work-contract
 
 const scope = { kind: "personal" as const, id: "project-a" };
 const access = { actor_id: "test-reader", scope };
-const goal: ObjectRef = { module: "plugins", plugin_id: "io.molis.work.goals", object_type: "goal", id: "goal-a", version: null, scope };
-const feed: ObjectRef = { module: "plugins", plugin_id: "io.molis.work.feed", object_type: "feed_item", id: "item-a", version: null, scope };
+const goal: ObjectRef = { module: "plugins", plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", object_type: "goal", id: "goal-a", version: null, scope };
+const feed: ObjectRef = { module: "plugins", plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", object_type: "feed_item", id: "item-a", version: null, scope };
 const artifact: ObjectRef = { module: "artifacts", id: "artifact-a", version: 2, scope };
 
 test("Context rebuild walks cyclic references once, preserves exact versions, and exposes missing/denied/stale sources", () => {
@@ -83,8 +83,8 @@ test("F-modules-server-11 materializer distinguishes same object id across diffe
   try {
     const ledger = createContextLedger(db, { authorize: () => true });
     const materializer = createContextMaterializer(ledger);
-    const sameIdGoal: ObjectRef = { module: "plugins", plugin_id: "io.molis.work.goals", object_type: "item", id: "shared-1", version: null, scope };
-    const sameIdFeed: ObjectRef = { module: "plugins", plugin_id: "io.molis.work.feed", object_type: "item", id: "shared-1", version: null, scope };
+    const sameIdGoal: ObjectRef = { module: "plugins", plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", object_type: "item", id: "shared-1", version: null, scope };
+    const sameIdFeed: ObjectRef = { module: "plugins", plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", object_type: "item", id: "shared-1", version: null, scope };
     ledger.commands.put(access, { key: "cross-plugin", source: sameIdGoal, target: sameIdFeed, type: "test.source", cause: "linked" });
     const seen: string[] = [];
     const result = materializer.rebuild(
@@ -92,7 +92,7 @@ test("F-modules-server-11 materializer distinguishes same object id across diffe
       { roots: [sameIdGoal], direction: "outgoing", relation_types: ["test.source"], max_depth: 4, max_nodes: 10 },
       (ref) => { seen.push(`${ref.plugin_id}:${ref.id}`); return { state: "resolved", ref, value: `${ref.plugin_id}:${ref.id}` }; },
     );
-    assert.deepEqual(seen, ["io.molis.work.goals:shared-1", "io.molis.work.feed:shared-1"]);
+    assert.deepEqual(seen, ["1bb0edb2-133e-4ec8-a8aa-f6461b1ba891:shared-1", "04e96c4f-993a-405f-8b01-d65d1b47ef51:shared-1"]);
     assert.equal(result.nodes.length, 2);
   } finally { db.close(); }
 });

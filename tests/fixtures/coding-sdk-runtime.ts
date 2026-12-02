@@ -29,13 +29,13 @@ export async function codingSdkRuntime(t: TestContext, options: { modelEndpoint?
   await seedConfiguredModels(home, [{ provider_id: "fixture", model_id: "fixture" }]);
   seedDemoBoard(file);
   const store = new LocalProjectDatabase(file), sessions = codingSessions(store), reviews = new AgentReviewQueue();
-  const makeAdapter = () => createPrologueNodeAdapter({ app: { appId: "io.molis.work.coding-regression-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: reviews,
+  const makeAdapter = () => createPrologueNodeAdapter({ app: { appId: "b3f0ad52-9285-4941-8d46-aefac5365824", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: reviews,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: options.modelEndpoint ?? "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   let adapter = await makeAdapter(), agentHost = new AgentHost({ reviews }); agentHost.register(adapter);
   const local = new LocalHost<null>({ runtimeFactory: { open: () => null, close: () => {} } }), reference = { project_id: DEMO_PROJECT_ID, storage_key: file };
   const service = { ...local.actionRegistry(reference), ...local.actionClient(reference), ...local.syncActionClient(reference) };
   registerAgentHostCapabilities({ register: (definition, handler) => local.registerAction(definition, handler) }, {
-    agentHost: () => agentHost, projectId: () => DEMO_PROJECT_ID, authority: () => ({ manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [home], mcp_owner: { project_id: DEMO_PROJECT_ID, plugin_id: "io.molis.work.coding" } }),
+    agentHost: () => agentHost, projectId: () => DEMO_PROJECT_ID, authority: () => ({ manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [home], mcp_owner: { project_id: DEMO_PROJECT_ID, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" } }),
   });
   local.registerAction(projectDirectoryActions.get, () => projectDirectories(DEMO_PROJECT_ID, [{ workspace_id: "work", canonical_path: home, display_name: "Fixture" }]));
   const privateStorage = new SqlitePluginPrivateStorage(store.db), artifacts = new ArtifactsModule({ db: store.db, homeOwner: "web-user", appendEvent: event => store.appendEvent(event), eventCursor: id => store.eventCursor(id) });
@@ -58,7 +58,7 @@ export async function codingSdkRuntime(t: TestContext, options: { modelEndpoint?
   await platform.start([{ definition: (options.wrapCoding ?? (definition => definition))(createCodingPlugin()), trust: { level: "host" }, grants: ["search:read", "goals:read", "goals:write", "artifact:read", "artifact:write", "knowledge:read", "model:read", "storage:private", "workspace:read", "review:git-worktree", "review:git-integration"] }, ...(options.extraPlugins ?? [])]);
   t.after(async () => { await platform.closeCoordination(); for (const id of platform.supervisor.enabledPluginIds()) { const active = platform.supervisor.state(id); platform.supervisor.revoke(id); if (active?.install_id) await platform.runtime.stop(active.install_id); }
     await local.close(); await adapter.close(); store.close(); await rm(home, { recursive: true, force: true }); });
-  const router = platform.router(), prefix = "/api/plugins/io.molis.work.coding";
+  const router = platform.router(), prefix = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   const call = (path: string, body?: unknown, method = body === undefined ? "GET" : "POST") => runWithLocale("zh", () =>
     router.dispatch({ method, pathname: prefix + path, actor_id: "web-user", ...(body === undefined ? {} : { body }) }));
   const create = (id: string) => sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: id, title: id, runtime_id: "prologue", at: new Date().toISOString() });

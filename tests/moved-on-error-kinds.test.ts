@@ -18,7 +18,7 @@ const MOVED_ON = [
   [shelfErrors.configuration_changed("生成期间模型选择已变化"), "shelf.configuration_changed"],
 ] as const;
 
-const reference = { capability_id: "fixture.items.update", version: 1, provider_id: "io.molis.work.fixture" };
+const reference = { capability_id: "fixture.items.update", version: 1, provider_id: "98ad8919-eae1-4129-8894-3bfc9dcdb860" };
 const view = { ...reference, operation: "command", provider: { provider_id: reference.provider_id, title: "Fixture" },
   action: { title: "改一项", description: "", subject_kinds: [], permissions: [], audiences: ["agent"], input_schema: { type: "object", properties: { title: { type: "string" } } } },
   availability: { available: true } } as never as ActionView;

@@ -187,7 +187,7 @@ test("FSS-36 an open missed follow-up notice keeps its original label and time t
   assert.ok(notice);
   // B2R-05 / UPP-32. The shell reads the producing installation's name even while its Images page is closed.
   const subject = "夜景 🌃";
-  const source = { plugin_id: imagesManifest.plugin_id, install_id: installIdentity(imagesManifest) };
+  const source = { plugin_id: imagesManifest.plugin_uuid, install_id: installIdentity(imagesManifest) };
   const image = notices.raiseNotice(LOCAL_PERSON_ACTOR_ID, { kind: "reminder", work_id: "", work_title: imagesManifest.name, reminder_source: source,
     text: { owner: "workbench", key: "workbench.assistant-notice.reminder-interrupted", args: [
       { name: "source", kind: "text", text: imagesManifest.name }, text.args[1], { name: "title", kind: "text", text: subject },
@@ -279,7 +279,7 @@ test("FSS-36 an open missed follow-up notice keeps its original label and time t
     lateDismiss.closest('.assistant-notice').querySelector('.assistant-notice-text').firstChild===lateText, missedWrites]`), [true, true, true, []]);
 });
 
-const ISSUE_OWNER = "io.molis.work.issues";
+const ISSUE_OWNER = "1af96624-4c5a-46a1-a53e-e5e5c6fdb973";
 
 type LanguageBrowser = NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>;
 
@@ -306,7 +306,7 @@ test("FSS-20 a late Feed document read leaves the committed language in the fram
     window.feedReadReplies = []; window.feedChecks = 0; window.feedReads = 0;
     window.fetch = (input, init) => {
       const url = new URL(String(input?.url || input), location.href), response = fetchOriginal(input, init);
-      if (url.pathname.endsWith('/api/plugins/io.molis.work.feed/view-revision')) return response.then(value => { feedChecks++; return value; });
+      if (url.pathname.endsWith('/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/view-revision')) return response.then(value => { feedChecks++; return value; });
       if (url.pathname !== ${JSON.stringify(path + "api/stage/feed")} || (init?.method || 'GET') !== 'GET') return response;
       const index = feedReads++;
       return response.then(value => {
@@ -369,7 +369,7 @@ test("FSS-36 a Feed detail checks the language of its own response after a withd
           return value;
         });
       }
-      if (method !== 'GET' && path.includes('/api/plugins/io.molis.work.feed/')) detailWrites.push([method, path]);
+      if (method !== 'GET' && path.includes('/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/')) detailWrites.push([method, path]);
       if (!path.endsWith('/api/stage/feed/objects/${item.item_id}')) return response;
       return response.then(value => {
         detailLanguages.push(value.headers.get('content-language'));
@@ -640,9 +640,9 @@ test("FSS-35 FSS-36 FSS-38 the open Artifact library retitles exact saved versio
 
 test("FSS-35 FSS-36 the open Diff wait state changes language without replacing its comparison", { timeout: 90_000 }, async t => {
   const b = await openGoalBrowser(t, "seeded", undefined, null); assert.ok(b?.projectId);
-  const prefix = `/projects/${b.projectId}`, path = prefix + "/api/plugins/io.molis.work.diff/state?change_index=0";
+  const prefix = `/projects/${b.projectId}`, path = prefix + "/api/plugins/b146d5da-fb05-4e3a-9e7a-1b1038f79ceb/state?change_index=0";
   const requests: string[] = [];
-  const observe = (request: IncomingMessage) => { if (request.url?.includes("/api/plugins/io.molis.work.diff/")) requests.push(`${request.method} ${request.url}`); };
+  const observe = (request: IncomingMessage) => { if (request.url?.includes("/api/plugins/b146d5da-fb05-4e3a-9e7a-1b1038f79ceb/")) requests.push(`${request.method} ${request.url}`); };
   b.server.on("request", observe); t.after(() => { b.server.off("request", observe); });
   const child = await pluginFrameBrowser(t, b, "diff");
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=zh&next=" + encodeURIComponent(prefix + "/?openPlugin=diff") }, b.sessionId));
@@ -666,7 +666,7 @@ test("FSS-35 FSS-36 the open Diff wait state changes language without replacing 
 
 test("FSS-35 FSS-36 Coding’s unified composer localizes its four built-in v2 skills and retains the draft and project skill", { timeout: 120_000 }, async t => {
   const b = await openGoalBrowser(t, "seeded", undefined, null); assert.ok(b?.projectId);
-  const prefix = `/projects/${b.projectId}`, api = prefix + "/api/plugins/io.molis.work.coding";
+  const prefix = `/projects/${b.projectId}`, api = prefix + "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   const originalBody = "---\nname: local-method\ndescription: Project-owned method\n---\n保留正文 · Original\n";
   const bundle = signedContentPackage(newPublisher(), { skills: [{ id: "local-method", body: originalBody }] });
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=zh&next=" + encodeURIComponent(prefix + "/") }, b.sessionId));
@@ -960,7 +960,7 @@ test("FSS-35 FSS-36 an opened Git review retitles the retained view without anot
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=zh&next=%2Fsettings%2Fappearance" }, b.sessionId));
   await b.waitFor("typeof molisWorkRequest === 'function' && typeof molisWorkRetitleRegion === 'function'");
   const date = "2026-11-09T12:34:00Z", raw = "回执保持原样", original = "<git> 文件原文";
-  const request: AgentReviewRequest = { reference: { owner: { kind: "agent-review" as const, project_id: "fixture", plugin_id: "io.molis.work.git", install_id: "install" }, id: "known", version: "proposal-1" }, review_id: "known", project_id: "fixture", plugin_id: "io.molis.work.git", kind: "file-changes",
+  const request: AgentReviewRequest = { reference: { owner: { kind: "agent-review" as const, project_id: "fixture", plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", install_id: "install" }, id: "known", version: "proposal-1" }, review_id: "known", project_id: "fixture", plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", kind: "file-changes",
     // Batch 109-2: Git's index review is a kind Git declares (`services.reviews`), shown in the platform's file-changes shape; its reconcile action answers the inspection.
     run: null, requested_at: date, expires_at: null, operation: { kind: "git-index", workspace_id: "review-ws", operation_id: "review-op", writes_workspace: true, directory: "/review-ws",
       plugin_text: { literal: "Git" }, reconcile_action: { capability_id: "git.reviews.reconcile", version: 1 } },
@@ -1197,7 +1197,7 @@ test("FSS-20 FSS-37 the Workbench and its inline Goals share a language change w
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=zh&next=" + encodeURIComponent(route) }, b.sessionId));
   await b.waitFor("typeof t === 'function' && document.querySelector('[data-open-create] span')");
   const projection = await b.evaluate("JSON.parse(document.querySelector('script[data-ui-page-text]')?.textContent || '[]').map(row => [row.slot,row.packs.map(pack => pack.owner)])");
-  assert.deepEqual(projection, [["project:goals", ["io.molis.work.goals"]], ["mainline:receive", ["system.shelf"]]]);
+  assert.deepEqual(projection, [["project:goals", ["1bb0edb2-133e-4ec8-a8aa-f6461b1ba891"]], ["mainline:receive", ["system.shelf"]]]);
   const stationKeys = await b.evaluate("JSON.parse(document.querySelector('script[data-ui-page-text]').textContent).find(row => row.slot === 'mainline:receive').packs.flatMap(pack => Object.keys(pack.messages))");
   assert.deepEqual(stationKeys, ["shelf.directory.name"], "the placement menu receives only the station title");
   assert.equal(await b.evaluate("t.text('goals.tree-ui.new-goal')"), "新建目标");
@@ -1760,13 +1760,13 @@ test("FSS-35 catalog Agent display retains a real role and prompt draft through 
   const path = `/projects/${b.projectId}/`, go = (next: string) => b.navigate(() => b.command("Page.navigate", { url: b.origin + next }, b.sessionId));
   await go(path);
   // A same-ID/version generated registration keeps its original display words, even if they spell a built-in word.
-  const definitions = homeAgentDefinitions(b.homeDirectory), coding = definitions.registrations().find(row => row.owner_id === "io.molis.work.coding");
+  const definitions = homeAgentDefinitions(b.homeDirectory), coding = definitions.registrations().find(row => row.owner_id === "4195638c-0ef3-4d89-9f95-e97baad5e8c8");
   assert.ok(coding?.source.kind === "plugin");
   definitions.register({ ...coding, source: { ...coding.source, publisher_signature: "fixture-signed-source" },
     roles: coding.roles.map(role => role.role_id === "planner" ? { ...role, name: "评论中的个人助理" } : role) }, "fixture-signed-installation");
   const roleKey = "system.assistant/role:thread-reply", promptKey = "system.assistant/assistant-thread";
   const link = `.characters-builtin-item[href*="role=${encodeURIComponent(roleKey)}"]`;
-  const raw = `.characters-builtin-item[href*="role=${encodeURIComponent("io.molis.work.coding/role:planner")}"]`;
+  const raw = `.characters-builtin-item[href*="role=${encodeURIComponent("4195638c-0ef3-4d89-9f95-e97baad5e8c8/role:planner")}"]`;
   const row = `[data-prompt-body] [data-key=${JSON.stringify(promptKey)}]`;
   const reads: string[] = [];
   const observe = (request: IncomingMessage) => {
@@ -1856,9 +1856,9 @@ test("FSS-35 approved library titles and Assistant settings words preserve exact
   }
   const cases = [
     ["account.seat.assign", "system.account", "分配席位", "Assign seat"],
-    ["dataset.create", "io.molis.work.dataset", "新建数据表", "Create data table"],
-    ["goals.list", "io.molis.work.goals", "目标目录", "List goals"],
-    ["todo.reminders.due", "io.molis.work.todo", "到点提醒", "List due reminders"],
+    ["dataset.create", "2c190cf4-acdf-4090-b805-ddfbc6327da3", "新建数据表", "Create data table"],
+    ["goals.list", "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", "目标目录", "List goals"],
+    ["todo.reminders.due", "e09bb1cc-e709-492a-a1f8-b27ed89514c8", "到点提醒", "List due reminders"],
   ];
   const ids = cases.map(([id, provider]) => `library-index-${provider}:${id}@1`);
   const detail = "library-detail-io.molis.work.dataset:dataset.create@1";

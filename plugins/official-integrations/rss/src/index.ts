@@ -16,7 +16,7 @@ export function rssSourcePresentation({ cursor }: SourcePresentationInput): Sour
 }
 
 export const rssIntegrationManifest = {
-  plugin_id: "io.molis.work.integration.rss",
+  plugin_uuid: "92a2b080-d770-485a-b695-0bac9e9c0c46",
   version: "1.0.0",
   name: "RSS",
   name_text: { key: "rss.directory.name" },
@@ -34,7 +34,7 @@ export const rssIntegrationManifest = {
     consumes: ["connector.host.v1", "listener.host.v1", "signals.command.v1"],
   },
   artifacts: { produces: [], consumes: [] },
-  ui: { contributions: ["settings.integration.rss"], locales: { default: "zh", available: ["zh", "en", "ja"] } },
+  ui: { contributions: ["settings.integration.rss"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "rss" } },
 } as const satisfies PluginManifest;
 
 export function createRssIntegrationPlugin(input: {

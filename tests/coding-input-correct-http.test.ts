@@ -19,7 +19,7 @@ test("RCPT-322: through Coding's control, a supplement the round has not read is
     return cogniaModelResponse("好的。");
   });
   await writeFile(join(f.directory, "note"), "login uses the old endpoint\n");
-  const project = f.project.project_id, coding = "/api/plugins/io.molis.work.coding";
+  const project = f.project.project_id, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   const session = await f.call<{ session: { session_id: string } }>(project, coding + "/sessions", {});
   const control = (body: Record<string, unknown>) => f.call<Controlled>(project, coding + `/sessions/${session.body.session.session_id}/control`, body);
   const first = await f.call<{ run: { ref: AgentRunRef } }>(project, coding + `/sessions/${session.body.session.session_id}/runs`, {

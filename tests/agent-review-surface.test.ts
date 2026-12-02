@@ -30,10 +30,10 @@ function row(overrides: Partial<AgentReviewRow> = {}): AgentReviewRow {
     decisions: { approve: { available: true }, reject: { available: true } },
     request: {
       review_id: "r1",
-      reference: { owner: { kind: "agent-review", project_id: "board-a", plugin_id: "io.molis.work.coding", install_id: "fixture" }, id: "r1", version: "shown-version" },
+      reference: { owner: { kind: "agent-review", project_id: "board-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "fixture" }, id: "r1", version: "shown-version" },
       run: { run_id: "run-1", session_id: "s-1" },
       project_id: "board-a",
-      plugin_id: "io.molis.work.coding",
+      plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
       kind: "text-edit",
       document: {
         kind: "text-edit",
@@ -81,7 +81,7 @@ test("APR-12: approval history shows the recorded automatic source in both langu
     [{ kind: "delegation", delegation }, "沿用授权", "Delegated authority"],
     [{ kind: "policy", owner: "agent.session-rule", id: "rule", revision: 1, set_by: "original-grantor", set_at: "2026-09-19T14:00:00Z" },
       "自动策略", "Automatic policy"],
-    [{ kind: "ai", delegation, assessment: { id: "assessment", version: "assessment-version", provider_id: "fixture.evaluator", model_id: "fixture-model" },
+    [{ kind: "ai", delegation, assessment: { id: "assessment", version: "assessment-version", provider_id: "f73bd1c2-0202-4f55-8aa7-b37a73df0361", model_id: "fixture-model" },
       reason: "Recorded low-risk assessment" }, "AI 代批", "AI approval"],
   ] as const;
   for (const [source, zh, en] of sources) {
@@ -140,7 +140,7 @@ test("W5-01-CODING-48 a round's proposal from any plugin offers the feedback fie
     { kind: "tool-operation", tool: "dispatch-subagent", summary: "派出一个子任务", fields: [] },
     { kind: "mcp", server: "docs", tool: "search", arguments_json: "{}" },
   ];
-  for (const plugin_id of ["io.molis.work.coding", "io.example.reviewer"]) {
+  for (const plugin_id of ["4195638c-0ef3-4d89-9f95-e97baad5e8c8", "95ab007d-0860-4293-a1ae-8e8c24434b7d"]) {
     for (const document of documents) {
       const proposal = row();
       proposal.request = { ...proposal.request, plugin_id, kind: document.kind, document };

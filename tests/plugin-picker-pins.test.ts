@@ -4,6 +4,7 @@ import test from "node:test";
 import { installTextForTest, parseLocalePack } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderImmersiveHeader, renderPluginRail } from "../apps/workbench/src/immersive-shell.ts";
 import { builtinPluginDirectory, extendPluginIds, pluginMarketCards } from "../apps/workbench/src/plugin-catalog.ts";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 // The switcher lists every plugin a project could have, once, as a tile that reads the same in both states, and each tile
 // carries the same two buttons (open it beside; add it to or remove it from the project) — specs/archive/plugin-picker-dock. The
@@ -127,7 +128,7 @@ test("names and glyphs come out escaped", () => {
 // ---- W5-02 PR-D (PG-074): the rail's backbone and its extend entry are what the views declare ----------
 
 /** A plugin whose one navigator view says `over`, as a Manifest would. */
-const probe = (id: string, over: Record<string, unknown>, chosen = true) => ({ id, plugin_id: `io.molis.work.probe.${id}`, name: id, chosen,
+const probe = (id: string, over: Record<string, unknown>, chosen = true) => ({ id, plugin_id: testPluginUuid(`io.molis.work.probe.${id}`), name: id, chosen,
   ui: { views: [{ view_id: "directory", slot: "navigator" as const, title: id, icon: "note", order: 20, ...over }] } });
 /** The plugins drawn in one zone of the rail, in the order they are drawn (the project home's own entry is not a plugin). */
 const zoneOf = (html: string, zone: string) => [...html.matchAll(new RegExp(`<button data-rail-zone="${zone}"[^>]*data-plugin-id="([^"]+)"`, "g"))].map(match => match[1]!).filter(id => id !== "home");

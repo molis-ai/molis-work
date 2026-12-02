@@ -19,7 +19,7 @@ import { diffPageText } from "./fixtures/diff-page-text.js";
 
 // specs/archive/repository-anti-corruption PG-062 (C7, plugin half), slice 3: Coding draws its change reader and a child's integration
 // preview itself, with the plugin SDK's `/diff-view`; the server here runs no Coding route hooks, so nothing else could have.
-const CODING = "io.molis.work.coding", HAN = /[一-鿿]/u;
+const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8", HAN = /[一-鿿]/u;
 /** What the Host drew with before: the page's translator as Diff's renderer used it, the design system's escape and icons. */
 const pagePrimitives = (locale: ActionLocale) => ({ escape: (value: unknown) => escapeHtml(String(value)), text: diffPageText(locale, "coding"), icon: (name: string) => icon(name as Parameters<typeof icon>[0]) });
 

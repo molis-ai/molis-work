@@ -7,10 +7,10 @@ import { ISSUES_DATABASE } from "./database.js";
 import { ISSUE_BODY_BYTES } from "./images.js";
 import { issuesSync } from './replication.js';
 
-export const ISSUES_PLUGIN_ID = "io.molis.work.issues";
+export const ISSUES_PLUGIN_ID = "1af96624-4c5a-46a1-a53e-e5e5c6fdb973";
 export const ISSUES_UI_CONTRIBUTION_ID = "io.molis.work.native.issues.ui.v1";
 export const issuesManifest: PluginManifest = {
-  plugin_id: ISSUES_PLUGIN_ID, version: "0.1.0", name: "Issue", summary: "记录、查看和整理自己的问题。", summary_text: { key: "issues.directory.summary" }, kind: "app",
+  plugin_uuid: ISSUES_PLUGIN_ID, version: "0.1.0", name: "Issue", summary: "记录、查看和整理自己的问题。", summary_text: { key: "issues.directory.summary" }, kind: "app",
   publisher: { publisher_id: "molis", signature: "official-issues-binding" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [
     { permission: "issues:read", reason: "查看你的个人问题记录", reason_text: { key: "issues.permission.issues-read.reason" } },
@@ -36,7 +36,7 @@ export const issuesManifest: PluginManifest = {
     { route_id: "issues.update", method: "POST", path: "/update", permission: "issues:write", max_body_bytes: ISSUE_BODY_BYTES },
     { route_id: "issues.delete", method: "POST", path: "/delete", permission: "issues:write" },
   ],
-  ui: { locales: { default: "zh", available: ["zh", "en", "ja"] },
+  ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "issues" },
     help: {
       default_topic: "page",
       topics: [{

@@ -41,11 +41,11 @@ export function pluginNotificationsFor(manifest: PluginManifest, context: Plugin
           throw new ActionError("actions.input_invalid", "通知字段无效：" + field);
         }
       }
-      const target = input.open_plugin_id ?? manifest.plugin_id;
-      if (typeof target !== "string" || target !== manifest.plugin_id && !installations?.list().some(item => item.plugin_id === target)) {
+      const target = input.open_plugin_id ?? manifest.plugin_uuid;
+      if (typeof target !== "string" || target !== manifest.plugin_uuid && !installations?.list().some(item => item.plugin_id === target)) {
         throw new ActionError("actions.input_invalid", "通知只能打开当前项目中已安装的插件");
       }
-      const { notification_id, created } = new PluginNotificationQueue(db).enqueue({ project_id: projectId, sender_plugin_id: manifest.plugin_id,
+      const { notification_id, created } = new PluginNotificationQueue(db).enqueue({ project_id: projectId, sender_plugin_id: manifest.plugin_uuid,
         sender_install_id: context.install_id, sender_generation: String(generation), key: input.key, title: input.title, summary: input.summary, body: input.body,
         open_plugin_id: target, created_at: new Date().toISOString() });
       check(scope); live();

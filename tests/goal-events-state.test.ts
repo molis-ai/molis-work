@@ -2047,7 +2047,7 @@ test("under the project human-approval rule an acceptance given for the current 
   }
 });
 
-const REPLACEMENT = "com.example.goals-provider";
+const REPLACEMENT = "b626caee-84b3-47f5-a8ad-bdbf70acc5ef";
 
 test("RAC-337: with no Goals in the project, the Host's guidance read is refused by the dispatcher with a code (44B: no management call of Goals' actions)", async () => {
   const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => undefined } });

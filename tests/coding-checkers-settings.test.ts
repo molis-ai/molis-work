@@ -90,7 +90,7 @@ test("PA-25 a plugin's own route reaching the Host as the plugin is refused, and
       writeCheckers: async () => ({ workspaces: [workspace], store }) });
   const call = (invocation: Record<string, unknown>) => handlers.get(save.capability_id)!({}, { workspace_id: "app", expected_version: 0, checkers: [NODE] },
     { beforeEffect: async () => {}, assertAuthorityCurrent() {}, ...invocation });
-  const plugin = { project_id: "project", plugin_id: "io.molis.work.coding", install_id: "install", actor_id: "web-user", assertActive() {}, declaration: { manifest: {} } };
+  const plugin = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "install", actor_id: "web-user", assertActive() {}, declaration: { manifest: {} } };
   await assert.rejects(call({ consumer: "plugin", plugin }), code("actions.forbidden"));
   // The wrapper's own check passes; the one right before the save finds the call revoked.
   let checks = 0;

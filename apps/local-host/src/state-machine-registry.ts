@@ -14,7 +14,7 @@ import { SandboxPackageStore } from "./sandbox-package-store.js";
 export function stateMachineRegistryProvider(ports?: PluginDataExportPorts): ActionProviderRegistration {
   if (!ports) return stateMachineActionProvider();
   const packages = new SandboxPackageStore(ports.homeDirectory);
-  const homeScoped = () => new Set(shippedParts().filter(entry => entry.manifest.runtime?.scope === "home").map(entry => entry.manifest.plugin_id));
+  const homeScoped = () => new Set(shippedParts().filter(entry => entry.manifest.runtime?.scope === "home").map(entry => entry.manifest.plugin_uuid));
   return stateMachineActionProvider({
     builtin: () => shippedParts().map(entry => entry.manifest),
     async open(projectId) {

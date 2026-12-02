@@ -7,13 +7,13 @@ import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 // S-31/S-page-entry-actions identity: a word may only be read from a release whose installation record still names this very
 // running Manifest (state, plugin, generation, version, signature and digest). The test uses the Host's public reader, not a
 // private import, so the refusal itself is exercised.
-const manifest = { plugin_id: "io.molis.work.test", version: "1.0.0", publisher: { signature: "sig" } } as PluginManifest;
+const manifest = { plugin_uuid: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", version: "1.0.0", publisher: { signature: "sig" } } as PluginManifest;
 const source = { activation: { install_id: "install-1", installation_generation: 2 }, manifest };
-const release: RunningRelease = { plugin_id: "io.molis.work.test", signature: "sig", install_id: "install-1" };
-const record = () => ({ state: "running", plugin_id: "io.molis.work.test", installation_generation: 2, version: "1.0.0",
+const release: RunningRelease = { plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", signature: "sig", install_id: "install-1" };
+const record = () => ({ state: "running", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", installation_generation: 2, version: "1.0.0",
   publisher_signature: "sig", manifest_digest: pluginManifestDigest(manifest) });
 const platform = (overrides: { source?: typeof source | null; record?: ReturnType<typeof record> } = {}) => ({
-  supervisor: { activeInstance: (id: string) => id === manifest.plugin_id && overrides.source !== null ? { source: () => overrides.source ?? source } : undefined },
+  supervisor: { activeInstance: (id: string) => id === manifest.plugin_uuid && overrides.source !== null ? { source: () => overrides.source ?? source } : undefined },
   runtime: { get: () => overrides.record ?? record() },
 } as never);
 
@@ -32,6 +32,6 @@ test("identity 2: no platform, no source, and each durable identity mismatch ref
   for (const field of ["state", "plugin_id", "installation_generation", "version", "publisher_signature", "manifest_digest"]) {
     assert.equal(runningPluginText(platform({ record: wrong(field) }), release), null, field);
   }
-  const otherManifest = { ...manifest, plugin_id: "io.molis.work.other" } as PluginManifest;
+  const otherManifest = { ...manifest, plugin_uuid: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" } as PluginManifest;
   assert.equal(runningPluginText(platform({ source: { activation: source.activation, manifest: otherManifest } }), release), null, "manifest plugin id");
 });

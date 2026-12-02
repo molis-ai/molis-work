@@ -15,7 +15,7 @@ function fixture(t: import('node:test').TestContext) {
   ensureStorageSpace(home, space); t.after(() => rmSync(home, { recursive: true, force: true }));
   let raw: string | null = null, active = true, enabled = true, version = 1, discoveryCalls = 0, networkCalls = 0, reads = 0, revision = 0, mutations = 0, unavailable=false;
   let beforeToken = async () => {};
-  const selection = () => ({ plugin_id: 'io.example.runtime-notes', publisher_id: 'author', publisher_signature: 'author-binding', collection_id: 'notes', schema_version: version });
+  const selection = () => ({ plugin_id: '4ab2ffa1-2c22-4b3e-8a56-04fe094fa90c', publisher_id: 'author', publisher_signature: 'author-binding', collection_id: 'notes', schema_version: version });
   const authorize = () => { if (!active) throw new Error('ACCOUNT_REVOKED'); };
   const document = createSyncDocument<Record<string, string>>({ spaceId: space.spaceId, storage: {
     read: () => raw, compareAndSet(expected, value) { if (expected !== raw) return false; raw = value; return true; },

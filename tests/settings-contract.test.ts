@@ -19,7 +19,7 @@ const entry: SettingEntryDeclaration = {
 const declaration: SettingsDeclaration = {
   entries: [entry], read: { capability_id: read.capability_id, version: 1 }, write: { capability_id: write.capability_id, version: 1 },
 };
-const manifest = { settings_entries: declaration, actions: [actions.read, actions.write], plugin_id: "io.molis.work.fixture" };
+const manifest = { settings_entries: declaration, actions: [actions.read, actions.write], plugin_id: "98ad8919-eae1-4129-8894-3bfc9dcdb860" };
 
 function assertProblem(override: Partial<Parameters<typeof validateSettingsDeclaration>[0]>, path: string, reason: RegExp): void {
   const problems = validateSettingsDeclaration({ ...manifest, ...override });

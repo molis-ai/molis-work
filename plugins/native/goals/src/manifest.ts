@@ -25,7 +25,7 @@ const GOALS_EVENT_WRITES = ["event-configure", "event-report", "event-progress",
 
 /**
  * The page's Goals operations, one handler each in `goalsRoutes` (PG094-09). The page calls them under Goals' plugin prefix,
- * `/api/plugins/io.molis.work.goals` and the path, and the Plugin Runtime dispatch checks their installation grants (S-15): Goals runs
+ * `/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891` and the path, and the Plugin Runtime dispatch checks their installation grants (S-15): Goals runs
  * on the Runtime supervisor, so a route here that declares a `permission` is judged by the installation's grants, not the address.
  */
 const GOALS_ROUTES: PluginRouteDeclaration[] = [
@@ -52,7 +52,7 @@ const GOALS_ROUTES: PluginRouteDeclaration[] = [
  * Declarative placement for the built-in Goals plugin (`project_runtime` via Plugin Runtime).
  */
 export const goalsManifest: PluginManifest = {
-  plugin_id: GOALS_PLUGIN_ID,
+  plugin_uuid: GOALS_PLUGIN_ID,
   version: "0.1.0",
   name: "Goals",
   summary: "确定目标，推进工作，留下结果。", summary_text: { key: "goals.directory.summary" },
@@ -102,7 +102,7 @@ export const goalsManifest: PluginManifest = {
   background: { jobs: [{ job_id: GOALS_CATCH_UP_JOB, reason: "项目打开时补开目标板，补齐待决定的提醒", permissions: ["storage:private", "attention:read", "attention:write", "journal:project"] }] },
   routes: GOALS_ROUTES,
   sync: { protocol_version: 1, collections: [{ id: 'project_goals', database: 'project', title: '目标、关系与工作记录', schema_version: 1, requires: [], sections: goalSectionsDeclaration, tracking: goalSectionsTracking, approval_outcomes: goalApprovalOutcomes }] },
-  ui: { locales: { default: "zh", available: ["zh", "en", "ja"] },
+  ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "goals" },
     help: GOALS_UI_HELP,
     contributions: [GOALS_TREE_UI_CONTRIBUTION_ID, GOALS_STAGE_CONTRIBUTION_ID],
     page_routes: GOALS_PAGE_ROUTES,

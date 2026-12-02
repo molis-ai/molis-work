@@ -14,7 +14,7 @@ import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
 
 // A person's agreement to a plugin's default input group: the row the settings entry lists and takes back.
-const SHELF = "com.example.agreed";
+const SHELF = "97761a74-dcee-471d-a48b-0dd52bcde386";
 const agreed = (home: string) => new HomeConsentLedger(home).record({ plugin_id: SHELF, publisher_signature: "agreed-fixture", manifest_digest: "digest",
   granted_by: "user", grants: [{ kind: "default_group", subject: "group" }], at: "2026-11-23T00:00:00.000Z" })[0]!;
 const SETTINGS = "/api/settings/plugin-consents/";
@@ -46,14 +46,14 @@ test("RAC-385-SETTINGS S-77 the real Host settings entry lists, revokes and pres
 interface Directive { mode: "own" | "invoke" | "query" | "delegate"; action: "list" | "revoke"; input: Record<string, string> }
 
 function consentProbe() {
-  const id = "com.example.consententry", run = "consententry:run", seen: ActionExecutionContext[] = [];
+  const id = "5f33cbcb-4959-4d5e-8ad8-164bc098b9a2", run = "consententry:run", seen: ActionExecutionContext[] = [];
   const permissions = [run, "actions:delegate", ...PLUGIN_CONSENT_PERMISSIONS];
   const action: ActionDefinition<Directive, unknown> = { capability_id: "consententry.run", version: 1, operation: "command", action: {
     scope: "home", title: "Check consent entry", description: "Exercise the real plugin action clients", kind: "operation", scheduling: "concurrent",
     audiences: ["user"], permissions: [run], subject_kinds: [], input_schema: { type: "object", required: ["mode", "action", "input"],
       properties: { mode: { enum: ["own", "invoke", "query", "delegate"] }, action: { enum: ["list", "revoke"] }, input: { type: "object" } } },
   } };
-  const definition: PluginDefinition = { manifest: { plugin_id: id, version: "1.0.0", name: "Consent entry probe", kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name: "Consent entry probe", kind: "app",
     publisher: { publisher_id: "example", signature: "consent-entry-probe" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: permissions.map(permission => ({ permission, reason: "Exercise an authorized plugin's clients" })),
     capabilities: { provides: [], consumes: Object.values(pluginConsentActions).map(item => item.capability_id) },
@@ -103,8 +103,8 @@ test("RAC-393-PAGE RAC-393-DELEGATE S-77 a real plugin page with user_action and
 
 test("RAC-390-LIVE S-77 a running Host reconciles a revoked default on the next project request and never rebinds it", async t => {
   // The default it reads is the platform's materials source, which every project has (the retired Files plugin was the one before).
-  const id = "com.example.consentreader", signature = "consent-reader", source = { plugin_id: SYSTEM_MATERIALS_SOURCE.plugin_id, port: "before" };
-  const reader: PluginDefinition = { manifest: { plugin_id: id, version: "1.0.0", name: "Consent reader", kind: "app",
+  const id = "65771f2f-fbf1-4e38-8a07-a8403f0f8cea", signature = "consent-reader", source = { plugin_id: SYSTEM_MATERIALS_SOURCE.plugin_id, port: "before" };
+  const reader: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name: "Consent reader", kind: "app",
     publisher: { publisher_id: "example", signature }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "artifact:read", reason: "Read the explicitly agreed snapshot input" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [{ artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION }] },

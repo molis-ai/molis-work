@@ -12,7 +12,7 @@ import { openTestShelfStore } from "./shelf-direct-actions.js";
 // is untouched (Shelf is no owner step of it); the Shelf only says, copy by copy, whether the project it came from is still there.
 
 const sourceOf = (projectId: string, artifact: string): ShelfArtifactSource => ({ project_id: projectId, project_path: `/projects/${projectId}`,
-  reference: { artifact_id: artifact, version: 1 }, producer_plugin_id: "io.molis.work.coding", content_hash: `hash-${artifact}` });
+  reference: { artifact_id: artifact, version: 1 }, producer_plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", content_hash: `hash-${artifact}` });
 
 test("BL-680 RAC-1066-BATCH Shelf queries 201 origins in bounded batches and keeps known answers when one batch fails", { timeout: 90_000 }, async t => {
   const served = await serveHomeRuntime(t);

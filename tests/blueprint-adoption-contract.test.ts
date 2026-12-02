@@ -90,7 +90,7 @@ test("SPC-C07: preview separates verified bundled candidates from installed owne
     { ...input, changes: [{ part_id: "note", action: { capability_id: action.capability_id, version: action.version } }] },
   );
   const installed = { kind: "owner", action, subject, current: { state: "present", value: editedNote.body, origin: null, revision: 8 } } as const;
-  const bundled = { kind: "bundled", plugin_id: "io.molis.work.notes", version: "2.0.0" } as const;
+  const bundled = { kind: "bundled", plugin_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", version: "2.0.0" } as const;
   const result: BlueprintAdoptionPreviewResult = {
     preview_id: "preview-4", expires_at: "2026-11-09T12:00:00Z", source, target, locale: "en",
     parts: [{ part_id: "note", proposal: note, layer: "project", candidates: [installed, bundled],
@@ -150,7 +150,7 @@ test("SPC-C07: apply, read and undo keep original writes separate from later res
 
 const contentSchema = { type: "object", properties: { markdown: { type: "string" } },
   required: ["markdown"] } satisfies SandboxSchema;
-const owner = "io.molis.work.notes";
+const owner = "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c";
 const declaration: AdoptsDeclaration = {
   type: note.type, title: { key: "notes.outline.title" }, schema: contentSchema,
   adopt: { capability_id: action.capability_id, version: 1 },

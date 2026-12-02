@@ -65,13 +65,13 @@ test("RAC-406 an installed plugin's detail has its trust, the publisher's name, 
   const manifest = { ...sandboxPluginManifest({ pluginId: PACKAGE_PLUGIN_ID, version: "1.0.0", name: "Example notes", publisher: { publisher_id: "example", signature: "ed25519:sha256:aa" }, presentation: false }) };
   manifest.permissions = [...manifest.permissions, { permission: "network:api.example.com", reason: "查询天气" }, { permission: "issues:write", reason: "记录问题" }];
   manifest.background = { jobs: [{ job_id: "refresh", reason: "每天更新一次天气", permissions: ["network:api.example.com"] }] } as typeof manifest.background;
-  const [view, unreadable] = installedPluginViews([{ record: record({}), manifest }, { record: record({ install_id: "install-2", plugin_id: "io.molis.work.other", publisher_trust: "host", publisher_signature: "host" }), manifest: undefined }], ledger);
+  const [view, unreadable] = installedPluginViews([{ record: record({}), manifest }, { record: record({ install_id: "install-2", plugin_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb", publisher_trust: "host", publisher_signature: "host" }), manifest: undefined }], ledger);
   assert.deepEqual([view!.name, view!.trust, view!.publisher_label, view!.manifest_available], ["Example notes", "pinned", "Example", true]);
   assert.deepEqual(view!.permissions.map(item => [item.permission, item.reason, item.meaning === null]), [
     ["storage:private", "保存这个插件自己的数据", false], ["network:api.example.com", "查询天气", false], ["issues:write", "记录问题", true]]);
   assert.deepEqual(view!.jobs, [{ job_id: "refresh", reason: "每天更新一次天气", permissions: ["network:api.example.com"] }]);
   assert.deepEqual(view!.consents.map(item => [item.kind, item.revoked_at]), [["default_group", AT]]);
-  assert.deepEqual([unreadable!.name, unreadable!.manifest_available, unreadable!.permissions, unreadable!.publisher_label], ["io.molis.work.other", false, [], null],
+  assert.deepEqual([unreadable!.name, unreadable!.manifest_available, unreadable!.permissions, unreadable!.publisher_label], ["0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb", false, [], null],
     "a Manifest that cannot be read is said so, not shown as asking for nothing");
 });
 
@@ -95,7 +95,7 @@ test("RAC-406 plugins.installed.list is the person's read of one project: other 
 
 test("RAC-2600 the installed list says why an installation is not running when its plugin host knows, and null when nothing is wrong", () => {
   const manifest = sandboxPluginManifest({ pluginId: PACKAGE_PLUGIN_ID, version: "1.0.0", name: "Example notes", publisher: { publisher_id: "example", signature: "ed25519:sha256:aa" }, presentation: false });
-  const [broken, fine] = installedPluginViews([{ record: record({}), manifest, recoveryCode: "plugin.package_missing" }, { record: record({ install_id: "install-2", plugin_id: "io.molis.work.other" }), manifest }], new MemoryPluginConsentLedger());
+  const [broken, fine] = installedPluginViews([{ record: record({}), manifest, recoveryCode: "plugin.package_missing" }, { record: record({ install_id: "install-2", plugin_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" }), manifest }], new MemoryPluginConsentLedger());
   assert.equal(broken!.recovery_error, "plugin.package_missing", "BL-915: a missing package is said apart from an invalid one");
   const [unread] = installedPluginViews([{ record: record({ last_error_code: "plugin.process_crashed" }), manifest, recoveryCode: "plugin.package_invalid" }], new MemoryPluginConsentLedger());
   assert.equal(unread!.recovery_error, "plugin.process_crashed", "a reason without a code of its own gives way to the record's");
@@ -150,7 +150,7 @@ test("install preview and installedPluginViews localize manifest name_text and p
     name: "示例笔记",
     publisher: { publisher_id: "example", signature: "ed25519:sha256:aa" },
     presentation: false,
-    textDeclarations: { plugin_id: PACKAGE_PLUGIN_ID, name_text: { key: "notes.name" } },
+    textDeclarations: { plugin_uuid: PACKAGE_PLUGIN_ID, name_text: { key: "notes.name" } },
     permissionReasons: { "storage:private": { key: "notes.perm.storage" } },
   });
   manifest.permissions = [

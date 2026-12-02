@@ -51,8 +51,8 @@ test("Manifest gates the project's directories; host scopes them to the call's p
     }
     // Coding reads the folders with their roles; it declares no browsing setting.
     for (const manifest of [codingManifest]) {
-      assert.ok(manifest.capabilities.consumes.includes(get.capability_id), manifest.plugin_id);
-      assert.ok(!manifest.capabilities.consumes.some(id => id.startsWith("projects.settings.workspaces") || id.startsWith("projects.settings.browsing-workspace")), manifest.plugin_id);
+      assert.ok(manifest.capabilities.consumes.includes(get.capability_id), manifest.plugin_uuid);
+      assert.ok(!manifest.capabilities.consumes.some(id => id.startsWith("projects.settings.workspaces") || id.startsWith("projects.settings.browsing-workspace")), manifest.plugin_uuid);
     }
     const none = await consumer("none", []);
     await assert.rejects(none.invoke(get, {}, control), /没有声明/);

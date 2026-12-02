@@ -28,7 +28,7 @@ test("VUX-40: a Coding route answers in the language of the page that called it"
     assert.equal(created.status, 201);
     const project = (created.body.project as { project_id: string }).project_id;
     assert.equal((await request(`/api/settings/projects/${project}/plugins`, "POST", { plugin_id: "coding", expected_revision: await projectPluginRevisionAt(origin, project) })).status, 200);
-    const coding = `/projects/${project}/api/plugins/io.molis.work.coding`;
+    const coding = `/projects/${project}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8`;
     const session = await request(coding + "/sessions", "POST", { title: "Locale" });
     assert.equal(session.status, 200, JSON.stringify(session.body));
     const id = (session.body.session as { session_id: string }).session_id;

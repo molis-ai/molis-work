@@ -56,10 +56,10 @@ test("A4-M protected Coding and Assistant manage only their canonical Session an
   const { cogniaModelResponse } = await import("./fixtures/cognia-model-response.js");
   const { untilSetup } = await import("./fixtures/connector-assistant-model.js");
   const f = await codingProductHost(t, () => cogniaModelResponse("已完成。"), { loopbackProvider: true });
-  const prefix = "/api/plugins/io.molis.work.coding", project = f.project.project_id;
+  const prefix = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8", project = f.project.project_id;
   const created = await f.call<{ session: { session_id: string } }>(project, prefix + "/sessions", { title: "Original business Session" });
   assert.equal(created.status, 200, JSON.stringify(created.body));
-  const id = created.body.session.session_id, base = `/api/memory/sessions/coding/io.molis.work.coding/${id}`;
+  const id = created.body.session.session_id, base = `/api/memory/sessions/coding/4195638c-0ef3-4d89-9f95-e97baad5e8c8/${id}`;
   const before = await f.call(project, base + "/overview?scope=project"); assert.notEqual(before.status, 200, "a draft mapping creates no SDK Session");
   const started = await f.call<{ run: { ref: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRunRef } }>(project, prefix + `/sessions/${id}/runs`, {
     task: "检查当前目录，不改文件。", intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
@@ -68,7 +68,7 @@ test("A4-M protected Coding and Assistant manage only their canonical Session an
   assert.equal(bound.status, 200, JSON.stringify(bound.body)); assert.equal(bound.body.runtime.session_id, started.body.run.ref.session_id);
   assert.notEqual((await f.call(f.other.project_id, base + "/overview?scope=project")).status, 200);
   assert.notEqual((await f.call(project, `/api/memory/sessions/coding/${id}/overview?scope=project`)).status, 200, "omitting plugin_id is refused");
-  assert.notEqual((await f.call(project, `/api/memory/sessions/coding/io.molis.work.coding/${started.body.run.ref.session_id}/overview?scope=project`)).status, 200);
+  assert.notEqual((await f.call(project, `/api/memory/sessions/coding/4195638c-0ef3-4d89-9f95-e97baad5e8c8/${started.body.run.ref.session_id}/overview?scope=project`)).status, 200);
   const classification = { scenes: ["coding"], lifecycle: "session" };
   const save = await f.call<import("@molis-ai/molis-work-contracts/services/memory").MemoryWriteResult>(project, base + "/items", {
     scope: "project", text: "本会话完整正文", kind: "preference", classification, expires_at: "2099-01-01T00:00:00.000Z", operation_id: crypto.randomUUID(),
@@ -104,7 +104,7 @@ test("A4-M protected Coding and Assistant manage only their canonical Session an
   assert.ok(overview.status === 200 && !overview.body.changes.some(one => one.memory_id === memory.memory_id) && batch.status !== 200,
     JSON.stringify({ overview: overview.body, batch }));
   const ref = { project_id: project, storage_key: f.project.database_path };
-  await f.host.actionClient(ref).invoke(await f.host.localPersonContext(ref), { capability_id: "coding.sessions.update", version: 1, provider_id: "io.molis.work.coding" }, { session_id: id, archive: true });
+  await f.host.actionClient(ref).invoke(await f.host.localPersonContext(ref), { capability_id: "coding.sessions.update", version: 1, provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { session_id: id, archive: true });
   assert.notEqual((await f.call(project, base + "/change", { action: "reclassify", memory_id: memory.memory_id, expected_version: again.body.memory.version,
     kind: "preference", classification: { scenes: ["coding"], lifecycle: "long-term" }, operation_id: crypto.randomUUID() })).status, 200);
   const preview = await f.call<{ preview_id: string; memory_count: number }>(project, base + "/clear/preview", {});
@@ -117,9 +117,9 @@ test("A4-M protected Coding and Assistant manage only their canonical Session an
 
 test("A4-M global selected-remove and scope-clear retain their existing person selection and related-decision chain", { timeout: 60_000 }, async t => {
   const { codingProductHost } = await import("./fixtures/coding-product-host.js"), { cogniaModelResponse } = await import("./fixtures/cognia-model-response.js");
-  const f = await codingProductHost(t, () => cogniaModelResponse("已完成。"), { loopbackProvider: true }), project = f.project.project_id, coding = "/api/plugins/io.molis.work.coding";
+  const f = await codingProductHost(t, () => cogniaModelResponse("已完成。"), { loopbackProvider: true }), project = f.project.project_id, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   const created = await f.call<{ session: { session_id: string } }>(project, coding + "/sessions", { title: "Existing global deletion scope" });
-  const id = created.body.session.session_id, base = `/api/memory/sessions/coding/io.molis.work.coding/${id}`;
+  const id = created.body.session.session_id, base = `/api/memory/sessions/coding/4195638c-0ef3-4d89-9f95-e97baad5e8c8/${id}`;
   const run = await f.call<{ run: { ref: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRunRef } }>(project, coding + `/sessions/${id}/runs`, {
     task: "检查当前目录，不改文件。", intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
   assert.equal(run.status, 200, JSON.stringify(run.body)); await f.ended(run.body.run.ref);
@@ -180,12 +180,12 @@ test("A4-M global selected-remove and scope-clear retain their existing person s
 
 test("bound single remove replays the same complete HTTP body and refuses other Session, new operation and changed version", { timeout: 60_000 }, async t => {
   const { codingProductHost } = await import("./fixtures/coding-product-host.js"), { cogniaModelResponse } = await import("./fixtures/cognia-model-response.js");
-  const f = await codingProductHost(t, () => cogniaModelResponse("已完成。"), { loopbackProvider: true }), project = f.project.project_id, coding = "/api/plugins/io.molis.work.coding";
+  const f = await codingProductHost(t, () => cogniaModelResponse("已完成。"), { loopbackProvider: true }), project = f.project.project_id, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   const open = async (title: string) => {
     const record = await f.call<{ session: { session_id: string } }>(project, coding + "/sessions", { title });
     const id = record.body.session.session_id, started = await f.call<{ run: { ref: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRunRef } }>(project, coding + `/sessions/${id}/runs`, {
       task: "检查当前目录，不改文件。", intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
-    assert.equal(started.status, 200, JSON.stringify(started.body)); await f.ended(started.body.run.ref); return `/api/memory/sessions/coding/io.molis.work.coding/${id}`;
+    assert.equal(started.status, 200, JSON.stringify(started.body)); await f.ended(started.body.run.ref); return `/api/memory/sessions/coding/4195638c-0ef3-4d89-9f95-e97baad5e8c8/${id}`;
   };
   const own = await open("Single remove original owner"), other = await open("Other business owner");
   const saved = await f.call<import("@molis-ai/molis-work-contracts/services/memory").MemoryWriteResult>(project, own + "/items", {
@@ -208,9 +208,9 @@ test(`bound single remove resumes ${failure} after reopening without forgotten r
   const { MemoryService } = await import("@molis-ai/molis-work-service-memory");
   const { LOCAL_PERSON_ACTOR_ID } = await import("@molis-ai/molis-work-contracts/platform/actions");
   const f = await memoryServiceHome(t, { projects: ["project-a"] }), base = await f.open();
-  const session = await f.adapter().createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id: "io.molis.work.coding", install_id: "coding", workspace: "none", role_id: "coding", title: failure });
+  const session = await f.adapter().createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "coding", workspace: "none", role_id: "coding", title: failure });
   const who: import("@molis-ai/molis-work-service-memory").MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui", person: true, current_scene: "coding", purpose: "management", session_id: session.session_id,
-    operation_id: "original-bound-remove", memory_session: { session, current_scene: "coding", target: { kind: "coding", id: "business", project_id: "project-a", plugin_id: "io.molis.work.coding", provider_id: "io.molis.work.coding" } } };
+    operation_id: "original-bound-remove", memory_session: { session, current_scene: "coding", target: { kind: "coding", id: "business", project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" } } };
   const saved = (await base.write({ ...who, operation_id: "seed" }, { scope: "project", text: `Only original fixed ${failure}`, kind: "preference", classification: { scenes: ["coding"], lifecycle: "session" } })).memory!;
   const request = { action: "remove" as const, memory_id: saved.memory_id, expected_version: saved.version }; let fault = true;
   const backend = observeMemoryBackend(f.raw(), bound => ({ ...bound, remove: async input => {
@@ -236,9 +236,9 @@ test("accepted bound removal is discoverable on its bound page and the reopened 
   const { ensureSystemAgentService, MolisWorkLocalHost, workspaceRefFor } = await import("@molis-ai/molis-work-app-local-host");
   const { withMolisWorkProjectCatalog } = await import("@molis-ai/molis-work-app-desktop"), { createSingleHomeTestWebServer } = await import("./fixtures/local-web-core.js");
   const { inspectMemoryForgetting } = await import("@molis-ai/molis-work-storage"), { LocalHostHttpClient } = await import("@molis-ai/molis-work-test-kit/local-host-http");
-  const f = await codingProductHost(t, () => cogniaModelResponse("已完成。"), { loopbackProvider: true }), project = f.project.project_id, coding = "/api/plugins/io.molis.work.coding";
+  const f = await codingProductHost(t, () => cogniaModelResponse("已完成。"), { loopbackProvider: true }), project = f.project.project_id, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   const created = await f.call<{ session: { session_id: string } }>(project, coding + "/sessions", { title: "Discover original removal after reopening" });
-  const id = created.body.session.session_id, base = `/api/memory/sessions/coding/io.molis.work.coding/${id}`;
+  const id = created.body.session.session_id, base = `/api/memory/sessions/coding/4195638c-0ef3-4d89-9f95-e97baad5e8c8/${id}`;
   const run = await f.call<{ run: { ref: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRunRef } }>(project, coding + `/sessions/${id}/runs`, {
     task: "检查当前目录，不改文件。", intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
   assert.equal(run.status, 200, JSON.stringify(run.body)); await f.ended(run.body.run.ref);
@@ -321,7 +321,7 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
 
   const project = f.project.project_id;
   const projectRef = { project_id: project, storage_key: f.project.database_path };
-  const codingPrefix = "/api/plugins/io.molis.work.coding";
+  const codingPrefix = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   const system = ensureSystemAgentService(f.host, f.home);
   await system.ready;
   const schedule = system.agentHost.adapter("prologue").schedule!;
@@ -389,7 +389,7 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
   assert.equal(alt.checkedSourceSessions.includes(codingRun.body.run.ref.session_id), false, "Alt Coder callback never sees Coding's runtime session_id");
 
   // 3. Exact provider disambiguation on protected session memory HTTP routes (even with identical scene and identical business session_id!).
-  const codingBase = `/api/memory/sessions/coding/io.molis.work.coding/${encodeURIComponent(sharedBusinessId)}`;
+  const codingBase = `/api/memory/sessions/coding/4195638c-0ef3-4d89-9f95-e97baad5e8c8/${encodeURIComponent(sharedBusinessId)}`;
   const altBase = `/api/memory/sessions/coding/${encodeURIComponent(ALT_CODER_PLUGIN_ID)}/${encodeURIComponent(sharedBusinessId)}`;
   const altBaseWithProvider = `${altBase}/overview?scope=project&memory_session_provider=${encodeURIComponent(altProviderId)}`;
 
@@ -406,13 +406,13 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
   }>(project, codingBase + "/overview?scope=project");
   assert.equal(codingOverview.status, 200, JSON.stringify(codingOverview.body));
   assert.deepEqual(codingOverview.body.session_owner, {
-    kind: "coding", id: sharedBusinessId, plugin_id: "io.molis.work.coding", provider_id: "io.molis.work.coding", title: "Coding",
+    kind: "coding", id: sharedBusinessId, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", title: "Coding",
   });
   assert.equal(alt.bindingCalls.length, altBindingCallsBefore, "binding Coding never probes Alt Coder");
   assert.equal(codingOverview.body.candidates.some(item => item.text === codingWish), true);
   assert.equal(codingOverview.body.candidates.some(item => item.text === altWish), false, "Coding session view never shows Alt Coder's candidate");
   assert.equal(codingOverview.body.plugin_titles[ALT_CODER_PLUGIN_ID], ALT_CODER_NAME);
-  assert.equal(codingOverview.body.plugin_titles["io.molis.work.coding"], "Coding");
+  assert.equal(codingOverview.body.plugin_titles["4195638c-0ef3-4d89-9f95-e97baad5e8c8"], "Coding");
 
   const altOverview = await f.call<{
     session_owner: { kind: string; id: string; plugin_id: string; provider_id: string; title: string };
@@ -461,7 +461,7 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
     memory_session: {
       session: { runtime_id: "prologue", session_id: codingRun.body.run.ref.session_id },
       current_scene: "coding",
-      target: { kind: "coding", id: sharedBusinessId, project_id: project, plugin_id: "io.molis.work.coding", provider_id: "io.molis.work.coding" },
+      target: { kind: "coding", id: sharedBusinessId, project_id: project, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" },
     },
   };
   const purgeReq: Parameters<NonNullable<typeof runtimePolicy.authorizePurgeInspection>>[1] = {
@@ -472,7 +472,7 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
     selection: { kind: "session", sessionRef: { kind: "session", id: codingRun.body.run.ref.session_id, revision: 1 }, operationId: "op-1" },
   };
   assert.equal(await runtimePolicy.authorizePurgeInspection!(codingCaller, purgeReq,
-    { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project, plugin_id: "io.molis.work.coding", install_id: "coding-install" }), true);
+    { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "coding-install" }), true);
   assert.equal(await runtimePolicy.authorizePurgeInspection!(codingCaller, purgeReq,
     { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project, plugin_id: ALT_CODER_PLUGIN_ID, install_id: altInstallId }), false,
     "purge inspection cannot cross into another plugin declaring the same scene");
@@ -495,7 +495,7 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
   assert.notEqual(revokedAlt.status, 200, "revoked Alt Coder session memory entry fails closed");
   const codingStillUp = await f.call<{ session_owner: { plugin_id: string } }>(project, codingBase + "/overview?scope=project");
   assert.equal(codingStillUp.status, 200, JSON.stringify(codingStillUp.body));
-  assert.equal(codingStillUp.body.session_owner.plugin_id, "io.molis.work.coding");
+  assert.equal(codingStillUp.body.session_owner.plugin_id, "4195638c-0ef3-4d89-9f95-e97baad5e8c8");
 
   // Re-grant then stop/disable Alt Coder installation: both session binding and runtime state fail closed while Coding stays healthy.
   await setInstallGrant(platform.runtime, altInstallId, "artifact:read", true);

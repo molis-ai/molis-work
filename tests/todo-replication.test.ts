@@ -40,7 +40,7 @@ function fixture(t: TestContext) {
 
 function actionsFor(store: ReturnType<typeof openTodoStore>, permissions = TODO_ACTION_PERMISSIONS) {
   const service = new ActionService();
-  service.registerProvider({ provider: { provider_id: todoManifest.plugin_id, plugin_id: todoManifest.plugin_id, title: "待办", kind: "plugin" },
+  service.registerProvider({ provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
     definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)),
       today: () => "2026-10-22", now: () => new Date("2026-10-22T10:00:00Z") }) });
   return bindActionClient(service, () => ({ actor_id: "alice", project_id: "personal", audience: "user", permissions }));

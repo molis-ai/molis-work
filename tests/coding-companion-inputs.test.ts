@@ -14,6 +14,8 @@ import { createDiffPlugin } from "@molis-ai/molis-work-plugin-diff";
 import { SNAPSHOT_READER, snapshotReaderPlugin } from "./fixtures/snapshot-reader-plugin.js";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pagePack } from "./fixtures/page-text.js";
+import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 
 async function fixture() {
   const directory = mkdtempSync(join(tmpdir(), "coding-companion-inputs-"));
@@ -31,7 +33,7 @@ async function fixture() {
   const report = await platform.start([snapshotSourcePlugin(), createGitPlugin(), createDiffPlugin(), snapshotReaderPlugin()]
     .map(definition => ({ definition: capture(definition), trust: { level: "host" as const } })));
   assert.deepEqual(report.failed, []); assert.deepEqual(report.blocked, []);
-  const id = (name: string) => name.includes(".") ? name : `io.molis.work.${name}`;
+  const id = (name: string) => isPluginUuid(name) ? name : builtinPluginUuid(name);
   const bind = (target: string, targetPort: string, source: string, sourcePort: string) => platform.wiring.bind({
     project_id: DEMO_PROJECT_ID, actor_id: "tester", target_plugin_id: id(target), target_port: targetPort,
     source_plugin_id: id(source), source_port: sourcePort, origin: "user",
@@ -43,7 +45,7 @@ async function fixture() {
   const state = async (plugin: "diff" | "snapshot-reader") => {
     const restore = installTextForTest({ locale: "zh", packs: plugin === "diff" ? [pagePack(plugin, "zh")] : [] });
     try {
-      const pluginId = plugin === "diff" ? "io.molis.work.diff" : SNAPSHOT_READER.plugin_id;
+      const pluginId = plugin === "diff" ? "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb" : SNAPSHOT_READER.plugin_id;
       const response = await platform.router().dispatch({ method: "GET", pathname: `/api/plugins/${pluginId}/state`, actor_id: "tester", query: {} });
       assert.equal(response?.status, 200, JSON.stringify(response?.body));
       return (response!.body as { view: Record<string, any> }).view;
@@ -55,7 +57,7 @@ async function fixture() {
 test("Diff consumes its selected Git input group and preserves that group while input is missing", async () => {
   const host = await fixture();
   try {
-    host.platform.wiring.selectInputGroup("io.molis.work.diff", "git-change-set");
+    host.platform.wiring.selectInputGroup("b146d5da-fb05-4e3a-9e7a-1b1038f79ceb", "git-change-set");
     await host.platform.wiring.drain();
     const waiting = await host.state("diff");
     assert.equal(waiting.phase, "waiting"); assert.equal(waiting.group, "git-change-set");

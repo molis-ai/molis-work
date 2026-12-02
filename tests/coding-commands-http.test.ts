@@ -52,7 +52,7 @@ async function codingServer(t: test.TestContext) {
   t.after(async () => { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); });
   const address = server.address(); assert.ok(address && typeof address !== "string");
   return async (suffix: string) => {
-    const result = await fetch(`http://127.0.0.1:${address.port}/api/plugins/io.molis.work.coding${suffix}`);
+    const result = await fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8${suffix}`);
     return { status: result.status, body: await result.json() as { commands: Array<Record<string, unknown>> } };
   };
 }

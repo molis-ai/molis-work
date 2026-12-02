@@ -18,7 +18,7 @@ const PAGES_BODY_BYTES = 1_000_000;
 const PAGES_IMPORT_BYTES = 15_000_000;
 
 export const pagesManifest: PluginManifest = {
-  plugin_id: PAGES_PLUGIN_ID,
+  plugin_uuid: PAGES_PLUGIN_ID,
   sync: pagesSyncDeclaration,
   presentation: pagesPresentation,
   version: "0.1.0",
@@ -67,7 +67,7 @@ export const pagesManifest: PluginManifest = {
     // Pages also continues from imported files it can read (artifact-positioning A3, A4b): its continue action's intake names them.
     consumes: [...IMPORTED_DOCUMENT_READ_TYPES],
   },
-  ui: { locales: { default: "zh", available: ["zh", "en", "ja"] },
+  ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "pages" },
     help: {
       default_topic: "page",
       topics: [{

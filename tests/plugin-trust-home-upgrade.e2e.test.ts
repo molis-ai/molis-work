@@ -26,7 +26,7 @@ test("RAC-2619 real signed File previews show exact origins for initial installa
   await page.command("Page.enable");
   await Promise.all([browser.event("Page.domContentEventFired"), page.command("Page.navigate", { url: f.origin + `/projects/${project.project_id}/settings/plugins` })]);
   await page.wait("!!document.querySelector('[data-plugin-trust-pick]')");
-  const publisher = newPublisher(), first = integrationPackage(publisher), pluginId = first.payload.manifest.plugin_id;
+  const publisher = newPublisher(), first = integrationPackage(publisher), pluginId = first.payload.manifest.plugin_uuid;
   const next = integrationPackage(publisher, { version: "1.1.0", title: "New feed <b>plain</b>", origins: ["https://new.example.com", "https://second.example.com"],
     code: `export const operations={'integration.health':async()=>({ok:true,status:'connected',message:'v2'}),'integration.poll':async()=>({ok:true,items:[{externalId:'v2',title:'v2',summary:'v2'}],cursor:'v2'})};` });
   const select = async (bundle: typeof first, name: string) => {

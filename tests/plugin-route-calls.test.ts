@@ -1,4 +1,4 @@
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { PluginDefinition, PluginRouteBinding, PluginRouteRequest, PluginRouteResponse } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -10,7 +10,7 @@ import { PENDING, within } from "./fixtures/stopped-calls.js";
 // the request with 403 and ends the call, so what the handler calls afterwards does nothing (BL-411). BL-404: a route's coded
 // failure is answered by its kind there and then, so a hand-written route needs no catch of its own.
 
-const PLUGIN_ID = "com.example.route-calls";
+const PLUGIN_ID = "306e8b7f-531c-4503-9c63-8064e0cad48f";
 
 interface Probe {
   ping(): string | undefined;
@@ -25,7 +25,7 @@ interface Activation {
 async function routesPlugin(declared: readonly string[], routes: (activation: Activation) => PluginRouteBinding[]) {
   const activations: Activation[] = [], noted: StoppedServiceCall[] = [], ends = new WeakMap<object, () => void>();
   const definition: PluginDefinition = {
-    manifest: { plugin_id: PLUGIN_ID, version: "1.0.0", name: "Route calls", kind: "app",
+    manifest: { plugin_uuid: PLUGIN_ID, version: "1.0.0", name: "Route calls", kind: "app",
       publisher: { publisher_id: "example", signature: "example-route-calls" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       routes: declared.map(route_id => ({ route_id, method: "POST" as const, path: `/${route_id}` })) },
@@ -39,7 +39,7 @@ async function routesPlugin(declared: readonly string[], routes: (activation: Ac
     },
     async stop(context) { ends.get(context)?.(); },
   };
-  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS }), { install } = runtime.install({ trust: { level: "unsigned" }, definition, deployment: "local", grants: [] });
+  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS }), { install } = runtime.install({ trust: { level: "unsigned" }, definition, deployment: "local", grants: [] });
   await runtime.start(install.install_id);
   const route = (route_id: string): PluginRouteBinding => {
     const offered = runtime.contribution(install.install_id);

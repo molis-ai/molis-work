@@ -58,8 +58,8 @@ async function nativeInboxSurface(t: TestContext, late: boolean) {
   assert.match(await b.evaluate<string>(`document.querySelector(${quoted(notices + ' ' + item)}).innerText`), /Report for the inbox mount/);
   await b.evaluate("document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))");
   // A row of the first page has no button of its own: its name opens it (specs/screen-polish §八之二).
-  const homeEntry = '[data-home-owner="io.molis.work.inbox"][data-home-subject-id="' + entry.entry_id + '"] .mw-presentation__row-title';
-  await waitForHomeRow(b, homeEntry, "io.molis.work.inbox"); await b.click(homeEntry);
+  const homeEntry = '[data-home-owner="41df8c2c-f1c7-4cd6-8f20-e59848760bc1"][data-home-subject-id="' + entry.entry_id + '"] .mw-presentation__row-title';
+  await waitForHomeRow(b, homeEntry, "41df8c2c-f1c7-4cd6-8f20-e59848760bc1"); await b.click(homeEntry);
   // An object that can be looked at in place opens its peek first; the peek's own "open" goes to the owner.
   const peekOpen = '[data-home-peek] [data-presentation-action$=":peek-open"]';
   await b.waitFor(`${visible(peekOpen)} || !document.querySelector(${quoted(homeEntry)})?.checkVisibility()`);
@@ -226,7 +226,7 @@ test("IUI-02 IUI-03 IUI-06 IUI-21 IUI-26: discussion picks and quotes a Goal and
   await b.setViewport(1440, 900);
   await b.command("Network.setCookie", { name: "molis_work_locale", value: "zh", url: b.origin }, b.sessionId);
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + prefix + "/" }, b.sessionId));
-  const { goal } = await b.web.post<{ goal: { goal_id: string } }>(prefix + "/api/plugins/io.molis.work.goals/goals", { title, outcome: "Same object's actual outcome", idempotency_key: randomUUID() });
+  const { goal } = await b.web.post<{ goal: { goal_id: string } }>(prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals", { title, outcome: "Same object's actual outcome", idempotency_key: randomUUID() });
   await b.waitFor("document.querySelector('[data-side-tabs] [data-side-tab][aria-selected=true]')");
   // Scheme C: the side opens from its switch and picks a view from the side-ear list (handled by click()).
   await b.click('[data-side-tab="discussion"]');
@@ -312,7 +312,7 @@ test("IUI-02 IUI-03 IUI-06 IUI-21 IUI-26: discussion picks and quotes a Goal and
   await b.waitFor(`!!${query(reason)} && ${query(quotedObject)}.parentElement.querySelector("[data-surface-correction-reason]")?.textContent.includes("沿用你为这个位置保存的显示设置")`);
 
   const pageTitle = "Live Pages reference for the browser", pageBody = "Private body appears only in the original editor";
-  const { document } = await b.web.post<{ document: { id: string } }>(prefix + "/api/plugins/io.molis.work.pages/pages",
+  const { document } = await b.web.post<{ document: { id: string } }>(prefix + "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages",
     { title: pageTitle, markdown: pageBody });
   await imClick(composer + ' [data-im-add-object]');
   await b.waitFor(`${query('[data-dialog] input[type="search"]')}?.matches(':focus')`);
@@ -340,9 +340,9 @@ test("IUI-21: changing an actual owner's displayed values replaces the Home row 
   const prefix = "/projects/" + projectId;
   await b.setViewport(1440, 900);
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + prefix + "/" }, b.sessionId));
-  const item = (index: number) => '[data-home-owner="io.molis.work.feed"][data-home-subject-id="' + items[index]!.item_id + '"]';
+  const item = (index: number) => '[data-home-owner="04e96c4f-993a-405f-8b01-d65d1b47ef51"][data-home-subject-id="' + items[index]!.item_id + '"]';
   const title = (index: number) => item(index) + " .mw-presentation__row-title";
-  const read = (index: number) => b.web.post(prefix + "/api/plugins/io.molis.work.feed/items/" + items[index]!.item_id + "/read", {});
+  const read = (index: number) => b.web.post(prefix + "/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/" + items[index]!.item_id + "/read", {});
   const dom = (selector: string) => `document.querySelector(${quoted(selector)})`;
   await b.waitFor(visible(title(0)));
   await b.evaluate(`window.__originalHomeRow = ${dom(item(0))}; ${dom(title(0))}.focus()`);
@@ -363,7 +363,7 @@ test("IUI-03 SSC-14: an actual Assistant material is composed from its owner whi
   const prefix = "/projects/" + b.projectId, title = "Goal shown across the conversation and tree";
   await addProjectPlugin(b.web, b.projectId!, "goals");
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + prefix + "/" }, b.sessionId));
-  const { goal } = await b.web.post<{ goal: { goal_id: string } }>(prefix + "/api/plugins/io.molis.work.goals/goals", { title, outcome: title, idempotency_key: randomUUID() });
+  const { goal } = await b.web.post<{ goal: { goal_id: string } }>(prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals", { title, outcome: title, idempotency_key: randomUUID() });
   const object = { kind: "goal", id: goal.goal_id };
   const input = { text: "Read these materials", scope: { kind: "project", project_id: b.projectId }, request_id: randomUUID(), materials: [
     { material_id: "goal-ref", kind: "object", title: "A draft label", explicit: true, object },

@@ -16,7 +16,7 @@ import { REVIEW_EVIDENCE } from "./fixtures/review-evidence.js";
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
 const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
 const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
-const app = { appId: "io.molis.work.c3-opening", appVersion: "1.0.0" };
+const app = { appId: "666408e6-e0a7-4d35-9d68-d2e50d85b6d1", appVersion: "1.0.0" };
 const owner = { project_id: "p", plugin_id: "coding", install_id: "i", actor_id: "person" };
 const role = { role_id: "reader", version: 1, workspace: "none" as const, execution: "read-only" as const, host_tools: [], prompts: [] };
 const text = (body: string) => JSON.stringify(JSON.parse(body).messages);

@@ -22,7 +22,7 @@ export function codingSessions(store: Pick<LocalProjectDatabase, "db" | "path">,
   const library = openPluginProjectLibrary({ db: store.db, path: store.path }, codingManifest, () => {}, { install_id: "coding-test-seed", installation_generation: "1" }).client;
   if (!overview) return new CodingSessionStore(library);
   const installId = installIdentity(codingManifest);
-  const record = { install_id: installId, plugin_id: codingManifest.plugin_id, state: "running" } as PluginInstanceRecord;
+  const record = { install_id: installId, plugin_id: codingManifest.plugin_uuid, state: "running" } as PluginInstanceRecord;
   const context = { install_id: installId };
   const client = pluginOverviewFor(codingManifest, context, library, store.db, () => {}, () => record,
     id => runningPartitionPlatformServices(overview.home)?.partitionChanged(overview.project_id, id, [mainOverviewLibrary(overview.home, overview.project_id, id, codingManifest)]));

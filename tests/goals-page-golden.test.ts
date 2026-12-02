@@ -477,7 +477,7 @@ const moved = JSON.parse(readFileSync(new URL("moved-words.json", GOLDEN), "utf8
 test("RAC-2680 the precise owner move retains non-moved tokens and rejects changes outside the approved dictionary properties", () => {
   const tokens = Object.entries(moved.words).map(([key, value]) => `${JSON.stringify(key)}:${JSON.stringify(value)}`);
   const stable = '"untouched":"\\u0041","after":"second"';
-  const page = (messages: string, own: string) => `<main data-proof="same"></main><script>globalThis.MOLIS_WORK_MESSAGES = ${messages};\nglobalThis.MOLIS_WORK_PLUGIN_WORDS = {"io.example.other":{"stable":"same"},"${moved.owner}":${own}};\nglobalThis.L = function L(key) { return key; };\nglobalThis.LF = function LF(owner, key) { return key; };</script>`;
+  const page = (messages: string, own: string) => `<main data-proof="same"></main><script>globalThis.MOLIS_WORK_MESSAGES = ${messages};\nglobalThis.MOLIS_WORK_PLUGIN_WORDS = {"f64208a8-629a-4b23-84e8-8ac6d9331bfc":{"stable":"same"},"${moved.owner}":${own}};\nglobalThis.L = function L(key) { return key; };\nglobalThis.LF = function LF(owner, key) { return key; };</script>`;
   const reference = page(`{${stable},${tokens.join(",")}}`, '{"kept":"same"}');
   const expected = page(`{${stable}}`, `{"kept":"same",${tokens.join(",")}}`);
   assert.equal(expectedGoalsDictionaryMove(reference, moved.words, "en"), expected, "the expected payload is specified independently of the transformer");
@@ -491,7 +491,7 @@ test("RAC-2680 the precise owner move retains non-moved tokens and rejects chang
     changed('data-proof="same"', 'data-proof="sXme"'),
     changed(`${tokens[0]},`, ""),
     changed(tokens[0]!, `${JSON.stringify(key)}:${JSON.stringify(value + " changed")}`),
-    changed(JSON.stringify(moved.owner), '"io.example.wrong-owner"'),
+    changed(JSON.stringify(moved.owner), '"d7f577f7-7563-4636-af17-d7d8b9a71b63"'),
     changed(stable, '"untouched":"A","after":"second"'),
     changed(stable, '"after":"second","untouched":"\\u0041"'),
     changed("function L(key)", "function changedL(key)"),

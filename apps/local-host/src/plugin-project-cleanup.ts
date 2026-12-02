@@ -48,7 +48,7 @@ export function registerPluginProjectCleanup(home: string, runtime: PluginRuntim
   libraries: PluginProjectLibraries): () => void {
   const hooks = projectDeletedHooksFor(home);
   const dispose = entries.flatMap(entry => {
-    const pluginId = entry.definition.manifest.plugin_id, signature = entry.definition.manifest.publisher.signature;
+    const pluginId = entry.definition.manifest.plugin_uuid, signature = entry.definition.manifest.publisher.signature;
     const stopBackground = (projectId: string) => {
       const record = runtime.list().find(item => item.plugin_id === pluginId && item.publisher_signature === signature && item.state !== "uninstalled");
       return { record, settled: record ? libraries.stopProjectBackground(record.install_id, projectId) : undefined };
@@ -63,5 +63,5 @@ type StopBackground = (projectId: string) => { record: PluginInstanceRecord | un
 
 function cleanupOwner(entry: PluginProjectCleanupEntry, stopBackground: StopBackground): ProjectDeletedOwner | null {
   const { manifest } = entry.definition;
-  return hasPluginBackground(entry.definition) ? { id: `plugin-background:${manifest.plugin_id}`, ...namedProjectDataLabel("workbench.project-deletion.background", manifest, entry.localePacks), async clear(projectId) { await stopBackground(projectId).settled; } } : null;
+  return hasPluginBackground(entry.definition) ? { id: `plugin-background:${manifest.plugin_uuid}`, ...namedProjectDataLabel("workbench.project-deletion.background", manifest, entry.localePacks), async clear(projectId) { await stopBackground(projectId).settled; } } : null;
 }

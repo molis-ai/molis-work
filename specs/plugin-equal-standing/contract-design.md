@@ -352,7 +352,7 @@ start?: {
 
 **写入的门槛（新增拒绝，`S-acceptance-subject-owner`）。** 现在三个写动作只要 `acceptance:report`，不核对象：任何有这个权限的调用方都能往别人的 Goal 上撤要求、交付、报告；执行方在第一次交付前还能撤光要求，再借「没有要求的 Goal 不受要求这一关」直接完成。改为按调用上下文认三种「主体主人一方」，其余的再核对象：
 
-- **提供方插件自己**：`calling_plugin_id === provider_id`。
+- **提供方插件自己**：`calling_plugin_uuid === provider_id`。
 - **宿主替主体做的写入**：助理后台任务以「这项工作自己的授权」调用（`assistant-service.ts` 的 `acceptance` 端口），宿主签发这份授权时在调用上下文里写明它代表的对象（`acting_for: { provider_id, kind, id }`）；平台认 `acting_for` 与主体一致。`S-assistant-delivery-own-object` 现在靠宿主固定主体，这里把同一事实变成调用上下文里可核的标记。`acting_for` 是 `ActionCallContext` 新加的一项：只有宿主签发工作授权的那一处写；动作服务对插件、MCP、工作流转来的调用一律重建上下文，不带入对方给的 `acting_for`（与 `host_plugin`、`delegated_by` 同一层）；跑 `api:update`；登记在 `S-acceptance-subject-owner` 里，配「伪造的 `acting_for` 被丢弃」的测试。
 - **本人**：`callerOf` 里的 `person`。
 

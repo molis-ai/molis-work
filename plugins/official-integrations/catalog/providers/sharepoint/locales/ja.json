@@ -1,6 +1,7 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.sharepoint",
+  "owner": "8d3fc347-81d8-4ab7-9450-f9c9429af131",
+  "text_prefix": "sharepoint",
   "locale": "ja",
   "messages": {
     "sharepoint.connection.auth-help": "Microsoft Graph トークンを入力してください。フォロー中のサイトを優先して取得するため、フォローしているサイトがない場合は空になることがあります。",

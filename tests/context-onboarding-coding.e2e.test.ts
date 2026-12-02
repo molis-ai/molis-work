@@ -48,7 +48,7 @@ test("ONB-44 ONB-46 a code folder ticked at review becomes Coding's working fold
   });
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/onboarding?mode=new-project&journey=${id}` }, sessionId));
-  const box = "[data-take='io.molis.work.coding']";
+  const box = "[data-take='4195638c-0ef3-4d89-9f95-e97baad5e8c8']";
   await waitFor(`Boolean(document.querySelector(${JSON.stringify(box)}))`);
   // Evidence for the review step at the widths the batch asks for; the screenshots stay in the ignored QA directory.
   const shot = async (name: string) => {
@@ -71,7 +71,7 @@ test("ONB-44 ONB-46 a code folder ticked at review becomes Coding's working fold
   await child.waitFor(`document.querySelector('[data-coding-workspace-label]')?.title === ${JSON.stringify(await realpath(folder))}`, 20_000);
   // Both materials are in the project for Coding to cite: the folder's README and the pasted note, each in the 成果库 and in Pages.
   const adopted = withContextJourneys(homeDirectory, store => store.get(id));
-  assert.equal(adopted.phase, "complete"); assert.deepEqual(adopted.adoption?.take, { plugin_id: "io.molis.work.coding", project_plugin_id: "coding", code_root: folder, output_set: true });
+  assert.equal(adopted.phase, "complete"); assert.deepEqual(adopted.adoption?.take, { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", project_plugin_id: "coding", code_root: folder, output_set: true });
   // BCD-17: the folder and the round's materials were handed over by Coding's declared take action, which opened its own session.
   assert.ok(adopted.take_result?.open?.item_id, "Coding answered the take with the session it opened");
   assert.equal(adopted.take_result?.materials, 3, "the README, the pasted note and the accepted summary");
@@ -86,7 +86,7 @@ test("BCD-17: if the take did not happen, the completion page says the project a
     const journey = store.create(id);
     journey.phase = "complete";
     journey.project_id = `project-${id}`;
-    journey.adoption = { title: "Kept", body: "Kept body", blank: false, take: { plugin_id: "io.molis.work.coding", project_plugin_id: "coding", code_root: "/tmp/kept" } };
+    journey.adoption = { title: "Kept", body: "Kept body", blank: false, take: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", project_plugin_id: "coding", code_root: "/tmp/kept" } };
     journey.take_result = { open: null, materials: 0, of: 2, not_taken: "moved" };
     return store.save(journey);
   });

@@ -33,9 +33,9 @@ async function stagePageSelection(context: WebRequestContext, project: LocalHost
   const pluginId = typeof body.plugin_id === "string" ? body.plugin_id : undefined;
   const platform = state && pluginId !== undefined ? projectPluginPlatform(state, pluginId) : null;
   const entry = pluginId === undefined ? undefined : builtinPluginByManifestId(pluginId)
-    ?? home?.entries.find(item => item.manifest.plugin_id === pluginId);
+    ?? home?.entries.find(item => item.manifest.plugin_uuid === pluginId);
   const manifest = pluginId === undefined ? undefined : platform?.supervisor.manifest(pluginId);
-  const stage = entry ?? (manifest ? { project_plugin_id: manifest.plugin_id, manifest } : undefined);
+  const stage = entry ?? (manifest ? { project_plugin_id: manifest.plugin_uuid, manifest } : undefined);
   const owner = stage && runtimeStageOwner(state ?? { platform: null }, stage, home).owner;
   if (!owner || owner.view.descriptor.contribution_id !== contribution_id
     || !owner.view.descriptor.surfaces?.some(item => item.surface_id === surface && item.target_slot_id === target_slot_id))
@@ -122,7 +122,7 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
       const beforeBackgroundEffect = async () => {
         const surface = hostSurfaceByManifestId(page.plugin_id);
         // The signed page already holds the project's installation. Only a Home page can depend on a Home registration under the same id.
-        const homeKey = surface || projectInstallation ? undefined : localHost.homePlugins?.registered().find(item => item.manifest.plugin_id === page.plugin_id)?.key;
+        const homeKey = surface || projectInstallation ? undefined : localHost.homePlugins?.registered().find(item => item.manifest.plugin_uuid === page.plugin_id)?.key;
         const key = page.project_key ?? (surface ? undefined : builtinPluginByManifestId(page.plugin_id)?.project_plugin_id ?? homeKey);
         if (shown && key && !(await shown()).includes(key)) throw new ActionError("actions.plugin_disabled", "此项目未启用该插件");
       };
@@ -145,7 +145,7 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
     const entry = builtinPluginByManifestId(body.plugin_id) ?? surface;
     const selected = await stagePageSelection(context, project, body);
     await localHost.homePlugins?.ready();
-    const homeKey = surface ? undefined : localHost.homePlugins?.registered().find(item => item.manifest.plugin_id === body.plugin_id)?.key;
+    const homeKey = surface ? undefined : localHost.homePlugins?.registered().find(item => item.manifest.plugin_uuid === body.plugin_id)?.key;
     const key = selected?.project_key ?? (surface ? undefined : entry?.project_plugin_id ?? homeKey);
     const assertScope = async (readShown = shown) => {
       if (readShown && key && !(await readShown()).includes(key)) throw new ActionError("actions.plugin_disabled", "此项目未启用该插件");

@@ -74,7 +74,7 @@ test("QEA-48 · real exhausted subagents extend only their own budget from both 
     await b.waitFor(`!document.querySelector('[data-agent-review-approve="${reviewId}"]')`);
   }
   await frame.waitFor("document.querySelector('[data-coding-workbench]').textContent.includes('两个子任务已派出')", 30_000);
-  const api = `/projects/${b.projectId}/api/plugins/io.molis.work.coding/sessions/${sid}`;
+  const api = `/projects/${b.projectId}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/${sid}`;
   const session = await b.web.get<{ runs: Array<{ ref: AgentRunRef }> }>(api);
   const ref = session.runs.at(-1)!.ref;
   const adapter = ensureSystemAgentService(b.localHost, b.homeDirectory).agentHost.adapter("prologue"), port = adapter.subagents!;

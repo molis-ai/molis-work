@@ -253,7 +253,7 @@ test("S-36 project MCP management sees and changes only the caller's own project
   const home = await openTestHome(t), [mine, theirs] = [await home.createProject("Own MCP"), await home.createProject("Other MCP")];
   const library = (await ensureSystemAgentService(home.host, home.home).mcpLibrary())!;
   const save = (project: typeof mine, label: string) => {
-    const owner = { project_id: project.project_id, plugin_id: "io.molis.work.coding" };
+    const owner = { project_id: project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" };
     return library.save(owner, { expected_version: 0, label, transport: "http", enabled: true, timeout_ms: 3000, endpoint: "http://127.0.0.1:9/mcp", auth: { kind: "none" } })
       .then(server => ({ owner, id: server.id }));
   };

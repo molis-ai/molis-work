@@ -291,7 +291,7 @@ test("OCL-11: the exit never records the observation layer's own calls, known by
   const f = fixture(t);
   f.layer.observed(person(), { capability_id: "observation.report", version: 1, provider_id: "system.observation", operation: "command" }, done({}, {}));
   assert.equal(f.records().length, 0);
-  f.layer.observed(person(), { capability_id: "observation.lookalike", version: 1, provider_id: "io.example.plugin", operation: "command" }, done({}, {}));
+  f.layer.observed(person(), { capability_id: "observation.lookalike", version: 1, provider_id: "847a42b1-7b1e-446f-b4cb-032d145f1208", operation: "command" }, done({}, {}));
   assert.deepEqual(f.records().map(record => record.subjects[0]), [{ kind: "action", id: "observation.lookalike@1" }], "another provider's look-alike is recorded");
 });
 

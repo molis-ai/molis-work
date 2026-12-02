@@ -7,7 +7,7 @@ import { fixturePublisher, signedPackage } from "./sandbox-package.js";
 /** Real fixed-signer packages with deterministic in-package image responses. No account or paid service participates. */
 export function signedImageService(key: string, version: string, incomplete: boolean, reply?: { mime_type: string; base64: string }) {
   const publisher = fixturePublisher('44c-images-' + key);
-  const pluginId = 'com.example.image-' + key;
+  const pluginId = 'bd79b91a-04c7-4d81-bd55-e4ab98f83351' + key;
   const connection = key.padEnd(222, 'x');
   const png = key === 'cobalt' ? 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMwTF0NAAIMAUINYmEuAAAAAElFTkSuQmCC'
     : 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4dvUIAAUkAoCtYlyAAAAAAElFTkSuQmCC';

@@ -62,12 +62,12 @@ test("a round leaves a long command running in the background and parks on it: n
     };
     return script[who]!(turn);
   });
-  const owner = { project_id: "b", plugin_id: "io.molis.work.coding", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
+  const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
   const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
   const reviews: any[] = [];
   const open = async () => {
     const queue = new AgentReviewQueue();
-    const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.background-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+    const adapter = await createPrologueNodeAdapter({ app: { appId: "c1a0b6d8-33e8-4b16-a3c5-f3bc9184b287", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
       modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
     const host = new AgentHost({ reviews: queue }); host.register(adapter);
     return { adapter, host, queue };

@@ -6,7 +6,7 @@ import { definePresentationValuesAction, type PresentationObject, type Presentat
 import type { SurfaceDescription, SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { SurfaceCompositionService, type SurfaceComposePorts, type SurfaceCorrectionsSnapshot, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
 
-const pluginId = "io.example.surface-notes";
+const pluginId = "a8cc26cb-5dc2-431e-896d-48ce7879fded";
 const active = { available: true } as const;
 const scope = { actor_id: "person", audience: "user", project_id: "project-a" } as const;
 const note = (id: string): ActionSubject => ({ kind: "note", id });

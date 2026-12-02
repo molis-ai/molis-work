@@ -29,7 +29,7 @@ async function until<T>(read: () => Promise<T | undefined>, what: string): Promi
 test("W3-09-1-01 T1/T2 assistant: approved Schedule changes and owner refusals retain the original round's diagnostic number", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t), project = await home.createProject("Assistant cross entry", ["schedule"]);
   const queue = new AgentReviewQueue(), agent = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.cross-entry-assistant", appVersion: "1.0.0" }, storageRoot: join(home.home, "assistant-sdk"), reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ app: { appId: "02c544e8-8776-4387-ad86-0499e451bde4", appVersion: "1.0.0" }, storageRoot: join(home.home, "assistant-sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   agent.register(adapter);
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
@@ -77,7 +77,7 @@ test("W3-09-1-01 T1/T2 assistant: approved Schedule changes and owner refusals r
   const task = facts.tasks.find(item => item.title === input.title); assert.ok(task);
   assert.deepEqual([task.instructions, task.clock_label, task.enabled], [input.instructions, clock, true]);
   assert.ok(Math.abs(Date.parse(task.next_due_at) - expected.getTime()) < 60_000);
-  assert.equal(changed.mock.calls.filter(call => call.arguments[0] === "io.molis.work.schedule" && call.arguments[1] === project.project_id).length, 1);
+  assert.equal(changed.mock.calls.filter(call => call.arguments[0] === "4bf2ba62-9fbf-4992-afb8-a439d8224336" && call.arguments[1] === project.project_id).length, 1);
   const refusedId = newCallId();
   await withCallId(refusedId, () => service.send({ work_id: started.work.work_id, text: "归档不存在的任务", request_id: randomUUID() }, {}));
   const refusedReview = await until(async () => { const view = await service.read(started.work.work_id); return view.reviews.length ? view : undefined; }, "actual owner refusal review");
@@ -92,7 +92,7 @@ test("W3-09-1-01 T1/T2 assistant: approved Schedule changes and owner refusals r
   assert.match(JSON.stringify(network[3]), /schedule\.task_not_found/u);
   assert.match(JSON.stringify(network[3]), /定时任务不存在/u);
   assert.deepEqual(await home.web.get(subject.path(project.project_id)), facts, "the owner refusal leaves every persisted task unchanged");
-  assert.equal(changed.mock.calls.filter(call => call.arguments[0] === "io.molis.work.schedule" && call.arguments[1] === project.project_id).length, 1);
+  assert.equal(changed.mock.calls.filter(call => call.arguments[0] === "4bf2ba62-9fbf-4992-afb8-a439d8224336" && call.arguments[1] === project.project_id).length, 1);
 });
 
 for (const failure of ["disabled", "invalid"] as const) test(`W3-09-2-01 assistant ${failure}: the actual preflight preserves its code and reason before review and before dispatch`, { timeout: 60_000 }, async t => {
@@ -102,7 +102,7 @@ for (const failure of ["disabled", "invalid"] as const) test(`W3-09-2-01 assista
   const create = offered.find(view => view.capability_id === subject.create.capability_id); assert.ok(create);
   if (failure === "disabled") await home.web.delete(`/api/settings/projects/${encodeURIComponent(project.project_id)}/plugins`, { plugin_id: "schedule", expected_revision: await projectPluginRevision(home.web, project.project_id) });
   const queue = new AgentReviewQueue(), agent = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: `io.molis.work.cross-entry-preflight-${failure}`, appVersion: "1.0.0" }, storageRoot: join(home.home, "preflight-sdk"), reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ app: { appId: `d8a16355-fdbf-4d3a-92f4-5fed89e74624${failure}`, appVersion: "1.0.0" }, storageRoot: join(home.home, "preflight-sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   agent.register(adapter);
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);

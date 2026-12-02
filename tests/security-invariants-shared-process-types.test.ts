@@ -16,7 +16,7 @@ import { pluginActions } from "./fixtures/plugin-actions.js";
 // Everything goes through the real project platform: the supervisor's installs, the declaration owners, the version stores that
 // ask the project's own installations before they write (S-81), and the services a plugin is started with.
 
-const RESEARCH = "com.example.research", WRITING = "com.example.writing", READER = "com.example.reader";
+const RESEARCH = "3f053f91-769b-456e-9f35-ae3362b15383", WRITING = "dc19cb13-3b50-4ddb-a263-82721d2cc90f", READER = "f61be499-3519-4039-87ad-6dd8d939272b";
 const EXCERPT = "example.research-excerpt", NOTE = "example.research-note";
 const ACTOR = "tester";
 
@@ -26,7 +26,7 @@ interface Shape { records?: string[]; reads?: string[]; pins?: string[] }
 function plugin(id: string, shape: Shape, started: Map<string, PluginHostServices>): PluginDefinition {
   const previews = (shape.pins ?? []).map(type => defineArtifactPreviewAction(`${type}.preview`, 1, "笔记", []));
   const types = (list: string[] = []) => list.map(artifact_type_id => ({ artifact_type_id, schema_version: 1 }));
-  return { manifest: { plugin_id: id, version: "1.0.0", name: id, kind: "app",
+  return { manifest: { plugin_uuid: id, version: "1.0.0", name: id, kind: "app",
     publisher: { publisher_id: id, signature: `sig-${id}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "artifact:write", reason: "记下材料" }, { permission: "artifact:read", reason: "读材料" }],
     capabilities: { provides: [], consumes: [] }, ui: { contributions: [], views: [] }, actions: previews,
@@ -101,7 +101,7 @@ for (const order of [[RESEARCH, WRITING], [WRITING, RESEARCH]] as const) {
 
     // BL375-04: no match is an empty list, not an error.
     assert.deepEqual(reader.listConsumable({ producer_plugin_id: READER }), [], "a producer that recorded nothing");
-    assert.deepEqual(reader.listConsumable({ producer_plugin_id: "com.example.never-installed" }), [], "a producer never installed");
+    assert.deepEqual(reader.listConsumable({ producer_plugin_id: "9b275d28-cb5a-423f-9856-d2f9216be303" }), [], "a producer never installed");
     assert.deepEqual(reader.listConsumable({ artifact_type_id: NOTE }), [], "a type the reader does not declare");
     // BL375-05: a filter never widens what the reader may read: another user's personal version, and an undeclared type, stay out.
     assert.equal(p.versions.processItems.query.getArtifactVersion(DEMO_PROJECT_ID, { artifact_id: "research:other-person", version: 1 })?.owner_actor_id, "someone-else",
@@ -126,7 +126,7 @@ for (const order of [[RESEARCH, WRITING], [WRITING, RESEARCH]] as const) {
 
 test("BL375-05 a reader without the read grant is refused, with or without a filter", { timeout: 180_000 }, async t => {
   const p = project(t), started = new Map<string, PluginHostServices>();
-  const NO_GRANT = "com.example.no-grant";
+  const NO_GRANT = "099f2afe-dd5e-4454-ba80-53829623761a";
   await p.supervisor.start([entry(plugin(RESEARCH, { records: [EXCERPT] }, started)), { ...entry(plugin(NO_GRANT, { reads: [EXCERPT] }, started)), grants: ["artifact:write"] }]);
   started.get(RESEARCH)!.processItems!.record(excerpt("research:1", "研究摘录"));
   const denied = started.get(NO_GRANT)!.artifacts!;

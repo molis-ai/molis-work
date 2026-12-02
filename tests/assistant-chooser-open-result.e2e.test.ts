@@ -46,7 +46,7 @@ async function resultModel(t: TestContext, script: readonly (() => string)[]) {
 // VUX-12: a project result from the chooser opens in its owning project; Back returns to the chooser.
 test("VUX-12: a result made from the project chooser opens on its project's page, and back returns to the chooser", { timeout: 120_000 }, async (t) => {
   const prepareHome = await resultModel(t, [
-    () => turn({ name: "change-reversible", input: { capability_id: "todo.items.create", version: 1, provider_id: "io.molis.work.todo", input: { title: "订读书会的场地" } } }),
+    () => turn({ name: "change-reversible", input: { capability_id: "todo.items.create", version: 1, provider_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", input: { title: "订读书会的场地" } } }),
   ]);
   const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { prepareHome }); if (!browser) return;
   const { command, sessionId, evaluate, waitFor, navigate, click, origin, projectId, homeDirectory } = browser;

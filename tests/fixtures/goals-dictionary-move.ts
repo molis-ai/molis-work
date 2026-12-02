@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import ts from "typescript";
 
-const GOALS = "io.molis.work.goals";
+const GOALS = "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891";
 
 /** Compact JSON property tokens, kept verbatim: only the approved moved properties may change. */
 function entries(json: string) {

@@ -21,7 +21,7 @@ test("Prologue Node: frozen instructions, real file tool and same-session contin
   const marker = `export const retryLimit = ${1000 + Number.parseInt(randomUUID().slice(0, 4), 16)};`;
   await writeFile(join(workspace, "sample.ts"), marker);
   const adapter = await createPrologueNodeAdapter({
-    app: { appId: "io.molis.work.coding-live", appVersion: "0.2.0" },
+    app: { appId: "225ae6e4-d8f3-4564-aff7-d300de67312d", appVersion: "0.2.0" },
     storageRoot: join(root, "runtime"),
     modelConfiguration: async () => ({
       protocol: "anthropic-compatible",
@@ -32,10 +32,10 @@ test("Prologue Node: frozen instructions, real file tool and same-session contin
     resolveCredential: () => key ?? null,
   });
   try {
-    const session = await adapter.createSession({ title: "真实读取与继续", project_id: "live", plugin_id: "io.molis.work.coding", install_id: "live", actor_id: "local-user", directory: { canonical_path: workspace, realpath_verified: true } });
+    const session = await adapter.createSession({ title: "真实读取与继续", project_id: "live", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "live", actor_id: "local-user", directory: { canonical_path: workspace, realpath_verified: true } });
     const run = async (task: string): Promise<AgentRunView> => {
       const handle = await adapter.start({
-        plugin_id: "io.molis.work.coding", session,
+        plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", session,
         role_id: "reader", task,
         directory: { canonical_path: workspace, realpath_verified: true },
         role: {

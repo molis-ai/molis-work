@@ -50,7 +50,7 @@ export type DirectoryView = Omit<UiViewDeclaration, "title_text"> & UiViewIntake
 export type PluginDirectory = readonly PluginDirectoryEntry[];
 
 export type DirectoryWordResolver = (reference: Extract<OwnedTextRef, { key: string }>, original: string) => string;
-export type DirectoryWordSource = Pick<PluginManifest, "plugin_id" | "name" | "name_text" | "summary" | "summary_text">
+export type DirectoryWordSource = Pick<PluginManifest, "plugin_uuid" | "name" | "name_text" | "summary" | "summary_text">
   & { readonly ui: Pick<PluginManifest["ui"], "views">; readonly actions?: PluginManifest["actions"];
     readonly permissions?: PluginManifest["permissions"]; readonly image_generation?: PluginManifest["image_generation"]; readonly dependencies?: PluginManifest["dependencies"] };
 
@@ -70,7 +70,7 @@ function personIntakes(manifest: DirectoryWordSource): { readonly intake: Person
 /** Project only plain, selected words; a directory never carries a reference or a second language. */
 export function projectDirectoryWords(manifest: DirectoryWordSource, resolve?: DirectoryWordResolver): Pick<PluginDirectoryEntry, "name" | "summary" | "offers" | "ui" | "dependency_reasons"> {
   const copy = (original: string, ref?: TextRef): string => {
-    const word = tryOwnedTextRef(ref, manifest.plugin_id);
+    const word = tryOwnedTextRef(ref, manifest.plugin_uuid);
     return word === null ? original : "literal" in word ? word.literal : resolve?.(word, original) ?? original;
   };
   // A plugin's intakes are placed on its first navigator or island view: where the home and 「从目标新建…」 open it.
@@ -86,7 +86,7 @@ export function projectDirectoryWords(manifest: DirectoryWordSource, resolve?: D
     return { ...view, title: copy(view.title, title_text), ...(create ? { creates: create } : {}), ...(opening ? { start: opening } : {}) };
   });
   // Only a reason the plugin worded for every language: its plain `reason` is one language and stays where it was written.
-  const reasons = (manifest.dependencies ?? []).filter(dependency => dependency.reason_text).map(dependency => [dependency.plugin_id, copy(dependency.reason, dependency.reason_text)] as const);
+  const reasons = (manifest.dependencies ?? []).filter(dependency => dependency.reason_text).map(dependency => [dependency.plugin_uuid, copy(dependency.reason, dependency.reason_text)] as const);
   return { name: copy(manifest.name, manifest.name_text), ...(manifest.summary === undefined ? {} : { summary: copy(manifest.summary, manifest.summary_text) }),
     ...(offers.length ? { offers } : {}), ...(reasons.length ? { dependency_reasons: Object.fromEntries(reasons) } : {}), ui: { views } };
 }

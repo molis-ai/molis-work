@@ -354,7 +354,7 @@ test("AC-08: two tabs answer one Coding question: one is taken, the other is ref
   // the saved choices. The editor should adopt the new draft without replacing the submitted card.
   const revision = await otherPage.evaluate<number>("window.__savedDraftRevision");
   const newDraft = "另一页已更新草稿";
-  const sessionUrl = `/projects/${projectId}/api/plugins/io.molis.work.coding/sessions/${session}`;
+  const sessionUrl = `/projects/${projectId}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/${session}`;
   const saved = await opened.evaluate<{ input_revision: number }>(`molisWorkRequest(${JSON.stringify(sessionUrl)}, { method: "PATCH", body: ${JSON.stringify({ expected_input_revision: revision, draft: newDraft, question_drafts: {} })} })`);
   assert.equal(saved.input_revision, revision + 1);
   await otherPage.evaluate(`document.querySelector('[data-coding-results-open]').click()`);
@@ -413,7 +413,7 @@ test("AC-05: a reference question in one project finds and keeps only that proje
   for (const plugin_id of BUILTIN_PLUGIN_IDS) await addProjectPlugin(opened.web, otherProject.project_id, plugin_id);
   const other = otherProject.project_id;
   /** A Goal created through the project's own Goals route, from the page, in the project the page is in. */
-  const goal = (goalId: string, title: string) => opened.ownerEvaluate(`fetch(document.body.dataset.routePrefix + '/api/plugins/io.molis.work.goals/goals', { method: 'POST',
+  const goal = (goalId: string, title: string) => opened.ownerEvaluate(`fetch(document.body.dataset.routePrefix + '/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals', { method: 'POST',
     headers: { ...molisWorkControlHeaders(), 'content-type': 'application/json', 'x-molis-work-idempotency-key': crypto.randomUUID() },
     body: JSON.stringify({ goal_id: ${JSON.stringify(goalId)}, title: ${JSON.stringify(title)}, outcome: '', why: '', business_logic: '' }) })
     .then(async r => { if (!r.ok) throw new Error(await r.text()); })`);

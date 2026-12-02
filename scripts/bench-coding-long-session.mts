@@ -83,7 +83,7 @@ catalog.close();
 const server = createMolisWorkWebServer({ homeDirectory: home, controlToken: token });
 await new Promise<void>(resolve => server.listen(PORT, "127.0.0.1", resolve));
 const address = server.address(); if (!address || typeof address !== "object") throw new Error("no address");
-const origin = `http://127.0.0.1:${address.port}`, projectPath = `${origin}/projects/${project.project_id}`, plugin = `${projectPath}/api/plugins/io.molis.work.coding`;
+const origin = `http://127.0.0.1:${address.port}`, projectPath = `${origin}/projects/${project.project_id}`, plugin = `${projectPath}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8`;
 const call = async <T = any>(url: string, method = "GET", body?: unknown): Promise<T> => {
   const response = await realFetch(url, { method, headers: { "content-type": "application/json", origin, "x-molis-work-control-token": token, "x-molis-work-idempotency-key": randomUUID() }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   const text = await response.text(); if (!response.ok) throw new Error(`${method} ${url} → ${response.status} ${text.slice(0, 300)}`);

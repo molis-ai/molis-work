@@ -140,16 +140,16 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
         result.push({ declaration, display: skillDisplayWords(declaration, reader, locale), body: body ? agentBodyIn(body, caller.locale) : "",
           availability: ready.available && declaration.connector_categories?.length ? categoryAvailability(declaration.connector_categories, accounts) ?? ready : ready,
           default_state: pack.default_state, ...categoryFacts(declaration.connector_categories),
-          ref: { source: { kind: "plugin", plugin_id: manifest.plugin_id, plugin_version: manifest.version, publisher_signature: SYSTEM_PACK_SIGNATURE },
-            skill_id: declaration.skill_id, version: declaration.version, install_id: systemPackInstallId(manifest.plugin_id), installation_generation: manifest.version },
-          pack: { plugin_id: manifest.plugin_id, title, version: manifest.version, publisher_label: "Molis Work", trust: "host", scope: "home" },
+          ref: { source: { kind: "plugin", plugin_id: manifest.plugin_uuid, plugin_version: manifest.version, publisher_signature: SYSTEM_PACK_SIGNATURE },
+            skill_id: declaration.skill_id, version: declaration.version, install_id: systemPackInstallId(manifest.plugin_uuid), installation_generation: manifest.version },
+          pack: { plugin_id: manifest.plugin_uuid, title, version: manifest.version, publisher_label: "Molis Work", trust: "host", scope: "home" },
           assertCurrent: () => {}, assertPublisher: () => {} });
       }
     }
     return use(result, activeScenes);
   };
   return { definitions, withSkills, resource: (skill, path) => {
-    const system = systemPacks().find(pack => systemPackInstallId(pack.manifest.plugin_id) === skill.ref.install_id);
+    const system = systemPacks().find(pack => systemPackInstallId(pack.manifest.plugin_uuid) === skill.ref.install_id);
     if (!system) return packages.skillResource(skill.ref.source.plugin_id, skill.ref.source.publisher_signature, skill.ref.source.plugin_version, skill.ref.skill_id, path);
     const bytes = system.file(path);
     if (!bytes) throw skillErrors.read_refused("技能的附带文件缺失", { reason: "resource_invalid" });

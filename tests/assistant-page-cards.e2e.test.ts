@@ -15,7 +15,7 @@ test("W2-18-PAGE-CARDS-01: both page cards remain visible and executing or ignor
   const browser = await sendBrowser(t, false, ["pages", "todo"]); if (!browser) return;
   const offer = (title: string, work?: string) => browser.evaluate<{ work_id: string; card: AssistantCard }>(`fetch('/projects/${browser.projectId}/api/assistant/cards', {
     method: 'POST', headers: molisWorkControlHeaders(), body: JSON.stringify({ message_id: crypto.randomUUID(), source: { surface: 'pages', title: 'Pages' },
-      ${work ? `work_id: ${JSON.stringify(work)},` : ""} card: { title: ${JSON.stringify(title)}, summary: '把选中的文字记到待办', reference: { capability_id: 'todo.items.create', version: 1, provider_id: 'io.molis.work.todo' },
+      ${work ? `work_id: ${JSON.stringify(work)},` : ""} card: { title: ${JSON.stringify(title)}, summary: '把选中的文字记到待办', reference: { capability_id: 'todo.items.create', version: 1, provider_id: 'e09bb1cc-e709-492a-a1f8-b27ed89514c8' },
         input: { title: ${JSON.stringify(title)} } } })
   }).then(async r => { const body = await r.json(); if (!r.ok) throw new Error(JSON.stringify(body)); return body; })`);
   const first = await offer("执行第一张页面卡"), second = await offer("忽略第二张页面卡", first.work_id);
@@ -73,7 +73,7 @@ test("BL-033: Tab and Shift+Tab walk through a confirmation card and a suggestio
     const raw = Buffer.concat(chunks).toString("utf8"), aside = asideReply(raw);
     res.writeHead(200, { "content-type": "text/event-stream" });
     if (aside) { res.end(turn(undefined, aside)); return; }
-    const index = turns++, todo = { capability_id: "todo.items.create", version: 1, provider_id: "io.molis.work.todo" };
+    const index = turns++, todo = { capability_id: "todo.items.create", version: 1, provider_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" };
     if (index === 0) res.end(turn({ name: "suggest-action", input: { ...todo, title: SUGGESTED, summary: "建议另记一条待办", input: { title: SUGGESTED } } }));
     else if (index === 1) res.end(turn({ name: "change-capability", input: { ...todo, input: { title: CONFIRMED } } }));
     else res.end(turn());

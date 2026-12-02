@@ -39,7 +39,7 @@ test("Agent authoring discovers runtime capabilities, preserves exact references
     input_schema: { type: "object", properties: { state: { enum: ["reviewed", "later"] } }, required: ["state"] },
   } };
   const privateAction = { ...read, capability_id: "unknown.user-only", action: { ...read.action, audiences: ["user" as const] } };
-  const plugin = definePlugin({ manifest: { plugin_id: "com.example.agent-notes", version: "1.0.0", name: "原插件笔记",
+  const plugin = definePlugin({ manifest: { plugin_uuid: "fb1811f5-81a1-4da3-8e1a-03421b5a90dd", version: "1.0.0", name: "原插件笔记",
     kind: "app", publisher: { publisher_id: "example", signature: "agent-notes" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: ["notes:read", "notes:write"].map(permission => ({ permission, reason: "访问原笔记" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [read, write, privateAction] },
@@ -54,10 +54,10 @@ test("Agent authoring discovers runtime capabilities, preserves exact references
   store.db.exec("CREATE TABLE fixture_agent_notes (id TEXT PRIMARY KEY, content TEXT NOT NULL, state TEXT NOT NULL)");
   store.db.prepare("INSERT INTO fixture_agent_notes VALUES ('note-1', '原插件笔记', 'new')").run();
   notes = store.db;
-  const { platform, install } = await grantPartitionFixture(localHost, { project_id: projectId, reference }, plugin.manifest.plugin_id);
+  const { platform, install } = await grantPartitionFixture(localHost, { project_id: projectId, reference }, plugin.manifest.plugin_uuid);
   // Withdrawn in this project the way switching it off does (revoked, then stopped), so no call starts it again until it is enabled.
-  const withdraw = async () => { platform.supervisor.revoke(plugin.manifest.plugin_id); await platform.runtime.stop(install.install_id); };
-  const restore = async () => assert.equal((await platform.supervisor.enable(plugin.manifest.plugin_id)).status, "running");
+  const withdraw = async () => { platform.supervisor.revoke(plugin.manifest.plugin_uuid); await platform.runtime.stop(install.install_id); };
+  const restore = async () => assert.equal((await platform.supervisor.enable(plugin.manifest.plugin_uuid)).status, "running");
   const ref = (definition: ActionDefinition) => ({ capability_id: definition.capability_id, version: definition.version, provider_id: install.install_id });
   const draft = withFunctionsService(homeDirectory, service => service.create({ primitive: "noul", name: "给 Agent 推荐原笔记动作", function_key: "agent_notes" }), functions);
   const record = () => withFunctionsService(homeDirectory, service => service.get(draft.id), functions);

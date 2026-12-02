@@ -17,19 +17,20 @@ import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { partitionInstallation } from "./fixtures/home-runtime.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 // FI-4 platform half, S-54: a connection of the Home changing is announced as `host.connection.changed@1` (broadcast, permission
 // `connections:observe`) to the installations of the projects whose platform runs now, with only the connection's id; what a subscriber
 // does with it, and whether the connection is usable, it reads itself through `connectors.connection.availability`, which answers a plugin
 // that holds the same permission with a yes or no and nothing else.
 
-const S = "com.example.connwatcher", V = "com.example.connviewer", D = "com.example.conndeaf";
+const S = "14b9ea49-4de3-49d6-95b8-989c1ffef489", V = "247108d5-0e91-4f2e-b9ad-8b268cde2da5", D = "4d0fe064-6745-4632-9d84-630fbee7c6ec";
 const CHANGED: PluginEventSubscribeDeclaration = { event_type_id: HOST_CONNECTION_CHANGED_EVENT, type_version: 1 };
 const OBSERVE: PluginPermissionDeclaration = { permission: HOST_CONNECTIONS_OBSERVE_PERMISSION, reason: "连接变了就重读" };
 const PAYLOAD = { connection_id: "conn-1" };
 
 function manifestFor(pluginId: string, subscribes: PluginEventSubscribeDeclaration[], permissions: PluginPermissionDeclaration[]): PluginManifest {
-  return { plugin_id: pluginId, version: "1.0.0", name: pluginId, kind: "app",
+  return { plugin_uuid: pluginId, version: "1.0.0", name: pluginId, kind: "app",
     publisher: { publisher_id: "molis", signature: `probe-${pluginId.split(".").at(-1)}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions, capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     events: { publishes: [], subscribes }, actions: [], upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } } as PluginManifest;
@@ -168,11 +169,11 @@ test("RAC-493a S-54 the Host's own connection changes announce themselves: disab
 
 /** A plugin whose one action asks the Host whether a connection is usable, as the installation (plugin audience, its own grants). */
 function asker(name: string, permissions: string[]) {
-  const id = `com.example.${name}`;
+  const id = testPluginUuid(`com.example.${name}`);
   const action: ActionDefinition<{ connection_id: string }, unknown> = { capability_id: `${name}.ask`, version: 1, operation: "command", action: {
     title: "Ask", description: "连接可用性探针", kind: "operation", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: ["storage:private"],
     subject_kinds: [], input_schema: { type: "object", properties: { connection_id: { type: "string" } }, required: ["connection_id"] } } };
-  const definition: PluginDefinition = { manifest: { plugin_id: id, version: "1.0.0", name, kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `ask-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", "actions:invoke", ...permissions].map(permission => ({ permission, reason: "连接可用性探针" })),
     capabilities: { provides: [], consumes: [connectorManagementActions.availability.capability_id] }, artifacts: { produces: [], consumes: [] },

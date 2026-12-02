@@ -11,7 +11,7 @@ import type {SyncEvent,SyncMutation} from '@molis-ai/molis-work-contracts/platfo
 
 function fixture(t:TestContext){
  const home=mkdtempSync(join(tmpdir(),'sync-selection-deps-')),space=personalStorageSpace('https://auth.example','work','user');ensureStorageSpace(home,space);t.after(()=>rmSync(home,{recursive:true,force:true}));
- const selection=(id:string):SyncSelection=>({plugin_id:'io.example.records',publisher_id:'example',publisher_signature:'fixed-publisher',collection_id:id,schema_version:1}),ids=['messages','sources','independent'],selections=ids.map(selection),events=new Map<string,SyncEvent[]>(),reads=new Map<string,number>(),requests:string[]=[];
+ const selection=(id:string):SyncSelection=>({plugin_id:'b3aeb17c-7ece-4619-958f-9323bd6d1dec',publisher_id:'example',publisher_signature:'fixed-publisher',collection_id:id,schema_version:1}),ids=['messages','sources','independent'],selections=ids.map(selection),events=new Map<string,SyncEvent[]>(),reads=new Map<string,number>(),requests:string[]=[];
  const registrations:SyncRegistration[]=ids.map((id,n)=>{const db=new DatabaseSync(':memory:');t.after(()=>db.close());db.exec(replicaSchemaSql());initializeReplica(db);queueReplicaChange(db,id);
   const replica=createSqliteReplica(db,{authorize(){},read(){reads.set(id,(reads.get(id)??0)+1);return {id,saved:'unique content'};},apply(){throw new Error('Own receipts must not reapply business contents');}});
   return {selection:selections[n]!,title:id,dependencies:n===0?[selections[1]!]:[],async refresh(){},async prepare(){},withReplica:run=>run(replica)};

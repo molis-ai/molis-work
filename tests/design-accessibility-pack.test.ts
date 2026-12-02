@@ -20,7 +20,7 @@ import { newPublisher } from "./fixtures/sandbox-package.js";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const PACK = join(root, "plugins/content/design-accessibility");
-const PLUGIN_ID = "io.molis.work.content.design-accessibility";
+const PLUGIN_ID = "ab5074d0-0b24-4126-88f0-451866f53709";
 /** Who each Skill is for: the review and copy Skills serve the assistant and Coding; keeping a design system is code work. */
 const APPLIES_TO = { "accessibility-review": "both", "design-critique": "both", "design-handoff": "both", "design-system": "coding", "ux-copy": "both" };
 

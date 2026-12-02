@@ -105,8 +105,8 @@ export function homeStores(homeDirectory?: string): HomeSnapshotStoreRegistry {
       const library = declared && pluginSyncDatabaseDeclaration(entry.manifest, declared);
       const snapshot = snapshotPolicyFromExclusions([...(entry.home_store?.snapshot_exclusions ?? []), ...(declared?.snapshot_exclusions ?? [])]);
       return [
-        ...entry.home_store ? [{ ...entry.home_store, owner: entry.manifest.plugin_id, snapshot }] : [],
-        ...library ? [{ path: library.store_name, owner: entry.manifest.plugin_id, snapshot,
+        ...entry.home_store ? [{ ...entry.home_store, owner: entry.manifest.plugin_uuid, snapshot }] : [],
+        ...library ? [{ path: library.store_name, owner: entry.manifest.plugin_uuid, snapshot,
           // The plugin's steps go with its library: the upgrade process runs them through the plugin's checks (platform-upgrade-stores.ts).
           library: { baseline: { version: library.version, schema: library.schema, ...library.upgrades ? { upgrades: library.upgrades } : {} } } }] : [],
       ];

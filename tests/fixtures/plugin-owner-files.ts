@@ -11,10 +11,11 @@ import { createPluginPlatform, DEMO_PROJECT_ID, homeStores, LocalProjectDatabase
 import { pluginActions } from "./plugin-actions.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { grantPartitionFixture, person } from "./home-runtime.js";
+import { testPluginUuid } from "./plugin-uuids.js";
 
 /** Business callbacks run only behind the real Runtime action registration and original gateway caller. */
 export function ownerFilesProbe(name = "ownerprobe", scope: "home" | "project" = "home", version = "1.0.0") {
-  const id = `com.example.${name}`, read = `${name}:read`, write = `${name}:write`;
+  const id = testPluginUuid(`com.example.${name}`), read = `${name}:read`, write = `${name}:write`;
   const permissions = ["storage:private", read, write], contexts: PluginStartContext[] = [], preflight: PluginUpgradeContext[] = [];
   const owner_files: PluginOwnerFilesDeclaration = { store_name: name, entries: [{ name: "catalog.json", kind: "file" }, { name: "documents", kind: "directory" }], read_permission: read, write_permission: write };
   const action = (suffix: string, operation: "query" | "command", required: string[]): ActionDefinition<Record<string, never>, unknown> => ({
@@ -30,7 +31,7 @@ export function ownerFilesProbe(name = "ownerprobe", scope: "home" | "project" =
     start(context: PluginStartContext): void | Promise<void>;
     stop(context: PluginStartContext): void | Promise<void>;
   } = { read: client => client.list("documents"), write: client => client.write(writer => writer.mkdir("documents")), start: () => {}, stop: () => {} };
-  const definition: PluginDefinition = { manifest: { plugin_id: id, version, name, kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, version, name, kind: "app",
     publisher: { publisher_id: "example", signature: `owner-files-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: permissions.map(permission => ({ permission, reason: "Own files" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [readAction, writeAction, queryWrite, undeclared], owner_files,

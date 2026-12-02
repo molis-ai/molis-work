@@ -42,7 +42,7 @@ test('real Rust WASM + isolated D1: two-device sync, authentication, CAS and iso
     assert.equal((await call('/v1/policy','invalid')).status,401);
     assert.equal((await call('/v1/policy','wrong-app')).status,403);
     const space=personalStorageSpace('http://127.0.0.1:8787','work','alice');
-    const selection={plugin_id:pagesManifest.plugin_id,publisher_id:pagesManifest.publisher.publisher_id,publisher_signature:pagesManifest.publisher.signature,collection_id:'documents',schema_version:pagesManifest.sync.collections[0].schema_version};
+    const selection={plugin_id:pagesManifest.plugin_uuid,publisher_id:pagesManifest.publisher.publisher_id,publisher_signature:pagesManifest.publisher.signature,collection_id:'documents',schema_version:pagesManifest.sync.collections[0].schema_version};
     assert.equal((await call('/v1/policy','alice',{spaceId:space.spaceId,revision:0,selections:[],unexpected:true},'PUT')).status,400);
     assert.equal((await call('/v1/policy','alice',{spaceId:space.spaceId,revision:0,selections:[selection,{...selection,schema_version:selection.schema_version+1}]},'PUT')).status,400);
     const homes=[join(root,'a'),join(root,'b')];homes.forEach(h=>{ensureStorageSpace(h,space);prepareSyncTestHome(h);});
@@ -89,7 +89,7 @@ test('real Rust WASM + isolated D1: two-device sync, authentication, CAS and iso
         const replica=createArtifactReplication(d,{spaceId:space.spaceId,projectId:board,authorize:check},options);
         return {owner,replica,board};
       });
-      for(const version of [1,2])replicas[0].owner.commands.registerVersion({project_id:replicas[0].board,artifact_id:'artifact-rust',version,actor_id:'alice',artifact_type_id:'io.example.result',schema_version:1,origin:{kind:'imported',file_name:'result.json'},title:'完整成果',media_type:'application/json',producer:{plugin_id:'io.example.writer',plugin_version:'1.0.0',binding_signature:'synthetic-writer'},content:{kind:'inline',payload:{title:'完整成果',version,text:'Body preserved through D1'}}});
+      for(const version of [1,2])replicas[0].owner.commands.registerVersion({project_id:replicas[0].board,artifact_id:'artifact-rust',version,actor_id:'alice',artifact_type_id:'d5bd405c-16b0-4ff7-9138-ffa61c98f613',schema_version:1,origin:{kind:'imported',file_name:'result.json'},title:'完整成果',media_type:'application/json',producer:{plugin_id:'db155760-96b5-4c7f-aa1c-ce05ad88f8c4',plugin_version:'1.0.0',binding_signature:'synthetic-writer'},content:{kind:'inline',payload:{title:'完整成果',version,text:'Body preserved through D1'}}});
       const snapshot=replicas[0].replica.read('artifact-rust');
       const value={project:{id:'project-artifact',title:'Synthetic'},artifact:snapshot};
       const upload=await call('/v1/changes','alice',{namespace:artifactNamespace,policyRevision:2,mutation:{operationId:'artifact-op-1',key:JSON.stringify(['project-artifact','artifact','artifact-rust']),base:0,value},attachments:[]});assert.equal(upload.status,200);
@@ -99,7 +99,7 @@ test('real Rust WASM + isolated D1: two-device sync, authentication, CAS and iso
       assert.equal((await call('/v1/changes?namespace='+encodeURIComponent(artifactNamespace)+'&after=0','bob')).status,403);
     }finally{databases.forEach(d=>d.close());}
     const creative=[[openFormStore,formManifest],[openDatasetStore,datasetManifest],[openPptStore,pptManifest],[openLingguangStore,lingguangManifest]];
-    const selections=creative.map(([,m])=>({plugin_id:m.plugin_id,publisher_id:m.publisher.publisher_id,publisher_signature:m.publisher.signature,collection_id:m.sync.collections[0].id,schema_version:m.sync.collections[0].schema_version}));
+    const selections=creative.map(([,m])=>({plugin_id:m.plugin_uuid,publisher_id:m.publisher.publisher_id,publisher_signature:m.publisher.signature,collection_id:m.sync.collections[0].id,schema_version:m.sync.collections[0].schema_version}));
     assert.equal((await call('/v1/policy','alice',{spaceId:space.spaceId,revision:2,selections:[selection,...selections]},'PUT')).status,200);
     for(const [index,[open,manifest]] of creative.entries()){
       const a=open(homes[0],project.project_id),b=open(homes[1],project.project_id);

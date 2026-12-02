@@ -14,7 +14,7 @@ import { callerPlugin, startPlugin, withReaderRole } from "./fixtures/plugin-cal
 // service checks every result against the view's schema, so a nested field of the wrong shape is refused, while a field the
 // schema does not list (the runtime's own record) still passes.
 
-const provider = { provider_id: "fixture.agent-host", title: "Fixture", kind: "system" as const };
+const provider = { provider_id: "fe35184e-25e4-431f-b521-881725439ead", title: "Fixture", kind: "system" as const };
 const caller: ActionCallContext = { actor_id: "alice", project_id: "project-one", audience: "user", permissions: [] };
 /** The view's own contract, offered to the test's user caller instead of a plugin. */
 const forUser = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, audiences: ["user"] } });
@@ -37,7 +37,7 @@ const run = (): AgentRunView => ({
   turn_changes: [{ turn: 0, sequence: 1, at: null, files: [{ path: "a.ts", byte_length: 10, digest: "d", checkpoint_id: "cp1" }] }],
   retry_wait: { until: "2026-10-25T10:01:00.000Z", reason: "rate-limited", attempt: 2 }, model_switch: { requested: "model-b" },
   offers: [{ offer_id: "o1", title: "加入计划", summary: "Adds one step", offered_at: "2026-10-25T10:00:02.000Z", action_digest: "x",
-    reference: { capability_id: "todo.add", version: 1, provider_id: "io.molis.work.todo" }, input: { title: "Read" }, missing: [{ field: "due", question: "When?" }] }],
+    reference: { capability_id: "todo.add", version: 1, provider_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" }, input: { title: "Read" }, missing: [{ field: "due", question: "When?" }] }],
 });
 const session = (latest: AgentRunView | null): AgentSessionView => ({
   owner: { project_id: "project-one", plugin_id: "coding", install_id: "coding", actor_id: "alice" }, session: { session_id: "session-1", runtime_id: "prologue" },

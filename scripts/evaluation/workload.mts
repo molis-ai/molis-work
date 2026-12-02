@@ -195,7 +195,7 @@ async function seedMainProjectCases(
       permissions: [],
       call_id: selfCertCallId,
     },
-    { capability_id: "todo.create", version: REV, provider_id: "io.molis.work.todo", operation: "command" },
+    { capability_id: "todo.create", version: REV, provider_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", operation: "command" },
     {
       invocation_id: "inv-eval-fail",
       started_at: 100,

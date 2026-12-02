@@ -1,4 +1,4 @@
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -46,7 +46,7 @@ test("a workflow step runs any registered action — even one the Host never hea
       if (failAfterWrite) { const code = failAfterWrite; failAfterWrite = undefined; throw new ActionError(code, "工单已写入，后续步骤失败"); }
       return { ticket_id: tickets.length, ...(tickets.length === 1 ? { note: "工单正文".repeat(1500), trace: "内部诊断".repeat(6000) } : {}) };
     });
-  const plugin = definePlugin({ manifest: { plugin_id: "com.example.fixture.tickets", version: "1.0.0", name: "工单", kind: "app",
+  const plugin = definePlugin({ manifest: { plugin_uuid: "3d929e86-b096-4214-b2d1-5ff786680be5", version: "1.0.0", name: "工单", kind: "app",
     publisher: { publisher_id: "test", signature: "test" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "tickets:write", reason: "建工单" }], capabilities: { provides: [], consumes: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [create.definition] }, async start() { return { kind: "app", actions: [create.handler] }; } });
@@ -54,7 +54,7 @@ test("a workflow step runs any registered action — even one the Host never hea
   // refuses an installation whose Manifest it cannot read, which would keep Feed (it declares a presentation) from starting.
   const runtime = await host.withProject(reference, project => {
     new SqlitePluginRuntimeReleaseArtifactRepository(installDatabaseFor(project.store.db)).save(createPluginRuntimeReleaseArtifact(plugin.manifest, "export {};"));
-    return new PluginRuntime(installRecordsOf(project.store.db), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry: host.actionRegistry(reference), project_id: PROJECT } });
+    return new PluginRuntime(installRecordsOf(project.store.db), undefined, { hostIds: ISOLATED_HOST_IDS, actions: { registry: host.actionRegistry(reference), project_id: PROJECT } });
   });
   const installed = runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: ["tickets:write"] }).install;
   await runtime.start(installed.install_id);

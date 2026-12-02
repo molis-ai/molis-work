@@ -43,7 +43,7 @@ async function fixture(t: TestContext, character?: { project_id: string; owner: 
   finally { initialOwner.release(); }
   let closeCurrent: (() => Promise<void>) | undefined;
   t.after(async () => { await closeCurrent?.(); await rm(home, { recursive: true, force: true }); });
-  const appId = "io.molis.work.memory-cas";
+  const appId = "7c22f42f-a847-4a61-bcec-0b646e381ca0";
   let denied: string | undefined;
   let afterWrite: (() => Promise<void>) | undefined;
   let afterUpdate: (() => Promise<void>) | undefined;
@@ -458,7 +458,7 @@ test("accepted-create replay cannot relabel a later edit as the original accepte
 for (const kind of ["undo", "move"] as const) for (const originalTargetReceipt of kind === "move" ? [true, false] : [true])
   test(originalTargetReceipt ? `${kind} finishes source ledger cleanup after SDK purge and restart`
     : "an old move with neither a target receipt nor an available source requires manual reconciliation without automatic effects", async t => {
-    const plugin = "io.example.memory-cas", setup = await fixture(t, undefined, plugin); let env = await setup.open();
+    const plugin = "a5808919-fc45-4338-b654-e180118556bd", setup = await fixture(t, undefined, plugin); let env = await setup.open();
     const seed = kind === "undo" ? { ...caller("seed-plugin"), consumer: "plugin" as const, plugin_id: plugin, person: false } : caller("seed-move");
     const saved = await env.service.write(seed, { scope: "personal", text: "Keep release conventions concise", kind: "convention" });
     const id = saved.memory!.memory_id, who = caller(`${kind}-cleanup`);
@@ -570,7 +570,7 @@ test("a current move retries its SDK creation after the target ledger transactio
 
 for (const action of ["remove", "move", "undo"] as const)
   test(`a missing ${action} target cannot reuse project A's cleanup marker from project B`, async t => {
-    const plugin = "io.example.memory-cas", setup = await fixture(t, undefined, plugin); let env = await setup.open();
+    const plugin = "a5808919-fc45-4338-b654-e180118556bd", setup = await fixture(t, undefined, plugin); let env = await setup.open();
     const seed = action === "undo" ? { ...caller("project-seed"), consumer: "plugin" as const, plugin_id: plugin, person: false } : caller("project-seed");
     const saved = await env.service.write(seed, { scope: "project", text: "Project A release convention", kind: "convention" });
     const id = saved.memory!.memory_id, who = caller(`${action}-project-original`);
@@ -601,7 +601,7 @@ for (const action of ["remove", "move", "undo"] as const)
   });
 
 test("undo commits source cleanup and its undone receipt together, then recovers after saveChange failure and restart", async t => {
-  const plugin = "io.example.memory-cas", setup = await fixture(t, undefined, plugin); let env = await setup.open();
+  const plugin = "a5808919-fc45-4338-b654-e180118556bd", setup = await fixture(t, undefined, plugin); let env = await setup.open();
   const seed = { ...caller("atomic-undo-seed"), consumer: "plugin" as const, plugin_id: plugin, person: false };
   const saved = await env.service.write(seed, { scope: "personal", text: "Keep atomic release conventions", kind: "convention" });
   const id = saved.memory!.memory_id, who = caller("atomic-undo");
@@ -641,7 +641,7 @@ test("undo commits source cleanup and its undone receipt together, then recovers
 
 for (const mismatch of ["missing-undo", "missing-purge", "different-operation", "different-change", "different-change-version", "different-purge-version", "different-kind"] as const)
   test(`accepted undo cleanup refuses ${mismatch} without dispatching removal or ledger cleanup`, async t => {
-    const plugin = "io.example.memory-cas", setup = await fixture(t, undefined, plugin); let env = await setup.open();
+    const plugin = "a5808919-fc45-4338-b654-e180118556bd", setup = await fixture(t, undefined, plugin); let env = await setup.open();
     const seed = { ...caller("guard-seed"), consumer: "plugin" as const, plugin_id: plugin, person: false };
     const saved = await env.service.write(seed, { scope: "personal", text: "Only the original accepted undo may finish", kind: "convention" });
     const id = saved.memory!.memory_id, who = caller("guard-undo"), undoKey = `memory-operation:${who.operation_id}:undo:${saved.change_id}`;

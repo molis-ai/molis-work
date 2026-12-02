@@ -26,7 +26,7 @@ test('PCSYNC-11/15/22/23 Cognia knowledge graph retains bytes, historical citati
  const binary=Buffer.alloc(600000,43),preview=stores[0].preview({kind:'markdown',name:'Vault',locator:'local:/never-upload-this-machine-directory',files:[{path:'files/saved.pdf',data:binary.toString('base64')}]});
  const imported=stores[0].commit(preview.id),file=imported.material_ids[0];
  stores[0].addDraft({id:'draft',title:'Synthesis',body:'Fixed evidence [S1]',domain_id:domain.id,mode:'synthesize',saved_id:null,created_at:'2026-10-18T00:00:00Z',references:[{label:'S1',material_id:original.id,revision:1,title:original.title,path:original.path,body:original.body}]});
- const selection={plugin_id:cogniaManifest.plugin_id,publisher_id:cogniaManifest.publisher.publisher_id,publisher_signature:cogniaManifest.publisher.signature,collection_id:cogniaManifest.sync.collections[0].id,schema_version:cogniaManifest.sync.collections[0].schema_version};
+ const selection={plugin_id:cogniaManifest.plugin_uuid,publisher_id:cogniaManifest.publisher.publisher_id,publisher_signature:cogniaManifest.publisher.signature,collection_id:cogniaManifest.sync.collections[0].id,schema_version:cogniaManifest.sync.collections[0].schema_version};
  const ns=JSON.stringify([selection.plugin_id,selection.publisher_id,selection.publisher_signature,selection.collection_id,selection.schema_version]);
  const clients=runtimes.map(runtime=>runtime.sync);await clients[0].run();await clients[1].run();
  await clients[0].save({spaceId:space.spaceId,revision:0,selections:[selection]});await clients[0].run();await clients[1].run();clients.forEach(c=>assert.equal(c.status().error,null));

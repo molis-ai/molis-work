@@ -2,6 +2,7 @@ import { defineSubjectContextAction, subjectContext, type ActionAvailability, ty
 import { COMPOSER_PICK_INPUT_SCHEMA, COMPOSER_PICK_INPUT_TYPE, COMPOSER_PICK_OUTPUT_SCHEMA, COMPOSER_PICK_OUTPUT_TYPE, type ComposerMaterial, type ComposerPickInput, type ComposerPickOutput } from "@molis-ai/molis-work-contracts/platform/composer";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
+import { testPluginUuid } from "./plugin-uuids.js";
 
 /**
  * The unified input's two test plugins (specs/unified-input-voice/implementation-plan.md §5 K2 row), both ordinary project plugins:
@@ -14,7 +15,7 @@ import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
  */
 
 const manifest = (id: string, name: string, actions: ActionDefinition[], routes: PluginManifest["routes"] = [], consumes: string[] = []): PluginManifest => ({
-  plugin_id: id, version: "1.0.0", name, kind: "app",
+  plugin_uuid: id, version: "1.0.0", name, kind: "app",
   publisher: { publisher_id: "example", signature: `composer-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: [], capabilities: { provides: [], consumes }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions, ...(routes?.length ? { routes } : {}),
 });
@@ -23,7 +24,7 @@ export const NOTE_KIND = "composernotes.note";
 
 /** `words` gives the source's name and its plugin's name a line of the plugin's own language files each, as a released plugin declares them. */
 export function composerSourcePlugin(prefix = "composernotes", words?: { name_text: { key: string }; title_text: { key: string } }) {
-  const id = `com.example.${prefix}`;
+  const id = testPluginUuid(`com.example.${prefix}`);
   const reader = defineSubjectContextAction(`${prefix}.read`, 1, NOTE_KIND, "测试笔记", []);
   const pick: ActionDefinition<ComposerPickInput, ComposerPickOutput> = { capability_id: `${prefix}.pick`, version: 1, operation: "query",
     action: { title: "选测试笔记", description: "按标题找这个项目的测试笔记", kind: "query", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [NOTE_KIND],
@@ -37,7 +38,7 @@ export function composerSourcePlugin(prefix = "composernotes", words?: { name_te
   const held: AbortSignal[] = [];
   const availability = (): ActionAvailability => available ? { available: true } : { available: false, code: "composernotes.off", reason: "测试笔记已停用" };
   const declared = manifest(id, prefix, [pick, reader]);
-  const definition: PluginDefinition = { manifest: words ? { ...declared, name_text: words.name_text, ui: { ...declared.ui, locales: { default: "zh", available: ["zh", "en"] } } } : declared, async start() {
+  const definition: PluginDefinition = { manifest: words ? { ...declared, name_text: words.name_text, ui: { ...declared.ui, locales: { default: "zh", available: ["zh", "en"], text_prefix: prefix } } } : declared, async start() {
     return { kind: "app", actions: [
       { ...pick, availability, handle: async (caller, input) => {
         seen.push(structuredClone(input));
@@ -63,7 +64,7 @@ export function composerSourcePlugin(prefix = "composernotes", words?: { name_te
 export interface MountSubmission { text: string; materials: ComposerMaterial[]; controls: Record<string, string>; request_id: string; delivery?: string }
 
 export function composerMountPlugin(reader: ActionDefinition) {
-  const id = "com.example.composermount";
+  const id = "58e97cd9-a439-40ef-8da4-ff36231fa339";
   const sent: MountSubmission[] = [];
   const submit: ActionDefinition<MountSubmission, { state: "sent" } | { state: "failed"; message: string; unreadable: { index: number; reason: string }[] }> = {
     capability_id: "composermount.submit", version: 1, operation: "command",

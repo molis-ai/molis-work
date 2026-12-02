@@ -211,13 +211,13 @@ test("APR-11: actual Adapter credential failure after attach releases that Surfa
   const root = await mkdtemp(join(tmpdir(), "molis-surface-start-")), page = driver();
   let fail = true, modelCalls = 0;
   t.mock.method(globalThis, "fetch", async () => { modelCalls += 1; return cogniaScriptedResponse(undefined, "Finished."); });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.surface-start", appVersion: "1.0.0" }, storageRoot: root, reviewQueue: new AgentReviewQueue(),
+  const adapter = await createPrologueNodeAdapter({ app: { appId: "d2beca80-79bd-47a8-b416-6fa24cf32cbe", appVersion: "1.0.0" }, storageRoot: root, reviewQueue: new AgentReviewQueue(),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
     resolveCredential() { if (fail) throw new Error("credential temporarily unreadable"); return "test-only"; },
     surfaces: { driverFor: () => page.surface, siteDecisions: () => [] },
   });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
-  const owner = { project_id: "project", plugin_id: "io.molis.work.test", install_id: "test", actor_id: "person" };
+  const owner = { project_id: "project", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
   const original = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Original Surface" });
   const role = { role_id: "helper", version: 1, workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: [] };
   const request = { ...owner, session: original, workspace: "business" as const, role_id: role.role_id, role, task: "Read this page." };
@@ -256,13 +256,13 @@ async function sdkFixture(t: TestContext, surface: HostSurfaceDriver, script: (b
     const body: unknown = JSON.parse(typeof raw === "string" ? raw : new TextDecoder().decode(raw));
     assert.ok(record(body)); return script(body, calls++);
   });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.surface-round", appVersion: "1.0.0" }, storageRoot: root, reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ app: { appId: "d6abc687-0054-4e64-bfc7-f2a49e4659b7", appVersion: "1.0.0" }, storageRoot: root, reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only", surfaces: { driverFor: () => surface.kind === "browser" ? surface : null,
       ...(surface.kind === "desktop" ? { desktop: () => surface } : {}), siteDecisions: () => [] },
   });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
-  const owner = { project_id: "project", plugin_id: "io.molis.work.test", install_id: "test", actor_id: "person" };
+  const owner = { project_id: "project", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
   const original = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Original Surface" });
   const role = { role_id: "helper", version: 1, workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: [] };
   const request = { ...owner, session: original, workspace: "business" as const, role_id: role.role_id, role, task: "Use the attached interface.", budget: { max_turns: 8 } };
@@ -435,7 +435,7 @@ test("APR-13: cancelled pending projection is refused at the original session in
   writeRelease.resolve(); await stopping; await f.finished(run.ref); await f.adapter.close();
   const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
   const sdk: { createNodeHost(input: { storageRoot: string }): { storage: { readSecure(input: { kind: string; id: string }): Promise<Uint8Array> } } } = await import(requireSdk.resolve("@prologue/sdk/node"));
-  const kind = `molis-agent-index-${createHash("sha256").update("io.molis.work.surface-round").digest("hex").slice(0, 24)}`;
+  const kind = `molis-agent-index-${createHash("sha256").update("d6abc687-0054-4e64-bfc7-f2a49e4659b7").digest("hex").slice(0, 24)}`;
   const bytes = await sdk.createNodeHost({ storageRoot: f.root }).storage.readSecure({ kind, id: run.ref.session_id });
   try {
     const saved: unknown = JSON.parse(new TextDecoder().decode(bytes)); assert.ok(record(saved));
@@ -528,7 +528,7 @@ test("APR-11: a failed Surface close still drains the actual SDK and retains own
   assert.ok("diagnostics" in f.adapter && typeof f.adapter.diagnostics === "function");
   assert.equal(f.adapter.diagnostics().state, "stopped", "Surface failure cannot skip the SDK final drain");
   assert.equal(page.releases.length, 2); assert.equal(page.releases[0], page.releases[1]); assert.deepEqual(page.inputs, []);
-  const reopen = () => createPrologueNodeAdapter({ app: { appId: "io.molis.work.surface-round", appVersion: "1.0.0" }, storageRoot: f.root,
+  const reopen = () => createPrologueNodeAdapter({ app: { appId: "d6abc687-0054-4e64-bfc7-f2a49e4659b7", appVersion: "1.0.0" }, storageRoot: f.root,
     modelConfiguration: async () => { throw new Error("Closing must not request a model"); } });
   const busy = reopen(); await assert.rejects(busy, { code: "agent.storage_busy" }); await busy.close();
   await f.adapter.close(); assert.equal(page.releases.length, 2, "completed driver cleanup must not repeat");

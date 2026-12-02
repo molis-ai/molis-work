@@ -19,7 +19,7 @@ async function componentPage(browser: NonNullable<Awaited<ReturnType<typeof open
   return page;
 }
 const contract: SandboxPluginContract = {
-  version: 1, pluginId: 'test.components', revision: 'one', entities: [], acceptance: [],
+  version: 1, pluginId: '1eefd536-5575-427e-9d57-c4990052e794', revision: 'one', entities: [], acceptance: [],
   operations: [{ id: 'save', kind: 'command', input: { type: 'object', properties: { text: { type: 'string', maxLength: 100 }, enabled: { type: 'boolean' }, choice: { type: 'boolean', enum: [true, false] } }, required: ['text', 'enabled', 'choice'] }, output: { type: 'string' }, errors: [], effects: {}, examples: [{ input: { text: 'hello', enabled: false, choice: false }, output: 'saved' }] }],
   pages: [{ id: 'home', title: '编辑', regions: [{ id: 'body', title: '编辑', operationIds: ['save'] }] }],
 };
@@ -168,7 +168,7 @@ test('real browser puts an action on each record it acts on, follows the view or
   const browser = await openStudioChrome(directory);
   if (!browser) { await rm(directory, { recursive: true, force: true }); t.skip('Chrome is required'); return; }
   const records: SandboxPluginContract = {
-    version: 1, pluginId: 'test.records', revision: 'one', entities: [], acceptance: [],
+    version: 1, pluginId: '777d796d-923d-4000-8bbc-363eebc2c06a', revision: 'one', entities: [], acceptance: [],
     operations: [
       { id: 'notes.list', kind: 'query', input: { type: 'object', properties: {} }, output: { type: 'array', items: { type: 'object' } }, errors: [], effects: {}, examples: [] },
       { id: 'notes.remove', kind: 'command', input: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, output: { type: 'boolean' }, errors: [], effects: {}, examples: [] }],
@@ -198,7 +198,7 @@ test('real browser shows a model answer\'s emphasis without ever treating it as 
   const directory = await mkdtemp(join(tmpdir(), 'builder-components-'));
   const browser = await openStudioChrome(directory);
   if (!browser) { await rm(directory, { recursive: true, force: true }); t.skip('Chrome is required'); return; }
-  const records: SandboxPluginContract = { version: 1, pluginId: 'test.prose', revision: 'one', entities: [], acceptance: [],
+  const records: SandboxPluginContract = { version: 1, pluginId: '717543ad-0541-4200-94db-a221c11ee5fe', revision: 'one', entities: [], acceptance: [],
     operations: [{ id: 'answers.list', kind: 'query', input: { type: 'object', properties: {} }, output: { type: 'array', items: { type: 'object' } }, errors: [], effects: {}, examples: [] }],
     pages: [{ id: 'home', title: '回答', regions: [{ id: 'main', title: '回答', operationIds: ['answers.list'] }] }] };
   const nodes = [{ id: 'answers', pageId: 'home', regionId: 'main', intent: 'collection', purpose: '回答', props: { idField: 'id', titleField: 'title', textField: 'text' }, read: { operationId: 'answers.list', input: {} }, kind: 'directory' }];
@@ -217,7 +217,7 @@ test('real browser: a table chosen for a titled list still shows the title, name
   const directory = await mkdtemp(join(tmpdir(), 'builder-components-'));
   const browser = await openStudioChrome(directory);
   if (!browser) { await rm(directory, { recursive: true, force: true }); t.skip('Chrome is required'); return; }
-  const books: SandboxPluginContract = { version: 1, pluginId: 'test.titles', revision: 'one', entities: [], acceptance: [],
+  const books: SandboxPluginContract = { version: 1, pluginId: 'e1a31505-d5c9-4802-93fb-c4686bae3d53', revision: 'one', entities: [], acceptance: [],
     operations: [{ id: 'books.list', kind: 'query', input: { type: 'object', properties: {} }, output: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string', description: '书名' }, author: { type: 'string' } } } }, errors: [], effects: {}, examples: [] }],
     pages: [{ id: 'home', title: '书', regions: [{ id: 'main', title: '书', operationIds: ['books.list'] }] }] };
   const nodes = [{ id: 'books', pageId: 'home', regionId: 'main', intent: 'collection', purpose: '书单', kind: 'table', props: { idField: 'id', titleField: 'title', columns: [{ field: 'author', label: '作者' }] }, read: { operationId: 'books.list', input: {} } }];
@@ -235,7 +235,7 @@ test('real browser: an error an earlier read left goes away once a read succeeds
   const directory = await mkdtemp(join(tmpdir(), 'builder-components-'));
   const browser = await openStudioChrome(directory);
   if (!browser) { await rm(directory, { recursive: true, force: true }); t.skip('Chrome is required'); return; }
-  const contract: SandboxPluginContract = { version: 1, pluginId: 'test.retry', revision: 'one', entities: [], acceptance: [],
+  const contract: SandboxPluginContract = { version: 1, pluginId: '9b53ba3c-65da-4dd5-9634-efdd4d84dced', revision: 'one', entities: [], acceptance: [],
     operations: [{ id: 'notes.list', kind: 'query', input: { type: 'object', properties: {} }, output: { type: 'array', items: { type: 'object' } }, errors: [], effects: {}, examples: [] }],
     pages: [{ id: 'home', title: '笔记', regions: [{ id: 'main', title: '笔记', operationIds: ['notes.list'] }] }] };
   const nodes = [{ id: 'notes', pageId: 'home', regionId: 'main', intent: 'collection', purpose: '笔记', kind: 'directory', props: { idField: 'id', titleField: 'text' }, read: { operationId: 'notes.list', input: {} } }];
@@ -254,7 +254,7 @@ test('real browser shows a total and its breakdown as labelled figures, named fr
   const directory = await mkdtemp(join(tmpdir(), 'builder-components-'));
   const browser = await openStudioChrome(directory);
   if (!browser) { await rm(directory, { recursive: true, force: true }); t.skip('Chrome is required'); return; }
-  const contract: SandboxPluginContract = { version: 1, pluginId: 'test.summary', revision: 'one', entities: [], acceptance: [],
+  const contract: SandboxPluginContract = { version: 1, pluginId: 'ba27dbee-6a88-4c28-94a0-cfa004d2df49', revision: 'one', entities: [], acceptance: [],
     operations: [{ id: 'summary.read', kind: 'query', input: { type: 'object', properties: {} },
       output: { type: 'object', properties: { total: { type: 'number', description: '本月总支出' }, byCategory: { type: 'array', description: '各分类合计', items: { type: 'object', properties: { category: { type: 'string', description: '分类' }, amount: { type: 'number', description: '合计' } } } } } }, errors: [], effects: {}, examples: [] }],
     pages: [{ id: 'home', title: '账', regions: [{ id: 'main', title: '账', operationIds: ['summary.read'] }] }] };
@@ -279,7 +279,7 @@ test('real browser filters a collection by its read\'s own fields: 全部 first,
   const directory = await mkdtemp(join(tmpdir(), 'builder-components-'));
   const browser = await openStudioChrome(directory);
   if (!browser) { await rm(directory, { recursive: true, force: true }); t.skip('Chrome is required'); return; }
-  const books: SandboxPluginContract = { version: 1, pluginId: 'test.books', revision: 'one', entities: [], acceptance: [],
+  const books: SandboxPluginContract = { version: 1, pluginId: 'ec35d21c-3769-4556-bbc5-c626563550bc', revision: 'one', entities: [], acceptance: [],
     operations: [{ id: 'books.list', kind: 'query', input: { type: 'object', properties: { status: { type: 'string', enum: ['想读', '在读', '读完'], description: '状态' }, keyword: { type: 'string', description: '书名包含' } } }, output: { type: 'array', items: { type: 'object' } }, errors: [], effects: {}, examples: [] }],
     pages: [{ id: 'home', title: '书', regions: [{ id: 'main', title: '书', operationIds: ['books.list'] }] }] };
   const nodes = [{ id: 'books', pageId: 'home', regionId: 'main', intent: 'collection', purpose: '书单', props: { idField: 'id', titleField: 'title' }, kind: 'directory',
@@ -305,7 +305,7 @@ test('real browser shows a field in the column\'s own words, and a plain boolean
   const directory = await mkdtemp(join(tmpdir(), 'builder-components-'));
   const browser = await openStudioChrome(directory);
   if (!browser) { await rm(directory, { recursive: true, force: true }); t.skip('Chrome is required'); return; }
-  const habits: SandboxPluginContract = { version: 1, pluginId: 'test.habits', revision: 'one', entities: [], acceptance: [],
+  const habits: SandboxPluginContract = { version: 1, pluginId: 'af2aeea6-691d-40c9-8b57-315b2990e0e5', revision: 'one', entities: [], acceptance: [],
     operations: [{ id: 'habits.list', kind: 'query', input: { type: 'object', properties: {} }, output: { type: 'array', items: { type: 'object' } }, errors: [], effects: {}, examples: [] }],
     pages: [{ id: 'home', title: '习惯', regions: [{ id: 'main', title: '习惯', operationIds: ['habits.list'] }] }] };
   const columns = [{ field: 'name', label: '习惯' }, { field: 'checkedToday', label: '今日', values: { true: '已打卡', false: '未打卡' } }, { field: 'archived', label: '归档' }];
@@ -328,7 +328,7 @@ test('the acceptance driver works through catalog overlays: a sheet form, choice
   const { createServer } = await import('node:http');
   const { runBuilderBrowserAcceptance } = await loadDriver();
   const tag = { type: 'string' as const, enum: ['设计', '阅读', '产品'], description: '标签' };
-  const contract: SandboxPluginContract = { version: 1, pluginId: 'test.catalog', revision: 'one', entities: [], acceptance: [],
+  const contract: SandboxPluginContract = { version: 1, pluginId: '1ffb9af6-1b66-4b6c-bba4-76b06d9b8941', revision: 'one', entities: [], acceptance: [],
     operations: [
       { id: 'ideas.list', kind: 'query', input: { type: 'object', properties: { tag } }, output: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, description: { type: 'string' }, tag } } }, errors: [], effects: {}, examples: [] },
       { id: 'ideas.add', kind: 'command', input: { type: 'object', properties: { title: { type: 'string', maxLength: 60, description: '标题' }, description: { type: 'string', maxLength: 500, description: '描述' }, tag }, required: ['title', 'tag'] }, output: { type: 'object' }, errors: [], effects: {}, examples: [] },
@@ -387,7 +387,7 @@ test('real browser fills a sentence the design wrote around a result, and never 
   const directory = await mkdtemp(join(tmpdir(), 'builder-components-'));
   const browser = await openStudioChrome(directory);
   if (!browser) { await rm(directory, { recursive: true, force: true }); t.skip('Chrome is required'); return; }
-  const contract: SandboxPluginContract = { version: 1, pluginId: 'test.water', revision: 'one', entities: [], acceptance: [],
+  const contract: SandboxPluginContract = { version: 1, pluginId: 'f00047f0-0abf-40b0-9729-6b8c24c2862d', revision: 'one', entities: [], acceptance: [],
     operations: [{ id: 'water.today', kind: 'query', input: { type: 'object', properties: {} }, output: { type: 'object', properties: { count: { type: 'integer' } } }, errors: [], effects: {}, examples: [] }],
     pages: [{ id: 'home', title: '喝水', regions: [{ id: 'main', title: '喝水', operationIds: ['water.today'] }] }] };
   const nodes = [{ id: 'count', pageId: 'home', regionId: 'main', intent: 'description', purpose: '杯数', kind: 'card', props: { description: '今天已经喝了 {{count}} 杯' }, read: { operationId: 'water.today', input: {} } }];
@@ -401,7 +401,7 @@ test('real browser fills a sentence the design wrote around a result, and never 
 });
 
 // T411 component-service fixture: the real client and public binding resolver, with a local counter service; no generated W4 provenance or model claim.
-const countContract: SandboxPluginContract = { version: 1, pluginId: 'test.query-counter', revision: 'one', entities: [], acceptance: [],
+const countContract: SandboxPluginContract = { version: 1, pluginId: '75431174-2018-4f81-b5d9-a31a7ae02be7', revision: 'one', entities: [], acceptance: [],
   operations: [{ id: 'text.count', kind: 'query', input: { type: 'object', properties: { text: { type: 'string', description: '要统计的文本' } }, required: ['text'] },
     output: { type: 'object', properties: { characters: { type: 'integer', minimum: 0 }, utf8_bytes: { type: 'integer', minimum: 0 }, lines: { type: 'integer', minimum: 0 } }, required: ['characters', 'utf8_bytes', 'lines'] }, errors: [], effects: {}, examples: [] }],
   pages: [{ id: 'home', title: '文本统计', regions: [{ id: 'main', title: '统计', operationIds: ['text.count'] }] }] };
@@ -476,7 +476,7 @@ test('VUX-55 VUX-56 VUX-59: generated plugins mount Scheme A Help (declared or t
   const page = await componentPage(browser);
 
   const billedContract: SandboxPluginContract = {
-    version: 1, pluginId: 'test.summary-mailer', revision: 'one', entities: [], acceptance: [],
+    version: 1, pluginId: '773a7a03-e37a-416b-ae22-841354240988', revision: 'one', entities: [], acceptance: [],
     help: {
       default_topic: 'overview',
       topics: [{
@@ -526,7 +526,7 @@ test('VUX-55 VUX-56 VUX-59: generated plugins mount Scheme A Help (declared or t
 
   // Without contract.help and with purely local effects: zero unnecessary .mw-facts clutter, truthful local-only fallback Help.
   const localContract: SandboxPluginContract = {
-    version: 1, pluginId: 'test.local-notes', revision: 'two', entities: [], acceptance: [],
+    version: 1, pluginId: 'ba054986-15f2-4013-8072-edc60c7dcbfb', revision: 'two', entities: [], acceptance: [],
     operations: [{
       id: 'notes.add', kind: 'command',
       input: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] },

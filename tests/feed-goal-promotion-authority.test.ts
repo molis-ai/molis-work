@@ -123,7 +123,7 @@ test("Goals takes the person only from the Host's delegated caller: no other ori
   const callers: Array<[string, ActionCallContext]> = [["person", delegated("user", promote)], ["no proof", delegated("user")], ["agent", delegated("agent", promote)], ["workflow", delegated("workflow", promote)],
     ["mcp", delegated("mcp")], ["scene", delegated("user", { scene_binding: { scene_id: "feed.capture", binding_id: "capture-binding" } })],
     ["claimed", { ...f.personContext, audience: "workflow", delegated_audience: "user" }],
-    ["other plugin", { ...f.personContext, audience: "workflow", delegated_by: "io.molis.work.native.workflows", delegated_audience: "user" }]];
+    ["other plugin", { ...f.personContext, audience: "workflow", delegated_by: "738c293f-f4f6-4752-9526-2580d65c2ae4", delegated_audience: "user" }]];
   const intent = (key: string) => ({ title: "Delegated promotion", outcome: "Checked", why: "Who asked", business_logic: "Only the trusted caller", priority: 50, idempotency_key: key });
   const confirm = (goal_id: string) => ({ goal_id, source: { kind: "feed_item" as const, id: item!.item_id }, name: "Feed Item 输入", snapshot_digest: `sha256:${"0".repeat(64)}`, reason: "who asked" });
   const receipts = () => f.host.withProject(f.reference, runtime => goalApplicationOf(runtime).goalInputs.list().map(receipt => [receipt.goal_id, receipt.state]));

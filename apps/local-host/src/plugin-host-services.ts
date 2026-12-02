@@ -169,7 +169,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
     background = pluginBackgroundFor(definition, context, assertActive, { actor_id: options.actor_id, home: options.home?.directory, project_id: options.project_id,
       ...(options.record ? { record: () => options.record!(context.install_id) } : {}) });
     directory = options.home && manifest.permissions.some(item => item.permission === DIRECTORY_READ_PERMISSION)
-      ? directoryForHome(options.home.directory).connect({ plugin_id: manifest.plugin_id, install_id: context.install_id, installation_generation: context.installation_generation, name: manifest.name,
+      ? directoryForHome(options.home.directory).connect({ plugin_id: manifest.plugin_uuid, install_id: context.install_id, installation_generation: context.installation_generation, name: manifest.name,
         project_id: options.project_id, actor_id: options.actor_id, person_level: manifest.databases?.partition !== undefined,
         assertCurrent: () => { assertActive(); context.requireGrant(DIRECTORY_READ_PERMISSION); } }) : undefined;
     scheduler = pluginSchedulerFor(manifest, context, projectLibrary?.client, options.scheduler, assertActive, {
@@ -220,7 +220,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       const standing = currentRecord?.publisher_trust === "pinned" ? publisherStanding(new HomeConsentLedger(options.home.directory)) : undefined;
       registerWorkTerminalOwner({
         home: options.home.directory, install_id: context.install_id, project_id: options.project_id,
-        installation_generation: context.installation_generation, plugin_id: manifest.plugin_id,
+        installation_generation: context.installation_generation, plugin_id: manifest.plugin_uuid,
         publisher_key_id: currentRecord?.publisher_trust === "pinned" ? currentRecord.publisher_signature : null,
         assertActive: () => {
           assertActive();
@@ -266,7 +266,7 @@ export function pluginTextFor(options: Pick<PluginHostExecutorOptions, "localePa
   const reader = options.localePacks?.(definition) ?? installedLocalePacks(definition);
   if (reader === null) return undefined;
   installHostUiText();
-  if (reader.owner !== definition.manifest.plugin_id) throw new Error("语言文件的主人与运行的插件声明不符");
+  if (reader.owner !== definition.manifest.plugin_uuid) throw new Error("语言文件的主人与运行的插件声明不符");
   return registerPluginText(reader, { activation, t: definition.execution !== "sandbox" && definition.manifest.kind !== "content" });
 }
 
@@ -304,8 +304,8 @@ function openDeclaredLibrary(options: PluginHostExecutorOptions, definition: Plu
     // Only the per-partition assembly starts such a plugin, one instance per (plugin, partition), each with its own partition's library
     // (§4.2 第 2 条): the partition is the one the assembly's scope names, never a value from the plugin, and a project platform refuses it.
     const scope = options.partitionScope;
-    if (!scope || !options.home || scope.plugin_id !== definition.manifest.plugin_id || scope.install_id !== context.install_id || scope.partition_id !== options.project_id) {
-      throw pluginErrors.declaration_invalid(`插件 ${definition.manifest.plugin_id} 在每个分区有自己的库，只能由分区装配按分区启动`);
+    if (!scope || !options.home || scope.plugin_id !== definition.manifest.plugin_uuid || scope.install_id !== context.install_id || scope.partition_id !== options.project_id) {
+      throw pluginErrors.declaration_invalid(`插件 ${definition.manifest.plugin_uuid} 在每个分区有自己的库，只能由分区装配按分区启动`);
     }
     const authorize = (permission: string) => {
       assertActive();
@@ -315,11 +315,11 @@ function openDeclaredLibrary(options: PluginHostExecutorOptions, definition: Plu
   }
   // A sandboxed package's library in the Home is the Home Runtime's (`openSandboxHomeLibrary`): a project's platform has no process to run its statements in.
   if (definition.execution === "sandbox" && definition.manifest.databases?.home) {
-    throw pluginErrors.declaration_invalid(`沙箱插件 ${definition.manifest.plugin_id} 声明了 Home 库 ${definition.manifest.databases.home.store_name}，项目里运行的沙箱插件没有 Home 库，只有 Home Runtime 里的有`);
+    throw pluginErrors.declaration_invalid(`沙箱插件 ${definition.manifest.plugin_uuid} 声明了 Home 库 ${definition.manifest.databases.home.store_name}，项目里运行的沙箱插件没有 Home 库，只有 Home Runtime 里的有`);
   }
   const library = homeLibraryFor(definition, options.databaseFor?.(definition), options.record?.(context.install_id) ?? null);
   if (library === undefined) return undefined;
-  if (!options.home) throw new Error(`插件 ${definition.manifest.plugin_id} 声明了 Home 库，但这个插件平台没有 Home`);
+  if (!options.home) throw new Error(`插件 ${definition.manifest.plugin_uuid} 声明了 Home 库，但这个插件平台没有 Home`);
   const { directory, stores } = options.home;
   const open = () => openPluginDatabase(directory, library.declaration, permission => { assertActive(); context.requireGrant(permission); }, context, definition.manifest);
   return library.installed ? openInstalledPluginLibrary(directory, library.installed, library.declaration, stores, open) : open();
@@ -334,12 +334,12 @@ function openDeclaredLibrary(options: PluginHostExecutorOptions, definition: Plu
 async function openSandboxPartitionStatements(options: PluginHostExecutorOptions, definition: PluginDefinition, context: PluginStartContext, assertActive: () => void) {
   const declaration = definition.manifest.databases?.partition;
   if (definition.execution !== "sandbox" || !declaration) return undefined;
-  if (!options.home || !options.project_id) throw pluginErrors.declaration_invalid(`沙箱插件 ${definition.manifest.plugin_id} 的分区独立库只在一个分区里打开`);
+  if (!options.home || !options.project_id) throw pluginErrors.declaration_invalid(`沙箱插件 ${definition.manifest.plugin_uuid} 的分区独立库只在一个分区里打开`);
   const given = options.partitionScope;
-  if (given && (given.plugin_id !== definition.manifest.plugin_id || given.install_id !== context.install_id || given.partition_id !== options.project_id)) {
-    throw pluginErrors.declaration_invalid(`沙箱插件 ${definition.manifest.plugin_id} 的分区作用域与它的安装不一致`);
+  if (given && (given.plugin_id !== definition.manifest.plugin_uuid || given.install_id !== context.install_id || given.partition_id !== options.project_id)) {
+    throw pluginErrors.declaration_invalid(`沙箱插件 ${definition.manifest.plugin_uuid} 的分区作用域与它的安装不一致`);
   }
-  const scope = given ?? partitionPluginScope(options.home.directory, options.project_id, definition.manifest.plugin_id, context.install_id);
+  const scope = given ?? partitionPluginScope(options.home.directory, options.project_id, definition.manifest.plugin_uuid, context.install_id);
   return openSandboxPartitionLibrary(scope, options.home.directory, declaration, permission => {
     assertActive();
     context.requireGrant(permission);
@@ -353,7 +353,7 @@ async function openSandboxPartitionStatements(options: PluginHostExecutorOptions
  */
 function openProjectTables(options: PluginHostExecutorOptions, definition: PluginDefinition, context: PluginStartContext, assertActive: () => void) {
   if (!definition.manifest.databases?.project) return undefined;
-  if (!options.projectLibrary) throw new Error(`插件 ${definition.manifest.plugin_id} 声明了项目库，但这个插件平台没有项目库`);
+  if (!options.projectLibrary) throw new Error(`插件 ${definition.manifest.plugin_uuid} 声明了项目库，但这个插件平台没有项目库`);
   return openPluginProjectLibrary(options.projectLibrary, definition.manifest, permission => { assertActive(); context.requireGrant(permission); }, context, {}, options.home?.directory);
 }
 
@@ -382,12 +382,12 @@ function sceneServices(options: PluginHostExecutorOptions, manifest: PluginManif
 function hostPluginCaller(options: PluginHostExecutorOptions, definition: PluginDefinition, context: PluginStartContext, assertActive: () => void): HostPluginCaller {
   const manifest = definition.manifest;
   return Object.freeze({
-    plugin_id: manifest.plugin_id, install_id: context.install_id, actor_id: options.actor_id,
+    plugin_id: manifest.plugin_uuid, install_id: context.install_id, actor_id: options.actor_id,
     project_id: options.actions.project_id,
     declaration: structuredClone({ manifest, agent_prompts: definition.agent_prompts, agent_skills: definition.agent_skills }),
     assertActive: () => {
       assertActive();
-      if (options.record && options.record(context.install_id)?.plugin_id !== manifest.plugin_id) throw new ActionError("actions.forbidden", "插件安装身份已变化");
+      if (options.record && options.record(context.install_id)?.plugin_id !== manifest.plugin_uuid) throw new ActionError("actions.forbidden", "插件安装身份已变化");
     },
   });
 }
@@ -470,7 +470,7 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
     actor_id: options.actor_id,
     sync: syncActivation(options.home?.directory, manifest, context, assertActive),
     copy: copyActivation(options.home?.directory, manifest, context, assertActive),
-    ...(wiring === undefined ? {} : { input_group: wiring.selectedGroup(manifest.plugin_id) }),
+    ...(wiring === undefined ? {} : { input_group: wiring.selectedGroup(manifest.plugin_uuid) }),
     services: Object.freeze({
       ...(actions ? { actions } : {}),
       ...(manifest.agent ? { savedHistory: {
@@ -480,7 +480,7 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
           const check=()=>{assertActive();context.requireGrant("storage:private");};check();
           if(runtimeId!==PROLOGUE_RUNTIME_ID)throw new ActionError("actions.unavailable","当前 Runtime 不支持可携带历史");
           if(!options.home?.directory)throw new ActionError("actions.unavailable","会话历史 Home 未装配");
-          const result=await savedHistoryFor(options.home.directory).read(id,{project_id:options.project_id,plugin_id:manifest.plugin_id,actor_id:options.actor_id},check);
+          const result=await savedHistoryFor(options.home.directory).read(id,{project_id:options.project_id,plugin_id:manifest.plugin_uuid,actor_id:options.actor_id},check);
           check();return result;
         }
       } } : {}),
@@ -536,7 +536,7 @@ function projectImageGenerationFor(options: PluginHostExecutorOptions, definitio
   const declaration = definition.manifest.image_generation;
   // Only what the Host starts itself (its build, or a test Host's listed fixtures) names its namespace itself; an object run in process beside
   // that list could name another plugin's and reach its connections, so it is refused to start with its own code, not given the service (RAC-313).
-  const listed = trust === undefined || trust === "host" || projectFixtureEntries(options.home.directory).some(entry => entry.definition.manifest.plugin_id === definition.manifest.plugin_id);
+  const listed = trust === undefined || trust === "host" || projectFixtureEntries(options.home.directory).some(entry => entry.definition.manifest.plugin_uuid === definition.manifest.plugin_uuid);
   if (declaration !== undefined && !listed) givenService(definition, declaration, undefined, "图片生成");
   const client = pluginImageGenerationFor(options.home, definition, context, declaration, assertActive);
   return client && declaration ? { client, declaration } : undefined;
@@ -572,7 +572,7 @@ function coordinationServices(options: PluginHostExecutorOptions, manifest: Plug
     ...(declaresEvents && options.events !== undefined
       ? { events: options.events.clientFor({
         project_id: options.project_id,
-        plugin_id: manifest.plugin_id,
+        plugin_id: manifest.plugin_uuid,
         install_id: context.install_id,
       }, pluginCaller.assertActive) }
       : {}),

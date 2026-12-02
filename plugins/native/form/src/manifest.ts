@@ -19,7 +19,7 @@ export { FORM_PLUGIN_ID, FORM_PROJECT_PLUGIN_ID };
 const FORM_BODY_BYTES = 1_000_000;
 
 export const formManifest: PluginManifest = {
-  plugin_id: FORM_PLUGIN_ID,
+  plugin_uuid: FORM_PLUGIN_ID,
   sync: formSync,
   version: "0.1.0",
   name: "Forms",
@@ -35,7 +35,7 @@ export const formManifest: PluginManifest = {
   ], PERMISSION_REASONS),
   actions: localizeManifestActions([...Object.values(formActions), ...Object.values(formContentActions)], ACTION_TEXT),
   capabilities: { provides: [], consumes: [] },
-  // Served under /api/plugins/io.molis.work.form in the project (a route needs a path below the plugin's own); each one only maps
+  // Served under /api/plugins/320281a5-951e-4d88-8059-982a0578e75e in the project (a route needs a path below the plugin's own); each one only maps
   // the request to its action (plugin.ts).
   databases: { partition: FORM_DATABASE },
   routes: [
@@ -61,7 +61,7 @@ export const formManifest: PluginManifest = {
       compare: { capability_id: "form.artifacts.compare", version: 1 } }],
     consumes: [],
   },
-  ui: { locales: { default: "zh", available: ["zh", "en", "ja"] },
+  ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "form" },
     help: {
       default_topic: "page",
       topics: [{

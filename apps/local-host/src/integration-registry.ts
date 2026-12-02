@@ -97,7 +97,7 @@ export class IntegrationRegistry {
       .sort((a, b) => a.installed_at < b.installed_at ? -1 : a.installed_at > b.installed_at ? 1 : a.index - b.index);
     const refused: Array<{ plugin_id: string; error: unknown }> = [];
     for (const entry of ordered) {
-      try { await this.enable(entry.definition); } catch (error) { refused.push({ plugin_id: entry.definition.manifest.plugin_id, error }); }
+      try { await this.enable(entry.definition); } catch (error) { refused.push({ plugin_id: entry.definition.manifest.plugin_uuid, error }); }
     }
     return refused;
   }
@@ -121,7 +121,7 @@ export class IntegrationRegistry {
       const source = { reader, current: live };
       assertConnectorText(parsed, source);
       if (!live()) return false;
-      const held = this.drivers.get(parsed.plugin_id);
+      const held = this.drivers.get(parsed.plugin_uuid);
       const declared = JSON.stringify(parsed);
       if (held?.instances && held.declarer?.install_id === installId && held.declared === declared) {
         held.instances.set(partitionId, { contribution, live });
@@ -129,14 +129,14 @@ export class IntegrationRegistry {
       }
       // Validate the replacement before releasing anything the current installation holds. The queue keeps this change atomic.
       const instances = new Map([[partitionId, { contribution, live }]]);
-      const driver: IntegrationDriver = { declarer: { plugin_id: parsed.plugin_id, install_id: installId, plugin_title: parsed.name }, instances, declared,
+      const driver: IntegrationDriver = { declarer: { plugin_id: parsed.plugin_uuid, install_id: installId, plugin_title: parsed.name }, instances, declared,
         contribution: (partition?: string) => {
           const chosen = partition === undefined ? [...instances.values()].find(item => item.live()) : instances.get(partition);
           return chosen?.live() ? chosen.contribution() : null;
         } };
-      if (held) this.declarations.release(parsed.plugin_id);
+      if (held) this.declarations.release(parsed.plugin_uuid);
       this.declarations.declare(parsed, source);
-      this.drivers.set(parsed.plugin_id, driver);
+      this.drivers.set(parsed.plugin_uuid, driver);
       return true;
     });
     this.tail = run.catch(() => undefined);
@@ -168,7 +168,7 @@ export class IntegrationRegistry {
    */
   assertFree(manifest: PluginManifest): void {
     const parsed = parsePluginManifest(manifest);
-    if (this.drivers.get(parsed.plugin_id)?.builtin) throw pluginErrors.integration_declaration_conflict(`插件 ${parsed.plugin_id} 已由宿主自带的集成占用；请给这个包换一个插件 ID`);
+    if (this.drivers.get(parsed.plugin_uuid)?.builtin) throw pluginErrors.integration_declaration_conflict(`插件 ${parsed.plugin_uuid} 已由宿主自带的集成占用；请给这个包换一个插件 ID`);
     // Until installs are trusted by signature (T1), an `oauth` method with its flow as data is the Host's build's alone (W5-11 §2.8):
     // a package's would send the product client, the person's secret and refresh tokens to endpoints it chose.
     const carried = parsed.connection_services?.find(service => service.auth.methods.some(method => (method.kind === "oauth" || method.kind === "mcp") && Object.keys(method).length > 1));
@@ -279,7 +279,7 @@ export class IntegrationRegistry {
 
   private async enableOnce(definition: IntegrationDriverDefinition): Promise<void> {
     const manifest = parsePluginManifest(definition.manifest);
-    if (this.declarations.has(manifest.plugin_id)) return;
+    if (this.declarations.has(manifest.plugin_uuid)) return;
     this.declarations.assertFree(manifest);
     const source = builtinConnectorText(manifest, definition.connectionText);
     assertConnectorText(manifest, source);
@@ -288,7 +288,7 @@ export class IntegrationRegistry {
     if (declared) throw pluginErrors.declaration_invalid(`宿主构建的插件不写服务的来源：${declared.service_id} 的地址只在平台的请求表里`);
     const builtin = await startBuiltinDriver(definition, manifest);
     this.declarations.declare(manifest, source);
-    this.drivers.set(manifest.plugin_id, { builtin, contribution: () => builtin.contribution });
+    this.drivers.set(manifest.plugin_uuid, { builtin, contribution: () => builtin.contribution });
   }
 
   private async disableOnce(pluginId: string): Promise<void> {
@@ -310,8 +310,8 @@ async function startBuiltinDriver(definition: PluginDefinition, manifest: Plugin
   const grants = Object.freeze(manifest.permissions.map(permission => permission.permission));
   let live = true;
   const context: PluginStartContext = Object.freeze({
-    install_id, installation_generation, plugin_id: manifest.plugin_id, version: manifest.version, deployment: "local", grants,
-    provider_id: resolveActionProviderId({ plugin_id: manifest.plugin_id, install_id, publisher_trust: HOST_BUILD_TRUST.level, execution: "host" }),
+    install_id, installation_generation, plugin_id: manifest.plugin_uuid, version: manifest.version, deployment: "local", grants,
+    provider_id: resolveActionProviderId({ plugin_id: manifest.plugin_uuid, install_id, publisher_trust: HOST_BUILD_TRUST.level, execution: "host" }),
     requireGrant(permission: string) {
       if (!live || !grants.includes(permission)) throw pluginErrors.grant_denied(`Plugin 没有 ${permission} grant`);
     },
@@ -326,7 +326,7 @@ async function startBuiltinDriver(definition: PluginDefinition, manifest: Plugin
     if (contribution.kind !== "integration") throw pluginErrors.contribution_kind_invalid("Integration Plugin 必须返回 Integration contribution");
     return { install_id, installation_generation, publisher: manifest.publisher, contribution, end };
   } catch (error) {
-    await end().catch(cleanup => hostLog.warn("connections", "builtin_driver_stop_failed", cleanup, { plugin_id: manifest.plugin_id }));
+    await end().catch(cleanup => hostLog.warn("connections", "builtin_driver_stop_failed", cleanup, { plugin_id: manifest.plugin_uuid }));
     throw error;
   }
 }

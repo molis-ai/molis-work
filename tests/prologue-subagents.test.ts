@@ -45,12 +45,12 @@ test('packed SDK child dispatch uses Host review, frozen roles, actual reads and
     return response('Parent received child report; acceptance pending.');
   });
   let queue=new AgentReviewQueue();
-  const make=()=>createPrologueNodeAdapter({app:{appId:'io.molis.work.subagent-test',appVersion:'1.0.0'},storageRoot:join(root,'runtime'),reviewQueue:queue,
+  const make=()=>createPrologueNodeAdapter({app:{appId:'98181599-4bed-4249-83a5-9f3ac7b4f734',appVersion:'1.0.0'},storageRoot:join(root,'runtime'),reviewQueue:queue,
     modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:'https://1.1.1.1/v1/messages',model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'test-only'});
   let adapter=await make();
   try{
     const host=new AgentHost({reviews:queue});host.register(adapter);
-    const owner={project_id:'b',plugin_id:'io.molis.work.coding',install_id:'i',actor_id:'user'},directory={canonical_path:root,realpath_verified:true};
+    const owner={project_id:'b',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'i',actor_id:'user'},directory={canonical_path:root,realpath_verified:true};
     const session=await adapter.createSession({...owner,directory,title:'Parent'});
     const handle=await host.start('prologue',{...owner,session,directory,role_id:'coordinator',task:'Delegate one read-only inspection.'},
       {manifest:codingAgentManifest,prompts:codingPrompts,authorizedDirectories:[root]});
@@ -104,10 +104,10 @@ for (const outcome of ['rejected','cancelled','failed','unknown-role'] as const)
       return response('',{name:'dispatch-subagent',input:{instruction:'CONTROL_CHILD inspect only',tools:['read','search','context-remaining'],character,idempotencyKey:'child-control',maxTurns:2}});}
     return response('Observed child outcome, no acceptance claim.');
   });
-  const queue=new AgentReviewQueue();const adapter=await createPrologueNodeAdapter({app:{appId:'io.molis.work.child-control-'+outcome,appVersion:'1.0.0'},storageRoot:join(root,'runtime'),reviewQueue:queue,
+  const queue=new AgentReviewQueue();const adapter=await createPrologueNodeAdapter({app:{appId:'d4068db1-11f9-4368-b4e4-e15ed63ac01c'+outcome,appVersion:'1.0.0'},storageRoot:join(root,'runtime'),reviewQueue:queue,
     modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:'https://1.1.1.1/v1/messages',model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'fixture'});
   try{
-    const host=new AgentHost({reviews:queue});host.register(adapter);const owner={project_id:'b',plugin_id:'io.molis.work.coding',install_id:'i',actor_id:'user'},directory={canonical_path:root,realpath_verified:true};
+    const host=new AgentHost({reviews:queue});host.register(adapter);const owner={project_id:'b',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'i',actor_id:'user'},directory={canonical_path:root,realpath_verified:true};
     const session=await adapter.createSession({...owner,directory,title:'Parent'});
     const handle=await host.start('prologue',{...owner,session,directory,role_id:'coordinator',task:'Inspect through a child.'},{manifest:codingAgentManifest,prompts:codingPrompts,authorizedDirectories:[root]});
     const deadline=Date.now()+15_000,decided=new Set<string>();let cancelled=false;
@@ -151,11 +151,11 @@ test('a named child role brings its own tools: an empty tools list still gives t
     return response('Both children reported.');
   });
   const queue=new AgentReviewQueue();
-  const adapter=await createPrologueNodeAdapter({app:{appId:'io.molis.work.subagent-test',appVersion:'1.0.0'},storageRoot:join(root,'runtime'),reviewQueue:queue,
+  const adapter=await createPrologueNodeAdapter({app:{appId:'98181599-4bed-4249-83a5-9f3ac7b4f734',appVersion:'1.0.0'},storageRoot:join(root,'runtime'),reviewQueue:queue,
     modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:'https://1.1.1.1/v1/messages',model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'test-only'});
   try{
     const host=new AgentHost({reviews:queue});host.register(adapter);
-    const owner={project_id:'b',plugin_id:'io.molis.work.coding',install_id:'i',actor_id:'user'},directory={canonical_path:root,realpath_verified:true};
+    const owner={project_id:'b',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'i',actor_id:'user'},directory={canonical_path:root,realpath_verified:true};
     const session=await adapter.createSession({...owner,directory,title:'Parent'});
     const handle=await host.start('prologue',{...owner,session,directory,role_id:'coordinator',task:'Delegate two inspections.'},
       {manifest:codingAgentManifest,prompts:codingPrompts,authorizedDirectories:[root]});
@@ -214,12 +214,12 @@ for (const indexed of [false, true]) test(`C3 real Node child exact caller survi
   await new Promise<void>(resolve => model.listen(0, "127.0.0.1", resolve));
   const address = model.address(); assert.ok(address && typeof address !== "string");
   let queue = new AgentReviewQueue();
-  const make = () => createPrologueNodeAdapter({ app: { appId: "io.molis.work.c3-child", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+  const make = () => createPrologueNodeAdapter({ app: { appId: "4cc75501-757a-436c-b6a9-ac9706659e39", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/messages`, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture" });
   let adapter = await make();
   try {
     let host = new AgentHost({ reviews: queue }); host.register(adapter);
-    const owner = { project_id: "p", plugin_id: "io.molis.work.coding", install_id: "i", actor_id: "person" }, directory = { canonical_path: root, realpath_verified: true };
+    const owner = { project_id: "p", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "person" }, directory = { canonical_path: root, realpath_verified: true };
     const manifest = structuredClone(codingAgentManifest);
     manifest.subagents!.roles = manifest.subagents!.roles.filter(role => role.role_id === (indexed ? "coding-reviewer" : "coding-reader"));
     const session = await adapter.createSession({ ...owner, directory, title: "Parent" });
@@ -254,7 +254,7 @@ for (const indexed of [false, true]) test(`C3 real Node child exact caller survi
     // Exercise attribution through the public Adapter after altering only the persisted fixture's body-free proof.
     await adapter.close();
     const inspector = createC3Host({ storageRoot: join(root, "runtime") });
-    const kind = `molis-agent-index-${createHash("sha256").update("io.molis.work.c3-child").digest("hex").slice(0, 24)}`;
+    const kind = `molis-agent-index-${createHash("sha256").update("4cc75501-757a-436c-b6a9-ac9706659e39").digest("hex").slice(0, 24)}`;
     const bytes = await inspector.storage.readSecure({ kind, id: session.session_id });
     let original: C3ParentIndex;
     try { original = JSON.parse(new TextDecoder().decode(bytes)) as C3ParentIndex; } finally { bytes.fill(0); }
@@ -325,7 +325,7 @@ test("packed SDK: a subagent dispatched without maxTurns may take 20 turns", { t
   });
   const queue = new AgentReviewQueue();
   const adapter = await createPrologueNodeAdapter({
-    app: { appId: "io.molis.work.subagent-turns-test", appVersion: "1.0.0" },
+    app: { appId: "d7ab8854-71da-490f-8461-21ad6c2eeb5f", appVersion: "1.0.0" },
     storageRoot: join(root, "runtime"),
     reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
@@ -334,7 +334,7 @@ test("packed SDK: a subagent dispatched without maxTurns may take 20 turns", { t
   try {
     const host = new AgentHost({ reviews: queue });
     host.register(adapter);
-    const owner = { project_id: "b", plugin_id: "io.molis.work.coding", install_id: "i", actor_id: "user" };
+    const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
     const directory = { canonical_path: root, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: "Parent" });
     const handle = await host.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "Delegate one long read." },

@@ -20,7 +20,7 @@ export function withProjectAcceptance<T>(host: MolisWorkLocalHost, project: Loca
 /** The three callers that speak for the object itself (`S-acceptance-subject-owner`): its provider, the Host acting for it, the person. */
 export function speaksForSubject(caller: ActionCallContext, subject: AcceptanceSubject, person: boolean): boolean {
   if (person) return true;
-  // The provider itself: the plugin the Host issued this call to (`host_plugin`, S-15). A Host action never sees `calling_plugin_id`, which
+  // The provider itself: the plugin the Host issued this call to (`host_plugin`, S-15). A Host action never sees `calling_plugin_uuid`, which
   // the Plugin Runtime sets only for a plugin's own handlers; `host_plugin` is the same issued fact and no caller can carry one in.
   if (caller.host_plugin !== undefined && caller.host_plugin.plugin_id === subject.provider_id) return true;
   const acting = caller.acting_for;

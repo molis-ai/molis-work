@@ -47,7 +47,7 @@ Acceptance uses the actual desktop and narrow-screen UI for preview, explicit co
 - 依赖：`@molis-ai/molis-work-plugin-sdk`、`@molis-ai/molis-work-contracts`。方向：只依赖合同、SDK 与声明过的 Module/Service/UI 包；不导入另一个插件的实现（[包边界规则](../../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 不变量：
   - 按分区运行（`src/registration.ts` 的 `project_runtime`）：每个启用 Cognia 的分区一个实例、一个库，彼此不读。读经 Runtime 库端口，写经 `database.transaction(caller.beforeEffect, …)`。停止、撤权或取消后不能保存晚到草稿。
-  - 页面用共同请求客户端调用分区下的 `/projects/<分区>/api/plugins/io.molis.work.cognia/library`；仅导入预览显式声明 45,000,000 字节，容纳 32 MB 原始文件的 Base64 JSON。
+  - 页面用共同请求客户端调用分区下的 `/projects/<分区>/api/plugins/<plugin_uuid>/library`；仅导入预览显式声明 45,000,000 字节，容纳 32 MB 原始文件的 Base64 JSON。
   - 目录扫描返回后，建立预览前复查原调用授权、取消及执行资格；嵌套扫描/预览沿共享动作控制传递原调用身份。返回列表、移出当前材料或删除其来源时清空本页当前对象，固定历史引用仍由资料 owner 读取。
   - 不改原文件；删除源文件不删除已导入的材料，取消预览不添加材料。
   - 提交后的预览只留回执（重复提交返回它），不再留整批文件；删除资料会让采纳过它的草稿回到未采纳，可再次采纳；已固定版本仍按草稿显示来源引用（草稿记着它采纳过的资料）。

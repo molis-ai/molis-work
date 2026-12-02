@@ -60,7 +60,7 @@ function seedUntrackedHead(artifacts: ProjectVersionStores["artifacts"], project
     project_id: projectId, actor_id: "owner", owner_actor_id: LOCAL_PERSON_ACTOR_ID,
     artifact_id: "pages-" + document.id, version: 1,
     artifact_type_id: PAGES_ARTIFACT_TYPE_ID, schema_version: PAGES_ARTIFACT_SCHEMA_VERSION,
-    producer: { plugin_id: pagesManifest.plugin_id, plugin_version: pagesManifest.version, binding_signature: pagesManifest.publisher.signature },
+    producer: { plugin_id: pagesManifest.plugin_uuid, plugin_version: pagesManifest.version, binding_signature: pagesManifest.publisher.signature },
     content: { kind: "inline", payload: { title: document.title, page_id: document.id, goal_id: "old-goal", body: document.body } },
     origin: { kind: "pinned", subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, revision: "opaque-revision" },
     metadata: { page_id: document.id, goal_id: "old-goal", title: document.title }, title: document.title,
@@ -116,7 +116,7 @@ test("BSH-01 a prior immutable Artifact for a different document cannot start a 
   await f.host.withProject(f.ref, runtime => runtime.artifacts.commands.registerVersion({
     project_id: f.projectId, actor_id: "owner", owner_actor_id: LOCAL_PERSON_ACTOR_ID, artifact_id: "pages-" + original.id, version: 1,
     artifact_type_id: PAGES_ARTIFACT_TYPE_ID, schema_version: PAGES_ARTIFACT_SCHEMA_VERSION,
-    producer: { plugin_id: pagesManifest.plugin_id, plugin_version: pagesManifest.version, binding_signature: pagesManifest.publisher.signature },
+    producer: { plugin_id: pagesManifest.plugin_uuid, plugin_version: pagesManifest.version, binding_signature: pagesManifest.publisher.signature },
     content: { kind: "inline", payload: { title: "Conflicting", page_id: original.id, goal_id: "", body: body("Different content") } },
     metadata: { page_id: original.id, goal_id: "", title: "Conflicting" },
     origin: { kind: "pinned", subject: { kind: PAGES_SUBJECT_KIND, id: "another-document" }, revision: String(original.version) },
@@ -163,7 +163,7 @@ test("AC-T3-01 AC-T3-02 AC-T3-03 AC-T3-04: Pages compares exact fixed versions i
   await assert.rejects(f.host.actionClient(other.reference).invoke(caller, pagesActions.artifactDiff,
     { id, before_version: 1, after_version: 2 }), { code: "pages.not_found" });
 
-  const url = f.origin + "/projects/" + f.projectId + "/api/plugins/" + pagesManifest.plugin_id + "/pages/" + id + "/versions/diff";
+  const url = f.origin + "/projects/" + f.projectId + "/api/plugins/" + pagesManifest.plugin_uuid + "/pages/" + id + "/versions/diff";
   const response = await fetch(url + "?before=1&after=2");
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), diff);

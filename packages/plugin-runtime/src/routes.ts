@@ -47,7 +47,7 @@ export function streamsLines(route: Pick<PluginRouteDeclaration, "method" | "str
 
 function compile(manifest: PluginManifest): CompiledRoute[] {
   return (manifest.routes ?? []).map((route) => ({
-    plugin_id: manifest.plugin_id,
+    plugin_id: manifest.plugin_uuid,
     route_id: route.route_id,
     method: route.method,
     segments: route.path.split("/").filter((segment) => segment !== ""),

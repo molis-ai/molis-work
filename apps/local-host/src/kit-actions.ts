@@ -103,7 +103,7 @@ export async function pluginKitHeaders(home: string, source: ProjectPluginHost, 
     .map(record => ({ source: kitPluginSource(record, undefined, context), description: "", status: "uninstalled" as const }));
   // The Skill packs that come with the system have no installation; each is a pack of its own, always there (batch 41).
   const system = systemSkillPacks(systemSkillsDirectory).map(pack => {
-    const { name, summary } = systemSkillPackWords(pack, caller.locale), { plugin_id, version } = pack.manifest;
+    const { name, summary } = systemSkillPackWords(pack, caller.locale), { plugin_uuid: plugin_id, version } = pack.manifest;
     return { source: { kind: "plugin" as const, plugin_id, title: name, version, install_id: systemPackInstallId(plugin_id), publisher_label: "Molis Work", trust: "host" as const },
       description: (summary ?? "").slice(0, 2000), status: "enabled" as const };
   });

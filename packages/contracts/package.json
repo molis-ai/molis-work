@@ -90,6 +90,10 @@
       "types": "./dist/platform/permissions.d.ts",
       "import": "./dist/platform/permissions.js"
     },
+    "./platform/credential-paths": {
+      "types": "./dist/platform/credential-paths.d.ts",
+      "import": "./dist/platform/credential-paths.js"
+    },
     "./platform/refresh": {
       "types": "./dist/platform/refresh.d.ts",
       "import": "./dist/platform/refresh.js"

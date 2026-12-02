@@ -3,7 +3,7 @@ import { studioBuildDiagnostic, type AgentBuild } from '@molis-ai/molis-work-plu
 
 export const studioImageInstallation = {
   scope: 'home' as const, install_id: 'fixture-install', installation_generation: 'one', version: '1.0.0',
-  manifest_digest: 'fixture-digest', provider_id: 'plugin:com.example.images', project_id: 'portable-builder', connection_id: 'fixture-connection',
+  manifest_digest: 'fixture-digest', provider_id: 'plugin:b90fc84a-29b1-4bda-993c-ddc3489bf959', project_id: 'portable-builder', connection_id: 'fixture-connection',
 };
 
 export function memoryStorage(): PluginPrivateStorage {

@@ -6,12 +6,12 @@ import { GIT_RESULT_SCHEMA_VERSION, GIT_RESULT_TYPE } from "./result.js";
 import { GIT_FILE_CHANGED_EVENT, GIT_OPERATION_UPDATED_EVENT } from "./events.js";
 import { GIT_UI_CONTRIBUTION_ID } from "./ui.js";
 
-export const GIT_PLUGIN_ID = "io.molis.work.git";
+export const GIT_PLUGIN_ID = "920e5488-c8d1-41dc-a336-5bcfd3581a69";
 /** Named, not imported: subscribing to a Plugin is not depending on its code. */
-const CODING_PLUGIN_ID = "io.molis.work.coding";
-const CODING_RUN_UPDATED_EVENT = "io.molis.work.coding.run-updated";
-const CODING_FILE_CHANGED_EVENT = "io.molis.work.coding.file-changed";
-const CODING_WORKSPACE_INVALIDATED_EVENT = "io.molis.work.coding.workspace-invalidated";
+const CODING_PLUGIN_ID = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
+const CODING_RUN_UPDATED_EVENT = "4195638c-0ef3-4d89-9f95-e97baad5e8c8.run-updated";
+const CODING_FILE_CHANGED_EVENT = "4195638c-0ef3-4d89-9f95-e97baad5e8c8.file-changed";
+const CODING_WORKSPACE_INVALIDATED_EVENT = "4195638c-0ef3-4d89-9f95-e97baad5e8c8.workspace-invalidated";
 /** What the project database stores for this Plugin. */
 export const GIT_PROJECT_PLUGIN_ID = "git";
 
@@ -33,7 +33,7 @@ export const GIT_RESULT_OUTPUT_PORT = "result";
  * `result` so whoever asked for an operation learns how it went.
  */
 export const gitManifest: PluginManifest = {
-  plugin_id: GIT_PLUGIN_ID,
+  plugin_uuid: GIT_PLUGIN_ID,
   version: "0.1.0",
   name: "Git",
   summary: "查看项目仓库的版本与变更。", summary_text: { key: "git.directory.summary" },
@@ -129,7 +129,7 @@ export const gitManifest: PluginManifest = {
     { route_id: "git.operations", method: "GET", path: "/operations" },
     { route_id: "git.prepare-operation", method: "POST", path: "/operations" },
   ],
-  ui: { locales: { default: "zh", available: ["zh", "en", "ja"] },
+  ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "git" },
     help: {
       default_topic: "page",
       topics: [{
@@ -143,7 +143,7 @@ export const gitManifest: PluginManifest = {
         ],
       }],
     },
-    embedded_plugins: ["io.molis.work.diff"],
+    embedded_plugins: ["b146d5da-fb05-4e3a-9e7a-1b1038f79ceb"],
     contributions: [GIT_UI_CONTRIBUTION_ID],
     views: [
       {

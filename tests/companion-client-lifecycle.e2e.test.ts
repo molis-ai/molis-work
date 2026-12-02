@@ -20,6 +20,7 @@ import { icon, installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { UiHost, UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { pluginActions, withFakeAgentHost } from "./fixtures/plugin-actions.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 import { pagePack, pageText, pageTextScript, withPageText } from "./fixtures/page-text.js";
@@ -81,7 +82,7 @@ async function fixture(t: TestContext, markup: string, script: string, reply: (p
 /** A plugin's client as the page mounts it on its own surface: each companion is a bundle of its own. */
 const pageFactory = (id: string) => pluginSurfaceClients().find(client => client.id === id)!.factory;
 // A companion's reads go to its own plugin's routes (`host.pluginRoute`); the fixture serves them at `/<plugin>/…`.
-const companionHost = (name: string) => `root:document.querySelector('[data-companion]'),drafts:{read:async key=>(window.fixtureDrafts??=new Map()).get(key)??null,write:async(key,value)=>{const drafts=window.fixtureDrafts??=new Map();if(value===null)drafts.delete(key);else drafts.set(key,value);}},mountPluginClient:mount,translate:globalThis.t.text,route:path=>path,pluginId:'io.molis.work.${name}',pluginRoute:path=>'/${name}'+path,headers:()=>({}),openPlugin:()=>{} ,reviews:{show:(element,query,options)=>{
+const companionHost = (name: string) => `root:document.querySelector('[data-companion]'),drafts:{read:async key=>(window.fixtureDrafts??=new Map()).get(key)??null,write:async(key,value)=>{const drafts=window.fixtureDrafts??=new Map();if(value===null)drafts.delete(key);else drafts.set(key,value);}},mountPluginClient:mount,translate:globalThis.t.text,route:path=>path,pluginId:'${testPluginUuid('io.molis.work.' + name)}',pluginRoute:path=>'/${name}'+path,headers:()=>({}),openPlugin:()=>{} ,reviews:{show:(element,query,options)=>{
   window.fixtureReviewShow ??= (${AGENT_REVIEW_CLIENT_FACTORY_SCRIPT})({mountPluginClient:mount,route:path=>path,headers:()=>({})});
   return fixtureReviewShow(element,query.runIds.map(run_id=>({run_id})),query.sessionId,query.workspaceId,query,
     {lifetime:mountedScopes.get(element.closest('[data-companion]')),signal:options?.signal});
@@ -145,7 +146,7 @@ test("W2-18-DIFF-FILE-01: a real Coding frozen output selects distinct files and
   await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, "coding-one", ref.session_id, at);
   let readable = true, reads = 0;
   const rows = [["empty.txt", "", ""], ["cart.mjs", "old\n", "new\n"], ["cart.mjs", "new\n", "latest <script>\n"]].map(([target, before, after], index) => ({
-    request: { reference: { owner: { kind: "agent-review" as const, project_id: DEMO_PROJECT_ID, plugin_id: "io.molis.work.coding", install_id: "install" }, id: "review-" + index, version: "proposal-1" }, review_id: "review-" + index, project_id: DEMO_PROJECT_ID, plugin_id: "io.molis.work.coding", run: ref, kind: "text-edit",
+    request: { reference: { owner: { kind: "agent-review" as const, project_id: DEMO_PROJECT_ID, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "install" }, id: "review-" + index, version: "proposal-1" }, review_id: "review-" + index, project_id: DEMO_PROJECT_ID, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", run: ref, kind: "text-edit",
       document: { kind: "text-edit", target_path: target, exists: true, before_text: before, after_text: after } },
     receipt: { review_id: "review-" + index, status: "approved", effect_settled: true, effect_error: null },
   }));
@@ -174,18 +175,18 @@ test("W2-18-DIFF-FILE-01: a real Coding frozen output selects distinct files and
       assert.equal(result?.status, 200, JSON.stringify(result?.body)); return result!.body;
     } finally { restore(); }
   };
-  const producer = "/api/plugins/io.molis.work.coding/sessions/coding-one/runs/run-one/changeset";
+  const producer = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/coding-one/runs/run-one/changeset";
   const saved = await dispatch(producer, "POST") as { reference: { artifact_id: string; version: number } };
   assert.ok(saved.reference);
   await dispatch(producer + "/output", "POST", { expected_reference: null });
-  platform.wiring.bind({ project_id: DEMO_PROJECT_ID, actor_id: "tester", target_plugin_id: "io.molis.work.diff", target_port: "changeset",
-    source_plugin_id: "io.molis.work.coding", source_port: "changeset", origin: "user" });
-  platform.wiring.selectInputGroup("io.molis.work.diff", "change-set"); await platform.wiring.drain();
+  platform.wiring.bind({ project_id: DEMO_PROJECT_ID, actor_id: "tester", target_plugin_id: "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb", target_port: "changeset",
+    source_plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", source_port: "changeset", origin: "user" });
+  platform.wiring.selectInputGroup("b146d5da-fb05-4e3a-9e7a-1b1038f79ceb", "change-set"); await platform.wiring.drain();
   // The assertion below measures fixed-output reads, after the producer's startup/wake jobs have settled and stopped.
   await platform.stopProjectJobs(DEMO_PROJECT_ID);
   readable = false; const capturedReads = reads, indices: number[] = [];
   const fixedState = async (index: number) => {
-    const state = await dispatch("/api/plugins/io.molis.work.diff/state", "GET", undefined, { change_index: String(index) }) as { view: DiffView };
+    const state = await dispatch("/api/plugins/b146d5da-fb05-4e3a-9e7a-1b1038f79ceb/state", "GET", undefined, { change_index: String(index) }) as { view: DiffView };
     // The Host's presentation seam: the owner's genuine view is rendered by the public Diff renderer.
     return { ...state, html: withPageText("zh", ["diff"], () => renderDiff({ labels: DIFF_LABELS, view: state.view, primitives: {
       escape: value => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;"),

@@ -53,5 +53,5 @@ export function buildEventContract(definition: PluginDefinition): PluginEventCon
     from_plugin_ids: new Set(item.from_plugin_ids),
   }));
 
-  return { plugin_id: manifest.plugin_id, publishes, subscribes };
+  return { plugin_id: manifest.plugin_uuid, publishes, subscribes };
 }

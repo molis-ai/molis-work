@@ -6,6 +6,7 @@ import { isAbsolute, join, normalize } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 // PG-002 and S-94 (install means grant, user decision 2026-11-28): the 插件 page, with the page program the Host really sends (its HTML, inline
 // scripts and the shared request client) run in a real browser. It lists what each plugin asked for, with no per-permission switch, and its
@@ -13,7 +14,7 @@ import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 // security-invariants-plugin-permissions-http.test.ts and security-invariants-plugin-permissions.test.ts.
 
 const viewOf = (name: string, installId: string, permissions: Array<{ permission: string }>) => ({
-  install_id: installId, plugin_id: `io.molis.work.${name}`, name, version: "1.0.0", trust: "pinned", publisher_label: "example", publisher_signature: "ed25519:sha256:aa",
+  install_id: installId, plugin_id: testPluginUuid(`io.molis.work.${name}`), name, version: "1.0.0", trust: "pinned", publisher_label: "example", publisher_signature: "ed25519:sha256:aa",
   state: "running", manifest_available: true, jobs: [], consents: [],
   permissions: permissions.map(item => ({ ...item, reason: `${name} 要用它`, meaning: "" })),
 });

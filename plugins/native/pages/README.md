@@ -14,7 +14,7 @@ Pages 不读旧库，也不自动迁移：错版的库直接拒绝，开发期�
 
 边界：目前为文件导入，不连接来源账号、不抓取私有链接、不持续同步。ZIP 中的文档平铺到所选文件夹，不重建子页面树；相对链接保留路径说明，不自动转为 Pages 引用。当前编辑器没有图片/附件块，导入会转换为安全链接或文字说明并提示；评论、权限、历史版本不迁移。PDF、旧版 `.doc` 不支持，请从来源导出为 DOCX / Markdown / HTML。上传总计最多 10 MiB，每篇文本最多 1 MB，压缩包单项最多 5 MiB、展开合计最多 20 MiB，每批最多 100 篇。
 
-接口：`POST /api/plugins/io.molis.work.pages/pages/import/preview` 接收 `files: [{name, data}]`（base64）；`POST /api/plugins/io.molis.work.pages/pages/import` 增加 `selected_keys`、`folder_id`、稳定的 UUID `request_id`。路由由 Manifest 的 `routes` 声明（共 17 条，导入两条的请求体上限 15,000,000 字节，其余 1,000,000），Plugin Runtime 在每个项目的 Pages 实例上提供；旧的 `/api/pages/...` 与 `/api/plugins/pages/...` 已不存在（W5-01-PAGES-02）。预览不写入，提交重新解析并验证，转换只在本机进行。
+接口：`POST /api/plugins/<plugin_uuid>/pages/import/preview` 接收 `files: [{name, data}]`（base64）；`POST /api/plugins/<plugin_uuid>/pages/import` 增加 `selected_keys`、`folder_id`、稳定的 UUID `request_id`。路由由 Manifest 的 `routes` 声明（共 17 条，导入两条的请求体上限 15,000,000 字节，其余 1,000,000），Plugin Runtime 在每个项目的 Pages 实例上提供；旧的 `/api/pages/...` 与 `/api/plugins/pages/...` 已不存在（W5-01-PAGES-02）。预览不写入，提交重新解析并验证，转换只在本机进行。
 
 不改 Goal 树。Promote 经 Host 发出个人 Artifact。对外能力就是它声明的动作，经「能力 → 对外接入」授权后才出现在 MCP；Host 从绑定项目注入分区。
 

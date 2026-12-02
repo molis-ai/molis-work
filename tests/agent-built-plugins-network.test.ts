@@ -10,7 +10,7 @@ import { pluginSecrets } from '../apps/local-host/src/installed-plugin-secrets.j
 import { hostNetwork, NETWORK_STAND_IN, publicAddress } from '../apps/local-host/src/installed-plugin-network.js';
 import { ADDRESSES_NEVER_PUBLIC, ADDRESSES_PUBLIC } from './fixtures/public-address-policy.js';
 
-const context = (namespace = 'installed') => ({ identity: { projectId: 'p', installationId: 'i', pluginId: 'studio.weather', namespace }, signal: new AbortController().signal }) as never;
+const context = (namespace = 'installed') => ({ identity: { projectId: 'p', installationId: 'i', pluginId: 'weather', namespace }, signal: new AbortController().signal }) as never;
 const approved = { domains: ['api.weather.example'], secretRefs: [] as string[] };
 /** The response without the server's clock. */
 const undated = (response: unknown) => { const { headers, ...rest } = response as { headers: Record<string, string> }; const { date: _date, ...kept } = headers; return { ...rest, headers: kept }; };

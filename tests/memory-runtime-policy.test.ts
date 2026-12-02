@@ -79,9 +79,9 @@ test("WARM-APP-01 production policy explicitly accepts frozen list input with or
   });
   assert.equal(f.options.readInput, "frozen");
   const plain = await f.save("plain");
-  const session = await f.adapter.createSession({ actor_id: person.actor_id, project_id: "a", plugin_id: "io.molis.work.coding",
+  const session = await f.adapter.createSession({ actor_id: person.actor_id, project_id: "a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
     install_id: "coding", workspace: "none", role_id: "coding", title: "Frozen read context" });
-  const caller: AgentMemoryCaller = { ...person, session_id: session.session_id, facts: { plugins: ["io.molis.work.coding"] } };
+  const caller: AgentMemoryCaller = { ...person, session_id: session.session_id, facts: { plugins: ["4195638c-0ef3-4d89-9f95-e97baad5e8c8"] } };
   const manager = f.bound(caller);
   const entry = await manager.write({ scope: "project", owner: "a", text: "Session convention", origin: "person", operation_id: "session-frozen",
     meta: { ...meta, classification: { scenes: ["common"], lifecycle: "session" } } });
@@ -217,9 +217,9 @@ test("the trusted scene, plugin kinds and namespace intersect without granting a
   const f = await fixture(t);
   await f.save("coding", { classification: { scenes: ["coding"], lifecycle: "long-term" } });
   await f.save("assistant", { classification: { scenes: ["assistant"], lifecycle: "long-term" } });
-  await f.save("own", { namespace: "io.molis.work.coding" }); await f.save("foreign", { namespace: "other.plugin" });
+  await f.save("own", { namespace: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }); await f.save("foreign", { namespace: "other.plugin" });
   await f.save("fact", { kind: "fact" }); await f.save("experience", { kind: "experience" });
-  const coding: AgentMemoryCaller = { ...task, current_scene: "coding", plugin_id: "io.molis.work.coding" };
+  const coding: AgentMemoryCaller = { ...task, current_scene: "coding", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" };
   const texts = (await f.bound(coding).recall({ scope: "project", owner: "a", text: "Convention" })).map(hit => hit.entry.text).sort();
   // BL-1073 (user 2026-11-12): a plugin's project default adds the project's approved facts; experience stays out.
   assert.deepEqual(texts, ["Convention coding", "Convention fact", "Convention own"]);
@@ -229,7 +229,7 @@ test("the trusted scene, plugin kinds and namespace intersect without granting a
     "the plugin reads the person's conventions, so the missing personal fact is its kind being held back, not the scope");
   assert.deepEqual(await f.bound(coding).list("project", "b"), []);
   await assert.rejects(f.bound(coding).write({ scope: "project", owner: "b", text: "Cross-project", origin: "person", meta, operation_id: "foreign-project" }));
-  f.service.savePrefs({ ...person, consumer: "ui" }, "project", { plugins: { "io.molis.work.coding": { allowed: false, kinds: ["convention"] } } });
+  f.service.savePrefs({ ...person, consumer: "ui" }, "project", { plugins: { "4195638c-0ef3-4d89-9f95-e97baad5e8c8": { allowed: false, kinds: ["convention"] } } });
   await assert.rejects(f.bound(coding).recall({ scope: "project", owner: "a", text: "Convention" }), { code: "MEMORY_SCOPE_DENIED" });
 });
 
@@ -248,7 +248,7 @@ test("missing owners, deleted projects and unknown actors cannot reuse managemen
   await assert.rejects(f.save("deleted"));
   await assert.rejects(f.bound({ ...person, actor_id: "other" }).write({ scope: "user", owner: "other", text: "Foreign", origin: "person", operation_id: "foreign", meta }));
   f.projects.add("a"); f.unregister(); await assert.rejects(f.save("missing-owner"));
-  assert.equal(await f.options.callerForSession({ actor_id: "other", project_id: "a", plugin_id: "io.molis.work.coding", install_id: "coding" }, "session"), undefined);
+  assert.equal(await f.options.callerForSession({ actor_id: "other", project_id: "a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "coding" }, "session"), undefined);
 });
 
 test("only recorded character membership authorizes a task; background sessions do not invent it", async t => {
@@ -257,7 +257,7 @@ test("only recorded character membership authorizes a task; background sessions 
   await f.bound().write({ scope: "character", owner, text: "Review in small steps", origin: "person", operation_id: "character", meta });
   assert.equal((await f.bound({ ...task, character_id: id }).list("character", owner)).length, 1);
   assert.deepEqual(await f.bound({ ...task, character_id: "other" }).list("character", owner), []);
-  const session = await f.adapter.createSession({ actor_id: person.actor_id, project_id: "a", plugin_id: "io.molis.work.coding", install_id: "coding", workspace: "none", role_id: "coding", title: "Code" });
+  const session = await f.adapter.createSession({ actor_id: person.actor_id, project_id: "a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "coding", workspace: "none", role_id: "coding", title: "Code" });
   const view = await f.adapter.readSession(session), restored = await f.options.callerForSession(view.owner, session.session_id);
   assert.equal(restored?.current_scene, "coding"); assert.equal(restored?.character_id, undefined);
   assert.deepEqual(await f.bound(restored!).list("character", owner), []);

@@ -3,7 +3,7 @@ import { chinesePagePacks, pageTextForPacks } from "./page-text-packs.js";
 import { createUiRequest } from "@molis-ai/molis-work-ui-host";
 import type { fakeLifetime } from "./fake-client-lifetime.js";
 
-export const LINGGUANG_PLUGIN_ID = "io.molis.work.lingguang";
+export const LINGGUANG_PLUGIN_ID = "1664eed4-14e6-4a1d-816d-0583cff24bab";
 
 const zh = pageTextForPacks("zh", chinesePagePacks("lingguang"));
 

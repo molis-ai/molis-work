@@ -42,8 +42,8 @@ export function projectPluginPlatformExtension(manifest: PluginManifest) {
 /** Open one plugin's tables in the library at `path` (made and recorded the first time), or throw its refusal. */
 export function openPluginTables(db: PluginRuntimeDatabase, path: string, manifest: PluginManifest): PluginProjectDatabaseRecord {
   const declaration = manifest.databases?.project;
-  if (!declaration) throw new Error(`插件 ${manifest.plugin_id} 的 Manifest 没有声明项目库`);
-  openPluginProjectDatabase(db, { plugin_id: manifest.plugin_id, publisher_signature: manifest.publisher.signature, declaration }, projectPluginSchemaInspector,
+  if (!declaration) throw new Error(`插件 ${manifest.plugin_uuid} 的 Manifest 没有声明项目库`);
+  openPluginProjectDatabase(db, { plugin_id: manifest.plugin_uuid, publisher_signature: manifest.publisher.signature, declaration }, projectPluginSchemaInspector,
     { path, ...projectPluginPlatformExtension(manifest) });
   // A table without a partition column is journaled under the library's one project (batch 109-1), so an unbound journal takes that
   // project as soon as the tables are there: rows written before the plugin starts (a seeded demo, a fixture) then carry it, not a null
@@ -68,8 +68,8 @@ export function openPluginTables(db: PluginRuntimeDatabase, path: string, manife
  */
 export function upgradePluginTables(db: PluginRuntimeDatabase, path: string, manifest: PluginManifest, control?: { beforeSteps?: () => void; beforeCommit: () => void }) {
   const declaration = manifest.databases?.project;
-  if (!declaration) throw new Error(`插件 ${manifest.plugin_id} 的 Manifest 没有声明项目库`);
-  return upgradePluginProjectTables(db, { plugin_id: manifest.plugin_id, publisher_signature: manifest.publisher.signature, declaration }, pluginLibraryUpgradeInspector,
+  if (!declaration) throw new Error(`插件 ${manifest.plugin_uuid} 的 Manifest 没有声明项目库`);
+  return upgradePluginProjectTables(db, { plugin_id: manifest.plugin_uuid, publisher_signature: manifest.publisher.signature, declaration }, pluginLibraryUpgradeInspector,
     { path, ...projectPluginPlatformExtension(manifest), ...control, preparePlatform: () => preparePluginSyncUpgrade(db as ReplicaDatabase, manifest, declaration) });
 }
 
@@ -77,8 +77,8 @@ export function upgradePluginTables(db: PluginRuntimeDatabase, path: string, man
 export function upgradePluginLibrary(db: PluginRuntimeDatabase, path: string, manifest: PluginManifest, control?: { beforeSteps?: () => void; beforeCommit: () => void },
   library: "home" | "partition" = "home") {
   const declaration = manifest.databases?.[library];
-  if (!declaration) throw new Error(`插件 ${manifest.plugin_id} 的 Manifest 没有声明${library === "home" ? " Home 库" : "分区独立库"}`);
-  return upgradePluginHomeLibrary(db, { plugin_id: manifest.plugin_id, declaration, schema: pluginSyncDatabaseDeclaration(manifest, declaration).schema },
+  if (!declaration) throw new Error(`插件 ${manifest.plugin_uuid} 的 Manifest 没有声明${library === "home" ? " Home 库" : "分区独立库"}`);
+  return upgradePluginHomeLibrary(db, { plugin_id: manifest.plugin_uuid, declaration, schema: pluginSyncDatabaseDeclaration(manifest, declaration).schema },
     pluginLibraryUpgradeInspector, { path, ...control, preparePlatform: () => preparePluginSyncUpgrade(db as ReplicaDatabase, manifest, declaration) });
 }
 
@@ -91,18 +91,18 @@ export function openProjectPluginDatabases(db: PluginRuntimeDatabase, path: stri
     if (!manifest.databases?.project) continue;
     for (let attempt = 1; ; attempt += 1) {
       try {
-        opened.set(manifest.plugin_id, { plugin_id: manifest.plugin_id, record: open(db, path, manifest) });
+        opened.set(manifest.plugin_uuid, { plugin_id: manifest.plugin_uuid, record: open(db, path, manifest) });
         break;
       } catch (error) {
         // SQLITE_BUSY/LOCKED while another writer holds the library is not the declaration's answer: try again a bounded
         // number of times before surfacing it, so a moment of contention does not refuse a plugin or hide the error.
         if (attempt < 3 && isTransientProjectDatabaseError(error)) continue;
         if (!isProjectPluginDatabaseRefusal(error)) {
-          hostLog.error("project_database", "plugin_database_failed", error, { plugin_id: manifest.plugin_id });
+          hostLog.error("project_database", "plugin_database_failed", error, { plugin_id: manifest.plugin_uuid });
           throw error;
         }
-        hostLog.warn("project_database", "plugin_database_refused", error, { plugin_id: manifest.plugin_id });
-        opened.set(manifest.plugin_id, { plugin_id: manifest.plugin_id, error });
+        hostLog.warn("project_database", "plugin_database_refused", error, { plugin_id: manifest.plugin_uuid });
+        opened.set(manifest.plugin_uuid, { plugin_id: manifest.plugin_uuid, error });
         break;
       }
     }

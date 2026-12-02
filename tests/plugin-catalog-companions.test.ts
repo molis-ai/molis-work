@@ -9,6 +9,7 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { SNAPSHOT_READER, snapshotReaderManifest } from "./fixtures/snapshot-reader-plugin.js";
 import { snapshotSourcePlugin } from "./fixtures/snapshot-source-plugin.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 /**
  * Enabling a Plugin has to leave the user with something that can work.
@@ -79,10 +80,10 @@ test("没被启用的插件不会出现在导航条上，平台成果入口始�
 test("embedded surfaces follow unknown plugin declarations, transitively and without changing navigation", () => {
   const base = BUILTIN_PLUGIN_CATALOG[0]!;
   const entry = (id: string, dependencies: string[] = []) => ({ project_plugin_id: id, manifest: {
-    ...base.manifest, plugin_id: `com.example.${id}`, ui: { contributions: [], embedded_plugins: dependencies },
+    ...base.manifest, plugin_uuid: testPluginUuid(`com.example.${id}`), ui: { contributions: [], embedded_plugins: dependencies },
   } });
-  const catalog = [entry("parent", ["com.example.child", "com.example.missing"]), entry("child", ["com.example.leaf"]),
-    entry("leaf", ["com.example.parent"]), entry("unrelated")];
+  const catalog = [entry("parent", ["2549b39d-3565-4c22-a029-27c7d53fe6ec", "4f67ab8a-d6eb-4741-ab0e-d186b407f875"]), entry("child", ["0f0bc983-bb5e-4ac4-af73-97b1f614f1f8"]),
+    entry("leaf", ["2e514b5d-a8e3-44b3-8fb9-417679ae06b8"]), entry("unrelated")];
   assert.deepEqual([...availableProjectPluginIds(["parent"], catalog)].sort(), ["child", "leaf", "parent"]);
   assert.deepEqual([...availableProjectPluginIds([], catalog)], []);
   assert.equal(availableProjectPluginIds(["coding"]).has("diff"), true);

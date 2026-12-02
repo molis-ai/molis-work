@@ -48,7 +48,7 @@ test("QEA-78 history refresh and save receipts preserve the chosen result and se
   await frame.click("[data-git-refresh]"); await ctx.show();
   await frame.evaluate("releaseHistory()");
   await frame.waitFor("document.querySelector('[data-git-result-status]').textContent.includes('已保存')");
-  const readResults = () => browser.web.get<{ results: Array<{ result: { review: { review_id: string } }; saved?: { reference: { artifact_id: string; version: number } } }> }>(`/projects/${browser.projectId}/api/plugins/io.molis.work.git/results?workspace_id=${ctx.workspace.workspace_id}`);
+  const readResults = () => browser.web.get<{ results: Array<{ result: { review: { review_id: string } }; saved?: { reference: { artifact_id: string; version: number } } }> }>(`/projects/${browser.projectId}/api/plugins/920e5488-c8d1-41dc-a336-5bcfd3581a69/results?workspace_id=${ctx.workspace.workspace_id}`);
   const stored = (await readResults()).results.find(row => row.result.review.review_id === ids[1]);
   assert.ok(stored?.saved?.reference.artifact_id, "the original save produced an actual fixed artifact");
   await choose(ids[0]!);

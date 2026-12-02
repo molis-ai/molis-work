@@ -2,7 +2,7 @@ import type { ContextScope, ObjectRef } from "@molis-ai/molis-work-contracts/mod
 import { GOALS_PLUGIN_ID } from "./identity.js";
 
 /** The plugin whose items a Goal's confirmed inputs come from (`goal.input` edges), through its public contract. */
-export const FEED_ITEMS_PLUGIN_ID = "io.molis.work.feed";
+export const FEED_ITEMS_PLUGIN_ID = "04e96c4f-993a-405f-8b01-d65d1b47ef51";
 
 /** A Goal in the project's ledger: an object of this plugin, of kind `goal` (batch 44 C6: the ledger names no plugin of its own). */
 export function goalRef(goalId: string, scope: ContextScope): ObjectRef {

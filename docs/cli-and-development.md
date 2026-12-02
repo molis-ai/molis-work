@@ -1,22 +1,22 @@
 # CLI 与开发
 
 > **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../AGENTS.md)、[决定 70](../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../specs/slimming-and-unified-permissions/spec.md) 为准。
-> 核心收口：登录仍为必需，已登录后断网或登录过期不锁本机数据（`BLIND-10`），`home snapshot`/`restore` 收敛为轻量 SQLite 热备 + APFS `clonefile`（`D-57`），`service start/stop/restart` 移除冗余 `--confirm`（`BLIND-15`），`plugin-cli` 精简为 `create`/`dev`/`pack`/`install` 四命令并删除签名子命令（`BLIND-13`），废止 macOS Seatbelt 沙箱双轨改为统一单扩展进程 `ExtensionHost`（`A1`），门禁收口为 6 项真护栏与按需工具（`113-2`）。
-> 本文中涉及旧重型离线快照、Seatbelt 沙箱、签名 CLI 与旧门禁链路的条款仅为过渡期现役记录，将于 `113-2`～`113-8` 随代码同步删改。
+> 核心收口：登录仍为必需，已登录后断网或登录过期不锁本机数据（`BLIND-10`），`home snapshot`/`restore` 收敛为整个 Home 的轻量 SQLite 热备 + APFS `clonefile`（`D-57`，已落地），`service start/stop/restart` 移除冗余 `--confirm`（`BLIND-15`），`plugin-cli` 精简为 `create`/`dev`/`pack`/`install` 四命令并删除签名子命令（`BLIND-13`），废止 macOS Seatbelt 沙箱双轨改为统一单扩展进程 `ExtensionHost`（`A1`），门禁收口为 6 项真护栏与按需工具（`113-2`）。
+> 本文中涉及 Seatbelt 沙箱、签名 CLI 与旧门禁链路的条款仅为过渡期现役记录，将于 `113-2`～`113-8` 随代码同步删改。
 
-## Home 离线快照
+## Home 备份与恢复
 
-`molis-work home snapshot --to /绝对路径/新目录 --home /原Home --json` 从已存在的 Home 捕获快照；`--home` 省略时沿用产品的 Home 解析。`--to` 必填，目标尚不存在、父目录已存在，并且目标与 Home 不能互相包含。参数重复、未知或缺值直接拒绝。成功 stdout 是 JSON（不加 `--json` 时是路径和数量），失败只向 stderr 写错误并返回 1。
+`molis-work home snapshot --to /绝对路径/新目录 [--home /原Home] [--json]` 复制整个 Home；`--home` 省略时沿用产品的 Home 解析。`--to` 必填，目标尚不存在、父目录已存在，且目标与 Home 不能互相包含。参数重复、未知或缺值直接拒绝。成功时 stdout 是 JSON（不加 `--json` 时是路径和数量），失败只向 stderr 写错误并返回 1。
 
-先停止使用该 Home 的 Web/Desktop/Agent，再在离线窗口执行。命令取得与 Host/Agent 相同的存储所有权，不启动业务 Host 或在线暂停；忙时不建立输出。存储集合来自 `homeStores()`，包括实际安装库和项目分区。SQLite 使用 backup API，包含最新已提交 WAL，侧车和所有权锁不复制；未知条目、错版、坏库、链接或未完成维护整次拒绝。
+Host 在运行时备份经 Host 在线完成（常驻宿主的 `POST /api/internal/home-maintenance`），不必先停服务；Host 未运行时命令取得 Home 写锁离线复制。SQLite 文件用 SQLite 在线备份复制（含已提交 WAL），其余文件用 APFS 克隆（写时复制）并算 SHA-256；复制途中变化的文件先重试，仍变化则拒绝（`host.home_snapshot.changed`）。不复制、恢复时留在原处的只有：不许进快照的凭据（密钥、MCP 客户端凭据、控制令牌、浏览器登录态等）、可再生或可重装的（日志、程序文件与安装记录）、设备同步状态与项目输出目录、恢复自己用的锁与日志；逐项见 [HOME-DATA 第 7 节](system/HOME-DATA.md#7-备份整个-home-的热备份与恢复)。锁、SQLite 侧车、缓存和 `node_modules` 直接跳过。Host 运行时若助理的运行记录正在写，快照会重拍，几次都拍不到停下的时刻就拒绝。因为密钥不在备份里，备份不是密钥备份，要自己另外保管。
 
-快照只适用于同一台机器、原 canonical Home 路径和原密钥。SDK、构建 run 和退役会话 key 只记录引用和身份摘要，Home master/Keychain 不导出。CLI `.home` 和 Home 内的目录书签由现有 owner 密封；不要把快照当作密钥备份。浏览器登录态不捕获，恢复后需重新登录；系统不接受原书签时须重新选择目录。Home 外 AppData 不读取，受管理程序和可重建缓存需保留或重装。普通文件流式读取；vault、书签等需要 owner 整体处理的单文件最多 32 MiB，CLI 私有状态另遵循其 owner 的 10,000 节点、32 MiB 原文和 128 MiB 密文限额。
+输出目录里有 `manifest.json`（`home_directory`、`space_id`、`created_at`，每项 `{path, kind, mode, size, sha256, sqlite}`）和 `data/`。先在目标旁的 `.molis-home-snapshot-<uuid>` 暂存，全部完成后改名发布；目标已存在则拒绝，不覆盖。没有备份的保留期与自动清理，也没有 `snapshots.json`。
 
-输出使用 0700 私有 sibling 暂存和 0600 文件，manifest 保存原 mode、版本、完整性、摘要和依赖。全部校验并刷盘后才发布到新目录，既有目标不覆盖。普通失败或 SIGINT/SIGTERM 清理本次未发布暂存；强制杀进程可能留下 `.molis-home-snapshot-*`。确认对应进程已退出、位置确为本次目标父目录且未发布后，才可删除该残留并重试。报告“已发布，持久化未确认”时保留报告中的目标，核验 manifest 和 payload，不要当作零产物覆盖。
+`molis-work home restore --from /备份目录 [--home /原Home] [--json]` 只离线运行：必须取得 Home 写锁，Host 在运行时拒绝（先退出 App 并停止服务及其他写入进程）。恢复先核对清单的 `home_directory` 等于该 Home 的真实路径、`space_id` 一致；换机器或换路径不是恢复，是 113-6 的导入。还核对每个路径都是严格相对且不含链接、哈希与大小都对得上，快照里的库与现在这个版本的存储格式一致（旧版本做的备份不升级，`host.home_restore.version_mismatch`），任何一项不过都在改动 Home 之前拒绝。通过后把完整副本暂存在 Home 内，在 `agent-runtime/.molis-home-restore.json` 写持久日志，再逐单元交换（含保留项的目录逐个子项交换），被换下的原内容放进 `<Home>/restore-originals-<op>`，不自动删；`molis-work home originals` 列出每一份及大小，`molis-work home originals --remove <名字>` 清掉其中一份。
 
-SDK 密文由原 SDK reader 使用原 Home 的 key 验证全部记录种类和分页，合法空正文与保留密文的墓碑也验证；纯元数据或普通检查点不会要求或生成 key。受管 CLI 恢复仍要求原安装身份及原路径上的实际程序，命令不联网重装或创建替代安装。
+恢复中途中断时，所有入口以 `recovery_required` 拒绝，直到运行 `molis-work home restore --recover`，它把恢复向前完成，不会回滚。没有回滚命令。
 
-`molis-work home restore --from /快照目录 [--home /原Home] [--json]` 在同样的离线窗口把快照恢复到原 Home；`molis-work home restore --recover` 续写上次中断的恢复：未提交的回滚到操作前，已提交的做收尾，没有待恢复项时返回 `no_recovery`。两者二选一，缺一或都给直接拒绝。恢复只适用于原 Home 路径和原密钥：先完整预检（快照清单与摘要、各 owner 的版本和完整性、原 key 依赖、Memory 资格、目标集合），任何一项不过都在移动原件之前拒绝；通过后才替换业务集合，被替换的原件和失败材料保留在结果的 `originals_directory`；与快照一致时返回 `unchanged` 且不写业务内容。恢复未收尾时留有持久日志，会阻断正常启动，先跑 `--recover`。命令不联网重装、不创建替代安装或替代 key。开发前阶段不保留旧开发 Home，不兼容时直接清空并干净重建。
+恢复就是换回快照（用户 2026-12-01 裁定）：快照之后新增、修改、删除、撤销的一切（记忆的删除与停用、候选的清除、授权的撤销与新给、归档）都回到快照时的样子，删掉的记忆会回来，撤销的授权会回来，之后新给的授权与新加的内容会消失；跨设备与合并两边变化归以后的服务端同步。登录账号的 Home（`spaces/<id>/`）同样备份、同样换回。服务连接和其中保存的登录凭据（密文）也随快照回来，恢复前先用本 Home 现在的密钥认证。例外只有：输出文件夹和同步进度不受恢复影响；不许进快照的密钥与凭据、浏览器与已装工具现在的登录状态、可再生的程序文件留在原处。命令开始前会把这些打出来。快照之后才接入的 Runtime 与才安装的受管工具，其凭据和私有目录移进这次的原内容，要重新接入或重新安装。浏览器登录态不在备份里，恢复后重新登录；系统不接受原书签时须重新选择目录。恢复不联网重装，也不创建替代安装或替代密钥。开发前阶段不保留旧开发 Home，不兼容时直接清空并干净重建。
 
 ## 安装代码的开发边界
 
@@ -53,7 +53,7 @@ pnpm build
 
 ## CLI
 
-公开 CLI 顶层提供本体安装、常驻服务、demo、安全卸载、插件管理、`molis-work home snapshot` 离线快照、`molis-work home restore` 恢复与中断续接与 `molis-work v1 <operation>` 管理接口；下面列出 v1 操作：
+公开 CLI 顶层提供本体安装、常驻服务、demo、安全卸载、插件管理、`molis-work home snapshot` 备份、`molis-work home restore` 恢复与中断续接与 `molis-work v1 <operation>` 管理接口；下面列出 v1 操作：
 
 ```text
 review-request | review-decide

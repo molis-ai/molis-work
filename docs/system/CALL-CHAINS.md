@@ -276,7 +276,7 @@
 - 步骤 8 的 CLI 是第二个进程内宿主，不转发给常驻服务；与「一个 Home 只有一个执行进程」的约束并存，登记在 §10。`demo remove --confirm` 是其中转发的一个：有这个 Home 的常驻 Host 应答时交给它的删除服务（链 2 步骤 7），没有才在自己的进程里删。
 - 插件本身的升级是链 4 的第 10 行。随 Host 带来的 Runtime 内置插件（监督器条目给 `trust: HOST_BUILD_TRUST`）在 Host 启动时把安装记录改成 Host 带来的构建的清单（版本更高、更低或同版本改了内容都一样，不恢复旧发行物），授权与其他插件同一规则：安装即授权，授权是新 Manifest 声明的全部（[POLICY.md](../releases/POLICY.md) 第 7.8 节）；其余的升级要在插件市场确认（`PluginSupervisor.upgradeCandidates`，它不列内置插件）。
 - `installMolisWorkHome` 不清理旧版本的发行目录；新版本只是另起 `{home}/releases/<版本>` 并改写启动器。
-- 离线快照与恢复（决定 20）已实现：`molis-work home snapshot`、`home restore`、`home rollback`（`apps/cli/src/dispatch.ts`）复用同一 Home 排他锁与 `homeStores()` 登记表；步骤 10 的 `uninstall --purge-user-data` 亦按同一登记表覆盖所有已登记库与目录，并按目录与项目数确认。
+- 整个 Home 的备份与恢复（决定 20）已实现：`molis-work home snapshot`（Host 运行时经 Host 在线、否则在 Home 写锁下离线）与 `home restore`（只离线、要求写锁，`--recover` 向前完成）在 `apps/local-host/src/home-backup.ts`，按目录整体复制，不读 `homeStores()`；步骤 10 的 `uninstall --purge-user-data` 亦按同一登记表覆盖所有已登记库与目录，并按目录与项目数确认。
 - 本地签名插件安装（决定 11）已实现：`molis-work plugin` 支持 `validate`、`create`、`pack`、`pack-sandbox`、`pack-content`、`pack-bundled`、`identity`、`sign`、`verify`、`dev` 与 `install`（`tooling/plugin-cli/src/cli.ts`），设置页亦经 `plugins.install.preview@1` 与 `plugins.install.confirm@1` 验签固定发布者公钥并在隔离沙箱进程运行。
 
 ## 10. 例外登记

@@ -2,9 +2,8 @@ import { installerErrors } from "./errors.js";
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import type { StorageOwner } from "@molis-ai/molis-work-storage";
+import type { HomeStoreRegistry, StorageOwner } from "@molis-ai/molis-work-storage";
 import { agentRuntimeDirectory } from "../agent-runtime-paths.js";
-import type { HomeSnapshotStoreRegistry } from "../home-store-snapshot.js";
 import { resolveConfiguredHome } from "../product-home.js";
 import { homeStores } from "../home-stores.js";
 import { hostLog } from "../host-log.js";
@@ -44,7 +43,7 @@ export class MolisWorkUninstallService {
     const assets = await inspectOwnedHomeAssets(this.homeDirectory);
     // The libraries installed plugins made are named by a ledger; one that cannot be read leaves them unknown, and a purge that cannot
     // say what it removes does not run.
-    let purgeRegistry: HomeSnapshotStoreRegistry | undefined, ledgerConflict: string | null = null;
+    let purgeRegistry: HomeStoreRegistry | undefined, ledgerConflict: string | null = null;
     if (purgeUserData) {
       try { purgeRegistry = homeStores(this.homeDirectory); }
       catch (error) { ledgerConflict = `装进来的插件的库账本读不出来，不能确认要清除哪些库：${error instanceof Error ? error.message : String(error)}`; }
@@ -274,7 +273,7 @@ export class MolisWorkUninstallService {
     }
   }
 
-  private async snapshotHash(paths: string[], registry?: HomeSnapshotStoreRegistry): Promise<string> {
+  private async snapshotHash(paths: string[], registry?: HomeStoreRegistry): Promise<string> {
     const values = await Promise.all([...new Set(paths)].sort().map(async (target) => ({ target,
       value: await (registry ? purgePathFingerprint(this.homeDirectory, target, registry) : pathFingerprint(target)) })));
     return digest(JSON.stringify(values));

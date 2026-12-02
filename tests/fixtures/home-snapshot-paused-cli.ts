@@ -4,16 +4,16 @@ import { fileURLToPath } from "node:url";
 import { runLocalCli } from "@molis-ai/molis-work-app-local-host";
 
 if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] && process.argv[3]) {
-  const original = fs.writeSync;
+  const original = fs.copyFileSync;
   let paused = false;
-  // Coordinate a real process death during a real payload write; ownership and all filesystem work stay production code.
-  fs.writeSync = function (...args: unknown[]): number {
+  // Coordinate a real process death during a real payload copy; ownership and all filesystem work stay production code.
+  fs.copyFileSync = function (...args: unknown[]): void {
     if (!paused) {
       paused = true;
       process.send?.({ phase: "payload-write" });
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
     }
-    return Reflect.apply(original, fs, args);
+    Reflect.apply(original, fs, args);
   };
   syncBuiltinESMExports();
   try {
@@ -22,5 +22,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] && pro
       withCatalog: async () => { throw new Error("offline snapshot must not construct a business Catalog"); },
       runPlugin: async () => { throw new Error("offline snapshot must not enter plugin commands"); },
     });
-  } finally { fs.writeSync = original; syncBuiltinESMExports(); process.disconnect(); }
+  } finally { fs.copyFileSync = original; syncBuiltinESMExports(); process.disconnect(); }
 }

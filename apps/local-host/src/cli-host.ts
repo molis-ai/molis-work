@@ -10,7 +10,6 @@ import { runLocalDemoCli, runLocalUninstallCli } from "./cli-project-maintenance
 import { runV1CliScoped, type V1CliOptions } from "./cli-project.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { runHomeCommand } from "./cli-home.js";
-import type { HomeRestoreCatalogInspector } from "./home-restore-contract.js";
 
 /** Read the saved Home language without creating a Home or a watcher. An inaccessible file falls back to the default. */
 function readHomeCliLocale(homeDirectory: string | undefined, args: readonly string[]): WebLocale | null {
@@ -58,20 +57,19 @@ export function runV1Cli(args: string[], options: V1CliOptions = {}): Promise<nu
   return runWithLocalCliLocale(options.homeDirectory, args, () => runV1CliScoped(args, options));
 }
 
-export function runLocalHomeCli(args: string[], inspectCatalog?: HomeRestoreCatalogInspector): Promise<number> {
-  return runWithLocalCliLocale(undefined, args, () => runHomeCommand(args, inspectCatalog));
+export function runLocalHomeCli(args: string[]): Promise<number> {
+  return runWithLocalCliLocale(undefined, args, () => runHomeCommand(args));
 }
 
 export interface LocalCliOptions {
   defaultSourceDirectory(): string;
   withCatalog: LocalWebCatalogRunner;
   runPlugin: CliCommandPorts["plugin"];
-  inspectCatalog?: HomeRestoreCatalogInspector;
 }
 
 export function runLocalCli(args: string[], options: LocalCliOptions): Promise<number> {
   return runWithLocalCliLocale(undefined, args, locale => dispatchCli(args, {
-    home: homeArgs => runHomeCommand(homeArgs, options.inspectCatalog),
+    home: homeArgs => runHomeCommand(homeArgs),
     plugin: options.runPlugin,
     install: installArgs => runLocalInstallCli(installArgs, options.defaultSourceDirectory),
     service: runLocalServiceCli,

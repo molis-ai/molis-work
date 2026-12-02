@@ -20,15 +20,15 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [mode, home, target, gate] = process.argv.slice(2);
   if (!home || !target || !gate) throw new Error("entry fixture requires Home, target and gate");
   if (mode === "snapshot") {
-    const original = fs.writeSync;
+    const original = fs.copyFileSync;
     let paused = false;
-    fs.writeSync = function (...args: unknown[]): number {
+    fs.copyFileSync = function (...args: unknown[]): void {
       if (!paused) { paused = true; barrier("snapshot-payload", gate); }
-      return Reflect.apply(original, fs, args);
+      Reflect.apply(original, fs, args);
     };
     syncBuiltinESMExports();
     try { await createHomeSnapshot({ homeDirectory: home, destination: target }); }
-    finally { fs.writeSync = original; syncBuiltinESMExports(); process.disconnect(); }
+    finally { fs.copyFileSync = original; syncBuiltinESMExports(); process.disconnect(); }
   } else if (mode === "cli") {
     const host = createMolisWorkLocalHost({ homeDirectory: home, onRuntimeOpen: () => barrier("cli-runtime", gate) });
     try {

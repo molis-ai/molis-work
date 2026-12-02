@@ -92,8 +92,6 @@ export { createPrologueNodeAdapter, SUBAGENT_DEFAULT_TURNS } from "./adapters/pr
 export { actionCancelledBeforeDispatch } from "./adapters/prologue-action-reviews.js";
 export { createCommandDispatchGuard } from "./adapters/prologue-dispatch.js";
 export { observeRun, type RoundObserver, type RunObservationStart } from "./adapters/prologue-run-observation.js";
-export { verifyPrologueNodeStorageContents, type PrologueNodeStorageVerificationOptions } from "./adapters/prologue-storage-verification.js";
-export { openPrologueMemoryRestore } from "./adapters/prologue-memory-restore.js";
 export { createPrologueSurfaces, surfaceRules } from "./adapters/prologue-surfaces.js";
 export { createCollaborationHost, createContinuationStarts } from "./adapters/prologue-collaboration.js";
 export { deliverDesktopAct } from "./adapters/desktop-act-delivery.js";
@@ -578,5 +576,4 @@ export { PrologueInferenceError, inferenceServiceUnavailableReason, isDispatchRe
 export { reportedTokenTotal, reportedPromptTotal, promptIncludesCache, decodePrologueJsonOutput } from "./inference.js";
 export type { PrologueCredentialInput, PrologueTextInput, PrologueInputImage, PrologueTextResult, PrologueExecutionReceipt, PrologueRunRef, PrologueStructuredRequest, PrologueTextProgress, PrologueImageInput, PrologueImageOutputLimits, PrologueTypeSafeInput, PrologueInferenceClient } from "./inference.js";
 export type { PrologueMemoryOptions } from "./adapters/prologue-memory-authority.js";
-export { readPrologueSessionTerminations, retainPrologueSessionTerminations } from "./adapters/prologue-session-restore.js";
-export type { SessionRestoreRef, SessionRestorePreview, SessionRestoreTermination } from "./adapters/prologue-session-restore.js";
+export { verifyPrologueNodeStorageContents, type PrologueNodeStorageVerificationOptions } from "./adapters/prologue-storage-verification.js";

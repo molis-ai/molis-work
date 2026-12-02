@@ -11,7 +11,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { dirname, join, relative } from "node:path";
 import test, { type TestContext } from "node:test";
-import { createDesktopUninstallService, inspectMolisWorkProjectCatalogSnapshot, openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { createDesktopUninstallService, openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import {
   acquireUpgradedHomeOwner, createHomeSnapshot, createMolisWorkLocalHost, homeStores, LocalMcpServer, MolisWorkWebServiceManager, restoreHomeSnapshot, runHomeUpgrade, WEB_CONTROL_TOKEN_RELATIVE_PATH, runLocalCli, runV1Cli, RuntimeIntegrationService,
 } from "@molis-ai/molis-work-app-local-host";
@@ -400,7 +400,7 @@ test("UPG1-13: `home snapshot` and `home restore` do not start on a round that h
       leave(f.home);
       await assertSnapshotRefused(f, "host.home_snapshot.maintenance_pending", /升级/);
       const before = await snapshotBusinessFingerprint(f.home);
-      await assert.rejects(restoreHomeSnapshot({ homeDirectory: f.home, source, inspectCatalog: inspectMolisWorkProjectCatalogSnapshot }), { code: "host.home_snapshot.maintenance_pending" });
+      await assert.rejects(restoreHomeSnapshot({ homeDirectory: f.home, source }), { code: "host.home_snapshot.maintenance_pending" });
       assert.deepEqual(await snapshotBusinessFingerprint(f.home), before);
     });
   }

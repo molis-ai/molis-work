@@ -17,6 +17,8 @@ export interface AgentToolEntry {
   writes: boolean;
   /** A runtime tool the Host lets run without asking the person each time (prologue-taskboard.ts says why). */
   unasked?: true;
+  /** Works on the task board (reads or reports a step, waits, hands work out): a round holding it is told how the board is used (`taskboard-prompt.ts`). */
+  board?: true;
   description: string;
 }
 
@@ -24,24 +26,26 @@ export interface AgentToolEntry {
 export const AGENT_RUNTIME = { package: "@prologue/sdk", version: "0.1.0-rc.4" } as const;
 
 
-const runtime = (name: string, writes: boolean, description: string, more: { runtime_name?: string; unasked?: true; origin?: KitToolOrigin } = {}): AgentToolEntry =>
-  ({ name, origin: more.origin ?? "runtime", runtime_name: more.runtime_name ?? name, writes, description, ...(more.unasked ? { unasked: true } : {}) });
-const host = (name: string, origin: KitToolOrigin, writes: boolean, description: string): AgentToolEntry => ({ name, origin, writes, description });
+type Marks = { unasked?: true; board?: true };
+const marks = (more: Marks): Marks => ({ ...(more.unasked ? { unasked: true } : {}), ...(more.board ? { board: true } : {}) });
+const runtime = (name: string, writes: boolean, description: string, more: { runtime_name?: string; origin?: KitToolOrigin } & Marks = {}): AgentToolEntry =>
+  ({ name, origin: more.origin ?? "runtime", runtime_name: more.runtime_name ?? name, writes, description, ...marks(more) });
+const host = (name: string, origin: KitToolOrigin, writes: boolean, description: string, more: Marks = {}): AgentToolEntry => ({ name, origin, writes, description, ...marks(more) });
 
-const BUSINESS: Record<(typeof BUSINESS_HOST_TOOLS)[number], { writes: boolean; description: string; unasked?: true }> = {
+const BUSINESS: Record<(typeof BUSINESS_HOST_TOOLS)[number], { writes: boolean; description: string } & Marks> = {
   "ask-user": { writes: false, description: "Ask the person a question and wait for the answer." },
   "update-todo": { writes: false, description: "Keep this round's own todo list." },
   "find-tools": { writes: false, description: "Look up the full schema of a tool offered by name only." },
   "context-remaining": { writes: false, description: "See how much context room this round has left." },
-  "board-wait": { writes: false, description: "Say what this round's step waits for, and end the run.", unasked: true },
+  "board-wait": { writes: false, description: "Say what this round's step waits for, and end the run.", unasked: true, board: true },
   "acknowledge-inputs": { writes: false, description: "Say how this round handles the person's supplements." },
 };
 
-const SUBAGENT: Record<string, [writes: boolean, description: string, unasked?: true]> = {
-  "dispatch-subagent": [true, "Hand a sub-task to a child role of this round."],
-  "await-subagents": [false, "Wait for this round's sub-tasks to finish."],
-  "steer-subagent": [false, "Tell a running sub-task something more."],
-  "session-send": [true, "Send a message to another session of this project.", true],
+const SUBAGENT: Record<string, { writes: boolean; description: string } & Marks> = {
+  "dispatch-subagent": { writes: true, description: "Hand a sub-task to a child role of this round.", board: true },
+  "await-subagents": { writes: false, description: "Wait for this round's sub-tasks to finish.", board: true },
+  "steer-subagent": { writes: false, description: "Tell a running sub-task something more.", board: true },
+  "session-send": { writes: true, description: "Send a message to another session of this project.", unasked: true },
 };
 
 export const AGENT_TOOLS: readonly AgentToolEntry[] = [
@@ -59,19 +63,19 @@ export const AGENT_TOOLS: readonly AgentToolEntry[] = [
   runtime("read-mcp-resource", false, "Read one resource of the round's MCP servers."),
   // 代码理解：官方编码包声明的工具，执行器由宿主按人配置的语言服务器提供（code-intelligence）。
   runtime("find-symbol", false, "Find a symbol's definition and references, or list a file's top-level definitions.", { runtime_name: "coding.find-symbol" }),
-  ...Object.entries(BUSINESS).map(([name, entry]) => runtime(name, entry.writes, entry.description, { origin: "business", ...(entry.unasked ? { unasked: true } : {}) })),
-  ...Object.entries(SUBAGENT).map(([name, [writes, description, unasked]]) => runtime(name, writes, description, { origin: "subagent", ...(unasked ? { unasked } : {}) })),
+  ...Object.entries(BUSINESS).map(([name, { writes, description, ...more }]) => runtime(name, writes, description, { origin: "business", ...more })),
+  ...Object.entries(SUBAGENT).map(([name, { writes, description, ...more }]) => runtime(name, writes, description, { origin: "subagent", ...more })),
   ...STEP_TOOLS.map(name => runtime(name, name !== "board-read", name === "board-read" ? "Read the steps of the round's confirmed plan." : "Report progress on the round's own plan steps.",
-    { origin: "plan-step", ...(name === "board-read" ? {} : { unasked: true as const }) })),
+    { origin: "plan-step", board: true, ...(name === "board-read" ? {} : { unasked: true as const }) })),
   host(GATEWAY_TOOLS.find, "gateway", false, "Search the business capabilities in this work's scope."),
   host(GATEWAY_TOOLS.read, "gateway", false, "Run a capability that only reads."),
   host(GATEWAY_TOOLS.change, "gateway", true, "Run a capability that changes data; the person reviews it first."),
   host(GATEWAY_TOOLS.direct, "gateway", true, "Run a reversible change the person lets run without asking."),
   host(GATEWAY_TOOLS.suggest, "gateway", false, "Offer the person a ready-to-run action as a button; nothing runs until they click it."),
-  host(DELEGATION_TOOLS.start, "gateway", true, "Hand a sub-task to a separate work."),
-  host(DELEGATION_TOOLS.check, "gateway", false, "Check a delegated work."),
-  host(DELEGATION_TOOLS.follow, "gateway", true, "Tell a delegated work something more."),
-  host(DELEGATION_TOOLS.stop, "gateway", true, "Stop a delegated work."),
+  host(DELEGATION_TOOLS.start, "gateway", true, "Hand a sub-task to a separate work.", { board: true }),
+  host(DELEGATION_TOOLS.check, "gateway", false, "Check a delegated work.", { board: true }),
+  host(DELEGATION_TOOLS.follow, "gateway", true, "Tell a delegated work something more.", { board: true }),
+  host(DELEGATION_TOOLS.stop, "gateway", true, "Stop a delegated work.", { board: true }),
   host(DELIVERY_TOOLS.report, "gateway", true, "Report what a delegated work delivers against its requirements."),
   host(MEMORY_TOOLS.remember, "gateway", true, "Keep a memory for the person."),
   host(MEMORY_TOOLS.list, "gateway", false, "List the person's memories."),
@@ -123,6 +127,14 @@ const OUTLASTING_TOOLS: ReadonlySet<string> = new Set(["start-command", "dispatc
 /** Whether what a tool call started may still be writing files after later calls of the round, whenever it was made. */
 export function mayKeepWriting(name: string): boolean {
   return OUTLASTING_TOOLS.has(name);
+}
+
+/** The tools that work on the task board, by the names roles use and the runtime's own. */
+const BOARD_TOOLS: ReadonlySet<string> = new Set(AGENT_TOOLS.filter(entry => entry.board).flatMap(entry => [entry.name, entry.runtime_name ?? entry.name]));
+
+/** Whether a round offered these tools works on the task board, and so is told how the board is used. */
+export function worksOnBoard(tools: readonly string[]): boolean {
+  return tools.some(name => BOARD_TOOLS.has(name));
 }
 
 /** The entry for a role's tool name; none for a name outside the set. */

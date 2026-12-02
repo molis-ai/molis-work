@@ -1,5 +1,7 @@
 import type { InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { AgentPromptRegistration } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { CONTEXTUAL_DRAFT, CONTEXTUAL_NEXT, CONTEXTUAL_SURFACE, KNOWLEDGE_LOCATE, KNOWLEDGE_ORGANIZE, MEMORY_EXTRACT, MEMORY_TIDY, ONBOARDING_NOTES, ONBOARDING_PROPOSAL, SESSIONS_SUGGEST, SKILL_DRAFT, SKILL_REVISE, SKILL_TRIAL, SKILL_TRIAL_JUDGE } from "./system-prompts.js";
+import { TASKBOARD_PROMPT, TASKBOARD_PROMPT_OWNER } from "@molis-ai/molis-work-service-agent-host";
 
 /**
  * Every instruction a model call the Host makes itself uses: its own modules', which sit beside the code that calls the model. A running plugin's
@@ -11,10 +13,20 @@ export const BUILTIN_INSTRUCTIONS: readonly InstructionPrompt[] = [
   CONTEXTUAL_NEXT, CONTEXTUAL_SURFACE, CONTEXTUAL_DRAFT, KNOWLEDGE_ORGANIZE, KNOWLEDGE_LOCATE, SKILL_DRAFT, SKILL_TRIAL, SKILL_TRIAL_JUDGE, SKILL_REVISE, SESSIONS_SUGGEST,
 ];
 
+/**
+ * Role prompts of Agents the Host starts itself, outside any Plugin manifest, with the owner their runs resolve under. Registered so the
+ * person can see them like every other prompt.
+ */
+export const BUILTIN_INLINE_AGENT_PROMPTS: ReadonlyArray<{ owner_id: string; prompt: AgentPromptRegistration }> = [
+  // How a round uses the task board: the Agent Host adds it to every round on a board itself. Registered here and protected (not
+  // edited); whether protected prompts are shown in settings is decided once for all of them (U line).
+  { owner_id: TASKBOARD_PROMPT_OWNER, prompt: TASKBOARD_PROMPT },
+];
+
 /** The platform's own owners of instructions and Agents, by owner id: the Host's modules. */
 export const SYSTEM_INSTRUCTION_SOURCES: Readonly<Record<string, { module: string; title: string }>> = {
   "system:onboarding": { module: "onboarding", title: "项目上手" },
   "system:memory": { module: "memory", title: "记忆" }, "system:contextual": { module: "contextual", title: "选区推荐" },
   "system:knowledge": { module: "knowledge", title: "项目资料" }, "system:skills": { module: "skills", title: "技能" },
-  "system:sessions": { module: "sessions", title: "外部会话" },
+  "system:sessions": { module: "sessions", title: "外部会话" }, "system:agent-host": { module: "agent-host", title: "任务板" },
 };

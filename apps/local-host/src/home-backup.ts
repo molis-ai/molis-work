@@ -9,7 +9,6 @@ import { acquireStorageOwner, acquireStorageOwnerForRecovery, assertStorageOwner
   type StorageOwner } from "@molis-ai/molis-work-storage";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { listCatalogPartitions, listProjectRoots, matchesPartitionPattern, PARTITION_PATTERN, partitionOfRelativePath, PERSONAL_SPACE_DIRECTORY, PROJECTS_DIRECTORY } from "@molis-ai/molis-work-module-projects";
-import { verifyPrologueNodeStorageContents } from "@molis-ai/molis-work-service-agent-host";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { assertHomeLibrarySnapshotReady } from "./home-library-recovery.js";
 import { assertCurrentHomeStorageOwner, retainHomeStorageResources } from "./home-storage-lifetime.js";
@@ -59,7 +58,7 @@ const PRESERVED_PATHS = new Set([
  * ciphertext only) do belong: a restore brings back the connections and grants of the snapshot, opened with this Home's own key.
  */
 const CARRIED_ONLY: Readonly<Record<string, ReadonlySet<string>>> = {
-  "agent-runtime": new Set(["records", "records.sqlite", "checkpoints", "intake"]),
+  "agent-runtime": new Set(["records.sqlite", "checkpoints", "intake"]),
   security: new Set(["secrets.json", "evidence"]),
   config: new Set(["onboarding.json", "project-arrival.json", "automation-offers.json", "automation-recommendations.json", "ui-locale.json",
     "plugin-publisher.json", "desktop.json", "mcp-tools.json", "external-mcp-tools.json", "connector-mcp-tools.json", "external-mcp-actions.json", "connector-mcp-actions.json"]),
@@ -82,7 +81,6 @@ const PRESERVED_PATTERNS = [
 const SKIPPED_PATTERNS = [
   /\.lock\.sqlite(?:-journal|-wal|-shm)?$/u,
   /^agent-runtime\/(?:leases|image-intake)$/u,
-  /^agent-runtime\/records\/[^/]+\/[^/]+\.json(?:\.cas|\.[0-9a-f]{12}\.tmp)$/u,
   /^(?:cache|search|runtime\/connectors\/cache)$/u,
   /(?:^|\/)(?:node_modules|\.venv|\.cache)$/u,
 ];
@@ -293,47 +291,6 @@ async function copyHome(home: string, data: string, online: boolean, signal: Abo
   return entries;
 }
 
-/**
- * How many times a snapshot is taken before it gives up on a runtime store that is never at rest. Not a limit on the person: a copy whose
- * runtime records do not agree with each other (a write caught half way, its claim file still there) would restore a store the runtime
- * refuses to open (`C-12`), so it is taken again; a write that is still unfinished after these attempts is reported instead of copied.
- */
-const RUNTIME_SNAPSHOT_ATTEMPTS = 3;
-const RECORDS = "agent-runtime/records";
-/** A runtime write in progress leaves its claim beside the record until it is done. */
-const CLAIM = /\.json(?:\.cas|\.[0-9a-f]{12}\.tmp)$/u;
-
-function runtimeWriteInProgress(home: string): boolean {
-  return homeRoots(home).some(prefix => {
-    const records = join(home, prefix, RECORDS);
-    if (!lstatSync(records, { throwIfNoEntry: false })?.isDirectory()) return false;
-    return readdirSync(records).some(kind => {
-      const at = join(records, kind);
-      return lstatSync(at).isDirectory() && readdirSync(at).some(name => CLAIM.test(name));
-    });
-  });
-}
-
-/**
- * One consistent point in time for the runtime's records: no write was in progress before or after the copy, and the copied store is one
- * the runtime itself accepts (every record authenticated under this Home's key, the indexed and the file records not overlapping).
- */
-async function runtimeConsistent(home: string, data: string, options: HomeSnapshotOptions, assertOwner: () => void, before: boolean): Promise<boolean> {
-  if (before || runtimeWriteInProgress(home)) return false;
-  for (const prefix of homeRoots(home)) {
-    if (!lstatSync(join(data, prefix, "agent-runtime"), { throwIfNoEntry: false })?.isDirectory()) continue;
-    try {
-      await verifyPrologueNodeStorageContents({ storageRoot: join(data, prefix, "agent-runtime"), keyRoot: agentRuntimeDirectory(join(home, prefix)),
-        assertCurrent: assertOwner, ...(options.signal ? { signal: options.signal } : {}) });
-    } catch (error) {
-      if (error === options.signal?.reason) throw error;
-      hostLog.warn("home", "snapshot_runtime_inconsistent", error);
-      return false;
-    }
-  }
-  return true;
-}
-
 async function snapshotUnderOwner(home: string, owner: StorageOwner, assertOwner: () => void, options: HomeSnapshotOptions, online: boolean): Promise<HomeSnapshotResult> {
   const destination = snapshotDestination(home, options.destination);
   assertHomeLibrarySnapshotReady(home, owner);
@@ -341,18 +298,10 @@ async function snapshotUnderOwner(home: string, owner: StorageOwner, assertOwner
   const space = spaceId(home), partial = join(dirname(destination), PARTIAL + randomUUID());
   try {
     const created_at = new Date().toISOString();
-    let entries: HomeSnapshotEntry[] | undefined, client_credentials: string[] = [];
-    for (let attempt = 0; attempt < RUNTIME_SNAPSHOT_ATTEMPTS && !entries; attempt += 1) {
-      rmSync(partial, { recursive: true, force: true });
-      mkdirSync(join(partial, DATA), { recursive: true, mode: 0o700 });
-      // Read before the records that point to them are copied: a connection made meanwhile then has no credential after a restore, never the reverse.
-      client_credentials = credentialPaths(home);
-      const busy = runtimeWriteInProgress(home), copied = await copyHome(home, join(partial, DATA), online, options.signal, assertOwner);
-      if (await runtimeConsistent(home, join(partial, DATA), options, assertOwner, busy)) entries = copied;
-    }
-    if (!entries) throw homeSnapshotErrors.changed(online
-      ? "助理的运行记录一直在写，几次都没能拍到它停下来的那一刻，所以没有做快照。等手头的任务停下来再试。"
-      : "助理的运行记录里有一笔没写完的改动，所以没有做快照。先启动一次 Molis Work 让它收尾，再来做快照。");
+    mkdirSync(join(partial, DATA), { recursive: true, mode: 0o700 });
+    // Read before the records that point to them are copied: a connection made meanwhile then has no credential after a restore, never the reverse.
+    // The runtime's records are one SQLite library (`agent-runtime/records.sqlite`): its backup is one point in time like every other library's.
+    const client_credentials = credentialPaths(home), entries = await copyHome(home, join(partial, DATA), online, options.signal, assertOwner);
     if (spaceId(home) !== space) throw homeSnapshotErrors.changed("快照期间 Home 的存储空间变了");
     // What a restore would refuse is not written as a snapshot either (S-12): another version's libraries, a partition out of place.
     assertPartitions(join(partial, DATA), entries, homeSnapshotErrors.invalid);
@@ -538,10 +487,10 @@ function assertPartitions(data: string, entries: readonly HomeSnapshotEntry[], r
 }
 
 /**
- * The snapshot's sealed contents open under this Home's own keys before anything moves (S-12): each Home's vault, its evidence and its
- * runtime records. A key is never taken from a snapshot or made up, so a snapshot sealed under another key is refused here, not after.
+ * The snapshot's sealed contents open under this Home's own keys before anything moves (S-12): each Home's vault and its evidence. A key
+ * is never taken from a snapshot or made up, so a snapshot sealed under another key is refused here, not after.
  */
-async function assertSealedContent(home: string, source: string, entries: readonly HomeSnapshotEntry[], control: () => void, signal?: AbortSignal): Promise<void> {
+function assertSealedContent(home: string, source: string, entries: readonly HomeSnapshotEntry[]): void {
   for (const prefix of snapshotRoots(entries)) {
     const data = join(source, DATA, prefix), target = join(home, prefix);
     const security = join(data, "security"), vaultFile = join(security, "secrets.json");
@@ -551,14 +500,6 @@ async function assertSealedContent(home: string, source: string, entries: readon
       if (lstatSync(security, { throwIfNoEntry: false })?.isDirectory()) inspectEvidenceContentSnapshot(target, security, vault);
     } catch {
       throw homeRestoreErrors.invalid(`快照里的加密内容用这个 Home 现在的密钥打不开（密钥从不随快照走，也不会另造），所以没有恢复，Home 里的内容一件没动：${prefix}security`);
-    }
-    if (!lstatSync(join(data, "agent-runtime"), { throwIfNoEntry: false })?.isDirectory()) continue;
-    try {
-      await verifyPrologueNodeStorageContents({ storageRoot: join(data, "agent-runtime"), keyRoot: agentRuntimeDirectory(target), assertCurrent: control,
-        ...(signal ? { signal } : {}) });
-    } catch (error) {
-      if (error === signal?.reason) throw error;
-      throw homeRestoreErrors.invalid(`快照里助理的运行记录用这个 Home 现在的密钥认证不过，所以没有恢复，Home 里的内容一件没动：${prefix}agent-runtime`);
     }
   }
 }
@@ -814,7 +755,7 @@ export async function restoreHomeSnapshot(options: HomeRestoreOptions): Promise<
     };
     assertPartitions(join(real, DATA), manifest.entries, homeRestoreErrors.invalid);
     assertLibraries(home, join(real, DATA), manifest.entries, (message, path) => homeRestoreErrors.version_mismatch(message, { path }));
-    await assertSealedContent(home, real, manifest.entries, control, options.signal);
+    assertSealedContent(home, real, manifest.entries);
     clearAbandonedStages(home);
     const operation = randomUUID(), stage = join(home, STAGE + operation), originals = join(home, ORIGINALS + operation);
     try { stageSnapshot(real, manifest, stage, control); }

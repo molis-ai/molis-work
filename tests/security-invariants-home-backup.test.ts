@@ -317,18 +317,20 @@ test("HB-14 C-02 C-09 a client connected or a tool installed after the snapshot 
   assert.throws(() => createMcpClientProof(f.home, "runtime:claude", f.home, null), { code: "actions.connection_required" });
 });
 
-test("HB-12 C-12 a snapshot is one point in time for the runtime: a record write still in progress is taken again, and refused when it never settles", { timeout: 90_000 }, async t => {
+test("HB-12 C-12 a snapshot is one point in time for the runtime: its records are one SQLite library, backed up like every other; a leftover per-record folder is refused", { timeout: 90_000 }, async t => {
   const f = await initializedHome(t);
+  await createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot });
+  const records = manifestOf(f.snapshot).entries.find(entry => entry.path === "agent-runtime/records.sqlite");
+  assert.ok(records?.sqlite, "the runtime's records are taken by a SQLite backup (one point in time), not copied file by file");
+  await rm(f.snapshot, { recursive: true, force: true });
+  // The runtime keeps no per-record files any more: such a folder under agent-runtime/ is not something a snapshot carries.
   await mkdir(join(f.root, "records", "memories"), { recursive: true, mode: 0o700 });
-  const claim = join(f.root, "records", "memories", "a-record.json.cas");
-  writeFileSync(claim, "{}", { mode: 0o600 });
+  writeFileSync(join(f.root, "records", "memories", "a-record.json"), "{}", { mode: 0o600 });
   const before = await snapshotBusinessFingerprint(f.home);
-  await assert.rejects(createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot }), { code: "host.home_snapshot.changed", message: /运行记录/u });
+  await assert.rejects(createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot }), { code: "host.home_snapshot.invalid", message: /agent-runtime\/records/u });
   assert.equal(existsSync(f.snapshot), false);
   assert.equal(readdirSync(f.area).some(name => name.startsWith(".molis-home-snapshot-")), false, "no partial copy is left");
   assert.deepEqual(await snapshotBusinessFingerprint(f.home), before);
-  await rm(claim);
-  assert.equal((await createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot })).status, "created");
 });
 
 test("HB-13 a snapshot whose libraries this build does not open (another version, a table changed, missing or added) is refused before the Home changes, also when the Home has no such library", { timeout: 120_000 }, async t => {

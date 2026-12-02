@@ -324,9 +324,7 @@ MCP 授权当前完整格式固定为 v1，保留 owner 代次、精确动作引
 
 **只带已知项（`CARRIED_ONLY`）：** `agent-runtime/`、`security/`、`config/` 下只复制登记过的条目，出现别的（改名的密钥、新版本写的凭据文件）就拒绝快照，清单里出现也拒绝恢复。**完全跳过：** 锁、SQLite 侧车、缓存、`node_modules`；恢复时 Home 当前的这些随被换下的内容一起移走。所有路径规则按 NFC 加小写比较（APFS 默认不分大小写）。
 
-**运行记录在同一时刻：** 复制完各 Home 的 `agent-runtime/` 后，若复制前后有没写完的记录（记录旁的写入认领文件），或 SDK 的只读核对（`verifyPrologueNodeStorageContents`）不认这份副本，整份重拍，至多 `RUNTIME_SNAPSHOT_ATTEMPTS`（3）次，仍不一致就以 `host.home_snapshot.changed` 拒绝并说明。
-
-**换包前已知的不足（统筹 2026-12-01 定：接受，不另做暂停写入的机制）：** 现在 vendor 的 SDK（rc.4）把运行记录存成逐条文件加一个索引库，在线快照下有三种跨记录不一致这道核对认不出：(a) 写入认领文件不进副本，「写到一半」只靠复制前后各看一眼；(b) 一笔涉及多条记录的写在两次查看之间开始又完成，各条都认证通过，副本却是两个时刻拼起来的；(c) 索引库 `records.sqlite` 是另一次在线备份，与逐条文件不在同一时刻。离线快照没有这些问题。波 3 换包（上游 278afc70c）后运行记录合成一个 `records.sqlite`，一次在线备份就是一个时刻，(a)–(c) 随之消失；届时 `verifyPrologueNodeStorageContents`（上游已删，没有替代）、认领文件检查（`runtimeWriteInProgress`、`CLAIM` 与跳过规则里的认领正则）、`RUNTIME_SNAPSHOT_ATTEMPTS` 的重拍理由，以及恢复前对运行记录的认证，都要改写或删去（已记进换包清单，R 线评审 issuecomment-7306167848）。
+**运行记录在同一时刻：** 助理的运行记录是 `agent-runtime/records.sqlite` 一个 SQLite 库，和别的库一样经 SQLite 备份进快照，一次备份就是一个时刻；`agent-runtime/` 下只带 `records.sqlite`、`checkpoints`、`intake`，出现别的（比如旧版逐条记录的 `records/` 目录）就拒绝快照。
 
 `molis-work home restore --from <备份目录> [--home <Home>] [--json]` 只离线运行：必须取得 Home 写锁（C-12），Host 在运行时拒绝。先核对备份清单的 `home_directory` 等于该 Home 的真实路径、`space_id` 一致（C-11；换机器或换路径是 113-6 的导入，不是恢复），每个路径都是严格相对且不含链接（C-03），哈希与大小都对得上。通过后把完整副本暂存在 Home 内，在 `agent-runtime/.molis-home-restore.json` 写持久日志（含备份目录与清单条目），再逐单元交换（含保留项的目录逐个子项交换），被换下的原内容放进 `<Home>/restore-originals-<op>`；目录权限一律收窄到 `0o700` 以内。中途中断时，所有入口都以 `recovery_required` 拒绝，直到运行 `molis-work home restore --recover` 向前完成（只向前，不回滚）。`--recover` 先核对日志：单元不能是保留项或含着现存保留项的目录，备份目录不在 Home 内，暂存目录在 Home 内；每个尚未换入的单元必须还在暂存区，丢了就从备份目录重新核对哈希后暂存，备份也不在时在动任何东西之前拒绝。所以备份目录要留到恢复完成；中断后它不见了，把同一份快照放回原处再运行 `--recover`。
 
@@ -336,13 +334,13 @@ MCP 授权当前完整格式固定为 v1，保留 owner 代次、精确动作引
 
 **分区在该在的位置（S-personal-partition-reserved）：** 快照与恢复都核对每个 Home 的分区：`projects/personal` 下不得有任何东西（个人空间只在 `personal-space/`）；目录库列出的每个未回收分区在快照里都有主库，每个主库的根是它自己的分区，每个分区库都有它分区的主库；个人空间总是目录库的一行，所以有个人空间的库就必须有能读的目录库、且个人空间在其中。目录库没列的项目库宿主从不打开，照原样备份、照原样换回。
 
-**加密内容先认证（S-12）：** 恢复在暂存之前，用本 Home 现在的密钥认证快照里的 vault（`inspectSealedSecretsSnapshot`）、证据正文（`inspectEvidenceContentSnapshot`）与助理运行记录（`verifyPrologueNodeStorageContents`）；密钥从不随快照走、也不另造，认证不过就整次拒绝。
+**加密内容先认证（S-12）：** 恢复在暂存之前，用本 Home 现在的密钥认证快照里的 vault（`inspectSealedSecretsSnapshot`）与证据正文（`inspectEvidenceContentSnapshot`）；密钥从不随快照走、也不另造，认证不过就整次拒绝。助理的运行记录不在恢复前认证（SDK 已不提供整库核对，用户 2026-12-02 定「接受少这一道」）：备份清单仍逐文件核大小与 SHA-256，磁盘坏、拷坏都在恢复前拒绝；但连清单一起改过的运行记录会照常换回，之后读到那一条时 SDK 那一次读取报 `STORAGE_ENCRYPTION_UNAVAILABLE`、不给内容，别的记录照常。
 
 **链接：** 快照拒绝 Home 里的符号链接、硬链接与特殊文件；恢复拒绝快照内容里的链接与硬链接（S-11）。
 
 **换下来的原内容：** 放在 `<Home>/restore-originals-<op>`，不自动删；恢复结束时报告位置与大小。`molis-work home originals` 列出每一份（多次恢复各自一份），`molis-work home originals --remove <名字>` 只清那一份，由人明确执行。
 
-测试：`tests/security-invariants-home-backup.test.ts` HB-01..HB-16（C-03 路径、链接、哈希不符、C-12 忙、C-11 他处 Home、C-02 凭据不复制且未知条目拒绝、中断交换的恢复、记忆/候选/授权换回快照、保留设备状态的往返与原内容的列出和清理、目录权限收窄、暂存丢失时 `--recover` 重新暂存或拒绝、伪造日志拒绝、运行记录没写完时重拍或拒绝、存储版本不一致拒绝、快照之后才有的客户端凭据与受管工具移进原内容且该客户端拿不到任何东西、加密内容认证不过拒绝、账号 Home 的备份与恢复），`tests/security-invariants-personal-partition.test.ts` UPP-33（分区）。用法见 [CLI 与开发](../cli-and-development.md#home-备份与恢复)。
+测试：`tests/security-invariants-home-backup.test.ts` HB-01..HB-16（C-03 路径、链接、哈希不符、C-12 忙、C-11 他处 Home、C-02 凭据不复制且未知条目拒绝、中断交换的恢复、记忆/候选/授权换回快照、保留设备状态的往返与原内容的列出和清理、目录权限收窄、暂存丢失时 `--recover` 重新暂存或拒绝、伪造日志拒绝、运行记录作为一个库备份、旧版逐条记录目录拒绝、存储版本不一致拒绝、快照之后才有的客户端凭据与受管工具移进原内容且该客户端拿不到任何东西、加密内容认证不过拒绝、账号 Home 的备份与恢复），`tests/security-invariants-personal-partition.test.ts` UPP-33（分区）。用法见 [CLI 与开发](../cli-and-development.md#home-备份与恢复)。
 
 下表按类别列出 Home 里有什么，仅供阅读，不是备份策略；逐项登记以 `homeStores()` 为准，不另列静态名单。
 
@@ -350,7 +348,7 @@ MCP 授权当前完整格式固定为 v1，保留 owner 代次、精确动作引
 | --- | --- | --- |
 | A 目录与项目 | `projects/catalog.db`、全部 `projects/<id>/molis-work.db`，以及每个分区 `libraries/` 下的分区独立库 | 目录库（现为 v1）按 Home 与 project_id 推导项目库位置；恢复只回到原 Home 路径 |
 | B 会话（旧 Sessions，已下线） | `sessions/sessions.db`、`sessions/content/blobs/`、`sessions/content/content.key` | 退役目录不再登记；旧 Home 整体搬开后保留，不改旧 key、不删除 |
-| C Agent 与记忆 | `agent-runtime/`（`records/`、`checkpoints/`、`storage.key`）、`memory/memory.db`、`assistant/assistant.db`、`agent-definitions/`、`agent-declarations/` | 记忆正文在 Prologue 条目，账本在 `memory.db`；Git 操作的细节文字自第 109-2 批起在 Git 插件自己的私有存储里 |
+| C Agent 与记忆 | `agent-runtime/`（`records.sqlite`、`checkpoints/`、`storage.key`）、`memory/memory.db`、`assistant/assistant.db`、`agent-definitions/`、`agent-declarations/` | 记忆正文在 Prologue 条目，账本在 `memory.db`；Git 操作的细节文字自第 109-2 批起在 Git 插件自己的私有存储里 |
 | D 凭据 | `security/secrets.json`、Keychain 里的主密钥（没有 Keychain 时是 `security/secrets.key`）、`security/evidence*/`，以及存 `credential_ref` 的 `connectors/connectors.db` 和目录库的 `model_providers` | 引用与密文必须配对；主密钥不在 Home 里 |
 | E 个人内容 | 3.3 的个人插件库、`lingguang/imports/`、`shelf/`、`plugin-builder/`、`characters/`、`mainline/`、`server/`（讨论库 `server.sqlite`，带 `-wal`、`-shm`；当前 v1 库的邀请只存哈希，仍含私人正文，见 3.4）、`placement/`、`functions/`、`context-onboarding/`、`external-sessions/` | 彼此独立；按 `project_id` 分区的行引用 A 里的项目 |
 | F 配置 | `config/` 里的 `onboarding.json`、`project-arrival.json`、`ui-locale.json`、`mcp-tools.json`、`desktop.json`，`interface/state.json`、`runtime-integrations/`、`runtime-config-backups/`、`browser/sites.json` | 很小，授权类的丢了不能凭空重建；恢复时随快照换回 |

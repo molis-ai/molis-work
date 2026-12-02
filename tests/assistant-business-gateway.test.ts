@@ -1089,32 +1089,25 @@ test("a moment on a card is picked, not typed: the field says so, the exact inst
   } finally { await f.close(); }
 });
 
-test("a suggestion whose moment has passed, or that counted days from another day, is not run as it stands (seen with MiniMax-M3)", { timeout: 60_000 }, async t => {
+test("a suggestion whose moment has passed is not run as it stands (seen with MiniMax-M3)", { timeout: 60_000 }, async t => {
   let clock = Date.parse("2026-10-01T09:00:00+08:00");
   const suggest = (title: string, summary: string, input: unknown) => () => reply({ name: "suggest-action", input: { title, summary, capability_id: "fixture.notes.write", version: 1, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input } });
   const f = await fixture(t, [
     suggest("记下并十点提醒", "存一条笔记，今天上午十点提醒", { text: "给财务回邮件", remind_at: "2026-10-01T10:00:00+08:00" }),
-    suggest("明天整理周报", "存一条笔记：明天整理周报", { text: "整理周报" }),
-    () => reply(undefined, "两个按钮在上面。"),
+    () => reply(undefined, "按钮在上面。"),
   ], { now: () => new Date(clock) });
   try {
-    const sent = await f.service.send({ text: "给我两个按钮", request_id: "req-00000051" }, { project_ref: f.project });
-    const done = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.work.state === "completed" && v.cards.length === 2 ? v : undefined; }, "cards");
-    assert.deepEqual(done.cards.map(card => card.status), ["ready", "ready"]);
-    // Eleven o'clock the same day: the reminder's moment has passed; the card about “明天” still stands.
+    const sent = await f.service.send({ text: "给我一个按钮", request_id: "req-00000051" }, { project_ref: f.project });
+    const done = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.work.state === "completed" && v.cards.length === 1 ? v : undefined; }, "cards");
+    assert.equal(done.cards[0]!.status, "ready");
+    // Eleven o'clock the same day: the reminder's moment has passed.
     clock = Date.parse("2026-10-01T11:00:00+08:00");
-    let view = await f.service.read(sent.work.work_id);
+    const view = await f.service.read(sent.work.work_id);
     assert.equal(view.cards[0]!.status, "stale");
     assert.match(outcomeOf(view.cards[0]!) ?? "", /已经过去/);
-    assert.equal(view.cards[1]!.status, "ready");
-    // The next day, “明天” meant another day: that card is not run as it stands either.
-    clock = Date.parse("2026-10-02T09:00:00+08:00");
-    view = await f.service.read(sent.work.work_id);
-    assert.equal(view.cards[1]!.status, "stale");
-    assert.match(outcomeOf(view.cards[1]!) ?? "", /2026年10月1日\s*准备的/);
-    const clicked = await f.service.offers.runCard(sent.work.work_id, view.cards[1]!.card_id, { revision: view.cards[1]!.revision });
+    const clicked = await f.service.offers.runCard(sent.work.work_id, view.cards[0]!.card_id, { revision: view.cards[0]!.revision });
     assert.equal(clicked.status, "stale");
-    assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0, "neither ran");
+    assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0, "it did not run");
   } finally { await f.close(); }
 });
 

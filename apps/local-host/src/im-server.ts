@@ -37,7 +37,10 @@ export function createLocalImServer(homeDirectory: string, projectFor?: Discussi
 
   return {
     async handle(request: IncomingMessage, response: ServerResponse, url: URL, listeningOrigin: string, authenticated: () => boolean = () => false): Promise<boolean> {
-      if(url.pathname.includes("/api/cloud-im") && projectFor && await cloudImHttp(cloud,projectFor,authenticated() && !pluginPageRequest(request) && !stopping,request,response,url))return true;
+      if (projectFor && url.pathname.includes("/api/cloud-im")) {
+        const permitted = authenticated() && !pluginPageRequest(request) && !stopping;
+        if (await cloudImHttp(cloud, projectFor, permitted, request, response, url)) return true;
+      }
       const connect = url.pathname.match(/^\/projects\/([^/]+)\/api\/im\/connect$/);
       if (!connect && url.pathname !== "/im" && !url.pathname.startsWith("/im/")) return false;
       if (stopping) {

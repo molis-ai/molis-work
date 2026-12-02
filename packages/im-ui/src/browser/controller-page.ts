@@ -75,9 +75,16 @@ export function createImPage(c: ImCtx) {
       c.scheduleRefresh();
     }
   });
-  const foreground=()=>{if(c.cloud.active())c.connectEvents();};
-  parent.addEventListener('focus',foreground);parent.addEventListener('blur',foreground);
-  addEventListener('pagehide',()=>{parent.removeEventListener('focus',foreground);parent.removeEventListener('blur',foreground);s.events?.close();},{once:true});
+  const foreground = () => {
+    if (c.cloud.active()) c.connectEvents();
+  };
+  parent.addEventListener('focus', foreground);
+  parent.addEventListener('blur', foreground);
+  addEventListener('pagehide', () => {
+    parent.removeEventListener('focus', foreground);
+    parent.removeEventListener('blur', foreground);
+    s.events?.close();
+  }, { once: true });
   document.addEventListener('visibilitychange', () => {
     foreground();
     if (document.visibilityState === 'visible' && s.roomId) {

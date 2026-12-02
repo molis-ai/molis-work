@@ -58,7 +58,7 @@ test('project discussions authenticate each operation and atomically replay send
   for(const msg of [all[4],all[0]])assert.equal((await ok('read','bob',{target:'main',sequence:msg.sequence})).sequence,all[4].sequence);
   for(const sql of ['SELECT id FROM im_rooms WHERE tenant_id=? AND project_id=?','SELECT sequence FROM im_messages WHERE room_id=? AND sequence>? ORDER BY sequence LIMIT 50','SELECT sequence FROM im_messages WHERE room_id=? AND thread_id IS NULL AND sequence<? ORDER BY sequence DESC LIMIT 50']){
     const plan=(await f.db.prepare('EXPLAIN QUERY PLAN '+sql).bind(id,0).all()).results.map(row=>row.detail).join('\n');
-    console.log(plan); assert.match(plan,/SEARCH.*INDEX/); assert.doesNotMatch(plan,/SCAN|TEMP B-TREE/);
+    t.diagnostic(plan); assert.match(plan,/SEARCH.*INDEX/); assert.doesNotMatch(plan,/SCAN|TEMP B-TREE/);
   }
   assert.equal((await f.call('/v1/im/shares/revoke','bob',{tenantId:tenant,projectId})).status,403);
   disabled=true;

@@ -193,7 +193,7 @@ test("two desktop Homes share discussions, pause polling, recover offline sends 
   } finally {
     cache.close();
   }
-  console.log(
+  t.diagnostic(
     "Two isolated Homes: cross-user delivery, 304, background pause, offline history, idempotent retry, revocation, private draft and token-isolation checks passed.",
   );
 });

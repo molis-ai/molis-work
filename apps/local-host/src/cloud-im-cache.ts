@@ -76,9 +76,12 @@ export function withImCache<T>(home: string, work: (cache: CloudImCache) => T): 
 export class CloudImCache {
   constructor(private db: PartitionLibrary["writer"]) {}
   link(project: string) {
-    return this.db.prepare("SELECT * FROM cloud_im_links WHERE project=?").get(project) as unknown as
-      | Binding
-      | undefined;
+    const row = this.db.prepare("SELECT * FROM cloud_im_links WHERE project=?").get(project);
+    if (!row) return undefined;
+    return {
+      project: String(row.project), room: String(row.room), tenant: String(row.tenant),
+      remote: String(row.remote), title: String(row.title), cursor: Number(row.cursor), revoked: Number(row.revoked)
+    } satisfies Binding;
   }
   bind(project: string, room: CloudRoom) {
     this.db
@@ -151,7 +154,9 @@ export class CloudImCache {
   pending(room: string) {
     return this.db
       .prepare("SELECT * FROM cloud_im_outbox WHERE room=? AND held=0 ORDER BY rowid")
-      .all(room) as unknown as Queued[];
+      .all(room).map((row): Queued => ({
+        room: String(row.room), client: String(row.client), operation: String(row.operation), payload: String(row.payload)
+      }));
   }
   drafts(room: string) {
     return this.db

@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { CloudImClient, CloudImFailure } from "./cloud-im-client.js";
+import { CloudImClient, cloudImFailure, cloudImStatus } from "./cloud-im-client.js";
 import type { Binding, CloudImCache, CloudMessage, CloudThread } from "./cloud-im-cache.js";
 import { readLocalWebBody, sendLocalWebJson } from "./web-http.js";
 import { readErrorWord } from "./ui-error-words.js";
@@ -42,11 +42,11 @@ function topic(room: string, t: CloudThread) {
   };
 }
 function text(v: unknown) {
-  if (typeof v !== "string" || !v.trim()) throw new CloudImFailure(400);
+  if (typeof v !== "string" || !v.trim()) throw cloudImFailure(400);
   return v;
 }
 const offline = (err: unknown) =>
-  err instanceof TypeError || (err instanceof CloudImFailure && [429, 502, 503, 504].includes(err.status));
+  err instanceof TypeError || [429, 502, 503, 504].includes(cloudImStatus(err));
 async function roomAction(
   client: CloudImClient,
   link: Binding,
@@ -67,7 +67,7 @@ async function roomAction(
   if (!body && path === "/rooms") return { rooms: [room] };
   if (body && path === "/projects/" + encodeURIComponent(link.project) + "/room") return { room };
   const root = "/rooms/" + link.room;
-  if (path !== root && !path.startsWith(root + "/")) throw new CloudImFailure(403);
+  if (path !== root && !path.startsWith(root + "/")) throw cloudImFailure(403);
   const sub = path.slice(root.length);
   if (!body && sub === "/events") {
     client.watch(link, res);
@@ -100,13 +100,13 @@ async function roomAction(
   if (!body && thread && !parts?.[2])
     return client.cache((c) => {
       const t = c.threads(link.room).find((row) => row.id === thread);
-      if (!t) throw new CloudImFailure(404);
+      if (!t) throw cloudImFailure(404);
       const source = t.sourceMessageId && c.message(link.room, t.sourceMessageId);
       return { thread: topic(link.room, t), context: source ? [message(c, source)] : [] };
     });
   if (!body && (sub === "/messages" || parts?.[2] === "/messages")) {
     const before = Number(url.searchParams.get("before") ?? Number.MAX_SAFE_INTEGER);
-    if (!Number.isSafeInteger(before) || before < 1) throw new CloudImFailure(400);
+    if (!Number.isSafeInteger(before) || before < 1) throw cloudImFailure(400);
     if (
       url.searchParams.has("before") ||
       (thread && !client.cache((c) => c.messages(link.room, thread, before).length))
@@ -152,7 +152,7 @@ async function roomAction(
     if (sub === "/threads") return { thread: { id: msg.threadId }, context: [] };
     return { message: client.cache((c) => message(c, msg)) };
   }
-  throw new CloudImFailure(404);
+  throw cloudImFailure(404);
 }
 
 export async function cloudImHttp(
@@ -166,18 +166,18 @@ export async function cloudImHttp(
   const match = url.pathname.match(/^\/projects\/([^/]+)\/api\/cloud-im(\/.*)?$/);
   if (!match) return false;
   try {
-    if (!authenticated) throw new CloudImFailure(403);
+    if (!authenticated) throw cloudImFailure(403);
     const id = decodeURIComponent(match[1]!),
       op = match[2] ?? "/state";
     const project = id !== PERSONAL_SPACE_PROJECT_ID ? await projectFor(id) : null;
     const get = req.method === "GET";
-    if (!get && req.method !== "POST") throw new CloudImFailure(405);
+    if (!get && req.method !== "POST") throw cloudImFailure(405);
     if (!project || !client) {
       if (get && op === "/state") {
         sendLocalWebJson(res, 200, { available: false });
         return true;
       }
-      throw new CloudImFailure(403);
+      throw cloudImFailure(403);
     }
     const link = client.cache((c) => c.link(id)),
       body = get ? null : await readLocalWebBody(req);
@@ -200,7 +200,7 @@ export async function cloudImHttp(
         text(body.tenantId),
         op === "/join" ? text(body.projectId) : undefined,
       );
-    else if (!link || link.revoked) throw new CloudImFailure(403);
+    else if (!link || link.revoked) throw cloudImFailure(403);
     else if (body && op === "/revoke") {
       await client.revoke(link);
       result = {};
@@ -208,7 +208,7 @@ export async function cloudImHttp(
     if (!res.headersSent) sendLocalWebJson(res, 200, result);
     return true;
   } catch (err) {
-    const status = err instanceof CloudImFailure ? err.status : 503;
+    const status = cloudImStatus(err);
     if (!res.headersSent)
       sendLocalWebJson(res, status, {
         error: readErrorWord(status === 403 ? "common.error.forbidden" : "common.error.unavailable"),

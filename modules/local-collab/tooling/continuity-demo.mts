@@ -111,6 +111,6 @@ const close = () => closing ??= (async () => { await running?.close(); storage.c
 try {
   running = await startServer({ identity, continuity, events, im: createImDomain({ db: storage.db, identity, events }), imAssets: { html: renderImPage({ embedded: false }), css: IM_STYLES, script: IM_CLIENT_SCRIPT }, port });
 } catch (error) { await close(); throw error; }
-console.log(`Molis Work QA: ${running.origin}/continuity\nPairing code in ${join(directory, "connect.json")}`);
+process.stdout.write(`Molis Work QA: ${running.origin}/continuity\nPairing code in ${join(directory, "connect.json")}\n`);
 const stop = () => { void close().then(() => process.exit(0), error => { process.stderr.write(String(error) + "\n"); process.exit(1); }); };
 process.once("SIGINT", stop); process.once("SIGTERM", stop);

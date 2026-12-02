@@ -1,3 +1,5 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionErrorFromResponse, actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServerResponse } from "node:http";
 import type { PersonalAccountLease } from "./personal-auth.js";
 import {
@@ -10,10 +12,13 @@ import {
   type CloudImCache,
 } from "./cloud-im-cache.js";
 
-export class CloudImFailure extends Error {
-  constructor(readonly status: number) {
-    super("Discussion request failed");
-  }
+export function cloudImFailure(status: number) {
+  return actionErrorFromResponse(status, { error: "Discussion request failed", details: { upstreamStatus: status } });
+}
+export function cloudImStatus(error: unknown) {
+  if (!(error instanceof ActionError)) return actionHttpStatus(cloudImFailure(503));
+  const upstream = error.details?.upstreamStatus;
+  return typeof upstream === "number" ? upstream : actionHttpStatus(error);
 }
 type Page = { messages: CloudMessage[]; threads: CloudThread[]; afterSequence: number; lastSequence: number };
 export class CloudImClient {
@@ -35,12 +40,12 @@ export class CloudImClient {
   }
   cache<T>(work: (cache: CloudImCache) => T) {
     this.lease.assertCurrent();
-    if (this.closed) throw new CloudImFailure(401);
+    if (this.closed) throw cloudImFailure(401);
     return withImCache(this.home, work);
   }
   private assertLink(link: Binding) {
     const current = this.cache((c) => c.link(link.project));
-    if (!current || current.revoked || current.room !== link.room) throw new CloudImFailure(403);
+    if (!current || current.revoked || current.room !== link.room) throw cloudImFailure(403);
   }
   private async request<T>(
     path: string,
@@ -70,7 +75,7 @@ export class CloudImClient {
         this.broadcast(link.room, "revoked");
         this.stopRoom(link.room);
       }
-      throw new CloudImFailure(res.status);
+      throw cloudImFailure(res.status);
     }
     const value: T | null = res.status === 304 || res.status === 204 ? null : ((await res.json()) as T);
     this.lease.assertCurrent();
@@ -160,7 +165,7 @@ export class CloudImClient {
     if (previous) await previous;
     await this.refresh(link);
     const sent = this.cache((c) => c.byClient(link.room, this.lease.userId, client));
-    if (!sent) throw new CloudImFailure(503);
+    if (!sent) throw cloudImFailure(503);
     return sent;
   }
   refresh(link: Binding): Promise<void> {
@@ -188,7 +193,7 @@ export class CloudImClient {
           JSON.stringify({ room: link.room, thread: result!.message.threadId, client: row.client }),
         );
       } catch (err) {
-        if (err instanceof CloudImFailure && err.status === 400) this.cache((c) => c.ack(link.room, row.client));
+        if (cloudImStatus(err) === 400) this.cache((c) => c.ack(link.room, row.client));
         throw err;
       }
     }

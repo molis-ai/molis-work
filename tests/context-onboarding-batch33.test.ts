@@ -336,13 +336,13 @@ test("ONB-43, ONB-44, ONB-45, ONB-46, C10: end-to-end code folder adoption, Codi
 
   const review = await served.web.get<JourneyStateView>(`/api/onboarding/context/${id}`);
   assert.equal(review.phase, "review", review.error ?? "");
-  assert.ok(review.takers?.some(taker => taker.plugin_id === "io.molis.work.coding"), "code folder offers Coding taker (ONB-44)");
+  assert.ok(review.takers?.some(taker => taker.plugin_id === "4195638c-0ef3-4d89-9f95-e97baad5e8c8"), "code folder offers Coding taker (ONB-44)");
 
   // ONB-43, ONB-44, ONB-46: adopt with Coding taker -> creates project, imports Pages materials + summary, and hands code root to Coding!
   const adopted = await served.web.post<JourneyStateView & { next_href?: string }>(`/api/onboarding/context/${id}/adopt`, {
     title: "产品仓库项目",
     body: review.summary!.body,
-    take: "io.molis.work.coding",
+    take: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
   });
   assert.equal(adopted.phase, "complete");
   assert.ok(adopted.project_id);
@@ -352,7 +352,7 @@ test("ONB-43, ONB-44, ONB-45, ONB-46, C10: end-to-end code folder adoption, Codi
   const replayed = await served.web.post<JourneyStateView>(`/api/onboarding/context/${id}/adopt`, {
     title: "产品仓库项目",
     body: review.summary!.body,
-    take: "io.molis.work.coding",
+    take: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
   });
   assert.equal(replayed.project_id, adopted.project_id);
   assert.deepEqual(replayed.summary_open, adopted.summary_open);

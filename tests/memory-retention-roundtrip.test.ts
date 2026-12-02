@@ -320,7 +320,7 @@ test("importing an existing automatic value preserves repeated basis while the p
 
 test("a session-bound v2 entry retains its original Session and requires that trusted binding after restart", async t => {
   const f = await fixture(t);
-  const session = await f.adapter.createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id: "io.molis.work.coding",
+  const session = await f.adapter.createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
     install_id: "coding", workspace: "none", role_id: "coding", title: "Session retention" });
   const who = caller("session", { session_id: session.session_id, current_scene: "coding" });
   const session_ref = { kind: "session" as const, id: session.session_id, revision: 1 };

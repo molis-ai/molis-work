@@ -48,7 +48,7 @@ test("W3-06-F-02 a plugin consumes Host actions with its real identity in its ow
   const probe = homeProbe("homeidentity", "1.0.0", "project");
   const identity: ActionDefinition<Record<string, never>, { plugin_id: string; install_id: string; actor_id: string; project_id: string | null }> = {
     capability_id: "fixture.host.identity", version: 1, operation: "query", action: { title: "Host identity", description: "Reads the Host-bound caller",
-      kind: "query", scope: "project", audiences: ["plugin"], permissions: [probe.permissions[1]!], subject_kinds: [], input_schema: { type: "object", additionalProperties: false } },
+      kind: "query", scope: "project", audiences: ["plugin"], permissions: [probe.permissions[1]!], subject_kinds: [], input_schema: { type: "object" } },
   };
   probe.definition.manifest = { ...probe.definition.manifest, capabilities: { provides: [], consumes: [identity.capability_id] } };
   const { host, project } = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } });
@@ -75,7 +75,7 @@ test("W3-06-F-02 a plugin consumes Host actions with its real identity in its ow
 test("W3-06-F-01 a sandbox-run fixture and one that takes a shipped plugin's identity never start in a project", async t => {
   // A fixture under a shipped plugin's identity: the project runs the shipped plugin, never the fixture's code.
   const imposterProbe = homeProbe("imposterprobe", "1.0.0", "project"), builtin = BUILTIN_PLUGIN_CATALOG[0]!;
-  const imposter = { ...imposterProbe.definition, manifest: { ...imposterProbe.definition.manifest, plugin_id: builtin.manifest.plugin_id } };
+  const imposter = { ...imposterProbe.definition, manifest: { ...imposterProbe.definition.manifest, plugin_uuid: builtin.manifest.plugin_uuid } };
   const served = await serveHomeRuntime(t, { pluginFixtures: { project: [imposter] } }), space = await served.project("Imposter fixture");
   await Promise.resolve().then(() => served.host.actionClient(space.reference).discover(person([], space.project_id))).catch(() => undefined);
   assert.equal(imposterProbe.contexts.length, 0, "the fixture under a shipped plugin's identity never ran");
@@ -98,7 +98,7 @@ test("W3-06-F-01 a sandbox-run fixture and one that takes a shipped plugin's ide
 test("W3-06-F-02 local web discovers a scene-only installation in its project by actual scope and current grants", { timeout: 60_000 }, async t => {
   const probe = homeProbe("home-scene", "1.0.0", "project"), original = probe.definition.start;
   for (const scene of probe.scenes) Object.assign(scene, { result_type: "molis.behavior-recommendation.v1",
-    result_schema: { type: "object", properties: { suggested_behavior_ids: { type: "array", items: { type: "string", enum: ["keep"] } } }, additionalProperties: false } });
+    result_schema: { type: "object", properties: { suggested_behavior_ids: { type: "array", items: { type: "string", enum: ["keep"] } } } } });
   probe.definition.manifest = { ...probe.definition.manifest, actions: [], routes: [] };
   probe.definition.start = async context => { const contribution = await original(context); return { kind: "app", action_scenes: contribution.kind === "app" ? contribution.action_scenes : [] }; };
   const { host, request, project } = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } });
@@ -139,9 +139,9 @@ test("W3-06-F-07 a project instance's operations keep POST protection, revision 
   assert.equal(platform.runtime.get(install.install_id).installation_generation, install.installation_generation, "refused requests change nothing");
   assert.equal((await request(route("not-declared"))).status, 404);
   // An unregistered global URL keeps the catalog's project-required answer; a real project's unknown plugin route is 404.
-  const notInstalled = await request("/api/plugins/io.molis.work.not-installed/restart", { method: "POST", body: {} });
+  const notInstalled = await request("/api/plugins/9a903d36-2794-4606-886d-299f0c0e6422/restart", { method: "POST", body: {} });
   assert.deepEqual([notInstalled.status, await notInstalled.json()], [400, { error: "请先选择一个 Molis Work 项目" }]);
-  assert.equal((await request(`${prefix}/api/plugins/io.molis.work.not-installed/restart`, { method: "POST", body: {} })).status, 404);
+  assert.equal((await request(`${prefix}/api/plugins/9a903d36-2794-4606-886d-299f0c0e6422/restart`, { method: "POST", body: {} })).status, 404);
   const first = await request(route("view-revision")); assert.equal(first.headers.get("cache-control"), "no-store");
   const revision = (await first.json()).revision;
   assert.equal((await (await request(route("view-revision"))).json()).revision, revision);
@@ -182,7 +182,7 @@ test("W3-06-F-07 a project instance's operations keep POST protection, revision 
 // added to, so the project's own instance answers and its grants are that installation's.
 test("W5-01-HPR-01 a partition route answers in the project its path names and loses revoked grants", async t => {
   const f = await serveHomeRuntime(t), project = await f.project("Project-only route grants", ["images"]);
-  const plugin = "io.molis.work.images", root = `/api/plugins/${plugin}`;
+  const plugin = "9be7b865-e8f0-45b5-9a69-56d79237ad94", root = `/api/plugins/${plugin}`;
   const scoped = `/projects/${project.project_id}${root}`;
   const missing = await f.request(scoped + "/jobs", { method: "POST", body: {} });
   assert.equal(missing.status, 400, await missing.clone().text());

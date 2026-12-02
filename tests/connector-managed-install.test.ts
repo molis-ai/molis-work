@@ -53,8 +53,7 @@ async function useInstalled(t: test.TestContext, home: Awaited<ReturnType<typeof
   await home.host.homeActionClient().invoke(caller, ref, { note: "installed package really ran" });
   assert.deepEqual(JSON.parse(readFileSync(join(work, "mcp-notes.jsonl"), "utf8").trim()), { note: "installed package really ran" });
   removeManagedConnectorTool(home.home, installed.id); assert.equal(existsSync(installed.directory), true, "an active connection owns this installation reference");
-  const revision = withConnectorConnections(home.home, store => store.require(connected.connectionId).updated_at);
-  await home.host.homeActionClient().invoke(caller, connectorManagementActions.remove, { connection_id: connected.connectionId, expected_revision: revision });
+  await home.host.homeActionClient().invoke(caller, connectorManagementActions.remove, { connection_id: connected.connectionId });
   removeManagedConnectorTool(home.home, installed.id);
   assert.equal(existsSync(installed.directory), false); assert.equal(existsSync(join(work, "mcp-notes.jsonl")), true);
   assert.equal(existsSync(installed.runtime_path[0]!), installed.source.kind === "npm", "shared Node stays; a connection's private Python environment is removed");
@@ -111,8 +110,7 @@ async function packagePlan(t: test.TestContext, home: string, beforeDownload?: (
   writeFileSync(join(pkg, "package.json"), JSON.stringify({ name: "molis-install-fixture", version: "1.2.3", bin: { "molis-notes": "server.mjs" } }));
   await execute("/usr/bin/tar", ["-czf", join(home, "package.tgz"), "package"], { cwd: home });
   const server = await registry(t, home, "npm", beforeDownload);
-  return { display_name: "Prepared package", expected_revision: null as string | null,
-    source: { kind: "npm", package: "molis-install-fixture", version: "1.2.3", bin: "molis-notes", node_version: process.versions.node, registry: server.url },
+  return { display_name: "Prepared package", source: { kind: "npm", package: "molis-install-fixture", version: "1.2.3", bin: "molis-notes", node_version: process.versions.node, registry: server.url },
     args: [], cwd: realpathSync(home), environment_names: [] };
 }
 
@@ -123,27 +121,27 @@ test("ASC-17 ASC-19 ASC-34: managed update failures preserve the active package;
   const directories = () => readdirSync(join(home.home, "runtime/connectors/installs"));
   const original = await run((await prepare(input)).authorization_id), owned = directories(); assert.equal(owned.length, 1);
   const revision = () => withConnectorConnections(home.home, store => store.require(original.connectionId).updated_at);
-  const update = { ...input, connection_id: original.connectionId, expected_revision: revision() };
+  const update = { ...input, connection_id: original.connectionId }, active = revision();
   const failed = await prepare({ ...update, source: { ...input.source, bin: "not-a-command" } });
-  await assert.rejects(run(failed.authorization_id), /没有提供/); assert.deepEqual(directories(), owned); assert.equal(revision(), update.expected_revision);
+  await assert.rejects(run(failed.authorization_id), /没有提供/); assert.deepEqual(directories(), owned); assert.equal(revision(), active);
   const submitHeld = async (id: string) => {
     const held = await run(id);
     assert.equal(held.status, "pending"); assert.equal(held.awaiting_intent, true);
-    assert.deepEqual(directories(), owned, "the model cannot install against the changed intent"); assert.equal(revision(), update.expected_revision);
+    assert.deepEqual(directories(), owned, "the model cannot install against the changed intent"); assert.equal(revision(), active);
     const submitted = await home.web.post<{ status: string; awaiting_intent?: boolean }>("/api/settings/connectors/methods/local/connect", { setup_id: id, environment: {} });
     assert.equal(submitted.status, "pending"); assert.equal(submitted.awaiting_intent, true);
-    assert.equal(directories().length, 2, "the person's completed candidate is held without replacing the active package"); assert.equal(revision(), update.expected_revision);
+    assert.equal(directories().length, 2, "the person's completed candidate is held without replacing the active package"); assert.equal(revision(), active);
   };
   const discarded = await prepare(update); holdConnectorAuthorizationsForSession(home.home, caller.runtime_session_id!, caller.actor_id, "cancel-version");
   await submitHeld(discarded.authorization_id);
   await actions.invoke(caller, connectorManagementActions.cancel, { authorization_id: discarded.authorization_id });
-  assert.deepEqual(directories(), owned); assert.equal(revision(), update.expected_revision);
+  assert.deepEqual(directories(), owned); assert.equal(revision(), active);
   const kept = await prepare(update); holdConnectorAuthorizationsForSession(home.home, caller.runtime_session_id!, caller.actor_id, "keep-version");
   await submitHeld(kept.authorization_id);
   await actions.invoke(caller, connectorSetupIntentAction, { authorization_id: kept.authorization_id, intent_revision: "keep-version", decision: "retain" });
   assert.equal(directories().length, 1); assert.notDeepEqual(directories(), owned);
   await actions.invoke(caller, { capability_id: `mcp.connector.${original.connectionId}.record_review_note`, version: 1, provider_id: `system.connectors#mcp:${original.connectionId}` }, { note: "updated package" });
-  await actions.invoke(caller, connectorManagementActions.remove, { connection_id: original.connectionId, expected_revision: revision() });
+  await actions.invoke(caller, connectorManagementActions.remove, { connection_id: original.connectionId });
   assert.deepEqual(directories(), []); assert.deepEqual(JSON.parse(readFileSync(join(home.home, "mcp-notes.jsonl"), "utf8")), { note: "updated package" });
 });
 

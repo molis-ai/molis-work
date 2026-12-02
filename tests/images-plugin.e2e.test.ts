@@ -159,7 +159,7 @@ test("RAC-143: accepted Images POST with malformed JSON keeps its pending key; r
   assert.equal(trace.accepted[0]!.status, 202, "the real asynchronous job route accepted the request before its reply was replaced");
   assert.ok(trace.accepted[0]!.id);
   assert.deepEqual(trace.accepted[1], trace.accepted[0], "both real POST responses identify the same persisted job");
-  const jobs = await evaluate<Array<{ id: string }>>(`fetch('/projects/${projectId}/api/plugins/io.molis.work.images/jobs').then(response => response.json()).then(payload => payload.jobs)`);
+  const jobs = await evaluate<Array<{ id: string }>>(`fetch('/projects/${projectId}/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94/jobs').then(response => response.json()).then(payload => payload.jobs)`);
   assert.deepEqual(jobs.map(job => job.id), [trace.accepted[0]!.id], "the server retains exactly one job");
   assert.equal(calls, 1, "the provider was called exactly once");
   assert.equal(await evaluate(`JSON.parse(sessionStorage.getItem(${draftKey})).pending`), null, "confirmed success clears the pending request");

@@ -21,8 +21,8 @@ const index = board.slice(board.indexOf('<nav class="mw-catalog__index"'), board
 
 test("UXUP-02 an owner's identity hue is a cool one, the same for the same plugin", () => {
   const cool = new Set(["blue", "indigo", "purple", "slate", "steel"]);
-  const ids = ["io.molis.work.feed", "io.molis.work.goals", "io.molis.work.inbox", "io.molis.work.todo", "io.molis.work.pages", "io.molis.work.coding",
-    "system.shelf", "io.molis.work.issues", "com.example.one", "com.example.two", ...Array.from({ length: 200 }, (_, n) => `dev.author.plugin-${n}`)];
+  const ids = ["04e96c4f-993a-405f-8b01-d65d1b47ef51", "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", "41df8c2c-f1c7-4cd6-8f20-e59848760bc1", "e09bb1cc-e709-492a-a1f8-b27ed89514c8", "94020ba8-1177-4976-a21a-f2ee58b702e2", "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
+    "system.shelf", "1af96624-4c5a-46a1-a53e-e5e5c6fdb973", "19151cca-9532-4d27-b1b0-07594baf56de", "5d77a123-8e1d-487c-b150-a75c064704c8", ...Array.from({ length: 200 }, (_, n) => `dev.author.plugin-${n}`)];
   const seen = new Set<string>();
   for (const id of ids) {
     const hue = presentationOwnerHue(id);

@@ -8,6 +8,7 @@ import {
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { assertJson, assertMatches, assertSchema, SandboxError } from "@molis-ai/molis-work-plugin-sandbox";
 import { defineSettingsActions, resolveEffectiveSetting, validateSettingsDeclaration } from "@molis-ai/molis-work-plugin-sdk";
+import { declareTextPrefix } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const action = (capability_id: string) => ({ capability_id, version: 1, title: "Fixture settings", description: "Fixture settings", permissions: [] });
 const read = action("fixture.settings.read"), write = action("fixture.settings.write");
@@ -19,7 +20,9 @@ const entry: SettingEntryDeclaration = {
 const declaration: SettingsDeclaration = {
   entries: [entry], read: { capability_id: read.capability_id, version: 1 }, write: { capability_id: write.capability_id, version: 1 },
 };
-const manifest = { settings_entries: declaration, actions: [actions.read, actions.write], plugin_id: "io.molis.work.fixture" };
+// The fixture plugin's Manifest keys its words `fixture.*` (`ui.locales.text_prefix`); a running plugin's prefix is recorded when it loads.
+const manifest = { settings_entries: declaration, actions: [actions.read, actions.write], plugin_uuid: "98ad8919-eae1-4129-8894-3bfc9dcdb860" };
+declareTextPrefix(manifest.plugin_uuid, "fixture");
 
 function assertProblem(override: Partial<Parameters<typeof validateSettingsDeclaration>[0]>, path: string, reason: RegExp): void {
   const problems = validateSettingsDeclaration({ ...manifest, ...override });
@@ -45,7 +48,7 @@ test("SPC-C01: public settings action definitions carry the fixed schemas, types
   assert.deepEqual(validateSettingsDeclaration({ ...manifest, actions: [reordered, actions.write] }), []);
 });
 
-test("SPC-C01: settings inputs and observations are closed at the action schema", () => {
+test("SPC-C01: settings inputs and observations are checked at the action schema, and an identity in the input never reaches the owner", () => {
   const input = { key: entry.key, layer: "personal", expected_revision: "seen", request_id: "retry", change: { set: null } };
   assertActionInput(SETTINGS_READ_INPUT_SCHEMA, { keys: [entry.key] });
   assertActionInput(SETTINGS_WRITE_INPUT_SCHEMA, input);
@@ -53,9 +56,9 @@ test("SPC-C01: settings inputs and observations are closed at the action schema"
   for (const bad of [
     { ...input, change: { inherit: false } }, { ...input, change: { set: null, inherit: true } }, { ...input, change: {} },
     { ...input, layer: "provider_default" }, { ...input, expected_revision: "" }, { ...input, request_id: " " },
-    { ...input, actor_id: "forged" }, { ...input, project_id: "elsewhere" }, { ...input, owner_id: "another-owner" },
   ]) assert.throws(() => assertActionInput(SETTINGS_WRITE_INPUT_SCHEMA, bad), { code: "actions.input_invalid" });
-  assert.throws(() => assertActionInput(SETTINGS_READ_INPUT_SCHEMA, { keys: [entry.key], project_id: "forged" }), { code: "actions.input_invalid" });
+  assert.deepEqual(assertActionInput(SETTINGS_WRITE_INPUT_SCHEMA, { ...input, actor_id: "forged", project_id: "elsewhere", owner_id: "another-owner" }), input);
+  assert.deepEqual(assertActionInput(SETTINGS_READ_INPUT_SCHEMA, { keys: [entry.key], project_id: "forged" }), { keys: [entry.key] });
 
   const unavailable = { key: entry.key, revision: "seen", state: "unavailable", reason: "Waiting for setup" };
   assertActionInput(SETTINGS_READ_OUTPUT_SCHEMA, { values: [unavailable] });
@@ -79,7 +82,6 @@ test("SPC-C01: entries reject duplicate keys, bad layers and consequences, malfo
     ["key", " ", /非空/u], ["layers", [], /写入层/u], ["layers", ["project", "project"], /不重复/u],
     ["layers", ["provider_default"], /写入层/u], ["consequence", ["permission"], /设置后果/u],
     ["title", { literal: "Hard-coded" }, /不收 literal/u], ["summary", { key: "foreign.summary" }, /本主人的前缀/u],
-    ["schema", { type: "object", properties: {}, required: [], additionalProperties: true }, /additionalProperties:false/u],
     ["owner_id", "another-owner", /不认识字段/u],
   ] as const) assertProblem({ settings_entries: { ...declaration, entries: [{ ...entry, [field]: value }] } }, `settings_entries.entries[0].${field}`, reason);
 });

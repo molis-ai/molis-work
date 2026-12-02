@@ -7,7 +7,7 @@ import { actionHttpStatus, bindOwnerPluginAction } from "@molis-ai/molis-work-pl
 
 const action: ActionDefinition<Record<string, never>, null> = { capability_id: "example.availability.save", version: 1, operation: "command", action: {
   title: "Save", description: "A write guarded by its owner", kind: "operation", scope: "home", audiences: ["user"], permissions: [], subject_kinds: [],
-  input_schema: { type: "object", additionalProperties: false }, output_schema: { type: "null" },
+  input_schema: { type: "object" }, output_schema: { type: "null" },
 } };
 const caller: ActionCallContext = { actor_id: "owner", project_id: null, audience: "user", permissions: [] };
 const unavailable: ActionAvailability = { available: false, code: "example.unavailable", reason: "当前环境不能发出成果", kind: "conflict" };
@@ -43,7 +43,7 @@ test("W3-02-G1-02 SDK owner binding preserves dependency and before-write availa
   service.registerProvider({ provider: { provider_id: "example", title: "Example", kind: "plugin", plugin_install_id: "install" }, definitions: [action],
     handlers: [{ ...action, availability: () => unavailable, handle: () => { writes++; return null; } }] });
   const bound = bindActionClient(service, () => caller);
-  const context: PluginStartContext = { actor_id: "owner", plugin_id: "com.example.availability", install_id: "install", installation_generation: "1", provider_id: "install", version: "1.0.0",
+  const context: PluginStartContext = { actor_id: "owner", plugin_id: "c21ab03d-e2f2-41be-81b2-e954e7313cfc", install_id: "install", installation_generation: "1", provider_id: "install", version: "1.0.0",
     // The dependency answers unavailable through the plugin's own action client, as `services.actions.availability` asks the Host.
     deployment: "local", grants: [], requireGrant: () => undefined, services: { actions: { ...bound, availability: () => unavailable, invokeQuery: async () => null as never },
       ui: { register: () => undefined, unregister: () => undefined } } };

@@ -251,7 +251,7 @@ test("RAC-2419: a card names the package that declared it, and the package name 
   const escapeHtml = (value: unknown) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll("\"", "&quot;");
   const primitives = { L, escapeHtml, icon: () => "" };
   const github = HOST_CONNECTOR_DIRECTORY.find(row => row.connector_id === "github")!;
-  assert.deepEqual(github.declared_by, { plugin_id: "io.molis.work.integration.github", title: "GitHub" },
+  assert.deepEqual(github.declared_by, { plugin_id: "07f1ab23-3499-4e60-b804-8c6150d9c277", title: "GitHub" },
     "the card names the declaring plugin by its Manifest name, not by its id");
   for (const id of ["model-api", "typesafe", "image-api", "mcp-bearer"]) {
     assert.equal(HOST_CONNECTOR_DIRECTORY.find(row => row.connector_id === id)!.declared_by, null, `${id} is the platform's own`);
@@ -280,7 +280,7 @@ test("RAC-2419: a card names the package that declared it, and the package name 
     github,
     HOST_CONNECTOR_DIRECTORY.find(row => row.connector_id === "model-api")!,
     { connector_id: "example", title: "Example", summary: "Short.", availability: "live", auth_kind: "token", group_id: "work", capabilities: [],
-      declared_by: { plugin_id: "io.example.package", title: '<img src=x onerror="alert(1)">' } },
+      declared_by: { plugin_id: "c5f24a5a-fb3d-469c-a958-a36c2434a267", title: '<img src=x onerror="alert(1)">' } },
   ] }, primitives);
   assert.match(html, /data-connector-source>来自 GitHub</u, "a package's card says where it comes from");
   assert.match(html, /来自 Molis Work（内置）/, "the platform's own cards say so too, no exception for built-ins");
@@ -297,7 +297,7 @@ test("RAC-2440: a card's source line cuts a package name to whole characters", (
   // assertion refuses; the cut must count characters, not units.
   const title = "🙂汉".repeat(2_500);
   const html = renderConnectorsSettings({ connectors: [{ connector_id: "example", title: "Example", summary: "Short.", availability: "live", auth_kind: "token", group_id: "work", capabilities: [],
-    declared_by: { plugin_id: "io.example.package", title } }] }, primitives);
+    declared_by: { plugin_id: "c5f24a5a-fb3d-469c-a958-a36c2434a267", title } }] }, primitives);
   const shown = /data-connector-source>来自 ([^<]*)</u.exec(html)?.[1];
   assert.ok(shown, "the source line is there");
   const expected = [...title].slice(0, 119).join("") + "…";
@@ -316,19 +316,19 @@ test("RAC-2441: a card without a declaring package shows no source line, while n
   assert.doesNotMatch(unknown, /Molis Work（内置）/u, "unknown is not the platform's own");
   const platform = renderConnectorsSettings({ connectors: [{ ...base, declared_by: null }] }, primitives);
   assert.match(platform, /data-connector-source>来自 Molis Work（内置）</u, "null is the platform's own");
-  const named = renderConnectorsSettings({ connectors: [{ ...base, declared_by: { plugin_id: "io.example.package", title: "Example Package" } }] }, primitives);
+  const named = renderConnectorsSettings({ connectors: [{ ...base, declared_by: { plugin_id: "c5f24a5a-fb3d-469c-a958-a36c2434a267", title: "Example Package" } }] }, primitives);
   assert.match(named, /data-connector-source>来自 Example Package</u, "a package's card names it");
   // The directory's own fallback, exercised through the production function: a package whose Manifest gives it no name shows its owner id,
   // so the source line still says where the card comes from instead of reading as the platform's own.
   const declarations = {
-    connectionServices: () => [{ declaration: { service_id: "unnamed", title: "Unnamed", group_id: "work", summary: "Short.", auth_kind: "token", auth: { methods: [] }, capabilities: [] }, owner: "io.example.unnamed",
+    connectionServices: () => [{ declaration: { service_id: "unnamed", title: "Unnamed", group_id: "work", summary: "Short.", auth_kind: "token", auth: { methods: [] }, capabilities: [] }, owner: "54485002-17ff-4c9c-8c04-b7719f9c898a",
       word: (value: PluginConnectionWord) => { assert.ok(typeof value === "string"); return value; }, guides: [] }],
     hasSource: () => false,
     integration: () => undefined,
     listIntegrations: () => [],
     pluginName: () => undefined,
   };
-  assert.deepEqual(connectorDirectory(declarations)[0]?.declared_by, { plugin_id: "io.example.unnamed", title: "io.example.unnamed" },
+  assert.deepEqual(connectorDirectory(declarations)[0]?.declared_by, { plugin_id: "54485002-17ff-4c9c-8c04-b7719f9c898a", title: "54485002-17ff-4c9c-8c04-b7719f9c898a" },
     "a package with no Manifest name shows its owner id in the source line");
 });
 
@@ -607,7 +607,7 @@ test("deleting a Feed GitHub source keeps its connection's credential", async ()
 
 test("catalog Slack whoami hits auth.test and appears in Functions only while bound", async () => {
   const parsed = parsePluginManifest(catalogIntegrationManifest("slack"));
-  assert.equal(parsed.plugin_id, "io.molis.work.integration.slack");
+  assert.equal(parsed.plugin_uuid, "878a410b-41a8-495b-8366-727dc5ad7432");
   const urls: string[] = [];
   const result = await catalogWhoami({
     connectorId: "slack",

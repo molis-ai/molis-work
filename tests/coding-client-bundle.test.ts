@@ -35,7 +35,7 @@ test("RAC-544 the Coding page asks the Host only in request.ts, names no plugin 
     if (!file.endsWith("/browser/types.ts")) assert.doesNotMatch(source, /\bfetch\(/u, `${file} calls fetch directly`);
     assert.doesNotMatch(source, /:\s*any\b|as any\b|as unknown as|catch\s*(\([^)]*\))?\s*\{\s*\}/u, `${file} has an untyped escape or an empty catch`);
     assert.doesNotMatch(source, /window\.(confirm|alert|prompt)\(/u, `${file} opens a browser dialog`);
-    assert.doesNotMatch(source, /\/api\/plugins\/|io\.molis\.work\./u, `${file} writes a plugin route or id: the Host gives the route (host.pluginRoute)`);
+    assert.doesNotMatch(source, /\/api\/plugins\/|[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/u, `${file} writes a plugin route or id: the Host gives the route (host.pluginRoute)`);
     assert.doesNotMatch(source, /\.toString\(\)/u, `${file} copies a function into a script as text`);
     if (file.startsWith(MAIN + "/") && !file.endsWith("/main/request.ts")) assert.doesNotMatch(source, /molisWorkRequest/u, `${file} asks the Host itself: request.ts owns the requests`);
     if (file.startsWith(MAIN + "/")) assert.doesNotMatch(source, /^(let|var) /mu, `${file} keeps state in the module: the page object (main/page.ts) holds it`);
@@ -69,7 +69,7 @@ test("RAC-546 the Coding page is one bundle, a function of the host that mounts 
   assert.doesNotThrow(() => new Function(`return ${script}`), "the bundle is a function expression");
   assert.match(script, /^\(host\) => \{/u, "it takes the host");
   assert.ok(script.includes("data-coding-workbench"), "and finds its own page by the page's mark");
-  assert.doesNotMatch(script, /\/api\/plugins\/|io\.molis\.work\./u, "the bundle names no plugin route: the Host gives it");
+  assert.doesNotMatch(script, /\/api\/plugins\/|[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/u, "the bundle names no plugin route: the Host gives it");
   const factory = new Function(`return ${script}`)() as (host: unknown) => unknown;
   // The test has no DOM: a document that finds nothing is a page whose root is gone, and the bundle then mounts nothing.
   Object.assign(globalThis, { document: { querySelector: () => null } });

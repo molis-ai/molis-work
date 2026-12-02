@@ -20,14 +20,14 @@ const refFields = ["capability_id", "version"];
 export function validateAdoptsDeclaration(manifest: {
   readonly adopts?: unknown;
   readonly actions?: unknown;
-  readonly plugin_id?: unknown;
+  readonly plugin_uuid?: unknown;
 }): readonly PluginDeclarationProblem[] {
   if (manifest.adopts === undefined) return [];
   if (!Array.isArray(manifest.adopts)) return [{ path: "adopts", reason: "内容采用声明必须是列表" }];
   const entries: readonly unknown[] = manifest.adopts;
   const actions = Array.isArray(manifest.actions) ? manifest.actions.filter(isJsonObject) : [];
   const seen = new Set<string>();
-  return entries.flatMap((entry, index) => inspectEntry(entry, `adopts[${index}]`, manifest.plugin_id, actions, seen));
+  return entries.flatMap((entry, index) => inspectEntry(entry, `adopts[${index}]`, manifest.plugin_uuid, actions, seen));
 }
 
 function inspectEntry(entry: unknown, path: string, owner: unknown, actions: readonly Record<string, unknown>[], seen: Set<string>): PluginDeclarationProblem[] {
@@ -145,7 +145,7 @@ function containsDisjointBranches(branches: readonly ActionSchema[], fixed: read
 
 function closedFields(schema: unknown): { properties: Record<string, unknown>; required: readonly string[] } | undefined {
   if (!isJsonObject(schema) || Object.keys(schema).some(key => !["type", "properties", "required", "additionalProperties"].includes(key))) return undefined;
-  if (schema.type !== "object" || schema.additionalProperties !== false || !isJsonObject(schema.properties) || !Array.isArray(schema.required)) return undefined;
+  if (schema.type !== "object" || schema.additionalProperties !== undefined || !isJsonObject(schema.properties) || !Array.isArray(schema.required)) return undefined;
   const properties = schema.properties;
   const required: readonly unknown[] = schema.required;
   if (!required.every((key): key is string => typeof key === "string" && Object.hasOwn(properties, key))

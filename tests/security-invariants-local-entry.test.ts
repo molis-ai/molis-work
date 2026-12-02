@@ -291,7 +291,7 @@ test("S-03 a mutation outside /api/ and /projects/<id>/api/ is refused even with
   const host = await startHost(t);
   const body = "{}";
   for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
-    for (const path of ["/", "/settings", "/settings/planning", "/onboarding", "/plugins/studio.00000000-0000-0000-0000-000000000000", "/side/files/x", "/projects/p1", "/projects/p1/settings",
+    for (const path of ["/", "/settings", "/settings/planning", "/onboarding", "/plugins/00000000-0000-0000-0000-000000000000", "/side/files/x", "/projects/p1", "/projects/p1/settings",
       "/projects/p1/apix", "/health", "/assets/workbench.js", "/desktop/capsule", "/capabilities/rules"]) {
       const answer = await send(host, method, path, good(host, { "content-length": String(Buffer.byteLength(body)) }), body);
       assert.equal(answer.status, 403, `${method} ${path} answered ${answer.status}: ${answer.body}`);
@@ -654,11 +654,11 @@ test("P0-05 F-wb-02 settings page escapes third-party manifest.name in <title> a
     launchers: [],
   };
   const maliciousName = "</title><script>window.__xss=1</script>";
-  const maliciousSection = 'com.evil.plugin" onmouseover="window.__xss=2"><script>window.__xss=3</script>';
+  const maliciousSection = '83deed22-88ca-4d9f-85c4-c45fe10d7668" onmouseover="window.__xss=2"><script>window.__xss=3</script>';
 
   const pluginSettingsHtml = runWithLocale("zh", () => renderer.renderMolisWorkSettings({
-    section: "com.evil.plugin",
-    dynamic_plugin_settings: [{ section_id: "com.evil.plugin", plugin_id: "com.evil.plugin", label: maliciousName }],
+    section: "83deed22-88ca-4d9f-85c4-c45fe10d7668",
+    dynamic_plugin_settings: [{ section_id: "83deed22-88ca-4d9f-85c4-c45fe10d7668", plugin_id: "83deed22-88ca-4d9f-85c4-c45fe10d7668", label: maliciousName }],
     runtimes: [],
     projects: [],
     web_service: webService,
@@ -677,7 +677,7 @@ test("P0-05 F-wb-02 settings page escapes third-party manifest.name in <title> a
   assert.equal(rawSectionHtml.includes("<script>window.__xss=3</script>"), false, "view.section must not inject raw <script>");
   assert.equal(rawSectionHtml.includes('onmouseover="window.__xss=2"'), false, "view.section must not break out of data-settings-section attribute");
   assert.ok(
-    rawSectionHtml.includes('data-settings-section="com.evil.plugin&quot; onmouseover=&quot;window.__xss=2&quot;&gt;&lt;script&gt;window.__xss=3&lt;/script&gt;"'),
+    rawSectionHtml.includes('data-settings-section="83deed22-88ca-4d9f-85c4-c45fe10d7668&quot; onmouseover=&quot;window.__xss=2&quot;&gt;&lt;script&gt;window.__xss=3&lt;/script&gt;"'),
     "view.section is HTML-escaped in data-settings-section",
   );
 });

@@ -32,7 +32,7 @@ test("RAC-147 the 灵光 page's client is typed browser code bundled by esbuild,
     assert.doesNotMatch(source, /\bfetch\(/u, `${file} calls fetch directly`);
     assert.doesNotMatch(source, /:\s*any\b|as any\b|as unknown as|catch\s*(\([^)]*\))?\s*\{\s*\}/u, `${file} has an untyped escape or an empty catch`);
     assert.doesNotMatch(source, /window\.(confirm|alert|prompt)\(/u, `${file} opens a browser dialog`);
-    assert.doesNotMatch(source, /io\.molis\.work\.|\/api\/plugins\//u, `${file} writes a plugin id or the plugin route prefix`);
+    assert.doesNotMatch(source, /[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|\/api\/plugins\//u, `${file} writes a plugin id or the plugin route prefix`);
   }
   assert.match(readFileSync(join(BROWSER, "request.ts"), "utf8"), /pluginRequest/);
   assert.match(LINGGUANG_CLIENT_FACTORY_SCRIPT, /molisWorkRequest/);
@@ -47,5 +47,5 @@ test("RAC-147 the 灵光 page's client is typed browser code bundled by esbuild,
   for (const mark of ["data-assistant-context", "molis:placement-result", "molis:placement-convert", "molis-work:select-item", "panePlugin", "lingguang.revert", "lingguang.save.saved"]) {
     assert.ok(LINGGUANG_CLIENT_FACTORY_SCRIPT.includes(mark), `the bundle carries ${mark}`);
   }
-  assert.doesNotMatch(LINGGUANG_CLIENT_FACTORY_SCRIPT, /molisWorkControlHeaders|life\.fetch|io\.molis\.work\.lingguang/u, "requests go through molisWorkRequest and the plugin id comes from the host");
+  assert.doesNotMatch(LINGGUANG_CLIENT_FACTORY_SCRIPT, /molisWorkControlHeaders|life\.fetch|1664eed4-14e6-4a1d-816d-0583cff24bab/u, "requests go through molisWorkRequest and the plugin id comes from the host");
 });

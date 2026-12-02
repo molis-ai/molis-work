@@ -112,7 +112,7 @@ export class MemoryPluginRuntimeReleaseArtifactRepository implements PluginRunti
 
 export function createPluginRuntimeReleaseArtifact(manifest: PluginManifest, moduleSource?: string): PluginRuntimeReleaseArtifact {
   return {
-    plugin_id: manifest.plugin_id,
+    plugin_id: manifest.plugin_uuid,
     publisher_signature: manifest.publisher.signature,
     version: manifest.version,
     manifest_digest: pluginManifestDigest(manifest),
@@ -122,7 +122,7 @@ export function createPluginRuntimeReleaseArtifact(manifest: PluginManifest, mod
 }
 
 function validateArtifact(artifact: PluginRuntimeReleaseArtifact): void {
-  if (artifact.plugin_id !== artifact.manifest.plugin_id
+  if (artifact.plugin_id !== artifact.manifest.plugin_uuid
     || artifact.publisher_signature !== artifact.manifest.publisher.signature
     || artifact.version !== artifact.manifest.version
     || artifact.manifest_digest !== pluginManifestDigest(artifact.manifest)

@@ -90,9 +90,9 @@ const PROJECT_PROBES: Probe[] = [
   { method: "GET", path: "/api/plugin-builder/studio/no-such" },
   { method: "GET", path: "/plugin-builder/studio/preview/00000000-0000-4000-8000-000000000000", html: true },
   { method: "GET", path: "/api/plugins/runtime/updates" },
-  { method: "GET", path: "/api/plugins/io.molis.work.coding/no-such" },
-  { method: "GET", path: "/api/plugins/io.molis.work.no-such-plugin/x" },
-  { method: "GET", path: "/api/plugins/io.molis.work.todo/x" },
+  { method: "GET", path: "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/no-such" },
+  { method: "GET", path: "/api/plugins/3a68cbf8-7236-4525-bc61-9b9723ec1914/x" },
+  { method: "GET", path: "/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/x" },
   { method: "GET", path: "/sessions", html: true },
   { method: "GET", path: "/workspaces", html: true },
   { method: "GET", path: "/api/sessions" },
@@ -116,29 +116,29 @@ const PROJECT_PROBES: Probe[] = [
   { method: "POST", path: "/api/skills/list", body: {} },
   { method: "POST", path: "/api/kit/list", body: {} },
   { method: "GET", path: "/api/plugin-trust/overview" },
-  { method: "GET", path: "/api/plugins/io.molis.work.lingguang/sparks" },
+  { method: "GET", path: "/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks" },
   { method: "GET", path: "/api/pages" },
   { method: "POST", path: "/api/pages/import/preview", body: {} },
   // Pages' positive path is its Runtime route (W5-01-PAGES-02); the short routes above are only the removed aliases.
-  { method: "GET", path: "/api/plugins/io.molis.work.pages/pages" },
-  { method: "POST", path: "/api/plugins/io.molis.work.pages/pages/import/preview", body: {} },
-  { method: "GET", path: "/api/plugins/io.molis.work.pages/pages/no-such" },
+  { method: "GET", path: "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages" },
+  { method: "POST", path: "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/import/preview", body: {} },
+  { method: "GET", path: "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/no-such" },
   { method: "GET", path: "/api/dataset" },
   { method: "GET", path: "/api/dataset/no-such" },
   // Dataset's positive path is its Runtime route; the short route above is only the removed alias.
-  { method: "GET", path: "/api/plugins/io.molis.work.dataset/datasets" },
-  { method: "GET", path: "/api/plugins/io.molis.work.dataset/datasets/no-such" },
+  { method: "GET", path: "/api/plugins/2c190cf4-acdf-4090-b805-ddfbc6327da3/datasets" },
+  { method: "GET", path: "/api/plugins/2c190cf4-acdf-4090-b805-ddfbc6327da3/datasets/no-such" },
   { method: "GET", path: "/api/images" },
-  { method: "GET", path: "/api/plugins/io.molis.work.images/jobs" },
-  { method: "GET", path: "/api/plugins/io.molis.work.images/connections" },
+  { method: "GET", path: "/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94/jobs" },
+  { method: "GET", path: "/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94/connections" },
   { method: "GET", path: "/api/ppt" },
-  { method: "GET", path: "/api/plugins/io.molis.work.ppt/ppt" },
-  { method: "GET", path: "/api/plugins/io.molis.work.ppt/ppt/no-such" },
+  { method: "GET", path: "/api/plugins/a1be8c16-c50b-45ea-9235-3bc9a4df9e89/ppt" },
+  { method: "GET", path: "/api/plugins/a1be8c16-c50b-45ea-9235-3bc9a4df9e89/ppt/no-such" },
   { method: "GET", path: "/api/jelly" },
-  { method: "GET", path: "/api/plugins/io.molis.work.jelly/" },
-  { method: "GET", path: "/api/plugins/io.molis.work.todo/items" },
-  { method: "GET", path: "/api/plugins/io.molis.work.todo/items/no-such" },
-  { method: "GET", path: "/api/plugins/io.molis.work.cognia/library" },
+  { method: "GET", path: "/api/plugins/180d8725-84a4-4575-b313-1b2bc156db5b/" },
+  { method: "GET", path: "/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items" },
+  { method: "GET", path: "/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items/no-such" },
+  { method: "GET", path: "/api/plugins/1057ecf4-58a6-4c70-9d49-8f55c16483f6/library" },
   { method: "GET", path: "/api/shelf" },
   // Shelf's positive path is its Runtime route (Shelf S3); the short route above is only the removed alias.
   { method: "GET", path: "/api/platform/shelf/" },
@@ -150,16 +150,16 @@ const PROJECT_PROBES: Probe[] = [
   { method: "GET", path: "/api/assistant/works" },
   { method: "GET", path: "/api/attention" },
   { method: "GET", path: "/api/workflows" },
-  { method: "GET", path: "/api/plugins/io.molis.work.native.workflows/workflows" },
-  { method: "GET", path: "/api/plugins/io.molis.work.native.workflows/workflows/no-such" },
-  { method: "GET", path: "/api/plugins/io.molis.work.inbox/entries" },
+  { method: "GET", path: "/api/plugins/738c293f-f4f6-4752-9526-2580d65c2ae4/workflows" },
+  { method: "GET", path: "/api/plugins/738c293f-f4f6-4752-9526-2580d65c2ae4/workflows/no-such" },
+  { method: "GET", path: "/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries" },
   { method: "GET", path: "/api/stage/inbox" },
   { method: "GET", path: "/api/home/dock-judgment" },
   { method: "GET", path: "/api/home/actions/choices" },
-  { method: "GET", path: "/api/plugins/io.molis.work.schedule/list" },
+  { method: "GET", path: "/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/list" },
   { method: "GET", path: "/api/feed" },
   // Feed's positive paths are its Runtime route and the shell's stage (FI-7); the short route above is only the removed edge.
-  { method: "GET", path: "/api/plugins/io.molis.work.feed/snapshot" },
+  { method: "GET", path: "/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/snapshot" },
   { method: "GET", path: "/api/stage/feed" },
   { method: "GET", path: "/api/panels" },
   { method: "GET", path: "/api/panels/no-such-panel" },
@@ -167,12 +167,12 @@ const PROJECT_PROBES: Probe[] = [
   { method: "GET", path: "/api/goals/no-such-goal/panels" },
   { method: "POST", path: "/api/goals/no-such-goal/panels", body: { runtime_kind: "generic", command: "/bin/sh" } },
   { method: "POST", path: "/api/panels/no-such-panel/reopen", body: {} },
-  { method: "GET", path: "/api/plugins/io.molis.work.goals/goals/no-such-goal/terminals" },
-  { method: "GET", path: "/api/work-terminals/io.molis.work.goals/goal/no-such-goal" },
+  { method: "GET", path: "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/no-such-goal/terminals" },
+  { method: "GET", path: "/api/work-terminals/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goal/no-such-goal" },
   { method: "GET", path: "/api/home/events" },
   { method: "GET", path: "/api/project-references/no-such" },
-  { method: "GET", path: "/api/plugins/io.molis.work.goals/goals" },
-  { method: "POST", path: "/api/plugins/io.molis.work.goals/goals", body: {} },
+  { method: "GET", path: "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals" },
+  { method: "POST", path: "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals", body: {} },
   { method: "GET", path: "/api/artifacts/versions" },
   { method: "GET", path: "/artifacts", html: true },
   { method: "GET", path: "/archive", html: true },
@@ -262,7 +262,7 @@ test("W5-07: every address reaches the same handler, in the same order, and the 
     seen.push([key.replace("<project>", "<missing>"), value]);
   }
   seen.push(await ask({ method: "GET", path: "/projects/personal/health" }, ""));
-  seen.push(await ask({ method: "GET", path: "/projects/personal/api/plugins/io.molis.work.todo/items" }, ""));
+  seen.push(await ask({ method: "GET", path: "/projects/personal/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items" }, ""));
   const actual = Object.fromEntries(seen);
   assert.equal(Object.keys(actual).length, seen.length, "every probe has its own key");
   if (process.env.MOLIS_WORK_UPDATE_ROUTE_SNAPSHOT === "1") {
@@ -279,9 +279,9 @@ test("RAC-2561 PEQ-17 retired panel and Goals terminal routes are gone; the plat
   const routes = JSON.parse(readFileSync(SNAPSHOT, "utf8")) as Record<string, { status: number; error?: string }>;
   const gone = ["GET <project>/api/panels", "GET <project>/api/panels/no-such-panel", "GET <project>/api/goals/no-such-goal/panels",
     "POST <project>/api/goals/no-such-goal/panels", "POST <project>/api/panels/no-such-panel/reopen",
-    "GET <project>/api/plugins/io.molis.work.goals/goals/no-such-goal/terminals"];
+    "GET <project>/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/no-such-goal/terminals"];
   for (const key of gone) assert.deepEqual([key, routes[key]?.status, routes[key]?.error], [key, 404, "页面或接口不存在"]);
-  const terminals = routes["GET <project>/api/work-terminals/io.molis.work.goals/goal/no-such-goal"];
+  const terminals = routes["GET <project>/api/work-terminals/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goal/no-such-goal"];
   assert.ok(terminals, "the platform work-terminals probe is pinned");
   assert.notEqual(terminals.error, "页面或接口不存在", "the platform work-terminals route answers, not the missing-route fallback");
 });

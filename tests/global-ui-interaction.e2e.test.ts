@@ -49,7 +49,7 @@ test("Feed creates two independent tasks in one page and shared controls keep re
   await feedView.waitFor("document.querySelector('[data-feed-workbench]')");
   await evaluate(`{ const original = window.fetch; window.createdSources = []; window.fetch = async (url, options) => {
     const response = await original(url, options);
-    if (options?.method === 'POST' && String(url).endsWith('/api/plugins/io.molis.work.feed/sources')) {
+    if (options?.method === 'POST' && String(url).endsWith('/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/sources')) {
       window.createdSources.push((await response.clone().json()).source.source_id);
     }
     return response;

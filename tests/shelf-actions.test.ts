@@ -8,6 +8,7 @@ import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai
 import { isShelfFailure, shelfErrors } from "@molis-ai/molis-work-module-shelf";
 import { SHELF_ACTIONS, SHELF_ACTION_PERMISSIONS, SHELF_PLUGIN_ID, SHELF_PROJECT_ACTIONS, SHELF_RUNTIME_ACTIONS, shelfActions as a } from "@molis-ai/molis-work-module-shelf/surface";
 import { createActionMcpPorts, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
+import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, seedDemoBoard, seedDemoHomeSamples, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
 import { openTestShelfStore } from "./shelf-direct-actions.js";
 import { shelfTestAi, shelfTestReceipt } from "./shelf-test-ai.js";
@@ -45,7 +46,11 @@ test("SYS-15-F1 the personal Shelf runs in Home Runtime; clipboard, settings and
 
     // No caller names a real path any more: admitting takes bytes only, and the original is the platform's (`shelf.items.original`, local only).
     const upload = { filename: "a.txt", bytes_base64: Buffer.from("private").toString("base64"), origin_realpath: join(home, "secret.txt") };
-    await assert.rejects(bound.invoke(a.admit, upload), { code: "actions.input_invalid" });
+    // W1-b: a path in the input is dropped before the handler, so the bytes are admitted as a copy with no origin and the path is kept nowhere.
+    const admitted = await bound.invoke(a.admit, upload as never);
+    assert.doesNotMatch(JSON.stringify(admitted), /secret\.txt/u);
+    assertWrittenNowhere(home, join(home, "secret.txt"));
+    await bound.invoke(a.delete, { item_id: admitted.item.item_id });
     await assert.rejects(bound.invoke(a.admit, {}), { code: "shelf.invalid" });
 
     for (const local of [a.snapshot, a.clip, a.settings, a.saveSettings, a.file, a.admitFolder, a.original, a.sample, a.deleteClip, a.clipToMaterial, a.clipboardSearchEntries]) {

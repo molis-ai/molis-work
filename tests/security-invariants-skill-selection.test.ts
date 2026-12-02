@@ -5,16 +5,16 @@ import { join } from "node:path";
 import test from "node:test";
 import { SkillCatalog, homeAgentDefinitions, type CatalogSkill } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext, ActionSkillRound } from "@molis-ai/molis-work-contracts/platform/actions";
-import { SKILL_AUTHORED_PLUGIN_IDS, SKILL_ROUND_AUTO_LIMIT, SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
+import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILL_ROUND_AUTO_LIMIT, SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { createHash } from "node:crypto";
 import { applyRunEvent, emptyPrologueStreamState, type PrologueEvent } from "@molis-ai/molis-work-service-agent-host";
 
 // Skill selection (specs/prologue-strategies/skill.md): the AI picks by the task, the catalog keeps the limit and the person's choices.
 
 const skillOf = (id: string): CatalogSkill => ({
-  ref: { source: { kind: "plugin", plugin_id: "example.skills", plugin_version: "1.0.0", publisher_signature: "signature" }, install_id: "install", installation_generation: "generation-1", skill_id: id, version: 1 },
+  ref: { source: { kind: "plugin", plugin_id: "242f7cad-0dfb-433e-9cec-78141a7051e4", plugin_version: "1.0.0", publisher_signature: "signature" }, install_id: "install", installation_generation: "generation-1", skill_id: id, version: 1 },
   declaration: { skill_id: id, version: 1, name: `Skill ${id}`, summary: id, description: `Does ${id}`, applies_to: "both", tools: [] }, body: `Body of ${id}`,
-  pack: { plugin_id: "example.skills", title: "Examples", version: "1.0.0", publisher_label: "Example", trust: "pinned", scope: "project" }, availability: { available: true },
+  pack: { plugin_id: "242f7cad-0dfb-433e-9cec-78141a7051e4", title: "Examples", version: "1.0.0", publisher_label: "Example", trust: "pinned", scope: "project" }, availability: { available: true },
   assertCurrent: () => undefined, assertPublisher: () => undefined });
 
 async function withCatalog(run: (catalog: SkillCatalog, skills: CatalogSkill[], definitions: ReturnType<typeof homeAgentDefinitions>) => Promise<void>): Promise<void> {
@@ -32,7 +32,7 @@ const outcome = async (catalog: SkillCatalog, caller: ActionCallContext, ...skil
 test("S-skill-catalog: readSource strips frontmatter only from an installed package, not from a system pack or a Skill written in settings", async () => {
   await withCatalog(async (catalog, [system, mine, installed]) => {
     system!.pack.trust = "host"; system!.body = "---\n\n# system body";
-    mine!.pack.plugin_id = SKILL_AUTHORED_PLUGIN_IDS.project; mine!.pack.trust = "home_local"; mine!.body = "---\n\n# written body";
+    mine!.pack.plugin_id = SKILL_AUTHORED_PLUGIN_UUIDS.project; mine!.pack.trust = "home_local"; mine!.body = "---\n\n# written body";
     installed!.body = "---\nversion: 1\n---\n\n# imported body";
     const caller = agent({ consumer: "assistant", named: [], round: "source-round" });
     assert.equal((await catalog.readSource(caller, system!.ref)).body, "---\n\n# system body");
@@ -110,7 +110,7 @@ test("SKL-11: what a round read from the catalog comes from its own tool calls, 
     { type: "tool-call", call: { id: "c2", name: "read-capability", input: { ...READ, input: { refs: [b, a] } } } },
     { type: "tool-result", callId: "c2", name: "read-capability", outcome: "returned", text: answer({ ref: b, ok: true, name: "Skill b", body: "…" }, { ref: a, ok: true, name: "Skill a", body: "…" }) },
     // Another capability answering in the catalog's shape, and a catalog read that failed: neither is a Skill the round used.
-    { type: "tool-call", call: { id: "c3", name: "read-capability", input: { provider_id: "plugin.other", capability_id: "other.read", version: 1, input: {} } } },
+    { type: "tool-call", call: { id: "c3", name: "read-capability", input: { provider_id: "f2bb9b9a-536f-44ab-9eb0-513011d8a75e", capability_id: "other.read", version: 1, input: {} } } },
     { type: "tool-result", callId: "c3", name: "read-capability", outcome: "returned", text: answer({ ref: skillOf("x").ref, ok: true, name: "Forged", body: "…" }) },
     { type: "tool-call", call: { id: "c4", name: direct, input: { refs: [skillOf("y").ref] } } },
     { type: "tool-result", callId: "c4", name: direct, outcome: "failed", text: answer({ ref: skillOf("y").ref, ok: true, name: "Failed", body: "…" }) },

@@ -16,13 +16,13 @@ import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host"
 // slot and the shape of the request, then the Host's own client asks what it asks every plugin (the Manifest's slot, the grant, the running
 // concurrent action, the address, the call's authority). What these tests assert is the refusal, with the real client behind the broker.
 
-const PLUGIN_ID = "com.example.sbxconnections";
+const PLUGIN_ID = "af56412c-a036-47f7-aa20-efeb0a8c0cc3";
 const IDENTITY: SandboxIdentity = { projectId: "p", installationId: "install-sbx", pluginId: PLUGIN_ID, namespace: "installed" };
 const code = (expected: string) => (error: unknown) => (error as { code?: string } | undefined)?.code === expected;
 const BEARER = "fixture-bearer-for-s60";
 
 const manifest: PluginManifest = {
-  plugin_id: PLUGIN_ID, version: "1.0.0", name: "Sandbox connections probe", kind: "app",
+  plugin_uuid: PLUGIN_ID, version: "1.0.0", name: "Sandbox connections probe", kind: "app",
   publisher: { publisher_id: "example", signature: "probe-sbxconnections" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: ["storage:private", "connections:use"].map(permission => ({ permission, reason: "probe" })),
   capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
@@ -51,7 +51,7 @@ function rig(reply: (dispatch: PluginConnectionDispatch) => Promise<typeof ok> =
     requireGrant: permission => { if (!state.granted) throw new ActionError("actions.forbidden", `没有 ${permission}`); } });
   const action = (kind: "query" | "command"): ActionDefinition => ({ capability_id: "example.sbx.fetch", version: 1, operation: kind, action: {
     title: "fetch", description: "probe", scope: "project", kind: kind === "query" ? "query" : "operation", subject_kinds: [], audiences: ["user", "agent", "workflow", "mcp", "plugin"],
-    permissions: ["connections:use"], scheduling: "concurrent", input_schema: { type: "object", additionalProperties: false } } });
+    permissions: ["connections:use"], scheduling: "concurrent", input_schema: { type: "object" } } });
   const caller = { permissions: ["connections:use"], signal: state.abort.signal, beforeEffect: async () => {} } as ActionExecutionContext;
   const inAction = <T>(run: () => T, kind: "query" | "command" = "command"): T => runInPluginAction({ install_id: "install-sbx", installation_generation: "g1", definition: action(kind), caller }, run);
   return {
@@ -80,7 +80,7 @@ async function recordRig(t: TestContext) {
   // A command action deliberately surrounds even a query operation: the broker itself must refuse query release.
   const definition: ActionDefinition = { capability_id: "example.sbx.records", version: 1, operation: "command", action: {
     title: "records", description: "probe", scope: "project", kind: "operation", subject_kinds: [], audiences: ["user"],
-    permissions: ["connections:use"], scheduling: "concurrent", input_schema: { type: "object", additionalProperties: false } } };
+    permissions: ["connections:use"], scheduling: "concurrent", input_schema: { type: "object" } } };
   const caller = { permissions: ["connections:use"], project_id: IDENTITY.projectId, signal: new AbortController().signal, beforeEffect: async () => {} } as ActionExecutionContext;
   const services = sandboxServicesFor({ storage: { get: () => null, set: () => {}, delete: () => false, compareAndSet: () => true }, connections: client });
   return {

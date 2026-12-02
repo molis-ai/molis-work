@@ -69,7 +69,7 @@ same<Equal<Infer<{ readonly type: "string" }>, number>>(); // rejects: 'false' d
 
 /* ---------- inputSchemaFor: accepted, no false alarms ---------- */
 
-inputSchemaFor<{ a: string; b?: number }>()({ type: "object", properties: { a: { type: "string" }, b: { type: "integer" } }, required: ["a"], additionalProperties: false });
+inputSchemaFor<{ a: string; b?: number }>()({ type: "object", properties: { a: { type: "string" }, b: { type: "integer" } }, required: ["a"] });
 // Read-only array in the interface, mutable in what is inferred.
 inputSchemaFor<{ readonly tags: readonly string[] }>()({ type: "object", properties: { tags: { type: "array", items: { type: "string" } } }, required: ["tags"] });
 // An open object on both sides.
@@ -110,9 +110,9 @@ inputSchemaFor<{ a: string; extra: string }>()({ type: "object", properties: { a
 inputSchemaFor<{ a: { b: string; extra: string } }>()({ type: "object", properties: { a: { type: "object", properties: { b: { type: "string" } }, required: ["b"] } }, required: ["a"] }); // rejects: schema 比接口松
 inputSchemaFor<[first: { a: string; extra: string }, second: { b: string }]>()({ type: "array", minItems: 2, maxItems: 2, items: [{ type: "object", properties: { a: { type: "string" } }, required: ["a"] }, { type: "object", properties: { b: { type: "string" } }, required: ["b"] }] }); // rejects: schema 比接口松
 // An action that takes nothing: `Record<string, never>` is its right interface, and a named key is noticed either way round.
-inputSchemaFor<Record<string, never>>()({ type: "object", properties: {}, additionalProperties: false });
-inputSchemaFor<{ extra?: string }>()({ type: "object", properties: {}, additionalProperties: false }); // rejects: 接口有 schema 不认识的键
-inputSchemaFor<Record<string, never>>()({ type: "object", properties: { extra: { type: "string" } }, additionalProperties: false }); // rejects: schema 比接口松
+inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} });
+inputSchemaFor<{ extra?: string }>()({ type: "object", properties: {} }); // rejects: 接口有 schema 不认识的键
+inputSchemaFor<Record<string, never>>()({ type: "object", properties: { extra: { type: "string" } } }); // rejects: schema 比接口松
 // An all-optional interface over a bare `{ type: "object" }`: assignable both ways, so only the key walk sees it.
 inputSchemaFor<{ a?: string }>()({ type: "object" }); // rejects: 接口有 schema 不认识的键
 // Schema keys the interface does not have: at the top, nested, in array elements, in each position of a tuple.
@@ -143,7 +143,7 @@ same<Equal<typeof returned, ActionSchema>>();
 type Started = { kind: "new"; title: string; note?: string } | { kind: "resume"; session: string; note?: string };
 const flatSchemaFields = { kind: { enum: ["new", "resume"] }, title: { type: "string" }, session: { type: "string" }, note: { type: "string" } } as const;
 same<Equal<FlatUnion<Started>, { kind: "new" | "resume"; note?: string; title?: string; session?: string }>>();
-inputSchemaFor<FlatUnion<Started>>()({ type: "object", properties: flatSchemaFields, required: ["kind"], additionalProperties: false });
+inputSchemaFor<FlatUnion<Started>>()({ type: "object", properties: flatSchemaFields, required: ["kind"] });
 // A plain object comes back the same.
 same<Equal<FlatUnion<{ a: string; b?: number }>, { a: string; b?: number }>>();
 // A union with null is not a case to flatten: null goes and every key turns optional, so the definition is looser than its interface.
@@ -163,8 +163,8 @@ const stringField = { type: "string" } as const;
 type Target = { expected_revision: number } & ({ workspace_id: string } | { workspace_path: string });
 const targetFields = { expected_revision: { type: "integer" }, workspace_id: stringField, workspace_path: stringField } as const;
 const onePerTarget = [{ required: ["workspace_id"] }, { required: ["workspace_path"] }] as const;
-inputSchemaFor<FlatUnion<Target>>()({ type: "object", properties: targetFields, required: ["expected_revision"], oneOf: onePerTarget, additionalProperties: false });
-inputSchemaFor<FlatUnion<Target>>()({ type: "object", properties: targetFields, required: ["expected_revision"], anyOf: onePerTarget, additionalProperties: false });
+inputSchemaFor<FlatUnion<Target>>()({ type: "object", properties: targetFields, required: ["expected_revision"], oneOf: onePerTarget });
+inputSchemaFor<FlatUnion<Target>>()({ type: "object", properties: targetFields, required: ["expected_revision"], anyOf: onePerTarget });
 // The checks do not loosen beside either keyword: too many keys either way round, a field of the wrong type, a key missing from `required`, a key required that a branch does not have.
 inputSchemaFor<FlatUnion<Target> & { extra?: string }>()({ type: "object", properties: targetFields, required: ["expected_revision"], oneOf: onePerTarget }); // rejects: 接口有 schema 不认识的键
 inputSchemaFor<FlatUnion<Target> & { extra?: string }>()({ type: "object", properties: targetFields, required: ["expected_revision"], anyOf: onePerTarget }); // rejects: 接口有 schema 不认识的键
@@ -247,7 +247,7 @@ bindActionHandler(widened, input => { const id: string | undefined = input.id; r
 
 const metadata = { title: "t", description: "d", kind: "query", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [] } as const;
 // No `Input` written: it comes from the schema.
-const inferred = defineAction({ capability_id: "fixture.read", version: 1, operation: "query", action: { ...metadata, input_schema: { type: "object", properties: { id: { type: "string" }, limit: { type: "integer" } }, required: ["id"], additionalProperties: false } } }, (_context, input) => {
+const inferred = defineAction({ capability_id: "fixture.read", version: 1, operation: "query", action: { ...metadata, input_schema: { type: "object", properties: { id: { type: "string" }, limit: { type: "integer" } }, required: ["id"] } } }, (_context, input) => {
   same<Equal<typeof input, { readonly id: string; readonly limit?: number }>>();
   return input.id;
 });

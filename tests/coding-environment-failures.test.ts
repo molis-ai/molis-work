@@ -31,14 +31,14 @@ for (const failure of ["binary-template", "large-package", "broken-git-index"] a
       : await client.invoke(caller, workspaceReadActions.file, { workspace_id: workspaceId, path: [failure === "binary-template" ? ".env.example" : "package.json"], kind: "text" });
     assert.equal(publicRead.outcome, failure === "binary-template" ? "binary" : failure === "large-package" ? "too-large" : "error");
     type State = { sessions: unknown[]; environment_readiness: { workspace_id: string; status: string; [field: string]: unknown } };
-    const state = await call<State>(project.project_id, "/api/plugins/io.molis.work.coding/state");
+    const state = await call<State>(project.project_id, "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/state");
     assert.equal(state.status, 200); assert.ok(Array.isArray(state.body.sessions));
     assert.equal(JSON.stringify(state.body).includes("fixture-private-value"), false);
     const unavailable = state.body.environment_readiness;
     assert.equal(unavailable.workspace_id, workspaceId); assert.equal(unavailable.status, "unavailable");
     for (const invented of ["is_git_repo", "deps_manager", "env_keys", "worktrees"]) assert.equal(Object.hasOwn(unavailable, invented), false);
     await writeFile(path, original);
-    const recovered = await call<State>(project.project_id, "/api/plugins/io.molis.work.coding/state");
+    const recovered = await call<State>(project.project_id, "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/state");
     assert.equal(recovered.status, 200); assert.equal(recovered.body.environment_readiness.is_git_repo, true);
     assert.deepEqual(recovered.body.environment_readiness.env_keys, ["LOCAL_URL"]);
     assert.deepEqual(recovered.body.environment_readiness.script_names, ["test"]);

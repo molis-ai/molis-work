@@ -120,7 +120,7 @@ test("SKC-10 cancellation after Runtime committed but before Supervisor returned
     const preview = await h.client.invoke(person, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
     PluginRuntime.prototype.upgrade = async function(input) {
       const result = await original.call(this, input);
-      if (input.definition.manifest.plugin_id === CONTENT_PLUGIN_ID) { switched = true; controller.abort(new ActionError("actions.cancelled", "cancel after Runtime commit")); }
+      if (input.definition.manifest.plugin_uuid === CONTENT_PLUGIN_ID) { switched = true; controller.abort(new ActionError("actions.cancelled", "cancel after Runtime commit")); }
       return result;
     };
     await assert.rejects(h.client.invoke({ ...person, signal: controller.signal }, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true }), { code: "actions.cancelled" });
@@ -233,7 +233,7 @@ test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox
 
   // 1. Install a real signed third-party project-scoped sandbox package declaring `memory_scene: "field-notes"`.
   const publisherA = newPublisher();
-  const fieldNotesBundle = signedPackage(publisherA, undefined, { pluginId: "com.example.field-notes", name: "Field Notes", memoryScene: "field-notes" });
+  const fieldNotesBundle = signedPackage(publisherA, undefined, { pluginId: "9f39a651-249d-4fcb-9915-0b25dec581b8", name: "Field Notes", memoryScene: "field-notes" });
   const fieldPreview = await installBundle(projectA.project_id, fieldNotesBundle, "Field Notes Publisher");
   assert.equal(fieldPreview.memory_scene_after_restart, true, "preview reports new memory scene after restart and passes output schema");
 
@@ -299,17 +299,17 @@ test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox
   // A signed content package targeting `"field-notes"` previews with `skill_scenes` in Project A, while a Home content package targeting it is refused.
   const contentPub = newPublisher();
   const projectContentPreview = await post<{ preview_id: string; skill_scenes?: SkillSceneChoice[] }>(`/projects/${projectA.project_id}/api/plugin-trust/install/preview`, {
-    bundle: signedContentPackage(contentPub, { pluginId: "com.example.field-methods", skills: [{ id: "fn-check", applies_to: "field-notes" }] }),
+    bundle: signedContentPackage(contentPub, { pluginId: "e713888a-41c1-434b-aae0-388db2b9a1ca", skills: [{ id: "fn-check", applies_to: "field-notes" }] }),
   });
   assert.equal(projectContentPreview.status, 200, JSON.stringify(projectContentPreview.body));
   assert.ok(projectContentPreview.body.skill_scenes?.some(row => row.scene === "field-notes" && row.name === "Field Notes"));
   const homeContentRefused = await post<{ code: string }>(`/projects/${projectA.project_id}/api/plugin-trust/install/preview`, {
-    bundle: signedContentPackage(contentPub, { pluginId: "com.example.field-methods-home", scope: "home", skills: [{ id: "fn-check", applies_to: "field-notes" }] }),
+    bundle: signedContentPackage(contentPub, { pluginId: "a0f2d09d-157c-4b37-a149-d4d5faed021f", scope: "home", skills: [{ id: "fn-check", applies_to: "field-notes" }] }),
   });
   assert.equal(homeContentRefused.body.code, "plugin.declaration_invalid");
 
-  // 3. Disable `com.example.field-notes`: candidate disappears immediately, stale preview confirm and new bindings/replays/content-previews are refused, unrelated removal still succeeds.
-  const disabled = await post(`/projects/${projectA.project_id}/api/plugin-trust/installed/disable`, { plugin_id: "com.example.field-notes" });
+  // 3. Disable `9f39a651-249d-4fcb-9915-0b25dec581b8`: candidate disappears immediately, stale preview confirm and new bindings/replays/content-previews are refused, unrelated removal still succeeds.
+  const disabled = await post(`/projects/${projectA.project_id}/api/plugin-trust/installed/disable`, { plugin_id: "9f39a651-249d-4fcb-9915-0b25dec581b8" });
   assert.equal(disabled.status, 200, JSON.stringify(disabled.body));
   // TOCTOU check: confirming a preview held before disable must re-validate live active scenes and refuse.
   const staleConfirmRefused = await post<{ code: string }>(`/projects/${projectA.project_id}/api/plugin-trust/install/confirm`, {
@@ -343,7 +343,7 @@ test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox
   assert.equal(adoptRefused.body.code, "skills.authored_invalid");
   assert.equal(adoptRefused.body.details?.field, "applies_to");
   const contentAfterDisable = await post<{ code: string }>(`/projects/${projectA.project_id}/api/plugin-trust/install/preview`, {
-    bundle: signedContentPackage(contentPub, { pluginId: "com.example.field-methods-disabled", skills: [{ id: "fn-check", applies_to: "field-notes" }] }),
+    bundle: signedContentPackage(contentPub, { pluginId: "9ba535e4-7758-4c09-9368-3bead0867401", skills: [{ id: "fn-check", applies_to: "field-notes" }] }),
   });
   assert.equal(contentAfterDisable.body.code, "plugin.declaration_invalid");
   // Removing the unrelated `both` Skill still succeeds while the existing `field-notes` Skill remains untouched in `my-skills.project`.
@@ -356,18 +356,18 @@ test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox
   // 4. Re-enable brings `"field-notes"` back, and uninstall (even with keep_data: true) removes it immediately.
   const overviewResp = await f.request(`/projects/${projectA.project_id}/api/plugin-trust/overview`);
   const overview = await overviewResp.json() as { plugins: Array<{ plugin_id: string; install_id: string; installation_generation: string; manifest_digest: string; version: string; uninstall_target: unknown }> };
-  const rowA = overview.plugins.find(item => item.plugin_id === "com.example.field-notes")!;
+  const rowA = overview.plugins.find(item => item.plugin_id === "9f39a651-249d-4fcb-9915-0b25dec581b8")!;
   const reenabled = await post(`/projects/${projectA.project_id}/api/plugin-trust/installed/enable`, {
-    plugin_id: "com.example.field-notes",
+    plugin_id: "9f39a651-249d-4fcb-9915-0b25dec581b8",
     expected_installation: { scope: "project", install_id: rowA.install_id, installation_generation: rowA.installation_generation, version: rowA.version, manifest_digest: rowA.manifest_digest },
   });
   assert.equal(reenabled.status, 200, JSON.stringify(reenabled.body));
   assert.ok((await skillScenes(projectA.project_id)).some(row => row.scene === "field-notes"));
 
   const overview2 = await (await f.request(`/projects/${projectA.project_id}/api/plugin-trust/overview`)).json() as typeof overview;
-  const targetA = overview2.plugins.find(item => item.plugin_id === "com.example.field-notes")!.uninstall_target;
+  const targetA = overview2.plugins.find(item => item.plugin_id === "9f39a651-249d-4fcb-9915-0b25dec581b8")!.uninstall_target;
   const uninstalled = await post(`/projects/${projectA.project_id}/api/plugin-trust/installed/uninstall`, {
-    plugin_id: "com.example.field-notes", keep_data: true, target: targetA,
+    plugin_id: "9f39a651-249d-4fcb-9915-0b25dec581b8", keep_data: true, target: targetA,
   });
   assert.equal(uninstalled.status, 200, JSON.stringify(uninstalled.body));
   assert.deepEqual((await skillScenes(projectA.project_id)).map(row => row.scene), ["coding"]);
@@ -381,7 +381,7 @@ test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox
   // member of every partition (user decision 2026-11-28). Installed into both projects, its scene is each project's, not the Home's, and
   // disappears everywhere at once on publisher revocation.
   const publisherHome = newPublisher();
-  const homeRadarBundle = signedPackage(publisherHome, undefined, { pluginId: "com.example.home-radar", name: "Home Radar", memoryScene: "radar" });
+  const homeRadarBundle = signedPackage(publisherHome, undefined, { pluginId: "84fefe22-a6c1-43c8-afb8-3854501d54c8", name: "Home Radar", memoryScene: "radar" });
   await installBundle(projectA.project_id, homeRadarBundle, "Home Radar Publisher");
   await installBundle(projectB.project_id, homeRadarBundle, "Home Radar Publisher");
   for (const scopeProject of [projectA.project_id, projectB.project_id]) {
@@ -425,7 +425,7 @@ test("decision-67 a partition lists and reads no Skill of a built-in plugin it h
   // Todo is enabled in one project and not the other; its installation, and so its declared methods, belong to the Home (batch 107).
   const enabled = await f.project("Todo here", ["todo"]), other = await f.project("No todo");
   const list = async (space: typeof enabled) => ((await f.host.actionClient(space.reference).invoke(personIn(SKILLS_PERMISSIONS, space.project_id),
-    skillCatalogActions.list, {})) as { skills: SkillCatalogEntry[] }).skills.filter(skill => skill.pack.plugin_id === todoManifest.plugin_id);
+    skillCatalogActions.list, {})) as { skills: SkillCatalogEntry[] }).skills.filter(skill => skill.pack.plugin_id === todoManifest.plugin_uuid);
   const offered = await list(enabled);
   assert.deepEqual(offered.map(skill => skill.ref.skill_id).sort(), ["todo-advance", "todo-organize"], "the partition that enabled Todo lists its methods");
   assert.deepEqual(await list(other), [], "a partition that has not enabled Todo lists none of its methods");

@@ -181,7 +181,7 @@ test("ACTCOPY-01 ACTCOPY-02: first-use retry names the missing model, keeps the 
   assert.ok(adopted.summary_open?.id);
   const projects = await web.get<{ projects: { project_id: string; display_name: string }[] }>("/api/settings/projects");
   assert.equal(projects.projects.find(project => project.project_id === adopted.project_id)?.display_name, projectName);
-  const pages = `/projects/${adopted.project_id}/api/plugins/io.molis.work.pages/pages/`;
+  const pages = `/projects/${adopted.project_id}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/`;
   const imported = adopted.summary?.references[0]?.parts?.[0]?.open.id;
   assert.ok(imported);
   const saved = await web.get<unknown>(pages + imported);

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { isDeepStrictEqual } from "node:util";
 
 import { actionReachesAudience, type ActionDefinition, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
@@ -13,6 +14,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { assertActionInput, compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { inspectBlueprint, validateAdoptsDeclaration } from "@molis-ai/molis-work-plugin-sdk";
+import { declareTextPrefix } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const title = { literal: "Weekly review" };
 const note = { kind: "content", type: "notes.outline.v1", body: { markdown: "Review the week." } } as const;
@@ -35,8 +37,10 @@ const receipt = { action, subject, revision: "owner-4" };
 const target = { kind: "current_project" } as const;
 const adoption = { adoption_id: "weekly-adoption", source, target: { kind: "project", project_id: "weekly-project" } as const, locale: "en" };
 
+/** Each value is refused, or loses what it added before a handler sees it (batch 113 W1-b: an undeclared field is dropped, not refused). */
 function reject(schema: ActionSchema, ...values: unknown[]): void {
-  for (const value of values) assert.throws(() => assertActionInput(schema, value), { code: "actions.input_invalid" }, JSON.stringify(value));
+  const runsAsSent = values.filter(value => { try { return isDeepStrictEqual(assertActionInput(schema, value), value); } catch { return false; } });
+  assert.deepEqual(runsAsSent, []);
 }
 
 function validateResult(action: ActionDefinition): ReturnType<typeof compileActionSchema> {
@@ -74,7 +78,6 @@ test("SPC-C03/SPC-C07: draft and pack actions wrap the Blueprint body and preser
   assertActionInput(packSave.action.input_schema, { source: { kind: "adoption", adoption_id: adoption.adoption_id } });
   reject(packSave.action.input_schema, { source: { ...source, adoption_id: adoption.adoption_id } }, { source, publisher_signature: "forged" });
   assert.equal(validateResult(packSave)({ preview_id: "install-review" }), true);
-  assert.equal(validateResult(packSave)({ preview_id: "install-review", install_id: "not-installed-yet" }), false);
 });
 
 test("SPC-C07: preview separates verified bundled candidates from installed owner observations", () => {
@@ -88,9 +91,9 @@ test("SPC-C07: preview separates verified bundled candidates from installed owne
     { ...input, changes: [{ part_id: "note", action: { capability_id: action.capability_id, version: action.version } }] },
   );
   const installed = { kind: "owner", action, subject, current: { state: "present", value: editedNote.body, origin: null, revision: 8 } } as const;
-  const bundled = { kind: "bundled", plugin_id: "io.molis.work.notes", version: "2.0.0" } as const;
+  const bundled = { kind: "bundled", plugin_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", version: "2.0.0" } as const;
   const result: BlueprintAdoptionPreviewResult = {
-    preview_id: "preview-4", expires_at: "2026-11-09T12:00:00Z", source, target, locale: "en",
+    preview_id: "preview-4", source, target, locale: "en",
     parts: [{ part_id: "note", proposal: note, layer: "project", candidates: [installed, bundled],
       decision: "needs_choice", consequences: ["external"], affected_step_ids: ["write"] }],
     upgrade: { adoption_id: adoption.adoption_id, locale: "zh", parts: [
@@ -147,8 +150,10 @@ test("SPC-C07: apply, read and undo keep original writes separate from later res
 });
 
 const contentSchema = { type: "object", properties: { markdown: { type: "string" } },
-  required: ["markdown"], additionalProperties: false } satisfies SandboxSchema;
-const owner = "io.molis.work.notes";
+  required: ["markdown"] } satisfies SandboxSchema;
+const owner = "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c";
+// The owner's Manifest keys its words `notes.*` (`ui.locales.text_prefix`), recorded when it loads.
+declareTextPrefix(owner, "notes");
 const declaration: AdoptsDeclaration = {
   type: note.type, title: { key: "notes.outline.title" }, schema: contentSchema,
   adopt: { capability_id: action.capability_id, version: 1 },
@@ -168,9 +173,9 @@ const revertAction = definition(declaration.revert!, "command", CONTENT_ADOPTION
 
 test("SPC-C07: adopter declarations pin owner's exact actions, body schema, effect and scope", () => {
   const actions = [adoptAction, readAction, revertAction];
-  const manifest = { plugin_id: owner, adopts: [declaration], actions };
+  const manifest = { plugin_uuid: owner, adopts: [declaration], actions };
   assert.deepEqual(validateAdoptsDeclaration(manifest), []);
-  const edit = { type: "object", properties: { draft: contentSchema }, required: ["draft"], additionalProperties: false };
+  const edit = { type: "object", properties: { draft: contentSchema }, required: ["draft"] };
   const dualUse = (editBranch: ActionSchema): ActionDefinition => ({ ...adoptAction,
     action: { ...adoptAction.action, input_schema: { oneOf: [editBranch, adoptInput] } } });
   assert.deepEqual(validateAdoptsDeclaration({ ...manifest, actions: [dualUse(edit), readAction, revertAction] }), []);
@@ -224,5 +229,4 @@ test("SPC-C07: write CAS and batch readback keep both original receipts and inde
   assert.equal(validate(result), true, JSON.stringify(validate.errors));
   assert.equal(validate({ results: [{ ...result.results[2], receipt: adopted }] }), false);
   assert.equal(validate({ results: [{ kind: "receipt", operation: "revert", receipt: reverted, current }] }), false);
-  assert.equal(validate({ results: [{ ...result.results[3], error: "owner down" }] }), false);
 });

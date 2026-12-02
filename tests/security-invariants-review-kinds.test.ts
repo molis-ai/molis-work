@@ -1,4 +1,4 @@
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { writeFile } from "node:fs/promises";
@@ -17,6 +17,8 @@ import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { gitHomeHost } from "./fixtures/git-home-host.js";
 import { declaredReviews, reviewPlugins, type ProvidedActions } from "./fixtures/review-plugins.js";
 import { callAs, callerPlugin, issuedCaller, registerProbe, startPlugin } from "./fixtures/plugin-callers.js";
+import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 // S-50 (PG-009, specs/coding-migration C5; batch 109-2, specs/unified-partition-plugins/git-plugin-contract-design.md §2(b)): a
 // person-reviewed operation is started only by the installation that declared its kind in its own Manifest (`reviews.kinds`) and holds
@@ -25,15 +27,15 @@ import { callAs, callerPlugin, issuedCaller, registerProbe, startPlugin } from "
 // to plugins only) and needs what those actions declare, never a review kind. The kind checks are the platform's, the same for every
 // plugin, so the generic proofs ask through a plugin's own `services.reviews`; the Git proofs ask through Git's actions.
 
-const GIT = "io.molis.work.git";
+const GIT = "920e5488-c8d1-41dc-a336-5bcfd3581a69";
 const refused = { code: "agent.review_not_permitted" }, notHeld = { code: "plugin.grant_denied" };
 const STOPPED_WHILE_ASKED = { code: "actions.forbidden", message: /已停止/u }, CALLER_STOPPED = { code: "actions.forbidden", message: /已停止/u };
 const READ = "workspace:read";
-const pluginId = (name: string) => `com.example.${name}`;
+const pluginId = (name: string) => testPluginUuid(`com.example.${name}`);
 
 /** A Manifest declaring each kind its `review:` permissions name, unless `declare` is false. */
 function kindManifest(name: string, permissions: PluginManifest["permissions"], declare = true): PluginManifest {
-  return { plugin_id: pluginId(name), version: "1.0.0", name, kind: "app",
+  return { plugin_uuid: pluginId(name), version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `example-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions, capabilities: { provides: [], consumes: [gitActions.writersPrepare.capability_id] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...(declare ? declaredReviews(name, permissions) : {}) };
@@ -93,7 +95,7 @@ test("S-50 PG-009 a review: permission without its declared kind, a declared kin
   assert.throws(() => parsePluginManifest(withoutPermission), { code: "plugin.manifest_invalid" });
   const malformed = kindManifest("malformed", [{ permission: "review:Git_Reset", reason: "Not a kind name" }]);
   assert.throws(() => parsePluginManifest(malformed), { code: "plugin.manifest_invalid" });
-  assert.throws(() => new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS }).install({ trust: { level: "unsigned" }, definition: { manifest: undeclared, async start() { return { kind: "app" }; } }, deployment: "local", grants: ["review:git-reset"] }),
+  assert.throws(() => new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS }).install({ trust: { level: "unsigned" }, definition: { manifest: undeclared, async start() { return { kind: "app" }; } }, deployment: "local", grants: ["review:git-reset"] }),
     { code: "plugin.manifest_invalid" });
   // Any plugin's own declared kind is read the same way: the platform keeps no list (plugin equal standing).
   for (const kind of ["git-index", "git-operation", "git-worktree", "git-integration", "notes-publish"]) {
@@ -248,7 +250,7 @@ async function openGitHost(t: TestContext, clean = false) {
   const probe = registerProbe(host.actionRegistry(reference), "project");
   t.after(() => store.close());
   return {
-    host, reference, probe, git, projectId, workspaceId, reviews: f.agent.agentHost.reviews, worktrees: f.worktrees,
+    host, reference, probe, git, projectId, workspaceId, root: f.root, reviews: f.agent.agentHost.reviews, worktrees: f.worktrees,
     stage: (revision: string, operation_id: string) => ({ workspace_id: workspaceId, path: ["README.md"], action: "stage" as const, revision, operation_id }),
     branch: (revision: string, operation_id: string) => ({ workspace_id: workspaceId, operation_id, revision, operation: { action: "branch-create" as const, name: "fixture-branch", checkout: false } }),
     worktree: (operation_id: string) => ({ workspace_id: workspaceId, operation_id }),
@@ -320,23 +322,39 @@ test("S-15 PG035-GIT-02 Git's review-starting actions need what they declare fro
   assert.deepEqual(h.reviews.list(h.projectId), []);
 });
 
-test("PG035-GIT-03 the inputs are the actions' schemas: no extra field, no unknown operation, no malformed operation id", { timeout: 60_000 }, async t => {
+test("PG035-GIT-03 the inputs are the actions' schemas: an extra field is dropped, no unknown operation, no malformed operation id", { timeout: 60_000 }, async t => {
   const h = await openGitHost(t);
   const holder = await h.start("holder", [...GIT_ACTION_GRANTS, READ]);
   const revision = await h.revisions(holder.actions);
   const invalid: Array<[string, typeof gitActions.prepareIndex | typeof gitActions.prepareOperation | typeof gitActions.results, unknown]> = [
-    ["a plugin id in a staging input", gitActions.prepareIndex, { ...h.stage(revision.index, "index-extra"), plugin_id: "io.molis.work.git" }],
     ["an index action other than stage or unstage", gitActions.prepareIndex, { ...h.stage(revision.index, "index-reset"), action: "reset" }],
     ["a staging input with no operation id", gitActions.prepareIndex, { workspace_id: h.workspaceId, path: ["README.md"], action: "stage", revision: revision.index }],
     ["an operation id that is too short", gitActions.prepareOperation, h.branch(revision.operation, "short")],
     ["an operation id with a path in it", gitActions.prepareOperation, h.branch(revision.operation, "../../operation")],
     ["an operation Git does not offer", gitActions.prepareOperation, { ...h.branch(revision.operation, "operation-reset"), operation: { action: "reset", hard: true } }],
-    ["an operation with a field of its own", gitActions.prepareOperation, { ...h.branch(revision.operation, "operation-extra"), operation: { action: "pull", rebase: true } }],
     ["a commit message over 5,000 characters", gitActions.prepareOperation, { ...h.branch(revision.operation, "operation-long"), operation: { action: "commit", message: "字".repeat(5_001) } }],
-    ["a read naming a plugin", gitActions.results, { workspace_id: h.workspaceId, plugin_id: "io.molis.work.git" }],
   ];
   for (const [label, action, input] of invalid) await assert.rejects(holder.actions.invoke(action as typeof gitActions.prepareIndex, input as never), { code: "actions.input_invalid" }, label);
   assert.deepEqual(h.reviews.list(h.projectId), [], "no refused input reached Git's review");
+  // A field the schema does not declare is dropped before the handler (batch 113 W1-b): a read naming a plugin reads what the plain read does.
+  const plain = await holder.actions.invoke(gitActions.results, { workspace_id: h.workspaceId } as never);
+  assert.deepEqual(await holder.actions.invoke(gitActions.results, { workspace_id: h.workspaceId, plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69" } as never), plain, "a read naming a plugin");
+  // The writes too: a staging input naming another plugin starts Git's own review, and the plugin it named is kept nowhere.
+  const forged = "0fd1662b-2056-40f3-92b9-c77083b9d81e";
+  const staged = await holder.actions.invoke(gitActions.prepareIndex, { ...h.stage(revision.index, "index-extra"), plugin_id: forged } as never);
+  const stagedReview = h.reviews.get(staged.review_id)!;
+  assert.equal(stagedReview.plugin_id, GIT, "the review is Git's, not the plugin the input named");
+  assert.equal((await h.reviews.respond({ review_id: staged.review_id, version: stagedReview.reference.version, decision: "reject", actor_id: "web-user" })).status, "rejected");
+  assertWrittenNowhere(h.root, forged, "the plugin a staging input named");
+  // An operation with a field of its own is the declared operation: a pull asking to rebase answers as the plain pull does (Git's pull
+  // is always `--no-rebase`), and starts no review of its own.
+  const outcome = (call: Promise<unknown>) => call.then(value => ({ value }), (error: { code?: string }) => ({ code: error.code }));
+  const pull = (operation_id: string, operation: Record<string, unknown>) =>
+    outcome(holder.actions.invoke(gitActions.prepareOperation, { ...h.branch(revision.operation, operation_id), operation } as never));
+  const plainPull = await pull("operation-pull", { action: "pull" });
+  assert.ok("code" in plainPull, "the fixture repository has no upstream, so a pull stops before any review");
+  assert.deepEqual(await pull("operation-rebase", { action: "pull", rebase: true }), plainPull, "a pull asking to rebase");
+  assert.deepEqual(h.reviews.list(h.projectId).map(review => review.review_id), [staged.review_id], "only the staging review was started");
 });
 
 test("S-35 S-50 PG035-GIT-04 a staging review whose call is withdrawn, or whose caller stops, before it is created is never created", { timeout: 60_000 }, async t => {
@@ -423,22 +441,32 @@ test("S-15 PG035-WRITER-02 the writers' actions are offered to plugins only and 
   assert.equal(h.worktrees(), 1);
 });
 
-test("PG035-WRITER-03 the writers' inputs are the actions' schemas: no plugin or installation named, no malformed operation id, no oversize merge, no extra field", { timeout: 60_000 }, async t => {
+test("PG035-WRITER-03 the writers' inputs are the actions' schemas: a named plugin or installation and an extra field are dropped, no malformed operation id, no oversize merge", { timeout: 60_000 }, async t => {
   const h = await openGitHost(t, true);
   const holder = await h.start("holder", [READ]);
   const invalid: Array<[string, (typeof writerActions)[number], unknown]> = [
-    ["a plugin id in a child's result", gitActions.integrationRead, { ...childResult, plugin_id: "io.molis.work.coding" }],
-    ["an installation id in an integration", gitActions.integrationPrepare, { ...integrate("integration-install"), install_id: "another-installation" }],
     ["an integration with no operation id", gitActions.integrationPrepare, { ...childResult, files: [choice] }],
     ["a merged text over 262,144 characters", gitActions.integrationPrepare, { ...integrate("integration-long"), files: [{ ...choice, resolution: "字".repeat(262_145) }] }],
-    ["a file choice with a field of its own", gitActions.integrationPrepare, { ...integrate("integration-field"), files: [{ ...choice, target: "deleted" }] }],
     ["a worktree operation id that is too short", gitActions.writersPrepare, h.worktree("short")],
     ["a worktree operation id with a path in it", gitActions.writersPrepare, h.worktree("../../operation")],
-    ["a listing naming a plugin", gitActions.writersList, { workspace_id: h.workspaceId, plugin_id: "io.molis.work.coding" }],
   ];
   for (const [label, action, input] of invalid) await assert.rejects(holder.actions.invoke(action as typeof gitActions.writersPrepare, input as never), { code: "actions.input_invalid" }, label);
   assert.deepEqual(h.reviews.list(h.projectId), [], "no refused input reached Git's review");
   assert.equal(h.worktrees(), 1);
+  // A plugin or installation named in the input is dropped before the handler (batch 113 W1-b): each call answers as the plain call does.
+  const outcome = (call: Promise<unknown>) => call.then(value => ({ value }), (error: { code?: string }) => ({ code: error.code }));
+  for (const [label, action, plain, named] of [
+    ["a plugin id in a child's result", gitActions.integrationRead, childResult, { ...childResult, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }],
+    ["a listing naming a plugin", gitActions.writersList, { workspace_id: h.workspaceId }, { workspace_id: h.workspaceId, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }],
+    // The writes too: an integration naming another installation, or a file choice with a target of its own, is the declared integration.
+    ["an installation id in an integration", gitActions.integrationPrepare, integrate("integration-plain"), { ...integrate("integration-install"), install_id: "another-installation" }],
+    ["a file choice with a field of its own", gitActions.integrationPrepare, integrate("integration-choice"), { ...integrate("integration-field"), files: [{ ...choice, target: "deleted" }] }],
+  ] as const) {
+    const invoke = (input: unknown) => holder.actions.invoke(action as never, input as never);
+    assert.deepEqual(await outcome(invoke(named)), await outcome(invoke(plain)), label);
+  }
+  assert.deepEqual(h.reviews.list(h.projectId), [], "a read, or an integration of a run that does not exist, reaches no review");
+  assertWrittenNowhere(h.root, "another-installation", "the installation an integration named");
 });
 
 test("S-35 S-50 PG035-WRITER-04 a worktree review whose call is withdrawn, or whose caller stops, before it is created is never created", { timeout: 60_000 }, async t => {
@@ -463,13 +491,13 @@ function askerActions(name: string, executed: string[], workspaceId: string): Pr
   const permission = `${name}:ask`;
   const ask: ActionDefinition<AskInput, { review_id: string }> = { capability_id: `${name}.ask`, version: 1, operation: "command",
     action: { title: "发起审查", description: "为自己的一种操作发起人审查", kind: "operation", scope: "project", audiences: ["user"], permissions: [permission], subject_kinds: [],
-      input_schema: { type: "object", additionalProperties: false, required: ["kind", "operation_id"], properties: { kind: { type: "string" }, operation_id: { type: "string" } } } } };
+      input_schema: { type: "object", required: ["kind", "operation_id"], properties: { kind: { type: "string" }, operation_id: { type: "string" } } } } };
   const list: ActionDefinition<Record<string, never>, readonly { review_id: string; kind: string }[]> = { capability_id: `${name}.list`, version: 1, operation: "query",
     action: { title: "读取审查", description: "读取自己发起的审查", kind: "query", scope: "project", audiences: ["user"], permissions: [permission], subject_kinds: [],
-      input_schema: { type: "object", additionalProperties: false } } };
+      input_schema: { type: "object" } } };
   return { ask, list, definitions: [ask, list], handlers: context => [
     { ...ask, handle: (_caller: unknown, input: AskInput) => context.services!.reviews!.prepare({ kind: input.kind, operation_id: input.operation_id, workspace_id: workspaceId,
-      proposal_fingerprint: `fingerprint-${input.operation_id}`, document: { shape: "operation", action_text: { owner: context.plugin_id, key: `${name}.review.action` }, fields: [] } },
+      proposal_fingerprint: `fingerprint-${input.operation_id}`, document: { shape: "operation", action_text: { owner: context.plugin_id, key: `${context.plugin_id}.review.action` }, fields: [] } },
     { check: () => {}, execute: async () => { executed.push(input.operation_id); } }) },
     { ...list, handle: async () => (await context.services!.reviews!.list()).map(({ review_id, kind }) => ({ review_id, kind })) },
   ] };

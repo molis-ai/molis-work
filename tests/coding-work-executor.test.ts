@@ -22,7 +22,7 @@ const roles = Object.fromEntries(codingManifest.actions!.flatMap(row => {
   return role ? [[role, row]] : [];
 })) as Record<WorkExecutorRole, ActionDefinition>;
 const find = (id: string) => codingRouteActions[id]!.definition;
-const CODING = "io.molis.work.coding";
+const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 /** A Host whose project folders are the Home catalog's own, as the application's are; the catalog is read once the Host has it. */
 function catalogHost(home: string) {
   const host: MolisWorkLocalHost = new MolisWorkLocalHost({ homeDirectory: home, completeText: null,

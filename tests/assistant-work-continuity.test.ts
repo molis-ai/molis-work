@@ -42,12 +42,12 @@ function reply(tool?: { name: string; input: unknown }, text = "Done."): Respons
 const note = { type: "object", properties: { id: { type: "string" }, version: { type: "integer" }, text: { type: "string" } } };
 const create: ActionDefinition = { capability_id: "fixture.notes.create", version: 1, operation: "command", action: {
   title: "New note", description: "Create a note", kind: "operation", scope: "project", audiences: ["agent", "user"], permissions: ["notes:write"], subject_kinds: ["note"],
-  input_schema: { type: "object", properties: { text: { type: "string", title: "内容" } }, required: ["text"], additionalProperties: false },
+  input_schema: { type: "object", properties: { text: { type: "string", title: "内容" } }, required: ["text"] },
   output_schema: { type: "object", properties: { note } } } };
 const update: ActionDefinition = { capability_id: "fixture.notes.update", version: 1, operation: "command", action: {
   title: "Edit note", description: "Change a note", kind: "operation", scope: "project", audiences: ["agent", "user"], permissions: ["notes:write"], subject_kinds: ["note"],
   result_subject: { id: "note.id", revision: "note.version" },
-  input_schema: { type: "object", properties: { id: { type: "string" }, text: { type: "string", title: "内容" }, expected_version: { type: "integer", minimum: 1 } }, required: ["id", "text"], additionalProperties: false },
+  input_schema: { type: "object", properties: { id: { type: "string" }, text: { type: "string", title: "内容" }, expected_version: { type: "integer", minimum: 1 } }, required: ["id", "text"] },
   output_schema: { type: "object", properties: { note } } } };
 const subject = defineSubjectContextAction("fixture.notes.subject.read", 1, "note", "笔记", ["notes:read"]);
 
@@ -65,7 +65,7 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
     notes.set(id, value);
     return { note: { id, ...value } };
   };
-  local.actionRegistry(project).registerProvider({ provider: { provider_id: "fixture.notes", kind: "plugin", title: "Notes" }, definitions: [create, update, subject],
+  local.actionRegistry(project).registerProvider({ provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, definitions: [create, update, subject],
     handlers: [
       { ...create, handle(_c, input) { const id = `n${++next}`; notes.set(id, { text: (input as { text: string }).text, version: 1 }); return { note: { id, version: 1, text: (input as { text: string }).text } }; } },
       { ...update, handle(_c, input) { const value = input as { id: string; text: string; expected_version?: number }; return bump(value.id, value.text, value.expected_version); } },
@@ -83,7 +83,7 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
     return (script[turn++] ?? (() => reply()))(body);
   });
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.continuity-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ app: { appId: "ce847566-dd2c-40f8-b189-d6db8490b4cd", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only" });
   host.register(adapter);
@@ -98,7 +98,7 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
   return { service, store, notes, requests, project, local, async close() { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); } };
 }
 
-const ref = (capability_id: string) => ({ capability_id, version: 1, provider_id: "fixture.notes" });
+const ref = (capability_id: string) => ({ capability_id, version: 1, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" });
 
 test("a work keeps what it used and produced; an edit by hand shows as changed and the next round is told; the related query finds it", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [
@@ -236,7 +236,7 @@ test("an object the person moved to another project is named where it went, not 
   const where = new Map<string, { project_id: string; title: string }>();
   const describe: ActionDefinition = { capability_id: "placement.describe", version: 1, operation: "query", action: {
     title: "对象放在哪里", description: "按对象身份说明它现在存放在哪里", kind: "query", scope: "project", audiences: ["user", "agent"], permissions: ["notes:read"], subject_kinds: [],
-    input_schema: { type: "object", properties: { object: { type: "object" } }, required: ["object"], additionalProperties: false } } };
+    input_schema: { type: "object", properties: { object: { type: "object" } }, required: ["object"] } } };
   f.local.actionRegistry(f.project).registerProvider({ provider: { provider_id: "system.placement", kind: "system", title: "放置" }, definitions: [describe],
     handlers: [{ ...describe, handle(_c, input) {
       const object = (input as { object: { kind: string; id: string; project_id: string | null } }).object, now = where.get(object.id);
@@ -249,7 +249,7 @@ test("an object the person moved to another project is named where it went, not 
   // A Home-kept to-do says which project it belongs to; the reader alone would still hand it over.
   let todoProject = "project";
   const todoReader = defineSubjectContextAction("fixture.todo.subject.read", 1, "todo", "待办", ["notes:read"], "home");
-  f.local.actionRegistry(f.project).registerProvider({ provider: { provider_id: "fixture.todo", kind: "plugin", title: "Todo" }, definitions: [todoReader],
+  f.local.actionRegistry(f.project).registerProvider({ provider: { provider_id: "efba883a-7685-4698-b35b-47ca86569935", kind: "plugin", title: "Todo" }, definitions: [todoReader],
     handlers: [{ ...todoReader, handle: () => subjectContext({ subject: { kind: "todo", id: "t1" }, revision: "1", title: "Ship it", content: todoProject === "project" ? "ship" : "secret plan of the other project", project_id: todoProject }) }] });
   try {
     f.notes.set("bg", { text: "background", version: 4 });
@@ -297,7 +297,7 @@ test("STRIP-05: the Host keeps a landing only in the object the Send carries and
     f.notes.set("bg", { text: "background", version: 4 });
     // Another note its owner can read: only the object match keeps a landing in it out of the round.
     f.notes.set("other", { text: "other note", version: 1 });
-    const landing = (id: string, position: string) => ({ plugin_id: "fixture.notes", object: { kind: "note", id }, position, heading_path: ["步骤"], before: "第二步，" });
+    const landing = (id: string, position: string) => ({ plugin_id: "51356ef3-5972-4da7-acd6-9636384c01ff", object: { kind: "note", id }, position, heading_path: ["步骤"], before: "第二步，" });
     const asked = async (text: string, context: Record<string, unknown>) => {
       await f.service.send({ text, request_id: `req-${text}`, context: { source: { surface: "notes", title: "Notes" }, captured_at: new Date().toISOString(), ...context } } as never, { project_ref: f.project });
       return JSON.stringify(await until(() => f.requests.find(body => JSON.stringify(body).includes(text)), text));

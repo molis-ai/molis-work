@@ -81,10 +81,10 @@ test("RAC-2910 the actual Feed page obeys whether its installation holds Functio
   await child.waitFor("window.t403Host && t403Reads.total>0 && t403Reads.pending===0");
   // Since batch 109-1 Feed has no Home half. Install means grant, so a person has no switch for functions:manage; the test narrows the project
   // installation through the Runtime's own grant() to prove the page and the action directory follow what the installation holds.
-  const installation = installRecordsOf(store.db).list().find(row => row.plugin_id === "io.molis.work.feed" && row.state !== "uninstalled"); assert.ok(installation);
+  const installation = installRecordsOf(store.db).list().find(row => row.plugin_id === "04e96c4f-993a-405f-8b01-d65d1b47ef51" && row.state !== "uninstalled"); assert.ok(installation);
   // Changing the installation's grants ends the authority of its open page, so the person opens Feed again after each change.
   const switchHome = async (granted: boolean) => {
-    const { platform } = await partitionInstallation(localHost, { project_id: projectId, reference }, "io.molis.work.feed");
+    const { platform } = await partitionInstallation(localHost, { project_id: projectId, reference }, "04e96c4f-993a-405f-8b01-d65d1b47ef51");
     await setInstallGrant(platform.runtime, installation.install_id, "functions:manage", granted);
     await b.navigate(() => command("Page.navigate", { url: `${b.origin}/projects/${projectId}/?openPlugin=feed` }, sessionId));
     await child.waitFor("window.t403Host && t403Reads.total>0 && t403Reads.pending===0");
@@ -161,7 +161,7 @@ test("Feed discovers an installed plugin judgment, previews without admission, s
     title: "插件判断：需要跟进", description: "判断原材料是否需要跟进", kind: "judgment", scope: "project", audiences: ["user", "workflow", "mcp"], permissions: [], subject_kinds: ["feed_item"],
     input_schema: feedCaptureScene.input_schema, output_schema: feedCaptureScene.result_schema, output_type: feedCaptureScene.result_type } };
   const inputs: string[] = [];
-  const plugin = definePlugin({ manifest: { plugin_id: "com.example.capture", version: "1.0.0", name: "捕捉判断示例",
+  const plugin = definePlugin({ manifest: { plugin_uuid: "77c605dd-4e09-4af9-8bcf-ffe9ae383a22", version: "1.0.0", name: "捕捉判断示例",
     kind: "app", publisher: { publisher_id: "example", signature: "capture-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [definition] },
     async start() { return { kind: "app", actions: [{ ...definition, handle: (_caller, args) => { inputs.push((args as { content: string }).content); return { status: "ok", suggested_behavior_ids: ["inbox.admit"] }; } }] }; } });
@@ -270,7 +270,7 @@ test("FBR-07 FSS-35 the real Feed page reaches later messages and materials and 
   const feedOwner = { actor_id: "owner", audience: "user" as const, project_id: projectId, permissions: [...FEED_ACTION_PERMISSIONS] };
   // Manual sources leave no enabled wakeup; arm a scheduled wakeup before opening the reader so the empty-tick check below does not itself invalidate the open page.
   await localHost.withProject(project, runtime => {
-    assert.equal(scheduleServiceFor(runtime.store.db).list("io.molis.work.feed").some(job => job.enabled), false, "manual sources leave no enabled wake job");
+    assert.equal(scheduleServiceFor(runtime.store.db).list("04e96c4f-993a-405f-8b01-d65d1b47ef51").some(job => job.enabled), false, "manual sources leave no enabled wake job");
   }, { activatePlugins: true });
   await localHost.actionClient(project).invoke(feedOwner, feedSourceActions.schedule, { source_id: source.source_id, mode: "interval", enabled: true, interval_minutes: 60 });
   const child = await pluginFrameBrowser(t, b, "feed");
@@ -301,9 +301,9 @@ test("FBR-07 FSS-35 the real Feed page reaches later messages and materials and 
   await child.waitFor("document.querySelector('[data-feed-detail]')?.textContent.includes('Material 204')");
   // Drive the real wakeup while the reader is on two later pages. A successful empty tick (`到期 0`) is not a Feed view change.
   const revision = async () => (await b.web.get<{ revision: string }>(
-    `/projects/${projectId}/api/plugins/io.molis.work.feed/view-revision`)).revision;
+    `/projects/${projectId}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/view-revision`)).revision;
   const wake = () => localHost.withProject(project, async runtime => {
-    const clock = scheduleServiceFor(runtime.store.db), jobs = () => clock.list("io.molis.work.feed");
+    const clock = scheduleServiceFor(runtime.store.db), jobs = () => clock.list("04e96c4f-993a-405f-8b01-d65d1b47ef51");
     const job = jobs().find(job => job.capability_id === "feed.sources.wake" && job.enabled);
     assert.ok(job?.next_due_at, "the running Feed installed its wakeup for the scheduled source");
     const at = new Date(Math.max(Date.now(), Date.parse(job.next_due_at)) + 1);
@@ -329,7 +329,7 @@ test("FBR-07 FSS-35 the real Feed page reaches later messages and materials and 
   const searchState = "document.querySelector('[data-feed-search]').value";
   assert.equal(await child.evaluate(searchState), "Page message");
   const writes: string[] = [];
-  const observe = ({ method, url }: import("node:http").IncomingMessage) => { if (method !== "GET" && url?.includes("/api/plugins/io.molis.work.feed/")) writes.push(`${method} ${url}`); };
+  const observe = ({ method, url }: import("node:http").IncomingMessage) => { if (method !== "GET" && url?.includes("/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/")) writes.push(`${method} ${url}`); };
   b.server.on("request", observe); t.after(() => { b.server.off("request", observe); });
   for (const [tag, previous, attachments] of [["en", "Previous page", "Attachments"], ["zh", "上一页", "附带资料"]]) {
     // Focus is held on a key of the open item: the list's rows are behind it.
@@ -424,7 +424,7 @@ test("FBR-07 FSS-35 the real Feed page reaches later messages and materials and 
   const overdue = createLocalFeedSourceService(store.db, projectId, undefined, () => new Date(Date.now() - 20 * 60_000));
   const scheduled = overdue.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 5 });
   const overdueDue = scheduled.schedule.mode === "interval" ? scheduled.schedule.next_pull_at! : new Date(Date.now() - 15 * 60_000).toISOString();
-  store.db.prepare("UPDATE schedule_jobs SET next_due_at = ? WHERE plugin_id = 'io.molis.work.feed' AND enabled = 1").run(overdueDue);
+  store.db.prepare("UPDATE schedule_jobs SET next_due_at = ? WHERE plugin_id = '04e96c4f-993a-405f-8b01-d65d1b47ef51' AND enabled = 1").run(overdueDue);
   assert.match(await wake() ?? "", /^到期 1，完成 0，失败 0，跳过 1$/);
   assert.notDeepEqual(feed.sources.get(projectId, source.source_id).schedule, scheduled.schedule);
   assert.notEqual(await revision(), beforeChangedWake, "a wakeup that updated the source still invalidates the reader");

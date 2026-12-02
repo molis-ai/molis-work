@@ -21,10 +21,9 @@ const PAIRS_SCHEMA = {
   properties: {
     duplicates: { type: "array", maxItems: 20, items: { type: "array", minItems: 2, maxItems: 2, items: { type: "string", maxLength: 200 } } },
     conflicts: { type: "array", maxItems: 20, items: { type: "object", properties: { a: { type: "string", maxLength: 200 }, b: { type: "string", maxLength: 200 }, why: { type: "string", maxLength: 200 } },
-      required: ["a", "b", "why"], additionalProperties: false } },
+      required: ["a", "b", "why"] } },
   },
   required: ["duplicates", "conflicts"],
-  additionalProperties: false,
 } as const;
 
 export async function runUpkeep(service: MemoryService, input: { homeDirectory: string; localHost: MolisWorkLocalHost; caller: MemoryCaller; projects: readonly string[];

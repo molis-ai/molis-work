@@ -23,8 +23,8 @@ function proofFor(home: string, clientId: string, body: unknown): string {
 
 const save: ActionDefinition<{ text: string }, { saved: number }> = { capability_id: "unknown.gateway.save", version: 1, operation: "command", action: {
   title: "Save note", description: "Persistent fixture note", kind: "operation", scope: "project", audiences: ["mcp"], permissions: ["notes:write"], subject_kinds: [],
-  input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"], additionalProperties: false },
-  output_schema: { type: "object", properties: { saved: { type: "integer" } }, required: ["saved"], additionalProperties: false } } };
+  input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+  output_schema: { type: "object", properties: { saved: { type: "integer" } }, required: ["saved"] } } };
 
 test("official MCP process uses the shared Host registry and durable writes with fresh grants, exact Home, project and instance", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "action-gateway-"));
@@ -38,7 +38,7 @@ test("official MCP process uses the shared Host registry and durable writes with
   let cancelled: (() => void) | undefined, finished: (() => void) | undefined;
   await host.withProject(reference, runtime => {
     runtime.store.db.exec("CREATE TABLE gateway_notes (actor TEXT NOT NULL, text TEXT NOT NULL)");
-    host.actionRegistry(reference).registerProvider({ provider: { provider_id: "unknown-gateway", title: "Unknown", kind: "plugin", plugin_id: "com.example.gateway" },
+    host.actionRegistry(reference).registerProvider({ provider: { provider_id: "unknown-gateway", title: "Unknown", kind: "plugin", plugin_id: "10b93b5f-e4fa-42e7-9d2f-7697342ef842" },
       definitions: [save], handlers: [{ ...save, handle: async (context, input) => {
         try {
           context.signal?.addEventListener("abort", () => cancelled?.(), { once: true });
@@ -71,10 +71,10 @@ test("official MCP process uses the shared Host registry and durable writes with
     const view = (await host.inspectActions(caller, reference)).find(view => view.capability_id === save.capability_id)!;
     await served.grant(caller.actor_id, caller.project_id, [view]);
     assert.ok((await sdk.listTools()).tools.some(tool => tool.name === name));
-    const result = await sdk.callTool({ name, arguments: { text: "real cross-process note" } });
+    // An actor named in the arguments is dropped before the handler (batch 113 W1-b): the row names the granted caller.
+    const result = await sdk.callTool({ name, arguments: { text: "real cross-process note", actor_id: "user" } });
     assert.equal(result.isError, false, JSON.stringify(result)); assert.deepEqual(result.structuredContent, { saved: 1 });
     assert.deepEqual(await rows(), [{ actor: caller.actor_id, text: "real cross-process note" }]);
-    assert.equal((await sdk.callTool({ name, arguments: { text: "forged", actor_id: "user" } })).isError, true);
     await gateway.discover(caller);
     const entered = new Promise<void>(resolve => { enter = resolve; }); barrier = new Promise<void>(resolve => { release = resolve; });
     const pending = assert.rejects(gateway.invoke(caller, view, { text: "revoked during wait" }), { code: "mcp.action_revoked" });
@@ -364,11 +364,11 @@ async function residentCallIdFixture() {
   const caller: ActionCallContext = { actor_id: "runtime:call-id", project_id: project.project_id, audience: "mcp", permissions: [] };
   const look: ActionDefinition<Record<string, never>, { seen: number }> = { capability_id: "unknown.gateway.look", version: 1, operation: "query", action: {
     title: "Look at notes", description: "Persistent fixture read", kind: "query", scope: "project", audiences: ["mcp"], permissions: ["notes:read"], subject_kinds: [],
-    input_schema: { type: "object", properties: {}, additionalProperties: false },
-    output_schema: { type: "object", properties: { seen: { type: "integer" } }, required: ["seen"], additionalProperties: false } } };
+    input_schema: { type: "object", properties: {} },
+    output_schema: { type: "object", properties: { seen: { type: "integer" } }, required: ["seen"] } } };
   let ran = 0;
   await host.withProject(reference, () => {
-    host.actionRegistry(reference).registerProvider({ provider: { provider_id: "unknown-gateway", title: "Unknown", kind: "plugin", plugin_id: "com.example.gateway" },
+    host.actionRegistry(reference).registerProvider({ provider: { provider_id: "unknown-gateway", title: "Unknown", kind: "plugin", plugin_id: "10b93b5f-e4fa-42e7-9d2f-7697342ef842" },
       definitions: [save, look], handlers: [{ ...save, handle: async () => { ran++; return { saved: ran }; } }, { ...look, handle: async () => ({ seen: ran }) }] });
   });
   const origin = served.origin;
@@ -463,7 +463,7 @@ test("gateway discoverOne queries a single action natively over HTTP without ful
   const unrelated: ActionDefinition = { ...save, capability_id: "unknown.gateway.unrelated", operation: "query", action: { ...save.action, kind: "query", permissions: [] } };
   await host.withProject(project.reference, () => {
     host.actionRegistry(project.reference).registerProvider({
-      provider: { provider_id: "unknown-unrelated", title: "Unrelated", kind: "plugin", plugin_id: "io.molis.work.example.unrelated" },
+      provider: { provider_id: "unknown-unrelated", title: "Unrelated", kind: "plugin", plugin_id: "4862a4b7-8b4b-42a2-a04d-7bd97e7038ae" },
       definitions: [unrelated],
       handlers: [{ ...unrelated, availability: () => { unrelatedAvailability++; return { available: true }; }, handle: () => ({ saved: 0 }) }],
     });
@@ -521,7 +521,7 @@ test("resident LocalMcpServer skips per-call ensureCatalog and uses O(1) discove
   const unrelated: ActionDefinition = { ...save, capability_id: "unknown.gateway.unrelated-mcp", operation: "query", action: { ...save.action, kind: "query", permissions: [] } };
   await host.withProject(project.reference, () => {
     host.actionRegistry(project.reference).registerProvider({
-      provider: { provider_id: "unknown-unrelated-mcp", title: "Unrelated", kind: "plugin", plugin_id: "io.molis.work.example.unrelated-mcp" },
+      provider: { provider_id: "unknown-unrelated-mcp", title: "Unrelated", kind: "plugin", plugin_id: "5e1ff1f2-cd6e-4a23-89e6-ef1b37c3eee1" },
       definitions: [unrelated],
       handlers: [{ ...unrelated, availability: () => { unrelatedAvailability++; return { available: true }; }, handle: () => ({ saved: 0 }) }],
     });

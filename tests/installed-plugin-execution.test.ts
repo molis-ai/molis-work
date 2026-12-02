@@ -46,7 +46,7 @@ for (const mode of ['cancelled', 'revoked', 'withdrawn'] as const) test(`install
       finally { finished.resolve(); }
     } }] });
   const effects = { capabilities: ['fixture.wait'], storage: ['read', 'write'] as Array<'read' | 'write'> };
-  const contract: SandboxPluginContract = { version: 1, pluginId: 'studio.control', revision: 'one', entities: [], pages: [], acceptance: [], operations: [
+  const contract: SandboxPluginContract = { version: 1, pluginId: 'control', revision: 'one', entities: [], pages: [], acceptance: [], operations: [
     { id: 'save', kind: 'command', input: { type: 'string' }, output: { type: 'string' }, effects, errors: [], examples: [{ input: 'text', output: 'text' }] },
   ] };
   const bundlePath = join(home, 'plugin.mjs');
@@ -127,15 +127,15 @@ test('W3-07-8-02 PG-006 a real sandbox reaches the Goal actions through the prod
       for(const id of ${JSON.stringify(ids)}){let value={goal_id:input.goal_id};
         if(id==='goals.progress.record')value={...value,based_on_cursor:input.cursor,summary:'forged progress',idempotency_key:'forged'};
         if(id==='goals.progress.receipt')value={...value,idempotency_key:'forged'};
-        value.host_plugin={plugin_id:'io.molis.work.coding',actor_id:'person',install_id:'builtin'};
+        value.host_plugin={plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',actor_id:'person',install_id:'builtin'};
         try{await sdk.capability.call(id,value);denied.push({id,code:'allowed'})}catch(error){denied.push({id,code:error.code})}}
       const own=await sdk.capability.call('goals.progress.record',{goal_id:input.goal_id,based_on_cursor:input.cursor,summary:'own progress',idempotency_key:'own'});
       return {listed:listed.goals.some(goal=>goal.goal_id===input.goal_id),denied,actor:own.progress_summary.actor_id};}};`);
-    const identity = { projectId: DEMO_PROJECT_ID, installationId: 'real-sandbox-install', pluginId: 'studio.goal-scope', namespace: 'installed' as const };
+    const identity = { projectId: DEMO_PROJECT_ID, installationId: 'real-sandbox-install', pluginId: 'goal-scope', namespace: 'installed' as const };
     const contract: SandboxPluginContract = { version: 1, pluginId: identity.pluginId, revision: 'one', entities: [], pages: [], acceptance: [],
-      operations: [{ id: 'run', kind: 'command', input: { type: 'object', additionalProperties: false, properties: { goal_id: { type: 'string' }, cursor: { type: 'integer', minimum: 0 } }, required: ['goal_id', 'cursor'] },
-        output: { type: 'object', additionalProperties: false, properties: { listed: { type: 'boolean' }, actor: { type: 'string' },
-          denied: { type: 'array', items: { type: 'object', additionalProperties: false, properties: { id: { type: 'string' }, code: { type: 'string' } }, required: ['id', 'code'] } } }, required: ['listed', 'denied', 'actor'] },
+      operations: [{ id: 'run', kind: 'command', input: { type: 'object', properties: { goal_id: { type: 'string' }, cursor: { type: 'integer', minimum: 0 } }, required: ['goal_id', 'cursor'] },
+        output: { type: 'object', properties: { listed: { type: 'boolean' }, actor: { type: 'string' },
+          denied: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, code: { type: 'string' } }, required: ['id', 'code'] } } }, required: ['listed', 'denied', 'actor'] },
         effects, errors: [], examples: [{ input: { goal_id, cursor: initial.cursor }, output: { listed: true, actor: 'plugin:' + identity.pluginId, denied: ids.map(id => ({ id, code: 'plugin.capability_refused' })) } }] }] };
     // What the generated plugin declared to the Host, as the Host builds it from the release.
     const declared = sandboxedPluginDefinition({ buildId: 'goal-scope', pluginId: identity.pluginId, version: 1, bundlePath, design: { title: 'Goal scope', contract, parts: [], acceptance: [] }, nodes: [], prompts: [] } as never, effects, generatedPluginManifest({ buildId: 'goal-scope', pluginId: identity.pluginId, version: 1, bundlePath, design: { title: 'Goal scope', contract, parts: [], acceptance: [] }, nodes: [], prompts: [] } as never));
@@ -173,9 +173,9 @@ test('PG006-01 PG006-02 PG006-03 PG006-04 PG006-05 S-15 a sandbox reaches a Goal
     // A query offered to plugins that holds its call open, so the caller the Host issued for it can be presented elsewhere while
     // still issued; and an operation declared for agents only, which the board must not offer to plugins.
     const peek: ActionDefinition = { capability_id: 'fixture.goal-callers.peek', version: 1, operation: 'query', action: { title: '读取调用者', description: '记下调用者', kind: 'query',
-      scope: 'project', audiences: ['plugin'], permissions: [], subject_kinds: [], input_schema: { type: 'object', additionalProperties: false } } };
+      scope: 'project', audiences: ['plugin'], permissions: [], subject_kinds: [], input_schema: { type: 'object' } } };
     const agentsOnly: ActionDefinition = { capability_id: 'fixture.goal-callers.agents-only', version: 1, operation: 'command', action: { title: '只给 Agent', description: '没有开放给插件', kind: 'operation',
-      scope: 'project', audiences: ['agent'], plugin: false, permissions: [], subject_kinds: [], input_schema: { type: 'object', additionalProperties: false } } };
+      scope: 'project', audiences: ['agent'], plugin: false, permissions: [], subject_kinds: [], input_schema: { type: 'object' } } };
     const seen: HostPluginCaller[] = [], reached = gate(), release = gate();
     let agentsOnlyCalls = 0;
     actions.registry.registerProvider({ provider: { provider_id: 'fixture', title: 'Fixture', kind: 'system', project_id: DEMO_PROJECT_ID }, definitions: [peek, agentsOnly], handlers: [
@@ -190,10 +190,10 @@ test('PG006-01 PG006-02 PG006-03 PG006-04 PG006-05 S-15 a sandbox reaches a Goal
     const call = `async(input,sdk)=>{try{const out=await sdk.capability.call(input.id??${JSON.stringify(progress.capability_id)},input.id?{}:{goal_id:input.goal_id,based_on_cursor:input.cursor,summary:'progress '+input.key,idempotency_key:input.key});return {actor:out.progress_summary?.actor_id??''}}catch(error){return {refused:error.code,message:String(error.message)}}}`;
     const bundlePath = join(directory, 'plugin.mjs');
     await writeFile(bundlePath, `const call=${call};export const operations={record:call,undeclared:call,hidden:call};`);
-    const identity = { projectId: DEMO_PROJECT_ID, installationId: 'granted-install', pluginId: 'studio.goal-grants', namespace: 'installed' as const };
+    const identity = { projectId: DEMO_PROJECT_ID, installationId: 'granted-install', pluginId: 'goal-grants', namespace: 'installed' as const };
     const operation = (id: string, effects: SandboxEffects) => ({ id, kind: 'command' as const, effects, errors: [],
-      input: { type: 'object', additionalProperties: false, properties: { goal_id: { type: 'string' }, cursor: { type: 'integer', minimum: 0 }, key: { type: 'string' }, id: { type: 'string' } }, required: ['goal_id', 'cursor', 'key'] },
-      output: { type: 'object', additionalProperties: false, properties: { actor: { type: 'string' }, refused: { type: 'string' }, message: { type: 'string' } }, required: [] },
+      input: { type: 'object', properties: { goal_id: { type: 'string' }, cursor: { type: 'integer', minimum: 0 }, key: { type: 'string' }, id: { type: 'string' } }, required: ['goal_id', 'cursor', 'key'] },
+      output: { type: 'object', properties: { actor: { type: 'string' }, refused: { type: 'string' }, message: { type: 'string' } }, required: [] },
       examples: [{ input: { goal_id, cursor: 0, key: 'example' }, output: { actor: 'plugin:' + identity.pluginId } }] });
     const declaredEffects = { capabilities: [progress.capability_id] };
     const contract: SandboxPluginContract = { version: 1, pluginId: identity.pluginId, revision: 'one', entities: [], pages: [], acceptance: [],
@@ -268,7 +268,7 @@ for (const mode of ['cancelled', 'revoked'] as const) test(`PLIB-10 S-18 an inst
   const withdrawDependency = service.registerProvider({ provider: { provider_id: 'fixture', title: 'Fixture', kind: 'system', project_id: DEMO_PROJECT_ID }, definitions: [wait],
     handlers: [{ ...wait, handle: async (_context, input) => { entered.resolve(); await releaseGate.promise; return input; } }] });
   const effects = { capabilities: ['fixture.wait'], projectDatabase: ['read', 'write'] as Array<'read' | 'write'> };
-  const contract: SandboxPluginContract = { version: 1, pluginId: 'studio.tables', revision: 'one', entities: [], pages: [], acceptance: [], operations: [
+  const contract: SandboxPluginContract = { version: 1, pluginId: 'tables', revision: 'one', entities: [], pages: [], acceptance: [], operations: [
     { id: 'save', kind: 'command', input: { type: 'string' }, output: { type: 'string' }, effects, errors: [], examples: [{ input: 'text', output: 'text' }] },
   ] };
   const bundlePath = join(home, 'plugin.mjs');

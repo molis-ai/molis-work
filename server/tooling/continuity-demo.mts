@@ -73,7 +73,7 @@ await host.withProject(ref, async ({ artifacts }) => {
     artifact_type_id: declaration.artifact_type_id, schema_version: declaration.schema_version,
     origin: { kind: "pinned", subject: { kind: subjectKind, id: guide.artifact_id }, revision: "2" },
     title, media_type: "text/markdown",
-    producer: { plugin_id: producer.plugin_id, plugin_version: producer.version, binding_signature: producer.publisher.signature },
+    producer: { plugin_id: producer.plugin_uuid, plugin_version: producer.version, binding_signature: producer.publisher.signature },
     content: { kind: "inline", payload: "跨设备接续操作说明\n\n桌面整理固定成果 → 手机核对并留下下一步 → 桌面继续。\n\n这是隔离项目中的真实保存，不读取私人账号。" },
     metadata: { title }, scope: "team_project", team_share_authorized: true,
   });

@@ -19,7 +19,7 @@ const ASKED = { why: "约下周的复盘会", questions: [
   { id: "goal", type: "reference", prompt: "关联的 Goal", refKinds: ["goal"] },
 ] };
 const GOOD = { w0: { date: "2026-10-23", time: "15:00" }, n1: "45", r2: [{ value: "goal g1", label: "页面写的标题" }] };
-const owner = { project_id: "recovery", plugin_id: "io.molis.work.test", install_id: "test", actor_id: "person" };
+const owner = { project_id: "recovery", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
 const role = { role_id: "helper", version: 1, workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
 const ENDED = ["completed", "failed", "stopped", "cancelled"];
 
@@ -30,7 +30,7 @@ async function fixture(t: import("node:test").TestContext, name: string) {
     bodies.push(JSON.parse(await new Request(input, init).text()) as { messages?: unknown });
     return bodies.length === 1 ? cogniaScriptedResponse({ name: "ask-user", input: ASKED }) : cogniaModelResponse("复盘会已安排。");
   });
-  const open = () => createPrologueNodeAdapter({ app: { appId: `io.molis.work.interaction-${name}-test`, appVersion: "1.0.0" },
+  const open = () => createPrologueNodeAdapter({ app: { appId: `23a42a8f-e27f-4ce0-a21a-e785f48b36e4${name}-test`, appVersion: "1.0.0" },
     storageRoot: join(home, "sdk"), questionTypes: hostQuestionTypes(), referenceKinds: hostReferenceKinds(), reviewQueue: new AgentReviewQueue(),
     readReferences: async (_owner, picked) => picked.map(item => item.id === "g1" ? { label: "Q4 发布" } : null),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),

@@ -11,7 +11,7 @@ import type { TaskGrantListResult, TaskGrantSubject } from "@molis-ai/molis-work
 
 const WIDE = 396, NARROW = 468;
 const AREA = "[data-task-grants-area]";
-const REMINDERS = "io.molis.work.schedule\nreminders";
+const REMINDERS = "4bf2ba62-9fbf-4992-afb8-a439d8224336\nreminders";
 
 /** The outer document records what it asks the Host for (a frame's requests go through it) and what it tells a frame about areas. */
 const OBSERVE = `(() => { if (window.top !== window) return;
@@ -25,7 +25,7 @@ const OBSERVE = `(() => { if (window.top !== window) return;
   window.fetch = function (input, init) {
     const url = String(input instanceof Request ? input.url : input);
     window.tgaUrls.push(url);
-    if (window.tgaFailGrantList && new URL(url, location.href).pathname.endsWith("/io.molis.work.schedule/grants")) {
+    if (window.tgaFailGrantList && new URL(url, location.href).pathname.endsWith("/4bf2ba62-9fbf-4992-afb8-a439d8224336/grants")) {
       window.tgaFailGrantList = false;
       return Promise.resolve(new Response(null, { status: 503 }));
     }
@@ -44,14 +44,14 @@ const OBSERVE = `(() => { if (window.top !== window) return;
 test("TGA-21 TGA-22 FSS-35 Schedule keeps the open task's grants and its localized feedback through a language change", { timeout: 120_000 }, async t => {
   const browser = await openGoalBrowser(t, "seeded"); if (!browser) return;
   await browser.setViewport(1440, 960);
-  const api = `/projects/${browser.projectId}/api/plugins/io.molis.work.schedule`;
+  const api = `/projects/${browser.projectId}/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336`;
   const made = async (title: string) => (await browser.web.post<{ task: { task_id: string } }>(api + "/tasks", { title, instructions: "List what is due today", time: "08:00" })).task.task_id;
   const first = await made("Morning brief"), second = await made("Evening review");
   const child = await pluginFrameBrowser(t, browser, "schedule");
   const path = `/projects/${browser.projectId}/?openPlugin=schedule`;
   const row = (id: string) => `[data-schedule-row][data-schedule-task-id="${id}"]`;
   const mark = (id: string) => child.evaluate<string>(`document.querySelector(${JSON.stringify(row(id) + " [data-schedule-kind-mark]")}).dataset.scheduleKindMark`);
-  const grantReads = () => browser.evaluate<number>(`window.tgaUrls.filter(url => new URL(url, location.href).pathname.endsWith("/io.molis.work.schedule/grants")).length`);
+  const grantReads = () => browser.evaluate<number>(`window.tgaUrls.filter(url => new URL(url, location.href).pathname.endsWith("/4bf2ba62-9fbf-4992-afb8-a439d8224336/grants")).length`);
   const areas = () => browser.evaluate<number>(`document.querySelectorAll(${JSON.stringify(AREA)}).length`);
   const element = (id: string) => `[data-schedule-detail="${id}"] [data-schedule-reads-area]`;
   const settle = (ms = 650) => new Promise(resolve => setTimeout(resolve, ms));
@@ -189,7 +189,7 @@ test("TGA-21 TGA-22 FSS-35 Schedule keeps the open task's grants and its localiz
   assert.ok(subject && additional);
   const { subject: changed } = await browser.web.post<{ subject: TaskGrantSubject }>(endpoint, { mode: "set",
     plugin_install_id: subject.plugin_install_id, key: first, expected_revision: subject.revision,
-    categories: [{ provider_id: "io.molis.work.schedule", group_id: "reminders" },
+    categories: [{ provider_id: "4bf2ba62-9fbf-4992-afb8-a439d8224336", group_id: "reminders" },
       { provider_id: additional.provider_id, ...(additional.group_id ? { group_id: additional.group_id } : {}) }] });
   assert.notEqual(changed.revision, subject.revision);
   const beforeRetry = await browser.evaluate<number>("tgaKeys.length");
@@ -218,7 +218,7 @@ test("TGA-21 TGA-22 FSS-35 Schedule keeps the open task's grants and its localiz
   await browser.waitFor("window.tgaFailGrantList === false");
   // A task that holds nothing yet is set with an empty revision, under the same installation.
   await browser.web.post(endpoint, { mode: "set", plugin_install_id: subject.plugin_install_id, key: third, expected_revision: "",
-    categories: [{ provider_id: "io.molis.work.schedule", group_id: "reminders" }] });
+    categories: [{ provider_id: "4bf2ba62-9fbf-4992-afb8-a439d8224336", group_id: "reminders" }] });
   await choose("zh");
   await child.waitFor(`document.querySelector(${JSON.stringify(row(third) + " [data-schedule-kind-mark]")})?.dataset.scheduleKindMark === "data"`);
 });

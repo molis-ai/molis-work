@@ -90,7 +90,7 @@ test("PA-25 a plugin's own route reaching the Host as the plugin is refused, and
       writeCheckers: async () => ({ workspaces: [workspace], store }) });
   const call = (invocation: Record<string, unknown>) => handlers.get(save.capability_id)!({}, { workspace_id: "app", expected_version: 0, checkers: [NODE] },
     { beforeEffect: async () => {}, assertAuthorityCurrent() {}, ...invocation });
-  const plugin = { project_id: "project", plugin_id: "io.molis.work.coding", install_id: "install", actor_id: "web-user", assertActive() {}, declaration: { manifest: {} } };
+  const plugin = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "install", actor_id: "web-user", assertActive() {}, declaration: { manifest: {} } };
   await assert.rejects(call({ consumer: "plugin", plugin }), code("actions.forbidden"));
   // The wrapper's own check passes; the one right before the save finds the call revoked.
   let checks = 0;
@@ -118,7 +118,7 @@ test("PA-26 a list is saved only for a workspace authorized now with its real pa
   } finally { await f.close(); }
 });
 
-test("PA-28 saving refuses {file} inside other text, twice or missing, grants, environment, an executable with a path, a space or a shell character or one the Host never runs, a time limit outside 1,000–60,000 and a working directory outside the root, with spaces around it, on a drive or in protected metadata", { timeout: 60_000 }, async () => {
+test("PA-28 saving drops grants and an environment, and refuses {file} inside other text, twice or missing, an executable with a path, a space or a shell character or one the Host never runs, a time limit outside 1,000–60,000 and a working directory outside the root, with spaces around it, on a drive or in protected metadata", { timeout: 60_000 }, async () => {
   const f = await fixture();
   try {
     // Each refusal names the rule it breaks; where a message is given, the refusal says what to write instead (§6.0p.11).
@@ -127,10 +127,7 @@ test("PA-28 saving refuses {file} inside other text, twice or missing, grants, e
       [{ args: ["{file}", "{file}"] }, "agent.write_checker_invalid"],
       // A command without the file would check the whole project and call that a diagnosis (§6.0p.9).
       [{ args: ["--noEmit"] }, "agent.write_checker_invalid"],
-      [{ grants: { network: true } }, "actions.input_invalid"],
-      // The SDK runs a check with no environment of the person's choosing and only a bare name found on the Host's PATH (S-38):
-      // either would be kept and then refused each time it runs.
-      [{ env_allowlist: ["NODE_OPTIONS"] }, "actions.input_invalid"],
+      // The SDK runs a check only by a bare name found on the Host's PATH (S-38).
       [{ executable: "/usr/local/bin/node" }, "agent.write_checker_invalid"],
       [{ executable: "node_modules/.bin/eslint" }, "agent.write_checker_invalid"],
       [{ executable: "./node" }, "agent.write_checker_invalid"],
@@ -200,5 +197,10 @@ test("PA-28 saving refuses {file} inside other text, twice or missing, grants, e
       assert.equal(saved.checkers[0]?.cwd, stored, JSON.stringify(typed));
       assert.deepEqual((await f.lists())[0]?.checkers.map(checker => checker.cwd), [stored], JSON.stringify(typed));
     }
+    // The SDK runs a check with no environment of the person's choosing and grants it nothing (S-38). Grants and an environment are not in
+    // a checker's contract, so (W1-b) they are dropped before the handler: the checker is kept without them, never run with them.
+    const bare = await f.save({ workspace_id: "app", expected_version: version, checkers: [{ ...NODE, grants: { network: true }, env_allowlist: ["NODE_OPTIONS"] } as AgentWriteChecker] });
+    assert.deepEqual(bare.checkers, [KEPT]);
+    assert.deepEqual((await f.lists())[0]?.checkers, [KEPT]);
   } finally { await f.close(); }
 });

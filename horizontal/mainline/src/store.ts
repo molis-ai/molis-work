@@ -259,7 +259,9 @@ export class MainlineStore {
   editGroups(request: MainlineGroupEditRequest): void {
     this.write(request.expected_revision, arrangement => {
       const at = "group_id" in request ? arrangement.groups.findIndex(group => group.group_id === request.group_id) : -1;
-      if ("group_id" in request && at < 0) throw mainlineErrors.item_missing("主线上没有这一组");
+      // Every edit but adding names its group: one without it (a misspelled `group_id` is dropped before here, batch 113 W1-b) is refused,
+      // never taken as the last group.
+      if (request.op !== "add" && at < 0) throw mainlineErrors.item_missing("主线上没有这一组");
       if (request.op === "add") {
         if (arrangement.groups.length >= MAINLINE_LIMITS.groups) throw mainlineErrors.limit(`一条主线最多 ${MAINLINE_LIMITS.groups} 组`);
         arrangement.groups.splice(Math.min(request.index ?? arrangement.groups.length, arrangement.groups.length), 0, { group_id: randomUUID(), name: checkedName(request.name), items: [] });

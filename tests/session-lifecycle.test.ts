@@ -28,13 +28,13 @@ const recalledTexts = (request: Request) => request.messages.flatMap(message => 
     return text.split(marker).slice(1).flatMap(part => { try { const value = JSON.parse(part); return value.source === "memory-recall" ? [value.text] : []; } catch { return []; } });
   });
 
-const coding = "/api/plugins/io.molis.work.coding";
+const coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 type RecordView = { session_id: string; runtime_session_id: string | null; archived: boolean; title: string };
 type Product = Awaited<ReturnType<typeof codingProductHost>>;
 function person(f: Product) {
   const project = { project_id: f.project.project_id, storage_key: f.project.database_path };
   return async (archive: boolean, session_id: string) => f.host.actionClient(project).invoke(await f.host.localPersonContext(project),
-    { capability_id: "coding.sessions.update", version: 1, provider_id: "io.molis.work.coding" }, { session_id, archive }) as Promise<{ session: RecordView }>;
+    { capability_id: "coding.sessions.update", version: 1, provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { session_id, archive }) as Promise<{ session: RecordView }>;
 }
 async function codingRound(f: Product) {
   const created = await f.call<{ session: RecordView }>(f.project.project_id, coding + "/sessions", { title: "已有内容的会话" });
@@ -149,7 +149,7 @@ test("MEM-V0-A4-L Coding owner archives/restores without another model and its s
   assert.equal((await f.call(f.project.project_id, coding + "/sessions?archived=wrong")).status, 400);
   const project = { project_id: f.project.project_id, storage_key: f.project.database_path }, user = await f.host.localPersonContext(project);
   await assert.rejects(f.host.actionClient(project).invoke({ ...user, audience: "agent" },
-    { capability_id: "coding.sessions.list", version: 1, provider_id: "io.molis.work.coding" }, { archived: true }), { code: "actions.forbidden" });
+    { capability_id: "coding.sessions.list", version: 1, provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { archived: true }), { code: "actions.forbidden" });
   for (const definition of [agent.readSessionLifecycle, agent.archiveSession, agent.unarchiveSession]) {
     await assert.rejects(f.host.actionClient(project).invoke(user, definition, [work.ref]), { code: "actions.forbidden" });
   }
@@ -213,12 +213,14 @@ test("MEM-V0-A4-L lifecycle actions keep current issued plugin/actor/project/ins
   assert.equal((await actions.invoke(agent.archiveSession, [own])).state, "archived");
   assert.equal((await actions.invoke(agent.unarchiveSession, [own])).state, "active");
   for (const foreign of [{ ...owner, actor_id: "someone-else" }, { ...owner, project_id: "other" },
-    { ...owner, plugin_id: "io.molis.other" }, { ...owner, install_id: "former-install" }]) {
+    { ...owner, plugin_id: "c8e96d83-6943-4a7d-b9b2-4c28fd7c8bbc" }, { ...owner, install_id: "former-install" }]) {
     const ref = await adapter.createSession({ ...foreign, workspace: "none", title: "Foreign" });
     for (const definition of definitions) await assert.rejects(actions.invoke(definition, [ref]), { code: "agent.session_unknown" });
     assert.equal((await adapter.sessionLifecycle!.read(ref)).view.state, "active");
   }
-  await assert.rejects(actions.invoke(agent.archiveSession, [{ ...own, actor_id: "forged" }] as never), { code: "actions.input_invalid" });
+  // An identity named in the session reference is dropped before the Runtime: the call is on the caller's own session, as without it.
+  assert.equal((await actions.invoke(agent.archiveSession, [{ ...own, actor_id: "forged" }] as never)).state, "archived");
+  assert.equal((await actions.invoke(agent.unarchiveSession, [own])).state, "active");
   const capability = adapter.sessionLifecycle;
   Object.defineProperty(adapter, "sessionLifecycle", { value: undefined, configurable: true });
   await assert.rejects(actions.invoke(agent.archiveSession, [own]), { code: "agent.capability_unavailable" });
@@ -305,8 +307,8 @@ test("MEM-V0-A4-L nonempty task memory stays current after start returns and the
   assert.ok(classified.memory);
   const action = { capability_id: memoryActions.list.capability_id, version: memoryActions.list.version, provider_id: MEMORY_PROVIDER_ID };
   await grantMcpAction(f.web, { clientId: "agent:prologue", projectId: null, action });
-  const created = await f.call<{ session: { session_id: string } }>(row.project_id, "/api/plugins/io.molis.work.coding/sessions", { title: "Release checklist" });
-  const started = await f.call<{ run: AgentRunView }>(row.project_id, `/api/plugins/io.molis.work.coding/sessions/${created.body.session.session_id}/runs`, {
+  const created = await f.call<{ session: { session_id: string } }>(row.project_id, "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions", { title: "Release checklist" });
+  const started = await f.call<{ run: AgentRunView }>(row.project_id, `/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/${created.body.session.session_id}/runs`, {
     intent: "discuss", task: "Release checklist 核对发布清单并调用能力检查。", workspace_id: f.workspaceId, action_tools: [action], provider_id: "fixture", model_id: "fixture-model" });
   assert.equal(started.status, 200, JSON.stringify(started.body));
   const final = await f.ended(started.body.run.ref);

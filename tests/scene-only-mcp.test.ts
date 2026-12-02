@@ -1,5 +1,5 @@
 import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host";
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
@@ -23,15 +23,15 @@ test("scene-only plugin receives exact MCP configuration grants through existing
   const db = await host.withProject(reference, runtime => runtime.store.db);
   db.exec("CREATE TABLE fixture_scene_configuration (id TEXT PRIMARY KEY, value TEXT NOT NULL, revision TEXT NOT NULL); CREATE TABLE fixture_scene_effect (value INTEGER NOT NULL)");
   db.prepare("INSERT INTO fixture_scene_effect VALUES (0)").run();
-  const resultSchema = { type: "object", properties: { accepted: { type: "boolean" } }, required: ["accepted"], additionalProperties: false };
+  const resultSchema = { type: "object", properties: { accepted: { type: "boolean" } }, required: ["accepted"] };
   const scene = { scene_id: `SceneOnly:${randomUUID()}`, version: 3, title: "只提供场景的插件", description: "审核后修改原数据", trigger: "原对象提交",
     scope: "project" as const, permissions: ["only:run"], configuration_permissions: ["only:configure"], subject_kinds: [],
-    input_schema: { type: "object", properties: {}, additionalProperties: false }, result_schema: resultSchema };
+    input_schema: { type: "object", properties: {} }, result_schema: resultSchema };
   const judgment: ActionDefinition = { capability_id: "fixture.scene.judgment", version: 1, operation: "command", action: {
     title: "接受判断", description: "判断原始内容", kind: "judgment", scope: "project", audiences: ["user", "mcp"], permissions: ["judgment:run"], subject_kinds: [],
     input_schema: scene.input_schema, output_schema: resultSchema,
   } };
-  const judgmentRef = { capability_id: judgment.capability_id, version: judgment.version, provider_id: "fixture.judgment" };
+  const judgmentRef = { capability_id: judgment.capability_id, version: judgment.version, provider_id: "0803111e-18ea-497f-a431-55f2222aa5ff" };
   const removeJudgment = host.actionRegistry(reference).registerProvider({ provider: { provider_id: judgmentRef.provider_id, title: "判断", kind: "system" },
     definitions: [judgment], handlers: [{ ...judgment, handle: () => ({ accepted: true }) }] });
   const current = () => {
@@ -39,7 +39,7 @@ test("scene-only plugin receives exact MCP configuration grants through existing
     return row ? { ...JSON.parse(row.value), revision: row.revision } as ActionSceneBinding : null;
   };
   let onTargets: (() => Promise<void>) | undefined;
-  const plugin = definePlugin({ manifest: { plugin_id: "com.example.only-scene-mcp", version: "1.0.0", name: scene.title,
+  const plugin = definePlugin({ manifest: { plugin_uuid: "403d81da-a79d-4e39-a93e-98a18e73cd02", version: "1.0.0", name: scene.title,
     kind: "app", publisher: { publisher_id: "example", signature: "only-scene-mcp" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [...scene.permissions, ...scene.configuration_permissions].map(permission => ({ permission, reason: "管理或运行原场景" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [], action_scenes: [scene] },
@@ -60,7 +60,7 @@ test("scene-only plugin receives exact MCP configuration grants through existing
       },
     }] }; } });
   const repository = installRecordsOf(db);
-  const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry: host.actionRegistry(reference), project_id: project.project_id } });
+  const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, actions: { registry: host.actionRegistry(reference), project_id: project.project_id } });
   const installed = runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: [...scene.permissions, ...scene.configuration_permissions] }).install;
   const caller = { actor_id: "owner", project_id: project.project_id, audience: "user" as const, permissions: ["only:run", "only:configure", "judgment:run"] };
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: token });

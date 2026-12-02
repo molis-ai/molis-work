@@ -6,7 +6,7 @@ export declare const PPT_ARTIFACT_SCHEMA_VERSION = 1;
 
 export declare const PPT_ARTIFACT_TYPE_ID = "io.molis.work.ppt.deck";
 
-export declare const PPT_PLUGIN_ID = "io.molis.work.ppt";
+export declare const PPT_PLUGIN_ID = "a1be8c16-c50b-45ea-9235-3bc9a4df9e89";
 
 export declare const PPT_PROJECT_PLUGIN_ID = "ppt";
 

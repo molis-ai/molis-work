@@ -45,7 +45,10 @@ test("Form actions share original data, six question types and snapshot-backed s
   assert.equal((await invoke("list")).forms[0].id, id);
   await assert.rejects(f.client.invoke({ ...f.caller, project_id: "b" }, actions.list, {}), { code: "actions.scope_mismatch" });
   await assert.rejects(f.client.invoke({ ...f.caller, permissions: ["form:read"] }, actions.create, {}), { code: "actions.forbidden" });
-  await assert.rejects(f.bound.invoke(actions.create, { project_id: "b" } as never), { code: "actions.input_invalid" });
+  // A project named in the input is dropped before the handler: the form is made in the caller's own project.
+  const claimed = (await f.bound.invoke(actions.create, { project_id: "b" } as never)).form;
+  assert.equal((await invoke("get", { id: claimed.id })).form.id, claimed.id);
+  await invoke("delete", { id: claimed.id });
   form = (await invoke("update", { id, questions, expected_version: form.version })).form;
   for (const invalid of [{ ...answers, text: "" }, { ...answers, singleChoice: "不在选项中" }, { ...answers, multiChoice: "是\n是" }, { ...answers, rating: "6" }, { ...answers, date: "2026-02-30" }, { ...answers, unknown: "不得静默丢弃" }]) {
     await assert.rejects(f.bound.invoke(actions.submit, { id, answers: invalid, expected_version: form.version }), { code: "form.invalid" });

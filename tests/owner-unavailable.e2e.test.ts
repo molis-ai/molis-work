@@ -20,7 +20,7 @@ import { openGoalBrowser } from "./fixtures/goal-browser.js";
  * The Home is made by this build; then Feed's ledger row in the demo project's library says a newer version than Feed declares, the
  * way a newer build would have left it.
  */
-const FEED = "io.molis.work.feed";
+const FEED = "04e96c4f-993a-405f-8b01-d65d1b47ef51";
 
 test("UPG3-04 the start page's entry of a plugin an upgrade stopped has the dot and reads 暂不可用; its card's number stays the same", { timeout: 180_000 }, async (t) => {
   const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, {

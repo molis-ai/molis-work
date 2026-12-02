@@ -68,7 +68,7 @@ test("ISSUE-45 image drafts survive full navigation, removal, sending and undo b
   await v.send();
   await v.until("$('[data-issue-toast] span').textContent.startsWith('已记录：')", 25_000);
   const [record] = (await v.list()).items; assert.ok(record);
-  assert.deepEqual(await v.ask(`(async () => { const response = await d.defaultView.fetch('/projects/personal/api/plugins/io.molis.work.issues/read?id=${record.id}', { headers: d.defaultView.molisWorkControlHeaders() }); return ${digestImages}((await response.json()).images); })()`), kept);
+  assert.deepEqual(await v.ask(`(async () => { const response = await d.defaultView.fetch('/projects/personal/api/plugins/1af96624-4c5a-46a1-a53e-e5e5c6fdb973/read?id=${record.id}', { headers: d.defaultView.molisWorkControlHeaders() }); return ${digestImages}((await response.json()).images); })()`), kept);
   await v.press('[data-issue-toast-action]');
   await v.until("d.querySelectorAll('[data-issue-thumbs] img').length === 3");
   await v.go("/"); await v.chord(); await v.composerFocused();

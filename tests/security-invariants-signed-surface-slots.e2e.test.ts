@@ -187,7 +187,7 @@ test("IUI-02 IUI-13: a signed free reader displays its fallback only in the orig
   assert.ok(projectId && localHost);
   const prefix = "/projects/" + projectId, caller = person(projectId);
   const client = localHost.actionClient(molisWorkHostProjectReference({ projectId, databasePath: b.databasePath }));
-  const id = "com.example.surface-fallback", kind = "signed_fallback_object";
+  const id = "76b28ad8-1041-4042-ba58-6832700e540a", kind = "signed_fallback_object";
   const title = "Current signed object title", content = "Private signed context body", invalidOpenId = "no-valid-stage";
   const { bundle } = await packSignedObjectSlot(t, "project", id, kind, { title, content, invalidOpenId });
   const build = sandboxPackageBuildId(id, bundle.payload.manifest.publisher.signature);

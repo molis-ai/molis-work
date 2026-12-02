@@ -11,7 +11,7 @@ test("BSH-02 · the real Host refuses a registered root with a mutable foreign-k
   let started = false;
   const probeManifestId = registerProbe(t, () => ({ ok: true }), () => { started = true; },
     sql => sql.replace("artifact_id TEXT NOT NULL", "artifact_id TEXT UNIQUE NOT NULL")
-      + "CREATE TABLE history (source TEXT REFERENCES DATASETS(ARTIFACT_ID) ON UPDATE CASCADE);").plugin_id;
+      + "CREATE TABLE history (source TEXT REFERENCES DATASETS(ARTIFACT_ID) ON UPDATE CASCADE);").plugin_uuid;
   const home = await openTestHome(t);
   const project = await home.createProject("Refused artifact owner", ["dataset"]);
   const caller = await home.host.localPersonContext(project.reference);

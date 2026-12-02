@@ -3,7 +3,7 @@ import { FILE_SNAPSHOT_SCHEMA_VERSION, FILE_SNAPSHOT_TYPE, FILE_TEXT_SELECTION_S
   FILES_COLLECTION_TYPE } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 
 /** The id and publisher of the probe below. */
-export const SNAPSHOT_SOURCE = { plugin_id: "com.example.snapshots", signature: "probe-snapshots" } as const;
+export const SNAPSHOT_SOURCE = { plugin_id: "6f122d3c-958c-481a-a0a8-97294cf93108", signature: "probe-snapshots" } as const;
 
 /**
  * A plugin that hands on file snapshots at its output ports and does nothing else: the source tests of wiring, default bindings and
@@ -15,7 +15,7 @@ export function snapshotSourcePlugin(options: { readonly plugin_id?: string; rea
   const selection = { artifact_type_id: FILE_TEXT_SELECTION_TYPE, schema_version: FILE_TEXT_SELECTION_SCHEMA_VERSION };
   const collection = { artifact_type_id: FILES_COLLECTION_TYPE, schema_version: FILES_COLLECTION_SCHEMA_VERSION };
   return {
-    manifest: { plugin_id: options.plugin_id ?? SNAPSHOT_SOURCE.plugin_id, version: "1.0.0", name: "快照来源", kind: "app",
+    manifest: { plugin_uuid: options.plugin_id ?? SNAPSHOT_SOURCE.plugin_id, version: "1.0.0", name: "快照来源", kind: "app",
       publisher: { publisher_id: "molis", signature: options.signature ?? SNAPSHOT_SOURCE.signature }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
       permissions: [{ permission: "artifact:write", reason: "发布固定的快照与选区" }], capabilities: { provides: [], consumes: [] },
       artifacts: { produces: [], consumes: [] }, process_items: { produces: [collection, snapshot, selection], consumes: [] }, ui: { contributions: [] },

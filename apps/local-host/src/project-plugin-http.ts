@@ -1,4 +1,4 @@
-import { PLUGIN_ID } from "@molis-ai/molis-work-plugin-sdk";
+import { isPluginOrPlatformId } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -35,7 +35,7 @@ export async function handleProjectPluginHttp(request: IncomingMessage, response
   const runtimeUpdates = url.pathname === "/api/plugins/runtime/updates" && request.method === "GET";
   const runtimeEvents = isPluginEventManagementPath(url.pathname);
   const pluginRoute = runtimeUpdates || runtimeEvents ? null : url.pathname.match(/^\/api\/plugins\/([^/]+)\/(.+)$/u);
-  if (pluginRoute && !PLUGIN_ID.test(pluginRoute[1]!)) return false;
+  if (pluginRoute && !isPluginOrPlatformId(pluginRoute[1])) return false;
   if (!runtimeUpdates && !runtimeEvents && !pluginRoute) return false;
   const record = await ensureProjectPlugins(ports);
   if (!record.platform) { sendLocalWebJson(response, 503, { error: record.error ?? "插件运行平台未能启动" }); return true; }

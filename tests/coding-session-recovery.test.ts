@@ -29,7 +29,7 @@ test("one unreadable runtime history does not hide other sessions or lose its dr
     if (definition.capability_id === skillCatalogActions.list.capability_id) return { skills: [] };
     return [];
   } };
-  const context = { project_id: "board", plugin_id: "io.molis.work.coding", services: {
+  const context = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", services: {
     storage: { get: () => null }, actions: answer,
   } } as unknown as PluginStartContext;
   const routes = codingRoutes(context, sessions);
@@ -77,7 +77,7 @@ test("command receipt route binds the selected app session and exact runtime run
  * A Coding context in project `board` with the services a test gives; the rest of the context is not read by these routes.
  * The Agent Host's actions answer through the test's `agent` fake, after the route's write fence.
  */
-const codingContext=({agent:host,...services}:{agent:{invoke:(definition:{capability_id:string},args:unknown[])=>Promise<unknown>}}&Record<string,unknown>)=>({project_id:'board',plugin_id:'io.molis.work.coding',
+const codingContext=({agent:host,...services}:{agent:{invoke:(definition:{capability_id:string},args:unknown[])=>Promise<unknown>}}&Record<string,unknown>)=>({project_id:'board',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',
   services:{actions:{invoke:async(definition:{capability_id:string},input:unknown[],control?:{beforeEffect():Promise<void>})=>{await control?.beforeEffect();return host.invoke(definition,input);}},...services}}) as unknown as PluginStartContext;
 
 test("answer route preserves the original run and questionnaire, rejects foreign runs and malformed selections",async()=>{

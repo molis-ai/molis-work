@@ -14,7 +14,7 @@ test("ASC-08 ASC-23 ASC-36 ASC-37: open, leave, reopen, fill and cancel a protec
   const { localHost, origin, homeDirectory, command, sessionId, evaluate, waitFor, click, navigate } = browser;
   assert.ok(localHost);
   const caller: ActionCallContext = { actor_id: "assistant:protected-form", runtime_session_id: "protected-form", audience: "agent", project_id: null, permissions: [CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_MANAGEMENT_READ] };
-  const prepare = (name: string, service = "model-api") => localHost.homeActionClient().invoke(caller, connectorSetupAction, { service_id: service, method: "token", display_name: name, expected_revision: null }) as Promise<{ authorization_id: string; url: string }>;
+  const prepare = (name: string, service = "model-api") => localHost.homeActionClient().invoke(caller, connectorSetupAction, { service_id: service, method: "token", display_name: name }) as Promise<{ authorization_id: string; url: string }>;
   const read = (id: string) => localHost.homeActionClient().invoke(caller, connectorManagementActions.authorization, { authorization_id: id }) as Promise<{ status: string; connection_id: string }>;
   // The card's request was prepared on the person's own page, so the person's own route reads it; `read` stays for the requests `caller` prepares itself.
   const readOwn = async (id: string) => { const response = await fetch(origin + "/api/settings/connectors/authorizations/" + id); assert.equal(response.status, 200, "the person's own page reads its request"); return await response.json() as { status: string; connection_id: string }; };
@@ -31,7 +31,7 @@ test("ASC-08 ASC-23 ASC-36 ASC-37: open, leave, reopen, fill and cancel a protec
   const placed = await evaluate<{ work_id: string; card: AssistantCard }>(`fetch('/api/assistant/cards', {
     method: 'POST', headers: molisWorkControlHeaders(), body: JSON.stringify({ message_id: crypto.randomUUID(), source: { surface: 'fixture', title: '服务接入' },
       card: { title: '准备模型连接', summary: '打开专用表单完成本人操作', reference: { capability_id: 'connectors.setup.prepare', version: 1, provider_id: 'system.connectors' },
-        input: { service_id: 'model-api', method: 'token', display_name: '本次模型连接', expected_revision: null } } })
+        input: { service_id: 'model-api', method: 'token', display_name: '本次模型连接' } } })
   }).then(async r => { const body = await r.json(); if (!r.ok) throw new Error(JSON.stringify(body)); return body; })`);
   await openWork(browser, placed.work_id);
   const selector = `[data-assistant-thread] [data-card="${placed.card.card_id}"]`;

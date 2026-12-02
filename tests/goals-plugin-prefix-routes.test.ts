@@ -9,7 +9,7 @@ import type { GoalTreeProposalItemInput } from "@molis-ai/molis-work-plugin-goal
 import { goalsActions, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { openTestHome, type TestHome } from "./fixtures/test-home.js";
 
-const GOALS_PREFIX = "/api/plugins/io.molis.work.goals";
+const GOALS_PREFIX = "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891";
 
 interface CreatedGoal { goal: { goal_id: string }; goal_path: string; observed_event_cursor: number; replayed: boolean }
 interface CreatedRelation { relation_id: string; observed_event_cursor: number; replayed: boolean }
@@ -133,7 +133,7 @@ test("RAC-1512 a whole proposal confirmation reaches the original action with th
   const decisionPath = `${base}/api/project-approvals/decide`;
   const bodyKey = randomUUID();
   const reviewed = await served.web.post<{ reference: object }>(`${base}/api/project-approvals/request`, {
-    action: { capability_id: goalsActions.treeDecide.capability_id, version: goalsActions.treeDecide.version, provider_id: "io.molis.work.goals" },
+    action: { capability_id: goalsActions.treeDecide.capability_id, version: goalsActions.treeDecide.version, provider_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" },
     request_id: bodyKey, draft: { proposal_id: proposalId, confirm_all_pending: true, reason: "Approve from the protected page", idempotency_key: bodyKey },
   });
   const command = { reference: reviewed.reference, choice_id: "apply", request_key: bodyKey };
@@ -150,8 +150,9 @@ test("RAC-1512 a whole proposal confirmation reaches the original action with th
   const replayed = await decide();
   assert.deepEqual(replayed.body, { record: decided.body!.record, replayed: true });
   assert.equal((await decide({ choice_id: "not-reviewed" })).status, 409);
-  assert.equal((await decide({ whole_confirmation_prompted: true })).status, 400,
-    "a body that claims the confirmation was prompted is not read");
+  // W1-b: a body that claims the confirmation was prompted is not read: the claim is dropped and the request is the plain retry.
+  const claimed = await decide({ whole_confirmation_prompted: true });
+  assert.deepEqual([claimed.status, claimed.body], [200, { record: decided.body!.record, replayed: true }], "a body that claims the confirmation was prompted is not read");
 });
 
 /** RAC-1513: a Goal written through the plugin prefix shows up on the project page's next read, cache included. */

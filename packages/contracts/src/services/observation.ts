@@ -1,6 +1,6 @@
 import type { ActionCallContext, ActionDefinition } from "../platform/actions.js";
 import { inputSchemaFor } from "../platform/action-input.js";
-import { closedObjectSchema } from "../platform/closed-object-schema.js";
+import { objectSchema } from "../platform/object-schema.js";
 import type { ContractDescriptor } from "../platform/package.js";
 import { observationHoldActions } from "./observation-holds.js";
 import {
@@ -56,8 +56,8 @@ export type ObservationWriterMissingReason = (typeof OBSERVATION_WRITER_MISSING_
 export const OBSERVATION_COVERAGE_STATES = ["complete", "not_connected", "unavailable", "lost", "truncated", "redacted", "expired", "purged", "not_applicable", "by_rule"] as const;
 export type ObservationCoverageState = (typeof OBSERVATION_COVERAGE_STATES)[number];
 
-/** A fact name: `<owner prefix>.<name>`, lower case, dot-joined. A plugin's prefix is its own `plugin_id`; the services' are listed below. */
-export const OBSERVATION_FACT_PATTERN = "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9_-]*)+$";
+/** A fact name: `<owner prefix>.<name>`, lower case, dot-joined. A plugin's prefix is its own `plugin_uuid`; the services' are listed below. */
+export const OBSERVATION_FACT_PATTERN = "^[a-z0-9][a-z0-9-]*(\\.[a-z][a-z0-9_-]*)+$";
 
 /**
  * The prefixes the platform's own writers use. The shell writes `ui.*` only; the action gateway's exit writes `action.*`. A service is given
@@ -199,27 +199,27 @@ export interface ObservationSink {
 }
 
 const version = observationVersion;
-const OWNER_REF = closedObjectSchema({ kind: { const: "owner" }, owner: token, id: token, version });
-const CONTENT = closedObjectSchema({ kind: { const: "content" }, media_type: token, text: { type: "string" } });
-const MISSING = closedObjectSchema({ kind: { const: "missing" }, reason: { enum: OBSERVATION_WRITER_MISSING_REASONS } });
-const FACT_SCHEMA = closedObjectSchema({
+const OWNER_REF = objectSchema({ kind: { const: "owner" }, owner: token, id: token, version });
+const CONTENT = objectSchema({ kind: { const: "content" }, media_type: token, text: { type: "string" } });
+const MISSING = objectSchema({ kind: { const: "missing" }, reason: { enum: OBSERVATION_WRITER_MISSING_REASONS } });
+const FACT_SCHEMA = objectSchema({
   fact: { type: "string", pattern: OBSERVATION_FACT_PATTERN, maxLength: OBSERVATION_LIMITS.fact_name },
   outcome: { enum: OBSERVATION_OUTCOMES },
   stage: { type: "string", minLength: 1, maxLength: OBSERVATION_LIMITS.stage },
   occurred_at: { type: "string", format: "date-time" },
-  subjects: { type: "array", maxItems: OBSERVATION_LIMITS.subjects, items: closedObjectSchema({ kind: token, id: token, version }, ["kind", "id"]) },
+  subjects: { type: "array", maxItems: OBSERVATION_LIMITS.subjects, items: objectSchema({ kind: token, id: token, version }, ["kind", "id"]) },
   source_class: { enum: OBSERVATION_OWNER_SOURCE_CLASSES },
-  work: closedObjectSchema({ run_id: token, work_ref: token }, []),
-  conditions: closedObjectSchema({
-    plugin: closedObjectSchema({ id: token, version: token }),
-    prompts: { type: "array", maxItems: OBSERVATION_LIMITS.subjects, items: closedObjectSchema({ key: token, version }) },
-    skills: { type: "array", maxItems: OBSERVATION_LIMITS.subjects, items: closedObjectSchema({ id: token, version }) },
-    model: closedObjectSchema({ provider: token, model_id: token }),
+  work: objectSchema({ run_id: token, work_ref: token }, []),
+  conditions: objectSchema({
+    plugin: objectSchema({ id: token, version: token }),
+    prompts: { type: "array", maxItems: OBSERVATION_LIMITS.subjects, items: objectSchema({ key: token, version }) },
+    skills: { type: "array", maxItems: OBSERVATION_LIMITS.subjects, items: objectSchema({ id: token, version }) },
+    model: objectSchema({ provider: token, model_id: token }),
   }, []),
   detail: { type: "object", maxProperties: OBSERVATION_LIMITS.detail_keys,
     additionalProperties: { type: ["string", "number", "boolean"], maxLength: OBSERVATION_LIMITS.detail_text } },
   evidence: { type: "array", maxItems: OBSERVATION_LIMITS.evidence,
-    items: closedObjectSchema({ role: token, ref: { oneOf: [OWNER_REF, CONTENT, MISSING] } }) },
+    items: objectSchema({ role: token, ref: { oneOf: [OWNER_REF, CONTENT, MISSING] } }) },
 }, ["fact", "outcome"]);
 
 export interface ObservationReportInput { readonly facts: readonly ObservationFactInput[] }
@@ -478,33 +478,38 @@ export interface ObservationCleanupResult {
   readonly cleaned_at: string;
 }
 
-const RECORDING_STATE_SCHEMA = closedObjectSchema({
+const RECORDING_STATE_SCHEMA = objectSchema({
   state: { enum: ["recording", "paused", "catching_up"] },
   paused_at: { type: "string" },
   complete_since: { type: ["string", "null"] },
   earliest_record_at: { type: ["string", "null"] },
-  catch_up_progress: closedObjectSchema({ project_name: { type: "string" }, read_count: { type: "integer", minimum: 0 } }, ["read_count"]),
+  catch_up_progress: objectSchema({ project_name: { type: "string" }, read_count: { type: "integer", minimum: 0 } }, ["read_count"]),
 }, ["state", "complete_since", "earliest_record_at"]);
-const CLEANUP_SCOPE_SCHEMA = closedObjectSchema({
+/**
+ * Closed on purpose (batch 113 W1-b keeps this one refusing): every field that narrows a clean-up is optional and a missing one means
+ * "all", so a misspelled `project_id` or `kinds` dropped as undeclared would delete records of every project or kind (C-08). An undeclared
+ * field is refused here, in the preview and the apply alike.
+ */
+const CLEANUP_SCOPE_SCHEMA = { ...objectSchema({
   time_range: { enum: OBSERVATION_CLEANUP_TIME_RANGES },
   before: { type: "string" },
   since: { type: "string" },
   until: { type: "string" },
   project_id: nullableToken,
   kinds: { type: "array", maxItems: OBSERVATION_RECORD_KINDS.length, items: { enum: OBSERVATION_RECORD_KINDS } },
-}, ["time_range"]);
-const SETTINGS_VIEW_SCHEMA = closedObjectSchema({
+}, ["time_range"]), additionalProperties: false } as const;
+const SETTINGS_VIEW_SCHEMA = objectSchema({
   recording: RECORDING_STATE_SCHEMA,
-  uses: closedObjectSchema({
+  uses: objectSchema({
     lookback: { const: true },
     assistant: { type: "boolean" },
     evaluation: { type: "boolean" },
     export: { type: "boolean" },
     upload: { const: false },
   }),
-  retention: closedObjectSchema({
+  retention: objectSchema({
     mode: { enum: OBSERVATION_RETENTION_MODES },
-    requirements: { type: "array", items: closedObjectSchema({
+    requirements: { type: "array", items: objectSchema({
       consumer: { enum: ["weekly_report", "cross_period_compare", "evaluation_samples"] },
       need_days: { type: "integer", minimum: 1 },
       kept: { type: "boolean" },
@@ -515,7 +520,7 @@ const SETTINGS_VIEW_SCHEMA = closedObjectSchema({
     last_cleanup_freed_bytes: { type: "integer", minimum: 0 },
   }, ["mode", "requirements", "shortfall"]),
   space_reminder_bytes: { type: ["integer", "null"], minimum: 0 },
-  evaluation_holds: closedObjectSchema({
+  evaluation_holds: objectSchema({
     count: { type: "integer", minimum: 0 },
     bytes: { type: "integer", minimum: 0 },
     retention_days: { type: "integer", minimum: 1 },
@@ -535,10 +540,10 @@ export const observationActions = {
     action: { title: "记下工作过程", description: "把界面阶段或插件自己的事实记进本机的工作记录；只记调用方自己的事实，不改任何业务内容",
       kind: "operation", scope: "home", effect: "write", audiences: ["user", "plugin"], permissions: [], subject_kinds: [],
       execution: { max_calls_per_minute: OBSERVATION_LIMITS.reports_per_minute },
-      input_schema: inputSchemaFor<ObservationReportInput>()(closedObjectSchema({
+      input_schema: inputSchemaFor<ObservationReportInput>()(objectSchema({
         facts: { type: "array", minItems: 1, maxItems: OBSERVATION_LIMITS.facts_per_report, items: FACT_SCHEMA } })),
-      output_schema: closedObjectSchema({ accepted: { type: "integer", minimum: 0 },
-        rejected: { type: "array", items: closedObjectSchema({ index: { type: "integer", minimum: 0 }, code: token }) } }) },
+      output_schema: objectSchema({ accepted: { type: "integer", minimum: 0 },
+        rejected: { type: "array", items: objectSchema({ index: { type: "integer", minimum: 0 }, code: token }) } }) },
   } as ActionDefinition<ObservationReportInput, ObservationReportResult>,
 
   /** Query stored work records by work, object, time, version or incremental `seq` cursor (§16.2). */
@@ -548,12 +553,12 @@ export const observationActions = {
     operation: "query",
     action: { title: "查询工作记录", description: "按工作、对象、时间、版本或增量游标查询工作记录，遵守用途开关与跨项目边界",
       kind: "query", scope: "home", effect: "read", audiences: ["user", "agent", "workflow", "plugin", "mcp"], permissions: [], subject_kinds: [],
-      input_schema: inputSchemaFor<ObservationQueryInput>()(closedObjectSchema({
+      input_schema: inputSchemaFor<ObservationQueryInput>()(objectSchema({
         use: { enum: OBSERVATION_USES },
         ...OBSERVATION_QUERY_FIELDS,
         record_ids: { type: "array", minItems: 1, maxItems: 500, items: token },
       }, [])),
-      output_schema: closedObjectSchema({
+      output_schema: objectSchema({
         records: { type: "array" },
         next_seq: { type: ["integer", "null"] },
         has_more: { type: "boolean" },
@@ -568,12 +573,12 @@ export const observationActions = {
     operation: "query",
     action: { title: "读取工作记录证据", description: "按记录编号读取证据快照或核对主人版本引用，遵守用途开关与跨项目边界",
       kind: "query", scope: "home", effect: "read", audiences: ["user", "agent", "workflow", "plugin", "mcp"], permissions: [], subject_kinds: [],
-      input_schema: inputSchemaFor<ObservationEvidenceGetInput>()(closedObjectSchema({
+      input_schema: inputSchemaFor<ObservationEvidenceGetInput>()(objectSchema({
         record_id: token,
         role: token,
         use: { enum: OBSERVATION_USES },
       }, ["record_id"])),
-      output_schema: closedObjectSchema({
+      output_schema: objectSchema({
         record_id: token,
         items: { type: "array" },
       }) },
@@ -586,7 +591,7 @@ export const observationActions = {
     operation: "query",
     action: { title: "查看记录覆盖与缺口", description: "查看各入口、插件与后台任务的采集覆盖状态、截止时间与缺口，区分无活动与缺记录",
       kind: "query", scope: "home", effect: "read", audiences: ["user", "agent", "workflow", "plugin", "mcp"], permissions: [], subject_kinds: [],
-      input_schema: inputSchemaFor<ObservationCoverageGetInput>()(closedObjectSchema({
+      input_schema: inputSchemaFor<ObservationCoverageGetInput>()(objectSchema({
         use: { enum: OBSERVATION_USES },
         project_id: nullableToken,
         all_projects: { type: "boolean" },
@@ -595,12 +600,12 @@ export const observationActions = {
         since: { type: "string" },
         until: { type: "string" },
       }, [])),
-      output_schema: closedObjectSchema({
+      output_schema: objectSchema({
         recording: RECORDING_STATE_SCHEMA,
         entries: { type: "array" },
         gaps: { type: "array" },
         versions: { type: "array", items: { type: "string" } },
-        activity_summary: closedObjectSchema({
+        activity_summary: objectSchema({
           has_records: { type: "boolean" },
           total_records: { type: "integer", minimum: 0 },
           has_gaps: { type: "boolean" },
@@ -615,7 +620,7 @@ export const observationActions = {
     operation: "query",
     action: { title: "读取工作记录设置", description: "读取工作记录的暂停状态、用途开关、自动清理期限与容量提醒线",
       kind: "query", scope: "home", effect: "read", audiences: ["user"], permissions: [], subject_kinds: [],
-      input_schema: inputSchemaFor<Record<string, never>>()(closedObjectSchema({}, [])),
+      input_schema: inputSchemaFor<Record<string, never>>()(objectSchema({}, [])),
       output_schema: SETTINGS_VIEW_SCHEMA },
   } as ActionDefinition<Record<string, never>, ObservationSettingsView>,
 
@@ -626,9 +631,9 @@ export const observationActions = {
     operation: "command",
     action: { title: "更新工作记录设置", description: "暂停或继续记录、切换用途开关；期限与容量提醒线经 observation.preferences.write 保存",
       kind: "operation", scope: "home", effect: "write", audiences: ["user"], permissions: [], subject_kinds: [],
-      input_schema: inputSchemaFor<ObservationSettingsUpdateInput>()(closedObjectSchema({
+      input_schema: inputSchemaFor<ObservationSettingsUpdateInput>()(objectSchema({
         paused: { type: "boolean" },
-        uses: closedObjectSchema({
+        uses: objectSchema({
           assistant: { type: "boolean" },
           evaluation: { type: "boolean" },
           export: { type: "boolean" },
@@ -646,8 +651,8 @@ export const observationActions = {
     operation: "query",
     action: { title: "查看工作记录占用", description: "查看工作记录与证据快照的实际占用、按记录种类与项目的分布及容量提醒状态",
       kind: "query", scope: "home", effect: "read", audiences: ["user"], permissions: [], subject_kinds: [],
-      input_schema: inputSchemaFor<Record<string, never>>()(closedObjectSchema({}, [])),
-      output_schema: closedObjectSchema({
+      input_schema: inputSchemaFor<Record<string, never>>()(objectSchema({}, [])),
+      output_schema: objectSchema({
         total_bytes: { type: "integer", minimum: 0 },
         total_records: { type: "integer", minimum: 0 },
         total_snapshots: { type: "integer", minimum: 0 },
@@ -655,7 +660,7 @@ export const observationActions = {
         by_project: { type: "array" },
         reminder_bytes: { type: ["integer", "null"], minimum: 0 },
         reminder_status: { enum: ["none", "ok", "near", "exceeded"] },
-        write_failure: closedObjectSchema({
+        write_failure: objectSchema({
           has_recent_loss: { type: "boolean" },
           lost_count: { type: "integer", minimum: 0 },
           last_reason: { type: "string" },
@@ -672,12 +677,12 @@ export const observationActions = {
     action: { title: "预览清理工作记录", description: "按时间范围、项目与记录种类预览将清理的条数、空间大小与对报告及评测的影响",
       kind: "query", scope: "home", effect: "read", audiences: ["user"], permissions: [], subject_kinds: [],
       input_schema: inputSchemaFor<ObservationCleanupScopeInput>()(CLEANUP_SCOPE_SCHEMA),
-      output_schema: closedObjectSchema({
+      output_schema: objectSchema({
         scope: { type: "object" },
         matching_records: { type: "integer", minimum: 0 },
         estimated_freed_bytes: { type: "integer", minimum: 0 },
         unreferenced_snapshots: { type: "integer", minimum: 0 },
-        preserved: closedObjectSchema({
+        preserved: objectSchema({
           business_objects: { const: true },
           pages_versions: { const: true },
           saved_briefs: { const: true },
@@ -695,7 +700,7 @@ export const observationActions = {
     action: { title: "执行清理工作记录", description: "按选定范围清理工作记录并回收不再引用的证据快照，记下到期清除缺口，不删除任何原业务内容",
       kind: "operation", scope: "home", effect: "write", audiences: ["user"], permissions: [], subject_kinds: [],
       input_schema: inputSchemaFor<ObservationCleanupScopeInput>()(CLEANUP_SCOPE_SCHEMA),
-      output_schema: closedObjectSchema({
+      output_schema: objectSchema({
         deleted_records: { type: "integer", minimum: 0 },
         deleted_snapshots: { type: "integer", minimum: 0 },
         freed_bytes: { type: "integer", minimum: 0 },

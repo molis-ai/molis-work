@@ -28,10 +28,10 @@ after(async () => { await (await reviewHost)?.close(); rmSync(reviewHome, { recu
 
 function pending(reviewId: string, projectId = BOARD): AgentReviewRequest {
   return {
-    reference: { owner: { kind: "agent-review" as const, project_id: projectId, plugin_id: "io.molis.work.coding", install_id: "install" }, id: reviewId, version: "proposal-1" }, review_id: reviewId,
+    reference: { owner: { kind: "agent-review" as const, project_id: projectId, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "install" }, id: reviewId, version: "proposal-1" }, review_id: reviewId,
     run: { run_id: "run-1", session_id: "s-1" },
     project_id: projectId,
-    plugin_id: "io.molis.work.coding",
+    plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
     kind: "text-edit",
     document: {
       kind: "text-edit", target_path: "a.ts", exists: true,

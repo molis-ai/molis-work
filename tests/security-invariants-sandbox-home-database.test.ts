@@ -20,7 +20,7 @@ import { sandboxDatabase } from "@molis-ai/molis-work-plugin-sandbox";
 // a statement past its time is killed and the next one runs; the keyword filters of the Host's own client apply; and closing the
 // library ends the process. The library is a real file under a temporary Home and the processes are real.
 
-const PLUGIN_ID = "com.example.sbxhome";
+const PLUGIN_ID = "7f8f065c-a233-4603-b18b-cffbcf7df020";
 const declaration: HomePluginDatabaseDeclaration = { store_name: "sbxhome", version: 1, read_permission: "sbxhome:read", write_permission: "sbxhome:write",
   schema: "CREATE TABLE sbxhome_notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);" };
 const owner = { plugin_id: PLUGIN_ID, publisher_signature: "probe-sbxhome" };
@@ -152,7 +152,7 @@ test("S-91 RAC-245 a write past its time is killed with its transaction: none of
 
 /** One operation of the sandboxed stand-in: it takes its call as JSON text and answers with what it got back, or the code it was refused with. */
 const sandboxed = (id: string, kind: "query" | "command", effects: SandboxEffects): SandboxOperationContract => ({ id, kind, effects, errors: [], input: { type: "string" },
-  output: { type: "object", additionalProperties: false, properties: { value: { type: "string" }, refused: { type: "string" } }, required: [] },
+  output: { type: "object", properties: { value: { type: "string" }, refused: { type: "string" } }, required: [] },
   examples: [{ input: "[]", outputIncludes: {} }] });
 
 test("S-91 RAC-246 a real sandbox reaches its own library (sdk.database) through the broker only when its operation declared it and the person approved it", { skip: process.platform !== "darwin", timeout: 30_000 }, async t => {

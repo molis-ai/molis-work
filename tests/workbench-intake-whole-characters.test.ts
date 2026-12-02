@@ -72,7 +72,7 @@ function contextPage() {
     addEventListener: (type: string, fn: (event: unknown) => void) => { (documentListeners[type] ||= []).push(fn); },
   };
   class PageElement {}
-  const plan = { context_id: "ctx-1", primary: ["k"], more: [], candidates: [{ key: "k", title: "放进 Goal", available: true, source: { provider_id: "io.molis.work.goals" } }] };
+  const plan = { context_id: "ctx-1", primary: ["k"], more: [], candidates: [{ key: "k", title: "放进 Goal", available: true, source: { provider_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" } }] };
   const context = vm.createContext({
     window: top, document, location: { origin: ORIGIN, href: ORIGIN + "/projects/p/" }, innerWidth: 1440, innerHeight: 900,
     matchMedia: () => ({ matches: false }), getSelection: () => null, addEventListener() {}, MutationObserver: class { observe() {} },
@@ -81,7 +81,7 @@ function contextPage() {
     HTMLIFrameElement: class {}, Element: PageElement, molisPlacement: { card() {} },
     molisWorkRequest: (path: string, options: { body?: unknown } = {}) => {
       requests.push({ path, body: JSON.parse(JSON.stringify(options.body ?? {})) as Request["body"] });
-      if (path.endsWith("/surfaces")) return Promise.resolve({ surfaces: { lingguang: { plugin_id: "io.molis.work.lingguang", kind: "lingguang_spark" } } });
+      if (path.endsWith("/surfaces")) return Promise.resolve({ surfaces: { lingguang: { plugin_id: "1664eed4-14e6-4a1d-816d-0583cff24bab", kind: "lingguang_spark" } } });
       if (path.endsWith("/create")) return Promise.resolve({ created: true, draft: { summary: "", title: "" } });
       return Promise.resolve(path.endsWith("/candidates") || path.endsWith("/judge") ? { plan, receipt: {} } : {});
     },
@@ -131,7 +131,7 @@ test("RAC-1870 the intake handler asks the Host to make it with a title (200) an
 test("RAC-1871 the starters ask the Host for the candidates with the text of the object in hand (4000) cut by whole characters", async t => {
   for (const [name, given, expected] of cases(4000)) await t.test(name, async () => {
     const page = contextPage();
-    page.starters({ plugin_id: "io.molis.work.lingguang", object: { kind: "lingguang_spark", id: "spark-1", title: "标题" }, draft_text: given });
+    page.starters({ plugin_id: "1664eed4-14e6-4a1d-816d-0583cff24bab", object: { kind: "lingguang_spark", id: "spark-1", title: "标题" }, draft_text: given });
     await page.settle();
     const asked = page.asked("/api/contextual/candidates");
     assert.equal(asked.length, 1, "one request for the candidates");

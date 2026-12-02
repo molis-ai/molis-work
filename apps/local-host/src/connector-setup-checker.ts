@@ -10,7 +10,7 @@ const CONNECTOR_SETUP_CHECKER = "molis.connector-setup";
 
 /** The owner proves the request's caller; current Assistant grants are checked independently on every look. */
 export function connectorSetupChecker(home: string, authorize: (scope: ConnectorSetupCheckScope) => Promise<void>): Checker {
-  const params = { type: "object", properties: { authorization_id: { type: "string", minLength: 36, maxLength: 36 } }, required: ["authorization_id"], additionalProperties: false };
+  const params = { type: "object", properties: { authorization_id: { type: "string", minLength: 36, maxLength: 36 } }, required: ["authorization_id"] };
   const idOf = (input: unknown) => (input as { authorization_id: string }).authorization_id;
   return {
     id: CONNECTOR_SETUP_CHECKER, version: "1", params,

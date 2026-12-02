@@ -20,7 +20,6 @@ export declare const PLACED_OBJECT_SCHEMA: {
         };
     };
     required: string[];
-    additionalProperties: boolean;
 };
 
 export declare const PLACEMENT_PERMISSIONS: readonly ["placement:read", "placement:write"];

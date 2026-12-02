@@ -22,11 +22,11 @@ installHostUiText();
 function clockWithRecords(t: test.TestContext) {
   const home = mkdtempSync(join(tmpdir(), "observation-wakeups-")), observation = createHostObservation(home);
   const db = openTestSqlite(":memory:"); db.exec(SCHEDULER_SCHEMA_SQL);
-  const installation = wakeupInstallation("io.molis.work.test.owner"), clock = { now: new Date("2026-11-13T08:00:00.000Z") };
+  const installation = wakeupInstallation("0b4c2a17-dfa5-41b2-931c-80029130d658"), clock = { now: new Date("2026-11-13T08:00:00.000Z") };
   const schedule = installation.scheduler(db, { now: () => clock.now, eachWakeup: run => withCallId(newCallId(), run), wakeupEnded: scheduleWakeupRecords(home, "p1") });
   t.after(async () => { await schedule.close(); db.close(); observation.close(); rmSync(home, { recursive: true, force: true }); });
   const records = () => { observation.layer.flush(); return readRecords(observation.layer.writer.database()!.db, { fact: "scheduler.wakeup" }); };
-  const job = (capability_id: string, object_ref: string) => schedule.register({ plugin_id: "io.molis.work.test.owner", capability_id, object_ref, title: object_ref,
+  const job = (capability_id: string, object_ref: string) => schedule.register({ plugin_id: "0b4c2a17-dfa5-41b2-931c-80029130d658", capability_id, object_ref, title: object_ref,
     due_at: "2026-11-13T07:59:00.000Z", recurrence: { kind: "once" } });
   return { installation, schedule, clock, records, job };
 }
@@ -42,7 +42,7 @@ test("OCL-01 OCL-03: each wakeup is one record in the operation it ran as, share
   assert.notEqual(fired[0], fired[1], "two jobs due together are not one operation");
   for (const record of records) {
     assert.deepEqual([record.owner, record.entry, record.actor.actor_id, record.project_id, record.install_id, record.outcome, record.stage],
-      [{ kind: "service", id: "scheduler" }, "schedule", "plugin:io.molis.work.test.owner", "p1", "install-io.molis.work.test.owner", "succeeded", "once"]);
+      [{ kind: "service", id: "scheduler" }, "schedule", "plugin:0b4c2a17-dfa5-41b2-931c-80029130d658", "p1", "install-0b4c2a17-dfa5-41b2-931c-80029130d658", "succeeded", "once"]);
     assert.equal(record.detail.late_ms, 60_000);
     assert.equal(record.detail.reply, "sent");
     assert.equal(record.subjects[0]?.kind, "schedule_job");
@@ -66,7 +66,7 @@ test("OCL-08: a failed wakeup is recorded as failed with its reason, and a job l
 test("F-horiz-runtime-10: a wakeup whose final commit is skipped due to lease expiry reports interrupted and records cancelled", async t => {
   const home = mkdtempSync(join(tmpdir(), "observation-wakeups-lease-")), observation = createHostObservation(home);
   const db = openTestSqlite(":memory:"); db.exec(SCHEDULER_SCHEMA_SQL);
-  const installation = wakeupInstallation("io.molis.work.test.owner");
+  const installation = wakeupInstallation("0b4c2a17-dfa5-41b2-931c-80029130d658");
   const baseMs = Date.parse("2026-11-13T08:00:00.000Z");
   let postReturnNowCalls = 0;
   let returned = false;
@@ -93,7 +93,7 @@ test("F-horiz-runtime-10: a wakeup whose final commit is skipped due to lease ex
     return { detail: "returned before commit lost lease" };
   });
   schedule.register({
-    plugin_id: "io.molis.work.test.owner",
+    plugin_id: "0b4c2a17-dfa5-41b2-931c-80029130d658",
     capability_id: "test.late-commit",
     object_ref: "reminder-lost-lease",
     title: "reminder-lost-lease",
@@ -113,18 +113,18 @@ test("F-horiz-runtime-10: a wakeup whose final commit is skipped due to lease ex
 test("OCL-01 UPP-21 batch 108: each start and stop of a partition instance and each fallen-due entry it is handed is a work record, with codes and never messages", async t => {
   const home = mkdtempSync(join(tmpdir(), "observation-partitions-")), observation = createHostObservation(home);
   t.after(() => { observation.close(); rmSync(home, { recursive: true, force: true }); });
-  const scope = { partition_id: "p1", plugin_id: "io.molis.work.todo", install_id: "todo-install" } as PartitionPluginLifecycleEvent["scope"];
+  const scope = { partition_id: "p1", plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", install_id: "todo-install" } as PartitionPluginLifecycleEvent["scope"];
   const lifecycle = partitionLifecycleRecords(home);
   lifecycle({ scope, stage: "start", reason: "due", outcome: "succeeded", started_at: "2026-11-26T08:00:00.000Z", duration_ms: 12 });
   lifecycle({ scope, stage: "stop", reason: "idle", outcome: "failed", started_at: "2026-11-26T08:10:00.000Z", duration_ms: 3, code: "actions.plugin_unavailable" });
-  const entry = { install_id: "todo-install", plugin_id: "io.molis.work.todo", partition_id: "p1", entry_key: "task:t1", due_at: "2026-11-26T07:59:00.000Z", source: "overview" } as DueEntryRecord;
+  const entry = { install_id: "todo-install", plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", partition_id: "p1", entry_key: "task:t1", due_at: "2026-11-26T07:59:00.000Z", source: "overview" } as DueEntryRecord;
   dueWakeupRecord(home, entry, new Date("2026-11-26T08:00:00.000Z"), { outcome: "succeeded" });
   dueWakeupRecord(home, entry, new Date("2026-11-26T08:01:00.000Z"), { outcome: "failed", error: new ActionError("actions.plugin_unavailable", "这个插件在这里没有运行 /secret/path") });
   observation.layer.flush();
   const db = observation.layer.writer.database()!.db;
   const starts = readRecords(db, { fact: "home.partition_plugin_lifecycle" });
   assert.deepEqual(starts.map(record => [record.stage, record.outcome, record.project_id, record.actor.actor_id, record.detail.reason, record.detail.code ?? null]),
-    [["start", "succeeded", "p1", "plugin:io.molis.work.todo", "due", null], ["stop", "failed", "p1", "plugin:io.molis.work.todo", "idle", "actions.plugin_unavailable"]]);
+    [["start", "succeeded", "p1", "plugin:e09bb1cc-e709-492a-a1f8-b27ed89514c8", "due", null], ["stop", "failed", "p1", "plugin:e09bb1cc-e709-492a-a1f8-b27ed89514c8", "idle", "actions.plugin_unavailable"]]);
   const wakes = readRecords(db, { fact: "scheduler.due_wakeup" });
   assert.deepEqual(wakes.map(record => [record.stage, record.outcome, record.project_id, record.detail.late_ms, record.detail.code ?? null]),
     [["overview", "succeeded", "p1", 60_000, null], ["overview", "failed", "p1", 120_000, "actions.plugin_unavailable"]]);

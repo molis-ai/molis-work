@@ -20,7 +20,7 @@ export function createPluginArtifactClient(input: Omit<PluginArtifactOperationsI
 }): { client: PluginArtifactClient; process: PluginProcessItemClient; writer(permit: () => void, author: () => string): PluginArtifactWriter; dispose(): void } {
   const { context, actor_id } = input;
   const manifest = structuredClone(input.manifest);
-  if (manifest.plugin_id !== context.plugin_id || manifest.version !== context.version) {
+  if (manifest.plugin_uuid !== context.plugin_id || manifest.version !== context.version) {
     throw pluginArtifactErrors.plugin_denied("Host 的 Plugin Manifest 与安装上下文不匹配");
   }
   function requirePermission(permission: string): void {

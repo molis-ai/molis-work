@@ -39,7 +39,7 @@ test('S-132 PCSYNC-15/17 equal numeric revisions cannot let a stale editor overw
 
 test('PSD-01 S-132 two retired plugin declarations are rejected and the platform still transfers an Attention item', async t => {
   const declarers = PLATFORM_PLUGIN_REGISTRATIONS.filter(row => row.manifest.sync?.collections.some(c => c.sections)).slice(0, 2);
-  assert.equal(new Set(declarers.map(row => row.manifest.plugin_id)).size, 2);
+  assert.equal(new Set(declarers.map(row => row.manifest.plugin_uuid)).size, 2);
   for (const { manifest } of declarers) {
     assert.doesNotThrow(() => parsePluginManifest(manifest));
     const retired = structuredClone(manifest);

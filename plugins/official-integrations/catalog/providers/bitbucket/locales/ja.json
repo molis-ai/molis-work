@@ -1,6 +1,7 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.bitbucket",
+  "owner": "e66a8469-ade7-492c-9402-57ab9c204a1a",
+  "text_prefix": "bitbucket",
   "locale": "ja",
   "messages": {
     "bitbucket.connection.auth-help": "Bitbucket App Password は廃止されました。API Token を使う場合は Atlassian メールアドレス:api-token の形式で入力してください。OAuth ユーザーアクセストークンはそのまま貼り付けられます。",

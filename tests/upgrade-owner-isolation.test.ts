@@ -27,7 +27,7 @@ const DIAGNOSTIC = /^D-[0-9A-F]{8}$/u;
 
 test("UPG3-01 every store and file of the Home names the part it stops, in words the settings and plugins already use", t => {
   withWorkbenchText(t);
-  const plugins = new Set(BUILTIN_PLUGIN_CATALOG.map(entry => entry.manifest.plugin_id));
+  const plugins = new Set(BUILTIN_PLUGIN_CATALOG.map(entry => entry.manifest.plugin_uuid));
   for (const descriptor of homeUpgradeDescriptors()) {
     const { block } = descriptor;
     assert.ok(block, `${descriptor.pattern} names no part`);

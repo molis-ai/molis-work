@@ -86,7 +86,7 @@ export async function handleHomePluginHttp(request: IncomingMessage, response: S
   // The Home's own registration names its pages and owns its routes, a plugin the build does not ship included (#679, S-31).
   const entry = page ? await registeredPage(home, page[1]!) : undefined;
   if (page && !entry) return unavailableStage(response, expected);
-  const pluginId = entry?.manifest.plugin_id ?? route![1]!;
+  const pluginId = entry?.manifest.plugin_uuid ?? route![1]!;
   if (!home.manifest(pluginId) || expected && (sidePage || page?.[1] !== pluginId)) return unavailableStage(response, expected);
   const side = sidePage?.[2] ?? (page ? url.searchParams.get("side") : null);
   const sideView = side ? entry?.manifest.ui?.views?.find(view => view.slot === "side" && view.view_id === side) : undefined;
@@ -235,14 +235,14 @@ export async function renderHomePluginStages(host?: HomePluginHost, options?: { 
   const registered = (host?.registered() ?? []).flatMap(entry => {
     if (options?.shown && !options.shown.includes(entry.key)) return [];
     const byKey = shippedPartByProjectKey(entry.key);
-    const registration = byKey?.manifest.plugin_id === entry.manifest.plugin_id ? byKey : undefined;
+    const registration = byKey?.manifest.plugin_uuid === entry.manifest.plugin_uuid ? byKey : undefined;
     if (registration && !declaredStageContributionId(registration)) return [];
     return [{ project_plugin_id: entry.key, manifest: entry.manifest, workbench: registration?.workbench }];
   });
   const sideOnly = sideOpenedPlugins(registered);
   const draw = (entry: (typeof registered)[number], view: UiContribution & { readonly producer?: string }) => {
-    const result = renderStagePage(view, options?.model(entry.project_plugin_id) ?? homeViewModel(entry.manifest.plugin_id), entry.project_plugin_id,
-      options?.page_owner === entry.manifest.plugin_id, request => view.render(request), { manifest: platform?.supervisor.manifest(entry.manifest.plugin_id) ?? entry.manifest, client: entry.workbench,
+    const result = renderStagePage(view, options?.model(entry.project_plugin_id) ?? homeViewModel(entry.manifest.plugin_uuid), entry.project_plugin_id,
+      options?.page_owner === entry.manifest.plugin_uuid, request => view.render(request), { manifest: platform?.supervisor.manifest(entry.manifest.plugin_uuid) ?? entry.manifest, client: entry.workbench,
         producer: view.producer ?? captureRuntimeStageOwner(platform, "home", entry)?.producer });
     if (result.page) page = result.page;
     if (result.html) html.push(result.html);
@@ -252,7 +252,7 @@ export async function renderHomePluginStages(host?: HomePluginHost, options?: { 
   };
   for (const entry of registered.filter(entry => !Object.hasOwn(sideOnly, entry.project_plugin_id)
     || options?.views && Object.hasOwn(options.views, `home:${entry.project_plugin_id}`))) {
-    const pluginId = entry.manifest.plugin_id, stage = stageContributionId(entry.manifest), key = `home:${entry.project_plugin_id}`;
+    const pluginId = entry.manifest.plugin_uuid, stage = stageContributionId(entry.manifest), key = `home:${entry.project_plugin_id}`;
     if (unavailable.some(item => item.surface === entry.project_plugin_id) || (options?.views && !Object.hasOwn(options.views, key))) continue;
     if (!host) continue;
     const view = options?.views ? options.views[key] : stage ? homeStageView(host, platform, pluginId, stage) : undefined;
@@ -266,7 +266,7 @@ export async function renderHomePluginStages(host?: HomePluginHost, options?: { 
     if (!view) continue;
     const drawn = { project_plugin_id: entry.project_plugin_id, manifest: entry.manifest, workbench: undefined };
     try { draw(drawn, view); }
-    catch (error) { hostLog.warn("plugins", "partition_stage_render_failed", error, { plugin_id: entry.manifest.plugin_id }); }
+    catch (error) { hostLog.warn("plugins", "partition_stage_render_failed", error, { plugin_id: entry.manifest.plugin_uuid }); }
   }
   return { html, panels, overlays, surfaces, unavailable, ...(page ? { page } : {}) };
 }
@@ -277,10 +277,10 @@ export async function renderHomePluginStages(host?: HomePluginHost, options?: { 
  */
 function homeUnavailableStage(host: HomePluginHost, platform: HomePluginPlatform | undefined, failure: { code: string; message: string } | undefined,
   entry: { project_plugin_id: string; manifest: PluginManifest }, projectId?: string): UnavailablePluginStage {
-  const install = platform ? host.installation(entry.manifest.plugin_id) : null;
-  const state = platform?.supervisor.state(entry.manifest.plugin_id);
+  const install = platform ? host.installation(entry.manifest.plugin_uuid) : null;
+  const state = platform?.supervisor.state(entry.manifest.plugin_uuid);
   // A Home plugin stopped because its tables were not upgraded draws the upgrade card (U3 §2.4); restarting cannot upgrade them.
-  const code = install?.last_error_code ?? state?.code, upgrade = code ? describePluginTablesRefusal(host.homeDirectory, entry.manifest.plugin_id, null, { code }) : undefined;
+  const code = install?.last_error_code ?? state?.code, upgrade = code ? describePluginTablesRefusal(host.homeDirectory, entry.manifest.plugin_uuid, null, { code }) : undefined;
   return { ...(state ? { status: state.status === "running" ? undefined : state.status, code: state.code } : { code: failure?.code }), surface: entry.project_plugin_id, label: entry.manifest.name, scope: "home",
     ...(upgrade ? { upgrade: { title: entry.manifest.name, reason: upgrade.reason, diagnostic_id: upgrade.diagnostic_id, rollback_href: rollbackHrefFor(host.homeDirectory, upgrade.reason),
       reload_href: upgrade.reason === "upgrade_activation_failed" ? `/projects/${encodeURIComponent(projectId ?? "personal")}/settings/plugins` : null } } : {}),

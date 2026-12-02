@@ -9,7 +9,7 @@ import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 // protocol Coding publishes (C8-2), offers it with the ways its own `state` gives, and carries a work in a Coding session that
 // Coding's page shows. Nothing in the Assistant names Coding.
 
-const CODING = "io.molis.work.coding";
+const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 
 test("RAC-445 RAC-446 on a real Home the Assistant offers Coding by its protocol roles and carries a work in a session Coding's page shows", { timeout: 90_000 }, async t => {
   const f = await codingProductHost(t, async () => cogniaModelResponse("好的。"));

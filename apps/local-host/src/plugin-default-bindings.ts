@@ -23,8 +23,8 @@ import type { PluginPlatform } from "./plugin-platform.js";
 export function bindDeclaredDefaults(platform: PluginPlatform, projectId: string, actorId: string): void {
   const rows = new Map<string, readonly PluginConsentRecord[]>();
   const agreed = (manifest: PluginManifest, kind: PluginConsentKind, subject: string): boolean => {
-    if (!rows.has(manifest.plugin_id)) rows.set(manifest.plugin_id, platform.consents?.consents(manifest.plugin_id) ?? []);
-    return consentStands(rows.get(manifest.plugin_id)!, manifest.publisher.signature, kind, subject);
+    if (!rows.has(manifest.plugin_uuid)) rows.set(manifest.plugin_uuid, platform.consents?.consents(manifest.plugin_uuid) ?? []);
+    return consentStands(rows.get(manifest.plugin_uuid)!, manifest.publisher.signature, kind, subject);
   };
   // A source is a running plugin or one of the platform's producers (`system.materials`), each under the signature it holds now.
   const sourceOf = (pluginId: string) => {

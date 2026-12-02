@@ -5,7 +5,7 @@ import { FILE_SNAPSHOT_SCHEMA_VERSION, FILE_SNAPSHOT_TYPE, parseFileSnapshot } f
 import { bindPluginActionRoute, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
 
 /** The id, project key and only input of the probe below. */
-export const SNAPSHOT_READER = { plugin_id: "com.example.snapshot-reader", project_plugin_id: "snapshot-reader", port: "text" } as const;
+export const SNAPSHOT_READER = { plugin_id: "4bcf0bbc-9bc8-420f-ad68-272224ae9bfd", project_plugin_id: "snapshot-reader", port: "text" } as const;
 
 /** What the probe read: `waiting` before any input, `unavailable` when the bound record is not readable, `ready` with the text it got. */
 export interface SnapshotReaderView { phase: "waiting" | "unavailable" | "ready"; text?: string; path?: readonly string[]; content_version?: number }
@@ -25,7 +25,7 @@ export const snapshotReaderState = {
  * Manifests use it in place of a built-in plugin. It is a test fixture: it is never registered in the built-in catalog.
  */
 export const snapshotReaderManifest: PluginManifest = {
-  plugin_id: SNAPSHOT_READER.plugin_id, version: "1.0.0", name: "快照读取", kind: "app",
+  plugin_uuid: SNAPSHOT_READER.plugin_id, version: "1.0.0", name: "快照读取", kind: "app",
   publisher: { publisher_id: "molis", signature: "probe-snapshot-reader" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: [{ permission: "artifact:read", reason: "读取已固定的文本版本" }], capabilities: { provides: [], consumes: [] },
   actions: [snapshotReaderState], artifacts: { produces: [], consumes: [] },

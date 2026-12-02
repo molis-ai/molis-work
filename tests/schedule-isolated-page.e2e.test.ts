@@ -12,7 +12,7 @@ test("SYS-15 Schedule isolated page creates, edits, pauses, reopens, resumes and
   // hides the directory chrome (the shard 4 failure). Set the size the test describes before looking for the button.
   await browser.setViewport(1440, 900);
   const child = await pluginFrameBrowser(t, browser, "schedule");
-  const api = `/projects/${browser.projectId}/api/plugins/io.molis.work.schedule`;
+  const api = `/projects/${browser.projectId}/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336`;
   const open = async () => {
     await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=schedule` }, browser.sessionId));
     await browser.surfaceReady("schedule");
@@ -217,7 +217,7 @@ test("BL-schedule-view-refresh-followups the open page follows changes made thro
 
   // ② The page is drawn; its first check of Schedule's version is held before it reaches the Host, and Alpha is renamed meanwhile.
   // The check then answers the version after the rename: the page was drawn before it, so it reads the page again.
-  await browser.command("Fetch.enable", { patterns: [{ urlPattern: "*/plugins/io.molis.work.schedule/view-revision*", requestStage: "Request" }] }, browser.sessionId);
+  await browser.command("Fetch.enable", { patterns: [{ urlPattern: "*/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/view-revision*", requestStage: "Request" }] }, browser.sessionId);
   const checked = holding(url => url.pathname.endsWith("/view-revision"));
   const loading = browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=schedule` }, browser.sessionId));
   await loading;
@@ -283,7 +283,7 @@ test("BL-schedule-view-refresh-followups the open page follows changes made thro
     time: "08:00",
     notify_important: false,
   }));
-  const revAfterFail = await child.evaluate<string>(`fetch('/projects/${browser.projectId}/api/plugins/io.molis.work.schedule/view-revision').then(r => r.json()).then(d => d.revision)`);
+  const revAfterFail = await child.evaluate<string>(`fetch('/projects/${browser.projectId}/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/view-revision').then(r => r.json()).then(d => d.revision)`);
   assert.equal(revAfterFail, revBeforeFail, "failed ordinary command must not invalidate view revision");
 
   await child.evaluate("document.querySelector('[data-schedule-recovery-dialog]').showModal()");

@@ -12,7 +12,7 @@ const at = "2026-11-14T09:00:00.000Z";
 const person = { actor_id: "actual-person", source: { kind: "person", actor_id: "actual-person",
   entry: { source: "web", conversation_ref: "web:approvals", message_ref: "web:click" } } } as const satisfies
   Pick<ProjectTrustedDecision, "actor_id" | "source">;
-const original = { kind: "trusted-decision", project_id: "p1", scope: "project", plugin_id: "example.notes",
+const original = { kind: "trusted-decision", project_id: "p1", scope: "project", plugin_id: "0420c694-8c8b-4234-8a69-735df17e0c58",
   install_id: "current", installation_generation: "generation-2" } as const;
 const request: TrustedReviewCommand = { reference: { owner: original, id: "proposal-choice-1", version: "v4" },
   choice_id: "accept", request_key: "actual-click" };
@@ -125,7 +125,7 @@ test("APR-19: project rules keep history and revision, cannot be weakened by an 
   const project = { kind: "project_default" } as const;
   let policy = await make(project, true, first.revision);
   await assert.rejects(make(project, false, first.revision), { code: "actions.conflict" });
-  const owner = { kind: "plugin", plugin_id: "example.notes", publisher_signature: "publisher-a" } as const;
+  const owner = { kind: "plugin", plugin_id: "0420c694-8c8b-4234-8a69-735df17e0c58", publisher_signature: "publisher-a" } as const;
   const object = { kind: "object", owner, subject: { kind: "folder", id: "work" } } as const;
   policy = await make(object, false, policy.revision);
   assert.equal(approvalRequiresPerson(policy, object), true);
@@ -159,7 +159,7 @@ test("APR-17/18: the action gateway only spends the original proof once and rech
     action: { title: "Accept note", description: "Save the exact reviewed note", kind: "operation", scope: "project",
       requires_trusted_decision: true, trusted_decision_request: { capability_id: "example.notes.review", version: 1 },
       audiences: ["user", "agent"], permissions: [], subject_kinds: ["note"],
-      input_schema: { type: "object", properties: { title: { type: "string" } }, required: ["title"], additionalProperties: false } },
+      input_schema: { type: "object", properties: { title: { type: "string" } }, required: ["title"] } },
   }, async (ctx, input: { title: string }) => {
     entered += 1;
     assert.throws(() => { input.title = "different from shown"; }, TypeError);
@@ -230,7 +230,7 @@ test("APR-19: platform sync replicates system.acceptance trusted decisions and r
     (record: Record<string, unknown>) => ({ ...record, publisher_signature: "system:other.provider" }),
     (record: Record<string, unknown>) => ({
       ...record,
-      reference: { ...(record.reference as object), owner: { ...systemOwner, plugin_id: "io.molis.work.todo" } },
+      reference: { ...(record.reference as object), owner: { ...systemOwner, plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" } },
     }),
   ]) {
     const badTo = projectLibrary(t);

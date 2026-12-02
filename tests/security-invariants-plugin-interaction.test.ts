@@ -20,7 +20,7 @@ import { pluginActions } from "./fixtures/plugin-actions.js";
 // the plugin passes comes out escaped, a result link leaving this Home is not drawn, a value of another shape is refused rather than drawn
 // half, and drawing writes no record. A sandboxed plugin reaches it through the broker, which takes objects only.
 
-const PROBE = "com.example.interaction-probe", ACTOR = "tester", HAN = /[一-鿿]/u;
+const PROBE = "15cbf9b2-cc90-4952-a861-7869ca887d0b", ACTOR = "tester", HAN = /[一-鿿]/u;
 const HOSTILE = `<script>alert("x")</script>`;
 const raw = <T>(value: unknown) => value as T;
 const refused = (code: string) => (error: unknown) => Boolean(error && typeof error === "object" && "code" in error && error.code === code);
@@ -41,13 +41,13 @@ const MARKUP = [`<script>alert`, `<script>x`, `<img src=x`, `<svg onload`, `<ifr
 
 const draw: ActionDefinition<Record<string, never>, { card: string; question: string; next: string }> = { capability_id: "interaction-probe.draw", version: 1, operation: "query",
   action: { title: "画交互件", description: "用平台的交互渲染画一张操作卡、一个问题和下一步行", kind: "query", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
-    input_schema: { type: "object", additionalProperties: false } } };
+    input_schema: { type: "object" } } };
 
 /** A plugin that declares no permission at all: what its activation is given, and an action drawing in the language of its call. */
 function probe() {
   const given: { interaction?: PluginInteractionClient } = {};
   const definition: PluginDefinition = {
-    manifest: { plugin_id: PROBE, version: "1.0.0", name: "Interaction probe", kind: "app",
+    manifest: { plugin_uuid: PROBE, version: "1.0.0", name: "Interaction probe", kind: "app",
       publisher: { publisher_id: "example", signature: "interaction-probe" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [], capabilities: { provides: [], consumes: [] }, actions: [draw], artifacts: { produces: [], consumes: [] }, ui: { contributions: [], views: [] } },
     async start(context) {

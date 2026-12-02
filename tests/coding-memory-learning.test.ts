@@ -10,7 +10,7 @@ import { untilSetup } from "./fixtures/connector-assistant-model.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
-const coding = "/api/plugins/io.molis.work.coding";
+const coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 function formation(request: CodingProviderRequest) {
   const content = request.messages.at(-1)!.content;
   const prompt = typeof content === "string" ? content : content.map(block => block.text ?? "").join("\n");
@@ -110,7 +110,7 @@ for (const canonicalOnly of [false, true]) for (const archiveAt of ["extraction"
     assert.equal((await system.agentHost.adapter("prologue").sessionLifecycle!.archive({ runtime_id: "prologue", session_id: a.ref.session_id })).state, "archived");
     assert.equal((await f.call<{ session: { archived: boolean } }>(f.project.project_id, coding + `/sessions/${a.id}`)).body.session.archived, false, "SDK success precedes the deliberately unwritten business side");
   } else await f.host.actionClient(reference).invoke(await f.host.localPersonContext(reference),
-    { capability_id: "coding.sessions.update", version: 1, provider_id: "io.molis.work.coding" }, { session_id: a.id, archive: true });
+    { capability_id: "coding.sessions.update", version: 1, provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { session_id: a.id, archive: true });
   release.resolve();
   const ended = await settled(f, second.key); assert.equal(ended.state, "failed", JSON.stringify(ended));
   assert.equal(extracted, 2, "retry cannot send the archived old source to the extractor again");
@@ -186,7 +186,7 @@ test("MEM-V0-C2 archive during the real SDK first-Storage beforeCommit wait leav
   const work = await round(f, "本项目以后统一用 pnpm 安装依赖"); await reached.promise;
   const reference = { project_id: f.project.project_id, storage_key: f.project.database_path };
   await f.host.actionClient(reference).invoke(await f.host.localPersonContext(reference),
-    { capability_id: "coding.sessions.update", version: 1, provider_id: "io.molis.work.coding" }, { session_id: work.id, archive: true });
+    { capability_id: "coding.sessions.update", version: 1, provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { session_id: work.id, archive: true });
   release.resolve(); assert.ok(await rejected.promise);
   assert.equal(schedule.list("memory.learn").filter(task => task.session_id === work.ref.session_id).length, 0);
   assert.equal(extracted, 0);

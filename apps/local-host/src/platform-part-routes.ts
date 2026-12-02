@@ -1,7 +1,7 @@
 import { PLATFORM_ID_PREFIX } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { HOSTED_SURFACES } from "./host-surface-list.js";
 
-const HOSTED_NAMES = new Set(HOSTED_SURFACES.map(surface => surface.manifest.plugin_id.slice(PLATFORM_ID_PREFIX.length)));
+const HOSTED_NAMES = new Set(HOSTED_SURFACES.map(surface => surface.manifest.plugin_uuid.slice(PLATFORM_ID_PREFIX.length)));
 
 /**
  * A platform part the runtime hosts (Shelf, 第 44B 批) is addressed as `/api/platform/<name>/…`, under a project's path too; inside, the

@@ -1,4 +1,4 @@
-export const TODO_PLUGIN_ID = "io.molis.work.todo";
+export const TODO_PLUGIN_ID = "e09bb1cc-e709-492a-a1f8-b27ed89514c8";
 export const TODO_PROJECT_PLUGIN_ID = "todo";
 /** Todo's organizer reads at most this much of one material; a caller with longer text sends it in parts of this size. */
 export const TODO_ORGANIZE_MATERIAL_CHARS = 60_000;

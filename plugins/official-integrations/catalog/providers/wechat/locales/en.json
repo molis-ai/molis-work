@@ -1,6 +1,7 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.wechat",
+  "owner": "92d1dc47-57fd-4fb0-99f6-8203adc62a06",
+  "text_prefix": "wechat",
   "locale": "en",
   "messages": {
     "wechat.connection.auth-help": "Personal WeChat accounts have no stable official API. This connection uses a custom WeCom app with credentials in corpid:corpsecret format.",

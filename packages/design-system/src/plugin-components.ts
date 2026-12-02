@@ -146,7 +146,7 @@ function checkSurfaceSlot(part: PluginComponentPlan, contract: SandboxPluginCont
     return fail('对象挂载位只能读取本插件的普通查询');
   const answer = pluginSchemaAt(operation.output, part.read.outputPath);
   const item = answer?.type === 'array' ? answer.items : undefined;
-  if (item?.type !== 'object' || item.additionalProperties !== false || Object.keys(item.properties ?? {}).length !== 2
+  if (item?.type !== 'object' || Object.keys(item.properties ?? {}).length !== 2
     || !['kind', 'id'].every(key => item.properties?.[key]?.type === 'string' && item.required?.includes(key))) {
     fail('对象挂载位的查询输出必须是 { kind, id } 引用数组');
   }

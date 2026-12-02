@@ -60,7 +60,7 @@ test("official MCP connection summaries obey live action grants, preserve bindin
     // Batch 44 C7: the resume is each granted plugin's own summary, by section; an ungranted summary is not in the directory, so there is no section.
     const none = { sections: [] };
     const goalsFocus = (value: { resume: { sections: Array<{ plugin_id: string; focus?: { subject: { id: string } } }> } }) =>
-      value.resume.sections.find(section => section.plugin_id === "io.molis.work.goals")?.focus?.subject.id;
+      value.resume.sections.find(section => section.plugin_id === "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891")?.focus?.subject.id;
     assert.equal(result.project_guidance, null); assert.equal(result.runtime_prompt_prefix, null); assert.deepEqual(result.resume, none);
     assert.ok(result.project_guidance_error.code); assert.equal(result.resume_error, undefined);
     assert.doesNotMatch(JSON.stringify(result), /Authorized goal content|Authorized project instruction/);

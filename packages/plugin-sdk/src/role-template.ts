@@ -1,9 +1,8 @@
 import { ROLE_TEMPLATE_SCHEMA, parseCharacterTools, type CharacterTemplateAdoptionInput } from "@molis-ai/molis-work-contracts/modules/characters";
 import { parseExactActionReferences } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginErrors, type PluginDeclarationProblem } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { TEXT_REF_LIMITS } from "@molis-ai/molis-work-contracts/platform/ui";
 import { quoted, validToken } from "./declaration-problems.js";
-import { PLUGIN_ID } from "./plugin-id.js";
+import { isPluginUuid } from "./plugin-uuid.js";
 import { assertJson, isJsonObject } from "./sandbox-schema.js";
 import { textRefProblems, tryOwnedTextRef } from "./ui/text-ref.js";
 
@@ -16,8 +15,8 @@ const fields = ROLE_TEMPLATE_SCHEMA.properties;
 /** Inspect declared content. For a package, pass the owner from its trusted Manifest. */
 export function inspectRoleTemplate(value: unknown, options: RoleTemplateInspectionOptions): readonly PluginDeclarationProblem[] {
   if (!isJsonObject(value)) return [{ path: "$", reason: "角色模板必须是对象" }];
-  if (options.source === "package" && !isPluginId(options.owner)) {
-    return [{ path: "$", reason: "场景包校验需要调用方提供插件 ID" }];
+  if (options.source === "package" && !isPluginUuid(options.owner)) {
+    return [{ path: "$", reason: "场景包校验需要调用方提供插件 UUID" }];
   }
   const problems = unexpectedFields(value, fields, "$");
   const { title, instructions, host_tools, action_tools, skills, materials, outputs, works_with } = value;
@@ -41,10 +40,6 @@ export function inspectCharacterTemplateAdoption(input: CharacterTemplateAdoptio
   const title = input.template.title;
   if ("literal" in title && title.literal.trim().length > 0 && title.literal.length <= 120) return [];
   return [{ path: "$.template.title", reason: "角色标题不能为空，最长 120 个 UTF-16 单位" }];
-}
-
-export function isPluginId(value: unknown): value is string {
-  return typeof value === "string" && value.length <= TEXT_REF_LIMITS.owner && PLUGIN_ID.test(value);
 }
 
 function unexpectedFields(value: Record<string, unknown>, allowed: Readonly<Record<string, unknown>>, path: string): PluginDeclarationProblem[] {
@@ -91,7 +86,7 @@ function inspectSkills(value: unknown): PluginDeclarationProblem[] {
     const path = `$.skills[${index}]`;
     if (!isJsonObject(skill)) { problems.push({ path, reason: "Skill 引用必须是对象" }); continue; }
     problems.push(...unexpectedFields(skill, fields.skills.items.properties, path));
-    if (!isPluginId(skill.pack)) problems.push({ path: `${path}.pack`, reason: "pack 必须是插件 ID" });
+    if (!isPluginUuid(skill.pack)) problems.push({ path: `${path}.pack`, reason: "pack 必须是插件 UUID" });
     if (!validToken(skill.skill_id)) problems.push({ path: `${path}.skill_id`, reason: "skill_id 必须是以小写字母或数字开头的 Skill 标识" });
   }
   return problems;

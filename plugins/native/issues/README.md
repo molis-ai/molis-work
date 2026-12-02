@@ -15,7 +15,7 @@
 
 ## 归属与接入
 
-- 插件 ID `io.molis.work.issues`，按分区运行（`src/registration.ts` 的 `project_runtime`，Manifest 的 `databases.partition` 是 `ISSUES_DATABASE`），安装 ID 另行保存。业务 SQL、数据校验、动作、方法与页面归本包；数据库打开、安装、授权、执行和关闭归 Host。数据在每个分区自己的库 `<分区>/libraries/issues.db` 的 `issues` 表；错版拒绝，不自动迁移。快捷键登记在 `project_runtime.keys`，由工作台在每个分区挂出指向个人空间的侧栏页。
+- 插件 UUID `1af96624-4c5a-46a1-a53e-e5e5c6fdb973`（固定，写在 Manifest 的 `plugin_uuid`），按分区运行（`src/registration.ts` 的 `project_runtime`，Manifest 的 `databases.partition` 是 `ISSUES_DATABASE`），安装 ID 另行保存。业务 SQL、数据校验、动作、方法与页面归本包；数据库打开、安装、授权、执行和关闭归 Host。数据在每个分区自己的库 `<分区>/libraries/issues.db` 的 `issues` 表；错版拒绝，不自动迁移。快捷键登记在 `project_runtime.keys`，由工作台在每个分区挂出指向个人空间的侧栏页。
 - 原始描述不 trim、不改写；标题与类型必需，类型不替用户默认。图片随记录保存在同一数据库。
 - 录入、起名、新建与修改的路由声明 `max_body_bytes`（`ISSUE_BODY_BYTES`，按图片上限折算 base64 再加余量），上限按截图折算，不靠插件路由默认的 12 MiB。
 - 页面录入走草稿：`issues.prepare@1`（只给页面）保存原文、原图和页面报告的所在位置（`page`，记为 `client_reported`）。`issues.name_draft@1`（只给页面，`concurrent`，权限 `issues:write` 加 `model:invoke`）读草稿，经 Host 的文字模型调一次（`services.model.complete`，`output: "json"`，90 秒、4000 token 上限），只要标题和类型：截图只在所用模型声明读图（`availability().vision`）时作为图片附上；只有截图、没有文字，而模型没有声明读图时，不调模型，返回固定的一句追问（写一句话说明问题，再整理），不写入；回答由插件检查（单行标题 1 到 200 字、类型三选一），用不了就报 `issues.model_reply_invalid`，不修补成记录；依据不足时返回那一句追问、不写入。能用就走 `issues.capture@1` 的写入路径一次写好，提交前在同一事务里复查回答（`validateResult`），写入人取调用上下文里的 actor。`issues.capture@1` 只带草稿 ID、标题和类型，总是新建 ID 等于草稿 ID 的记录，现在只给页面（手动保存）。模型只决定标题和类型，不复制原话和图片字节。草稿存在当前插件 Runtime 内，2 小时有效，停止或重启后需重新记录；未完成的最多 8 份，满了由最早的空闲草稿让位（它的页面可能已经不在，比如换了浏览器或清了本机数据），新的记录永远不会被挡住，让位的那条在原页面上可以手动保存。

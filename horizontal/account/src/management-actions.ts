@@ -57,7 +57,7 @@ function expand(value: unknown): unknown {
   if (typeof record.$ref === "string") return expand((schemas.$defs as Record<string, unknown>)[record.$ref.split('/').at(-1)!]);
   return Object.fromEntries(Object.entries(record).map(([key, entry]) => [key, expand(entry)]));
 }
-const object = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, required, additionalProperties: false });
+const object = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, required });
 export const accountManagementActions = declarations.map(([operation, capability_id, version, title]) => {
   const central = accountOperation(operation), declaration = central.declaration, properties: Record<string, unknown> = {}, required: string[] = [];
   for (const [location, key] of [["path", "params"], ["query", "query"]] as const) {

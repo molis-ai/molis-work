@@ -49,7 +49,7 @@ test("however many pages poll the Coding directory at once, one read runs and at
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
   const state = async () => {
-    const result = await fetch(`http://127.0.0.1:${address.port}/api/plugins/io.molis.work.coding/state`);
+    const result = await fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/state`);
     return { status: result.status, body: await result.json() };
   };
   try {
@@ -89,7 +89,7 @@ const runtime = (runtime_id: string, capabilities: Record<string, Level> = {}): 
   capabilities: { "session.create": "supported", "run.start": "supported", skills: "partial", mcp: "partial", subagents: "partial", ...capabilities } });
 /** What a letter between two sessions carries from the person who sends it. */
 type Wording = { from_session: string; to_session: string; body: string };
-const PLUGIN = "/api/plugins/io.molis.work.coding";
+const PLUGIN = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 
 async function harness(initial: Entry[]) {
   const root = mkdtempSync(join(tmpdir(), "coding-runtime-choice-")), dbPath = join(root, "board.db");
@@ -189,7 +189,7 @@ test("PG-054 with no Runtime that can host a session a new session is refused wi
     // catalog's, which needs no Runtime: here only Coding's own.
     const state = await h.call("/state");
     assert.deepEqual([state.status, state.body.sessions, state.body.mcp], [200, [], []]);
-    assert.ok(state.body.skills.length > 0 && state.body.skills.every((skill: { ref: { source: { plugin_id: string } } }) => skill.ref.source.plugin_id === "io.molis.work.coding"));
+    assert.ok(state.body.skills.length > 0 && state.body.skills.every((skill: { ref: { source: { plugin_id: string } } }) => skill.ref.source.plugin_id === "4195638c-0ef3-4d89-9f95-e97baad5e8c8"));
     assert.equal(h.made(agent.listMcp).length, 0);
     assert.equal((await h.call("/mcp/s1/control", { action: "connect" })).status, 503);
     assert.equal(h.made(agent.controlMcp).length, 0);

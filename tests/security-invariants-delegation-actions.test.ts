@@ -35,7 +35,7 @@ async function fixture(t: TestContext) {
     if (db.isTransaction) return run(); db.exec("BEGIN IMMEDIATE");
     try { const value = run(); db.exec("COMMIT"); return value; } catch (error) { db.exec("ROLLBACK"); throw error; }
   });
-  const service = new ActionService(), provider = { provider_id: pagesManifest.plugin_id, title: "Pages", kind: "plugin" as const, project_id: "a" };
+  const service = new ActionService(), provider = { provider_id: pagesManifest.plugin_uuid, title: "Pages", kind: "plugin" as const, project_id: "a" };
   const unregister = service.registerProvider({ provider, definitions: PAGES_ACTIONS, handlers: createPagesActionHandlers({ ...ownPagesStores(run => run(pages)),
     modelAvailability: () => ({ available: false, code: "actions.connection_required", reason: "fixture" }),
     prepareImport: async () => { throw new Error("unused"); },

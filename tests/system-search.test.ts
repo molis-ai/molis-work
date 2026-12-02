@@ -325,7 +325,7 @@ test("a partition plugin's source is searched with its partition: Todo's todos s
   for (const partition of ["a", "b", "personal"]) {
     const store = openTodoStore(f.home, () => new Date("2026-10-01T10:00:00Z"), partition);
     t.after(() => store.close());
-    f.actions.registerProvider({ provider: { provider_id: todoManifest.plugin_id, plugin_id: todoManifest.plugin_id, title: "待办", kind: "plugin", project_id: partition },
+    f.actions.registerProvider({ provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin", project_id: partition },
       definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)), today: () => "2026-10-01" }) });
   }
   await f.actions.invoke(person("a"), todoActions.create, { title: "复盘付款节奏（A）" });
@@ -731,17 +731,17 @@ test("pages through results with a cursor bound to the query", async t => {
 // Decision 19 (specs/archive/repository-anti-corruption): searching an owner's data at query time had no producer in the product and was removed
 // with `defineSearchQueryAction`. What it declared is no longer a search source. The fixture below is what that helper produced on main
 // (canonical schemas, wording and audiences included), so these tests fail against the code that still honored it.
-const subjectSchema = { type: "object", properties: { kind: { type: "string", minLength: 1 }, id: { type: "string", minLength: 1 } }, required: ["kind", "id"], additionalProperties: false };
+const subjectSchema = { type: "object", properties: { kind: { type: "string", minLength: 1 }, id: { type: "string", minLength: 1 } }, required: ["kind", "id"] };
 const retiredToken = { type: "string", minLength: 1, maxLength: 64, pattern: "^[a-zA-Z0-9_-]+$" };
-const retiredOpen = { anyOf: [{ type: "null" }, { type: "object", properties: { surface: retiredToken, id: { type: "string", minLength: 1 } }, required: ["surface", "id"], additionalProperties: false }] };
+const retiredOpen = { anyOf: [{ type: "null" }, { type: "object", properties: { surface: retiredToken, id: { type: "string", minLength: 1 } }, required: ["surface", "id"] }] };
 const retiredHit = { type: "object", properties: { subject: subjectSchema, revision: { type: "string", minLength: 1, maxLength: 200 }, title: { type: "string", maxLength: 1000 }, snippet: { type: "string", maxLength: 1000 },
-  updated_at: { type: ["string", "null"] }, open: retiredOpen }, required: ["subject", "revision", "title", "snippet", "updated_at", "open"], additionalProperties: false };
+  updated_at: { type: ["string", "null"] }, open: retiredOpen }, required: ["subject", "revision", "title", "snippet", "updated_at", "open"] };
 const retiredQuery = { capability_id: "memos.search.query", version: 1, operation: "query" as const, action: {
   title: "备忘按需", description: "在备忘按需的原数据中按需搜索；结果不写入系统索引。", kind: "query" as const, scope: "home" as const, scheduling: "concurrent" as const,
   audiences: ["user", "agent", "workflow", "mcp", "plugin"] as ActionAudience[], permissions: ["memos:read"], subject_kinds: ["memo"], search_source: { kinds: personalKinds },
   input_type: "molis.search.query.request.v1", output_type: "molis.search.query.hits.v1",
-  input_schema: { type: "object", properties: { query: { type: "string", minLength: 1, maxLength: 200 }, limit: { type: "integer", minimum: 1, maximum: 50 } }, required: ["query", "limit"], additionalProperties: false },
-  output_schema: { type: "object", properties: { hits: { type: "array", maxItems: 50, items: retiredHit } }, required: ["hits"], additionalProperties: false } } };
+  input_schema: { type: "object", properties: { query: { type: "string", minLength: 1, maxLength: 200 }, limit: { type: "integer", minimum: 1, maximum: 50 } }, required: ["query", "limit"] },
+  output_schema: { type: "object", properties: { hits: { type: "array", maxItems: 50, items: retiredHit } }, required: ["hits"] } } };
 
 test("a declaration of the retired on-demand source protocol is refused, and cannot be registered", async t => {
   const f = await fixture(t);
@@ -806,7 +806,7 @@ for (const where of ["validate_authority", "assert_authority_current"] as const)
 for (const where of ["validate_authority", "assert_authority_current"] as const) {
   test(`RAC-2715 a discarded reader leaves one record with its plugin id and code, and nothing of its message or the query (${where})`, async t => {
     for (const scenario of [
-      { label: "a provider with its own plugin id", plugin_id: "io.molis.work.notes" as string | undefined, expected: "search.reader:io.molis.work.notes" },
+      { label: "a provider with its own plugin id", plugin_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c" as string | undefined, expected: "search.reader:3fa81c26-b3c3-4aa7-acca-772ed57b1d6c" },
       { label: "a provider without one", plugin_id: undefined as string | undefined, expected: "search.reader:notes" },
     ]) {
       const records: Array<{ error: unknown; where: string }> = [];
@@ -834,7 +834,7 @@ test("RAC-2737 a discarded reader's record carries the code only, never the deta
   const records: Array<{ error: unknown; where: string }> = [];
   const f = await fixture(t, { onError: (error, where) => { records.push({ error, where }); } });
   register(f.actions, source([{ id: "a1", title: "A 项目合同", body: "甲方付款条款", version: 1 }]),
-    { provider_id: "notes", project_id: "a", plugin_id: "io.molis.work.notes" });
+    { provider_id: "notes", project_id: "a", plugin_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c" });
   const original = new ActionError("fixture.reader_withheld", "不再交给这个调用者",
     { kind: "forbidden", details: { ids: ["a1"] }, cause: new Error("the notes store broke") });
   await ask(f, readerRefusing("validate_authority", original), "合同");
@@ -922,7 +922,7 @@ test("T405-FULL-08 closing search waits for knowledge's real Catalog borrow and 
   const inode = statSync(lock).ino;
   t.mock.timers.enable({ apis: ["setTimeout"] });
   armed = true;
-  search.changed("io.molis.work.todo", project.project_id);
+  search.changed("e09bb1cc-e709-492a-a1f8-b27ed89514c8", project.project_id);
   t.mock.timers.tick(2_000);
   await entered.promise;
   t.mock.timers.reset();

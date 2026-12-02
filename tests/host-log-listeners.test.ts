@@ -81,13 +81,13 @@ test("RAC-1110 W5-13-12 a listener that throws does not stop the others or what 
 
 const command: ActionDefinition = { capability_id: "fixture.relation.change", version: 1, operation: "command", action: {
   title: "改一处", description: "A command the assistant may run", kind: "operation", scope: "project", audiences: ["agent"], permissions: [],
-  subject_kinds: [], input_schema: { type: "object", additionalProperties: false }, output_schema: { type: "object" } } };
+  subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "object" } } };
 
 test("RAC-1111 W5-13-13 a record the main step does not wait for (a command's relation, a Send's materials, a prompt's use) fails: the step still succeeds, and the failure is written without the person's text", async t => {
   const local = newLocalHost();
   t.after(() => local.close());
   let changes = 0;
-  local.actionRegistry(project).registerProvider({ provider: { provider_id: "fixture.relation", kind: "plugin", title: "Relation" }, definitions: [command],
+  local.actionRegistry(project).registerProvider({ provider: { provider_id: "0c1f8b2c-705b-4a0b-8af6-71cef923d6f0", kind: "plugin", title: "Relation" }, definitions: [command],
     handlers: [{ ...command, handle: () => ({ changed: ++changes }) }] });
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const work = store.create({ actor_id: "web-user", title: "改一处", scope: { kind: "project", project_id: "project" }, origin: null, project_ref: project });
@@ -95,7 +95,7 @@ test("RAC-1111 W5-13-13 a record the main step does not wait for (a command's re
   // A command the assistant ran: its relation to the work fails to record, the change is still returned as made.
   const authority = assistantAuthority(local, work, () => new Set(), undefined, () => { throw failure("fixture.relation_store"); });
   const client = await authority.actions!("prologue");
-  const ran = await captured(() => client!.invoke({ capability_id: command.capability_id, version: 1, provider_id: "fixture.relation" }, {}));
+  const ran = await captured(() => client!.invoke({ capability_id: command.capability_id, version: 1, provider_id: "0c1f8b2c-705b-4a0b-8af6-71cef923d6f0" }, {}));
   assert.deepEqual(ran.value, { changed: 1 });
   assert.deepEqual(of(ran.entries, "relation_unrecorded").map(entry => [entry.area, entry.event, entry.fields?.step, entry.fields?.capability_id, entry.error?.code]),
     [["assistant", "relation_unrecorded", "command", "fixture.relation.change", "fixture.relation_store"]]);
@@ -135,7 +135,7 @@ test("RAC-1112 W5-13-14 settling a job's cards: a card changed meanwhile is expe
   let cards = 0;
   // Each case its own work, so only its own card waits on the job.
   const card = () => store.addCard({ card_id: `card-${++cards}`, work_id: store.create({ actor_id: "web-user", title: "导出", scope: { kind: "project", project_id: "project" }, origin: null, project_ref: project }).work_id, revision: 1, run_id: null, title: "导出", summary: "", provider: "Export",
-    capability_title: "导出", effect: "write", reference: { capability_id: "fixture.export.start", version: 1, provider_id: "fixture.export" }, input: {}, input_schema: {},
+    capability_title: "导出", effect: "write", reference: { capability_id: "fixture.export.start", version: 1, provider_id: "940c2f10-61a7-486e-9228-eb1e7e4cec07" }, input: {}, input_schema: {},
     editable: [], missing: [], status: "running", created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
   const update = store.updateCard.bind(store);
   // The card is linked first; settling it is the second write, which here fails.
@@ -185,11 +185,11 @@ test("RAC-1114 W5-13-16 a background look that keeps failing (a source of new ma
   t.after(() => local.close());
   let eventsBroken = true;
   const events = defineWorkEventsAction("fixture.material.events", 1, ["note"], "事项", []);
-  local.actionRegistry(project).registerProvider({ provider: { provider_id: "fixture.material", kind: "plugin", title: "Material" }, definitions: [events],
+  local.actionRegistry(project).registerProvider({ provider: { provider_id: "645f2ca1-68c9-4397-903d-d65a639e8f4b", kind: "plugin", title: "Material" }, definitions: [events],
     handlers: [{ ...events, handle: () => { if (eventsBroken) throw failure("fixture.events_down"); return { source: { surface: "notes", title: "Notes", icon: "note" }, events: [] }; } }] });
   // What the work is about is no longer a Goal by name (contract-design §2.2): its note says what the note is attached to, so the look asks the source each time.
   const notes = defineSubjectContextAction("fixture.material.read", 1, "note", "读取笔记", []);
-  local.actionRegistry(project).registerProvider({ provider: { provider_id: "fixture.notes", kind: "plugin", title: "Notes" }, definitions: [notes],
+  local.actionRegistry(project).registerProvider({ provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, definitions: [notes],
     handlers: [{ ...notes, handle: (_caller: unknown, input: unknown) => subjectContext({ subject: { kind: "note", id: (input as { subject_id: string }).subject_id }, revision: "1", title: "笔记", content: "笔记",
       attached_to: [{ kind: "goal", id: "g1" }] }) }] });
   const store = new AssistantStore(new DatabaseSync(":memory:"));

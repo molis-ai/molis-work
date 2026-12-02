@@ -45,11 +45,15 @@ test("production MCP reads persisted scoped grants on every list/call, shares re
       _meta: { actor_id: "runtime:beta", project_id: b.project_id } });
     assert.equal(created.isError, false, JSON.stringify(created));
     const createdId = (created.structuredContent as { document: { id: string } }).document.id;
+    // An identity named in the arguments is dropped before the handler (W1-b): the write is alpha's own, in project A, and "beta" is kept nowhere.
+    const named = await alpha.callTool({ name: createName, arguments: { title: "带着别人的身份", actor_id: "beta" } });
+    assert.equal(named.isError, false, JSON.stringify(named));
+    assert.doesNotMatch(JSON.stringify(named.structuredContent), /"beta"/u);
     const state = await beta.callTool({ name: listName, arguments: {} });
     assert.equal(state.isError, false);
     assert.ok(JSON.stringify(state.structuredContent).includes(createdId), "written into project A under alpha's grant, not the _meta project");
+    assert.ok(JSON.stringify(state.structuredContent).includes((named.structuredContent as { document: { id: string } }).document.id));
     for (const client of [beta, otherProject]) assert.equal((await client.callTool({ name: createName, arguments: { title: "不能写入" } })).isError, true);
-    assert.equal((await alpha.callTool({ name: createName, arguments: { title: "不能冒充", actor_id: "beta" } })).isError, true);
     await testHome.revoke("runtime:alpha", a.project_id, [definition(pages.create.capability_id)]);
     assert.equal((await names(alpha)).includes(createName), false);
     assert.equal((await alpha.callTool({ name: createName, arguments: { title: "撤权后不能写入" } })).isError, true);

@@ -157,7 +157,7 @@ test("merging a Feed overview pane preserves its unfinished inline source form",
   })()`);
   await child.waitFor("document.querySelector('[data-feed-rail-toggle]')");
   // T405-FULL-03: server HTML exists before the opaque client's factory has installed its handlers.
-  await waitFor("(()=>{const root=document.querySelector('[data-tab-pane][data-t403-draft-pane] [data-plugin-owner=\"io.molis.work.feed\"][data-plugin-surface=workbench][data-plugin-slot=\"workbench.main\"]');return root?.dataset.uiClientState==='ready' && !root.inert;})()");
+  await waitFor("(()=>{const root=document.querySelector('[data-tab-pane][data-t403-draft-pane] [data-plugin-owner=\"04e96c4f-993a-405f-8b01-d65d1b47ef51\"][data-plugin-surface=workbench][data-plugin-slot=\"workbench.main\"]');return root?.dataset.uiClientState==='ready' && !root.inert;})()");
   await child.evaluate("document.querySelector('[data-feed-source-menu]').open=true;document.querySelector('[data-feed-source-rail] header [data-feed-add-toggle]').click()");
   try { await child.waitFor("document.querySelector('[data-feed-sources-dialog]')?.hidden === false && document.querySelector('[data-feed-workbench]')?.dataset.feedView === 'add'"); }
   catch (error) {

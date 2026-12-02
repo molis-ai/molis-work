@@ -58,7 +58,7 @@ test(`A4-M core restore: exact formal removal preserves its unselected long-term
     const correctionNote = env.ledger.candidates(LOCAL_PERSON_ACTOR_ID).find(one => one.candidate_id === correction.candidate_id)!;
     const correctionCanonical = (await env.raw.candidates.list("personal", LOCAL_PERSON_ACTOR_ID)).find(one => one.candidate_id === correction.candidate_id)!;
     assert.equal(correctionCanonical.meta.classification?.lifecycle, "long-term");
-    const session = await env.adapter.createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "exact-project", plugin_id: "io.molis.work.coding",
+    const session = await env.adapter.createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "exact-project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
       install_id: "coding", workspace: "none", role_id: "coding", title: "Fixed core restore selection" });
     const original = (await env.raw.list("personal", LOCAL_PERSON_ACTOR_ID)).find(one => one.memory_id === accepted.memory!.memory_id)!;
     const who = { ...caller("session-core"), session_id: session.session_id };

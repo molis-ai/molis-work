@@ -29,7 +29,6 @@ import { acceptPresentationReview } from './agent-review.js';
 import { displayProblem } from './agent-diagnostics.js';
 export { failureReason, humanize } from './agent-diagnostics.js';
 import type { AgentBuild, AgentDesign, AgentBuildSnapshot, AgentBuildStep, AgentProposal } from './agent-model.js';
-import { studioPluginId } from './studio-plugin-id.js';
 
 export interface AgentBuilderPorts {
   projectId: string;
@@ -269,7 +268,7 @@ export class AgentBuilderWorkflow {
     const initial = this.store.require(id), stepId = 'design:' + token, { catalog, more, ids } = await this.designContext(id, [initial.brief, ...initial.messages.map(item => item.text)].join('\n'));
     this.step(id, { id: stepId, agent: 'design', action: 'design', label: studioStep('understanding-request'), status: 'active' });
     const outcome = await this.designer(id, token, signal, stepId, { mode: 'propose', brief: initial.brief, messages: initial.messages, clarificationAllowed: !initial.clarificationAnswered,
-      capabilities: catalog, moreCapabilities: more, resources: this.ports.resources ?? [] }, output => readStudioProposals(parseModelJson(output), studioPluginId(id), ids, !initial.clarificationAnswered));
+      capabilities: catalog, moreCapabilities: more, resources: this.ports.resources ?? [] }, output => readStudioProposals(parseModelJson(output), id, ids, !initial.clarificationAnswered));
     if (outcome.kind === 'questions') {
       this.change(id, build => { build.questions = outcome.questions; build.active = null; build.phase = 'clarifying'; if (outcome.summary) build.messages.push({ role: 'assistant', text: outcome.summary }); });
       this.step(id, { id: stepId, agent: 'design', action: 'design', label: studioStep('questions', { count: outcome.questions.length }), status: 'waiting' });
@@ -328,7 +327,7 @@ export class AgentBuilderWorkflow {
   private acceptDesign(id: string, output: string, base: { id: string; title: string; description: string; rationale: string; journey: string[] }, capabilities: CatalogEntry[], resources: string[]) {
     const language = this.ports.designLanguages?.();
     const value = parseModelJson(output, language !== undefined), dropped: string[] = [];
-    const design = expandDesign(value, base, studioPluginId(id), randomUUID(), dropped, capabilities);
+    const design = expandDesign(value, base, id, randomUUID(), dropped, capabilities);
     // A state machine's version is counted from what was last published, not from the drafts in between.
     const released = this.store.releases().filter(release => release.buildId === id).reduce<PublishedAgentRelease | undefined>((latest, release) => !latest || release.version > latest.version ? release : latest, undefined);
     design.contract.state_machines = versionedStateMachines(design.contract.state_machines ?? [], released?.design.contract.state_machines);

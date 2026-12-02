@@ -4,7 +4,7 @@ import { defineInstructionPrompt, type InstructionPrompt } from "@molis-ai/molis
 const promptBody = (id: string) => readNativeMarkdown("prompts", id, ["en"]);
 
 
-const OWNER = "io.molis.work.coding";
+const OWNER = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 
 export const CODING_COMMIT_DRAFT = defineInstructionPrompt({
   owner_id: OWNER, prompt_id: "coding.commit-draft", version: 2, title: "提交说明",

@@ -8,7 +8,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 
 const publicAction: ActionDefinition<Record<string, never>, number> = { capability_id: "fixture.config.public", version: 1, operation: "command", action: {
   title: "Public system operation", description: "A permission-free system default with an observable effect", kind: "operation", scope: "home", scheduling: "concurrent",
-  audiences: ["mcp"], permissions: [], subject_kinds: [], input_schema: { type: "object", additionalProperties: false }, output_schema: { type: "integer" },
+  audiences: ["mcp"], permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "integer" },
 } };
 const peer: ActionDefinition<Record<string, never>, number> = { ...publicAction, capability_id: "fixture.config.peer", action: {
   ...publicAction.action, title: "An independent exact grant", permissions: ["fixture:write"],
@@ -26,7 +26,7 @@ async function fixture(t: TestContext) {
     }
     return { available: true };
   } } });
-  const dispose = home.host.actionRegistry().registerProvider({ provider: { provider_id: "fixture.mcp-config", title: "Configuration fixture", kind: "system" },
+  const dispose = home.host.actionRegistry().registerProvider({ provider: { provider_id: "5594cfde-97a9-4ed2-9381-3608d2492480", title: "Configuration fixture", kind: "system" },
     definitions: [publicAction, peer], handlers: [{ ...publicAction, handle: async caller => {
       state.beforeEffect = true;
       try { await caller.beforeEffect(); return ++state.publicWrites; }

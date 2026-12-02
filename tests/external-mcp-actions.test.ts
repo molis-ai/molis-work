@@ -31,7 +31,7 @@ test("ASC-01 ASC-02 ASC-32: a connected external MCP tool is one directory actio
   let adapter = await openAdapter();
   const reference = project.reference;
   let directory = createExternalMcpDirectory({ localHost: host, homeDirectory: home });
-  const owner = { project_id: project.project_id, plugin_id: "io.molis.work.coding" };
+  const owner = { project_id: project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" };
   let library = adapter.mcpLibrary!;
   const runtime = await host.withProject(reference, project => project) as MolisWorkProjectRuntime;
   const user: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...NATIVE_CONTENT_PERMISSIONS, EXTERNAL_MCP_PERMISSION] };
@@ -211,7 +211,7 @@ test("BL-155: the MCP parameter annotation rule is one behaviour in two copies: 
     mcpToolInputSchema: (schema: Readonly<Record<string, unknown>>) => Record<string, unknown>;
   };
   const asJson = (value: unknown) => JSON.parse(JSON.stringify(value)) as unknown;
-  const annotated = (note: Record<string, unknown>) => ({ type: "object", properties: { note }, required: ["note"], additionalProperties: false });
+  const annotated = (note: Record<string, unknown>) => ({ type: "object", properties: { note }, required: ["note"] });
 
   // 合法标注：两边都去掉传输层标注，留下的动作合同相同（SDK 的对象没有原型，按 JSON 归一后比较）。
   const legal = annotated({ type: "string", "x-mcp-header": "X-Note" });

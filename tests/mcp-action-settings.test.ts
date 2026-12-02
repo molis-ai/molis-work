@@ -17,11 +17,11 @@ test("H1: a grant waiting on its original scene refuses a binding edit and write
   const f = await openTestHome(t);
   const project = await f.createProject("Grant consumes a rule", ["goals"]);
   const reference = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
-  const empty = { type: "object", additionalProperties: false }, result = { type: "boolean" };
+  const empty = { type: "object" }, result = { type: "boolean" };
   const scene: ActionSceneDefinition = { scene_id: "fixture.original-scene", version: 1, title: "Original rule", description: "Check the note",
     trigger: "When a note is recorded", scope: "project", permissions: [],
     subject_kinds: [], input_schema: empty, result_schema: result };
-  const provider_id = "fixture.scene-authority";
+  const provider_id = "69da3ea2-4415-4c69-ac27-edbce1dd449e";
   const judgment: ActionDefinition = { capability_id: "fixture.rule", version: 1, operation: "command",
     action: { title: "Original rule", description: "Check the reviewed note.", scope: "project", audiences: ["mcp"], kind: "judgment", permissions: [],
       subject_kinds: [], input_schema: empty, output_schema: result } };
@@ -66,7 +66,7 @@ test("local management discovers an unknown plugin, authorizes its exact contrac
   const id = `unknown.${randomUUID()}`;
   const definition: ActionDefinition = { capability_id: id, version: 7, operation: "command", action: {
     title: "Unknown", description: "A new plugin's declared operation", kind: "operation", scope: "project", audiences: ["mcp"], permissions: ["fixture:write"], subject_kinds: [],
-    input_schema: { type: "object", properties: { payload: { type: "string" } }, required: ["payload"], additionalProperties: false }, output_schema: { type: "integer" },
+    input_schema: { type: "object", properties: { payload: { type: "string" } }, required: ["payload"] }, output_schema: { type: "integer" },
   } };
   let stop = host.actionRegistry(ref).registerProvider({ provider: { provider_id: id, title: "未知插件", kind: "plugin" }, definitions: [definition],
     handlers: [{ capability_id: id, version: 7, handle: () => ++calls, availability: () => connected ? { available: true } : { available: false, code: "fixture.offline", reason: "服务未连接" } }] });
@@ -277,7 +277,7 @@ test("RAC-1331 W3-02-G4-04 an unavailable action answers by the kind its owner d
   const id = `kind.${randomUUID()}`;
   const definition: ActionDefinition = { capability_id: id, version: 1, operation: "command", action: {
     title: "Kind", description: "An action whose refusal kind its owner declares", kind: "operation", scope: "project", audiences: ["mcp"],
-    permissions: ["fixture:write"], subject_kinds: [], input_schema: { type: "object", properties: {}, additionalProperties: false }, output_schema: { type: "integer" },
+    permissions: ["fixture:write"], subject_kinds: [], input_schema: { type: "object", properties: {} }, output_schema: { type: "integer" },
   } };
   const stop = host.actionRegistry(ref).registerProvider({ provider: { provider_id: id, title: "种类的插件", kind: "plugin" }, definitions: [definition],
     handlers: [{ capability_id: id, version: 1, handle: () => 1, availability: () => connected ? { available: true }
@@ -342,7 +342,7 @@ test("RAC-1333 the whole-read failures of the MCP settings answer by kind over H
   const id = `whole-read.${randomUUID()}`;
   const definition: ActionDefinition = { capability_id: id, version: 1, operation: "command", action: {
     title: "Whole read", description: "An action that is discoverable but currently unavailable", kind: "operation", scope: "project", audiences: ["mcp"],
-    permissions: [], subject_kinds: [], input_schema: { type: "object", properties: {}, additionalProperties: false }, output_schema: { type: "integer" },
+    permissions: [], subject_kinds: [], input_schema: { type: "object", properties: {} }, output_schema: { type: "integer" },
   } };
   const stop = host.actionRegistry(ref).registerProvider({ provider: { provider_id: id, title: "整次读取的插件", kind: "plugin" }, definitions: [definition],
     handlers: [{ capability_id: id, version: 1, handle: () => 1, availability: () => ({ available: false as const, code: "fixture.offline", reason: "服务未连接" }) }] });

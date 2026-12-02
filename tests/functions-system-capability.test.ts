@@ -198,8 +198,8 @@ test("authoring derives exact Agent capabilities from the supplied directory wit
 
 test("authoring names the owning plugin by its plugin id, never by the installation that registered it", () => {
   // A plugin that is not bundled registers under `plugin-install-<hash>`; `plugin_id` is what says which plugin that is.
-  const notes: ActionProvider = { provider_id: "plugin-install-abc", plugin_id: "io.example.notes", kind: "plugin", title: "Notes" };
-  const consumer: ActionProvider = { provider_id: "plugin-install-def", plugin_id: "io.example.consumer", kind: "plugin", title: "Consumer" };
+  const notes: ActionProvider = { provider_id: "plugin-install-abc", plugin_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e", kind: "plugin", title: "Notes" };
+  const consumer: ActionProvider = { provider_id: "plugin-install-def", plugin_id: "79358437-bd71-4e35-985d-61ec223aee98", kind: "plugin", title: "Consumer" };
   const host: ActionProvider = { provider_id: "home-host", kind: "system", title: "Home" };
   const read: ActionView = { ...catalogAction("notes.read"), provider: notes };
   const finishAction = { ...read.action, kind: "operation" as const, audiences: ["user" as const], subject_kinds: ["note"] };
@@ -220,18 +220,18 @@ test("authoring names the owning plugin by its plugin id, never by the installat
   const option = (match: (row: (typeof catalog.options)[number]) => boolean) => catalog.options.find(match)!;
 
   const agentRead = option(row => row.action_ref?.capability_id === "notes.read");
-  assert.equal(agentRead.plugin_id, "io.example.notes", "an Agent action names its plugin, not the installation behind plugin-install-abc");
+  assert.equal(agentRead.plugin_id, "36c0caec-8f06-4e7a-b6a8-e3842d06334e", "an Agent action names its plugin, not the installation behind plugin-install-abc");
   assert.equal(agentRead.action_ref?.provider_id, "plugin-install-abc", "the pinned action reference keeps the registration it will be invoked on");
   assert.equal(option(row => row.action_ref?.capability_id === "system.read").plugin_id, "system-host", "a provider without a plugin id is named by its provider id");
 
   const offer = option(row => row.destination_id === "example.offered");
   assert.equal(offer.title, "Finish note");
-  assert.equal(offer.plugin_id, "io.example.notes", "a subject offer names the plugin that offers it, not the scene's provider or the installation");
+  assert.equal(offer.plugin_id, "36c0caec-8f06-4e7a-b6a8-e3842d06334e", "a subject offer names the plugin that offers it, not the scene's provider or the installation");
   assert.equal(offer.provider_id, "home-host", "the scene's provider id still says who owns the consumer scene");
   assert.equal(offer.effect, "write");
 
   const fixed = option(row => row.option_id === "example.one");
-  assert.equal(fixed.plugin_id, "io.example.consumer", "a scene's finite recommendation names the consuming plugin");
+  assert.equal(fixed.plugin_id, "79358437-bd71-4e35-985d-61ec223aee98", "a scene's finite recommendation names the consuming plugin");
   assert.equal(fixed.provider_id, "plugin-install-def", "the scene registration stays in provider_id");
   assert.ok(catalog.options.every(row => !/^plugin-install-/.test(row.plugin_id)), "no installation id is presented as a plugin id");
 });
@@ -345,7 +345,7 @@ test("Feed and Inbox declare scenes without naming the Functions plugin implemen
     assert.ok(feedManifest.actions?.some((row) => row.capability_id === capability));
   }
   assert.equal(inboxManifest.action_scenes?.[0]?.scene_id, "inbox.next");
-  assert.equal(inboxManifest.plugin_id.includes("functions"), false);
+  assert.equal(inboxManifest.plugin_uuid.includes("functions"), false);
 });
 
 test("Feed, Inbox and home do not import the Functions plugin implementation", async () => {
@@ -502,7 +502,7 @@ test("Functions' declared failures surface from the Module with their code and k
 test("all builtin action declarations feed the Agent palette without maintaining a second tool list", async () => {
   const { BUILTIN_PLUGIN_CATALOG } = await import("@molis-ai/molis-work-app-workbench");
   const directory = BUILTIN_PLUGIN_CATALOG.flatMap(entry => (entry.manifest.actions ?? []).map(definition => ({ ...definition,
-    provider: { provider_id: entry.manifest.plugin_id, title: entry.manifest.name, kind: "plugin" as const }, availability: { available: true as const },
+    provider: { provider_id: entry.manifest.plugin_uuid, title: entry.manifest.name, kind: "plugin" as const }, availability: { available: true as const },
   })));
   const actual = liveHostJudgmentRuleAuthoringCatalog(directory);
   const expected = directory.filter(row => row.action.audiences.some(audience => audience === "agent" || audience === "mcp"));

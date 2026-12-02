@@ -161,7 +161,7 @@ test("B27-UN-03 S-94 an old request does not take off the installation that repl
   // A plugin's own page is not the person (S-94).
   // A page of a plugin in the personal space (Cognia runs there once added, batch 108).
   await addProjectPlugin(r.web, PERSONAL_SPACE_PROJECT_ID, "cognia");
-  const opened = await r.raw(`/projects/${PERSONAL_SPACE_PROJECT_ID}/api/host/plugin-pages`, { plugin_id: "io.molis.work.cognia" });
+  const opened = await r.raw(`/projects/${PERSONAL_SPACE_PROJECT_ID}/api/host/plugin-pages`, { plugin_id: "1057ecf4-58a6-4c70-9d49-8f55c16483f6" });
   assert.equal(opened.status, 200, await opened.clone().text());
   const page = { "x-molis-plugin-page": (await opened.json() as { page_id: string }).page_id };
   const refused = await r.raw(r.door + "/installed/uninstall", { plugin_id: PACKAGE_PLUGIN_ID, keep_data: false, target: second }, page);

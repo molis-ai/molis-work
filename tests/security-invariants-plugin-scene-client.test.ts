@@ -9,14 +9,15 @@ import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBo
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 // S-89 (PG-032 P1): a plugin reaches the kernel's scene client only through `services.scenes`, for the scenes its own Manifest declares,
 // from inside its own running action, as that action's original caller. The scenes of anyone else are refused and do not show up; a
 // stopped, revoked, cancelled or borrowed service does nothing; the kernel's own checks stay.
 
 const SCENES = "scenes:use";
-const textInput = { type: "object", properties: { text: { type: "string", minLength: 1 } }, required: ["text"], additionalProperties: false };
-const decisionOutput = { type: "object", properties: { follow_up: { type: "boolean" } }, required: ["follow_up"], additionalProperties: false };
+const textInput = { type: "object", properties: { text: { type: "string", minLength: 1 } }, required: ["text"] };
+const decisionOutput = { type: "object", properties: { follow_up: { type: "boolean" } }, required: ["follow_up"] };
 const judgment: ActionDefinition = { capability_id: "judgments.scene-client", version: 1, operation: "command",
   action: { title: "判断", description: "判断一段文字", kind: "judgment", scope: "project", audiences: ["user", "workflow", "mcp", "agent"], permissions: [],
     subject_kinds: ["feedback"], input_schema: textInput, output_schema: decisionOutput } };
@@ -30,7 +31,7 @@ const bindingOf = (scene: string, id: string, project: string | null = DEMO_PROJ
 
 /** A plugin of the test: three actions (concurrent, serial, query) that make the scene-client call `step` names, and a scene of its own unless told not. */
 function probe(short: string, options: ProbeOptions = {}) {
-  const id = `com.example.${short}`, grants = options.grants ?? [SCENES], hasScene = options.scene ?? true;
+  const id = testPluginUuid(`com.example.${short}`), grants = options.grants ?? [SCENES], hasScene = options.scene ?? true;
   const scene: ActionSceneDefinition = { scene_id: options.sceneId ?? `${id}.arrived`, version: 1, title: "到达", description: "处理到达的文字", trigger: "arrived", scope: "project",
     subject_kinds: ["feedback"], input_schema: textInput, result_schema: decisionOutput, permissions: [], configuration_permissions: [] };
   const state = { services: undefined as PluginHostServices | undefined, value: undefined as unknown, error: undefined as unknown, hook: () => {}, consumed: [] as unknown[],
@@ -43,7 +44,7 @@ function probe(short: string, options: ProbeOptions = {}) {
       input_schema: { type: "object", required: ["step"], properties: { step: { type: "string" }, scene: { type: "string" }, version: { type: "integer" }, binding: { type: "string" }, project: { type: "string" } } },
       output_schema: { type: "boolean" } } });
   const wait = define("wait", "command", "concurrent"), serial = define("serial", "command"), look = define("look", "query");
-  const manifest: PluginManifest = { plugin_id: id, version: "1.0.0", name: id, kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: id, version: "1.0.0", name: id, kind: "app",
     publisher: { publisher_id: "molis", signature: `probe-${short}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: grants.map(permission => ({ permission, reason: "用自己的场景" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [wait, serial, look],
@@ -245,10 +246,10 @@ test("RAC-839 S-89 an id that the Manifest declares but another provider holds i
   const env = await platform(t, scenes => ({
     discoverScenesFor: async (caller, refs, selection) => (await scenes.discoverScenesFor(caller, refs, selection))
       .map(rows => rows.flatMap(view => [
-        { ...view, provider: { ...view.provider, plugin_id: "io.molis.work.someone-else" } },
+        { ...view, provider: { ...view.provider, plugin_id: "f83028d2-11f9-4b19-946c-248c46f5ab60" } },
         { ...view, definition: { ...view.definition, version: view.definition.version + 1 } },
       ])),
-    discoverScenes: async (caller, judgment) => (await scenes.discoverScenes(caller, judgment)).map(view => ({ ...view, provider: { ...view.provider, plugin_id: "io.molis.work.someone-else" } })),
+    discoverScenes: async (caller, judgment) => (await scenes.discoverScenes(caller, judgment)).map(view => ({ ...view, provider: { ...view.provider, plugin_id: "f83028d2-11f9-4b19-946c-248c46f5ab60" } })),
     usages: (caller, judgment) => scenes.usages(caller, judgment),
     targets: (caller, judgment, scene) => scenes.targets(caller, judgment, scene),
     bind: (caller, binding, options) => { calls.push("bind"); return scenes.bind(caller, binding, options); },
@@ -273,7 +274,7 @@ for (const step of ["usages", "targets"] as const) test(`RAC-839 S-89 ${step} hi
     discoverScenesFor: (caller, refs, selection) => scenes.discoverScenesFor(caller, refs, selection),
     discoverScenes: async (caller, judgment) => (await scenes.discoverScenes(caller, judgment)).flatMap(view => {
       if (view.definition.scene_id !== claimedScene || ownership === "own") return [view];
-      return ownership === "missing" ? [] : [{ ...view, provider: { ...view.provider, plugin_id: "io.molis.work.someone-else" } }];
+      return ownership === "missing" ? [] : [{ ...view, provider: { ...view.provider, plugin_id: "f83028d2-11f9-4b19-946c-248c46f5ab60" } }];
     }),
     usages: (caller, judgment) => scenes.usages(caller, judgment),
     targets: (caller, judgment, scene) => scenes.targets(caller, judgment, scene),
@@ -290,7 +291,7 @@ for (const step of ["usages", "targets"] as const) test(`RAC-839 S-89 ${step} hi
     for (const current of ["own", "other", "missing", "own"] as const) {
       ownership = current;
       const resolved = (await sceneClient!.discoverScenes(caller().context)).find(view => view.definition.scene_id === claimedScene && view.definition.version === env.main.scene.version);
-      assert.equal(resolved?.provider.plugin_id, current === "missing" ? undefined : current === "own" ? env.main.id : "io.molis.work.someone-else", "the declared id/version really resolves to this current provider at the service port");
+      assert.equal(resolved?.provider.plugin_id, current === "missing" ? undefined : current === "own" ? env.main.id : "f83028d2-11f9-4b19-946c-248c46f5ab60", "the declared id/version really resolves to this current provider at the service port");
       const listed = await inAction(env, env.main, { step }, "look");
       assert.equal(listed.error, undefined, `${step}: ${listed.error?.code} ${listed.error?.message}`);
       const expected = current === "own" ? ["claimed-binding"] : [];
@@ -363,7 +364,7 @@ test("BRC-05 S-89 exact scene batches preserve order and refuse wrong providers,
   const raw = env.registry.discoverScenesFor(who.context, refs);
   assert.deepEqual(raw, refs.map(ref => env.registry.discoverScenes(who.context, ref)));
   // An installation without scenes:use can still register a publicly visible scene. The private fixture really requires a caller grant.
-  assert.deepEqual(raw[0]!.map(row => row.definition.scene_id), [env.main.scene.scene_id, env.other.scene.scene_id, env.ungranted.scene.scene_id]);
+  assert.deepEqual(raw[0]!.map(row => row.definition.scene_id), [env.main.scene.scene_id, env.other.scene.scene_id, env.ungranted.scene.scene_id].toSorted(), "listed by scene id");
   assert.ok(env.registry.discoverScenesFor({ ...who.context, permissions: ["fixture:scene"] }, [judgmentRef])[0]!
     .some(row => row.definition.scene_id === restricted.scene_id), "the private scene is registered and its absence is a permission refusal");
   const own = batch.value as readonly (readonly ActionSceneView[])[];

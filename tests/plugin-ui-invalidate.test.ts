@@ -7,6 +7,7 @@ import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-app-loca
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
 import { homeProbe, partitionInstallation, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 /*
  * PG-061: a plugin tells its own open pages to read again (`services.ui.invalidate()`), the way Files and Git will once their
@@ -18,12 +19,12 @@ import { openTestHome } from "./fixtures/test-home.js";
  * leaves that to the Host.
  */
 function viewProbe(name: string, views = true, options: { readonly tells?: boolean } = {}) {
-  const id = `com.example.${name}`, write = `${name}:write`, contexts: PluginStartContext[] = [], atStart: unknown[] = [];
+  const id = testPluginUuid(`com.example.${name}`), write = `${name}:write`, contexts: PluginStartContext[] = [], atStart: unknown[] = [];
   const touch: ActionDefinition<Record<string, never>, string> = { capability_id: `${name}.touch`, version: 1, operation: "command",
     action: { title: "改动", description: "改了以后让自己的页面重新读取", kind: "operation", scope: "project", audiences: ["user"], permissions: [write],
-      subject_kinds: [], input_schema: { type: "object", additionalProperties: false } } };
+      subject_kinds: [], input_schema: { type: "object" } } };
   const view = { contribution_id: `${id}.list`, kind: "embedded" as const, label: "列表", slots: [] };
-  const definition: PluginDefinition = { manifest: { plugin_id: id, version: "1.0.0", name, kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `views-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: write, reason: "改动自己的内容" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },

@@ -250,7 +250,7 @@ async function openPartitionPlugins(ports: ProjectPluginPorts): Promise<ProjectP
   const all = [...projectPluginEntries(), ...projectFixtureEntries(ports.homeDirectory)];
   const partitioned = all.filter(entry => assembledPerPartition(entry.definition.manifest));
   const group = all.filter(entry => !assembledPerPartition(entry.definition.manifest));
-  const record: ProjectPluginState = { platform: null, plugins: [...group, ...partitioned].map(entry => entry.definition.manifest.plugin_id) };
+  const record: ProjectPluginState = { platform: null, plugins: [...group, ...partitioned].map(entry => entry.definition.manifest.plugin_uuid) };
   if (ports.homeDirectory === undefined) return openHomelessPartition(ports, record, group.filter(entry => !entry.definition.manifest.databases?.home));
   const home = ports.homeDirectory, partitionId = ports.projectId;
   const host = partitionPluginHostFor(home, startPartitionPluginInstance);
@@ -260,7 +260,7 @@ async function openPartitionPlugins(ports: ProjectPluginPorts): Promise<ProjectP
   const live = () => existingPartitionPluginHost(home);
   // The group's platform while this opening is the partition's; a released one keeps none.
   Object.defineProperty(record, "platform", { enumerable: true, configurable: true, get: () => released.has(record) ? null : live()?.groupPlatform(partitionId) ?? null });
-  const ids = new Set(partitioned.map(entry => entry.definition.manifest.plugin_id));
+  const ids = new Set(partitioned.map(entry => entry.definition.manifest.plugin_uuid));
   record.partitions = {
     runs: pluginId => ids.has(pluginId) || !!live()?.signedPlatform(pluginId, partitionId),
     platform: pluginId => live()?.platform(pluginId, partitionId),
@@ -327,7 +327,7 @@ export async function startPartitionPluginInstance(ports: ProjectPluginPorts, sc
     return { platform, updateObservers: observers.update, stop };
   }
   const [entry] = entries;
-  if (!entry || entries.length !== 1 || entry.definition.manifest.plugin_id !== scope.plugin_id || scope.install_id !== installIdentity(entry.definition.manifest)) {
+  if (!entry || entries.length !== 1 || entry.definition.manifest.plugin_uuid !== scope.plugin_id || scope.install_id !== installIdentity(entry.definition.manifest)) {
     throw new Error("分区插件实例的插件、安装或分区与入口不一致");
   }
   const platform = instancePlatform(ports, scope, installDatabase);
@@ -395,8 +395,8 @@ async function startGroupInstance(ports: ProjectPluginPorts, entries: readonly P
   const observers = instanceObservers(platform, ports);
   try {
     const enabled = await projectPluginEnablement(ports.homeDirectory, ports.projectId);
-    await platform.start(withoutRefusedPlugins(ports.store.db, entries, entry => entry.definition.manifest.plugin_id).map(entry => {
-      const pluginId = entry.definition.manifest.plugin_id;
+    await platform.start(withoutRefusedPlugins(ports.store.db, entries, entry => entry.definition.manifest.plugin_uuid).map(entry => {
+      const pluginId = entry.definition.manifest.plugin_uuid;
       return { ...entry, enabled: (enabled?.get(pluginId) ?? true) && !installationSwitchedOff(platform, pluginId) };
     }));
     bindDeclaredDefaults(platform, ports.projectId, ports.actorId);

@@ -575,12 +575,13 @@ test("S-home-page-authority SPC-11 ONB-25 ONB-26: preview is query-only, live ex
     assert.equal(res.status, 403, `GET ${forbiddenGet} with x-molis-home-page must be 403`);
   }
 
-  // Trigger a failed declared query in preview AND a real approved command in live so ActionCallLog records both subjects!
-  const previewBadQuery = await post(project.project_id, "/api/home-pages/actions", {
+  // Run a declared query in preview AND a real approved command in live so ActionCallLog records both subjects! The preview's undeclared
+  // field is dropped before the handler (W1-b), so the query runs and its row names the dropped field.
+  const previewUndeclared = await post(project.project_id, "/api/home-pages/actions", {
     reference: QUERY_ACTION,
     input: { unexpected: true },
   }, { [HOME_PAGE_SESSION_HEADER]: preview.page_session_id });
-  assert.equal(previewBadQuery.status, 400);
+  assert.equal(previewUndeclared.status, 200, await previewUndeclared.clone().text());
 
   // Adopt v1 approving BOTH QUERY_ACTION and RISK_CREATE on a fresh request so we can run an approved command and check call log.
   const adoptWithCmd = (await (await post(project.project_id, "/api/home-pages/adopt", {
@@ -604,9 +605,9 @@ test("S-home-page-authority SPC-11 ONB-25 ONB-26: preview is query-only, live ex
     .trim()
     .split("\n")
     .filter(Boolean)
-    .map(line => JSON.parse(line) as { home_page?: string; capability_id?: string });
+    .map(line => JSON.parse(line) as { home_page?: string; capability_id?: string; undeclared_fields?: string[] });
   assert.ok(
-    callLogLines.some(entry => entry.home_page === `home-page-preview:${project.project_id}/${v1.page_id}@1`),
+    callLogLines.some(entry => entry.home_page === `home-page-preview:${project.project_id}/${v1.page_id}@1` && entry.undeclared_fields?.includes("unexpected")),
     `log records home-page-preview subject; saw: ${JSON.stringify(callLogLines.map(e => e.home_page))}`,
   );
   assert.ok(
@@ -649,11 +650,11 @@ test("S-home-page-authority SPC-11 ONB-25 ONB-26: preview is query-only, live ex
       audiences: ["user", "plugin"],
       permissions: [],
       subject_kinds: [],
-      input_schema: { type: "object", properties: {}, additionalProperties: false },
-      output_schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"], additionalProperties: false },
+      input_schema: { type: "object", properties: {} },
+      output_schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
     },
   };
-  const slowRef: ExactActionReference = { capability_id: slowWriteDef.capability_id, version: 1, provider_id: "fixture.slow" };
+  const slowRef: ExactActionReference = { capability_id: slowWriteDef.capability_id, version: 1, provider_id: "4827fbc7-49e1-4763-b1a2-ef33b7036f57" };
   const actions = new ActionService();
   const registry = new HomePageSessionRegistry();
   const ports: HomePagesPorts = {
@@ -663,7 +664,7 @@ test("S-home-page-authority SPC-11 ONB-25 ONB-26: preview is query-only, live ex
     onSelectionChanged: projectId => registry.revokeLiveProject(projectId),
   };
   actions.registerProvider({
-    provider: { provider_id: "fixture.slow", title: "Slow", kind: "system" },
+    provider: { provider_id: "4827fbc7-49e1-4763-b1a2-ef33b7036f57", title: "Slow", kind: "system" },
     definitions: [slowWriteDef],
     handlers: [{
       ...slowWriteDef,
@@ -758,12 +759,11 @@ test("S-home-page-approval SPC-11 ONB-27: adopt and restore refuse agents, plugi
           expected_revision: { type: "string" },
         },
         required: ["op", "page_id", "expected_revision"],
-        additionalProperties: false,
       },
     },
   };
   actions.registerProvider({
-    provider: { provider_id: "fixture.blueprints", title: "Blueprints Fixture", kind: "system" },
+    provider: { provider_id: "4b03d167-7f42-4830-997b-dc292dea7f9a", title: "Blueprints Fixture", kind: "system" },
     definitions: [nestedWrapperDef],
     handlers: [bindActionHandler(nestedWrapperDef, async (input, ctx) => {
       const target = input.op === "adopt" ? homePageActions.adopt : homePageActions.restore;
@@ -784,7 +784,7 @@ test("S-home-page-approval SPC-11 ONB-27: adopt and restore refuse agents, plugi
 
   // 1. Agent, plugin, MCP, workflow, delegated, host_plugin, and home_page callers MUST all be refused!
   const fakeHostPlugin = {
-    plugin_id: "com.example.plugin",
+    plugin_id: "11a3b87e-8371-4d78-be69-f2ac5ceb27a1",
     install_id: "install-fixture",
     actor_id: LOCAL_PERSON_ACTOR_ID,
     project_id: "p-approval",
@@ -839,7 +839,7 @@ test("S-home-page-approval SPC-11 ONB-27: adopt and restore refuse agents, plugi
   const pluginsList = (await (await f.request("/api/settings/project-plugins")).json()) as { projects: Array<{ project_id: string; revision: string }> };
   const rev = pluginsList.projects.find(item => item.project_id === proj.project_id)!.revision;
   assert.equal((await f.request(`/api/settings/projects/${proj.project_id}/plugins`, { method: "POST", body: { plugin_id: "goals", expected_revision: rev } })).status, 200);
-  const opened = (await (await f.request(`/projects/${proj.project_id}/api/host/plugin-pages`, { method: "POST", body: { plugin_id: "io.molis.work.goals" } })).json()) as { page_id: string };
+  const opened = (await (await f.request(`/projects/${proj.project_id}/api/host/plugin-pages`, { method: "POST", body: { plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" } })).json()) as { page_id: string };
   const savedHttp = (await (await f.request(`/projects/${proj.project_id}/api/home-pages/drafts/save`, { method: "POST", body: { draft: sampleDraft("插件不能批", "", []) } })).json()) as { version: HomePageVersion };
   const ovHttp = (await (await f.request(`/projects/${proj.project_id}/api/home-pages/read`, { method: "POST", body: {} })).json()) as HomePageOverview;
 

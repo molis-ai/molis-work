@@ -253,9 +253,9 @@ test("SPC-07/ONB-28/30: " + operation + " keeps a shared personal Memory layer a
   assert.equal(edited.layer_revisions?.personal, before.layer_revisions.personal);
   assert.deepEqual((await read(elsewhere)).value, personal);
   const platform = await env.host.homePlugins!.ready();
-  const shelf = env.host.homePlugins!.installation(shelfManifest.plugin_id);
+  const shelf = env.host.homePlugins!.installation(shelfManifest.plugin_uuid);
   assert.ok(shelf);
-  platform.supervisor.revoke(shelfManifest.plugin_id);
+  platform.supervisor.revoke(shelfManifest.plugin_uuid);
   await platform.runtime.stop(shelf.install_id);
   const invokeUndo = (requestId: string) => operation === "revert"
     ? person.invoke(blueprintActions.revert, { ...target, request_id: requestId })
@@ -333,8 +333,8 @@ test("B38 P1-E2/P1-E4/P2-5: missing apply receipt converges to detached instead 
   }
 
   const platform = await env.host.homePlugins!.ready();
-  const shelfInstall = env.host.homePlugins!.installation(shelfManifest.plugin_id)!;
-  platform.supervisor.revoke(shelfManifest.plugin_id);
+  const shelfInstall = env.host.homePlugins!.installation(shelfManifest.plugin_uuid)!;
+  platform.supervisor.revoke(shelfManifest.plugin_uuid);
   await platform.runtime.stop(shelfInstall.install_id);
   const offlineUndo = await clientA.invoke(blueprintActions.revert, { adoption_id: crashedAdoptionId, request_id: "undo-crashed" });
   assert.equal(offlineUndo.undo.steps[0]?.state, "pending_verification");

@@ -129,14 +129,14 @@ test("S-12 a secret handed to the host once never comes back: not in an answer, 
   // keeps neither the input nor the result.
   const command = (name: string, properties: Record<string, unknown>): ActionDefinition<Record<string, unknown>, Record<string, unknown>> => ({ capability_id: `unknown.sweep.${name}`, version: 1, operation: "command", action: {
     title: `Sweep ${name}`, description: "Fixture", kind: "operation", scope: "home", audiences: ["user"], permissions: ["sweep:write"], subject_kinds: [],
-    input_schema: { type: "object", properties, required: Object.keys(properties), additionalProperties: false },
-    output_schema: { type: "object", properties: { echoed: { type: "string" } }, additionalProperties: false } } });
+    input_schema: { type: "object", properties, required: Object.keys(properties) },
+    output_schema: { type: "object", properties: { echoed: { type: "string" } } } } });
   const refused = command("save", { count: { type: "integer" } });
   const finished = command("finish", { note: { type: "string" } });
   const failing = command("fail", { note: { type: "string" } });
   const failingRead = { ...command("read", { note: { type: "string" } }), operation: "query" as const };
   failingRead.action = { ...failingRead.action, kind: "query" };
-  host.actionRegistry().registerProvider({ provider: { provider_id: "sweep", title: "Sweep", kind: "plugin", plugin_id: "com.example.sweep" }, definitions: [refused, finished, failing, failingRead], handlers: [
+  host.actionRegistry().registerProvider({ provider: { provider_id: "sweep", title: "Sweep", kind: "plugin", plugin_id: "44489f94-5dcd-4bd2-b55b-11ba5a1106bf" }, definitions: [refused, finished, failing, failingRead], handlers: [
     { ...refused, handle: async () => ({}) },
     { ...finished, handle: async (_context, input) => ({ echoed: String(input.note) }) },
     { ...failing, handle: async () => { throw new Error("the sweep handler refuses this one"); } },

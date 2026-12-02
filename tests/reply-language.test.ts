@@ -60,7 +60,7 @@ async function assistantOn(t: TestContext, answer: (request: { system: unknown; 
   }));
   const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.reply-language-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ app: { appId: "a5926474-eebb-4910-a330-5bd2345ea338", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
@@ -186,14 +186,14 @@ test("FSS-71 a card prepared again follows the page that asked, not the record a
   const served = await servedHome(t);
   const definition = { capability_id: "fixture.reply-language.note", version: 1, operation: "command" as const, action: {
     title: "Save note", description: "Save a note", kind: "operation" as const, scope: "home" as const, audiences: ["agent" as const], permissions: [], subject_kinds: [],
-    input_schema: { type: "object", properties: {}, additionalProperties: false }, output_schema: { type: "object", properties: {}, additionalProperties: false } } };
-  served.host().actionRegistry().registerProvider({ provider: { provider_id: "fixture.reply-language", kind: "plugin", title: "Fixture" }, definitions: [definition], handlers: [{ ...definition, async handle() { return {}; } }] });
+    input_schema: { type: "object", properties: {} }, output_schema: { type: "object", properties: {} } } };
+  served.host().actionRegistry().registerProvider({ provider: { provider_id: "d344892e-ddd3-4008-b68d-963a42f06d94", kind: "plugin", title: "Fixture" }, definitions: [definition], handlers: [{ ...definition, async handle() { return {}; } }] });
   const workId = await served.send("en", "first question");
   await served.finished(workId, "en");
   assert.equal(readUiLocale(served.home), "en", "another browser, in English, used the Assistant last");
 
   const placed = await served.request("/api/assistant/cards", "en", { message_id: "reply-language-card", work_id: workId, source: { surface: "fixture" },
-    card: { title: "Save note", summary: "Save one note", reference: { capability_id: definition.capability_id, version: 1, provider_id: "fixture.reply-language" }, input: {} } });
+    card: { title: "Save note", summary: "Save one note", reference: { capability_id: definition.capability_id, version: 1, provider_id: "d344892e-ddd3-4008-b68d-963a42f06d94" }, input: {} } });
   assert.equal(placed.status, 200, "the card is placed");
   const { card } = await placed.json() as { card: { card_id: string } };
   const prepareAgain = async () => {

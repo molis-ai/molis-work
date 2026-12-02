@@ -132,7 +132,7 @@ test("项目那一层由宿主补，而且被强制标成 project —— 不管�
       return { session_id: "session-1", runtime_id: "probe" };
     },
     async readSession(session: unknown) {
-      return { session, owner: { project_id: "board-1", plugin_id: "io.molis.work.coding", install_id: "install-1", actor_id: "tester" },
+      return { session, owner: { project_id: "board-1", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "install-1", actor_id: "tester" },
         title: "probe", runs: [], latest_run: null };
     },
     async start(request) {
@@ -160,7 +160,7 @@ test("项目那一层由宿主补，而且被强制标成 project —— 不管�
   await host.start("probe", {
     session: { session_id: "session-1", runtime_id: "probe" },
     project_id: "board-1",
-    plugin_id: "io.molis.work.coding",
+    plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
     install_id: "install-1",
     actor_id: "tester",
     task: "看看这个仓库",

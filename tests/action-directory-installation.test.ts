@@ -17,13 +17,13 @@ test("directory reads installation once, while invocation and later discovery us
   const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => undefined }, actionAvailability: policy });
   const reference = { project_id: project.project_id, storage_key: project.database_path };
   const caller: ActionCallContext = { actor_id: "owner", project_id: project.project_id, audience: "user", permissions: [] };
-  const empty = { type: "object", properties: {}, additionalProperties: false };
+  const empty = { type: "object", properties: {} };
   const query: ActionDefinition = { capability_id: "fixture.inbox.read", version: 1, operation: "query", action: {
     title: "Read", description: "Read owner data", kind: "query", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [], input_schema: empty, output_schema: empty } };
   const write: ActionDefinition = { capability_id: "fixture.inbox.write", version: 1, operation: "command", action: { ...query.action,
     title: "Write", kind: "operation", required_actions: [{ capability_id: query.capability_id, version: 1 }] } };
   const sibling = { ...write, capability_id: "fixture.inbox.other-write" };
-  host.actionRegistry(reference).registerProvider({ provider: { provider_id: "fixture-work", plugin_id: "io.molis.work.inbox", kind: "plugin", title: "Inbox" },
+  host.actionRegistry(reference).registerProvider({ provider: { provider_id: "fixture-work", plugin_id: "41df8c2c-f1c7-4cd6-8f20-e59848760bc1", kind: "plugin", title: "Inbox" },
     availability: () => { providerChecks++; return { available: true }; },
     definitions: [query, write, sibling], handlers: [{ ...sibling, handle: () => ({}) }, { ...query, handle: () => ({}) }, { ...write, handle: () => { writes++; return {}; } }] });
   const client = host.actionClient(reference);

@@ -400,7 +400,7 @@ test("AEC-01 B27-NAMES-02 B27-NAMES-03 · PPT color names and saved selection", 
   await frame.click("[data-ppt-new]");
   await pptSaved(frame);
   const id = read().id;
-  const writes = postCounter(t, b, "/api/plugins/io.molis.work.ppt/ppt/" + id);
+  const writes = postCounter(t, b, "/api/plugins/a1be8c16-c50b-45ea-9235-3bc9a4df9e89/ppt/" + id);
   const title = "Workshop decisions for the release";
   const background = swatch("background", "#FCFCFB");
   const defaultText = swatch("text", "#292A2E");

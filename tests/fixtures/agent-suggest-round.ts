@@ -8,9 +8,9 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentStart
 import { ActionError, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 
 export const NOTES_WRITE: ActionView = { capability_id: "fixture.notes.write", version: 1, operation: "command",
-  provider: { provider_id: "fixture.notes", kind: "plugin", title: "Notes" }, availability: { available: true },
+  provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, availability: { available: true },
   action: { title: "Save a note", description: "Store a note in the project", kind: "operation", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [],
-    input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"], additionalProperties: false },
+    input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
     output_schema: { type: "object", properties: { saved: { type: "string" } }, required: ["saved"] } } };
 /** Discoverable by the same caller but not chosen for the round. */
 export const NOTES_DELETE: ActionView = { ...NOTES_WRITE, capability_id: "fixture.notes.delete",
@@ -50,7 +50,7 @@ export async function suggestRound(t: TestContext) {
     return turns.shift()?.(body) ?? reply();
   });
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const make = () => createPrologueNodeAdapter({ app: { appId: "io.molis.work.suggest-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const make = () => createPrologueNodeAdapter({ app: { appId: "497bc819-6ee3-4b9b-aaf4-246fb8b36d15", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   let adapter = await make(); host.register(adapter);
   const owner = { project_id: "project", plugin_id: "caller", install_id: "i", actor_id: "user" }, directory = { canonical_path: home, realpath_verified: true };

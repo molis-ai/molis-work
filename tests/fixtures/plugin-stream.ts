@@ -2,14 +2,15 @@ import assert from "node:assert/strict";
 import type { ActionDefinition, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginRouteRequest, PluginRouteResponse, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
+import { testPluginUuid } from "./plugin-uuids.js";
 
 /** A plugin whose real action and direct route can be held across a transport or lifecycle change. */
 export function streamProbe(scope: "home" | "project" = "home") {
-  const id = `com.example.stream-${scope}`, contexts: PluginStartContext[] = [];
+  const id = testPluginUuid(`com.example.stream-${scope}`), contexts: PluginStartContext[] = [];
   const action: ActionDefinition<Record<string, never>, unknown> = { capability_id: `stream-${scope}.run`, version: 1, operation: "command",
     action: { title: "Stream a result", description: "Stream a result through the real action directory", scope,
       scheduling: "concurrent", kind: "operation", audiences: ["user", "plugin"], permissions: [], subject_kinds: [],
-      input_schema: { type: "object", additionalProperties: false } } };
+      input_schema: { type: "object" } } };
   const seen: ActionExecutionContext[] = [], requests: PluginRouteRequest[] = [];
   const behavior = {
     action: async (caller: ActionExecutionContext, context: PluginStartContext): Promise<unknown> => {
@@ -20,7 +21,7 @@ export function streamProbe(scope: "home" | "project" = "home") {
     route: async (_request: PluginRouteRequest): Promise<PluginRouteResponse> => ({ status: 200, body: { value: "direct" } }),
   };
   const definition: PluginDefinition = {
-    manifest: { plugin_id: id, version: "1.0.0", name: "Stream probe", kind: "app",
+    manifest: { plugin_uuid: id, version: "1.0.0", name: "Stream probe", kind: "app",
       publisher: { publisher_id: "example", signature: "stream-probe" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
       permissions: [{ permission: "storage:private", reason: "Store the action's result" }],
       capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action],

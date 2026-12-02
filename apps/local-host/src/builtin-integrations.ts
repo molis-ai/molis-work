@@ -55,7 +55,7 @@ function homeRegistry(definitions: IntegrationDriverDefinition[]) {
       for (const definition of pending) {
         try { await registry.enable(definition); }
         catch (error) {
-          hostLog.warn("connections", "builtin_driver_unavailable", error, { plugin_id: definition.manifest.plugin_id });
+          hostLog.warn("connections", "builtin_driver_unavailable", error, { plugin_id: definition.manifest.plugin_uuid });
           failed.push(definition);
         }
       }

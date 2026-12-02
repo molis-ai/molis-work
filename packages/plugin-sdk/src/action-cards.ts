@@ -53,8 +53,11 @@ export interface CardAuthority {
   discover(): Promise<readonly ActionView[]>;
   /** Point-lookup of one action without listing the full directory. */
   discoverOne?(reference: ActionReference): Promise<ActionView | undefined>;
-  /** Throws when `input` is not what the action takes; runs nothing. */
-  check(view: ActionView, input: unknown): void | Promise<void>;
+  /**
+   * Throws when `input` is not what the action takes; runs nothing. Answers the input as dispatch hands it to the action (a field its
+   * schema does not declare dropped, batch 113 W1-b), so the card shows and runs only that; nothing keeps the input as it came.
+   */
+  check(view: ActionView, input: unknown): unknown;
   invoke(reference: ExactActionReference, input: unknown): Promise<unknown>;
 }
 
@@ -145,13 +148,14 @@ export async function draftActionCard(cardId: string, offer: AgentActionOffer & 
   if (!view || !view.availability.available) throw ports.refuse("revoked", "That capability is not available here; nothing was suggested.");
   const missing = (offer.missing ?? []).filter(item => item.field && item.question);
   const choices = offer.choices === undefined ? undefined : checkedChoices(offer, view.action.input_schema as Schema, ports.refuse);
-  if (!missing.length) await ports.check(view, offer.input);
+  const checked = missing.length ? undefined : await ports.check(view, offer.input);
+  const input = checked === undefined ? offer.input : checked;
   const at = ports.now().toISOString();
   const card: ActionCard = { card_id: cardId, revision: 1, title: offer.title, summary: offer.summary, provider: view.provider.title, capability_title: view.action.title,
     effect: actionEffect(view.action, view.capability_id), reference: { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id },
-    input: structuredClone(offer.input), input_schema: view.action.input_schema as Record<string, unknown>, editable: [...new Set(offer.editable ?? [])], missing,
+    input: structuredClone(input), input_schema: view.action.input_schema as Record<string, unknown>, editable: [...new Set(offer.editable ?? [])], missing,
     status: missing.length ? "needs-input" : "ready", ...(choices ? { choices } : {}), created_at: at, updated_at: at };
-  const subject = cardSubject(view, offer.input);
+  const subject = cardSubject(view, input);
   const read = subject ? await ports.readSubject(subject) : null;
   if (subject && read && read !== "missing") card.target = { ...subject, revision: read.revision, title: read.title || subject.id };
   return card;
@@ -293,12 +297,14 @@ export async function runActionCard<Card extends ActionCard>(card: Card, input: 
   const view = await exactBoundActionView(authority, card.reference);
   // The card runs what it shows or not at all: never another capability, version or provider.
   if (!view || !view.availability.available) return ports.store.update(card, card.revision, { status: "stale", outcome: view && !view.availability.available ? ownWords(view.availability.reason) : said("unavailable") });
-  try { await authority.check(view, prepared); }
+  let checked: unknown;
+  try { checked = await authority.check(view, prepared); }
   catch (error) { throw ports.refuse("invalid", `填写的内容不符合要求：${error instanceof Error ? error.message : String(error)}`); }
-  let claimed = ports.store.update(card, card.revision, { status: "running", request_id: globalThis.crypto.randomUUID(), input: prepared, missing: [], outcome: undefined, presentation: undefined });
+  const runs = checked === undefined ? prepared : checked;
+  let claimed = ports.store.update(card, card.revision, { status: "running", request_id: globalThis.crypto.randomUUID(), input: runs, missing: [], outcome: undefined, presentation: undefined });
   let result: unknown;
   try {
-    result = await authority.invoke(claimed.reference, prepared);
+    result = await authority.invoke(claimed.reference, runs);
   } catch (error) {
     if (isCancelledOrRevoked(error)) throw error;
     return ports.store.update(claimed, claimed.revision, settled(error));

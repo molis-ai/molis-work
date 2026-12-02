@@ -103,22 +103,6 @@ const declaring = (...versions: string[]) => (files: Parameters<typeof readsAndW
   readsAndWrites(files); manifest.upgrade_compatibility = { compatible_from_versions: versions };
 };
 
-test("RAC-1838 S-75 S-84 another publisher's package whose plugin id is on the dotted path of the installed plugin's is refused at the confirmation with plugin.id_namespace_conflict, before its publisher is pinned or the package is kept; once the plugin is taken off, the id is free", mac, async () => {
-  const h = await installedPackageHost(), a = newPublisher(), b = newPublisher();
-  try {
-    await h.install(signedPackage(a, readsAndWrites));
-    const installed = await only(h), step = installStep(h);
-    const results: Record<string, { code: string; unchanged: boolean }> = {};
-    results["below the installed id"] = await step(signedPackage(b, readsAndWrites, { pluginId: `${PACKAGE_PLUGIN_ID}.extra` }));
-    results["above the installed id"] = await step(signedPackage(b, readsAndWrites, { pluginId: "io.molis.work.example" }));
-    const refusedUntouched = { code: "plugin.id_namespace_conflict", unchanged: true };
-    assert.deepEqual(results, { "below the installed id": refusedUntouched, "above the installed id": refusedUntouched }, "refused, with no publisher pinned and no package kept");
-    assert.deepEqual(await only(h), installed, "the installation is as it was");
-    await h.control("uninstall", { plugin_id: PACKAGE_PLUGIN_ID, keep_data: false });
-    await h.install(signedPackage(b, readsAndWrites, { pluginId: `${PACKAGE_PLUGIN_ID}.extra` }));
-  } finally { await h.close(); }
-});
-
 test("RAC-1839 S-84 BL-623 its own publisher's package of an installed plugin that is not an upgrade is refused at the confirmation with plugin.upgrade_required, before the package is kept: no new package on disk, and the installation and its data stay", mac, async () => {
   const h = await installedPackageHost(), publisher = newPublisher();
   try {
@@ -213,8 +197,9 @@ test("BL623-05 S-84 S-87 a plugin of a publisher taken back cannot be switched o
 
 test("BL623-06 S-84 only the person in a project reaches the three actions: an Agent, MCP, a workflow, a plugin, a call without the entry's credential and one without a project are refused, and nothing is reached", async () => {
   let reached = 0;
+  const controlled: unknown[] = [];
   const service = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new SandboxPackageStore("/nonexistent"), installInProject: async () => undefined, installed: async () => [],
-    control: async () => { reached += 1; return { state: "disabled" }; } });
+    control: async (...args: unknown[]) => { reached += 1; controlled.push(args); return { state: "disabled" }; } });
   const actions = new ActionService();
   actions.registerProvider(pluginInstallProvider(service));
   const person = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: "project-one", permissions: PLUGIN_INSTALL_PERMISSIONS, ...extra });
@@ -228,17 +213,20 @@ test("BL623-06 S-84 only the person in a project reaches the three actions: an A
     }
     await assert.rejects(actions.invoke(person(), action, inputs[name]), refused("actions.forbidden"), `${name}: the person's call without the entry's credential`);
     await assert.rejects(actions.invoke(person({ user_action, project_id: null }), action, inputs[name]), refused("actions.project_required"), `${name}: without a project`);
-    await assert.rejects(actions.invoke(person({ user_action }), action, { ...inputs[name], extra: true }), error => error instanceof ActionError, `${name}: an input it does not define`);
   }
   assert.equal(reached, 0, "no refusal got as far as the project");
   await actions.invoke(person({ user_action }), { capability_id: pluginControlActions.disable.capability_id, version: 1 }, inputs.disable);
   assert.equal(reached, 1, "the person with the entry's credential, in a project, does");
+  // W1-b: a field the action does not define is dropped before the handler, so it is the person's plain call and reaches nothing more.
+  await actions.invoke(person({ user_action }), { capability_id: pluginControlActions.disable.capability_id, version: 1 }, { ...inputs.disable, extra: "dropped-field" });
+  assert.equal(reached, 2);
+  assert.doesNotMatch(JSON.stringify(controlled), /dropped-field/u);
 });
 
 test("BL623-07 S-84 a plugin that did not come from a signed package is not touched by the three actions", mac, async () => {
   const h = await installedPackageHost();
   try {
-    for (const plugin_id of ["goals", "com.example.nowhere"]) {
+    for (const plugin_id of ["goals", "de325989-5045-4369-9147-cd49f22a6534"]) {
       await assert.rejects(h.control("disable", { plugin_id }), refused("plugin.state_invalid"), plugin_id);
       await assert.rejects(h.control("uninstall", { plugin_id, keep_data: false }), refused("plugin.state_invalid"), plugin_id);
     }

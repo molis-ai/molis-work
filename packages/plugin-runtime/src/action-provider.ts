@@ -24,7 +24,7 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
   state: { record(): PluginInstanceRecord | null; live(): boolean; checkGrant(permission: string): void }): ActionProviderRegistration {
   const installId = instance.install_id, { installation_generation } = instance;
   // The name where it is kept and shown later: the Manifest's `name_text` bound to this plugin, falling back to its `name` as written.
-  const bound = manifest.name_text === undefined ? null : tryOwnedTextRef(manifest.name_text, manifest.plugin_id);
+  const bound = manifest.name_text === undefined ? null : tryOwnedTextRef(manifest.name_text, manifest.plugin_uuid);
   const nameText = bound && ("literal" in bound ? bound : { ...bound, fallback: bound.fallback ?? manifest.name });
   const grantAvailability = (permissions: readonly string[], own?: (context: ActionCallContext) => ActionAvailability) =>
     (context: ActionCallContext): ActionAvailability => {
@@ -33,7 +33,7 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
       return own?.(withoutIssuedIdentity(context)) ?? { available: true };
     };
   return {
-    provider: { provider_id: providerId, plugin_install_id: installId, plugin_id: manifest.plugin_id, title: manifest.name, kind: "plugin",
+    provider: { provider_id: providerId, plugin_install_id: installId, plugin_id: manifest.plugin_uuid, title: manifest.name, kind: "plugin",
       ...(nameText ? { title_text: nameText } : {}), ...(projectId ? { project_id: projectId } : {}) },
     definitions: manifest.actions ?? [], handlers: (contribution.actions ?? []).map(h => {
       const definition = manifest.actions!.find(d => d.capability_id === h.capability_id && d.version === h.version)!;
@@ -50,7 +50,7 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
           } : undefined;
           const view = pluginCallbackContext(context, copy => ({
             ...copy, provideSubjectState,
-            ...(context.audience === "plugin" && context.host_plugin ? { calling_plugin_id: context.host_plugin.plugin_id, calling_install_id: context.host_plugin.install_id } : {}),
+            ...(context.audience === "plugin" && context.host_plugin ? { calling_plugin_uuid: context.host_plugin.plugin_id, calling_install_id: context.host_plugin.install_id } : {}),
             ...(source?.direct_person_entry ? { direct_person_entry: true as const } : {}),
             ...(copy.beforeEffect ? { beforeEffect: pluginActionBeforeEffect(copy.beforeEffect, checked) } : {}),
           }));
@@ -85,7 +85,7 @@ export function registerPluginOffHere(registry: ActionRegistryPort, manifest: Pl
   const refuse = () => { throw new ActionError(OFF_HERE.code, OFF_HERE.reason); };
   const actions = manifest.actions ?? [];
   return registry.registerProvider({
-    provider: { ...provider, plugin_id: manifest.plugin_id, title: manifest.name, kind: "plugin" },
+    provider: { ...provider, plugin_id: manifest.plugin_uuid, title: manifest.name, kind: "plugin" },
     definitions: actions,
     handlers: actions.map(definition => ({ capability_id: definition.capability_id, version: definition.version, handle: refuse, availability: () => OFF_HERE })),
     availability: () => OFF_HERE,

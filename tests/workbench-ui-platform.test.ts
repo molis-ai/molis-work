@@ -70,7 +70,7 @@ test("UI Host mounts only declared Plugin surfaces into compatible Workbench slo
   const contribution: OwnedUiContribution<{ title: string }> = {
     descriptor: {
       contribution_id: "io.molis.work.test.ui.v1",
-      plugin_id: "io.molis.work.test",
+      plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144",
       kind: "embedded",
       label: "Test",
       surfaces: [
@@ -133,7 +133,7 @@ test("W5-06 UI Host mounts a surface in the slot its contribution declares, and 
   const contribution: OwnedUiContribution<SurfaceCallModel<{ tag: string }>> = {
     descriptor: {
       contribution_id: "io.molis.work.test.declared.v1",
-      plugin_id: "io.molis.work.test",
+      plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144",
       kind: "embedded",
       label: "Test",
       surfaces: [
@@ -246,19 +246,19 @@ test("RAC-2682 page parts are a synchronous snapshot and overlays belong to the 
 });
 
 test("W5-06 every surface a Workbench contribution declares names a slot the Workbench host offers, or one a plugin that embeds it opens", () => {
-  const embeddedBy = new Map(BUILTIN_PLUGIN_CATALOG.map((entry) => [entry.manifest.plugin_id, entry.manifest.ui.embedded_plugins ?? []]));
+  const embeddedBy = new Map(BUILTIN_PLUGIN_CATALOG.map((entry) => [entry.manifest.plugin_uuid, entry.manifest.ui.embedded_plugins ?? []]));
   const descriptors = createWorkbenchUiHost().list();
   assert.deepEqual(surfaceSlotProblems(descriptors, embeddedBy), []);
   // The Coding page's slots are filled by the browsers it embeds, so the check above is not vacuous for them.
   assert.ok(descriptors.some((descriptor) => descriptor.surfaces?.some((surface) => surface.target_slot_id === "coding.companion-directory")));
 
-  const opens = { contribution_id: "x.opener.ui.v1", plugin_id: "x.opener", slots: [{ slot_id: "x.opener.inner" }] };
-  const embedded = { contribution_id: "x.embedded.ui.v1", plugin_id: "x.embedded", slots: [], surfaces: [{ surface_id: "s", target_slot_id: "x.opener.inner" }] };
-  assert.deepEqual(surfaceSlotProblems([opens, embedded], new Map([["x.opener", ["x.embedded"]]])), []);
+  const opens = { contribution_id: "x.opener.ui.v1", plugin_id: "522e9f90-5641-451c-9706-e1141a46031a", slots: [{ slot_id: "x.opener.inner" }] };
+  const embedded = { contribution_id: "x.embedded.ui.v1", plugin_id: "a01abdca-0e66-4322-94ca-a351c770a9e8", slots: [], surfaces: [{ surface_id: "s", target_slot_id: "x.opener.inner" }] };
+  assert.deepEqual(surfaceSlotProblems([opens, embedded], new Map([["522e9f90-5641-451c-9706-e1141a46031a", ["a01abdca-0e66-4322-94ca-a351c770a9e8"]]])), []);
   // A slot nobody opens stays refused.
-  assert.equal(surfaceSlotProblems([opens, { ...embedded, surfaces: [{ surface_id: "s", target_slot_id: "x.opener.nowhere" }] }], new Map([["x.opener", ["x.embedded"]]])).length, 1);
+  assert.equal(surfaceSlotProblems([opens, { ...embedded, surfaces: [{ surface_id: "s", target_slot_id: "x.opener.nowhere" }] }], new Map([["522e9f90-5641-451c-9706-e1141a46031a", ["a01abdca-0e66-4322-94ca-a351c770a9e8"]]])).length, 1);
   // A slot a plugin opens is not open to a plugin its Manifest does not list.
-  assert.equal(surfaceSlotProblems([opens, embedded], new Map([["x.opener", ["x.other"]]])).length, 1);
+  assert.equal(surfaceSlotProblems([opens, embedded], new Map([["522e9f90-5641-451c-9706-e1141a46031a", ["x.other"]]])).length, 1);
   assert.equal(surfaceSlotProblems([opens, embedded], new Map()).length, 1);
 });
 

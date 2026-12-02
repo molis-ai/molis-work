@@ -32,7 +32,7 @@ function reply(tool?: { name: string; input: unknown }, text = "好的。"): Res
 }
 const write: ActionDefinition = { capability_id: "fixture.notes.write", version: 1, operation: "command", action: {
   title: "写笔记", description: "在项目里保存一条笔记", kind: "operation", scope: "project", audiences: ["agent"], permissions: ["notes:write"], subject_kinds: [],
-  input_schema: { type: "object", properties: { text: { type: "string", title: "内容" } }, required: ["text"], additionalProperties: false } } };
+  input_schema: { type: "object", properties: { text: { type: "string", title: "内容" } }, required: ["text"] } } };
 
 // PWA-129 PWA-136: an answer goes to its own question; a late or misplaced one starts nothing.
 test("an answer continues its own question; a rejection stays a rejection; a late or misplaced answer or approval starts nothing", { timeout: 60_000 }, async t => {
@@ -40,12 +40,12 @@ test("an answer continues its own question; a rejection stays a rejection; a lat
   const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
   const project = { project_id: "board", storage_key: "memory:project" };
   const written: string[] = [];
-  local.actionRegistry(project).registerProvider({ provider: { provider_id: "fixture.notes", kind: "plugin", title: "笔记" }, definitions: [write],
+  local.actionRegistry(project).registerProvider({ provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "笔记" }, definitions: [write],
     handlers: [{ ...write, handle(_context, input) { written.push((input as { text: string }).text); return { saved: true }; } }] });
   const requests: any[] = [];
   const script = [
     () => reply({ name: "ask-user", input: { why: "要写成几段？" } }),
-    (body: any) => { assert.match(JSON.stringify(body.messages), /两段/, "the answer reaches the round that asked"); return reply({ name: "change-capability", input: { capability_id: "fixture.notes.write", version: 1, provider_id: "fixture.notes", input: { text: "两段的笔记" } } }); },
+    (body: any) => { assert.match(JSON.stringify(body.messages), /两段/, "the answer reaches the round that asked"); return reply({ name: "change-capability", input: { capability_id: "fixture.notes.write", version: 1, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "两段的笔记" } } }); },
     () => reply(undefined, "你拒绝了，我没有写。"),
   ];
   t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {

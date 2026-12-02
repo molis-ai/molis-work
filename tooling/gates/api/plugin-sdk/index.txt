@@ -115,7 +115,7 @@ export type { BackgroundTaskPhrase } from "@molis-ai/molis-work-contracts/platfo
 export interface CardAuthority {
     discover(): Promise<readonly ActionView[]>;
     discoverOne?(reference: ActionReference): Promise<ActionView | undefined>;
-    check(view: ActionView, input: unknown): void | Promise<void>;
+    check(view: ActionView, input: unknown): unknown;
     invoke(reference: ExactActionReference, input: unknown): Promise<unknown>;
 }
 
@@ -137,7 +137,7 @@ export interface ContentPackage {
 }
 
 export interface ContentPackageInput {
-    plugin_id: string;
+    plugin_uuid: string;
     version: string;
     name: string;
     name_text?: PluginManifest["name_text"];
@@ -264,9 +264,6 @@ export declare const PAGE_ROUTE_LIMITS: Readonly<{
 
 export { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 export { PLACEMENT_RELATION_LIMITS } from "@molis-ai/molis-work-contracts/platform/actions";
-
-export declare const PLUGIN_ID: RegExp;
-
 export { PLUGIN_MODEL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin";
 export { PLUGIN_NOTIFICATION_DELIVERY_ACTOR } from "@molis-ai/molis-work-contracts/platform/plugin";
 export { PLUGIN_NOTIFICATION_DELIVERY_INPUT_SCHEMA } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -303,7 +300,7 @@ export interface PageRouteMatch {
     };
 }
 
-export type PartitionDeclarationFields = Pick<PluginManifest, "plugin_id"> & Partial<Pick<PluginManifest, "databases" | "overview_projection" | "market" | "dependencies" | "person_settings" | "actions" | "push">> & {
+export type PartitionDeclarationFields = Pick<PluginManifest, "plugin_uuid"> & Partial<Pick<PluginManifest, "databases" | "overview_projection" | "market" | "dependencies" | "person_settings" | "actions" | "push">> & {
     readonly ui?: Pick<PluginManifest["ui"], "locales">;
 };
 
@@ -480,7 +477,7 @@ export interface SandboxManifestInput {
         buildId: string;
         version: number;
     };
-    textDeclarations?: Pick<SandboxPackageManifest, 'plugin_id' | 'agent' | 'methods' | 'name_text' | 'summary' | 'summary_text'>;
+    textDeclarations?: Pick<SandboxPackageManifest, 'plugin_uuid' | 'agent' | 'methods' | 'name_text' | 'summary' | 'summary_text'>;
     stageTitleText?: TextRef;
     permissionReasons?: Readonly<Record<string, TextRef>>;
     partitionDatabase?: Pick<PartitionPluginDatabaseDeclaration, 'version' | 'schema' | 'upgrades'>;
@@ -941,7 +938,7 @@ export declare function localizeManifestPermissions(permissions: readonly Plugin
     readonly key: string;
 }>>): PluginPermissionDeclaration[];
 
-export declare function matchDeclaredPageRoute(manifests: Iterable<Pick<PluginManifest, "plugin_id" | "ui">>, pathname: string, query: {
+export declare function matchDeclaredPageRoute(manifests: Iterable<Pick<PluginManifest, "plugin_uuid" | "ui">>, pathname: string, query: {
     get(name: string): string | null;
 }): DeclaredPageRouteMatch | null;
 
@@ -972,7 +969,6 @@ export declare function objectSchema<const P extends Readonly<Record<string, unk
     type: "object";
     properties: P;
     required: R;
-    additionalProperties: false;
 };
 
 export declare function overviewColumns<K extends OverviewKind>(kind: K, row: OverviewRowByKind[K]): Record<string, PluginSqlValue>;
@@ -1088,7 +1084,7 @@ export { sameCarriedRecord } from "@molis-ai/molis-work-contracts/platform/actio
 
 export declare const sandboxActionId: (buildId: string, operationId: string) => string;
 
-export declare function sandboxAgentDeclarations(manifest: Pick<SandboxPackageManifest, "plugin_id" | "agent" | "methods">): Pick<PluginManifest, "agent" | "methods">;
+export declare function sandboxAgentDeclarations(manifest: Pick<SandboxPackageManifest, "plugin_uuid" | "agent" | "methods">): Pick<PluginManifest, "agent" | "methods">;
 
 export declare function sandboxBackgroundProblems(contract: SandboxPluginContract): string[];
 
@@ -1198,13 +1194,13 @@ export declare function textDiffRow(op: DiffOp): TextDiffRow;
 export declare function validateAdoptsDeclaration(manifest: {
     readonly adopts?: unknown;
     readonly actions?: unknown;
-    readonly plugin_id?: unknown;
+    readonly plugin_uuid?: unknown;
 }): readonly PluginDeclarationProblem[];
 
 export declare function validateSettingsDeclaration(manifest: {
     readonly settings_entries?: unknown;
     readonly actions?: unknown;
-    readonly plugin_id?: unknown;
+    readonly plugin_uuid?: unknown;
 }): readonly PluginDeclarationProblem[];
 
 export declare function wallClockIn(at: number, zone: string | undefined): {

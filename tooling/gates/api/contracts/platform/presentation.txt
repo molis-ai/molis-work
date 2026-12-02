@@ -23,7 +23,6 @@ export declare const PRESENTATION_LEDE_SENTENCES_SCHEMA: {
     readonly maxItems: 8;
     readonly items: {
         readonly type: "object";
-        readonly additionalProperties: false;
         readonly required: readonly ["text"];
         readonly properties: {
             readonly text: {
@@ -72,7 +71,6 @@ export declare const PRESENTATION_LIMITS: {
 
 export declare const PRESENTATION_OUTLINE_NODE_SCHEMA: {
     readonly type: "object";
-    readonly additionalProperties: false;
     readonly required: readonly ["subject", "depth"];
     readonly properties: {
         readonly subject: {
@@ -88,14 +86,12 @@ export declare const PRESENTATION_OUTLINE_NODE_SCHEMA: {
                 };
             };
             readonly required: readonly ["kind", "id"];
-            readonly additionalProperties: false;
         };
         readonly depth: {
             readonly enum: readonly [0, 1];
         };
         readonly progress: {
             readonly type: "object";
-            readonly additionalProperties: false;
             readonly required: readonly ["done", "total"];
             readonly properties: {
                 readonly done: {
@@ -116,12 +112,10 @@ export declare const PRESENTATION_OUTLINE_NODE_SCHEMA: {
 export declare const PRESENTATION_OVERVIEW_INPUT_SCHEMA: {
     readonly type: "object";
     readonly properties: {};
-    readonly additionalProperties: false;
 };
 
 export declare const PRESENTATION_OVERVIEW_OUTPUT_SCHEMA: {
     readonly type: "object";
-    readonly additionalProperties: false;
     readonly required: readonly ["summary", "subjects", "start"];
     readonly properties: {
         readonly summary: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
@@ -141,7 +135,6 @@ export declare const PRESENTATION_OVERVIEW_OUTPUT_SCHEMA: {
                     };
                 };
                 readonly required: readonly ["kind", "id"];
-                readonly additionalProperties: false;
             };
         };
         readonly start: {
@@ -149,7 +142,6 @@ export declare const PRESENTATION_OVERVIEW_OUTPUT_SCHEMA: {
             readonly maxItems: 3;
             readonly items: {
                 readonly type: "object";
-                readonly additionalProperties: false;
                 readonly required: readonly ["capability_id", "version"];
                 readonly properties: {
                     readonly capability_id: {
@@ -166,7 +158,6 @@ export declare const PRESENTATION_OVERVIEW_OUTPUT_SCHEMA: {
         };
         readonly outline: {
             readonly type: "object";
-            readonly additionalProperties: false;
             readonly required: readonly ["title", "nodes"];
             readonly properties: {
                 readonly title: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
@@ -175,7 +166,6 @@ export declare const PRESENTATION_OVERVIEW_OUTPUT_SCHEMA: {
                     readonly maxItems: 12;
                     readonly items: {
                         readonly type: "object";
-                        readonly additionalProperties: false;
                         readonly required: readonly ["subject", "depth"];
                         readonly properties: {
                             readonly subject: {
@@ -191,14 +181,12 @@ export declare const PRESENTATION_OVERVIEW_OUTPUT_SCHEMA: {
                                     };
                                 };
                                 readonly required: readonly ["kind", "id"];
-                                readonly additionalProperties: false;
                             };
                             readonly depth: {
                                 readonly enum: readonly [0, 1];
                             };
                             readonly progress: {
                                 readonly type: "object";
-                                readonly additionalProperties: false;
                                 readonly required: readonly ["done", "total"];
                                 readonly properties: {
                                     readonly done: {
@@ -220,7 +208,6 @@ export declare const PRESENTATION_OVERVIEW_OUTPUT_SCHEMA: {
         };
         readonly lede: {
             readonly type: "object";
-            readonly additionalProperties: false;
             readonly required: readonly ["label", "sentences"];
             readonly properties: {
                 readonly label: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
@@ -233,7 +220,6 @@ export declare const PRESENTATION_OVERVIEW_OUTPUT_SCHEMA: {
                     readonly maxItems: 8;
                     readonly items: {
                         readonly type: "object";
-                        readonly additionalProperties: false;
                         readonly required: readonly ["text"];
                         readonly properties: {
                             readonly text: {
@@ -260,7 +246,6 @@ export declare const PRESENTATION_OVERVIEW_OUTPUT_SCHEMA: {
                 };
                 readonly invite: {
                     readonly type: "object";
-                    readonly additionalProperties: false;
                     readonly required: readonly ["text", "action"];
                     readonly properties: {
                         readonly text: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
@@ -294,7 +279,6 @@ export declare const PRESENTATION_VALUES_INPUT_SCHEMA: {
                     };
                 };
                 readonly required: readonly ["kind", "id"];
-                readonly additionalProperties: false;
             };
             readonly minItems: 1;
             readonly maxItems: 50;
@@ -310,14 +294,12 @@ export declare const PRESENTATION_VALUES_INPUT_SCHEMA: {
         };
     };
     readonly required: readonly ["subjects", "fields"];
-    readonly additionalProperties: false;
 };
 
 export declare const PRESENTATION_VALUES_INPUT_TYPE = "molis.presentation.values.request.v1";
 
 export declare const PRESENTATION_VALUES_OUTPUT_SCHEMA: {
     readonly type: "object";
-    readonly additionalProperties: false;
     readonly required: readonly ["items"];
     readonly properties: {
         readonly items: {
@@ -325,7 +307,6 @@ export declare const PRESENTATION_VALUES_OUTPUT_SCHEMA: {
             readonly maxItems: 50;
             readonly items: {
                 readonly type: "object";
-                readonly additionalProperties: false;
                 readonly required: readonly ["subject", "revision", "state"];
                 readonly properties: {
                     readonly subject: {
@@ -341,7 +322,6 @@ export declare const PRESENTATION_VALUES_OUTPUT_SCHEMA: {
                             };
                         };
                         readonly required: readonly ["kind", "id"];
-                        readonly additionalProperties: false;
                     };
                     readonly revision: {
                         readonly type: "string";

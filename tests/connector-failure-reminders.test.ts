@@ -22,10 +22,10 @@ import { openTestHome } from "./fixtures/test-home.js";
 // request refused before it was sent and the person's own disconnecting, disabling or removing never tell them.
 
 const TOKEN = "fixture-reminder-token";
-const target = { plugin_id: "com.example.failurereminders", install_id: "install-asc58", slot_id: "github", service_id: "github" };
+const target = { plugin_id: "0be292b1-b2ea-47c6-b58b-6588e982a5ff", install_id: "install-asc58", slot_id: "github", service_id: "github" };
 const definition: ActionDefinition = { capability_id: "example.reminders.sync", version: 1, operation: "command", action: {
   title: "sync", description: "probe", scope: "home", kind: "operation", subject_kinds: [], audiences: ["user"], permissions: ["connections:use"],
-  scheduling: "concurrent", input_schema: { type: "object", additionalProperties: false } } };
+  scheduling: "concurrent", input_schema: { type: "object" } } };
 const current_action = { capability_id: definition.capability_id, version: 1, provider_id: target.plugin_id };
 
 async function githubStandIn(t: TestContext) {

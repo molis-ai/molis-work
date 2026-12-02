@@ -49,30 +49,30 @@ const projectOwner = {
   oneOf: [
     { type: "object", properties: { kind: { const: "trusted-decision" }, project_id: id,
       scope: { const: "project" }, plugin_id: id, install_id: id, installation_generation: id },
-      required: ["kind", "project_id", "scope", "plugin_id", "install_id", "installation_generation"], additionalProperties: false },
+      required: ["kind", "project_id", "scope", "plugin_id", "install_id", "installation_generation"] },
     { type: "object", properties: { kind: { const: "trusted-decision" }, project_id: id,
       scope: { const: "project" }, provider_id: id },
-      required: ["kind", "project_id", "scope", "provider_id"], additionalProperties: false },
+      required: ["kind", "project_id", "scope", "provider_id"] },
   ],
 } as const;
 const reference = { type: "object", properties: { owner: projectOwner, id: { ...id, maxLength: 2800 }, version: id },
-  required: ["owner", "id", "version"], additionalProperties: false } as const;
+  required: ["owner", "id", "version"] } as const;
 export const TRUSTED_REVIEW_COMMAND_SCHEMA = { type: "object", properties: {
   reference,
   choice_id: id, request_key: id, note: { type: "string", maxLength: 2000 },
-}, required: ["reference", "choice_id", "request_key"], additionalProperties: false } as const;
+}, required: ["reference", "choice_id", "request_key"] } as const;
 export const TRUSTED_REVIEW_LOOKUP_SCHEMA = { type: "object", properties: {
   action: { type: "object", properties: { capability_id: id, version: { type: "integer", minimum: 1 }, provider_id: id },
-    required: ["capability_id", "version", "provider_id"], additionalProperties: false }, request_id: id, draft: { type: "object" },
-}, required: ["action", "request_id"], additionalProperties: false } as const;
+    required: ["capability_id", "version", "provider_id"] }, request_id: id, draft: { type: "object" },
+}, required: ["action", "request_id"] } as const;
 export const TRUSTED_REVIEW_READ_SCHEMA = { type: "object", properties: { ...TRUSTED_REVIEW_LOOKUP_SCHEMA.properties, reference },
   oneOf: [
     { required: ["action", "request_id"], not: { required: ["reference"] } },
     { required: ["reference"], not: { anyOf: [{ required: ["action"] }, { required: ["request_id"] }, { required: ["draft"] }] } },
-  ], additionalProperties: false,
+  ],
 } as const;
 export const TRUSTED_REVIEW_OWNER_INPUT_SCHEMA = { type: "object", properties: { request_id: { type: "string", minLength: 1, maxLength: 240 } },
-  required: ["request_id"], additionalProperties: false } as const;
+  required: ["request_id"] } as const;
 export const TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA = { ...TRUSTED_REVIEW_OWNER_INPUT_SCHEMA, properties: {
   ...TRUSTED_REVIEW_OWNER_INPUT_SCHEMA.properties, draft: { type: "object" },
 } } as const;
@@ -127,16 +127,16 @@ export type ProjectApprovalRuleChange = { readonly expected_revision: string; re
 );
 
 export const PROJECT_APPROVAL_RULE_FILTER_SCHEMA = { type: "object", properties: {
-  cursor: { type: "object", properties: { order: { type: "integer", minimum: 1 }, id }, required: ["order", "id"], additionalProperties: false },
-}, additionalProperties: false } as const;
+  cursor: { type: "object", properties: { order: { type: "integer", minimum: 1 }, id }, required: ["order", "id"] },
+} } as const;
 const ruleReason = { type: "string", minLength: 1, maxLength: 2000, pattern: "\\S" } as const;
 export const PROJECT_APPROVAL_RULE_CHANGE_SCHEMA = {
   type: "object", properties: {
     expected_revision: id, reason: ruleReason, kind: { enum: ["set", "withdraw"] }, id,
     requires_person: { type: "boolean" },
-    scope: { type: "object", properties: { kind: { const: "project_default" } }, required: ["kind"], additionalProperties: false },
+    scope: { type: "object", properties: { kind: { const: "project_default" } }, required: ["kind"] },
   },
-  required: ["expected_revision", "reason", "kind"], additionalProperties: false,
+  required: ["expected_revision", "reason", "kind"],
   oneOf: [
     { properties: { kind: { const: "set" } }, required: ["scope", "requires_person"], not: { required: ["id"] } },
     { properties: { kind: { const: "withdraw" } }, required: ["id"], not: { anyOf: [{ required: ["scope"] }, { required: ["requires_person"] }] } },

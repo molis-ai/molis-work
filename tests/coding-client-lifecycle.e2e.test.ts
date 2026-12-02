@@ -19,9 +19,9 @@ test("FSS-35 an open Coding session keeps its draft and checkpoint seconds throu
     window.codingLanguageRequests = []; window.codingLanguageReplies = []; const fetchOriginal = window.fetch;
     window.fetch = async (input, init) => {
       const path = new URL(String(input?.url || input), location.href).pathname;
-      if (path.includes('/api/plugins/io.molis.work.coding/')) codingLanguageRequests.push([init?.method || 'GET', path]);
+      if (path.includes('/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/')) codingLanguageRequests.push([init?.method || 'GET', path]);
       const response = await fetchOriginal(input, init);
-      if (path.includes('/api/plugins/io.molis.work.coding/')) {
+      if (path.includes('/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/')) {
         const detail = await response.clone().json().catch(() => ({}));
         const draft = init?.method === 'PATCH' && typeof init.body === 'string' ? JSON.parse(init.body).draft : null;
         codingLanguageReplies.push([path, response.status, detail.code || null, detail.models?.length ?? null, draft]);
@@ -58,7 +58,7 @@ test("FSS-35 an open Coding session keeps its draft and checkpoint seconds throu
   })()`);
   const input = `document.querySelector(${JSON.stringify(CODING_BOX)})`;
   const session = await child.evaluate<string>("document.querySelector('[data-coding-session][aria-current=true]').dataset.codingSession");
-  const draftPath = `/projects/${browser.projectId}/api/plugins/io.molis.work.coding/sessions/${encodeURIComponent(session)}`;
+  const draftPath = `/projects/${browser.projectId}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/${encodeURIComponent(session)}`;
   await browser.evaluate(`(() => {
     window.codingDraft = ${input}; codingDraft.focus(); codingDraft.value = '尚未发送的草稿';
     codingDraft.dispatchEvent(new Event('input', {bubbles:true})); codingDraft.setSelectionRange(1, 4, 'backward');
@@ -162,7 +162,7 @@ test("Coding stops hidden polling and releases every client listener before the 
     window.codingRequests=[];window.codingViewRevisions=[];const originalFetch=window.fetch;
     window.fetch=(input,init)=>{
       const path=new URL(String(input?.url||input),location.href).pathname;
-      if(path.includes('/api/plugins/io.molis.work.coding/')){
+      if(path.includes('/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/')){
         const reads=path.endsWith('/view-revision')?codingViewRevisions:codingRequests;
         reads.push({path:String(input?.url||input),method:init?.method||'GET'});
       }
@@ -200,7 +200,7 @@ test("Coding stops hidden polling and releases every client listener before the 
   await child.evaluate(`(() => {
     codingParent.append(codingRoot);
     const mount=(${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})();
-    const pluginId='io.molis.work.coding';
+    const pluginId='4195638c-0ef3-4d89-9f95-e97baad5e8c8';
     window.remountCoding=()=>(${CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT})({root:codingRoot,mountPluginClient:mount,translate:globalThis.t.text,pluginId,pluginRoute:path=>codingRoot.dataset.codingPrefix+'/api/plugins/'+pluginId+path,
       confirm:async()=>true,interaction:()=>{throw new Error('no card is drawn in this test');},receipts:{},workspaces:{add:async()=>({workspace_id:'none'}),select:async()=>{}},clients:{},reviews:{show:async()=>{}},openItem:()=>{},
       view:{openTask:async()=>{throw new Error('no task is opened in this test');}},returns:{arrived:async()=>null,go:async()=>{throw new Error('no settings are opened in this test');}}});

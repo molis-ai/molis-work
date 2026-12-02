@@ -32,14 +32,14 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, supp
   store.db.prepare("INSERT INTO fixture_review_notes VALUES ('note-1', '真实插件待审笔记', 'new')").run();
   const read: ActionDefinition = { capability_id: "unknown.review.notes", version: 1, operation: "query", action: { title: "查看笔记",
     description: "读取原笔记", kind: "query", scope: "project", audiences: ["user", "mcp"], permissions: ["notes:read"], subject_kinds: ["review_note"],
-    input_schema: { type: "object", properties: {}, additionalProperties: false }, output_schema: { type: "object", properties: { content: { type: "string" }, state: { type: "string" } }, required: ["content", "state"] } } };
+    input_schema: { type: "object", properties: {} }, output_schema: { type: "object", properties: { content: { type: "string" }, state: { type: "string" } }, required: ["content", "state"] } } };
   const write: ActionDefinition = { ...read, capability_id: "unknown.review.write", operation: "command", action: { ...read.action,
     title: "保存审核状态", kind: "operation", permissions: ["notes:write"],
-    input_schema: { type: "object", properties: { state: { enum: ["ack", "later"] } }, required: ["state"], additionalProperties: false } } };
+    input_schema: { type: "object", properties: { state: { enum: ["ack", "later"] } }, required: ["state"] } } };
   const scene: ActionSceneDefinition = { scene_id: sceneId, version: 1, title: "笔记审核", description: "根据原笔记更新本插件的审核状态", trigger: "笔记提交审核",
     scope: "project", subject_kinds: ["review_note"], permissions: ["notes:read", "notes:write"], configuration_permissions: ["notes:write"],
-    input_schema: { type: "object", properties: { content: { type: "string", minLength: 1, maxLength: 8000 } }, required: ["content"], additionalProperties: false },
-    event_schema: { type: "object", properties: { note_id: { type: "string" } }, required: ["note_id"], additionalProperties: false },
+    input_schema: { type: "object", properties: { content: { type: "string", minLength: 1, maxLength: 8000 } }, required: ["content"] },
+    event_schema: { type: "object", properties: { note_id: { type: "string" } }, required: ["note_id"] },
     result_type: "molis.behavior-recommendation.v1", recommendation_labels: { ack: "通过审核", later: "稍后审核" },
     result_schema: { type: "object", properties: { status: { enum: ["ok", "needs_review"] }, suggested_behavior_ids: { type: "array", items: { enum: ["ack", "later"] } } }, required: ["status", "suggested_behavior_ids"] } };
   const other = { ...scene, scene_id: sceneId + ".other", title: "另一种审核", recommendation_labels: { ack: "另一个场景的同名选项", later: "另一个稍后" } };
@@ -68,7 +68,7 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, supp
       return localHost.actionClient(reference).invoke(context, write, { state: outcome.suggested_behavior_ids[0]! });
     },
   });
-  const plugin = definePlugin({ manifest: { plugin_id: "com.example.review-scenes", version: "1.0.0", name: "笔记审核",
+  const plugin = definePlugin({ manifest: { plugin_uuid: "1c817dea-b85d-44d3-a5fb-14e09fffd8fc", version: "1.0.0", name: "笔记审核",
     kind: "app", publisher: { publisher_id: "example", signature: "review-scenes" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: ["notes:read", "notes:write"].map(permission => ({ permission, reason: "读写原笔记审核" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [read, write], action_scenes: [scene, nextVersion, other] },
@@ -142,7 +142,8 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, supp
     const actions = localHost.actionClient(reference);
     assert.equal((await bindActionClient(actions, () => manager).invoke(functionContextActions.catalog, {})).catalog.destinations.find(row => row.destination_id === sceneId)?.title, "笔记审核");
     await assert.rejects(actions.invoke(caller, functionContextActions.catalog, {}), { code: "actions.forbidden" });
-    await assert.rejects(actions.invoke(manager, functionContextActions.catalog, { project_id: "foreign" } as never), { code: "actions.input_invalid" });
+    // A project named in the input is dropped before the handler (W1-b): the catalog is this project's own, the same as without it.
+    assert.deepEqual(await actions.invoke(manager, functionContextActions.catalog, { project_id: "foreign" } as never), await actions.invoke(manager, functionContextActions.catalog, {}));
     assert.deepEqual((await bindActionClient(localHost.homeActionClient(), () => ({ ...manager, project_id: null })).invoke(functionContextActions.usages, { id: published.id })).usages, [], "global context must not borrow this project's usages");
     const mcpCaller: ActionCallContext = { actor_id: "runtime:scene-author", project_id: projectId, audience: "mcp", permissions: [] };
     const views = await localHost.inspectActions(mcpCaller, reference);

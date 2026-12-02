@@ -53,7 +53,7 @@ test("W2-18-WF-STOP-01: stop reaches Form's final effect after its model wait an
   const f = await setup(t, async () => { entered.resolve(); await finish.promise; return JSON.stringify({ status: "done", questions: [{ title: "Late generated question", type: "text" }] }); }, () => childFinished.resolve());
   f.release.push(() => finish.resolve());
   // The actual Host Form provider is observed in setup; no second provider can shadow it.
-  const providerId = "io.molis.work.form";
+  const providerId = "320281a5-951e-4d88-8059-982a0578e75e";
   const create = { ...formActions.create, provider_id: providerId }, get = { ...formActions.get, provider_id: providerId };
   const { form } = await f.actions.invoke(create, { title: "Current target" });
   const { form: later } = await f.actions.invoke(create, { title: "Later target" });
@@ -96,8 +96,8 @@ test("W2-18-WF-STOP-02: an externally accepted result remains traceable and stop
   t.after(async () => { finish.resolve(); external.closeAllConnections(); await new Promise<void>(resolve => external.close(() => resolve())); });
   const definition: ActionDefinition<{ body: string }, { external_id: string }> = { capability_id: "fixture.external.accept", version: 1, operation: "command",
     action: { title: "External acceptance", description: "Controlled external delivery", kind: "operation", scope: "project", scheduling: "concurrent", audiences: ["user", "workflow"], permissions: ["external:write"], subject_kinds: [],
-      input_schema: { type: "object", properties: { body: { type: "string" } }, required: ["body"], additionalProperties: false },
-      output_schema: { type: "object", properties: { external_id: { type: "string" } }, required: ["external_id"], additionalProperties: false } } };
+      input_schema: { type: "object", properties: { body: { type: "string" } }, required: ["body"] },
+      output_schema: { type: "object", properties: { external_id: { type: "string" } }, required: ["external_id"] } } };
   const unregister = f.host.actionRegistry(f.reference).registerProvider({ provider: { provider_id: "fixture-external", title: "External fixture", kind: "plugin", project_id: f.reference.project_id },
     definitions: [definition], handlers: [{ ...definition, async handle(context, input) {
       await context.beforeEffect(); context.assert_authority_current?.();

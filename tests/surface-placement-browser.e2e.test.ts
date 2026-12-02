@@ -15,13 +15,13 @@ test("IUI-07 IUI-08 IUI-26: a real Home card can choose a project and a receiver
   // Goals is the card's owner; Pages and Dataset are the receivers it hands off to (none is on in a new project, batch 107).
   for (const plugin of ["goals", "pages", "dataset"]) await addProjectPlugin(b.web, projectId, plugin);
   const title = "Keep this original Goal in place", target = await createProject(b.web, "Use the original here");
-  const { goal } = await b.web.post<{ goal: { goal_id: string } }>(prefix + "/api/plugins/io.molis.work.goals/goals", {
+  const { goal } = await b.web.post<{ goal: { goal_id: string } }>(prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals", {
     title, outcome: "A real original Goal in this project", idempotency_key: randomUUID(),
   });
   await b.setViewport(1440, 900);
   await b.command("Network.setCookie", { name: "molis_work_locale", value: "zh", url: b.origin }, b.sessionId);
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + prefix + "/" }, b.sessionId));
-  const row = '[data-home-owner="io.molis.work.goals"][data-home-subject-id="' + goal.goal_id + '"]';
+  const row = '[data-home-owner="1bb0edb2-133e-4ec8-a8aa-f6461b1ba891"][data-home-subject-id="' + goal.goal_id + '"]';
   const q = (selector: string) => "document.querySelector(" + JSON.stringify(selector) + ")";
   const visible = (selector: string) => "!!" + q(selector) + "?.checkVisibility()";
   const select = async (where: string, label: string) => {

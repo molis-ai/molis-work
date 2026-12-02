@@ -20,22 +20,22 @@ export function samplePluginPermissions(owner: string): PluginPermissionDeclarat
 /** Serialized once into the generated manifest; handlers read these same definitions. */
 export function samplePluginActions(pluginId: string): ActionDefinition[] {
   const result = { type: "object", properties: { artifact_id: { type: "string" }, version: { type: "integer", minimum: 1 },
-    payload: { type: "object", properties: { title: { type: "string" }, sequence: { type: "integer", minimum: 1 } }, required: ["title", "sequence"], additionalProperties: false } },
-    required: ["artifact_id", "version", "payload"], additionalProperties: false };
+    payload: { type: "object", properties: { title: { type: "string" }, sequence: { type: "integer", minimum: 1 } }, required: ["title", "sequence"] } },
+    required: ["artifact_id", "version", "payload"] };
   const define = (name: string, title: string, description: string, permissions: string[], output_schema: Record<string, unknown>, command = false, external = false, result_view?: ActionDefinition["action"]["result_view"]): ActionDefinition => ({
     capability_id: `${pluginId}.${name}`, version: 1, operation: command ? "command" : "query", action: {
       title, description, kind: command ? "operation" : "query", scope: "project", audiences: external ? ["user", "workflow", "mcp"] : ["user"],
-      permissions, subject_kinds: [], input_schema: { type: "object", properties: {}, additionalProperties: false }, output_schema, ...(result_view ? { result_view } : {}),
+      permissions, subject_kinds: [], input_schema: { type: "object", properties: {} }, output_schema, ...(result_view ? { result_view } : {}),
     },
   });
   const selfCalled = (definition: ActionDefinition): ActionDefinition => ({ ...definition, action: { ...definition.action, audiences: [...definition.action.audiences, "plugin"] } });
   const preview = defineArtifactPreviewAction(`${pluginId}.results.preview`, 1, "sample result", ["artifact:read"]);
   return [
     define("health", "Sample health", "Read the sample connector's health without accessing private results.", [], {
-      type: "object", properties: { ok: { type: "boolean" }, status: { enum: ["connected"] }, message: { type: "string" } }, required: ["ok", "status", "message"], additionalProperties: false,
+      type: "object", properties: { ok: { type: "boolean" }, status: { enum: ["connected"] }, message: { type: "string" } }, required: ["ok", "status", "message"],
     }, false, true),
     define("results.read", "Read my sample results", "Read the startup owner's private count and latest personal Artifact.", ["storage:private", "artifact:read"], {
-      type: "object", properties: { count: { type: "integer", minimum: 0 }, latest: { anyOf: [result, { type: "null" }] } }, required: ["count", "latest"], additionalProperties: false,
+      type: "object", properties: { count: { type: "integer", minimum: 0 }, latest: { anyOf: [result, { type: "null" }] } }, required: ["count", "latest"],
     }),
     // The plugin saves a result from its own polling, outside any caller, so it is open to the plugin's own calls too (the `plugin` audience).
     selfCalled(define("results.publish", "Save my sample result", "Publish the next personal Artifact version and update the original private counter.",
@@ -70,7 +70,7 @@ export default definePlugin({
     if (!services?.storage || !services.actions) throw new Error("This sample requires the Molis Work application Host");
     const storage = services.storage;
     const artifactId = context.install_id + ":sample-result";
-    const definition = name => manifest.actions.find(action => action.capability_id === manifest.plugin_id + "." + name);
+    const definition = name => manifest.actions.find(action => action.capability_id === manifest.plugin_uuid + "." + name);
     const healthAction = definition("health"), readAction = definition("results.read"), publishAction = definition("results.publish"), previewAction = definition("results.preview");
     function savedCount() {
       const value = storage.get("saved-count");

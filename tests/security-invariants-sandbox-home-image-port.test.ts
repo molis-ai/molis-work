@@ -24,7 +24,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 // used it at, and a package can neither be the first to use it nor move it. The broker's half is tests/security-invariants-sandbox-model-image-broker.test.ts; real packages in real
 // processes are the last test below (model settings of a signed package in a project) and tests/security-invariants-connection-card.test.ts (S-91 images).
 
-const PLUGIN = "com.example.imageport", OTHER = "com.example.imageother", INSTALL = "image-port", OTHER_INSTALL = "image-other";
+const PLUGIN = "671e70a3-14c9-4dd3-9705-e1e3fd09b5ce", OTHER = "b49535bf-bb33-4f4a-9f89-d0b4b26868d9", INSTALL = "image-port", OTHER_INSTALL = "image-other";
 const refused = (code: string) => (error: unknown) => (error as { code?: string } | undefined)?.code === code;
 
 test("BL-491 RAC-2631 the derived names are 32 hex digits of the installation id, differ per installation, and no library or ledger row may take them", async t => {
@@ -172,10 +172,10 @@ test("BL-491 RAC-2635 forgetting a package's image slots unbinds them all and ke
 function modelSettingsPackage() {
   return signedPackage(newPublisher(), (files, manifest) => {
     const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
-    const selection = { type: "object", properties: { provider_id: { type: "string" }, model_id: { type: "string" } }, required: ["provider_id", "model_id"], additionalProperties: false };
-    const view = { type: "object", properties: { chosen: { type: "string" }, models: { type: "array", items: { type: "string" } } }, required: ["chosen", "models"], additionalProperties: false };
+    const selection = { type: "object", properties: { provider_id: { type: "string" }, model_id: { type: "string" } }, required: ["provider_id", "model_id"] };
+    const view = { type: "object", properties: { chosen: { type: "string" }, models: { type: "array", items: { type: "string" } } }, required: ["chosen", "models"] };
     contract.operations.push(
-      { id: "model.view", kind: "query", input: { type: "object", properties: {}, required: [], additionalProperties: false }, output: view,
+      { id: "model.view", kind: "query", input: { type: "object", properties: {}, required: [] }, output: view,
         effects: { modelSettings: ["read"] }, errors: [], examples: [{ input: {}, output: { chosen: "", models: [] } }] },
       { id: "model.choose", kind: "command", input: selection, output: view,
         effects: { modelSettings: ["read", "save"] }, errors: [], examples: [{ input: { provider_id: "p", model_id: "m" }, output: { chosen: "p/m", models: ["p/m"] } }] });
@@ -186,7 +186,7 @@ function modelSettingsPackage() {
       'model.view': async (_input, sdk) => modelView(await sdk.model.settings.read()),
       'model.choose': async (input, sdk) => modelView(await sdk.model.settings.save({ provider_id: input.provider_id, model_id: input.model_id })),
     });\n`;
-    Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_id, version: manifest.version, name: manifest.name, publisher: manifest.publisher, presentation: false,
+    Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_uuid, version: manifest.version, name: manifest.name, publisher: manifest.publisher, presentation: false,
       effects: effectsFromContract(contract) }));
   });
 }

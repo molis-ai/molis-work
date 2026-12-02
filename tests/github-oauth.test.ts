@@ -30,7 +30,7 @@ const CODE_URL = "https://github.com/login/device/code";
 const TOKEN_URL = "https://github.com/login/oauth/access_token";
 const USER_URL = "https://api.github.com/user";
 const DEVICE = githubIntegrationManifest.connection_services[0].auth.methods[1];
-const OWNER = { plugin_id: githubIntegrationManifest.plugin_id, install_id: "install-1", publisher_id: githubIntegrationManifest.publisher.publisher_id };
+const OWNER = { plugin_id: githubIntegrationManifest.plugin_uuid, install_id: "install-1", publisher_id: githubIntegrationManifest.publisher.publisher_id };
 const ORIGIN = "http://127.0.0.1:19358";
 const START = { serviceId: "github", displayName: "GitHub", clientId: "github-app", origin: ORIGIN };
 const homeOf = (t: TestContext) => { const home = mkdtempSync(join(tmpdir(), "molis-github-oauth-")); t.after(() => rmSync(home, { recursive: true, force: true })); return home; };

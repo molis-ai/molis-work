@@ -1,4 +1,4 @@
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./isolated-host.js";
+import { ISOLATED_HOST_IDS } from "./isolated-host.js";
 import { declaredReviews } from "./review-plugins.js";
 import assert from "node:assert/strict";
 import { PluginHostExecutor, homeAgentDefinitions, homelessInstallDatabase, pluginAgentRegistration, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
@@ -8,6 +8,7 @@ import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { PluginRuntime, SqlitePluginRuntimeReleaseArtifactRepository, SqlitePluginRuntimeRepository, createPluginRuntimeReleaseArtifact } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
+import { testPluginUuid } from "./plugin-uuids.js";
 
 /*
  * A plugin's call reaches the action gateway only with a caller the Host issued its session. A test that calls an action the way a
@@ -21,10 +22,10 @@ export const CALLERS_READ = "callers:read", CALLERS_WRITE = "callers:write";
 export function probeActions(scope: CallerScope) {
   const peek: ActionDefinition<Record<string, never>, string | null> = { capability_id: `callers.${scope}.peek`, version: 1, operation: "query",
     action: { title: "读取探针", description: "读取探针记下的内容", kind: "query", scope, audiences: ["plugin"], permissions: [CALLERS_READ], subject_kinds: [],
-      input_schema: { type: "object", additionalProperties: false } } };
+      input_schema: { type: "object" } } };
   const note: ActionDefinition<{ text: string }, string> = { capability_id: `callers.${scope}.note`, version: 1, operation: "command",
     action: { title: "记下内容", description: "记下一段内容", kind: "operation", scope, scheduling: "concurrent", audiences: ["plugin"], permissions: [CALLERS_WRITE], subject_kinds: [],
-      input_schema: { type: "object", additionalProperties: false, required: ["text"], properties: { text: { type: "string" } } } } };
+      input_schema: { type: "object", required: ["text"], properties: { text: { type: "string" } } } } };
   return { peek, note };
 }
 
@@ -61,7 +62,7 @@ export function callerPlugin(name: string, scope: CallerScope, permissions: Read
   const declared = { "storage:private": true, [CALLERS_READ]: true, ...permissions };
   const manifestPermissions = Object.keys(declared).map(permission => ({ permission, reason: "动作网关探针" }));
   const held = Object.entries(declared).filter(([, holds]) => holds).map(([permission]) => permission);
-  const definition: PluginDefinition = { manifest: { plugin_id: `com.example.${name}`, version: "1.0.0", name, kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: testPluginUuid(`com.example.${name}`), version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `callers-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: manifestPermissions, ...declaredReviews(name, manifestPermissions),
     capabilities: { provides: [], consumes: [peek.capability_id, note.capability_id, ...consumes] }, artifacts: { produces: [], consumes: [] },
@@ -73,7 +74,7 @@ export function callerPlugin(name: string, scope: CallerScope, permissions: Read
     assert.ok(found, `${name} has started${projectId ? ` in ${projectId}` : ""}`);
     return found;
   };
-  return { id: definition.manifest.plugin_id, definition, held, context, actions: (projectId?: string) => context(projectId).services!.actions! };
+  return { id: definition.manifest.plugin_uuid, definition, held, context, actions: (projectId?: string) => context(projectId).services!.actions! };
 }
 
 export type CallerPlugin = ReturnType<typeof callerPlugin>;
@@ -108,7 +109,7 @@ export async function startPlugin(host: { actionRegistry(reference: LocalHostPro
   // A project library keeps no install table since batch 109-3; a platform without a Home keeps one beside its own library, as the product's
   // standalone platform does (`homelessInstallDatabase`).
   const installs = homelessInstallDatabase(store.db);
-  const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(installs), executor, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+  const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(installs), executor, { hostIds: ISOLATED_HOST_IDS });
   const { install } = runtime.install({ trust: { level: "unsigned" }, definition: plugin.definition, deployment: "local", grants: [...plugin.held, ...(options.grants ?? [])] });
   // The release a product start archives (its supervisor does), so the project's own reads of what this plugin declares find it.
   new SqlitePluginRuntimeReleaseArtifactRepository(installs).save(createPluginRuntimeReleaseArtifact(plugin.definition.manifest, "export default {};"));

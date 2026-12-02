@@ -1,5 +1,5 @@
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
@@ -25,6 +25,8 @@ import { callAs, callerPlugin, issuedCaller, registerProbe, startProjectPlugins 
 import { PENDING, within } from "./fixtures/stopped-calls.js";
 import { initializeBoard } from "./fixtures/goals-board.js";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 
 /** The parts of the routes' JSON answers this test reads; a key a route does not send fails the assertion that reads it. */
 interface Reply {
@@ -48,20 +50,20 @@ test("a Runtime plugin reaches an action only when its Manifest consumes it: as 
     handlers: [{ ...readFile, handle: context => { reads.host++; seen.push(context); return { outcome: "directory", entries: [], truncated: false }; } }] });
   // Another plugin's action, offered to plugins too (an agent action reaches the plugin audience): listing it under consumes reaches it.
   const other: ActionDefinition = { capability_id: "other.read", version: 1, operation: "query", action: { title: "Other", description: "Another plugin's read", kind: "query", scope: "project",
-    audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object", additionalProperties: false }, output_schema: { type: "object" } } };
-  service.registerProvider({ provider: { provider_id: "io.molis.work.other", title: "Other", kind: "plugin", project_id: DEMO_PROJECT_ID }, definitions: [other],
+    audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "object" } } };
+  service.registerProvider({ provider: { provider_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb", title: "Other", kind: "plugin", project_id: DEMO_PROJECT_ID }, definitions: [other],
     handlers: [{ ...other, handle: () => { reads.other++; return {}; } }] });
   const actions = { registry: service, client: service, project_id: DEMO_PROJECT_ID };
   const artifacts = new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event) }), processItems = new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event) });
   const privateStorage = new SqlitePluginPrivateStorage(store.db);
   const runtime = new PluginRuntime(undefined, new PluginHostExecutor({ actions, project_id: DEMO_PROJECT_ID, actor_id: "owner", artifacts, processItems,
-    ui: new UiHost(), privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest) }), { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions });
+    ui: new UiHost(), privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest) }), { hostIds: ISOLATED_HOST_IDS, actions });
   const contexts = new Map<string, PluginStartContext>();
   const pluginFor = (name: string, consumes: string[], ownAction = true): PluginDefinition => {
     const own: ActionDefinition = { capability_id: `${name}.list`, version: 1, operation: "query", action: { title: name, description: "Lists through the workspace read", kind: "query", scope: "project",
-      audiences: ["user"], permissions: ["workspace:read"], subject_kinds: [], input_schema: { type: "object", additionalProperties: false }, output_schema: { type: "object" },
+      audiences: ["user"], permissions: ["workspace:read"], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "object" },
       required_actions: [{ capability_id: readFile.capability_id, version: readFile.version }] } };
-    return { manifest: { plugin_id: `com.example.${name}`, version: "1.0.0", name, kind: "app",
+    return { manifest: { plugin_uuid: testPluginUuid(`com.example.${name}`), version: "1.0.0", name, kind: "app",
         publisher: { publisher_id: "example", signature: `example-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
         permissions: [{ permission: "workspace:read", reason: "Reads the linked folder" }], capabilities: { provides: [], consumes },
         artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: ownAction ? [own] : [], routes: [] },
@@ -84,14 +86,16 @@ test("a Runtime plugin reaches an action only when its Manifest consumes it: as 
     assert.equal(reads.host, 1);
     const call = seen[0]!;
     assert.equal(call.audience, "plugin");
-    assert.equal(call.host_plugin?.plugin_id, "com.example.reader");
+    assert.equal(call.host_plugin?.plugin_id, "f61be499-3519-4039-87ad-6dd8d939272b");
     assert.equal(call.plugin_install_id, reader.install_id);
     assert.deepEqual(call.permissions, ["workspace:read"]);
     assert.deepEqual(call.allowed_capability_ids, [readFile.capability_id, other.capability_id], "the dependency check is limited to exactly the Manifest consumption list");
     // The input schema is the action's own: a mode it does not have is refused before the handler runs.
     await assert.rejects(client.invoke(readFile, { ...query, kind: "everything" as never }));
-    await assert.rejects(client.invoke(readFile, { ...query, extra: true } as never));
-    assert.equal(reads.host, 1);
+    // W1-b: a field it does not declare is dropped before the handler, so the call is the plain one and reaches the read once more.
+    assert.deepEqual(await client.invoke(readFile, { ...query, extra: true } as never), { outcome: "directory", entries: [], truncated: false });
+    assert.equal(seen.at(-1)!.plugin_install_id, reader.install_id);
+    assert.equal(reads.host, 2);
     // What the plugin sees of the directory is its own actions, and the dependency of its action is satisfied.
     const own = await client.discover();
     assert.deepEqual(own.map(view => view.capability_id), ["reader.list"]);
@@ -106,17 +110,17 @@ test("a Runtime plugin reaches an action only when its Manifest consumes it: as 
 
     // Not listed: refused before the Host is asked.
     await assert.rejects(contexts.get("silent")!.services!.actions!.invoke(readFile, query), { code: "actions.forbidden" });
-    assert.equal(reads.host, 1);
+    assert.equal(reads.host, 2);
     // Listed but not granted: the action is not usable, and the kernel refuses the call.
     const withoutGrant = contexts.get("ungranted")!.services!.actions!;
     await assert.rejects(withoutGrant.invoke(readFile, query), { code: "plugin.grant_denied" });
     assert.deepEqual(await withoutGrant.discover(), [], "its own action needs the read permission it was never granted");
-    assert.equal(reads.host, 1);
+    assert.equal(reads.host, 2);
 
     // A stopped instance holds nothing: outside every call (BL-411) the refusal throws nothing, and the call never answers.
     await runtime.stop(reader.install_id);
     assert.equal(await within(client.invoke(readFile, query)), PENDING);
-    assert.equal(reads.host, 1);
+    assert.equal(reads.host, 2);
 
     // The client does not depend on having an action of one's own: a plugin that only consumes the Host action reaches it,
     // sees no action in its directory, and reaches nothing else. A plugin that lists nothing under consumes and has no action
@@ -124,12 +128,12 @@ test("a Runtime plugin reaches an action only when its Manifest consumes it: as 
     await start("viewer", [readFile.capability_id], ["workspace:read"], false);
     const viewer = contexts.get("viewer")!.services!.actions!;
     assert.deepEqual(await viewer.invoke(readFile, query), { outcome: "directory", entries: [], truncated: false });
-    assert.equal(reads.host, 2);
-    assert.equal(seen[1]!.host_plugin?.plugin_id, "com.example.viewer");
+    assert.equal(reads.host, 3);
+    assert.equal(seen.at(-1)!.host_plugin?.plugin_id, "30175d99-65d9-43ac-8973-697da7b338fb");
     assert.deepEqual(await viewer.discover(), []);
     await assert.rejects(viewer.invoke(other, {}), { code: "actions.forbidden" }, "another plugin's action is not consumed here");
     await assert.rejects(viewer.invoke(readGit, { workspace_id: "w", kind: "status" }), { code: "actions.forbidden" }, "the other read is not listed either");
-    assert.equal(reads.host, 2);
+    assert.equal(reads.host, 3);
     await start("quiet", [], ["workspace:read"], false);
     assert.equal(contexts.get("quiet")!.services!.actions, undefined);
     void silent;
@@ -209,11 +213,11 @@ test("one read action serves everyone: the whole file is for plugins, and a call
       assert.ok(definition.action.permissions.includes("workspace:read"), definition.capability_id);
     }
     // The plugin that calls the file read lists it; the repository read is the Git plugin's own action, not one it consumes. Both hold the permission.
-    assert.ok(codingManifest.capabilities.consumes.includes(readFile.capability_id), `${codingManifest.plugin_id} consumes ${readFile.capability_id}`);
-    assert.ok(!gitManifest.capabilities.consumes.includes(readGit.capability_id), `${gitManifest.plugin_id} provides ${readGit.capability_id} itself`);
-    assert.ok(gitManifest.actions?.some(action => action.capability_id === readGit.capability_id), `${gitManifest.plugin_id} declares ${readGit.capability_id}`);
+    assert.ok(codingManifest.capabilities.consumes.includes(readFile.capability_id), `${codingManifest.plugin_uuid} consumes ${readFile.capability_id}`);
+    assert.ok(!gitManifest.capabilities.consumes.includes(readGit.capability_id), `${gitManifest.plugin_uuid} provides ${readGit.capability_id} itself`);
+    assert.ok(gitManifest.actions?.some(action => action.capability_id === readGit.capability_id), `${gitManifest.plugin_uuid} declares ${readGit.capability_id}`);
     for (const manifest of [gitManifest, codingManifest]) {
-      assert.ok(manifest.permissions.some(item => item.permission === "workspace:read"), `${manifest.plugin_id} holds workspace:read`);
+      assert.ok(manifest.permissions.some(item => item.permission === "workspace:read"), `${manifest.plugin_uuid} holds workspace:read`);
     }
 
     // A caller without the permission neither sees nor runs them; with it they are available.
@@ -265,7 +269,7 @@ test("Git and Coding read the linked folder through the one action in a real Hos
     execFileSync("git", ["init", "-q", "-b", "main"], { cwd: directory });
     // The folder is the project's output, set in its settings as the person does: the side panel and Git show the output (SSC-17).
     const workspace = (await setProjectOutputFolder(directoriesWebOf(request), id, directory)).workspace_id;
-    const plugin = (name: string, suffix: string) => `/projects/${id}/api/plugins/io.molis.work.${name}${suffix}`;
+    const plugin = (name: string, suffix: string) => `/projects/${id}/api/plugins/${builtinPluginUuid(name)}${suffix}`;
 
     // The side panel lists the project's folders and previews a picture whole: the platform's materials service, not a plugin, reads it.
     const sources = (await request(`/projects/${id}/api/side/files/sources`)).body.sources as Array<{ id: string; plugin_id: string; kinds: Array<{ kind: string }> }>;
@@ -321,11 +325,11 @@ test("a Home that installed Git and Coding before the read permission existed fo
     const records = new MemoryPluginRuntimeRepository();
     // Coding declares presentations (batch 15); a real Host checks them against its action directory, which is not what this test is about.
     const assertPresentation = () => undefined;
-    const installed = new PluginRuntime(records, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, assertPresentation }).install({ trust: { level: "host" }, definition: { manifest: before, start: async () => ({ kind: "app" }) } as PluginDefinition, deployment: "local" }).install;
-    assert.ok(!installed.grants.includes("workspace:read"), manifest.plugin_id);
-    const followed = new PluginRuntime(records, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, assertPresentation }).install({ definition: { manifest, start: async () => ({ kind: "app" }) } as PluginDefinition, deployment: "local", trust: { level: "host" } }).install;
+    const installed = new PluginRuntime(records, undefined, { hostIds: ISOLATED_HOST_IDS, assertPresentation }).install({ trust: { level: "host" }, definition: { manifest: before, start: async () => ({ kind: "app" }) } as PluginDefinition, deployment: "local" }).install;
+    assert.ok(!installed.grants.includes("workspace:read"), manifest.plugin_uuid);
+    const followed = new PluginRuntime(records, undefined, { hostIds: ISOLATED_HOST_IDS, assertPresentation }).install({ definition: { manifest, start: async () => ({ kind: "app" }) } as PluginDefinition, deployment: "local", trust: { level: "host" } }).install;
     assert.equal(followed.install_id, installed.install_id, "the same installation, so its private data stays attached");
-    assert.ok(followed.grants.includes("workspace:read"), manifest.plugin_id);
-    for (const permission of installed.grants) assert.ok(followed.grants.includes(permission), `${manifest.plugin_id} keeps ${permission}`);
+    assert.ok(followed.grants.includes("workspace:read"), manifest.plugin_uuid);
+    for (const permission of installed.grants) assert.ok(followed.grants.includes(permission), `${manifest.plugin_uuid} keeps ${permission}`);
   }
 });

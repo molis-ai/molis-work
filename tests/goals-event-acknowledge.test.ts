@@ -39,12 +39,12 @@ const operationOf = (event: GoalWorkEventRecord) => (event.payload as { operatio
 /** A probe offered to plugins only: it keeps the caller each plugin's call reached it with, which only the Host issues. */
 const PROBE: ActionDefinition<Record<string, never>, null> = { capability_id: "goals-ack.probe.peek", version: 1, operation: "query",
   action: { title: "读取探针", description: "记下调用它的插件", kind: "query", scope: "project", audiences: ["plugin"], permissions: [], subject_kinds: [],
-    input_schema: { type: "object", additionalProperties: false } } };
+    input_schema: { type: "object" } } };
 
 /** A plugin that holds Goals' read and write permissions and declares the acknowledge action, started by the Host like any other. */
 function goalsPlugin() {
   const contexts: PluginStartContext[] = [];
-  const definition: PluginDefinition = { manifest: { plugin_id: "com.example.goals-ack", version: "1.0.0",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: "aa5b6bc8-9e04-4d5d-8b08-c0a5fffabbc2", version: "1.0.0",
     name: "Goals ack", kind: "app", publisher: { publisher_id: "example", signature: "goals-ack" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["goals:read", "goals:write"].map(permission => ({ permission, reason: "读写目标" })),
     capabilities: { provides: [], consumes: [PROBE.capability_id, ack] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
@@ -83,7 +83,7 @@ async function hostRig(label: string, plugin?: ReturnType<typeof goalsPlugin>) {
     await started.services.actions.invoke(PROBE, {});
     const issued = seen.at(-1);
     assert.ok(issued, "the probe saw the plugin's call");
-    assert.equal(issued.plugin_id, plugin.definition.manifest.plugin_id, "the caller is the one the Host issued that plugin");
+    assert.equal(issued.plugin_id, plugin.definition.manifest.plugin_uuid, "the caller is the one the Host issued that plugin");
     return { actor_id: issued.actor_id, actor_kind: "user", project_id, audience: "plugin", permissions, plugin_install_id: issued.install_id, host_plugin: issued };
   };
   const withHostCatalog = host.configurePersonalPlanning(home, withCatalog);
@@ -241,11 +241,15 @@ test("RCPT-379: who is speaking comes from the call alone; a Runtime with no sta
   await closeAfter(r.close, async () => {
     const goal_id = "ACK-WHO", note = await r.newGoal(goal_id), read_cursor = await r.cursor(goal_id);
     const mcp = mcpRuntimeCaller(r.project_id, "runtime:claude-code", "identity-session-9");
-    for (const forged of [{ actor_id: "someone-else" }, { project_id: "foreign" }, { session_id: "borrowed" }, { actor_kind: "user" }, { by: { channel: "mcp", runtime_id: "codex", session_id: "x" } }]) {
-      await assert.rejects(r.actions.invoke(mcp, goalsActions.acknowledge, { ...r.input(goal_id, note.event_id, read_cursor, `forged-${Object.keys(forged)[0]}`), ...forged } as never), { code: "actions.input_invalid" }, Object.keys(forged)[0]);
-    }
     await assert.rejects(r.actions.invoke({ ...mcp, runtime_session_missing: true }, goalsActions.acknowledge, r.input(goal_id, note.event_id, read_cursor, "no-session")), { code: "kernel.runtime_identity_missing" });
     assert.deepEqual(await r.acknowledged(goal_id), []);
+    // W1-b: who is speaking written into the input is dropped before the handler, so each of these is written as the MCP client itself.
+    const own = { channel: "mcp", runtime_id: "claude-code", session_id: "identity-session-9" };
+    for (const forged of [{ actor_id: "someone-else" }, { project_id: "foreign" }, { session_id: "borrowed" }, { actor_kind: "user" }, { by: { channel: "mcp", runtime_id: "codex", session_id: "x" } }]) {
+      const said = await r.actions.invoke(mcp, goalsActions.acknowledge, { ...r.input(goal_id, note.event_id, read_cursor, `forged-${Object.keys(forged)[0]}`), ...forged } as never) as { event_id: string };
+      const written = (await r.events(goal_id)).find(event => event.event_id === said.event_id)!;
+      assert.deepEqual([written.actor_id, (written.payload as { by: object }).by], [mcp.audit_actor_id ?? mcp.actor_id, own], Object.keys(forged)[0]);
+    }
 
     // The channel and the session are read from the context: the assistant's session, a Coding Agent with none, an MCP client by its Runtime.
     const assistant: ActionCallContext = { actor_id: "assistant", audit_actor_id: "assistant:work-7", runtime_session_id: "asst-session-0001", actor_kind: "runtime", audience: "agent",

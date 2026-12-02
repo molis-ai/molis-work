@@ -1,4 +1,4 @@
-import { closedObjectSchema } from "../platform/closed-object-schema.js";
+import { objectSchema } from "../platform/object-schema.js";
 
 export const OBSERVATION_LIMITS = {
   facts_per_report: 100,
@@ -52,7 +52,7 @@ export const OBSERVATION_QUERY_FIELDS = {
   runtime_session_id: observationToken,
   run_id: observationToken,
   replay_id: observationToken,
-  subject: closedObjectSchema({ kind: observationToken, id: observationToken, version: observationVersion }, ["kind"]),
+  subject: objectSchema({ kind: observationToken, id: observationToken, version: observationVersion }, ["kind"]),
   fact: { type: "string", minLength: 1, maxLength: OBSERVATION_LIMITS.fact_name },
   owner_kind: { enum: ["plugin", "service", "shell"] },
   owner_id: observationToken,

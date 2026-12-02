@@ -26,35 +26,29 @@ test("RAC-711 a running plugin gets the marks only when it is the built-in itsel
   // Feed is a built-in that brings Inbox along (no built-in is personal since batch 108): the mark a running copy may carry.
   const feed = PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.project_plugin_id === "feed")!;
   const manifests = new Map([
-    [feed.manifest.plugin_id, feed.manifest],
-    ["io.example.notes", { plugin_id: "io.example.notes", name: "Notes", publisher: { signature: "unsigned:io.example" }, ui: { views: [] } }],
+    [feed.manifest.plugin_uuid, feed.manifest],
+    ["36c0caec-8f06-4e7a-b6a8-e3842d06334e", { plugin_uuid: "36c0caec-8f06-4e7a-b6a8-e3842d06334e", name: "Notes", publisher: { signature: "unsigned:io.example" }, ui: { views: [] } }],
   ]);
   const source = (signature: string): DirectorySource => ({
     enabledPluginIds: () => [...manifests.keys()],
     state: () => ({ status: "running" }),
-    manifest: id => id === feed.manifest.plugin_id ? { ...feed.manifest, publisher: { signature } } : manifests.get(id),
+    manifest: id => id === feed.manifest.plugin_uuid ? { ...feed.manifest, publisher: { signature } } : manifests.get(id),
   });
   const [builtin, other] = runningPluginDirectory(source(feed.manifest.publisher.signature));
   assert.deepEqual([builtin!.id, builtin!.chosen, builtin!.companions], ["feed", true, ["inbox"]]);
-  assert.deepEqual([other!.id, other!.chosen, "personal" in other!, "companions" in other!], ["io.example.notes", false, false, false]);
+  assert.deepEqual([other!.id, other!.chosen, "personal" in other!, "companions" in other!], ["36c0caec-8f06-4e7a-b6a8-e3842d06334e", false, false, false]);
   // A package that takes a built-in's plugin id under another publisher is not that built-in: keyed by its own id, no marks.
   const [impostor] = runningPluginDirectory(source("unsigned:io.example"));
-  assert.deepEqual([impostor!.id, impostor!.chosen, "companions" in impostor!], [feed.manifest.plugin_id, false, false]);
+  assert.deepEqual([impostor!.id, impostor!.chosen, "companions" in impostor!], [feed.manifest.plugin_uuid, false, false]);
 });
 
-test("RAC-710 forged marks are refused: honest changes still bring companions and take plugins out, and a platform part is no plugin to remove", { timeout: 60_000 }, async t => {
+test("RAC-710 forged marks are dropped: changes still bring companions and take plugins out, and a platform part is no plugin to remove", { timeout: 60_000 }, async t => {
   const { origin, request, project } = await serveHomeRuntime(t), here = await project("页面改过的标记");
   const plugins = `/api/settings/projects/${encodeURIComponent(here.project_id)}/plugins`;
   const revision = () => projectPluginRevisionAt(origin, here.project_id);
-  const change = async (method: "POST" | "DELETE", plugin_id: string, forged: object) => {
-    const expected_revision = await revision();
-    const body = { plugin_id, expected_revision };
-    const refused = await request(plugins, { method, body: { ...body, ...forged } });
-    assert.equal(refused.status, 400);
-    assert.equal((await refused.json()).code, "actions.input_invalid");
-    assert.equal(await revision(), expected_revision, "the false marks cannot change membership");
-    return request(plugins, { method, body });
-  };
+  // The page's marks are dropped before the change (W1-b): the Host decides companions and membership from the registration alone.
+  const change = async (method: "POST" | "DELETE", plugin_id: string, forged: object) =>
+    request(plugins, { method, body: { plugin_id, expected_revision: await revision(), ...forged } });
 
   // The page claims Feed is personal and brings nothing along; the Host adds Inbox with it, as its registration says.
   const added = await change("POST", "feed", { personal: true, companions: [] });

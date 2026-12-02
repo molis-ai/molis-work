@@ -11,8 +11,8 @@ const action: ActionDefinition<Record<string, never>, { value: string }> = {
   capability_id: "fixture.alias.read", version: 1, operation: "query", action: {
     title: "Alias read", description: "Observe dispatch after alias", kind: "query", scope: "project",
     audiences: ["mcp"], permissions: [], subject_kinds: [],
-    input_schema: { type: "object", additionalProperties: false },
-    output_schema: { type: "object", properties: { value: { type: "string" } }, required: ["value"], additionalProperties: false },
+    input_schema: { type: "object" },
+    output_schema: { type: "object", properties: { value: { type: "string" } }, required: ["value"] },
   },
 };
 const toolName = molisWorkActionToolName(action);
@@ -45,7 +45,7 @@ async function withFixture(t: TestContext, run: (fixture: {
   let calls = 0;
   await home.host.withProject(project.reference, () => {
     home.host.actionRegistry(project.reference).registerProvider({
-      provider: { provider_id: "alias-fixture", title: "Alias fixture", kind: "plugin", plugin_id: "com.example.alias" },
+      provider: { provider_id: "alias-fixture", title: "Alias fixture", kind: "plugin", plugin_id: "5d8642ee-4bf4-4716-8752-5fb1d7ae79f7" },
       definitions: [action], handlers: [{ ...action, handle: () => { calls += 1; return { value: "dispatched" }; } }],
     });
   });

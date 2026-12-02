@@ -7,9 +7,10 @@ import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { installRecordsOf } from "./fixtures/plugin-installations.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 
 const endpoint = "/api/host/surface-home";
-const owner = (id: string) => "io.molis.work." + id;
+const owner = (id: string) => builtinPluginUuid(id);
 const card = (home: SurfaceHomeDisplay, id: string) => home.groups.find(group => group.owner_plugin_id === owner(id));
 async function json<T>(response: Response, status = 200): Promise<T> {
   const value = await response.json() as T;
@@ -65,7 +66,7 @@ test("SCS-07 SCS-08 SCS-11 WBR-24: real Goals, Inbox, Coding and Feed supply one
   assert.equal(started.result.session.runtime_session_id, null);
   assert.equal(count("coding.sessions.create") - codingBefore, 1);
 
-  const newGoal = await json<{ goal: { goal_id: string } }>(await f.request(prefix + "/api/plugins/io.molis.work.goals/goals", {
+  const newGoal = await json<{ goal: { goal_id: string } }>(await f.request(prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals", {
     method: "POST", body: { title: "Home Goals owner", outcome: "A visible result", idempotency_key: "goals-home-consumer" },
   }), 201);
   const items = await f.host.withProject(project.reference, runtime => {

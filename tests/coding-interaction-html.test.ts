@@ -20,9 +20,9 @@ import { seedConfiguredModels } from "./fixtures/configured-models.js";
 // The server here runs no Coding route hooks, so nothing else could have drawn them.
 const HAN = /[一-鿿]/u;
 const WRITE: ActionView = { capability_id: "fixture.notes.write", version: 1, operation: "command",
-  provider: { provider_id: "fixture.notes", kind: "plugin", title: "Notes" }, availability: { available: true },
+  provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, availability: { available: true },
   action: { title: "Save a note", description: "Store a note", kind: "operation", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [],
-    input_schema: { type: "object", properties: { text: { type: "string", title: "Text" } }, required: ["text"], additionalProperties: false } } };
+    input_schema: { type: "object", properties: { text: { type: "string", title: "Text" } }, required: ["text"] } } };
 const reference: ExactActionReference = { capability_id: WRITE.capability_id, version: WRITE.version, provider_id: WRITE.provider.provider_id };
 const offer: AgentRunOffer = { offer_id: "offer-1", offered_at: "2026-10-23T00:00:30.000Z", title: "Save <b>this</b> note", summary: "Store the minutes",
   reference, input: { text: "send the minutes" }, editable: ["text"], action_digest: "digest" };
@@ -35,7 +35,7 @@ const run = (run_id: string, phase: AgentRunView["phase"], extra: Partial<AgentR
   turns: [{ turn_id: `${run_id}-0`, kind: "user", text: "fix it", at: null }], activity: [], usage: { tokens: { input: 0, output: 0 } }, awaiting_input: [], ...extra,
 } as AgentRunView);
 
-const skillRef = (id: string) => ({ source: { kind: "plugin" as const, plugin_id: "fixture.pack", plugin_version: "1.0.0", publisher_signature: "sig" },
+const skillRef = (id: string) => ({ source: { kind: "plugin" as const, plugin_id: "b74e75a3-04d1-43c9-a8d9-9a8a1cffee0a", plugin_version: "1.0.0", publisher_signature: "sig" },
   skill_id: id, version: 1, install_id: "install-1", installation_generation: "g1" });
 const lineNames = (html: string) => [...html.matchAll(/<button[^>]*data-skill-pick="(\d*)"[^>]*>([\s\S]*?)<\/button>/g)].map(match => [match[1], match[2]!.replace(/<[^>]*>/g, "").trim()]);
 
@@ -56,7 +56,7 @@ test("PG062-11, PG062-12: Coding's routes answer its page with its questions, ca
     // SKL-11: a round the person named one catalog Skill for, that read a second one by itself (and the named one again: said once).
     run("skilled", "completed", { skill_reads: [{ ref: skillRef("notes"), name: "会议纪要" }, { ref: skillRef("weekly"), name: "周报 <b>" }],
       frozen: { ...run("x", "completed").frozen, skills: [
-        { ref: { owner_id: "io.molis.work.coding", skill_id: "own", version: 1 }, origin: "own", name: "自带", tools: [], named: false, body: "" },
+        { ref: { owner_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", skill_id: "own", version: 1 }, origin: "own", name: "自带", tools: [], named: false, body: "" },
         { ref: skillRef("notes"), origin: "catalog", name: "会议纪要", tools: [], named: true, body: "" }] } } as never),
     run("plain", "completed"),
   ];
@@ -81,7 +81,7 @@ test("PG062-11, PG062-12: Coding's routes answer its page with its questions, ca
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
   const read = async (locale: ActionLocale): Promise<ReadBody> => {
-    const response = await fetch(`http://127.0.0.1:${address.port}/api/plugins/io.molis.work.coding/sessions/app`, { headers: { "x-page-locale": locale } });
+    const response = await fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/app`, { headers: { "x-page-locale": locale } });
     const body = await response.json() as ReadBody;
     assert.equal(response.status, 200, JSON.stringify(body));
     return body;

@@ -20,7 +20,7 @@ export function workflowStepFact(instance: WorkflowInstance, from: number, outco
   more: StepMore = {}): ObservationFactInput {
   const target = instance.chain.stations[from + 1], verdict = more.verdict;
   return {
-    fact: "io.molis.work.native.workflows.step", outcome, stage: handoff.kind,
+    fact: "738c293f-f4f6-4752-9526-2580d65c2ae4.step", outcome, stage: handoff.kind,
     work: { work_ref: instance.instance_id },
     subjects: [{ kind: "workflow_run", id: instance.instance_id }, { kind: "workflow", id: instance.workflow_id }],
     detail: {

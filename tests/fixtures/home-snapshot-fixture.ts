@@ -51,7 +51,7 @@ export async function populatedSnapshotHome(t: TestContext) {
     const artifacts = new ArtifactsModule({ db: project.db, appendEvent: event => project.appendEvent(event), eventCursor: id => project.eventCursor(id) });
     for (const version of [1, 2]) artifacts.commands.registerVersion({ ...pinnedArtifact("Kept report " + version, { kind: "item", id: "snapshot-report" }, String(version)),
       project_id: first.project_id, artifact_id: "snapshot-report", version, actor_id: "snapshot-person", artifact_type_id: "example.report", schema_version: 1,
-      producer: { plugin_id: "example.writer", plugin_version: "1.0.0", binding_signature: "snapshot-fixture" }, content: { kind: "inline", payload: { text: "Kept report " + version } } });
+      producer: { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f", plugin_version: "1.0.0", binding_signature: "snapshot-fixture" }, content: { kind: "inline", payload: { text: "Kept report " + version } } });
   } finally { project.close(); }
   const facts = seedSnapshotLibraries(home, first.project_id), binary = new Map<string, Buffer>();
   async function file(path: string, contents: string | Buffer, mode = 0o640, retained = true) {
@@ -84,7 +84,7 @@ export async function populatedSnapshotHome(t: TestContext) {
     const adapter = await creating;
     const memory = await adapter.memory!.withCaller(snapshotMemoryCaller("snapshot-person")).write({ scope: "user", owner: "snapshot-person", text: "Retained SDK memory", origin: "test" });
     memoryId = memory.memory_id;
-    await adapter.createSession({ project_id: first.project_id, plugin_id: "io.molis.work.coding", install_id: "snapshot-install", actor_id: "snapshot-person", title: "Retained SDK session", directory: { canonical_path: workspace, realpath_verified: true } });
+    await adapter.createSession({ project_id: first.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "snapshot-install", actor_id: "snapshot-person", title: "Retained SDK session", directory: { canonical_path: workspace, realpath_verified: true } });
   } finally { await creating.close(); }
   const builderRoot = join(home, "plugin-builder", "project", "runs", "build"), builder = snapshotSdk(builderRoot, "snapshot-builder");
   try { await (await builder).memory!.withCaller(snapshotMemoryCaller("snapshot-builder")).write({ scope: "user", owner: "snapshot-builder", text: "Retained builder memory", origin: "test" }); }

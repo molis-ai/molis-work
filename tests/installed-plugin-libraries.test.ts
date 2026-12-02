@@ -12,6 +12,7 @@ import {
   DEMO_PROJECT_ID, LocalProjectDatabase, MolisWorkUninstallService, MolisWorkWebServiceManager, RuntimeIntegrationService, createPluginPlatform, homeStores, seedDemoBoard,
 } from "@molis-ai/molis-work-app-local-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 // specs/archive/repository-anti-corruption/slices/pg022-manifest-declarations.md, P1b: a plugin the Host did not ship, run by the Host, gets the
 // library its Manifest declares (`databases.home`) under a ledger in the Home. The publisher is the install record's; once a library has
@@ -36,13 +37,13 @@ interface ProbeOptions {
 /** An installed plugin (not on any start list): one write action over its library; it keeps the services it was started with. */
 function probe(options: ProbeOptions = {}) {
   const { name = "ledgerprobe", signature = "publisher-one", version = "1.1.0", library = {} } = options;
-  const id = `com.example.${name}`;
+  const id = testPluginUuid(`com.example.${name}`);
   const shape = { scope: "project" as const, audiences: ["user" as const], permissions: [], subject_kinds: [] };
   const note: ActionDefinition<{ text: string }, string> = { capability_id: `${id}.note`, version: 1, operation: "command",
     action: { ...shape, title: "记一行", description: "把一行字写进插件自己的库", kind: "operation",
-      input_schema: { type: "object", additionalProperties: false, required: ["text"], properties: { text: { type: "string" } } }, output_schema: { type: "string" } } };
+      input_schema: { type: "object", required: ["text"], properties: { text: { type: "string" } } }, output_schema: { type: "string" } } };
   const started: Array<PluginHostServices | undefined> = [];
-  const manifest: PluginManifest = { plugin_id: id, version, name: id, kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: id, version, name: id, kind: "app",
     publisher: { publisher_id: "molis", signature }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [STORAGE, READ, WRITE], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     actions: [note], databases: { home: { ...LIBRARY, ...library } },

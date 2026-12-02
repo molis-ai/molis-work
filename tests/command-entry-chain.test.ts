@@ -65,10 +65,10 @@ test("actual MCP event handlers finish one Goal without the retired claim/run pr
     assert.equal(replay.replayed, true);
     assert.equal(replay.events[0]?.event_id, reported.events[0]?.event_id);
 
-    await assert.rejects(
-      () => mcp.callTool("molis_work_v1_action_goals.events.report__v1", { ...reportInput, project_id: projectId, idempotency_key: "denied-board" }),
-      { code: "actions.input_invalid" },
-    );
+    // A board named in the arguments is dropped (W1-b): the report is the Session's own, on the project the server was opened for.
+    const boarded = JSON.parse(await mcp.callTool("molis_work_v1_action_goals.events.report__v1", { ...reportInput, project_id: "another-board", idempotency_key: "named-board" })) as ReportGoalEventsResult;
+    assert.equal(boarded.replayed, false);
+    assert.doesNotMatch(JSON.stringify(boarded), /another-board/u);
     await assert.rejects(
       () => runV1Cli(["select-goal", "--db", databasePath, "--json", JSON.stringify({
         project_id: projectId, goal_id, actor_id: "executor", idempotency_key: "retired",

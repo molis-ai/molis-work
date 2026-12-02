@@ -1,6 +1,7 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.salesforce",
+  "owner": "3fd46833-bbea-4274-a1c2-4c08bbb163c7",
+  "text_prefix": "salesforce",
   "locale": "ja",
   "messages": {
     "salesforce.connection.auth-help": "instanceUrl|accessToken の形式で入力してください。instance には https://yourorg.my.salesforce.com のような URL を使います（https:// を省略した場合は自動で補完されます）。",

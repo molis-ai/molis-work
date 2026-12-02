@@ -49,7 +49,7 @@ test("S-observation-records 2: a person's report without the shell route's crede
   const { service, host, records } = home(t);
   const text = { source: "web", conversation_ref: "web:observation:ui", message_ref: "web:forged" } as const;
   for (const [label, extra] of [["no credential", {}], ["hand-written", { user_action: text }], ["frozen copy", { user_action: Object.freeze({ ...text }) }],
-    ["on someone's behalf", { delegated_by: "io.molis.work.example", user_action: text }]] as const) {
+    ["on someone's behalf", { delegated_by: "7dbf91a7-59c1-407d-97e9-67ad0b76db20", user_action: text }]] as const) {
     await assert.rejects(service.invoke(person(extra), observationActions.report, facts("ui.stage")), refused("actions.forbidden"), label);
   }
   const request = { headers: { "x-molis-work-idempotency-key": "request-1" } };
@@ -74,7 +74,7 @@ test("S-observation-records 3: a plugin reports only under its own plugin_id, na
 
 test("S-observation-records 4: a call refused before its handler, or failing once it began, keeps no input or result", async t => {
   const { service, records } = home(t);
-  const schema = { type: "object", properties: { secret: { type: "string" } }, additionalProperties: false } as const;
+  const schema = { type: "object", properties: { secret: { type: "string" } } } as const;
   const definition = (capability_id: string) => ({ capability_id, version: 1, operation: "command" as const, action: { title: capability_id, description: capability_id,
     kind: "operation" as const, scope: "home" as const, effect: "write" as const, audiences: ["agent" as const], permissions: [], subject_kinds: [], input_schema: schema, output_schema: { type: "object" } } });
   const failing = definition("test.fails"), personOnly = { ...definition("test.person_only"), action: { ...definition("test.person_only").action, audiences: ["user" as const] } };
@@ -93,7 +93,7 @@ test("S-observation-records 4: a call refused before its handler, or failing onc
 
 test("S-observation-records 6: an action that declares its input an unsent draft is recorded as saved, never with the draft's words", async t => {
   const { service, records } = home(t);
-  const schema = { type: "object", properties: { draft: { type: "string" } }, additionalProperties: false } as const;
+  const schema = { type: "object", properties: { draft: { type: "string" } } } as const;
   const draft = { capability_id: "test.save_draft", version: 1, operation: "command" as const, action: { title: "save draft", description: "save draft",
     kind: "operation" as const, scope: "home" as const, effect: "write" as const, draft: true as const, audiences: ["user" as const], permissions: [], subject_kinds: [],
     input_schema: schema, output_schema: { type: "object" } } };
@@ -112,7 +112,7 @@ test("S-observation-records 6: an action that declares its input an unsent draft
 // plugin's write unrecorded; only the person's own call to save a draft is kept without its words.
 test("S-observation-records 7: the draft rule is refused to every caller but the person: another audience's write through a draft action keeps its content", async t => {
   const { service, records } = home(t);
-  const schema = { type: "object", properties: { draft: { type: "string" } }, additionalProperties: false } as const;
+  const schema = { type: "object", properties: { draft: { type: "string" } } } as const;
   const draft = { capability_id: "test.save_draft", version: 1, operation: "command" as const, action: { title: "save draft", description: "save draft",
     kind: "operation" as const, scope: "home" as const, effect: "write" as const, draft: true as const, audiences: ["user" as const, "agent" as const, "plugin" as const], permissions: [], subject_kinds: [],
     input_schema: schema, output_schema: { type: "object" } } };
@@ -120,13 +120,13 @@ test("S-observation-records 7: the draft rule is refused to every caller but the
     { capability_id: "test.save_draft", version: 1, handle: (_caller, input) => ({ saved: (input as { draft: string }).draft }) },
   ] });
   await service.invoke(person({ actor_id: "agent:round-1", actor_kind: "runtime", audience: "agent" }), draft, { draft: "the-agent-wrote-this" });
-  await service.invoke(plugin("io.example.notes"), draft, { draft: "the-plugin-wrote-this" });
+  await service.invoke(plugin("36c0caec-8f06-4e7a-b6a8-e3842d06334e"), draft, { draft: "the-plugin-wrote-this" });
   await service.invoke(person(), draft, { draft: "the-person-unsent" });
   const calls = records().filter(record => record.fact === "action.call");
   assert.equal(calls.length, 3);
   // Content is kept as encrypted snapshots, so each call is told apart by who made it.
   const by = (actor: string) => calls.find(record => record.actor.actor_id === actor)!.evidence.map(item => [item.role, item.ref.kind, item.ref.kind === "missing" ? item.ref.reason : null]);
-  for (const actor of ["agent:round-1", "plugin:io.example.notes"]) assert.deepEqual(by(actor), [["input", "snapshot", null], ["result", "snapshot", null]], `${actor}: its write keeps its content`);
+  for (const actor of ["agent:round-1", "plugin:36c0caec-8f06-4e7a-b6a8-e3842d06334e"]) assert.deepEqual(by(actor), [["input", "snapshot", null], ["result", "snapshot", null]], `${actor}: its write keeps its content`);
   assert.deepEqual(by(LOCAL_PERSON_ACTOR_ID), [["input", "missing", "by_rule"], ["result", "missing", "by_rule"]], "the person's own unsent draft still keeps no words");
 });
 
@@ -162,7 +162,7 @@ test("S-observation-records 8: cross-project and Home-context reads are refused 
     action: {
       title: "note", description: "note", kind: "operation" as const, scope: "home" as const, effect: "write" as const,
       audiences: ["user" as const, "agent" as const], permissions: [], subject_kinds: [],
-      input_schema: { type: "object", properties: { body: { type: "string" } }, additionalProperties: false },
+      input_schema: { type: "object", properties: { body: { type: "string" } } },
       output_schema: { type: "object" },
     },
   };
@@ -201,7 +201,7 @@ test("S-observation-records 8: cross-project and Home-context reads are refused 
   await assert.rejects(service.invoke(agentInA, observationActions.coverageGet, { use: "assistant", all_projects: true }), refused("observation.forbidden"), "agent coverage all_projects");
   await assert.rejects(service.invoke(agentInA, observationActions.coverageGet, { use: "assistant", project_id: "proj-b" }), refused("observation.forbidden"), "agent coverage cross project_id");
 
-  const delegated = person({ project_id: "proj-a", delegated_by: "io.molis.work.example" });
+  const delegated = person({ project_id: "proj-a", delegated_by: "7dbf91a7-59c1-407d-97e9-67ad0b76db20" });
   await assert.rejects(service.invoke(delegated, observationActions.recordsQuery, { use: "assistant", all_projects: true }), refused("observation.forbidden"), "delegated user all_projects");
   await assert.rejects(service.invoke(delegated, observationActions.recordsQuery, { use: "assistant", project_id: "proj-b" }), refused("observation.forbidden"), "delegated user cross project_id");
 
@@ -215,6 +215,19 @@ test("S-observation-records 8: cross-project and Home-context reads are refused 
     await assert.rejects(service.invoke(person(), observationActions.cleanupPreview, { time_range: "before_30d", project_id: gone }), refused("observation.forbidden"), `preview ${gone}`);
     await assert.rejects(service.invoke(person(), observationActions.cleanupApply, { time_range: "before_30d", project_id: gone }), refused("observation.forbidden"), `apply ${gone}`);
   }
+  // Batch 113 W1-b drops an undeclared field elsewhere, but not here (C-08): a missing narrowing field means "all", so a misspelled
+  // `project_id` or `kinds`, or a misspelled hold selector, is refused before anything is cleaned up or released.
+  for (const [definition, input] of [
+    [observationActions.cleanupPreview, { time_range: "custom", since: "1970-01-01T00:00:00.000Z", until: "2999-01-01T00:00:00.000Z", projectid: "proj-a" }],
+    [observationActions.cleanupApply, { time_range: "custom", since: "1970-01-01T00:00:00.000Z", until: "2999-01-01T00:00:00.000Z", projectid: "proj-a" }],
+    [observationActions.cleanupApply, { time_range: "custom", since: "1970-01-01T00:00:00.000Z", until: "2999-01-01T00:00:00.000Z", project_id: "proj-a", kind: ["ai"] }],
+    [observationActions.holdsRelease, { hold_id: "h-any", sampleid: "s-any" }],
+  ] as const) {
+    await assert.rejects(service.invoke(person(), definition as never, input as never), refused("actions.input_invalid"), `${definition.capability_id} ${Object.keys(input).join(",")}`);
+  }
+  const after = await service.invoke(person(), observationActions.recordsQuery, { use: "lookback", all_projects: true });
+  const ids = (read: unknown) => (read as { records: Array<{ record_id: string }> }).records.map(record => record.record_id).sort();
+  assert.deepEqual(ids(after), ids(across), "a refused clean-up removes no record");
 });
 
 test("S-observation-records 9: disabled or disallowed observation uses immediately refuse queries, cached evidence reads and coverage", async t => {
@@ -227,7 +240,7 @@ test("S-observation-records 9: disabled or disallowed observation uses immediate
     action: {
       title: "work", description: "work", kind: "operation" as const, scope: "home" as const, effect: "write" as const,
       audiences: ["user" as const, "agent" as const], permissions: [], subject_kinds: [],
-      input_schema: { type: "object", properties: { text: { type: "string" } }, additionalProperties: false },
+      input_schema: { type: "object", properties: { text: { type: "string" } } },
       output_schema: { type: "object" },
     },
   };
@@ -289,7 +302,7 @@ test("S-observation-records 10: management actions and /api/observation routes r
       await assert.rejects(service.invoke(caller, action as never, input as never), (error: unknown) => error instanceof ActionError, `${audience} refused ${action.capability_id}`);
     }
   }
-  const delegated = person({ delegated_by: "io.molis.work.example" });
+  const delegated = person({ delegated_by: "7dbf91a7-59c1-407d-97e9-67ad0b76db20" });
   for (const [action, input] of management) {
     await assert.rejects(service.invoke(delegated, action as never, input as never), refused("observation.forbidden"), `delegated user refused ${action.capability_id}`);
   }
@@ -309,8 +322,8 @@ test("S-observation-records 10: management actions and /api/observation routes r
     }
   }
   for (const [label, badUser] of [
-    ["delegated", person({ delegated_by: "io.molis.work.example" })],
-    ["calling_plugin_id", person({ calling_plugin_id: "io.molis.work.example" })],
+    ["delegated", person({ delegated_by: "7dbf91a7-59c1-407d-97e9-67ad0b76db20" })],
+    ["calling_plugin_uuid", person({ calling_plugin_uuid: "7dbf91a7-59c1-407d-97e9-67ad0b76db20" })],
   ] as const) {
     for (const [action, input] of prefCalls) {
       await assert.rejects(service.invoke(badUser, action as never, input as never), refused("observation.forbidden"), `${label} refused ${action.capability_id}`);
@@ -376,7 +389,7 @@ test("S-observation-records 11: evaluation hold actions enforce person-only acce
       await assert.rejects(service.invoke(caller, action as never, input as never), (error: unknown) => error instanceof ActionError, `${audience} refused ${action.capability_id}`);
     }
   }
-  const delegated = person({ delegated_by: "io.molis.work.example" });
+  const delegated = person({ delegated_by: "7dbf91a7-59c1-407d-97e9-67ad0b76db20" });
   for (const [action, input] of holdCalls) {
     await assert.rejects(service.invoke(delegated, action as never, input as never), refused("observation.forbidden"), `delegated user refused ${action.capability_id}`);
   }

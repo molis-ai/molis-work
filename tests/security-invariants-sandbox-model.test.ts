@@ -29,7 +29,7 @@ import { setInstallGrant } from "./fixtures/runtime-grants.js";
 const MODEL_INVOKE = "model:invoke";
 const code = (expected: string) => (error: unknown) => (error as { code?: string } | undefined)?.code === expected;
 const READ: SandboxEffects = { model: ["read"] }, INVOKE: SandboxEffects = { model: ["read", "invoke"] };
-const IDENTITY = { projectId: "p", installationId: "install-sbx", pluginId: "com.example.sbxmodel", namespace: "installed" } as const;
+const IDENTITY = { projectId: "p", installationId: "install-sbx", pluginId: "f01fa9ec-2cea-4986-ba5f-544135b3c26d", namespace: "installed" } as const;
 const PLUGIN_ID = IDENTITY.pluginId;
 const operation = (kind: "query" | "command", effects: SandboxEffects): SandboxOperationContract =>
   ({ id: "ask", kind, input: { type: "null" }, output: { type: "null" }, errors: [], effects, examples: [] });
@@ -39,17 +39,17 @@ type Behavior = (run: { model: PluginModelClient; caller: ActionExecutionContext
 
 const summarize = defineInstructionPrompt({ owner_id: PLUGIN_ID, prompt_id: "summarize", version: 1, title: "摘要", purpose: "把材料压成一句话", used_by: ["探针"], body: "把下面的材料压成一句话。" });
 const tone = defineInstructionPrompt({ owner_id: PLUGIN_ID, prompt_id: "tone", version: 1, title: "语气", purpose: "让回答保持平实", used_by: ["探针"], body: "回答要平实、简短。" });
-const foreign = defineInstructionPrompt({ owner_id: "com.example.someoneelse", prompt_id: "summarize", version: 1, title: "别人的", purpose: "不是本插件的", used_by: ["探针"], body: "别人的指令正文。" });
+const foreign = defineInstructionPrompt({ owner_id: "d81a4999-98b8-4591-b491-d0ab858a3f9c", prompt_id: "summarize", version: 1, title: "别人的", purpose: "不是本插件的", used_by: ["探针"], body: "别人的指令正文。" });
 
 /** A sandboxed plugin that exists only for the test: three actions that run whatever `behavior` says, over the model its start was given. */
 function sandboxedProbe(instructions: readonly InstructionPrompt[]) {
   const shape = { scope: "project" as const, audiences: ["user" as const], subject_kinds: [], kind: "operation" as const,
-    input_schema: { type: "object", additionalProperties: false } as const, output_schema: { type: "string" } as const };
+    input_schema: { type: "object" } as const, output_schema: { type: "string" } as const };
   const define = (id: string, concurrent: boolean, permissions: string[]): ActionDefinition<Record<string, never>, string> => ({ capability_id: `${PLUGIN_ID}.${id}`, version: 1,
     operation: "command", action: { ...shape, title: id, description: `探针动作 ${id}`, permissions, ...(concurrent ? { scheduling: "concurrent" as const } : {}) } });
   const ask = define("ask", true, [MODEL_INVOKE]), serial = define("ask-serial", false, [MODEL_INVOKE]), plain = define("ask-plain", true, []);
   const state: { behavior: Behavior; model?: PluginModelClient } = { behavior: async () => null };
-  const manifest: PluginManifest = { plugin_id: PLUGIN_ID, version: "1.0.0", name: PLUGIN_ID, kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: PLUGIN_ID, version: "1.0.0", name: PLUGIN_ID, kind: "app",
     publisher: { publisher_id: "molis", signature: "probe-sbxmodel" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: MODEL_INVOKE, reason: "让模型把材料压成一句话" }], capabilities: { provides: [], consumes: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [ask, serial, plain], upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } };

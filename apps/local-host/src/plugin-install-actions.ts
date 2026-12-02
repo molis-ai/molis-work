@@ -25,29 +25,29 @@ const metadata = { audiences: ["user"], subject_kinds: [] } as const;
 const text = { type: "string" };
 const effects = { type: "object", additionalProperties: { type: "array", items: text } };
 const pinView = {
-  type: "object", additionalProperties: false, required: ["key_id", "public_key_spki_base64", "label", "pinned_at", "pinned_by", "revoked_at"],
+  type: "object", required: ["key_id", "public_key_spki_base64", "label", "pinned_at", "pinned_by", "revoked_at"],
   properties: { key_id: text, public_key_spki_base64: text, label: text, pinned_at: text, pinned_by: text, revoked_at: { type: ["string", "null"] } },
 };
 
 /** One permission an installation holds: every one its Manifest declares is in effect once installed (install means grant). */
-const permissionView = { type: "object", additionalProperties: false, required: ["permission", "reason", "meaning"],
+const permissionView = { type: "object", required: ["permission", "reason", "meaning"],
   properties: { permission: text, reason: text, meaning: { type: ["string", "null"] } } };
 const consentRow = {
-  type: "object", additionalProperties: false, required: ["consent_id", "plugin_id", "publisher_signature", "kind", "subject", "manifest_digest", "granted_at", "granted_by", "revoked_at"],
+  type: "object", required: ["consent_id", "plugin_id", "publisher_signature", "kind", "subject", "manifest_digest", "granted_at", "granted_by", "revoked_at"],
   properties: { consent_id: text, plugin_id: text, publisher_signature: text, kind: { enum: ["default_wiring", "default_group", "local_directory"] }, subject: text, manifest_digest: text,
     granted_at: text, granted_by: { enum: ["user", "host_build"] }, revoked_at: { type: ["string", "null"] } },
 };
 /** The installation an uninstall names (BL-915): the `uninstall_target` of the row the person acted on, checked against the trusted row under its lock. */
-const uninstallTarget = { type: "object", additionalProperties: false, required: ["install_id", "installation_generation", "version", "manifest_digest"],
+const uninstallTarget = { type: "object", required: ["install_id", "installation_generation", "version", "manifest_digest"],
   properties: { install_id: { type: "string", minLength: 1, maxLength: 200 }, installation_generation: { type: "string", minLength: 1, maxLength: 200 }, version: { type: "string", minLength: 1, maxLength: 200 }, manifest_digest: { type: "string", minLength: 1, maxLength: 200 } } } as const;
 const installedView = {
-  type: "object", additionalProperties: false,
+  type: "object",
   required: ["install_id", "plugin_id", "name", "version", "state", "trust", "publisher_signature", "publisher_label", "manifest_available", "permissions", "jobs", "consents", "pending_defaults", "recovery_error"],
   properties: { install_id: text, plugin_id: text, name: text, version: text, state: text, trust: { enum: ["host", "pinned", "unsigned"] }, publisher_signature: text,
     publisher_label: { type: ["string", "null"] }, manifest_available: { type: "boolean" }, permissions: { type: "array", items: permissionView },
-    jobs: { type: "array", items: { type: "object", additionalProperties: false, required: ["job_id", "reason", "permissions"], properties: { job_id: text, reason: text, permissions: { type: "array", items: text } } } },
+    jobs: { type: "array", items: { type: "object", required: ["job_id", "reason", "permissions"], properties: { job_id: text, reason: text, permissions: { type: "array", items: text } } } },
     consents: { type: "array", items: consentRow },
-    pending_defaults: { type: "array", items: { type: "object", additionalProperties: false, required: ["port", "source_plugin_id", "source_name", "source_port"],
+    pending_defaults: { type: "array", items: { type: "object", required: ["port", "source_plugin_id", "source_name", "source_port"],
       properties: { port: text, source_plugin_id: text, source_name: text, source_port: text } } },
     recovery_error: { type: ["string", "null"] }, uninstall_target: uninstallTarget, pending_keep_data: { type: "boolean" } },
 };
@@ -57,73 +57,73 @@ export const pluginInstallActions = {
     title: "预览插件包的安装", description: "检查一个签名的插件包（沙箱包，或只有声明的插件的内容包）：签名、发布者、包的格式，并说明装上它意味着什么（它要的权限、它带的技能与依赖、升级时每个技能变了什么、发布者有没有被固定）；不安装、不固定发布者。包可以整个交进来（`bundle`），也可以是这个安装包随带的一个（`bundled`：plugins.bundled.list 列出的 ID 和版本），后者照样验签、照样预览。包不合格在这里就被拒，什么也不写。",
     kind: "operation", effect: "write", permissions: [PLUGIN_INSTALL_WRITE],
     input_schema: { type: "object", properties: { bundle: { type: "object" },
-      bundled: { type: "object", properties: { plugin_id: { type: "string", minLength: 1, maxLength: 200 }, version: { type: "string", minLength: 1, maxLength: 64 } }, required: ["plugin_id", "version"], additionalProperties: false } },
-    oneOf: [{ required: ["bundle"] }, { required: ["bundled"] }], additionalProperties: false },
-    output_schema: { type: "object", additionalProperties: false, required: ["preview_id", "name", "runtime_scope", "preview", "effects", "publisher", "kept_data_incompatible"], properties: {
+      bundled: { type: "object", properties: { plugin_id: { type: "string", minLength: 1, maxLength: 200 }, version: { type: "string", minLength: 1, maxLength: 64 } }, required: ["plugin_id", "version"] } },
+    oneOf: [{ required: ["bundle"] }, { required: ["bundled"] }] },
+    output_schema: { type: "object", required: ["preview_id", "name", "runtime_scope", "preview", "effects", "publisher", "kept_data_incompatible"], properties: {
       preview_id: text, name: text, kept_data_incompatible: { type: "boolean" }, runtime_scope: { enum: ["home", "project"] }, effects,
-      publisher: { type: "object", additionalProperties: false, required: ["key_id", "pinned_label"], properties: { key_id: text, pinned_label: { type: ["string", "null"] }, local: { const: true } } },
-      secrets: { type: "array", maxItems: 64, items: { type: "object", additionalProperties: false, required: ["name", "saved"], properties: { name: text, saved: { type: "boolean" } } } },
+      publisher: { type: "object", required: ["key_id", "pinned_label"], properties: { key_id: text, pinned_label: { type: ["string", "null"] }, local: { const: true } } },
+      secrets: { type: "array", maxItems: 64, items: { type: "object", required: ["name", "saved"], properties: { name: text, saved: { type: "boolean" } } } },
       // The package declares a memory scene this running Molis Work lists only after a restart (BL-b44-coding-scene-enum).
       memory_scene_after_restart: { const: true },
-      agent_bodies: { type: "array", maxItems: 128, items: { type: "object", additionalProperties: false, required: ["kind", "name", "excerpt", "body", "total_chars", "truncated"], properties: {
+      agent_bodies: { type: "array", maxItems: 128, items: { type: "object", required: ["kind", "name", "excerpt", "body", "total_chars", "truncated"], properties: {
         kind: { type: "string", enum: ["role"] }, name: { type: "string", maxLength: 80 }, excerpt: { type: "string", maxLength: 400 }, body: { type: "string", maxLength: 8000 }, total_chars: { type: "integer", minimum: 0, maximum: 8000 }, truncated: { type: "boolean" }, change: { type: "string", enum: ["added", "changed", "removed"] } } } },
       // An upgrade lists the Skills it removes besides the package's own, so twice the most one package declares.
       skills: { type: "array", maxItems: 2 * SKILL_LIMITS.skillsPerPackage, items: SKILL_INSTALL_PREVIEW_SCHEMA },
       skill_scenes: { type: "array", maxItems: 200, items: SKILL_SCENE_CHOICE_SCHEMA },
-      requires: { type: "array", items: { type: "object", additionalProperties: false, required: ["capability_id", "version", "optional", "reason", "satisfied"], properties: {
+      requires: { type: "array", items: { type: "object", required: ["capability_id", "version", "optional", "reason", "satisfied"], properties: {
         capability_id: text, version: { type: "integer", minimum: 1 }, optional: { type: "boolean" }, reason: text, satisfied: { type: "boolean" } } } },
-      origins: { type: "array", items: { type: "object", additionalProperties: false, required: ["service_id", "title", "origins"], properties: { service_id: text, title: text, origins: { type: "array", items: text } } } },
-      preview: { type: "object", additionalProperties: false, required: ["plugin_id", "version", "trust", "publisher_signature", "publisher_pinned", "permissions", "declarations", "jobs"], properties: {
+      origins: { type: "array", items: { type: "object", required: ["service_id", "title", "origins"], properties: { service_id: text, title: text, origins: { type: "array", items: text } } } },
+      preview: { type: "object", required: ["plugin_id", "version", "trust", "publisher_signature", "publisher_pinned", "permissions", "declarations", "jobs"], properties: {
         plugin_id: text, version: text, trust: { enum: ["host", "pinned", "unsigned"] }, publisher_signature: text, publisher_pinned: { type: "boolean" },
         permissions: { type: "array", items: permissionView },
-        jobs: { type: "array", items: { type: "object", required: ["job_id", "reason", "permissions"], properties: { job_id: text, reason: text, permissions: { type: "array", items: text } }, additionalProperties: false } },
-        declarations: { type: "array", items: { type: "object", required: ["kind", "subject", "summary"], properties: { kind: text, subject: text, summary: text }, additionalProperties: false } } } } } } } } as ActionDefinition<PluginInstallPreviewInput, PluginInstallPreviewResult>,
+        jobs: { type: "array", items: { type: "object", required: ["job_id", "reason", "permissions"], properties: { job_id: text, reason: text, permissions: { type: "array", items: text } } } },
+        declarations: { type: "array", items: { type: "object", required: ["kind", "subject", "summary"], properties: { kind: text, subject: text, summary: text } } } } } } } } } as ActionDefinition<PluginInstallPreviewInput, PluginInstallPreviewResult>,
   bundled: { capability_id: "plugins.bundled.list", version: 1, operation: "query", action: { ...metadata, scope: "home",
     title: "查看随安装包带上的插件", description: "列出这个安装包随带的插件包（如官方技能包）：ID、版本、名称、说明、装到个人空间还是项目，以及签名它的发布者和本人是否已固定或撤销这个发布者；随包带上但没有签名的（signed_here），安装时由这个 Home 用自己的发布身份签名，key_id 是那个身份的（还没有身份时为空）。每次都重新读、重新验签；读不了或验签不过的单列出原因。只读：不安装、不固定发布者、不登记技能、不留设置；要装，就把 ID 和版本交给 plugins.install.preview 的 bundled，和别的包同一条预览、确认的路。装没装看 plugins.installed.list 与 plugins.home.installed.list。",
     kind: "query", effect: "read", permissions: [PLUGIN_INSTALL_READ],
-    input_schema: { type: "object", properties: {}, additionalProperties: false },
-    output_schema: { type: "object", additionalProperties: false, required: ["plugins", "refused"], properties: {
-      plugins: { type: "array", items: { type: "object", additionalProperties: false, required: ["plugin_id", "version", "name", "summary", "runtime_scope", "publisher"], properties: {
+    input_schema: { type: "object", properties: {} },
+    output_schema: { type: "object", required: ["plugins", "refused"], properties: {
+      plugins: { type: "array", items: { type: "object", required: ["plugin_id", "version", "name", "summary", "runtime_scope", "publisher"], properties: {
         plugin_id: text, version: text, name: text, summary: { type: ["string", "null"] }, runtime_scope: { enum: ["home", "project"] },
-        publisher: { type: "object", additionalProperties: false, required: ["publisher_id", "key_id", "pinned_label", "revoked"], properties: {
+        publisher: { type: "object", required: ["publisher_id", "key_id", "pinned_label", "revoked"], properties: {
           publisher_id: text, key_id: { type: "string" }, pinned_label: { type: ["string", "null"] }, revoked: { type: "boolean" } } },
         signed_here: { const: true } } } },
-      refused: { type: "array", items: { type: "object", additionalProperties: false, required: ["file", "code", "message"], properties: { file: text, code: text, message: text } } } } } } } as ActionDefinition<Record<string, never>, BundledPluginList>,
+      refused: { type: "array", items: { type: "object", required: ["file", "code", "message"], properties: { file: text, code: text, message: text } } } } } } } as ActionDefinition<Record<string, never>, BundledPluginList>,
   confirm: { capability_id: "plugins.install.confirm", version: 1, operation: "command", action: { ...metadata, scope: "project",
     title: "确认安装插件包", description: "安装一次预览里看过的包：确认它要的权限：这一次同意就是允许它使用预览里列出的全部权限，装好后都生效，不想用就停用或卸载；这个发布者还没被固定时，给出名称才会固定它（固定是本人对这个发布者的信任，之后它签的包都按这个信任安装）。预览提示无法读取旧数据时，只有本人明确选择放弃旧数据才能安装。预览用过一次就作废。",
     kind: "operation", effect: "write", permissions: [PLUGIN_INSTALL_WRITE],
     input_schema: { type: "object", properties: { preview_id: { type: "string", minLength: 1, maxLength: 80 }, consent: { type: "boolean" }, discard_kept_data: { type: "boolean" }, pin_label: { type: "string", minLength: 1, maxLength: 80 } },
-      required: ["preview_id", "consent"], additionalProperties: false },
-    output_schema: { type: "object", additionalProperties: false, required: ["plugin_id", "version", "publisher_key_id"], properties: { plugin_id: text, version: text, publisher_key_id: text,
+      required: ["preview_id", "consent"] },
+    output_schema: { type: "object", required: ["plugin_id", "version", "publisher_key_id"], properties: { plugin_id: text, version: text, publisher_key_id: text,
       retained_cleanup_incomplete: { type: "boolean" } } } } } as ActionDefinition<PluginInstallConfirmInput, PluginInstallConfirmResult>,
   publishers: { capability_id: "plugins.publishers.list", version: 1, operation: "query", action: { ...metadata, scope: "home",
     title: "查看已固定的发布者", description: "列出本人固定过的插件发布者（含已撤销的）：公钥指纹、名称、固定与撤销的时间。",
     kind: "query", effect: "read", permissions: [PLUGIN_INSTALL_READ],
-    input_schema: { type: "object", properties: {}, additionalProperties: false },
-    output_schema: { type: "object", additionalProperties: false, required: ["publishers"], properties: { publishers: { type: "array", items: pinView } } } } } as ActionDefinition<Record<string, never>, { publishers: unknown[] }>,
+    input_schema: { type: "object", properties: {} },
+    output_schema: { type: "object", required: ["publishers"], properties: { publishers: { type: "array", items: pinView } } } } } as ActionDefinition<Record<string, never>, { publishers: unknown[] }>,
   revokePublisher: { capability_id: "plugins.publishers.revoke", version: 1, operation: "command", action: { ...metadata, scope: "home",
     title: "撤销对发布者的信任", description: "撤销本机对一个发布者的信任：它签的包不能再安装，已经装进任何项目的它的插件马上不能再做任何事、随后停用，数据保留，之后只能卸载；撤销不能撤回，要再信任它得换一个发布者密钥。",
     kind: "operation", effect: "write", permissions: [PLUGIN_INSTALL_WRITE],
-    input_schema: { type: "object", properties: { key_id: { type: "string", minLength: 1, maxLength: 200 } }, required: ["key_id"], additionalProperties: false },
-    output_schema: { type: "object", additionalProperties: false, required: ["publisher"], properties: { publisher: pinView } } } } as ActionDefinition<{ key_id: string }, { publisher: PluginPublisherPin }>,
+    input_schema: { type: "object", properties: { key_id: { type: "string", minLength: 1, maxLength: 200 } }, required: ["key_id"] },
+    output_schema: { type: "object", required: ["publisher"], properties: { publisher: pinView } } } } as ActionDefinition<{ key_id: string }, { publisher: PluginPublisherPin }>,
   homeInstalled: { capability_id: "plugins.home.installed.list", version: 1, operation: "query", action: { ...metadata, scope: "home",
     title: "查看个人空间里的插件", description: "列出运行在个人空间（所有项目共用）的插件：谁签的名、信任到哪一级、它要了哪些权限（装上即全部生效）、它在后台常做的事和本人给过的同意，以及它没能启动时的原因。",
     kind: "query", effect: "read", permissions: [PLUGIN_INSTALL_READ],
-    input_schema: { type: "object", properties: {}, additionalProperties: false },
-    output_schema: { type: "object", additionalProperties: false, required: ["plugins"], properties: { plugins: { type: "array", items: installedView } } } } } as ActionDefinition<Record<string, never>, { plugins: PluginInstalledView[] }>,
+    input_schema: { type: "object", properties: {} },
+    output_schema: { type: "object", required: ["plugins"], properties: { plugins: { type: "array", items: installedView } } } } } as ActionDefinition<Record<string, never>, { plugins: PluginInstalledView[] }>,
   installed: { capability_id: "plugins.installed.list", version: 1, operation: "query", action: { ...metadata, scope: "project",
     title: "查看项目里装的插件", description: "列出这个项目里装着的插件：谁签的名、信任到哪一级、它要了哪些权限（含插件自己写的理由和平台对权限的说明）、它在后台常做的事，以及本人给过它的同意（含已撤回的），以及它没能启动时的原因。",
     kind: "query", effect: "read", permissions: [PLUGIN_INSTALL_READ],
-    input_schema: { type: "object", properties: {}, additionalProperties: false },
-    output_schema: { type: "object", additionalProperties: false, required: ["plugins"], properties: { plugins: { type: "array", items: {
+    input_schema: { type: "object", properties: {} },
+    output_schema: { type: "object", required: ["plugins"], properties: { plugins: { type: "array", items: {
       ...installedView, required: [...installedView.required, "installation_generation", "manifest_digest"],
       properties: { ...installedView.properties, installation_generation: text, manifest_digest: text },
     } } } } } } as ActionDefinition<Record<string, never>, { plugins: ProjectPluginInstalledView[] }>,
 };
 
-const controlOutput = { type: "object", additionalProperties: false, required: ["plugin_id", "state"], properties: { plugin_id: text, state: text } };
+const controlOutput = { type: "object", required: ["plugin_id", "state"], properties: { plugin_id: text, state: text } };
 /** What an uninstall kept that it would otherwise have taken off, and why (BL-915); present only when something stayed behind. No path, reference or secret. */
-const retainedItem = { type: "object", additionalProperties: false, required: ["kind", "reason"], properties: {
+const retainedItem = { type: "object", required: ["kind", "reason"], properties: {
   kind: { enum: ["home_library", "owner_files", "network_credential", "installation_binding", "task_grant", "declared_rule"] },
   reason: { enum: ["ownership_unverified", "other_holder", "inventory_unavailable"] }, label: { type: "string", maxLength: 200 } } };
 const uninstallOutput = { ...controlOutput, properties: { ...controlOutput.properties, retained: { type: "array", minItems: 1, items: retainedItem } } };
@@ -138,9 +138,9 @@ const controlled = (title: string, description: string) => ({ ...metadata, scope
  * nowhere else (batch 109-3), so these have no Home counterpart.
  */
 const repairContract = {
-  input_schema: { type: "object", additionalProperties: false, required: ["plugin_id", "target"],
+  input_schema: { type: "object", required: ["plugin_id", "target"],
     properties: { plugin_id: { type: "string", minLength: 1, maxLength: 200 }, target: uninstallTarget, bundle: { type: "object" } } },
-  output_schema: { type: "object", additionalProperties: false, required: ["plugin_id", "version"], properties: { plugin_id: text, version: text } },
+  output_schema: { type: "object", required: ["plugin_id", "version"], properties: { plugin_id: text, version: text } },
 } as const;
 type RepairAction = ActionDefinition<InferActionInput<typeof repairContract.input_schema>, { plugin_id: string; version: string }>;
 const repairTitle = "装回插件的已安装版本";
@@ -151,15 +151,15 @@ export const pluginControlActions = {
     action: { ...controlled(repairTitle, repairDescription), ...repairContract } } as RepairAction,
   disable: { capability_id: "plugins.installed.disable", version: 1, operation: "command", action: { ...controlled("停用签名包装的插件",
     "停用这个项目里一个从签名的包装进来的插件：它的动作停止提供，数据保留，之后可以再启用或卸载。有常开同意的插件不能停用。"),
-    input_schema: { type: "object", properties: controlInput, required: ["plugin_id"], additionalProperties: false }, output_schema: controlOutput } } as ActionDefinition<{ plugin_id: string }, { plugin_id: string; state: string }>,
+    input_schema: { type: "object", properties: controlInput, required: ["plugin_id"] }, output_schema: controlOutput } } as ActionDefinition<{ plugin_id: string }, { plugin_id: string; state: string }>,
   enable: { capability_id: "plugins.installed.enable", version: 1, operation: "command", action: { ...controlled("启用签名包装的插件",
     "启用刚才看到的、已停用的项目签名插件安装。安装或发行物变化后须重新查看；发布者已被撤销信任的插件只能卸载。"),
-    input_schema: inputSchemaFor<EnableInput>()({ type: "object", additionalProperties: false, required: ["plugin_id", "expected_installation"], properties: {
+    input_schema: inputSchemaFor<EnableInput>()({ type: "object", required: ["plugin_id", "expected_installation"], properties: {
       ...controlInput, expected_installation: PROJECT_INSTALLATION,
     } }), output_schema: controlOutput } } as ActionDefinition<EnableInput, { plugin_id: string; state: string }>,
   uninstall: { capability_id: "plugins.installed.uninstall", version: 1, operation: "command", action: { ...controlled("卸载签名包装的插件",
     "把这个项目里一个从签名的包装进来的插件卸载：`keep_data` 为真时它的数据留下（以后重装可以接上），为假时数据一并删除，也删除它存的密钥。有常开同意的插件不能卸载。发布者已被撤销信任的插件可以卸载。"),
-    input_schema: { type: "object", properties: { ...controlInput, keep_data: { type: "boolean" }, target: uninstallTarget }, required: ["plugin_id", "keep_data", "target"], additionalProperties: false }, output_schema: uninstallOutput } } as ActionDefinition<{ plugin_id: string; keep_data: boolean; target: PluginUninstallTarget }, PluginUninstallResult>,
+    input_schema: { type: "object", properties: { ...controlInput, keep_data: { type: "boolean" }, target: uninstallTarget }, required: ["plugin_id", "keep_data", "target"] }, output_schema: uninstallOutput } } as ActionDefinition<{ plugin_id: string; keep_data: boolean; target: PluginUninstallTarget }, PluginUninstallResult>,
 };
 
 /** Importing Skills from this machine is installing the content package the import makes, so this provider offers it too (batch 08, 08-8). */

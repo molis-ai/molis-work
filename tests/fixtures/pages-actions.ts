@@ -37,7 +37,7 @@ export function pagesTestPorts(store: PagesStore, projectId: string, options: Pa
     ({ text: await completeText(prompt, callOptions), validateResult: () => {} }) : undefined);
   const service = new ActionService();
   const actions = bindActionClient(service, () => ({ actor_id: "test", project_id: projectId, audience: "user", permissions: PAGES_ACTION_PERMISSIONS }));
-  service.registerProvider({ provider: { provider_id: pagesManifest.plugin_id, title: "Pages", kind: "plugin", project_id: projectId },
+  service.registerProvider({ provider: { provider_id: pagesManifest.plugin_uuid, title: "Pages", kind: "plugin", project_id: projectId },
     definitions: pagesManifest.actions!, handlers: [...createPagesActionHandlers({ ...stores, prepareImport: (files, caller) => preparePagesFileImport(files, { signal: caller.signal }),
       ...(complete ? { complete } : {}),
       modelAvailability: () => complete ? { available: true } : { available: false, code: "actions.connection_required", reason: "请先配置文字模型" },

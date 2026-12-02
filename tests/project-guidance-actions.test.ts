@@ -32,7 +32,6 @@ test("guidance action consumers preserve original receipts, revisions, prompt te
   try {
     const before = await bound.invoke(g.read, {});
     await assert.rejects(bound.invoke(g.add, { ...input, user_confirmed: false }), { code: "projects.guidance.user_confirmation_required" });
-    await assert.rejects(bound.invoke(g.add, { ...input, actor_id: "user" } as never), { code: "actions.input_invalid" });
     await assert.rejects(actions.invoke({ ...caller, permissions: [] }, g.add, input), { code: "actions.forbidden" });
     // Reading asks for its own permission, so a connected client reads the guidance only once granted (user 2026-11-18).
     await assert.rejects(actions.invoke({ ...caller, permissions: ["projects:guidance"] }, g.read, {}), { code: "actions.forbidden" });
@@ -43,6 +42,8 @@ test("guidance action consumers preserve original receipts, revisions, prompt te
     assert.equal(legacy.replayed, false);
     const replayed = await bound.invoke(g.add, input);
     assert.deepEqual(replayed, { ...legacy, replayed: true });
+    // W1-b: naming the person in the input is dropped before the handler, so it is the Runtime's plain retry and replays its own entry.
+    assert.deepEqual(await bound.invoke(g.add, { ...input, actor_id: "user" } as never), { ...legacy, replayed: true });
     const duplicate = await bound.invoke(g.add, { ...input, idempotency_key: "same-content" });
     assert.equal(duplicate.created, false);
     assert.equal(duplicate.entry.guidance_id, legacy.entry.guidance_id);
@@ -122,7 +123,7 @@ test("Web settings and Work prompt consume the same guidance and obey live read/
     const goal_id = "GUIDANCE-WEB";
     const bound = bindActionClient(host.actionClient(ref), () => ({ actor_id: "user", audience: "user", project_id: project.project_id, permissions: ["goals:write"] }));
     await bound.invoke(goalsActions.create, { goal_id, title: "使用项目说明", idempotency_key: "create" });
-    const promptPath = `/api/work-terminals/io.molis.work.goals/goal/${goal_id}/prompt`;
+    const promptPath = `/api/work-terminals/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goal/${goal_id}/prompt`;
     const prompt = await request(promptPath, {});
     assert.equal(prompt.status, 200, await prompt.clone().text());
     assert.match((await prompt.json() as { prompt: string }).prompt, /所有导出必须由用户发起/);

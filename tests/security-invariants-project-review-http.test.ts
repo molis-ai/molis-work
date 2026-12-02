@@ -13,6 +13,7 @@ import { projectApprovalRules, projectReviewDecisions } from "@molis-ai/molis-wo
 import { openTestHome } from "./fixtures/test-home.js";
 import { person } from "./fixtures/home-sandbox.js";
 import { newPublisher, PACKAGE_PLUGIN_ID, signedPackage } from "./fixtures/sandbox-package.js";
+import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 
 async function removeGoals(env: Awaited<ReturnType<typeof openTestHome>>, pid: string) {
   await env.host.homePlugins?.ready();
@@ -21,7 +22,7 @@ async function removeGoals(env: Awaited<ReturnType<typeof openTestHome>>, pid: s
 }
 
 function notePlugin() {
-  const pluginId = "com.example.approval-notes", permission = "storage:private";
+  const pluginId = "f883dedd-8147-466d-95cd-ed29cf24ee07", permission = "storage:private";
   let wait: (() => Promise<void>) | undefined;
   let holdNextRead: (() => Promise<void>) | undefined;
   let mapOffer: ((offer: TrustedReviewOffer) => TrustedReviewOffer) | undefined;
@@ -32,7 +33,7 @@ function notePlugin() {
     action: { title: "Save note", description: "Save the reviewed version of one note.", kind: "operation", scope: "project", scheduling: "concurrent",
       audiences: ["user", "agent"], permissions: [permission], subject_kinds: ["note"], requires_trusted_decision: true, trusted_decision_request: read,
       input_schema: { type: "object", properties: { id: { type: "string" }, version: { type: "number" }, text: { type: "string" } },
-        required: ["id", "version", "text"], additionalProperties: false } } }, async (caller, input: { id: string; version: number; text: string }) => {
+        required: ["id", "version", "text"] } } }, async (caller, input: { id: string; version: number; text: string }) => {
     await wait?.();
     return ports(caller.project_id).transaction(() => caller.beforeEffect(), tx => {
       const changes = tx.run("UPDATE review_notes SET accepted=? WHERE id=? AND revision=? AND accepted IS NULL",
@@ -56,7 +57,7 @@ function notePlugin() {
       commands: { accept: { id: row.id, version: row.revision, text: row.body } } } satisfies TrustedReviewOffer;
     return mapOffer ? mapOffer(offer) : offer;
   });
-  const manifest: PluginManifest = { plugin_id: pluginId, version: "1.0.0",
+  const manifest: PluginManifest = { plugin_uuid: pluginId, version: "1.0.0",
     name: "Approval notes", kind: "app", publisher: { publisher_id: "example", signature: "approval-notes-fixture" },
     entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [{ permission, reason: "Read and update the original note" }],
     capabilities: { provides: [], consumes: [] }, actions: [apply.definition, reader.definition], ui: { contributions: [] }, artifacts: { produces: [], consumes: [] },
@@ -83,7 +84,7 @@ test("APR-17/18 S-17 the real Web and management MCP reach one original review i
   const owner = (await env.host.inspectPreparedActionMetadata(activate, ref)).find(view => view.capability_id === fixture.apply.definition.capability_id)?.provider;
   const state = await env.host.withProject(ref, async runtime => (await runningProjectPlatform(runtime.store, pid))?.supervisor.state(fixture.pluginId));
   assert.ok(owner?.plugin_install_id, JSON.stringify(state));
-  assert.equal((await env.host.inspectPreparedActionMetadata(activate, ref)).some(view => view.provider.plugin_id === "io.molis.work.goals"
+  assert.equal((await env.host.inspectPreparedActionMetadata(activate, ref)).some(view => view.provider.plugin_id === "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891"
     && view.provider.project_id === pid), false);
   const action = { capability_id: fixture.apply.definition.capability_id, version: 1, provider_id: owner.provider_id };
   await env.host.withProject(ref, runtime => {
@@ -103,8 +104,8 @@ test("APR-17/18 S-17 the real Web and management MCP reach one original review i
   const edit = { kind: "set", scope: { kind: "project_default" }, expected_revision: emptyRules.revision,
     requires_person: true, reason: "Review project writes" };
   await assert.rejects(env.web.post(settings(other.project_id), edit), { code: "actions.conflict" });
-  await assert.rejects(env.web.post(settings(), { ...edit, actor_id: "another person" }), { code: "actions.input_invalid" });
-  const revisedRules = await env.web.post<ProjectApprovalRulePage>(settings(), edit);
+  // An `actor_id` in the body is dropped before the action reads it (batch 113 W1-b): the entry stamps who acted.
+  const revisedRules = await env.web.post<ProjectApprovalRulePage>(settings(), { ...edit, actor_id: "forged-rule-author" });
   assert.equal(revisedRules.rules[0]?.created_by, LOCAL_PERSON_ACTOR_ID);
   await assert.rejects(env.web.post(settings(), edit), { code: "actions.conflict" });
   assert.deepEqual((await readRules(other.project_id)).rules, []);
@@ -156,7 +157,6 @@ test("APR-17/18 S-17 the real Web and management MCP reach one original review i
   } finally { fixture.present(); }
 
   await assert.rejects(env.web.post(prefix(other.project_id) + "/decide", webCommand), { code: "actions.missing" });
-  await assert.rejects(env.web.post(prefix() + "/decide", { ...webCommand, actor_id: LOCAL_PERSON_ACTOR_ID }), { code: "actions.input_invalid" });
   await assert.rejects(env.web.post(prefix() + "/decide", { ...webCommand,
     reference: { ...webCommand.reference, owner: { ...webCommand.reference.owner, installation_generation: "old" } } }), { code: "actions.missing" });
   const forged = { ...activate, actor_kind: "user" as const, user_action: { source: "web", conversation_ref: "untrusted", message_ref: "approve me" } };
@@ -176,12 +176,14 @@ test("APR-17/18 S-17 the real Web and management MCP reach one original review i
   await reading;
   const web = await (async () => {
     try {
-      const decided = await env.web.post<{ record: ProjectTrustedDecision }>(prefix() + "/decide", webCommand);
+      const decided = await env.web.post<{ record: ProjectTrustedDecision }>(prefix() + "/decide", { ...webCommand, actor_id: "forged-review-decider" });
       await env.host.withProject(ref, runtime => runtime.store.db.prepare("UPDATE review_notes SET body='Edited after approval',revision=2 WHERE id='web'").run());
       return decided;
     } finally { resumeRead(); }
   })();
   assert.equal(web.record.source.entry.source, "web");
+  assert.equal(web.record.actor_id, LOCAL_PERSON_ACTOR_ID, "the body's actor_id is dropped; the entry stamps who decided");
+  for (const forged of ["forged-rule-author", "forged-review-decider"]) assertWrittenNowhere(env.home, forged, "the actor a body named");
   assert.deepEqual(await readBack(web.record.decision_id), web.record);
   const applied = await mcp<ReviewRequest>("molis_work_v1_review_request", { reference: webReview.reference });
   assert.deepEqual(applied.decision, { reference: webReview.reference, decision_id: web.record.decision_id });
@@ -192,9 +194,16 @@ test("APR-17/18 S-17 the real Web and management MCP reach one original review i
   assert.deepEqual(await mcp<ReviewRequest>("molis_work_v1_review_request", { reference: webReview.reference }), applied);
   const replay = await mcp<{ record: ProjectTrustedDecision; replayed: boolean }>("molis_work_v1_review_decide", webCommand);
   assert.deepEqual(replay, { record: web.record, replayed: true });
-  const mcpReview = await mcp<ReviewRequest>("molis_work_v1_review_request", lookup("mcp"));
-  const mcpRecord = (await mcp<{ record: ProjectTrustedDecision }>("molis_work_v1_review_decide",
-    { reference: mcpReview.reference, choice_id: "accept", request_key: "management-choice" })).record;
+  // W1-b review 4: the offered command carries a field the action does not declare. The review holds the command as the action will
+  // get it, so the person's decision commits instead of being refused at the call, and the dropped value is kept nowhere.
+  fixture.present(offer => ({ ...offer, commands: { accept: { ...offer.commands.accept as object, smuggled: "smuggled-by-the-offer" } } }));
+  let mcpRecord: ProjectTrustedDecision;
+  try {
+    const mcpReview = await mcp<ReviewRequest>("molis_work_v1_review_request", lookup("mcp"));
+    mcpRecord = (await mcp<{ record: ProjectTrustedDecision }>("molis_work_v1_review_decide",
+      { reference: mcpReview.reference, choice_id: "accept", request_key: "management-choice" })).record;
+  } finally { fixture.present(); }
+  assertWrittenNowhere(env.home, "smuggled-by-the-offer", "a field the action does not declare");
   assert.equal(mcpRecord.source.entry.source, "management");
   assert.equal(mcpRecord.actor_id, LOCAL_PERSON_ACTOR_ID);
   const reviewHistory = await get("/api/settings/authorizations/reviews?project=" + encodeURIComponent(pid));
@@ -261,7 +270,7 @@ const flag = { type: "boolean" } as const;
 const integer = { type: "integer" } as const;
 const strings = { type: "array", items: text } as const;
 const object = (properties: Record<string, SandboxSchema>): SandboxSchema => ({
-  type: "object", properties, required: Object.keys(properties), additionalProperties: false,
+  type: "object", properties, required: Object.keys(properties),
 });
 const option = { id: "accept", label: { literal: "Accept" }, availability: { available: true }, accepts: [], returns: [] };
 const offer = { target: { subject: { kind: "note", id: "a" }, version: "1" },
@@ -285,7 +294,7 @@ function signedNotesReview() {
         row: { table: "fixture_review_notes", id_column: "id", version_column: "revision" } },
       input: command, output: flag, errors: [], effects: { projectDatabase: ["write"] }, examples: [{ input: offer.commands.accept, output: true }],
     });
-    Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_id, publisher: manifest.publisher,
+    Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_uuid, publisher: manifest.publisher,
       name: manifest.name, version: manifest.version, presentation: false, contract,
       projectDatabase: { version: 1, schema: "CREATE TABLE fixture_review_notes (id TEXT PRIMARY KEY, body TEXT, revision INTEGER, accepted TEXT); CREATE TABLE fixture_review_audit (id TEXT);" } }));
     files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract);
@@ -325,7 +334,7 @@ test("APR-17/18 S-17 a signed sandbox package commits its review and project wri
   const entries = await env.host.inspectPreparedActionMetadata(active, reference);
   const row = entries.find(entry => entry.provider.plugin_id === PACKAGE_PLUGIN_ID && entry.action.local_id === "notes.accept");
   assert.ok(row);
-  assert.equal(entries.some(entry => entry.provider.plugin_id === "io.molis.work.goals" && entry.provider.project_id === pid), false);
+  assert.equal(entries.some(entry => entry.provider.plugin_id === "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" && entry.provider.project_id === pid), false);
   const prefix = `/projects/${pid}/api`;
   // The installed project library uses the existing U4 storage grant; this operation still requires its trusted decision.
   assert.deepEqual(row.action.permissions, ["storage:private"]);

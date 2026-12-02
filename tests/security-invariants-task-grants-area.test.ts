@@ -11,15 +11,15 @@ import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-wo
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
-const READER = "com.example.areareader", NEIGHBOUR = "com.example.areaneighbour", SCHEDULE = "io.molis.work.schedule";
-const empty = { type: "object", properties: {}, additionalProperties: false } as const;
+const READER = "80e16c11-1841-4680-8150-329abf8e8dbc", NEIGHBOUR = "f5fd9f8b-7dac-44da-8f35-2b39577e8bdc", SCHEDULE = "4bf2ba62-9fbf-4992-afb8-a439d8224336";
+const empty = { type: "object", properties: {} } as const;
 const notesOf = (name: string): ActionDefinition => ({ capability_id: `${name}.notes.list`, version: 1, operation: "query", action: { title: "Notes", description: "What a task reads",
   kind: "query", scope: "project", audiences: ["agent", "user"], permissions: [], subject_kinds: [], input_schema: empty, output_schema: { type: "object" } } });
 
 /** A plugin whose one read group is a category a task can be given; the reader's page is the one the shell opens, its neighbour is another installation in the same project. */
 function reader(plugin_id: string, name: string) {
   const contexts: PluginStartContext[] = [], notes = notesOf(name);
-  const definition: PluginDefinition = { manifest: { plugin_id, version: "1.0.0", name, kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: plugin_id, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: name }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [notes],
     read_groups: [{ group_id: "notes", title: "笔记", description: "这个插件的笔记", actions: [notes.capability_id] }] },

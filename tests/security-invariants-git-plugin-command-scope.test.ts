@@ -48,7 +48,7 @@ const REVIEW_FILES = [
 ] as const;
 const review = (files: ReadonlyArray<{ path: string; before_text: string | null; after_text: string | null; before_mode: "100644" | "100755" | null; after_mode: "100644" | "100755" | null }> = REVIEW_FILES): VcsReviewBinding => ({
   workspace_id: "out", paths: ["a.txt"],
-  document: { shape: "file-changes", action_text: { owner: "io.molis.work.git", key: "git.review.stage.action" } as never, files: files.map(file => ({ ...file })) },
+  document: { shape: "file-changes", action_text: { owner: "920e5488-c8d1-41dc-a336-5bcfd3581a69", key: "git.review.stage.action" } as never, files: files.map(file => ({ ...file })) },
 });
 
 let shared: Promise<Fixture> | undefined;
@@ -85,7 +85,7 @@ function fixture(): Promise<Fixture> {
     const processPort: VcsProcessPort = request => { requests.push(request); return spawnVcsProcess(request); };
     const state = { active: true, granted: true, revoked: false, open: true, before: async () => {} };
     const install = createVcsInstall({
-      plugin_id: "io.molis.work.git", install_id: "install-1", project_id: "p1", programs: ["git", "gh"], directories, process: processPort, tempRoot: temp,
+      plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", install_id: "install-1", project_id: "p1", programs: ["git", "gh"], directories, process: processPort, tempRoot: temp,
       environment: { ...cleanEnv, GIT_DIR: elsewhere, GIT_WORK_TREE: elsewhere, GIT_CONFIG_PARAMETERS: "'core.hooksPath'='/tmp'", GIT_CONFIG_GLOBAL: elsewhere, GIT_CONFIG_SYSTEM: elsewhere, GIT_CONFIG_NOSYSTEM: "1", GH_REPO: "someone/else", GH_HOST: "example.invalid", GIT_SSH_COMMAND: "ssh -o BatchMode=yes" },
       assertInstall: () => {
         if (!state.active) throw new ActionError("vcs.not_given", "stopped");
@@ -93,7 +93,7 @@ function fixture(): Promise<Fixture> {
       },
     });
     const call: VcsReadCall = {
-      project_id: "p1", origin: { kind: "background", entry: "background", actor_id: "plugin:io.molis.work.git", project_id: "p1" },
+      project_id: "p1", origin: { kind: "background", entry: "background", actor_id: "plugin:920e5488-c8d1-41dc-a336-5bcfd3581a69", project_id: "p1" },
       check: () => { if (state.revoked) throw new ActionError("actions.forbidden", "revoked"); }, beforeEffect: () => state.before(), open: () => state.open,
     };
     const read = createVcsReadClient(install, () => call);
@@ -123,7 +123,7 @@ const status = { program: "git", args: ["status", "--porcelain=v1", "-z"], direc
 
 test("S-git-plugin-command-scope ① a sandboxed package, a package without host trust and a call without vcs:run are refused, and nothing starts", async () => {
   const f = await fixture();
-  const manifest: PluginManifest = { plugin_id: "com.example.vcsprobe", version: "1.0.0", name: "probe", kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: "6a9860a3-0147-470a-b12d-2e70e7902a7a", version: "1.0.0", name: "probe", kind: "app",
     publisher: { publisher_id: "example", signature: "probe" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: [{ permission: "vcs:run", reason: "probe" }], vcs: { programs: ["git"] },
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } };
@@ -132,7 +132,7 @@ test("S-git-plugin-command-scope ① a sandboxed package, a package without host
   // A signed package, whoever signed it: refused at the install preview, before anything of the install is written.
   assert.throws(() => readKeptPackage({ manifest: manifest as never, files: [] }), (error: unknown) => (error as { code?: string }).code === "plugin.declaration_invalid" && /vcs/u.test((error as Error).message));
   // An installation the Host runs but whose trust is not its own build, or a sandboxed one, is refused to start.
-  const context = { install_id: "i", plugin_id: manifest.plugin_id, installation_generation: "1", grants: ["vcs:run"], requireGrant: () => {} } as Partial<PluginStartContext> as PluginStartContext;
+  const context = { install_id: "i", plugin_id: manifest.plugin_uuid, installation_generation: "1", grants: ["vcs:run"], requireGrant: () => {} } as Partial<PluginStartContext> as PluginStartContext;
   const host = { home: f.root, manifest, context, project_id: "p1", assertActive: () => {}, process: f.process };
   assert.throws(() => pluginVcsFor({ ...host, trust: "pinned", sandboxed: false }), /declaration_invalid|版本控制/u);
   assert.throws(() => pluginVcsFor({ ...host, trust: "unsigned", sandboxed: false }), (error: unknown) => (error as { code?: string }).code === "plugin.declaration_invalid");
@@ -429,9 +429,9 @@ test("S-git-plugin-command-scope ⑩ writing outside a review's execution, a fai
   // A source run whose session gained a running child after approval: the agent host's port refuses it, and nothing runs.
   const sourceRun = { session_id: "s1", run_id: "r1" };
   const asked: unknown[] = [];
-  const guarded = createVcsInstall({ plugin_id: "io.molis.work.git", install_id: "install-2", project_id: "p1", programs: ["git"], directories: f.directories, process: f.process, tempRoot: f.temp, assertInstall: () => {},
+  const guarded = createVcsInstall({ plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", install_id: "install-2", project_id: "p1", programs: ["git"], directories: f.directories, process: f.process, tempRoot: f.temp, assertInstall: () => {},
     sourceRuns: { resolveSourceRun: async caller => { asked.push(caller); throw new ActionError("agent.review_source_running", "a child started"); } } });
-  const coding = { plugin_id: "io.molis.work.coding", install_id: "coding-install" };
+  const coding = { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "coding-install" };
   const readAs = (calling: typeof coding | null) => createVcsReadClient(guarded, () => ({ project_id: "p1", origin: { kind: "background", entry: "background", actor_id: "p", project_id: "p1" }, calling,
     check: () => {}, beforeEffect: async () => {}, open: () => true }));
   await refused(f, () => readAs(coding).run({ ...status, directory: { source_run: sourceRun } }), "agent.review_source_running", "source run refused");
@@ -488,7 +488,7 @@ async function vetFixture(t: { after(fn: () => Promise<void> | void): void }, op
   const requests: VcsProcessRequest[] = [], records: unknown[] = [];
   const folders: Record<string, string> = { repo, other };
   const install = createVcsInstall({
-    plugin_id: "io.molis.work.git", install_id: "vet-1", project_id: "p1", programs: ["git"], tempRoot: temp, environment,
+    plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", install_id: "vet-1", project_id: "p1", programs: ["git"], tempRoot: temp, environment,
     directories: { async workspace(_project, id) {
       if (!folders[id]) throw new ActionError("projects.directory_revoked", "not this project's folder");
       return { path: folders[id]!, output: true };
@@ -512,12 +512,12 @@ async function vetFixture(t: { after(fn: () => Promise<void> | void): void }, op
   });
   t.after(() => install.dispose());
   const call = (): PluginVcsClient => {
-    const bound: VcsReadCall = { project_id: "p1", origin: { kind: "background", entry: "background", actor_id: "plugin:io.molis.work.git", project_id: "p1" },
+    const bound: VcsReadCall = { project_id: "p1", origin: { kind: "background", entry: "background", actor_id: "plugin:920e5488-c8d1-41dc-a336-5bcfd3581a69", project_id: "p1" },
       check: () => {}, beforeEffect: async () => {}, open: () => true };
     return createVcsReadClient(install, () => bound);
   };
   const writer = () => createVcsWriteClient({ install, signal: new AbortController().signal, beforeEffect: async () => {},
-    review: { workspace_id: "repo", paths: [], document: { shape: "file-changes", action_text: { owner: "io.molis.work.git", key: "git.review.stage.action" } as never, files: [] } } });
+    review: { workspace_id: "repo", paths: [], document: { shape: "file-changes", action_text: { owner: "920e5488-c8d1-41dc-a336-5bcfd3581a69", key: "git.review.stage.action" } as never, files: [] } } });
   const probes = () => requests.filter(request => request.purpose === "probe").length;
   const runs = () => requests.filter(request => request.purpose === "run").length;
   const diff = { program: "git", args: ["diff", "--name-status", "-z"], directory: { workspace_id: "repo" } } as const;
@@ -685,7 +685,7 @@ test("S-53 asking where Git keeps its configuration fails without a temporary di
   const temp = path.join(v.root, "gone-tmp");
   await mkdir(temp);
   const install = createVcsInstall({
-    plugin_id: "io.molis.work.git", install_id: "vet-2", project_id: "p1", programs: ["git"], tempRoot: temp, environment: { ...cleanEnv, HOME: v.home },
+    plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", install_id: "vet-2", project_id: "p1", programs: ["git"], tempRoot: temp, environment: { ...cleanEnv, HOME: v.home },
     directories: { async workspace() { return { path: v.repo, output: true }; } }, process: spawnVcsProcess, assertInstall: () => {},
   });
   t.after(() => install.dispose());
@@ -693,7 +693,7 @@ test("S-53 asking where Git keeps its configuration fails without a temporary di
   const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
   process.on("unhandledRejection", onUnhandled);
   t.after(() => { process.off("unhandledRejection", onUnhandled); });
-  const bound: VcsReadCall = { project_id: "p1", origin: { kind: "background", entry: "background", actor_id: "plugin:io.molis.work.git", project_id: "p1" },
+  const bound: VcsReadCall = { project_id: "p1", origin: { kind: "background", entry: "background", actor_id: "plugin:920e5488-c8d1-41dc-a336-5bcfd3581a69", project_id: "p1" },
     check: () => {}, beforeEffect: async () => {}, open: () => true };
   const client = createVcsReadClient(install, () => bound);
   // The program is found while the directory is there; where Git keeps its configuration is first asked by the first run, after it is gone.

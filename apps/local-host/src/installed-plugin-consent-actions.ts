@@ -1,5 +1,6 @@
 import { ActionError, bindActionHandler, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type ActionProviderRegistration, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PLUGIN_ID_PATTERN, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import type { PluginConsentRecord } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { consentSubject, pluginManifestDigest, type PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { systemOutputSource } from "@molis-ai/molis-work-contracts/platform/project-materials";
@@ -20,9 +21,8 @@ export const PLUGIN_CONSENT_WRITE = "plugin-consents:write";
 export const PLUGIN_CONSENT_PERMISSIONS = [PLUGIN_CONSENT_READ, PLUGIN_CONSENT_WRITE];
 
 const metadata = { scope: "home", audiences: ["user"], subject_kinds: [] } as const;
-const PLUGIN_ID = PLUGIN_ID_PATTERN;
 const consentView = {
-  type: "object", additionalProperties: false,
+  type: "object",
   required: ["consent_id", "plugin_id", "publisher_signature", "kind", "subject", "manifest_digest", "granted_at", "granted_by", "revoked_at"],
   properties: {
     consent_id: { type: "string" }, plugin_id: { type: "string" }, publisher_signature: { type: "string" }, kind: { enum: ["default_wiring", "default_group", "local_directory"] },
@@ -34,13 +34,13 @@ export const pluginConsentActions = {
   list: { capability_id: "plugins.consents.list", version: 1, operation: "query", action: { ...metadata,
     title: "查看插件的同意", description: "列出一个插件在本机的同意记录：常开、默认连线、默认输入组，含已撤回的；每一行说明是谁同意的（本人，或宿主为自己随带的插件代为同意）。",
     kind: "query", effect: "read", permissions: [PLUGIN_CONSENT_READ],
-    input_schema: { type: "object", properties: { plugin_id: { type: "string", pattern: PLUGIN_ID, maxLength: 160 } }, required: ["plugin_id"], additionalProperties: false },
-    output_schema: { type: "object", properties: { consents: { type: "array", items: consentView } }, required: ["consents"], additionalProperties: false } } } as ActionDefinition<{ plugin_id: string }, { consents: PluginConsentRecord[] }>,
+    input_schema: { type: "object", properties: { plugin_id: { type: "string", pattern: PLUGIN_UUID_PATTERN } }, required: ["plugin_id"] },
+    output_schema: { type: "object", properties: { consents: { type: "array", items: consentView } }, required: ["consents"] } } } as ActionDefinition<{ plugin_id: string }, { consents: PluginConsentRecord[] }>,
   revoke: { capability_id: "plugins.consents.revoke", version: 1, operation: "command", action: { ...metadata,
     title: "撤回插件的同意", description: "撤回一条同意：常开的插件从此可以隐藏、移除、停用；默认连线下次评估时解开（人自己选的来源不动）。撤回后宿主不会为同一个插件再次代为同意；要恢复得由本人重新同意。",
     kind: "operation", effect: "write", permissions: [PLUGIN_CONSENT_WRITE],
-    input_schema: { type: "object", properties: { consent_id: { type: "string", minLength: 1, maxLength: 80 } }, required: ["consent_id"], additionalProperties: false },
-    output_schema: { type: "object", properties: { consent: consentView }, required: ["consent"], additionalProperties: false } } } as ActionDefinition<{ consent_id: string }, { consent: PluginConsentRecord }>,
+    input_schema: { type: "object", properties: { consent_id: { type: "string", minLength: 1, maxLength: 80 } }, required: ["consent_id"] },
+    output_schema: { type: "object", properties: { consent: consentView }, required: ["consent"] } } } as ActionDefinition<{ consent_id: string }, { consent: PluginConsentRecord }>,
   /**
    * The person's own agreement to a default the Host does not give on its own: a plugin it ships that reads, by default, from one of the
    * platform's producers, where an upgrade moved the default there (Files retirement, BSH-06). Only a port and source that plugin's
@@ -49,9 +49,9 @@ export const pluginConsentActions = {
   grantDefaultSource: { capability_id: "plugins.consents.grant_default_source", version: 1, operation: "command", action: { ...metadata,
     title: "同意默认来源", description: "本人同意宿主随带的一个插件按它声明的默认来源，从平台的资料服务读取输入（例如 Diff 的前后快照）；只能同意 Manifest 声明的端口与来源，记为本人的同意。",
     kind: "operation", effect: "write", permissions: [PLUGIN_CONSENT_WRITE],
-    input_schema: { type: "object", properties: { plugin_id: { type: "string", pattern: PLUGIN_ID, maxLength: 160 }, port: { type: "string", minLength: 1, maxLength: 100 } },
-      required: ["plugin_id", "port"], additionalProperties: false },
-    output_schema: { type: "object", properties: { consent: consentView }, required: ["consent"], additionalProperties: false } } } as ActionDefinition<{ plugin_id: string; port: string }, { consent: PluginConsentRecord }>,
+    input_schema: { type: "object", properties: { plugin_id: { type: "string", pattern: PLUGIN_UUID_PATTERN }, port: { type: "string", minLength: 1, maxLength: 100 } },
+      required: ["plugin_id", "port"] },
+    output_schema: { type: "object", properties: { consent: consentView }, required: ["consent"] } } } as ActionDefinition<{ plugin_id: string; port: string }, { consent: PluginConsentRecord }>,
 };
 
 export function pluginConsentHandlers(ledger: PluginConsentLedger, now: () => string = () => new Date().toISOString()): ActionHandlerBinding[] {
@@ -77,9 +77,9 @@ export function pluginConsentHandlers(ledger: PluginConsentLedger, now: () => st
       const subject = consentSubject.defaultWiring(input.port, source, system.signature);
       await caller.beforeEffect();
       assertPluginConsentSettingsEntry(caller);
-      ledger.record({ plugin_id: manifest.plugin_id, publisher_signature: manifest.publisher.signature, manifest_digest: pluginManifestDigest(manifest), granted_by: "user",
+      ledger.record({ plugin_id: manifest.plugin_uuid, publisher_signature: manifest.publisher.signature, manifest_digest: pluginManifestDigest(manifest), granted_by: "user",
         grants: [{ kind: "default_wiring", subject }], at: now() });
-      const consent = ledger.consents(manifest.plugin_id).find(row => row.kind === "default_wiring" && row.subject === subject && row.revoked_at === null
+      const consent = ledger.consents(manifest.plugin_uuid).find(row => row.kind === "default_wiring" && row.subject === subject && row.revoked_at === null
         && row.publisher_signature === manifest.publisher.signature);
       if (!consent) throw pluginErrors.consent_unknown("同意没有记下");
       consentsChanged();

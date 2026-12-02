@@ -21,12 +21,11 @@ test("composition, external sessions, scene adoption and home identify their run
   }
 });
 
-test("the scene owner declares the four refusals the spec names, once", () => {
+test("the scene owner declares the three refusals the spec names, once", () => {
   const kinds: ReadonlyArray<[string, string]> = [
     ["part_unsupported", "invalid"],
     ["step_conflict", "conflict"],
     ["dependency_unmet", "unavailable"],
-    ["preview_expired", "not_found"],
   ];
   assert.deepEqual(Object.keys(blueprintsErrors).sort(), kinds.map(([name]) => name).sort());
   for (const [name, kind] of kinds) {

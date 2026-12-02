@@ -10,11 +10,12 @@ import { fillableFields, materialValue, requiredFields, type Fillable } from "./
  * Drafting a creation entry's input (quick-create §5, context-program §6): the destination's own input schema is the form,
  * the passage or sentence is the material, and one structured model request fills the text and date fields. It opens no Agent
  * round, carries no tool, and writes no record. Nothing here can lose the person's words: whatever a model does, the draft
- * keeps them, and a model that is absent, slow or wrong only means the draft is what needs no model.
+ * keeps them, and a model that is absent, failing or wrong only means the draft is what needs no model.
  */
 
 export interface DraftModel {
-  (prompt: string, options: Required<Pick<HostTextRequestOptions, "system" | "structured" | "timeoutMs" | "maxOutputTokens">> & Pick<HostTextRequestOptions, "signal">):
+  (prompt: string, options: Required<Pick<HostTextRequestOptions, "system" | "structured">>
+    & { readonly timeoutMs: "until-cancelled"; readonly maxOutputTokens: "model-window"; readonly signal: AbortSignal }):
   Promise<{ readonly structured?: unknown; readonly configuredModel?: string }>;
 }
 
@@ -26,7 +27,6 @@ export interface DraftPorts {
   readonly screen: DraftScreen;
   /** The person's date, `YYYY-MM-DD`: “下周三前” means something only against it. */
   today(): string;
-  readonly timeoutMs?: number;
 }
 
 export interface DraftInput {
@@ -40,7 +40,6 @@ export interface DraftInput {
 
 type DraftOutcome = Pick<ContextualDraft, "input" | "basis" | "missing" | "editable" | "kept" | "notes"> & Partial<Pick<ContextualDraft, "summary" | "said" | "fallback" | "model">>;
 
-const DRAFT_TIMEOUT_MS = 25_000;
 const present = (value: unknown): boolean => value !== undefined && value !== null && !(typeof value === "string" && !value.trim()) && !(Array.isArray(value) && value.length === 0);
 
 /** What needs no model: the provider's computed input, else the material placed in its field, and the request's name. */
@@ -68,7 +67,7 @@ function accepted(returned: Record<string, unknown>, fields: Fillable): Record<s
     const raw = returned[name];
     const value = typeof raw === "string" ? raw.trim() : Array.isArray(raw) ? raw.map(item => typeof item === "string" ? item.trim() : item).filter(present) : raw;
     if (!present(value)) continue;
-    const check = compileActionSchema({ type: "object", properties: { [name]: fields.shapes[name] }, additionalProperties: false });
+    const check = compileActionSchema({ type: "object", properties: { [name]: fields.shapes[name] } });
     if (check({ [name]: value })) out[name] = value;
   }
   return out;
@@ -76,17 +75,19 @@ function accepted(returned: Record<string, unknown>, fields: Fillable): Record<s
 
 type Filled = { readonly values: Record<string, unknown>; readonly notes: string[]; readonly model?: string } | { readonly failed: NonNullable<ContextualDraft["fallback"]>["reason"]; readonly notes: string[] };
 
-async function fillByModel(input: DraftInput, fields: Fillable, ports: DraftPorts, signal?: AbortSignal): Promise<Filled> {
+async function fillByModel(input: DraftInput, fields: Fillable, ports: DraftPorts, signal: AbortSignal): Promise<Filled> {
   if (!ports.generate) return { failed: "unconfigured", notes: [] };
   const { data, notes } = draftData(input.target, input.material, ports.today(), ports.screen);
   let returned: unknown, model: string | undefined;
   try {
-    const result = await ports.generate(data, { system: ports.instruction(), timeoutMs: ports.timeoutMs ?? DRAFT_TIMEOUT_MS, maxOutputTokens: 1_200,
-      structured: { mode: "local", name: "intake_draft", schema: fields.request as never }, ...(signal ? { signal } : {}) });
+    // No drafting clock and no drafting number on the reply (SUP-06): the wait ends when the model answers or the person moves on
+    // (the signal), and the reply may be as long as the selected model's window allows.
+    const result = await ports.generate(data, { system: ports.instruction(), timeoutMs: "until-cancelled", maxOutputTokens: "model-window",
+      structured: { mode: "local", name: "intake_draft", schema: fields.request as never }, signal });
     returned = result.structured; model = result.configuredModel;
   } catch (error) {
     // The person moved on: nobody waits for this draft, and nothing is returned for it.
-    if (signal?.aborted) throw error;
+    if (signal.aborted) throw error;
     return { failed: "failed", notes };
   }
   const values = isRecord(returned) ? accepted(returned, fields) : {};
@@ -111,7 +112,7 @@ function summaryOf(input: DraftInput, values: Record<string, unknown>, fields: F
  * otherwise a model fills the text and date fields the schema allows. The result is always a draft the person can read and
  * change: a field nobody could fill is named in `missing`, and nothing is asked back.
  */
-export async function draftIntake(input: DraftInput, ports: DraftPorts, signal?: AbortSignal): Promise<DraftOutcome> {
+export async function draftIntake(input: DraftInput, ports: DraftPorts, signal: AbortSignal): Promise<DraftOutcome> {
   const { target, material } = input;
   const fields = fillableFields(target.input_schema, target.material_field ? [target.material_field] : []);
   const base = baseInput(input);

@@ -130,9 +130,11 @@ test("ASC-56 设置页取模型：填的密钥、已存的连接都能取；已�
     assert.equal(seen.filter((row) => row.origin === serviceB).length, 0);
     assert.equal(await connections(), pinned);
 
-    // A typed key and a chosen connection together are refused; a typed key that is too short too.
+    // A typed key and a chosen connection together are refused. A short key is the service's to judge, not ours (113 asset ⑧).
     assert.equal((await ask({ base_url: serviceA, api_format: "anthropic-messages", api_key: secret, connection_id: "x" })).status, 400);
-    assert.equal((await ask({ base_url: serviceA, api_format: "anthropic-messages", api_key: "short" })).status, 400);
+    assert.equal((await ask({ base_url: serviceA, api_format: "anthropic-messages", api_key: "short" })).status, 200);
+    assert.equal(seen.at(-1)?.url, "/v1/models?limit=1000");
+    assert.equal(seen.at(-1)?.headers["x-api-key"], "short");
     // A provider with nothing saved and nothing typed has no key to ask with.
     const unsaved = await fetch(`${origin}/api/settings/models/other/models`, { method: "POST", headers: headers(), body: JSON.stringify({ base_url: serviceA, api_format: "anthropic-messages" }) });
     assert.equal(unsaved.status, 400);

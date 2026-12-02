@@ -118,7 +118,7 @@ for (const phase of ['Read', 'Response']) {
     assert.equal(titleWhilePending, '表 A', 'selection cannot change while the confirmed import is pending');
     assert.deepEqual(values(a.id), [['导入行', '来自真实文件']]);
     assert.equal(requests.length, 1);
-    assert.ok(requests[0]!.path.endsWith(`/api/plugins/io.molis.work.dataset/datasets/${a.id}/import-csv`), requests[0]!.path);
+    assert.ok(requests[0]!.path.endsWith(`/api/plugins/2c190cf4-acdf-4090-b805-ddfbc6327da3/datasets/${a.id}/import-csv`), requests[0]!.path);
     assert.equal(requests[0]!.body.expected_version, confirmed.version);
     assert.equal(requests[0]!.body.csv, csv);
     assert.equal(requests[0]!.status, 200);

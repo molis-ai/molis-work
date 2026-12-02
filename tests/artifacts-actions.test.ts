@@ -67,13 +67,18 @@ test("Artifacts share real records through Host and production MCP, preserving f
         await assert.rejects(client.invoke({ ...caller, project_id: "other" }, a.read, { reference: first }), { code: "actions.scope_mismatch" });
         await assert.rejects(client.invoke({ ...caller, permissions: ["artifacts:read", "artifacts:write"] }, a.importExternal,
           { source: "notion", url: "https://www.notion.so/11223344556677889900112233445566" }), { code: "actions.forbidden" });
+        // An author, producer or scope named in the input is dropped before the import: the same file is the caller's own, reused as it was.
         for (const authority of [{ actor_id: "intruder" }, { producer: { plugin_id: "other" } }, { scope: "team_project" }]) {
-          await assert.rejects(bound.invoke(a.importFile, { ...input, ...authority } as never), { code: "actions.input_invalid" });
+          const again = await bound.invoke(a.importFile, { ...input, ...authority } as never);
+          assert.deepEqual([again.artifact_id, again.version, again.reused], [first.artifact_id, first.version, true], JSON.stringify(authority));
         }
+        assert.deepEqual((await bound.invoke(a.read, { reference: { artifact_id: first.artifact_id, version: first.version } })).selected, record);
+        assert.equal((await bound.invoke(a.browser, {})).versions.length, 1);
         await writeFile(join(home, "result.txt"), "原始文件字节\n");
         assert.equal(Buffer.from((await bound.invoke(a.projectReference, { reference: "project://result.txt" })).content_base64, "base64").toString(), "原始文件字节\n");
         await assert.rejects(bound.invoke(a.projectReference, { reference: "project://../outside.txt" }), /路径|目录|引用/);
-        await assert.rejects(bound.invoke(a.projectReference, { reference: "project://result.txt", projectRoot: "/" } as never), { code: "actions.input_invalid" });
+        // A root named in the input is dropped: the reference still resolves inside the project's own folder.
+        assert.equal(Buffer.from((await bound.invoke(a.projectReference, { reference: "project://result.txt", projectRoot: "/" } as never)).content_base64, "base64").toString(), "原始文件字节\n");
         await host.closeProject(ref);
         assert.deepEqual((await bound.invoke(a.read, { reference: { artifact_id: first.artifact_id, version: 1 } })).selected, record);
 
@@ -98,7 +103,7 @@ test("Artifacts share real records through Host and production MCP, preserving f
         assert.equal((await bound.invoke(a.browser, {})).versions.length, 2);
         // RAC-1044 (PG-077, D1): the project's plugin list gates the plugins' actions and no longer the 成果库's, which the platform provides.
         // The witness is Pages, which this project added (batch 107: no longer personal) and then takes out: its actions are refused here.
-        const isPages = (row: { provider: { plugin_id?: string } }) => row.provider.plugin_id === "io.molis.work.pages";
+        const isPages = (row: { provider: { plugin_id?: string } }) => row.provider.plugin_id === "94020ba8-1177-4976-a21a-f2ee58b702e2";
         const shown = (await client.discover({ ...caller, permissions: LOCAL_OWNER_PERMISSIONS })).filter(row => isPages(row) && row.availability.available).map(row => row.capability_id);
         assert.throws(() => catalog.removeProjectPlugin({ project_id: project.project_id, plugin_id: "artifacts", actor_id: "owner" }),
           (error: unknown) => error instanceof Error && "code" in error && error.code === "catalog.plugin_not_found");

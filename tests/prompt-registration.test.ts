@@ -49,7 +49,7 @@ const DEFINITIONS = BUILTIN_DEFINITIONS;
 const registeredPrompts = () => new Map([
   ...builtinRegistrations().flatMap(owner => owner.prompts.map(prompt => [`${owner.owner_id}/${prompt.prompt_id}`, prompt] as const)),
   ...DEFINITIONS.flatMap(definition => [...definition.instructions ?? [], ...definition.agent_prompts ?? []]
-    .map(prompt => [`${definition.manifest.plugin_id}/${prompt.prompt_id}`, prompt] as const)),
+    .map(prompt => [`${definition.manifest.plugin_uuid}/${prompt.prompt_id}`, prompt] as const)),
 ]);
 const registered = () => new Set(registeredPrompts().keys());
 
@@ -180,16 +180,16 @@ test("RAC-194 a Plugin's instructions reach the register through its own definit
   assert.deepEqual(keys.filter((row, index) => keys.indexOf(row) !== index), [], "an instruction is registered once");
   const declared = new Set<string>();
   for (const definition of DEFINITIONS) for (const prompt of definition.instructions ?? []) {
-    assert.equal(prompt.owner_id, definition.manifest.plugin_id, `${key(prompt)} is carried by the definition of another plugin`);
+    assert.equal(prompt.owner_id, definition.manifest.plugin_uuid, `${key(prompt)} is carried by the definition of another plugin`);
     declared.add(key(prompt));
   }
   // The Host lists its own modules' and Plugin Builder's (the platform's, PG-051 Q2).
-  const HOST_OWNERS = new Set(["io.molis.work.plugin-builder"]);
+  const HOST_OWNERS = new Set(["0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca"]);
   assert.deepEqual(BUILTIN_INSTRUCTIONS.filter(prompt => !prompt.owner_id.startsWith("system:") && !HOST_OWNERS.has(prompt.owner_id)).map(key), [],
     "a plugin's instructions are carried by its definition (`PluginDefinition.instructions`), not named in the Host list");
   assert.deepEqual(BUILTIN_INSTRUCTIONS.filter(prompt => declared.has(key(prompt))).map(key), [], "not in both");
   assert.ok(declared.size >= 12, `only ${declared.size} definition instructions found, check the scan`);
-  for (const id of ["choose.capability", "choose.component"]) assert.ok(keys.includes(`io.molis.work.plugin-builder/${id}`), `${id} is the platform's, in the Host list`);
+  for (const id of ["choose.capability", "choose.component"]) assert.ok(keys.includes(`0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca/${id}`), `${id} is the platform's, in the Host list`);
 });
 
 // One installation is shared by every partition it runs in (batch 109-3): an upgrade or uninstall, from whichever project, applies to every
@@ -688,14 +688,14 @@ test("per-call-site AST gate rejects sibling rogue calls, comment-only mentions,
 
 test("Plugin Builder's designer and code Agents are registered as the prompts they run, not its unused manifest set", () => {
   const known = registered();
-  for (const name of ["designer", "experience", "ui", "review", "implement", "revise", "repair", "acceptance"]) assert.ok(known.has(`io.molis.work.plugin-builder/builder-${name}`), name);
-  const designer = builtinRegistrations().find(owner => owner.owner_id === "io.molis.work.plugin-builder")!.prompts.find(prompt => prompt.prompt_id === "builder-designer")!;
+  for (const name of ["designer", "experience", "ui", "review", "implement", "revise", "repair", "acceptance"]) assert.ok(known.has(`0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca/builder-${name}`), name);
+  const designer = builtinRegistrations().find(owner => owner.owner_id === "0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca")!.prompts.find(prompt => prompt.prompt_id === "builder-designer")!;
   assert.ok(designer.version >= 4, "FSS-74: the translated designer ships as one current version");
   assert.match(designer.body_by_locale?.en ?? "", /design/iu);
-  const roles = builtinRegistrations().find(owner => owner.owner_id === "io.molis.work.plugin-builder")!.roles;
+  const roles = builtinRegistrations().find(owner => owner.owner_id === "0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca")!.roles;
   assert.deepEqual(roles.map(role => [role.role_id, role.prompt_ids.length]), [["designer", 4], ["coder", 4]], "两个 Agent 作为 Character 列出");
   assert.deepEqual(roles.find(role => role.role_id === "designer")!.prompt_ids, ["builder-designer", "builder-experience", "builder-ui", "builder-review"]);
-  for (const legacy of ["builder-base", "builder-design", "builder-behavior"]) assert.ok(!known.has(`io.molis.work.plugin-builder/${legacy}`), legacy);
+  for (const legacy of ["builder-base", "builder-design", "builder-behavior"]) assert.ok(!known.has(`0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca/${legacy}`), legacy);
   const workflow = read("horizontal/plugin-studio/src/agent-workflow.ts");
   assert.doesNotMatch(workflow, /BUILDER_PROMPTS\.(designer|experience|ui|review|implement|revise|repair|acceptance)/, "工作流要经 this.prompt() 取得登记后的文字");
 });
@@ -716,10 +716,10 @@ const WORDING_HISTORY: Readonly<Record<string, ReadonlyArray<readonly [number, s
   "system:contextual/contextual.next": [[1, "96f7580dc4cc2f98"], [2, "dec965681829cd19"], [3, "867279908f6bcf58"]],
   "system:contextual/contextual.surface": [[1, "7df658138dab2107"], [2, "30758305968dc65c"]],
   "system:contextual/contextual.draft": [[1, "4b887167a46f0e24"], [2, "52a31e1969853577"], [3, "a07c38c223004a8f"]],
-  "io.molis.work.plugin-builder/choose.capability": [[1, "9d814fb0b2f16a3b"], [2, "a838a63b669ae189"]],
-  "io.molis.work.plugin-builder/choose.component": [[1, "30528fb1319325ba"], [2, "6ddc67034cf55f92"]],
+  "0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca/choose.capability": [[1, "9d814fb0b2f16a3b"], [2, "a838a63b669ae189"]],
+  "0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca/choose.component": [[1, "30528fb1319325ba"], [2, "6ddc67034cf55f92"]],
   // N31: the current wording starts at 1. Earlier evaluations remain in specs/prologue-adoption §6.0e.
-  "io.molis.work.coding/coding-background": [[1, "1c6292f9e8eeaba8"], [2, "feacb285e133e257"]],
+  "4195638c-0ef3-4d89-9f95-e97baad5e8c8/coding-background": [[1, "1c6292f9e8eeaba8"], [2, "feacb285e133e257"]],
 };
 const fingerprint = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 16);
 /** Canonical multi-locale hash: preserves legacy `[body, en]` format for `"en"`-only packs while covering all sorted locales once more are added (IUI-14). */
@@ -756,8 +756,8 @@ test("a registered judgment wording's version moves with its default text", () =
   assert.equal(agentBodyIn(regionalPrompt, "fr-FR"), "中文正文");
   const everyWording = [...bodies.entries()]
     .filter(([key, prompt]) => key.startsWith("system:contextual/")
-      || key.startsWith("io.molis.work.plugin-builder/choose.")
-      || key.startsWith("io.molis.work.coding/coding-background")
+      || key.startsWith("0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca/choose.")
+      || key.startsWith("4195638c-0ef3-4d89-9f95-e97baad5e8c8/coding-background")
       || prompt.override_policy === "protected")
     .map(([key]) => key);
   assert.deepEqual(everyWording.sort(), Object.keys(WORDING_HISTORY).sort(), "a new judgment or protected wording starts its own history");
@@ -765,7 +765,7 @@ test("a registered judgment wording's version moves with its default text", () =
 
 test("Plugin Builder's two questions to the judgment service are registered where the person can edit them, and the workflow asks for them instead of carrying the words", () => {
   const known = registered();
-  for (const id of ["choose.capability", "choose.component"]) assert.ok(known.has(`io.molis.work.plugin-builder/${id}`), id);
+  for (const id of ["choose.capability", "choose.component"]) assert.ok(known.has(`0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca/${id}`), id);
   const workflow = read("horizontal/plugin-studio/src/agent-workflow.ts");
   assert.doesNotMatch(workflow, /只从合法候选中选最适合这项功能的一个能力|结合整页布局与相邻部件，从合法候选中选择组件/, "工作流要经 instruction 端口取得登记后的文字，不再写死这两句");
   assert.match(workflow, /instructionText\(this\.ports, BUILDER_CHOOSE_CAPABILITY\)/);

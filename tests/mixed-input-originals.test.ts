@@ -12,7 +12,7 @@ import type { AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 
-const path = "/api/plugins/io.molis.work.coding";
+const path = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 type Environment = Awaited<ReturnType<typeof codingProductHost>>;
 async function ready(f: Environment) {
   const created = await f.call<{ session: { session_id: string } }>(f.project.project_id, path + "/sessions", {});
@@ -73,8 +73,12 @@ test("MIX-IN-03: Coding business source or original cannot manufacture personal 
     assert.ok(read?.state === "queued"); assert.equal(read.input.source, "host");
     assert.equal(read.input.original, undefined);
   }
+  // `original` is not an Action input field (W1-b): it is dropped before the handler, so the input stays the Host's with no original.
   const forged = await one.send("业务文本", randomUUID(), { original: { text: "假原文", source: "person" } });
-  assert.notEqual(forged.status, 200, "original is not an Action input field");
+  assert.equal(forged.status, 200, JSON.stringify(forged.body));
+  const kept = await one.adapter.inputs!.read!({ session_id: one.run.ref.session_id, input_id: forged.body.receipt.input_id });
+  assert.ok(kept?.state === "queued"); assert.equal(kept.input.source, "host"); assert.equal(kept.input.original, undefined);
+  assert.doesNotMatch(JSON.stringify(kept), /假原文/u, "the forged original is written nowhere");
   for (const original_input of [
     { input_id: "wrong-key", text: "原话", use: "supplement" },
     { input_id: "wrong-install", text: "原话", use: "supplement", install_id: "other" },
@@ -104,7 +108,7 @@ for (const executor of ["assistant", "coding"] as const) test(`MIX-IN-01: protec
     return cogniaModelResponse("已读完补充。");
   });
   await writeFile(join(f.directory, "note"), "read-only input fixture");
-  const start = await f.call<AssistantSendResult>(f.project.project_id, "/api/assistant/send", { executor: executor === "assistant" ? { kind: "assistant" } : { kind: "plugin", plugin_id: "io.molis.work.coding" }, scope: { kind: "project", project_id: f.project.project_id },
+  const start = await f.call<AssistantSendResult>(f.project.project_id, "/api/assistant/send", { executor: executor === "assistant" ? { kind: "assistant" } : { kind: "plugin", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, scope: { kind: "project", project_id: f.project.project_id },
     text: "先阅读说明", request_id: randomUUID() });
   assert.equal(start.status, 200, JSON.stringify(start.body));
   const sent = start.body; assert.ok(sent.run_id);
@@ -120,7 +124,7 @@ for (const executor of ["assistant", "coding"] as const) test(`MIX-IN-01: protec
   assert.equal(repeated.status, 200, JSON.stringify(repeated.body)); assert.equal(repeated.body.run_id, supplemented.body.run_id);
   let ref: AgentRunRef;
   if (sent.work.executor.kind === "plugin") {
-    assert.equal(sent.work.executor.plugin_id, "io.molis.work.coding");
+    assert.equal(sent.work.executor.plugin_id, "4195638c-0ef3-4d89-9f95-e97baad5e8c8");
     const view = await f.call<{ runs: Array<{ ref: AgentRunRef }> }>(f.project.project_id, `${path}/sessions/${sent.work.executor.session_id}`);
     assert.equal(view.status, 200, JSON.stringify(view.body)); ref = view.body.runs.at(-1)!.ref;
   } else { assert.ok(sent.work.session_id); ref = { session_id: sent.work.session_id, run_id: sent.run_id }; }

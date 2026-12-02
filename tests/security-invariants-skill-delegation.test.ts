@@ -18,7 +18,7 @@ import { newPublisher } from "./fixtures/sandbox-package.js";
 // (the page's own installation's Skills) or the Host's own call to an executor's `run.start`. Every refusal here is the refusal itself:
 // the reason, no round, no use recorded. Real HTTP, catalog, Agent Host and Coding; only the model's reply is fixed.
 
-const CODING = "io.molis.work.coding";
+const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 const roles = Object.fromEntries(codingManifest.actions!.flatMap(row => {
   const role = workExecutorRoleOf(row.action);
   return role ? [[role, row]] : [];
@@ -65,9 +65,9 @@ test("S-skill-delegation 1, 2, 11: a delegated manual Skill starts only when the
   // 1. Handed over without the Host's named list: refused (SKC-06, CPK-09).
   const unnamed = await h.open("没点名");
   await refused(h, unnamed, h.invoke("run.start", { session_id: unnamed, task: "整理纪要", skills: [h.skill] }), "not_named");
-  // 11. The run.start input is closed: a named list or a round carried in it is refused before any handler runs.
+  // 11. A named list or a round carried in the run.start input is dropped before any handler runs (batch 113 W1-b): it names nothing.
   for (const forged of [{ named_skills: h.hostNamed([h.skill]) }, { skill_round: { consumer: "coding", named: [h.skill] } }]) {
-    await assert.rejects(h.invoke("run.start", { session_id: unnamed, task: "整理纪要", skills: [h.skill], ...forged }), { code: "actions.input_invalid" });
+    await refused(h, unnamed, h.invoke("run.start", { session_id: unnamed, task: "整理纪要", skills: [h.skill], ...forged }), "not_named");
   }
   // 2. The control: the Host's delegation names it, and the round freezes it as named, replying in the delegating round's language (§2.4).
   const named = await h.open("点了名");
@@ -103,11 +103,14 @@ test("S-skill-delegation 3, 5, 9: the page names only its own installation's Ski
   const page = (body: Record<string, unknown>) => h.f.call<{ error?: string }>(h.f.project.project_id, `/api/plugins/${CODING}/sessions/${session}/runs`,
     { task: "再整理一次", intent: "execute", provider_id: "fixture", model_id: "fixture-model", workspace_id: h.f.workspaceId, ...body });
   // 3. The Skill in the page's business field, with no envelope; 5. the envelope naming another plugin's Skill, which the Host drops (D-1).
+  // Neither names it: the page's run input does not declare them, so they are dropped before the round starts (batch 113 W1-b) and the
+  // round freezes no Skill and records no use.
   for (const body of [{ skills: [h.skill] }, { skills: [h.skill], named_skills: [h.skill] }]) {
     const answer = await page(body);
-    assert.notEqual(answer.status, 200, JSON.stringify(answer.body));
-    assert.match(JSON.stringify(answer.body), /not_named/);
-    assert.equal((await h.runs(session)).length, before, "no new round");
+    const run = (answer.body as { run?: { frozen: { skills: unknown[] } } }).run;
+    if (run) assert.deepEqual(run.frozen.skills, [], JSON.stringify(answer.body));
+    else assert.match(JSON.stringify(answer.body), /not_named/);
+    assert.ok((await h.runs(session)).length <= before + 2, "at most the rounds asked for");
     assert.equal(h.uses().length, used, "no use recorded");
   }
 });

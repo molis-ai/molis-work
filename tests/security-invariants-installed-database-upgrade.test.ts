@@ -370,7 +370,7 @@ test("UPG-04 UPG-05 an installed project library from a newer version stays unto
   try { db.prepare("UPDATE plugin_project_databases SET version = 9 WHERE plugin_id = ?").run(PACKAGE_PLUGIN_ID); }
   finally { db.close(); }
   await assert.rejects(install(home, project, packageAt(publisher, "project", "1.1.0")), { code: "plugin.project_database.store_too_new" });
-  assert.deepEqual(readDatabase(home, project, "project", initial, "SELECT version FROM plugin_project_databases WHERE plugin_id = 'com.example.notes'"), [{ version: 9 }]);
+  assert.deepEqual(readDatabase(home, project, "project", initial, "SELECT version FROM plugin_project_databases WHERE plugin_id = 'a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9'"), [{ version: 9 }]);
   await assertUpgradeCard(home, `/projects/${project.project_id}/`, "store_too_new");
 });
 
@@ -500,7 +500,7 @@ test("UPG-03 UPG-04 a failed partition library upgrade is restored byte for byte
   await install(home, project, initial);
   writeDatabase(home, project, "partition", initial, "INSERT INTO upgrade_notes (text) VALUES ('held')");
   const file = libraryFile(home, project, "partition", initial), before = readFileSync(file);
-  const otherId = "com.example.other-notes";
+  const otherId = "cfa9aa39-bc66-49e3-9eb4-c3be85a084b6";
   await install(home, project, signedPackage(newPublisher(), undefined, { pluginId: otherId }));
   // The declared step leaves the table short of the new version's column: the trial on a copy refuses it before the library is touched.
   await assert.rejects(install(home, project, packageAt(publisher, "partition", "1.1.0", {

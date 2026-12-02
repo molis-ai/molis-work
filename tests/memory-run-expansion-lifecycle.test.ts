@@ -18,16 +18,16 @@ const person = (f: Fixture) => bindActionClient(f.host.actionClient(molisWorkHos
   () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.project.project_id, audience: "user" as const, permissions: [...MEMORY_PERMISSIONS] }));
 async function allowFacts(manager: ReturnType<typeof person>) {
   for (const scope of ["personal", "project"] as const) await manager.invoke(memoryActions.savePrefs, { scope,
-    prefs: { plugins: { "io.molis.work.coding": { allowed: true, kinds: ["fact", "convention"] } } } });
+    prefs: { plugins: { "4195638c-0ef3-4d89-9f95-e97baad5e8c8": { allowed: true, kinds: ["fact", "convention"] } } } });
 }
 const receipts = (request: Request): Array<{ outcome: string; tokens: number; remainingTokens: number; receiptId: string; basis: string }> => request.messages.flatMap(message =>
   Array.isArray(message.content) ? message.content.filter(block => block.type === "tool_result").map(block => JSON.parse((block as { content: string }).content)) : []);
 async function start(f: Fixture, task: string, definition = memoryActions.list) {
   const action = actionRef(definition);
   await grantMcpAction(f.web, { clientId: "agent:prologue", projectId: null, action });
-  const created = await f.call<{ session: { session_id: string } }>(f.project.project_id, "/api/plugins/io.molis.work.coding/sessions", { title: task });
+  const created = await f.call<{ session: { session_id: string } }>(f.project.project_id, "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions", { title: task });
   assert.equal(created.status, 200, JSON.stringify(created.body));
-  const result = await f.call<{ run: AgentRunView }>(f.project.project_id, `/api/plugins/io.molis.work.coding/sessions/${created.body.session.session_id}/runs`, {
+  const result = await f.call<{ run: AgentRunView }>(f.project.project_id, `/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/${created.body.session.session_id}/runs`, {
     intent: "discuss", task, workspace_id: f.workspaceId, action_tools: [action], provider_id: "fixture", model_id: "fixture-model",
   });
   assert.equal(result.status, 200, JSON.stringify(result.body)); return result.body.run;

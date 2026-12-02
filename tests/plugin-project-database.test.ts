@@ -20,6 +20,7 @@ import {
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { withLibrary } from "./fixtures/home-library.js";
 import { PENDING, within } from "./fixtures/stopped-calls.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 // W3-06 D: a plugin the Host runs in a project's platform can have a library in the Home, through the one service main has for
 // it, `services.database`, when its Manifest declares one (`databases.home`) and the Host's start list holds that definition
@@ -36,7 +37,7 @@ const WRITE = { permission: "dataprobe:write", reason: "写自己的库" } as co
 const LIBRARY = "probe-notes";
 const DECLARATION: PluginDatabaseDeclaration = { store_name: LIBRARY, version: 1, read_permission: READ.permission, write_permission: WRITE.permission,
   schema: "CREATE TABLE notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);" };
-const idOf = (name: string) => `com.example.${name}`;
+const idOf = (name: string) => testPluginUuid(`com.example.${name}`);
 
 /** The Home's top-level entries that are not a library, registered or not (docs/system/HOME-DATA.md sections 5 and 6). */
 const HOME_DIRECTORIES = ["feed", "config", "agent-runtime", "browser", "shelf", "logs", "releases", "bin", "cache", "backups", "plugin-builder",
@@ -57,13 +58,13 @@ function probe(options: ProbeOptions = {}) {
   const shape = { scope: "project" as const, audiences: ["user" as const], permissions: [], subject_kinds: [] };
   const note: ActionDefinition<{ text: string }, string> = { capability_id: `${idOf(name)}.note`, version: 1, operation: "command",
     action: { ...shape, title: "记一行", description: "把一行字写进插件自己的库", kind: "operation",
-      input_schema: { type: "object", additionalProperties: false, required: ["text"], properties: { text: { type: "string" } } }, output_schema: { type: "string" } } };
+      input_schema: { type: "object", required: ["text"], properties: { text: { type: "string" } } }, output_schema: { type: "string" } } };
   const count: ActionDefinition<Record<string, never>, number> = { capability_id: `${idOf(name)}.count`, version: 1, operation: "query",
     action: { ...shape, title: "数一数", description: "读自己的库里有几行", kind: "query",
-      input_schema: { type: "object", additionalProperties: false }, output_schema: { type: "number" } } };
+      input_schema: { type: "object" }, output_schema: { type: "number" } } };
   const started: Array<PluginHostServices | undefined> = [];
   const preflight: Array<PluginUpgradeContext["services"]> = [];
-  const manifest: PluginManifest = { plugin_id: idOf(name), version, name: idOf(name), kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: idOf(name), version, name: idOf(name), kind: "app",
     publisher: { publisher_id: "molis", signature: `probe-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions, capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [note, count],
     upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } };
@@ -332,8 +333,8 @@ test("RAC-302 every shipped plugin's Home library is registered to that plugin, 
     const library = entry.manifest.databases?.home;
     assert.equal(entry.home_store?.library, undefined, `${entry.project_plugin_id}: its library is the Manifest's, written once`);
     return [
-      ...entry.home_store ? [{ path: entry.home_store.path, owner: entry.manifest.plugin_id, baseline: undefined }] : [],
-      ...library ? [{ path: library.store_name, owner: entry.manifest.plugin_id, baseline: pluginSyncDatabaseDeclaration(entry.manifest, library) }] : []];
+      ...entry.home_store ? [{ path: entry.home_store.path, owner: entry.manifest.plugin_uuid, baseline: undefined }] : [],
+      ...library ? [{ path: library.store_name, owner: entry.manifest.plugin_uuid, baseline: pluginSyncDatabaseDeclaration(entry.manifest, library) }] : []];
   });
   // Cognia, Images, Issues, Jelly and Todo keep a library in each partition since batch 108, Work Brief since 109 (databases.partition), not
   // one at Home; Feed's holds are the platform's evidence ledger's since 109. No shipped plugin keeps a Home library any more.

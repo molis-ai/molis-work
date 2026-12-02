@@ -20,7 +20,7 @@ import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixt
 function desk(name: string, permissions: string[]): ActionDefinition {
   return { capability_id: `fixture.desk.${name}`, version: 1, operation: "command", action: { title: `台面 ${name}`, description: "A workflow step target", kind: "operation",
     scope: "project", audiences: ["user", "agent", "mcp", "workflow"], permissions, subject_kinds: [],
-    input_schema: { type: "object", properties: { title: { type: "string", minLength: 1 } }, required: ["title"], additionalProperties: false },
+    input_schema: { type: "object", properties: { title: { type: "string", minLength: 1 } }, required: ["title"] },
     output_schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] } } };
 }
 /** What Workflows' own `continue` grants its caller, so the call reaches this target on the same permission the run already needed. */

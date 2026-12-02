@@ -35,17 +35,17 @@ import { createIssuesSyncBindings as issueBindings } from '@molis-ai/molis-work-
 export function ownerSyncFixture(home:string,manifest:PluginManifest,bindings:(context:PluginStartContext)=>PluginSyncBinding[],partition?:string) {
  const space=readStorageSpace(home)??ensureStorageSpace(home);
  let closed=false;const check=()=>{if(closed)throw new Error('原复制接口已关闭');};
- const instance={install_id:manifest.plugin_id+'-test',installation_generation:'one'};
- const scope=partition===undefined?undefined:partitionPluginScope(home,partition,manifest.plugin_id,instance.install_id);
+ const instance={install_id:manifest.plugin_uuid+'-test',installation_generation:'one'};
+ const scope=partition===undefined?undefined:partitionPluginScope(home,partition,manifest.plugin_uuid,instance.install_id);
  const declaration=scope?manifest.databases!.partition!:manifest.databases!.home!;
  const connection=scope?openPartitionPluginDatabase(scope,home,manifest,check,instance):openPluginDatabase(home,pluginSyncDatabaseDeclaration(manifest,declaration),check,instance,manifest);
  const db=new DatabaseSync(scope?scope.libraryPath(declaration.store_name):homeSqlitePath(home,declaration.store_name));db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=1000;');
  const sql={get:(query:string,parameters:readonly unknown[]=[])=>db.prepare(query).get(...parameters as never[]),all:(query:string,parameters:readonly unknown[]=[])=>db.prepare(query).all(...parameters as never[]),run:(query:string,parameters:readonly unknown[]=[])=>db.prepare(query).run(...parameters as never[])};
  const atomically=<T>(run:()=>T):T=>{check();if(db.isTransaction)return run();db.exec('BEGIN IMMEDIATE');try{const result=run();db.exec('COMMIT');return result;}catch(error){db.exec('ROLLBACK');throw error;}};
- const context={...instance,...(partition===undefined?{}:{project_id:partition}),plugin_id:manifest.plugin_id,version:manifest.version,deployment:'local',grants:manifest.permissions.map(p=>p.permission),actor_id:space.ownerUserId??'local-person',
+ const context={...instance,...(partition===undefined?{}:{project_id:partition}),plugin_id:manifest.plugin_uuid,version:manifest.version,deployment:'local',grants:manifest.permissions.map(p=>p.permission),actor_id:space.ownerUserId??'local-person',
   sync:space.kind==='personal'?{spaceId:space.spaceId,assertActive:check}:undefined,copy:{spaceId:space.spaceId,assertActive:check},services:{database:connection.client,sync:connection.sync},requireGrant:check} as PluginStartContext;
  const binding=bindings(context)[0];
- const run=<T>(scope:AggregateReplicaContext,operation:()=>T):T=>{check();if(scope.spaceId!==space.spaceId)throw new Error('同步空间不匹配');return withPluginSyncAuthority({home,context:scope,assertCollection(identity){check();const collection=manifest.sync!.collections.find(c=>c.id===identity.collection_id);if(identity.plugin_id!==manifest.plugin_id||identity.publisher_signature!==manifest.publisher.signature||identity.schema_version!==collection?.schema_version)throw new Error('TEST_COLLECTION_SCOPE');}},operation);};
+ const run=<T>(scope:AggregateReplicaContext,operation:()=>T):T=>{check();if(scope.spaceId!==space.spaceId)throw new Error('同步空间不匹配');return withPluginSyncAuthority({home,context:scope,assertCollection(identity){check();const collection=manifest.sync!.collections.find(c=>c.id===identity.collection_id);if(identity.plugin_id!==manifest.plugin_uuid||identity.publisher_signature!==manifest.publisher.signature||identity.schema_version!==collection?.schema_version)throw new Error('TEST_COLLECTION_SCOPE');}},operation);};
  const guarded=<T extends object>(value:T,scope:AggregateReplicaContext):T=>new Proxy(value,{get(target,key){const method=Reflect.get(target,key);return typeof method==='function'? (...args:unknown[])=>run(scope,()=>Reflect.apply(method,target,args)):method;}});
  return {db,sql,atomically,client:connection.client,binding,manifest,namespace:pluginSyncNamespace(manifest,manifest.sync!.collections[0]!.id),
   replica(scope:AggregateReplicaContext):SyncReplicaAdapter {if(!binding||space.kind!=="personal")throw new Error('同步空间不匹配');run(scope,()=>{});return guarded(binding.replica,scope);},
@@ -76,7 +76,7 @@ export const openPptCopyOwner=(home:string,partition:string,scope:AggregateCopyC
 export const openLingguangCopyOwner=(home:string,partition:string,scope:AggregateCopyContext)=>{if(scope.direction==='source'&&!existsSync(partitionPluginScope(home,partition,'lingguang','lingguang-test').libraryPath('lingguang')))return null;const store=openLingguangStore(home,partition);return {owner:store.copy(scope),close:()=>store.close()};};
 
 type CopyPort={owner:ProjectCopyOwner;close():void};
-const COPY_KINDS={form:['io.molis.work.form:form'],dataset:['io.molis.work.dataset:dataset'],ppt:['io.molis.work.ppt:presentation'],lingguang:['io.molis.work.lingguang:spark','io.molis.work.lingguang:conversation']} as const;
+const COPY_KINDS={form:['320281a5-951e-4d88-8059-982a0578e75e:form'],dataset:['2c190cf4-acdf-4090-b805-ddfbc6327da3:dataset'],ppt:['a1be8c16-c50b-45ea-9235-3bc9a4df9e89:presentation'],lingguang:['1664eed4-14e6-4a1d-816d-0583cff24bab:spark','1664eed4-14e6-4a1d-816d-0583cff24bab:conversation']} as const;
 /**
  * One copy owner over a plugin's libraries in several partitions: each partition has its own library (U2), so the asset's key names the
  * partition whose owner reads or writes it. A source library that does not exist has nothing to copy; a target one is made on first write.

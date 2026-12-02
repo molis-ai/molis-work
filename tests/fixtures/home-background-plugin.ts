@@ -16,7 +16,7 @@ import { startProjectPlugins } from "./plugin-callers.js";
  * stands for a third-party plugin that answers badly: its output schema accepts any object, and the Host checks the rest.
  */
 
-export const BACKGROUND_PLUGIN_ID = "com.example.homebg";
+export const BACKGROUND_PLUGIN_ID = "d6a9630e-b15b-440e-8f2c-80cfec391ccf";
 const READ = "homebg:read";
 
 /**
@@ -40,11 +40,11 @@ export function backgroundPlugin(answer: (projectId: string) => unknown, { reade
   // What a row's stop command names: the plugin's own action, called by the mainline service as the person (specs/work-line §6).
   const stop = { capability_id: "homebg.stop", version: 1, operation: "command" as const, action: { title: "停止示例任务", description: "停止一个示例后台任务。", kind: "operation" as const, scope: "project" as const,
     effect: "write" as const, audiences: ["user" as const], permissions: [READ], subject_kinds: [],
-    input_schema: { type: "object" as const, properties: { job: { type: "string" as const } }, required: ["job"], additionalProperties: false }, output_schema: { type: "object" as const } } };
+    input_schema: { type: "object" as const, properties: { job: { type: "string" as const } }, required: ["job"] }, output_schema: { type: "object" as const } } };
   // What a decision's answers name: the plugin's own action, called by the mainline service as the person; `note` comes with 「改一下」.
   const answering = { capability_id: "homebg.answer", version: 1, operation: "command" as const, action: { title: "回答示例任务", description: "回答一个示例后台任务要你定的事。", kind: "operation" as const, scope: "project" as const,
     effect: "write" as const, audiences: ["user" as const], permissions: [READ], subject_kinds: [],
-    input_schema: { type: "object" as const, properties: { job: { type: "string" as const }, verdict: { type: "string" as const }, note: { type: "string" as const } }, required: ["job", "verdict"], additionalProperties: false },
+    input_schema: { type: "object" as const, properties: { job: { type: "string" as const }, verdict: { type: "string" as const }, note: { type: "string" as const } }, required: ["job", "verdict"] },
     output_schema: { type: "object" as const } } };
   const events = defineWorkEventsAction("homebg.events", 1, ["homebg_item"], "示例事件", [READ]);
   const read = defineSubjectContextAction("homebg.task.read", 1, "homebg_task", "示例任务", [READ]);
@@ -52,7 +52,7 @@ export function backgroundPlugin(answer: (projectId: string) => unknown, { reade
     scope: "project" as const, effect: "write" as const, audiences: ["agent" as const], permissions: [READ], subject_kinds: [],
     input_schema: { type: "object" as const }, output_schema: { type: "object" as const } } };
   const relation = (["list", "bind", "release", "create"] as const).map(role => defineTaskServesAction(role, `homebg.serves.${role}`, 1, ["homebg_task"], `示例任务的去处（${role}）`, [READ]));
-  const definition: PluginDefinition = { manifest: { plugin_id: BACKGROUND_PLUGIN_ID, version: "1.0.0", name: "homebg", kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: BACKGROUND_PLUGIN_ID, version: "1.0.0", name: "homebg", kind: "app",
     publisher: { publisher_id: "example", signature: "home-background" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: READ, reason: "读自己的后台任务" },
       ...(relay ? [{ permission: ACCEPTANCE_REPORT_PERMISSION, reason: "把要求交给平台" }] : [])],
@@ -104,7 +104,7 @@ export function hostBackgroundSource(answer: (projectId: string) => unknown) {
   const declared = { ...query, action: { ...query.action, output_schema: { type: "object" as const } } };
   const stop = { capability_id: "homebg.stop", version: 1, operation: "command" as const, action: { title: "停止示例任务", description: "停止一个示例后台任务。", kind: "operation" as const, scope: "project" as const,
     effect: "write" as const, audiences: ["user" as const], permissions: [], subject_kinds: [],
-    input_schema: { type: "object" as const, properties: { job: { type: "string" as const } }, required: ["job"], additionalProperties: false }, output_schema: { type: "object" as const } } };
+    input_schema: { type: "object" as const, properties: { job: { type: "string" as const } }, required: ["job"] }, output_schema: { type: "object" as const } } };
   const register = (registry: ActionRegistryPort) => registry.registerProvider({ provider: { provider_id: "homebg", title: "Example", kind: "system" }, definitions: [declared, stop], handlers: [
     { ...declared, async handle(caller: ActionExecutionContext) {
       state.calls.push({ project: caller.project_id ?? null, query_only: caller.query_only === true });

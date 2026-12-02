@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { isDeepStrictEqual } from "node:util";
 
 import { actionReachesAudience, type ActionDefinition, type ActionSchema, type HomePageSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CONTENT_ADOPTION_RESULT_SCHEMA, contentAdoptionInputSchema, contentAdoptionReadInputSchema, contentAdoptionReadOutputSchema,
@@ -28,8 +29,10 @@ const approval: HomePageApprovalReceipt<"adopt"> = {
   approval: { page, approved_actions: [action], approved_at: "2026-11-09T01:00:00Z" },
 };
 
+/** Each value is refused, or loses what it added before a handler sees it (batch 113 W1-b: an undeclared field is dropped, not refused). */
 function reject(schema: ActionSchema, ...values: unknown[]): void {
-  for (const value of values) assert.throws(() => assertActionInput(schema, value), { code: "actions.input_invalid" }, JSON.stringify(value));
+  const runsAsSent = values.filter(value => { try { return isDeepStrictEqual(assertActionInput(schema, value), value); } catch { return false; } });
+  assert.deepEqual(runsAsSent, []);
 }
 
 function result(definition: ActionDefinition): ReturnType<typeof compileActionSchema> {
@@ -62,7 +65,6 @@ test("SPC-C06: save separates new drafts, observed versions, and a closed conten
   assert.equal(validate({ version: savedVersion }), true);
   assert.equal(validate(adoption), true);
   assert.equal(validate({ ...adoption, version: savedVersion }), false);
-  assert.equal(validate({ ...adoption, approval: approval.approval }), false);
 });
 
 test("SPC-C06/SPC-C07: readback separates draft adoption, approval and current selection", () => {
@@ -115,13 +117,13 @@ function alteredReadReceipt(): ActionSchema {
 test("SPC-C06/SPC-C07: real homepage declarations pass the common adoption validator without weakening protocol branches", () => {
   const { saveDraft, read } = homePageActions;
   const ref = ({ capability_id, version }: ActionDefinition) => ({ capability_id, version });
-  const owner = { plugin_id: "system.home", actions: [saveDraft, read], adopts: [
+  const owner = { plugin_uuid: "system.home", actions: [saveDraft, read], adopts: [
     { type: HOME_PAGE_CONTENT_TYPE, title: { key: "common.home" }, schema: HOME_PAGE_DRAFT_SCHEMA, adopt: ref(saveDraft), read: ref(read) },
   ] };
   assert.deepEqual(validateAdoptsDeclaration(owner), []);
   const write = contentAdoptionInputSchema(HOME_PAGE_DRAFT_SCHEMA);
   const missingCas = { ...write, properties: { ...schemaObject(write.properties), selection: { type: "object" } } };
-  const byApproval = { type: "object", additionalProperties: false, required: ["by", "operation", "request_id"], properties: {
+  const byApproval = { type: "object", required: ["by", "operation", "request_id"], properties: {
     by: { const: "approval_request" }, operation: { enum: ["adopt", "restore"] }, request_id: { type: "string" },
   } };
   const overlapsRequest = { ...byApproval, required: ["by", "request_id"], properties: {
@@ -182,7 +184,6 @@ test("SPC-C06: file reads, preview and diff use exact versions and closed result
   const change = { path: js.path, kind: "added" };
   const diffResult = { ...compare, files: [change], entry: { before: html.path, after: html.path }, actions: { added: [action], removed: [] } };
   assert.equal(result(diff)(diffResult), true);
-  assert.equal(result(diff)({ ...diffResult, files: [{ ...change, text: js.text }] }), false);
 });
 
 test("SPC-C06: SDK inspects relative file paths, HTML entry, media types and exact references", () => {

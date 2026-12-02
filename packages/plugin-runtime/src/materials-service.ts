@@ -101,9 +101,9 @@ export function createPluginMaterialsClient(manifest: PluginManifest, port: Plug
     await beforeEffect();
     return result;
   }
-  const originalKey = (record_key: unknown): PluginOriginalFileKey => ({ plugin_id: manifest.plugin_id, install_id: gate.install_id, project_id: gate.project_id, record_key: originalRecordKey(record_key) });
+  const originalKey = (record_key: unknown): PluginOriginalFileKey => ({ plugin_id: manifest.plugin_uuid, install_id: gate.install_id, project_id: gate.project_id, record_key: originalRecordKey(record_key) });
   const original = declared("materials:original") ? port : undefined;
-  const attachmentOwner = (): PluginAttachmentOwner => ({ plugin_id: manifest.plugin_id, install_id: gate.install_id, project_id: gate.project_id });
+  const attachmentOwner = (): PluginAttachmentOwner => ({ plugin_id: manifest.plugin_uuid, install_id: gate.install_id, project_id: gate.project_id });
   return Object.freeze({
     ...(declared("materials:read") ? { extract: (source: MaterialSource, request: PluginMaterialRequest = {}) =>
       run("materials:read", request, options => port.extract(source, options)),

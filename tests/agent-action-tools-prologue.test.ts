@@ -24,8 +24,8 @@ test("APR-08: fixed SDK action reviews keep the original MCP grant generation an
   const db = new DatabaseSync(join(home, "notes.sqlite")); db.exec("CREATE TABLE notes (body TEXT NOT NULL)");
   const definition: ActionDefinition = { capability_id: "fixture.notes.write", version: 1, operation: "command", action: {
     title: "Save note", description: "Write a reviewed note", kind: "operation", scope: "project", audiences: ["agent"], permissions: ["notes:write"], subject_kinds: [],
-    input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"], additionalProperties: false } } };
-  local.actionRegistry(project).registerProvider({ provider: { provider_id: "fixture.notes", kind: "plugin", title: "Notes" }, definitions: [definition],
+    input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } } };
+  local.actionRegistry(project).registerProvider({ provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, definitions: [definition],
     handlers: [{ ...definition, handle: (_context, input) => { db.prepare("INSERT INTO notes VALUES (?)").run((input as { text: string }).text); return { saved: true }; } }] });
   const caller = { actor_id: "agent:prologue", actor_kind: "runtime" as const, audience: "agent" as const, project_id: project.project_id, permissions: [] };
   const view = (await local.inspectActions(caller, project))[0]!, grant = createMcpActionGrant(caller.actor_id, project.project_id, view, true);
@@ -86,12 +86,12 @@ test("real SDK actions use original Host grants, write original SQLite, reject r
   const project = { project_id: "project", storage_key: "memory:project" };
   const definition: ActionDefinition = { capability_id: "unknown.notes.write", version: 1, operation: "command", action: {
     title: "Save a note", description: "Store a note in the original project", kind: "operation", scope: "project", audiences: ["agent"],
-    permissions: ["notes:write"], subject_kinds: [], input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"], additionalProperties: false },
+    permissions: ["notes:write"], subject_kinds: [], input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
     output_schema: { type: "object", properties: { saved: { type: "string" } }, required: ["saved"] } } };
   const query: ActionDefinition = { ...definition, capability_id: "unknown.notes.count", operation: "query", action: { ...definition.action,
     title: "Count notes", kind: "query", input_schema: { type: "array", maxItems: 0 }, output_schema: { type: "integer" } } };
   let reads = 0;
-  local.actionRegistry(project).registerProvider({ provider: { provider_id: "unknown.notes", kind: "plugin", title: "Notes" }, definitions: [definition, query],
+  local.actionRegistry(project).registerProvider({ provider: { provider_id: "21f3b918-1a4d-4074-8ecc-03f960be96b4", kind: "plugin", title: "Notes" }, definitions: [definition, query],
     handlers: [{ ...definition, handle(context, input) { const text = (input as { text: string }).text;
       db.prepare("INSERT INTO notes VALUES (?, ?, ?)").run(text, context.project_id, context.actor_id); return { saved: text }; } },
     { ...query, handle(_context, input) { assert.deepEqual(input, []); reads++; return Number(db.prepare("SELECT COUNT(*) n FROM notes").get()!.n); } }] });
@@ -112,7 +112,7 @@ test("real SDK actions use original Host grants, write original SQLite, reject r
     return response();
   });
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const make = () => createPrologueNodeAdapter({ app: { appId: "io.molis.work.action-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const make = () => createPrologueNodeAdapter({ app: { appId: "0c2219f9-e946-44cc-b2bf-6b2810f4e6d0", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   let adapter = await make(); host.register(adapter);
   try {
@@ -201,7 +201,7 @@ test("real SDK binds identical tools to separate callers and cancellation reache
   const project = { project_id: "p", storage_key: "memory:p" };
   const definition: ActionDefinition = { capability_id: "unknown.actor.read", version: 1, operation: "query", action: {
     title: "Read caller", description: "Read using the original caller", kind: "query", scope: "project", scheduling: "concurrent", audiences: ["agent"], permissions: [], subject_kinds: [],
-    input_schema: { type: "object", properties: { key: { type: "string" } }, required: ["key"], additionalProperties: false },
+    input_schema: { type: "object", properties: { key: { type: "string" } }, required: ["key"] },
     output_schema: { type: "object", properties: { actor: { type: "string" } }, required: ["actor"] } } };
   const firstEntered = Promise.withResolvers<void>(), firstRelease = Promise.withResolvers<void>();
   const cancelEntered = Promise.withResolvers<void>(), cancelRelease = Promise.withResolvers<void>();
@@ -220,7 +220,7 @@ test("real SDK binds identical tools to separate callers and cancellation reache
     if (nextCall) { const key = nextCall; nextCall = null; return response(body.tools.find((tool: any) => tool.description.includes("Read caller")).name, { key }); }
     return response();
   });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.action-isolation", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"),
+  const adapter = await createPrologueNodeAdapter({ app: { appId: "50355048-2099-4074-ae27-5a8f3c6d539c", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   const host = new AgentHost(); host.register(adapter);
   const owner = { project_id: "p", plugin_id: "caller", install_id: "i", actor_id: "user" }, directory = { canonical_path: home, realpath_verified: true };

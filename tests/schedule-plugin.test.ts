@@ -46,7 +46,7 @@ const primitives: ScheduleUiModel["primitives"] = {
 function job(overrides: Partial<ScheduleJobRecord> = {}): ScheduleJobRecord {
   return {
     job_id: "job-1",
-    plugin_id: "io.molis.work.test.owner",
+    plugin_id: "0b4c2a17-dfa5-41b2-931c-80029130d658",
     capability_id: "test.wakeup",
     object_ref: "source:alpha",
     title: "拉一次",
@@ -189,7 +189,7 @@ test("Schedule HTTP 能列出任务并暂停", async () => {
   }));
   const listed = await routes.handle({
     method: "GET",
-    pathname: "/api/plugins/io.molis.work.schedule/list",
+    pathname: "/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/list",
     query: new URLSearchParams(),
     body: {},
   });
@@ -197,7 +197,7 @@ test("Schedule HTTP 能列出任务并暂停", async () => {
   assert.deepEqual((listed?.body as { jobs: ScheduleJobRecord[] }).jobs[0]?.job_id, "job-1");
   const paused = await routes.handle({
     method: "POST",
-    pathname: "/api/plugins/io.molis.work.schedule/jobs/job-1/enabled",
+    pathname: "/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/jobs/job-1/enabled",
     query: new URLSearchParams(),
     body: { enabled: false },
   });
@@ -277,7 +277,7 @@ test("启用 Schedule 后导航出现且没有第二列目录", () => {
 });
 
 test("N0705 rendered permission-read warning distinguishes retrying the read from the due task run in both languages", () => {
-  const host = new UiHost(); host.register({ ...scheduleUiContribution, descriptor: { ...scheduleUiContribution.descriptor, plugin_id: scheduleManifest.plugin_id } });
+  const host = new UiHost(); host.register({ ...scheduleUiContribution, descriptor: { ...scheduleUiContribution.descriptor, plugin_id: scheduleManifest.plugin_uuid } });
   const words = registeredBuiltinText(scheduleManifest);
   assert.ok(words);
   for (const locale of ["zh", "en"] as const) {

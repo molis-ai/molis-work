@@ -35,7 +35,7 @@ export function declaredNotificationReceivers(manifests: Iterable<PluginManifest
   const receivers: NotificationReceiver[] = [];
   for (const manifest of manifests) {
     const definition = manifest.actions?.find(item => intakeMaterial(item.action.intake, "notification"));
-    if (definition) receivers.push({ plugin_id: manifest.plugin_id, reference: { capability_id: definition.capability_id, version: definition.version }, permissions: definition.action.permissions });
+    if (definition) receivers.push({ plugin_id: manifest.plugin_uuid, reference: { capability_id: definition.capability_id, version: definition.version }, permissions: definition.action.permissions });
   }
   return receivers;
 }
@@ -43,7 +43,7 @@ export function declaredNotificationReceivers(manifests: Iterable<PluginManifest
 /** The Manifests a project has now: the shipped plugins' and those installed in its library (a shipped one is not shadowed by an installed copy). */
 export function projectNotificationSources(db: PluginRuntimeDatabase): Pick<NotificationDeliveryPorts, "receivers" | "senderName"> {
   const manifests = (): Map<string, PluginManifest> => {
-    const byId = new Map<string, PluginManifest>(shippedParts().map(entry => [entry.manifest.plugin_id, entry.manifest] as const));
+    const byId = new Map<string, PluginManifest>(shippedParts().map(entry => [entry.manifest.plugin_uuid, entry.manifest] as const));
     for (const record of pluginInstallRecords(db).list()) {
       const installed = byId.has(record.plugin_id) ? null : installedPluginManifest(db, record.install_id);
       if (installed) byId.set(record.plugin_id, installed.manifest);

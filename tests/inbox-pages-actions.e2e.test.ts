@@ -26,7 +26,7 @@ test("RAC-2518 RAC-2519 a held Inbox compose response survives hide and same-mou
   await openComposer();
   await inbox.click(`[data-inbox-compose] input[name=entry_id][value="${entry.entry_id}"]`);
   await inbox.evaluate("(()=>{const form=document.querySelector('[data-inbox-compose-form]');form.elements.title.value='同一份可继续编辑的草稿';form.elements.instructions.value='保留原材料边界';form.dispatchEvent(new Event('input',{bubbles:true}));})()");
-  const barrier=await sendBarrier(b,[{urlPattern:"*/api/plugins/io.molis.work.inbox/pages",requestStage:"Response"}]);
+  const barrier=await sendBarrier(b,[{urlPattern:"*/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/pages",requestStage:"Response"}]);
   const pages=openPagesStore(b.homeDirectory, projectId!);
   try{
     await inbox.click('[data-inbox-compose-submit]');

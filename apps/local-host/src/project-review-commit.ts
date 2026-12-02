@@ -1,6 +1,6 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
-import { projectApprovalRules, projectReviewDecisions } from "@molis-ai/molis-work-service-project-approvals";
+import { projectApprovalRules, projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";
 import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
 import type { ProjectReviewCommit } from "./project-review-effect.js";
 

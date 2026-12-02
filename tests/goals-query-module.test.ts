@@ -14,7 +14,7 @@ import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { insertHistoricalPolicy } from "./historical-sql-fixture.js";
 import { pluginLegalSql } from "./fixtures/plugin-legal-sql.js";
 import { GoalProjectApplication, boardSnapshot } from "./fixtures/goal-application.js";
-import { projectApprovalRules } from "@molis-ai/molis-work-service-project-approvals";
+import { projectApprovalRules } from "@molis-ai/molis-work-service-permissions";
 
 test("Goals public Query API owns list, detail, relation, policy, trash, and snapshot reads", () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-goals-query-"));

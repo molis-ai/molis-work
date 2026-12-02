@@ -50,7 +50,7 @@ test("sync declarations are optional, validated, immutable and dependency-aware"
 // 44B: approval outcomes are a Manifest declaration the platform reads itself; it names only this collection's own declared tables and columns.
 test("44B approval outcomes name declared section tables and columns, one subject kind each, and the platform digests the rows itself", async () => {
   const { goalsManifest } = await import("@molis-ai/molis-work-plugin-goals");
-  const { approvalOutcomesFromFacts, readApprovalOutcome } = await import("@molis-ai/molis-work-service-project-approvals");
+  const { approvalOutcomesFromFacts, readApprovalOutcome } = await import("@molis-ai/molis-work-service-permissions");
   const declaration = parsePluginSyncDeclaration(goalsManifest.sync);
   const collection = declaration.collections[0]!;
   assert.deepEqual(collection.approval_outcomes!.map(row => [row.subject_kind, row.table]), [["goal", "goal_event_applied_decisions"], ["goal-tree-proposal", "goal_tree_item_effects"]]);

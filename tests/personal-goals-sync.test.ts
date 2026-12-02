@@ -6,7 +6,7 @@ import { boardSnapshot } from './fixtures/goal-application.js';
 import { goalSyncSelection as selection, runtimeGoalSync } from './fixtures/runtime-goal-sync.js';
 import { createContextLedger } from '@molis-ai/molis-work-module-context-ledger';
 import { syncNamespace } from '@molis-ai/molis-work-module-sync-replication';
-import { projectApprovalRules, projectReviewDecisions } from '@molis-ai/molis-work-service-project-approvals';
+import { projectApprovalRules, projectReviewDecisions } from '@molis-ai/molis-work-service-permissions';
 import { ensureStorageSpace } from '@molis-ai/molis-work-storage';
 
 test('GSYNC-01 GSYNC-02 GSYNC-03 GSYNC-04 restore completed Goals, graph, history, proposal and precise references (since batch 44 the guidance travels in the platform collection)', async t => {

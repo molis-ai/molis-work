@@ -34,6 +34,10 @@ const EXTERNAL_CAPABILITY_PATTERNS = [
 function isExternalEffectCapability(capabilityId: string, view: ActionView | undefined): string | null {
   if (view) {
     const effect = view.action.effect;
+    // What the action says it does comes first: a declared send out is blocked whatever its name, provider or permissions.
+    if (effect === "external_send") {
+      return "isolated_replay_blocks_external_declared_effect";
+    }
     if (view.action.external === true && effect !== "read") {
       return "isolated_replay_blocks_external_declared_action";
     }

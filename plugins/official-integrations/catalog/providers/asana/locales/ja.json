@@ -1,7 +1,6 @@
 {
   "format_version": 1,
   "owner": "e13d1e0b-e5de-4316-bf55-485216f244a2",
-  "text_prefix": "asana",
   "locale": "ja",
   "messages": {
     "asana.connection.auth-help": "Asana PAT を入力してください。あなたに割り当てられた未完了タスクを取得します。",

@@ -707,7 +707,7 @@ test("agent.task_grants.list localizes read_groups title_text and description_te
   const home = await openTestHome(t), project = await home.createProject("Localized task grants");
   const client = home.host.actionClient(project.reference);
   const publisher = newPublisher();
-  const locales = { default: "en", available: ["en", "zh"] } as const;
+  const locales = { default: "en", available: ["en", "zh"], text_prefix: "notes" } as const;
   const bundle = signedPackage(publisher, (files) => {
     const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
     const nextContract: SandboxPluginContract = {

@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BASELINE_REGISTRY, registerCatalogBoardText } from "@molis-ai/molis-work-design-system";
-import { activeUiLocale, createTextReader, inspectLocaleSet, matchLocale, parseLocalePack, parseUiLanguageCatalog, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { activeUiLocale, createTextReader, inspectLocaleSet, matchLocale, parseLocalePack, parseUiLanguageCatalog, platformTextOwner, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiFileResult, UiLanguageTag, UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 
@@ -25,13 +25,13 @@ function mustRead<T>(result: UiFileResult<T>): T {
 const directory = registeredPath(root, row.path);
 const descriptor = registeredPath(root, dirname(row.path), "languages.json");
 export const WORKBENCH_LANGUAGES = mustRead(parseUiLanguageCatalog(readFileSync(descriptor, "utf8"), descriptor));
-const { owner } = row;
+const { owner } = row, textOwner = platformTextOwner(owner);
 
 function readPacks(directory: string, files: readonly string[]) {
   const packs = files.map(name => {
     const file = registeredPath(directory, name);
-    const pack = mustRead(parseLocalePack(readFileSync(file, "utf8"), { file }));
-    if (name !== pack.locale + ".json" || pack.owner !== owner || !WORKBENCH_LANGUAGES.languages.some(({ tag }) => tag === pack.locale)) {
+    const pack = mustRead(parseLocalePack(readFileSync(file, "utf8"), { owner: textOwner, file }));
+    if (name !== pack.locale + ".json" || !WORKBENCH_LANGUAGES.languages.some(({ tag }) => tag === pack.locale)) {
       throw new Error(file + ": wrong language or owner");
     }
     return pack;
@@ -44,7 +44,7 @@ function readPacks(directory: string, files: readonly string[]) {
 
 const packs = readPacks(directory, WORKBENCH_LANGUAGES.languages.map(({ tag }) => tag + ".json"));
 export const workbenchPlatformText: PluginTextReader = {
-  owner, default: WORKBENCH_LANGUAGES.default,
+  owner, textOwner, default: WORKBENCH_LANGUAGES.default,
   pack: tag => packs.find(pack => pack.locale === tag) ?? null,
 };
 
@@ -77,7 +77,7 @@ function catalogPackFor(tag: UiLanguageTag): UiLocalePack {
 const catalogMerged = new Map<string, UiLocalePack>();
 /** On-demand component board reader (`/__ui/catalog*` only): merges the catalog sub-pack without touching production startup packs. */
 export const catalogBoardText: PluginTextReader = {
-  owner, default: WORKBENCH_LANGUAGES.default,
+  owner, textOwner, default: WORKBENCH_LANGUAGES.default,
   pack(tag) {
     const cached = catalogMerged.get(tag);
     if (cached) return cached;

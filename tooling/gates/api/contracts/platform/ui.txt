@@ -965,7 +965,6 @@ export type UiLanguageTag = string;
 export interface UiLocalePack {
     readonly format_version: typeof UI_FORMAT_VERSIONS.locale;
     readonly owner: string;
-    readonly text_prefix?: string;
     readonly locale: string;
     readonly direction?: UiTextDirection;
     readonly revision?: number;
@@ -1188,6 +1187,10 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
     readonly drafts: UiPageDrafts;
     readonly returns: UiPageReturns;
     readonly taskGrants: UiPageTaskGrants<Element>;
+}
+
+export interface UiProjectedLocalePack extends UiLocalePack {
+    readonly prefix: string;
 }
 
 export interface UiRenderRequest<TModel = unknown> {

@@ -129,7 +129,8 @@ export function evaluatePermission(request: PermissionCheckRequest, facts: Permi
   if (facts.enabled === false) return deny("C-09", "disabled");
   const folder = folderOf(request, facts), partition = request.scope.kind === "partition" ? request.scope.partitionId : undefined;
   const writesFolder = folder !== undefined && partition !== undefined && (effect === "local_write" || capability.startsWith(capabilities.dirWrite("")));
-  if (writesFolder && grants.find(scopeKey, spaceSubjectKey(partition), capabilities.dirWrite(folder)).deny) return deny("directory_read_only", "read_only");
+  const folderMode: { readonly allow?: GrantView; readonly deny?: GrantView } = writesFolder ?grants.find(scopeKey, spaceSubjectKey(partition), capabilities.dirWrite(folder)) : {};
+  if (folderMode.deny) return deny("directory_read_only", "read_only");
   const assetEdit = capability.startsWith("asset:edit:"), localAccess = capability.startsWith("local:");
   // The person's own act is itself the grant, past the floors and denies above; their external or destructive act needs their press on it.
   if (facts.directHuman && !localAccess && (!ASKS.has(effect) || facts.userConfirmed)) return { verdict: "allow", via: "action_as_grant" };
@@ -143,12 +144,18 @@ export function evaluatePermission(request: PermissionCheckRequest, facts: Permi
   if (assetEdit) return deny("explicit_deny", "asset_edit");
   // Local files and network pass only on the stored allow the install asked for (never steps 3–4).
   if (localAccess) return deny("explicit_deny", "local_access");
-  // 3. Between enabled parts of one scope, reading and ordinary writing pass; a folder write or a command follows the trust tier instead.
-  const touchesFolder = folder !== undefined || request.resourcePath !== undefined || capability.startsWith("dir:") || capability.startsWith("exec:");
   const defaults = inScope(request, facts);
+  // A file write into a folder is answered by that folder's setting alone (SUP-03, user 12-01): read-write is the person's stored allow on
+  // the space, and without it the folder is read-only to every subject but the person. The trust tier is not asked for file writes.
+  if (writesFolder && effect === "local_write") {
+    if (folderMode.allow && defaults && request.subject.kind !== "mcp") return allowed(folderMode.allow);
+    return deny("directory_read_only", "read_only");
+  }
+  // 3. Between enabled parts of one scope, reading and ordinary writing pass; a folder write or a command follows the rules for folders instead.
+  const touchesFolder = folder !== undefined || request.resourcePath !== undefined || capability.startsWith("dir:") || capability.startsWith("exec:");
   if ((effect === "read" || effect === "local_write") && !touchesFolder && defaults) return { verdict: "allow", via: "scope_default" };
-  // 4. A file write or a command inside a project folder: the efficient workspace lets it through, the cautious tier asks.
-  if (partition !== undefined && touchesFolder && (effect === "exec" || effect === "local_write")) {
+  // 4. A command inside a project folder: the efficient workspace lets it through, the cautious tier asks (the tier governs commands only).
+  if (partition !== undefined && touchesFolder && effect === "exec") {
     const tier = grants.find(scopeKey, spaceSubjectKey(partition), capabilities.workspaceAuto);
     // An outside MCP server reads and writes through its own tools, never this machine's project folders by the trust tier.
     if (tier.allow && !tier.deny && defaults && request.subject.kind !== "mcp") return { verdict: "allow", via: "tier_default" };

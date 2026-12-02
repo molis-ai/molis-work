@@ -417,16 +417,36 @@ test("权限服务 C-03：凭据名单只拦 AI、插件与外部工具；本人
   }
 });
 
-test("权限服务：目录内的写与命令跟项目信任档走，改回谨慎即时撤权", async (t) => {
+test("权限服务 SUP-03：AI 写文件只看目录设没设「可读写」，信任档只管命令；改回谨慎、设回只读都即时撤权（用户 12-01）", async (t) => {
   const { open } = permissionLibrary(t), service = open(), heard: PermissionRevokedEvent[] = [];
   service.onRevoked(event => heard.push(event));
+  const inD1 = { dirId: "d1" } satisfies PermissionCallFacts;
   const command = ask(p1, plugin, capability.exec("npm test"), "exec", { resourcePath: "/repo/app" });
-  assert.equal(service.check(command, { dirId: "d1" }).verdict, "prompt");
+  const writes = [
+    ask(p1, plugin, capability.dirWrite("d1"), "local_write", { resourcePath: "/repo/app/a.ts" }),
+    ask(p1, plugin, capability.action("notes.save"), "local_write", { resourcePath: "/repo/app/notes.md" }),
+  ];
+  const readOnly = { verdict: "deny", floorId: "directory_read_only", reasonKey: "permissions.deny.read_only" } as const;
+  // Nothing set on the folder (as after an outside tool linked it over MCP): the AI may read, not write, and is not even asked.
+  for (const write of writes) assert.deepEqual(service.check(write, inD1), readOnly, "没设可读写的目录，AI 写被拒，不弹卡");
+  assert.equal(service.check(ask(p1, plugin, capability.dirRead("d1"), "read", { resourcePath: "/repo/app/a.ts" }), inD1).verdict, "allow", "照常可读");
+  assert.equal(service.check(ask(p1, { kind: "human" }, capability.dirWrite("d1"), "local_write"), { directHuman: true, ...inD1 }).verdict, "allow", "本人自己写不受影响");
+  // The person turns read-write on: file writes pass under the cautious tier, commands still ask.
+  await service.setDirectoryAccess("p1", "d1", "read-write");
+  for (const write of writes) assert.equal(service.check(write, inD1).verdict, "allow", "谨慎档 + 可读写目录：写文件放行，不再问");
+  assert.equal(service.check(command, inD1).verdict, "prompt", "谨慎档下命令仍然要问");
+  assert.equal(service.check(ask(p1, { kind: "mcp", serverId: "github" }, capability.dirWrite("d1"), "local_write"), { enabled: true, ...inD1 }).verdict, "deny",
+    "外部 MCP 服务不借目录的可读写写本机目录");
   await service.setProjectTrustTier("p1", "workspace-auto");
-  assert.deepEqual(service.check(command, { dirId: "d1" }), { verdict: "allow", via: "tier_default" });
+  assert.deepEqual(service.check(command, inD1), { verdict: "allow", via: "tier_default" }, "高效工作区下命令放行");
   await service.setProjectTrustTier("p1", "cautious");
   assert.equal(heard.length, 1, "收回高效工作区是撤权，当场通知");
-  assert.equal(service.check(command, { dirId: "d1" }).verdict, "prompt");
+  assert.equal(service.check(command, inD1).verdict, "prompt");
+  for (const write of writes) assert.equal(service.check(write, inD1).verdict, "allow", "信任档不管写文件");
+  // Read-only again: writes are refused at once, and the in-flight work hears it (C-09).
+  await service.setDirectoryAccess("p1", "d1", "read-only");
+  assert.equal(heard.length, 2, "设回只读是撤权，当场通知");
+  for (const write of writes) assert.deepEqual(service.check(write, inD1), readOnly, "谨慎档 + 只读目录：写被拒");
 });
 
 test("权限服务 C-09：撤销同步通知并中止在途工作，之后不再放行；重启、重装、放宽都不撤、不通知", async (t) => {

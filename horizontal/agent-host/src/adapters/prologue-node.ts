@@ -233,6 +233,9 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   boardRule = conversationBoards.access(options.boardPermission);
   // Board events live only in the process: each conversation board is matched with its project cell again.
   const boardFailures = await conversationBoards.resync();
+  // From here on each conversation board's changes carry its project cell along.
+  const stopFollowing = conversationBoards.follow((board, error) => { boardFailures.push({ board, error: (error instanceof Error ? error.message : String(error)).slice(0, 300) }); });
+  const closeBoardFollowing = onFailureClose(async () => stopFollowing());
   const workGraphs = createWorkGraphs(runtime, index, conversationBoards);
   // A part's round that ended while the Host stopped before its step's end was written: its step ends now (§6.0n).
   await workGraphs.reconcile();
@@ -264,7 +267,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
       for (const controller of state.childActionControllers.values()) controller.abort();
       state.childActionControllers.clear(); state.childAdmissions.clear(); state.subagentListeners.clear();
       state.actionControllers.clear();
-      await closeNodeResources(closeSurfaces, [closeMemoryAuthority, closeEffects, closeMcp, closeInference, closeStepBoards, closeMessages, closeChecks,
+      await closeNodeResources(closeSurfaces, [closeMemoryAuthority, closeEffects, closeMcp, closeInference, closeStepBoards, closeBoardFollowing, closeMessages, closeChecks,
         closeReviews, closeCheckpoints, closePluginOperations, closeDelegations, closeRuntime]);
     } });
 

@@ -345,6 +345,16 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
       return failures;
     },
     project,
+    /**
+     * Keeps each project cell in step with its conversation's board: every change to a conversation board syncs that
+     * conversation's cell (the project board's own changes are the App's and need no echo). Failures are reported, not thrown.
+     */
+    follow(onError: (board: string, error: unknown) => void): () => void {
+      return runtime.boards.subscribe(event => {
+        const owner = owners.get(event.board);
+        if (owner?.kind === "conversation") void project.sync(owner.project, owner.session).catch(error => onError(event.board, error));
+      });
+    },
     /** A board changed: whose it was, for a scoped refresh (one conversation, or one project), never a broadcast. */
     watch(listener: (target: { kind: "conversation" | "project"; id: string }) => void): () => void {
       return runtime.boards.subscribe(event => {

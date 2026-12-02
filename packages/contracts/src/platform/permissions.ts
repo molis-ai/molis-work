@@ -195,12 +195,12 @@ export interface UnifiedPermissionService {
    * The one place a permission is decided, in this order (the only authoritative order in the repository):
    * 0. a safety floor (C-02..C-07, C-11 across accounts or into an unticked space) → deny;
    * 1. the person's revocation or explicit deny, a disabled plugin (C-09), or a write into a folder set to read-only → deny;
-   *    a file write into a folder is answered by that folder alone: with the person's read-write (`dir:write:<dir_id>` allow on the space) → allow,
-   *    without it → deny (`directory_read_only`) for every subject but the person; the trust tier is not asked for file writes (user 12-01);
    *    after that, the person acting directly (`isDirectHuman(request.caller)`) → allow, except C-08 effects they have not confirmed;
    * 2. a lasting grant or an action that was itself the grant for (scope, subjectKey, capability) → allow;
    * 3. a call between enabled plugins, tools, skills or connected MCP servers of the same scope, for `read` / `local_write` → allow (`scope_default`);
-   * 4. a command inside a project folder follows the project's trust tier: `trust:workspace-auto` → allow, cautious → prompt (`tier_default`);
+   * 4. a command inside a project folder follows the project's trust tier (`tier_default`): `trust:workspace-auto` → allow, cautious → prompt;
+   *    a file write inside a folder does not look at the tier: the folder has the person's read-write (`dir:write:<dir_id>`) → allow, otherwise
+   *    → deny as read-only (spec §5.9 item 38);
    * 5. `external_send` / `destructive` (C-08) without a step-2 grant → prompt, "allow, lasting" first.
    * `local:files` / `local:network` are kept in the `home` scope and pass only on a stored allow (never steps 3–4); revoking one stores an
    * explicit deny on the same key, so installing or reseeding never turns it back on by itself.

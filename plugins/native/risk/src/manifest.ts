@@ -29,8 +29,8 @@ export const riskManifest: PluginManifest = {
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [
     ...ACTION_PERMISSIONS.map(permission => ({ permission, reason: "按你的权限读取或管理项目里的风险", reason_text: { key: "risk.permission.action.reason" } })),
-    { permission: "storage:private", reason: "保存这个项目里的风险、关联对象和进展记录", reason_text: { key: "risk.permission.storage-private.reason" } },
-    { permission: "actions:delegate", reason: "按你的权限核对要关联的对象，并在 Schedule 里安排或归档风险复查", reason_text: { key: "risk.permission.actions-delegate.reason" } },
+    { permission: "storage:private", reason: "保存这个项目里的风险、关联内容和进展记录", reason_text: { key: "risk.permission.storage-private.reason" } },
+    { permission: "actions:delegate", reason: "按你的权限核对要关联的内容，并在 Schedule 里安排或归档风险复查", reason_text: { key: "risk.permission.actions-delegate.reason" } },
   ],
   presentation: riskPresentation,
   actions: localizeManifestActions(RISK_ACTIONS, ACTION_TEXT),

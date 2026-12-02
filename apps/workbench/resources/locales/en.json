@@ -8234,6 +8234,7 @@
     "workbench.settings-plugins.agree-source": "Agree to default source",
     "workbench.settings-plugins.task-permissions-given": "Task permissions given to it",
     "workbench.settings-plugins.judgment-rules-brought": "Judgment rules it brought",
+    "workbench.settings-plugins.models-chosen-for-it": "Models chosen for it",
     "workbench.settings-plugins.couldn-t-confirm-plugin-s-so-left": "Couldn’t confirm it was this plugin’s, so it was left in place",
     "workbench.settings-plugins.same-plugin-elsewhere-another-project-personal-space": "The same plugin elsewhere (another project or your personal space) still uses it",
     "workbench.settings-plugins.some-data-couldn-t-read-check-whether": "Some data couldn’t be read to check whether it’s still in use, so it was kept",

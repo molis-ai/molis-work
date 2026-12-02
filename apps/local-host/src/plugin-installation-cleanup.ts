@@ -8,7 +8,8 @@ import { forgetInstallationOriginalFiles } from "./material-original-files.js";
 import { forgetInstallationAttachments } from "./material-attachments.js";
 import { hostLog } from "./host-log.js";
 import { installedIdentities, installedIn, readHolders, sameInstallScope, type InstallHolders, type InstallScope } from "./plugin-holders.js";
-import { forgetSandboxImageBindings } from "./sandbox-image-generation.js";
+import { forgetSandboxImageBindings, hasSandboxImageBindings } from "./sandbox-image-generation.js";
+import { hasSandboxModelChoice } from "./sandbox-model-settings.js";
 import { removeInstallationFiles, type SandboxOwnerFilesScope } from "./plugin-sandbox-owner-files.js";
 import { noteRetained } from "./uninstall-retained.js";
 import { forgetInstallationPlatformRecords, forgetRetainedPlatformRecords } from "./partition-platform-services.js";
@@ -162,9 +163,24 @@ function forgetInstallationRules(home: string, record: PluginInstanceRecord, pro
  */
 export function forgetSandboxHomeChoicesOf(scope: SandboxOwnerFilesScope, installId: string, holders: InstallHolders): void {
   if (!scope.home) return;
-  if (scope.project_id !== null && (holders === null || installedIn(holders).has(installId))) return;
+  if (scope.project_id !== null && (holders === null || installedIn(holders).has(installId))) {
+    // Kept because the Home could not be read: said to the person taking it off when there is a choice to keep (user 2026-12-02). Another place
+    // that still has it installed shares them; that is not said.
+    if (holders === null && hasSandboxHomeChoices(scope.home.directory, installId)) noteRetained(scope.project_id, installId, { kind: "model_choice", reason: "inventory_unavailable" });
+    return;
+  }
   forgetSandboxImageBindings(scope.home.directory, installId);
   removeInstallationFiles(scope.home.directory, null, installId);
+}
+
+/** Whether the installation has an image slot bound or a model choice saved. A check that cannot tell counts as having one: what is kept is said. */
+function hasSandboxHomeChoices(home: string, installId: string): boolean {
+  try {
+    return hasSandboxImageBindings(home, installId) || hasSandboxModelChoice(home, installId);
+  } catch (error) {
+    hostLog.warn("plugins", "model_choice_unreadable", error, { install_id: installId });
+    return true;
+  }
 }
 
 /** The synchronous install boundary: verify the KV owner is available before touching files, then finish the person's non-retaining cleanup. */

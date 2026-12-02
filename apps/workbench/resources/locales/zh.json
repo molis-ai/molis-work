@@ -7645,6 +7645,7 @@
     "workbench.settings-plugins.agree-source": "同意默认来源",
     "workbench.settings-plugins.task-permissions-given": "交给它的任务授权",
     "workbench.settings-plugins.judgment-rules-brought": "它带来的判断规则",
+    "workbench.settings-plugins.models-chosen-for-it": "为它选的模型",
     "workbench.settings-plugins.couldn-t-confirm-plugin-s-so-left": "核实不了是不是它的，为稳妥没有删",
     "workbench.settings-plugins.same-plugin-elsewhere-another-project-personal-space": "别处（另一个项目或个人空间）的同一个插件还在用",
     "workbench.settings-plugins.some-data-couldn-t-read-check-whether": "有的资料读不了，没法确认还有没有在用，先留着",

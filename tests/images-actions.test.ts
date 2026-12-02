@@ -189,7 +189,3 @@ test('RAC-105-A-18 Images refuses an occupied Home before business initializatio
   assert.equal(finished.status,'succeeded');assert.equal(calls,1);
   assert.doesNotMatch(finished.error??'',/无法连接厂商|网络/);
 });
-
-// PSD-02 (44C, specs/plugin-specials-demotion section 2 P3): the plugin studio draws proposals through whichever plugin declares the four
-// image-generation roles (Role 6), not through Images by name. Images declares each role once; a stand-in third-party provider that
-// declares the same four is found the same way; a provider missing one role is not a generator. The call carries the four actions' own permissions.

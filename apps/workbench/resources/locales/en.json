@@ -4260,7 +4260,6 @@
     "workbench.kit.tool-description.list": "List entries in a directory for this turn.",
     "workbench.kit.tool-description.list-mcp-resources": "List the resources the round’s MCP servers offer.",
     "workbench.kit.tool-description.list-memories": "List the person’s memories.",
-    "workbench.kit.tool-description.plugin-checks": "Run validation checks on the plugin being built.",
     "workbench.kit.tool-description.read-capability": "Run a capability that only reads.",
     "workbench.kit.tool-description.read-file": "Read a file in this turn’s directory.",
     "workbench.kit.tool-description.read-mcp-resource": "Read one resource of the round’s MCP servers.",

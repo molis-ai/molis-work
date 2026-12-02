@@ -187,7 +187,7 @@ handle: async (caller, input) => {
 先执行 `pnpm install --frozen-lockfile --offline` 与 `pnpm build`，再运行：
 
 ```bash
-node scripts/run-tests.mjs tests/action-before-effect.test.ts tests/agent-budget-prologue.test.ts tests/agent-built-plugins-agent.test.ts
+node scripts/run-tests.mjs tests/action-before-effect.test.ts tests/agent-budget-prologue.test.ts
 ```
 
 这三份可执行源码各有完整输入、端口、临时 Home 和清理逻辑：

@@ -3810,7 +3810,6 @@
     "workbench.kit.tool-description.list": "このターンのプロジェクトフォルダ内のフォルダとファイルを一覧表示します。",
     "workbench.kit.tool-description.list-mcp-resources": "このターンで利用可能なMCPサーバーのリソースを一覧表示します。",
     "workbench.kit.tool-description.list-memories": "ユーザーのメモリを一覧表示します。",
-    "workbench.kit.tool-description.plugin-checks": "作成中のプラグインに対して整合性と規約チェックを実行します。",
     "workbench.kit.tool-description.read-capability": "読み取り専用の機能を実行します。",
     "workbench.kit.tool-description.read-file": "このターンのプロジェクトフォルダ内のファイルを読み取ります。",
     "workbench.kit.tool-description.read-mcp-resource": "このターンのMCPサーバーのリソースを1件読み取ります。",

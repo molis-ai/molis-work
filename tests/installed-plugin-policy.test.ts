@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ActionCallContext, ActionDefinition, ActionExecutionContext, ActionExecutionPolicy } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { SandboxPluginContract } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
+import type { PluginExecutionControl } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { ActionService } from '@molis-ai/molis-work-kernel';
 import { ArtifactsModule, ProcessItemsModule } from '@molis-ai/molis-work-module-artifacts';
 import { SqlitePluginPrivateStorage } from '@molis-ai/molis-work-plugin-runtime';
@@ -66,7 +67,10 @@ async function fixture(t: TestContext) {
   t.after(unexpose.dispose);
   const invoke = (operation: string, input = 'value', caller: ActionCallContext = { actor_id: 'owner', project_id: 'p', audience: 'user', permissions: [] }) => service.invoke(caller,
     { capability_id: exposedActionId(releaseFixture, operation), version: 1, provider_id: 'plugin:' + contract.pluginId }, input);
-  return { register, invoke, pluginId: contract.pluginId, service, entered, release, finished, wait: () => { waiting = true; }, counts: () => ({ calls, effects }) };
+  // The installation's call route reached directly, with whatever actor and body a caller sends: no exposed action stands behind it.
+  const raw = async (actor_id: string, body: Record<string, unknown>, execution?: PluginExecutionControl) => (await platform.router().dispatch({ method: 'POST',
+    pathname: '/api/plugins/' + contract.pluginId + '/call', actor_id, ...(execution ? { execution } : {}), body }))!;
+  return { register, invoke, raw, pluginId: contract.pluginId, service, entered, release, finished, wait: () => { waiting = true; }, counts: () => ({ calls, effects }) };
 }
 
 test('a running installation rejects newly metered, write-only and disabled query dependencies without dispatch', mac, async t => {
@@ -162,4 +166,19 @@ test('S-47 QEA-138 a late write whose refusal retires its process stays unknown,
   assert.deepEqual(f.counts(), { calls: 1, effects: 0 }, 'the late write is refused with an unknown outcome before its dependency takes effect');
   assert.equal(await f.invoke('local'), 'empty', 'a read after the refusal runs instead of inheriting it, and finds nothing the late write stored');
   assert.ok(sandboxProcesses(f.pluginId).some(pid => !before.includes(pid)), 'that read ran in a newly opened process');
+});
+
+// Ported from the old studio's checks (agent-built-plugins-checks.test.ts), which built its bundle with the deleted build checks.
+test('S-47 an installed raw operation refuses actor names, JSON and Host route control without its exposed action', mac, async t => {
+  const f = await fixture(t);
+  const execution: PluginExecutionControl = { signal: new AbortController().signal, beforeEffect: async () => {} };
+  for (const actor_id of ['owner', 'plugin-builder:scheduled-run', 'plugin-builder:action']) {
+    const forged = await f.raw(actor_id, { operation: 'run', input: 'hi', execution });
+    assert.equal(forged.status, 403, actor_id + ' names itself and carries execution in its JSON');
+    assert.equal((forged.body as { code: string }).code, 'actions.forbidden');
+  }
+  const routed = await f.raw('owner', { operation: 'run', input: 'hi' }, execution);
+  assert.equal(routed.status, 403, 'Host route control alone is not the exposed action');
+  assert.equal((routed.body as { code: string }).code, 'actions.forbidden');
+  assert.deepEqual(f.counts(), { calls: 0, effects: 0 }, 'none of them reached its dependency');
 });

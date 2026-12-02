@@ -363,6 +363,7 @@ tests/form-fillpage-answer-length.test.ts
 tests/functions-agent-references.test.ts
 tests/functions-version-contract.test.ts
 tests/generated-action-costs.test.ts
+tests/generated-plugin-prompts.test.ts
 tests/git-operation-review.test.ts
 tests/git-plugin.test.ts
 tests/governance-collaboration-module.test.ts

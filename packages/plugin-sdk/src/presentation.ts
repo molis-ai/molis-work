@@ -8,6 +8,7 @@ import { isRecord } from "./json-value.js";
 import { PLATFORM_TEXT_OWNER } from "./ui/text-keys.js";
 import { say } from "./ui/text.js";
 import { tryOwnedTextRef } from "./ui/text-ref.js";
+import { sentTextOwner } from "./ui/text-owner.js";
 
 export { isItemPart, isPresentationOverviewReader, isPresentationValuesReader, presentationCatalog, validatePresentationDeclaration, type PresentationCatalog,
   type PresentationCatalogAnswer } from "./presentation-declaration.js";
@@ -167,7 +168,8 @@ function valueText(role: FieldRole, value: unknown, words: (ref: unknown) => str
  */
 export function presentationText(object: OwnedPresentationObject, item: PresentationValueItem, locale: string | null): string {
   if (item.state === "forbidden" || item.state === "deleted") return "";
-  const words = (ref: unknown) => say.text((isRecord(ref) ? tryOwnedTextRef(ref as TextRef, object.owner) : null) ?? UNAVAILABLE, { locale });
+  const owner = sentTextOwner(object.owner, object.owner_prefix);
+  const words = (ref: unknown) => say.text((isRecord(ref) && owner !== null ? tryOwnedTextRef(ref as TextRef, owner) : null) ?? UNAVAILABLE, { locale });
   const lines = (object.text?.lines ?? []).flatMap(key => {
     const field = object.fields.find(entry => entry.key === key);
     const shown = field ? valueText(field.role, item.values?.[key], words) : null;

@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { installHostUiText, ownerLabel, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
 import { renderMcpAccessRows, type McpAccessEntry } from "@molis-ai/molis-work-app-workbench";
-import { escapeHtml, say, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, platformTextOwner, say, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pageTextScript } from "./fixtures/page-text.js";
 
@@ -13,7 +13,7 @@ const ACME = "com.acme.words", OTHER = "com.other.words";
 const KEY = "words.panel.title", COUNT = "words.panel.count";
 const ORIGINAL = "整理笔记", DESCRIPTION = "把散落的笔记按主题归到一起", DATA = "笔记本与其中的笔记";
 const reader = (owner: string, en: string) => ({
-  owner, default: "zh",
+  owner, textOwner: platformTextOwner(owner), default: "zh",
   pack(locale: string): UiLocalePack | null {
     return locale !== "en" && locale !== "zh" ? null : { owner, locale, format_version: 1,
       messages: { [KEY]: locale === "en" ? en : ORIGINAL, [COUNT]: locale === "en" ? "{count} notes" : "共 {count} 条笔记" } };

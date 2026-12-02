@@ -1,7 +1,6 @@
 {
   "format_version": 1,
   "owner": "41df8c2c-f1c7-4cd6-8f20-e59848760bc1",
-  "text_prefix": "inbox",
   "locale": "en",
   "messages": {
     "inbox.directory.summary": "See only what needs your attention.",

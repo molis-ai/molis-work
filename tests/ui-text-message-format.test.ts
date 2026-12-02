@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { dateArg, formatDate, formatMessage, formatNumber, numberArg, ownedTextRef, textArgs, type MessageFormatOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { WORKBENCH_TEXT_OWNER, dateArg, formatDate, formatMessage, formatNumber, numberArg, ownedTextRef, textArgs, type MessageFormatOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { fillMessage } from "@molis-ai/molis-work-plugin-sdk";
 import type { TextArgs, UiMessage } from "@molis-ai/molis-work-contracts/platform/ui";
 
@@ -138,7 +138,7 @@ test("FSS-39 zoned dates preserve the original place through the DST boundary", 
     const invalid = { time_zone: "Unsupported/Place" };
     assert.equal(formatDate(after, "time", "en", { ...invalid, problem: code => problems.push(code) }), after);
     assert.deepEqual(problems, ["ui.text_bad_time_zone"]);
-    assert.throws(() => ownedTextRef({ key: "workbench.reminder.due", args: textArgs({ at: dateArg(after, "time", invalid) }) }, "workbench"), /time_zone/u);
+    assert.throws(() => ownedTextRef({ key: "workbench.reminder.due", args: textArgs({ at: dateArg(after, "time", invalid) }) }, WORKBENCH_TEXT_OWNER), /time_zone/u);
   } finally {
     if (previous === undefined) delete process.env.TZ;
     else process.env.TZ = previous;
@@ -161,7 +161,7 @@ test("FSS-39 second-precision formats preserve the instant and leave short and d
       const problems: string[] = [];
       assert.equal(formatDate("2026-03-08T03:04:37", style, locale, { ...options, problem: code => problems.push(code) }), "2026-03-08T03:04:37");
       assert.deepEqual(problems, ["ui.text_bad_date"]);
-      const ref = ownedTextRef({ key: "workbench.reminder.due", args: textArgs({ at: dateArg(later, style, options) }) }, "workbench");
+      const ref = ownedTextRef({ key: "workbench.reminder.due", args: textArgs({ at: dateArg(later, style, options) }) }, WORKBENCH_TEXT_OWNER);
       assert.equal(fill("Due at {at}", { at: dateArg(later, style, options) }), `Due at ${formatDate(later, style, "en", options)}`);
       assert.deepEqual("args" in ref ? ref.args : null, [{ name: "at", kind: "date", at: later, style, ...options }]);
     }

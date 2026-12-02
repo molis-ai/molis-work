@@ -10,16 +10,13 @@ import path from "node:path";
 import { readGitSummary as summaryOf, prepareGitOperation as prepareOf, readPullRequestSupport as prSupportOf, readConflictFile as conflictOf } from "@molis-ai/molis-work-plugin-git";
 import type { PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import { gatedWriter, workspaceContext } from "./fixtures/test-vcs.js";
-import { readFileSync } from "node:fs";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PluginReviewField } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
-import { installTextForTest, parseLocalePack, say } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { installTextForTest, say } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 // Git words its cards and records as keys of its own language files; the assertions read them as a Chinese viewer would.
 const gitZh = new URL("../plugins/native/git/locales/zh.json", import.meta.url);
-const gitPack = parseLocalePack(readFileSync(gitZh, "utf8"), { file: gitZh.pathname });
-assert.ok(gitPack.ok);
-installTextForTest({ locale: "zh", packs: [gitPack.value] });
+installTextForTest({ locale: "zh", packs: [shippedPack(gitZh)] });
 const said = (ref: OwnedTextRef) => say.text(ref);
 const labelOf = (field: PluginReviewField) => said(field.label_text);
 const valueOf = (field: PluginReviewField) => field.value_text ? said(field.value_text) : field.value!;
@@ -36,6 +33,7 @@ async function prepareGitOperation(workspace: Workspace, revision: string, opera
   return { ...prepared, writer, execute: (with_: PluginVcsWriteClient = writer()) => prepared.execute(with_) };
 }
 import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
+import { shippedPack } from "./fixtures/shipped-language-file.js";
 const exec = promisify(execFile);
 
 test("APR-08: a Git branch checks the original approval after asynchronous repository preflight", async t => {

@@ -5,8 +5,8 @@ import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Socket } from "node:net";
-import type { TestContext } from "node:test";
-import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
+import { after, type TestContext } from "node:test";
+import { ChromeHarness, locateTestChrome, type CdpListener, type ChromeContext } from "@molis-ai/molis-work-test-kit/browser";
 import { addProjectPlugin, LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DEMO_PROJECT_ID, MolisWorkLocalHost, projectActionAvailability, type HostCompleteText, type WebServerOptions, BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
@@ -17,6 +17,97 @@ import { boardSnapshot } from "./goal-application.js";
 
 /** The control token every Goals browser fixture serves with; e2e files that call the server by hand use this one (`controlToken` in the return). */
 const CONTROL_TOKEN = "goals-risk-test-control-token-0123456789";
+/** The limits stop a hang; they are not speed checks. They are sized for the Linux CI runner, which runs these pages about
+ * 2.5 times slower than a development Mac (one command or wait that takes 4 s there takes 10 s here). */
+const COMMAND_TIMEOUT_MS = 15_000;
+/** How long one cleanup step may take before the fixture reports it and goes on. */
+const CLEANUP_LIMIT_MS = 5_000;
+/** Browser-level commands that take a `browserContextId` and otherwise act on Chrome's default context. */
+const CONTEXT_COMMANDS = new Set(["Target.createTarget", "Browser.setDownloadBehavior", "Browser.grantPermissions", "Browser.resetPermissions"]);
+
+/** One Chrome that every `openGoalBrowser` call of a test file can share (`webOptions.chrome`); see `sharedGoalChrome`. */
+export interface SharedGoalChrome {
+  /** Starts Chrome on first use and returns it; `null` when the machine has no Chrome. */
+  harness(): Promise<ChromeHarness | null>;
+  /** Ends Chrome and removes its profile directory. The file-level `after` hook calls it; calling it again is harmless. */
+  close(): Promise<void>;
+  /** The temporary directory holding Chrome's profile, once Chrome has started. */
+  readonly directory: string | undefined;
+  /** Whether a timed-out command reports what kept Node busy (`ChromeConnectOptions.profileTimeouts`). */
+  readonly profileTimeouts: boolean;
+}
+
+/**
+ * One Chrome for a whole test file, so the file starts Chrome once instead of once per test. Each `openGoalBrowser` given it
+ * still gets its own Home and its own browser context (cookies, HTTP cache, localStorage and IndexedDB of its own), which
+ * the fixture disposes when its test ends. Chrome's profile lives in a temporary directory of the file, not of any Home;
+ * the `after` hook this registers ends Chrome and removes that directory when the file ends, whether its tests passed or not.
+ * Call it at the top level of the test file. `chromeArgs` and `profileTimeouts` are launch options, so they are given here.
+ * The tests of the file must run one at a time (node:test's default): the contexts keep their state apart, but a listener a
+ * test adds with `on` hears every page of the Chrome.
+ */
+export function sharedGoalChrome(options: { readonly chromeArgs?: readonly string[]; readonly profileTimeouts?: boolean } = {}): SharedGoalChrome {
+  type Launched = { readonly directory: string; readonly harness: ChromeHarness | null };
+  let started: Promise<Launched> | undefined;
+  let closing: Promise<void> | undefined;
+  let directory: string | undefined;
+  const failures: unknown[] = [];
+  const launch = async (): Promise<Launched> => {
+    const executable = locateTestChrome();
+    if (!executable) return { directory: "", harness: null };
+    const profileHome = directory = await realpath(await mkdtemp(join(tmpdir(), "molis-work-goals-chrome-")));
+    try {
+      return { directory: profileHome, harness: await ChromeHarness.start(profileHome, { executable, profileDirectory: join(profileHome, "chrome-profile"),
+        commandTimeoutMs: COMMAND_TIMEOUT_MS, profileTimeouts: options.profileTimeouts ?? false, ...(options.chromeArgs ? { extraArgs: options.chromeArgs } : {}) }) };
+    } catch (error) {
+      // ChromeHarness.start has already ended a Chrome it could not connect to; the start error is the one to report.
+      await rm(profileHome, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(cleanupError => { failures.push(cleanupError); });
+      throw error;
+    }
+  };
+  const retire = async ({ directory: profile, harness }: Launched): Promise<void> => {
+    if (!harness) return;
+    await boundedCleanup(failures, "shared Chrome exit", profile, () => harness.close());
+    await boundedCleanup(failures, "shared Chrome profile", profile, () => rm(profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }));
+  };
+  const shared: SharedGoalChrome = {
+    get directory() { return directory; },
+    profileTimeouts: options.profileTimeouts ?? false,
+    harness() {
+      assert.equal(closing, undefined, "the file's shared Chrome has already been closed");
+      const current = started ??= launch();
+      return current.then(async (launched) => {
+        if (!launched.harness?.ended) return launched.harness;
+        // Chrome went away during an earlier test (a crash, or a test that closed it): the next test gets a new one
+        // instead of failing on the old connection, as it would have with a Chrome of its own.
+        const replacement = started === current ? retire(launched).then(launch) : started ?? launch();
+        started = replacement;
+        return (await replacement).harness;
+      });
+    },
+    close() {
+      closing ??= (async () => {
+        const launched = await started?.catch(() => undefined);
+        if (launched) await retire(launched);
+        if (failures.length) throw new AggregateError(failures, "Shared Chrome cleanup failed");
+      })();
+      return closing;
+    },
+  };
+  after(() => shared.close());
+  return shared;
+}
+
+/** Runs one cleanup step, recording a failure or a step that takes longer than `CLEANUP_LIMIT_MS` instead of throwing. */
+async function boundedCleanup(failures: unknown[], name: string, directory: string, action: () => Promise<unknown>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([action(), new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`Browser fixture cleanup timed out: ${name}; ${directory}`)), CLEANUP_LIMIT_MS);
+    })]);
+  } catch (error) { failures.push(error); }
+  finally { clearTimeout(timer); }
+}
 
 /** One isolated project and Chrome profile; no user services or Runtime bindings. */
 /** A new Home's personal space starts with Schedule only (batch 108, decision 66): a journey that works there adds the plugin first, as the person does. */
@@ -28,7 +119,9 @@ export async function enablePersonalPlugin(web: LocalHostHttpClient, pluginId: s
 
 export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "empty" | "seeded" | "user" = false, seed: (databasePath: string, projectId?: string) => void | Promise<void> = seedDemoGoals, completion?: HostCompleteText | null,
   functions?: NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]>["functions"], workspaceFor?: NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]>["workspaceFor"],
-  webOptions: Pick<WebServerOptions, "chooseDirectory"> & { prepareHome?: (homeDirectory: string) => void | Promise<void>; projectPlugins?: readonly string[] } = {},
+  webOptions: Pick<WebServerOptions, "chooseDirectory"> & { prepareHome?: (homeDirectory: string) => void | Promise<void>; projectPlugins?: readonly string[];
+    /** The file's shared Chrome: this call then opens its page in a browser context of its own instead of starting Chrome. */
+    chrome?: SharedGoalChrome } = {},
   pluginFixtures?: NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]>["pluginFixtures"], chromeArgs?: readonly string[], profileTimeouts = false) {
   const chrome = locateTestChrome();
   if (!chrome) { t.skip("Chrome is required for Goals UI E2E"); return null; }
@@ -37,22 +130,23 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
   let store: LocalProjectDatabase | undefined;
   let localHost: MolisWorkLocalHost | undefined;
   let harness: ChromeHarness | undefined;
+  let context: ChromeContext | undefined;
+  const sharedListeners: (() => void)[] = [];
   let server: ReturnType<typeof createSingleHomeTestWebServer> | undefined;
   const connections = new Set<Socket>();
   t.after(async () => {
     const failures: unknown[] = [];
-    const cleanup = async (name: string, action: () => Promise<unknown>) => {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      try {
-        await Promise.race([action(), new Promise((_, reject) => {
-          timer = setTimeout(() => reject(new Error(`Browser fixture cleanup timed out: ${name}; ${directory}`)), 5_000);
-        })]);
-      } catch (error) { failures.push(error); }
-      finally { clearTimeout(timer); }
-    };
-    // The harness waits for Chrome's `exit` (never `close`: helpers can inherit stderr), forces it after a second
-    // and releases the pipe.
-    await cleanup("Chrome exit", async () => { await harness?.close(); });
+    const cleanup = (name: string, action: () => Promise<unknown>) => boundedCleanup(failures, name, directory, action);
+    if (webOptions.chrome) {
+      // The file's Chrome stays for the next test: this test's listeners stop and its context (pages, cookies, cache,
+      // storage) is disposed. The file's `after` hook ends Chrome.
+      for (const stop of sharedListeners) stop();
+      await cleanup("browser context", async () => { await context?.close(); });
+    } else {
+      // The harness waits for Chrome's `exit` (never `close`: helpers can inherit stderr), forces it after a second
+      // and releases the pipe.
+      await cleanup("Chrome exit", async () => { await harness?.close(); });
+    }
     await cleanup("HTTP server", async () => {
       // The factory owns resources before listen(), including when Chrome startup fails.
       if (!server) return;
@@ -104,7 +198,7 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
     await seed(databasePath);
   }
   // T405-FULL-01: initial setup owns the Home only before the serving Host is created.
-  const { prepareHome, projectPlugins: _projectPlugins, ...serverOptions } = webOptions;
+  const { prepareHome, projectPlugins: _projectPlugins, chrome: _sharedChrome, ...serverOptions } = webOptions;
   await prepareHome?.(directory);
   // The catalog fixture's observer must use the managed mode before it can hold a SQLite connection open.
   if (projectId) {
@@ -125,15 +219,19 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
     connections.add(connection);
     connection.once("close", () => connections.delete(connection));
   });
-  // The limits stop a hang; they are not speed checks. They are sized for the Linux CI runner, which runs these pages about
-  // 2.5 times slower than a development Mac (one command or wait that takes 4 s there takes 10 s here).
-  const browser = await ChromeHarness.start(directory, { executable: chrome, commandTimeoutMs: 15_000, profileTimeouts, ...(chromeArgs ? { extraArgs: chromeArgs } : {}) });
-  harness = browser;
+  if (webOptions.chrome) assert.ok(!chromeArgs && !profileTimeouts, "with a shared Chrome, give chromeArgs and profileTimeouts to sharedGoalChrome");
+  const browser = webOptions.chrome ? await webOptions.chrome.harness() ?? assert.fail("the shared Chrome found no Chrome after the fixture did")
+    : await ChromeHarness.start(directory, { executable: chrome, commandTimeoutMs: COMMAND_TIMEOUT_MS, profileTimeouts, ...(chromeArgs ? { extraArgs: chromeArgs } : {}) });
+  if (webOptions.chrome) context = await browser.context();
+  else harness = browser;
   /** A page load may take far longer than any other command: the first workbench view draws every plugin frame at once. */
   async function command<T = unknown>(method: string, params: Record<string, unknown> = {}, sessionId?: string, timeoutMs = method === "Page.navigate" || method === "Page.reload" ? 60_000 : undefined): Promise<T> {
+    // With a shared Chrome, the browser-level calls that act on a context (new tabs, downloads, permissions) act on this
+    // test's context unless the caller names one, so they stay inside it and end with it.
+    if (context && !sessionId && CONTEXT_COMMANDS.has(method) && params.browserContextId === undefined) params = { ...params, browserContextId: context.browserContextId };
     try { return await browser.command<T>(method, params, sessionId, timeoutMs); }
     catch (error) {
-      if (profileTimeouts && error instanceof Error && "diagnostics" in error) {
+      if ((profileTimeouts || webOptions.chrome?.profileTimeouts) && error instanceof Error && "diagnostics" in error) {
         t.diagnostic(JSON.stringify({ method, error: error.message, cause: error.cause, diagnostics: error.diagnostics }));
       }
       throw error;
@@ -364,5 +462,6 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
   }
   /** The person's side of the Host's local HTTP interface, for settings the page does not need to show (grants, projects). */
   const web = new LocalHostHttpClient({ origin, controlToken: CONTROL_TOKEN });
-  return { store, localHost, server, databasePath, origin, controlToken: CONTROL_TOKEN, web, before, sessionId, command, setViewport, setFrameInitScript, on: browser.on.bind(browser), openPage: browser.page.bind(browser), evaluate, waitFor, click, surfaceReady, openGoalFrame, openGoalWork, reloadPage, navigate, showGoalStageList, projectId, homeDirectory: directory };
+  return { store, localHost, server, databasePath, origin, controlToken: CONTROL_TOKEN, web, before, sessionId, command, setViewport, setFrameInitScript, on: context ? (method: string, listener: CdpListener) => { const stop = browser.on(method, listener); sharedListeners.push(stop); return stop; } : browser.on.bind(browser),
+    openPage: context ? context.page.bind(context) : browser.page.bind(browser), evaluate, waitFor, click, surfaceReady, openGoalFrame, openGoalWork, reloadPage, navigate, showGoalStageList, projectId, homeDirectory: directory };
 }

@@ -74,7 +74,7 @@ export function surfaceRow({ entry, subject, object, fields, form }: NonNullable
 }, read: PresentationValues["items"][number] | undefined): SurfaceHomeRowDisplay {
   const values = read?.values && (read.state === "ok" || read.state === "stale")
     ? Object.fromEntries(Object.entries(read.values).filter(([field]) => fields.includes(field))) : undefined;
-  return { owner: entry.plugin.plugin_id, subject, installation: entry.installation, declaration: { owner: entry.plugin.plugin_id, kind: object.kind,
+  return { owner: entry.plugin.plugin_id, subject, installation: entry.installation, declaration: { owner: entry.plugin.plugin_id, owner_prefix: entry.plugin.text_owner.prefix, kind: object.kind,
     fields: object.fields.filter(field => fields.includes(field.key)), forms: { [form]: { fields } },
     ...(object.status && fields.includes(object.status.field) ? { status: object.status } : {}) },
     read: read ? { revision: read.revision, state: read.state, ...(values ? { values } : {}), ...(read.read_at ? { read_at: read.read_at } : {}) } : { state: "unreadable" } };
@@ -83,7 +83,7 @@ export function surfaceRow({ entry, subject, object, fields, form }: NonNullable
 function fallbackRow(item: SurfaceItem, { entry, proof }: NonNullable<ReturnType<typeof displayedFallback>>): SurfaceHomeRowDisplay {
   // Give the common form renderer only the current title and its real owner.
   return { owner: entry.plugin.plugin_id, subject: item.subject, installation: entry.installation, fallback: true,
-    declaration: { owner: entry.plugin.plugin_id, kind: item.subject.kind, fields: [{ key: "title", role: "title" }],
+    declaration: { owner: entry.plugin.plugin_id, owner_prefix: entry.plugin.text_owner.prefix, kind: item.subject.kind, fields: [{ key: "title", role: "title" }],
       forms: { [item.form]: { fields: ["title"] } } },
     read: { revision: proof.revision, state: "ok", values: { title: proof.title } } };
 }

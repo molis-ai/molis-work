@@ -15,6 +15,7 @@ import { prepareStudioNoteWords, studioBilingualAnswer, studioBilingualNotes, st
 import { pluginTextSlot, pluginTextSlotKey } from '@molis-ai/molis-work-design-system';
 import { fixture, mac, operate, operationsOf, person, ref, refused } from './fixtures/home-sandbox.js';
 import { serveTestHost } from './fixtures/test-home.js';
+import { pluginTextOwner } from '@molis-ai/molis-work-plugin-sdk/ui';
 
 const identityPath = (home: string) => join(home, 'config', 'plugin-publisher.json');
 const metadata = (home: string): { secret_ref: string; key_id: string; public_key_spki_base64: string } => JSON.parse(readFileSync(identityPath(home), 'utf8'));
@@ -112,7 +113,7 @@ test('FSS-38 FSS-74 Studio downloads the complete original signing payload and r
   const missing = structuredClone(portable);
   delete missing.builds[0]!.design!.localePacks;
   assert.throws(() => owner.validate(missing, 'author', h.build.id), { code: 'plugin_builder.sync_invalid' });
-  const unlabelled = structuredClone(portable), fieldKey = pluginTextSlotKey(release.pluginId, pluginTextSlot('field', 'notes.add', 'text', 'label'));
+  const unlabelled = structuredClone(portable), fieldKey = pluginTextSlotKey(pluginTextOwner({ plugin_uuid: release.pluginId }), pluginTextSlot('field', 'notes.add', 'text', 'label'));
   for (const pack of unlabelled.builds[0]!.design!.localePacks!) Reflect.deleteProperty(pack.messages, fieldKey);
   assert.throws(() => owner.validate(unlabelled, 'author', h.build.id), { code: 'plugin_builder.sync_invalid' });
   const unbound = structuredClone(portable);

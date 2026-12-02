@@ -186,7 +186,7 @@ test("S-composer-source-call the source's words come from the running release's 
     : { [`${key}.directory.name`]: "词笔记", [`${key}.source.title`]: "测试笔记" };
   const reader = pluginLocaleReader(source.definition.manifest, path => {
     const locale = path.endsWith("en.json") ? "en" : "zh";
-    return JSON.stringify({ format_version: 1, owner, text_prefix: key, locale, messages: messages(locale) });
+    return JSON.stringify({ format_version: 1, owner, locale, messages: messages(locale) });
   });
   t.after(registerPluginText(reader!, { activation, t: false }));
   assert.deepEqual(await english(), ["Word notes", "Test notes"], "the running activation's English words, as the plugin directory shows them");

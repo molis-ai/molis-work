@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
-import { installTextForTest, parseLocalePack } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { blocksFromMarkdown, importOnboardingDocuments } from "@molis-ai/molis-work-plugin-pages";
+import { shippedPack } from "./fixtures/shipped-language-file.js";
 
 // RAC-617 PG-088, moved with the code (specs/plugin-equal-standing/contract-design.md §2.5): onboarding hands each material to the plugin
 // that keeps `documents`, and Pages cuts and halves it there. The Host-side tests that intercepted pages.documents.body_from_markdown now
 // call Pages' own import with a converter that records or refuses; the end-to-end halves stay in tests/context-onboarding.test.ts.
 
-const pack = (file: string) => { const parsed = parseLocalePack(readFileSync(new URL("../" + file, import.meta.url), "utf8"), { file }); assert.ok(parsed.ok); return parsed.value; };
+const pack = (file: string) => shippedPack(file);
 type Body = { type: string; content: unknown[] };
 /** Pages' converter as its action states it: its Markdown reader, and `pages.body_too_large` over one document's 1,500,000 characters. */
 const pagesConvert = (markdown: string): Body => {

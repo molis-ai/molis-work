@@ -1,7 +1,6 @@
 {
   "format_version": 1,
   "owner": "0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca",
-  "text_prefix": "plugin-builder",
   "locale": "ja",
   "messages": {
     "plugin-builder.agent-studio.page-expired-refresh": "このページのアクセス権限が期限切れになりました。更新して続行してください。入力内容はそのまま残ります。",

@@ -369,6 +369,7 @@ test("HB-13 a snapshot whose libraries this build does not open (another version
 test("HB-17 home.db goes back to the snapshot with the rest; a snapshot whose home.db holds a table no owner registered, or a registered table in another shape, is refused", { timeout: 120_000 }, async t => {
   const f = await initializedHome(t);
   const notes: HomeTables = { owner: "tests/hb-17", schema: "CREATE TABLE IF NOT EXISTS hb17_notes (id TEXT PRIMARY KEY, body TEXT NOT NULL);" };
+  registerHomeTables(notes);
   const rows = () => withHomeDatabase(f.home, notes, db => db.reader.prepare("SELECT id, body FROM hb17_notes ORDER BY id").all().map(row => ({ ...row })));
   withHomeDatabase(f.home, notes, db => db.writer.prepare("INSERT INTO hb17_notes VALUES ('a', 'before')").run());
   await createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot });

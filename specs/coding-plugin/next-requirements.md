@@ -1,6 +1,8 @@
 # Coding 下一阶段需求：补齐对标功能
 
 > 2026-10-15：本轮可靠性、性能与 Harness 优化见[完整优化需求书](../coding-harness-optimization/spec.md)（待审阅）。其中 A1/A4/B2/D2/D3 的交集按新需求核对当前代码和分期；本文其余条目及待决不自动扩入本轮，也不把旧版现状表当作最新实现事实。
+>
+> **2026-12-01 后续裁决覆写（[决定 76](../post-anticorruption-roadmap/reference/decisions.md#decision-76)／[决定 78](../post-anticorruption-roadmap/reference/decisions.md#decision-78) & 第 113 批任务板重构）**：① 原 Q2／B2 中 **「AI 低风险自动审批」已彻底删除**（Coding 命令只依靠 OS 沙箱 + 两档目录信任 + `UnifiedPermissionService` 长期记住规则）；② Hooks（Q3）取消逐次本地脚本 SHA-256 哈希硬拦，只守首次／配置变更 `hooks.json` diff 确认 + AI 禁改 `.molis/hooks.json` 与脚本 + OS 沙箱；③ 实施排期已收口至 Coding 专项[`115`](../post-anticorruption-roadmap/reference/batches/115.md)（16 步），基于第 113 批按对话任务板（[`specs/taskboard-refactor/spec.md`](../taskboard-refactor/spec.md)）与 [`62-0`](../post-anticorruption-roadmap/reference/batches/62.md#batch-62-item-0)／[`62-4`](../post-anticorruption-roadmap/reference/batches/62.md#batch-62-item-4) Goal×TaskBoard 底座推进。
 
 - 日期：2026-09-27
 - 状态：需求已定稿；原 Q1～Q8 产品决定已收口，实施按各项实际依赖、授权和验证安排推进。2026-10-18 按 Anthropic 仓库补充了 A4-1/A4-2、A6、B3-1/B3-2、D2-1/D2-2、D4–D7、E6–E8（见 §9）。2026-10-28 用户已定 Q1 的公开网页搜索/读取默认开启、项目或本次任务可关闭，其他操作按对应授权；搜索作为平台公共能力，复用已连接服务、统一设置默认来源，Coding 不单独配置，Q1 产品方向已定。Q2 的命令默认受限、复用项目目录及必要临时／缓存位置已定；长期放行规则由 AI 提出、用户明确同意后保存，当前已有授权直接继续；已授权开发任务可自动下载项目所需公开依赖并遵守用户联网限制，上传、登录、推送和发布等按对应授权；另增加可选的 AI 低风险自动审批模式，Q2 产品方向已定。Q3 已定用户钩子首次启用确认脚本及允许范围，范围内自动运行，脚本或权限范围改变后重新确认，用户随时可停用。Q4 已定 Coding 接入并遵守现有 Prologue 记忆方案，复用配置、分类、候选、批准和召回，不另设保存模式或审批规则。Q5 已定代码分析工具优先复用项目／本机已有适用版本，缺少时按需下载到隔离工具目录并遵守联网限制。2026-10-28 取消 C5 多模型对比，用户通过页面选择 Character 表达做事方式；Q6 的语音部分沿既有统一输入／本地语音需求，不再单独选服务。Q7 已定复用平台已连接 GitHub 账号，默认围绕当前项目关联仓库，推送／评论／开 PR 按本次任务有效授权执行，已有许可不重复确认。Q8 已定本阶段不做 VS Code 扩展、Tab 补全和行内编辑，先完成 Molis Work 内的开发体验。本次只更新需求，未实现或验收。

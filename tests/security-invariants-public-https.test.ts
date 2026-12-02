@@ -6,12 +6,19 @@
 //
 // Each test asserts the refusal and that nothing was sent: a plain TCP listener stands in for the site and counts every
 // connection made to it. The listener speaks no TLS, so a request that is let through fails its handshake there; that is the
-// control that the counter sees a connection when one is made.
+// control that the counter sees a connection when one is made. The redirect tests (A-54, T-06) need answers, so a TLS site stands in
+// for a.example and b.example there and records every request it got: a hop that is refused never shows up in it.
 import assert from "node:assert/strict";
 import type { LookupAddress } from "node:dns";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import type { IncomingHttpHeaders } from "node:http";
+import { createServer as createHttpsServer } from "node:https";
 import { createServer, type AddressInfo, type Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { sendPublicHttps, sendPublicHttpsResponse, type PublicHttpsFailure, type PublicLookup } from "@molis-ai/molis-work-app-local-host";
+import { publicOAuthFetch, sendPublicHttps, sendPublicHttpsResponse, type PublicHttpsFailure, type PublicLookup } from "@molis-ai/molis-work-app-local-host";
 
 /**
  * Addresses no plugin request may reach, in each spelling a resolver can hand back. 198.18.0.0/15 is deliberately absent: the Host
@@ -41,9 +48,9 @@ const NOT_PUBLIC: readonly (readonly LookupAddress[])[] = [
 ];
 
 class Refused extends Error {
-  constructor(readonly reason: PublicHttpsFailure, detail: string) { super(detail); }
+  constructor(readonly reason: PublicHttpsFailure, detail: string, readonly outcome?: "unknown") { super(detail); }
 }
-const failure = (reason: PublicHttpsFailure, detail: string) => new Refused(reason, detail);
+const failure = (reason: PublicHttpsFailure, detail: string, outcome?: "unknown") => new Refused(reason, detail, outcome);
 const refusedAs = (reason: PublicHttpsFailure) => (error: unknown) => error instanceof Refused && error.reason === reason;
 
 /** A listener on 127.0.0.1 that counts the connections it accepts and closes each one. */
@@ -78,7 +85,7 @@ test("C-04 S-10 sendPublicHttps refuses a name that resolves to any address that
     await assert.rejects(sendPublicHttps({
       url: new URL("https://plugin-api.example/v1"), method: "POST", headers: { "content-type": "application/json" }, body: "{}",
       signal: new AbortController().signal, lookup: resolver(answer), testServer: { port, ca: "" },
-      beforeEffect: async () => { rechecked += 1; }, current: () => undefined, failure,
+      beforeEffect: async () => { rechecked += 1; }, current: () => undefined, redirect: "manual", failure,
     }), refusedAs("private_address"), JSON.stringify(answer));
     assert.equal(rechecked, 0, `${JSON.stringify(answer)}: the call is not even rechecked`);
   }
@@ -90,7 +97,7 @@ test("C-04 S-10 sendPublicHttpsResponse refuses the same answers, and an address
   for (const answer of NOT_PUBLIC) {
     await assert.rejects(sendPublicHttpsResponse({
       url: new URL(`https://mcp.example:${port}/sse`), method: "GET", headers: {}, signal: new AbortController().signal,
-      lookup: resolver(answer), current: () => undefined, failure,
+      lookup: resolver(answer), current: () => undefined, redirect: "manual", failure,
     }), refusedAs("private_address"), JSON.stringify(answer));
   }
   // A literal address is checked as it is: no resolver is asked, and the metadata, loopback and mapped spellings are refused.
@@ -98,7 +105,7 @@ test("C-04 S-10 sendPublicHttpsResponse refuses the same answers, and an address
     const lookup = resolver([{ address: "93.184.216.34", family: 4 }]);
     await assert.rejects(sendPublicHttpsResponse({
       url: new URL(`https://${literal}:${port}/`), method: "GET", headers: {}, signal: new AbortController().signal,
-      lookup, current: () => undefined, failure,
+      lookup, current: () => undefined, redirect: "manual", failure,
     }), refusedAs("private_address"), literal);
     assert.equal(lookup.asked(), 0, `${literal}: a literal address is not resolved again`);
   }
@@ -111,7 +118,7 @@ test("C-04 S-10 the connection is pinned to the answer that was checked: the nam
   const rebinding = resolver(LOOPBACK, [{ address: "10.0.0.1", family: 4 }]);
   await assert.rejects(sendPublicHttps({
     url: new URL("https://plugin-api.example/"), method: "GET", headers: {}, signal: new AbortController().signal,
-    lookup: rebinding, allowAddress: LOCAL_ONLY, testServer: { port, ca: "" }, current: () => undefined, failure,
+    lookup: rebinding, allowAddress: LOCAL_ONLY, testServer: { port, ca: "" }, current: () => undefined, redirect: "manual", failure,
   }), refusedAs("connect"), "the stand-in speaks no TLS, so the request fails after connecting");
   assert.equal(rebinding.asked(), 1, "the name was resolved once");
   assert.equal(connections(), 1, "the one connection went to the checked address");
@@ -119,7 +126,7 @@ test("C-04 S-10 the connection is pinned to the answer that was checked: the nam
   const streamed = resolver(LOOPBACK, [{ address: "10.0.0.1", family: 4 }]);
   await assert.rejects(sendPublicHttpsResponse({
     url: new URL(`https://mcp.example:${port}/`), method: "GET", headers: {}, signal: new AbortController().signal,
-    lookup: streamed, allowAddress: LOCAL_ONLY, current: () => undefined, failure,
+    lookup: streamed, allowAddress: LOCAL_ONLY, current: () => undefined, redirect: "manual", failure,
   }), refusedAs("connect"));
   assert.equal(streamed.asked(), 1);
   assert.equal(connections(), 2);
@@ -140,7 +147,7 @@ test("C-04 C-09 S-10 a call that loses its authority or is cancelled after DNS i
       const controller = new AbortController();
       const beforeEffect = loss.abort ? async () => { controller.abort(revoked); } : loss.beforeEffect;
       const common = { method: "POST", headers: {}, signal: controller.signal, lookup: resolver(LOOPBACK), allowAddress: LOCAL_ONLY,
-        ...(beforeEffect ? { beforeEffect } : {}), current: loss.current?.() ?? (() => undefined), failure };
+        ...(beforeEffect ? { beforeEffect } : {}), current: loss.current?.() ?? (() => undefined), redirect: "manual" as const, failure };
       const sent = door === "sendPublicHttps"
         ? sendPublicHttps({ ...common, url: new URL("https://plugin-api.example/"), body: "{}", testServer: { port, ca: "" } })
         : sendPublicHttpsResponse({ ...common, url: new URL(`https://mcp.example:${port}/`), body: new TextEncoder().encode("{}") });
@@ -150,6 +157,242 @@ test("C-04 C-09 S-10 a call that loses its authority or is cancelled after DNS i
   }
   // Control: the same request with its authority intact does reach the stand-in.
   await assert.rejects(sendPublicHttps({ url: new URL("https://plugin-api.example/"), method: "GET", headers: {}, signal: new AbortController().signal,
-    lookup: resolver(LOOPBACK), allowAddress: LOCAL_ONLY, testServer: { port, ca: "" }, current: () => undefined, failure }), refusedAs("connect"));
+    lookup: resolver(LOOPBACK), allowAddress: LOCAL_ONLY, testServer: { port, ca: "" }, current: () => undefined, redirect: "manual", failure }), refusedAs("connect"));
   assert.equal(connections(), 1);
+});
+
+// ---- Redirects (A-54, T-06): each hop is a request of its own, checked as the first one was. ----
+
+interface Seen { host: string; method: string; path: string; headers: IncomingHttpHeaders; body: string }
+
+/**
+ * A TLS site answering as a.example and b.example on 127.0.0.1. `/go?status=…&to=…` answers that redirect, `/loop` redirects to itself,
+ * anything else answers 200. Every request it got is in `seen`, in order.
+ */
+async function redirectingSite(t: TestContext): Promise<{ seen: Seen[]; testServer: { port: number; ca: Buffer } }> {
+  const dir = mkdtempSync(join(tmpdir(), "public-https-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=a.example", "-addext", "subjectAltName=DNS:a.example,DNS:b.example",
+    "-keyout", join(dir, "key.pem"), "-out", join(dir, "cert.pem")], { stdio: "ignore" });
+  const cert = readFileSync(join(dir, "cert.pem"));
+  const seen: Seen[] = [];
+  const server = createHttpsServer({ key: readFileSync(join(dir, "key.pem")), cert }, (request, response) => {
+    const chunks: Buffer[] = [];
+    request.on("data", (chunk: Buffer) => chunks.push(chunk));
+    request.on("end", () => {
+      const url = new URL(request.url!, "https://site.invalid"), to = url.searchParams.get("to");
+      seen.push({ host: String(request.headers.host).replace(/:\d+$/u, ""), method: request.method!, path: url.pathname, headers: request.headers, body: Buffer.concat(chunks).toString("utf8") });
+      if (url.pathname === "/go" && to) { response.writeHead(Number(url.searchParams.get("status") ?? 302), { location: to }); response.end(); return; }
+      if (url.pathname === "/loop") { response.writeHead(302, { location: "/loop" }); response.end(); return; }
+      response.writeHead(200, { "content-type": "text/plain" }); response.end("landed");
+    });
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => { server.closeAllConnections(); return new Promise<void>(resolve => server.close(() => resolve())); });
+  return { seen, testServer: { port: (server.address() as AddressInfo).port, ca: cert } };
+}
+
+/** `/go` on a.example, redirecting to `to` with `status`. */
+const go = (to: string, status = 302) => `https://a.example/go?status=${status}&to=${encodeURIComponent(to)}`;
+
+/** a.example and b.example stand in at the test site; private.example resolves to a private address. Counts the questions per name. */
+function names(): PublicLookup & { asked(name: string): number } {
+  const answers: Record<string, readonly LookupAddress[]> = { "a.example": LOOPBACK, "b.example": LOOPBACK, "private.example": [{ address: "10.0.0.1", family: 4 }] };
+  const asked = new Map<string, number>();
+  const lookup = ((hostname: string, callback: (error: Error | null, addresses: LookupAddress[]) => void) => {
+    asked.set(hostname, (asked.get(hostname) ?? 0) + 1);
+    callback(null, [...(answers[hostname] ?? [])]);
+  }) as PublicLookup & { asked(name: string): number };
+  lookup.asked = name => asked.get(name) ?? 0;
+  return lookup;
+}
+
+const DOORS = ["sendPublicHttps", "sendPublicHttpsResponse"] as const;
+type Door = typeof DOORS[number];
+const FOLLOW = { check: () => undefined, credentials: [] as string[] };
+
+interface Through {
+  readonly url: string; readonly method?: string; readonly headers?: Record<string, string>; readonly body?: string;
+  readonly redirect: "manual" | { check(next: URL): void; credentials: readonly string[] };
+  readonly lookup: PublicLookup; readonly testServer: { port: number; ca: Buffer };
+  readonly beforeEffect?: () => Promise<void>; readonly current?: () => void; readonly signal?: AbortSignal;
+}
+
+/** Sends through either door and reads the answer to its end. */
+async function through(door: Door, request: Through): Promise<{ status: number; location: string | undefined }> {
+  const common = { url: new URL(request.url), method: request.method ?? "GET", headers: request.headers ?? {}, signal: request.signal ?? new AbortController().signal,
+    redirect: request.redirect, lookup: request.lookup, allowAddress: LOCAL_ONLY, testServer: request.testServer,
+    ...(request.beforeEffect ? { beforeEffect: request.beforeEffect } : {}), current: request.current ?? (() => undefined), failure };
+  if (door === "sendPublicHttps") {
+    const answer = await sendPublicHttps({ ...common, ...(request.body === undefined ? {} : { body: request.body }) });
+    return { status: answer.status, location: typeof answer.headers.location === "string" ? answer.headers.location : undefined };
+  }
+  const answer = await sendPublicHttpsResponse({ ...common, ...(request.body === undefined ? {} : { body: new TextEncoder().encode(request.body) }) });
+  await answer.text();
+  return { status: answer.status, location: answer.headers.get("location") ?? undefined };
+}
+
+/** Like `names`, but a.example answers a private address from its second question on: the same name, rebound for the next hop. */
+function rebinding(): PublicLookup & { asked(name: string): number } {
+  const lookup = names(), asked = new Map<string, number>();
+  const rebound = ((hostname: string, callback: (error: Error | null, addresses: LookupAddress[]) => void) => {
+    const n = (asked.get(hostname) ?? 0) + 1;
+    asked.set(hostname, n);
+    if (hostname === "a.example" && n > 1) callback(null, [{ address: "10.0.0.1", family: 4 }]);
+    else lookup(hostname, callback);
+  }) as PublicLookup & { asked(name: string): number };
+  rebound.asked = name => asked.get(name) ?? 0;
+  return rebound;
+}
+
+const unknownAs = (reason: PublicHttpsFailure) => (error: unknown) => error instanceof Refused && error.reason === reason && error.outcome === "unknown";
+const plainAs = (reason: PublicHttpsFailure) => (error: unknown) => error instanceof Refused && error.reason === reason && error.outcome === undefined;
+
+test("C-04 S-10 every redirect hop is resolved and checked again: a hop to an address that is not public, resolved or written, is refused before it connects, on either door", async t => {
+  const { seen, testServer } = await redirectingSite(t);
+  for (const door of DOORS) {
+    for (const to of ["https://private.example/x", "https://10.0.0.1/x", "https://[::1]/x", "https://169.254.169.254/latest/meta-data", "https://[::ffff:127.0.0.1]/"]) {
+      const lookup = names(), before = seen.length;
+      await assert.rejects(through(door, { url: go(to), headers: { authorization: "Bearer secret" }, redirect: FOLLOW, lookup, testServer }), plainAs("private_address"), `${door} → ${to}`);
+      assert.deepEqual(seen.slice(before).map(entry => entry.host), ["a.example"], `${door} → ${to}: only the first hop was sent`);
+      if (to.includes("private.example")) assert.equal(lookup.asked("private.example"), 1, `${door}: the next hop's name was resolved again, not carried over`);
+    }
+    // The same name, answering a private address for the next hop: refused, not connected. After a GET that is a plain failure; after a
+    // write the server took (POST, kept by a 307 within the origin), the outcome is unknown.
+    for (const [method, refused] of [["GET", plainAs("private_address")], ["POST", unknownAs("private_address")]] as const) {
+      const lookup = rebinding(), before = seen.length;
+      await assert.rejects(through(door, { url: go("https://a.example/again", 307), method, ...(method === "POST" ? { body: "{}" } : {}), redirect: FOLLOW, lookup, testServer }),
+        refused, `${door} ${method}: a.example rebound`);
+      assert.equal(lookup.asked("a.example"), 2, `${door} ${method}: the same name was resolved again for the next hop`);
+      assert.deepEqual(seen.slice(before).map(entry => [entry.method, entry.path]), [[method, "/go"]], `${door} ${method}: the next hop was never sent`);
+    }
+  }
+});
+
+test("C-04 S-10 a redirect that is not https to https, or has credentials or nothing usable in its address, is not followed: its 3xx comes back as it is", async t => {
+  const { seen, testServer } = await redirectingSite(t);
+  for (const door of DOORS) {
+    for (const to of ["http://b.example/", "ftp://b.example/", "https://user:pass@b.example/", "https://:pass@b.example/", "//[bad"]) {
+      const lookup = names(), before = seen.length;
+      assert.deepEqual(await through(door, { url: go(to), headers: { authorization: "Bearer secret" }, redirect: FOLLOW, lookup, testServer }), { status: 302, location: to }, `${door} → ${to}`);
+      assert.equal(seen.length - before, 1, `${door} → ${to}: nothing was sent past the redirect`);
+      assert.equal(lookup.asked("b.example"), 0, `${door} → ${to}: the next address was not even resolved`);
+    }
+  }
+});
+
+test("C-04 C-09 S-10 a call that loses its authority or is cancelled between hops sends no further hop", async t => {
+  const { seen, testServer } = await redirectingSite(t);
+  const revoked = new Error("authority taken back");
+  // The first hop checks the call twice (after DNS, and when its connection asks for the address): a loss from the third check on is the next hop's.
+  const losses: Array<{ name: string; beforeEffect?: () => () => Promise<void>; current?: () => () => void; abort?: boolean }> = [
+    { name: "the next hop's recheck after DNS refuses", beforeEffect: () => { let checks = 0; return async () => { if (checks++ > 0) throw revoked; }; } },
+    { name: "the call is no longer current before the next hop is built", current: () => { let checks = 0; return () => { if (checks++ >= 2) throw revoked; }; } },
+    { name: "the call is no longer current when the next hop's connection resolves", current: () => { let checks = 0; return () => { if (checks++ >= 3) throw revoked; }; } },
+    { name: "the caller cancels during the next hop's recheck", abort: true },
+  ];
+  for (const loss of losses) {
+    for (const door of DOORS) {
+      const controller = new AbortController(), before = seen.length;
+      let rechecks = 0;
+      const beforeEffect = loss.abort ? async () => { if (rechecks++ > 0) controller.abort(revoked); } : loss.beforeEffect?.();
+      await assert.rejects(through(door, { url: go("https://b.example/next", 303), method: "POST", body: "{}", redirect: FOLLOW, lookup: names(), testServer, signal: controller.signal,
+        ...(beforeEffect ? { beforeEffect } : {}), ...(loss.current ? { current: loss.current() } : {}) }), (error: unknown) => error === revoked, `${door}: ${loss.name}`);
+      assert.deepEqual(seen.slice(before).map(entry => entry.host), ["a.example"], `${door}: ${loss.name}, and the next hop was never sent`);
+    }
+  }
+});
+
+test("C-04 S-10 credentials stay behind once a redirect leaves the origin (another host or another port), are never added back, and go along within it", async t => {
+  const { seen, testServer } = await redirectingSite(t);
+  const headers = { authorization: "Bearer secret", cookie: "session=1", "proxy-authorization": "Basic proxy", "X-Api-Key": "key-1", "x-trace": "kept" };
+  const follow = { check: () => undefined, credentials: ["x-api-key"] };
+  const carried = (entry: Seen) => ["authorization", "cookie", "proxy-authorization", "x-api-key"].filter(name => entry.headers[name] !== undefined);
+  for (const door of DOORS) {
+    const cases: Array<[string, string, string[]]> = [
+      ["within the origin", go("https://a.example/landed"), ["authorization", "cookie", "proxy-authorization", "x-api-key"]],
+      ["to another host", go("https://b.example/landed"), []],
+      ["to another port of the same host", go("https://a.example:8443/landed"), []],
+      ["away and back again", go(go("https://a.example/landed").replace("https://a.example", "https://b.example")), []],
+    ];
+    for (const [name, url, expected] of cases) {
+      const before = seen.length;
+      assert.equal((await through(door, { url, headers, redirect: follow, lookup: names(), testServer })).status, 200, `${door}: ${name}`);
+      const hops = seen.slice(before);
+      assert.deepEqual(carried(hops[0]!), ["authorization", "cookie", "proxy-authorization", "x-api-key"], `${door}: ${name}: the first hop carries them`);
+      assert.deepEqual(carried(hops.at(-1)!), expected, `${door}: ${name}: the last hop`);
+      assert.equal(hops.at(-1)!.headers["x-trace"], "kept", `${door}: ${name}: other headers go along`);
+    }
+  }
+});
+
+test("C-04 S-10 a redirect goes only where the caller's own rule lets it: anywhere else it is not followed, its 3xx comes back as it is and nothing reaches the next address", async t => {
+  const { seen, testServer } = await redirectingSite(t);
+  const redirect = { check: (next: URL) => { if (next.hostname === "b.example") throw new Error("not an approved domain"); }, credentials: [] };
+  for (const door of DOORS) {
+    for (const method of ["GET", "POST"] as const) {
+      const lookup = names(), before = seen.length;
+      // A POST the server took and answered with a 303: the plugin gets that 303 itself, so it knows the write was taken.
+      assert.deepEqual(await through(door, { url: go("https://b.example/elsewhere", 303), method, ...(method === "POST" ? { body: "{}" } : {}),
+        headers: { authorization: "Bearer secret" }, redirect, lookup, testServer }), { status: 303, location: "https://b.example/elsewhere" }, `${door} ${method}`);
+      assert.deepEqual(seen.slice(before).map(entry => [entry.host, entry.method]), [["a.example", method]], `${door} ${method}: the request was sent once and nothing reached the next address`);
+      assert.equal(lookup.asked("b.example"), 0, `${door} ${method}: the next address was not resolved`);
+    }
+  }
+});
+
+test("C-02 C-04 S-10 a body is never carried to another origin: a 307 or 308 that would is not followed, one within the origin keeps method and body, and a GET leaves body and body headers behind", async t => {
+  const { seen, testServer } = await redirectingSite(t);
+  const form = { "content-type": "application/x-www-form-urlencoded", "content-language": "en" };
+  for (const door of DOORS) {
+    for (const status of [307, 308]) {
+      const before = seen.length;
+      assert.deepEqual(await through(door, { url: go("https://b.example/token", status), method: "POST", headers: form, body: "client_secret=s3cret", redirect: FOLLOW, lookup: names(), testServer }),
+        { status, location: "https://b.example/token" }, `${door} ${status}`);
+      assert.equal(seen.length - before, 1, `${door} ${status}: the body reached no second address`);
+      assert.equal((await through(door, { url: go("https://a.example/token", status), method: "POST", headers: form, body: "client_secret=s3cret", redirect: FOLLOW, lookup: names(), testServer })).status, 200);
+      assert.deepEqual([seen.at(-1)!.method, seen.at(-1)!.body], ["POST", "client_secret=s3cret"], `${door} ${status}: within the origin`);
+    }
+    // A 302 or 303 to another origin turns the POST into a GET: no body, and none of the headers that described it, goes along.
+    for (const status of [302, 303]) {
+      const before = seen.length;
+      assert.equal((await through(door, { url: go("https://b.example/landed", status), method: "POST", headers: { ...form, "x-trace": "kept" }, body: "client_secret=s3cret",
+        redirect: FOLLOW, lookup: names(), testServer })).status, 200, `${door} ${status}`);
+      const [sent, landed] = seen.slice(before);
+      assert.deepEqual([sent!.method, sent!.body], ["POST", "client_secret=s3cret"]);
+      assert.deepEqual([landed!.host, landed!.method, landed!.body, landed!.headers["content-type"], landed!.headers["content-length"], landed!.headers["content-language"], landed!.headers["x-trace"]],
+        ["b.example", "GET", "", undefined, undefined, undefined, "kept"], `${door} ${status}: the GET carries no body`);
+    }
+  }
+});
+
+test("C-04 S-10 `manual`: a redirect comes back as it is and nothing more is sent, on either door", async t => {
+  const { seen, testServer } = await redirectingSite(t);
+  for (const door of DOORS) {
+    const lookup = names(), before = seen.length;
+    assert.deepEqual(await through(door, { url: go("https://b.example/next"), redirect: "manual", lookup, testServer }), { status: 302, location: "https://b.example/next" });
+    assert.equal(seen.length - before, 1, door);
+    assert.equal(lookup.asked("b.example"), 0, door);
+  }
+});
+
+test("C-04 S-10 an OAuth token request is never redirected: a 307 from the token endpoint comes back as it is, and the client secret reaches no second address", async t => {
+  const { seen, testServer } = await redirectingSite(t);
+  const lookup = names();
+  const fetchToken = publicOAuthFetch({ current: () => undefined }, { lookup, allowAddress: LOCAL_ONLY, testServer });
+  const answer = await fetchToken(go("https://b.example/token", 307), { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: "grant_type=authorization_code&client_secret=s3cret" });
+  assert.equal(answer.status, 307);
+  assert.deepEqual(seen.map(entry => [entry.host, entry.path]), [["a.example", "/go"]], "the token endpoint alone got the request");
+  assert.equal(lookup.asked("b.example"), 0);
+});
+
+test("C-04 S-10 a redirect loop ends in a failure after the first request and twenty redirects; after a write its outcome is unknown", async t => {
+  const { seen, testServer } = await redirectingSite(t);
+  for (const door of DOORS) {
+    for (const [method, refused] of [["GET", plainAs("redirect")], ["POST", unknownAs("redirect")]] as const) {
+      const before = seen.length;
+      await assert.rejects(through(door, { url: "https://a.example/loop", method, redirect: FOLLOW, lookup: names(), testServer }), refused, `${door} ${method}`);
+      assert.equal(seen.length - before, 21, `${door} ${method}: the first request and twenty redirects reached the site`);
+    }
+  }
 });

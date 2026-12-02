@@ -19,11 +19,12 @@ export async function applyMigrations(db){
 }
 
 /** Synthetic upstream + ephemeral D1 only. No Cloudflare credentials or live Auth. */
-export async function cloudFixture(t,{authOrigin='https://auth.example.test',mode='cloud',schema=true,rateLimit=600,signedAuth,permanentCleanup=true}={}) {
+export async function cloudFixture(t,{authOrigin='https://auth.example.test',mode='cloud',schema=true,rateLimit=600,imAuth,signedAuth,permanentCleanup=true}={}) {
   const {Miniflare,Response,convertV4MiniflareOptions}=await import(process.env.MOLIS_SYNC_MINIFLARE_MODULE||'miniflare');
   const requests=[];
   const options={modulesRoot:fileURLToPath(new URL('./dist/',import.meta.url)),modules:[{type:'ESModule',path:fileURLToPath(new URL('./dist/index.js',import.meta.url))},{type:'CompiledWasm',path:fileURLToPath(new URL('./dist/index_bg.wasm',import.meta.url))}],compatibilityDate:'2026-09-19',d1Persist:false,r2Persist:false,ratelimits:{SYNC_RATE_LIMIT:{namespace_id:'471982705',simple:{limit:rateLimit,period:60}}},r2Buckets:{FILES:"isolated-blobs"},d1Databases:{DB:'cloud-quota-test'},bindings:{DEPLOYMENT_MODE:mode,AUTH_ORIGIN:authOrigin,APPLICATION_ID:'work'},outboundService:async request=>{
     requests.push(request.url);assert.equal(new URL(request.url).origin,new URL(authOrigin).origin);
+    if(imAuth && new URL(request.url).pathname.startsWith('/api/v1/'))return imAuth(request,Response);
     if(signedAuth&&new URL(request.url).pathname!=='/api/v2/users/me')return signedAuth(request,Response);
     const user=request.headers.get('Authorization')?.replace('Bearer ','');
     if(user==='redirect')return new Response(null,{status:302,headers:{Location:'https://other.example.test/token-leak'}});

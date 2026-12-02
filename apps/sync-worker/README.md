@@ -1,6 +1,6 @@
-# Personal sync Worker — pre-deployment verification
+# Cloud Worker verification
 
-This directory is the Cloudflare composition root, not the owner of server business logic. `src/lib.rs` registers `fetch` and `scheduled` events and forwards them to [`server/src/sync`](../../server/src/sync/README.md), built using `server/Cargo.toml`. The D1 baseline lives in `server/migrations`; this App retains the build/configuration and actual-runtime integration tests. The module still uses Cloudflare APIs; this move does not make Node IM deployable on Workers or change any live resource.
+The Worker registers the fetch and scheduled events for the [Rust service](../../server/README.md). Personal sync and project discussions share the `DB` binding and deployment. Local collaboration runs in the desktop Host. D1 migrations live in `server/migrations`.
 
 The Wrangler configurations watch the App and `server/src` during local development, so changing either source rebuilds the Worker. Existing private Wrangler configs must also update `build.watch_dir` and `migrations_dir` to match the templates; do not replace their actual resource IDs.
 

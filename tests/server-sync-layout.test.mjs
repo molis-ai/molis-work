@@ -39,7 +39,7 @@ test('sync: deployment configs and D1 fixtures use the single server baseline', 
     assert.deepEqual(config.build.watch_dir, ['src', '../../server/src']);
     assert.deepEqual(
       readdirSync(new URL(`apps/sync-worker/${relative}`, root)).filter(name => name.endsWith('.sql')).sort(),
-      ['0001_sync.sql'],
+      ['0001_sync.sql', '0002_im.sql'],
     );
   }
   // The fixtures apply the server's sorted migrations through one reader, which reads only the shared baseline directory.

@@ -1,7 +1,15 @@
 # Molis Work cloud server
 
-This Rust library owns the personal sync protocol and its D1 and R2 storage. The Cloudflare Worker registers the fetch and scheduled event handlers in [apps/sync-worker](../apps/sync-worker/README.md).
+This Rust library serves personal sync and team discussions. Sync uses D1 and R2. Discussion rooms, topics, messages and read positions live in D1. The Cloudflare Worker registers the fetch and scheduled event handlers in [apps/sync-worker](../apps/sync-worker/README.md).
 
 ## Development requirements
 
 Keep D1 migrations in `migrations/`. Run formatting and WASM Clippy against `Cargo.toml`, then build and run the Worker integration tests in `examples/personal-sync-tools`. See the [sync module](src/sync/README.md) for storage invariants. Desktop discussion and continuity belong to [local-collab](../modules/local-collab/README.md).
+
+## Team discussions
+
+The desktop Host uses its active account token. Every discussion request checks the current user through Auth v1 and checks team membership before accessing the room. Active members can read and write explicitly shared projects. A disabled team's owners and administrators can read existing discussions.
+
+Publish a project with `POST /v1/im/shares` using `tenantId`, `localProjectId` and `title`. The response's project ID is scoped to the verified publisher. Team members discover projects through `GET /v1/im/shares?tenantId=…` and open a room with `POST /v1/im/rooms/ensure`. Only the publisher can withdraw the share through `POST /v1/im/shares/revoke`. The D1 transaction checks the project share when writing. Auth membership changes take effect at the final remote membership check before the write.
+
+Under `/v1/im/rooms/{roomId}/`, use `bootstrap` to open, `changes?afterSequence=…` with `If-None-Match` to catch up, and `messages`, `threads`, `read` and `search` for discussion operations. Messages and topic creation use a stable client ID per author and room. A client advances its cursor only through the messages it has consumed.

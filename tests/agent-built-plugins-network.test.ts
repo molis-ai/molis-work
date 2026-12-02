@@ -51,17 +51,20 @@ test('checks get a stand-in; a trial only reads; the address, port and scheme ar
   await assert.rejects(network.request(context(), { url: 'https://api.weather.example/today' }, { ...approved, secretRefs: ['weather'] }), /还没有为这个插件保存密钥「weather」/);
 });
 
-test('an approved https request goes out with the saved secret, comes back bounded, and a redirect is handed back rather than followed', { timeout: 30_000 }, async t => {
+test('an approved https request goes out with the saved secret, comes back bounded, and a redirect is followed only to an approved domain', { timeout: 30_000 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'plugin-network-'));
   try {
-    try { execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=api.weather.example', '-addext', 'subjectAltName=DNS:api.weather.example',
+    try { execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=api.weather.example', '-addext', 'subjectAltName=DNS:api.weather.example,DNS:cdn.weather.example',
       '-keyout', join(dir, 'key.pem'), '-out', join(dir, 'cert.pem')], { stdio: 'ignore' }); }
     catch { t.skip('openssl is not available'); return; }
     const [key, cert] = await Promise.all([readFile(join(dir, 'key.pem')), readFile(join(dir, 'cert.pem'))]);
-    const seen: Array<Record<string, unknown>> = [];
+    const seen: Array<Record<string, unknown>> = [], hops: Array<Record<string, unknown>> = [];
     const server = createServer({ key, cert }, (request, response) => {
       seen.push({ path: request.url, method: request.method, authorization: request.headers.authorization, cookie: request.headers.cookie, accept: request.headers.accept });
+      hops.push({ host: request.headers.host, path: request.url, method: request.method, authorization: request.headers.authorization, length: request.headers['content-length'], type: request.headers['content-type'] });
       if (request.url === '/moved') { response.writeHead(302, { location: 'https://elsewhere.example/', 'set-cookie': 'a=b' }); response.end(); return; }
+      if (request.url === '/to-cdn') { response.writeHead(302, { location: 'https://cdn.weather.example/today' }); response.end(); return; }
+      if (request.url === '/see-other') { response.writeHead(303, { location: '/today' }); response.end(); return; }
       if (request.url === '/huge') { response.writeHead(200); response.end(Buffer.alloc(1024 * 1024 + 10, 97)); return; }
       response.writeHead(200, { 'content-type': 'application/json', 'set-cookie': 'secret=1' }); response.end('{"temperature":21}');
     });
@@ -80,8 +83,9 @@ test('an approved https request goes out with the saved secret, comes back bound
       const ok = await network.request(context(), { url: 'https://api.weather.example/today', headers: { Accept: 'application/json', Cookie: 'x=1', Authorization: 'forged' }, secretRefs: ['weather'] }, { ...approved, secretRefs: ['weather'] });
       assert.deepEqual(undated(ok), { status: 200, headers: { 'content-type': 'application/json' }, body: '{"temperature":21}' }, 'no cookies come back');
       assert.deepEqual(seen[0], { path: '/today', method: 'GET', authorization: 'Bearer s3cret', cookie: undefined, accept: 'application/json' }, 'the saved secret replaces what the plugin wrote; cookies never leave');
-      assert.deepEqual(undated(await network.request(context(), { url: 'https://api.weather.example/moved' }, approved)), { status: 302, headers: { location: 'https://elsewhere.example/' }, body: '' });
-      assert.equal(seen.length, 2, 'the redirect was not followed');
+      // A redirect to a domain the person did not approve is refused, not followed without the secret (A-54, S-10).
+      await assert.rejects(network.request(context(), { url: 'https://api.weather.example/moved' }, approved), /没有批准访问 elsewhere\.example/);
+      assert.equal(seen.length, 2, 'nothing was sent to the unapproved domain');
       await assert.rejects(network.request(context(), { url: 'https://api.weather.example/huge' }, approved), /超过 1MB/);
       // The same connection path refuses a private address when the address policy is the real one.
       const strict = hostNetwork({ reach: () => 'all', lookup: lookupTo('127.0.0.1'), testServer });
@@ -101,6 +105,15 @@ test('an approved https request goes out with the saved secret, comes back bound
         await entered.promise; allowed = false; release.resolve(); await rejected;
         assert.equal(seen.length, 3, `revocation during ${phase} resolution prevents the outgoing request`);
       }
+      // A redirect to another approved domain is followed, the saved secret left behind with the origin it was saved for.
+      hops.length = 0;
+      const both = { domains: ['api.weather.example', 'cdn.weather.example'], secretRefs: ['weather'] };
+      assert.equal((await network.request(context(), { url: 'https://api.weather.example/to-cdn' }, both)).status, 200);
+      assert.deepEqual(hops.map(hop => [hop.host, hop.path, hop.authorization]), [[`api.weather.example:${port}`, '/to-cdn', 'Bearer s3cret'], [`cdn.weather.example:${port}`, '/today', undefined]]);
+      // A 303 turns a POST into a GET and leaves the body and its headers behind.
+      hops.length = 0;
+      assert.equal((await network.request(context(), { url: 'https://api.weather.example/see-other', method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"q":1}' }, approved)).status, 200);
+      assert.deepEqual(hops.map(hop => [hop.method, hop.path, hop.length, hop.type]), [['POST', '/see-other', '7', 'application/json'], ['GET', '/today', undefined, undefined]]);
     } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
   } finally { await rm(dir, { recursive: true, force: true }); }
 });

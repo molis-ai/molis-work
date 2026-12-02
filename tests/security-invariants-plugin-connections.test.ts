@@ -26,8 +26,8 @@ async function serve(t: TestContext, definitions: PluginDefinition[]) {
 }
 
 // S-57 (docs/system/SECURITY-INVARIANTS.md): a plugin's `services.connections` sends requests with the account the person bound to one of
-// its declared slots. The plugin never sees the credential; it reaches only the slot's service origin, only public addresses, redirects
-// come back unfollowed, and only from this instance's own running concurrent action (or kept job) declaring `connections:use`.
+// its declared slots. The plugin never sees the credential; it reaches only the slot's service origin, only public addresses, a redirect
+// only where the request itself could go (the credential left behind on another origin), and only from this instance's own running concurrent action (or kept job) declaring `connections:use`.
 
 const MANAGEMENT = ["connectors:management:read", "connectors:management:write"];
 /** Stands in for the person's saved GitHub credential; it must never come back to the plugin. */
@@ -241,16 +241,20 @@ test("S-57 a request whose call lost its authority after DNS never leaves", asyn
   assert.equal(sent, 1, "only the request made while the call held its authority was sent");
 });
 
-async function githubStandIn(t: TestContext) {
+/** A local TLS server answering as the service's sites (`names`, api.github.com by default). */
+async function githubStandIn(t: TestContext, names: readonly string[] = ["api.github.com"]) {
   const dir = await mkdtemp(join(tmpdir(), "plugin-connections-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=api.github.com", "-addext", "subjectAltName=DNS:api.github.com",
+  execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", `/CN=${names[0]}`, "-addext", `subjectAltName=${names.map(name => `DNS:${name}`).join(",")}`,
     "-keyout", join(dir, "key.pem"), "-out", join(dir, "cert.pem")], { stdio: "ignore" });
   const [key, cert] = await Promise.all([readFile(join(dir, "key.pem")), readFile(join(dir, "cert.pem"))]);
-  const seen: Array<{ path: string | undefined; method: string | undefined; authorization: string | undefined; cookie: string | undefined; agent: string | undefined }> = [];
+  const seen: Array<{ path: string | undefined; method: string | undefined; authorization: string | undefined; cookie: string | undefined; agent: string | undefined; host?: string | undefined }> = [];
   const server = createServer({ key, cert }, (request, response) => {
-    seen.push({ path: request.url, method: request.method, authorization: request.headers.authorization, cookie: request.headers.cookie, agent: request.headers["user-agent"] });
+    seen.push({ path: request.url, method: request.method, authorization: request.headers.authorization, cookie: request.headers.cookie, agent: request.headers["user-agent"],
+      ...(names.length > 1 ? { host: request.headers.host?.replace(/:\d+$/u, "") } : {}) });
     if (request.url === "/moved") { response.writeHead(302, { location: "https://evil.example/collect", "set-cookie": "a=b" }); response.end(); return; }
+    if (request.url === "/hop") { response.writeHead(302, { location: "/user" }); response.end(); return; }
+    if (request.url === "/to-dash") { response.writeHead(302, { location: "https://dash.cloudflare.com/client/v4/user" }); response.end(); return; }
     // `/busy` is always unavailable; `/busy-twice` is unavailable for its first two requests.
     const busy = request.url === "/busy" || request.url === "/busy-twice" && seen.filter(entry => entry.path === "/busy-twice").length <= 2;
     if (busy) { response.writeHead(503, { "content-type": "application/json" }); response.end("{}"); return; }
@@ -271,7 +275,7 @@ async function githubStandIn(t: TestContext) {
 const dispatch = (url: string, extra: Partial<PluginConnectionDispatch> = {}): PluginConnectionDispatch =>
   ({ ...connectorControl(), url: new URL(url), method: "GET", headers: {}, signal: new AbortController().signal, beforeEffect: async () => {}, ...extra });
 
-test("S-57 the Host adds the bound credential only on the service origin, hides cookies, hands redirects back and refuses private addresses", { timeout: 30_000 }, async t => {
+test("S-57 the Host adds the bound credential only on the service origin, hides cookies, follows a redirect only within it and refuses private addresses", { timeout: 30_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "connections-home-")); t.after(() => rm(home, { recursive: true, force: true }));
   const { seen, testServer, lookup } = await githubStandIn(t);
   const target = { plugin_id: "b150a96f-2de3-4e28-ab50-beb17ed94bc7", install_id: "install-s57", slot_id: "github", service_id: "github" };
@@ -290,9 +294,9 @@ test("S-57 the Host adds the bound credential only on the service origin, hides 
   assert.equal(JSON.stringify(bound).includes(BEARER_VALUE), false);
   // A slot is keyed by the installation identity: another one (another publisher's build of the plugin id) has its own, unbound slot.
   assert.equal((await port.request({ ...target, install_id: "install-other" }, dispatch("https://api.github.com/user"))).authenticated, false);
-  // A redirect comes back as it is: one request reached the server, and none went to the new address.
-  const hits = seen.length, moved = await port.request(target, dispatch("https://api.github.com/moved"));
-  assert.deepEqual([moved.status, moved.headers.location, moved.headers["set-cookie"]], [302, "https://evil.example/collect", undefined]);
+  // A redirect off the service's origins is refused, not followed without the credential: one request reached the server, none the new address.
+  const hits = seen.length;
+  await assert.rejects(port.request(target, dispatch("https://api.github.com/moved")), code("connector.plugin_requests.origin_refused"));
   assert.equal(seen.length, hits + 1, "the redirect was not followed");
   // With the real address policy, a name that resolves to a private address is refused before anything is sent.
   const strict = createPluginConnectionsPort(home, { lookup, testServer });
@@ -303,9 +307,33 @@ test("S-57 the Host adds the bound credential only on the service origin, hides 
   allowed = false;
   await assert.rejects(revoking, (error: unknown) => !String((error as Error).message).includes(BEARER_VALUE));
   assert.equal(seen.length, hits + 1, "neither refused request reached the server");
+  // A redirect within the origin is followed, each hop with the credential.
+  const hopped = await port.request(target, dispatch("https://api.github.com/hop"));
+  assert.equal(hopped.status, 200);
+  assert.deepEqual(seen.slice(-2).map(entry => [entry.path, entry.authorization]), [["/hop", `Bearer ${BEARER_VALUE}`], ["/user", `Bearer ${BEARER_VALUE}`]]);
   // The origin is the platform's; the port refuses another one even when it is handed one directly.
   await assert.rejects(port.request(target, dispatch("https://evil.example/")), code("connector.plugin_requests.origin_refused"));
   await assert.rejects(port.request({ ...target, service_id: "example-mail" }, dispatch("https://api.github.com/user")), code("connector.plugin_requests.service_unknown"));
+});
+
+test("S-57 a redirect never widens a pinned origin, and leaves the credential behind when it moves to another of the service's origins", { timeout: 30_000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), "connections-home-")); t.after(() => rm(home, { recursive: true, force: true }));
+  const { seen, testServer, lookup } = await githubStandIn(t, ["api.cloudflare.com", "dash.cloudflare.com"]);
+  const port = createPluginConnectionsPort(home, { lookup, allowAddress: () => true, testServer });
+  const slot = (install_id: string) => ({ plugin_id: "b150a96f-2de3-4e28-ab50-beb17ed94bc7", install_id, slot_id: "cloudflare", service_id: "cloudflare" });
+  const bindNew = (install_id: string, pin: boolean) => withConnectorConnections(home, store => {
+    const connection = store.createToken({ serviceId: "cloudflare", displayName: "Cloudflare", token: BEARER_VALUE });
+    if (pin) store.assertTarget(connection.connection_id, "cloudflare", "https://api.cloudflare.com");
+    store.bind({ scopeId: pluginSlotScope(install_id), pluginId: slot(install_id).plugin_id, slotId: "cloudflare", serviceId: "cloudflare", connectionId: connection.connection_id });
+  });
+  // Pinned to the API origin: a redirect to the service's other origin is refused, and nothing reaches it.
+  bindNew("install-pinned", true);
+  await assert.rejects(port.request(slot("install-pinned"), dispatch("https://api.cloudflare.com/to-dash")), code("connector.plugin_requests.origin_refused"));
+  assert.deepEqual(seen.map(entry => entry.host), ["api.cloudflare.com"]);
+  // Not pinned: the redirect is followed to the other origin, without the credential.
+  bindNew("install-free", false);
+  assert.equal((await port.request(slot("install-free"), dispatch("https://api.cloudflare.com/to-dash"))).status, 200);
+  assert.deepEqual(seen.slice(1).map(entry => [entry.host, entry.authorization]), [["api.cloudflare.com", `Bearer ${BEARER_VALUE}`], ["dash.cloudflare.com", undefined]]);
 });
 
 test("S-57 every request opens its own connection, so a call that lost its authority while the account resolved is never sent", { timeout: 30_000 }, async t => {

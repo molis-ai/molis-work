@@ -5,7 +5,8 @@
  * - https only, on the default port, no credentials in the address;
  * - every address the connection actually uses is public (resolved inside the connection, so DNS cannot be switched
  *   to a private address between a check and the connect);
- * - redirects are not followed: the plugin sees the redirect and may ask again, which is checked again;
+ * - a redirect is followed only where the plugin may go itself (every hop checked as the first: https, the default port, a domain the
+ *   person approved, a name and never an address), and the saved secret stays behind once a hop leaves the origin; anywhere else refuses;
  * - bounded time and response size; hop-by-hop and identity headers are the host's.
  *
  * Checks and acceptance never reach the network (they get a fixed stand-in); a person's trial reaches it for reading
@@ -25,7 +26,7 @@ const RESERVED = new Set(['host', 'connection', 'content-length', 'transfer-enco
 const VISIBLE = ['content-type', 'content-language', 'etag', 'last-modified', 'location', 'retry-after', 'cache-control', 'date'];
 export const NETWORK_STAND_IN: SandboxNetworkResponse = { status: 200, headers: { 'content-type': 'text/plain; charset=utf-8', 'x-molis-stand-in': '1' }, body: '' };
 const FAILURE_CODES: Record<PublicHttpsFailure, string> = { private_address: 'plugin.not_authorized', timeout: 'plugin.timeout',
-  too_large: 'plugin.invalid_request', read: 'plugin.invalid_request', connect: 'plugin.invalid_request' };
+  too_large: 'plugin.invalid_request', read: 'plugin.invalid_request', redirect: 'plugin.not_authorized', connect: 'plugin.invalid_request' };
 
 interface HostNetworkOptions {
   /** How names resolve; the default is the system resolver. Tests pass their own. */
@@ -39,6 +40,15 @@ interface HostNetworkOptions {
   allowAddress?(address: string): boolean;
 }
 
+/** Where a plugin may send a request, its first one and every redirect alike. */
+function checkTarget(url: URL, domains: readonly string[]): void {
+  if (url.protocol !== 'https:') throw new SandboxError('plugin.not_authorized', '插件只能访问 https 网址');
+  if (url.username || url.password) throw new SandboxError('plugin.not_authorized', '网址里不能带用户名或密码');
+  if (url.port && url.port !== '443') throw new SandboxError('plugin.not_authorized', '插件只能访问标准 https 端口');
+  if (!domains.includes(url.hostname)) throw new SandboxError('plugin.not_authorized', '没有批准访问 ' + url.hostname);
+  if (isIP(url.hostname.replace(/^\[|\]$/g, ''))) throw new SandboxError('plugin.not_authorized', '插件只能按域名访问网站，不能直接访问 IP 地址');
+}
+
 export function hostNetwork(options: HostNetworkOptions): NonNullable<SandboxServices['network']> {
   return {
     async request(context, request, authorization) {
@@ -46,11 +56,8 @@ export function hostNetwork(options: HostNetworkOptions): NonNullable<SandboxSer
       if (reach === 'none' || reach === 'read' && method !== 'GET' && method !== 'HEAD') return NETWORK_STAND_IN;
       let url: URL;
       try { url = new URL(request.url); } catch { throw new SandboxError('plugin.invalid_request', '网址无效'); }
-      if (url.protocol !== 'https:') throw new SandboxError('plugin.not_authorized', '插件只能访问 https 网址');
-      if (url.username || url.password) throw new SandboxError('plugin.not_authorized', '网址里不能带用户名或密码');
-      if (url.port && url.port !== '443') throw new SandboxError('plugin.not_authorized', '插件只能访问标准 https 端口');
-      if (!authorization.domains.includes(url.hostname)) throw new SandboxError('plugin.not_authorized', '没有批准访问 ' + url.hostname);
-      if (isIP(url.hostname.replace(/^\[|\]$/g, ''))) throw new SandboxError('plugin.not_authorized', '插件只能按域名访问网站，不能直接访问 IP 地址');
+      const reachable = (target: URL) => checkTarget(target, authorization.domains);
+      reachable(url);
       if (request.body !== undefined && (typeof request.body !== 'string' || Buffer.byteLength(request.body) > MAX_REQUEST_BODY)) throw new SandboxError('plugin.invalid_request', '请求内容太大');
       const headers: Record<string, string> = {};
       for (const [name, value] of Object.entries(request.headers ?? {})) {
@@ -59,10 +66,12 @@ export function hostNetwork(options: HostNetworkOptions): NonNullable<SandboxSer
         if (typeof value !== 'string' || /[\r\n]/.test(value) || !/^[a-z0-9!#$%&'*+.^_`|~-]+$/.test(key)) throw new SandboxError('plugin.invalid_request', '请求头无效：' + name);
         headers[key] = value;
       }
+      const credentials: string[] = [];
       for (const reference of authorization.secretRefs) {
         const secret = await options.secret?.(context.identity.installationId, reference);
         if (!secret) throw new SandboxError('plugin.not_authorized', '还没有为这个插件保存密钥「' + reference + '」');
         headers[secret.header.toLowerCase()] = secret.value;
+        credentials.push(secret.header.toLowerCase());
       }
       context.signal.throwIfAborted(); await context.beforeEffect?.(); context.signal.throwIfAborted();
       const current = () => {
@@ -71,6 +80,7 @@ export function hostNetwork(options: HostNetworkOptions): NonNullable<SandboxSer
         if (now === 'none' || now === 'read' && method !== 'GET' && method !== 'HEAD') throw new SandboxError('plugin.not_authorized', '插件的联网授权已改变');
       };
       const response = await sendPublicHttps({ url, method, headers, ...(request.body === undefined ? {} : { body: request.body }), signal: context.signal, current,
+        redirect: { check: reachable, credentials },
         ...(context.beforeEffect ? { beforeEffect: context.beforeEffect } : {}), ...(options.lookup ? { lookup: options.lookup } : {}),
         ...(options.allowAddress ? { allowAddress: options.allowAddress } : {}), ...(options.testServer ? { testServer: options.testServer } : {}),
         failure: (reason, detail, outcome) => new SandboxError(FAILURE_CODES[reason], detail, outcome) });

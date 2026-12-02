@@ -67,7 +67,8 @@ const VISIBLE = new Set(["content-type", "content-language", "etag", "last-modif
 const visibleHeader = (name: string) => VISIBLE.has(name) || name.startsWith("x-ratelimit-");
 const FAILURES: Record<PublicHttpsFailure, (detail: string) => Error> = {
   private_address: detail => pluginRequestErrors.private_address(detail), timeout: detail => pluginRequestErrors.timeout(detail),
-  too_large: detail => pluginRequestErrors.too_large(detail), read: detail => pluginRequestErrors.upstream(detail), connect: detail => pluginRequestErrors.upstream(detail),
+  too_large: detail => pluginRequestErrors.too_large(detail), read: detail => pluginRequestErrors.upstream(detail), redirect: detail => pluginRequestErrors.origin_refused(detail),
+  connect: detail => pluginRequestErrors.upstream(detail),
 };
 
 export interface PluginConnectionsPortOptions {
@@ -82,7 +83,8 @@ export interface PluginConnectionsPortOptions {
  * made (BL-595), never unbound. An unbound slot sends nothing but what the plugin wrote; a bound slot whose account is gone, disabled,
  * disconnected, of another service, made for another package's installation (T-134), pinned to another origin (or, for a tenant's service, to none), or of a kind whose secret the Host
  * cannot send, is refused rather than sent without it. The person's credential is added here and nowhere else, written as the registry
- * says for the kind of connection, and redirects come back unfollowed.
+ * says for the kind of connection. A redirect is followed only where the request itself may go (`followWithin`), every hop checked again,
+ * and the credential stays behind once a hop leaves the origin.
  * A 401 to a credential the Host can refresh (S-70 provisional: the service's `refresh: "host"` and real OAuth refresh material) is refreshed once
  * and the same request sent once more; a second 401 goes back to the plugin as it is, and so does the first one when there is no refresh
  * material. A failed refresh refuses the request. A GET or HEAD that hits a short break is sent again, at most twice (`send`).
@@ -148,15 +150,27 @@ function reachable(service: ConnectorRequestService, url: URL, what: string): st
   return origin;
 }
 
+/**
+ * Where a redirect of a request sent to `sentTo` may lead: for a tenant's service, or an account pinned to its site, nowhere but that same
+ * origin (a gateway's included), so a redirect never widens the pin; otherwise any origin the service may reach.
+ */
+function followWithin(service: ConnectorRequestService, pinned: string | null, sentTo: URL, what: string): (next: URL) => void {
+  return next => {
+    if (service.tenant || pinned !== null) {
+      if (next.origin !== sentTo.origin) throw pluginRequestErrors.origin_refused(`${what}只能请求 ${sentTo.origin}`);
+    } else reachable(service, next, what);
+  };
+}
+
 /** Sends with the connection's credential (refreshed once on a 401 the Host can refresh), or as the plugin wrote it when there is none. */
 async function sendThrough(home: string, service_id: string, service: ConnectorRequestService, connection: UsableConnection | null,
   dispatch: PluginConnectionDispatch, what: string, options: PluginConnectionsPortOptions): Promise<PluginConnectionResponse> {
   const origin = dispatch.url.origin, tenant = service.tenant;
   if (connection === null) {
     if (tenant) throw pluginRequestErrors.origin_refused(`${what}要先由人选好账号，才知道请求哪个站点`);
-    return send(dispatch, undefined, options);
+    return send(dispatch, undefined, followWithin(service, null, dispatch.url, what), options);
   }
-  const { connection_id, auth_method, revision } = connection, scheme = service.credential[auth_method]!;
+  const { connection_id, auth_method, revision, pinned } = connection, scheme = service.credential[auth_method]!;
   return withConnectorRequest(home, connection_id, dispatch.signal, async signal => {
     // The token, refreshed or not, stays here: a refusal names no credential, and the refreshed token is not in the answer.
     const current = () => { signal.throwIfAborted(); dispatch.current(); };
@@ -176,7 +190,7 @@ async function sendThrough(home: string, service_id: string, service: ConnectorR
       let header: Record<string, string>;
       try { if (!url) throw new Error("no gateway"); header = credentialHeader(scheme, service_id, auth_method, token); }
       catch { throw pluginRequestErrors.connection_unavailable("所绑定的账号缺少发请求要用的信息，请在设置里重新连接"); }
-      return send({ ...dispatch, ...control, url }, header, options);
+      return send({ ...dispatch, ...control, url }, header, followWithin(service, pinned, url, what), options);
     };
     const answer = async (): Promise<PluginConnectionResponse> => {
       const first = await sendWith(await access(resolveApiConnection(home, connection_id, control, service_id, false, options)));
@@ -287,11 +301,11 @@ function usableConnection(home: string, store: ConnectorConnectionStore, connect
   // A tenant's connection saved before its origin was pinned (BL-595) is usable again once the person connects it again.
   if (service.tenant && pinned === null) throw pluginRequestErrors.connection_unavailable("所绑定的账号还没记下它的站点，请在设置的「服务连接」里重新连接这个账号，插件才能用它");
   if ((pinned ?? origin) !== origin) throw pluginRequestErrors.connection_unavailable(`所绑定的账号只能请求 ${pinned}`);
-  return { connection_id: connection.connection_id, auth_method: connection.auth_method as "token" | "oauth", revision: connection.updated_at };
+  return { connection_id: connection.connection_id, auth_method: connection.auth_method as "token" | "oauth", revision: connection.updated_at, pinned };
 }
 
 /** A connection a request may use, and the version of it the request began with. */
-interface UsableConnection { connection_id: string; auth_method: "token" | "oauth"; revision: string }
+interface UsableConnection { connection_id: string; auth_method: "token" | "oauth"; revision: string; pinned: string | null }
 
 /**
  * A short break is ridden out (ASC-53) for a request that changes nothing: a GET or HEAD that could not connect, timed out, or got a 502, 503 or
@@ -304,12 +318,13 @@ const RESEND_AFTER_MS = [500, 2_000] as const;
 const TRANSIENT_STATUS = new Set([502, 503, 504]);
 const TRANSIENT_FAILURE = new Set(["connector.plugin_requests.timeout", "connector.plugin_requests.upstream", "actions.outcome_unknown"]);
 
-async function send(dispatch: PluginConnectionDispatch, credential: Record<string, string> | undefined, options: PluginConnectionsPortOptions): Promise<PluginConnectionResponse> {
+async function send(dispatch: PluginConnectionDispatch, credential: Record<string, string> | undefined, check: (next: URL) => void,
+  options: PluginConnectionsPortOptions): Promise<PluginConnectionResponse> {
   const resendable = dispatch.method === "GET" || dispatch.method === "HEAD";
   for (let attempt = 0; ; attempt++) {
     const wait = resendable ? RESEND_AFTER_MS[attempt] : undefined;
     try {
-      const response = await sendOnce(dispatch, credential, options);
+      const response = await sendOnce(dispatch, credential, check, options);
       if (wait === undefined || !TRANSIENT_STATUS.has(response.status)) return response;
     } catch (error) {
       if (wait === undefined || !(error instanceof ActionError && TRANSIENT_FAILURE.has(error.code))) throw error;
@@ -318,10 +333,12 @@ async function send(dispatch: PluginConnectionDispatch, credential: Record<strin
   }
 }
 
-async function sendOnce(dispatch: PluginConnectionDispatch, credential: Record<string, string> | undefined, options: PluginConnectionsPortOptions): Promise<PluginConnectionResponse> {
+async function sendOnce(dispatch: PluginConnectionDispatch, credential: Record<string, string> | undefined, check: (next: URL) => void,
+  options: PluginConnectionsPortOptions): Promise<PluginConnectionResponse> {
   const headers = { "user-agent": "Molis-Work", ...dispatch.headers, ...credential };
   const response = await sendPublicHttps({ url: dispatch.url, method: dispatch.method, headers, ...(dispatch.body === undefined ? {} : { body: dispatch.body }),
-    signal: dispatch.signal, beforeEffect: dispatch.beforeEffect, current: dispatch.current, ...(options.lookup ? { lookup: options.lookup } : {}),
+    signal: dispatch.signal, beforeEffect: dispatch.beforeEffect, current: dispatch.current, redirect: { check, credentials: Object.keys(credential ?? {}) },
+    ...(options.lookup ? { lookup: options.lookup } : {}),
     ...(options.allowAddress ? { allowAddress: options.allowAddress } : {}), ...(options.testServer ? { testServer: options.testServer } : {}),
     failure: (reason, detail, outcome) => outcome === 'unknown' ? new ActionError('actions.outcome_unknown', detail + '；请求已发出，结果尚未确认，请先核对再决定是否重试') : FAILURES[reason](detail) });
   const visible: Record<string, string> = {};

@@ -251,6 +251,10 @@ test("QEA-88 Functions local reads work with locked Keychain across Host, HTTP a
     }
   }, "exit 36", true));
 
+// ASR-02's refusal is the shared account-service error (common.error.account-service-unavailable), whichever shipped language the Host speaks.
+const accountServiceUnavailable = ["zh", "en", "ja"].map(locale =>
+  JSON.parse(readFileSync(new URL(`../apps/workbench/resources/locales/${locale}.json`, import.meta.url), "utf8")).messages["common.error.account-service-unavailable"] as string);
+
 test("ASR-02 installation first login refuses locked Keychain without anonymous fallback or repeated unlock prompts",
   { skip: process.platform !== "darwin" }, () => withKeychainFixture(async ({ home, calls }) => {
     const file=join(home,"security","secrets.json"),before=readFileSync(file),token="keychain-first-login-control-0123456789";
@@ -261,7 +265,7 @@ test("ASR-02 installation first login refuses locked Keychain without anonymous 
       await new Promise<void>(resolve=>server.listen(0,"127.0.0.1",resolve));const address=server.address();assert.ok(address&&typeof address==="object");const origin=`http://127.0.0.1:${address.port}`;
       for(let attempt=0;attempt<3;attempt++){
         const response=await fetch(origin+"/api/personal/login",{method:"POST",headers:{Origin:origin,"content-type":"application/json","x-molis-work-control-token":token,"x-molis-work-idempotency-key":"locked-first-login-"+attempt},body:"{}"});
-        assert.equal(response.status,503,"credential failure remains a failed real installation login");assert.match((await response.json()).error,/登录会话暂时不可用/);
+        assert.equal(response.status,503,"credential failure remains a failed real installation login");assert.ok(accountServiceUnavailable.includes((await response.json()).error),"the refusal is the account-service-unavailable word, in the Host's language");
       }
       assert.equal((await fetch(origin+"/api/functions")).status,401,"credential failure never selects an anonymous editable Home");
       assert.deepEqual(calls(),["find-generic-password"]);assert.deepEqual(readFileSync(file),before);assert.equal(existsSync(join(home,"security","secrets.key")),false);

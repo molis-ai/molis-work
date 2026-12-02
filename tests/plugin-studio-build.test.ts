@@ -3,7 +3,8 @@ import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, sym
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { buildDraft, pluginStudioActionProvider, StudioDrafts } from "@molis-ai/molis-work-plugin-studio";
+import { registerHomeTables } from "@molis-ai/molis-work-storage";
+import { buildDraft, PLUGIN_STUDIO_HOME_TABLES, pluginStudioActionProvider, StudioDrafts } from "@molis-ai/molis-work-plugin-studio";
 
 // The Studio's build is the draft's only way into a package (spec §5.5 pillar one). It keeps two floors and nothing else:
 // C-10 (lifecycle scripts never run; a draft that declares them is only told so) and C-03 (nothing leaves the draft's real directory).
@@ -123,6 +124,8 @@ test("C-03: the build output may not sit inside the draft", async () => {
 });
 
 test("drafts are the person's rows in home.db, owned by the Studio; the four actions create, list, read and delete them", async () => {
+  // The Host registers these at load (apps/local-host/src/home-stores.ts); a test that opens a bare Home registers them itself.
+  registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
   const home = mkdtempSync(join(tmpdir(), "molis-work-studio-home-"));
   try {
     const provider = pluginStudioActionProvider(home);

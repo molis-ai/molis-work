@@ -9180,7 +9180,6 @@
     "workbench.mainline.removed-toast": "已从主线移出，里面的资料和原对象都在",
     "workbench.mainline.created-toast": "已新建事项「{name}」",
     "workbench.mainline.switch-to": "切过去",
-    "workbench.mainline.conflict-retry": "主线已在别处调整过，已刷新列表，请再操作一次",
     "workbench.mainline.organize-title": "整理主线",
     "workbench.mainline.organize-desc": "调整分组和顺序，或选中多件一起移到别的组。",
     "workbench.mainline.add-group": "新增分组",

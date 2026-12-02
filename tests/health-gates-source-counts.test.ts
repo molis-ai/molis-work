@@ -91,12 +91,26 @@ test("44B G1 definition: platform sources count plugin ids, packages, quoted sho
   assert.equal(countPlatformPluginNames("apps/local-host/src/c.ts", 'const a = "goals:read"; const b = `methods:write`; const c = "goals.goal.v1"; const d = id.startsWith("goals.");', ids), 4);
 });
 
-// Batch 113 W1-c (user 2026-12-01): a plugin's identity is its plugin_uuid, read from its language files' owner, and naming it counts as its id did.
-test("44B G1 definition: a plugin's UUID, read from its language files, counts wherever platform sources name it", () => {
-  const goals = "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", files = { "plugins/native/goals/package.json": "{}", "plugins/native/goals/locales/zh.json": JSON.stringify({ owner: goals }),
-    "plugins/official-integrations/catalog/providers/x/locales/zh.json": JSON.stringify({ owner: "a5800eba-d0ac-4438-9cd8-d206aee04a44" }), "plugins/native/goals/locales/broken.json": "{" };
+// Batch 113 W1-c (user 2026-12-01): a plugin's identity is its plugin_uuid, read from its Manifest, and naming it counts as its id did.
+test("44B G1 definition: a plugin's UUID, read from its Manifest, counts wherever platform sources name it", () => {
+  const goals = "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", pack = "4848c7e1-507f-4622-9885-a525bdb07220", github = "07f1ab23-3499-4e60-b804-8c6150d9c277";
+  const adobe = "c5b11601-93ec-42d1-beb8-81e810e673de", box = "a5800eba-d0ac-4438-9cd8-d206aee04a44", stray = "9a07a30c-cc00-432b-aba5-d6939e1392c3";
+  const files = {
+    "plugins/native/goals/package.json": "{}",
+    // A Manifest whose plugin_uuid is a constant imported from another file of the plugin; the plugin ships no language files.
+    "plugins/native/goals/src/identity.ts": `export const GOALS_PLUGIN_ID = "${goals}";`,
+    "plugins/native/goals/src/manifest.ts": `import { GOALS_PLUGIN_ID } from "./identity.js";\nexport const manifest = { plugin_uuid: GOALS_PLUGIN_ID, name: "Goals" };`,
+    "plugins/content/pack/pack-content.json": JSON.stringify({ plugin_uuid: pack }),
+    "plugins/official-integrations/github/manifest.json": JSON.stringify({ plugin_uuid: github }),
+    // A Manifest built per connector by a function: each UUID the table it reads holds counts.
+    "plugins/official-integrations/catalog/src/plugin-uuids.ts": `export const UUIDS = { adobe: "${adobe}", box: "${box}" };\nexport function uuidOf(id) { return UUIDS[id]; }`,
+    "plugins/official-integrations/catalog/src/index.ts": `import { uuidOf } from "./plugin-uuids.js";\nexport const manifestOf = (id) => ({ plugin_uuid: uuidOf(id), name: id });`,
+    // What a language file names as its owner is not where a plugin's identity is declared.
+    "plugins/native/goals/locales/zh.json": JSON.stringify({ owner: stray }),
+    "plugins/native/goals/manifest.json": "{",
+  };
   const ids = pluginIdsOf(Object.keys(files), file => files[file as keyof typeof files]);
-  assert.deepEqual(ids.uuids, [goals, "a5800eba-d0ac-4438-9cd8-d206aee04a44"]);
+  assert.deepEqual(ids.uuids, [github, goals, pack, box, adobe].sort());
   assert.equal(countPlatformPluginNames("apps/local-host/src/a.ts", `const id = "${goals}"; const path = \`/api/plugins/${goals}/x\`; const t = "${goals}.run-updated";`, ids), 3);
   assert.equal(countPlatformPluginNames("apps/local-host/src/a.ts", `const other = "${goals}0"; const another = "0${goals}";`, ids), 0, "a longer hex run is another value");
   assert.equal(countPlatformPluginNames("plugins/native/goals/src/a.ts", `const id = "${goals}";`, ids), 0, "a plugin's own code");

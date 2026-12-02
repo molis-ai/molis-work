@@ -14,8 +14,8 @@ import { CHARACTERS_HOME_STORE } from "@molis-ai/molis-work-module-characters";
 import { MAINLINE_HOME_STORE } from "@molis-ai/molis-work-service-mainline";
 import { HOME_PAGES_HOME_STORE } from "@molis-ai/molis-work-service-home";
 import { FUNCTIONS_HOME_STORE } from "@molis-ai/molis-work-module-judgment-rules";
-import { KNOWLEDGE_CARDS_HOME_STORE, MEMORY_FORGETTING_HOME_STORE, MEMORY_LEDGER_HOME_STORE, TEXT_SEARCH_HOME_STORE,
-  homeStoreRegistry, type HomeStoreDeclaration } from "@molis-ai/molis-work-storage";
+import { HOME_DATABASE_STORE, KNOWLEDGE_CARDS_HOME_STORE, OWNER_FILES_DIRECTORY, MEMORY_FORGETTING_HOME_STORE, MEMORY_LEDGER_HOME_STORE, TEXT_SEARCH_HOME_STORE,
+  homeStoreRegistry, registerHomeTables, type HomeStoreDeclaration, type HomeTables } from "@molis-ai/molis-work-storage";
 import { AGENT_DEFINITIONS_HOME_STORE } from "./agent-definitions/agent-definitions.js";
 import { AGENT_DECLARATIONS_HOME_STORE } from "./agent-definitions/agent-declarations.js";
 import { RUN_HOME_STORE } from "./host-presence.js";
@@ -41,6 +41,15 @@ import { PERSONAL_SPACE_DIRECTORY } from "@molis-ai/molis-work-module-projects";
 import { SYNC_HOME_STORE } from "@molis-ai/molis-work-module-sync-replication";
 
 const owned = (owner: string, ...stores: readonly HomeStoreDeclaration[]): HomeStore[] => stores.map(store => ({ ...store, owner }));
+
+/**
+ * Every platform package's tables in `home.db` (113-4 ②), each the constant its owning package exports; plugins' tables never go here
+ * (each plugin keeps its own library in its partition). A package adds its line in the PR that makes its tables. Registered when this module
+ * loads, before any request reaches a package: `openHomeDatabase` refuses tables not listed here, and a backup or restore knows them even in
+ * a process that never opened `home.db`.
+ */
+const HOME_DATABASE_TABLES: readonly HomeTables[] = [];
+for (const tables of HOME_DATABASE_TABLES) registerHomeTables(tables);
 const at = (...paths: string[]): HomeStoreDeclaration[] => paths.map(path => ({ path }));
 
 /**
@@ -72,6 +81,8 @@ export function homeStores(homeDirectory?: string): HomeStoreRegistry {
     ...owned("horizontal/person-settings", PERSON_SETTINGS_HOME_STORE),
     ...owned("modules/artifacts", ARTIFACTS_HOME_STORE),
     ...owned("modules/characters", CHARACTERS_HOME_STORE),
+    // `home.db`: the platform packages' Home-wide tables, one library (113-4 ②); its structure is the registered tables' (home-backup.ts).
+    ...owned("packages/storage", ...at(HOME_DATABASE_STORE)),
     ...owned("packages/storage", MEMORY_LEDGER_HOME_STORE,
       MEMORY_FORGETTING_HOME_STORE, TEXT_SEARCH_HOME_STORE,
       KNOWLEDGE_CARDS_HOME_STORE, ...at(HOME_SECURITY_DIRNAME)),
@@ -98,7 +109,7 @@ export function homeStores(homeDirectory?: string): HomeStoreRegistry {
     ...owned("horizontal/evaluation", EVALUATION_HOME_STORE),
     ...owned("horizontal/sessions", EXTERNAL_SESSIONS_HOME_STORE),
     ...owned("apps/local-host/src/installer", ...at("runtime-config-backups", "runtime-integrations", "runtime-integration-attempts")),
-    ...owned("apps/local-host", ...at("browser", "plugin-builder", "cache", "computer", "plugin-files", "config/onboarding.json",
+    ...owned("apps/local-host", ...at("browser", "plugin-builder", "cache", "computer", OWNER_FILES_DIRECTORY, "config/onboarding.json",
       "config/project-arrival.json", "config/mcp-tools.json", "config/external-mcp-tools.json", "config/connector-mcp-tools.json", "config/external-mcp-actions.json", "config/connector-mcp-actions.json", "config/plugin-publisher.json")),
     ...owned("apps/local-host", ...at(MCP_CLIENT_CREDENTIAL_DIRECTORY)),
     // The desktop's two switches of 设置 › 运行 (resident-runtime-design §5): the person's, read and written only by the desktop.

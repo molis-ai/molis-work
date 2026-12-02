@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import type { DatabaseSync } from "node:sqlite";
-import { createLibraryPool, ensureStorageSpace, openPartitionLibrary, partitionLibraryFile, readDatabaseSpace, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
+import { DatabaseSync } from "node:sqlite";
+import { checkedOwnerFilesBase, createLibraryPool, ensureOwnerFilesBase, ensureStorageSpace, homeDatabaseBaseline, ownerFilesBase, removeOwnerFiles, stageOwnerFiles, openHomeDatabase, openPartitionLibrary, partitionLibraryFile, readDatabaseSpace, registerHomeTables,
+  releaseHeldHomeSqlite, withHomeDatabase } from "@molis-ai/molis-work-storage";
 
 const UUID = "0b9d6c1e-5f1a-4c77-9a0e-3c1f2d4e5a60";
 
@@ -285,4 +286,124 @@ test("SLIM-05 113-4① a disposed pool closes its libraries, leaves its Home's r
   kept.with("notes", library => library.writer.prepare("INSERT INTO notes VALUES ('a', 'x')").run());
   releaseHeldHomeSqlite(home);
   assert.equal(kept.openCount(), 0, "the Home's remaining pool is still released");
+});
+
+test("SLIM-05 113-4② home.db refuses a table name another owner registered, a second shape of one name, and statements that cannot run twice", () => {
+  registerHomeTables({ owner: "tests/owner-a", schema: "CREATE TABLE IF NOT EXISTS slim05_shared (id TEXT PRIMARY KEY)" });
+  registerHomeTables({ owner: "tests/owner-a", schema: "CREATE TABLE IF NOT EXISTS slim05_shared (id TEXT PRIMARY KEY)" });
+  assert.throws(() => registerHomeTables({ owner: "tests/owner-b", schema: "CREATE TABLE IF NOT EXISTS slim05_shared (id TEXT PRIMARY KEY)" }),
+    { code: "actions.input_invalid", message: /tests\/owner-a/u }, "another owner cannot take the name");
+  assert.throws(() => registerHomeTables({ owner: "tests/owner-a", schema: "CREATE TABLE IF NOT EXISTS slim05_shared (id TEXT PRIMARY KEY, extra TEXT)" }),
+    { code: "actions.input_invalid" }, "one name never has two shapes");
+  assert.throws(() => registerHomeTables({ owner: "tests/owner-c", schema: "CREATE TABLE slim05_plain (id TEXT)" }), { code: "actions.input_invalid" }, "every open runs it again");
+  assert.throws(() => registerHomeTables({ owner: "tests/owner-c", schema: "SELECT 1" }), { code: "actions.input_invalid" }, "it has to make a table");
+  assert.match(homeDatabaseBaseline().schema, /slim05_shared/u);
+  assert.doesNotMatch(homeDatabaseBaseline().schema, /slim05_plain|extra TEXT/u, "nothing refused is registered");
+});
+
+test("SLIM-05 113-4② home.db is one WAL library per Home, gets tables registered later on the next lease, is closed by releaseHeldHomeSqlite and never makes a missing Home", t => {
+  const { root, home } = scratch(t);
+  mkdirSync(home, { recursive: true });
+  const first = { owner: "tests/home-first", schema: "CREATE TABLE IF NOT EXISTS slim05_first (id TEXT PRIMARY KEY, body TEXT)" };
+  registerHomeTables(first);
+  const lease = openHomeDatabase(home, first);
+  t.after(() => releaseHeldHomeSqlite(home));
+  lease.connection.writer.prepare("INSERT INTO slim05_first VALUES ('a', 'x')").run();
+  assert.equal(existsSync(join(home, "home", "home.db")), true);
+  assert.equal((lease.connection.writer.prepare("PRAGMA journal_mode").get() as { journal_mode: string }).journal_mode, "wal");
+  assert.deepEqual(readDatabaseSpace(lease.connection.reader), ensureStorageSpace(home), "bound to its Home's space");
+  assert.equal(withHomeDatabase(home, first, library => library === lease.connection), true, "one shared connection per Home");
+  const later = { owner: "tests/home-later", schema: "CREATE TABLE IF NOT EXISTS slim05_later (id TEXT PRIMARY KEY)" };
+  registerHomeTables(later);
+  assert.equal(withHomeDatabase(home, later, library => (library.reader.prepare("SELECT count(*) AS n FROM slim05_later").get() as { n: number }).n), 0,
+    "a table registered after the connection opened is there on the next lease");
+  releaseHeldHomeSqlite(home);
+  assert.equal(lease.connection.writer.isOpen, false, "a restore swap or a revocation leaves no connection on the old file");
+  lease.release();
+  assert.equal(withHomeDatabase(home, first, library => (library.reader.prepare("SELECT body FROM slim05_first").get() as { body: string }).body), "x", "the next lease opens it again");
+  const missing = join(root, "gone");
+  assert.throws(() => openHomeDatabase(missing, first), { code: "actions.forbidden" });
+  assert.equal(existsSync(missing), false, "opening never makes a Home");
+});
+
+test("SLIM-05 C-03 an owner's files are <root>/plugin-files/<owner>/, made owner-only, and a link out of the root is refused before anything is made or removed", t => {
+  // The caller passes the root canonical (the Host resolves the Home's real path first); the temporary area may sit behind a link.
+  const scratched = scratch(t), root = realpathSync(scratched.root), partitionRoot = realpathSync(scratched.partitionRoot);
+  assert.equal(ownerFilesBase(partitionRoot, "plugin-studio"), join(partitionRoot, "plugin-files", "plugin-studio"));
+  for (const owner of ["", "..", "a/b", ".hidden"]) assert.throws(() => ownerFilesBase(partitionRoot, owner), { code: "actions.input_invalid" }, owner);
+  const base = ensureOwnerFilesBase(partitionRoot, "plugin-studio");
+  assert.equal(statSync(base).mode & 0o777, 0o700);
+  writeFileSync(join(base, "draft.txt"), "mine");
+
+  const outside = join(root, "outside");
+  mkdirSync(join(outside, "plugin-files", "victim"), { recursive: true });
+  writeFileSync(join(outside, "plugin-files", "victim", "kept.txt"), "not yours");
+  const other = join(root, "home", "partitions", "p2");
+  mkdirSync(other, { recursive: true });
+  symlinkSync(join(outside, "plugin-files"), join(other, "plugin-files"));
+  assert.throws(() => ensureOwnerFilesBase(other, "intruder"), { code: "actions.forbidden" });
+  assert.equal(existsSync(join(outside, "plugin-files", "intruder")), false, "nothing is made through the link");
+  assert.throws(() => checkedOwnerFilesBase(other, "victim"), { code: "actions.forbidden" });
+  assert.throws(() => removeOwnerFiles(other, "victim"), { code: "actions.forbidden" });
+  assert.equal(readFileSync(join(outside, "plugin-files", "victim", "kept.txt"), "utf8"), "not yours", "nothing is removed through the link");
+
+  symlinkSync(join(outside, "plugin-files", "victim"), join(partitionRoot, "plugin-files", "linked"));
+  removeOwnerFiles(partitionRoot, "linked");
+  assert.equal(existsSync(join(partitionRoot, "plugin-files", "linked")), false, "a link is unlinked");
+  assert.equal(readFileSync(join(outside, "plugin-files", "victim", "kept.txt"), "utf8"), "not yours", "never what it points at");
+});
+
+test("SLIM-05 staging an owner's files holds them out of reach until restore puts them back or close lets them go", t => {
+  const partitionRoot = realpathSync(scratch(t).partitionRoot);
+  const base = ensureOwnerFilesBase(partitionRoot, "owner-a");
+  writeFileSync(join(base, "old.txt"), "old");
+  const staged = stageOwnerFiles(partitionRoot, "owner-a");
+  assert.equal(existsSync(base), false, "held out of reach");
+  writeFileSync(join(ensureOwnerFilesBase(partitionRoot, "owner-a"), "new.txt"), "new");
+  staged.restore();
+  assert.deepEqual(readdirSync(base), ["old.txt"], "restore brings the old folder back and drops what the replacement wrote");
+  const again = stageOwnerFiles(partitionRoot, "owner-a");
+  again.close();
+  assert.equal(existsSync(base), false);
+  assert.deepEqual(readdirSync(join(partitionRoot, "plugin-files")), [], "close leaves nothing behind");
+});
+
+test("SLIM-05 113-4② home.db opens only for tables registered by the Host's list, as they were registered", t => {
+  const { home } = scratch(t);
+  mkdirSync(home, { recursive: true });
+  t.after(() => releaseHeldHomeSqlite(home));
+  const unlisted = { owner: "tests/home-unlisted", schema: "CREATE TABLE IF NOT EXISTS slim05_unlisted (id TEXT PRIMARY KEY)" };
+  assert.throws(() => openHomeDatabase(home, unlisted), { code: "actions.definition_invalid", message: /tests\/home-unlisted.*HOME_DATABASE_TABLES/u },
+    "a package that opens home.db with tables the Host does not list is refused at once, not later by a backup");
+  assert.throws(() => withHomeDatabase(home, unlisted, () => undefined), { code: "actions.definition_invalid" });
+  assert.doesNotMatch(homeDatabaseBaseline().schema, /slim05_unlisted/u, "opening registers nothing");
+  const listed = { owner: "tests/home-listed", schema: "CREATE TABLE IF NOT EXISTS slim05_listed (id TEXT PRIMARY KEY)" };
+  registerHomeTables(listed);
+  assert.throws(() => openHomeDatabase(home, { ...listed, schema: `${listed.schema}; CREATE INDEX IF NOT EXISTS slim05_listed_id ON slim05_listed (id)` }),
+    { code: "actions.definition_invalid" }, "the same owner with statements other than the ones listed is refused too");
+  assert.equal(withHomeDatabase(home, listed, library => (library.reader.prepare("SELECT count(*) AS n FROM slim05_listed").get() as { n: number }).n), 0);
+});
+
+test("SLIM-05 113-4② a home.db table whose registered statement changed is refused on open, naming the table and its owner, and left as it is", t => {
+  const { home } = scratch(t);
+  mkdirSync(home, { recursive: true });
+  t.after(() => releaseHeldHomeSqlite(home));
+  const base = { owner: "tests/home-drift-base", schema: "CREATE TABLE IF NOT EXISTS slim05_drift_base (id TEXT PRIMARY KEY)" };
+  registerHomeTables(base);
+  withHomeDatabase(home, base, () => undefined);
+  releaseHeldHomeSqlite(home);
+  // The table as an earlier build of its owner made it.
+  const file = join(home, "home", "home.db");
+  const old = new DatabaseSync(file);
+  try { old.exec("CREATE TABLE slim05_drift (id TEXT PRIMARY KEY); INSERT INTO slim05_drift VALUES ('kept')"); } finally { old.close(); }
+  const now = { owner: "tests/home-drift", schema: "CREATE TABLE IF NOT EXISTS slim05_drift (id TEXT PRIMARY KEY, body TEXT NOT NULL DEFAULT '')" };
+  registerHomeTables(now);
+  const refusal = { code: "storage.schema_structure_mismatch", message: /slim05_drift.*tests\/home-drift/u };
+  assert.throws(() => openHomeDatabase(home, base), refusal, "a fresh connection checks every registered table, not only the caller's");
+  assert.throws(() => withHomeDatabase(home, now, () => undefined), refusal, "and so does every later open: never read or written in its old shape");
+  const after = new DatabaseSync(file, { readOnly: true });
+  try {
+    assert.deepEqual((after.prepare("PRAGMA table_info(slim05_drift)").all() as Array<{ name: string }>).map(column => column.name), ["id"], "no column added: no migration");
+    assert.deepEqual(after.prepare("SELECT id FROM slim05_drift").all().map(row => ({ ...row })), [{ id: "kept" }]);
+  } finally { after.close(); }
 });

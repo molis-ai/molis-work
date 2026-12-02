@@ -6,6 +6,9 @@
 
 2026-12-01 起没有主对话：§17 取代本书里关于「主对话」的说法。
 
+> [!NOTE]
+> **2026-12-01 后续裁决覆写（第 113 批总规范 §5.9 第 31～32 条 & [决定 78](../post-anticorruption-roadmap/reference/decisions.md#decision-78)）**：① **已删除助理「主对话（`AssistantWork.main`）」特例**——没有打开对话时说话自动新开一条对话；中途换角色是在同一条对话里换；系统触发的无来源后台任务办完自动新开汇报对话并通知；② **闲聊不上事项线**——只有有在办任务、等你确认或未完后台任务的对话才上事项线，办完即落出（对话页签保留）；③ **对话仅三态（`active | archived | deleted`）**，无「已关闭」状态，结束统一走 `agent.conversation.end@1`；④ 项目常驻板（`molis-project:<id>`）界面并入项目首页（[`121-3`](../post-anticorruption-roadmap/reference/batches/121.md#batch-121-item-3)）与主线工作线（[`122-2/3`](../post-anticorruption-roadmap/reference/batches/122.md#batch-122-item-2)），不另建第三张列表。文中「主对话」相关描述以此为准。
+
 **类型与决策**（[需求开发流程](../post-anticorruption-roadmap/reference/development-workflow.md) 第 1.2 节）：大需求。
 
 - 类型：产品线（工作台、助理）、横向能力（主线服务的线读取、呈现形态）、体验与效果。

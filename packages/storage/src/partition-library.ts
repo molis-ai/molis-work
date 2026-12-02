@@ -70,15 +70,22 @@ function ownerOnly(path: string): void {
  * under the partition cannot lead the library elsewhere.
  */
 export function openPartitionLibrary(input: PartitionLibraryOpenInput): PartitionLibrary {
-  const file = partitionLibraryFile(input.partitionRoot, input.libraryName);
-  const directory = join(input.partitionRoot, "libraries");
   // The partition must already exist: a removed or revoked partition is never recreated by opening one of its libraries (C-09).
   if (!statSync(input.partitionRoot, { throwIfNoEntry: false })?.isDirectory()) {
     throw new ActionError("actions.forbidden", "分区不存在，不能打开它的库", { kind: "forbidden" });
   }
-  assertInsidePartition(input.partitionRoot, directory);
+  return openLibraryFile(input.homeDirectory, input.partitionRoot, partitionLibraryFile(input.partitionRoot, input.libraryName), input.initialize);
+}
+
+/**
+ * Opens the library `file` under `root` (a partition, or the Home for its own `home.db`) the same way for every caller: the directory and the
+ * file are checked inside `root` before and after the directory is made, and neither the file nor its `-wal`/`-shm` may be a link (C-03).
+ */
+export function openLibraryFile(homeDirectory: string, root: string, file: string, initialize?: (db: DatabaseSync) => void): PartitionLibrary {
+  const directory = dirname(file);
+  assertInsidePartition(root, directory);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
-  assertInsidePartition(input.partitionRoot, file);
+  assertInsidePartition(root, file);
   for (const suffix of ["", "-wal", "-shm"]) assertNotLink(file + suffix);
   const writer = new DatabaseSync(file);
   let reader: DatabaseSync | undefined;
@@ -86,9 +93,9 @@ export function openPartitionLibrary(input: PartitionLibraryOpenInput): Partitio
     (writer as DatabaseSync & { enableDefensive?: (active: boolean) => void }).enableDefensive?.(true);
     writer.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}; PRAGMA foreign_keys = ON;`);
     // Bound before anything else is written: a file from another Home's space is refused before WAL or the caller's tables touch it.
-    bindDatabaseSpace(writer, ensureStorageSpace(input.homeDirectory));
+    bindDatabaseSpace(writer, ensureStorageSpace(homeDirectory));
     writer.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
-    input.initialize?.(writer);
+    initialize?.(writer);
     reader = new DatabaseSync(file, { readOnly: true });
     reader.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS};`);
   } catch (error) {
@@ -151,7 +158,7 @@ export interface LibraryPool<K extends string, C extends { close(): void }> {
 const homePools = new Map<string, Set<{ closeAll(): void }>>();
 
 /** The path through any existing ancestor link, so aliases of one Home and a Home not made yet name the same key. */
-function canonicalHome(target: string): string {
+export function canonicalHome(target: string): string {
   const resolved = resolve(target);
   try { return realpathSync.native(resolved); }
   catch {

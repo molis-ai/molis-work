@@ -29,8 +29,9 @@ export function checkedDocument(value: unknown, expected?: Pick<FixedVersionReco
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
 
 /**
- * The copy Shelf would take: its own heading and disclaimer over the document's body, where it came from, and a fingerprint of all of
- * it, so receiving can tell the version the person looked at from one that changed since.
+ * The copy Shelf would take: the document's body exactly as its producer handed it over (Shelf adds no heading or disclaimer of its own,
+ * batch 113 BM-59..67), where it came from, and a fingerprint of all of it, so receiving can tell the version the person looked at from
+ * one that changed since. Where it came from is kept as the item's `artifact_source`, shown beside the copy, not written into its text.
  */
 export function shelfCopyOf(record: Pick<FixedVersionRecord, "producer_plugin_id" | "payload"> & Partial<Pick<FixedVersionRecord, "artifact_id" | "version">>, document: ResultDocument,
   project: { project_id: string; project_path: string }): ShelfArtifactPreview {
@@ -43,7 +44,6 @@ export function shelfCopyOf(record: Pick<FixedVersionRecord, "producer_plugin_id
     : document.reference;
   const source = { project_id: project.project_id, project_path: project.project_path, reference,
     producer_plugin_id: record.producer_plugin_id, content_hash: sha256(JSON.stringify(record.payload)) };
-  const heading = `# ${document.title}\n\n这是固定成果的 Shelf 副本，不代表当前工作区状态或目标验收。编辑副本不改变原成果。\n来源：${source.reference.artifact_id} v${source.reference.version}\n保存时间：${document.saved_at}\n\n`;
-  const text = heading + document.markdown;
+  const text = document.markdown;
   return { title: document.title, text, source, fingerprint: sha256(JSON.stringify({ title: document.title, text, source })) };
 }

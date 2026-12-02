@@ -1,6 +1,9 @@
 # 提示词与文案资产治理
 
-状态：待评审（2026-11-30）。需求已经用户确认（2026-11-29，口径 G-1 ～ G-12）；只写需求，未开工。实施是路线书[第 127 批](../post-anticorruption-roadmap/reference/batches/127.md)（[决定 74](../post-anticorruption-roadmap/reference/decisions.md#decision-74)，2026-11-30 定）：`113` 全部合入后开工，与 `110`、`111` 并行，`104-1` 与 `123` 等 `127-1`，`114` 等本批全部，`126-3` 等 `127-4`；第五节的 P1～P9 对应 `127-1`～`127-5`。第四节的 8 条已先落盘进 `113-1`、相关规范、核心手册与批次文件。改合同、拆包、改门禁的部分，开工前仍按 `AGENTS.md` 红线先确认精确改动。
+状态：待评审（2026-11-30；2026-12-01 对齐[决定 76](../post-anticorruption-roadmap/reference/decisions.md#decision-76)／[决定 77](../post-anticorruption-roadmap/reference/decisions.md#decision-77)／[决定 78](../post-anticorruption-roadmap/reference/decisions.md#decision-78)与第 113 批任务板重构）。需求已经用户确认（2026-11-29，口径 G-1 ～ G-12；2026-12-01 补充定案）；只写需求，未开工。实施是路线书[第 127 批](../post-anticorruption-roadmap/reference/batches/127.md)（[决定 74](../post-anticorruption-roadmap/reference/decisions.md#decision-74)，2026-11-30 定）：`113` 全部合入后开工，与 `110`、`111` 并行，`104-1` 与 `123` 等 `127-1`，`114` 等本批全部，`126-3` 等 `127-4`；第五节的 P1～P9 对应 `127-1`～`127-5`。第四节的 8 条已先落盘进 `113-1`、相关规范、核心手册与批次文件。改合同、拆包、改门禁的部分，开工前仍按 `AGENTS.md` 红线先确认精确改动。
+
+> [!IMPORTANT]
+> **2026-12-01 补充定案（[决定 76](../post-anticorruption-roadmap/reference/decisions.md#decision-76)／[决定 77](../post-anticorruption-roadmap/reference/decisions.md#decision-77)／[决定 78](../post-anticorruption-roadmap/reference/decisions.md#decision-78)）**：① 第 113 批任务板重构已将全部任务板规则收拢为 `agent-host` 唯一英文提示词，在本批正式登记进 `horizontal/prompts` 且定为 **`internal`**（[任务板方案 Q8](../taskboard-refactor/spec.md) 已拍板），**取消**原「从 `assistant-base`/`coding-base` 拆出 `board-wait` Skill」；② `plugins/native/goals/src/work-prompt.ts`（`goals.work_prompt`）已按决定 77 在第 113 批整删，**取消**原转 Skill 条目；③ `Schedule` 按决定 76 收口为纯后台定时触发器，不再配人用日程 Character；④ 将仓内 11+ 个分散的中文 `plugins/native/*/src/prompts.ts`、散落内联中文提示词、**`modules/projects/src/project-guidance.ts` 的 `projectGuidancePromptPrefix` 注入外壳词**，以及 **`packages/kernel/src/contextual.ts` 划选自动推荐（Context Bus / Jev）内嵌多语提示词**一并集中纳入 `horizontal/prompts`（英文单份，G-11）；⑤ **严守用户保留体验与 `G-2` 纯洁边界**：保留 **`project-guidance`（「项目指导」）** 在项目设置中独立存在（不并入 `116` 记忆卡片，仅外壳词入 `horizontal/prompts`，单点注入归 `62-4B`、单行容错与去摩擦归 `118-2`），100% 保留划选文字停顿半秒自动调大模型推荐体验（模型路由切默认模型二级口归 `62-4B` + `119-2`），且**本批绝不越界修改 `modules/acceptance`（归 `121-2`）或 `modules/characters/src/roles.ts`（`CharacterMembers` 清理归 `91B-0`）**。
 
 依据是同日的[文案资产盘点](inventory.md)（基线 `origin/main` `f85f3c47ac`），盘点里的每一项发现在附录 A 有去处；附录 B 把现有提示词逐条按四类归类。
 
@@ -49,7 +52,7 @@ G-9、G-10、G-11 合起来有一个好处：开发 Skill 只剩一份英文。�
 | 用户自建 Character 的指令 | 模型 | 用户（`user-owned`） | `horizontal/prompts` 存与解析；`modules/characters` 管身份、成员、技能与工具清单 | 用户自定 |
 | 用户对提示词的改写 | 模型 | 用户 | `horizontal/prompts` | 用户自定，一份覆盖所有语言 |
 | 系统技能与开发技能的正文 | 模型与人 | 技能包 | 技能目录（AgentDefinitions） | 英文单份 |
-| 平台场景技能（项目资料用法、后台命令与 board-wait、Shelf 配方等，见 3.14） | 模型 | 统一内容技能包（`plugins/content`，`113-5` `D3-06` 吸收原 `packages/system-skills`） | 技能目录 | 英文单份 |
+| 平台场景技能（项目资料用法、后台命令与检查器、Shelf 配方等，见 3.14；任务板规则已由 113 收口为唯一 `internal` 系统提示词，不拆 `board-wait` Skill） | 模型 | 统一内容技能包（`plugins/content`，`113-5` `D3-06` 吸收原 `packages/system-skills`） | 技能目录 | 英文单份 |
 | 插件场景技能（Pages 写作方法、Todo 整理方法等） | 模型 | 插件（Manifest `methods`） | 技能目录 | 官方插件英文；第三方自定 |
 | 用户自建技能 | 模型 | 用户 | 技能目录 | 用户自定 |
 | `/命令`（`~/.molis/commands` 等处的 `.md`） | 模型 | 用户的磁盘文件 | 宿主只读读取（`S-prompt-commands`），不进新包 | 用户自定 |
@@ -103,23 +106,25 @@ G-9、G-10、G-11 合起来有一个好处：开发 Skill 只剩一份英文。�
 
 - 压缩、收尾核对：各一份平台基础正文，助理和 Coding 只各写自己的保留清单或字段段。
 - Shelf：配方正文做成平台 Skill（见 3.14），公共前言只写一次；`combine.page` 和 `combine.full` 合成一条加篇幅参数。
-- 「项目资料用法」和 board-wait 说明：不再写在角色提示词里，各做成一份平台 Skill（见 3.14），助理和 Coding 的 Character 都装配它。
-- Schedule：reader 和 brief 共用的 IMPORTANT 段抽成公共段。
+- 「项目资料用法」不再写在角色提示词里，做成一份平台 Skill（见 3.14），助理和 Coding 的 Character 都装配它。（原 `board-wait` 拆 Skill 条目已按[决定 78](../post-anticorruption-roadmap/reference/decisions.md#decision-78)取消：113 已将全部任务板与等待规则收拢为 `agent-host` 唯一英文提示词，在本批登记为 `internal`。）
+- Schedule：reader 和 brief 共用的 IMPORTANT 段抽成公共段（按[决定 76](../post-anticorruption-roadmap/reference/decisions.md#decision-76) `Schedule` 收口为纯后台定时触发器，不再配人用日程 Character）。
 - Dataset、PPT 正文结尾「以下 JSON 是用户请求数据」和平台的材料声明重复，双通道上线后删掉。
 
 ### 3.7 补全登记
 
 要搬进新包登记的文字（都改写成英文）：
 
-- `horizontal/agent-host` 约 20 个文件里写死的模型文字：`prologue-taskboard.ts`、`prologue-plan-steps.ts`、`prologue-checkpoints.ts`、`prologue-messages.ts`、`prologue-child-setup.ts`、`prologue-run.ts`、`prologue-node-port.ts`、`prologue-review-documents.ts`、`prologue-work-delegation.ts`、`prologue-stop-guard.ts`、`announce-guard.ts`、`character-import.ts`，以及 `prologue-action-tools.ts` 的工具描述模板、`run-images.ts` 的 `UNMARKED_IMAGES_NOTE`。
+- `horizontal/agent-host` 剩余写死的模型文字：`prologue-checkpoints.ts`、`prologue-messages.ts`、`prologue-child-setup.ts`、`prologue-run.ts`、`prologue-node-port.ts`、`prologue-review-documents.ts`、`prologue-stop-guard.ts`、`announce-guard.ts`、`character-import.ts`，以及 `prologue-action-tools.ts` 的工具描述模板、`run-images.ts` 的 `UNMARKED_IMAGES_NOTE`；**并将第 113 批任务板重构交付的唯一英文任务板提示词正式登记为 `internal`**（原 `prologue-taskboard.ts`、`prologue-plan-steps.ts`、`prologue-work-delegation.ts` 及其 ~25 处硬编码任务板规则句已随 113 删除／取代）。
+- **仓内 11+ 个分散中文插件提示词模块、内联中文提示词、`projectGuidancePromptPrefix` 与划选自动推荐词（[决定 78](../post-anticorruption-roadmap/reference/decisions.md#decision-78) ④⑤）**：集中收编 `plugins/native/{coding,cognia,dataset,feed,form,issues,lingguang,pages,ppt,todo,workflows}/src/prompts.ts` 及 `schedule/src/reply.ts`、`shelf/src/recipes.ts`、`workflows/src/model.ts:369-393`、`character-native-execution.ts:38-49`、`assistant-continuations.ts:207`、**`modules/projects/src/project-guidance.ts` 的 `projectGuidancePromptPrefix` 外壳词**（`internal`），以及 **`packages/kernel/src/contextual.ts` 内嵌三语划选自动推荐（Context Bus / Jev）提示词**（保留自动推荐 UX，配合 `62-4B` + `119-2` 切用户默认模型）进 `horizontal/prompts`（英文单份，G-11）。
 - `packages/contracts` 的 `UNTRUSTED_MATERIALS_NOTICE`；`apps/local-host/src/model-draft.ts` 的 `DRAFT_TASK_LINE`（它自己维护的三语分支同时删掉）；`agent-definitions.ts` 的 `MULTI_INSTALL_NOTE`、`EXECUTION_WORDS`、`SIDE_PROMPTS` 和 `purpose` 拼接；`installed-plugin-model.ts` 的空输入占位；`plugins/native/cognia/src/ai.ts:37`、`plugins/native/pages/src/ai-run.ts:23` 数据里内联的中文标签。
 - `modules/judgment-rules/src/provider.ts:101-120` 包在用户规则外面的题面文字（用户规则本身是 `user-owned`）。
-- `plugins/native/goals/src/work-prompt.ts`：它面向用户，按 §5.9 第 3 条登记为 `editable`。
+- *（已按[决定 77](../post-anticorruption-roadmap/reference/decisions.md#decision-77)删除：`plugins/native/goals/src/work-prompt.ts` 已随第 113 批对象终端退场，本批不再登记或转 Skill。）*
+- **独立保留边界与 `G-2` 域隔离（[决定 78](../post-anticorruption-roadmap/reference/decisions.md#decision-78) ④⑤）**：`modules/projects` 下的 **`project-guidance`（「项目指导」）** 业务数据与独立项目设置入口保持独立存在（不并入 `116` 记忆卡片；单点注入归 `62-4B`，单行容错与去摩擦归 `118-2`），本批仅登记其 `projectGuidancePromptPrefix` 外壳词；划选自动推荐体验 100% 保留；**`modules/acceptance`（归 `121-2`）与 `modules/characters/src/roles.ts`（`CharacterMembers`，归 `91B-0`）不进本批**。
 - Coding 插件 `skills.ts` 里 4 个方法的名称和摘要（进模型的技能目录）改英文，界面显示走词条。
 
 同时要改：
 
-- `prologue-plan-steps.ts:268,300-304,402` 拿中文前缀做逻辑判断，改成结构化的动作枚举，备注只用来显示和给模型看。
+- 核对 113 替换 `prologue-plan-steps.ts` 后是否仍有中文前缀逻辑判断残留，有则改为结构化枚举，备注只用来显示和给模型看。
 - 人设句不再传 `role = name`，也不把机器 id 当职责传给子角色，改传登记过的英文职责（`prologue-run.ts:261-267`、`prologue-child-setup.ts:27`）。上游 SDK 的模板不改。
 - 平台代码里的 `.join("、")` 拼接（模型文字里的部分随本条改，界面文字里的部分见 3.8）。
 - 门禁：`tests/prompt-registration.test.ts` 去掉版本相关断言（`:111` 对 `versions.json`、`:208`、`:698`）、`WORDING_HISTORY`、对 `agent-workflow.ts` 的读取（`:662,732`）、按插件名的锁（`:684`）和 `adapters/plugin-builder.ts` 豁免（`:77`）；保留「模型调用必须用登记的 id」，覆盖面扩到进入轮次的全部文字（steer、textResource、childInstructions、拒绝原因）。
@@ -177,7 +182,7 @@ G-9、G-10、G-11 合起来有一个好处：开发 Skill 只剩一份英文。�
 - **做法**：一份英文，删掉现有半套 `.en.md`（如 `capabilities.en.md`、`ui.en.md`、`NETWORK.en.md`、`cli-and-development.en.md`），不再双语维护。
 - **和 113 的关系**：113-1～113-8 本来就要终态重写三套 Skill 和二十多份手册；建议凡是 113 重写的文件，直接写成英文终稿，避免写两遍。113 没碰的文件在本批转。
 - **顺带去重**：`DESIGN.md` 和 `molis-design-ui` 九章、`ui.md` 质量线和 design-ui 重复的部分，转写时合成一处。
-- **顺带修正**：`packages/storage/README.md:28` 写的 `FULL synchronous` 改成 `NORMAL`；`capabilities.md:30-36` 旧委托一节、`host.md:84` 的平台业务大小上限删掉；30 份过渡头注在终稿里全部摘除。
+- **顺带修正**：`packages/storage/README.md:28` 写的 `FULL synchronous` 改成 `NORMAL`；`capabilities.md:30-36` 旧委托一节、`host.md:84` 的平台业务大小上限删掉；全仓全部过渡头注在终稿里摘除。
 
 ### 3.13 安全底线对照
 
@@ -210,8 +215,8 @@ G-9、G-10、G-11 合起来有一个好处：开发 Skill 只剩一份英文。�
 
 **对现有提示词的影响**：附录 B 逐条归类。主要动作有三件：
 
-- 从 `assistant-base` 和 `coding-base` 里搬出「项目资料用法」「服务接入」「board-wait」三段，做成平台 Skill，两个角色都装配。
-- 把 `coding-background`（后台命令与检查器用法）整份改成 Skill。
+- 从 `assistant-base` 和 `coding-base` 里搬出「项目资料用法」「服务接入」两段，做成平台 Skill，两个角色都装配。（原 `board-wait` 拆 Skill 已按[决定 78](../post-anticorruption-roadmap/reference/decisions.md#decision-78)取消，任务板与等待规则统一留在 113 的单一 `internal` 任务板提示词中。）
+- 把 `coding-background`（纯后台命令与检查器用法，不重复任务板规则）整份改成 Skill。
 - Shelf 21 条配方、Pages 写作助手、Todo 整理方法、提交说明规范、技能起草方法的正文写成 Skill，原来的按钮或单次调用引用它。
 
 ## 四、先写进 113-1 的几条（已于 2026-11-30 落盘，不等本批开工）
@@ -236,7 +241,7 @@ G-9、G-10、G-11 合起来有一个好处：开发 Skill 只剩一份英文。�
 | P5 补登记 | 3.7 全部条目；中文前缀逻辑；人设句；门禁扩面 | P1 |
 | P6 去重与不把关 | 3.5、3.6 | P4 |
 | P7 角色与技能框架 | 开发 Skill 重组成技能包（英文）；删 `skill.ts` 硬挂载；Character 接口就绪 | P4；与 114-1 衔接 |
-| P7b 场景能力收口 | 按附录 B 把场景知识搬出角色提示词、做成 Skill，并给个人助理、Coding、Schedule、Todo 的 Character 装配；④ 类指令改为引用 Skill 正文 | P4、P7 |
+| P7b 场景能力收口 | 按附录 B（对齐决定 76／77／78）把场景知识搬出角色提示词、做成 Skill，并给个人助理、Coding、Todo 的 Character 装配（Schedule 已收口为纯后台定时触发器，不再配人用日程角色）；④ 类指令改为引用 Skill 正文 | P4、P7 |
 | P8 界面文案侧 | 3.8 | 可与 P2～P7 并行 |
 | P9 开发文档英文化与收尾 | 3.12；`AGENTS.md`、PROLOGUE-AI、三套 Skill、PACKAGE-BOUNDARIES、SSOT、GLOSSARY、包 README 对账 | 各步同批改，最后对账 |
 
@@ -390,11 +395,11 @@ G-9、G-10、G-11 合起来有一个好处：开发 Skill 只剩一份英文。�
 
 | 现有提示词 | 位置 | 归类 | 处理 |
 | --- | --- | --- | --- |
-| `assistant-base` | `apps/local-host/prompts` | ② 角色（含 ③ 内容） | 保留身份、依据与信任、执行与纠正、撤销、表达；「项目资料用法」「服务接入」「board-wait」三段搬成平台 Skill |
+| `assistant-base` | `apps/local-host/prompts` | ② 角色（含 ③ 内容） | 保留身份、依据与信任、执行与纠正、撤销、表达；「项目资料用法」「服务接入」两段搬成平台 Skill（原 `board-wait` 已由 113 统一收归 `agent-host` 唯一 `internal` 任务板提示词，不另拆 Skill，[决定 78](../post-anticorruption-roadmap/reference/decisions.md#decision-78)） |
 | `assistant-delegated`、`assistant-thread`（`assistant-main` 已于 2026-12-01 删，并进 `assistant-work`） | 同上 | ② 角色 | 保留 |
 | `assistant-work` | 同上 | ② 角色 | 保留分工规则；「长期内容放哪里」的方法如果变长再拆成 Skill |
 | `assistant-compaction`、`coding-compaction` | `apps/local-host/prompts`、`plugins/native/coding/prompts` | ① 系统运转 | 合成一份平台基础正文，角色只补保留清单 |
-| `assistant-ending-review`、`coding-ending-review` | 同上 | ① 系统运转 | 合成一份平台基础正文，角色只补字段 |
+| `assistant-ending-review`、`coding-ending-review` | 同上 | ① 系统运转（`62-4A` 后退役） | 合成一份平台基础正文，角色只补字段；按[决定 78](../post-anticorruption-roadmap/reference/decisions.md#decision-78) ⑤，`62-4A` Goal `verifier` 落地后隐藏二次大模型裁判退役（仅留确定性伪造 ID 清洗） |
 | `reply-language` | `apps/local-host/prompts/reply-language` | ① 系统运转 | 改成一份英文模板 |
 | `contextual.next`、`contextual.surface` | `apps/local-host/prompts` | ④ 单次调用 | 保留为指令 |
 | `contextual.draft` | 同上 | ④ 单次调用 | 保留为指令 |
@@ -406,7 +411,7 @@ G-9、G-10、G-11 合起来有一个好处：开发 Skill 只剩一份英文。�
 | `skills.trial`、`skills.trial-judge` | 同上 | ④ 单次调用 | 去留看 113-5；保留就登记 |
 | `coding-base` | `plugins/native/coding/prompts` | ② 角色（含 ③ 内容） | 保留身份与硬规则；「项目资料用法」改为装配同一份平台 Skill |
 | `coding-planner`、`coding-reader`、`coding-reviewer`、`coding-coordinator`、`coding-writers`、`coding-writer`、`coding-builder` | 同上 | ② 角色 | 保留；`coding-coordinator` 里写死的轮数改模板参数 |
-| `coding-background` | 同上 | ③ 场景能力 | 整份改成 Skill「后台命令与检查器」，与 board-wait 技能合并或互相引用 |
+| `coding-background` | 同上 | ③ 场景能力 | 整份改成 Skill「后台命令与检查器」（纯命令／检查器用法，不重复 113 唯一 `internal` 任务板提示词） |
 | `coding.commit-draft` | 同上 | ④ 单次调用 | 指令只写输入输出；提交说明规范写成 Skill，引用 |
 | `coding.history-summary` | 同上 | ④ 单次调用 | 保留为指令 |
 | `coding.auto-skill-catalog` | 同上 | ① 系统运转 | 改为平台统一的技能目录说明，标题从登记取 |
@@ -426,8 +431,9 @@ G-9、G-10、G-11 合起来有一个好处：开发 Skill 只剩一份英文。�
 | `workflows.ai-handoff` | `plugins/native/workflows/prompts` | ④ 单次调用 | 保留为指令 |
 | Shelf 21 条配方（`shelf.summarize.*`、`extract-structure.*`、`translate.*`、`redact.*`、`to-markdown.*`、`combine.*`） | `modules/shelf/prompts` | ③ 场景能力 | 写成平台 Skill（按配方分组：总结、提取结构、翻译、脱敏、转 Markdown、合成稿）；Shelf 按钮那条路引用同一份正文 |
 | `shelf.shortcut` | 同上 | ④ 单次调用 | 保留为指令 |
-| Goals 给外部 AI 的指令（`work-prompt.ts`） | `plugins/native/goals/src` | ③ 场景能力 | 推进 Goal 的方法写成 Goals 声明的 Skill；终端里只留一句调用说明 |
-| agent-host 的任务图规则、回退说明、会话间封套、子任务范围、拒绝原因、收尾续做说明、Character 导入前言 | `horizontal/agent-host/src/adapters/*`、`character-import.ts` | ① 系统运转 | `internal`，英文 |
+| ~~Goals 给外部 AI 的指令（`work-prompt.ts`）~~ | `plugins/native/goals/src` | 已随 113 删除 | **已按[决定 77](../post-anticorruption-roadmap/reference/decisions.md#decision-77)在第 113 批整删**（对象终端退场，Goals 推进上下文改走 `S06` 对象上下文申报） |
+| agent-host 唯一英文任务板提示词（113 PR-1/3）及剩余系统说明（回退、会话间封套、子任务范围、拒绝原因、Character 导入前言） | `horizontal/agent-host/src/adapters/*`、`character-import.ts` | ① 系统运转 | `internal`，英文（任务板提示词按[决定 78](../post-anticorruption-roadmap/reference/decisions.md#decision-78) 正式定为 `internal`） |
+| 11+ 插件分散中文提示词模块、内联中文提示词、`projectGuidancePromptPrefix` 与划选自动推荐词 | `plugins/native/*/src/prompts.ts`、`schedule/src/reply.ts`、`shelf/src/recipes.ts`、`workflows/src/model.ts`、`modules/projects/src/project-guidance.ts`、`packages/kernel/src/contextual.ts` 等 | 按用途归 ①／④ | 集中收编进 `horizontal/prompts` 英文单份（[决定 74](../post-anticorruption-roadmap/reference/decisions.md#decision-74) G-11、[决定 78](../post-anticorruption-roadmap/reference/decisions.md#decision-78) ④⑤；`project-guidance` 业务仍独立留在项目设置，划选自动推荐体验 100% 保留并由 `62-4B`+`119-2` 切默认模型） |
 | 材料声明、图片提醒、通用起草任务行、判断规则题面外壳 | `packages/contracts`、`run-images.ts`、`model-draft.ts`、`modules/judgment-rules` | ① 系统运转 | `internal`，英文 |
 | 系统技能（planning-methods 37 个、design-accessibility 5 个） | `plugins/content`（`113-5` `D3-06` 合并原 `packages/system-skills` 后） | ③ 场景能力 | 已是 Skill，转英文单份 |
 | 用户自建 Character 的指令 | `modules/characters` | ② 角色（`user-owned`） | 搬进新包存放，技能与工具清单留在 Character |

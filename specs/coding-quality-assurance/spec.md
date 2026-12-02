@@ -2,6 +2,9 @@
 
 状态：已定方向，待实现（2026-10-05；2026-10-18 补充多代理 PR 评审、安全评审与真人批准门方案）。2026-10-28 对齐授权复用与显式人审，防腐收尾后作为独立任务做。
 
+> [!NOTE]
+> **2026-12-01 后续裁决覆写（[决定 76](../post-anticorruption-roadmap/reference/decisions.md#decision-76)／[决定 78](../post-anticorruption-roadmap/reference/decisions.md#decision-78)）**：① 文中涉及 **「AI 低风险代批」** 的子句已按决定 76 彻底删除（全仓不再提供 AI 低风险自动审批）；② 本需求已并入 Coding 专项 [`115-7`](../post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-7)／[`115-8`](../post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-8)（默认「本地检查 + 1 路综合 AI 评审」，5 路多代理与对抗验证按需手动开启）；③ 子代理默认采用可配置默认值 **`SubagentLimits.maxDepth: 1`**（基于 Prologue 内置可配置项的中枢协调默认策略，可按角色／插件配置覆盖，非平台硬编码禁令）；默认配置下对抗验证由父 Coding 编排同级子代理。
+
 ## 为什么
 
 Goal 规则里原有「自检、交叉评审人数、对抗评审人数」三项，是旧「领取」流程的设置；事件流程里没有任何地方读取它们，设置了也不生效。用户指出这些本该是 Coding 的质量保证：Coding 有角色、委派、子任务，也能关联 Goal，由它来执行最合适。防腐目标已从 Goal 规则里删掉这几项（不搬运不生效的设置），本 spec 记录在 Coding 里重建它们的方向。

@@ -219,7 +219,7 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-service-search",
       "@molis-ai/molis-work-service-kit",
       "@molis-ai/molis-work-service-observation",
-      "@molis-ai/molis-work-service-project-approvals",
+      "@molis-ai/molis-work-service-permissions",
       "@molis-ai/molis-work-service-evaluation",
       // Batch 106 (specs/unified-partition-plugins §5, §6.1): the evidence ledger and the settings that follow the person.
       "@molis-ai/molis-work-service-evidence",
@@ -500,7 +500,7 @@ export const WORKSPACE_PACKAGES = [
     maturity: "slice",
     extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage"],
   }),
-  entry("horizontal/project-approvals", "@molis-ai/molis-work-contracts/services/project-approvals", {
+  entry("horizontal/permissions", "@molis-ai/molis-work-contracts/services/project-approvals", {
     maturity: "slice",
     extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage"],
   }),

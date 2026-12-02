@@ -211,15 +211,8 @@ test("MLN-03 MLN-04 MLN-08 MLN-09 MLN-10 MLN-11 MLN-12 MLN-21 WLN-19 WLN-20 WLN-
   const itemB = createdB.data.item;
   let rev = createdB.data.mainline.revision;
 
-  // Rename light item A; stale revision rejected with conflict.
-  const stale = await post<{ error?: { code?: string } }>("/api/mainline/items/rename", {
-    expected_revision: "stale-rev",
-    item_id: itemA.item_id,
-    name: "不该成功",
-  });
-  assert.ok(stale.status >= 400, "stale CAS revision rejected");
+  // Rename light item A (batch 113: no revision to send; the write lands on the line as it stands).
   const renamed = await post<MainlineResult>("/api/mainline/items/rename", {
-    expected_revision: rev,
     item_id: itemA.item_id,
     name: "发布筹备 v2",
   });
@@ -227,14 +220,13 @@ test("MLN-03 MLN-04 MLN-08 MLN-09 MLN-10 MLN-11 MLN-12 MLN-21 WLN-19 WLN-20 WLN-
   rev = renamed.data.mainline.revision;
 
   // Group edit: add group, move item A into it + pin, rename group, delete group -> zero lost items (MLN-03, MLN-04).
-  const addedGroup = await post<MainlineResult>("/api/mainline/groups/edit", { expected_revision: rev, op: "add", name: "本周重点" });
+  const addedGroup = await post<MainlineResult>("/api/mainline/groups/edit", { op: "add", name: "本周重点" });
   assert.equal(addedGroup.status, 200);
   const newGroup = addedGroup.data.mainline.groups.find((g) => g.name === "本周重点");
   assert.ok(newGroup);
   rev = addedGroup.data.mainline.revision;
 
   const moved = await post<MainlineResult>("/api/mainline/items/move", {
-    expected_revision: rev,
     item_id: itemA.item_id,
     group_id: newGroup.group_id,
     index: 0,
@@ -244,7 +236,6 @@ test("MLN-03 MLN-04 MLN-08 MLN-09 MLN-10 MLN-11 MLN-12 MLN-21 WLN-19 WLN-20 WLN-
   rev = moved.data.mainline.revision;
 
   const renamedGroup = await post<MainlineResult>("/api/mainline/groups/edit", {
-    expected_revision: rev,
     op: "rename",
     group_id: newGroup.group_id,
     name: "本周必做",
@@ -255,7 +246,7 @@ test("MLN-03 MLN-04 MLN-08 MLN-09 MLN-10 MLN-11 MLN-12 MLN-21 WLN-19 WLN-20 WLN-
   // A delete, rename or move that names no group (a misspelled group_id is dropped as undeclared, batch 113 W1-b) is refused: it never
   // falls on the last group.
   for (const edit of [{ op: "delete", groupid: newGroup.group_id }, { op: "rename", group: newGroup.group_id, name: "改错的名字" }, { op: "move", group_ID: newGroup.group_id, index: 0 }]) {
-    const misspelled = await post<MainlineResult>("/api/mainline/groups/edit", { expected_revision: rev, ...edit });
+    const misspelled = await post<MainlineResult>("/api/mainline/groups/edit", { ...edit });
     assert.notEqual(misspelled.status, 200, `a ${edit.op} with no group_id`);
   }
   const unchanged = await post<MainlineViewResponse>("/api/mainline/items/view", {});
@@ -263,7 +254,6 @@ test("MLN-03 MLN-04 MLN-08 MLN-09 MLN-10 MLN-11 MLN-12 MLN-21 WLN-19 WLN-20 WLN-
   assert.equal(unchanged.data.mainline.revision, rev);
 
   const deletedGroup = await post<MainlineResult>("/api/mainline/groups/edit", {
-    expected_revision: rev,
     op: "delete",
     group_id: newGroup.group_id,
   });
@@ -303,7 +293,6 @@ test("MLN-03 MLN-04 MLN-08 MLN-09 MLN-10 MLN-11 MLN-12 MLN-21 WLN-19 WLN-20 WLN-
   // Complete + restore (undo) item B (MLN-09).
   rev = viewActive.data.mainline.revision;
   const completed = await post<MainlineResult>("/api/mainline/items/complete", {
-    expected_revision: rev,
     item_id: itemB.item_id,
     completed: true,
   });
@@ -312,7 +301,6 @@ test("MLN-03 MLN-04 MLN-08 MLN-09 MLN-10 MLN-11 MLN-12 MLN-21 WLN-19 WLN-20 WLN-
   rev = completed.data.mainline.revision;
 
   const restored = await post<MainlineResult>("/api/mainline/items/complete", {
-    expected_revision: rev,
     item_id: itemB.item_id,
     completed: false,
   });
@@ -321,7 +309,7 @@ test("MLN-03 MLN-04 MLN-08 MLN-09 MLN-10 MLN-11 MLN-12 MLN-21 WLN-19 WLN-20 WLN-
   rev = restored.data.mainline.revision;
 
   // Remove item B (MLN-10), switch back to null (project home).
-  const removed = await post<MainlineResult>("/api/mainline/items/remove", { expected_revision: rev, item_id: itemB.item_id });
+  const removed = await post<MainlineResult>("/api/mainline/items/remove", { item_id: itemB.item_id });
   assert.equal(removed.status, 200);
   const home = await post<MainlineResult>("/api/mainline/switch", { item_id: null });
   assert.equal(home.status, 200);
@@ -379,7 +367,6 @@ test("MLN-11 MLN-12 MLN-13 MLN-14 MLN-21: Goals-present project exposes Goal sou
 
   // Convert light item into a real Goal -> held objects remain intact (MLN-14).
   const converted = await post<MainlineItemResult>("/api/mainline/items/convert", {
-    expected_revision: light.data.mainline.revision,
     item_id: lightId,
     kind: "goal",
     request_id: "req-convert-goal-1",
@@ -410,7 +397,6 @@ test("MLN-11 MLN-12 MLN-13 MLN-14 MLN-21: Goals-present project exposes Goal sou
 
   // Removing a source-backed item from mainline does NOT delete its backing Goal (MLN-10).
   const removedSource = await post<MainlineResult>("/api/mainline/items/remove", {
-    expected_revision: converted.data.mainline.revision,
     item_id: lightId,
   });
   assert.equal(removedSource.status, 200);
@@ -471,12 +457,12 @@ test("S-work-line-person-doors MLN-22: all 18 mainline item/group/switch/hold/vi
     ["/api/mainline/items/view", {}],
     ["/api/mainline/items/subject", { id: itemId }],
     ["/api/mainline/items/create", { name: "越权新建" }],
-    ["/api/mainline/items/convert", { expected_revision: rev, item_id: itemId, kind: "goal" }],
-    ["/api/mainline/items/rename", { expected_revision: rev, item_id: itemId, name: "被改名" }],
-    ["/api/mainline/items/move", { expected_revision: rev, item_id: itemId, group_id: seeded.mainline.groups[0]!.group_id, index: 0 }],
-    ["/api/mainline/items/complete", { expected_revision: rev, item_id: itemId, completed: true }],
-    ["/api/mainline/items/remove", { expected_revision: rev, item_id: itemId }],
-    ["/api/mainline/groups/edit", { expected_revision: rev, op: "add", name: "越权分组" }],
+    ["/api/mainline/items/convert", { item_id: itemId, kind: "goal" }],
+    ["/api/mainline/items/rename", { item_id: itemId, name: "被改名" }],
+    ["/api/mainline/items/move", { item_id: itemId, group_id: seeded.mainline.groups[0]!.group_id, index: 0 }],
+    ["/api/mainline/items/complete", { item_id: itemId, completed: true }],
+    ["/api/mainline/items/remove", { item_id: itemId }],
+    ["/api/mainline/groups/edit", { op: "add", name: "越权分组" }],
     ["/api/mainline/switch", { item_id: itemId }],
     ["/api/mainline/items/contents", { item_id: itemId }],
     ["/api/mainline/items/contents/view", { item_id: itemId }],
@@ -534,7 +520,7 @@ test("MLN-11 MLN-12 MLN-21: an installed third-party owner supplies the row and 
   const prefix = "/projects/" + project.project_id + "/api/mainline/items/";
   const light = await home.web.post<MainlineItemResult>(prefix + "create", { name: "笔记事项" });
   const converted = await home.web.post<MainlineItemResult>(prefix + "convert", {
-    item_id: light.item.item_id, expected_revision: light.mainline.revision, kind: "note", request_id: "note-presentation",
+    item_id: light.item.item_id, kind: "note", request_id: "note-presentation",
   });
   assert.ok(converted.item.source);
   const note = notes.state.notes.get(converted.item.source.id);

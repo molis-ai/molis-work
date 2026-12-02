@@ -120,7 +120,7 @@ globalThis.molisWorkOpenAutomation = (project, trigger) => {
       }
     }
   }
-  const preference = (id, choice) => change("preference", { suggestion_id: id, choice, expected_revision: report.preferences.revision }, async () => {
+  const preference = (id, choice) => change("preference", { suggestion_id: id, choice }, async () => {
     await load();
     if (report) setStatus("preference-saved");
   });

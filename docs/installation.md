@@ -47,13 +47,13 @@ pnpm desktop:start:macos    # 启动已安装 App
 
 ## 更新已有安装
 
-### 离线备份与恢复边界
+### 备份与恢复边界
 
-在离线窗口运行 `molis-work home snapshot --to <新目录>` 捕获原 Home，或用 `molis-work home restore --from <快照目录>` 恢复。两者均可指定 `--home <原Home> [--json]`。快照通过 SQLite backup API 读取已提交数据，由原 SDK reader 核验密文。恢复先核对清单、原 key、各 owner 与 Memory 资格，随后保留待替换的原件。中途退出时，`molis-work home restore --recover` 按持久日志回滚或完成发布。用法与失败处理见[CLI 与开发](cli-and-development.md#home-离线快照)。
+运行 `molis-work home snapshot --to <新目录>` 复制整个 Home（Host 运行时经 Host 在线完成，否则在 Home 写锁下离线完成），或用 `molis-work home restore --from <备份目录>` 恢复；两者均可指定 `--home <原Home> [--json]`。恢复只离线、要求写锁，Host 在运行时拒绝。备份不复制 Home 的密钥与安全目录、拥有者/锁库和设备绑定状态，这些在恢复时留在原处。中途中断后，每个入口以 `recovery_required` 拒绝，运行 `molis-work home restore --recover` 向前完成，没有回滚。用法与失败处理见[CLI 与开发](cli-and-development.md#home-备份与恢复)。
 
-操作任何离线副本前，退出 App，并按服务的所有权检查停止 Molis Work 服务及其他写入进程；仅退出窗口不保证后台停止。Catalog、全部项目/插件库、加密正文和原密钥依赖必须保持同一时点。外部工作区文件需单独备份。Keychain 或环境变量提供的原 key 不随 Home 文件复制，不能用新 key 替换丢失的旧 key；缺 key 必须明确拒绝，不能生成空数据冒充恢复。
+恢复前退出 App，并停止 Molis Work 服务及其他写入进程；仅退出窗口不保证后台停止。外部工作区文件需单独备份。Keychain 或环境变量提供的原 key 不随 Home 文件复制，不能用新 key 替换丢失的旧 key。
 
-恢复只适用于原 Home 绝对路径和原 key。隔离 Home 下的[恢复 CLI 用例](../tests/home-restore-cli.test.ts)与[中断恢复用例](../tests/security-invariants-home-restore-recovery.test.ts)覆盖恢复、回滚与续接。开发前阶段不保留旧开发 Home，不兼容时按[检查单第 4 节](releases/CHECKLIST.md#4-真实-home搬开后干净重建)直接清空并干净重建。
+恢复只适用于原 Home 绝对路径和同一空间（清单的 `home_directory` 与 `space_id` 必须一致；换机器或路径是导入，不是恢复）。[`tests/security-invariants-home-backup.test.ts`](../tests/security-invariants-home-backup.test.ts)（HB-01..HB-16）覆盖路径、链接、哈希、写锁、中断续接、换回快照的往返、运行记录没写完与别的版本的存储格式。开发前阶段不保留旧开发 Home，不兼容时按[检查单第 4 节](releases/CHECKLIST.md#4-真实-home搬开后干净重建)直接清空并干净重建。
 
 已经从仓库安装过时，先拉取新内容，再走同一个安装入口。即使版本号没有变化，安装器也会比较实际内容并刷新程序和 Skill；用户项目、Runtime 配置和 demo 都不会被自动改写：
 

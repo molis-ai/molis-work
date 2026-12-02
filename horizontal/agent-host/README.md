@@ -14,10 +14,9 @@ Surface 每轮创建新的 SDK target，`HostSurfaceContext` 固定原轮检查�
 
 Node 适配器类型与运行时都要求明确的绝对 `storageRoot`；缺失、空值、相对路径以 `agent.storage_root_invalid` 在 SDK 与磁盘初始化前拒绝，不回退到 cwd 或用户默认目录。适配器通过 storage 的同一 SQLite 独占端口取得所有权，或借用本 Home Host 已持有的 opaque owner；没有另一套锁、同 PID 放行或可复制的 proof。获取或第二借用失败报告 `agent.storage_busy`，不读取恢复记录。只有实际 SDK 关闭成功才归还借用；失败关闭保留所有权，下一次明确 close 可以重试。初始化失败先清理已创建的 Runtime 资源再归还自己的部分，父 Host 继续持锁。跨进程入口转发给常驻 Host，不能用多个 Runtime 直接共享目录。回归：`tests/security-invariants-home-storage-sdk.test.ts`、`tests/security-invariants-home-storage-host.test.ts`。
 
-`verifyPrologueNodeStorageContents` 是离线快照/恢复的无正文薄包装，直接调用 SDK 的公开 `verifyNodeStorageContents`，不创建 Node Host 或 Runtime。可信 Host 从同一 registry 和已持的离线 lease 提供已有归档数据根、原 Home key 根、同步 `assertCurrent` 和 signal；认证所有实际记录 kind/分页、空正文和带密文墓碑，所有 SDK 拒绝都传回。它不读取原锁 fd，不复制 key、补 leases/claims、生成 key 或运行模型；无 sealed 数据不要求 key、不声称认证了 key。回归：`tests/security-invariants-home-snapshot-sdk.test.ts`，完整 C2 结论见 [W5-16 slice](../../specs/archive/repository-anti-corruption/slices/w5-16-home-snapshot.md)。
+`verifyPrologueNodeStorageContents` 是 Home 快照的无正文薄包装，直接调用 SDK 的公开 `verifyNodeStorageContents`，不创建 Node Host 或 Runtime。快照（`apps/local-host/src/home-backup.ts`）复制完 `agent-runtime/` 后，用复制出的数据根、本 Home 的 key 根、同步 `assertCurrent` 和 signal 调它：认证所有实际记录 kind/分页、空正文和带密文墓碑，SDK 的拒绝都传回，快照据此重拍或拒绝。它不复制 key、不补 leases/claims、不生成 key、不运行模型；无 sealed 数据不要求 key。回归：`tests/security-invariants-home-backup.test.ts`（HB-12）。
 
 `createPrologueNodeAdapter(options)` 返回可等待的初始化句柄，`await` 仍取得原 adapter；从创建时保留该句柄，其 `close()` 即使初始化拒绝也可继续清理。初始化失败后的清理再次失败会继续占锁，显式重试只处理未完成项，全部成功才归还 borrow/独立 owner。成功 adapter 的 `close()` 复用同一入口；同次并发共享结果，失败后可以明确重试。Local Host composition 在初始化前保存句柄，dispose 总能关闭它；失败后的显式 ready 先完成旧实例清理，再创建新实例，关闭中的实例不登记为可用。回归：`tests/security-invariants-agent-initialization-cleanup.test.ts`。
-
 
 包名：`@molis-ai/molis-work-service-agent-host`。工作区内部包，由 Host 装配使用。
 
@@ -101,9 +100,7 @@ Run 的启动/读取/控制/等待、接续的等待。每一条只给插件、�
 
 持久 schedule 的 `enqueue` 第二参原样转交 SDK 的 `signal` / `beforeCommit`；Session index 的等待不消耗或丢弃该控制。异步检查返回的同步断言仍由 SDK 在实际首次 Storage 接纳前调用，不自行造队列事务。
 
-生产Node Host与Memory/Session冷入口显式选择 `indexed-v1`，不通过省略配置回落文件布局。`openPrologueMemoryRestore` 只为持现行Home恢复owner的调用方装配公开冷inspection/maintenance，不创建Runtime、不恢复Run、不调用模型。App传入原taxonomy、明确scope/owner与同步存活检查；先以无逐条delete许可的maintenance确认可写就绪并关闭，再读取cleared，实际mutation仍绑定所选ref/version。原key留在同一storageRoot，不复制到stage。桥仅汇总SDK `purgeMemory.storageFiles` 的已确认现存材料并去重，不再按record id或文件后缀猜路径。多条记忆可以共用 `records.sqlite`，该回执不授予删除整库或任意SDK kind的权限；最终字节校验和回滚归原publisher。定向回归：`tests/home-restore-memory-forgetting.test.ts`、`tests/home-restore-indexed-memory.test.ts`。
-
-`readPrologueSessionTerminations` / `retainPrologueSessionTerminations` 是 Home 恢复专用冷口：完整读取当前 canonical Session 的 cleaning/complete 决定与原 root 路径；对恢复后仍存在的目标，用目标当前 preview 交同一 SDK Session owner 清子记录，并在 writer 关闭后新开 inspection 核 complete 与 waits 清空。仅旧备份缺 root 的材料须与源原决定完全一致。固定 Session previews、单一 owner、原 key 和当前许可不可配；当前 taxonomy 由 Host 传入，Memory matrix 的动作/形成与 scopes 均固定为空、所有条目授权拒绝，不传产品 promote/read 策略，也不把空 scopes 当全库授权。没有 Runtime、Provider、业务 purge Action 或第二执行路径；不解析 SDK envelope。Host 的文件保留、最终发布和断电恢复仍归原 publisher/journal。回归：`tests/home-restore-session-termination.test.ts`；完整短合同见 `specs/prologue-memory-strategy/spec.md` 的 Session 终止恢复段。
+生产Node Host与Memory/Session冷入口显式选择 `indexed-v1`，不通过省略配置回落文件布局。
 
 独立遗忘决定同时固定正式与候选版本。两类 SDK 读取均会等待，所以 `PrologueEffects` 原实例在现 Host storage 写入口观察 `memories` / `memory-candidates` 的写入开始与结束；`observeWrites` 返回绑定该实例的同步断言。首次决定接受前，Memory 在最终版本读取前捕获观察，在同步 Storage accept 紧前确认期间无写入、且无在途写。所有 commit / batch / remove / purge / discard 的成功、失败及取消均由 finally 收尾，结果未知也令旧观察失效。非 Memory 写不计入。
 
@@ -111,7 +108,7 @@ Run 的启动/读取/控制/等待、接续的等待。每一条只给插件、�
 
 - 负责：Agent Runtime 注册、能力矩阵、冻结的启动授权、宿主审查队列与 Prologue 推理接线。
 - MCP 连接的 Host 解析结果可带同步 `assertCurrent`；这是本次原来源/世代的可信运行期闭包，不进入 SDK 配置。连接、刷新和工具调用在后续等待、实际网络派发及结果交付前复查同一闭包，不以新世代替换旧快照。回归：`tests/connector-mcp.test.ts` 的 RAC2885 Agent source withdrawal 两组真实交错。
-- 不负责：编码业务含义、角色与提示词正文、模型选择与凭据、批准决定本身。
+- 不负责：编码业务含义、角色与提示词正文（任务板用法那一份除外，见下）、模型选择与凭据、批准决定本身。
 - 生命周期与回执的集成测试通过 `@molis-ai/molis-work-service-agent-host/testing` 注入可控的 SDK 事件和资源，核对释放次数、等待和回放。
 - 公开入口：`@molis-ai/molis-work-service-agent-host`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/services/agent-host`。
 - 审查生命周期（BL-359）：拒绝、取消和期限到达会释放执行 handler 与原授权引用；批准保留一次消费和实际结算来源，结算通知后释放。未知结果不能重发，Host caller 只由原签发对象的弱引用核当前活性。`settleNotDispatched` 仅供执行 owner 已确认取消且未派发时静默结算；单凭送达错误不能调用它。Git 关闭等待已开始的决定、核对和刷新，共享 queue 只在最终 Host 关闭时关闭，初始化重试不关闭它。新增回归 `tests/agent-review-lifecycle.test.ts`、`tests/prologue-git.test.ts` 的 BL-359 用例；真实 Host 关闭接线随本批完成后一起验收。派发记录暂不可读时保持待核对。原 SDK 回执恢复可读后，同一 Host 刷新即可结算，已覆盖暂存区和工作树创建。原回执始终缺失时保留待核对。暂存区另有本人提交未发生依据的入口。
@@ -119,6 +116,7 @@ Run 的启动/读取/控制/等待、接续的等待。每一条只给插件、�
 - 不变量：
   - 目录 Action 的工具时限取提供方 `execution.timeout_ms` 与 Agent 入口上限中的较小者；完整声明参与冻结合同，不按能力名称猜测成本。
   - 仓库里唯一依赖 `@prologue/sdk` 的包。
+  - 任务板用法（第 113 批任务板重构 PR-1）：怎样在任务板上干活（什么时候报告、什么算完成、什么时候分派、怎样等、子任务自述不算证据）只写在 `prompts/taskboard.md` 一处，英文单份，本包是主人（`src/taskboard-prompt.ts`）。已登记为 `system:agent-host/taskboard`、`protected`（不能在设置里改，规矩与板工具的语义一起在代码里改）；protected 提示词在设置里隐藏与否由 U 线统一做。凡绑了计划、能分派、或拿着工具目录里标了 `board` 的任一工具（`src/tool-catalog.ts`，含能力网关的四个委派工具）的一轮，以及每个子任务，都在固定指令里带上它；各角色提示词与宿主拼的计划说明不再重复这些规矩，只说各自特有的事实。板工具「做什么、参数、会被什么拒」归上游工具说明，不在这里写。
   - 证据核对（`agent.evidence.check@1`，`src/recovery-actions.ts`，安全不变量 S-agent-evidence-own-session）：给别的 owner（现在是 Goals 的逐项依据）问「某一轮跑过的几条命令」的唯一入口。只回答宿主给这次调用绑定的会话（`runtime_session_id`，不从输入读）里的轮次：宿主绑定的只有 Agent 轮次自己的会话（含插件替它转交的调用），外部客户端经 MCP 自报的会话号不算（插件 SDK `@molis-ai/molis-work-plugin-sdk` 的 `hostBoundSession`，宿主和 Goals 用同一份）；没有绑定会话的调用和插件一律拒绝，别的会话或项目的轮次按找不到拒绝且不读回执，会话读不到时按无法核对拒绝、不答成找不到；只给事实（有没有回执、退出码、超时、取消、之后这一轮有没有再写文件），不给命令文本和输出，不运行任何东西。读不到回执、没跑过、读不出先后位置的命令都不算「之后没改」；「之后写过文件」只有一处口径：`src/tool-catalog.ts` 的 `mayWriteFiles`（写、改、前台与后台命令、交给子任务），这一轮起过后台命令或子任务的（`mayKeepWriting`）不论先后都算；一并被引用的命令互不计入。改这里跑 `tests/security-invariants-agent-evidence.test.ts`。
   - 前台 SDK 写入保留原调用控制到实际 Node storage commit；最终 checker 必须同步。只有初始 Run 持久记录提交后，drive 才脱离前台信号，派出仍核独立安装授权。Session 以 SDK 记录和 owner 索引都已提交为接受点；索引前拒绝时由 SDK 清理本次未接受 Session，清理失败明确报出。尚未接受的排队效果不会因包装函数返回而丢失原 checker。
   - thinking 与显式输出预算合成同一个 params。本包不解析文档：第 35 批（#2123）起附件文字由宿主的材料读取器读（`apps/local-host/src/material-attachments.ts`），不为文档创建 SDK 资源；图片只按附件引用每轮进 SDK、结束释放。
@@ -149,7 +147,6 @@ Run 的启动/读取/控制/等待、接续的等待。每一条只给插件、�
 - [Coding 插件 UI 与交互设计](../../specs/coding-plugin/design.md)
 - [架构与当前实现索引](../../docs/SSOT-MATRIX.md)
 
-
 上述状态用于追踪架构实现范围；当前行为以本包公开入口、调用方和对应测试为准。
 只有一个 adapter：Prologue。曾经的 `claude` 命令行适配器默认注册却没有内置调用方，已删除（2026-10），公开入口不再导出它；外部 Agent 运行时按口径暂缓。
 
@@ -163,7 +160,6 @@ Prologue Node 将基础/内置角色、固定 Character、项目说明、选定�
 组合正文上限为 64,000 字符（UTF-16 长度），SDK 使用相同上限；角色库合法的 20,000 字符正文不会因叠加基础指令而被默认上限截断。
 超过组合上限时，在记录启动意图和请求模型之前明确拒绝，提示缩短指令或减少方法，不把部分指令冒充完整冻结输入。
 该上限不改变工具权限、审查规则或模型窗口预算，不能证明模型必然遵循已送达的指令。
-
 
 ## 子任务观察与控制
 
@@ -220,7 +216,6 @@ SDK formation.items 明确确认 created/replayed 后，写主人只按原 slot 
 
 `candidate_access` 只由 Host 写主人绑定：`formation-receipt` 固定已确认的 scope/owner/id/version；`proposal-check` 固定本次 operation_id 与 scope/owner，仅供提议的去重、来源合并和限额核查。普通列表、任务结果、提炼上下文和任意历史 get 不携带，不以 `source_use` 授予读取。桥只转交该受信字段，原 SDK 的逐条管理授权、来源与最终版本检查保留；Action、插件 callback 和模型均无赋值入口。
 
-
 ## C3 可信开场与同次派发
 
 续聊的 `readOpening` 只认同 SessionIndex 中唯一未拒绝 Run 的 caller task；本人 raw 原件与 caller 开场分开。旧额外开场只从发送投影排除，raw 读取和导出不变；缺失或歧义明确拒绝，并提示查看原记录、显式新建会话后补充背景，不自动回落。`history-projected` 从同一事件投成可见 notice，重启不另建提示账。
@@ -242,7 +237,6 @@ Run 来源 frame 不以 start 返回 handle 作为结束：SDK 已发布 complet
 静态 Action 与 gateway 里的 Memory Action 只选择 canonical 身份，绑定到原 Run 的 SDK Memory control。助理的 `list-memories` 工具不经此路：它把本人当前生效记忆的 id、范围与正文作为工具输出交回，不选入 Run Context、不记为“用到”，免得一次列出把无关记忆带进本轮（2026-11-13 修正）；`remember` 的说明不再要求先列出，重复由写入门按同文判断。模型工具仅得到状态、预算和回执号；身份与正文由 SDK addressable Context 同源投影、统一计量和最终复核。只有能寻址记忆的一轮才开 addressable：带业务 gateway（遗忘、替换或目录里的 Memory Action），或冻结的 Action 里有 Memory 提供方的；其余各轮只收正文，不收用不上的身份（BL-1073）。可信 App receipt 的 queued/omitted 不下发给模型。取消、结束及关闭释放绑定；C3 的同步派发围栏继续执行。
 
 助理明确按当前 Context 身份遗忘/替换时，目标定位同样使用 Host-only 显式读取资格；它不授予管理人身份，也不绕过冻结分类与当前分类、原工作、原操作和目标范围检查。未指向现有身份的新形成保持原路径。
-
 
 ## 选中资料的派发边界
 

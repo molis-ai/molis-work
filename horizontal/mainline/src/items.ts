@@ -211,24 +211,24 @@ export async function createItem(caller: ActionExecutionContext, client: ActionC
 
 /** `mainline.items.convert@1`: the source makes an object under the light item's name; the item keeps what it holds. */
 export async function convertItem(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, request: MainlineItemConvertRequest): Promise<MainlineItemResult> {
-  const name = await withStore(caller, ports, store => store.readConversionName(request.expected_revision, request.item_id));
+  const name = await withStore(caller, ports, store => store.readConversionName(request.item_id));
   const subject = await makeSource(caller, client, sourceOf(await itemSources(caller, client, ports), request.kind, "create"), name,
     sourceRequestId(caller, request.request_id, request.kind, ["item", request.item_id]));
   await caller.beforeEffect();
-  return withStore(caller, ports, store => { const converted = store.convert(request.expected_revision, request.item_id, subject); return { mainline: store.read(), item: converted }; });
+  return withStore(caller, ports, store => { const converted = store.convert(request.item_id, subject); return { mainline: store.read(), item: converted }; });
 }
 
 const arranged = (caller: ActionExecutionContext, ports: MainlineItemPorts, change: (store: MainlineStore) => void): Promise<MainlineResult> =>
   caller.beforeEffect().then(() => withStore(caller, ports, store => { change(store); return { mainline: store.read() }; }));
 
 export const renameItem = (caller: ActionExecutionContext, ports: MainlineItemPorts, request: MainlineItemRenameRequest) =>
-  arranged(caller, ports, store => store.rename(request.expected_revision, request.item_id, request.name));
+  arranged(caller, ports, store => store.rename(request.item_id, request.name));
 export const moveItem = (caller: ActionExecutionContext, ports: MainlineItemPorts, request: MainlineItemMoveRequest) =>
-  arranged(caller, ports, store => store.move(request.expected_revision, request.item_id, request.group_id, request.index, request.pinned));
+  arranged(caller, ports, store => store.move(request.item_id, request.group_id, request.index, request.pinned));
 export const completeItem = (caller: ActionExecutionContext, ports: MainlineItemPorts, request: MainlineItemCompleteRequest) =>
-  arranged(caller, ports, store => store.complete(request.expected_revision, request.item_id, request.completed));
+  arranged(caller, ports, store => store.complete(request.item_id, request.completed));
 export const removeItem = (caller: ActionExecutionContext, ports: MainlineItemPorts, request: MainlineItemRemoveRequest) =>
-  arranged(caller, ports, store => store.remove(request.expected_revision, request.item_id));
+  arranged(caller, ports, store => store.remove(request.item_id));
 export const editGroups = (caller: ActionExecutionContext, ports: MainlineItemPorts, request: MainlineGroupEditRequest) =>
   arranged(caller, ports, store => {
     if (request.op !== "add" && !("group_id" in request && request.group_id)) {

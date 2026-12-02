@@ -271,17 +271,33 @@ export async function pluginFrameBrowser(t: TestContext, browser: Browser, surfa
       }
       let covered: unknown;
       while (Date.now() < deadline) {
-        const point = await evaluate<{ x: number; y: number }>(`(async()=>{const deadline=Date.now()+${Math.max(1, remaining() - pageMargin)};let last='Missing target';
-          while(Date.now()<deadline){const element=[...document.querySelectorAll(${JSON.stringify(target)})].find(node=>node.getClientRects().length);
+        // A control shown only while its row is hovered (pointer-events none until then) stays unhittable if the pointer is no longer on
+        // the row, e.g. the side panel was still sliding in when it was hovered. The page answers within a second with where the target is
+        // now, and the pointer is moved there again, as a person would; past the page's budget its reason is the failure.
+        const found = await evaluate<{ x: number; y: number } | { miss: string; at: { x: number; y: number } | null }>(`(async()=>{const deadline=Date.now()+${Math.max(1, Math.min(1000, remaining() - pageMargin))};let last='Missing target',at=null;
+          for(;;){const element=[...document.querySelectorAll(${JSON.stringify(target)})].find(node=>node.getClientRects().length);
             if(element){element.scrollIntoView({block:'center',behavior:'instant'});
               await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
               const box=element.getBoundingClientRect(),x=box.x+(${JSON.stringify(at)}==='start'?Math.min(1,box.width/2):box.width/2);
               const y=[box.y+box.height/2,box.top+8,box.bottom-8].find(y=>element.contains(document.elementFromPoint(x,y)));
               if(element.isConnected&&box.width&&box.height&&!element.disabled&&y!==undefined)return{x,y};
+              at=box.width&&box.height?{x,y:box.y+box.height/2}:null;
               last=JSON.stringify({target:element.outerHTML,box:box.toJSON()});}
-            else {const item=document.querySelector(${JSON.stringify(target)});last=JSON.stringify({target:${JSON.stringify(target)},hidden:item?.hidden,ancestors:item?[item,...(()=>{const a=[];let n=item.parentElement;while(n&&a.length<5){a.push(n);n=n.parentElement}return a})()].map(n=>({tag:n.tagName,class:n.className,hidden:n.hidden,display:getComputedStyle(n).display})):[]});}
+            else {at=null;const item=document.querySelector(${JSON.stringify(target)});last=JSON.stringify({target:${JSON.stringify(target)},hidden:item?.hidden,ancestors:item?[item,...(()=>{const a=[];let n=item.parentElement;while(n&&a.length<5){a.push(n);n=n.parentElement}return a})()].map(n=>({tag:n.tagName,class:n.className,hidden:n.hidden,display:getComputedStyle(n).display})):[]});}
+            if(Date.now()>=deadline)return{miss:last,at};
             await new Promise(resolve=>setTimeout(resolve,40));
-          }throw Error('Target is hidden, disabled or covered: '+last);})()`, remaining());
+          }})()`, remaining());
+        if ("miss" in found) {
+          if (remaining() <= pageMargin) throw new Error("Target is hidden, disabled or covered: " + found.miss);
+          if (found.at) {
+            const offset = await browser.evaluate<{ x: number; y: number }>(`(()=>{${owner}
+              const box=doc.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(),outer=owner?.getBoundingClientRect()??{x:0,y:0};
+              return{x:outer.x+box.x,y:outer.y+box.y};})()`);
+            await move(found.at, offset);
+          }
+          continue;
+        }
+        const point = found;
         const frame = await browser.evaluate<{ x: number; y: number; covered?: unknown }>(`(()=>{${owner}
           const frame=doc.querySelector(${JSON.stringify(selector)}), box=frame.getBoundingClientRect(), outer=owner?.getBoundingClientRect()??{x:0,y:0};
           const hit=doc.elementFromPoint(box.x+${point.x},box.y+${point.y});

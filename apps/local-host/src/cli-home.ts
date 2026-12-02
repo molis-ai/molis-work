@@ -1,11 +1,8 @@
 import { cliText, printCliJson, printCliLine } from "@molis-ai/molis-work-app-cli";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { createHomeSnapshot } from "./home-snapshot.js";
+import { createHomeSnapshot, homeRestoreErrors, homeSnapshotErrors, listRestoredOriginals, recoverHomeRestore, removeRestoredOriginals, restoreHomeSnapshot,
+  type HomeRestoreOriginals, type HomeRestoreResult } from "./home-backup.js";
 import { requestResidentHomeSnapshot } from "./home-maintenance-gateway.js";
-import { homeSnapshotErrors } from "./home-store-snapshot.js";
-import { recoverHomeRestore, restoreHomeSnapshot } from "./home-restore.js";
-import type { HomeRestoreCatalogInspector, HomeRestoreResult } from "./home-restore-contract.js";
-import { homeRestoreErrors } from "./home-restore-input.js";
 import { readRollbackPoint, rollbackHome, type RollbackResult } from "./installer/home-rollback.js";
 import { resolveConfiguredHome } from "./product-home.js";
 
@@ -13,11 +10,12 @@ function homeUsage(): string {
   return "molis-work home snapshot --to DIRECTORY [--home PATH] [--json]\n"
     + "molis-work home restore --from DIRECTORY [--home PATH] [--json]\n"
     + "molis-work home restore --recover [--home PATH] [--json]\n"
+    + "molis-work home originals [--remove NAME] [--home PATH] [--json]\n"
     + "molis-work home rollback --check | --confirm [--save-current DIRECTORY] [--home PATH] [--json]\n\n"
     + cliText("workbench.cli.home-help");
 }
 
-const ALLOWED = { snapshot: ["--home", "--to", "--json"], restore: ["--home", "--from", "--recover", "--json"],
+const ALLOWED = { snapshot: ["--home", "--to", "--json"], restore: ["--home", "--from", "--recover", "--json"], originals: ["--home", "--remove", "--json"],
   rollback: ["--home", "--check", "--confirm", "--save-current", "--json"] } as const;
 const SWITCHES = new Set(["--json", "--recover", "--check", "--confirm"]);
 
@@ -46,35 +44,49 @@ function rolledBackMessage(result: RollbackResult): string {
   return `${head}${saved}\n${cliText("workbench.cli.home-rb-next")}`;
 }
 
+/** Whole megabytes, rounded up, so a few bytes never read as nothing. */
+const megabytes = (bytes: number) => Math.ceil(bytes / (1024 * 1024));
+const originalsName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+
 function restoredMessage(result: HomeRestoreResult): string {
-  if (result.status === "unchanged") return cliText("workbench.cli.home-rs-unchanged");
   if (result.status === "no_recovery") return cliText("workbench.cli.home-rs-none");
-  const action = result.status === "restored"
-    ? cliText("workbench.cli.home-rs-done")
-    : result.status === "rolled_back"
-      ? cliText("workbench.cli.home-rs-rb")
-      : cliText("workbench.cli.home-rs-final");
-  return `${action}\n${cliText("workbench.cli.home-rs-originals", { path: result.originals_directory ?? "" })}`;
+  const action = cliText(result.status === "restored" ? "workbench.cli.home-rs-done" : "workbench.cli.home-rs-final");
+  return `${action}\n${cliText("workbench.cli.home-rs-originals", { path: result.originals_directory, size: megabytes(result.originals_bytes),
+    name: originalsName(result.originals_directory) })}`;
 }
 
-/** Closed arguments fail before acquiring a Home. The restore inspector comes only from product platform composition. */
-export async function runHomeCommand(args: string[], inspectCatalog?: HomeRestoreCatalogInspector): Promise<number> {
-  if (!args.length || args[0] === "--help" || args[0] === "-h" || ["snapshot", "restore", "rollback"].includes(args[0]!) && args.length === 2 && args[1] === "--help") {
+function originalsMessage(items: readonly HomeRestoreOriginals[]): string {
+  if (!items.length) return cliText("workbench.cli.home-og-none");
+  return items.map(item => cliText("workbench.cli.home-og-item", { path: item.path, size: megabytes(item.bytes), name: item.name })).join("\n");
+}
+
+/** Closed arguments fail before acquiring a Home. */
+export async function runHomeCommand(args: string[]): Promise<number> {
+  if (!args.length || args[0] === "--help" || args[0] === "-h" || ["snapshot", "restore", "rollback", "originals"].includes(args[0]!) && args.length === 2 && args[1] === "--help") {
     printCliLine(homeUsage()); return 0;
   }
   const operation = args[0];
-  if (operation !== "snapshot" && operation !== "restore" && operation !== "rollback") throw homeSnapshotErrors.invalid(cliText("workbench.cli.unknown-op", { group: "Home", operation: String(operation ?? "") }));
+  if (operation !== "snapshot" && operation !== "restore" && operation !== "rollback" && operation !== "originals") throw homeSnapshotErrors.invalid(cliText("workbench.cli.unknown-op", { group: "Home", operation: String(operation ?? "") }));
   const values = flags(args, operation), home = values.get("--home"), destination = values.get("--to"), source = values.get("--from");
   if (operation === "snapshot" && typeof destination !== "string") throw homeSnapshotErrors.invalid(cliText("workbench.cli.home-need-flag", { command: "home snapshot", flag: "--to" }));
   if (operation === "restore" && (typeof source === "string") === values.has("--recover")) throw homeRestoreErrors.invalid(cliText("workbench.cli.home-one-of", { command: "home restore", options: "--from / --recover" }));
   if (operation === "rollback" && values.has("--check") === values.has("--confirm")) throw homeSnapshotErrors.invalid(cliText("workbench.cli.home-one-of", { command: "home rollback", options: "--check / --confirm" }));
   if (operation === "rollback" && values.has("--check") && values.has("--save-current")) throw homeSnapshotErrors.invalid(cliText("workbench.cli.home-save-confirm"));
-  if (operation === "restore" && !inspectCatalog) throw homeRestoreErrors.dependency_unavailable(cliText("workbench.cli.home-no-inspector"));
   const abort = new AbortController(), cancelled = () => abort.abort(new Error(cliText("workbench.cli.home-cancelled")));
   process.once("SIGINT", cancelled); process.once("SIGTERM", cancelled);
   try {
     const options = { ...(typeof home === "string" ? { homeDirectory: home } : {}), signal: abort.signal };
-    if (operation === "rollback") {
+    if (operation === "originals") {
+      const name = values.get("--remove");
+      if (typeof name === "string") {
+        const removed = await removeRestoredOriginals({ ...options, name });
+        if (values.has("--json")) printCliJson({ status: "removed", ...removed });
+        else printCliLine(cliText("workbench.cli.home-og-removed", { path: removed.path, size: megabytes(removed.bytes) }));
+      } else {
+        const items = listRestoredOriginals(options);
+        if (values.has("--json")) printCliJson({ originals: items }); else printCliLine(originalsMessage(items));
+      }
+    } else if (operation === "rollback") {
       const target = resolveConfiguredHome(typeof home === "string" ? home : undefined);
       if (values.has("--check")) {
         const point = readRollbackPoint(target);
@@ -94,10 +106,12 @@ export async function runHomeCommand(args: string[], inspectCatalog?: HomeRestor
       const online = await requestResidentHomeSnapshot({ ...options, destination: destination as string });
       const result = online ?? await createHomeSnapshot({ ...options, destination: destination as string });
       if (values.has("--json")) printCliJson(result);
-      else printCliLine(`${cliText("workbench.cli.home-snap-saved", { path: result.snapshot_directory })}\n${cliText("workbench.cli.home-snap-detail", { stores: result.stores, databases: result.databases })}`);
+      else printCliLine(`${cliText("workbench.cli.home-snap-saved", { path: result.snapshot_directory })}\n${cliText("workbench.cli.home-snap-detail", { files: result.files, databases: result.databases })}`);
     } else {
-      const result = values.has("--recover") ? await recoverHomeRestore({ ...options, inspectCatalog: inspectCatalog! })
-        : await restoreHomeSnapshot({ ...options, source: source as string, inspectCatalog: inspectCatalog! });
+      // Said before anything moves: a restore takes the Home back to the snapshot, later changes included (user decision 2026-12-01).
+      if (!values.has("--recover") && !values.has("--json")) printCliLine(cliText("workbench.cli.home-rs-notice"));
+      const result = values.has("--recover") ? await recoverHomeRestore(options)
+        : await restoreHomeSnapshot({ ...options, source: source as string });
       if (values.has("--json")) printCliJson(result); else printCliLine(restoredMessage(result));
     }
     return 0;

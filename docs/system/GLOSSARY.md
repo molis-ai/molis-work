@@ -25,7 +25,7 @@
 | 动作目录 | 动作服务按调用者算出的、当下可发现的动作清单 | 能力库 | 共同目录、能力目录、能力板、动作库 |
 | 动作服务 | 注册、发现、授权、调用动作的共用服务 | 能力服务 | 统一动作服务（全称，可用） |
 | 有限委托（工作委托） | 本人对一项工作或持续工作选定的权限方式、范围和有效期；跨轮、等待和重启复用，越界、撤权、停止或内容变化后不再沿用；事实归 `horizontal/agent-host` 的 `WorkDelegationStore` | 授权与审批 | 持续授权（只说方式时）、工作权限（笼统时）、delegation grant（代码） |
-| 统一权限服务 | 全仓唯一的授权判断与记账服务（`UnifiedPermissionService`，合同 `platform/permissions`，实现归 `horizontal/project-approvals`）：授权按（作用域、主体键、能力）长期有效，只有本人手动撤销才失效并即时中止在途写入 | 权限与放行 | 各自的 `*-authority`、`*-policy`、`*-grants`、有限委托（第 113 批起收口到它） |
+| 统一权限服务 | 全仓唯一的授权判断与记账服务（`UnifiedPermissionService`，合同 `platform/permissions`，实现归 `horizontal/permissions`）：授权按（作用域、主体键、能力）长期有效，只有本人手动撤销才失效并即时中止在途写入 | 权限与放行 | 各自的 `*-authority`、`*-policy`、`*-grants`、有限委托（第 113 批起收口到它） |
 | 调用主体（`CallPrincipal`） | 宿主签进调用上下文的「谁在调」：本人、助理、子代理、定时任务、工作流、插件（插件发起的 AI 工作也算这个插件）、外部 MCP 客户端或平台自身；永不从输入读。「是不是本人直接操作」只用 `isDirectHuman` 判 | 无（内部） | `isPerson`（各处口径不一的旧判断） |
 | 效应（`EffectClass`） | 一次调用对外界的影响档：`read`、`local_write`、`exec`、`external_send`、`destructive`；只有后两档（`C-08`）默认要问 | 无（内部） | 动作的三值 `effect`（第 113 批原地换成五档） |
 | 资产 UUID 与资产引用（`AssetRef`） | 每个对象、固定版本、文件一个 UUID，事实只在主人库里；别处只存「主人 ＋ 资产 UUID ＋ 当时的信息」，现况向主人读（合同 `platform/asset-ref`） | 引用、原对象已不在 | 跨库同提交、在别处复制一份事实 |

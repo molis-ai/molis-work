@@ -95,13 +95,9 @@ test("CIP-12 directory walkers and indirect rule imports still run for their inp
   }
 });
 
-test("CIP-05 shell, studio replay and account-login checks follow their own inputs", () => {
+test("CIP-05 shell and account-login checks follow their own inputs", () => {
   for (const file of ["scripts/task.sh", "tools/task.py", ".github/workflows/ci.yml", ".github/actions/setup-work/action.yml", "scripts/gates/native-checks.mjs"]) assert.equal(decideChecks({ affected: change(file) }).shell.mode, "whole");
   assert.equal(decideChecks({ affected: change("plugins/native/todo/src/store.ts") }).shell.mode, "none");
-  for (const file of ["skills/molis-plugin-dev/SKILL.md", ".github/actions/setup-work/action.yml", "horizontal/plugin-studio/src/a.ts", "apps/local-host/src/plugin-builder/skill.ts", "scripts/studio-replay.mts", "tests/studio-replay.test.ts"]) {
-    assert.equal(decideChecks({ affected: change(file) }).studio_replay.mode, "whole", file);
-  }
-  assert.equal(decideChecks({ affected: change("plugins/native/todo/src/store.ts", "tests/todo-store.test.ts") }).studio_replay.mode, "none");
   for (const file of [
     "horizontal/account/src/a.ts",
     ".github/actions/setup-work/action.yml",
@@ -121,7 +117,7 @@ test("CIP-05 shell, studio replay and account-login checks follow their own inpu
   assert.equal(decideChecks({ affected: change("docs/guide.md") }).account_login.mode, "none");
 });
 
-const modes = { documentation_mode: "only", gate_rules_mode: "none", shell_mode: "none", studio_replay_mode: "none", account_login_mode: "none", native_mode: "none", security_mode: "none", product_mode: "none" };
+const modes = { documentation_mode: "only", gate_rules_mode: "none", shell_mode: "none", account_login_mode: "none", native_mode: "none", security_mode: "none", product_mode: "none" };
 const scope = (event: string, result = "success", extra: Record<string, string> = {}) => ({ "github.event_name": event, "needs.queue-check.result": "skipped", "needs.queue-check.outputs.verified": "", "needs.build.result": "success", "needs.test-selection.result": result, ...Object.fromEntries(Object.entries({ ...modes, ...extra }).map(([k, v]) => [`needs.test-selection.outputs.${k}`, v])) });
 const skipped = ["build", "account-login", "gate-rules", "native-checks", "shell-checks", "security-invariants", "security-invariants-macos", "product-subset"];
 test("CIP-01 CIP-02 CIP-04 workflow skips only successful scoped work, retains health gates and secrets, and uses the merge-group base", () => {
@@ -154,7 +150,6 @@ test("CIP-01 CIP-02 CIP-04 workflow skips only successful scoped work, retains h
   for (const [prefix, block, slice] of [
     ["name: Gate rules reject", gates, ""],
     ["name: Build gate rules reject", built, "page-budgets"],
-    ["name: Studio Skill replay rules reject", built, "contracts"],
   ] as const) {
     const step = block.split("\n      - ").find(item => item.startsWith(prefix))!;
     const cond = /if: \$\{\{ (.*) \}\}/.exec(step)![1]!;
@@ -234,7 +229,7 @@ test("CIP-03 CIP-14 Verify executes the real shell verdict and rejects unauthori
   assert.notEqual(verdict({ GITHUB_EVENT_NAME: "merge_group", DOCUMENTATION_MODE: "code" }), 0, "non-doc merge_group cannot skip account-login/security/product");
   for (const result of ["failure", "cancelled", "skipped"]) assert.notEqual(verdict({ TEST_SELECTION_RESULT: result }), 0, result);
   for (const name of names) for (const result of ["failure", "cancelled"]) assert.notEqual(verdict({ [`${name}_RESULT`]: result }), 0, name);
-  for (const mode of Object.keys(modes).filter(k => k !== "studio_replay_mode")) for (const value of ["", "unknown"]) assert.notEqual(verdict({ [mode.toUpperCase()]: value }), 0, mode);
+  for (const mode of Object.keys(modes)) for (const value of ["", "unknown"]) assert.notEqual(verdict({ [mode.toUpperCase()]: value }), 0, mode);
   for (const event of ["push", "schedule", "workflow_dispatch"]) assert.notEqual(verdict({ GITHUB_EVENT_NAME: event }), 0, event);
 });
 

@@ -172,7 +172,7 @@ const contexts = (item: Case, buildResult = "success") => ({
   "needs.test-selection.result": "success", "needs.test-selection.outputs.security_mode": "some", "needs.test-selection.outputs.product_mode": "some",
   "needs.test-selection.outputs.native_mode": "whole",
   "needs.test-selection.outputs.documentation_mode": "code", "needs.test-selection.outputs.gate_rules_mode": "whole", "needs.test-selection.outputs.shell_mode": "whole",
-  "needs.test-selection.outputs.account_login_mode": "whole", "needs.test-selection.outputs.studio_replay_mode": "whole",
+  "needs.test-selection.outputs.account_login_mode": "whole",
 });
 
 test("RAC-1901 ci.yml: queue-check runs on a push only, may read runs and nothing else, and a blocking job is skipped only on its success and true", () => {

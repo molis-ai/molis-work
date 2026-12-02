@@ -4,7 +4,7 @@ import { lstatSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { MolisWorkLocalHost, createHomeSnapshot, restoreHomeSnapshot, recoverHomeRestore } from "@molis-ai/molis-work-app-local-host";
-import { inspectMolisWorkProjectCatalogSnapshot, openMolisWorkProjectCatalog, withMolisWorkProjectCatalog, createDesktopWebCore } from "@molis-ai/molis-work-app-desktop";
+import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog, createDesktopWebCore } from "@molis-ai/molis-work-app-desktop";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { acquireStorageOwner, acquireStorageOwnerForRecovery, assertStorageOwner, borrowStorageOwner, openMemoryLedger, HOME_RESTORE_JOURNAL } from "@molis-ai/molis-work-storage";
 import { homeBusinessTree } from "./fixtures/home-storage-files.js";
@@ -46,7 +46,7 @@ test("RAC-2918: pending, corrupt and unknown-phase journals block real normal Ho
     assert.deepEqual(homeBusinessTree(f.home), before);
     assert.deepEqual(readFileSync(join(f.root, "storage.key")), key);
     assert.equal(lstatSync(lock).ino, inode); assert.equal(lstatSync(f.root).ino, parent);
-    await assert.rejects(recoverHomeRestore({ homeDirectory: f.home, inspectCatalog: inspectMolisWorkProjectCatalogSnapshot }), { code: "host.home_restore.invalid" });
+    await assert.rejects(recoverHomeRestore({ homeDirectory: f.home }), { code: "host.home_restore.invalid" });
     assert.deepEqual(homeBusinessTree(f.home), before, "invalid recovery must not remove the barrier or change business data");
     rmSync(marker);
     const normal = acquireStorageOwner(f.root); normal.release();
@@ -77,8 +77,8 @@ test("RAC-2918: an independent public Catalog holds the Home throughout its conn
   const inode = lstatSync(join(f.root, ".molis-runtime-owner.db")).ino;
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: f.home });
   try {
-    await assert.rejects(restoreHomeSnapshot({ homeDirectory: f.home, source: f.snapshot, inspectCatalog: inspectMolisWorkProjectCatalogSnapshot }), { code: "storage.owner.busy" });
-    await assert.rejects(recoverHomeRestore({ homeDirectory: f.home, inspectCatalog: inspectMolisWorkProjectCatalogSnapshot }), { code: "storage.owner.busy" });
+    await assert.rejects(restoreHomeSnapshot({ homeDirectory: f.home, source: f.snapshot }), { code: "storage.owner.busy" });
+    await assert.rejects(recoverHomeRestore({ homeDirectory: f.home }), { code: "storage.owner.busy" });
     await assert.rejects(openMolisWorkProjectCatalog({ homeDirectory: f.home }), { code: "storage.owner.busy" });
     assert.ok(Array.isArray(catalog.listProjects()));
   } finally { catalog.close(); }

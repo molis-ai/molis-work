@@ -57,7 +57,7 @@ interface Mainline {
 
 每件事项有独立的整数修订，从 1 起步。实际改名或转成对象时与事项同笔递增；原名改回也算一次。同名写入、移动事项及改动其他事项均保留该版本。正式对象的正文修订同时计入来源对象当前的修订。
 
-本人、Agent、MCP 都能调（MLN-13）；工作流只能读。改排列的写动作（移动、改组、完成、移出、改名、变成）带 `expected_revision`，排列冲突回 `mainline.conflict` 并带当前主线；只追加的写（新建事项、`holds` 的新建与放进）和切换不带，免得两个窗口互相冲突。权限：读 `mainline:read`，写 `mainline:arrange`（新）；宿主像给角色的权限一样把它加进本机本人的权限，Agent 与 MCP 经同一套授权取得，不另开名单。
+本人、Agent、MCP 都能调（MLN-13）；工作流只能读。写动作都不带 `expected_revision`，后到的写落在当时的排列上（第 113 批去掉单机 CAS，决定 70；原「改排列的写带修订、冲突回 `mainline.conflict`」已删）。权限：读 `mainline:read`，写 `mainline:arrange`（新）；宿主像给角色的权限一样把它加进本机本人的权限，Agent 与 MCP 经同一套授权取得，不另开名单。
 
 **要等别的主人的写（评审 M1）。** `items.create` 的 `from`／`create_as`、`items.convert`、`holds.bind`／`holds.create` 要先以调用方身份读或建来源对象，都声明 `scheduling: "concurrent"`，返回后先 `beforeEffect()` 再提交主线这边。新建来源对象的输入带 `request_id`（由主线服务从调用方给的 `request_id`——没给就用调用号——连同人、项目、种类和名字或事项派生），来源主人按它重放同一个对象；主线这边按来源唯一索引幂等，所以取消或冲突后重试不会多出一个 Goal。
 
@@ -69,12 +69,12 @@ interface Mainline {
 | `mainline.read@1`（查询） | `{ counts?: true }` → `{ mainline, counts? }` | 主线；带 `counts` 时一次给出每件事项与每组的等你、在跑数（评审 M2：切换器不按事项逐个读线，MLN-17、MLN-23、WLN-19） |
 | `mainline.subject.read@1`（查询） | 平台的主体读取形状 | `work_item` 作为主体：轻量事项给名字，由对象变成的给来源对象的标题（以调用方身份读）；placement、搜索、组合服务按它认事项（评审 M3） |
 | `mainline.items.create@1` | `{ name } \| { from: ActionSubject } \| { create_as: { kind, name } }`，可带 `group_id`、`request_id` → `{ mainline, item }` | 起个名字；把对象设为事项（先以调用方身份读一次对象，读不到就拒）；「建成 xx」以调用方身份调来源的新建动作，再把新对象设为事项。默认放进第一组的最后 |
-| `mainline.items.convert@1` | `{ expected_revision, item_id, kind }`，可带 `request_id` → `{ mainline, item }` | 「变成 xx」：在来源里新建对象并和轻量事项绑上，装的东西不变，名字改向来源读（MLN-21 在第 37 批走界面） |
-| `mainline.items.rename@1` | `{ expected_revision, item_id, name }` | 只对轻量事项 |
-| `mainline.items.move@1` | `{ expected_revision, item_id, group_id, index, pinned? }` | 组内拖动、移到别的组、固定在前 |
-| `mainline.items.complete@1` | `{ expected_revision, item_id, completed: boolean }` | 收进已完成、撤销、放回；修订匹配时，事项不存在或已在所求状态就返回当前排列 |
-| `mainline.items.remove@1` | `{ expected_revision, item_id }` | 从主线移出：删容器和它的「装进」关联，不删装的对象、不删来源对象（MLN-10） |
-| `mainline.groups.edit@1` | `{ expected_revision, op: "add" \| "rename" \| "delete" \| "move", ... }` | 删组时组里的事项并到相邻的组（前一组，没有前一组就后一组），一件不丢（MLN-04） |
+| `mainline.items.convert@1` | `{ item_id, kind }`，可带 `request_id` → `{ mainline, item }` | 「变成 xx」：在来源里新建对象并和轻量事项绑上，装的东西不变，名字改向来源读（MLN-21 在第 37 批走界面） |
+| `mainline.items.rename@1` | `{ item_id, name }` | 只对轻量事项 |
+| `mainline.items.move@1` | `{ item_id, group_id, index, pinned? }` | 组内拖动、移到别的组、固定在前 |
+| `mainline.items.complete@1` | `{ item_id, completed: boolean }` | 收进已完成、撤销、放回；事项不存在或已在所求状态就返回当前排列 |
+| `mainline.items.remove@1` | `{ item_id }` | 从主线移出：删容器和它的「装进」关联，不删装的对象、不删来源对象（MLN-10） |
+| `mainline.groups.edit@1` | `{ op: "add" \| "rename" \| "delete" \| "move", ... }` | 删组时组里的事项并到相邻的组（前一组，没有前一组就后一组），一件不丢（MLN-04） |
 | `mainline.switch@1` | `{ item_id: string \| null }` | 切换当前事项；`null` 是不选事项；更新最近切过 |
 | `mainline.items.contents@1`（查询） | `{ item_id }` → `{ held: ActionSubject[], related: [{ source, subjects }], issues }` | 「这件事的东西」：装进的对象，加上来源插件声明的自家关联（以调用方身份调一次）；只给引用，标题与形态由组合服务取 |
 
@@ -178,7 +178,7 @@ CREATE INDEX mainline_holds_subject ON mainline_holds (owner_actor_id, project_i
 | MLC-01 | 第一次读给出默认三组；起个名字建成轻量事项，放进第一组最后（MLN-08 服务部分） |
 | MLC-02 | 移动、固定、改组后顺序立即生效，重开库后保持（MLN-03 服务部分） |
 | MLC-03 | 删组时组内事项并到相邻组，一件不丢（MLN-04） |
-| MLC-04 | 过期的 `expected_revision` 被拒并带回当前主线 |
+| MLC-04 | 写落在当时的排列上：不要求读时的修订，带来旧修订也不拒（第 113 批改，原「过期修订被拒」已删） |
 | MLC-05 | 设为事项与建成 xx：以调用方身份读或建来源对象；同一对象再设返回原事项；没声明 `create` 的不出现在 `sources` 的可建里（MLN-08、MLN-14） |
 | MLC-06 | 装进、移出只改关联，不删对象；移出事项不删装的对象和来源对象（MLN-10） |
 | MLC-07 | 存储里只有名字、引用与排列，查不到插件对象的标题、状态或正文（MLN-12） |
@@ -186,7 +186,7 @@ CREATE INDEX mainline_holds_subject ON mainline_holds (owner_actor_id, project_i
 | MLC-09 | 一个装上的沙箱插件在呈现声明写 `item` 后与内置插件一样出现在 `sources`，可设为事项、可给下一步（MLN-14、WLN-22 服务部分） |
 | MLC-10 | 线读取按事项只给这件事项里的事件、带时间角色的装进对象与来源的下一步；没装 Goals 时照常（WLN-21、WLN-22 服务部分） |
 | MLC-11 | 安放到另一件事项、不归事项：只改「装进」关联，任务不停、不重做（WLN-32、WLN-36 服务部分） |
-| MLC-13 | 等别的主人的写：取消或冲突后用同一请求重试只得到一个来源对象；`next.start` 指向别家提供方的被拒；`mainline.read` 带 `counts` 一次给出每件与每组的数（调用次数） |
+| MLC-13 | 等别的主人的写：取消后用同一请求重试只得到一个来源对象，等待期间排列被改也照样落地、只建一个；`next.start` 指向别家提供方的被拒；`mainline.read` 带 `counts` 一次给出每件与每组的数（调用次数） |
 | MLC-14 | `work_item` 作为主体能读出名字；放进另一件事项后只在那一件里 |
 | MLC-12 | 放进、移动、切换、完成各留一条工作记录，带操作者与事项引用，无正文（MLN-18）；合同里没有状态流、负责人、截止、评论字段（MLN-22） |
 | MLC-15 | 空库建为 v1，事项改名后的修订在重开后保留。旧结构 v1 和 v2 打开失败时保留原文件；本人离线移开旧库后可建空库。 |

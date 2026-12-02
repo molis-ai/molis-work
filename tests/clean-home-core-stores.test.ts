@@ -84,7 +84,7 @@ test("MLC-15 mainline refuses pre-revision v1 and starts fresh after its owner s
     assert.equal(fresh.prepare("SELECT count(*) AS n FROM mainline_items").get()?.n, 0);
     itemId = store.createLight("新事项").item_id;
     assert.equal(store.itemWithRevision(itemId)?.revision, "1");
-    store.rename(store.read().revision, itemId, "改名后的事项");
+    store.rename(itemId, "改名后的事项");
   } finally { fresh.close(); }
   const reopened = openMainlineDatabase(home);
   try {

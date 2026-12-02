@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
-import { inspectMolisWorkProjectCatalogSnapshot } from "@molis-ai/molis-work-app-desktop";
 import { createHomeSnapshot, createMolisWorkLocalHost, homeStores, restoreHomeSnapshot, type HomeSnapshotManifest } from "@molis-ai/molis-work-app-local-host";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { APPEARANCE_READ_PERMISSION, APPEARANCE_WRITE_PERMISSION, appearanceSelectionActions as actions } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -40,9 +39,9 @@ test("FSS-14 FSS-27 FSS-71 a Home snapshot and restore carry the same appearance
   assert.equal((await createHomeSnapshot({ homeDirectory: home, destination: snapshot })).status, "created");
   const manifest: HomeSnapshotManifest = JSON.parse(await readFile(join(snapshot, "manifest.json"), "utf8"));
   for (const path of paths) {
-    const entry = manifest.stores.flatMap(store => store.entries).find(item => item.path === path);
+    const entry = manifest.entries.find(item => item.path === path);
     assert.ok(entry?.kind === "file", path);
-    assert.deepEqual(await readFile(join(snapshot, entry.payload_path)), await readFile(join(home, path)));
+    assert.deepEqual(await readFile(join(snapshot, "data", entry.path)), await readFile(join(home, path)));
   }
 
   const newer = openAppearance(home);
@@ -51,7 +50,7 @@ test("FSS-14 FSS-27 FSS-71 a Home snapshot and restore carry the same appearance
   await newer.client.invoke(actions.apply, { ...input, request_id: "after-snapshot", expected_revision: 1 });
   newer.close();
 
-  assert.equal((await restoreHomeSnapshot({ homeDirectory: home, source: snapshot, inspectCatalog: inspectMolisWorkProjectCatalogSnapshot })).status, "restored");
+  assert.equal((await restoreHomeSnapshot({ homeDirectory: home, source: snapshot })).status, "restored");
   const restored = openAppearance(home);
   t.after(restored.close);
   assert.equal(restored.owner.locale.read(), "en");

@@ -73,8 +73,7 @@ export function installedLibrarySnapshots(home: string, reserved: HomeStoreRegis
   return installedLibrarySnapshotsFile(join(home, INSTALLED_LIBRARIES_HOME_STORE.path, "plugin-libraries.db"), reserved, home);
 }
 
-/** The same ledger owner reads an archived or retained ledger without fabricating a Home. */
-export function installedLibrarySnapshotsFile(file: string, reserved: HomeStoreRegistry, home: string): readonly LedgerRow[] {
+function installedLibrarySnapshotsFile(file: string, reserved: HomeStoreRegistry, home: string): readonly LedgerRow[] {
   if (!existsSync(file)) return [];
   snapshotFileStat(file);
   const ledger = openHomeSqliteFile(file, { readOnly: true });

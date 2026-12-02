@@ -17,8 +17,10 @@ function isClientRequest(value: FakeRequest): value is FakeRequest & http.Client
 const PROXY_VARIABLES = ["https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"] as const;
 
 /** Script only DNS and the TLS socket; the real Host transport, AnySearch protocol and SEL execution run. */
-export function scriptAnysearchNetwork(t: test.TestContext, input: { system: string; publicDns?: string; proxy: boolean }) {
-  const seen = { connections: 0, calls: [] as string[], publicDnsQueries: 0, systemLookups: 0 };
+/** `hold`: the request is sent and never answered, until the caller ends it; `sent` settles once a request has gone out. */
+export function scriptAnysearchNetwork(t: test.TestContext, input: { system: string; publicDns?: string; proxy: boolean; hold?: boolean }) {
+  let markSent!: () => void;
+  const seen = { connections: 0, calls: [] as string[], publicDnsQueries: 0, systemLookups: 0, destroyed: 0, sent: new Promise<void>(resolve => { markSent = resolve; }) };
   // The resolver reads all four names (a shell behind a fake-IP proxy often exports only the lowercase ones), so all four are set here.
   const previous = Object.fromEntries(PROXY_VARIABLES.map(name => [name, process.env[name]]));
   for (const name of PROXY_VARIABLES) delete process.env[name];
@@ -39,10 +41,11 @@ export function scriptAnysearchNetwork(t: test.TestContext, input: { system: str
     assert.equal(options.hostname, "api.anysearch.com");
     seen.connections++;
     const request: FakeRequest = Object.assign(new EventEmitter(), { end(_body: Uint8Array) { /* replaced below */ }, destroy() { /* replaced below */ } });
-    request.destroy = () => { queueMicrotask(() => request.emit("close")); };
+    request.destroy = () => { seen.destroyed++; queueMicrotask(() => request.emit("close")); };
     request.end = body => {
       const rpc = JSON.parse(Buffer.from(body).toString("utf8"));
-      seen.calls.push(rpc.params.name);
+      seen.calls.push(rpc.params.name); markSent();
+      if (input.hold) return;
       const payload = rpc.params.name === "extract"
         ? { markdown: "# Research source\n\nUsers review interviews by linking each conclusion to the original words." }
         : { results: [{ url: "https://research.example/interviews", title: "Interview research", snippet: "Original evidence" }] };

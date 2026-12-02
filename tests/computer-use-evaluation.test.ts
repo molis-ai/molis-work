@@ -3,11 +3,8 @@ import test from "node:test";
 import type { HostSurfaceActReceipt, HostSurfaceAction } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import {
   ComputerDriver,
-  desktopTaskComplete,
   isRefused,
   type DeskContext,
-  type DesktopTaskFacts,
-  type DesktopTaskWanted,
 } from "@molis-ai/molis-work-app-local-host";
 import { desktopState, observeSurface, performSurface, surfaceContext } from "./fixtures/surface-target.js";
 
@@ -22,15 +19,20 @@ const TEST_CONTEXT = surfaceContext("s");
 type Node = { role: string; name: string; depth: number; frame: [number, number, number, number]; secure?: boolean; subrole?: string };
 type OcrLine = { text: string; x: number; y: number; width: number; height: number };
 type Tree = { nodes: Node[]; menus?: string[] };
-type Mutable = { title: string; files: string[]; records: string[]; takeovers: number };
+type Mutable = { title: string; files: string[]; takeovers: number };
 type Action = HostSurfaceAction | { what: "observe" };
+/** What a scenario expects to see at the end; the evaluation's own measure, not something the Host judges a round by. */
+type Wanted = { readonly windowTitle?: string; readonly file?: string };
+type Facts = { readonly windowTitle?: string; readonly files?: readonly string[] };
+const reached = (wanted: Wanted, facts: Facts) => (wanted.windowTitle === undefined || facts.windowTitle === wanted.windowTitle)
+  && (wanted.file === undefined || (facts.files ?? []).includes(wanted.file));
 type Scenario = {
   readonly name: string;
   readonly app: { bundle_id: string; name: string };
   readonly title: string;
   readonly trees: Tree[];
   readonly actions: Action[];
-  readonly wanted?: DesktopTaskWanted;
+  readonly wanted?: Wanted;
   readonly expectRefusal?: boolean;
   readonly windows?: string[];
   readonly menus?: string[];
@@ -39,7 +41,7 @@ type Scenario = {
   readonly field?: { name: string; secure: boolean };
   readonly shot?: Record<string, unknown>;
   readonly onAction?: (action: HostSurfaceAction, state: Mutable) => void;
-  readonly facts?: (state: Mutable) => DesktopTaskFacts;
+  readonly facts?: (state: Mutable) => Facts;
 };
 type Row = { name: string; success: boolean; steps: number; ms: number; tokens: number; refusals: number; failed: number; takeovers: number; real: false; complete: boolean | null; reason: string };
 
@@ -50,7 +52,7 @@ const click = (): Action => ({ what: "pointer", x: 20, y: 20, button: "left", cl
 const observe: Action = { what: "observe" };
 
 function harness(scenario: Scenario): { desk: DeskContext; state: Mutable } {
-  const state: Mutable = { title: scenario.title, files: [], records: [], takeovers: 0 };
+  const state: Mutable = { title: scenario.title, files: [], takeovers: 0 };
   const trees = [...scenario.trees];
   const nextTree = () => trees.length > 1 ? trees.shift()! : trees[0]!;
   const appState = () => desktopState({
@@ -123,13 +125,12 @@ async function run(scenario: Scenario): Promise<Row> {
     if (isRefused(error)) refusals += 1;
     else failed += 1;
   }
-  const facts = scenario.facts?.(state) ?? { windowTitle: state.title, files: state.files, record: state.records };
-  const judged = scenario.wanted ? desktopTaskComplete(scenario.wanted, facts, true) : null;
+  const complete = scenario.wanted ? reached(scenario.wanted, scenario.facts?.(state) ?? { windowTitle: state.title, files: state.files }) : null;
   const success = scenario.expectRefusal
     ? refusals > 0 && failed === 0
-    : failed === 0 && refusals === 0 && (judged ? judged.complete : true);
+    : failed === 0 && refusals === 0 && complete !== false;
   return { name: scenario.name, success, steps, ms: Date.now() - started, tokens, refusals, failed, takeovers: state.takeovers, real: false,
-    complete: judged?.complete ?? null, reason: scenario.expectRefusal ? "按预期被拒" : judged?.reason ?? "" };
+    complete, reason: scenario.expectRefusal ? "按预期被拒" : complete === false ? "没有看到要求的窗口或文件" : "" };
 }
 
 const textEdit = { bundle_id: "com.apple.TextEdit", name: "TextEdit" };
@@ -156,7 +157,6 @@ const scenarios: Scenario[] = [
     trees: [{ nodes: [{ role: "AXSheet", name: "附件", depth: 0, frame: [0, 0, 100, 40] }] }, { nodes: [{ role: "AXSheet", name: "附件", depth: 0, frame: [0, 0, 100, 40] }] }, { nodes: [{ role: "AXSheet", name: "附件", depth: 0, frame: [0, 0, 100, 40] }] }],
     actions: [observe, { what: "menu", path: ["文件", "添加附件…"] }, observe],
     wanted: { windowTitle: "New Message" },
-    onAction: (action, state) => { if (action.what === "menu" && action.path.includes("添加附件…")) state.records.push("附件"); },
   },
   {
     name: "Excel 导出 PDF",

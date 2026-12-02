@@ -47,13 +47,6 @@ function rememberRefusal(ctx: DeskContext, app: { bundle_id: string; name: strin
   throw error;
 }
 
-/** The title and document the desk will compare when the round ends. An empty title clears a window that closed. */
-function rememberSeen(ctx: DeskContext, state: AppState | null): void {
-  ctx.noteWindow?.(state?.window?.title ?? "");
-  const documentName = state?.window?.document.split("/").filter(Boolean).pop();
-  if (documentName) ctx.noteFile?.(documentName);
-}
-
 /** The target app's accessibility tree, as window-relative text for the model. `cut` is the node cap or the text cap, not the window title. */
 function renderTree(state: AppState, tree: Tree): { text: string; cut: boolean } {
   const [ox, oy, width, height] = tree.window.frame;
@@ -147,10 +140,6 @@ export interface DeskContext {
   noteRun(context: HostSurfaceContext, runId: string): void;
   /** Ends the round that `describeRound` named: finishes its record and frees the computer. */
   release(context: HostSurfaceContext, ended?: HostSurfaceRoundEnd): void;
-  /** The window title just read. Empty when that window is gone. */
-  noteWindow?(title: string): void;
-  /** A file this round handed over, took out, or found as the window's document. */
-  noteFile?(name: string): void;
   /** Clock for an observation's age. Tests pass one; a real desk uses the wall clock. */
   now?(): number;
 }
@@ -334,7 +323,6 @@ export class ComputerDriver {
     if (!state) throw refused("outside-target", "原应用窗口已变化");
     try { this.forbidCheck(state); } catch (error) { rememberRefusal(this.ctx, this.appRef(), this.translate(error)); }
     if (!state.window || !state.target) throw new Error(`「${target.name}」现在没有打开的窗口`);
-    rememberSeen(this.ctx, state);
     this.ctx.mark(`正在查看「${target.name}」`, null);
     if (kind === "screenshot") {
       const png = await this.screenshot(state).catch(error => rememberRefusal(this.ctx, this.appRef(), this.translate(error)));
@@ -455,7 +443,6 @@ export class ComputerDriver {
     try { png = await this.screenshot(state); } catch (error) {
       if (step && (isRefused(error) || windowChanged(error))) return noView(); rememberRefusal(this.ctx, this.appRef(), this.translate(error));
     }
-    rememberSeen(this.ctx, state);
     record(png);
     const rendered = renderTree(state, tree);
     let note = "";

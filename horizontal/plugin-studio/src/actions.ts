@@ -1,4 +1,4 @@
-import type { ActionAudience, ActionDefinition, ActionProviderRegistration, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionAudience, ActionDefinition, ActionMetadata, ActionProviderRegistration, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createActionDefinition, defineAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { StudioBuildResult } from "./build.js";
 import { StudioDrafts, type StudioDraft } from "./drafts.js";
@@ -16,7 +16,9 @@ const draft = {
   },
   required: ["build_uuid", "plugin_uuid", "title", "created_at", "updated_at"],
 } as const;
-const message = { type: "object", properties: { file: { type: "string" }, line: { type: "number" }, text: { type: "string" } }, required: ["text"] } as const;
+const message = {
+  type: "object", properties: { code: { type: "string" }, file: { type: "string" }, line: { type: "number" }, text: { type: "string" } }, required: ["code", "text"],
+} as const;
 const buildUuid = { type: "object", properties: { build_uuid: { type: "string", minLength: 1 } }, required: ["build_uuid"] } as const;
 
 const EVERY_CALLER: readonly ActionAudience[] = ["user", "agent", "workflow", "mcp"];
@@ -25,17 +27,17 @@ const EVERY_CALLER: readonly ActionAudience[] = ["user", "agent", "workflow", "m
 const PERSON_ONLY: readonly ActionAudience[] = ["user"];
 
 /** A Home-wide action whose input type is read from its schema; only the output is written by hand. */
-const define = <Output>(audiences = EVERY_CALLER) => <const Input extends Record<string, unknown>>(id: string, operation: ActionDefinition["operation"], title: string,
+const define = <Output>(audiences = EVERY_CALLER, scheduling?: ActionMetadata["scheduling"]) => <const Input extends Record<string, unknown>>(id: string, operation: ActionDefinition["operation"], title: string,
   description: string, input: Input, output: Record<string, unknown>): ActionDefinition<InferActionInput<Input>, Output> =>
   createActionDefinition<InferActionInput<Input>, Output>(id, operation, {
     title, description, scope: "home", audiences, permissions: [], subject_kinds: [],
-    input_schema: input, output_schema: output,
+    input_schema: input, output_schema: output, ...(scheduling ? { scheduling } : {}),
   }, 1);
 
 export const pluginStudioActions = {
   create: define<{ draft: StudioDraft }>()("plugin_builder.drafts.create", "command", "新建插件草稿",
     "为本人新建一份插件草稿，草稿属于个人、不属于项目；插件的唯一 ID 在新建时确定。",
-    { type: "object", properties: { title: { type: "string", minLength: 1 } }, required: ["title"] },
+    { type: "object", properties: { title: { type: "string", minLength: 1, pattern: "\\S" } }, required: ["title"] },
     { type: "object", properties: { draft }, required: ["draft"] }),
   list: define<{ drafts: StudioDraft[] }>()("plugin_builder.drafts.list", "query", "列出插件草稿",
     "列出本人的插件草稿，最近改动的在前。",
@@ -45,7 +47,8 @@ export const pluginStudioActions = {
   delete: define<{ removed: boolean }>(PERSON_ONLY)("plugin_builder.drafts.delete", "command", "删除插件草稿",
     "删除本人的一份插件草稿；已经不在的草稿返回 removed: false。",
     buildUuid, { type: "object", properties: { removed: { type: "boolean" } }, required: ["removed"] }),
-  build: define<StudioBuildResult>()("plugin_builder.build", "command", "构建插件草稿",
+  // Building waits on esbuild; it runs beside other calls and commits its output only after `beforeEffect` (cancel, revoke: nothing is swapped in).
+  build: define<StudioBuildResult>(EVERY_CALLER, "concurrent")("plugin_builder.build", "command", "构建插件草稿",
     "用 esbuild 把草稿打包到草稿旁边的构建目录，返回产物与错误、提示；草稿里声明的脚本从不执行。",
     buildUuid, { type: "object", properties: {
       ok: { type: "boolean" }, outputs: { type: "array", items: { type: "string" } },
@@ -69,7 +72,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     }),
     defineAction(pluginStudioActions.build, (caller, input) => {
       caller.signal?.throwIfAborted();
-      return drafts.build(input.build_uuid);
+      return drafts.build(input.build_uuid, { signal: caller.signal, beforeEffect: caller.beforeEffect });
     }),
   ];
   return {

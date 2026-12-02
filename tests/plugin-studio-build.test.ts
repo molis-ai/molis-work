@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionService } from "@molis-ai/molis-work-kernel";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
-import { buildDraft, PLUGIN_STUDIO_HOME_TABLES, pluginStudioActionProvider, StudioDrafts, type StudioDraft } from "@molis-ai/molis-work-plugin-studio";
+import { buildDraft, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, type StudioBuildResult, type StudioDraft } from "@molis-ai/molis-work-plugin-studio";
 
 // The Host registers these at load (apps/local-host/src/home-stores.ts); this file opens bare Homes, so it registers them itself.
 registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
@@ -41,7 +44,7 @@ test("C-10: scripts a draft declares are never run and never reach the built out
   try {
     const result = await buildDraft({ root: d.root, out: d.out });
     assert.equal(result.ok, true);
-    assert.ok(result.warnings.some(warning => warning.file === "package.json" && warning.text.includes("postinstall")));
+    assert.ok(result.warnings.some(warning => warning.code === "package_scripts_not_run" && warning.text.includes("postinstall")));
     assert.equal(existsSync(join(d.root, "pwned")), false);
     assert.equal(existsSync(join(d.out, "package.json")), false);
     assert.equal(result.outputs.includes("package.json"), false);
@@ -70,7 +73,7 @@ test("Node builtins, with or without the node: prefix, and the platform packages
   } finally { d.done(); }
 });
 
-test("drafts are the person's: rows in home.db, files under the Studio's owner folder in the personal partition; five actions create, list, read, build and delete them", async () => {
+test("drafts are the person's: rows in home.db, files under the Studio's owner folder in the personal partition; five actions create, list, read, build and delete them; a revoked build leaves the build before", async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-work-studio-home-"));
   const partition = join(realpathSync(home), "personal-space");
   try {
@@ -91,11 +94,94 @@ test("drafts are the person's: rows in home.db, files under the Studio's owner f
     const built = await call(4, { build_uuid: draft.build_uuid });
     assert.deepEqual(built.errors, []);
     assert.equal(existsSync(join(owner, "builds", draft.build_uuid, "index.js")), true);
+    // The build runs beside other calls and swaps its output in only after the call's last check: a revoked call leaves the build before.
+    assert.equal(provider.definitions[4]!.action.scheduling, "concurrent");
+    const before = readFileSync(join(owner, "builds", draft.build_uuid, "build-result.json"), "utf8");
+    writeFileSync(join(owner, "drafts", draft.build_uuid, "src/index.ts"), "export const ready: boolean = ;\n");
+    const revoked = { signal: new AbortController().signal, beforeEffect: async () => { throw new Error("revoked"); } };
+    await assert.rejects(async () => provider.handlers[4]!.handle(revoked as never, { build_uuid: draft.build_uuid }), /revoked/);
+    assert.equal(readFileSync(join(owner, "builds", draft.build_uuid, "build-result.json"), "utf8"), before);
+    assert.equal(existsSync(join(owner, "builds", draft.build_uuid, "index.js")), true);
     assert.deepEqual(await call(3, { build_uuid: draft.build_uuid }), { removed: true });
     assert.equal(existsSync(join(owner, "drafts", draft.build_uuid)), false);
     assert.equal(existsSync(join(owner, "builds", draft.build_uuid)), false);
     assert.deepEqual(await call(3, { build_uuid: draft.build_uuid }), { removed: false });
     await assert.rejects(call(2, { build_uuid: draft.build_uuid }), (error: { code?: string }) => error.code === "plugin_builder.draft_missing");
     assert.deepEqual(new StudioDrafts(home, () => partition).list(), []);
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test("a build replaces the output whole: a failed rebuild leaves nothing installable from the build before", async () => {
+  const d = draft({ ...MINIMAL, "locales/zh.json": "{}" });
+  const files = () => readdirSync(d.out, { recursive: true }).map(String).sort();
+  try {
+    assert.equal((await buildDraft({ root: d.root, out: d.out })).ok, true);
+    assert.deepEqual(files(), ["build-result.json", "index.js", "locales", "locales/en.json", "locales/zh.json", "manifest.json"]);
+    // The entry stops compiling and a language file is removed: none of the earlier files stay.
+    writeFileSync(join(d.root, "src/index.ts"), "export const ready: boolean = ;\n");
+    rmSync(join(d.root, "locales/zh.json"));
+    const failed = await buildDraft({ root: d.root, out: d.out });
+    assert.equal(failed.ok, false);
+    assert.ok(failed.errors.some(error => error.code === "compile" && error.file === "src/index.ts"));
+    assert.deepEqual(files(), ["build-result.json", "locales", "locales/en.json", "manifest.json"]);
+    assert.deepEqual(JSON.parse(readFileSync(join(d.out, "build-result.json"), "utf8")), failed);
+    // A refusal before bundling leaves only its own result, too.
+    symlinkSync(join(d.base, "elsewhere.ts"), join(d.root, "src/away.ts"));
+    await assert.rejects(buildDraft({ root: d.root, out: d.out }), (error: { code?: string }) => error.code === "plugin_builder.build_path_escape");
+    assert.deepEqual(files(), ["build-result.json"]);
+    const refused = JSON.parse(readFileSync(join(d.out, "build-result.json"), "utf8")) as StudioBuildResult;
+    assert.deepEqual([refused.ok, refused.errors.map(error => [error.code, error.file])], [false, [["path_escape", "src/away.ts"]]]);
+    assert.deepEqual(readdirSync(d.base).filter(name => name.includes(".build-") || name.includes(".previous-")), []);
+  } finally { d.done(); }
+});
+
+test("a cancelled or revoked build leaves the output as it was", async () => {
+  const d = draft(MINIMAL);
+  try {
+    assert.equal((await buildDraft({ root: d.root, out: d.out })).ok, true);
+    const before = readFileSync(join(d.out, "build-result.json"), "utf8");
+    writeFileSync(join(d.root, "src/index.ts"), "export const ready: boolean = ;\n");
+    const controller = new AbortController();
+    controller.abort();
+    await assert.rejects(buildDraft({ root: d.root, out: d.out, signal: controller.signal }), { name: "AbortError" });
+    assert.equal(readFileSync(join(d.out, "build-result.json"), "utf8"), before);
+    assert.equal(existsSync(join(d.out, "index.js")), true);
+    assert.deepEqual(readdirSync(d.base).filter(name => name.includes(".build-")), []);
+    // A call revoked while it built: its beforeEffect refuses at the last step, and the output is still the earlier build.
+    const revoked = new Error("revoked");
+    await assert.rejects(buildDraft({ root: d.root, out: d.out, beforeEffect: () => { throw revoked; } }), error => error === revoked);
+    assert.equal(readFileSync(join(d.out, "build-result.json"), "utf8"), before);
+    assert.deepEqual(readdirSync(d.base).filter(name => name.includes(".build-")), []);
+  } finally { d.done(); }
+});
+
+test("a draft's .git is not copied or read; node_modules installed as plain files builds", async () => {
+  const d = draft({ ...MINIMAL, ".git/HEAD": "ref: refs/heads/main\n",
+    "src/index.ts": "import { value } from 'dep';\nexport const v = value;\n",
+    "node_modules/dep/package.json": JSON.stringify({ name: "dep", main: "index.js" }), "node_modules/dep/index.js": "exports.value = 1;\n" });
+  // A FIFO inside .git would be refused anywhere else in the draft.
+  execFileSync("mkfifo", [join(d.root, ".git/pipe")]);
+  try {
+    const result = await buildDraft({ root: d.root, out: d.out });
+    assert.deepEqual(result.errors, []);
+  } finally { d.done(); }
+});
+
+test("only the person deletes a draft: the action gateway refuses an Agent, a workflow and MCP", async () => {
+  const home = mkdtempSync(join(tmpdir(), "molis-work-studio-home-"));
+  const partition = join(realpathSync(home), "personal-space");
+  try {
+    const service = new ActionService();
+    service.registerProvider(pluginStudioActionProvider(home, () => partition));
+    const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", project_id: null, audience: "user", permissions: [] };
+    const reference = (capability_id: string) => ({ provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id, version: 1 });
+    const { draft: created } = await service.invoke(person, reference("plugin_builder.drafts.create"), { title: "Counter" }) as { draft: StudioDraft };
+    for (const audience of ["agent", "workflow", "mcp"] as const) {
+      await assert.rejects(service.invoke({ ...person, actor_kind: audience === "mcp" ? "user" : "runtime", audience }, reference("plugin_builder.drafts.delete"),
+        { build_uuid: created.build_uuid }), (error: { code?: string }) => error.code === "actions.missing" || error.code === "actions.forbidden", audience);
+    }
+    assert.equal(new StudioDrafts(home, () => partition).list().length, 1);
+    assert.equal(existsSync(join(partition, "plugin-files", "plugin-studio", "drafts", created.build_uuid, "manifest.json")), true);
+    assert.deepEqual(await service.invoke(person, reference("plugin_builder.drafts.delete"), { build_uuid: created.build_uuid }), { removed: true });
   } finally { rmSync(home, { recursive: true, force: true }); }
 });

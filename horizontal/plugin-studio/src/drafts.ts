@@ -3,7 +3,7 @@ import { lstatSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { ensurePlatformOwnerFilesBase, withHomeDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
-import { buildDraft, type StudioBuildResult } from "./build.js";
+import { buildDraft, type StudioBuildInput, type StudioBuildResult } from "./build.js";
 import { studioErrors } from "./errors.js";
 
 // Drafts belong to the person, not a project (113 K-line look-ahead ④, decision 71). A draft is one future plugin: its `plugin_uuid` is
@@ -94,12 +94,11 @@ export class StudioDrafts {
     return row(found);
   }
 
-  /** Builds the draft beside itself (`buildDraft`, which refuses only C-03 escapes). */
-  async build(buildUuid: string): Promise<StudioBuildResult> {
+  /** Builds the draft beside itself (`buildDraft`, which refuses only C-03 escapes and swaps the new build in whole after `beforeEffect`). */
+  async build(buildUuid: string, call: Pick<StudioBuildInput, "signal" | "beforeEffect"> = {}): Promise<StudioBuildResult> {
     const { build_uuid } = this.get(buildUuid);
     const folders = this.folders(build_uuid);
-    await rm(folders.build, { recursive: true, force: true });
-    return buildDraft({ root: folders.draft, out: folders.build });
+    return buildDraft({ root: folders.draft, out: folders.build, ...call });
   }
 
   /** Removes the draft, its files and its build; one already gone is not an error (the person's intent is met). */

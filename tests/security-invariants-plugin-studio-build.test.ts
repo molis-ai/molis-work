@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
-import { buildDraft, PLUGIN_STUDIO_HOME_TABLES, StudioDrafts } from "@molis-ai/molis-work-plugin-studio";
+import { buildDraft, importRefusal, PLUGIN_STUDIO_HOME_TABLES, StudioDrafts } from "@molis-ai/molis-work-plugin-studio";
 
 // The Host registers these at load (apps/local-host/src/home-stores.ts); this file opens bare Homes, so it registers them itself.
 registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
@@ -43,7 +43,7 @@ test("C-03: an import that climbs out of the draft with ../ is refused", async (
   try {
     const result = await buildDraft({ root: d.root, out: d.out });
     assert.equal(result.ok, false);
-    assert.ok(result.errors.some(error => error.text.includes("草稿目录之外")));
+    assert.ok(result.errors.some(error => error.code === "import_outside_draft"));
     assert.equal(existsSync(join(d.out, "index.js")), false);
   } finally { d.done(); }
 });
@@ -55,7 +55,7 @@ test("C-03: an absolute import outside the draft is refused", async () => {
   try {
     const result = await buildDraft({ root: d.root, out: d.out });
     assert.equal(result.ok, false);
-    assert.ok(result.errors.some(error => error.text.includes("草稿目录之外")));
+    assert.ok(result.errors.some(error => error.code === "import_outside_draft"));
   } finally { d.done(); }
 });
 
@@ -79,7 +79,8 @@ test("C-03: a hard link in the draft is refused", async () => {
 
 test("C-03: esbuild reads no tsconfig.json — not the draft's, not what it extends, not a parent's — and no parent package.json", async () => {
   const d = draft({ ...MINIMAL });
-  // Each of these would fail the build with its content echoed back if esbuild read it.
+  // Each of these would fail the build with its content echoed back if esbuild read it. This guards building in the Host's copy with the
+  // fixed tsconfig: bundling the draft in place turns it red (the parent package.json), and so does dropping `tsconfigRaw` (the extends).
   writeFileSync(join(d.base, "outside.json"), "{SECRET");
   writeFileSync(join(d.base, "tsconfig.json"), "{SECRET");
   writeFileSync(join(d.base, "package.json"), "{SECRET");
@@ -177,4 +178,103 @@ test("C-03: a draft id that is not the Host's UUID never becomes a path", async 
     }
     assert.equal(existsSync(join(partition, "plugin-files", "plugin-studio", "keep")), true);
   } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test("C-03: the build output may not contain the draft either", async () => {
+  const d = draft(MINIMAL);
+  try {
+    await assert.rejects(buildDraft({ root: d.root, out: d.base }), (error: { code?: string }) => error.code === "plugin_builder.build_path_escape");
+    assert.equal(existsSync(join(d.root, "manifest.json")), true);
+  } finally { d.done(); }
+});
+
+test("C-03: a link in the draft to a directory outside it is refused", async () => {
+  const d = draft({ ...MINIMAL, "src/index.ts": "import { s } from './lib/secret.js';\nexport const v = s;\n" });
+  mkdirSync(join(d.base, "outside-dir"));
+  writeFileSync(join(d.base, "outside-dir/secret.ts"), "export const s = 'SECRET';\n");
+  symlinkSync(join(d.base, "outside-dir"), join(d.root, "src/lib"));
+  try {
+    await assert.rejects(buildDraft({ root: d.root, out: d.out }), (error: { code?: string; details?: { path?: string } }) =>
+      error.code === "plugin_builder.build_path_escape" && error.details?.path === "src/lib");
+    assert.equal(existsSync(join(d.out, "index.js")), false);
+  } finally { d.done(); }
+});
+
+test("C-03: a link that climbs out through another link and .. never reaches the outside file", async () => {
+  // `here` points at the draft itself; `src/esc.ts` -> `../here/../outside.ts` reads as inside, but the system walks it through `here` and
+  // up out of the draft. The copy rewrites every link as the path it reads as, so in the copy it names a file the copy does not have.
+  const d = draft({ ...MINIMAL, "src/index.ts": "import { s } from './esc.js';\nexport const v = s;\n" });
+  writeFileSync(join(d.base, "outside.ts"), "export const s = 'SECRET';\n");
+  symlinkSync(".", join(d.root, "here"));
+  symlinkSync("../here/../outside.ts", join(d.root, "src/esc.ts"));
+  try {
+    const result = await buildDraft({ root: d.root, out: d.out });
+    assert.equal(result.ok, false);
+    assert.equal(existsSync(join(d.out, "index.js")), false);
+    assert.equal(JSON.stringify(result).includes("SECRET"), false);
+  } finally { d.done(); }
+});
+
+test("C-03: a platform package's file may import only the platform packages", () => {
+  const draftRoot = "/home/person/draft", sdk = "/opt/studio/node_modules/sdk", contracts = "/opt/studio/node_modules/contracts";
+  const rule = (importer: string, target: string) => importRefusal({ draft: draftRoot, platforms: [sdk, contracts], importer, target });
+  assert.equal(rule(join(sdk, "dist/index.js"), join(contracts, "dist/actions.js")), undefined);
+  assert.equal(rule(join(sdk, "dist/index.js"), join(sdk, "dist/ui.js")), undefined);
+  assert.equal(rule(join(sdk, "dist/index.js"), "/opt/studio/node_modules/other/index.js"), "import_outside_platform");
+  assert.equal(rule(join(sdk, "dist/index.js"), join(draftRoot, "src/index.ts")), "import_outside_platform");
+  // A draft's file reaches a platform package by its name only; a path into it is outside the draft.
+  assert.equal(rule(join(draftRoot, "src/index.ts"), join(sdk, "dist/index.js")), "import_outside_draft");
+  assert.equal(rule(join(draftRoot, "src/index.ts"), join(draftRoot, "src/shared.ts")), undefined);
+});
+
+test("C-03: a draft cannot stand in for a platform package, nor reach past its exports", async () => {
+  const d = draft({ ...MINIMAL,
+    "src/index.ts": "import { createActionDefinition } from '@molis-ai/molis-work-plugin-sdk';\nexport const v = typeof createActionDefinition;\n",
+    "node_modules/@molis-ai/molis-work-plugin-sdk/package.json": JSON.stringify({ name: "@molis-ai/molis-work-plugin-sdk", main: "index.js" }),
+    "node_modules/@molis-ai/molis-work-plugin-sdk/index.js": "export const createActionDefinition = 'FAKE';\n" });
+  const climbing = draft({ ...MINIMAL, "src/index.ts": "import x from '@molis-ai/molis-work-plugin-sdk/../../../../outside.js';\nexport const v = x;\n" });
+  try {
+    const result = await buildDraft({ root: d.root, out: d.out });
+    assert.equal(result.ok, true);
+    assert.equal(readFileSync(join(d.out, "index.js"), "utf8").includes("FAKE"), false);
+    const refused = await buildDraft({ root: climbing.root, out: climbing.out });
+    assert.equal(refused.ok, false);
+    assert.ok(refused.errors.some(error => error.code === "platform_import_unresolved"));
+  } finally { d.done(); climbing.done(); }
+});
+
+test("C-03: no message or refusal carries an absolute path, even when the draft changes mid-build", async () => {
+  const d = draft({ ...MINIMAL, "src/index.ts": "export const v = 1;\n" });
+  // An absolute import naming the draft's own (missing) file: refused, and named inside the draft.
+  writeFileSync(join(d.root, "src/index.ts"), `import x from ${JSON.stringify(join(d.root, "src/missing.js"))};\nexport const v = x;\n`);
+  const absolute = [d.base, realpathSync(d.base), tmpdir(), realpathSync(tmpdir())];
+  const leaks = (text: string) => absolute.filter(path => text.includes(path));
+  try {
+    const result = await buildDraft({ root: d.root, out: d.out });
+    assert.equal(result.ok, false);
+    assert.deepEqual(leaks(JSON.stringify(result)), []);
+    assert.deepEqual(leaks(readFileSync(join(d.out, "build-result.json"), "utf8")), []);
+    // Files appear and vanish while the copy is taken.
+    writeFileSync(join(d.root, "src/index.ts"), "export const v = 1;\n");
+    let running = true;
+    const churn = (async () => {
+      for (let round = 0; running; round++) {
+        const dir = join(d.root, "src/churn");
+        rmSync(dir, { recursive: true, force: true });
+        if (round % 2) { mkdirSync(dir); for (let i = 0; i < 20; i++) writeFileSync(join(dir, `f${i}.ts`), "export {};\n"); }
+        await new Promise(done => setImmediate(done));
+      }
+    })();
+    try {
+      for (let round = 0; round < 40; round++) {
+        const out = join(d.base, `churn-out-${round}`);
+        const text = await buildDraft({ root: d.root, out }).then(value => JSON.stringify(value),
+          (error: { code?: string; message?: string; details?: unknown }) => {
+            assert.match(error.code ?? "", /^plugin_builder\.build_(draft_changed|path_escape)$/);
+            return JSON.stringify({ message: error.message, details: error.details });
+          });
+        assert.deepEqual(leaks(text), [], text);
+      }
+    } finally { running = false; await churn; }
+  } finally { d.done(); }
 });

@@ -217,10 +217,14 @@ test("RISK-05 other plugins read risks through the public source: reader, search
   // RISK-09 the link pickers search as the person (actions:delegate): every source they can read, not only the ones Risk consumes.
   type Found = { candidates: Array<{ kind: string; id: string; label: string }> };
   const finder = person([...RISK_READ, SEARCH_READ_PERMISSION], here.project_id);
-  const found = await call<Found>(riskActions.findLinks, { query: "上线延期" }, finder);
+  const found = await call<Found>(riskActions.findLinks, { query: "上线延期", limit: 8 }, finder);
   assert.deepEqual(found.candidates.filter(item => item.kind === "risk").map(item => [item.id, item.label]), [[risk.risk_id, "上线延期"]]);
-  const byKind = await call<Found>(riskActions.findLinks, { query: "上线", kinds: ["risk"] }, finder);
+  const byKind = await call<Found>(riskActions.findLinks, { query: "上线", kinds: ["risk"], limit: 8 }, finder);
   assert.deepEqual(byKind.candidates.map(item => [item.kind, item.id]), [["risk", risk.risk_id]]);
+  // Only the person's own page uses it: an agent, MCP client or workflow searches with search.query itself (a plugin too: an action
+  // without the agent audience reaches no plugin, actionReachesAudience).
+  for (const audience of ["agent", "workflow", "mcp"] as const)
+    assert.equal(await code(call(riskActions.findLinks, { query: "上线延期", limit: 8 }, { ...finder, audience })), "actions.forbidden", `${audience} is not offered risk.links.find`);
 });
 
 test("RISK-07 a risk's review is a one-off Schedule task about it: scheduled, moved, paused, read with its grant state, cancelled, and archived on close", { timeout: 60_000 }, async t => {

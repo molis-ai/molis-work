@@ -31,13 +31,12 @@ const changed = object({ risk });
 const candidate = object({ kind: reference, id: reference, label: text, plugin_title: text, snippet: text });
 /** The project's search, run as the caller (`actions:delegate`) so it reaches every source the person can read. */
 const SEARCH_QUERY: ActionReference = { capability_id: searchActions.query.capability_id, version: searchActions.query.version };
-const FOUND_LIMIT = 8;
 
 /** `define<Output>()(…)`: the input type comes from the schema, so no handler below writes an input type of its own. */
 const define = <O>() => <const S extends ActionSchema>(name: string, version: number, title: string, description: string, operation: "query" | "command",
-  input: S, output: ActionSchema, extra: { concurrent?: true; result?: true } = {}) => {
+  input: S, output: ActionSchema, extra: { concurrent?: true; result?: true; audiences?: ["user"] } = {}) => {
   const definition = createActionDefinition<InferActionInput<S>, O>(`risk.${name}`, operation, {
-    title, description, audiences: ["user", "agent", "workflow", "mcp", "plugin"], subject_kinds: [RISK_KIND], input_schema: input, output_schema: output,
+    title, description, audiences: extra.audiences ?? ["user", "agent", "workflow", "mcp", "plugin"], subject_kinds: [RISK_KIND], input_schema: input, output_schema: output,
     permissions: operation === "query" ? RISK_READ : RISK_WRITE, ...(extra.concurrent ? { scheduling: "concurrent" as const } : {}),
     ...(extra.result ? { result_subject: { id: "risk.risk_id", revision: "risk.revision" } } : {}),
   }, version);
@@ -73,8 +72,9 @@ export const riskActions = {
   addNote: define<{ event: RiskEvent }>()("notes.add", 1, "记一笔风险进展",
     "在风险的进展时间线上记一笔人写的话，原话保存。", "command", object({ risk_id: id, text }), object({ event })),
   findLinks: define<{ candidates: RiskLinkCandidate[] }>()("links.find", 1, "查找可关联的内容",
-    "按关键词查本项目里调用者读得到的内容，供关联或按关联筛选时挑选；给 kinds 时只查这几种内容。最多返回 8 项。",
-    "query", object({ query: id, kinds: { ...array(reference), maxItems: 8 } }, ["query"]), object({ candidates: array(candidate) })),
+    "给本人页面的选择框用：按关键词查本项目里本人读得到的内容，供关联或按关联筛选时挑选；给 kinds 时只查这几种内容，条数按 limit（选择框最多显示 8 项）。别的调用方直接用项目搜索。",
+    "query", object({ query: id, kinds: array(reference), limit: { type: "integer", minimum: 1 } }, ["query", "limit"]), object({ candidates: array(candidate) }),
+    { audiences: ["user"] }),
 };
 
 /** One thing the link pickers offer: what search found, said the same way for both searches. */
@@ -132,8 +132,8 @@ export function createRiskActionHandlers(ports: RiskActionPorts): ActionHandlerB
     })),
     bindActionHandler(riskActions.addNote, ({ risk_id, text: note }, caller) => write(caller, (store, tx) => ({ event: store.addNote(tx, risk_id, note, caller.actor_id, ports.now()) }))),
     // The pickers search as the person: a page's own call of search only sees the sources this plugin consumes, the person sees all.
-    bindActionHandler(riskActions.findLinks, async ({ query, kinds }) => {
-      const { hits } = await ports.schedule<SearchQueryResponse>(SEARCH_QUERY, { query, scope: "project", limit: FOUND_LIMIT, ...(kinds?.length ? { kinds } : {}) });
+    bindActionHandler(riskActions.findLinks, async ({ query, kinds, limit }) => {
+      const { hits } = await ports.schedule<SearchQueryResponse>(SEARCH_QUERY, { query, scope: "project", limit, ...(kinds?.length ? { kinds } : {}) });
       return { candidates: hits.map(hit => ({ kind: hit.subject.kind, id: hit.subject.id, label: hit.title, plugin_title: hit.plugin_title, snippet: hit.snippet })) };
     }),
     ...createRiskReviewHandlers(ports),

@@ -366,7 +366,7 @@ test("HB-13 a snapshot whose libraries this build does not open (another version
   assert.equal((await restoreHomeSnapshot({ homeDirectory: f.home, source: f.snapshot })).status, "restored");
 });
 
-test("HB-17 home.db goes back to the snapshot with the rest; a snapshot whose home.db holds a table no owner registered, or a registered table in another shape, is refused", { timeout: 120_000 }, async t => {
+test("HB-17 home.db goes back to the snapshot with the rest, compared as an open compares it: a registered table in another shape is refused, a table nobody registers comes back as it is", { timeout: 120_000 }, async t => {
   const f = await initializedHome(t);
   const notes: HomeTables = { owner: "tests/hb-17", schema: "CREATE TABLE IF NOT EXISTS hb17_notes (id TEXT PRIMARY KEY, body TEXT NOT NULL);" };
   registerHomeTables(notes);
@@ -385,7 +385,7 @@ test("HB-17 home.db goes back to the snapshot with the rest; a snapshot whose ho
   // As when the Host stops: a restore runs with nothing holding home.db, so closing it (its WAL folded in) is not a change a refusal made.
   releaseHeldHomeSqlite(f.home);
   const file = join(f.snapshot, "data", path), bytes = readFileSync(file), original = readFileSync(join(f.snapshot, "manifest.json"));
-  for (const [name, change] of Object.entries({ unregistered: "CREATE TABLE hb17_stray (id INTEGER)", reshaped: "ALTER TABLE hb17_notes ADD COLUMN hb17_extra TEXT" })) {
+  const changeSnapshot = (change: string) => {
     const db = new DatabaseSync(file);
     try { db.exec(change); } finally { db.close(); }
     const changed = readFileSync(file);
@@ -394,13 +394,21 @@ test("HB-17 home.db goes back to the snapshot with the rest; a snapshot whose ho
       entry.size = changed.length;
       entry.sha256 = sha256(changed);
     });
-    await t.test(name, () => assertRefusedUnchanged(f, { code: "host.home_restore.version_mismatch" }));
-    writeFileSync(file, bytes);
-    writeFileSync(join(f.snapshot, "manifest.json"), original);
-  }
+  };
+  changeSnapshot("ALTER TABLE hb17_notes ADD COLUMN hb17_extra TEXT");
+  await t.test("reshaped", () => assertRefusedUnchanged(f, { code: "host.home_restore.version_mismatch" }));
+  writeFileSync(file, bytes);
+  writeFileSync(join(f.snapshot, "manifest.json"), original);
+  // A table an owner no longer registers stays on disk and nobody reads it: it is carried, not a reason to refuse the whole Home.
+  changeSnapshot("CREATE TABLE hb17_stray (id INTEGER); INSERT INTO hb17_stray VALUES (7)");
   assert.equal((await restoreHomeSnapshot({ homeDirectory: f.home, source: f.snapshot })).status, "restored");
   assert.deepEqual(rows(), [{ id: "a", body: "before" }], "home.db is the snapshot's: the change and the row added after it are gone");
   assert.deepEqual(withHomeDatabase(f.home, later, db => ({ ...db.reader.prepare("SELECT count(*) AS n FROM hb17_later").get() })), { n: 0 });
+  releaseHeldHomeSqlite(f.home);
+  const restored = new DatabaseSync(join(f.home, path), { readOnly: true });
+  try {
+    assert.deepEqual(restored.prepare("SELECT id FROM hb17_stray").all().map(row => ({ ...row })), [{ id: 7 }], "the unregistered table came back as it was");
+  } finally { restored.close(); }
 });
 
 test("HB-16 S-12 a snapshot whose sealed contents this Home's keys do not open is refused before anything moves", { timeout: 60_000 }, async t => {

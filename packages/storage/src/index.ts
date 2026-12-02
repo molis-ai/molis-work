@@ -24,7 +24,7 @@ export {
   openReadOnlyHomeSqlite,
   type HomeSqliteOpenOptions,
 } from "./home-sqlite.js";
-export { HOME_DATABASE_STORE, homeDatabaseBaseline, openHomeDatabase, registerHomeTables, withHomeDatabase, type HomeTables } from "./home-database.js";
+export { HOME_DATABASE_STORE, homeDatabaseBaseline, homeDatabaseMismatch, openHomeDatabase, registerHomeTables, withHomeDatabase, type HomeTables } from "./home-database.js";
 export { isPathInsideRoot } from "./path-containment.js";
 export {
   createLibraryPool,

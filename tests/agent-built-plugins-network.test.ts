@@ -51,17 +51,25 @@ test('checks get a stand-in; a trial only reads; the address, port and scheme ar
   await assert.rejects(network.request(context(), { url: 'https://api.weather.example/today' }, { ...approved, secretRefs: ['weather'] }), /还没有为这个插件保存密钥「weather」/);
 });
 
-test('an approved https request goes out with the saved secret, comes back bounded, and a redirect is handed back rather than followed', { timeout: 30_000 }, async t => {
+test('an approved https request goes out with the saved secret, comes back bounded, and a redirect is followed only to an approved domain, handed back otherwise', { timeout: 30_000 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'plugin-network-'));
   try {
-    try { execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=api.weather.example', '-addext', 'subjectAltName=DNS:api.weather.example',
+    try { execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=api.weather.example', '-addext', 'subjectAltName=DNS:api.weather.example,DNS:cdn.weather.example',
       '-keyout', join(dir, 'key.pem'), '-out', join(dir, 'cert.pem')], { stdio: 'ignore' }); }
     catch { t.skip('openssl is not available'); return; }
     const [key, cert] = await Promise.all([readFile(join(dir, 'key.pem')), readFile(join(dir, 'cert.pem'))]);
-    const seen: Array<Record<string, unknown>> = [];
+    const seen: Array<Record<string, unknown>> = [], hops: Array<Record<string, unknown>> = [];
     const server = createServer({ key, cert }, (request, response) => {
       seen.push({ path: request.url, method: request.method, authorization: request.headers.authorization, cookie: request.headers.cookie, accept: request.headers.accept });
+      hops.push({ host: request.headers.host, path: request.url, method: request.method, authorization: request.headers.authorization, key: request.headers['x-api-key'], length: request.headers['content-length'], type: request.headers['content-type'] });
       if (request.url === '/moved') { response.writeHead(302, { location: 'https://elsewhere.example/', 'set-cookie': 'a=b' }); response.end(); return; }
+      if (request.url === '/to-cdn') { response.writeHead(302, { location: 'https://cdn.weather.example/today' }); response.end(); return; }
+      if (request.url === '/see-other') { response.writeHead(303, { location: '/today' }); response.end(); return; }
+      if (request.url === '/posted') { response.writeHead(303, { location: 'https://elsewhere.example/' }); response.end(); return; }
+      if (request.url === '/to-port') { response.writeHead(302, { location: 'https://api.weather.example:8443/today' }); response.end(); return; }
+      if (request.url === '/to-ip') { response.writeHead(302, { location: 'https://93.184.216.34/today' }); response.end(); return; }
+      if (request.url === '/to-cdn-and-back') { response.writeHead(302, { location: 'https://cdn.weather.example/back' }); response.end(); return; }
+      if (request.url === '/back') { response.writeHead(302, { location: 'https://api.weather.example/today' }); response.end(); return; }
       if (request.url === '/huge') { response.writeHead(200); response.end(Buffer.alloc(1024 * 1024 + 10, 97)); return; }
       response.writeHead(200, { 'content-type': 'application/json', 'set-cookie': 'secret=1' }); response.end('{"temperature":21}');
     });
@@ -80,8 +88,9 @@ test('an approved https request goes out with the saved secret, comes back bound
       const ok = await network.request(context(), { url: 'https://api.weather.example/today', headers: { Accept: 'application/json', Cookie: 'x=1', Authorization: 'forged' }, secretRefs: ['weather'] }, { ...approved, secretRefs: ['weather'] });
       assert.deepEqual(undated(ok), { status: 200, headers: { 'content-type': 'application/json' }, body: '{"temperature":21}' }, 'no cookies come back');
       assert.deepEqual(seen[0], { path: '/today', method: 'GET', authorization: 'Bearer s3cret', cookie: undefined, accept: 'application/json' }, 'the saved secret replaces what the plugin wrote; cookies never leave');
+      // A redirect to a domain the person did not approve is not followed: it comes back as it is (A-54, S-10).
       assert.deepEqual(undated(await network.request(context(), { url: 'https://api.weather.example/moved' }, approved)), { status: 302, headers: { location: 'https://elsewhere.example/' }, body: '' });
-      assert.equal(seen.length, 2, 'the redirect was not followed');
+      assert.equal(seen.length, 2, 'nothing was sent to the unapproved domain');
       await assert.rejects(network.request(context(), { url: 'https://api.weather.example/huge' }, approved), /超过 1MB/);
       // The same connection path refuses a private address when the address policy is the real one.
       const strict = hostNetwork({ reach: () => 'all', lookup: lookupTo('127.0.0.1'), testServer });
@@ -101,6 +110,30 @@ test('an approved https request goes out with the saved secret, comes back bound
         await entered.promise; allowed = false; release.resolve(); await rejected;
         assert.equal(seen.length, 3, `revocation during ${phase} resolution prevents the outgoing request`);
       }
+      // A redirect to another approved domain is followed, the saved secret left behind with the origin it was saved for.
+      hops.length = 0;
+      const both = { domains: ['api.weather.example', 'cdn.weather.example'], secretRefs: ['weather'] };
+      assert.equal((await network.request(context(), { url: 'https://api.weather.example/to-cdn' }, both)).status, 200);
+      assert.deepEqual(hops.map(hop => [hop.host, hop.path, hop.authorization]), [[`api.weather.example:${port}`, '/to-cdn', 'Bearer s3cret'], [`cdn.weather.example:${port}`, '/today', undefined]]);
+      // A 303 turns a POST into a GET and leaves the body and its headers behind.
+      hops.length = 0;
+      assert.equal((await network.request(context(), { url: 'https://api.weather.example/see-other', method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"q":1}' }, approved)).status, 200);
+      assert.deepEqual(hops.map(hop => [hop.method, hop.path, hop.length, hop.type]), [['POST', '/see-other', '7', 'application/json'], ['GET', '/today', undefined, undefined]]);
+      // A write the site took before redirecting to a domain nobody approved: the plugin gets that 303 itself, sent once, so it knows the write was taken.
+      hops.length = 0;
+      assert.deepEqual(undated(await network.request(context(), { url: 'https://api.weather.example/posted', method: 'POST', body: '{}' }, approved)), { status: 303, headers: { location: 'https://elsewhere.example/' }, body: '' });
+      assert.deepEqual(hops.map(hop => [hop.method, hop.path]), [['POST', '/posted']]);
+      // Every hop meets the first request's rules: an approved name on another port, or an address, is not followed either.
+      hops.length = 0;
+      for (const [path, location] of [['/to-port', 'https://api.weather.example:8443/today'], ['/to-ip', 'https://93.184.216.34/today']]) {
+        assert.deepEqual(undated(await network.request(context(), { url: `https://api.weather.example${path}` }, both)), { status: 302, headers: { location }, body: '' }, path);
+      }
+      assert.deepEqual(hops.map(hop => hop.path), ['/to-port', '/to-ip'], 'neither redirect was followed');
+      // A secret saved for a header of the plugin's own naming is left behind on another origin too, and not added back on the way back.
+      secrets.save(installId, { name: 'keyed', header: 'X-Api-Key', value: 'key-1' });
+      hops.length = 0;
+      assert.equal((await network.request(context(), { url: 'https://api.weather.example/to-cdn-and-back', secretRefs: ['keyed'] }, { ...both, secretRefs: ['keyed'] })).status, 200);
+      assert.deepEqual(hops.map(hop => [hop.host, hop.path, hop.key]), [[`api.weather.example:${port}`, '/to-cdn-and-back', 'key-1'], [`cdn.weather.example:${port}`, '/back', undefined], [`api.weather.example:${port}`, '/today', undefined]]);
     } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
   } finally { await rm(dir, { recursive: true, force: true }); }
 });

@@ -1,0 +1,179 @@
+import { statSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { homeSqlitePath } from "./home-sqlite.js";
+import { canonicalHome, createLibraryPool, openLibraryFile, type LibraryLease, type LibraryPool, type PartitionLibrary } from "./partition-library.js";
+import { describeSqliteSchema, storageErrors, type SqliteBaseline, type SqliteBaselineDatabase } from "./sqlite-baseline.js";
+
+/**
+ * `home.db` (113-4 ②, the first of the Home's four blocks): the one library the platform packages keep their Home-wide tables in, at
+ * `<Home>/home/home.db`. Plugins never put tables here; each plugin keeps its own library in its partition (`openPartitionLibrary`).
+ */
+export const HOME_DATABASE_STORE = "home";
+
+/** One owner's tables in `home.db`. */
+export interface HomeTables {
+  /** The package that creates the tables and is the only one that reads and writes them (`tooling/gates/table-owners.json`). */
+  readonly owner: string;
+  /** Statements that can run again and again (`CREATE TABLE IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`): no version, no upgrade step. */
+  readonly schema: string;
+}
+
+const invalid = (message: string) => new ActionError("actions.input_invalid", message, { kind: "invalid" });
+
+/** Every object (table, index, trigger) registered in this process, by lowercase name, with its owner and creation statement. */
+const objects = new Map<string, { readonly owner: string; readonly sql: string }>();
+/** Every registered table by its name, with its owner and its structure (columns, CHECKs, foreign keys, indexes) as SQLite makes it. */
+const tableShapes = new Map<string, { readonly owner: string; readonly shape: string }>();
+const registered: HomeTables[] = [];
+/** Bumped by every new registration, so a connection opened before it gets the new tables on its next lease. */
+let generation = 0;
+
+/** What a schema creates, read with SQLite itself on a scratch connection; running it twice must work, as every open runs it again. */
+function objectsOf(tables: HomeTables): { readonly objects: ReadonlyMap<string, string>; readonly shapes: ReadonlyMap<string, string> } {
+  const db = new DatabaseSync(":memory:");
+  try {
+    try {
+      db.exec(tables.schema);
+      db.exec(tables.schema);
+    } catch (error) {
+      throw invalid(`${tables.owner} 给 home.db 的建表语句要能重复执行（CREATE … IF NOT EXISTS）：${(error as Error).message}`);
+    }
+    const rows = db.prepare("SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL").all() as Array<{ name: string; sql: string }>;
+    return { objects: new Map(rows.map(row => [row.name.toLowerCase(), row.sql])), shapes: shapesOf(db) };
+  } finally {
+    db.close();
+  }
+}
+
+/** Each table's structure in a database, by its lowercase name. */
+function shapesOf(db: SqliteBaselineDatabase): ReadonlyMap<string, string> {
+  return new Map(Object.entries(describeSqliteSchema(db).tables).map(([name, shape]) => [name.toLowerCase(), JSON.stringify(shape)]));
+}
+
+/**
+ * Records an owner's tables: only the Host's assembly does this (`HOME_DATABASE_TABLES` in `apps/local-host/src/home-stores.ts`), so a
+ * process that never opened `home.db` knows the same tables as one that did. A name another owner already registered, or the same owner registering a name again with a different
+ * statement, is refused: two packages never share a table, and a table never has two shapes in one process.
+ */
+export function registerHomeTables(tables: HomeTables): void {
+  if (registered.some(known => known.owner === tables.owner && known.schema === tables.schema)) return;
+  const { objects: created, shapes } = objectsOf(tables);
+  if (shapes.size === 0) throw invalid(`${tables.owner} 给 home.db 的建表语句没有建任何表`);
+  for (const [name, sql] of created) {
+    const known = objects.get(name);
+    if (known && (known.owner !== tables.owner || known.sql !== sql)) {
+      throw invalid(known.owner === tables.owner ? `home.db 里的 ${name} 已由 ${known.owner} 以不同的结构登记`
+        : `home.db 里的 ${name} 已由 ${known.owner} 登记，${tables.owner} 不能再用这个名字`);
+    }
+  }
+  for (const [name, sql] of created) objects.set(name, { owner: tables.owner, sql });
+  for (const [name, shape] of shapes) tableShapes.set(name, { owner: tables.owner, shape });
+  registered.push(tables);
+  generation += 1;
+}
+
+/** The statements `home.db` is made with: every registered owner's, in order. There is no version. */
+export function homeDatabaseBaseline(): SqliteBaseline {
+  return { version: 0, schema: registered.map(tables => `${tables.schema};`).join("\n") };
+}
+
+const pools = new Map<string, LibraryPool<"home", PartitionLibrary>>();
+const applied = new WeakMap<PartitionLibrary, number>();
+/** How long `home.db` stays open with no lease; the next lease opens it again. */
+const IDLE_MS = 30_000;
+
+/**
+ * The first registered table a `home.db` holds in another structure than its registration (columns, CHECKs, foreign keys, indexes), with
+ * its owner; `undefined` when every registered table there matches. The one comparison for `home.db`: an open, a backup and a restore all
+ * use it. A registered table not there yet is no mismatch (an open makes it), and a table nobody registers is left as it is: nobody reads
+ * it, so there is nothing to refuse it for (an owner that drops a table leaves it on disk).
+ */
+export function homeDatabaseMismatch(db: SqliteBaselineDatabase): { readonly table: string; readonly owner: string } | undefined {
+  const found = shapesOf(db);
+  for (const [table, { owner, shape }] of tableShapes) {
+    const there = found.get(table);
+    if (there !== undefined && there !== shape) return { table, owner };
+  }
+  return undefined;
+}
+
+/**
+ * Makes the registered tables that are missing, then compares every registered table already there with its registration. There is no
+ * version and no upgrade (113-4 ②, zero migration): a table an owner has since given another statement stays as it was on disk, so it is
+ * refused here, naming the table and its owner, instead of being read and written in its old shape.
+ */
+function applyRegistered(db: SqliteBaselineDatabase): void {
+  db.exec(homeDatabaseBaseline().schema);
+  const mismatch = homeDatabaseMismatch(db);
+  if (mismatch === undefined) return;
+  throw storageErrors.schema_structure_mismatch(`home.db 里的 ${mismatch.table} 与 ${mismatch.owner} 现在登记的建表语句结构不同；home.db 没有版本、不迁移，不会就地修改。请移走这个 Home 的 home/home.db 让它重建。`,
+    { path: `${HOME_DATABASE_STORE}/${HOME_DATABASE_STORE}.db`, ...mismatch });
+}
+
+function refreshRegistered(library: PartitionLibrary): void {
+  if ((applied.get(library) ?? -1) === generation) return;
+  applyRegistered(library.writer);
+  applied.set(library, generation);
+}
+
+function poolOf(home: string): LibraryPool<"home", PartitionLibrary> {
+  const key = canonicalHome(home);
+  let pool = pools.get(key);
+  if (pool === undefined) {
+    pool = createLibraryPool<"home", PartitionLibrary>({
+      homeDirectory: home,
+      idleMs: IDLE_MS,
+      open: () => {
+        const library = openLibraryFile(home, home, homeSqlitePath(home, HOME_DATABASE_STORE), applyRegistered);
+        applied.set(library, generation);
+        return library;
+      },
+    });
+    pools.set(key, pool);
+  }
+  return pool;
+}
+
+/**
+ * The one way into `home.db`: checks the caller's tables are registered as they are given (`registerHomeTables`, by the Host's assembly),
+ * so a table an owner uses but the Host's list lacks is refused at its first open, not later by a backup or restore. Then lends the Home's shared connection (a WAL writer with
+ * `synchronous=NORMAL` and a read-only reader, see `openPartitionLibrary`). Give the lease back when done. The Home must already exist;
+ * `releaseHeldHomeSqlite(home)` closes the connection (a restore swap, a revocation), and the next lease opens it again.
+ */
+export function openHomeDatabase(home: string, tables: HomeTables): LibraryLease<PartitionLibrary> {
+  if (!registered.some(known => known.owner === tables.owner && known.schema === tables.schema)) {
+    throw new ActionError("actions.definition_invalid", `${tables.owner} 的 home.db 表没有登记在 Host 的表清单里（apps/local-host/src/home-stores.ts 的 HOME_DATABASE_TABLES），或与登记的建表语句不同`,
+      { kind: "invalid" });
+  }
+  if (!statSync(home, { throwIfNoEntry: false })?.isDirectory()) {
+    throw new ActionError("actions.forbidden", "Home 不存在，不能打开 home.db", { kind: "forbidden" });
+  }
+  const lease = poolOf(home).acquire("home");
+  try {
+    refreshRegistered(lease.connection);
+  } catch (error) {
+    lease.release();
+    throw error;
+  }
+  return lease;
+}
+
+/** Runs `work` on `home.db` and gives the lease back afterwards (after a returned promise settles). */
+export function withHomeDatabase<T>(home: string, tables: HomeTables, work: (library: PartitionLibrary) => T): T {
+  const lease = openHomeDatabase(home, tables);
+  let result: T;
+  try {
+    result = work(lease.connection);
+  } catch (error) {
+    lease.release();
+    throw error;
+  }
+  if (typeof (result as { then?: unknown } | null)?.then === "function") {
+    const settle = () => lease.release();
+    (result as PromiseLike<unknown>).then(settle, settle);
+  } else {
+    lease.release();
+  }
+  return result;
+}

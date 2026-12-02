@@ -64,6 +64,7 @@ Host 持同一 Home 租约，按实际 Catalog 成员和声明的 Home 库检查
 
 | 路径 | owner 与打开它的代码 | 种类 · 版本 | 备份 | 卸载 |
 | --- | --- | --- | --- | --- |
+| `home/home.db` | `packages/storage/src/home-database.ts`：唯一入口 `openHomeDatabase` / `withHomeDatabase`（每个 Home 一个共用连接，WAL 写连接加只读连接，`releaseHeldHomeSqlite` 一并关）。表归各平台包：主人用 `registerHomeTables({ owner, schema })` 登记，`schema` 只写可重复执行的 `CREATE … IF NOT EXISTS`；别的主人登记过的名字、同名不同结构都拒绝。宿主在 `apps/local-host/src/home-stores.ts` 的 `HOME_DATABASE_TABLES` 列出全部平台包的表，模块加载时登记，这是唯一的登记处；`openHomeDatabase` 拒绝名单里没有的表。插件的表永不进这里，各用自己分区里的库 | SQLite 无版本 · WAL · 0（Home 收 4 块的第一块，113-4 ②；现在还没有主人） | 必备份。打开、备份、恢复同一口径（`homeDatabaseMismatch`）：已有的登记表与登记的语句结构不同即拒绝（打开时 `storage.schema_structure_mismatch`，写明表与主人），不迁移；登记了而库里还没有的表下次打开时建；没人登记的表原样留着、原样备份与带回 | 删 |
 | `assistant/assistant.db` | 宿主的 `apps/local-host/src/assistant/assistant-store.ts#ASSISTANT_STORE_BASELINE` 含 11 张助理表与 `modules/context-ledger` 的 `context_edges`。轮次保存图片与文档引用，原件及提取文字归对话附件库。 | SQLite 带版本 · `user_version` = 1 | 必备份 | purge |
 | `memory/memory.db` | `packages/storage/src/adapters/memory-ledger.ts` 的 `openMemoryLedger`，基线 `MEMORY_LEDGER_BASELINE` | SQLite 带版本 · WAL · 1 | 必备份。记忆的正文在 Prologue 条目里（即 `agent-runtime/`），账本只存修订、候选、使用回执等（`packages/storage/src/adapters/memory-ledger.ts`），两者取同一时点；`memory-forgetting.json` 记录顶层遗忘决定 | purge（`memory` 已登记） |
 | `restore-originals-<op>/`、`restore-stage-<op>/` | `apps/local-host/src/home-backup.ts`：恢复时被换下的 Home 内容与暂存的快照；原内容留着，由用户用 `home originals --remove` 手动清，从不在后台删（用户 2026-12-01） | 目录 | 不复制 | purge（`homeStores(home)` 按名字列入） |
@@ -331,7 +332,7 @@ MCP 授权当前完整格式固定为 v1，保留 owner 代次、精确动作引
 
 **恢复就是换回快照：** 恢复就是换回快照（用户 2026-12-01 裁定）：快照之后新增、修改、删除、撤销的一切（记忆的删除与停用、候选的清除、授权的撤销与新给、归档）都回到快照时的样子，删掉的记忆会回来，撤销的授权会回来，之后新给的授权与新加的内容会消失；跨设备与合并两边变化归以后的服务端同步。命令在开始前用白话说这一点。没有删除记录、没有恢复后的重做。
 
-**版本：** 清单的每个库记 `user_version`。恢复在暂存之前核对快照里的每个库，对照的是这个版本登记的基线，不是 Home 现在有什么：`homeStores()` 登记的库须是基线的版本，表集合与基线完全相同（带空间绑定表时连它一起），每张表结构一致；分区主库（项目的与个人空间的）须带齐项目基线的每张表且结构一致（插件的表在其上）；其余的库（插件自己的库、目录库）没有登记基线，恢复前只和 Home 里同一路径的现有副本比较版本和两边都有的表；Home 没有它、或现有副本读不出时不比。这类库形状不对时恢复照样换回，之后由它打开时自己的基线检查拒开（报错、不静默用错格式），不在恢复时预判。不一致就以 `host.home_restore.version_mismatch` 整次拒绝，Home 一个字节不动（开发前阶段零迁移，不升级旧快照）。快照写出前对自己的副本做同样的核对，登记库不对就不写快照。
+**版本：** 清单的每个库记 `user_version`。恢复在暂存之前核对快照里的每个库，对照的是这个版本登记的基线，不是 Home 现在有什么：`homeStores()` 登记的库须是基线的版本，表集合与基线完全相同（带空间绑定表时连它一起），每张表结构一致；分区主库（项目的与个人空间的）须带齐项目基线的每张表且结构一致（插件的表在其上）；`home/home.db` 没有版本，与打开时同一处比较（`homeDatabaseMismatch`）：快照里有的登记表须与登记结构一致；登记了而快照里没有的表不算不一致（打开时建）；没人登记的表原样带回、不拒（主人删掉的表留在盘上，没人读它）。其余的库（插件自己的库、目录库）没有登记基线，恢复前只和 Home 里同一路径的现有副本比较版本和两边都有的表；Home 没有它、或现有副本读不出时不比。这类库形状不对时恢复照样换回，之后由它打开时自己的基线检查拒开（报错、不静默用错格式），不在恢复时预判。不一致就以 `host.home_restore.version_mismatch` 整次拒绝，Home 一个字节不动（开发前阶段零迁移，不升级旧快照）。快照写出前对自己的副本做同样的核对，登记库不对就不写快照。
 
 **分区在该在的位置（S-personal-partition-reserved）：** 快照与恢复都核对每个 Home 的分区：`projects/personal` 下不得有任何东西（个人空间只在 `personal-space/`）；目录库列出的每个未回收分区在快照里都有主库，每个主库的根是它自己的分区，每个分区库都有它分区的主库；个人空间总是目录库的一行，所以有个人空间的库就必须有能读的目录库、且个人空间在其中。目录库没列的项目库宿主从不打开，照原样备份、照原样换回。
 

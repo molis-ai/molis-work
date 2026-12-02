@@ -2,6 +2,9 @@
 
 状态：需求已整理，待实施（2026-11-18；需求维护：Antigravity，实现：第 91 批主会话）。已与[全产品界面、空间布局与行为反馈深度打磨](../product-experience-polish/spec.md)合并统筹，排期为路线书[第 91 批（第一段 91A）](../post-anticorruption-roadmap/reference/batches/91.md)（紧邻续批为[第 91B 批](../post-anticorruption-roadmap/reference/batches/91b.md)，[决定 55](../post-anticorruption-roadmap/reference/decisions.md#decision-55)）。
 
+> [!NOTE]
+> **2026-12-01 与第 113 批任务板重构及[决定 70](../post-anticorruption-roadmap/reference/decisions.md#decision-70)／[决定 78](../post-anticorruption-roadmap/reference/decisions.md#decision-78) 校准**：① 上游 Prologue 唯一换包已提前由 `113-7` 完成（且 `D-32` 已删除窗口 `A4` 熔断器），`91-2` 零重复换包；② 113 已删除「每事项主对话（`AssistantWork.main`）」特例（总规范 §5.9 第 31～32 条：对话仅 `active | archived | deleted` 三态，所有对话平等运行）；③ 113 任务板重构（[`specs/taskboard-refactor/spec.md`](../taskboard-refactor/spec.md)）已删除旧 `taskboard_plans` 层，`91-4` 实时流推送活跃 `subagents` 与**按对话任务板格（cells）增量**。
+
 - **档位与分类**（[开发流程 §1.1、§1.2](../post-anticorruption-roadmap/reference/development-workflow.md#1-分档分类与决策)）：大需求；体验与效果（流式动画、滚动物理、运行时热路径）、横向能力（Design System 流式与滚动原语、平台插件运行流订阅、Agent Host 事件流）、产品线（个人助理、Coding）。
 - **决策标记**：已拍板——① 上游 `molis-prologue` 窗口 A 随第 91 批执行唯一一次批准换包（[决定 58](../post-anticorruption-roadmap/reference/decisions.md#decision-58)、[决定 67](../post-anticorruption-roadmap/reference/decisions.md#decision-67) + 2026-11-25 跨仓核实拍板：在已合入 `#142`～`#145` 之上先补齐上游尚未实现的 `A1` 红队 P0 暗伤与脱敏、`A3` `run.ts` 流式持久屏障解耦与 `edit` 防 `$` 损坏、`A4` 新熔断器与 Tauri 修复，再一次性更新 `vendor/prologue-sdk`）；② 若思考折行或紧凑命令尾窗超出组件板 `/__ui/catalog` 既有控件形态，按开发流程第 5 节先出样拍板；③ `CUI-09` 本人看实物走查。其余直接做。
 - **相邻的线**：承接 [35-2](../post-anticorruption-roadmap/reference/batches/35.md#batch-35-item-2)（Coding A 期）、[36A](../post-anticorruption-roadmap/reference/batches/36a.md)（底栏第十三版壳层、Coding 逐屏前后半、动效曲线收口）、[37-2](../post-anticorruption-roadmap/reference/batches/37.md#batch-37-item-2)（按事项工作台状态与每事项主对话，已合入 `#2288`/`#2298`）、[`106`～`111`](../post-anticorruption-roadmap/reference/batches/111.md)（统一工作分区与 `109-2` 开放审查种类）及 [58](../post-anticorruption-roadmap/reference/batches/58.md)／[59](../post-anticorruption-roadmap/reference/batches/59.md)（子代理公共交互组件）；产出的横向原语与流式订阅能力供灵光、创作台生成插件及后续 [43-1](../post-anticorruption-roadmap/reference/batches/43.md#batch-43-item-1)（现 [`117-2`](../post-anticorruption-roadmap/reference/batches/117.md#batch-117-item-2)，决定 73）（项目助理团）、[66](../post-anticorruption-roadmap/reference/batches/66.md)（现 [`115-6`](../post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-6)、[`115-8`](../post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-8)，决定 73）（Coding 自检与多代理评审）、[82](../post-anticorruption-roadmap/reference/batches/82.md)（Alchemist 研究场景重写）直接复用。
@@ -65,7 +68,7 @@
 | --- | --- |
 | **插件** | Alchemist、灵光、Jelly、创作台生成插件与第三方沙箱插件均可经同一份 Manifest 流式路由声明、`agent-host` 运行流订阅与 `molisWorkRequest` 消费实时增量，无需手写轮询或任何内置特权。 |
 | **平台** | 流式帧平滑、恒定状态环、滚动跟随归 `packages/design-system`；请求鉴权与 SSE 帧解析归 `packages/ui-host`／`apps/workbench`；运行增量与权限断流归 `horizontal/agent-host` 与 `apps/local-host/src/plugin-route-stream.ts`。 |
-| **助理** | 个人助理在 `36A` 底栏第十三版与 `37-2` 每事项主对话上直接消费单连接 SSE 与增量 Markdown 缓存；无界面后台任务与 CLI／MCP 调用仍走原动作与存储，结果与授权完全一致。 |
+| **助理** | 个人助理在 `36A` 底栏第十三版与 113 统一对话模型（按对话／事项作用域运行，已删除旧 `37-2` 每事项「主对话」特例）上直接消费单连接 SSE 与增量 Markdown 缓存；无界面后台任务与 CLI／MCP 调用仍走原动作与存储，结果与授权完全一致。 |
 | **各类平台能力** | 直接复用统一输入框（10／11／36A）、子代理公共交互组件（58／59）、动作授权与撤权边界；不重造呈现组合、能力包或工作记录写入面。 |
 | **后续开发** | 后续 [43-1](../post-anticorruption-roadmap/reference/batches/43.md#batch-43-item-1)（现 [`117-2`](../post-anticorruption-roadmap/reference/batches/117.md#batch-117-item-2)，决定 73）（项目助理团多任务并发汇报）、[53-1](../post-anticorruption-roadmap/reference/batches/53.md#batch-53-item-1)（现 [`120-3`](../post-anticorruption-roadmap/reference/batches/120.md#batch-120-item-3)，决定 73）（回执交互余项）、[66](../post-anticorruption-roadmap/reference/batches/66.md)（现 [`115-6`](../post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-6)、[`115-8`](../post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-8)，决定 73）（Coding 多代理评审流）直接复用本批流式与滚动底座，新增同类流式视图只需声明路由并调用 `molisStreamText` + `molisFollow`。 |
 
@@ -85,7 +88,7 @@
 
 1. **传输、流式合同与运行时热路径**：
    - 个人助理 `apps/workbench/src/scripts/client/assistant-follow.ts` 硬编码 `500ms` 轮询间隔；`apps/local-host/src/assistant/assistant-wait.ts` 每次唤醒执行 2 次完整 `service.read`（含 `assistant-work-reads.ts` 最多 40 次跨插件对象 RPC 读取）与 2 次整视图 JSON SHA-256，且服务端 `assistant-view-html.ts`（最近 30 轮对话富文本）无缓存、每 `500ms` 全量重算 Markdown，客户端 `assistant-process.ts` 亦随每次快照重刷过程组。
-   - Coding `plugins/native/coding/src/routes-timeline.ts` 与 `rich-html.ts` 每次轮询对流式增长正文从头做 Micromark 解析（`O(N²)`），同时下发冗余的 `text` 与 `html`，且 `coding.live` 快照不含 `subagents` 与 `taskboard_plans`（`horizontal/agent-host/src/run-wait.ts` 未监听子运行推进）；同时 `packages/contracts/src/platform/plugin-manifest.ts` 与 `apps/local-host/src/plugin-route-stream.ts` 目前仅允许 `POST` + `ndjson`（限 10,000 行／1 MiB 且只透传 `{ stage, progress, text_delta }`），插件若高频轮询 `agent.runs.wait@1` 还会消耗每分钟动作调用配额。
+   - Coding `plugins/native/coding/src/routes-timeline.ts` 与 `rich-html.ts` 每次轮询对流式增长正文从头做 Micromark 解析（`O(N²)`），同时下发冗余的 `text` 与 `html`，且 `coding.live` 快照不含实时 `subagents` 与对话任务板格进度（旧 `taskboard_plans` 层已于 113 任务板重构删除；`horizontal/agent-host/src/run-wait.ts` 未监听子运行推进）；同时 `packages/contracts/src/platform/plugin-manifest.ts` 与 `apps/local-host/src/plugin-route-stream.ts` 原仅允许 `POST` + `ndjson`（限 10,000 行／1 MiB 且只透传 `{ stage, progress, text_delta }`），插件若高频轮询 `agent.runs.wait@1` 还会消耗每分钟动作调用配额。
    - `horizontal/agent-host/src/adapters/prologue-run-store.ts` 在每个 `text-delta` 执行至少 2 次整棵运行视图 `structuredClone`；`prologue-stream.ts` 未映射 `subagent-started`／`subagent-ended`。
    - 上游 `molis-prologue` 的 `packages/sdk/src/session/core/run.ts` 在分发 `text-delta`／`reasoning-delta` 前同步等待 `run-journal.ts` 全量序列化整本事件账、AES-256-GCM 加密与主线程 `fsyncSync`；模型流解析器（`packages/sdk/src/model/plugin/anthropic-compatible.ts`、`openai-compatible.ts`）将工具参数缓冲至块结束（OpenAI 兼容单工具甚至拖至 `[DONE]`）才发出，大文件写入工具生成期出现 5～25 秒静默空窗；前台长命令无增量尾行输出。
 2. **流式动画与状态切换断裂**：
@@ -133,7 +136,7 @@
 
 ### 91-3 · 个人助理 SSE 实时增量流、乐观上屏与对话流精修（A 轨）
 
-基于 `36A` 底栏第十三版（「对话栏 + 右侧信息栏 + 卡叠」）与 `37-2` 按事项主对话基线实施：
+基于 `36A` 底栏第十三版（「对话栏 + 右侧信息栏 + 卡叠」）与 113 统一对话模型（已删除 `37-2` 旧「主对话」特例，见总规范 §5.9 第 31～32 条）基线实施：
 
 1. **单连接受控 SSE 增量流（`apps/local-host/src/assistant` + `assistant-follow.ts`）**：
    - 新增 `/api/assistant/works/:id/stream` SSE 通道（保留 `/wait` 回退），客户端经 `molisWorkRequest(url, { as: "response", signal })` + `readEventStream`（`apps/workbench/src/browser/event-stream.ts`）消费，彻底移除 `500ms` 轮询下限；服务端沿 `assistant-http.ts` 拒绝 `pluginPageRequest(request)`（同步登记 `SECURITY-INVARIANTS.md` 并附拒绝测试），支持 `writableNeedDrain` 背压合并，并在权限失效、账号切换或工作清理时立即关流。
@@ -150,7 +153,7 @@
 基于 `35-2` 与 `36A-4`（准备卡／收尾卡单行化、正文列对齐输入框）基线实施：
 
 1. **Coding SSE 增量流（`routes-timeline.ts` + `browser/main/live.ts`）**：
-   - 消费 `91-2` 平台插件流式路由与 `agent-host` 运行流能力，将 `followLive` 升级为 `/sessions/:id/runs/:runId/stream` 单连接增量流（保留快照回退），复用段落级前缀 Markdown 缓存并去掉冗余双发字段，实时推送活跃 `subagents` 与 `taskboard_plans` 更新，消除主代理等待子代理期间界面冻结。
+   - 消费 `91-2` 平台插件流式路由与 `agent-host` 运行流能力，将 `followLive` 升级为 `/sessions/:id/runs/:runId/stream` 单连接增量流（保留快照回退），复用段落级前缀 Markdown 缓存并去掉冗余双发字段，实时推送活跃 `subagents` 与 113 对话任务板格（cells）增量更新（旧 `taskboard_plans` 层已于 113 删除），消除主代理等待子代理期间界面冻结。
 2. **200 轮长会话回滚零跳变（`styles.ts` + `runs.ts`）**：
    - 对当前活跃轮与视口邻近轮禁用 `content-visibility: auto`，对滚出视口的历史轮次用 `ResizeObserver` 记录真实测量高度（`--run-h`），并在用户进入 `detached` 阅读态时提供稳定视口锚定，彻底消除向上滑动时的巨幅高度弹跳。
 3. **执行过程层次、乐观上屏、渲染卫生与微交互精修（含[决定 63](../post-anticorruption-roadmap/reference/decisions.md#decision-63)）**：
@@ -167,7 +170,7 @@
 2. **CUI-02** Agent Host 在 `text-delta` 热路径不再执行双倍整视图 `structuredClone`，`subagent-started`／`subagent-ended` 实时进入运行流并唤醒等待方；Prologue 在 `session/core/run.ts` 内实现展示帧与持久帧屏障解耦（纯展示增量不被主线程同步 `fsyncSync` 阻塞，工具派发前、进入等待态前、状态控制与 `seal()` 终态前严格落盘齐平），工具生成期可见名称与目标预览、前台长命令可见实时尾行，恢复与对账回归全部通过（若第 91 批未跨窗口换 `vendor/prologue-sdk`，上游部分在 `molis-prologue` 仓验证，`molis-work` 侧完成适配与模拟流测试，真模换包联调随第 62 批合入验收）。
 3. **CUI-03** `molisStreamText` 保持同步 `StreamTextResult` 返回契约并提供自适应平滑释放（最大视觉延迟 `≤ 120ms`），快于 `90ms` 的连续帧不掐断在途 `.mw-fresh` 波浪动画；新生成回复首块即启用渐显与 `data-streamed`（取代 `VUX-14` 首块跳过渐显旧断言，历史重开仍为 `reveal: false` 不重播）；内联粗体、行内代码与链接闭合不让已显示字符二次模糊重闪；流式代码块写入途中不发生第 19 行反向高度折叠或 JSON 围栏重建闪烁；超长用户消息（`> 300px`）自动折叠并复用共享 `[data-overflow-fade][data-more]`（纵向 `--mw-fd: to bottom` 守 `VUX-27`）与展开入口；非输入法组合态下（含 WebKit/Tauri `500ms` 合成后卫，拼音回车选词不误发）点击或回车发送 `<16ms` 乐观上屏，取消范围确认或发送失败时无损恢复草稿与附件。
 4. **CUI-04** Coding 与个人助理在工具文案刷新、单步变多步、运行转完成／失败／等待审批时，状态环 DOM 节点保持同一身份与 `20px` 槽位，旋转相位不归零、相邻文字与右侧元数据不因短语长度变化发生横跳（零高 `flex-1` 稳位座）；Coding 无半截死渐变残影；个人助理 2 步以上折叠组运行中显示可见动态状态环与步骤计数，等待模型超 20 秒显示安静时长提示；消息/轮次操作条遵循 `100ms` 独立 `transition-delay` 与慢进快出（进 `--dur-hover`、出 `--dur-stagger` `60ms`，`--ease-quint`），过路鼠标不闪烁、键盘零延迟、触屏常显；嵌套步骤行悬停/聚焦不串色、无双焦点环；底栏 Dock 浮动区空白处不拦截下方点击且退场不阻塞占位判定。
-5. **CUI-05** Coding 在 200 轮长会话（含高代码块与展开详情）中从底部快速向上回滚至顶部，视口零高度弹跳；持续 20+ 次/秒流式增量下输入响应 `p95 ≤ 100ms`；`molisFollow` 在常规模式下提供平滑追底，在 `prefers-reduced-motion: reduce`、`[data-craft-still]` 与 `navigator.webdriver` 下单帧到位（守 `VUX-26`），且任何用户滚轮／触控／上滑首个事件即刻中断追底切入 `detached`、绝不被新帧拉回底部；个人助理在主对话、事件对话与不同事项间切换时精确恢复各自 `scrollTop` 与 `following/detached` 状态，无双重入场闪烁。
+5. **CUI-05** Coding 在 200 轮长会话（含高代码块与展开详情）中从底部快速向上回滚至顶部，视口零高度弹跳；持续 20+ 次/秒流式增量下输入响应 `p95 ≤ 100ms`；`molisFollow` 在常规模式下提供平滑追底，在 `prefers-reduced-motion: reduce`、`[data-craft-still]` 与 `navigator.webdriver` 下单帧到位（守 `VUX-26`），且任何用户滚轮／触控／上滑首个事件即刻中断追底切入 `detached`、绝不被新帧拉回底部；个人助理在不同对话、事件对话与不同事项间切换时精确恢复各自 `scrollTop` 与 `following/detached` 状态，无双重入场闪烁。
 6. **CUI-06** Coding 的 `reasoning` 思考流独立于工具列表展示，进入工具或正文后未手动展开的预览自动收拢（用户已手动点开的 `<details>` 保持展开，守 `VUX-13`），不打断连续工具调用聚合；折叠思考折行、工具输出、代码块与超长用户消息接入 `hidden="until-found"` + `beforematch`（Chromium 浏览器 `⌘F` 命中即自动展开并打 `data-user-toggled`）；工具生成目标预览与长命令 3 行尾窗按同一展开保护规则工作（上游真模部分在未换包时与 `CUI-02` 同步随第 62 批闭环）；主代理等待子代理期间子任务与计划进度实时刷新；`run-facts` 无重复上下文压缩行，`awaiting-review` 态不随无关帧重复触发审查 RPC；附件/材料胶囊富 Hover 详情卡支持 `600ms`/热切/`200ms` 桥接/点击 `pinned` `role="dialog"` 与删除后邻接焦点顺延。
 7. **CUI-07** 组件板 `/__ui/catalog` 具备突发流平滑吐字、内联闭合零重闪、状态环原位流转与微阻尼追底标本；浅深色、标准／紧凑密度、中英文、`1440`／`1024`／`390` 宽度、键盘漫游、触控 `44px` 命中区与 `prefers-reduced-motion` 全部通过既有视觉与无障碍门禁（`visual-order`、`touch-targets`、`text-wrap`、`has-anchors`、`scrollbars-hidden`）。
 8. **CUI-08** 页面资源守住单资源预算门禁，安全不变量表与拒绝测试同步，`pnpm build`、`pnpm boundary:check`、`pnpm health:check`、`pnpm test:contracts`、`pnpm test:security` 与共享核心全量回归通过。

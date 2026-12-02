@@ -28,7 +28,7 @@ export function continuationEvents(store: LocalProjectDatabase, projectId: strin
       const install_id = (await runningProjectPlatform(store, projectId))?.supervisor.state(pluginId)?.install_id;
       if (!install_id || !view.wait || !view.continuation) return false;
       const request: AgentContinuationStartRequest = { runtime_id: runtimeId, project_id: projectId, session_id: view.session_id, owner: { plugin_id: pluginId, install_id },
-        request_key: view.continuation.request_key, wait_id: view.wait.wait_id, graph_id: view.continuation.graph_id, node_id: view.continuation.node_id };
+        request_key: view.continuation.request_key, wait_id: view.wait.wait_id, board_id: view.continuation.board_id, node_id: view.continuation.node_id };
       for (const listener of [...listeners]) listener(request);
       return listeners.size > 0;
     },

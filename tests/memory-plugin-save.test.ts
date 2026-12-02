@@ -36,9 +36,7 @@ async function fixture(t: TestContext) {
   let beforeUpdate: ((request: Parameters<MemoryBackendPort["update"]>[0]) => Promise<void>) | undefined;
   const open = () => createPrologueNodeAdapter({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
     memory: { ...memoryRuntimePolicy(() => owner),
-      promotion: { policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION, decide: (caller, request) => service.promotion.decide(caller, request),
-        undo: { prepare: (caller, request) => service.promotion.undo.prepare(caller, request),
-          record: (caller, request) => service.promotion.undo.record(caller, request) } } }, modelConfiguration: async () => { models++; throw new Error("Plugin saves do not use a model"); } });
+      promotion: { policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION, decide: (caller, request) => service.promotion.decide(caller, request) } }, modelConfiguration: async () => { models++; throw new Error("Plugin saves do not use a model"); } });
   let adapter = await open();
   const raw = prologueMemoryBackend(async () => adapter.memory!);
   const backend = observeMemoryBackend(raw, bound => ({ ...bound,

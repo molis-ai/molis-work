@@ -33,9 +33,8 @@ async function fixture(t: TestContext, onAuthorize?: MemoryOptions["authorize"])
     projectExists: id => projectCheck ? projectCheck(id) : Promise.resolve(projects.has(id)), deletingProject: () => undefined };
   const options = { ...memoryRuntimePolicy(() => registered ? owner : undefined), promotion: {
     policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION,
-    decide: (caller, request) => service.promotion.decide(caller, request),
-    undo: { prepare: (caller, request) => service.promotion.undo.prepare(caller, request),
-      record: (caller, request) => service.promotion.undo.record(caller, request) },
+    decide: (caller, request) => service.promotion.decide(caller, request)
+    ,
   } } satisfies NonNullable<Parameters<typeof createPrologueNodeAdapter>[0]["memory"]>;
   if (onAuthorize) {
     const authorize = options.authorize, authorizeEach = options.authorizeEach!;

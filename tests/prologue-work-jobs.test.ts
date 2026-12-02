@@ -37,8 +37,8 @@ async function world(t: TestContext, script: (hold: () => PromiseWithResolvers<v
     handlers: [{ ...status, handle(_context, input) { job.looks++; job.inputs.push(input); return { status: job.state }; } }] });
   const caller = { actor_id: "agent:assistant", actor_kind: "runtime" as const, audience: "agent" as const, project_id: project.project_id, permissions: [] };
   /** The work's authority: none once the work is gone; asked at every look, with where the look is. */
-  const work = { gone: false, asked: [] as Array<{ graph_id: string; node_id: string }> };
-  const workAuthority = async (at: { graph_id: string; node_id: string }) => {
+  const work = { gone: false, asked: [] as Array<{ board_id: string; node_id: string }> };
+  const workAuthority = async (at: { board_id: string; node_id: string }) => {
     work.asked.push(at);
     if (work.gone) return undefined;
     const client = local.actionClient(project);
@@ -57,10 +57,10 @@ async function world(t: TestContext, script: (hold: () => PromiseWithResolvers<v
   const session = await adapter.createSession({ ...owner, directory, title: "Work" });
   const part = await adapter.createSession({ ...owner, directory, title: "Part" });
   const works = () => adapter.collaboration!.works!;
-  const { graph_id } = await works().open({ key: "jobs", session_id: session.session_id, title: "Work" });
-  const read = () => works().read(graph_id);
+  const { board_id } = await works().open({ key: "jobs", session_id: session.session_id, title: "Work" });
+  const read = () => works().read(board_id);
   const step = async (id: string) => (await read()).find(node => node.node_id === id);
-  const follow = (key = "k1", job_id = "job-1", deadline_ms = 3_600_000) => works().follow({ graph_id, key, job_id, title: "Jobs · Start research", deadline_ms, every: { first_ms: 1000, max_ms: 1000 },
+  const follow = (key = "k1", job_id = "job-1", deadline_ms = 3_600_000) => works().follow({ board_id, key, job_id, title: "Jobs · Start research", deadline_ms, every: { first_ms: 1000, max_ms: 1000 },
     query: { action: { capability_id: "fixture.jobs.status", version: 1, provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278" }, input: { id: job_id }, path: ["status"], done: ["completed"], failed: ["failed"] } });
   const start = (task: string) => host.start("prologue", { ...owner, directory, session, role_id: "builder", task }, authority);
   const ended = async (ref: AgentRunRef) => {
@@ -72,7 +72,7 @@ async function world(t: TestContext, script: (hold: () => PromiseWithResolvers<v
   };
   /** The Host stops and starts again on the same storage, with the same authority behind its checks. */
   const restart = async (meanwhile?: () => void) => { await adapter.close(); meanwhile?.(); adapter = await open(); };
-  return { works, graph_id, session, part, job, work, read, step, follow, start, ended, restart, models: () => calls, adapter: () => adapter };
+  return { works, board_id, session, part, job, work, read, step, follow, start, ended, restart, models: () => calls, adapter: () => adapter };
 }
 
 test("W2-18-JOB-STEP-01: a followed job is a step under the root no session holds; its owner's query ends it once, and following it again changes nothing", { timeout: 60_000 }, async t => {
@@ -98,7 +98,7 @@ test("W2-18-JOB-STEP-01: a followed job is a step under the root no session hold
   assert.equal(w.job.looks, looks, "nothing is asked once the job ended");
   assert.deepEqual(heard, ["job.k1"], "its end is heard once");
   assert.equal(w.models(), 0, "no model was asked");
-  assert.ok(w.work.asked.every(at => at.graph_id === w.graph_id && at.node_id === "job.k1"), "each look asked for the authority of the work on that step");
+  assert.ok(w.work.asked.every(at => at.board_id === w.board_id && at.node_id === "job.k1"), "each look asked for the authority of the work on that step");
 });
 
 test("W2-18-JOB-STEP-02: the work's wait for its parts does not wait for a job, and no round of the work stands on the job's step", { timeout: 60_000 }, async t => {
@@ -110,14 +110,14 @@ test("W2-18-JOB-STEP-02: the work's wait for its parts does not wait for a job, 
   await w.follow();
   const round = await w.start("交出 p-1。");
   await holding.promise;
-  await w.works().add({ graph_id: w.graph_id, node_id: "p-1", session_id: w.part.session_id, title: "p-1", wait_reason: "等交出去的子任务都结束" });
+  await w.works().add({ board_id: w.board_id, node_id: "p-1", session_id: w.part.session_id, title: "p-1", wait_reason: "等交出去的子任务都结束" });
   // A job followed after that hangs its own wait on its own step: the session's wait is still the root's.
   await w.follow("k2", "job-2");
   const [view] = await w.adapter().collaboration!.read("project", w.session.session_id);
-  assert.deepEqual(view?.wait?.conditions.map(condition => [condition.kind, condition.ref]), [["node", `${w.graph_id}/p-1`]], "the root waits for the part only, and that is the session's wait");
+  assert.deepEqual(view?.wait?.conditions.map(condition => [condition.kind, condition.ref]), [["node", `${w.board_id}/p-1`]], "the root waits for the part only, and that is the session's wait");
   go.resolve();
   assert.equal((await w.ended(round.ref)).phase, "completed");
-  await w.works().end({ graph_id: w.graph_id, node_id: "p-1", note: "做完了" });
+  await w.works().end({ board_id: w.board_id, node_id: "p-1", note: "做完了" });
   await until("the work may go on with the job still running", async () => (await w.step("work"))?.continuation?.state === "eligible");
   assert.equal((await w.step("job.k1"))?.state, "running");
   // The next round stands on the root: the job's step is not ended with it.

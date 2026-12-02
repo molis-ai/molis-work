@@ -154,13 +154,13 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
 
       probeText = "";
       const continuedRun = await call<{ run: { ref: AgentRunRef } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs`, {
-        task: "继续未完计划", intent: "execute", continue_step_board_of: runId, plan_revision: confirmed.body.plan.revision,
+        task: "继续未完计划", intent: "execute", continue_plan_of: runId, plan_revision: confirmed.body.plan.revision,
         workspace_id: workspaceId, provider_id: "fixture", model_id: "fixture-model",
       });
       assert.equal(continuedRun.status, 200, JSON.stringify(continuedRun.body));
       const continuedEnded = await settle(continuedRun.body.run.ref);
       assert.equal(continuedEnded.phase, "completed");
-      assert.match(probeText, /rerun--step-1--1/, "continue_step_board_of resumes from the replacement ready node");
+      assert.match(probeText, /rerun--step-1--1/, "continue_plan_of resumes from the replacement ready node");
     } else {
       const skippedStep2 = await call<{ board: AgentStepBoard }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${runId}/plan-amendments`, {
         expected_version: initialBoard.version,
@@ -402,7 +402,7 @@ test("BL-222, CHO-35: in-place rerun on non-succeeded step (chain.length === 1) 
   phase = "exec2";
   turn = 0;
   const exec2 = await call<{ run: { ref: AgentRunRef } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs`, {
-    task: "继续重跑", intent: "execute", continue_step_board_of: runId1, plan_revision: confirmed.body.plan.revision,
+    task: "继续重跑", intent: "execute", continue_plan_of: runId1, plan_revision: confirmed.body.plan.revision,
     workspace_id: workspaceId, provider_id: "fixture", model_id: "fixture-model",
   });
   const ended2 = await settle(exec2.body.run.ref);

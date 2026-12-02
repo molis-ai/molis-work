@@ -45,8 +45,7 @@ async function fixture(t: TestContext, options: { each: boolean }) {
       afterAnswer = undefined; change?.();
       return answer;
     } } : {}),
-    promotion: { policy: "memory.write-gate", version: 1, decide: (caller, request) => service.promotion.decide(caller, request),
-      undo: { prepare: (caller, request) => service.promotion.undo.prepare(caller, request), record: (caller, request) => service.promotion.undo.record(caller, request) } },
+    promotion: { policy: "memory.write-gate", version: 1, decide: (caller, request) => service.promotion.decide(caller, request) },
   };
   adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, memory,
     modelConfiguration: async () => { assert.fail("recall and lists must not call a model"); } });
@@ -155,11 +154,8 @@ test("SDK management scope and diagnostic permission are checked again before a 
     promotion: {
       policy: "memory.write-gate",
       version: 1,
-      decide: (caller, request) => service.promotion.decide(caller, request),
-      undo: {
-        prepare: (caller, request) => service.promotion.undo.prepare(caller, request),
-        record: (caller, request) => service.promotion.undo.record(caller, request),
-      },
+      decide: (caller, request) => service.promotion.decide(caller, request)
+      ,
     },
   };
   adapter = await createPrologueNodeAdapter({

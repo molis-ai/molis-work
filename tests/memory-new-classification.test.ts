@@ -30,9 +30,7 @@ async function fixture(t: TestContext) {
   const options = memoryRuntimePolicy(() => owner);
   let calls = 0;
   const open = () => createPrologueNodeAdapter({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), memory: { ...options,
-      promotion: { policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION, decide: (caller, request) => service.promotion.decide(caller, request),
-        undo: { prepare: (caller, request) => service.promotion.undo.prepare(caller, request),
-          record: (caller, request) => service.promotion.undo.record(caller, request) } } },
+      promotion: { policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION, decide: (caller, request) => service.promotion.decide(caller, request) } },
     modelConfiguration: async () => { calls++; throw new Error("Classification must not invoke a model"); } });
   let adapter = await open();
   const backend = prologueMemoryBackend(async () => adapter.memory!);

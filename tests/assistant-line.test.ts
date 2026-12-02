@@ -17,7 +17,7 @@ function harness() {
   const base = (id: string, title: string, minute: number, more: Partial<Work> = {}): Work => ({ work_id: id, revision: 1, title, scope: { kind: "project", project_id: "p1" }, origin: null,
     executor: { kind: "assistant" }, session_id: `s-${id}`, draft: "", draft_revision: 1, created_at: at(0), updated_at: at(minute), archived: false, actor_id: "local-person",
     project_ref: { project_id: "p1", storage_key: "memory:p1" }, ...more });
-  const delegated = (node: string) => ({ delegated_by: { graph_id: "g-main", node_id: node, title: "与助理的对话", acceptance: "完成" } });
+  const delegated = (node: string) => ({ delegated_by: { board_id: "g-main", node_id: node, title: "与助理的对话", acceptance: "完成" } });
   const works: Works = [
     { work: base("main", "", 50, { main: true }), state: "running" },
     { work: base("report", "季度报告", 40), state: "completed" },

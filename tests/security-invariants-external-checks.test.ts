@@ -54,10 +54,10 @@ test("S-27 JOB-01 a round's wait may not name the query of a job a work follows"
 test("S-27 JOB-02 a Host wait on a job a work follows is checked against the work's authority at every look: taken back, nothing is asked and the job is no longer followed", { timeout: 60_000 }, async t => {
   const f = await externalChecks(t, () => ({ text: "好的。" }));
   const works = f.adapter.collaboration!.works!;
-  const { graph_id } = await works.open({ key: "job-authority", session_id: f.session.session_id, title: "Work" });
-  await works.follow({ graph_id, key: "k1", job_id: "j-1", title: "Jobs · Start", deadline_ms: 3_600_000, every: { first_ms: 1000, max_ms: 1000 },
+  const { board_id } = await works.open({ key: "job-authority", session_id: f.session.session_id, title: "Work" });
+  await works.follow({ board_id, key: "k1", job_id: "j-1", title: "Jobs · Start", deadline_ms: 3_600_000, every: { first_ms: 1000, max_ms: 1000 },
     query: { action: f.refs.status, input: { job: "j-1" }, path: ["state"], done: ["done"], failed: ["failed"] } });
-  const job = async () => (await works.read(graph_id)).find(node => node.node_id === "job.k1");
+  const job = async () => (await works.read(board_id)).find(node => node.node_id === "job.k1");
   await until("the first look", () => f.calls.status === 1);
   assert.equal(f.calls.status, 1);
   f.switches.actionsGranted = false;

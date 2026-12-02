@@ -40,8 +40,7 @@ for (const change of ["unchanged", "remove", "class-off"] as const) test(`C1 act
   let adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>> | undefined;
   t.after(async () => { releaseB.resolve(); alive = false; await adapter?.close(); ledger.close(); storageOwner.release(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); await rm(home, { recursive: true, force: true }); });
   adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
-    memory: { ...policy, promotion: { policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION, decide: (caller, request) => service.promotion.decide(caller, request),
-      undo: { prepare: (caller, request) => service.promotion.undo.prepare(caller, request), record: (caller, request) => service.promotion.undo.record(caller, request) } }, async authorize(trusted, requests) {
+    memory: { ...policy, promotion: { policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION, decide: (caller, request) => service.promotion.decide(caller, request) }, async authorize(trusted, requests) {
       const reads = requests.filter(one => one.action === "read" && one.readMode === "explicit");
       if (expanding && reads.length === 2 && reads.some(one => one.target.ref.id === aId) && reads.some(one => one.target.ref.id === bId)) recalledBoth = true;
       if (recalledBoth && reads.length === 1) {

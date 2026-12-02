@@ -79,8 +79,7 @@ export async function memoryEvaluationEnvironment(model?: ModelPorts, options: {
     adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, reviewQueue: queue,
       memory: { ...memoryRuntimePolicy(() => policy, memoryExtractor(home, () => generation)), sources: originals.sources,
         promotion: { policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION,
-          decide: (caller, request) => memory.promotion.decide(caller, request), undo: {
-            prepare: (caller, request) => memory.promotion.undo.prepare(caller, request), record: (caller, request) => memory.promotion.undo.record(caller, request) } } },
+          decide: (caller, request) => memory.promotion.decide(caller, request)  } },
       memoryUsage: receipt => memory.settleUses(receipt),
       modelConfiguration: async (...args) => setup ? originals!.model : await model?.modelConfiguration(...args) ?? null,
       resolveCredential: ref => setup ? "source-setup-only" : model?.resolveCredential?.(ref) ?? null });

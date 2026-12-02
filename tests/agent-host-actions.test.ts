@@ -171,7 +171,7 @@ test("RAC-190 stored outputs include optional history and task fields without in
  * R8 batch 2: the project's work and the sessions' standing are plugin-only actions too. Each reaches the Runtime in the plugin's
  * own project; a queued round names a session the plugin owns, and one it does not own is refused before the Runtime queues it.
  */
-const FOUR = [agent.readSessionStatuses, agent.readProjectWork, agent.queueProjectRound, agent.releaseProjectRound];
+const FOUR = [agent.readSessionStatuses, agent.readProjectBoard, agent.queueProjectRound, agent.releaseProjectRound];
 const work = (work_id: string, session_id = "s2") => ({ work_id, session_id, title: "二", task: "改 src/x.ts", state: "running" as const, directory: "/w", paths: ["src/x.ts"], updated_at_ms: 1 });
 
 async function projectWorkSetup(t: TestContext) {
@@ -216,7 +216,7 @@ test("RAC-197 the project's work and the sessions' standing are plugin-only acti
   await actions.invoke(agent.releaseProjectRound, [RUNTIME, "w1", "用户取消了等待"]);
   assert.deepEqual(last("release"), [PROJECT, "w1", "web-user", "用户取消了等待"]);
   // The project's work, as far as it is the caller's: the round of another plugin's session is left out, and so is its overlap.
-  const found = await actions.invoke(agent.readProjectWork, [RUNTIME, { session_id: "s1", directory: "/w", text: "改 src/x.ts" }]);
+  const found = await actions.invoke(agent.readProjectBoard, [RUNTIME, { session_id: "s1", directory: "/w", text: "改 src/x.ts" }]);
   assert.deepEqual([found.items.map(item => item.work_id), found.overlaps.map(overlap => overlap.work.work_id)], [["w1"], ["w1"]]);
   assert.equal(last("read")![0], PROJECT);
 
@@ -225,7 +225,7 @@ test("RAC-197 the project's work and the sessions' standing are plugin-only acti
   const released = count("release"), reads = count("read");
   await assert.rejects(actions.invoke(agent.releaseProjectRound, [RUNTIME, "w3", "清理"]), { code: "agent.session_unknown" });
   await assert.rejects(actions.invoke(agent.releaseProjectRound, [RUNTIME, "w-none", "清理"]), { code: "agent.session_unknown" });
-  await assert.rejects(actions.invoke(agent.readProjectWork, [RUNTIME, { session_id: "s3", directory: "/w", text: "改 src/x.ts" }]), { code: "agent.session_unknown" });
+  await assert.rejects(actions.invoke(agent.readProjectBoard, [RUNTIME, { session_id: "s3", directory: "/w", text: "改 src/x.ts" }]), { code: "agent.session_unknown" });
   assert.equal(count("read"), reads + 2, "only the two releases looked the work up");
   assert.equal(count("release"), released);
 
@@ -238,7 +238,7 @@ test("RAC-197 the project's work and the sessions' standing are plugin-only acti
     owner.current = other;
     assert.deepEqual(await actions.invoke(agent.readSessionStatuses, [RUNTIME, ["s1"]]), [{ session_id: "s1", error }], JSON.stringify(other));
     await assert.rejects(actions.invoke(agent.queueProjectRound, [RUNTIME, round]), { code: "agent.session_unknown" }, JSON.stringify(other));
-    assert.deepEqual(await actions.invoke(agent.readProjectWork, [RUNTIME]), { items: [], overlaps: [] }, JSON.stringify(other));
+    assert.deepEqual(await actions.invoke(agent.readProjectBoard, [RUNTIME]), { items: [], overlaps: [] }, JSON.stringify(other));
     await assert.rejects(actions.invoke(agent.releaseProjectRound, [RUNTIME, "w1", "清理"]), { code: "agent.session_unknown" }, JSON.stringify(other));
   }
   assert.equal(count("queue"), 0, "the Runtime was not asked to queue a round on a session that is not the caller's");
@@ -253,7 +253,7 @@ test("RAC-197 the project's work and the sessions' standing are plugin-only acti
   // Nothing but a consuming plugin calls them, and the schemas refuse what the handlers never see.
   const before = seen.length;
   await assert.rejects(actions.invoke(agent.queueProjectRound, ["another-runtime", round]), { code: "agent.session_unknown" }, "the session is on the runtime the round is queued on");
-  await assert.rejects(bystander.actions(PROJECT).invoke(agent.readProjectWork, [RUNTIME]), { code: "actions.forbidden" });
+  await assert.rejects(bystander.actions(PROJECT).invoke(agent.readProjectBoard, [RUNTIME]), { code: "actions.forbidden" });
   for (const audience of ["user", "agent", "workflow", "mcp"] as const)
     await assert.rejects(localHost.actionClient(reference).invoke(person(audience), agent.releaseProjectRound, [RUNTIME, "w1", "x"]), { code: "actions.forbidden" }, audience);
   await assert.rejects(actions.invoke(agent.readSessionStatuses, [RUNTIME, [""]]), { code: "actions.input_invalid" });

@@ -62,7 +62,7 @@ test("sessions in one project see each other's work: overlaps before a round sta
     assert.deepEqual([parkedOnWork.by, parkedOnWork.state, parkedOnWork.wait_id, parkedOnWork.conditions.map(one => [one.kind, one.ref.split("/").at(-1), one.label])],
       ["app", "waiting", waiting.wait_id, [["node", probe.overlaps[0]!.work.work_id, "「改标签格式」那一步"]]]);
     // The person starts B anyway: it takes over its waiting item and the wait is dropped.
-    const b = await host.start("prologue", { ...owner, session: sessionB, directory, role_id: "builder", task: "B_TASK 给 src/label.ts 加前缀", queued_work_id: waiting.work_id } as never, authority);
+    const b = await host.start("prologue", { ...owner, session: sessionB, directory, role_id: "builder", task: "B_TASK 给 src/label.ts 加前缀", queued_wait_id: waiting.work_id } as never, authority);
     let reviewed = false;
     for (const deadline = Date.now() + 20_000; ;) {
       const view = await adapter.read(b.ref);

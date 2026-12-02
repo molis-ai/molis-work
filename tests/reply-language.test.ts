@@ -281,9 +281,9 @@ test("FSS-71 a continuation reads the language last used, not the page whose rou
   await until(() => starter !== undefined, "the Assistant serves the Home's starter");
   const session_id = a.store.get("web-user", sent.work.work_id).session_id!;
   const reading = t.mock.method(a.adapter.collaboration!, "read", async () => [{ session_id, wait: { state: "satisfied", by: "agent", reason: "条件满足", wait_id: "w" },
-    continuation: { state: "eligible", auto: true, request_key: "k", graph_id: "g", node_id: "n", session_id } }]);
+    continuation: { state: "eligible", auto: true, request_key: "k", board_id: "g", node_id: "n", session_id } }]);
   const answer = await starter!({ runtime_id: "prologue", project_id: ASSISTANT_PERSONAL_OWNER, session_id, owner: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID },
-    request_key: "k", wait_id: "w", graph_id: "g", node_id: "n" });
+    request_key: "k", wait_id: "w", board_id: "g", node_id: "n" });
   assert.ok("run" in answer, JSON.stringify(answer));
   // The round started takes the continuation up: the record no longer shows the wait.
   reading.mock.restore();

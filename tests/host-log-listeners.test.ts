@@ -129,7 +129,7 @@ test("RAC-1112 W5-13-14 settling a job's cards: a card changed meanwhile is expe
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const step = { node_id: "job-1", title: "导出", job: { ended: "done" } };
   const graphs = { read: async () => [step], onJobEnded: () => () => undefined, follow: async () => ({ node_id: "job-1" }) };
-  const host = { adapter: () => ({ collaboration: { works: graphs } }) };
+  const host = { adapter: () => ({ collaboration: { boards: graphs } }) };
   const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host as never, authority: noRounds }, "web-user");
   t.after(() => service.continuations.close());
   let cards = 0;
@@ -142,7 +142,7 @@ test("RAC-1112 W5-13-14 settling a job's cards: a card changed meanwhile is expe
   const settleWith = async (fail: (card: StoredCardOf, expected: number, patch: Partial<StoredCardOf>) => StoredCardOf) => {
     let calls = 0;
     store.updateCard = (one, expected, patch) => ++calls === 2 ? fail(one, expected, patch) : update(one, expected, patch);
-    try { return await captured(() => service.jobs.linkCard(card(), { graph_id: "graph-1", node_id: "job-1" })); }
+    try { return await captured(() => service.jobs.linkCard(card(), { board_id: "graph-1", node_id: "job-1" })); }
     finally { store.updateCard = update; }
   };
   // Changed meanwhile: the store's own compare-and-set refuses the stale revision.

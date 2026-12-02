@@ -48,7 +48,7 @@ test("a round told to wait for another session's work waits on it, starts on its
     const id = definition.capability_id, input = args as unknown as any[];
     calls.push([id, args]);
     if (id === projectDirectoryActions.get.capability_id) return [{ workspace_id: "work", canonical_path: root }] as Output;
-    if (id === agent.readProjectWork.capability_id) {
+    if (id === agent.readProjectBoard.capability_id) {
       const probe = input[1];
       const overlaps = probe ? work.filter(item => item.session_id !== probe.session_id && ["running", "waiting"].includes(item.state) && probe.text.includes("src/label.ts"))
         .map(item => ({ work: item, paths: ["src/label.ts"] })) : [];
@@ -60,9 +60,9 @@ test("a round told to wait for another session's work waits on it, starts on its
       const item = { work_id: workId, session_id: "sdk-b", title: "标签加前缀", task: input[1].task, state: "waiting", directory: root, paths: ["src/label.ts"], waits_for: [input[1].after], updated_at_ms: 2, wait_id: waitId };
       work.push(item);
       waits.push({ session_id: "sdk-b",
-        wait: { wait_id: waitId, session_id: "sdk-b", graph_id: "board-b", node_id: "session", by: "app", reason: "等「改标签格式」那一轮完成后再开始", mode: "all", until: "success", on_failure: "block",
+        wait: { wait_id: waitId, session_id: "sdk-b", board_id: "board-b", node_id: "session", by: "app", reason: "等「改标签格式」那一轮完成后再开始", mode: "all", until: "success", on_failure: "block",
           deadline_at: now, conditions: [{ kind: "node", ref: `p/${input[1].after}`, label: "「改标签格式」那一步", last: { status: "pending", at: now } }], state: "waiting", created_at: now },
-        continuation: { graph_id: "board-b", node_id: "session", session_id: "sdk-b", request_key: `board-b.${waitId}`, state: "armed", auto: true } });
+        continuation: { board_id: "board-b", node_id: "session", session_id: "sdk-b", request_key: `board-b.${waitId}`, state: "armed", auto: true } });
       return item as Output;
     }
     if (id === agent.releaseProjectRound.capability_id) { work.find(item => item.work_id === input[1])!.state = "stopped"; return undefined as Output; }
@@ -72,7 +72,7 @@ test("a round told to wait for another session's work waits on it, starts on its
     if (id === agent.readSession.capability_id) return { runs: [] } as Output;
     if (id === agent.startRun.capability_id) {
       if (refusal) throw refusal;
-      const mine = work.find(item => item.work_id === input[1].queued_work_id);
+      const mine = work.find(item => item.work_id === input[1].queued_wait_id);
       if (mine) { mine.state = "running"; mine.run_id = "rb"; }
       // The round the Host starts on that session takes up its step's continuation that may go on.
       for (const one of waits) if (one.session_id === "sdk-b" && one.continuation.state === "eligible") Object.assign(one.continuation, { state: "started", run_id: "rb" });
@@ -129,7 +129,7 @@ test("a round told to wait for another session's work waits on it, starts on its
     // A's work is done: B starts on its own, taking over the item it waited as.
     fire("w-wb", "done");
     await until("B started", () => started().length === 1);
-    assert.deepEqual([started()[0].queued_work_id, started()[0].task], ["wb", "给 src/label.ts 加前缀"]);
+    assert.deepEqual([started()[0].queued_wait_id, started()[0].task], ["wb", "给 src/label.ts 加前缀"]);
     await until("the continuation is taken up", () => waits[0]!.continuation.state === "started");
     await until("B's round ends", () => sessions.get(DEMO_PROJECT_ID, "b").state === "done");
     // A second wait whose work does not finish: nothing starts; the person is told.
@@ -168,7 +168,7 @@ test("a round told to wait for another session's work waits on it, starts on its
     // The send was kept: the person starts it now, and that round takes the continuation up.
     const now = await call("/sessions/b/queued", { action: "start" });
     assert.equal(now.status, 200, JSON.stringify(now.body));
-    assert.deepEqual([started().at(-1).queued_work_id, started().at(-1).task], ["wb2", "给 src/label.ts 加前缀"]);
+    assert.deepEqual([started().at(-1).queued_wait_id, started().at(-1).task], ["wb2", "给 src/label.ts 加前缀"]);
     assert.equal(waits.find(one => one.wait.wait_id === "w-wb2")!.continuation.state, "started");
     await until("the round the person started ends", () => sessions.get(DEMO_PROJECT_ID, "b").state === "done");
     await refusedLeavesNothing("wb3", Object.assign(new Error("调用已取消"), { name: "AbortError" }));

@@ -67,9 +67,7 @@ for (const strategy of ["keyword", "vector-fallback"] as const) test(`${strategy
   const open = () => createPrologueNodeAdapter({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"),
     memoryUsage: receipt => { if (failUsage) throw new Error("isolated ledger fault"); service.settleUses(receipt); },
     memory: { ...memory, policy, promotion: { policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION,
-      decide: (caller, request) => service.promotion.decide(caller, request),
-      undo: { prepare: (caller, request) => service.promotion.undo.prepare(caller, request),
-        record: (caller, request) => service.promotion.undo.record(caller, request) } } }, modelConfiguration: async () => ({ protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/chat/completions`,
+      decide: (caller, request) => service.promotion.decide(caller, request) } }, modelConfiguration: async () => ({ protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/chat/completions`,
       model: "scripted", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   let adapter = await open().catch(async error => {
     ledger.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
@@ -213,8 +211,7 @@ async function runRig(options: { read?: (read: Record<string, unknown>) => Recor
   };
   const adapter = await createPrologueNodeAdapter({ app: { appId: options.appId ?? "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"),
     memoryUsage: receipt => service.settleUses(receipt), memory: { ...memory, policy, promotion: { policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION,
-      decide: (caller, request) => service.promotion.decide(caller, request),
-      undo: { prepare: (caller, request) => service.promotion.undo.prepare(caller, request), record: (caller, request) => service.promotion.undo.record(caller, request) } } },
+      decide: (caller, request) => service.promotion.decide(caller, request) } },
     modelConfiguration: async () => ({ protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/chat/completions`, model: "scripted", credential_ref: "fixture" }),
     resolveCredential: () => "test-only" }).catch(async error => { await close(); throw error; });
   const backend = prologueMemoryBackend(async () => adapter.memory!);

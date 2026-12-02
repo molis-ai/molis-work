@@ -113,8 +113,7 @@ test("S-13 memory, page context and Feed, Jelly and Cognia materials reach the m
     projectExists: async () => false, deletingProject: () => undefined };
   const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, reviewQueue: queue,
     memory: { ...memoryRuntimePolicy(() => owner), promotion: { policy: "memory.write-gate", version: 1,
-      decide: (caller, request) => memory.promotion.decide(caller, request),
-      undo: { prepare: (caller, request) => memory.promotion.undo.prepare(caller, request), record: (caller, request) => memory.promotion.undo.record(caller, request) } } },
+      decide: (caller, request) => memory.promotion.decide(caller, request) } },
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   t.after(async () => { alive = false; service.continuations.close(); await adapter.close(); ledger.close(); storageOwner.release(); await rm(home, { recursive: true, force: true }); });

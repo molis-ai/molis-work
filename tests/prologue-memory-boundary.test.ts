@@ -44,9 +44,8 @@ test("a pinned memory that writes a system or fence marker reaches the model wit
       owners: project => ledger.owners(project), candidateOwners: project => ledger.candidateOwners(project),
       projectExists: async project => project === "test", deletingProject: () => undefined })), promotion: {
         policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION,
-        decide: (caller, request) => service.promotion.decide(caller, request),
-        undo: { prepare: (caller, request) => service.promotion.undo.prepare(caller, request),
-          record: (caller, request) => service.promotion.undo.record(caller, request) },
+        decide: (caller, request) => service.promotion.decide(caller, request)
+        ,
       } },
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only" });

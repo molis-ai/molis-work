@@ -127,7 +127,7 @@ test("ASC-34: late Send acceptance preserves a delegated work stopped directly b
   const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
     authority: async () => { throw new Error("No round should start"); } }, "user");
   const work = store.create({ actor_id: "user", title: "Child work", scope: { kind: "personal" }, origin: null,
-    delegated_by: { graph_id: "parent-graph", node_id: "child", title: "Parent work", acceptance: "Return findings" } });
+    delegated_by: { board_id: "parent-graph", node_id: "child", title: "Parent work", acceptance: "Return findings" } });
   const input = service.continuations.begin(work, "Continue the child");
   try {
     // Parent stop writes each child's durable hold directly; it does not invalidate the child's Send token.
@@ -184,7 +184,7 @@ test("ASC-18 ASC-25: closing the Assistant withdraws its continuation starter an
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, authority: async () => { throw new Error("No round should start"); } }, "user");
   const ask = () => starter!({ runtime_id: "prologue", project_id: ASSISTANT_PERSONAL_OWNER, session_id: "owned-session", owner: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: "assistant" },
-    request_key: "k", wait_id: "w", graph_id: "g", node_id: "n" });
+    request_key: "k", wait_id: "w", board_id: "g", node_id: "n" });
   try {
     const work = store.create({ actor_id: "user", title: "Pending work", scope: { kind: "personal" }, origin: null });
     store.update("user", work.work_id, null, { session_id: "owned-session" });
@@ -295,14 +295,14 @@ test("101-2: concurrent startFor reuses settled same-key run and re-evaluates af
     owner: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: "assistant" },
     request_key: "req-k1",
     wait_id: "wait-1",
-    graph_id: "graph-1",
+    board_id: "graph-1",
     node_id: "node-1",
   };
   let startCount = 0;
   const gate = Promise.withResolvers<void>();
   const adapter = {
     collaboration: {
-      read: async () => [{ wait: { wait_id: "wait-1", state: "satisfied", reason: "ready" }, continuation: { state: "eligible", auto: true, request_key: "req-k1", graph_id: "graph-1", node_id: "node-1" } }],
+      read: async () => [{ wait: { wait_id: "wait-1", state: "satisfied", reason: "ready" }, continuation: { state: "eligible", auto: true, request_key: "req-k1", board_id: "graph-1", node_id: "node-1" } }],
     },
     readSession: async () => ({ latest_run: null }),
   };

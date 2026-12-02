@@ -38,9 +38,7 @@ async function fixture(t: { after(fn: () => Promise<void>): void }) {
     projectExists: async project => project === caller.project_id, deletingProject: () => undefined }));
   const open = () => createPrologueNodeAdapter({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
     memory: { ...policy, promotion: { policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION,
-      decide: (caller, request) => service.promotion.decide(caller, request),
-      undo: { prepare: (caller, request) => service.promotion.undo.prepare(caller, request),
-        record: (caller, request) => service.promotion.undo.record(caller, request) } },
+      decide: (caller, request) => service.promotion.decide(caller, request) },
       callerForSession: async (owner, id) => { await beforeCaller(); return transformCaller(await policy.callerForSession(owner, id)); }, authorize: async (trusted, requests) => { authorized.push(structuredClone(trusted)); return policy.authorize(trusted, requests); },
       // Read pages reach the App through authorizeEach (BL-1072): record those callers too.
       authorizeEach: async (trusted, requests) => { authorized.push(structuredClone(trusted)); return policy.authorizeEach!(trusted, requests); },

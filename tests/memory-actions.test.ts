@@ -41,9 +41,7 @@ async function agentFor(host: MolisWorkLocalHost, home: string): Promise<ActionC
 function currentMemory(localHost: MolisWorkLocalHost): NonNullable<PrologueNodeAdapterOptions["memory"]> {
   const service = () => memoryHostFor(localHost)!.service;
   return { ...memoryRuntimePolicy(() => memoryHostFor(localHost)?.policy),
-    promotion: { policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION, decide: (caller, request) => service().promotion.decide(caller, request),
-      undo: { prepare: (caller, request) => service().promotion.undo.prepare(caller, request),
-        record: (caller, request) => service().promotion.undo.record(caller, request) } } };
+    promotion: { policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION, decide: (caller, request) => service().promotion.decide(caller, request) } };
 }
 
 test("the production learning Host queues original identities only, and respects settings changed after enqueue", { timeout: 60_000 }, async t => {

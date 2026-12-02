@@ -72,7 +72,7 @@ test("RT-1/2 the Node adapter releases each round once, including a terminal eve
     const guard = { reader: "person" as const, writing: true, business: true, task: "", materials: [], runs: new Map([["round", { held: new Set<"announce">(["announce"]), announcedAt: 0 }]]) };
     state.stopGuards.set("holder", guard);
     watchRoundFacts(state, run, true);
-    const input = { session_id: "holder", queued_work_id: "job" };
+    const input = { session_id: "holder", queued_wait_id: "job" };
     const at = { session, started: { run, control: { state: "running" } }, actionController, attemptIndex: 0, stepBoard: { ref: { id: "board" } },
       projectDirectory, project: "project", hasActions: true, scopePaths: [],
       surface: { noteRun() {}, release: async (phase: string) => { releases.push(["surface", phase]); } },

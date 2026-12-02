@@ -102,7 +102,7 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
       await releaseProjectPlugins(originalStore, DEMO_PROJECT_ID);
       store = targetStore; activeHome = targetHome;
       assert.deepEqual((await request("/plan?revision=1")).body.plan, fixed);
-      const denied = await start({ continue_step_board_of: "untrusted-run" });
+      const denied = await start({ continue_plan_of: "untrusted-run" });
       assert.equal(denied.status, 503); assert.equal(denied.body.code, "coding.plan_origin_unavailable");
       assert.equal(starts.length, 0, "a synced plan and a guessed continuation cannot start a Run");
     } finally { await releaseProjectPlugins(targetStore, DEMO_PROJECT_ID); store = originalStore; activeHome = home; targetStore.close(); }

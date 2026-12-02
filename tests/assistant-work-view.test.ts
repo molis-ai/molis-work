@@ -22,7 +22,7 @@ test("W2-18-A4-VIEW-01 a work's view holds exactly the AssistantWork fields, wha
   const { store, service, storeBody } = fixture(t);
   const project_ref = { project_id: "p1", storage_key: "p1" };
   const plain = store.create({ actor_id: "web-user", title: "整理周报", scope: { kind: "project", project_id: "p1" }, origin: null, project_ref });
-  storeBody(plain.work_id, { handed_back_run: "run-1", hand_back_held: true, some_later_key: { kept: "no" }, graph_id: "graph-plain",
+  storeBody(plain.work_id, { handed_back_run: "run-1", hand_back_held: true, some_later_key: { kept: "no" }, board_id: "graph-plain",
     handover_brief: "交接", question_drafts: { q1: { a: 1 } }, thread_round: { provider_id: "x" } });
   const view = service.saveDraft(plain.work_id, "草稿");
   assert.deepEqual(Object.keys(view).sort(), REQUIRED, "no stored key outside the contract, and no absent optional field written as undefined");
@@ -32,9 +32,9 @@ test("W2-18-A4-VIEW-01 a work's view holds exactly the AssistantWork fields, wha
 
   // Every optional field the contract names comes through when the work has it, a delegated part's asker read from its graph.
   const parent = store.create({ actor_id: "web-user", title: "季度计划", scope: { kind: "personal" }, origin: null });
-  storeBody(parent.work_id, { graph_id: "graph-parent" });
+  storeBody(parent.work_id, { board_id: "graph-parent" });
   const part = store.create({ actor_id: "web-user", title: "查数据", scope: { kind: "personal" }, origin: null,
-    delegated_by: { graph_id: "graph-parent", node_id: "p-1", title: "季度计划", acceptance: "列出三项" } });
+    delegated_by: { board_id: "graph-parent", node_id: "p-1", title: "季度计划", acceptance: "列出三项" } });
   const reply_target = { provider_id: "pages", subject_kind: "page", subject_id: "s1", thread_id: "t1", title: "讨论" };
   const character = { ref: { kind: "personal", character_id: "c1" }, character_id: "c1", title: "分析师" };
   // Its `delegated_by` also carries a key the current shape does not have: the asker is still the one its graph names.

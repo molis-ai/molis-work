@@ -1,4 +1,4 @@
-import type { ActionDefinition, ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionDefinition, ActionProviderRegistration, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createActionDefinition, defineAction } from "@molis-ai/molis-work-plugin-sdk";
 import { StudioDrafts, type StudioDraft } from "./drafts.js";
 
@@ -17,25 +17,25 @@ const draft = {
 } as const;
 const buildUuid = { type: "object", properties: { build_uuid: { type: "string", minLength: 1 } }, required: ["build_uuid"] } as const;
 
-function define<Input, Output>(id: string, operation: ActionDefinition["operation"], title: string, description: string,
-  input: Record<string, unknown>, output: Record<string, unknown>): ActionDefinition<Input, Output> {
-  return createActionDefinition<Input, Output>(id, operation, {
+/** A Home-wide action whose input type is read from its schema; only the output is written by hand. */
+const define = <Output>() => <const Input extends Record<string, unknown>>(id: string, operation: ActionDefinition["operation"], title: string,
+  description: string, input: Input, output: Record<string, unknown>): ActionDefinition<InferActionInput<Input>, Output> =>
+  createActionDefinition<InferActionInput<Input>, Output>(id, operation, {
     title, description, scope: "home", audiences: ["user", "agent", "workflow", "mcp"], permissions: [], subject_kinds: [],
     input_schema: input, output_schema: output,
   }, 1);
-}
 
 export const pluginStudioActions = {
-  create: define<{ title: string }, { draft: StudioDraft }>("plugin_builder.drafts.create", "command", "新建插件草稿",
+  create: define<{ draft: StudioDraft }>()("plugin_builder.drafts.create", "command", "新建插件草稿",
     "为本人新建一份插件草稿，草稿属于个人、不属于项目；插件的唯一 ID 在新建时确定。",
     { type: "object", properties: { title: { type: "string", minLength: 1 } }, required: ["title"] },
     { type: "object", properties: { draft }, required: ["draft"] }),
-  list: define<Record<string, never>, { drafts: StudioDraft[] }>("plugin_builder.drafts.list", "query", "列出插件草稿",
+  list: define<{ drafts: StudioDraft[] }>()("plugin_builder.drafts.list", "query", "列出插件草稿",
     "列出本人的插件草稿，最近改动的在前。",
     { type: "object", properties: {} }, { type: "object", properties: { drafts: { type: "array", items: draft } }, required: ["drafts"] }),
-  get: define<{ build_uuid: string }, { draft: StudioDraft }>("plugin_builder.drafts.get", "query", "读取插件草稿",
+  get: define<{ draft: StudioDraft }>()("plugin_builder.drafts.get", "query", "读取插件草稿",
     "按草稿 ID 读取一份插件草稿。", buildUuid, { type: "object", properties: { draft }, required: ["draft"] }),
-  delete: define<{ build_uuid: string }, { removed: boolean }>("plugin_builder.drafts.delete", "command", "删除插件草稿",
+  delete: define<{ removed: boolean }>()("plugin_builder.drafts.delete", "command", "删除插件草稿",
     "删除本人的一份插件草稿；已经不在的草稿返回 removed: false。",
     buildUuid, { type: "object", properties: { removed: { type: "boolean" } }, required: ["removed"] }),
 } as const;
@@ -44,10 +44,16 @@ export const pluginStudioActions = {
 export function pluginStudioActionProvider(home: string): ActionProviderRegistration {
   const drafts = new StudioDrafts(home);
   const bound = [
-    defineAction(pluginStudioActions.create, (caller, input) => { caller.signal?.throwIfAborted(); return { draft: drafts.create(input.title) }; }),
+    defineAction(pluginStudioActions.create, (caller, input) => {
+      caller.signal?.throwIfAborted();
+      return { draft: drafts.create(input.title) };
+    }),
     defineAction(pluginStudioActions.list, () => ({ drafts: drafts.list() })),
     defineAction(pluginStudioActions.get, (_caller, input) => ({ draft: drafts.get(input.build_uuid) })),
-    defineAction(pluginStudioActions.delete, (caller, input) => { caller.signal?.throwIfAborted(); return drafts.remove(input.build_uuid); }),
+    defineAction(pluginStudioActions.delete, (caller, input) => {
+      caller.signal?.throwIfAborted();
+      return drafts.remove(input.build_uuid);
+    }),
   ];
   return {
     provider: { provider_id: PLUGIN_STUDIO_PROVIDER_ID, title: "插件创作台", kind: "system" },

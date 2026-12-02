@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
-import { buildDraft, PLUGIN_STUDIO_HOME_TABLES, pluginStudioActionProvider, StudioDrafts } from "@molis-ai/molis-work-plugin-studio";
+import { buildDraft, PLUGIN_STUDIO_HOME_TABLES, pluginStudioActionProvider, StudioDrafts, type StudioDraft } from "@molis-ai/molis-work-plugin-studio";
 
 // The Studio's build is the draft's only way into a package (spec §5.5 pillar one). It keeps two floors and nothing else:
 // C-10 (lifecycle scripts never run; a draft that declares them is only told so) and C-03 (nothing leaves the draft's real directory).
@@ -131,7 +131,8 @@ test("drafts are the person's rows in home.db, owned by the Studio; the four act
     const provider = pluginStudioActionProvider(home);
     assert.deepEqual(provider.definitions.map(definition => [definition.capability_id, definition.action.scope]),
       [["plugin_builder.drafts.create", "home"], ["plugin_builder.drafts.list", "home"], ["plugin_builder.drafts.get", "home"], ["plugin_builder.drafts.delete", "home"]]);
-    const call = (index: number, input: unknown) => provider.handlers[index]!.handle({} as never, input) as Promise<any>;
+    type Answer = { draft: StudioDraft; drafts: StudioDraft[]; removed: boolean };
+    const call = (index: number, input: unknown) => provider.handlers[index]!.handle({} as never, input) as Promise<Answer>;
     const { draft } = await call(0, { title: "Counter" });
     assert.equal(existsSync(join(home, "home", "home.db")), true);
     assert.equal(existsSync(join(home, "plugin-builder")), false);

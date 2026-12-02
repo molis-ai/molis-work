@@ -9021,7 +9021,6 @@
     "workbench.mainline.removed-toast": "メインラインから外しました（中の資料や元の項目は残ります）",
     "workbench.mainline.created-toast": "ワーク項目「{name}」を作成しました",
     "workbench.mainline.switch-to": "切り替え",
-    "workbench.mainline.conflict-retry": "メインラインが別の場所で更新されたため一覧を更新しました。もう一度操作してください",
     "workbench.mainline.organize-title": "メインラインを整理",
     "workbench.mainline.organize-desc": "グループや並び順を調整したり、複数の項目をまとめて別グループへ移動したりできます。",
     "workbench.mainline.add-group": "グループを追加",

@@ -42,6 +42,8 @@ test("SCC-03: Shelf lists and receives a genuine fixed Coding report, preserves 
   // The first plugin request starts the Home instance, which places the first-run sample (D6): count the shelf after that.
   const before=(await shelf.snapshot()).materials.length;
   const preview=await read(); assert.equal(preview.status,200); assert.ok(preview.body.text.endsWith(input.content.payload.body_markdown));
+  // 113 BM-59..67: the copy is the producer's document as handed over; Shelf writes no heading or disclaimer of its own into it.
+  assert.doesNotMatch(preview.body.text,/Shelf/u);
   assert.equal((await shelf.snapshot()).materials.length,before,'reading candidates does not admit copies');
   const confirmation={reference,expected_fingerprint:preview.body.fingerprint,text:'forged body',source:{artifact_id:'forged'}};
   assert.equal((await request(path,confirmation,false)).status,403);

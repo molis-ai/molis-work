@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { fencedMaterials, instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { findSubjectReader, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MemoryUpkeepReport } from "@molis-ai/molis-work-contracts/services/memory";
+import type { AgentScheduleCapability, AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { MemoryCaller, MemoryService } from "@molis-ai/molis-work-service-memory";
 import { MEMORY_TIDY } from "../agent-definitions/system-prompts.js";
 import { resolveModelPrompt } from "../agent-definitions/instructions.js";
@@ -112,4 +113,46 @@ async function objectState(localHost: MolisWorkLocalHost, ref: { kind: string; i
  */
 export function readerOutcome(code: string): "missing" | "unknown" {
   return /not_found|missing|deleted|subject_unavailable|forbidden|permission/.test(code) ? "missing" : "unknown";
+}
+
+const UPKEEP_STALE_MS = 26 * 3_600_000;
+const localDay = (at: Date) => `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}-${String(at.getDate()).padStart(2, "0")}`;
+
+/**
+ * Where the next daily upkeep goes, in order of preference: one key per local calendar day, so the key always names the
+ * day the upkeep is for. The regular slot is four in the morning local time. When the last upkeep is more than a day old
+ * (Molis Work was not running), a catch-up comes first, soon after `now`, under its own key for that local day.
+ */
+export function memoryUpkeepSlots(after: Date, lastAt: string | undefined, now: Date): { key: string; due_at: string }[] {
+  const due = new Date(after); due.setHours(4, 0, 0, 0);
+  if (due.getTime() <= after.getTime()) due.setDate(due.getDate() + 1);
+  const regular = { key: `memory-upkeep:${localDay(due)}`, due_at: due.toISOString() };
+  if (lastAt !== undefined && !(now.getTime() - Date.parse(lastAt) > UPKEEP_STALE_MS)) return [regular];
+  return [{ key: `memory-upkeep:catch-up:${localDay(now)}`, due_at: new Date(now.getTime() + 60_000).toISOString() }, regular];
+}
+
+const PENDING: ReadonlySet<AgentScheduledTask["state"]> = new Set(["queued", "running", "reconcile-required"]);
+
+/**
+ * Queues the next upkeep unless one is already waiting. A slot whose task has finished (done, failed or cancelled), or is
+ * the task now running and asking for its successor (`current`), is passed over for the next one: a failed catch-up falls
+ * back to four o'clock rather than leaving nothing queued.
+ */
+export async function queueMemoryUpkeep(input: { schedule: Pick<AgentScheduleCapability, "find" | "enqueue">; kind: string; after: Date;
+  lastAt: string | undefined; now?: Date; current?: string; session(): Promise<string>; assertCurrent(): void }): Promise<void> {
+  for (const slot of memoryUpkeepSlots(input.after, input.lastAt, input.now ?? new Date())) {
+    const found = input.schedule.find(slot.key);
+    if (found && found.key !== input.current && PENDING.has(found.state)) return;
+    if (found) continue;
+    const session_id = await input.session();
+    input.assertCurrent();
+    await input.schedule.enqueue({ key: slot.key, session_id, kind: input.kind, payload: {}, due_at: slot.due_at, max_attempts: 2 });
+    return;
+  }
+}
+
+/** One upkeep task: whether it succeeds or fails, the next one is queued before the task returns or rethrows. */
+export async function runMemoryUpkeepTask(run: () => Promise<unknown>, queueNext: () => Promise<void>, warn: (error: unknown) => void): Promise<void> {
+  try { await run(); }
+  finally { await queueNext().catch(warn); }
 }

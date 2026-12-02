@@ -11,6 +11,17 @@ export function inDirectoryPass<T>(run: () => T & (Extract<T, PromiseLike<unknow
   try { return run(); } finally { current = undefined; }
 }
 
+/**
+ * A check made right before a side effect (C-09) reads what is current, never an answer a directory pass kept: it runs outside any pass,
+ * and its parts do not share reads either, since a caller's check between them may stop a provider or revoke a grant synchronously. A
+ * directory pass only saves reads while listing.
+ */
+export function outsideDirectoryPass<T>(run: () => T & (Extract<T, PromiseLike<unknown>> extends never ? unknown : never)): T {
+  const outer = current;
+  current = undefined;
+  try { return run(); } finally { current = outer; }
+}
+
 /** `read()` once per pass for `scope` and `key`; outside a pass, every time. A read that throws is not kept. */
 export function rememberInDirectoryPass<T>(scope: object, key: unknown, read: () => T): T {
   if (!current) return read();

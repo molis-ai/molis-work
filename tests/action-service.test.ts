@@ -685,3 +685,55 @@ test("W1-b: an undeclared field is dropped once, before the handler; the exits s
   await service.invoke(context, { ...picks, provider_id: picks.capability_id }, { value: "plain text" });
   assert.deepEqual(tupled.at(-1), { value: "plain text" });
 });
+
+// Kernel fixes C1–C4.
+test("kernel fix C1 a call cancelled before it is admitted never reaches the host policy", async () => {
+  let admitted = 0;
+  const service = new ActionService(undefined, { admit: () => { admitted++; } });
+  service.registerProvider({ provider, definitions: [judgment], handlers: [{ ...judgment, handle: () => ({ follow_up: true }) }] });
+  const cancelled = new AbortController(); cancelled.abort();
+  await assert.rejects(service.invoke({ ...context, signal: cancelled.signal }, judgment, { text: "broken" }));
+  assert.equal(admitted, 0);
+});
+
+test("kernel fix C2 a call refused by its authority check reports the input with the undeclared fields already dropped", async () => {
+  const told: unknown[] = [];
+  const service = new ActionService(undefined, { observed: (_call, _action, observation) => { told.push(observation.input); } });
+  service.registerProvider({ provider, definitions: [judgment], handlers: [{ ...judgment, handle: () => ({ follow_up: true }) }] });
+  const refusing: ActionCallContext = { ...context, validate_authority: async () => { throw new ActionError("actions.forbidden", "授权已撤销"); } };
+  await assert.rejects(service.invoke(refusing, judgment, { text: "broken", secret: "never recorded" }), { code: "actions.forbidden" });
+  assert.throws(() => service.invokeSync({ ...context, validate_authority: () => { throw new ActionError("actions.forbidden", "授权已撤销"); } },
+    judgment, { text: "broken", secret: "never recorded" }), { code: "actions.forbidden" });
+  assert.deepEqual(told, [{ text: "broken" }, { text: "broken" }]);
+});
+
+test("kernel fix C3 a judgment that fails in a scene with no failure consumer is reported as itself, not replaced by a recheck", async () => {
+  const service = new ActionService();
+  const stored = { ...binding, function: { ...binding.function, provider_id: provider.provider_id } };
+  const bindings = new Map([[binding.binding_id, stored]]);
+  let consumed = false;
+  service.registerProvider({ provider, definitions: [judgment], handlers: [{ ...judgment, handle: () => {
+    // The judgment's failure also changes the binding; with nothing to consume the failure, no recheck runs to report that instead.
+    bindings.set(binding.binding_id, { ...stored, enabled: false });
+    throw new ActionError("fixture.judgment_failed", "判断失败");
+  } }], scenes: [scene], scene_handlers: [consumer(bindings, () => { consumed = true; })] });
+  await assert.rejects(service.runScene(context, scene, binding.binding_id, { text: "broken" }), { code: "fixture.judgment_failed" });
+  assert.equal(consumed, false);
+});
+
+test("kernel fix C4 a role is filled when any of a provider's actions of that shape is available, not only the first", () => {
+  const service = new ActionService();
+  const shaped = (n: number): ActionDefinition => ({ capability_id: `formats.convert-${n}`, version: 1, operation: "query",
+    action: { title: `转换 ${n}`, description: "转换格式", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
+      input_type: "markdown", output_type: "html", input_schema: { type: "object" } } });
+  const [first, second] = [shaped(1), shaped(2)];
+  service.registerProvider({ provider: { provider_id: "formats", title: "格式", kind: "system" }, definitions: [first, second], handlers: [
+    { capability_id: first.capability_id, version: 1, handle: () => ({}), availability: () => ({ available: false, code: "formats.off", reason: "暂停" }) },
+    { capability_id: second.capability_id, version: 1, handle: () => ({}) },
+  ] });
+  const dependent: ActionDefinition = { capability_id: "notes.publish", version: 1, operation: "query",
+    action: { title: "发布", description: "发布笔记", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
+      required_roles: [{ input_type: "markdown", output_type: "html" }], input_schema: { type: "object" } } };
+  service.registerProvider({ provider: { provider_id: "notes", title: "笔记", kind: "system" }, definitions: [dependent], handlers: [{ capability_id: dependent.capability_id, version: 1, handle: () => ({}) }] });
+  assert.equal(service.discover(context).find(view => view.capability_id === dependent.capability_id)?.availability.available, true);
+});

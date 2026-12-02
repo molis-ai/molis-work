@@ -190,3 +190,31 @@ test("D0012 nested directory passes share a read and restore the outer pass afte
   });
   assert.equal(inDirectoryPass(() => rememberInDirectoryPass(owner, "key", () => ++reads)), 2);
 });
+
+// Kernel fix A (C-09): the check before an effect reads what is current. A caller's check between its two halves may stop the provider
+// synchronously; the last half sees it even when a directory pass is open around the call, and the handler writes nothing.
+test("kernel fix A C-09 a provider stopped by a caller's check during the check before an effect refuses the effect, inside a directory pass too", async () => {
+  const service = new ActionService();
+  let open = true, armed = false, wrote = 0;
+  const command = (n: number): ActionDefinition => ({ ...action(n), capability_id: `notes.write-${n}`, operation: "command",
+    action: { ...action(n).action, title: `写入 ${n}`, kind: "operation", effect: "local_write" } });
+  const later = command(1), now = command(2);
+  service.registerProvider({ provider, definitions: [later, now],
+    availability: () => open ? { available: true } : { available: false, code: "notes.closed", reason: "笔记库已关闭" },
+    handlers: [
+      { capability_id: later.capability_id, version: 1, handle: async execution => { armed = true; await execution.beforeEffect(); wrote++; return { ok: true }; } },
+      { capability_id: now.capability_id, version: 1, execution: "sync" as const, handle: execution => { armed = true; execution.assert_authority_current?.(); wrote++; return { ok: true }; } },
+    ] });
+  // The caller's own check is where, say, the installation is switched off: it happens while the effect is being checked.
+  const caller: ActionCallContext = { ...context, assert_authority_current: () => { if (armed) open = false; } };
+
+  await assert.rejects(service.invoke(caller, later, {}), (error: ActionError) => error.code === "notes.closed");
+  assert.equal(wrote, 0, "beforeEffect refused; the handler wrote nothing");
+
+  open = true; armed = false;
+  inDirectoryPass(() => {
+    assert.ok(service.discover(caller).every(view => view.availability.available), "the directory kept the provider as open");
+    assert.throws(() => service.invokeSync(caller, now, {}), (error: ActionError) => error.code === "notes.closed");
+  });
+  assert.equal(wrote, 0, "the last check did not take the directory's answer");
+});

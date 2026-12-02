@@ -8,6 +8,8 @@ export declare const PLUGIN_UUID_PATTERN = "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-
 
 export type PluginUuid = string;
 
+export declare function isPluginOrPlatformId(value: unknown): value is string;
+
 export declare function isPluginUuid(value: unknown): value is PluginUuid;
 
 export declare function pluginLibraryPath(uuid: PluginUuid): `libraries/${string}.db`;

@@ -99,7 +99,7 @@ test("context handlers preserve a denied binding and hold the catalog open throu
       readResumeSections: async (_connection, focus) => {
         calls.push("resume");
         assert.equal(connection.connection?.projectId, project.project_id, "the resolved connection is accepted before its optional content reads");
-        return [{ plugin_id: goalsManifest.plugin_id, plugin: goalsManifest.name, summary: await actions.invoke(goalsActions.resumeSummary, focus ? { focus } : {}) }];
+        return [{ plugin_id: goalsManifest.plugin_uuid, plugin: goalsManifest.name, summary: await actions.invoke(goalsActions.resumeSummary, focus ? { focus } : {}) }];
       },
     });
     const actual = createMcpRuntimeContextHandlers({
@@ -119,7 +119,7 @@ test("context handlers preserve a denied binding and hold the catalog open throu
     assert.equal(Object.hasOwn(presented.connection, "goal_url_template"), false);
     // Sessions are retired (BL-177): the connection summary no longer reads or reports one.
     assert.equal(Object.hasOwn(presented, "session_registry"), false);
-    assert.deepEqual(presented.resume, { sections: [{ plugin_id: goalsManifest.plugin_id, plugin: goalsManifest.name, title: "目标", focus: null, next: [] }] });
+    assert.deepEqual(presented.resume, { sections: [{ plugin_id: goalsManifest.plugin_uuid, plugin: goalsManifest.name, title: "目标", focus: null, next: [] }] });
     assert.equal(presented.runtime_prompt_prefix, presented.project_guidance.runtime_prompt_prefix);
     assert.deepEqual(fixture.listRuntimeContextBindings(), before);
   } finally {

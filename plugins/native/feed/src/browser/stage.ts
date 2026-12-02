@@ -46,7 +46,7 @@ export function feedStage(page: FeedPage) {
   } catch { /* A missing preference never blocks the owner-rendered page. */ }
   const value = (name: string, fallback: string) => q<HTMLInputElement | HTMLSelectElement>("[data-feed-" + name + "]")?.value || fallback;
   const expanded = (open: boolean) => { host.root.dataset.expanded = String(open); const area = q("[data-feed-stage-workspace]"); if (area) area.hidden = !open; };
-  const collapse = () => { const focused = Boolean(focusedItem); focusedItem = ""; selected = ""; detailRequest?.abort(); expanded(false); all("[data-feed-entry-detail], [data-feed-detail]").forEach(node => node.hidden = true); all(ENTRY).forEach(node => { node.classList.remove("is-selected", "is-open"); node.setAttribute("aria-selected", "false"); node.setAttribute("aria-expanded", "false"); }); host.root.setAttribute("data-assistant-context", JSON.stringify({ plugin_id: "io.molis.work.feed", surface_title: "Feed" })); return focused; };
+  const collapse = () => { const focused = Boolean(focusedItem); focusedItem = ""; selected = ""; detailRequest?.abort(); expanded(false); all("[data-feed-entry-detail], [data-feed-detail]").forEach(node => node.hidden = true); all(ENTRY).forEach(node => { node.classList.remove("is-selected", "is-open"); node.setAttribute("aria-selected", "false"); node.setAttribute("aria-expanded", "false"); }); host.root.setAttribute("data-assistant-context", JSON.stringify({ plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", surface_title: "Feed" })); return focused; };
   const placeholder = (text: string, retry = false) => {
     const empty = q("[data-feed-detail-empty]"); if (!empty) return;
     empty.hidden = false; const title = q("[data-feed-detail-empty-title]", empty); if (title) title.textContent = text;
@@ -64,7 +64,7 @@ export function feedStage(page: FeedPage) {
     const itemId = row.dataset.feedItemId || id, persisted = row.dataset.feedEntryPersisted === "true";
     const publish = () => {
       const revision = Number(q(detailOf(id) + " [data-feed-revision]")?.dataset.feedRevision);
-      host.root.setAttribute("data-assistant-context", JSON.stringify({ plugin_id: "io.molis.work.feed", surface_title: "Feed", ...(persisted ? { object: { kind: "feed_item", id: itemId, title: row.dataset.feedEntryTitle || "", ...(revision > 0 ? { version: revision } : {}) } } : {}) }));
+      host.root.setAttribute("data-assistant-context", JSON.stringify({ plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", surface_title: "Feed", ...(persisted ? { object: { kind: "feed_item", id: itemId, title: row.dataset.feedEntryTitle || "", ...(revision > 0 ? { version: revision } : {}) } } : {}) }));
     };
     // A refresh draws the page again: the item being read keeps its text and the reader's place while it is read again, and does not arrive a second time.
     const slot = slotOf(id), carried = kept?.id === id && slot && !slot.firstElementChild && kept.detail, settle = (node: Element) => { if (carried) node.getAnimations().forEach(motion => motion.finish()); };

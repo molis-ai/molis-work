@@ -29,7 +29,7 @@ test("RAC-916-L1 RAC-916-L2 RAC-916-L3: oversized real Pages offers preserve com
   await comments.waitFor(`document.querySelector('[data-comment-title]')?.textContent === ${JSON.stringify(page.title)}`);
   // Keep the real editor dirty while the real comment HTTP routes remain live. Intercept only explicit Assistant start to avoid a model call.
   await evaluate(`(() => {
-    const pagePath='/projects/${projectId}/api/plugins/io.molis.work.pages/pages/${page.id}',restores=[];
+    const pagePath='/projects/${projectId}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${page.id}',restores=[];
     window.racOffers=[];window.racSideOffers=[];window.racStarts=[];window.racCommentPosts=0;window.racHeldSaves=[];
     addEventListener('molis:assistant-message',event=>window.racOffers.push(event.detail));
     ${side}.defaultView.addEventListener('molis:assistant-message',event=>window.racSideOffers.push(event.detail));
@@ -84,7 +84,7 @@ test("RAC-916-L1 RAC-916-L2 RAC-916-L3: oversized real Pages offers preserve com
     await draft('恢复后的"草稿');await comments.click('[data-comment-send]');
     await waitFor("window.racOffers.length===2 && document.querySelectorAll('.mw-ix-step[data-step-offer]').length===1");
     assert.equal(await evaluate("window.racStarts.length"), 0, "the actual Assistant next step waits for the person");
-    assert.equal(await evaluate("window.racOffers[0].source.plugin_id"), "io.molis.work.pages");
+    assert.equal(await evaluate("window.racOffers[0].source.plugin_id"), "94020ba8-1177-4976-a21a-f2ee58b702e2");
     assert.equal(await evaluate("window.racOffers[1].text"), comment);
     assert.equal(await evaluate("window.racOffers[1].thread.draft.text"), '恢复后的"草稿');
     await comments.waitFor("document.querySelector('[data-comment-run]').textContent.includes('已交给助理')");
@@ -113,7 +113,7 @@ test("RAC-916-L1 RAC-916-L2 RAC-916-L3: oversized real Pages offers preserve com
     await browser.click('.mw-ix-step[data-step-offer]:last-child');
     await waitFor("window.racStarts.length===1");
     assert.equal(await evaluate("window.racStarts[0].message_id"), saved.message_id);
-    assert.equal(await evaluate("window.racStarts[0].target.provider_id"), "io.molis.work.pages");
+    assert.equal(await evaluate("window.racStarts[0].target.provider_id"), "94020ba8-1177-4976-a21a-f2ee58b702e2");
     t.diagnostic(JSON.stringify(await comments.evaluate("({sizes:racSizes,childOffers:racRaw.map(detail=>detail.message_id)})")));
     t.diagnostic(JSON.stringify(await evaluate("({sideOffers:racSideOffers.map(detail=>({message_id:detail.message_id,source:detail.source})),topOffers:racOffers.map(detail=>detail.message_id),commentPosts:racCommentPosts,starts:racStarts.length})")));
     t.diagnostic("real Pages comment save → unchanged frame bridge → Assistant next step passed; explicit press reached start, intercepted before a model call");
@@ -132,7 +132,7 @@ async function checkListRecovery(browser: NonNullable<Awaited<ReturnType<typeof 
     const originalPagesFetch = window.fetch.bind(window);
     window.pagesListFailure = '目录暂时离线';
     window.restorePagesFetch = () => { window.fetch = originalPagesFetch; };
-    window.fetch = (...args) => new URL(String(args[0]), location.href).pathname.endsWith('/api/plugins/io.molis.work.pages/pages')
+    window.fetch = (...args) => new URL(String(args[0]), location.href).pathname.endsWith('/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages')
       ? Promise.resolve(new Response(JSON.stringify({error:window.pagesListFailure}),{status:503,headers:{'content-type':'application/json'}})) : originalPagesFetch(...args);
   ` }, sessionId);
   try {

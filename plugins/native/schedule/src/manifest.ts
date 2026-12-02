@@ -14,12 +14,12 @@ import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT } from "./manifest-action-text.js";
 export { SCHEDULE_TASK_WAKEUP_CAPABILITY } from "./background-actions.js";
 
-export const SCHEDULE_PLUGIN_ID = "io.molis.work.schedule";
+export const SCHEDULE_PLUGIN_ID = "4bf2ba62-9fbf-4992-afb8-a439d8224336";
 /** What the project database stores for this Plugin. */
 export const SCHEDULE_PROJECT_PLUGIN_ID = "schedule";
 
 export const scheduleManifest: PluginManifest = {
-  plugin_id: SCHEDULE_PLUGIN_ID,
+  plugin_uuid: SCHEDULE_PLUGIN_ID,
   version: "0.1.0",
   name: "Schedule",
   summary: "定时跑对话任务，也替插件准时提醒。", summary_text: { key: "schedule.directory.summary" },
@@ -77,7 +77,7 @@ export const scheduleManifest: PluginManifest = {
   databases: { project: SCHEDULE_PROJECT_DATABASE },
   // Its upcoming and missed runs, as rows of the platform's summary table in the partition's main database (V17).
   overview_projection: { kinds: ["scheduled_run"] },
-  ui: { locales: { default: "zh", available: ["zh", "en", "ja"] },
+  ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "schedule" },
     help: {
       default_topic: "page",
       topics: [{

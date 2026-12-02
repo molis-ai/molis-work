@@ -6,14 +6,17 @@ import { actionPermissionDeclarations, defineArtifactPreviewAction } from "@moli
 import { TEXT_REF_LIMITS } from "@molis-ai/molis-work-contracts/platform/ui";
 import { assertContract } from "@molis-ai/molis-work-plugin-sandbox";
 import { inspectActionDeclarations, localizeManifestActions, localizeManifestPermissions, parsePluginManifest, sandboxLocaleProblems, sandboxPluginManifest, sandboxProjectedPermissions } from "@molis-ai/molis-work-plugin-sdk";
-import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
+import { DECLARATION_PLUGIN_ID, declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 import { packageContract } from "./fixtures/sandbox-package.js";
 
 // What a Manifest may say about its languages (FSS-52, specs/font-and-skin-system/spec.md §11). Reading the language files is slice T7's.
 
+const PREFIX = "declaration-rules";
+const isPlainObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+/** `locales` as a Manifest writes it; an object without `text_prefix` gets this file's prefix, so each test checks only the field it names. */
 const withLocales = (locales: unknown, ui: Record<string, unknown> = {}, parts: Record<string, unknown> = {}) =>
-  declarationManifest({ ui: { contributions: [], locales, ...ui }, ...parts });
-const LOCALES = { default: "zh", available: ["zh"] };
+  declarationManifest({ ui: { contributions: [], locales: isPlainObject(locales) && !("text_prefix" in locales) ? { ...locales, text_prefix: PREFIX } : locales, ...ui }, ...parts });
+const LOCALES = { default: "zh", available: ["zh"], text_prefix: PREFIX };
 const TAG_PROBLEM = "不是语言标记（如 zh、en、zh-Hant、pt-BR，大小写和连字符照这样写）";
 
 test("AC-02 manifest localization preserves unmapped declarations, order and permission declarations", () => {
@@ -43,7 +46,7 @@ test("FSS-52 a Manifest declares its languages and the parsed Manifest keeps the
     { default: "en", available: ["zh", "en"] },
     { default: "zh-Hant", available: ["zh-Hant", "zh-Hans", "pt-BR", "fil", "sr-Latn-RS"] },
   ]) {
-    assert.deepEqual(parsePluginManifest(withLocales(locales)).ui.locales, locales);
+    assert.deepEqual(parsePluginManifest(withLocales(locales)).ui.locales, { ...locales, text_prefix: PREFIX });
   }
 });
 
@@ -81,9 +84,9 @@ test("FSS-52 a missing default is named as missing", () => {
 });
 
 test("FSS-52 a field ui.locales does not have is refused rather than ignored", () => {
-  assert.equal(manifestProblems(withLocales({ ...LOCALES, fallback: "en" })), "ui.locales 只能写 default、available，不认识 fallback");
+  assert.equal(manifestProblems(withLocales({ ...LOCALES, fallback: "en" })), "ui.locales 只能写 default、available、text_prefix，不认识 fallback");
   // A long key is cut, so the message stays bounded.
-  assert.equal(manifestProblems(withLocales({ ...LOCALES, ["k".repeat(500)]: 1 })), `ui.locales 只能写 default、available，不认识 ${"k".repeat(40)}`);
+  assert.equal(manifestProblems(withLocales({ ...LOCALES, ["k".repeat(500)]: 1 })), `ui.locales 只能写 default、available、text_prefix，不认识 ${"k".repeat(40)}`);
 });
 
 test("FSS-52 a default outside available is refused", () => {
@@ -105,38 +108,35 @@ test("FSS-52 the list of languages has a limit, and going over it is one message
   assert.equal(manifestProblems(withLocales({ default: "zh", available: ["zh", ...Array.from({ length: 5000 }, () => "BAD")] })), "ui.locales.available 最多 32 种语言");
 });
 
-test("FSS-52 with ui.locales, a plugin_id whose last segment cannot start a key is refused, and says why", () => {
-  const cannotOwnKeys = (plugin_id: string) => {
-    const last = plugin_id.slice(plugin_id.lastIndexOf(".") + 1);
-    return last === "common"
-      ? `ui.locales 写不了键：plugin_id ${plugin_id} 最后一段是 common，键会以 common 开头，而 common 留给通用词；把最后一段换一个名字`
-      : `ui.locales 写不了键：主人 ${plugin_id} 的最后一段 ${last} 不能当键的第一段：要以小写字母或数字开头，只含小写字母、数字和连字符`;
-  };
-  // A last segment that starts with a hyphen, or is empty, is not a plugin id at all (PLUGIN_ID_PATTERN), so only "common" is left for this rule.
-  for (const plugin_id of ["com.acme.-x", "com.acme."]) assert.notEqual(manifestProblems(declarationManifest({ plugin_id })), "", plugin_id);
-  for (const plugin_id of ["com.common", "com.acme.common"]) {
-    assert.equal(manifestProblems(withLocales(LOCALES, {}, { plugin_id })), cannotOwnKeys(plugin_id), plugin_id);
-    // The same id is fine for a plugin that does not declare languages: this rule comes with `ui.locales`, not with the id.
-    assert.equal(manifestProblems(declarationManifest({ plugin_id })), "", plugin_id);
+test("FSS-52 with ui.locales, text_prefix is required and has to be able to start a key; each problem says why", () => {
+  const raw = (locales: Record<string, unknown>) => declarationManifest({ ui: { contributions: [], locales } });
+  // Condition 4 of the batch 113 H ruling: a Manifest that declares languages names the first segment of its keys.
+  assert.equal(manifestProblems(raw({ default: "zh", available: ["zh"] })),
+    "ui.locales.text_prefix 没写：声明了语言文件就要写键的第一段，例如 notes（键写成 notes.page.title），每个语言文件也写同一个 text_prefix");
+  assert.equal(manifestProblems(withLocales({ ...LOCALES, text_prefix: "common" })), "ui.locales.text_prefix 不能是 common，它留给通用词");
+  for (const text_prefix of ["", "-x", "Notes", "notes.page", "a_b", "x".repeat(300), 7]) {
+    assert.match(manifestProblems(withLocales({ ...LOCALES, text_prefix })), /^ui\.locales\.text_prefix 要以小写字母或数字开头/u, JSON.stringify(text_prefix));
   }
-  for (const plugin_id of ["com.acme.3d-tool", "com.acme.7", "com.acme.tool-3d", "com.commons", "com.common.notes", "com.acme.a"]) {
-    const parsed = parsePluginManifest(withLocales(LOCALES, {}, { plugin_id }));
-    assert.deepEqual([parsed.plugin_id, parsed.ui.locales], [plugin_id, LOCALES]);
+  for (const text_prefix of ["3d-tool", "7", "tool-3d", "commons", "a", DECLARATION_PLUGIN_ID]) {
+    assert.deepEqual(parsePluginManifest(withLocales({ ...LOCALES, text_prefix })).ui.locales, { ...LOCALES, text_prefix });
   }
+  // The rule comes with `ui.locales`: a Manifest without languages writes no prefix.
+  assert.equal(manifestProblems(declarationManifest()), "");
 });
 
-test("FSS-52 a plugin_id longer than a text reference's owner is refused by its own message", () => {
-  const prefix = "com.example.";
+test("FSS-52 a platform plugin_uuid longer than a text reference's owner is refused by its own message", () => {
+  // A UUID is 36 characters; only the Host's own `system.` ids can run long.
+  const prefix = "system.";
   const longest = prefix + "a".repeat(TEXT_REF_LIMITS.owner - prefix.length);
   assert.equal(longest.length, 200);
-  assert.equal(parsePluginManifest(declarationManifest({ plugin_id: longest })).plugin_id, longest);
-  assert.equal(manifestProblems(declarationManifest({ plugin_id: `${longest}a` })), "plugin_id 最长 200 个字符");
+  assert.equal(parsePluginManifest(declarationManifest({ plugin_uuid: longest })).plugin_uuid, longest);
+  assert.equal(manifestProblems(declarationManifest({ plugin_uuid: `${longest}a` })), "plugin_uuid 最长 200 个字符");
 });
 
 test("FSS-35 FSS-38 a produced Artifact type may name one short word from its own declared locales", () => {
   const reference = { key: "declaration-rules.artifacts.type-title" };
   const action = defineArtifactPreviewAction("declaration-rules.artifacts.preview", 1, "Preview", []);
-  const type = { artifact_type_id: "io.example.note", schema_version: 1, title: "Original label",
+  const type = { artifact_type_id: "035522cd-33c9-4d5f-ae3e-8fc03e5baf87", schema_version: 1, title: "Original label",
     preview: { capability_id: action.capability_id, version: action.version } };
   const withTitle = (title_text: unknown, title: unknown = type.title) =>
     ({ actions: [action], artifacts: { produces: [{ ...type, title, title_text }], consumes: [] } });
@@ -145,10 +145,10 @@ test("FSS-35 FSS-38 a produced Artifact type may name one short word from its ow
   assert.deepEqual(parsePluginManifest(declarationManifest({ actions: [action], artifacts: { produces: [type], consumes: [] } })).artifacts.produces, [type]);
   const refusal = /artifacts\.produces\[0\]\.title_text 只能写本插件在 ui\.locales 声明的无参 \{ key \}/u;
   assert.match(manifestProblems(declarationManifest(withTitle(reference))), refusal);
-  assert.equal(manifestProblems(withLocales(LOCALES, {}, withTitle(reference, " "))), "成果类型 io.example.note@1 缺少显示名（title）");
+  assert.equal(manifestProblems(withLocales(LOCALES, {}, withTitle(reference, " "))), "成果类型 035522cd-33c9-4d5f-ae3e-8fc03e5baf87@1 缺少显示名（title）");
   for (const invalid of [
     { key: "notes.artifacts.type-title" }, { key: "common.control.retry" }, { literal: "Original" },
-    { ...reference, owner: "com.example.declaration-rules" }, { ...reference, args: [] }, { ...reference, fallback: "Original" }, null,
+    { ...reference, owner: "b442d637-76e3-4d7f-b123-87f99b193c4b" }, { ...reference, args: [] }, { ...reference, fallback: "Original" }, null,
   ]) assert.match(manifestProblems(withLocales(LOCALES, {}, withTitle(invalid))), refusal, JSON.stringify(invalid));
   const inheritedKey = Object.assign(Object.create(reference), { args: undefined });
   assert.match(manifestProblems(withLocales(LOCALES, {}, withTitle(inheritedKey))), refusal);
@@ -224,10 +224,10 @@ test("localized declaration TextRefs on permissions, read_groups and actions par
 });
 
 test("sandbox contracts project localized permission_reasons, operation title_text/description_text and read_groups with validation", () => {
-  const base = packageContract("com.example.notes");
+  const base = packageContract("a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9");
   const localized = {
     ...base,
-    ui: { locales: { default: "en", available: ["en", "zh", "ja"] } },
+    ui: { locales: { default: "en", available: ["en", "zh", "ja"], text_prefix: "notes" } },
     permission_reasons: {
       "storage:private": { key: "notes.perm.storage" },
       "network:request": { key: "notes.perm.network" },

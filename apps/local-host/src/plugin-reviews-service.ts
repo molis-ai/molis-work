@@ -105,7 +105,7 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
   const kindOf = (kind: unknown): PluginReviewKindDeclaration => {
     const found = typeof kind === "string" ? declared.find(entry => entry.kind === kind) : undefined;
     // A kind another plugin declares, or none declares, is never this installation's to ask for (S-50).
-    if (!found) assertPluginReviewHeld({ plugin_id: manifest.plugin_id, install_id: context.install_id, kind: String(kind), holds: () => false }, String(kind));
+    if (!found) assertPluginReviewHeld({ plugin_id: manifest.plugin_uuid, install_id: context.install_id, kind: String(kind), holds: () => false }, String(kind));
     return found!;
   };
   const ports = () => {
@@ -136,7 +136,7 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
       if (typeof request.operation_id !== "string" || !OPERATION_ID.test(request.operation_id)) throw invalid("操作标识要是 8 到 80 位的字母、数字或连字符");
       if (typeof request.workspace_id !== "string" || !request.workspace_id) throw invalid("要写明操作所在的目录");
       if (typeof request.proposal_fingerprint !== "string" || !request.proposal_fingerprint || request.proposal_fingerprint.length > 512) throw invalid("要写明提案指纹");
-      const document = boundDocument(request.document, declaration, manifest.plugin_id);
+      const document = boundDocument(request.document, declaration, manifest.plugin_uuid);
       if (request.quiet_directories !== undefined && (!Array.isArray(request.quiet_directories) || request.quiet_directories.length > 16
         || request.quiet_directories.some(id => typeof id !== "string" || !id))) throw invalid("quiet_directories 要是目录标识的列表");
       const sourceRun = request.source_run === undefined ? undefined : sourceRunOf(request.source_run);
@@ -182,7 +182,7 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
           assertCallCurrent();
         };
         const execution: PluginReviewVcsExecution = {
-          install: { plugin_id: manifest.plugin_id, install_id: context.install_id, installation_generation: context.installation_generation },
+          install: { plugin_id: manifest.plugin_uuid, install_id: context.install_id, installation_generation: context.installation_generation },
           signal: controller.signal,
           async beforeEffect() { stillCurrent(); },
           check: stillCurrent,
@@ -250,7 +250,7 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
       const kinds = new Set(declared.map(entry => entry.kind));
       // Only this very installation's own reviews (S-50): what the queue recorded for this plugin and installation, never another's.
       return Object.freeze(queue.list(projectId)
-        .filter(row => row.plugin_id === manifest.plugin_id && row.reference.owner.install_id === context.install_id)
+        .filter(row => row.plugin_id === manifest.plugin_uuid && row.reference.owner.install_id === context.install_id)
         .flatMap(row => {
           const operation = pluginOperationOf(row);
           if (!operation || !kinds.has(operation.kind) || input?.kind !== undefined && operation.kind !== input.kind
@@ -266,7 +266,7 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
 /** The owner plugin's own name for the folder-busy notice: its `name_text` when it declares one, else its name as written. */
 /** The plugin's own name as its Manifest words it (`name_text`), else its plain name: who a card or a busy folder is from. */
 export function pluginNameText(manifest: PluginManifest): OwnedTextRef {
-  return (manifest.name_text && tryOwnedTextRef(manifest.name_text, manifest.plugin_id)) || { literal: manifest.name };
+  return (manifest.name_text && tryOwnedTextRef(manifest.name_text, manifest.plugin_uuid)) || { literal: manifest.name };
 }
 
 function sourceRunOf(value: unknown): PluginVcsSourceRun {

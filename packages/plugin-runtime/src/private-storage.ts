@@ -33,7 +33,7 @@ export class SqlitePluginPrivateStorage {
   constructor(private readonly db: PluginPrivateStorageDatabase, schema = "") { this.table = qualifyRuntimeTable(schema, "plugin_private_values"); }
 
   forPlugin(context: PluginUpgradeContext, manifest: PluginManifest): PluginPrivateStorage {
-    if (manifest.plugin_id !== context.plugin_id || manifest.version !== context.version
+    if (manifest.plugin_uuid !== context.plugin_id || manifest.version !== context.version
       || !manifest.permissions.some(item => item.permission === "storage:private")) {
       throw pluginErrors.storage_denied("Manifest 未声明当前 Plugin 的私有存储权限");
     }

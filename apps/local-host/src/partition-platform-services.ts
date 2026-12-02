@@ -27,7 +27,7 @@ import { partitionDatabasePath, partitionRoot } from "@molis-ai/molis-work-modul
 /** One installed plugin as the overview sees it: its installation, and the Manifest it declares its overview kinds and library in. */
 export interface OverviewInstallation {
   readonly install_id: string;
-  readonly manifest: Pick<PluginManifest, "plugin_id" | "overview_projection" | "databases">;
+  readonly manifest: Pick<PluginManifest, "plugin_uuid" | "overview_projection" | "databases">;
 }
 
 /** Verifies `candidate` stays strictly inside `partitionId`'s root under `home`, rejecting any symlink segment or outside realpath (S-partition-isolation). */
@@ -96,7 +96,7 @@ export function partitionOverviewLibraries(home: string, partitions: readonly { 
         throw error;
       }
     }
-    const scope = partitionPluginScope(home, partition.partition_id, manifest.plugin_id, install_id);
+    const scope = partitionPluginScope(home, partition.partition_id, manifest.plugin_uuid, install_id);
     let libraryFile: string;
     try {
       // Through the scope's link check, as the instance itself opens it: a library that resolves into another partition is not this one's to stamp.
@@ -105,15 +105,15 @@ export function partitionOverviewLibraries(home: string, partitions: readonly { 
       if (error instanceof ActionError && error.code === "actions.forbidden") return [];
       throw error;
     }
-    return [{ partition_id: partition.partition_id, install_id, plugin_id: manifest.plugin_id, path: libraryFile, kinds }];
+    return [{ partition_id: partition.partition_id, install_id, plugin_id: manifest.plugin_uuid, path: libraryFile, kinds }];
   }));
 }
 
 /** One main-database plugin's overview rows in one partition: the platform's table in that partition's `molis-work.db`, read by installation. */
-export function mainOverviewLibrary(home: string, partitionId: string, installId: string, manifest: Pick<PluginManifest, "plugin_id" | "overview_projection">): OverviewLibrary {
+export function mainOverviewLibrary(home: string, partitionId: string, installId: string, manifest: Pick<PluginManifest, "plugin_uuid" | "overview_projection">): OverviewLibrary {
   const realHome = realpathSync(home);
   const file = assertOwnPartitionFile(realHome, partitionId, partitionDatabasePath(realHome, partitionId));
-  return { partition_id: partitionId, install_id: installId, plugin_id: manifest.plugin_id, path: file,
+  return { partition_id: partitionId, install_id: installId, plugin_id: manifest.plugin_uuid, path: file,
     kinds: manifest.overview_projection?.kinds ?? [], table: "main" };
 }
 
@@ -381,9 +381,9 @@ export function forgetPartitionPlatformRecords(home: string, partitionId: string
  * (`personSettingsConfigReplica`). Uninstalled rows are ignored; if more than one active installation shares a plugin id, returns null
  * rather than guessing which installation owns synced preferences.
  */
-export function personSettingsInstallations(installations: () => readonly { readonly install_id: string; readonly state?: string; readonly manifest: Pick<PluginManifest, "plugin_id" | "person_settings"> }[]): PersonSettingsInstallation {
+export function personSettingsInstallations(installations: () => readonly { readonly install_id: string; readonly state?: string; readonly manifest: Pick<PluginManifest, "plugin_uuid" | "person_settings"> }[]): PersonSettingsInstallation {
   return pluginId => {
-    const active = installations().filter(entry => entry.state !== "uninstalled" && entry.manifest.plugin_id === pluginId);
+    const active = installations().filter(entry => entry.state !== "uninstalled" && entry.manifest.plugin_uuid === pluginId);
     if (active.length !== 1) return null;
     const found = active[0]!;
     return { install_id: found.install_id, declarations: found.manifest.person_settings as PluginPersonSettingsDeclaration | undefined };

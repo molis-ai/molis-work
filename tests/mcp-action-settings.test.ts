@@ -21,7 +21,7 @@ test("H1: a grant waiting on its original scene refuses a binding edit and write
   const scene: ActionSceneDefinition = { scene_id: "fixture.original-scene", version: 1, title: "Original rule", description: "Check the note",
     trigger: "When a note is recorded", scope: "project", permissions: [],
     subject_kinds: [], input_schema: empty, result_schema: result };
-  const provider_id = "fixture.scene-authority";
+  const provider_id = "69da3ea2-4415-4c69-ac27-edbce1dd449e";
   const judgment: ActionDefinition = { capability_id: "fixture.rule", version: 1, operation: "command",
     action: { title: "Original rule", description: "Check the reviewed note.", scope: "project", audiences: ["mcp"], kind: "judgment", permissions: [],
       subject_kinds: [], input_schema: empty, output_schema: result } };

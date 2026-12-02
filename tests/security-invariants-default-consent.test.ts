@@ -20,12 +20,12 @@ import { SNAPSHOT_SOURCE, snapshotSourcePlugin } from "./fixtures/snapshot-sourc
 
 /** The source the defaults read: a plugin that hands on snapshots (the retired Files plugin was the one before). */
 const FILES = SNAPSHOT_SOURCE.plugin_id;
-const PROBE = "com.example.wordcount";
+const PROBE = "b5eac135-88f5-4316-b5b3-682fbf9f1817";
 const SIGNATURE = "probe-wordcount";
 const filesSignature = SNAPSHOT_SOURCE.signature;
 
 function probe(inputs: PluginInputPortDeclaration[], groups?: PluginInputGroupDeclaration[]): PluginDefinition {
-  const manifest: PluginManifest = { plugin_id: PROBE, version: "1.0.0", name: "字数", kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: PROBE, version: "1.0.0", name: "字数", kind: "app",
     publisher: { publisher_id: "molis", signature: SIGNATURE }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "artifact:read", reason: "读绑来的快照" }], capabilities: { provides: [], consumes: [] },
     artifacts: { produces: [], consumes: [{ artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION }] }, ui: { contributions: [] },

@@ -9,7 +9,7 @@ import { describeSqliteBaseline, sqliteBaselineTriggers, assertSqliteBaselineTri
 export function pluginSyncNamespace(manifest: PluginManifest, collectionId: string): string {
   const collection = manifest.sync?.collections.find(row => row.id === collectionId);
   if (!collection) throw new Error('SYNC_COLLECTION_NOT_DECLARED');
-  return 'sync_' + createHash('sha256').update(JSON.stringify([manifest.plugin_id, manifest.publisher.publisher_id,
+  return 'sync_' + createHash('sha256').update(JSON.stringify([manifest.plugin_uuid, manifest.publisher.publisher_id,
     manifest.publisher.signature, collectionId, collection.schema_version])).digest('hex').slice(0, 28);
 }
 
@@ -85,7 +85,7 @@ export function pluginSyncBusinessTables(declaration: PluginDatabaseDeclaration)
 
 /** Normal plugin SQL never receives the technical tables, including through a guessed name. */
 export function pluginSyncBusinessRecord(manifest: PluginManifest, declaration: PluginDatabaseDeclaration): PluginProjectDatabaseRecord {
-  return { plugin_id: manifest.plugin_id, publisher_signature: manifest.publisher.signature, store_name: declaration.store_name,
+  return { plugin_id: manifest.plugin_uuid, publisher_signature: manifest.publisher.signature, store_name: declaration.store_name,
     version: declaration.version, created_at: '', objects: [...pluginSyncBusinessTables(declaration).keys()] };
 }
 

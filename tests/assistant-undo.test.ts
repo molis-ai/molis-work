@@ -63,16 +63,16 @@ test("a change that can be undone runs when asked without a confirmation, and th
   const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
   const project = { project_id: "project", storage_key: "memory:project" };
   let next = 0;
-  const unregister = local.actionRegistry(project).registerProvider({ provider: { provider_id: "fixture.notes", kind: "plugin", title: "Notes" }, definitions: [add, remove],
+  const unregister = local.actionRegistry(project).registerProvider({ provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, definitions: [add, remove],
     handlers: [{ ...add, handle(_context, input) { const id = `note-${++next}`; notes.prepare("INSERT INTO notes VALUES (?, ?)").run(id, (input as { text: string }).text); return { note: { id } }; } },
       { ...remove, handle(_context, input) { notes.prepare("DELETE FROM notes WHERE id = ?").run((input as { note_id: string }).note_id); return { removed: true }; } }] });
   const script: Array<(body: any) => Response> = [
-    () => reply({ name: "change-reversible", input: { capability_id: "fixture.notes.add", version: 1, provider_id: "fixture.notes", input: { text: "周三前交方案" } } }),
+    () => reply({ name: "change-reversible", input: { capability_id: "fixture.notes.add", version: 1, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "周三前交方案" } } }),
     () => reply(undefined, "记下了，可以在工作面板撤销。"),
     () => reply(undefined, "好的，不再记这条。"),
     // Second work, after the person asks to confirm this capability each time: the direct route is refused, the ordinary one asks.
-    () => reply({ name: "change-reversible", input: { capability_id: "fixture.notes.add", version: 1, provider_id: "fixture.notes", input: { text: "周五复盘" } } }),
-    () => reply({ name: "change-capability", input: { capability_id: "fixture.notes.add", version: 1, provider_id: "fixture.notes", input: { text: "周五复盘" } } }),
+    () => reply({ name: "change-reversible", input: { capability_id: "fixture.notes.add", version: 1, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "周五复盘" } } }),
+    () => reply({ name: "change-capability", input: { capability_id: "fixture.notes.add", version: 1, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "周五复盘" } } }),
     () => reply(undefined, "已提交，等你确认。"),
   ];
   const requests: string[] = [];
@@ -118,7 +118,7 @@ test("a change that can be undone runs when asked without a confirmation, and th
     assert.ok(requests.at(-1)!.includes("用户撤销的修改") && requests.at(-1)!.includes("Notes · Add a note"), "the round is told what the person took back");
 
     // Set to confirm each time: the same change is no longer marked, the direct route is refused and the ordinary one asks.
-    store.setConfirmAlways("web-user", actionKey({ capability_id: "fixture.notes.add", version: 1, provider_id: "fixture.notes" }), true);
+    store.setConfirmAlways("web-user", actionKey({ capability_id: "fixture.notes.add", version: 1, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" }), true);
     const again = await service.send({ text: "记一下：周五复盘", request_id: "undo-send-2" }, { project_ref: project });
     const waiting = await until(async () => { const v = await service.read(again.work.work_id); return v.reviews.length ? v : undefined; }, "review");
     assert.ok(requests.at(-1)!.includes("Add a note（修改）"));
@@ -131,7 +131,7 @@ test("a round that makes exactly an offered undo's change spends that undo: the 
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service = new AssistantService(store, { pages: async () => ["home"], host: async () => { throw new Error("not used"); }, authority: async () => { throw new Error("not used"); } }, "web-user");
   const work = store.create({ actor_id: "web-user", title: "今日要闻", scope: { kind: "personal" }, origin: null });
-  const view = (definition: ActionDefinition) => ({ ...definition, provider: { provider_id: "fixture.notes", kind: "plugin", title: "Notes" }, availability: { available: true } }) as never;
+  const view = (definition: ActionDefinition) => ({ ...definition, provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, availability: { available: true } }) as never;
   service.outcomes.recordResult(work, view(add), { text: "周三前交方案" }, { note: { id: "note-1" } });
   assert.deepEqual(store.undos("web-user", work.work_id).map(undo => undo.state), ["available"]);
   // Another note removed: the offered undo stands.
@@ -151,7 +151,7 @@ async function undoFixture(t: import("node:test").TestContext, script: Array<(bo
   const project = { project_id: "project", storage_key: "memory:project" };
   let next = 0;
   const removes: string[] = [];
-  const unregister = local.actionRegistry(project).registerProvider({ provider: { provider_id: "fixture.notes", kind: "plugin", title: "Notes" }, definitions: [add, remove],
+  const unregister = local.actionRegistry(project).registerProvider({ provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, definitions: [add, remove],
     handlers: [{ ...add, handle(_context, input) { const id = `note-${++next}`; notes.prepare("INSERT INTO notes VALUES (?, ?)").run(id, (input as { text: string }).text); return { note: { id } }; } },
       { ...remove, async handle(_context, input) {
         removes.push((input as { note_id: string }).note_id);
@@ -178,7 +178,7 @@ async function undoFixture(t: import("node:test").TestContext, script: Array<(bo
     scopeActions: async () => ({ discover: async () => local.actionClient(project).discover({ actor_id: "web-user", project_id: "project", audience: "user", permissions: ["notes:write"] }),
       invoke: async (action, input) => local.actionClient(project).invoke({ actor_id: "web-user", project_id: "project", audience: "user", permissions: ["notes:write"] }, action, input) }),
     projectTitle: async () => "Fixture project", timeZone: "Asia/Shanghai" }, "web-user");
-  const noteAdded = () => reply({ name: "change-reversible", input: { capability_id: "fixture.notes.add", version: 1, provider_id: "fixture.notes", input: { text: "周三前交方案" } } });
+  const noteAdded = () => reply({ name: "change-reversible", input: { capability_id: "fixture.notes.add", version: 1, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "周三前交方案" } } });
   return { service, store, host, requests, flags, removes, project, notes, noteAdded,
     close: async () => { unregister(); service.continuations.close(); await adapter.close(); await local.close(); notes.close(); await rm(home, { recursive: true, force: true }); } };
 }
@@ -193,7 +193,7 @@ test("W2-18-JOB-03: a round that could not start has told the next one nothing: 
     // Background work that ended (its step on the work's graph, §6.0o) and a change that settled after a stop: both for the next round to hear once.
     const at = new Date().toISOString(), works = f.host.adapter("prologue").collaboration!.works!, graph_id = f.store.get("web-user", workId).graph_id!;
     const { node_id } = await works.follow({ graph_id, key: `${workId}.research`, job_id: "job-1", title: "Research · Start research", deadline_ms: 3_600_000, every: { first_ms: 60_000, max_ms: 60_000 },
-      query: { action: { capability_id: "fixture.jobs.status", version: 1, provider_id: "fixture.jobs" }, input: { id: "job-1" }, path: ["status"], done: ["completed"], failed: ["failed"] } });
+      query: { action: { capability_id: "fixture.jobs.status", version: 1, provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278" }, input: { id: "job-1" }, path: ["status"], done: ["completed"], failed: ["failed"] } });
     await works.end({ graph_id, node_id, note: "不再跟进" });
     f.store.saveUnsettled("web-user", { change_id: "chg-1", work_id: workId, title: "Notes · Add a note", started_at: at, state: "completed", settled_at: at });
     const untold = () => ({ undos: f.store.undos("web-user", workId).filter(undo => undo.state === "undone" && !undo.told).length, unsettled: f.store.unsettled("web-user", workId, true).length });
@@ -242,15 +242,15 @@ test("two undo requests at once run the owner's undo once and agree on the outco
     assert.equal(second.outcome, "started");
     await until(async () => { const v = await f.service.read(workId); return v.rounds.length === 2 && v.work.state === "completed"; }, "second round");
     const work = f.store.get("web-user", workId);
-    const view = { ...remove, provider: { provider_id: "fixture.notes", kind: "plugin", title: "Notes" }, availability: { available: true } } as never;
-    f.service.outcomes.recordResult(work, { ...add, provider: { provider_id: "fixture.notes", kind: "plugin", title: "Notes" }, availability: { available: true } } as never, { text: "x" }, { note: { id: "note-gone" } });
+    const view = { ...remove, provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, availability: { available: true } } as never;
+    f.service.outcomes.recordResult(work, { ...add, provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, availability: { available: true } } as never, { text: "x" }, { note: { id: "note-gone" } });
     const fresh = f.store.undos("web-user", workId).find(undo => undo.state === "available")!;
     const running = f.service.outcomes.undo(workId, fresh.undo_id);
     f.service.outcomes.recordResult(work, view, { note_id: "note-gone" }, { removed: true });
     const settled = await running;
     assert.deepEqual(settled.undoable!.find(undo => undo.undo_id === fresh.undo_id)!.state, "undone", "the owner's later 'not found' did not turn a spent undo into a failed one");
     // A genuine failure is still a failure, and can be tried again.
-    f.service.outcomes.recordResult(work, { ...add, provider: { provider_id: "fixture.notes", kind: "plugin", title: "Notes" }, availability: { available: true } } as never, { text: "y" }, { note: { id: "note-gone-2" } });
+    f.service.outcomes.recordResult(work, { ...add, provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, availability: { available: true } } as never, { text: "y" }, { note: { id: "note-gone-2" } });
     const failing = f.store.undos("web-user", workId).find(undo => undo.state === "available")!;
     await assert.rejects(f.service.outcomes.undo(workId, failing.undo_id), /没能撤销/);
     assert.equal(f.store.undos("web-user", workId).find(undo => undo.undo_id === failing.undo_id)!.state, "failed");
@@ -280,7 +280,7 @@ test("F-host-subsystems-02 undo still persists undone after external commit even
   }, "web-user");
   try {
     const work = store.create({ actor_id: "web-user", title: "断连撤销", scope: { kind: "personal" }, origin: null });
-    const view = { ...add, provider: { provider_id: "fixture.notes", kind: "plugin", title: "Notes" }, availability: { available: true } } as never;
+    const view = { ...add, provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, availability: { available: true } } as never;
     service.outcomes.recordResult(work, view, { text: "只撤销一次" }, { note: { id: "note-disconnect" } });
     const [record] = store.undos("web-user", work.work_id);
     assert.ok(record);

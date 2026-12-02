@@ -62,7 +62,7 @@ test("Coding formal routes preserve drafts and isolate projects across server re
     assert.equal(fixedMaterial.body.reference.version, 1);
     assert.deepEqual((await request(projectMaterial, 'POST', { expected_fingerprint: materialPreview.body.fingerprint })).body.reference, fixedMaterial.body.reference, "the same text saved again keeps its version");
     assert.equal((await request(`/projects/${projects[0]}/api/platform/shelf/material-output`)).status, 404, "there is no material output to choose any more");
-    const plugin = (project: string) => `/projects/${project}/api/plugins/io.molis.work.coding`;
+    const plugin = (project: string) => `/projects/${project}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8`;
     // W3-02-C: not enabled in this project is 403 actions.plugin_disabled (it was 404 plugin_not_enabled).
     const notEnabled = await request(plugin(projects[0])+'/state'); assert.equal(notEnabled.status,403); assert.equal(notEnabled.body.code,'actions.plugin_disabled');
     for(const project of projects) assert.equal((await request(`/api/settings/projects/${project}/plugins`,'POST',{plugin_id:'coding', expected_revision: await projectPluginRevisionAt(origin, project) })).status,200);

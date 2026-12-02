@@ -55,7 +55,7 @@ async function assistantFixture(t: TestContext) {
   }));
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
   const adapter = await createPrologueNodeAdapter({
-    app: { appId: "io.molis.work.mainline-assistant", appVersion: "1.0.0" },
+    app: { appId: "3d9973fc-56dd-49eb-bfa9-ef3500834fd5", appVersion: "1.0.0" },
     storageRoot: join(home, "sdk"),
     reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
@@ -359,7 +359,7 @@ test("MLN-11 MLN-12 MLN-13 MLN-14 MLN-21: Goals-present project exposes Goal sou
   assert.equal(light.status, 200);
   const lightId = light.data.item.item_id;
 
-  const heldGoalRes = await f.request(`${prefix}/api/plugins/io.molis.work.goals/goals`, { method: "POST", body: { title: "被放进的参考目标" } });
+  const heldGoalRes = await f.request(`${prefix}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals`, { method: "POST", body: { title: "被放进的参考目标" } });
   assert.ok(heldGoalRes.status === 200 || heldGoalRes.status === 201, await heldGoalRes.clone().text());
   const heldGoal = await heldGoalRes.json() as { goal?: { goal_id?: string; id?: string }; goal_id?: string; id?: string };
   const heldGoalId = heldGoal.goal?.goal_id ?? heldGoal.goal?.id ?? heldGoal.goal_id ?? heldGoal.id;
@@ -405,7 +405,7 @@ test("MLN-11 MLN-12 MLN-13 MLN-14 MLN-21: Goals-present project exposes Goal sou
     target: { kind: "work_item", id: lightId },
   });
   assert.equal(released.status, 200);
-  const dirAfterRelease = await (await f.request(`${prefix}/api/plugins/io.molis.work.goals/goals/directory`)).json() as { goals: Array<{ goal_id: string; title: string }> };
+  const dirAfterRelease = await (await f.request(`${prefix}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/directory`)).json() as { goals: Array<{ goal_id: string; title: string }> };
   assert.ok(dirAfterRelease.goals.some((g) => g.goal_id === heldGoalId), "releasing hold keeps underlying object intact");
 
   // Removing a source-backed item from mainline does NOT delete its backing Goal (MLN-10).
@@ -414,7 +414,7 @@ test("MLN-11 MLN-12 MLN-13 MLN-14 MLN-21: Goals-present project exposes Goal sou
     item_id: lightId,
   });
   assert.equal(removedSource.status, 200);
-  const dirAfterRemove = await (await f.request(`${prefix}/api/plugins/io.molis.work.goals/goals/directory`)).json() as { goals: Array<{ goal_id: string; title: string }> };
+  const dirAfterRemove = await (await f.request(`${prefix}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/directory`)).json() as { goals: Array<{ goal_id: string; title: string }> };
   assert.ok(dirAfterRemove.goals.some((g) => g.goal_id === backingGoalId), "removing source-backed item keeps backing Goal intact");
 });
 
@@ -440,7 +440,7 @@ test("S-work-line-person-doors MLN-22: all 18 mainline item/group/switch/hold/vi
     method: "POST",
     body: { plugin_id: "goals", expected_revision: pluginRev },
   })).status, 200);
-  const pluginPageRes = await post("/api/host/plugin-pages", { plugin_id: "io.molis.work.goals" });
+  const pluginPageRes = await post("/api/host/plugin-pages", { plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" });
   assert.equal(pluginPageRes.status, 200);
   const { page_id: pluginPageId } = await pluginPageRes.json() as { page_id: string };
 

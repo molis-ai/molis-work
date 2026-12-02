@@ -19,7 +19,7 @@ test("Character and Coding discover authorized unknown actions, preserve exact s
     title: "读取校验笔记", description: "读取此插件的原始笔记", kind: "query", scope: "project", audiences: ["agent"], permissions: ["notes:read"], subject_kinds: [],
     input_schema: { type: "object" }, output_schema: { type: "string" } } };
   const write: ActionDefinition = { ...read, capability_id: "unknown.character-notes.write", operation: "command", action: { ...read.action, title: "修改校验笔记", kind: "operation", permissions: ["notes:write"] } };
-  const plugin = definePlugin({ manifest: { plugin_id: "com.example.character-actions", version: "1.0.0", name: "校验笔记插件", kind: "app",
+  const plugin = definePlugin({ manifest: { plugin_uuid: "0e200ea6-9e96-4597-8dfe-06c27e6e9648", version: "1.0.0", name: "校验笔记插件", kind: "app",
     publisher: { publisher_id: "example", signature: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: ["notes:read", "notes:write"].map(permission => ({ permission, reason: "访问原笔记" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [read, write] },
@@ -34,7 +34,7 @@ test("Character and Coding discover authorized unknown actions, preserve exact s
   const click: typeof b.click = (...args) => active.click(...args);
   assert.ok(localHost); assert.ok(projectId);
   const project = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId });
-  const { platform, install } = await grantPartitionFixture(localHost, { project_id: projectId, reference: project }, plugin.manifest.plugin_id);
+  const { platform, install } = await grantPartitionFixture(localHost, { project_id: projectId, reference: project }, plugin.manifest.plugin_uuid);
   const ref = { capability_id: read.capability_id, version: 2, provider_id: install.install_id };
   const caller = { actor_id: "agent:prologue", project_id: projectId, audience: "agent" as const, permissions: [] };
   // The agent is granted through the access settings, as a person grants it; the Host checks each grant against what the agent can really use.
@@ -91,7 +91,7 @@ test("Character and Coding discover authorized unknown actions, preserve exact s
   await choose('[data-coding-actions-list] label', "读取校验笔记"); await capture("coding-desktop"); await click('[data-coding-actions-save]');
   await waitFor("!document.querySelector('[data-coding-actions-dialog]').open");
   const codingId = await evaluate<string>("document.querySelector('[data-coding-session][aria-current=true]').dataset.codingSession");
-  const sessionPath = `/projects/${projectId}/api/plugins/io.molis.work.coding/sessions/${codingId}`;
+  const sessionPath = `/projects/${projectId}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/${codingId}`;
   const saved = await evaluate<any>(`fetch(${JSON.stringify(sessionPath)}).then(response=>response.json())`);
   assert.deepEqual(saved.action_tools, [ref]); assert.equal(saved.draft, "保留这段任务草稿");
   // Coding's rail button opens its session list; the session is opened from there, as a person does after a reload.
@@ -99,8 +99,8 @@ test("Character and Coding discover authorized unknown actions, preserve exact s
   // personal space, where Settings › 角色 saves the original (a Host's fixture runs in every partition, batch 109-3).
   const personalSpace = await localHost.ensureWebCatalog(homeDirectory, openMolisWorkProjectCatalog).withCatalog({ homeDirectory }, catalog => catalog.getProject(PERSONAL_SPACE_PROJECT_ID));
   const withdrawn = [{ platform, install }, await grantPartitionFixture(localHost, { project_id: personalSpace.project_id,
-    reference: molisWorkHostProjectReference({ databasePath: personalSpace.database_path, projectId: personalSpace.project_id }) }, plugin.manifest.plugin_id)];
-  for (const running of withdrawn) { running.platform.supervisor.revoke(plugin.manifest.plugin_id); await running.platform.runtime.stop(running.install.install_id); }
+    reference: molisWorkHostProjectReference({ databasePath: personalSpace.database_path, projectId: personalSpace.project_id }) }, plugin.manifest.plugin_uuid)];
+  for (const running of withdrawn) { running.platform.supervisor.revoke(plugin.manifest.plugin_uuid); await running.platform.runtime.stop(running.install.install_id); }
   await b.reloadPage(); await open("coding");
   // The list is drawn from the page first and redrawn once the state is read: click the row after it settles.
   const row = `document.querySelector('[data-coding-session="${codingId}"]') !== null`;

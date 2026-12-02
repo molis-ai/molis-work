@@ -90,11 +90,11 @@ test("Bundled market adds to the selected project and Artifact versions stay in 
   const { store, projectId, command, sessionId, evaluate, waitFor, navigate, click, origin } = browser;
   const inbox = await pluginFrameBrowser(t, browser, "inbox"), feed = await pluginFrameBrowser(t, browser, "feed");
   const app = openProjectVersionStores(store);
-  installProducers(store.db, { plugin_id: "example.writer", artifact_types: ["example.note"] });
+  installProducers(store.db, { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f", artifact_types: ["example.note"] });
   for (const version of [1, 2]) app.artifacts.commands.registerVersion({ ...pinnedArtifact(version === 1 ? "Original result" : "Revised result", { kind: "item", id: "review-note" }, String(version)),
     project_id: projectId!, actor_id: "fixture", artifact_id: "review-note", version,
     artifact_type_id: "example.note", schema_version: 1,
-    producer: { plugin_id: "example.writer", plugin_version: "1.0.0", binding_signature: "fixture" },
+    producer: { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f", plugin_version: "1.0.0", binding_signature: "fixture" },
     content: { kind: "inline", payload: { text: version === 1 ? "Original result" : "Revised result" } }, metadata: {},
   });
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false }, sessionId);

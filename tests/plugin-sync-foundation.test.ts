@@ -82,7 +82,7 @@ test("44B approval outcomes name declared section tables and columns, one subjec
 });
 
 test("policy wire format belongs to a space and retains exact unavailable selections for repair", () => {
-  const selection = { plugin_id: "io.molis.work.future", publisher_id: "author", publisher_signature: "sig",
+  const selection = { plugin_id: "760f271d-1119-4e07-ad4c-bf38070f77d8", publisher_id: "author", publisher_signature: "sig",
     collection_id: "drafts", schema_version: 7 };
   const policy = { spaceId: "space_a", revision: 2, selections: [selection] };
   assert.deepEqual(parseSpaceSyncPolicy(policy, "space_a"), policy);

@@ -68,7 +68,7 @@ export function recoverHomeLibraryTransactions(home: string, owner: StorageOwner
       if (!manifest || file.partitionId !== id
         // A per-partition plugin's installation is the Home's (batch 107): its record is in the Home install table, not the project's.
         || !homeInstallRecords().some(record => record.execution === "host" && record.state !== "uninstalled"
-        && record.plugin_id === manifest.plugin_id && record.publisher_id === manifest.publisher.publisher_id
+        && record.plugin_id === manifest.plugin_uuid && record.publisher_id === manifest.publisher.publisher_id
         && record.publisher_signature === manifest.publisher.signature)) throw pendingSqliteRecovery();
     } };
   });

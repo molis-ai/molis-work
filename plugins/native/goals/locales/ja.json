@@ -1,6 +1,7 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.goals",
+  "owner": "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891",
+  "text_prefix": "goals",
   "locale": "ja",
   "messages": {
     "goals.action-presentation.waiting": "待機中",

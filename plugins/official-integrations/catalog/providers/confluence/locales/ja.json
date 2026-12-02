@@ -1,6 +1,7 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.confluence",
+  "owner": "0b7c6fc7-7c69-4473-9243-e7ab05edb9e8",
+  "text_prefix": "confluence",
   "locale": "ja",
   "messages": {
     "confluence.connection.auth-help": "Jira と同じ Atlassian API token を サイト|メールアドレス|token の形式で入力してください。",

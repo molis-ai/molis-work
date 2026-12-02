@@ -206,7 +206,7 @@ test("renewal preserves unknown source facts and makes the original automatic un
 
 test("App renewal refuses Session memory even when its original Session is active and explicitly bound", async t => {
   const f = await fixture(t);
-  const session = await f.adapter().createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id: "io.molis.work.coding",
+  const session = await f.adapter().createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
     install_id: "coding", workspace: "none", role_id: "coding", title: "Renewal Session boundary" });
   const who = caller("session", { session_id: session.session_id, current_scene: "coding" });
   const entry = await f.raw(who).write({ scope: "personal", owner: who.actor_id, text: "Only in this original Session", origin: "Session source", operation_id: "session-entry",

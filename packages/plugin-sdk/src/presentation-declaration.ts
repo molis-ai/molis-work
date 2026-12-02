@@ -5,6 +5,7 @@ import { STATE_RING_FAMILIES, type TextRef } from "@molis-ai/molis-work-contract
 import { WORK_ITEM_PARTS, isItemPartAction, parseItemPartReference, type WorkItemPart } from "@molis-ai/molis-work-contracts/platform/actions";
 import { canonicalJsonText, isRecord } from "./json-value.js";
 import { textRefProblems, tryOwnedTextRef } from "./ui/text-ref.js";
+import { withTextPrefix } from "./ui/text-keys.js";
 
 // The one check of a Manifest's `presentation` (specs/shared-sources-and-surfaces §5, §7): `parsePluginManifest` runs it at install for
 // every plugin alike, and an author runs the same function on its own Manifest (SSC-06, IUI-01, IUI-22). Each problem names the part by
@@ -61,8 +62,17 @@ interface ObjectContext {
  * The problems of a Manifest's `presentation`, empty when it has none or it is right. `catalog` answers for each action an object names;
  * left out, it is this Manifest's own actions. The overview action and the `start` it offers are always this Manifest's own (SSC-18).
  */
-export function validatePresentationDeclaration(manifest: { readonly presentation?: unknown; readonly actions?: unknown; readonly plugin_id?: unknown; readonly ui?: unknown },
+export function validatePresentationDeclaration(manifest: { readonly presentation?: unknown; readonly actions?: unknown; readonly plugin_uuid?: unknown; readonly ui?: unknown },
   catalog: PresentationCatalog = presentationCatalog(manifest.actions)): string[] {
+  // The declaration's own words are checked against the prefix it declares, whether or not its plugin has been taken in yet (nothing is recorded).
+  const locales = isRecord(manifest.ui) && isRecord(manifest.ui.locales) ? manifest.ui.locales : undefined;
+  return typeof manifest.plugin_uuid === "string"
+    ? withTextPrefix(manifest.plugin_uuid, locales?.text_prefix, () => presentationProblems(manifest, catalog))
+    : presentationProblems(manifest, catalog);
+}
+
+function presentationProblems(manifest: { readonly presentation?: unknown; readonly actions?: unknown; readonly plugin_uuid?: unknown; readonly ui?: unknown },
+  catalog: PresentationCatalog): string[] {
   const declaration = manifest.presentation;
   if (declaration === undefined) return [];
   if (!isRecord(declaration)) return ["presentation 必须是对象"];
@@ -75,7 +85,7 @@ export function validatePresentationDeclaration(manifest: { readonly presentatio
     declaration.objects.forEach((object, index) => problems.push(...objectProblems(object, `presentation.objects[${index}]`, context)));
   }
   if (declaration.overview !== undefined) problems.push(...overviewProblems(declaration.overview, actions, manifest.ui));
-  return [...problems, ...wordProblems(declaration, manifest.plugin_id)];
+  return [...problems, ...wordProblems(declaration, manifest.plugin_uuid)];
 }
 
 /**
@@ -100,7 +110,7 @@ function wordProblems(declaration: Record<string, unknown>, pluginId: unknown): 
   return words.flatMap(([at, ref]) => {
     const problems = textRefProblems(ref, { literal: false });
     if (problems.length > 0) return problems.map(problem => `${at}：${problem}`);
-    if (typeof pluginId !== "string") return [`${at}：plugin_id 缺失，无法核对文字前缀`];
+    if (typeof pluginId !== "string") return [`${at}：plugin_uuid 缺失，无法核对文字前缀`];
     return tryOwnedTextRef(ref as TextRef, pluginId) === null ? [`${at} 的键要用本插件自己的文字前缀，或平台共有的 common.`] : [];
   });
 }

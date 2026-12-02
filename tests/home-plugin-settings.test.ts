@@ -30,7 +30,7 @@ import { openTestHome, type TestHome } from "./fixtures/test-home.js";
 function dropKeptPackage(home: string, pluginId: string): void {
   for (const name of readdirSync(join(home, "plugin-packages"))) {
     const bundle = JSON.parse(readFileSync(join(home, "plugin-packages", name, "bundle.json"), "utf8")) as PluginPackageBundle;
-    if (bundle.payload.manifest.plugin_id === pluginId) rmSync(join(home, "plugin-packages", name), { recursive: true, force: true });
+    if (bundle.payload.manifest.plugin_uuid === pluginId) rmSync(join(home, "plugin-packages", name), { recursive: true, force: true });
   }
 }
 

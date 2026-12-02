@@ -12,8 +12,8 @@ const lostReply = new Error(`Accepted original Surface ${phase} lost its reply`)
 const unreadable = new Error("Original record readback is unavailable");
 prototype.commitBatch = async function (records) {
   const result = await commit.call(this, records);
-  if (armed && records.some(record => record.kind === "io.molis.work.surface-unknown-close~effects")) { armed = false; lost++; throw lostReply; }
-  confirmedCancellations += records.filter(record => record.kind === "io.molis.work.surface-unknown-close~effects" && record.metadata.state === "cancelled").length;
+  if (armed && records.some(record => record.kind === "f74ab205-51dd-457b-8f85-a18c35bc2b39~effects")) { armed = false; lost++; throw lostReply; }
+  confirmedCancellations += records.filter(record => record.kind === "f74ab205-51dd-457b-8f85-a18c35bc2b39~effects" && record.metadata.state === "cancelled").length;
   return result;
 };
 prototype.list = function (input) {
@@ -41,13 +41,13 @@ globalThis.fetch = async (_url, init) => {
   }
   return cogniaScriptedResponse();
 };
-const app = { appId: "io.molis.work.surface-unknown-close", appVersion: "1.0.0" }, queue = new AgentReviewQueue();
+const app = { appId: "f74ab205-51dd-457b-8f85-a18c35bc2b39", appVersion: "1.0.0" }, queue = new AgentReviewQueue();
 const adapter = await createPrologueNodeAdapter({ app, storageRoot: root, reviewQueue: queue,
   modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
   resolveCredential: () => "test-only", subscribeMcpConnections: () => () => { unsubscribed++; },
   surfaces: { driverFor: () => null, desktop: () => surface, siteDecisions: () => [] },
 });
-const owner = { project_id: "project", plugin_id: "io.molis.work.test", install_id: "test", actor_id: "person" };
+const owner = { project_id: "project", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
 const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Unknown original prepare" });
 const run = await adapter.start({ ...owner, session, workspace: "business", role_id: "helper", task: "Use the attached editor.",
   role: { role_id: "helper", version: 1, workspace: "business", execution: "operate", prompts: [], host_tools: [] }, budget: { max_turns: 5 } });

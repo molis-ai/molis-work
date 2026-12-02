@@ -37,7 +37,7 @@ test("VUX-31: a Todo that could not be ticked stays open, says why, and ticks th
   await waitFor("document.querySelectorAll('[data-todo-row]').length === 1", 10_000);
   const state = () => evaluate<{ rows: number; done: boolean; note: string; error: boolean }>(`({ rows: document.querySelectorAll('[data-todo-row]').length, done: !!document.querySelector('[data-todo-done].is-done'),
     note: document.querySelector('[data-todo-note]').hidden ? '' : document.querySelector('[data-todo-note-text]').textContent, error: document.querySelector('[data-todo-note]').classList.contains('is-error') })`);
-  const failing = await failRequests(browser, ["*io.molis.work.todo/items/*/status"]);
+  const failing = await failRequests(browser, ["*e09bb1cc-e709-492a-a1f8-b27ed89514c8/items/*/status"]);
   try {
     await evaluate("document.querySelector('[data-todo-done]').click()");
     await waitFor("document.querySelector('[data-todo-note]') && !document.querySelector('[data-todo-note]').hidden", 10_000);

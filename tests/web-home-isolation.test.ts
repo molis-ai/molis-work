@@ -44,7 +44,7 @@ test("RAC-212: Web resolves environment Home once for Catalog, control token and
       return `http://127.0.0.1:${address.port}`;
     };
     let origin = await start();
-    const feedPath = `/projects/${project.project_id}/api/plugins/io.molis.work.feed/snapshot`;
+    const feedPath = `/projects/${project.project_id}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/snapshot`;
     let response = await fetch(origin + feedPath);
     assert.equal(response.status, 200, await response.text());
     const token = readFileSync(join(envHome, "config/web-control-token"), "utf8").trim();
@@ -110,7 +110,7 @@ test("explicit Web homes read only their own connections and survive service rec
     defaultStore.put(defaultOnlyRef, "default-home-only-0000");
     const urls = await Promise.all([start(0), start(1)]);
     const bound = async (url: string) => {
-      const response = await fetch(`${url}/api/plugins/io.molis.work.feed/snapshot`);
+      const response = await fetch(`${url}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/snapshot`);
       assert.equal(response.status, 200);
       return (await response.json()).connector_auth.github.bound;
     };
@@ -225,7 +225,7 @@ test("W3-01 C a read on a page's own route that fails answers with the number of
     assert.equal(rows[0]!.code, "artifacts.workspace_unconfirmed");
     // Feed's own route and stage in a project that has no Feed are refused at the door (FI-7: the Runtime's route, the shell's stage):
     // no call ran, so no row, and the answer names no number.
-    for (const path of ["/api/plugins/io.molis.work.feed/snapshot", "/api/stage/feed"]) {
+    for (const path of ["/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/snapshot", "/api/stage/feed"]) {
       const refused = await fetch(base + path);
       assert.equal(refused.status, 403, path);
       assert.equal(refused.headers.get("x-molis-work-call-id"), null, path);
@@ -240,7 +240,7 @@ test("W3-01 C a plugin's route the door let through, whose call is refused befor
   await withRequestFixture(async ({ host, projectId, post }) => {
     // Feed is in this project, so its route passes the door and calls Feed's own action as the person; the item id is longer than that
     // action takes, so the call is refused before its handler: a row marked not run, whose number the answer shows.
-    const refused = await post(`/api/plugins/io.molis.work.feed/items/${"x".repeat(201)}/read`, {});
+    const refused = await post(`/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/${"x".repeat(201)}/read`, {});
     assert.equal(refused.status, 400);
     const id = refused.headers.get("x-molis-work-call-id");
     assert.match(id ?? "", CALL_ID);
@@ -276,7 +276,7 @@ test("W3-01 C every request has a number of its own, and a number sent by the cl
 test("W3-01 C a command of a page, whether it ends well or not, shows its number in the header, and an error body shows it too", { timeout: 60_000 }, async () => {
   await withRequestFixture(async ({ base, host, goals, post }) => {
     await goals.invoke(goalsActions.create, { goal_id: "G1", title: "一个目标", idempotency_key: "create-g1" });
-    const failed = await post("/api/plugins/io.molis.work.goals/goals/NOPE/archive", { archived: true, reason: "没有这个目标" });
+    const failed = await post("/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/NOPE/archive", { archived: true, reason: "没有这个目标" });
     assert.equal(failed.status, 400);
     const failedId = failed.headers.get("x-molis-work-call-id");
     assert.match(failedId ?? "", CALL_ID);
@@ -284,7 +284,7 @@ test("W3-01 C a command of a page, whether it ends well or not, shows its number
     const failedRow = host.callLog!.find(failedId!)[0];
     assert.equal(failedRow?.capability_id, goalsActions.archive.capability_id);
     assert.equal(failedRow?.ok, false);
-    const done = await post("/api/plugins/io.molis.work.goals/goals/G1/active", { reason: "先做这个" });
+    const done = await post("/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/G1/active", { reason: "先做这个" });
     assert.equal(done.status, 200);
     const doneId = done.headers.get("x-molis-work-call-id");
     assert.match(doneId ?? "", CALL_ID);
@@ -299,7 +299,7 @@ test("W3-01 C a command of a page, whether it ends well or not, shows its number
 test("W3-01 C a request that left no row shows no number: a read that worked and then a 404, and a refusal at the door", { timeout: 60_000 }, async () => {
   await withRequestFixture(async ({ base, host, goals, post }) => {
     await goals.invoke(goalsActions.create, { goal_id: "G1", title: "一个目标", idempotency_key: "create-g1" });
-    await post("/api/plugins/io.molis.work.goals/goals/G1/active", { reason: "先做这个" });
+    await post("/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/G1/active", { reason: "先做这个" });
     const rowsBefore = host.callLog!.recent(100).length;
     // The page reads the Goal, then the route itself finds it is a current Goal and not one in the trash: a 404 that no call produced.
     const notThere = await fetch(`${base}/trash/goals/G1`);
@@ -308,7 +308,7 @@ test("W3-01 C a request that left no row shows no number: a read that worked and
     const notThereBody = await notThere.json() as object;
     assert.equal("call_id" in notThereBody, false);
     // No control token: refused before any route, and before any call.
-    const refused = await post("/api/plugins/io.molis.work.goals/goals/G1/active", { reason: "x" }, { "x-molis-work-control-token": "wrong" });
+    const refused = await post("/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/G1/active", { reason: "x" }, { "x-molis-work-control-token": "wrong" });
     assert.equal(refused.status, 403);
     assert.equal(refused.headers.get("x-molis-work-call-id"), null);
     assert.equal("call_id" in (await refused.json() as object), false);

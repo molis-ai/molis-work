@@ -17,7 +17,7 @@ import { pluginErrors, type PluginManifest } from "@molis-ai/molis-work-contract
  * the row; RAC-333 in `tests/plugin-model-service.test.ts` proves the same through the Host's private storage.
  */
 
-const PLUGIN = "com.example.heldresults";
+const PLUGIN = "718eaa84-cbb5-4a05-820f-0369f09359ed";
 const MODEL = "model:invoke";
 const prompt = instructed(defineInstructionPrompt({ owner_id: PLUGIN, prompt_id: "probe", version: 1, title: "探针", purpose: "测试",
   used_by: ["模型结果探针"], body: "回答。" }), "数据");
@@ -45,7 +45,7 @@ async function openProbe() {
       output_schema: { type: "object", required: ["id", "state"], properties: { id: { type: "string" }, state: { type: "string" } } },
       background_job: { status: { capability_id: status.definition.capability_id, version: 1 }, id: "id", input: "id", state: "state", done: ["succeeded"], failed: ["failed"] } } },
     async () => ({ id: "unused", state: "running" }));
-  const manifest: PluginManifest = { plugin_id: PLUGIN, version: "1.0.0", name: "模型结果探针", kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: PLUGIN, version: "1.0.0", name: "模型结果探针", kind: "app",
     publisher: { publisher_id: "molis", signature: "held-results-example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: MODEL, reason: "模型结果探针" }], capabilities: { provides: [], consumes: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [ask.definition, status.definition, start.definition] };

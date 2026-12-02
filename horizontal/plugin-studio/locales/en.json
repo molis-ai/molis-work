@@ -1,6 +1,7 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.plugin-builder",
+  "owner": "0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca",
+  "text_prefix": "plugin-builder",
   "locale": "en",
   "messages": {
     "plugin-builder.directory.name": "Plugin Studio",

@@ -87,7 +87,7 @@ async function failingEdge(owner: "feed" | "inbox" | "schedule") {
     : owner === "inbox" ? handleInboxTestHttp(request, response, url, actions)
       : handleScheduleTestHttp(request, response, url, actions);
   // A route of the plugin whose handler calls one action, so the failure comes out of the action and goes through the edge.
-  const route = { feed: ["POST", `${FEED_API}/items/item-1/read`], inbox: ["POST", "/api/plugins/io.molis.work.inbox/entries/entry-1/status"], schedule: ["POST", "/api/plugins/io.molis.work.schedule/tasks"] }[owner] as [string, string];
+  const route = { feed: ["POST", `${FEED_API}/items/item-1/read`], inbox: ["POST", "/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/entry-1/status"], schedule: ["POST", "/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/tasks"] }[owner] as [string, string];
   const server = createServer((request, response) => {
     handle(request, response, new URL(request.url ?? "/", "http://127.0.0.1")).then(handled => {
       if (!handled) { response.statusCode = 404; response.end("{}"); }
@@ -317,7 +317,7 @@ test("a declared code is used: every reason in a declaration has a raise site", 
 
 // ---- 6. the scheduler's refusals leave Schedule's actions as Schedule's declared failures ---------------------------------------------------------------------
 const SCHEDULE_PROJECT = "schedule-error-project";
-const SCHEDULE_PLUGIN = "studio.a";
+const SCHEDULE_PLUGIN = "a";
 const CLOCK = Date.parse("2026-10-12T00:00:00Z");
 const userContext = (overrides: Partial<ActionExecutionContext> = {}): ActionExecutionContext =>
   ({ actor_id: "owner", project_id: SCHEDULE_PROJECT, audience: "user", permissions: [], beforeEffect: async () => {}, ...overrides });

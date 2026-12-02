@@ -38,8 +38,8 @@ export function pluginReferenceKinds(plugin_id: string, installation: string, ac
  * The Runtime's kinds: the plugins the Host ships, bounded and ordered as each round's own list is (BL-152). A round in a
  * project replaces it with that project's (agent-reference-kinds.ts); a round the Host cannot list for keeps this one.
  */
-export function hostReferenceKinds(manifests: ReadonlyArray<{ plugin_id: string; actions?: ReadonlyArray<{ action: Declared }> }> = shippedParts().map(entry => entry.manifest)): Array<{ kind: string; title: string }> {
-  return boundReferenceKinds(manifests.flatMap(manifest => pluginReferenceKinds(manifest.plugin_id, manifest.plugin_id, (manifest.actions ?? []).map(definition => definition.action)))).kinds;
+export function hostReferenceKinds(manifests: ReadonlyArray<{ plugin_uuid: string; actions?: ReadonlyArray<{ action: Declared }> }> = shippedParts().map(entry => entry.manifest)): Array<{ kind: string; title: string }> {
+  return boundReferenceKinds(manifests.flatMap(manifest => pluginReferenceKinds(manifest.plugin_uuid, manifest.plugin_uuid, (manifest.actions ?? []).map(definition => definition.action)))).kinds;
 }
 
 /** A plugin that ships with the Host registers under its own id; any other installation under its installation id. */

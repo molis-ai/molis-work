@@ -11,7 +11,7 @@ import { pagesManifest } from "@molis-ai/molis-work-plugin-pages";
 import { assertPageWords } from "./fixtures/page-text.js";
 
 const PLUGINS = [todoManifest, issuesManifest, pagesManifest];
-const methods = PLUGINS.flatMap(manifest => (manifest.methods ?? []).map(method => ({ plugin_id: manifest.plugin_id, method })));
+const methods = PLUGINS.flatMap(manifest => (manifest.methods ?? []).map(method => ({ plugin_id: manifest.plugin_uuid, method })));
 
 test("builtin-methods: the three built-in plugins declare four methods, each with its own id", () => {
   assert.deepEqual(methods.map(item => item.method.skill_id).sort(), ["issues-capture", "meeting-notes", "todo-advance", "todo-organize"]);
@@ -43,7 +43,8 @@ test("builtin-methods: a method with business tools is the Assistant's, never Co
 
 test("builtin-methods: every method's words the catalog shows have an English entry", () => {
   for (const manifest of PLUGINS) {
-    const owner = manifest.plugin_id.split(".").at(-1)!;
+    // Its words are keyed by the prefix its Manifest declares, which is also the folder its language files are in.
+    const owner = manifest.ui.locales!.text_prefix!;
     assertPageWords(owner, (manifest.methods ?? []).flatMap(method =>
       (["name", "description", "when_to_use", "when_not_to_use"] as const).filter(field => method[field])
         .map(field => `${owner}.skill.${method.skill_id}.${field.replaceAll("_", "-")}`)));

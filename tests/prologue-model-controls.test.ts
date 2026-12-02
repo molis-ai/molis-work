@@ -43,7 +43,7 @@ async function fixture(t: import("node:test").TestContext, models: Record<string
     modelConfiguration: async selection => models[selection?.model_id ?? "small"] ?? null,
     resolveCredential: ref => `secret-of-${ref}` });
   const adapter = await open();
-  const owner = { project_id: "test", plugin_id: "io.molis.work.coding", install_id: "test", actor_id: "web-user" };
+  const owner = { project_id: "test", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "test", actor_id: "web-user" };
   const directory = { canonical_path: root, realpath_verified: true };
   const session = await adapter.createSession({ ...owner, directory, title: "Model controls" });
   const role = { role_id: "reader", version: 1, execution: "read-only" as const, host_tools: ["read-file"], prompts: [] };

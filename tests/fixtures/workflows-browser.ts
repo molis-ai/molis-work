@@ -11,7 +11,7 @@ export async function openWorkflowsBrowser(t: TestContext, { open = true, chrome
   const browser = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, {}, undefined, chromeArgs);
   assert.ok(browser, "Chrome is required for the Workflows ownership regression");
   const frame = await pluginFrameBrowser(t, browser, "workflows");
-  const path = `/projects/${browser.projectId}/api/plugins/io.molis.work.native.workflows/workflows`;
+  const path = `/projects/${browser.projectId}/api/plugins/738c293f-f4f6-4752-9526-2580d65c2ae4/workflows`;
   const a = (await browser.web.post<{ workflow: Workflow }>(path, {
     title: "流程 A 的材料", chain: { stations: [{ plugin: "feed" }], links: [] },
   })).workflow;

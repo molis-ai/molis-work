@@ -181,7 +181,7 @@ test("F-modules-server-05 judgmentConfigReplica protects published rules, accept
   badData.criteria = ["低", "高"];
   badData.scene_id = "feed.inbox.triage";
   badData.scene_version = 1;
-  badData.scene_provider_id = "io.molis.work.feed";
+  badData.scene_provider_id = "04e96c4f-993a-405f-8b01-d65d1b47ef51";
   const badScoreEvent = { key: "bad-score-scene", operationId: "bad-score", base: 0, revision: 6, value: badScoreValue };
   replicaB.receive(badScoreEvent);
   assert.throws(() => replicaB.resolve(badScoreEvent.key, "remote"), { code: "functions.invalid" });

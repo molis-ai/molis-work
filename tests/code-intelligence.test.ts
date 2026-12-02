@@ -293,7 +293,7 @@ test("A4-1 Coding 全部 7 个主角色开放 find-symbol，目录模式子角�
 
   const queue = new AgentReviewQueue();
   const adapter = await createPrologueNodeAdapter({
-    app: { appId: "io.molis.work.child-symbol", appVersion: "1.0.0" },
+    app: { appId: "69f9c557-42a5-442c-861b-475bf17058bc", appVersion: "1.0.0" },
     storageRoot: join(runtimeDir, "sdk"),
     reviewQueue: queue,
     codeIntelligence: { servers: servers(home.log) },
@@ -303,7 +303,7 @@ test("A4-1 Coding 全部 7 个主角色开放 find-symbol，目录模式子角�
   try {
     const host = new AgentHost({ reviews: queue });
     host.register(adapter);
-    const owner = { project_id: "proj-sym", plugin_id: "io.molis.work.coding", install_id: "inst-1", actor_id: "user" };
+    const owner = { project_id: "proj-sym", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "inst-1", actor_id: "user" };
     const directory = { canonical_path: home.root, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: "Coordinator symbol + child" });
     const handle = await host.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "Locate greet and dispatch child reader." }, {

@@ -133,11 +133,11 @@ test("S-31 a project that does not exist, or does not have the plugin, refuses t
 });
 
 test("S-31 a plugin cannot name the project itself: a project on a control the Host did not issue is not read", { timeout: 60_000 }, async t => {
-  const id = "com.example.relay";
+  const id = "18c35c3e-c800-4a03-baa5-46219a36b183";
   const where: ActionDefinition<Record<string, never>, string | null> = { capability_id: "relay.where", version: 1, operation: "query",
     action: { title: "在哪个项目", description: "说出这次调用所在的项目", scope: "home", permissions: ["relay:read"], kind: "query",
       audiences: ["user"], subject_kinds: [], input_schema: { type: "object" } } };
-  const relay: PluginDefinition = { manifest: { plugin_id: id, version: "1.0.0", name: "relay", kind: "app",
+  const relay: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name: "relay", kind: "app",
     publisher: { publisher_id: "example", signature: "home-relay" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "storage:private", reason: "探针" }, { permission: "relay:read", reason: "探针" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [where],
@@ -209,7 +209,7 @@ test("S-31 a project's control ends with its request: kept and used later, it is
 // Todo runs in the personal space it is added to since batch 108, and keeps its declared limit there.
 test("S-03 a plugin route's own body limit refuses one byte more before the action runs; Todo declares the 1,000,000 it had", { timeout: 60_000 }, async t => {
   const { request, personal } = await serveHomeRuntime(t), space = await personal(["todo"]);
-  const items = `/projects/${space.project_id}/api/plugins/${todoManifest.plugin_id}/items`;
+  const items = `/projects/${space.project_id}/api/plugins/${todoManifest.plugin_uuid}/items`;
   const sized = (bytes: number) => JSON.stringify({ title: "x".repeat(bytes - 12) });
   assert.equal(Buffer.byteLength(sized(1_000_001)), 1_000_001);
   const over = await request(items, { method: "POST", raw: sized(1_000_001) });

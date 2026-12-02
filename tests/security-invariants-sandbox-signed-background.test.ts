@@ -50,7 +50,7 @@ function dependency() {
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const action: ActionDefinition = {capability_id:'fixture.bgwait',version:1,operation:'command',action:{title:'Held effect',description:'Controlled real dependency',kind:'operation',scope:'home',
     scheduling:'concurrent',permissions:['fixture:write'],audiences:['user','plugin'],subject_kinds:[],input_schema:{type:'string'},output_schema:{type:'string'},execution:{cost:'none',timeout_ms:60000}}};
-  const definition: PluginDefinition = {manifest:{plugin_id:'com.example.bgdependency398',version:'1.0.0',name:'Dependency',kind:'app',
+  const definition: PluginDefinition = {manifest:{plugin_uuid:'8c663829-2025-43ec-bc02-3ad6f366d63b',version:'1.0.0',name:'Dependency',kind:'app',
     publisher:{publisher_id:'fixture',signature:'fixture-background398'},entrypoints:[{deployment:'local',entrypoint:'./entry.mjs'}],permissions:[{permission:'fixture:write',reason:'Controlled fixture effect'}],
     capabilities:{provides:[],consumes:[]},artifacts:{produces:[],consumes:[]},ui:{contributions:[]},actions:[action]},
     async start(){return {kind:'app',actions:[{...action,async handle(caller,input){entered.resolve();await release.promise;await caller.beforeEffect();return input}}]}}};
@@ -168,7 +168,7 @@ test('RAC2872 a real native dependency permission is part of the launcher, same-
   const heldPid=Number(r.read("SELECT pid FROM jobs WHERE job_id='dependency'")[0]!.pid);
   // The dependency runs on the project's own plugin platform, in the partition the signed package is installed in.
   const platform=(await r.h.host.withProject(r.main.reference,runtime=>runningProjectPlatform(runtime.store,r.main.project_id)))!;
-  await platform.runtime.stop(platform.supervisor.state(dep.definition.manifest.plugin_id)!.install_id!);
+  await platform.runtime.stop(platform.supervisor.state(dep.definition.manifest.plugin_uuid)!.install_id!);
   const replacement={...dep.action,action:{...dep.action.action}},nextEntered=Promise.withResolvers<void>(),nextRelease=Promise.withResolvers<void>();t.after(()=>nextRelease.resolve());
   const remove=registry!.registerProvider({provider:{provider_id:'replacement398',title:'Replacement',kind:'system'},definitions:[replacement],handlers:[{...replacement,async handle(caller,input){
     if(input==='version-cost'){nextEntered.resolve();await nextRelease.promise}await caller.beforeEffect();return input;
@@ -268,7 +268,7 @@ test('RAC2872 RAC2874 a real signed launcher carries a controlled model result i
     return {text:'controlled model answer',validateResult(){if(version!==revision)throw new ActionError('actions.configuration_changed','Controlled producer configuration changed')}};
   }};
   t.mock.method(PluginHostExecutor.prototype,'start',function(this:PluginHostExecutor,definition,context){
-    if(definition.manifest.plugin_id===BACKGROUND_ID&&!wrapped.has(definition)){
+    if(definition.manifest.plugin_uuid===BACKGROUND_ID&&!wrapped.has(definition)){
       wrapped.add(definition);const original=definition.start;
       t.mock.method(definition,'start',given=>original({...given,services:{...given.services,model:createPluginModelClient(definition.manifest,port,{
         install_id:given.install_id,installation_generation:given.installation_generation,assertActive:()=>given.requireGrant('storage:private'),requireGrant:permission=>given.requireGrant(permission)})}}));

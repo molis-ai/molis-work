@@ -20,16 +20,16 @@ import { newPublisher } from "./fixtures/sandbox-package.js";
 // apply to Coding, the model reads one through that round's own `skills.body.read@1` tool — where the Host writes `skill_round` — and an
 // unnamed `manual` Skill stays `not_named`. SKP-03: a plugin that is no round lists only directory metadata, never a body.
 
-const CODING = "io.molis.work.coding";
+const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 const action = (value: { capability_id: string; version: number }) => ({ capability_id: value.capability_id, version: value.version });
 const READ_LABEL = "技能 · 读取 · 读取技能正文";
 
 /** One Skill of the catalog as the projection builds it; only what a list/read test needs. */
 const catalogSkill = (id: string, appliesTo: "assistant" | "coding" | "both", body: string): CatalogSkill => ({
-  ref: { source: { kind: "plugin", plugin_id: "io.example.notes", plugin_version: "1.0.0", publisher_signature: "signature" }, install_id: "notes-install",
+  ref: { source: { kind: "plugin", plugin_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e", plugin_version: "1.0.0", publisher_signature: "signature" }, install_id: "notes-install",
     installation_generation: "g1", skill_id: id, version: 1 },
   declaration: { skill_id: id, version: 1, name: id, summary: `${id} summary`, description: `${id} description`, applies_to: appliesTo, tools: [] },
-  body, pack: { plugin_id: "io.example.notes", title: "Notes", version: "1.0.0", publisher_label: "Example", trust: "pinned", scope: "project" },
+  body, pack: { plugin_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e", title: "Notes", version: "1.0.0", publisher_label: "Example", trust: "pinned", scope: "project" },
   availability: { available: true }, assertCurrent: () => undefined, assertPublisher: () => undefined });
 
 test("SKP-03 SKP-10: a plugin that is no round lists the class it asks for; bodies still need the Host's frozen round", async () => {
@@ -66,7 +66,7 @@ test("SKP-03 SKP-10: a plugin that is no round lists the class it asks for; bodi
 
 const DIRECTORY = "/Users/tester/code/project";
 const manifest: AgentManifest = { directory_input_port: "project", roles: [{ role_id: "reader", version: 1, name: "Reader", host_tools: ["read-file"] }], prompts: [] };
-const skillRef = (id: string): SkillRef => ({ source: { kind: "plugin", plugin_id: "io.example.notes", plugin_version: "1.0.0", publisher_signature: "signature" },
+const skillRef = (id: string): SkillRef => ({ source: { kind: "plugin", plugin_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e", plugin_version: "1.0.0", publisher_signature: "signature" },
   install_id: "notes-install", installation_generation: "g1", skill_id: id, version: 1 });
 const view = (_ref: SkillRef): ActionView => ({ capability_id: "skills.body.read", version: 1, operation: "query",
   provider: { provider_id: "system.skills", title: "技能", kind: "system" }, availability: { available: true },

@@ -6,7 +6,7 @@
 
 包名：`@molis-ai/molis-work-plugin-lingguang`。
 
-所有对外读写及对话能力由插件的 `actions.ts` 声明，项目 Runtime 注册，`createLingguangPlugin` 是唯一装配入口。HTTP、工作流内容交接与授权 MCP 适配器共用动作服务；页面通过 `/projects/<id>/api/plugins/io.molis.work.lingguang/sparks` 的 Manifest 路由调用，项目身份由 Host 绑定。
+所有对外读写及对话能力由插件的 `actions.ts` 声明，项目 Runtime 注册，`createLingguangPlugin` 是唯一装配入口。HTTP、工作流内容交接与授权 MCP 适配器共用动作服务；页面通过 `/projects/<id>/api/plugins/<plugin_uuid>/sparks` 的 Manifest 路由调用，项目身份由 Host 绑定。
 
 头脑风暴通过 Host 的文字模型接入，使用所选灵光和真实历史。未配置模型时提示连接，不创建占位回复；失败或取消不保存半轮消息。生成期间材料变化会拒绝过期结果。已有 `stub` 历史仍保留，并标记为本地记录。
 

@@ -292,13 +292,13 @@ test("UPP-01 partition path patterns reject projects/personal/* and Home upgrade
     to: "a".repeat(64),
     started_at: "2026-11-25T00:00:00.000Z",
     units: [
-      { kind: "plugin_tables", owner: "com.example.plug", relative_path: "personal-space/molis-work.db#com.example.plug", group: null, from: 1, to: 2, state: "too_new", error: null },
-      { kind: "plugin_tables", owner: "com.example.plug", relative_path: "plugin-libraries/com.example.plug.db#com.example.plug", group: null, from: 1, to: 2, state: "failed", error: null },
+      { kind: "plugin_tables", owner: "01690c78-ebe1-41ac-9a8d-5bed907695ab", relative_path: "personal-space/molis-work.db#01690c78-ebe1-41ac-9a8d-5bed907695ab", group: null, from: 1, to: 2, state: "too_new", error: null },
+      { kind: "plugin_tables", owner: "01690c78-ebe1-41ac-9a8d-5bed907695ab", relative_path: "plugin-libraries/6806b778-ba44-4fef-8cc6-3d3ce22dd51a#01690c78-ebe1-41ac-9a8d-5bed907695ab", group: null, from: 1, to: 2, state: "failed", error: null },
     ],
   })}\n`, { mode: 0o600 });
-  const homeRefusal = describePluginTablesRefusal(home, "com.example.plug", null, { code: "plugin.home_database.version_mismatch" });
+  const homeRefusal = describePluginTablesRefusal(home, "01690c78-ebe1-41ac-9a8d-5bed907695ab", null, { code: "plugin.home_database.version_mismatch" });
   assert.ok(homeRefusal);
   assert.equal(homeRefusal.project_id, null);
   assert.equal(homeRefusal.reason, "upgrade_failed", "must match the Home unit, not the personal-space too_new unit");
-  assert.equal(homeRefusal.diagnostic_id, diagnosticId("run-home-only", "plugin-libraries/com.example.plug.db#com.example.plug"));
+  assert.equal(homeRefusal.diagnostic_id, diagnosticId("run-home-only", "plugin-libraries/6806b778-ba44-4fef-8cc6-3d3ce22dd51a#01690c78-ebe1-41ac-9a8d-5bed907695ab"));
 }));

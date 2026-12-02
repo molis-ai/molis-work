@@ -8,7 +8,7 @@ import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 // person's own page and nobody else. A plugin's page — its own frame's request or one made under its page's name — is refused
 // before any action is called, so it reads nothing through them and nothing is written.
 
-const SUBJECT = { provider_id: "com.example.things", subject: { kind: "thing", id: "t1" } };
+const SUBJECT = { provider_id: "efad7e9e-694e-4df7-9119-0321392b210c", subject: { kind: "thing", id: "t1" } };
 const ASKED = [{ id: "r1", statement: "三档并排", requires_person: true }];
 
 test("S-work-line-person-doors WLN-39 PWA-144: a plugin's page gets nothing through the person's own doors — the line, the task table, a command, an answer, a placement, an event's card, a requirement's reading, acceptance or change — and nothing is written; the person's own page gets through", { timeout: 120_000 }, async t => {
@@ -29,13 +29,13 @@ test("S-work-line-person-doors WLN-39 PWA-144: a plugin's page gets nothing thro
   const revision = listedProjects.find(item => item.project_id === project.project_id)?.revision;
   assert.ok(revision);
   assert.equal((await f.request(`/api/settings/projects/${project.project_id}/plugins`, { method: "POST", body: { plugin_id: "goals", expected_revision: revision } })).status, 200);
-  const opened = await post("/api/host/plugin-pages", { plugin_id: "io.molis.work.goals" });
+  const opened = await post("/api/host/plugin-pages", { plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" });
   assert.equal(opened.status, 200, await opened.clone().text());
   const { page_id } = await opened.json() as { page_id: string };
-  const task = { source: { capability_id: "x.background.tasks", version: 1, provider_id: "com.example.things" }, subject: SUBJECT.subject };
+  const task = { source: { capability_id: "x.background.tasks", version: 1, provider_id: "efad7e9e-694e-4df7-9119-0321392b210c" }, subject: SUBJECT.subject };
   const doors: Array<[string, unknown]> = [
     ["/api/mainline/line", window], ["/api/mainline/waiting", {}], ["/api/mainline/tasks", {}],
-    ["/api/mainline/tasks/command", { ...task, command: { capability_id: "x.stop", version: 1, provider_id: "com.example.things" } }],
+    ["/api/mainline/tasks/command", { ...task, command: { capability_id: "x.stop", version: 1, provider_id: "efad7e9e-694e-4df7-9119-0321392b210c" } }],
     ["/api/mainline/tasks/decide", { ...task, decision: "q1", role: "approve" }],
     ["/api/mainline/place", { task: SUBJECT.subject, to: { kind: "none" } }],
     ["/api/mainline/open", { subject: SUBJECT.subject }],
@@ -110,7 +110,7 @@ test("S-work-line-person-doors WLN-08 N42 every event card operation rechecks th
   assert.equal(plugin.state.eventCalls.length, before);
   readable = true;
   plugin.state.events = () => ({ source, events: [] });
-  for (const operation of [{ expanded: true }, { click: { owner_plugin_id: "com.example.homebg", target: { kind: "open", subject } } }, { correct: { correction: "remove", expected_revision: "0", subject } }, { recovery: subject }, { offer }]) {
+  for (const operation of [{ expanded: true }, { click: { owner_plugin_id: "d6a9630e-b15b-440e-8f2c-80cfec391ccf", target: { kind: "open", subject } } }, { correct: { correction: "remove", expected_revision: "0", subject } }, { recovery: subject }, { offer }]) {
     const absent = await post({ subject, ...operation });
     assert.ok(absent.status >= 400);
     assert.equal((await absent.json()).code, "actions.subject_unavailable");

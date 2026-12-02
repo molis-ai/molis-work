@@ -69,7 +69,7 @@ test("RAC-2645 a Runtime consent shape that still carries the removed project co
     assert.ok(old.includes("approved_capability_ids") && !current.includes("approved_capability_ids"));
     const db = new DatabaseSync(file);
     db.exec(old + " PRAGMA user_version=1;");
-    db.prepare("INSERT INTO plugin_consents VALUES (?,?,?,?,?,?,?,?,?,?)").run("kept", "com.example.old", "publisher", "default_wiring", "default_wiring", "old", "then", "user", null, null);
+    db.prepare("INSERT INTO plugin_consents VALUES (?,?,?,?,?,?,?,?,?,?)").run("kept", "3dcde547-2dcc-4d12-89a1-2c67adfad5b9", "publisher", "default_wiring", "default_wiring", "old", "then", "user", null, null);
     db.close();
     const bytes = readFileSync(file), files = readdirSync(directory);
     assert.throws(() => new HomeConsentLedger(home).revoke("kept", "now"), /结构与当前基线不一致/u);

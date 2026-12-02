@@ -36,7 +36,7 @@ export function bindComments(state: CommentEditorState): (markId: string|null) =
   workbench.querySelector('[data-pages-comments-open]')?.addEventListener('click', () => { void commentOpen(null); });
   const commentsCommand = async (message: CommentCommand) => {
     const context = message.context, command = message.command;
-    if (!state.selected || !state.editor || state.unshowable || context?.plugin_id !== 'io.molis.work.pages' || context.object_ref?.id !== state.selected.id || !command?.request_id) return;
+    if (!state.selected || !state.editor || state.unshowable || context?.plugin_id !== '94020ba8-1177-4976-a21a-f2ee58b702e2' || context.object_ref?.id !== state.selected.id || !command?.request_id) return;
     const answer: CommentAnswer = { type: 'molis:side-context-result', object_id: state.selected.id, request_id: command.request_id };
     try {
       if (command.kind === 'draft') {

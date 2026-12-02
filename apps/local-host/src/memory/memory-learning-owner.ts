@@ -49,7 +49,7 @@ function payloadOf(task: Pick<AgentScheduledTask, "key" | "session_id" | "payloa
     || !owner || !only(owner, ownerKeys) || !ownerKeys.every(key => string(owner[key]))
     || !action || !only(action, ["capability_id", "version", "provider_id"]) || !isLearningRunCapabilityId(action.capability_id)
     || action.version !== memoryLearningActions.run.version || !string(action.provider_id) || !string(body.session_id) || !string(body.run_id) || body.session_id !== task.session_id
-    || !Array.isArray(body.sources) || !body.sources.length || body.sources.length > 6 || body.sources.some(raw => {
+    || !Array.isArray(body.sources) || !body.sources.length || body.sources.some(raw => {
       const ref = object(raw); return !ref || !only(ref, ["event_id", "version"]) || typeof ref.event_id !== "string" || !ref.event_id || ref.event_id.length > 1000 || ref.version !== "1";
     })) throw memoryErrors.invalid("持久学习任务的原来源或安装引用无效");
   const result: PluginLearningPayload = { source_kind: "plugin-run", owner: { actor_id: owner.actor_id as string, project_id: owner.project_id as string,
@@ -111,7 +111,7 @@ export function pluginMemoryLearning(input: {
     if (run.phase !== "completed" || run.ref.session_id !== payload.session_id || run.ref.run_id !== payload.run_id
       || !run.class_restrictions || !run.memory_scene || run.memory_scene === "assistant" || run.frozen.continued_from) return null;
     const sources = memoryInputSnapshots(owner.actor_id, [run]);
-    if (!sources.length || sources.length > 6 || sources.some(source => source.text.length > 1500)) return null;
+    if (!sources.length) return null;
     const caller: MemoryCaller = { actor_id: owner.actor_id, project_id: owner.project_id, plugin_id: owner.plugin_id, consumer: "agent",
       person: false, session_id: payload.session_id, current_scene: run.memory_scene, class_restrictions: structuredClone(run.class_restrictions), purpose: "task" };
     return { caller, sources, said: sources.map(source => source.text) };

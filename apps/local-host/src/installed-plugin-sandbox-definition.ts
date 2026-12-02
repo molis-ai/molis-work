@@ -83,7 +83,7 @@ function installedUpgradeValidator(release: InstalledRelease, manifest: PluginMa
     try {
       const validator = await createSandboxRunner({
         bundlePath: release.bundlePath, bundleSha256: release.packaged?.entrypointSha256, contract: release.design.contract, grants: operation.effects,
-        identity: { projectId: context.project_id ?? null, installationId: context.install_id, pluginId: manifest.plugin_id, namespace: 'installed' },
+        identity: { projectId: context.project_id ?? null, installationId: context.install_id, pluginId: manifest.plugin_uuid, namespace: 'installed' },
         services: storage ? { storage: readOnlySandboxStorage({ get: key => { authority?.(); return storage.get(key); } }) } : {}, localePacks,
       });
       try { accepted = await validator.call(id, from.version, { beforeEffect: async () => authority?.() }); }

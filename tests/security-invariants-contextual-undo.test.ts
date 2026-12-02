@@ -7,17 +7,19 @@ import { FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, type ActionReference, 
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
 import { screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
 import { contextualCandidates } from "@molis-ai/molis-work-kernel/contextual";
+/** Drafting sets no clock of its own (SUP-06): every draft is given the signal that ends it; nothing here cancels it. */
+const live = new AbortController().signal;
 
 /**
  * S-40 (docs/system/SECURITY-INVARIANTS.md; specs/context-program W4-1): a creation entry the bar made at once keeps its owner's
- * undo on the Host, behind a token. The token is spent once, only by the same person in the same project, within 30 minutes, and
- * only while the undo's provider is the installation that made the thing; the page hands back the token and nothing else.
+ * undo on the Host, behind a token. The token is spent once, only by the same person in the same project, and only while
+ * the undo's provider is the installation that made the thing; the page hands back the token and nothing else.
  */
 const ports: DraftPorts = { instruction: () => "DRAFT-INSTRUCTION", screen: screenModelMaterial, today: () => "2026-10-18" };
 const OWNER: UndoOwner = { project: "project-a", actor: "person-a" };
-const focus: SurfaceFocus = { context_id: "c1", plugin_id: "io.molis.work.pages", activity: "selecting", granularity: "range",
+const focus: SurfaceFocus = { context_id: "c1", plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", activity: "selecting", granularity: "range",
   object: { kind: "pages_document", id: "doc-1", version: 3, title: "留存计划" }, targets: [{ kind: "text_range", role: "paragraph", text: "约设计评审" }] };
-const provider = { provider_id: "io.example.notes", title: "Notes", kind: "plugin", plugin_install_id: "install-1" } as ActionView["provider"];
+const provider = { provider_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e", title: "Notes", kind: "plugin", plugin_install_id: "install-1" } as ActionView["provider"];
 const view = (capability_id: string, action: Partial<ActionView["action"]> = {}, operation: ActionView["operation"] = "command", install = provider): ActionView => ({
   capability_id, version: 1, provider_id: provider.provider_id, operation, provider: install, availability: { available: true },
   action: { title: capability_id, description: capability_id, kind: operation === "query" ? "query" : "operation", scope: "project", audiences: ["user"], permissions: [],
@@ -40,9 +42,9 @@ function owner(directory: readonly ActionView[] = DIRECTORY) {
   } };
   return { actions, called, removed: () => called.filter(id => id === "notes.remove").length };
 }
-async function made(fake: ReturnType<typeof owner>, by: UndoOwner = OWNER): Promise<string> {
+async function made(fake: ReturnType<typeof owner>, by: UndoOwner = OWNER, directory: readonly ActionView[] = DIRECTORY): Promise<string> {
   const key = contextualCandidates(DIRECTORY, focus).find(item => item.origin === "intake")!.key;
-  const out = await createChosen(by, DIRECTORY, focus, undefined, key, `req-${Math.random()}`, { actions: fake.actions, ports });
+  const out = await createChosen(by, directory, focus, undefined, key, `req-${Math.random()}`, { actions: fake.actions, ports, signal: live });
   assert.equal(out.created, true);
   return out.undo_token!;
 }
@@ -64,13 +66,6 @@ test("S-40 another project or another person cannot spend the token, and does no
   assert.equal(fake.removed(), 1, "still its owner's");
 });
 
-test("S-40 a token past its 30 minutes is refused, spent, and nothing is undone", async () => {
-  const fake = owner(), token = await made(fake);
-  await assert.rejects(undoCreated(OWNER, token, fake.actions, Date.now() + 31 * 60_000), stale);
-  await assert.rejects(undoCreated(OWNER, token, fake.actions), stale);
-  assert.equal(fake.removed(), 0);
-});
-
 test("S-40 once the undo's provider is another installation, or no longer offers it, the old token undoes nothing", async () => {
   for (const now of [
     DIRECTORY.map(item => item.capability_id === "notes.remove" ? view("notes.remove", {}, "command", { ...provider, plugin_install_id: "install-2" }) : item),
@@ -84,6 +79,22 @@ test("S-40 once the undo's provider is another installation, or no longer offers
   }
 });
 
+test("113 A2-a a token that can no longer be spent is let go: older than the place's last 20 creations, or its provider's installation changed", async () => {
+  const fake = owner(), place: UndoOwner = { project: "project-many", actor: "person-a" }, neighbour: UndoOwner = { ...place, actor: "person-b" };
+  const theirs = await made(fake, neighbour);
+  const tokens: string[] = [];
+  for (let index = 0; index < 21; index += 1) tokens.push(await made(fake, place));
+  await assert.rejects(undoCreated(place, tokens[0]!, fake.actions), stale);
+  assert.deepEqual(await undoCreated(place, tokens[1]!, fake.actions), { undone: true });
+  assert.deepEqual(await undoCreated(neighbour, theirs, fake.actions), { undone: true }, "another person's creations do not count against these");
+  // The next creation sees the undo's provider is another installation now, and lets the old token go; the Host no longer holds
+  // it even were that installation to answer again.
+  const moved = DIRECTORY.map(item => item.capability_id === "notes.remove" ? view("notes.remove", {}, "command", { ...provider, plugin_install_id: "install-2" }) : item);
+  const old = await made(fake, place);
+  await made(fake, place, moved);
+  await assert.rejects(undoCreated(place, old, fake.actions), stale);
+});
+
 test("S-40 the page hands back the token and nothing else: a body that names an undo or its input is refused and runs nothing", async t => {
   const fake = owner(), token = await made(fake);
   const server = createServer((request, response) => { void handleContextualHttp(request, response, new URL(request.url!, "http://local"),
@@ -95,7 +106,7 @@ test("S-40 the page hands back the token and nothing else: a body that names an 
   for (const body of [
     { undo_token: token, capability_id: "notes.create", version: 1 },
     { undo_token: token, input: { id: "n-other" } },
-    { undo_token: token, reference: { capability_id: "notes.remove", version: 1, provider_id: "io.example.notes" } },
+    { undo_token: token, reference: { capability_id: "notes.remove", version: 1, provider_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e" } },
   ]) {
     const refused = await undo(body);
     assert.equal(refused.status, 400, JSON.stringify(body));

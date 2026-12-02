@@ -21,7 +21,7 @@ const bound = (owner: { discover(): Promise<readonly ActionView[]>; invoke(refer
 const mcp = (id: string, label: string, health: AgentMcpServerView["health"], tools: string[]): AgentMcpServerView => ({ id, version: 1, label, enabled: true, transport: "stdio",
   timeout_ms: 1000, credential: "none", health, tools: tools.map(tool => ({ server: id, tool, version: "1", description: "" })), resources: [] });
 
-const EXECUTOR = "io.molis.work.fixture-agent";
+const EXECUTOR = "6cf4632e-98e7-4733-8503-c8effcdc63f2";
 
 function owners() {
   const calls: string[] = [];

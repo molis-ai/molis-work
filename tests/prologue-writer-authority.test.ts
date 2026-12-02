@@ -33,7 +33,7 @@ test("packed SDK read-only coordinator cannot invoke the write tools reserved fo
     requests.push(JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)));
     return toolResponse("write", { path: "sample.txt", text: "UNAUTHORIZED PARENT WRITE\n" });
   });
-  const runtime = await createRuntime({ app: { appId: "io.molis.work.writer-authority", appVersion: "1.0.0" },
+  const runtime = await createRuntime({ app: { appId: "411e1e9f-484e-494d-b0ab-180f425b4187", appVersion: "1.0.0" },
     host: createNodeHost({ storageRoot: join(root, "runtime"), network: { model: true } }), network: { model: true },
     preset: "local-agent", posture: { sandbox: "workspace-write" },
     rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
@@ -94,7 +94,7 @@ for (const decision of ["approve", "reject", "stop", "bridge-failure", "escape",
       return original(input);
     });
   }
-  const make = () => createPrologueNodeAdapter({ app: { appId: "io.molis.work.child-writer", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+  const make = () => createPrologueNodeAdapter({ app: { appId: "81c82c0f-475f-4080-950c-cbd8409867bb", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   let adapter = await make();
   try {
@@ -104,7 +104,7 @@ for (const decision of ["approve", "reject", "stop", "bridge-failure", "escape",
     const writer = manifest.prompts?.find(prompt => prompt.prompt_id === "coding-writer");
     assert.ok(writer);
     manifest.subagents!.roles = [{ role_id: writer.prompt_id, version: writer.version, name: "独立写入", execution: decision === "command" ? "workspace-write" : "text-edit", host_tools: ["read-file", "write", ...(decision === "command" ? ["run-command"] : [])] }];
-    const owner = { project_id: "b", plugin_id: "io.molis.work.coding", install_id: "i", actor_id: "user" }, directory = { canonical_path: parent, realpath_verified: true };
+    const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: parent, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: "Parent" });
     const request = { ...owner, session, directory, role_id: "coordinator", task: "Delegate an isolated write.",
       subagent_workspaces: [{ worktree_id: "writer-a", directory: { canonical_path: childPath, realpath_verified: true } }] };
@@ -247,12 +247,12 @@ test("production writers role runs two isolated children concurrently with indep
   });
   let parentLooked = "";
   let queue = new AgentReviewQueue();
-  const make = () => createPrologueNodeAdapter({ app: { appId: "io.molis.work.production-writers", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+  const make = () => createPrologueNodeAdapter({ app: { appId: "7a5498c9-42f2-4226-8e40-671f179c9e42", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   let adapter = await make();
   try {
     const host = new AgentHost({ reviews: queue }); host.register(adapter);
-    const owner = { project_id: "b", plugin_id: "io.molis.work.coding", install_id: "i", actor_id: "user" }, directory = { canonical_path: parent, realpath_verified: true };
+    const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: parent, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: "Two parallel changes" });
     const handle = await host.start("prologue", { ...owner, session, directory, role_id: "writers", task: "Implement the two specified assignments independently.",
       subagent_workspaces: childPaths.map((canonical_path, index) => ({ worktree_id: `writer-${index}`, directory: { canonical_path, realpath_verified: true } })) },

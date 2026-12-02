@@ -4,7 +4,7 @@ import { formManifest, createFormActionHandlers, createFormContentHandlers, FORM
 
 export function formTestPorts(store: FormStore, projectId: string, options: Partial<Omit<FormActionPorts, "read" | "write">> = {}) {
   const service = new ActionService();
-  service.registerProvider({ provider: { provider_id: formManifest.plugin_id, title: "Form", kind: "plugin", project_id: projectId }, definitions: formManifest.actions!,
+  service.registerProvider({ provider: { provider_id: formManifest.plugin_uuid, title: "Form", kind: "plugin", project_id: projectId }, definitions: formManifest.actions!,
     handlers: [...createFormActionHandlers({ ...ownFormStores(run => run(store)), modelAvailability: () => options.completeText ? { available: true } : { available: false, code: "actions.connection_required", reason: "请先配置文字模型" }, ...options }),
       ...createFormContentHandlers(ownFormStores(run => run(store)))] });
   return { projectId, actions: bindActionClient(service, () => ({ actor_id: "test", project_id: projectId, audience: "user", permissions: FORM_ACTION_PERMISSIONS })) };

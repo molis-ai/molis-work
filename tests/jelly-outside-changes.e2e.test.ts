@@ -68,7 +68,7 @@ test("Jelly shows what the Assistant changed and opens an entry or a note by id"
 test("B27-AC02 BL-092: an Assistant result without a preview keeps its Jelly event name and opens the same event", { timeout: 120_000 }, async t => {
   const title = "和小李对预算";
   const date = "2026-11-12";
-  const identity = { version: 1, provider_id: "io.molis.work.jelly" };
+  const identity = { version: 1, provider_id: "180d8725-84a4-4575-b313-1b2bc156db5b" };
   const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, {
     prepareHome: async home => {
       await connectorAssistantModel(t, home, (_body, turn) => {

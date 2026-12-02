@@ -56,7 +56,7 @@ test("B27-FF01 B27-FF02 Feed tells a refused, malformed, and interrupted pull ap
   const { projectId, store } = b;
   assert.ok(projectId);
   await addProjectPlugin(b.web, projectId, "feed");
-  const prefix = `/projects/${projectId}/api/plugins/io.molis.work.feed`;
+  const prefix = `/projects/${projectId}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51`;
   const { source } = await b.web.post<{ source: { source_id: string } }>(prefix + "/sources", { kind: "rss", definition_id: "solidot", name: "Feed feedback sample" });
   const { source_id: id } = source;
   const feed = createLocalFeedApplication(store.db);
@@ -183,7 +183,7 @@ test("B27-FF02 B27-FF03 Feed keeps form errors local and retries just the missin
     window.planFailure = "refused";
     window.fetch = (input, init) => {
       const url = new URL(input instanceof Request ? input.url : input, location.href);
-      if (url.origin !== location.origin || !url.pathname.includes("/api/plugins/io.molis.work.feed/sources")) return fetchOriginal(input, init);
+      if (url.origin !== location.origin || !url.pathname.includes("/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/sources")) return fetchOriginal(input, init);
       if (url.pathname.endsWith("/sources") && init?.method === "POST") feedWrites.push("register");
       if (url.pathname.endsWith("/schedule") && init?.method === "PUT") {
         feedWrites.push("schedule");

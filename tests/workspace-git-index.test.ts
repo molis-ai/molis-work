@@ -28,7 +28,7 @@ function contextOf(grants: () => readonly ProjectWorkspaceRef[]) {
 /** An index review executes with the writing client the approved review's execution gets (bound to its folder and card), unless a test gates it. */
 async function prepareGitIndex(context: Context, intent: Parameters<typeof prepareOf>[1]) {
   const prepared = await prepareOf(context, intent);
-  const writer = () => context.vcs.writer({ workspace_id: intent.workspace_id, document: { shape: "file-changes", action_text: { owner: "io.molis.work.git", key: "git.review.stage.action" }, files: prepared.files } });
+  const writer = () => context.vcs.writer({ workspace_id: intent.workspace_id, document: { shape: "file-changes", action_text: { owner: "920e5488-c8d1-41dc-a336-5bcfd3581a69", key: "git.review.stage.action" }, files: prepared.files } });
   return { ...prepared, writer, execute: (with_: PluginVcsWriteClient = writer()) => prepared.execute(with_) };
 }
 

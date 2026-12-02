@@ -15,22 +15,22 @@ import { BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
 const PROJECT = "project-declared-stages";
 
 test("FIX-2 the shared view contribution rule preserves default ids and explicit overrides", () => {
-  const manifest = { ...BUILTIN_PLUGIN_CATALOG[0]!.manifest, plugin_id: "io.molis.work.id-probe" };
+  const manifest = { ...BUILTIN_PLUGIN_CATALOG[0]!.manifest, plugin_uuid: "5d654ab9-8adc-4fa8-9806-2b1a997d104c" };
   const view = { view_id: "main", slot: "stage" as const, title: "Probe" };
-  assert.equal(stageContributionId({ ...manifest, ui: { views: [view] } }), "io.molis.work.id-probe.main");
+  assert.equal(stageContributionId({ ...manifest, ui: { views: [view] } }), "5d654ab9-8adc-4fa8-9806-2b1a997d104c.main");
   assert.equal(stageContributionId({ ...manifest, ui: { views: [{ ...view, contribution_id: "explicit.probe" }] } }), "explicit.probe");
 });
 
 test("RAC-2519 a registration outside the builtin catalog mounts its declared surfaces independently and keeps main-only factories unchanged", () => {
-  const id = "io.example.surface-owner", contribution_id = id + ".stage";
-  const manifest = { ...BUILTIN_PLUGIN_CATALOG[0]!.manifest, plugin_id: id, name: "External owner", ui: { contributions: [contribution_id], views: [{ view_id: "main", title: "External owner", slot: "stage" as const, contribution_id }] } };
+  const id = "2c468bb5-40a1-4081-8b8b-a58af00cffaa", contribution_id = id + ".stage";
+  const manifest = { ...BUILTIN_PLUGIN_CATALOG[0]!.manifest, plugin_uuid: id, name: "External owner", ui: { contributions: [contribution_id], views: [{ view_id: "main", title: "External owner", slot: "stage" as const, contribution_id }] } };
   const contribution: UiContribution = { descriptor: { contribution_id, surfaces: [
     { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
     { surface_id: "directory", target_slot_id: "workbench.directory", format: "declarative-html" },
     { surface_id: "overlays", target_slot_id: "workbench.overlay", format: "declarative-html" },
   ] }, render: request => request.surface === "overlays" ? "" : request.surface === "directory" ? '<aside data-directory-panel="external"><button>Own directory</button></aside>' : '<main data-work-surface="external">Own workbench</main>' };
   const mounted = renderStagePage(contribution, {}, "external", false, undefined, { manifest, client: { clientFactory: "host => {}", clientMounts: "surfaces" } });
-  assert.match(mounted.html, /data-plugin-owner="io.example.surface-owner".*data-plugin-contribution="io.example.surface-owner.stage".*data-plugin-surface="workbench".*data-plugin-slot="workbench.main"/);
+  assert.match(mounted.html, /data-plugin-owner="2c468bb5-40a1-4081-8b8b-a58af00cffaa".*data-plugin-contribution="2c468bb5-40a1-4081-8b8b-a58af00cffaa\.stage".*data-plugin-surface="workbench".*data-plugin-slot="workbench.main"/);
   assert.match(mounted.panels, /data-plugin-surface="directory".*data-plugin-slot="workbench.directory"/);
   assert.doesNotMatch(mounted.panels.match(/^<section[^>]*>/)![0], /\shidden(?:\s|>)/, "the outer plugin section owns directory visibility");
   assert.match(mounted.html.match(/^<section[^>]*>/)![0], /\shidden(?:\s|>)/, "main surfaces retain their existing deferred visibility");
@@ -74,7 +74,7 @@ function emptyView(): MolisWorkWebView {
 
 test("T405-FULL-15: the first paint reserves only the active, enabled and actually rendered declared directory", () => {
   const id = "initial-directory-probe";
-  const directory = [{ id, plugin_id: "io.example.initial-directory", name: "Initial directory", chosen: true,
+  const directory = [{ id, plugin_id: "9de27d0d-c101-4813-bd08-7d49c3c9d1d5", name: "Initial directory", chosen: true,
     ui: { views: [{ view_id: "directory", slot: "navigator" as const, title: "Initial directory", order: 1 }] } }];
   const page = { owner: id, html: `<section data-work-surface="${id}">Runtime stage</section>`, parts: { open_stage: true }, before_global_search: "", after_global_search: "" };
   const panel = { [id]: "<div data-initial-directory-probe>Runtime directory</div>" };

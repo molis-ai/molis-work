@@ -12,7 +12,7 @@ export function createPersonalProjectRegistrations(home:string,spaceId:string,_u
  return builtinSyncBindings().flatMap(({entry,collection,binding,selection,dependencies})=>{
   if(binding.scope!=='project-library')return [];
   // A plugin's collection follows the project's plugins.
-  const allowedIn=(c:Parameters<typeof projectPluginJudge>[0],id:string)=>projectPluginJudge(c,id)(entry.manifest.plugin_id)===true;
+  const allowedIn=(c:Parameters<typeof projectPluginJudge>[0],id:string)=>projectPluginJudge(c,id)(entry.manifest.plugin_uuid)===true;
   const projects=()=>{
    check();if(!readCatalog)throw replicaError('replica_project_unavailable');
    const values=readCatalog(c=>new Map(projectSyncCatalog(c).map(p=>[p.project_id,{title:p.display_name,path:p.database_path,recycled:p.recycled,allowed:allowedIn(c,p.project_id)}])));

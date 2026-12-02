@@ -13,7 +13,7 @@ import { openTestHome, type TestHome } from "./fixtures/test-home.js";
 // RAC-2466 to RAC-2470 (BL-740, T-119): the settings cards and the new-connection paths read the Home's integration registry, so a service an
 // installed integration package declares has its card and can take a connection, and the card goes when the package is detached.
 
-const PLUGIN_ID = "com.example.feedprobe";
+const PLUGIN_ID = "bcb63822-a68c-486f-8808-80a875a7d22f";
 const SERVICE = "example-feed";
 /** A throwaway credential for the probe service, made per call so no credential-shaped literal sits in the file. */
 const probeToken = (n: number) => `fixture-probe-token-${String(n).padStart(4, "0")}`;
@@ -22,7 +22,7 @@ const caller: ActionCallContext = { actor_id: "web-user", project_id: null, audi
 /** What a signed integration package declares; `attach` reads the declarations only, nothing runs. */
 function packageManifest(serviceId = SERVICE): PluginManifest {
   return {
-    plugin_id: PLUGIN_ID, version: "1.0.0", name: "Feed probe", kind: "integration",
+    plugin_uuid: PLUGIN_ID, version: "1.0.0", name: "Feed probe", kind: "integration",
     publisher: { publisher_id: "example", signature: newPublisher().identity },
     entrypoints: [{ deployment: "local", entrypoint: "./plugin.mjs" }],
     permissions: [{ permission: "storage:private", reason: "保存这个插件自己的数据" }],
@@ -69,7 +69,7 @@ test("RAC-2467 a connection can be made to a package's service by pasting a cred
 test("RAC-2468 the connection-management catalog and the setup action know a package's service while it is attached", async t => {
   const home = await openTestHome(t), actions = home.host.homeActionClient();
   const catalog = async () => (await actions.invoke(caller, connectorManagementActions.catalog, { service_id: SERVICE }) as { services: Array<{ connector_id: string }> }).services;
-  const prepare = () => actions.invoke(caller, connectorSetupAction, { service_id: SERVICE, method: "token", display_name: "Probe account", expected_revision: null }) as Promise<{ authorization_id: string }>;
+  const prepare = () => actions.invoke(caller, connectorSetupAction, { service_id: SERVICE, method: "token", display_name: "Probe account" }) as Promise<{ authorization_id: string }>;
   assert.deepEqual(await catalog(), [], "not attached: nothing");
   await assert.rejects(prepare(), { code: "connector.setup.unsupported" });
   await attach(home);
@@ -139,7 +139,7 @@ test("RAC-2473 a connection whose package was removed can still be removed from 
   const listed = async () => (await actions.invoke(caller, connectorManagementActions.list, { service_id: SERVICE }) as { connections: Array<{ connection_id: string; revision: string }> }).connections;
   const [row] = await listed();
   assert.equal(row?.connection_id, connectionId);
-  await actions.invoke(caller, connectorManagementActions.remove, { connection_id: connectionId, expected_revision: row!.revision });
+  await actions.invoke(caller, connectorManagementActions.remove, { connection_id: connectionId });
   assert.deepEqual(await listed(), [], "the connection is gone");
 });
 

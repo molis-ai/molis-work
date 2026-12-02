@@ -149,7 +149,7 @@ test("append retries retain their operation identity after restart and stale upd
 
 test("classification, trusted session identity and disabled state survive the public snake-case mapping and restart", async t => {
   const f = await fixture(t);
-  const session = await f.adapter.createSession({ project_id: "project-a", plugin_id: "test.plugin", install_id: "test-install", actor_id: "alice",
+  const session = await f.adapter.createSession({ project_id: "project-a", plugin_id: "3ac1f500-d636-4911-8038-b509e30ab5e8", install_id: "test-install", actor_id: "alice",
     title: "Session memory", directory: { canonical_path: f.root, realpath_verified: true } });
   const caller = { ...alice, session_id: session.session_id };
   const meta: AgentMemoryMeta = { kind: "preference", classification: { scenes: ["coding"], lifecycle: "session", extra: { topic: ["format"] } },

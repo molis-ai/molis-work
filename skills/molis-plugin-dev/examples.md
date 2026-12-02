@@ -11,7 +11,7 @@
 Feed、Inbox 已由 Plugin Runtime 装配：页面请求写在各自 Manifest `routes`，页面 HTML 是外壳的舞台（`/api/stage/feed`、`/api/stage/inbox`）；宿主里给它们写过的旧代码不要抄。对照产品行为（动作、场景、不进池的规则、搜索）；新插件按 [host.md](host.md) 必改第 6、8 步。
 
 - UI：plugin-stage 外壳里的文章列 + 阅读页：来源收在列顶的来源菜单，时间线 + 全部 / 未读 / 已保存，点卡片在右侧读。
-- HTTP：Manifest `routes`，`/api/plugins/io.molis.work.feed/items/:item_id/:action`（`inbox|save|promote|archive|…`）；阅读页是外壳的舞台 `/api/stage/feed/items/<item_id>`。
+- HTTP：Manifest `routes`，`/api/plugins/<plugin_uuid>/items/:item_id/:action`（`inbox|save|promote|archive|…`）；阅读页是外壳的舞台 `/api/stage/feed/items/<item_id>`。
 - 动作：`feed.*` 与内容协议 `feed.content.*`；处置按钮由事项动作查询准备，旧 HTTP 只转发。
 - 场景：`feed.capture`。`feed.open` 只映射「留在 Feed」，不是 footer 按钮。打开原文常驻。
 - 不进池：标已读、恢复、来源设置、token、计划。
@@ -50,7 +50,7 @@ Feed、Inbox 已由 Plugin Runtime 装配：页面请求写在各自 Manifest `r
 
 ## Schedule：到点叫醒
 
-人盯着定时任务。`kind: "native"` 但有 `agent`。HTTP 是 Manifest `routes`，经 `/api/plugins/<plugin_id>/`。不要把 Coding 的 workspace-write 角色抄过来。
+人盯着定时任务。`kind: "native"` 但有 `agent`。HTTP 是 Manifest `routes`，经 `/api/plugins/<plugin_uuid>/`。不要把 Coding 的 workspace-write 角色抄过来。
 
 ## Sessions / Shelf / Artifacts / Goals
 

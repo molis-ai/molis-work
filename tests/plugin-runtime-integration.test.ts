@@ -1,5 +1,5 @@
 import { openPluginTestDatabase } from "./fixtures/plugin-test-database.js";
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
@@ -32,6 +32,7 @@ import { advanceReadCheckGeneration, currentReadCheckGeneration, MemoryPluginEve
 import { DEMO_PROJECT_ID, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { installRecordsOf } from "./fixtures/plugin-installations.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 const SOURCE_ID = "source-fd3-github";
 const CONNECTION_ID = "connection-fd3-github";
@@ -43,7 +44,7 @@ test("PCSYNC-20 passive installation inspection works query-only and never repai
     assert.deepEqual(db.prepare("SELECT name FROM sqlite_master").all(), []);
     db.exec(PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL);
     const repository = new SqlitePluginRuntimeRepository(db);
-    const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+    const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS });
     const record = runtime.install({ definition: { manifest: githubIntegrationManifest, execution: "sandbox", async start() { throw new Error("not executable inspection"); }, async stop() {} },
       trust: { level: "unsigned" }, grants: [], deployment: "local" }).install;
     repository.save({ ...record, state: "disabled" });db.pragma("query_only = ON");
@@ -123,7 +124,7 @@ test("official GitHub Plugin installs, grants, produces Signal, recovers, and un
         now: () => new Date(`2026-09-02T08:00:0${polls}.000Z`),
       });
       const repository = new MemoryPluginRuntimeRepository();
-      const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS,
+      const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS,
         now: () => new Date("2026-09-02T08:00:00.000Z"),
       });
       const install = runtime.install({ trust: { level: "unsigned" }, definition, deployment: "local" });
@@ -158,9 +159,9 @@ test("official GitHub Plugin installs, grants, produces Signal, recovers, and un
       });
       assert.equal(first.created_count, 1);
       const initialSignal = signals.query.list(DEMO_PROJECT_ID, SOURCE_ID)[0]!;
-      assert.equal(initialSignal.adapter.plugin_id, githubIntegrationManifest.plugin_id);
+      assert.equal(initialSignal.adapter.plugin_id, githubIntegrationManifest.plugin_uuid);
       assert.equal(initialSignal.adapter.version, githubIntegrationManifest.version);
-      assert.equal(initialSignal.provenance.provider_plugin_id, githubIntegrationManifest.plugin_id);
+      assert.equal(initialSignal.provenance.provider_plugin_id, githubIntegrationManifest.plugin_uuid);
 
       await runtime.reportCrash(installId, "provider_process_crashed");
       assert.equal(runtime.get(installId).state, "crashed");
@@ -218,7 +219,7 @@ test("Plugin identity is signature-bound while references retain plugin id and v
   const original = createGithubIntegrationPlugin({ providerFor: () => provider });
   const changed = { ...original, manifest: changedManifest };
   const repository = new MemoryPluginRuntimeRepository();
-  const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+  const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS });
   const first = runtime.install({ trust: { level: "unsigned" }, definition: original, deployment: "local" });
   const second = runtime.install({ trust: { level: "unsigned" }, definition: changed, deployment: "local" });
 
@@ -232,7 +233,7 @@ test("Plugin identity is signature-bound while references retain plugin id and v
     manifest: { ...githubIntegrationManifest, name: "Changed without a version bump" },
   };
   assert.throws(
-    () => new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS }).install({ trust: { level: "unsigned" }, definition: silentlyChanged, deployment: "local" }),
+    () => new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS }).install({ trust: { level: "unsigned" }, definition: silentlyChanged, deployment: "local" }),
     (error: unknown) => (error instanceof ActionError && error.kind === "invalid")
       && error.code === "plugin.definition_conflict",
   );
@@ -245,7 +246,7 @@ test("installation generations survive restart but change on same-millisecond re
   }) });
   const repository = new MemoryPluginRuntimeRepository();
   let clock = new Date('2026-09-28T00:00:00.000Z');
-  const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, now: () => clock });
+  const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, now: () => clock });
   const grants = definition.manifest.permissions.map(item => item.permission);
   const input = { definition, deployment: 'local' as const, grants, trust: { level: 'unsigned' as const } };
   const first = runtime.install(input).install, originalGeneration = first.installation_generation;
@@ -260,7 +261,7 @@ test("installation generations survive restart but change on same-millisecond re
   assert.equal(second.install_id, first.install_id);
   assert.equal(second.installed_at, first.installed_at, 'the wall clock did not advance');
   assert.notEqual(second.installation_generation, originalGeneration, 'a timestamp alone cannot identify this reinstall');
-  const reopened = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, now: () => clock });
+  const reopened = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, now: () => clock });
   assert.equal(reopened.install(input).install.installation_generation, second.installation_generation);
   await reopened.uninstall(second.install_id);
   clock = new Date('2026-09-29T00:00:00.000Z');
@@ -284,7 +285,7 @@ function probeView(pluginId: string): UiContribution {
 
 function probeManifest(pluginId: string, extra: Partial<PluginManifest> = {}): PluginManifest {
   return {
-    plugin_id: pluginId,
+    plugin_uuid: pluginId,
     version: "1.0.0",
     name: pluginId,
     kind: "app",
@@ -310,8 +311,8 @@ function openRuntimeDatabase(directory: string, name: string): SqliteDatabase {
 }
 
 test("J1A-01/02: a current owner crash code persists, revokes the live instance and recovers; driver codes use the fallback", async () => {
-  const pluginId = "io.molis.work.crash-code-probe";
-  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+  const pluginId = "f3211c4b-2374-4604-8058-0efb32482aad";
+  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS });
   let live: PluginStartContext | undefined;
   const definition: PluginDefinition = { manifest: probeManifest(pluginId),
     async start(context) { live = context; return probeContribution(pluginId); }, async stop() {} };
@@ -333,9 +334,9 @@ test("J1A-01/02: a current owner crash code persists, revokes the live instance 
 test("a rebuilt runtime activates a persisted running plugin and does not revive crashed or quarantined ones", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-runtime-rebuild-"));
   const databasePath = join(directory, "runtime.sqlite");
-  const healthyId = "io.molis.work.audit.healthy";
-  const crashedId = "io.molis.work.audit.crashed";
-  const quarantinedId = "io.molis.work.audit.quarantined";
+  const healthyId = "86b568db-ff7c-48c0-a904-fd7e78a63dbc";
+  const crashedId = "1c45c866-fb8e-4e7f-b896-4f8fa26507af";
+  const quarantinedId = "ed134fbf-0ae9-4035-a1ed-ec8c0c0924d3";
   let healthyStarts = 0;
   let crashedStarts = 0;
   let quarantinedStarts = 0;
@@ -370,7 +371,7 @@ test("a rebuilt runtime activates a persisted running plugin and does not revive
   };
   const dbA = openRuntimeDatabase(directory, "runtime.sqlite");
   try {
-    const runtimeA = new PluginRuntime(installRecordsOf(dbA), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS,
+    const runtimeA = new PluginRuntime(installRecordsOf(dbA), undefined, { hostIds: ISOLATED_HOST_IDS,
       maxRecoveryAttempts: 1,
     });
     const supervisorA = new PluginSupervisor(runtimeA);
@@ -404,7 +405,7 @@ test("a rebuilt runtime activates a persisted running plugin and does not revive
     failRecovery = false;
     const dbB = openTestSqlite(databasePath);
     try {
-      const runtimeB = new PluginRuntime(installRecordsOf(dbB), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS,
+      const runtimeB = new PluginRuntime(installRecordsOf(dbB), undefined, { hostIds: ISOLATED_HOST_IDS,
         maxRecoveryAttempts: 1,
       });
       const supervisorB = new PluginSupervisor(runtimeB);
@@ -468,8 +469,8 @@ test("a rebuilt runtime activates a persisted running plugin and does not revive
 
 test("a failed reactivation revokes grants, and a cold stop does not activate or spend recovery", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-runtime-reactivate-"));
-  const failingId = "io.molis.work.audit.reactivate";
-  const parkedId = "io.molis.work.audit.parked";
+  const failingId = "5e2e3cd1-1aad-4a83-ab74-27edfb9102be";
+  const parkedId = "2867a40a-f4eb-40af-aa8f-7802da32137a";
   let failingStarts = 0;
   let parkedStarts = 0;
   let parkedStops = 0;
@@ -498,7 +499,7 @@ test("a failed reactivation revokes grants, and a cold stop does not activate or
   };
   const dbA = openRuntimeDatabase(directory, "runtime.sqlite");
   try {
-    const runtimeA = new PluginRuntime(installRecordsOf(dbA), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+    const runtimeA = new PluginRuntime(installRecordsOf(dbA), undefined, { hostIds: ISOLATED_HOST_IDS });
     const supervisorA = new PluginSupervisor(runtimeA);
     await supervisorA.start([{ definition: failing }, { definition: parked }]);
     const failingInstall = supervisorA.state(failingId)?.install_id;
@@ -510,7 +511,7 @@ test("a failed reactivation revokes grants, and a cold stop does not activate or
     allow = false;
     const dbB = openTestSqlite(join(directory, "runtime.sqlite"));
     try {
-      const runtimeB = new PluginRuntime(installRecordsOf(dbB), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+      const runtimeB = new PluginRuntime(installRecordsOf(dbB), undefined, { hostIds: ISOLATED_HOST_IDS });
       const supervisorB = new PluginSupervisor(runtimeB);
       const report = await supervisorB.start([{ definition: failing }]);
       assert.deepEqual(report.running, []);
@@ -537,7 +538,7 @@ test("a failed reactivation revokes grants, and a cold stop does not activate or
 
     const dbC = openTestSqlite(join(directory, "runtime.sqlite"));
     try {
-      const runtimeC = new PluginRuntime(installRecordsOf(dbC), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+      const runtimeC = new PluginRuntime(installRecordsOf(dbC), undefined, { hostIds: ISOLATED_HOST_IDS });
       runtimeC.install({ trust: { level: "unsigned" }, definition: parked, deployment: "local", grants: [PROBE_PERMISSION] });
       const stopped = await runtimeC.stop(parkedInstall);
       assert.equal(stopped.install.state, "disabled");
@@ -555,7 +556,7 @@ test("a failed reactivation revokes grants, and a cold stop does not activate or
 });
 
 test("repeated and concurrent start register once, and a stop queued behind start revokes grants", async () => {
-  const pluginId = "io.molis.work.audit.once";
+  const pluginId = "a64d95d8-f41f-4968-a3fe-1750e01030ba";
   let starts = 0;
   let release: () => void = () => {};
   const gate = new Promise<void>((resolve) => {
@@ -577,7 +578,7 @@ test("repeated and concurrent start register once, and a stop queued behind star
     },
     async stop() {},
   };
-  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS });
   const installed = runtime.install({ trust: { level: "unsigned" },
     definition,
     deployment: "local",
@@ -609,8 +610,8 @@ test("repeated and concurrent start register once, and a stop queued behind star
 });
 
 test("revoke withdraws enablement until enable, including delivery, routes, and inputs", async () => {
-  const producerId = "io.molis.work.audit.producer";
-  const consumerId = "io.molis.work.audit.consumer";
+  const producerId = "53bcf6a2-565d-4f80-8ef5-20fe1cd19160";
+  const consumerId = "27ae2862-d5b2-4626-b3dd-fe12494c6c56";
   const eventType = `${producerId}.changed`;
   const projectId = "board-revoke";
   const received: unknown[] = [];
@@ -671,7 +672,7 @@ test("revoke withdraws enablement until enable, including delivery, routes, and 
     },
     async stop() {},
   };
-  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS });
   const supervisor = new PluginSupervisor(runtime);
   const entries = [{ definition: producer }, { definition: consumer }];
   const started = await supervisor.start(entries);
@@ -828,7 +829,7 @@ test("revoke withdraws enablement until enable, including delivery, routes, and 
 });
 
 test("a start that finishes after revoke does not become the active instance", async () => {
-  const pluginId = "io.molis.work.audit.late";
+  const pluginId = "e9fcad48-bd69-46d9-869e-a1bba431a6c4";
   let starts = 0;
   let release: () => void = () => {};
   const gate = new Promise<void>((resolve) => {
@@ -853,7 +854,7 @@ test("a start that finishes after revoke does not become the active instance", a
     },
     async stop() {},
   };
-  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS });
   const supervisor = new PluginSupervisor(runtime);
   const pending = supervisor.start([{ definition }]);
   await inside;
@@ -884,7 +885,7 @@ test("a start that finishes after revoke does not become the active instance", a
 });
 
 test("ensureStarted that finishes after revoke cannot register an active instance", async () => {
-  const pluginId = "io.molis.work.audit.lazy";
+  const pluginId = "15f60c68-74aa-4f04-a33d-6fa72eadf193";
   let starts = 0;
   let mode: "fail" | "block" | "ok" = "fail";
   let release: () => void = () => {};
@@ -909,7 +910,7 @@ test("ensureStarted that finishes after revoke cannot register an active instanc
     },
     async stop() {},
   };
-  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS });
   const supervisor = new PluginSupervisor(runtime);
   const failed = await supervisor.start([{ definition }]);
   assert.equal(failed.running.includes(pluginId), false);
@@ -936,9 +937,9 @@ test("ensureStarted that finishes after revoke cannot register an active instanc
 test("PRERR-02: Runtime distinguishes its current refusals from foreign common errors", async () => {
   const failures = [pluginErrors.state_invalid("原始状态拒绝"), pluginErrors.storage_denied("private-store-fixture-detail"), new ActionError("actions.forbidden", "foreign-fixture-detail", { kind: "forbidden" })];
   for (const [index, failure] of failures.entries()) {
-    const pluginId = "com.example.error-boundary-" + index;
+    const pluginId = testPluginUuid(`prerr-02-${index}`);
     const repository = new MemoryPluginRuntimeRepository();
-    const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+    const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS });
     const definition: PluginDefinition = { manifest: probeManifest(pluginId), async start() { throw failure; } };
     const { install } = runtime.install({ trust: { level: "unsigned" }, definition, deployment: "local", grants: ["network:probe"] });
     await assert.rejects(runtime.start(install.install_id), (error: unknown) => index === 0 ? error === failure : error instanceof ActionError

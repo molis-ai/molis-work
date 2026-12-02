@@ -1,5 +1,5 @@
 /** Jelly's personal calendar and notes, one row per entry. Calendar days are YYYY-MM-DD civil dates; times are minutes after midnight. */
-export const JELLY_PLUGIN_ID = "io.molis.work.jelly";
+export const JELLY_PLUGIN_ID = "180d8725-84a4-4575-b313-1b2bc156db5b";
 export const JELLY_PROJECT_PLUGIN_ID = "jelly";
 export interface JellyCategory { id: string; name: string; color: string; sort_index: number; revision: number }
 /** An all-day entry has no times. `time_zone` is where its times were meant (an IANA name). */

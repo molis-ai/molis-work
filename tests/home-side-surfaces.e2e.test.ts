@@ -152,7 +152,7 @@ test("VUX-28: the Issue type radio group in a Home Issue and in the Issue side v
   const api = <T = unknown>(path: string, body: unknown) => evaluate<T>(`(async () => { const response = await fetch(${JSON.stringify(path)}, { method: 'POST',
     headers: globalThis.molisWorkControlHeaders(), body: JSON.stringify(${JSON.stringify(body)}) });
     const text = await response.text(); if (!response.ok) throw new Error(response.status + ' ' + text); return JSON.parse(text); })()`);
-  const record = await api<{ id: string }>("/projects/personal/api/plugins/io.molis.work.issues/create", { title: "Home 与侧栏的键盘", type: "bug", description: "编辑表单里的类型单选用键盘。" });
+  const record = await api<{ id: string }>("/projects/personal/api/plugins/1af96624-4c5a-46a1-a53e-e5e5c6fdb973/create", { title: "Home 与侧栏的键盘", type: "bug", description: "编辑表单里的类型单选用键盘。" });
   const found: string[] = [];
   for (const [where, path] of [["Home Issue", "/projects/personal/?openPlugin=issues"], ["Issue side view", "/projects/personal/side/issues/capture"]] as const) {
     await navigate(() => command("Page.navigate", { url: origin + path }, sessionId));

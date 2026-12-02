@@ -17,6 +17,7 @@ import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host"
 import { homeSqlitePath, resolveMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { githubIntegrationManifest } from "@molis-ai/molis-work-integration-github";
 import { openTestHome } from "./fixtures/test-home.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 // FI-4 step 4c-4 (S-97 provisional, specs/archive/repository-anti-corruption/slices/feed-inbox-runtime-plugins.md §12): `services.sourcePull.connector` lets a
 // plugin pull an account source through the Home's integration registry. The account is the one the person bound to the plugin's `per_record`
@@ -24,12 +25,12 @@ import { openTestHome } from "./fixtures/test-home.js";
 // asked), RAC-1021 (a call that loses its authority), RAC-1022 (the Host's side: the binding, the registry, the receipt), RAC-1023 (through
 // a real platform). RAC numbers are provisional until the coordinator assigns the range.
 
-const PLUGIN = "com.example.connectorsource", INSTALL = "plugin-install-connector-source", CONNECTIONS = "connections:use";
+const PLUGIN = "67e5e95a-ccce-4727-a7c8-5b31ad6d204e", INSTALL = "plugin-install-connector-source", CONNECTIONS = "connections:use";
 const CONNECTOR = "sources:pull_connector", SECRET_VALUE = "fixture-token-value-for-s99-connector";
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
 
 const manifest = {
-  plugin_id: PLUGIN, version: "1.0.0", name: "Connector source", kind: "app",
+  plugin_uuid: PLUGIN, version: "1.0.0", name: "Connector source", kind: "app",
   publisher: { publisher_id: "example", signature: "connector-source" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: [{ permission: CONNECTIONS, reason: "连接服务测试声明" }, { permission: CONNECTOR, reason: "账号来源测试声明" }],
   capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
@@ -45,7 +46,7 @@ interface Calls { open: number; pull: number; adapt: number; accounts: number }
 /** A Host side that counts what reaches it; `extra` replaces a method. */
 function stub(calls: Calls, extra: Partial<PluginConnectorPort> = {}): PluginConnectorPort {
   return {
-    async open() { calls.open += 1; return { plugin_id: "io.molis.work.integration.github", version: "1.3.0" }; },
+    async open() { calls.open += 1; return { plugin_id: "07f1ab23-3499-4e60-b804-8c6150d9c277", version: "1.3.0" }; },
     async pull() { calls.pull += 1; return RECEIPT; },
     async adapt() { calls.adapt += 1; return DRAFT; },
     async accounts(ids) { calls.accounts += 1; return Object.fromEntries(ids.map(id => [id, { bound: false, pullable: true, title: id === "github" ? "GitHub" : id }])); },
@@ -63,7 +64,7 @@ function rig(port: PluginConnectorPort, instance: { project_id?: string; plugin_
   const state = { active: true, granted: true, allowed: true, abort: new AbortController(), beforeEffect: async (): Promise<void> => {
     if (!state.allowed) throw new ActionError("actions.forbidden", "调用已撤销");
   } };
-  const client = createPluginConnectorSourceClient({ ...manifest, plugin_id: instance.plugin_id ?? PLUGIN }, port, { install_id, installation_generation: "g1",
+  const client = createPluginConnectorSourceClient({ ...manifest, plugin_uuid: instance.plugin_id ?? PLUGIN }, port, { install_id, installation_generation: "g1",
     ...(instance.project_id ? { project_id: instance.project_id } : {}),
     assertActive: () => { if (!state.active) throw new ActionError("actions.forbidden", "实例已停止"); },
     requireGrant: () => { if (!state.granted) throw new ActionError("actions.forbidden", "授权已撤销"); } });
@@ -152,11 +153,11 @@ test("S-97 RAC-1020: the slot is the Manifest's per_record slot and the record i
 
 test("S-97 RAC-1020: what the Host's side returns is rebuilt, so no connection, reference or extra field reaches the plugin", async () => {
   // Variables, not literals: the extra fields are the point, and a literal would be refused for having them.
-  const adapter = { plugin_id: "io.molis.work.integration.github", version: "1.3.0", connection_id: "c1", credential_ref: "ref" };
+  const adapter = { plugin_id: "07f1ab23-3499-4e60-b804-8c6150d9c277", version: "1.3.0", connection_id: "c1", credential_ref: "ref" };
   const receipt = { ...RECEIPT, connection_id: "c1", credential_ref: "ref", token_refs: { access: "a" } };
   const accounts = { github: { bound: true, pullable: true, title: "GitHub", connection_id: "c1", display_name: "Work", credential_ref: "ref" } };
   const { client, inAction } = rig(stub(fresh(), { open: async () => adapter, pull: async () => receipt, accounts: async () => accounts }), { project_id: "p-1" });
-  assert.deepEqual(await inAction(() => client.open("github", "github")), { adapter: { plugin_id: "io.molis.work.integration.github", version: "1.3.0" } });
+  assert.deepEqual(await inAction(() => client.open("github", "github")), { adapter: { plugin_id: "07f1ab23-3499-4e60-b804-8c6150d9c277", version: "1.3.0" } });
   assert.deepEqual(Object.keys(await inAction(() => client.pull(pullRequest))).sort(), ["completed_at", "driver_id", "receipt_id", "result", "started_at"]);
   assert.deepEqual(await inAction(() => client.accounts(["github"]), { declared: [CONNECTOR] }), { github: { bound: true, pullable: true, title: "GitHub" } });
   // What it gets is a copy: changing it changes nothing the Host's side holds.
@@ -252,7 +253,7 @@ test("S-97 RAC-1022: a record with no usable account is a needs_auth receipt and
   f.bind(account.connection_id);
   // Another record, project, installation or plugin: the binding is not theirs.
   for (const target of [{ ...f.target, record_key: "src-2" }, { ...f.target, record_key: "src" }, { ...f.target, project_id: "p-2" }, { ...f.target, install_id: `${INSTALL}x` },
-    { ...f.target, plugin_id: "com.example.other" }, { ...f.target, slot_id: "other" }]) {
+    { ...f.target, plugin_id: "ec816a07-64a6-4a90-a5d1-0df59fc85458" }, { ...f.target, slot_id: "other" }]) {
     assert.equal(needsAuth(await f.port.pull(target, f.request, f.run)), true, JSON.stringify(target));
   }
   // A binding of an account that is not of the slot's service, one that was disconnected, one that was switched off.
@@ -367,7 +368,7 @@ test("S-97 FI-C-01: ABA never revives an old pull and does not cancel another re
 test("S-97 RAC-1022: adapting uses the registry's adapter with no account, and accounts answers only whether the Home has one", { timeout: 60_000 }, async t => {
   const f = await hostRig(t);
   // The installed adapter as its Manifest says it now: the version moves with the package (1.4.0 since W5-11 slice 4), the assertion does not.
-  assert.deepEqual(await f.port.open("github", "github"), { plugin_id: "io.molis.work.integration.github", version: githubIntegrationManifest.version });
+  assert.deepEqual(await f.port.open("github", "github"), { plugin_id: "07f1ab23-3499-4e60-b804-8c6150d9c277", version: githubIntegrationManifest.version });
   const draft = await f.port.adapt(f.target, "github", { ...EVENT, payload: { externalId: "n1", title: "Review requested", summary: "s" } });
   assert.equal(typeof draft.kind, "string");
   assert.equal(f.bindings.at(-1)!.connection_id, null, "adapting touched no account");
@@ -404,13 +405,13 @@ test("S-97 RAC-1023: through the platform, a plugin pulls with the person's bind
     for (const record of platform.runtime.list()) if (owned.has(record.plugin_id) && record.state === "running") await platform.runtime.stop(record.install_id);
   };
   const start = async (name: string, permissions: string[]) => {
-    const id = `com.example.${name}`;
+    const id = testPluginUuid(`com.example.${name}`);
     owned.add(id);
     const run: ActionDefinition<Record<string, never>, unknown> = { capability_id: `${name}.run`, version: 1, operation: "command", action: { title: "run", description: "Pulls an account source",
       scope: "project", kind: "operation", subject_kinds: [], audiences: ["user"], permissions, scheduling: "concurrent", input_schema: { type: "object" }, output_schema: {} } };
     const contexts: Array<{ services: PluginHostServices | undefined }> = [];
     let work: (services: PluginHostServices, caller: ActionExecutionContext) => Promise<unknown> = async () => null;
-    const definition: PluginDefinition = { manifest: { plugin_id: id, name, version: "1.0.0", kind: "app",
+    const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, version: "1.0.0", kind: "app",
       publisher: { publisher_id: "example", signature: `fixture-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: permissions.map(permission => ({ permission, reason: "Pull an account source" })),
       capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [run],

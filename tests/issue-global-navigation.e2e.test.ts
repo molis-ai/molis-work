@@ -139,7 +139,7 @@ test("ISSUE-35 UPP-30 the project chord requests personal membership before open
   await v.viewport(1440);
   await b.click("[data-layout-open]"); await b.click("[data-layout-action=side]"); await b.waitFor(closed);
   const title = "Cold-open destination", description = "Issue selected before the panel document loads";
-  const record = await v.api<{ id: string }>("/projects/personal/api/plugins/io.molis.work.issues/create", { title, description, type: "bug" });
+  const record = await v.api<{ id: string }>("/projects/personal/api/plugins/1af96624-4c5a-46a1-a53e-e5e5c6fdb973/create", { title, description, type: "bug" });
   await v.go(`/projects/${b.projectId}/?desktop=1`);
   await b.waitFor(closed);
   assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(ISSUE_FRAME)}).getAttribute('src')`), null);
@@ -301,7 +301,7 @@ test("UPP-30 B2R-09 capture a task in personal space after confirmation, then fi
   // A rejected write leaves the original form editable and retryable.
   await b.evaluate(`(() => { const real = window.fetch;
     window.fetch = (input, init) => {
-      if (new URL(input?.url || input, location.href).pathname.endsWith('/api/plugins/io.molis.work.todo/items') && (init?.method || input?.method) === 'POST') {
+      if (new URL(input?.url || input, location.href).pathname.endsWith('/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items') && (init?.method || input?.method) === 'POST') {
         window.fetch = real;
         return new Promise(resolve => { window.rejectCapture = () => resolve(Response.json({ message: 'capture temporarily unavailable' }, { status: 503 })); });
       }
@@ -319,7 +319,7 @@ test("UPP-30 B2R-09 capture a task in personal space after confirmation, then fi
   await switchLanguage("ja");
   await b.waitFor("document.querySelector('[data-personal-tasks-body]').textContent === t.text('workbench.personal-tasks.saved')");
   assert.equal(await member(), true);
-  await b.web.post("/projects/" + b.projectId + "/api/plugins/io.molis.work.todo/items", { title: "B2 project task" });
+  await b.web.post("/projects/" + b.projectId + "/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items", { title: "B2 project task" });
   await visit("/projects/personal/");
   const { runningPartitionPlatformServices } = await import("@molis-ai/molis-work-app-local-host");
   const { installIdentity } = await import("@molis-ai/molis-work-plugin-runtime");

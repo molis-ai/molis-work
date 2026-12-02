@@ -1,5 +1,5 @@
 import { openPluginTestDatabase } from "./fixtures/plugin-test-database.js";
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, existsSync } from "node:fs";
@@ -21,7 +21,7 @@ test("Plugin private storage persists opaque values, isolates signatures and rej
     async sync() { return { ok: true, mode: "fixture", items: [], cursor: null }; },
   }) });
   async function install(signature: string, grant = true) {
-    const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+    const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS });
     let storage!: PluginPrivateStorage;
     const manifest = { ...base.manifest, publisher: { ...base.manifest.publisher, signature },
       permissions: [...base.manifest.permissions,
@@ -95,11 +95,11 @@ test("startup never upgrades an installed version; an explicit upgrade validates
   const old = make("1.0.0"), next = make("1.1.0", { migratableFrom: ["1.0.0"], validate: true });
   const grants = ["network:github.com", "secret:github", "storage:private"];
   try {
-    const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+    const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS });
     const first = runtime.install({ trust: { level: "unsigned" }, definition: old, deployment: "local", grants });
     await runtime.start(first.install.install_id);
     storage.set("draft:one", "未发送的需求");
-    const restarted = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+    const restarted = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS });
     assert.throws(() => restarted.install({ trust: { level: "unsigned" }, definition: next, deployment: "local" }), /市场确认升级/);
     assert.equal(restarted.get(first.install.install_id).version, "1.0.0");
     assert.equal(restarted.get(first.install.install_id).grants.join(","), grants.join(","));
@@ -108,7 +108,7 @@ test("startup never upgrades an installed version; an explicit upgrade validates
     assert.equal(changed.install.install_id, first.install.install_id);
     assert.equal(changed.install.version, "1.1.0");
     assert.equal(storage.get("draft:one"), "未发送的需求");
-    const freshRuntime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+    const freshRuntime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS });
     const sameVersionChanged = { ...next, manifest: { ...next.manifest, name: "Different same-version manifest" } };
     assert.throws(() => freshRuntime.install({ trust: { level: "unsigned" }, definition: sameVersionChanged, deployment: "local", grants }), /递增版本/);
 
@@ -166,25 +166,25 @@ test("failed candidate startup restores private data and leaves the previous ins
     },
   };
   try {
-    const runtime = new PluginRuntime(repository, executor, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+    const runtime = new PluginRuntime(repository, executor, { hostIds: ISOLATED_HOST_IDS });
     const supervisor = new PluginSupervisor(runtime);
     const grants = ["network:github.com", "secret:github", "storage:private"];
     await supervisor.start([{ definition: old, grants }]);
     const installed = runtime.list()[0]!;
     oldStorage.set("draft:one", "原始草稿");
 
-    const failedUpgrade = await supervisor.upgrade(oldManifest.plugin_id, target);
+    const failedUpgrade = await supervisor.upgrade(oldManifest.plugin_uuid, target);
     assert.equal(failedUpgrade.status, "failed");
     assert.equal(failedUpgrade.code, "plugin.executor_failed");
     assert.equal(runtime.get(installed.install_id).version, "1.0.0");
     assert.equal(runtime.get(installed.install_id).state, "running");
-    assert.equal(supervisor.state(oldManifest.plugin_id)?.status, "running", "failed update does not hide the restored old plugin");
-    assert.ok(supervisor.contribution(oldManifest.plugin_id), "Host routes can keep using the restored contribution");
+    assert.equal(supervisor.state(oldManifest.plugin_uuid)?.status, "running", "failed update does not hide the restored old plugin");
+    assert.ok(supervisor.contribution(oldManifest.plugin_uuid), "Host routes can keep using the restored contribution");
     assert.equal(supervisor.upgradeCandidates()[0]?.can_upgrade, true, "the same candidate stays available for retry");
     assert.equal(oldStorage.get("draft:one"), "原始草稿");
 
     failStart = false;
-    const retried = await supervisor.upgrade(oldManifest.plugin_id, target);
+    const retried = await supervisor.upgrade(oldManifest.plugin_uuid, target);
     assert.equal(retried.status, "running");
     assert.equal(runtime.get(installed.install_id).version, "2.0.0");
     assert.equal(targetStorage.get("draft:one"), "原始草稿");
@@ -239,25 +239,25 @@ test("incompatible upgrade preflight failure leaves the old plugin available and
     },
   };
   try {
-    const runtime = new PluginRuntime(repository, executor, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+    const runtime = new PluginRuntime(repository, executor, { hostIds: ISOLATED_HOST_IDS });
     const supervisor = new PluginSupervisor(runtime);
     const started = await supervisor.start([{ definition: old }]);
-    assert.deepEqual(started.running, [oldManifest.plugin_id]);
+    assert.deepEqual(started.running, [oldManifest.plugin_uuid]);
     const installed = runtime.list()[0]!;
     oldStorage.set("draft:one", "旧版本可读取的数据");
 
-    const failed = await supervisor.upgrade(oldManifest.plugin_id, target);
+    const failed = await supervisor.upgrade(oldManifest.plugin_uuid, target);
     assert.equal(failed.status, "failed");
     assert.match(failed.message ?? "", /旧私有数据校验失败.*无法读取已保存的旧格式/);
     assert.equal(runtime.get(installed.install_id).version, "1.0.0");
     assert.equal(runtime.get(installed.install_id).state, "running");
-    assert.equal(supervisor.state(oldManifest.plugin_id)?.status, "running");
-    assert.ok(supervisor.contribution(oldManifest.plugin_id));
+    assert.equal(supervisor.state(oldManifest.plugin_uuid)?.status, "running");
+    assert.ok(supervisor.contribution(oldManifest.plugin_uuid));
     assert.equal(oldStorage.get("draft:one"), "旧版本可读取的数据");
     assert.equal(supervisor.upgradeCandidates()[0]?.can_upgrade, true);
 
     allowUpgrade = true;
-    const upgraded = await supervisor.upgrade(oldManifest.plugin_id, target);
+    const upgraded = await supervisor.upgrade(oldManifest.plugin_uuid, target);
     assert.equal(upgraded.status, "running");
     assert.equal(runtime.get(installed.install_id).install_id, installed.install_id);
     assert.equal(runtime.get(installed.install_id).version, "2.0.0");
@@ -283,11 +283,11 @@ test("persisted running state rehydrates a plugin contribution after process res
   const { ActionService } = await import("@molis-ai/molis-work-kernel");
   // Coding declares presentations (batch 15); a real Host checks them against its action directory, which is not what this test is about.
   const process = () => ({ actions: { registry: new ActionService(), project_id: "project-rehydrate" }, assertPresentation: () => undefined });
-  const first = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, ...process() });
+  const first = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, ...process() });
   const installed = first.install({ trust: { level: "unsigned" },definition,deployment:"local"});
   await first.start(installed.install.install_id);
   // A new Runtime models a new process; the database still records running.
-  const reopened = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, ...process() });
+  const reopened = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, ...process() });
   const replayedInstall = reopened.install({ trust: { level: "unsigned" },definition,deployment:"local"});
   assert.equal(replayedInstall.replayed,true);
   assert.equal(reopened.contribution(installed.install.install_id),null);
@@ -304,9 +304,9 @@ test("atomic private storage rejects stale writers across connections without ov
   const file = join(directory, "private.db");
   const firstDb = openPluginTestDatabase(file), secondDb = openTestSqlite(file);
   let permitted = true;
-  const manifest = {plugin_id:"io.molis.work.storage-test",version:"1.0.0",
+  const manifest = {plugin_uuid:"1b343d83-c45b-4ca2-80eb-6dcbca65aeb8",version:"1.0.0",
     permissions:[{permission:"storage:private",reason:"test"}]} as PluginManifest;
-  const context = {plugin_id:manifest.plugin_id,version:manifest.version,install_id:"one",
+  const context = {plugin_id:manifest.plugin_uuid,version:manifest.version,install_id:"one",
     requireGrant(){if(!permitted)throw new Error("revoked");}} as unknown as PluginStartContext;
   try {
     const owner = new SqlitePluginPrivateStorage(firstDb);

@@ -15,7 +15,7 @@ import { ObservationLayer, observationKeys, readRecords, snapshotText } from "@m
 // recorder the Host binds when the round starts, from the runtime's own events, joined to the call that started it. Real Node, HTTP and
 // SQLite; the model's reply is scripted, so this is engineering evidence of what is recorded, not of model quality.
 
-const project = "agent-records", plugin = "io.molis.work.coding";
+const project = "agent-records", plugin = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 const owner = { project_id: project, plugin_id: plugin, install_id: "coding-install", actor_id: LOCAL_PERSON_ACTOR_ID };
 
 async function finished(adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>>, handle: AgentRunHandle): Promise<AgentRunView> {
@@ -155,7 +155,7 @@ test("OCL-01 OCL-05 OCL-09: a subagent's start, end and every request it sent ar
   });
   const queue = new AgentReviewQueue(), root = join(home, "work");
   await mkdir(root); await writeFile(join(root, "sample.txt"), "CHILD FILE");
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.observation-subagent", appVersion: "1.0.0" }, storageRoot: join(home, "runtime"), reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ app: { appId: "f7e68f29-be72-4729-9737-7e4751bf746c", appVersion: "1.0.0" }, storageRoot: join(home, "runtime"), reviewQueue: queue,
     observeRun: start => layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: start.owner.actor_id, project_id: start.owner.project_id, install_id: start.owner.install_id }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   t.after(async () => { await adapter.close(); layer.close(); await rm(home, { recursive: true, force: true }); });

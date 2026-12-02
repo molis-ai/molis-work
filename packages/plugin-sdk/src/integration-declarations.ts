@@ -22,15 +22,15 @@ const CREDENTIAL_TYPES = new Set(["text", "email", "url", "password"]);
 const INTEGRATION_FIELDS = new Set(["integration_id", "kind", "service_id", "document_source", "title", "connection_methods"]);
 const TOKEN_FIELDS = new Set(["kind", "label", "placeholder"]);
 
-export function integrationDeclarationProblems(manifest: { kind?: unknown; plugin_id?: unknown; ui?: { locales?: unknown }; connection_services?: unknown; integrations?: unknown; source_presentations?: unknown }): string[] {
+export function integrationDeclarationProblems(manifest: { kind?: unknown; plugin_uuid?: unknown; ui?: { locales?: unknown }; connection_services?: unknown; integrations?: unknown; source_presentations?: unknown }): string[] {
   const { connection_services: services, integrations, source_presentations: presentations } = manifest;
   if (services === undefined && integrations === undefined && presentations === undefined) return [];
   if (manifest.kind !== "integration") return ["只有 Integration Plugin 能声明 connection_services 和 integrations"];
   const problems: string[] = [];
   const word = (input: unknown, optionalEmpty = false) => {
     if (typeof input === "string") return optionalEmpty || text(input);
-    if (typeof manifest.plugin_id !== "string") return false;
-    const ref = tryOwnedTextRef(input, manifest.plugin_id);
+    if (typeof manifest.plugin_uuid !== "string") return false;
+    const ref = tryOwnedTextRef(input, manifest.plugin_uuid);
     return ref !== null && ("literal" in ref ? ref.literal.trim() !== ""
       : ref.args === undefined && ref.fallback === undefined && (ref.key.startsWith("common.") || manifest.ui?.locales !== undefined));
   };

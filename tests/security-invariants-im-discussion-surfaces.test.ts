@@ -26,7 +26,7 @@ test("IUI-02 IUI-03 IUI-10 IUI-21 ordered discussion objects belong to the origi
   const names = Array.from({ length: 8 }, (_, index) => "Discussion object " + index);
   const subjects = [];
   for (const title of names) {
-    const { goal } = await json<{ goal: { goal_id: string } }>(await http(prefix + "/api/plugins/io.molis.work.goals/goals",
+    const { goal } = await json<{ goal: { goal_id: string } }>(await http(prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals",
       { method: "POST", body: { title, outcome: title, idempotency_key: randomUUID() } }), 201);
     subjects.push({ kind: "goal", id: goal.goal_id });
   }
@@ -103,7 +103,7 @@ test("IUI-02 IUI-03 IUI-10 IUI-21 ordered discussion objects belong to the origi
   // IUI-02: PPT owns the title and navigation even without a presentation declaration (Pages added presentation in Batch 39).
   const deckTitle = "Live PPT title for this discussion", privateBody = "PPT notes never sent to the discussion surface";
   const createdDeck = await json<{ presentation: { id: string; version: number } }>(await post(
-    prefix + "/api/plugins/io.molis.work.ppt/ppt", { title: deckTitle }));
+    prefix + "/api/plugins/a1be8c16-c50b-45ea-9235-3bc9a4df9e89/ppt", { title: deckTitle }));
   const deckSubject = { kind: "presentation", id: createdDeck.presentation.id };
   const callLog = f.host.callLog!, recordCall = callLog.record;
   let deckReads = 0, withdraw = false;
@@ -136,7 +136,7 @@ test("IUI-02 IUI-03 IUI-10 IUI-21 ordered discussion objects belong to the origi
     // IUI-02: the race of merge queue run 43420074833 (2 !== 1 on the send), made certain. A PPT command inside this window has the
     // search index read the same deck with the owner context; that read lands before the discussion reads, and is not one of them.
     const { presentation: deck } = await json<{ presentation: { id: string; version: number } }>(await post(
-      prefix + "/api/plugins/io.molis.work.ppt/ppt/" + encodeURIComponent(createdDeck.presentation.id), { description: privateBody }));
+      prefix + "/api/plugins/a1be8c16-c50b-45ea-9235-3bc9a4df9e89/ppt/" + encodeURIComponent(createdDeck.presentation.id), { description: privateBody }));
     await backgroundRead.promise;
     assert.ok(backgroundReads >= 1);
     assert.equal(deckReads, 0, "a background owner read of the deck is not a discussion read: " + readSources.join(" || "));
@@ -147,7 +147,7 @@ test("IUI-02 IUI-03 IUI-10 IUI-21 ordered discussion objects belong to the origi
     const read = await json<SurfaceHomeDisplay>(await post(surfaces, { views }));
     assert.equal(deckReads, 2, "original and quote share one owner read: " + readSources.join(" || "));
     assert.deepEqual(read.groups.map(group => group.items.map(item => [item.subject, item.owner_plugin_id, item.fields, item.actions])),
-      views.map(() => [[deckSubject, "io.molis.work.ppt", [], [{ ref: "open", primary: false }]]]));
+      views.map(() => [[deckSubject, "a1be8c16-c50b-45ea-9235-3bc9a4df9e89", [], [{ ref: "open", primary: false }]]]));
     assert.equal(read.display.rows.length, 1);
     const row = read.display.rows[0]!;
     assert.equal(row.fallback, true);

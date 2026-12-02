@@ -24,7 +24,7 @@ test("S-49 UPP-37 services.overview stamps the installation, writes only declare
   const library = openPluginProjectLibrary({ db: store.db, path: store.path }, codingManifest, () => {}, { install_id: "overview-security", installation_generation: "1" }).client;
   const installId = installIdentity(codingManifest);
   let state: PluginInstanceRecord["state"] = "running";
-  const record = () => ({ install_id: installId, plugin_id: codingManifest.plugin_id, state }) as PluginInstanceRecord;
+  const record = () => ({ install_id: installId, plugin_id: codingManifest.plugin_uuid, state }) as PluginInstanceRecord;
   const context = { install_id: installId };
   const changed: string[] = [];
   const overview = pluginOverviewFor(codingManifest, context, library, store.db, () => {}, record, id => changed.push(id));

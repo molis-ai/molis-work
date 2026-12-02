@@ -5,10 +5,10 @@ import { createTextReader, inspectLocaleSet, parseLocalePack, refuseSharedTextPr
 import type { UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pagePack } from "./fixtures/page-text.js";
 
-const OWNER = "com.example.notes";
+const OWNER = "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9";
 const TITLE = "notes.panel.title";
 const COUNT = "notes.panel.count";
-const pack = (locale: string, messages: unknown, owner = OWNER) => ({ format_version: 1, owner, locale, messages });
+const pack = (locale: string, messages: unknown, owner = OWNER) => ({ format_version: 1, owner, ...(owner === OWNER ? { text_prefix: "notes" } : {}), locale, messages });
 const read = (locale: string, messages: unknown, owner?: string) => parseLocalePack(JSON.stringify(pack(locale, messages, owner)));
 const checked = (locale: string, messages: unknown): UiLocalePack => {
   const result = read(locale, messages);
@@ -16,7 +16,7 @@ const checked = (locale: string, messages: unknown): UiLocalePack => {
   return result.value;
 };
 const manifest = (extra: Record<string, unknown>) => ({
-  plugin_id: OWNER, version: "1.0.0", name: "Notes", kind: "app",
+  plugin_uuid: OWNER, version: "1.0.0", name: "Notes", kind: "app",
   publisher: { publisher_id: "acme", signature: "acme-notes" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
   ui: { contributions: [], ...extra }, actions: [],
@@ -41,7 +41,7 @@ test("RAC-750 a pack accepts the owner’s stable keys and rejects unsafe text a
 });
 
 test("RAC-751 a current Manifest accepts locale files and rejects each retired inline field", () => {
-  const declared = { default: "zh", available: ["zh", "en"] };
+  const declared = { default: "zh", available: ["zh", "en"], text_prefix: "notes" };
   assert.deepEqual(parsePluginManifest(manifest({ locales: declared })).ui.locales, declared);
   assert.doesNotThrow(() => parsePluginManifest(manifest({})));
   for (const [field, value] of [["messages", { [TITLE]: { zh: "笔记", en: "Notes" } }], ["translations", { 笔记: "Notes" }]] as const) {

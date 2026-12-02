@@ -34,7 +34,7 @@ async function fixture(t: import('node:test').TestContext,maintain?:()=>void) {
   assert.equal(runtime.list()[0]!.publisher_trust, 'unsigned');
   t.after(async () => { for (const installed of runtime.list()) if (installed.state === 'running') await runtime.stop(installed.install_id); });
   const authority = { authorize() { if (!account) throw new Error('ACCOUNT_REVOKED'); }, record: (id: string) => runtime.get(id) };
-  const bind = () => bindRuntimeSyncCollection(supervisor, manifest.plugin_id, 'notes', authority);
+  const bind = () => bindRuntimeSyncCollection(supervisor, manifest.plugin_uuid, 'notes', authority);
   return { sample, manifest, runtime, supervisor, bind, starts: () => starts, revoke: () => { account = false; } };
 }
 
@@ -51,10 +51,10 @@ test('S-136 PCSYNC-25 independent SDK owner binds current identity, sends exact 
   target.replica.receive({ ...mutation, value: decoded, revision: 1 });
   assert.deepEqual(b.sample.read().notes['note-1'], { text: '完整正文', attachment: bytes.toString('base64') }); assert.equal(target.replica.next(), null);
   binding.replica.acknowledge(mutation.key, mutation.operationId, 1); assert.equal(binding.replica.next(), null);
-  const count = a.starts(); a.supervisor.revoke(a.manifest.plugin_id);
+  const count = a.starts(); a.supervisor.revoke(a.manifest.plugin_uuid);
   assert.equal(binding.available(), false);
   assert.throws(() => binding.replica.next(), { code: 'actions.forbidden' }); assert.equal(await a.bind(), null); assert.equal(a.starts(), count, 'discovery never enables a disabled installation');
-  await a.supervisor.enable(a.manifest.plugin_id); assert.ok(await a.bind()); assert.throws(() => binding.replica.counts(), { code: 'actions.forbidden' }, 'restart does not revive an old handle');
+  await a.supervisor.enable(a.manifest.plugin_uuid); assert.ok(await a.bind()); assert.throws(() => binding.replica.counts(), { code: 'actions.forbidden' }, 'restart does not revive an old handle');
 });
 
 test('S-136 PCSYNC-25 the independent owner can delete an own key that also names an Object prototype property',async t=>{
@@ -71,13 +71,13 @@ test('S-136 PCSYNC-25 upgrade and retained-data reinstall cannot revive a previo
   f.sample.edit('keep', { text: 'saved before upgrade', attachment: null });
   const next = createPersonalNotesSample('2.0.0'), definition = { ...next.definition, manifest: { ...next.definition.manifest,
     upgrade_compatibility: { compatible_from_versions: ['1.0.0'], migratable_from_versions: [] } } };
-  const upgraded = await f.supervisor.upgrade(f.manifest.plugin_id, definition); assert.equal(upgraded.status, 'running');
+  const upgraded = await f.supervisor.upgrade(f.manifest.plugin_uuid, definition); assert.equal(upgraded.status, 'running');
   assert.equal(old.available(), false); assert.throws(() => old.replica.next(), { code: 'actions.forbidden' });
   const current = (await f.bind())!; assert.equal(current.available(), true); assert.equal(next.read().notes.keep!.text, 'saved before upgrade');
   const installed = f.runtime.get(install.install_id); await f.runtime.uninstall(install.install_id, { retain_private_data: true });
   assert.equal(current.available(), false); assert.equal(await f.bind(), null, 'discovery does not reinstall an uninstalled plugin');
   f.runtime.install({ definition, deployment: 'local', trust: UNSIGNED_TRUST, grants: ['storage:private'] });
-  await f.supervisor.restart(f.manifest.plugin_id);
+  await f.supervisor.restart(f.manifest.plugin_uuid);
   const replacement = (await f.bind())!; assert.ok(replacement); assert.equal(replacement.available(), true);
   assert.notEqual(f.runtime.get(install.install_id).installation_generation, installed.installation_generation);
   assert.throws(() => current.replica.receive({ key: 'keep', base: 0, revision: 1, operationId: 'late-old-instance', value: null }), { code: 'actions.forbidden' });
@@ -100,7 +100,7 @@ test('S-136 PCSYNC-25 undeclared, duplicate and malformed sync implementations f
     assert.throws(() => assertContributionMatchesManifest(f.manifest, { kind: 'app', actions, sync } as PluginAppContribution), { code: 'plugin.contribution_unredeemed' });
   }
   assert.doesNotThrow(() => assertContributionMatchesManifest(f.manifest, { kind: 'app',actions }), 'unimplemented declaration remains explicitly unavailable');
-  assert.equal(await bindRuntimeSyncCollection(f.supervisor, f.manifest.plugin_id, 'undeclared', { authorize() {}, record: id => f.runtime.get(id) }), null);
+  assert.equal(await bindRuntimeSyncCollection(f.supervisor, f.manifest.plugin_uuid, 'undeclared', { authorize() {}, record: id => f.runtime.get(id) }), null);
 });
 
 // Batch 109-3: no Home runtime runs an ordinary plugin, and the personal space is the partition `personal`; the probe runs there, as every
@@ -117,7 +117,7 @@ test('S-136 PCSYNC-01/25 real Host injects only immutable personal Home ownershi
       const withCatalog = host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
       const personal = await withCatalog({ homeDirectory: home }, catalog => catalog.getProject(PERSONAL_SPACE_PROJECT_ID));
       const reference = molisWorkHostProjectReference({ databasePath: personal.database_path, projectId: personal.project_id });
-      const platform = await host.withProject(reference, runtime => runningPluginPlatform(runtime.store, personal.project_id, definition.manifest.plugin_id), { activatePlugins: true });
+      const platform = await host.withProject(reference, runtime => runningPluginPlatform(runtime.store, personal.project_id, definition.manifest.plugin_uuid), { activatePlugins: true });
       const context = probe.contexts.at(-1)!;
       assert.ok(platform); assert.ok(context);
       if (kind === 'local') assert.equal(context.sync, undefined);
@@ -131,5 +131,5 @@ test('S-136 PCSYNC-01/25 real Host injects only immutable personal Home ownershi
 
 
 test('Runtime maintenance retains the same activation and account fences as replica writes',async t=>{
- let calls=0;const f=await fixture(t,()=>{calls++;}),binding=(await f.bind())!;assert.ok(binding.replica.maintain);binding.replica.maintain();assert.equal(calls,1);f.supervisor.revoke(f.manifest.plugin_id);assert.throws(()=>binding.replica.maintain!(),{code:'actions.forbidden'});assert.equal(calls,1);
+ let calls=0;const f=await fixture(t,()=>{calls++;}),binding=(await f.bind())!;assert.ok(binding.replica.maintain);binding.replica.maintain();assert.equal(calls,1);f.supervisor.revoke(f.manifest.plugin_uuid);assert.throws(()=>binding.replica.maintain!(),{code:'actions.forbidden'});assert.equal(calls,1);
 });

@@ -46,7 +46,7 @@ test("ACTCOPY-03 ACTCOPY-04 BL-1040: Git offers real operations as repository co
   const head = git("rev-parse", "HEAD");
 
   await setProjectOutputFolder(web, b.projectId, repo);
-  const api = `/projects/${b.projectId}/api/plugins/io.molis.work.git`;
+  const api = `/projects/${b.projectId}/api/plugins/920e5488-c8d1-41dc-a336-5bcfd3581a69`;
   const read = async () => (await web.get<{ summary: Summary }>(api + "/summary")).summary;
   const counts = { state: 0, summary: 0, support: 0, prepare: 0, decide: 0 };
   b.server.on("request", request => {

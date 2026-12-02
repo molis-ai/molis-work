@@ -5,7 +5,7 @@ import { section } from "./catalog-parts.js";
 
 const title = "Mobile pricing table · review the third column on narrow windows, split panes and long customer names";
 const declaration: OwnedPresentationObject = {
-  owner: "com.example.drafts",
+  owner: "769402f6-4a20-40fd-b71d-43e5c07df80f",
   kind: "draft",
   fields: [
     { key: "title", role: "title" }, { key: "status", role: "status" },
@@ -35,9 +35,9 @@ const owner = (id: string, name: string, icon: PresentationFormValues["ownerDisp
 // Plans and Workshop all hash to indigo. The board's sample rows must still show a second owner's own hue, so the acceptance row
 // belongs to Review (blue), whose words are a layout review.
 const inbox = owner(declaration.owner, "Drafts", "inbox");
-const goals = owner("com.example.plans", "Plans", "target");
-const coding = owner("com.example.workshop", "Workshop", "code");
-const pages = owner("com.example.review", "Review", "note");
+const goals = owner("fac5e56c-3688-4159-9f88-ea9e810defdb", "Plans", "target");
+const coding = owner("7208ca4f-10c4-491e-92f7-0114788977ad", "Workshop", "code");
+const pages = owner("571d5ade-78b2-49ac-baef-16746726792e", "Review", "note");
 const at = "2026-11-08T17:40:00Z";
 
 export interface CatalogPresentationPlugin {

@@ -52,7 +52,7 @@ function fixture(t: TestContext, options: { relations?: RelationOwner[]; tools?:
   }] });
   for (const owner of options.relations ?? []) {
     const parts = relationDefinitions(owner), definitions = parts.map(({ part: _part, ...definition }) => definition);
-    actions.registerProvider({ provider: { provider_id: owner.provider, plugin_id: "io.example.topics", title: "话题", kind: "plugin", project_id: owner.project ?? "q4" }, definitions,
+    actions.registerProvider({ provider: { provider_id: owner.provider, plugin_id: "d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", title: "话题", kind: "plugin", project_id: owner.project ?? "q4" }, definitions,
       availability: () => owner.disabled ? { available: false, code: "actions.plugin_disabled", reason: "未启用" } : { available: true },
       handlers: parts.map(({ part, ...definition }) => ({ ...definition,
         availability: () => owner.unavailable?.includes(part)
@@ -83,7 +83,7 @@ function fixture(t: TestContext, options: { relations?: RelationOwner[]; tools?:
         notes.set("copy", { ...notes.get(input.subject.id)!, project: input.to_project_id });
         return { subject: { kind: "note", id: "copy" }, project_id: input.to_project_id, revision: "1" };
       });
-    actions.registerProvider({ provider: { provider_id: owner.provider, plugin_id: "io.example.notes", title: "笔记", kind: "plugin", ...(owner.project ? { project_id: owner.project } : {}) },
+    actions.registerProvider({ provider: { provider_id: owner.provider, plugin_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e", title: "笔记", kind: "plugin", ...(owner.project ? { project_id: owner.project } : {}) },
       definitions: [owner.kind === "move" ? move : copy], handlers: [handler],
       availability: () => owner.disabled ? { available: false, code: "actions.plugin_disabled", reason: "未启用" } : { available: true },
     });

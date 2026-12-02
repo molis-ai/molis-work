@@ -666,8 +666,8 @@ test("OCL-12 OCL-15: space.get breaks down 5 record kinds, files and projects, a
   f.layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "p1" })
     .record({ fact: "agent.run", stage: "started", outcome: "succeeded" });
   // 4) `flow`: workflow step fact
-  await f.service.invoke(pluginCaller("io.molis.work.native.workflows", "wf-install", { project_id: "p2" }), observationActions.report, {
-    facts: [{ fact: "io.molis.work.native.workflows.step", outcome: "succeeded" }],
+  await f.service.invoke(pluginCaller("738c293f-f4f6-4752-9526-2580d65c2ae4", "wf-install", { project_id: "p2" }), observationActions.report, {
+    facts: [{ fact: "738c293f-f4f6-4752-9526-2580d65c2ae4.step", outcome: "succeeded" }],
   });
   // 5) `present`: assistant feedback fact
   f.layer.sink("assistant").bind({ kind: "background", entry: "host", actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "p1" })

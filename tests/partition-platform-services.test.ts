@@ -25,7 +25,7 @@ import {
 } from "@molis-ai/molis-work-plugin-sdk";
 import { directoryPackProblems } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-const A = { install_id: "todo-install", plugin_id: "io.molis.work.todo", partition_id: "personal" };
+const A = { install_id: "todo-install", plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", partition_id: "personal" };
 const B = { ...A, partition_id: "project-b" };
 const ref = (n: number) => `molis-work-evidence/sha256/${n.toString(16).padStart(64, "0")}`;
 
@@ -212,7 +212,7 @@ test("UPP-34 one overview row check: what the SDK refuses to write is what the p
   assert.equal(overviewEventWindowEnd(windowBase).getTime() - windowBase.getTime(), OVERVIEW_EVENT_WINDOW_DAYS * 24 * 60 * 60 * 1000, "90-day recurring event window");
 });
 
-const TODO_PLUGIN = "io.molis.work.sample-todo";
+const TODO_PLUGIN = "6ba4e034-a3f6-4c95-ba01-e127a550907a";
 const todoDb: PluginDatabaseDeclaration = {
   store_name: "todo",
   version: 1,
@@ -220,7 +220,7 @@ const todoDb: PluginDatabaseDeclaration = {
   read_permission: "todo:read",
   write_permission: "todo:write",
 };
-const todoManifest = { plugin_id: TODO_PLUGIN, databases: { partition: todoDb }, overview_projection: { kinds: ["task"] } } satisfies PartitionDeclarationFields;
+const todoManifest = { plugin_uuid: TODO_PLUGIN, databases: { partition: todoDb }, overview_projection: { kinds: ["task"] } } satisfies PartitionDeclarationFields;
 const localPerson = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", actor_kind: "user", permissions: [], project_id: null } as ActionCallContext;
 const personalAssistant = { ...localPerson, audience: "agent", actor_kind: "runtime", audit_actor_id: "assistant:work-1" } as ActionCallContext;
 
@@ -321,15 +321,15 @@ test("UPP-31 Home-level uninstall (partitionId = null) clears due entries, overv
   } finally { dueAfter.close(); ledgerAfter.close(); indexAfter.close(); settingsAfter.close(); }
 }));
 
-test("UPP-06 overview-readers enforces assistant audit_actor_id, calling_plugin_id, authorized-only dirty refresh, empty-field row suppression and UTC sort_at order", async () => withHome(home => {
+test("UPP-06 overview-readers enforces assistant audit_actor_id, calling_plugin_uuid, authorized-only dirty refresh, empty-field row suppression and UTC sort_at order", async () => withHome(home => {
   assert.equal(overviewReaderKind(localPerson), "person");
   assert.equal(overviewReaderKind(personalAssistant), "assistant");
   for (const [label, forged] of [
     ["assistant missing audit_actor_id", { ...localPerson, audience: "agent", actor_kind: "runtime" }],
     ["assistant empty work id", { ...localPerson, audience: "agent", actor_kind: "runtime", audit_actor_id: "assistant:" }],
     ["project agent runtime audit_actor_id", { ...localPerson, audience: "agent", actor_kind: "runtime", audit_actor_id: "agent:rt:s1" }],
-    ["person with calling_plugin_id", { ...localPerson, calling_plugin_id: TODO_PLUGIN }],
-    ["assistant with calling_plugin_id", { ...personalAssistant, calling_plugin_id: TODO_PLUGIN }],
+    ["person with calling_plugin_uuid", { ...localPerson, calling_plugin_uuid: TODO_PLUGIN }],
+    ["assistant with calling_plugin_uuid", { ...personalAssistant, calling_plugin_uuid: TODO_PLUGIN }],
   ] as const) {
     assert.equal(overviewReaderKind(forged as ActionCallContext), null, label);
   }
@@ -472,7 +472,7 @@ test("UPP-34 overviewRows remove/removePrefix and real EvidenceContentStore disk
 
 test("UPP-34 parsePluginManifest validates databases.partition SQL safety, overview_projection.title_text, market, dependencies and push", () => {
   const base = (extra: Record<string, unknown> = {}) => ({
-    plugin_id: TODO_PLUGIN,
+    plugin_uuid: TODO_PLUGIN,
     version: "1.0.0",
     name: "Sample Todo",
     kind: "app",
@@ -484,7 +484,7 @@ test("UPP-34 parsePluginManifest validates databases.partition SQL safety, overv
     ],
     capabilities: { provides: [], consumes: [] },
     artifacts: { produces: [], consumes: [] },
-    ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"] } },
+    ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: "sample-todo" } },
     databases: { partition: todoDb },
     ...extra,
   });
@@ -493,7 +493,7 @@ test("UPP-34 parsePluginManifest validates databases.partition SQL safety, overv
   const parsed = parsePluginManifest(base({
     overview_projection: { kinds: ["task", "event"], rolling_window: true, title_text: { key: "sample-todo.overview.title" } },
     market: { category: "plan" },
-    dependencies: [{ plugin_id: "io.molis.work.helper", enable_with: true, reason: "提供日程同步" }],
+    dependencies: [{ plugin_uuid: "fd13733d-67b3-4d9b-a111-ebe0b8febb87", enable_with: true, reason: "提供日程同步" }],
   }));
   assert.equal(parsed.market?.category, "plan");
   assert.equal(parsed.overview_projection?.rolling_window, true);
@@ -505,10 +505,10 @@ test("UPP-34 parsePluginManifest validates databases.partition SQL safety, overv
   assert.doesNotThrow(() => parsePluginManifest(base({ overview_projection: { kinds: ["task"], title_text: { key: "common.control.confirm" } } })), "common key accepted");
 
   // directoryPackProblems enforces default-locale presence for overview_projection.title_text.
-  const missingKey = directoryPackProblems(parsed, { format_version: 1, owner: TODO_PLUGIN, locale: "zh", messages: {} }, "locales/zh.json");
+  const missingKey = directoryPackProblems(parsed, { format_version: 1, owner: TODO_PLUGIN, text_prefix: "sample-todo", locale: "zh", messages: {} }, "locales/zh.json");
   assert.equal(missingKey.length, 1);
   assert.equal(missingKey[0]!.key, "sample-todo.overview.title");
-  assert.deepEqual(directoryPackProblems(parsed, { format_version: 1, owner: TODO_PLUGIN, locale: "zh", messages: { "sample-todo.overview.title": "待办" } }, "locales/zh.json"), []);
+  assert.deepEqual(directoryPackProblems(parsed, { format_version: 1, owner: TODO_PLUGIN, text_prefix: "sample-todo", locale: "zh", messages: { "sample-todo.overview.title": "待办" } }, "locales/zh.json"), []);
 
   // Invalid overview_projection.title_text rejected uniformly.
   assert.throws(() => parsePluginManifest(base({ ui: { contributions: [] }, overview_projection: { kinds: ["task"], title_text: { key: "sample-todo.overview.title" } } })), /ui\.locales/u);
@@ -533,9 +533,9 @@ test("UPP-34 parsePluginManifest validates databases.partition SQL safety, overv
 
   // market, dependencies, and push checks.
   assert.throws(() => parsePluginManifest(base({ market: { category: "unknown" } })), /market/u);
-  assert.throws(() => parsePluginManifest(base({ dependencies: [{ plugin_id: TODO_PLUGIN, reason: "self" }] })), /不能写插件自己/u);
-  assert.throws(() => parsePluginManifest(base({ dependencies: [{ plugin_id: "io.molis.work.helper", reason: "   " }] })), /reason/u);
-  const pushBase = { plugin_id: TODO_PLUGIN, actions: [{ capability_id: "todo.push.export" }, { capability_id: "todo.push.put" }] as never };
+  assert.throws(() => parsePluginManifest(base({ dependencies: [{ plugin_uuid: TODO_PLUGIN, reason: "self" }] })), /不能写插件自己/u);
+  assert.throws(() => parsePluginManifest(base({ dependencies: [{ plugin_uuid: "fd13733d-67b3-4d9b-a111-ebe0b8febb87", reason: "   " }] })), /reason/u);
+  const pushBase = { plugin_uuid: TODO_PLUGIN, actions: [{ capability_id: "todo.push.export" }, { capability_id: "todo.push.put" }] as never };
   assert.deepEqual(partitionDeclarationProblems({
     ...pushBase,
     push: { kinds: [{ kind: "todo", export_action: "todo.push.export", put_action: "todo.push.put", revision: "/revision", local_refs: [{ path: "/folder_id", on_push: "strip" }], children: ["subtask"] }] },
@@ -599,7 +599,7 @@ test("UPP-31 AP-08 DueTimer.close stops remaining wakes, drain settles in-flight
 // S-98 through a real Host: a plugin's partition instance is given `services.evidence` (batch 109: holds are recorded per partition and
 // installation). Since batch 109-3 a plugin runs once per partition, so the probe below is one project instance; these proofs moved here
 // from the retired dual-instance services test, without its Home half.
-const EVIDENCE_PROBE = "com.example.evidenceprobe";
+const EVIDENCE_PROBE = "7567d16d-7aae-4bcb-81d5-076109996054";
 type EvidenceUse = (services: PluginHostServices, caller: ActionExecutionContext) => unknown;
 type EvidenceOutcome = { outcome: string; message?: string; value?: unknown };
 
@@ -610,7 +610,7 @@ function evidenceProbe() {
       permissions: [...permissions], scheduling: "concurrent", subject_kinds: [], input_schema: { type: "object" } } });
   // A command declaring `evidence:collect`, a query declaring it, and a command declaring something else (S-98's two refusals).
   const actions = { command: action("command"), query: action("query", "query"), undeclared: action("undeclared", "command", ["storage:private"]) };
-  const manifest: PluginManifest = { plugin_id: EVIDENCE_PROBE, version: "1.0.0", name: "evidenceprobe", kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: EVIDENCE_PROBE, version: "1.0.0", name: "evidenceprobe", kind: "app",
     publisher: { publisher_id: "example", signature: "example-evidenceprobe" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", "evidence:collect"].map(permission => ({ permission, reason: "Evidence probe" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: Object.values(actions) };

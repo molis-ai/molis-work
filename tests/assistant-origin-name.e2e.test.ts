@@ -20,7 +20,7 @@ function turn(text: string): string {
 }
 
 // A work started on a plugin's page says where it started by the page's name. The page names itself by its package id
-// (io.molis.work.todo); that id was shown under the name (specs/post-merge-review, found with a real model).
+// (e09bb1cc-e709-492a-a1f8-b27ed89514c8); that id was shown under the name (specs/post-merge-review, found with a real model).
 test("a work's starting point names the page it started on, never its id", { timeout: 120_000 }, async t => {
   const { withMolisWorkProjectCatalog } = await import("@molis-ai/molis-work-app-desktop");
   const { runWithMolisWorkHome, resetSecretStoreCache } = await import("@molis-ai/molis-work-storage");
@@ -61,5 +61,5 @@ test("a work's starting point names the page it started on, never its id", { tim
   await waitFor(`Boolean(${startedAt})`, 15_000);
   const shown = await evaluate<string>(`${startedAt}.textContent`);
   assert.match(shown, /待办/u);
-  assert.doesNotMatch(shown, /io\.molis\.work/u, shown);
+  assert.doesNotMatch(shown, /[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/u, shown);
 });

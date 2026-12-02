@@ -12,6 +12,26 @@ export const PLATFORM_TEXT_OWNER = "workbench";
 /** A key is at least `<name>.x`, and has to fit `TEXT_REF_LIMITS.key`. */
 const LONGEST_KEY_OWNER = TEXT_REF_LIMITS.key - 2;
 
+/** A name an owner of words can have. Internal to the SDK, as the two below are: `ui.ts` exports none of them. */
+export const isOwnerName = (owner: unknown): owner is string => typeof owner === "string" && owner !== "" && owner.length <= TEXT_REF_LIMITS.owner;
+
+/**
+ * Refuses, with what to pass, a value that is not a `TextOwner` where one is needed (`parseLocalePack`, `ownedTextRef`, `tryOwnedTextRef`): an author
+ * without type checks who passes a plugin id, or nothing, learns it here rather than from a property of undefined.
+ */
+export function assertTextOwner(value: unknown, where: string): asserts value is TextOwner {
+  const fields = typeof value === "object" && value !== null ? value as { owner?: unknown; prefix?: unknown } : null;
+  if (fields === null || !isOwnerName(fields.owner) || typeof fields.prefix !== "string" || fields.prefix === "") {
+    throw new TypeError(`${where} needs a TextOwner, whose words these are: pass pluginTextOwner(manifest) for a plugin's own Manifest, or platformTextOwner(name)`);
+  }
+}
+
+/** Whether a key is one of `owner`'s own words: its first segment is the owner's prefix, or the owner is the platform's and it is `common`. */
+export function keyBelongsTo(key: string, { owner, prefix }: TextOwner): boolean {
+  const first = key.split(".")[0];
+  return first === prefix || (first === SHARED_OWNER && owner === PLATFORM_TEXT_OWNER);
+}
+
 /** Why `prefix` cannot start an owner's keys, or `null` when it can. */
 export function textPrefixProblem(prefix: unknown): string | null {
   if (typeof prefix !== "string" || prefix.length > LONGEST_KEY_OWNER || !KEY_PREFIX.test(prefix)) {

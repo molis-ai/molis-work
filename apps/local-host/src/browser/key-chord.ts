@@ -44,7 +44,8 @@ const PRINTABLE: Map<string, { readonly code: string; readonly keyCode: number; 
   const table = new Map<string, { code: string; keyCode: number; plain: string; shifted: string }>();
   for (const [code, keyCode, plain, shifted] of rows) {
     const entry = { code, keyCode, plain, shifted };
-    table.set(plain, entry); table.set(shifted, entry);
+    table.set(plain, entry);
+    table.set(shifted, entry);
   }
   return table;
 })();

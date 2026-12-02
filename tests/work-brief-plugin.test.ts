@@ -19,7 +19,7 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 
 const ref = (definition: { capability_id: string; version: number }) => ({ capability_id: definition.capability_id, version: definition.version });
 const code = async (operation: Promise<unknown>) => { try { await operation; return "accepted"; } catch (error) { return error instanceof ActionError ? error.code : String(error); } };
-const RISK_ID = "io.molis.work.risk";
+const RISK_ID = "a2be2d9f-0fd8-4326-bf3a-fe0b50d0c1fe";
 
 async function fixture(t: Parameters<typeof serveHomeRuntime>[0]) {
   const f = await serveHomeRuntime(t), { host } = f;
@@ -142,7 +142,7 @@ test("AC-M1-02 a partition's brief restores its content and retains concurrent e
 test("WBR-10 WBR-12 a refresh reads the sources without a model, saves a version only when something changed and reports only the change", { timeout: 90_000 }, async t => {
   const { call, risk, client, caller } = await fixture(t);
   const offered = await client.discover(caller);
-  assert.equal(offered.some(view => view.provider.plugin_id === "io.molis.work.goals" && view.action.scope !== "home"), false, "nothing of Goals is offered in this project");
+  assert.equal(offered.some(view => view.provider.plugin_id === "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" && view.action.scope !== "home"), false, "nothing of Goals is offered in this project");
   assert.deepEqual(await call<BriefView>(workBriefActions.get, {}), { brief: null, version: null, versions: [], proposal: null, edits: [], marks: [] });
   const first = await call<BriefRefreshed>(workBriefActions.refresh, {});
   assert.equal(first.changed, true);

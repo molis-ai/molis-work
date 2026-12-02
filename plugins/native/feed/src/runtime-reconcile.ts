@@ -21,7 +21,7 @@ export const feedReconcileJob: PluginJobDeclaration = {
 };
 
 /** The journal's actor for what the installation does on its own: the plugin, not a person. */
-export const FEED_RECONCILE_ACTOR = "io.molis.work.feed";
+export const FEED_RECONCILE_ACTOR = "04e96c4f-993a-405f-8b01-d65d1b47ef51";
 
 export interface FeedReconcileHoldGroup {
   readonly source_id: string;

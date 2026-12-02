@@ -143,7 +143,7 @@ for (const both of [false, true]) test(`QEA-42 QEA-46 QEA-65: mixed choices reco
   const store = openTodoStore(b.homeDirectory, undefined, b.projectId!);
   const bad = (() => { try { return store.create({ title: "另一个会撤回的来源", notes: "选择时的正文" }, access).item; } finally { store.close(); } })();
   await choose(bad.title);
-  await b.web.post(`/projects/${b.projectId}/api/plugins/io.molis.work.todo/items/${bad.id}/delete`, { expected_revision: bad.revision });
+  await b.web.post(`/projects/${b.projectId}/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items/${bad.id}/delete`, { expected_revision: bad.revision });
   await send("混合材料失败时保留正常的长期选择");
   await b.waitFor(`document.querySelector(${JSON.stringify(CODING_COMPOSER + " .mw-upload .is-failed")})`, 20_000);
   const first = await child.evaluate<Array<{ ref: { subject: { id: string } } }>>("materialCommands[0].body.materials");
@@ -158,7 +158,7 @@ for (const both of [false, true]) test(`QEA-42 QEA-46 QEA-65: mixed choices reco
     const current = openTodoStore(b.homeDirectory, undefined, b.projectId!);
     const removed = (() => { try { return current.create({ title: "同时撤回的临时材料" }, access).item; } finally { current.close(); } })();
     await choose(removed.title);
-    await b.web.post(`/projects/${b.projectId}/api/plugins/io.molis.work.todo/items/${removed.id}/delete`, { expected_revision: removed.revision });
+    await b.web.post(`/projects/${b.projectId}/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items/${removed.id}/delete`, { expected_revision: removed.revision });
   }
   await b.web.post(`/projects/${b.projectId}/api/knowledge/exclude`, { subject: { kind: "todo_item", id: picked.id }, excluded: true });
   const before = requests.length;
@@ -228,7 +228,7 @@ for (const mutation of ["unchanged", "updated", "revoked"] as const) test(`QEA-4
   assert.equal(await child.evaluate("controlRequests.length"), 1);
   assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(CODING_BOX)}).value`), "这段原话和所选材料已交给主人");
   if (mutation !== "unchanged") {
-    if (mutation === "updated") await b.web.post(`/projects/${b.projectId}/api/plugins/io.molis.work.todo/items/${picked.id}`, { notes: "材料已经改成新的内容", expected_revision: picked.revision });
+    if (mutation === "updated") await b.web.post(`/projects/${b.projectId}/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items/${picked.id}`, { notes: "材料已经改成新的内容", expected_revision: picked.revision });
     else await b.web.post(`/projects/${b.projectId}/api/knowledge/exclude`, { subject: { kind: "todo_item", id: picked.id }, excluded: true });
     for (let attempt = 2; attempt <= 3; attempt++) {
       await b.click(CODING_SEND);

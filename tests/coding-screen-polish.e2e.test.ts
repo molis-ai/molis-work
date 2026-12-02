@@ -32,7 +32,7 @@ test("POLISH-23 POLISH-24 POLISH-26 POLISH-27: 目录列让名字说话，准备
     ],
     frozen: {
       model_id: "fixture-model", role_id: "writer", role_version: 1, skills: [], directory: { canonical_path: workspace },
-      action_tools: [{ capability_id: "knowledge.read", version: 1, provider_id: "io.molis.work.knowledge" }],
+      action_tools: [{ capability_id: "knowledge.read", version: 1, provider_id: "8b43883d-6fdf-4cb6-abc7-ac90aff2875e" }],
       text_materials: [{ material_id: "m1", title: "spec.md", delivery: "inline" }, { material_id: "m2", title: "notes.md", delivery: "inline" }],
     },
     usage: { tokens: { input: 1200, output: 300 } },

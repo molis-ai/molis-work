@@ -33,13 +33,13 @@ test("AC-11 AC-27-1 AC-27-3 AC-27-5 AC-27-6: the model is offered the six types,
     bodies.push(body);
     return bodies.length === 1 ? cogniaScriptedResponse({ name: "ask-user", input: ASKED }) : cogniaModelResponse("复盘会已安排。");
   });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.question-types-test", appVersion: "1.0.0" },
+  const adapter = await createPrologueNodeAdapter({ app: { appId: "45dd854a-6ed1-41cd-93d8-eb1b8d823079", appVersion: "1.0.0" },
     storageRoot: join(home, "sdk"), questionTypes: hostQuestionTypes(), reviewQueue: new AgentReviewQueue(),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only",
   });
   t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
-  const owner = { project_id: "questions", plugin_id: "io.molis.work.test", install_id: "test", actor_id: "person" };
+  const owner = { project_id: "questions", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
   const session = await adapter.createSession({ ...owner, workspace: "business", title: "Questions" });
   const role = { role_id: "helper", version: 1, workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
   const handle = await adapter.start({ ...owner, session, workspace: "business", role_id: "helper", role, task: "约复盘会" });
@@ -158,13 +158,13 @@ test("AC-28-1: the ask-user schema names the Home's readable kinds, and a questi
   });
   const kinds = hostReferenceKinds();
   assert.ok(kinds.some(entry => entry.kind === "goal" && entry.title === "目标") && kinds.some(entry => entry.kind === "cognia_material"), "the kinds come from the plugins' search sources");
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.reference-kinds-test", appVersion: "1.0.0" },
+  const adapter = await createPrologueNodeAdapter({ app: { appId: "fb85ff39-d255-4f20-bcce-39b79424f933", appVersion: "1.0.0" },
     storageRoot: join(home, "sdk"), questionTypes: hostQuestionTypes(), referenceKinds: kinds, reviewQueue: new AgentReviewQueue(),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only",
   });
   t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
-  const owner = { project_id: "questions", plugin_id: "io.molis.work.test", install_id: "test", actor_id: "person" };
+  const owner = { project_id: "questions", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
   const session = await adapter.createSession({ ...owner, workspace: "business", title: "Questions" });
   const role = { role_id: "helper", version: 1, workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
   const handle = await adapter.start({ ...owner, session, workspace: "business", role_id: "helper", role, task: "把复盘挂到资料下" });

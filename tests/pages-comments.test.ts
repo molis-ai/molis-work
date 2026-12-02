@@ -45,7 +45,7 @@ test("PAS-02 PAS-09: Pages persists scoped threads, preserves annotations and no
 test("PAS-08 PAS-10: real action dispatcher refuses forged authorship, wrong target, revoked permissions and expired delivery", async () => {
   const home = await mkdtemp(join(tmpdir(), "pages-comments-actions-")), store = openPagesStore(home, "a");
   const service = new ActionService(new CapabilityRegistry<ActionCallContext>());
-  service.registerProvider({ provider: { provider_id: "io.molis.work.pages", kind: "plugin", title: "Pages" }, definitions: Object.values(pagesCommentActions), handlers: createPagesCommentHandlers(ownPagesStores(run => run(store))) });
+  service.registerProvider({ provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" }, definitions: Object.values(pagesCommentActions), handlers: createPagesCommentHandlers(ownPagesStores(run => run(store))) });
   const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", permissions: ["pages:read", "pages:write"] };
   try {
     assert.deepEqual(inspectActionDeclarations(Object.values(pagesCommentActions), undefined), []);
@@ -62,10 +62,10 @@ test("PAS-08 PAS-10: real action dispatcher refuses forged authorship, wrong tar
     await assert.rejects(service.invoke(caller, pagesCommentActions.context, { ...contextInput, draft: { ...contextInput.draft, revision: "99" } }), /正文已改变/);
     // Another partition is another library (batch 107): the host hands partition b its own store, where this thread does not exist.
     const other = openPagesStore(home, "b"), elsewhere = new ActionService(new CapabilityRegistry<ActionCallContext>());
-    elsewhere.registerProvider({ provider: { provider_id: "io.molis.work.pages", kind: "plugin", title: "Pages" }, definitions: Object.values(pagesCommentActions), handlers: createPagesCommentHandlers(ownPagesStores(run => run(other))) });
+    elsewhere.registerProvider({ provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" }, definitions: Object.values(pagesCommentActions), handlers: createPagesCommentHandlers(ownPagesStores(run => run(other))) });
     try { await assert.rejects(elsewhere.invoke({ ...caller, project_id: "b" }, pagesCommentActions.context, contextInput), /不存在|找不到/); } finally { other.close(); }
     await assert.rejects(service.invoke(caller, pagesCommentActions.reply, target), /只能由宿主/);
-    const delivery = { target: { provider_id: "io.molis.work.pages", subject_kind: "pages_document", ...target, title: "原评论" }, message_id: thread.messages[0]!.message_id, request_id: "send", work_id: "work", run_id: "run", body: "助理回答" };
+    const delivery = { target: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", subject_kind: "pages_document", ...target, title: "原评论" }, message_id: thread.messages[0]!.message_id, request_id: "send", work_id: "work", run_id: "run", body: "助理回答" };
     await assert.rejects(service.invoke({ ...caller, assistant_reply: { ...delivery, target: { ...delivery.target, thread_id: "wrong" } } }, pagesCommentActions.reply, target), /只能由宿主/);
     await assert.rejects(service.invoke({ ...caller, assistant_reply: delivery, permissions: ["pages:read"] }, pagesCommentActions.reply, target), /权限|不可|需要/);
     const abort = new AbortController();
@@ -89,7 +89,7 @@ test("RAC-1632: pages.comments.append takes a 20000-character comment, counted i
   // comment-actions.ts allows a 20000-character body; one 🟢 is one character but two UTF-16 units.
   const home = await mkdtemp(join(tmpdir(), "pages-comments-unicode-")), store = openPagesStore(home, "a");
   const service = new ActionService(new CapabilityRegistry<ActionCallContext>());
-  service.registerProvider({ provider: { provider_id: "io.molis.work.pages", kind: "plugin", title: "Pages" }, definitions: Object.values(pagesCommentActions), handlers: createPagesCommentHandlers(ownPagesStores(run => run(store))) });
+  service.registerProvider({ provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" }, definitions: Object.values(pagesCommentActions), handlers: createPagesCommentHandlers(ownPagesStores(run => run(store))) });
   const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", permissions: ["pages:read", "pages:write"] };
   const wide = (count: number) => "🟢".repeat(count);
   try {
@@ -173,7 +173,7 @@ async function withThread<T>(options: { comments: string[]; body?: PagesBody; an
   use: (context: (draft: string) => Promise<AssistantThreadContext>, messageId: string) => Promise<T>): Promise<T> {
   const home = await mkdtemp(join(tmpdir(), "pages-comments-context-")), store = openPagesStore(home, "a");
   const service = new ActionService(new CapabilityRegistry<ActionCallContext>());
-  service.registerProvider({ provider: { provider_id: "io.molis.work.pages", kind: "plugin", title: "Pages" }, definitions: Object.values(pagesCommentActions), handlers: createPagesCommentHandlers(ownPagesStores(run => run(store))) });
+  service.registerProvider({ provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" }, definitions: Object.values(pagesCommentActions), handlers: createPagesCommentHandlers(ownPagesStores(run => run(store))) });
   const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", permissions: ["pages:read", "pages:write"] };
   try {
     const page = store.create({ title: "长文档", body: options.body ?? body(false) });

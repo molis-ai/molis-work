@@ -39,7 +39,7 @@ test("plan steps name the earlier steps they wait for; left out, a step waits fo
 test("steps that wait on nothing run side by side on the SDK graph, and a joining step waits for all of them", { timeout: 45_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-step-deps-"));
   let turn = 0, calls = 0, ref: AgentRunRef | undefined, sideBySide: string[] = [];
-  const make = () => createPrologueNodeAdapter({ app: { appId: "io.molis.work.step-deps-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: new AgentReviewQueue(),
+  const make = () => createPrologueNodeAdapter({ app: { appId: "21bbdb88-dd58-4d0b-8ced-257716df13cd", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: new AgentReviewQueue(),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   const adapter = await make();
   t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
@@ -63,7 +63,7 @@ test("steps that wait on nothing run side by side on the SDK graph, and a joinin
     if (turn === 11) return report("step-3", "succeeded", "全部测试通过");
     return response("三步都已报告，等待用户验收。");
   });
-  const owner = { project_id: "b", plugin_id: "io.molis.work.coding", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
+  const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
   const plan = { source: { artifact_id: "fixed-plan", version: 1 }, title: "两处独立修改", steps: [
     { id: "step-1", title: "改 a.ts", acceptance: "a 的测试通过" },
     { id: "step-2", title: "改 b.ts", acceptance: "b 的测试通过", depends_on: [] },

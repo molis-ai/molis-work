@@ -192,7 +192,7 @@ test("Pages import: a 413 clears the submission, so the retry carries a new requ
   await evaluate(`(() => {
     const real = window.molisWorkRequest; window.__importRequestIds = [];
     window.molisWorkRequest = Object.assign((url, init = {}) => {
-      if (init.method === "POST" && /\\/api\\/plugins\\/io\\.molis\\.work\\.pages\\/pages\\/import(\\?|$)/.test(String(url))) {
+      if (init.method === "POST" && /\\/api\\/plugins\\/94020ba8-1177-4976-a21a-f2ee58b702e2\\/pages\\/import(\\?|$)/.test(String(url))) {
         window.__importRequestIds.push(init.body.request_id);
         if (window.__importRequestIds.length === 1) return Promise.reject(Object.assign(new Error("请求内容过大"), { status: 413, code: "actions.input_too_large" }));
       }

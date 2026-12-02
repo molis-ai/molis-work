@@ -9,7 +9,7 @@ import { renderPluginFrameSurface } from "./plugin-frame.js";
 
 /** The contribution a Manifest view names, or its existing plugin-and-view default. Kept inside the workbench package. */
 export function viewContributionId(manifest: PluginManifest, view: UiViewDeclaration): string {
-  return view.contribution_id ?? `${manifest.plugin_id}.${view.view_id}`;
+  return view.contribution_id ?? `${manifest.plugin_uuid}.${view.view_id}`;
 }
 
 /** The view that opens a plugin's stage: its `stage` view, else its directory entry. */
@@ -137,12 +137,12 @@ export function renderStagePage(contribution: UiContribution, model: unknown, ow
           const id = stamped.match(/\bdata-(?:work-surface|directory-panel)="([^"]+)"/)?.[1] ?? owner;
           const title = stamped.match(/\bdata-work-surface-label="([^"]+)"/)?.[1] ?? options?.manifest?.name ?? owner;
           return renderPluginFrameSurface(stamped, id, title, descriptor.target_slot_id !== "workbench.directory", false, owner,
-            { contribution_id, surface, target_slot_id: descriptor.target_slot_id }, options?.manifest?.plugin_id, options?.producer, false, undefined,
+            { contribution_id, surface, target_slot_id: descriptor.target_slot_id }, options?.manifest?.plugin_uuid, options?.producer, false, undefined,
             descriptor.target_slot_id === "workbench.directory" ? undefined : options?.manifest?.ui.help);
         }
       }
       if (options?.producer && options.manifest && descriptor?.target_slot_id === "workbench.main") {
-        const mount = ` data-plugin-owner="${escapeHtml(options.manifest.plugin_id)}" data-plugin-contribution="${escapeHtml(contribution_id)}" data-plugin-surface="${escapeHtml(surface)}" data-plugin-slot="workbench.main" data-plugin-producer="${escapeHtml(options.producer)}"`;
+        const mount = ` data-plugin-owner="${escapeHtml(options.manifest.plugin_uuid)}" data-plugin-contribution="${escapeHtml(contribution_id)}" data-plugin-surface="${escapeHtml(surface)}" data-plugin-slot="workbench.main" data-plugin-producer="${escapeHtml(options.producer)}"`;
         return stamped.replace(/^(\s*<[a-z][a-z0-9-]*)\b/u, "$1" + mount);
       }
       return stamped;
@@ -187,7 +187,7 @@ export function renderDeclaredStages({ enabled, hostSurfaces = false, rendered, 
     const contribution = entry.workbench.contributions.find(item => item.descriptor.contribution_id === contributionId)!;
     const selected = stageSurfaceDescriptors(entry.manifest, contribution);
     if (selected.every(item => rendered.some(prior => prior.contribution_id === contributionId && prior.surface === item.surface_id))) return [];
-    const result = renderStagePage(contribution, model(entry.project_plugin_id), entry.project_plugin_id, page_owner === entry.manifest.plugin_id,
+    const result = renderStagePage(contribution, model(entry.project_plugin_id), entry.project_plugin_id, page_owner === entry.manifest.plugin_uuid,
       request => renderWorkbenchContribution(request.contribution_id, request.surface, request.model), { manifest: entry.manifest, rendered, client: entry.workbench });
     if (result.page) page = result.page;
     if (result.panels) panels[entry.project_plugin_id] = result.panels;

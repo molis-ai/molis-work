@@ -52,7 +52,7 @@ test("an Assistant round on the real Host finds the capability, searches unopene
     body => {
       const text = JSON.stringify(body.messages);
       assert.ok(text.includes("供应商准入问卷"), "the search result reaches the model");
-      return reply({ name: "read-capability", input: { capability_id: "form.subject.read", version: 1, provider_id: "io.molis.work.form", input: { subject_id: form.id } } });
+      return reply({ name: "read-capability", input: { capability_id: "form.subject.read", version: 1, provider_id: "320281a5-951e-4d88-8059-982a0578e75e", input: { subject_id: form.id } } });
     },
     body => {
       assert.ok(JSON.stringify(body.messages).includes("银行账户"), "the owner's current text reaches the model");
@@ -67,7 +67,7 @@ test("an Assistant round on the real Host finds the capability, searches unopene
     return (script[turn++] ?? (() => reply()))(body);
   }));
   const queue = new AgentReviewQueue(), agentHost = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.search-assistant-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ app: { appId: "c42cc842-680b-4a87-873e-67e96d998eb2", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only" });
   agentHost.register(adapter);

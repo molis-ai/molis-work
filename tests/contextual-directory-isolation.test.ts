@@ -26,12 +26,12 @@ test("BCC-11 a Home that hid Pages is never handed another Home's Pages candidat
   assert.ok((await create(a, true)).includes("pages"));
   assert.ok(!(await create(b, false)).includes("pages"));
   const prefix = `/projects/${encodeURIComponent(project_id)}`;
-  const { document } = await a.web.post<{ document: { id: string } }>(`${prefix}/api/plugins/io.molis.work.pages/pages`, { title: "Fixture document", markdown: "Fixture selection." });
+  const { document } = await a.web.post<{ document: { id: string } }>(`${prefix}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages`, { title: "Fixture document", markdown: "Fixture selection." });
   let sequence = 0;
   const pagesCandidates = async (home: TestHome) => {
     const context_id = `cross-home-${++sequence}`;
     const reply = await home.web.post<CandidateReply>(`${prefix}/api/contextual/candidates`, { pane_id: "fixture", focus: {
-      context_id, plugin_id: "io.molis.work.pages", activity: "selecting", granularity: "range",
+      context_id, plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", activity: "selecting", granularity: "range",
       object: { kind: "pages_document", id: document.id, title: "Fixture document" }, targets: [{ kind: "text_range", role: "paragraph", text: "Fixture selection." }],
     } });
     assert.equal(reply.plan.context_id, context_id);

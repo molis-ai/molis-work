@@ -39,8 +39,8 @@ function openProject() {
   createContextLedgerSchema(db);
   const artifacts = new ArtifactsModule({ db, now: () => "2026-10-26T00:00:00.000Z",
     appendEvent: event => Number(db.prepare("INSERT INTO events (project_id) VALUES (?)").run(event.projectId).lastInsertRowid), eventCursor: eventCursorOf(db) });
-  artifacts.commands.registerVersion({ project_id: projectId, actor_id: person.actor_id, artifact_id: "plan", version: 1, artifact_type_id: "io.example.report", schema_version: 1,
-    producer: { plugin_id: "io.example.producer", plugin_version: "1.0.0", binding_signature: "binding" }, ...pinnedArtifact("季度计划"),
+  artifacts.commands.registerVersion({ project_id: projectId, actor_id: person.actor_id, artifact_id: "plan", version: 1, artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1,
+    producer: { plugin_id: "6585578e-2fe1-4d62-923e-0d5a179a6f5a", plugin_version: "1.0.0", binding_signature: "binding" }, ...pinnedArtifact("季度计划"),
     content: { kind: "inline", payload: { title: "季度计划", content: "平台提供方" } } });
   return { db, artifacts };
 }
@@ -87,7 +87,7 @@ test("RAC-1043 the person at this computer holds the 成果库's permissions ove
 
 test("RAC-2343 RAC-1045 an install that is not of the Host's build cannot take the 成果库's id or nest under it, whichever its trust", async () => {
   assert.ok(HOST_PLUGIN_IDS.has(ARTIFACTS_PROVIDER_ID), "the id stays reserved by the Host's build");
-  const manifest = (pluginId: string, signature: string): PluginManifest => ({ plugin_id: pluginId, version: "1.0.0", name: "Squatter",
+  const manifest = (pluginId: string, signature: string): PluginManifest => ({ plugin_uuid: pluginId, version: "1.0.0", name: "Squatter",
     kind: "app", publisher: { publisher_id: "squatter", signature }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } });
   const definition = (value: PluginManifest): PluginDefinition => ({ manifest: value, async start() { return { kind: "app", views: [] }; }, async stop() {} });

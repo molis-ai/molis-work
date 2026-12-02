@@ -3,6 +3,7 @@ import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-fra
 import test from "node:test";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { sendBarrier } from "./fixtures/assistant-send-journey.js";
+import { GIT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-git";
 
 // specs/visual-ui-experience VUX-31 (§feedback-lifecycle, Skeleton Geometry): a quick load never flashes a waiting mark, and
 // a slow one shows it in time. Every frame is sampled for a visible spinner, skeleton or dimmed busy region while each plugin
@@ -85,7 +86,7 @@ test("VUX-31: quick loads never flash a waiting mark, and a slow refresh shows i
 
   // Slow: the refresh's read is held.
   await evaluate("molisWorkOpenPlugin('git')"); await views.git!.waitFor("!document.querySelector('[data-git-refresh]').disabled", 15_000);
-  const barrier = await sendBarrier(browser as never, [{ urlPattern: "*git/state*", requestStage: "Request" }]);
+  const barrier = await sendBarrier(browser as never, [{ urlPattern: `*/api/plugins/${GIT_PLUGIN_ID}/state*`, requestStage: "Request" }]);
   const parts = `(() => { const button = document.querySelector('[data-git-refresh]'), opacity = (el) => getComputedStyle(el).visibility === 'visible' ? +getComputedStyle(el).opacity : 0;
     return { busy: button.hasAttribute('data-loading'), label: opacity(button.querySelector(':scope > :not(.mw-spinner)')), spinner: button.querySelector('.mw-spinner').hidden ? 0 : opacity(button.querySelector('.mw-spinner')) }; })()`;
   // The wait is two animations' 250ms delay, so a runner that answers the click late would read the finished swap, and the label's

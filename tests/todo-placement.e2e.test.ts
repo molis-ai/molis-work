@@ -15,7 +15,7 @@ test("a todo moved away from the placement panel leaves this page: the open deta
   await addProjectPlugin(web, other.project_id, "todo");
   await addProjectPlugin(web, projectId, "todo");
   // Both tasks qualify for the initial Today view, so the row assertions really observe the move.
-  const create = async (id: string, title: string) => (await web.post<{item: {id: string}}>(`/projects/${id}/api/plugins/io.molis.work.todo/items`,
+  const create = async (id: string, title: string) => (await web.post<{item: {id: string}}>(`/projects/${id}/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items`,
     { title, due_date: "2000-01-01" })).item;
   const move = (id: string, from: string, to: string) => web.post("/api/placement/move", { object: { kind: "todo_item", id, project_id: from }, to_project_id: to });
   const away = await create(projectId, "整理 Beta 用户回访记录");

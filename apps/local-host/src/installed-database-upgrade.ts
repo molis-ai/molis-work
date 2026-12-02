@@ -29,7 +29,7 @@ function stageInstallRow(db: PluginRuntimeDatabase, { target, change }: Database
   const stored = records.get(current.install_id);
   if (!stored || JSON.stringify(stored) !== JSON.stringify(current) || current.execution !== "sandbox" ||
       current.version !== previous.version || current.manifest_digest !== pluginManifestDigest(previous) || next.manifest_digest !== pluginManifestDigest(target) ||
-      next.plugin_id !== current.plugin_id || target.plugin_id !== current.plugin_id || target.publisher.signature !== current.publisher_signature ||
+      next.plugin_id !== current.plugin_id || target.plugin_uuid !== current.plugin_id || target.publisher.signature !== current.publisher_signature ||
       next.install_id !== current.install_id || next.installation_generation !== current.installation_generation) {
     throw new ActionError("actions.provider_replaced", "安装记录或原发行版已变化，升级没有提交");
   }
@@ -143,7 +143,7 @@ function upgradeHome(request: HomeCall, publish: () => void): void {
 export function upgradeInstalledDatabase(request: DatabaseUpgradeCall, publish: () => void): void {
   const { target, change: { previous, current } } = request;
   if (previous.sync?.collections.length || target.sync?.collections.length) throw storageRefusal();
-  if (current.publisher_trust !== "pinned" || current.plugin_id !== target.plugin_id || !target.databases) {
+  if (current.publisher_trust !== "pinned" || current.plugin_id !== target.plugin_uuid || !target.databases) {
     throw pluginErrors.upgrade_validation_failed("插件库升级需要验证过的已安装发布者");
   }
   if (request.op === "upgrade-project-database" && previous.databases?.project && target.databases.project) upgradeProject(request, publish);

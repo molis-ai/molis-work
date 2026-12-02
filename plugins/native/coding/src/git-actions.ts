@@ -6,7 +6,7 @@ import type { PluginActionClient } from "@molis-ai/molis-work-contracts/platform
 // writer's worktree, its integration and the repository read belong to Git; Coding's Manifest depends on Git as optional, so every call
 // here first asks whether Git answers in this project, and without it a round writes in the main workspace one step after another.
 
-export const GIT_PLUGIN_ID = "io.molis.work.git";
+export const GIT_PLUGIN_ID = "920e5488-c8d1-41dc-a336-5bcfd3581a69";
 
 /**
  * The handle Coding calls a Git action by: its id, version and kind, and `workspace:read`, the one permission Coding holds for it. It is

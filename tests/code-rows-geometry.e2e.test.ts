@@ -18,7 +18,7 @@ const AFTER = ["function check(x) {", "\treturn x + 1;", "// 中文说明", "con
 function write() {
   const view = compareRunChangeSet({ content: { scope: "run-frozen", run_id: "run-rows", applied: true, coverage: "text-reviews", origin: { session_id: "s", runtime_session_id: "r", workspace_id: "w", workspace_name: "w" }, files: [{ path: "rows.ts", kind: "modified", added_lines: 4, removed_lines: 3, diff: "",
     review: { review_id: "review-rows", before_text: BEFORE, after_text: AFTER, decision: "approved", execution: "applied" } }] },
-  source_plugin_id: "io.molis.work.coding", content_version: 1 }, undefined, 0);
+  source_plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", content_version: 1 }, undefined, 0);
   const html = (mode: "unified" | "split") => renderDiff({ labels: DIFF_LABELS, view: { ...view, mode }, primitives, line_feedback: true, fold_context: 3, sides: false });
   return { html, patch: unifiedPatch(view.rows, { path: "rows.ts" }) };
 }

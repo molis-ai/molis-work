@@ -1,6 +1,7 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.risk",
+  "owner": "a2be2d9f-0fd8-4326-bf3a-fe0b50d0c1fe",
+  "text_prefix": "risk",
   "locale": "zh",
   "messages": {
     "risk.action.add": "记下",

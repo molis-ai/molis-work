@@ -1,6 +1,7 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.adobe",
+  "owner": "c5b11601-93ec-42d1-beb8-81e810e673de",
+  "text_prefix": "adobe",
   "locale": "zh",
   "messages": {
     "adobe.connection.auth-help": "Adobe IMS access token。官方 UserInfo 要带 client_id：填 api-key|access-token。只贴 access token 时也可能通，但多数情况会 401。",

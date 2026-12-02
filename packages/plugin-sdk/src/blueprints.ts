@@ -3,7 +3,8 @@ import { pluginErrors, type PluginDeclarationProblem } from "@molis-ai/molis-wor
 import { SETTINGS_LAYERS } from "@molis-ai/molis-work-contracts/platform/settings";
 import { isId, isText } from "./action-declarations.js";
 import { quoted, validToken, validVersion } from "./declaration-problems.js";
-import { inspectRoleTemplate, inspectText as textProblems, isPluginId, type RoleTemplateInspectionOptions } from "./role-template.js";
+import { inspectRoleTemplate, inspectText as textProblems, type RoleTemplateInspectionOptions } from "./role-template.js";
+import { isPluginUuid } from "./plugin-uuid.js";
 import { assertJson, isJsonObject } from "./sandbox-schema.js";
 import { childPath } from "./ui/file-reader.js";
 
@@ -45,7 +46,7 @@ export function inspectBlueprintLocales(
 }
 
 function inspect(value: unknown, options: RoleTemplateInspectionOptions, translatable?: Set<string>): PluginDeclarationProblem[] {
-  if (options.source === "package" && !isPluginId(options.owner)) {
+  if (options.source === "package" && !isPluginUuid(options.owner)) {
     return [{ path: "$", reason: "场景包校验需要调用方提供插件 ID" }];
   }
   const problems: PluginDeclarationProblem[] = [];
@@ -101,7 +102,7 @@ function inspectProposal(value: unknown, required: unknown, path: string, inspec
     case "skill": {
       inspectFields(value, path, ["kind", "skill", "state"], problems);
       const skill = objectAt(value.skill, `${path}.skill`, ["pack", "skill_id"], problems);
-      if (skill && !isPluginId(skill.pack)) problems.push({ path: `${path}.skill.pack`, reason: "pack 必须是插件 ID" });
+      if (skill && !isPluginUuid(skill.pack)) problems.push({ path: `${path}.skill.pack`, reason: "pack 必须是插件 UUID" });
       if (skill && !validToken(skill.skill_id)) problems.push({ path: `${path}.skill.skill_id`, reason: "skill_id 必须是有效的 Skill 标识" });
       if (value.state !== "auto" && value.state !== "manual") problems.push({ path: `${path}.state`, reason: "state 必须是 auto 或 manual" });
       break;

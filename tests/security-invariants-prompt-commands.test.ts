@@ -78,7 +78,7 @@ test("S-prompt-commands: a plugin without commands:read, a person and an agent a
   const client = host.actionClient({ project_id: "project-a", storage_key: join(root, "project.db") });
   // A plugin the Host issued an identity holding these permissions, as every plugin call carries (S-15).
   const plugin = (permissions: string[]): ActionCallContext => {
-    const host_plugin: HostPluginCaller = { plugin_id: "io.molis.work.coding", install_id: `install-${permissions.length}`, actor_id: "owner", project_id: "project-a",
+    const host_plugin: HostPluginCaller = { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: `install-${permissions.length}`, actor_id: "owner", project_id: "project-a",
       declaration: { manifest: codingManifest }, assertActive: () => undefined };
     t.after(issuePluginCaller(host_plugin, permissions));
     return { actor_id: "owner", project_id: "project-a", audience: "plugin", permissions: [PROMPT_COMMANDS_READ_PERMISSION], plugin_install_id: host_plugin.install_id, host_plugin };
@@ -119,7 +119,7 @@ test("S-prompt-commands: a project's commands go only to a plugin with workspace
   host.actionRegistry().registerProvider({ ...provider!, provider: { ...provider!.provider, provider_id: "host-workspace-reads" } });
   const client = host.actionClient({ project_id: "project-a", storage_key: join(root, "project.db") });
   const plugin = (permissions: string[]): ActionCallContext => {
-    const host_plugin: HostPluginCaller = { plugin_id: "io.molis.work.coding", install_id: `install-project-${permissions.length}`, actor_id: "owner", project_id: "project-a",
+    const host_plugin: HostPluginCaller = { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: `install-project-${permissions.length}`, actor_id: "owner", project_id: "project-a",
       declaration: { manifest: codingManifest }, assertActive: () => undefined };
     t.after(issuePluginCaller(host_plugin, permissions));
     return { actor_id: "owner", project_id: "project-a", audience: "plugin", permissions: ["workspace:read"], plugin_install_id: host_plugin.install_id, host_plugin };

@@ -48,7 +48,7 @@ export function passivePartitionSync(
     }
   };
   if (!available()) return null;
-  const scope = partitionPluginScope(home, projectId, manifest.plugin_id, installId);
+  const scope = partitionPluginScope(home, projectId, manifest.plugin_uuid, installId);
   const instance = { install_id: installId, installation_generation: installed.installation_generation, requireGrant: allowed };
   function use<T>(run: (binding: PluginSyncBinding) => T): T {
     check();
@@ -91,7 +91,7 @@ export function passivePartitionSync(
     }
   }
   return {
-    plugin_id: manifest.plugin_id,
+    plugin_id: manifest.plugin_uuid,
     publisher_id: manifest.publisher.publisher_id,
     publisher_signature: manifest.publisher.signature,
     collection,

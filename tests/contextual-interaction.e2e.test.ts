@@ -277,7 +277,7 @@ test("D0302 the fragment heading path only names what is shown: aria-hidden and 
   // details with two summary children, only the first one is the shown summary line.
   await child.evaluate(`(() => {
     const host = document.createElement('div');
-    host.setAttribute('data-assistant-context', JSON.stringify({ plugin_id: 'io.molis.work.goals', object: { kind: 'goal', id: 'D0302' } }));
+    host.setAttribute('data-assistant-context', JSON.stringify({ plugin_id: '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891', object: { kind: 'goal', id: 'D0302' } }));
     host.innerHTML = [
       '<h2>可见标题</h2>',
       '<div aria-hidden="true"><h3>隐藏标题</h3><p>隐藏正文。</p></div>',

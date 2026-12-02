@@ -24,7 +24,7 @@ const CONSUMED = new Set(
 );
 const owner = callerFor({ audience: "user" });
 const heading = (title: string, id: string) => `# ${title}\n\n这是固定成果的 Shelf 副本，不代表当前工作区状态或目标验收。编辑副本不改变原成果。\n来源：${id} v1\n保存时间：2026-10-20T08:30:00.000Z\n\n`;
-const source = (reference: typeof REPORT_REFERENCE, content_hash: string) => ({ project_id: PROJECT_ID, project_path: PROJECT_PATH, reference, producer_plugin_id: "io.molis.work.coding", content_hash });
+const source = (reference: typeof REPORT_REFERENCE, content_hash: string) => ({ project_id: PROJECT_ID, project_path: PROJECT_PATH, reference, producer_plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", content_hash });
 
 async function preview(platform: ReturnType<typeof fakePlatform>, reference: typeof REPORT_REFERENCE) {
   const { handlers } = await startShelf(platform);
@@ -34,6 +34,7 @@ async function preview(platform: ReturnType<typeof fakePlatform>, reference: typ
 // The expectations below are fixed values: they were taken from the host's own composition (`codingShelfMaterial`) on these same fixtures
 // before it was deleted, and the new path matched it byte for byte, key order included (the fingerprint hashes the source object's text).
 // The heading no longer names Coding (44B review P-07): only that line changed, so only the fingerprints were taken again.
+// The producer is named by its UUID (batch 113 W1-c): only `source.producer_plugin_id` changed, so only the fingerprints were taken again.
 test("W5-01-CODING-07 the preview of a fixed report is the very copy the host used to compose: heading, source and fingerprint", async () => {
   const platform = fakePlatform({ artifacts: [reportRecord()] }, CONSUMED);
   const copy = await preview(platform, REPORT_REFERENCE);
@@ -41,7 +42,7 @@ test("W5-01-CODING-07 the preview of a fixed report is the very copy the host us
     title: "已固定的原报告",
     text: heading("已固定的原报告", "coding-report:session-a:run-1") + REPORT_BODY,
     source: source(REPORT_REFERENCE, "2903e1e56689b2bf03ed6d8543af273f95834aab8604a2eddf1ad9033af7d617"),
-    fingerprint: "5275ff180fd4b404ce699a3caab360b990c6f892bfe4d83ca682f8cd94c3e45c",
+    fingerprint: "9bc8dd171c93c79cc7fe1cee6337f0a0a06ea7bb9c5b4b4408df482eb7a46561",
   });
   assert.deepEqual(Object.keys((copy as { source: object }).source), ["project_id", "project_path", "reference", "producer_plugin_id", "content_hash"]);
 });
@@ -52,7 +53,7 @@ test("W5-01-CODING-08 the preview of a fixed change set is the very copy the hos
     title: "这一轮的固定变更",
     text: heading("这一轮的固定变更", "coding-changeset:session-a:run-1") + CHANGE_SET_MARKDOWN,
     source: source(CHANGESET_REFERENCE, "9d6065d0946a3b148e32150f7b5d890d73b69f987debcc627292d0017cfd2f7e"),
-    fingerprint: "41c9311c9e1ee84709b9f664a4e97707f96177349e3183de5c8dcad203446cde",
+    fingerprint: "d6703f8d578d704b308d3e153fb5757ca21b6e9c158441a3eeb66af0f3307872",
   });
 });
 
@@ -75,7 +76,7 @@ test("P-07 Shelf names no plugin's types: Coding marks the report and the change
 
 test("SCC-03 W5-01-CODING-10 Shelf uses the platform's consumable list for the caller's project, and skips candidates with no usable text", async () => {
   const second = reportOf("session-b", "run-2");
-  const foreign = reportOf("session-d", "run-4", { producer_plugin_id: "io.molis.work.other" });
+  const foreign = reportOf("session-d", "run-4", { producer_plugin_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" });
   const archived = reportOf("session-c", "run-3", { lifecycle_state: "archived" });
   const plan = changeSetRecord({ artifact_id: "coding-plan:session-a:run-1", artifact_type_id: "coding.plan.v1" });
   const platform = fakePlatform({ artifacts: [reportRecord(), second, foreign, archived], processItems: [changeSetRecord(), plan] }, CONSUMED);
@@ -97,7 +98,7 @@ test("W5-01-CODING-11 a refusal of the platform or of Coding reaches the person 
   assert.equal(await code(fakePlatform({ artifacts: [reportRecord({ lifecycle_state: "archived" })] }, CONSUMED), REPORT_REFERENCE), "artifacts.plugin_incompatible", "archived");
   assert.equal(await code(fakePlatform({ artifacts: [reportRecord({ availability: "unavailable", unavailable_reason: "原正文失效" })] }, CONSUMED), REPORT_REFERENCE), "artifacts.plugin_incompatible", "unavailable");
   assert.equal(await code(fakePlatform({}, CONSUMED), REPORT_REFERENCE), "shelf.unavailable", "another project's version is not in this project's store");
-  assert.equal(await code(fakePlatform({ artifacts: [reportRecord({ producer_plugin_id: "io.molis.work.other" })] }, CONSUMED), REPORT_REFERENCE), "shelf.unavailable", "another producer without a document/preview role");
+  assert.equal(await code(fakePlatform({ artifacts: [reportRecord({ producer_plugin_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" })] }, CONSUMED), REPORT_REFERENCE), "shelf.unavailable", "another producer without a document/preview role");
   const forged = reportRecord({ payload: { title: "伪造", run_id: "other-run", source: { session_id: "session-a" }, body_markdown: "x" } });
   assert.equal(await code(fakePlatform({ artifacts: [forged] }, CONSUMED), REPORT_REFERENCE), "coding.shelf_material_invalid", "not a Coding report of that session and round");
   const other = changeSetRecord({ artifact_id: "coding-changeset:session-a:other-run" });

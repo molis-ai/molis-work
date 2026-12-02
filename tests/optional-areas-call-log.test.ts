@@ -134,10 +134,10 @@ test("OPTAREA-06 advancing a Goal in a project without Feed leaves no row about 
     await goals.invoke(goalsActions.create, { goal_id: "G1", title: "一个目标", idempotency_key: "create" });
     // The prompt is a Goals route: the project's plugin platform is opened by an earlier route first, so the rows its one-time opening
     // announcement may leave (`announceProjectOpened`; this Host has no folders) are not counted against the prompt.
-    assert.equal((await get(`${base}/projects/${projectId}/api/plugins/io.molis.work.goals/goals/directory`)).status, 200);
+    assert.equal((await get(`${base}/projects/${projectId}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/directory`)).status, 200);
     const before = rowsOf(host, projectId);
     assert.ok(before.some(row => row[0] === goalsActions.create.capability_id));
-    const advanced = await post(`${base}/projects/${projectId}/api/work-terminals/io.molis.work.goals/goal/G1/prompt`, {});
+    const advanced = await post(`${base}/projects/${projectId}/api/work-terminals/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goal/G1/prompt`, {});
     assert.equal(advanced.status, 200, advanced.text);
     assert.deepEqual(rowsOf(host, projectId), before);
   });
@@ -167,7 +167,7 @@ test("RAC-483 a project whose Feed went after Inbox judged one of its items stil
     await assert.rejects(recommendations(narrow), { code: "actions.dependency_missing" });
     // BL-800: Feed goes and Inbox stays. Attention shows only the entries of a running plugin that declares them, so Feed's entry leaves
     // Inbox with it, and its advice with the entry (as an entry that is gone); nothing reads Feed, and the project's page opens.
-    const listed = async () => ((await (await fetch(`${base}/projects/${projectId}/api/plugins/io.molis.work.inbox/entries`)).json()) as { entries: Array<{ entry_id: string }> }).entries
+    const listed = async () => ((await (await fetch(`${base}/projects/${projectId}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries`)).json()) as { entries: Array<{ entry_id: string }> }).entries
       .some(row => row.entry_id === entry.entry_id);
     assert.equal(await listed(), true);
     catalog.removeProjectPlugin({ project_id: projectId, plugin_id: "feed", actor_id: "test" });

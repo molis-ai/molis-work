@@ -13,7 +13,7 @@ import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 const caller: ActionCallContext = { actor_id: "assistant:setup", runtime_session_id: "setup-session", audience: "agent", project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE] };
 type Prepared = { authorization_id: string; status: string; url: string; possible_duplicates: Array<{ connection_id: string }> };
 const prepare = (home: TestHome, service = "github", method = "token", context = caller) => home.host.homeActionClient().invoke(context, connectorSetupAction,
-  { service_id: service, method, display_name: "Work account", expected_revision: null }) as Promise<Prepared>;
+  { service_id: service, method, display_name: "Work account" }) as Promise<Prepared>;
 const status = (home: TestHome, id: string) => home.host.homeActionClient().invoke(caller, connectorManagementActions.authorization, { authorization_id: id }) as Promise<{ status: string; connection_id: string }>;
 const cancel = (home: TestHome, id: string, context = caller) => home.host.homeActionClient().invoke(context, connectorManagementActions.cancel, { authorization_id: id });
 
@@ -225,21 +225,23 @@ test("S-37 ASC-35 ASC-36: cancelling a device request before its first poll: the
   assert.deepEqual(withConnectorConnections(home.home, store => store.list()), []);
 });
 
-test("S-37 ASC-03 ASC-19: prepared reauthorization pins the original connection and revision, never overwriting a later change", async t => {
+test("S-37 ASC-03 ASC-19 SUP-02: prepared reauthorization pins the original connection; a rename meanwhile does not block it, a removal does", async t => {
   const home = await openTestHome(t);
   const replace = (id: string, token: string, setup_id: string) => fetch(home.origin + "/api/settings/connectors/connections/" + id, {
     method: "PATCH", headers: { origin: home.origin, "content-type": "application/json", "x-molis-work-control-token": home.controlToken, "x-molis-work-idempotency-key": crypto.randomUUID() }, body: JSON.stringify({ token, setup_id }),
   });
   const original = withConnectorConnections(home.home, store => store.createToken({ serviceId: "model-api", displayName: "Original", token: "fixture-prior-key" }));
-  const request = await home.host.homeActionClient().invoke(caller, connectorSetupAction, { service_id: "model-api", method: "token", display_name: "New key", connection_id: original.connection_id, expected_revision: original.updated_at }) as Prepared;
+  const prepare = () => home.host.homeActionClient().invoke(caller, connectorSetupAction, { service_id: "model-api", method: "token", display_name: "New key", connection_id: original.connection_id }) as Promise<Prepared>;
+  const fresh = await prepare();
   withConnectorConnections(home.home, store => store.rename(original.connection_id, "Changed elsewhere"));
-  assert.equal((await replace(original.connection_id, "fixture-conflicting-key", request.authorization_id)).status, 400);
-  assert.equal(withConnectorConnections(home.home, store => store.resolveToken(original.connection_id, "model-api")), "fixture-prior-key");
-  await cancel(home, request.authorization_id);
-  const current = withConnectorConnections(home.home, store => store.require(original.connection_id));
-  const fresh = await home.host.homeActionClient().invoke(caller, connectorSetupAction, { service_id: "model-api", method: "token", display_name: "New key", connection_id: original.connection_id, expected_revision: current.updated_at }) as Prepared;
   assert.equal((await replace(original.connection_id, "fixture-replacement-key", fresh.authorization_id)).status, 200);
   assert.equal((await status(home, fresh.authorization_id)).status, "connected");
+  const replaced = withConnectorConnections(home.home, store => store.require(original.connection_id));
+  assert.equal(replaced.display_name, "Changed elsewhere", "the rename made meanwhile is kept");
   assert.equal(withConnectorConnections(home.home, store => store.resolveToken(original.connection_id, "model-api")), "fixture-replacement-key");
   assert.equal(withConnectorConnections(home.home, store => store.list()).length, 1);
+  const removed = await prepare();
+  withConnectorConnections(home.home, store => store.remove(original.connection_id));
+  assert.equal((await replace(original.connection_id, "fixture-late-key", removed.authorization_id)).status, 404);
+  assert.deepEqual(withConnectorConnections(home.home, store => store.list()), [], "a reauthorization never brings a removed connection back");
 });

@@ -245,7 +245,7 @@ export function mayUseInstallationSlot(install_id: string): boolean {
   if (invocation === undefined || "job" in invocation) return true;
   const caller = invocation.caller;
   if (overviewReaderKind(caller) !== null) return true;
-  if (caller.actor_id !== LOCAL_PERSON_ACTOR_ID || caller.delegated_by !== undefined || caller.host_plugin || caller.calling_plugin_id) return false;
+  if (caller.actor_id !== LOCAL_PERSON_ACTOR_ID || caller.delegated_by !== undefined || caller.host_plugin || caller.calling_plugin_uuid) return false;
   return caller.audience === "workflow" || caller.audience === "plugin" && caller.plugin_install_id === install_id;
 }
 

@@ -13,9 +13,9 @@ const runs: RecoverableRun[] = [
 
 function review(id: string, expires: string | null): AgentReviewRequest {
   return {
-    reference: { owner: { kind: "agent-review" as const, project_id: "b", plugin_id: "io.molis.work.coding", install_id: "install" }, id: id, version: "proposal-1" }, review_id: id,
+    reference: { owner: { kind: "agent-review" as const, project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "install" }, id: id, version: "proposal-1" }, review_id: id,
     run: { run_id: "r1", session_id: "s1" },
-    project_id: "b", plugin_id: "io.molis.work.coding", kind: "text-edit",
+    project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", kind: "text-edit",
     document: { kind: "text-edit", target_path: "a.ts", exists: true, before_text: null, after_text: "x" },
     requested_at: "2026-09-19T14:00:00Z",
     expires_at: expires,

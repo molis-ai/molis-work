@@ -1,6 +1,7 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.intercom",
+  "owner": "63b23dc4-5a96-4ac4-9100-862786194a07",
+  "text_prefix": "intercom",
   "locale": "ja",
   "messages": {
     "intercom.connection.auth-help": "Intercom アクセストークンを入力してください。me と会話一覧のみを読み取り専用で取得します。",

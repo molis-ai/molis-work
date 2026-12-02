@@ -1,4 +1,4 @@
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import { ActionError, intakeMaterial } from "@molis-ai/molis-work-contracts/platform/actions";
 // W3-05-2: a 成果 type is declared with a display name and the plugin's own actions (AGENTS.md「成果库」, specs/artifact-positioning
 // A1/A4b/A7). Until now only the built-in plugins were held to it, and only by a test (`artifact-type-gate`); a Manifest parsed
@@ -17,7 +17,7 @@ import { DECLARATION_PLUGIN_ID, declarationManifest, manifestProblems } from "./
 type Part = Record<string, unknown>;
 const ID = DECLARATION_PLUGIN_ID;
 const SEPARATOR = "；";
-const TYPE_ID = "example.note";
+const TYPE_ID = "97e2a094-a1e6-4560-8113-8511a1d57858";
 const KEY = `${TYPE_ID}@1`;
 
 const preview = defineArtifactPreviewAction(`${ID}.preview`, 1, "笔记", []);
@@ -181,18 +181,18 @@ function definitionOf(manifest: Record<string, unknown>): PluginDefinition {
 
 test("Runtime refuses to install a plugin whose type has no preview, and installs one that has", () => {
   const unreadable = definitionOf(declarationManifest({ artifacts: { produces: [{ artifact_type_id: TYPE_ID, schema_version: 1, title: "笔记" }], consumes: [] } }));
-  assert.throws(() => new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS }).install({ trust: { level: "unsigned" }, definition: unreadable, deployment: "local" }),
+  assert.throws(() => new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS }).install({ trust: { level: "unsigned" }, definition: unreadable, deployment: "local" }),
     (error: unknown) => (error instanceof ActionError && error.kind === "invalid") && error.code === "plugin.declaration_invalid" && error.message.includes(`成果类型 ${KEY} 缺少预览动作（preview）`));
   const note = artifactPreview(ID, TYPE_ID);
   const readable = definitionOf(declarationManifest({ actions: [note.definition], artifacts: { produces: [note.type], consumes: [] } }));
-  assert.equal(new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS }).install({ trust: { level: "unsigned" }, definition: readable, deployment: "local" }).install.plugin_id, ID);
+  assert.equal(new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS }).install({ trust: { level: "unsigned" }, definition: readable, deployment: "local" }).install.plugin_id, ID);
 });
 
 // ---- (f) the bundled plugins already meet it ----------------------------------------------------------------------------
 
 test("every bundled Manifest parses under the rule, and the sweep covers every kind of type action", () => {
   const manifests = BUILTIN_PLUGIN_CATALOG.map(entry => entry.manifest);
-  assert.deepEqual(manifests.flatMap(manifest => { const verdict = manifestProblems(manifest); return verdict ? [`${manifest.plugin_id}: ${verdict}`] : []; }), []);
+  assert.deepEqual(manifests.flatMap(manifest => { const verdict = manifestProblems(manifest); return verdict ? [`${manifest.plugin_uuid}: ${verdict}`] : []; }), []);
   const types = manifests.flatMap(manifest => [...manifest.artifacts.produces, ...manifest.artifacts.consumes]) as Array<Part>;
   for (const action of ["preview", "pin", "compare"]) assert.ok(types.some(type => type[action] !== undefined), `no bundled type declares ${action}`);
   assert.ok(manifests.some(manifest => manifest.actions?.some(item => intakeMaterial(item.action.intake, "artifact"))), "no bundled plugin declares a continue intake");

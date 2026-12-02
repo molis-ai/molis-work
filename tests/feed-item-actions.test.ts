@@ -48,8 +48,8 @@ test("Feed item commands are directory actions: Home prepares and runs them, sta
     assert.equal((await client.discover(withoutLedger)).find(view => view.capability_id === feedItemActions.promote.capability_id), undefined);
     const promotionState = () => host.withProject(reference, runtime => ({
       goals: runtime.store.db.prepare("SELECT count(*) AS n FROM goals").get(),
-      events: runtime.store.db.prepare("SELECT count(*) AS n FROM events WHERE object_type LIKE 'io.molis.work.goals:%'").get(),
-      receipts: runtime.store.db.prepare("SELECT count(*) AS n FROM idempotency_records WHERE operation LIKE 'io.molis.work.goals:%'").get(),
+      events: runtime.store.db.prepare("SELECT count(*) AS n FROM events WHERE object_type LIKE '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891:%'").get(),
+      receipts: runtime.store.db.prepare("SELECT count(*) AS n FROM idempotency_records WHERE operation LIKE '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891:%'").get(),
       item: createLocalFeedApplication(runtime.store.db).getFeedItem(PROJECT, third.item_id),
     }));
     const beforeRefusal = await promotionState();

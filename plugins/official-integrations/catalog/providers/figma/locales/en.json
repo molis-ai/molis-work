@@ -1,6 +1,7 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.figma",
+  "owner": "3979422d-6ed6-45c1-9c65-6ab98eeb183b",
+  "text_prefix": "figma",
   "locale": "en",
   "messages": {
     "figma.connection.auth-help": "Use a Figma Personal Access Token to check the account. Connect the official MCP service to read design content.",

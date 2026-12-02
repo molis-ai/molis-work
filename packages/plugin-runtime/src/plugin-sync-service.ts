@@ -30,7 +30,7 @@ export function createPluginSyncService(port: PluginSyncServicePort): PluginSync
     port.assertActive();
     const declared = port.manifest.sync?.collections.find(row => row.id === collectionId);
     if (!declared || !definition || typeof definition.create !== 'function' || !isDeepStrictEqual(declared.tracking, definition.tracking)) denied();
-    if (definition.copy && (!definition.copy.kind.startsWith(port.manifest.plugin_id + ':') || ['keys','key','validate','references','fork','equivalent'].some(method => typeof Reflect.get(definition.copy!,method) !== 'function'))) denied();
+    if (definition.copy && (!definition.copy.kind.startsWith(port.manifest.plugin_uuid + ':') || ['keys','key','validate','references','fork','equivalent'].some(method => typeof Reflect.get(definition.copy!,method) !== 'function'))) denied();
     return Object.freeze({...definition, tracking:validateSyncTracking(definition.tracking,port.tables), ...(definition.copy ? {copy:Object.freeze({...definition.copy})} : {})});
   };
   return {

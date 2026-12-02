@@ -5,7 +5,7 @@
  */
 export type ReviewedFile = { path: string; before_text: string | null; after_text: string | null; before_mode: "100644" | "100755" | null; after_mode: "100644" | "100755" | null };
 
-export const gitWords = (key: string) => ({ owner: "io.molis.work.git", key });
+export const gitWords = (key: string) => ({ owner: "920e5488-c8d1-41dc-a336-5bcfd3581a69", key });
 
 /** The operation record the platform keeps for one of Git's kinds; the staging kind carries the query that answers an uncertain outcome. */
 export const gitOperation = (kind: string, operation_id: string, workspace_id: string, directory = `/fixture/${workspace_id}`) => ({
@@ -26,4 +26,4 @@ export function gitIntent(input: { project_id: string; workspace_id: string; ope
 }
 
 /** The installation asking, as the Host passes it (PG-009): it holds the one kind it was built for while `holds` says so. */
-export const gitAuthority = (kind = "git-index", install_id = "fixture", holds: () => boolean = () => true, plugin_id = "io.molis.work.git") => ({ plugin_id, install_id, kind, holds });
+export const gitAuthority = (kind = "git-index", install_id = "fixture", holds: () => boolean = () => true, plugin_id = "920e5488-c8d1-41dc-a336-5bcfd3581a69") => ({ plugin_id, install_id, kind, holds });

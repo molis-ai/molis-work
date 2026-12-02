@@ -174,7 +174,8 @@ const MORE_ROWS = [
   { check: checkMigratedGoalsCommandOwnership, file: "plugins/native/goals/src/http/types.ts", needle: "actions: BoundActionClient", kind: "code" },
   // The Goals page client (src/browser/page.ts, bundled by the Goals build) hands a submitted proposal form to its proposal part.
   { check: checkProposalUiOwnershipInTree, file: "plugins/native/goals/src/browser/page.ts", needle: "handleGoalProposalSubmit(submittedForm, event)", kind: "code" },
-  { check: INTEGRATION, file: "plugins/official-integrations/github/src/index.ts", needle: '"io.molis.work.integration.github"', kind: "text" },
+  // The source Manifest repeats manifest.json's identity: the GitHub plugin's own UUID, as a string.
+  { check: INTEGRATION, file: "plugins/official-integrations/github/src/index.ts", needle: JSON.stringify(JSON.parse(read("plugins/official-integrations/github/manifest.json")).plugin_uuid), kind: "text" },
 ];
 
 defineRowTests(MORE_ROWS, ["RAC-2061", "RAC-2062", "RAC-2063"]);
@@ -197,7 +198,7 @@ const PATTERNS = [
   { check: checkMigratedGoalsCommandOwnership, file: GOALS_PLUGIN, pattern: /actions\.invoke\(definition,\s*input,\s*request\.execution\)/u },
   { check: checkProposalUiOwnershipInTree, file: GOALS_FACTORIES, pattern: /surfaceRenderers<[^>]+>\(mount, GOALS_PROPOSAL_UI_CONTRIBUTION_ID, GOALS_PROPOSAL_UI_SURFACES\)/u },
   // PR1c: actual stage owner, its drawing forwarded as ports, the stage render, and the page's native factories.
-  { check: checkProposalUiOwnershipInTree, file: STAGES, pattern: /const pluginId = BUILTIN_PLUGIN_CATALOG\.find\(entry => entry\.project_plugin_id === projectPluginId\)\?\.manifest\.plugin_id \?\? projectPluginId;/u },
+  { check: checkProposalUiOwnershipInTree, file: STAGES, pattern: /const pluginId = BUILTIN_PLUGIN_CATALOG\.find\(entry => entry\.project_plugin_id === projectPluginId\)\?\.manifest\.plugin_uuid \?\? projectPluginId;/u },
   { check: checkProposalUiOwnershipInTree, file: GOALS_STAGE, pattern: /const \{ drawing \} = model;/u },
   { check: checkProposalUiOwnershipInTree, file: GOALS_STAGE, pattern: /const ports = goalsPagePorts\(model\);\s*const page = createGoalsPage\(ports\);/u },
   { check: checkProposalUiOwnershipInTree, file: GOALS_PAGE, pattern: /const factories = createGoalsRendererFactories\(ports\.mount\);/u },

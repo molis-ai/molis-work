@@ -13,7 +13,7 @@ import { assertEffects, DEFAULT_SANDBOX_LIMITS, SandboxBroker, sandboxServicesFo
 // reaches the network (a page from the web) has no method on the broker; a page on this machine and the Host's saved originals are S-65's, in
 // tests/security-invariants-sandbox-local-original.test.ts. These tests assert the refusals, with the real client behind the broker.
 
-const PLUGIN_ID = "com.example.sbxmaterials";
+const PLUGIN_ID = "9a5b3332-2a32-4bdf-a398-c3d0cfb77936";
 const IDENTITY: SandboxIdentity = { projectId: "p", installationId: "install-sbx", pluginId: PLUGIN_ID, namespace: "installed" };
 const code = (expected: string) => (error: unknown) => (error as { code?: string } | undefined)?.code === expected;
 const READ: SandboxEffects = { materials: ["read"] };
@@ -23,7 +23,7 @@ const FILE = { file_name: "note.md", data_base64: Buffer.from("# 标题\n正文"
 const ALL_METHODS_MANIFEST_PERMISSIONS = ["storage:private", "materials:read", "materials:fetch", "materials:fetch_local", "materials:original"];
 
 const manifest: PluginManifest = {
-  plugin_id: PLUGIN_ID, version: "1.0.0", name: "Sandbox materials probe", kind: "app",
+  plugin_uuid: PLUGIN_ID, version: "1.0.0", name: "Sandbox materials probe", kind: "app",
   publisher: { publisher_id: "example", signature: "probe-sbxmaterials" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: ALL_METHODS_MANIFEST_PERMISSIONS.map(permission => ({ permission, reason: "probe" })),
   capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },

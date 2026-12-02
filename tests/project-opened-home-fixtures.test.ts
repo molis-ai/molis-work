@@ -30,7 +30,7 @@ async function open(t: TestContext, fixture: Fixture, options: HostOptions = {})
 }
 
 type Home = Awaited<ReturnType<typeof open>>;
-const pagesPath = (projectId: string) => `/projects/${projectId}/api/plugins/io.molis.work.pages/pages`;
+const pagesPath = (projectId: string) => `/projects/${projectId}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages`;
 const get = (f: Home, path: string) => fetch(f.origin + path, { headers: { origin: f.origin, "x-molis-work-control-token": f.token } });
 const post = (f: Home, path: string, raw: string) => fetch(f.origin + path, { method: "POST", body: raw,
   headers: { origin: f.origin, "content-type": "application/json", "x-molis-work-control-token": f.token, "x-molis-work-idempotency-key": randomUUID() } });

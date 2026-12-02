@@ -183,9 +183,9 @@ function fixture(projects = ["personal", "q4", "interview"], hooks?: {
 test("placement protocol: shipped plugins declare their carry parts (export, put, remove) for the person only", () => {
   // Their objects are in each partition's own library (batch 107): placement carries them itself, with the plugin's three parts.
   for (const manifest of [pagesManifest, pptManifest, formManifest, datasetManifest, lingguangManifest]) {
-    assert.deepEqual(inspectActionDeclarations(manifest.actions!, undefined), [], manifest.plugin_id);
+    assert.deepEqual(inspectActionDeclarations(manifest.actions!, undefined), [], manifest.plugin_uuid);
     const placement = manifest.actions!.filter(definition => [isObjectExporter, isObjectPutter, isObjectRemover, isObjectMover, isObjectCopier].some(part => part(definition.action)));
-    assert.deepEqual(placement.map(definition => [isObjectExporter, isObjectPutter, isObjectRemover].findIndex(part => part(definition.action))).sort(), [0, 1, 2], manifest.plugin_id);
+    assert.deepEqual(placement.map(definition => [isObjectExporter, isObjectPutter, isObjectRemover].findIndex(part => part(definition.action))).sort(), [0, 1, 2], manifest.plugin_uuid);
     for (const definition of placement) assert.deepEqual(definition.action.audiences, ["user"]);
   }
   // Letting an agent move things would change who can read them without the person deciding.
@@ -350,7 +350,7 @@ test("S-placement-conversion-source: caller URLs cannot bind a conversion to ano
   t.after(async () => { datasets.close(); await rm(home, { recursive: true, force: true }); });
   const formRead = defineSubjectContextAction("form.subject.read", 1, "form", "问卷", ["form:read"]);
   f.actions.registerProvider({
-    provider: { provider_id: formManifest.plugin_id, plugin_id: formManifest.plugin_id, title: formManifest.name, kind: "plugin", project_id: "q4" },
+    provider: { provider_id: formManifest.plugin_uuid, plugin_id: formManifest.plugin_uuid, title: formManifest.name, kind: "plugin", project_id: "q4" },
     definitions: [formRead],
     handlers: [bindActionHandler(formRead, ({ subject_id: id }) => {
       if (id !== "form-A/问卷") throw new ActionError("form.not_found", "问卷不存在");
@@ -358,7 +358,7 @@ test("S-placement-conversion-source: caller URLs cannot bind a conversion to ano
     })],
   });
   f.actions.registerProvider({
-    provider: { provider_id: datasetManifest.plugin_id, title: datasetManifest.name, kind: "plugin", project_id: "q4" },
+    provider: { provider_id: datasetManifest.plugin_uuid, title: datasetManifest.name, kind: "plugin", project_id: "q4" },
     definitions: Object.values(datasetContentActions),
     handlers: createDatasetContentHandlers(ownDatasetStores(run => run(datasets))),
   });

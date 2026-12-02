@@ -43,14 +43,14 @@ test("UI audit fixes hold in an isolated workbench", { timeout: 120_000 }, async
     "content-type": "application/json",
     "x-molis-work-control-token": TOKEN,
   };
-  const inbox = await fetch(`${origin}/projects/${projectId}/api/plugins/io.molis.work.feed/items/${item.item_id}/inbox`, {
+  const inbox = await fetch(`${origin}/projects/${projectId}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/${item.item_id}/inbox`, {
     method: "POST",
     headers: { ...headers, "x-molis-work-idempotency-key": "ui-audit-inbox" },
     body: JSON.stringify({ expected_revision: item.revision }),
   });
   assert.equal(inbox.status, 200, await inbox.text());
   const createPage = async (title: string, starred: boolean, key: string) => {
-    const response = await fetch(`${origin}/projects/${projectId}/api/plugins/io.molis.work.pages/pages`, {
+    const response = await fetch(`${origin}/projects/${projectId}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages`, {
       method: "POST",
       headers: { ...headers, "x-molis-work-idempotency-key": key },
       body: JSON.stringify({ title, starred }),

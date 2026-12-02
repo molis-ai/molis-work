@@ -123,6 +123,6 @@ async function sourceWords(view: ActionView, running: (release: RunningRelease) 
   const declares = manifest?.actions?.some(definition => definition.capability_id === view.capability_id && definition.version === view.version
     && definition.action.composer_source?.title === declared.title && JSON.stringify(definition.action.composer_source.title_text) === JSON.stringify(declared.title_text));
   if (!release || !manifest || !declares) return original;
-  const resolve = directoryWordResolver(release.reader), ref = tryOwnedTextRef(declared.title_text, manifest.plugin_id);
+  const resolve = directoryWordResolver(release.reader), ref = tryOwnedTextRef(declared.title_text, manifest.plugin_uuid);
   return { provider: projectDirectoryWords({ ...manifest, ui: {} }, resolve).name, title: ref && "key" in ref ? resolve(ref, declared.title) : declared.title };
 }

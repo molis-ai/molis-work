@@ -118,7 +118,7 @@ test("26-9 S-bundled-packages: the build uses the dev key reference to produce o
   assert.ok(files.length > 0);
   for (const file of files) {
     const { bundle } = verifyPluginPackageSignature(JSON.parse(await readFile(join(output, file), "utf8")));
-    assert.equal(file, bundle.payload.manifest.plugin_id + ".json");
+    assert.equal(file, bundle.payload.manifest.plugin_uuid + ".json");
   }
 });
 

@@ -101,7 +101,7 @@ export class AdoptionExecution {
       : { ...identity, kind: operation, undo: { operation: record.row.undo_operation!, request_id: record.row.undo_request! }, step: progress as UndoStep });
   }
 
-  async apply(caller: Guard, input: BlueprintAdoptionApplyInput, now: number,
+  async apply(caller: Guard, input: BlueprintAdoptionApplyInput,
     accessFor: (project: string | null) => Promise<SettingsAccess>, ensureProject: (id: string, name: string) => Promise<void>): Promise<BlueprintAdoptionApplyResult> {
     const preview = this.store.load(caller, "preview_id", input.preview_id).preview;
     const selected = new Set(input.part_ids);
@@ -111,7 +111,7 @@ export class AdoptionExecution {
       });
     }
     await beforeWrite(caller);
-    const adoptionId = this.store.start(caller, preview, input.part_ids, input.request_id, now);
+    const adoptionId = this.store.start(caller, preview, input.part_ids, input.request_id);
     const record = this.store.load(caller, "adoption_id", adoptionId);
     if (record.row.undo_request) {
       throw blueprintsErrors.step_conflict("这次采用已开始撤销，请查看进度", undefined, {

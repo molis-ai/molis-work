@@ -43,7 +43,7 @@ test("PWA-144 PWA-145 PWA-146 S-assistant-delivery-own-object: a sub-task handed
   const first = { summary: "定价页第一版", checks: [
     { requirement_id: "r1", verdict: "supports", method: "读了页面", observed: "三档都在" },
     { requirement_id: "r2", verdict: "contradicts", method: "读了页面", observed: "没有写年付折扣" }] };
-  const OTHER = { provider_id: "plugin.homebg", subject: { kind: "homebg_task", id: "j1" } };
+  const OTHER = { provider_id: "bcc39075-2153-4938-be45-33b3797f1114", subject: { kind: "homebg_task", id: "j1" } };
   const pricingScript = [
     // A report that names an object reports on its own all the same (W1-b: the undeclared `subject` is dropped before the handler), so it
     // is the first delivery; one that names a requirement that is not on the list is refused whole and records nothing.
@@ -72,7 +72,7 @@ test("PWA-144 PWA-145 PWA-146 S-assistant-delivery-own-object: a sub-task handed
   t.mock.method(globalThis, "fetch", (url: unknown, init?: RequestInit) =>
     String(url).startsWith("http://127.0.0.1:") ? realFetch(url as RequestInfo, init) : modelFetch(url, init ?? {}));
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.delegation-acceptance", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ app: { appId: "4d1dec48-f36e-46c7-9a1a-c416c26df93c", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
@@ -179,7 +179,7 @@ test("PWA-145 S-assistant-delivery-own-object: in a personal work the requiremen
     return child ? reply(undefined, "清单：两件事。") : step < script.length ? script[step++]!() : reply(undefined, "好了。");
   }));
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.delegation-acceptance-personal", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ app: { appId: "6f59641e-24aa-4a90-b554-3d7207ae09cd", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));

@@ -53,7 +53,7 @@ test("W2-18-WF-STOP-01: stop reaches Form's final effect after its model wait an
   const f = await setup(t, async () => { entered.resolve(); await finish.promise; return JSON.stringify({ status: "done", questions: [{ title: "Late generated question", type: "text" }] }); }, () => childFinished.resolve());
   f.release.push(() => finish.resolve());
   // The actual Host Form provider is observed in setup; no second provider can shadow it.
-  const providerId = "io.molis.work.form";
+  const providerId = "320281a5-951e-4d88-8059-982a0578e75e";
   const create = { ...formActions.create, provider_id: providerId }, get = { ...formActions.get, provider_id: providerId };
   const { form } = await f.actions.invoke(create, { title: "Current target" });
   const { form: later } = await f.actions.invoke(create, { title: "Later target" });

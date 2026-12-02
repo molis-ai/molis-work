@@ -71,7 +71,7 @@ export function skillFromFolder(files: ReadonlyMap<string, Uint8Array>, options:
 
 /** Who and what the package is; its Skills come from `skillFromFolder`. */
 export interface ContentPackageInput {
-  plugin_id: string;
+  plugin_uuid: string;
   version: string;
   name: string;
   name_text?: PluginManifest["name_text"];
@@ -101,7 +101,7 @@ export function contentPackageDraft(input: Omit<ContentPackageInput, "publisher"
   if (input.skills.length > SKILL_LIMITS.skillsPerPackage) {
     refuseDeclarations([{ reason: `一个包至多 ${SKILL_LIMITS.skillsPerPackage} 个技能，这里有 ${input.skills.length} 个：请分成几个包，或少选几个` }]);
   }
-  const manifest = { plugin_id: input.plugin_id,
+  const manifest = { plugin_uuid: input.plugin_uuid,
     version: input.version, name: input.name, ...(input.name_text !== undefined ? { name_text: input.name_text } : {}), ...(input.summary ? { summary: input.summary } : {}),
     ...(input.summary_text !== undefined ? { summary_text: input.summary_text } : {}),
     kind: "content", entrypoints: [], permissions: [],

@@ -61,7 +61,7 @@ async function approvedFakecheck(t: TestContext, path: (dirs: { project: string;
     resolveCredential: () => "test-only" });
   const saved = process.env.PATH;
   try {
-    const owner = { project_id: "test", plugin_id: "io.molis.work.coding", install_id: "test", actor_id: "web-user" };
+    const owner = { project_id: "test", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "test", actor_id: "web-user" };
     const directory = { canonical_path: project, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: "Command path" });
     const handle = await adapter.start({ ...owner, directory, session, task: "Run the check.", role_id: "builder",

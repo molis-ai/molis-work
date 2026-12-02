@@ -1,5 +1,5 @@
 import { openPluginTestDatabase } from "./fixtures/plugin-test-database.js";
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,8 +22,8 @@ import { PluginEventBus, PluginInputGraph, PluginRuntime, PluginSupervisor, Sqli
 import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 const BOARD = "board-durable";
-const PROJECTS = "io.molis.work.projects";
-const CODING = "io.molis.work.coding";
+const PROJECTS = "c11f5a02-6db0-417c-bb7d-d044d26829cc";
+const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 const PROJECT_TYPE = "projects.project";
 const CHANGED = `${CODING}.file-changed`;
 
@@ -41,7 +41,7 @@ function view(pluginId: string): UiContribution {
 
 function baseManifest(pluginId: string): PluginManifest {
   return {
-    plugin_id: pluginId,
+    plugin_uuid: pluginId,
     version: "1.0.0",
     name: pluginId,
     kind: "app",
@@ -92,7 +92,7 @@ function process(file: string, options: {
   onReady?: (inputs: PluginUpstreamReadyInputs) => void;
 }) {
   const db = openPluginTestDatabase(file);
-  const runtime = new PluginRuntime(installRecordsOf(db), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+  const runtime = new PluginRuntime(installRecordsOf(db), undefined, { hostIds: ISOLATED_HOST_IDS });
   const supervisor = new PluginSupervisor(runtime);
   const bus = new PluginEventBus({
     projectId: BOARD,

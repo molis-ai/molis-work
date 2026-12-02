@@ -19,8 +19,8 @@ export async function handleConnectionActionsHttp(request: IncomingMessage, resp
     else if (request.method === "POST" && match[2] === "manage") {
       const body = await readLocalWebBody(request);
       json(response, 200, body.action === "remove"
-        ? await actions.invoke(connectorManagementActions.remove, { connection_id, expected_revision: body.expected_revision })
-        : await actions.invoke(connectorManagementActions.control, { connection_id, action: body.action, expected_revision: body.expected_revision }));
+        ? await actions.invoke(connectorManagementActions.remove, { connection_id })
+        : await actions.invoke(connectorManagementActions.control, { connection_id, action: body.action }));
     } else if (request.method === "GET" && match[2] === "usages") json(response, 200, await actions.invoke(connectorUsagesAction, { connection_id }));
     // The connection in the address is the one switched to; the body names only the one switched from. Anything else in the body is
     // refused by the action's own input schema (S-108), never read as who is asking.

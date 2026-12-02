@@ -75,7 +75,7 @@ export function partitionLibraryDescriptor(manifest: PluginManifest): HomeUpgrad
   const declared = manifest.databases!.partition!, library = pluginSyncDatabaseDeclaration(manifest, declared);
   const file = join("libraries", `${declared.store_name}.db`);
   return {
-    owner: manifest.plugin_id, block: { kind: "plugin", plugin_id: manifest.plugin_id }, pattern: `${PARTITION_PATTERN}/${file}`,
+    owner: manifest.plugin_uuid, block: { kind: "plugin", plugin_id: manifest.plugin_uuid }, pattern: `${PARTITION_PATTERN}/${file}`,
     paths: home => projectDatabases(home).map(main => join(dirname(main), file)).filter(path => entryAt(join(home, path))),
     baseline: { version: library.version, schema: library.schema, ...library.upgrades ? { upgrades: library.upgrades } : {} },
     open: path => openHomeSqliteFile(path),
@@ -111,8 +111,8 @@ function libraryDescriptor(store: HomeStore): HomeUpgradeDescriptor {
   const { baseline } = store.library!, name = store.library!.file ?? `${store.path}.db`;
   const pattern = join(store.path, name);
   const plugin = shippedParts().map(entry => entry.manifest)
-    .find(manifest => manifest.plugin_id === store.owner && manifest.databases?.home?.store_name === store.path);
-  const block: UpgradeBlock = plugin ? { kind: "plugin", plugin_id: plugin.plugin_id } : PLATFORM_LIBRARY_BLOCKS[store.path] ?? HOME_BLOCK;
+    .find(manifest => manifest.plugin_uuid === store.owner && manifest.databases?.home?.store_name === store.path);
+  const block: UpgradeBlock = plugin ? { kind: "plugin", plugin_id: plugin.plugin_uuid } : PLATFORM_LIBRARY_BLOCKS[store.path] ?? HOME_BLOCK;
   return { owner: store.owner, block, pattern, baseline, open: file => openHomeSqliteFile(file),
     ...(plugin ? { upgrade: (file: string) => upgradePluginLibraryFile(file, plugin) } : {}) };
 }
@@ -133,10 +133,10 @@ const PROJECT_LIBRARIES: PluginTablesLibrary = { pattern: PROJECT_LIBRARY, paths
 export function pluginTablesDescriptor(manifest: PluginManifest, library: PluginTablesLibrary = PROJECT_LIBRARIES): HomeUpgradeDescriptor {
   const declaration = manifest.databases!.project!, store = `#${declaration.store_name}`;
   return {
-    owner: manifest.plugin_id, block: { kind: "plugin", plugin_id: manifest.plugin_id }, pattern: library.pattern + store, paths: home => library.paths(home).map(file => file + store),
+    owner: manifest.plugin_uuid, block: { kind: "plugin", plugin_id: manifest.plugin_uuid }, pattern: library.pattern + store, paths: home => library.paths(home).map(file => file + store),
     tables: {
       version: declaration.version,
-      read: file => readUpgradeStore(file, db => (USER_VERSION_ACCESS.read(db) > library.version ? undefined : pluginProjectTablesVersion(db, manifest.plugin_id))),
+      read: file => readUpgradeStore(file, db => (USER_VERSION_ACCESS.read(db) > library.version ? undefined : pluginProjectTablesVersion(db, manifest.plugin_uuid))),
       problem: found => upgradeStepsProblem({ version: declaration.version, schema: declaration.schema, upgrades: declaration.upgrades ?? [] }, found),
       upgrade: file => {
         const db = openSqliteConnection(file);

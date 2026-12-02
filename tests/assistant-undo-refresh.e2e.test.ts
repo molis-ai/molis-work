@@ -28,7 +28,7 @@ test("a change taken back from the Assistant's panel leaves the owner's page at 
   const prior = process.env.MOLIS_WORK_SECRET_BACKEND; process.env.MOLIS_WORK_SECRET_BACKEND = "file";
   t.after(() => { if (prior === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = prior; resetSecretStoreCache(); });
   const script = [
-    () => turn({ name: "change-reversible", input: { capability_id: "todo.items.create", version: 1, provider_id: "io.molis.work.todo", input: { title: "把评审纪要发给全组" } } }),
+    () => turn({ name: "change-reversible", input: { capability_id: "todo.items.create", version: 1, provider_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", input: { title: "把评审纪要发给全组" } } }),
   ];
   let turns = 0;
   const model = createServer(async (req, res) => {

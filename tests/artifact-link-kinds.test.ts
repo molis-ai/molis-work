@@ -23,22 +23,22 @@ test("RAC-419: the 成果库 module and plugin source name no Goal link kind and
 test("RAC-420: the link kinds are the ones Goals' Manifest declares, each with Goals as its owner and Goals' surface to open on", () => {
   const kinds = artifactLinkKinds(sources());
   // The declaring Plugin rides along, so 「被谁引用」 lists each edge under the Plugin that owns its kind (BL-646).
-  const goals = goalsManifest.plugin_id;
+  const goals = goalsManifest.plugin_uuid;
   // Batch 44 C6: an edge is matched on the plugin that declared its kind (its object end is that plugin's), not on a module name.
   assert.deepEqual([...kinds].map(([kind, value]) => [kind, value.role, value.proposal, value.surface, value.plugin_id, value.plugin_title]).sort(), [
     ["goal.input", "input", false, "goals", goals, "Goals"], ["goal.input.proposal", "input", true, "goals", goals, "Goals"],
     ["goal.output", "output", false, "goals", goals, "Goals"], ["goal.output.proposal", "output", true, "goals", goals, "Goals"],
   ]);
   assert.deepEqual(goalsManifest.artifacts.links?.map(link => link.kind).sort(), [...kinds.keys()].sort());
-  assert.equal(artifactLinkKinds(sources().filter(source => source.plugin_id !== goalsManifest.plugin_id)).size, 0, "Goals absent: no kinds");
+  assert.equal(artifactLinkKinds(sources().filter(source => source.plugin_id !== goalsManifest.plugin_uuid)).size, 0, "Goals absent: no kinds");
 });
 
 test("RAC-421: a second Plugin declaring a kind Goals owns is named as a problem; the same Plugin repeating itself is refused by the Manifest check", () => {
-  const goals = sources().find(source => source.plugin_id === goalsManifest.plugin_id)!;
-  const other = { plugin_id: "example.other", name: "Other", surface: "other", actions: [], artifacts: { produces: [], consumes: [], links: [{ kind: "goal.input", role: "input" as const }] } };
+  const goals = sources().find(source => source.plugin_id === goalsManifest.plugin_uuid)!;
+  const other = { plugin_id: "dff94cb6-ab95-4cf9-8225-8ec0cef6563a", name: "Other", surface: "other", actions: [], artifacts: { produces: [], consumes: [], links: [{ kind: "goal.input", role: "input" as const }] } };
   assert.deepEqual(linkKindProblems([goals]), []);
-  assert.deepEqual(linkKindProblems([goals, other]), ["链接种类 goal.input 已由 io.molis.work.goals 声明，example.other 不能再声明"]);
-  assert.equal(artifactLinkKinds([goals, other]).get("goal.input")?.plugin_id, goalsManifest.plugin_id, "the first owner keeps the kind");
+  assert.deepEqual(linkKindProblems([goals, other]), ["链接种类 goal.input 已由 1bb0edb2-133e-4ec8-a8aa-f6461b1ba891 声明，dff94cb6-ab95-4cf9-8225-8ec0cef6563a 不能再声明"]);
+  assert.equal(artifactLinkKinds([goals, other]).get("goal.input")?.plugin_id, goalsManifest.plugin_uuid, "the first owner keeps the kind");
   const twice = structuredClone(goalsManifest);
   twice.artifacts.links = [...twice.artifacts.links!, { kind: "goal.input", role: "input" }];
   assert.throws(() => parsePluginManifest(twice), /声明了不止一次/);

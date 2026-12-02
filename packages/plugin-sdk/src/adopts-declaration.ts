@@ -20,14 +20,14 @@ const refFields = ["capability_id", "version"];
 export function validateAdoptsDeclaration(manifest: {
   readonly adopts?: unknown;
   readonly actions?: unknown;
-  readonly plugin_id?: unknown;
+  readonly plugin_uuid?: unknown;
 }): readonly PluginDeclarationProblem[] {
   if (manifest.adopts === undefined) return [];
   if (!Array.isArray(manifest.adopts)) return [{ path: "adopts", reason: "内容采用声明必须是列表" }];
   const entries: readonly unknown[] = manifest.adopts;
   const actions = Array.isArray(manifest.actions) ? manifest.actions.filter(isJsonObject) : [];
   const seen = new Set<string>();
-  return entries.flatMap((entry, index) => inspectEntry(entry, `adopts[${index}]`, manifest.plugin_id, actions, seen));
+  return entries.flatMap((entry, index) => inspectEntry(entry, `adopts[${index}]`, manifest.plugin_uuid, actions, seen));
 }
 
 function inspectEntry(entry: unknown, path: string, owner: unknown, actions: readonly Record<string, unknown>[], seen: Set<string>): PluginDeclarationProblem[] {

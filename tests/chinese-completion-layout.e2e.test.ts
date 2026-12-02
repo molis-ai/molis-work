@@ -52,7 +52,7 @@ test("IUI-21: a long Chinese goal keeps its title and status inside the Home row
   const b = await openGoalBrowser(t, "seeded", undefined, null);
   if (!b) return;
   const prefix = "/projects/" + b.projectId;
-  const { goal } = await b.web.post<{ goal: { goal_id: string } }>(prefix + "/api/plugins/io.molis.work.goals/goals",
+  const { goal } = await b.web.post<{ goal: { goal_id: string } }>(prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals",
     { title: "一个中文名字很长的实际目标，仍然要看清现在的状态和可以执行的操作", idempotency_key: "long-chinese-home-row" });
   const row = '[data-home-subject-id="' + goal.goal_id + '"]';
   await b.command("Network.setCookie", { name: "molis_work_locale", value: "zh", url: b.origin }, b.sessionId);

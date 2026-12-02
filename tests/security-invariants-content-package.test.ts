@@ -12,7 +12,7 @@ import { PluginInstallService, SandboxPackageStore, homeAgentDefinitions, plugin
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { CONTENT_PLUGIN_ID, MEETING_NOTES, contentPackageParts, contentPayload, forgedBundle, signedContentPackage, type ContentPackageOptions } from "./fixtures/content-package.js";
 import { caller, installedPackageHost } from "./fixtures/signed-package-host.js";
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import { newPublisher } from "./fixtures/sandbox-package.js";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 
@@ -35,8 +35,8 @@ async function harness(offered: readonly string[] = []) {
   const service = new PluginInstallService({ ledger, packages: new SandboxPackageStore(home), now: () => AT,
     installInProject: async (_project, release) => {
       const manifest = release.packaged!.manifest;
-      installed.push(`${manifest.plugin_id}@${manifest.version}`);
-      records.splice(0, records.length, { install_id: `install-${manifest.plugin_id}`, installation_generation: "1", plugin_id: manifest.plugin_id, version: manifest.version,
+      installed.push(`${manifest.plugin_uuid}@${manifest.version}`);
+      records.splice(0, records.length, { install_id: `install-${manifest.plugin_uuid}`, installation_generation: "1", plugin_id: manifest.plugin_uuid, version: manifest.version,
         publisher_id: manifest.publisher.publisher_id, publisher_signature: manifest.publisher.signature, manifest_digest: "digest", deployment: "local", selected_entrypoint: "",
         grants: [], execution: "sandbox", publisher_trust: "pinned", state: "running", recovery_count: 0, last_error_code: null, installed_at: AT, updated_at: AT,
         uninstalled_at: null, retain_private_data: false });
@@ -209,7 +209,7 @@ test("SKC-02 a plugin with only declarations is declared, not started: the Runti
   const { manifest } = contentPackageParts(publisher.identity, { requires: [{ capability_id: "nobody.offers", version: 1, reason: "没有提供者" }] });
   let started = 0;
   const definition = { manifest, execution: "sandbox", async start() { started += 1; throw new Error("a plugin with only declarations is never started"); }, async stop() {} } as PluginDefinition;
-  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS });
   const { install } = runtime.install({ definition, deployment: "local", grants: [], trust: { level: "pinned", publisher_key_id: publisher.identity } });
   assert.equal(install.selected_entrypoint, "", "no entrypoint is selected");
   const receipt = await runtime.start(install.install_id);
@@ -218,7 +218,7 @@ test("SKC-02 a plugin with only declarations is declared, not started: the Runti
   assert.equal((await runtime.start(install.install_id)).install.state, "running");
   assert.equal(started, 0, "nor on a second start");
   const resolution = resolvePluginActivation({ manifests: [manifest] });
-  assert.deepEqual([resolution.blocked, resolution.order], [[], [manifest.plugin_id]], "an unmet requirement marks its Skills unavailable in the catalog; it does not block the plugin");
+  assert.deepEqual([resolution.blocked, resolution.order], [[], [manifest.plugin_uuid]], "an unmet requirement marks its Skills unavailable in the catalog; it does not block the plugin");
 });
 
 test("SKC-02 SKP-01 S-content-package in a real Host a content package installs through the one path, exposes no action, and registers its Skills only while it is enabled and its kept package verifies", { timeout: 90_000 }, async () => {

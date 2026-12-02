@@ -143,28 +143,28 @@ test("PEQ-01 PEQ-02 PEQ-07 PEQ-12 a new project does not enable Goals, opens on 
 
   // Create 2 Goals, a depends_on relation, a work note event, and a platform acceptance requirement + person acceptance (PEQ-02).
   for (const goal of [{ goal_id: "PEQ-KEEP-1", title: "移除后保留的目标" }, { goal_id: "PEQ-KEEP-2", title: "被依赖的目标" }]) {
-    const created = await fetch(`${prefix}/api/plugins/io.molis.work.goals/goals`, {
+    const created = await fetch(`${prefix}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals`, {
       method: "POST",
       headers: writeHeaders(),
       body: JSON.stringify(goal),
     });
     assert.equal(created.status, 201, `Goals create ${goal.goal_id} succeeds once added`);
   }
-  const relRes = await fetch(`${prefix}/api/plugins/io.molis.work.goals/goals/PEQ-KEEP-1/relations`, {
+  const relRes = await fetch(`${prefix}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/PEQ-KEEP-1/relations`, {
     method: "POST",
     headers: writeHeaders(),
     body: JSON.stringify({ direction: "outgoing", type: "depends_on", target_goal_id: "PEQ-KEEP-2", reason: "PEQ-02 验证关系在移除重装后保留" }),
   });
   assert.equal(relRes.status, 200, `Goals relation add succeeds: ${await relRes.text()}`);
   const noteText = "PEQ-02 移除 Goals 前记录的工作事件笔记";
-  const noteRes = await fetch(`${prefix}/api/plugins/io.molis.work.goals/goals/PEQ-KEEP-1/event-note`, {
+  const noteRes = await fetch(`${prefix}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/PEQ-KEEP-1/event-note`, {
     method: "POST",
     headers: writeHeaders(),
     body: JSON.stringify({ note: noteText }),
   });
   assert.equal(noteRes.status, 200, `Goals event-note succeeds: ${await noteRes.text()}`);
 
-  const acceptanceSubject = { provider_id: "io.molis.work.goals", subject: { kind: "goal", id: "PEQ-KEEP-1" } };
+  const acceptanceSubject = { provider_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", subject: { kind: "goal", id: "PEQ-KEEP-1" } };
   const reqSetRes = await fetch(`${prefix}/api/acceptance/requirements`, {
     method: "POST",
     headers: writeHeaders(),
@@ -195,7 +195,7 @@ test("PEQ-01 PEQ-02 PEQ-07 PEQ-12 a new project does not enable Goals, opens on 
   assert.equal((await changePlugin("DELETE", "goals")).status, 200, "PEQ-01: Goals can be removed from a project");
   const removedHtml = await fetch(prefix + "/").then(r => r.text());
   assert.doesNotMatch(removedHtml, /data-plugin-shell-style="goals"|id="molis-work-data"/, "PEQ-08: goals.css and bootstrap leave when Goals is removed");
-  assert.equal((await fetch(`${prefix}/api/plugins/io.molis.work.goals/goals/directory`)).status, 403, "PEQ-01: Goals routes refused after removal");
+  assert.equal((await fetch(`${prefix}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/directory`)).status, 403, "PEQ-01: Goals routes refused after removal");
 
   // PEQ-01: Project arrival brief, platform guidance, co-installed plugins (Pages/Coding/Feed/Inbox), and MCP context_resolve all work after removing Goals.
   const briefRes = await fetch(`${origin}/api/projects/${project.project_id}/brief`);
@@ -206,10 +206,10 @@ test("PEQ-01 PEQ-02 PEQ-07 PEQ-12 a new project does not enable Goals, opens on 
   const guidanceJson = await guidanceRead.json() as { entries: Array<{ content: string; active: boolean }> };
   assert.ok(guidanceJson.entries.some(entry => entry.active && entry.content === guidanceText), "PEQ-01: platform project guidance survives Goals removal");
   for (const [label, path] of [
-    ["Pages", "/api/plugins/io.molis.work.pages/pages"],
-    ["Coding", "/api/plugins/io.molis.work.coding/state"],
-    ["Feed", "/api/plugins/io.molis.work.feed/snapshot"],
-    ["Inbox", "/api/plugins/io.molis.work.inbox/entries"],
+    ["Pages", "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages"],
+    ["Coding", "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/state"],
+    ["Feed", "/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/snapshot"],
+    ["Inbox", "/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries"],
   ] as const) {
     const res = await fetch(prefix + path);
     const bodyText = await res.text();
@@ -228,7 +228,7 @@ test("PEQ-01 PEQ-02 PEQ-07 PEQ-12 a new project does not enable Goals, opens on 
 
   // Re-add Goals: Goals, relation, work event history, and platform acceptance + decision are all intact (PEQ-02).
   assert.equal((await changePlugin("POST", "goals")).status, 200, "PEQ-02: Goals can be re-added");
-  const restoredDir = await fetch(`${prefix}/api/plugins/io.molis.work.goals/goals/directory`);
+  const restoredDir = await fetch(`${prefix}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/directory`);
   assert.equal(restoredDir.status, 200);
   const restoredJson = await restoredDir.json() as { goals: Array<{ goal_id: string; title: string }> };
   assert.ok(restoredJson.goals.some(g => g.goal_id === "PEQ-KEEP-1" && g.title === "移除后保留的目标"), "PEQ-02: primary Goal preserved across remove and re-add");
@@ -241,7 +241,7 @@ test("PEQ-01 PEQ-02 PEQ-07 PEQ-12 a new project does not enable Goals, opens on 
   assert.ok(relations.some(rel => rel.from_goal_id === "PEQ-KEEP-1" && rel.to_goal_id === "PEQ-KEEP-2" && rel.type === "depends_on" && rel.state === "active"),
     `PEQ-02: Goal relation preserved across remove and re-add (got ${JSON.stringify(relations)})`);
 
-  const timelineRes = await fetch(`${prefix}/api/plugins/io.molis.work.goals/goals/PEQ-KEEP-1/event-timeline`);
+  const timelineRes = await fetch(`${prefix}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/PEQ-KEEP-1/event-timeline`);
   assert.equal(timelineRes.status, 200);
   assert.match(await timelineRes.text(), new RegExp(noteText), "PEQ-02: Goal event note history preserved across remove and re-add");
 
@@ -265,8 +265,8 @@ test("PEQ-01 sibling built-in plugins do not require Goals and Inbox consumes no
   // Install means grant (batch 109): a declared goals:* permission is the plugin's own. What would make Goals required is a dependency
   // that is not optional; reading Goals when the project has it (Coding's goals.contract.read) is not one.
   for (const manifest of [pagesManifest, codingManifest, feedManifest, inboxManifest]) {
-    const onGoals = (manifest.dependencies ?? []).filter(entry => entry.plugin_id === "io.molis.work.goals" && !entry.optional);
-    assert.deepEqual(onGoals, [], `${manifest.plugin_id} must not require Goals`);
+    const onGoals = (manifest.dependencies ?? []).filter(entry => entry.plugin_uuid === "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" && !entry.optional);
+    assert.deepEqual(onGoals, [], `${manifest.plugin_uuid} must not require Goals`);
   }
   assert.equal(inboxManifest.capabilities.consumes.includes("goals.contract.read"), false, "Inbox consumes no hardcoded goals.contract.read");
   assert.equal(inboxActions.stage.action.permissions.includes("goals:read"), false, "inbox.stage.read does not require goals:read");

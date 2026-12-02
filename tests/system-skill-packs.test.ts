@@ -19,7 +19,7 @@ import { caller, mac } from "./fixtures/signed-package-host.js";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const PACK = join(root, "packages/system-skills/planning-methods");
-const PLUGIN_ID = "io.molis.work.content.planning-methods";
+const PLUGIN_ID = "475194e3-663f-4855-87af-a64ff4b4b3d0";
 const ref = (action: { capability_id: string; version: number }) => ({ capability_id: action.capability_id, version: action.version });
 const publisher = { publisher_id: "molis-work", signature: "ed25519:sha256:" + "0".repeat(64) };
 

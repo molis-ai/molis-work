@@ -30,18 +30,18 @@ export interface DirectorySource {
 export function runningPluginDirectory(source: DirectorySource): PluginDirectoryEntry[] {
   return source.enabledPluginIds().flatMap(pluginId => {
     const state = source.state(pluginId), running = source.activeInstance?.(pluginId)?.source?.();
-    const producer = running?.manifest.plugin_id === pluginId ? running : null;
+    const producer = running?.manifest.plugin_uuid === pluginId ? running : null;
     const manifest = producer ? producer.manifest : source.manifest(pluginId);
     if (!manifest || !state || state.status === "blocked" || hostedPart(manifest)) return [];
-    const registration = builtinPluginByManifestId(manifest.plugin_id);
+    const registration = builtinPluginByManifestId(manifest.plugin_uuid);
     const builtin = registration?.manifest.publisher.signature === manifest.publisher.signature ? registration : undefined;
-    return [{ id: builtin?.project_plugin_id ?? manifest.plugin_id, plugin_id: manifest.plugin_id,
+    return [{ id: builtin?.project_plugin_id ?? manifest.plugin_uuid, plugin_id: manifest.plugin_uuid,
       chosen: builtin !== undefined, ...(builtin ? builtinMarks(builtin) : {}), ...projectDirectoryWords(manifest, directoryWordResolver(producer ? pluginTextReader(producer.activation) : null)) }];
   });
 }
 
-function hostedPart(manifest: { readonly plugin_id: string; readonly publisher: { readonly signature: string } }): boolean {
-  return HOSTED_SURFACES.some(surface => surface.manifest.plugin_id === manifest.plugin_id && surface.manifest.publisher.signature === manifest.publisher.signature);
+function hostedPart(manifest: { readonly plugin_uuid: string; readonly publisher: { readonly signature: string } }): boolean {
+  return HOSTED_SURFACES.some(surface => surface.manifest.plugin_uuid === manifest.plugin_uuid && surface.manifest.publisher.signature === manifest.publisher.signature);
 }
 
 function builtinMarks(builtin: PluginRegistration): Pick<PluginDirectoryEntry, "home" | "companions" | "requires"> {
@@ -56,7 +56,7 @@ function builtinMarks(builtin: PluginRegistration): Pick<PluginDirectoryEntry, "
  * a built-in no Runtime here runs stays one to add, and the shell reads what it adds along or locks from the Host, never from its own copy.
  */
 export function builtinMarketDirectory(): PluginDirectoryEntry[] {
-  return PLATFORM_PLUGIN_REGISTRATIONS.map(entry => ({ id: entry.project_plugin_id, plugin_id: entry.manifest.plugin_id,
+  return PLATFORM_PLUGIN_REGISTRATIONS.map(entry => ({ id: entry.project_plugin_id, plugin_id: entry.manifest.plugin_uuid,
     chosen: true, ...builtinMarks(entry), ...drawRegisteredText(entry.manifest, resolve => projectDirectoryWords(entry.manifest, resolve)) }));
 }
 

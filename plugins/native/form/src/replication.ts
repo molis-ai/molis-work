@@ -6,7 +6,7 @@ import type { PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platf
 
 
 export const formAggregates:readonly SyncAggregateDefinition[]=[{
-  kind:'form',copy:{kind:'io.molis.work.form:form',references(value,projectId){return value.record.artifact_id?[{kind:'system.artifacts:artifact',id:String(value.record.artifact_id),projectId}]:[];},rebase(value,identity){if(value.record.artifact_id)value.record.artifact_id=identity.id('system.artifacts:artifact',String(value.record.artifact_id));value.record.share_id=null;}},table:'forms',columns:['id','title','description','status','share_id','questions_json','created_at','updated_at','artifact_id','artifact_version'],
+  kind:'form',copy:{kind:'320281a5-951e-4d88-8059-982a0578e75e:form',references(value,projectId){return value.record.artifact_id?[{kind:'system.artifacts:artifact',id:String(value.record.artifact_id),projectId}]:[];},rebase(value,identity){if(value.record.artifact_id)value.record.artifact_id=identity.id('system.artifacts:artifact',String(value.record.artifact_id));value.record.share_id=null;}},table:'forms',columns:['id','title','description','status','share_id','questions_json','created_at','updated_at','artifact_id','artifact_version'],
   children:[{table:'submissions',parent:'form_id',columns:['id','form_id','answers_json','submitted_at','form_version','questions_json','request_id','source'],orderBy:'submitted_at,id'}],versionColumn:'version',busyColumn:'publication_pending_json',
   validate({record:r,children}){
     for(const k of ['id','title','description','questions_json','artifact_id'])check(typeof r[k]==='string');

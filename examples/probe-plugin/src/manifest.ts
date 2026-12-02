@@ -2,7 +2,7 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { PROBE_ACTIONS, PROBE_KEEP_JOB, PROBE_READ, PROBE_WRITE } from "./actions.js";
 import { probeMethods } from "./methods.js";
 
-export const PROBE_PLUGIN_ID = "io.molis.work.probe";
+export const PROBE_PLUGIN_ID = "5e20f0a3-18e4-472d-bdea-d804c0e6c437";
 /** The plugin's key inside a project. */
 export const PROBE_PROJECT_PLUGIN_ID = "probe";
 /** Its tests raise this to walk an upgrade; the Host follows the build's version for a built-in. */
@@ -13,7 +13,7 @@ export const PROBE_VERSION = "1.0.0";
  * source, a kept background job and one method. It has no page of its own and names no other plugin.
  */
 export const probeManifest: PluginManifest = {
-  plugin_id: PROBE_PLUGIN_ID,
+  plugin_uuid: PROBE_PLUGIN_ID,
   version: PROBE_VERSION,
   name: "Probe",
   summary: "只为测试平台的生命周期：记下几条笔记，可搜索、可在侧栏文件里看到、可撤销。",

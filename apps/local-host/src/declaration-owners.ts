@@ -12,7 +12,7 @@ function exactDefinition(manifest: PluginManifest | undefined, record: PluginIns
 }
 
 /** The plugins this build ships and the Host's own producers: their artifact names are reserved on every Home. */
-const shippedOwners = (): DeclarationOwner[] => [...shippedParts().map(entry => ({ plugin_id: entry.manifest.plugin_id, artifacts: entry.manifest.artifacts })),
+const shippedOwners = (): DeclarationOwner[] => [...shippedParts().map(entry => ({ plugin_id: entry.manifest.plugin_uuid, artifacts: entry.manifest.artifacts })),
   ...HOST_ARTIFACT_PRODUCERS.map(host => ({ plugin_id: host.plugin_id, artifacts: { produces: host.produces, consumes: [] } }))];
 
 /** A development run has only its own installation and the artifact names the build reserves (S-82). */
@@ -35,11 +35,11 @@ export function declarationOwnersFor(home: string | null, current: NonNullable<P
   // partition. A definition the Host was handed to run in-process (a test's fixture; none in production, RAC-995) keeps no release row, so
   // a Runtime that does not run it reads its Manifest from the list the Host was given, still only when it is the exact installed edition.
   const given = (record: PluginInstanceRecord) => home === null ? undefined
-    : fixtureDeclarationsFor(home, "project").find(entry => entry.definition.manifest.plugin_id === record.plugin_id)?.definition.manifest;
+    : fixtureDeclarationsFor(home, "project").find(entry => entry.definition.manifest.plugin_uuid === record.plugin_id)?.definition.manifest;
 
   return manifest => {
-    if (shippedIds.has(manifest.plugin_id) || (manifest.artifacts.produces.length === 0 && !manifest.artifacts.links?.length)) return shipped;
-    const artifactOwner = (record: PluginInstanceRecord) => !shippedIds.has(record.plugin_id) && record.plugin_id !== manifest.plugin_id;
+    if (shippedIds.has(manifest.plugin_uuid) || (manifest.artifacts.produces.length === 0 && !manifest.artifacts.links?.length)) return shipped;
+    const artifactOwner = (record: PluginInstanceRecord) => !shippedIds.has(record.plugin_id) && record.plugin_id !== manifest.plugin_uuid;
     try {
       return [...shipped, ...heldInstalls(home, current, undefined, record => artifactOwner(record)).map(item => {
         // Signed packages keep their manifest in their verified bundle, including before their supervisor starts.
@@ -49,7 +49,7 @@ export function declarationOwnersFor(home: string | null, current: NonNullable<P
         return { plugin_id: item.record.plugin_id, artifacts: readable.artifacts };
       })];
     } catch (error) {
-      throw pluginErrors.definition_conflict(`${manifest.plugin_id} 声明的成果类型和链接种类，现在核不了有没有被别的插件占着（${error instanceof Error ? error.message : String(error)}）`);
+      throw pluginErrors.definition_conflict(`${manifest.plugin_uuid} 声明的成果类型和链接种类，现在核不了有没有被别的插件占着（${error instanceof Error ? error.message : String(error)}）`);
     }
   };
 }

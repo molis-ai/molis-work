@@ -36,7 +36,7 @@ test("QEA-72: a normal issues object link is claimed and opens its stored object
   await browser.setViewport(1440, 900);
   await pluginFrameInitScript(t, browser, observe);
   const title = `Explicit ${plugin} destination`;
-  const api = `/projects/${browser.projectId}/api/plugins/io.molis.work.issues`;
+  const api = `/projects/${browser.projectId}/api/plugins/1af96624-4c5a-46a1-a53e-e5e5c6fdb973`;
   const made = await browser.web.post<{ id: string }>(api + "/create", { title, type: "experience", description: "Keep the destination selected by the person" });
   const read = async () => browser.web.get(api + "/read?id=" + encodeURIComponent(made.id));
   const before = await read();
@@ -53,7 +53,7 @@ test("QEA-72: a normal Schedule task link is claimed and opens without a second 
   const browser = await openGoalBrowser(t, true); if (!browser) return;
   await browser.setViewport(1440, 900);
   await pluginFrameInitScript(t, browser, observe);
-  const api = `/projects/${browser.projectId}/api/plugins/io.molis.work.schedule`;
+  const api = `/projects/${browser.projectId}/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336`;
   const result = await browser.web.post<{ task: { task_id: string } }>(api + "/tasks", {
     title: "Direct task selection", instructions: "Read the current project", time: "10:30",
   });

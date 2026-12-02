@@ -73,11 +73,10 @@ test("ASC-14 ASC-20 ASC-24: connection controls persist disable without deleting
   try {
     const [one, two] = withConnectorConnections(home, store => [store.createToken({ serviceId: "github", displayName: "Work", token }),
       store.createToken({ serviceId: "github", displayName: "Personal", token: "fixture-other-account" })]);
-    const change = (action: string, revision: string) => host.homeActionClient().invoke(caller, connectorManagementActions.control, {
-      connection_id: one!.connection_id, expected_revision: revision, action,
-    });
-    await assert.rejects(change("disable", "obsolete"), { code: "connector.management.changed" });
-    const disabled = await change("disable", one!.updated_at) as { connection: { enabled: boolean } };
+    const change = (action: string) => host.homeActionClient().invoke(caller, connectorManagementActions.control, { connection_id: one!.connection_id, action });
+    // SUP-02: switching a connection is not refused because it changed since it was read (here renamed); the switch is the person's.
+    withConnectorConnections(home, store => store.rename(one!.connection_id, "Work (renamed)"));
+    const disabled = await change("disable") as { connection: { enabled: boolean } };
     assert.equal(disabled.connection.enabled, false);
     withConnectorConnections(home, store => {
       assert.throws(() => store.resolveToken(one!.connection_id, "github"));
@@ -87,15 +86,14 @@ test("ASC-14 ASC-20 ASC-24: connection controls persist disable without deleting
     await host.close(); host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
     const paused = withConnectorConnections(home, store => store.require(one!.connection_id));
     assert.equal(paused.enabled, false);
-    const enabled = await change("enable", paused.updated_at) as { verification: { available: boolean } };
+    const enabled = await change("enable") as { verification: { available: boolean } };
     assert.equal(enabled.verification.available, true); assert.equal(checks, 1);
     assert.equal(withConnectorConnections(home, store => store.resolveToken(one!.connection_id, "github")), token, "enable uses the same retained secret");
-    const revision = withConnectorConnections(home, store => store.require(one!.connection_id).updated_at);
-    await assert.rejects(change("remove", revision), { code: "actions.input_invalid" }, "removing is not a switch of the control action");
+    await assert.rejects(change("remove"), { code: "actions.input_invalid" }, "removing is not a switch of the control action");
     const removal = (await host.homeActionClient().discover(caller)).find(row => row.capability_id === connectorManagementActions.remove.capability_id)!;
     assert.equal(actionEffect(removal.action, removal.capability_id), "irreversible");
     assert.equal(actionReachesAudience(removal.action, removal.capability_id, "plugin"), false, "a plugin is never offered the removal");
-    const removed = await host.homeActionClient().invoke(caller, connectorManagementActions.remove, { connection_id: one!.connection_id, expected_revision: revision }) as { removed: boolean; service_authorization_revoked: boolean };
+    const removed = await host.homeActionClient().invoke(caller, connectorManagementActions.remove, { connection_id: one!.connection_id }) as { removed: boolean; service_authorization_revoked: boolean };
     assert.equal(removed.removed, true); assert.equal(removed.service_authorization_revoked, false);
     const listed = await host.homeActionClient().invoke(caller, connectorManagementActions.list, { service_id: "github" });
     assert.doesNotMatch(JSON.stringify(listed), new RegExp(one!.connection_id));
@@ -163,7 +161,7 @@ test("ASC-01 ASC-12 ASC-13 ASC-14 ASC-32: Home management checks a saved project
   const address = server.address(); assert.ok(address && typeof address === "object");
   const service = ensureSystemAgentService(home.host, home.home);
   const library = (await service.mcpLibrary())!;
-  const owner = { project_id: project.project_id, plugin_id: "io.molis.work.coding" };
+  const owner = { project_id: project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" };
   const saved = await library.save(owner, { expected_version: 0, label: "Project notes", transport: "http", endpoint: `http://127.0.0.1:${address.port}/mcp`,
     enabled: true, timeout_ms: 3000, auth: { kind: "none" } });
   const caller: ActionCallContext = { actor_id: "assistant:inventory", audience: "agent", project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, "mcp:external"] };
@@ -203,14 +201,14 @@ test("ASC-01 ASC-12 ASC-13 ASC-14 ASC-32: Home management checks a saved project
   assert.ok(!(await client.discover(scoped)).some(row => row.provider.provider_id === action.provider.provider_id), "an empty current list removes all previously seen tools");
   await assert.rejects(client.invoke(scoped, ref, { note: "removed" }));
   phase = 0;
-  await homeClient.invoke(caller, connectorManagementActions.control, { connection_id: saved.id, expected_revision: "1", action: "disable" });
+  await homeClient.invoke(caller, connectorManagementActions.control, { connection_id: saved.id, action: "disable" });
   await assert.rejects(client.invoke(scoped, ref, { note: "disabled" }));
   assert.deepEqual(writes, ["project task", "held task"]);
-  await homeClient.invoke(caller, connectorManagementActions.control, { connection_id: saved.id, expected_revision: "2", action: "enable" });
+  await homeClient.invoke(caller, connectorManagementActions.control, { connection_id: saved.id, action: "enable" });
   const enabled = (await client.discover(scoped)).find(row => row.action.title === "write_note")!;
   assert.ok(enabled.availability.available, "enable refreshes the actual connection and capabilities");
   await client.invoke(scoped, { capability_id: enabled.capability_id, version: enabled.version, provider_id: enabled.provider.provider_id }, { note: "enabled again" });
   assert.deepEqual(writes, ["project task", "held task", "enabled again"]);
-  await homeClient.invoke(caller, connectorManagementActions.remove, { connection_id: saved.id, expected_revision: "3" });
+  await homeClient.invoke(caller, connectorManagementActions.remove, { connection_id: saved.id });
   assert.deepEqual(await library.list(owner), []);
 });

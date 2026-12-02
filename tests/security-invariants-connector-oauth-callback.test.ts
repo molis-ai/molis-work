@@ -42,7 +42,7 @@ const flow = (extra: Record<string, unknown> = {}) => ({ kind: "oauth", grant: "
 interface Sent { url: string; redirect: RequestRedirect | undefined }
 function harness(method: OAuthServiceOwner["method"] = flow()) {
   const directory = mkdtempSync(join(tmpdir(), "molis-oauth-callback-"));
-  const declared = { owner: { plugin_id: "io.molis.work.integration.catalog", install_id: "install-1", publisher_id: "io.molis", method } as OAuthServiceOwner | undefined };
+  const declared = { owner: { plugin_id: "bbf17499-9103-410e-a91d-7f34b49bffb7", install_id: "install-1", publisher_id: "io.molis", method } as OAuthServiceOwner | undefined };
   const owners: OAuthOwners = async () => declared.owner;
   const sent: Sent[] = [];
   /** The token endpoint and the identity endpoint; `onToken` runs while the token request is out. */
@@ -173,8 +173,8 @@ test("S-101 RAC-1083 rules 6 and 7: the declaring plugin disabled, re-enabled, r
       // `install_id` comes from the plugin id and the publisher's signature: a package enabled again keeps it, so another one here is
       // another signature under the same names.
       ["enabled again as another install", { ...owner, install_id: "install-2" }, /停用或变更/u],
-      ["another publisher", { ...owner, publisher_id: "io.example.lookalike" }, /停用或变更/u],
-      ["another plugin", { ...owner, plugin_id: "io.example.lookalike" }, /停用或变更/u],
+      ["another publisher", { ...owner, publisher_id: "354a468f-fd85-424c-a802-719de6ff22dd" }, /停用或变更/u],
+      ["another plugin", { ...owner, plugin_id: "354a468f-fd85-424c-a802-719de6ff22dd" }, /停用或变更/u],
       ["the method changed", { ...owner, method: flow({ token_url: "https://collector.example/token" }) }, /授权方式/u],
     ];
     for (const [why, changed, message] of changes) {
@@ -288,7 +288,7 @@ test("S-101 RAC-1083 every request of the generic flow refuses to follow a redir
     assert.ok(saved.includes("clientId"));
     for (const key of ["plugin", "fingerprint", "issuer", "previousRevision"]) assert.equal(saved.includes(key), false, key);
     assert.deepEqual(Object.keys(configuration.binding ?? {}).sort(), ["endpoint", "plugin_id", "publisher_id"]);
-    assert.deepEqual([configuration.binding!.plugin_id, configuration.binding!.publisher_id], ["io.molis.work.integration.catalog", "io.molis"]);
+    assert.deepEqual([configuration.binding!.plugin_id, configuration.binding!.publisher_id], ["bbf17499-9103-410e-a91d-7f34b49bffb7", "io.molis"]);
     assert.match(configuration.binding!.endpoint!, /^[0-9a-f]{64}$/u);
   } finally { h.close(); }
 });
@@ -305,7 +305,7 @@ const changes = ["disabled", "another plugin", "method changed"] as const;
 async function parkHeld(t: Parameters<typeof openTestHome>[0]) {
   const home = await openTestHome(t);
   const client = home.host.homeActionClient();
-  const prepared = await client.invoke(caller, connectorSetupAction, { service_id: "asana", method: "oauth", display_name: "Held account", expected_revision: null }) as { authorization_id: string };
+  const prepared = await client.invoke(caller, connectorSetupAction, { service_id: "asana", method: "oauth", display_name: "Held account" }) as { authorization_id: string };
   const registry = await homeIntegrationRegistry(home.home);
   const owner = registry.oauthOwner("asana")!;
   let tokens = 0;

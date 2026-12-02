@@ -76,7 +76,7 @@ test("VUX-31: Todo shows the view chosen last when an earlier view answers late"
   const shown = () => evaluate<string[]>("[...document.querySelectorAll('[data-todo-row]')].map((row) => row.textContent.includes('甲') ? '甲' : row.textContent.includes('乙') ? '乙' : '?')");
   const pressed = () => evaluate<string[]>("[...document.querySelectorAll('[data-todo-view][aria-pressed=true]')].map((button) => button.dataset.todoView)");
   await view("all"); await waitFor("document.querySelectorAll('[data-todo-row]').length === 2", 10_000);
-  const hold = await holdReads(browser, ["*io.molis.work.todo/items?view=*"]);
+  const hold = await holdReads(browser, ["*e09bb1cc-e709-492a-a1f8-b27ed89514c8/items?view=*"]);
   try {
     await view("today"); await hold.next("view=today");
     await view("unscheduled"); await hold.answer("view=unscheduled");
@@ -103,7 +103,7 @@ test("VUX-31: Todo shows the search typed last when an earlier search answers la
     await waitFor(`[...document.querySelectorAll('[data-todo-row]')].some((row) => row.textContent.includes(${JSON.stringify(title.slice(-3))}))`, 10_000);
   }
   const shown = () => evaluate<string[]>("[...document.querySelectorAll('[data-todo-row]')].map((row) => row.textContent.includes('甲') ? '甲' : row.textContent.includes('乙') ? '乙' : '?')");
-  const hold = await holdReads(browser, ["*io.molis.work.todo/items?view=*"]);
+  const hold = await holdReads(browser, ["*e09bb1cc-e709-492a-a1f8-b27ed89514c8/items?view=*"]);
   try {
     await evaluate(typed("[data-todo-search]", "甲")); await hold.next("q=%E7%94%B2");
     await evaluate(typed("[data-todo-search]", "乙")); await hold.next("q=%E4%B9%99");
@@ -127,7 +127,7 @@ test("VUX-31: Cognia shows the search typed last when an earlier search answers 
   await wide(browser); await openPlugin(browser, "cognia");
   await waitFor("document.querySelectorAll('[data-cognia-id]').length === 2", 20_000);
   const shown = () => evaluate<string[]>("[...document.querySelectorAll('[data-cognia-id]')].map((row) => row.textContent.includes('甲') ? '甲' : '乙')");
-  const hold = await holdReads(browser, ["*io.molis.work.cognia/library?*"]);
+  const hold = await holdReads(browser, ["*1057ecf4-58a6-4c70-9d49-8f55c16483f6/library?*"]);
   try {
     await evaluate(typed("[data-cognia-search]", "甲资料")); await hold.next("q=%E7%94%B2");
     await evaluate(typed("[data-cognia-search]", "乙资料")); await hold.answer("q=%E4%B9%99");
@@ -459,14 +459,14 @@ test("VUX-31: Todo's organize results keep the decision made when an earlier rea
   const page = await openTodoReview(t); if (!page) return;
   const { browser, evaluate, waitFor } = page;
   const pending = () => evaluate<number>("document.querySelectorAll('[data-todo-candidate-ignore]').length");
-  const hold = await holdReads(browser, ["*io.molis.work.todo/organize"], "Response");
+  const hold = await holdReads(browser, ["*e09bb1cc-e709-492a-a1f8-b27ed89514c8/organize"], "Response");
   try {
     // A read of the results begins (the page was shown again); its answer is the results before any decision.
     await evaluate("document.dispatchEvent(new Event('visibilitychange'))");
-    const stale = await hold.next("io.molis.work.todo/organize");
+    const stale = await hold.next("e09bb1cc-e709-492a-a1f8-b27ed89514c8/organize");
     await evaluate("document.querySelector('[data-todo-candidate-ignore]').click()");
     // Ignoring reads the results again, and that answer is the one that shows the decision.
-    const [, fresh] = await hold.every("io.molis.work.todo/organize", 2);
+    const [, fresh] = await hold.every("e09bb1cc-e709-492a-a1f8-b27ed89514c8/organize", 2);
     await hold.release(fresh!);
     await waitFor("document.querySelectorAll('[data-todo-candidate-ignore]').length === 2", 10_000);
     await hold.release(stale); await pause(800);
@@ -483,12 +483,12 @@ test("VUX-31: Todo's reminders keep the one just acknowledged when an earlier re
   try { for (const title of ["交报销单", "给妈妈打电话"]) store.create({ title, remind_at: new Date(Date.now() - 5 * 60_000).toISOString() }, everything); } finally { store.close(); }
   await wide(browser); await openPlugin(browser, "todo");
   await waitFor("document.querySelectorAll('[data-todo-reminder]').length === 2", 20_000);
-  const hold = await holdReads(browser, ["*io.molis.work.todo/reminders"], "Response");
+  const hold = await holdReads(browser, ["*e09bb1cc-e709-492a-a1f8-b27ed89514c8/reminders"], "Response");
   try {
     await evaluate("document.dispatchEvent(new Event('visibilitychange'))");
-    const stale = await hold.next("io.molis.work.todo/reminders");
+    const stale = await hold.next("e09bb1cc-e709-492a-a1f8-b27ed89514c8/reminders");
     await evaluate("document.querySelector('[data-todo-reminder-ack]').click()");
-    const [, fresh] = await hold.every("io.molis.work.todo/reminders", 2);
+    const [, fresh] = await hold.every("e09bb1cc-e709-492a-a1f8-b27ed89514c8/reminders", 2);
     await hold.release(fresh!);
     await waitFor("document.querySelectorAll('[data-todo-reminder]').length === 1", 10_000);
     await hold.release(stale); await pause(800);

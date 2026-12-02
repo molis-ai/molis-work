@@ -48,7 +48,7 @@ export function personSettingsChanged(home: string, installId: string): void {
 export function pluginPersonSettingsFor(home: string | undefined, manifest: PluginManifest, instance: Instance, assertActive: () => void, lifetime: AbortSignal): PluginPersonSettingsClient | undefined {
   const declarations = manifest.person_settings;
   if (!declarations || home === undefined) return undefined;
-  const owner = { install_id: instance.install_id, plugin_id: manifest.plugin_id };
+  const owner = { install_id: instance.install_id, plugin_id: manifest.plugin_uuid };
   const use = <T>(run: (store: ReturnType<typeof openPersonSettings>, caller: PersonSettingsCaller) => T): T => {
     assertActive();
     const caller = settingsCaller(instance);
@@ -113,7 +113,7 @@ export function pluginPersonSettingsFor(home: string | undefined, manifest: Plug
  */
 export function pluginDueFor(home: string | undefined, scope: PartitionPluginScope | undefined, manifest: PluginManifest, instance: Instance, assertActive: () => void): PluginDueClient | undefined {
   if (!scope || home === undefined || !manifest.databases?.partition) return undefined;
-  if (scope.plugin_id !== manifest.plugin_id || scope.install_id !== instance.install_id) throw new ActionError("actions.forbidden", "到期登记只给这个分区里的这个插件");
+  if (scope.plugin_id !== manifest.plugin_uuid || scope.install_id !== instance.install_id) throw new ActionError("actions.forbidden", "到期登记只给这个分区里的这个插件");
   const owner: DueEntryOwner = { install_id: scope.install_id, plugin_id: scope.plugin_id, partition_id: scope.partition_id };
   const withRegistry = <T>(run: (registry: ReturnType<typeof openDueRegistry>) => T): T => {
     const registry = openDueRegistry(home);

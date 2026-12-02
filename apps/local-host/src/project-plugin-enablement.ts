@@ -8,7 +8,7 @@ import { pluginCatalogFor } from "./home-side.js";
 import { cachedProjectReachablePlugins, pluginReachable, projectMembershipReach, projectReachStamp } from "./project-action-availability.js";
 
 function enablementMap(reachable: ReadonlySet<string>): ReadonlyMap<string, boolean> {
-  return new Map(PLATFORM_PLUGIN_REGISTRATIONS.map(entry => [entry.manifest.plugin_id, pluginReachable(entry, reachable)]));
+  return new Map(PLATFORM_PLUGIN_REGISTRATIONS.map(entry => [entry.manifest.plugin_uuid, pluginReachable(entry, reachable)]));
 }
 
 /** The catalog remains the only project enablement fact; standalone fixtures have no such catalog. */
@@ -43,7 +43,7 @@ export function changedProjectPluginEnablement(before: ProjectPluginMembership, 
   for (const entry of PLATFORM_PLUGIN_REGISTRATIONS) {
     if (!entry.project_runtime) continue;
     const desired = pluginReachable(entry, saved);
-    if (desired !== pluginReachable(entry, previous)) changed.set(entry.manifest.plugin_id, desired);
+    if (desired !== pluginReachable(entry, previous)) changed.set(entry.manifest.plugin_uuid, desired);
   }
   return changed;
 }

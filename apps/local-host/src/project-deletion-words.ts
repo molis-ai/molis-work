@@ -17,7 +17,7 @@ export function ownerLabel(owner: Pick<ProjectDeletedOwner, "label" | "readLabel
 
 function pluginLabel(label: Label, manifest: PluginManifest, reader: PluginTextReader | null): string {
   if (typeof label === "string") return label;
-  const ref = tryOwnedTextRef(label, manifest.plugin_id);
+  const ref = tryOwnedTextRef(label, manifest.plugin_uuid);
   if (ref && "literal" in ref) return ref.literal;
   const fallback = t.text("workbench.project-deletion.data");
   return ref && "key" in ref ? directoryWordResolver(reader)(ref, fallback) : fallback;

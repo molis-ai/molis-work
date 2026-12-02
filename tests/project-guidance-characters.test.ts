@@ -11,16 +11,12 @@ import { createProjectGuidance, writeProjectRoot } from "@molis-ai/molis-work-mo
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { LocalSqliteJournal } from "@molis-ai/molis-work-storage";
 
-// A project's guidance is the long-lived rules the user confirmed for it. The platform (batch 44; Goals until then) limits one entry to
-// 4000 characters and the active entries of a project to 32000 in all, and its error messages say 「个字符」: a character is a code point,
-// and one may take two UTF-16 units (an emoji does). This file drives the platform's guidance store over a project library.
+// A project's guidance is the long-lived rules the user confirmed for it. The platform keeps each entry whole, however long, and sets
+// no total for a project (113 SUP-01: what reaches a model is the model's budget to fit, not a cap on what the person keeps). A
+// character may take two UTF-16 units (an emoji does). This file drives the platform's guidance store over a project library.
 
 const PROJECT = "board-guidance-characters";
 const PAIR = "\u{1F600}"; // one character, two UTF-16 units (U+D83D U+DE00)
-const ENTRY_TOO_LARGE = "projects.guidance.entry_too_large";
-const TOTAL_TOO_LARGE = "projects.guidance.total_too_large";
-const ENTRY_MESSAGE = "单条项目说明不能超过 4000 个字符";
-const TOTAL_MESSAGE = "项目说明总长度不能超过 32000 个字符";
 
 type Kind = ProjectGuidanceKind;
 type Data = ReturnType<typeof fixture>;
@@ -83,21 +79,13 @@ function refusedWith(code: string, message?: string) {
   };
 }
 
-const entryTooLarge = refusedWith(ENTRY_TOO_LARGE, ENTRY_MESSAGE);
-const totalTooLarge = refusedWith(TOTAL_TOO_LARGE, TOTAL_MESSAGE);
-
-/** The write is refused the way `check` says, and the project's guidance (entries and revisions) is what it was. */
-function assertRefusedUnchanged(data: Data, write: () => unknown, check: (error: unknown) => boolean) {
-  const before = view(data);
-  assert.throws(write, check);
-  assert.deepEqual(view(data), before, "a refused write leaves no entry or revision behind");
-}
-
 for (const { name, text } of [
   { name: "4000 two-unit characters (8000 units)", text: PAIR.repeat(4000) },
   { name: "3999 plain characters and one two-unit character (4001 units)", text: `${"a".repeat(3999)}${PAIR}` },
   { name: "2500 two-unit characters (5000 units)", text: PAIR.repeat(2500) },
   { name: "4000 plain characters (4000 units)", text: "a".repeat(4000) },
+  { name: "4001 plain characters, past the old limit", text: "a".repeat(4001) },
+  { name: "200000 units", text: "a".repeat(200_000) },
 ]) {
   test(`RAC-2110 adding an entry of ${name} is accepted and kept whole`, () => {
     withProject((data) => {
@@ -121,104 +109,22 @@ for (const { name, text } of [
   });
 }
 
-for (const { name, text } of [
-  { name: "4001 two-unit characters (8002 units)", text: PAIR.repeat(4001) },
-  { name: "4000 plain characters and one two-unit character (4002 units)", text: `${"a".repeat(4000)}${PAIR}` },
-  { name: "4001 plain characters (4001 units)", text: "a".repeat(4001) },
-  { name: "5000 plain characters (5000 units)", text: "a".repeat(5000) },
-]) {
-  test(`RAC-2111 adding an entry of ${name} is refused and nothing is recorded`, () => {
-    withProject((data) => {
-      add(data, "已有的说明");
-      assertRefusedUnchanged(data, () => add(data, text, "constraint"), entryTooLarge);
-    });
-  });
-
-  test(`RAC-2111 editing an entry to ${name} is refused and the entry stays as it was`, () => {
-    withProject((data) => {
-      const first = add(data, "已有的说明");
-      assertRefusedUnchanged(data, () => edit(data, first.entry.guidance_id, text), entryTooLarge);
-    });
-  });
-}
-
-// A text of more than 8000 UTF-16 units holds more than 4000 characters, so it is refused before anything is counted. The string
-// iterator is wrapped around the write: it counts the strings of more than 8000 units that anything spreads or iterates.
-function longStringsIterated(write: () => void): { failure: unknown; iterated: number } {
-  const original = String.prototype[Symbol.iterator];
-  let iterated = 0;
-  String.prototype[Symbol.iterator] = function (this: string) {
-    if (String(this).length > 8000) iterated += 1;
-    return original.call(this);
-  };
-  let failure: unknown;
-  try {
-    write();
-  } catch (error) {
-    failure = error;
-  } finally {
-    String.prototype[Symbol.iterator] = original;
-  }
-  return { failure, iterated };
-}
-
-for (const { name, text } of [
-  { name: "8002 units, the shortest one over the bound", text: PAIR.repeat(4001) },
-  { name: "20000 units", text: "a".repeat(20_000) },
-  { name: "2000000 units", text: "a".repeat(2_000_000) },
-]) {
-  test(`RAC-2112 adding an entry of ${name} is refused without being spread`, () => {
-    withProject((data) => {
-      const { failure, iterated } = longStringsIterated(() => { add(data, text); });
-      assert.ok(entryTooLarge(failure));
-      assert.equal(iterated, 0, "the long text is not spread or iterated");
-    });
-  });
-
-  test(`RAC-2112 editing an entry to ${name} is refused without being spread`, () => {
-    withProject((data) => {
-      const first = add(data, "已有的说明");
-      const { failure, iterated } = longStringsIterated(() => { edit(data, first.entry.guidance_id, text); });
-      assert.ok(entryTooLarge(failure));
-      assert.equal(iterated, 0, "the long text is not spread or iterated");
-    });
-  });
-}
-
-/** 4000 characters, 7999 units, and a different one for each index. */
-const bigEntry = (index: number) => `${index}${PAIR.repeat(3999)}`;
-
-test("RAC-2113 eight entries of 4000 characters reach the total limit of 32000 exactly, and one more character is refused", () => {
+test("113 SUP-01 eight entries of 4000 characters and one more are all kept: a project's guidance has no total", () => {
   withProject((data) => {
-    for (let index = 0; index < 8; index += 1) add(data, bigEntry(index));
-    assert.equal(view(data).entries.length, 8);
-    assertRefusedUnchanged(data, () => add(data, "超"), totalTooLarge);
+    for (let index = 0; index < 8; index += 1) add(data, `${index}${PAIR.repeat(3999)}`);
+    add(data, "第九条");
+    assert.equal(view(data).entries.length, 9);
+    assert.ok(view(data).runtime_prompt_prefix.includes("第九条"));
   });
 });
 
-test("RAC-2113 an edit that brings the total to exactly 32000 characters is accepted, and one more character is refused", () => {
+test("113 asset ⑤ a confirmed entry needs no reason or summary, and is kept with them empty", () => {
   withProject((data) => {
-    for (let index = 0; index < 7; index += 1) add(data, bigEntry(index));
-    add(data, "乙"); // 28001 characters in all
-    const target = add(data, "甲");
-    const fits = `甲${PAIR.repeat(3998)}`; // 3999 characters: 28001 + 3999 = 32000
-    const edited = edit(data, target.entry.guidance_id, fits);
-    assert.equal(edited.entry.content, fits);
-    assertRefusedUnchanged(data, () => edit(data, target.entry.guidance_id, `${fits}${PAIR}`), totalTooLarge); // 4000 characters: 32001
-  });
-});
-
-test("RAC-2113 restoring an entry counts it in characters: 32000 in all is accepted, 32001 is refused", () => {
-  withProject((data) => {
-    const ids: string[] = [];
-    for (let index = 0; index < 8; index += 1) ids.push(add(data, bigEntry(index)).entry.guidance_id);
-    const first = ids[0]!;
-    change(data, first, "deactivate"); // 28000 characters are active
-    change(data, first, "restore"); // back to 32000
-    assert.equal(view(data).entries.length, 8);
-    change(data, first, "deactivate");
-    add(data, "甲"); // 28001
-    assertRefusedUnchanged(data, () => change(data, first, "restore"), totalTooLarge); // 32001
+    const added = data.guidance.add(PROJECT, "user-1", { kind: "constraint", content: "只在本机保存", user_confirmed: true, idempotency_key: "no-reason" });
+    assert.deepEqual([added.created, added.entry.reason, added.entry.confirmation_summary], [true, "", ""]);
+    const edited = data.guidance.update(PROJECT, "user-1", { guidance_id: added.entry.guidance_id, action: "edit", kind: "constraint", content: "只在本机保存数据",
+      user_confirmed: true, idempotency_key: "no-reason-edit" });
+    assert.equal(edited.revision.reason, "");
   });
 });
 
@@ -234,13 +140,12 @@ test("RAC-2114 an ordinary entry is accepted, recorded as the first revision and
   });
 });
 
-test("RAC-2114 the text is trimmed and its line breaks are made \\n before it is counted", () => {
+test("RAC-2114 the text is trimmed and its line breaks are made \\n", () => {
   withProject((data) => {
     const padded = add(data, `  \n${"a".repeat(4000)}\r\n  `);
     assert.equal(padded.entry.content, "a".repeat(4000));
-    const joined = add(data, `${"a".repeat(3998)}\r\nb`); // 4001 units as sent, 4000 once \r\n is one \n
+    const joined = add(data, `${"a".repeat(3998)}\r\nb`);
     assert.equal(joined.entry.content, `${"a".repeat(3998)}\nb`);
-    assert.throws(() => add(data, `${"a".repeat(3999)}\r\nb`), entryTooLarge); // 4001 once normalized
   });
 });
 

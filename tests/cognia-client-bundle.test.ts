@@ -64,7 +64,7 @@ test("RAC-145 the Cognia page's client is typed browser code bundled by esbuild,
     assert.doesNotMatch(source, /\bfetch\(/u, `${file} calls fetch directly`);
     assert.doesNotMatch(source, /:\s*any\b|as any\b|as unknown as|catch\s*(\([^)]*\))?\s*\{\s*\}/u, `${file} has an untyped escape or an empty catch`);
     assert.doesNotMatch(source, /window\.(?:confirm|alert|prompt)\(|(?<![.\w])(?:confirm|alert|prompt)\(/u, `${file} opens a browser dialog of its own`);
-    assert.doesNotMatch(source, /io\.molis\.work\.cognia/u, `${file} writes the plugin's id instead of taking it from the host`);
+    assert.doesNotMatch(source, /1057ecf4-58a6-4c70-9d49-8f55c16483f6/u, `${file} writes the plugin's id instead of taking it from the host`);
   }
   assert.match(readFileSync(join(BROWSER, "request.ts"), "utf8"), /molisWorkRequest/);
   const manifest = readFileSync("plugins/native/cognia/package.json", "utf8");
@@ -77,5 +77,5 @@ test("RAC-145 the Cognia page's client is typed browser code bundled by esbuild,
   for (const mark of ["data-assistant-context", "molis-work:model-ready", "webkitdirectory", "cognia.import.nothing", "/import/preview", "/directory-grants"]) {
     assert.ok(COGNIA_CLIENT_FACTORY_SCRIPT.includes(mark), `the bundle carries ${mark}`);
   }
-  assert.doesNotMatch(COGNIA_CLIENT_FACTORY_SCRIPT, /scope\.fetch|window\.confirm|window\.alert|window\.prompt|io\.molis\.work\.cognia/u);
+  assert.doesNotMatch(COGNIA_CLIENT_FACTORY_SCRIPT, /scope\.fetch|window\.confirm|window\.alert|window\.prompt|1057ecf4-58a6-4c70-9d49-8f55c16483f6/u);
 });

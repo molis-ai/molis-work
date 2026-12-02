@@ -10,8 +10,8 @@ for (const surface of ["browser", "computer"] as const) test(`QEA-21 ${surface} 
   await b.navigate(() => b.command("Page.navigate", { url }, b.sessionId));
   const queue = b.localHost!.ensureAgentService(b.homeDirectory, () => { throw new Error("The web composition owns the Agent service"); }).agentHost.reviews;
   const id = `availability-${surface}`;
-  queue.request({ reference: { owner: { kind: "agent-review", project_id: b.projectId!, plugin_id: "io.molis.work.coding", install_id: "review-install" }, id, version: "proposal-1" }, review_id: id, run: { run_id: "review-run", session_id: "review-session" }, project_id: b.projectId!,
-    plugin_id: "io.molis.work.coding", kind: "tool-operation", requested_at: new Date().toISOString(), expires_at: null,
+  queue.request({ reference: { owner: { kind: "agent-review", project_id: b.projectId!, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "review-install" }, id, version: "proposal-1" }, review_id: id, run: { run_id: "review-run", session_id: "review-session" }, project_id: b.projectId!,
+    plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", kind: "tool-operation", requested_at: new Date().toISOString(), expires_at: null,
     document: { kind: "tool-operation", tool: "surface-act", summary: "Review availability",
       fields: [{ label: surface === "browser" ? "网站" : "应用", value: surface === "browser" ? "https://fixture.invalid" : "Fixture App" }] } });
   if (surface === "computer") await b.command("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {

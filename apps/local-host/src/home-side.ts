@@ -103,7 +103,7 @@ export function storesWithFixtures(fixtures: HomeSideOptions["pluginFixtures"]):
     const names = new Set([database?.store_name, entry.definition.manifest.owner_files?.store_name]);
     for (const name of names) {
       if (!name || registry.get(name) || own.has(name) || !PLUGIN_LIBRARY_NAME.test(name)) continue;
-      own.set(name, { path: name, owner: entry.definition.manifest.plugin_id,
+      own.set(name, { path: name, owner: entry.definition.manifest.plugin_uuid,
         ...(database?.store_name === name ? { library: { baseline: database } } : {}) });
     }
   }
@@ -157,7 +157,7 @@ export function fixtureDeclarationsFor(homeDirectory: string | undefined, scope:
 export function pluginFixtureEntries(fixtures: readonly PluginFixture[]): PluginPlatformEntry[] {
   return pluginFixtureDeclarations(fixtures).map(entry => {
     const { definition } = entry;
-    if (definition.execution === "sandbox") throw new Error(`夹具插件 ${definition.manifest.plugin_id} 是沙箱执行的；夹具是宿主自己运行的测试插件`);
+    if (definition.execution === "sandbox") throw new Error(`夹具插件 ${definition.manifest.plugin_uuid} 是沙箱执行的；夹具是宿主自己运行的测试插件`);
     return { ...entry };
   });
 }

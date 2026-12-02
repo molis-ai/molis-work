@@ -37,9 +37,9 @@ test("real Goal/Artifact actions survive phone retry, two members, revocation, r
   app.initializeBoard({project_id:projectId,actor_id:'desktop',idempotency_key:'init'});
   app.goalEvents.createIntent({project_id:projectId,actor_id:'desktop',idempotency_key:'seed-goal',goal_id:goalId,title:'完成真实接续',outcome:'手机记录后桌面继续'});
   app.goalEvents.createIntent({project_id:projectId,actor_id:'desktop',idempotency_key:'private-goal',goal_id:'PRIVATE',title:'私人目标不得出现在共享响应'});
-  installProducers(db.db,{plugin_id:'io.test.writer',artifact_types:['io.test.document']});
+  installProducers(db.db,{plugin_id:'3fcbfd13-5353-4ea8-8119-111e4bff3529',artifact_types:['io.test.document']});
   openProjectVersionStores(db).artifacts.commands.registerVersion({...pinnedArtifact('操作说明'),project_id:projectId,artifact_id:'shared-artifact',version:2,actor_id:'desktop',artifact_type_id:'io.test.document',schema_version:1,
-    producer:{plugin_id:'io.test.writer',plugin_version:'1.0.0',binding_signature:'original'},content:{kind:'inline',payload:{content:'实际固定成果正文'}},metadata:{title:'操作说明',source_path:'/private/home/never-export'},scope:'team_project',team_share_authorized:true});
+    producer:{plugin_id:'3fcbfd13-5353-4ea8-8119-111e4bff3529',plugin_version:'1.0.0',binding_signature:'original'},content:{kind:'inline',payload:{content:'实际固定成果正文'}},metadata:{title:'操作说明',source_path:'/private/home/never-export'},scope:'team_project',team_share_authorized:true});
   db.close();
   const ref=molisWorkHostProjectReference({projectId,databasePath:dbPath});
   let drop=false,hold:Promise<void>|null=null,entered:()=>void=()=>{};
@@ -127,7 +127,7 @@ test("real Goal/Artifact actions survive phone retry, two members, revocation, r
     assert.deepEqual(await readdir(unadopted),['retained.txt'],'refused Home has no recovery identity or catalog writes');
     assert.equal(await readFile(join(unadopted,'retained.txt'),'utf8'),'retained');
     const restored=await restoreWorkAssets(personalBundle,join(directory,'new-device'));
-    assert.equal(restored.restored,1);assert.ok(restored.warnings.some(w=>w.includes('io.test.writer')));
+    assert.equal(restored.restored,1);assert.ok(restored.warnings.some(w=>w.includes('3fcbfd13-5353-4ea8-8119-111e4bff3529')));
     const moved=await readRestoredAssets(join(directory,'new-device'),projectId);
     assert.equal(moved.artifacts[0]?.artifact_id,'shared-artifact');assert.equal(moved.artifacts[0]?.version,2);
     assert.deepEqual(moved.artifacts[0]?.payload,{content:'实际固定成果正文'});
@@ -146,7 +146,7 @@ test("PEQ-09 Continuity discovers any plugin implementing WORK_PROGRESS_CONTINUI
   const owner = identity.createMember("Owner");
   const bootstrap = identity.code("bootstrap", owner.id).code;
   const session = identity.connect({ code: bootstrap, display_name: "Owner", device_label: "test" }, { headers: {} } as never, { setHeader() {} } as never, false);
-  const pluginId = "io.thirdparty.milestones";
+  const pluginId = "3f7aec5c-88da-4fb1-b64a-3b73ac2ddc8a";
   const receipts = new Map<string, { event_id: string; replayed: boolean }>();
   let cursor = 3, summary = "初始状态";
 
@@ -171,9 +171,9 @@ test("PEQ-09 Continuity discovers any plugin implementing WORK_PROGRESS_CONTINUI
     client: fakeActionClient({
       discover: async () => [
         ...(includeUnavailableFirst ? [
-          makeView("disabled.states.read", "query", "states.read", { providerId: "io.disabled.tracker", available: false }),
-          makeView("disabled.progress.record", "operation", "progress.record", { providerId: "io.disabled.tracker", available: false }),
-          makeView("disabled.progress.receipt", "query", "progress.receipt", { providerId: "io.disabled.tracker", available: false }),
+          makeView("disabled.states.read", "query", "states.read", { providerId: "0d12b0c4-55e2-4ce4-9b72-0764abb8691e", available: false }),
+          makeView("disabled.progress.record", "operation", "progress.record", { providerId: "0d12b0c4-55e2-4ce4-9b72-0764abb8691e", available: false }),
+          makeView("disabled.progress.receipt", "query", "progress.receipt", { providerId: "0d12b0c4-55e2-4ce4-9b72-0764abb8691e", available: false }),
         ] : []),
         ...(exposeProvider ? [
           makeView("milestones.states.read", "query", "states.read"),

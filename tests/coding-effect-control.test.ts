@@ -22,7 +22,7 @@ for (const output of ["report", "changeset", "plan"] as const) for (const stop o
   test(`Coding ${output} has no late commit after ${stop} during a real SDK read${output === "plan" ? " (W5-01-CODING-18: the plan row of the session library too)" : ""}`, { timeout: 30_000 }, async t => {
     const home = await mkdtemp(join(tmpdir(), "coding-effect-")); await seedConfiguredModels(home, [{ provider_id: "fixture", model_id: "fixture" }]); seedDemoBoard(join(home, "project.db")); const store = new LocalProjectDatabase(join(home, "project.db"));
     const sessions = codingSessions(store), reviews = new AgentReviewQueue(), agentHost = new AgentHost({ reviews });
-    const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.coding-effect-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: reviews,
+    const adapter = await createPrologueNodeAdapter({ app: { appId: "0d50f2c3-e712-4874-b77d-f84690501e9b", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: reviews,
       modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" }); agentHost.register(adapter);
     const local = new LocalHost<null>({ runtimeFactory: { open: () => null, close: () => {} } }), reference = { project_id: DEMO_PROJECT_ID, storage_key: join(home, "project.db") };
     registerAgentHostCapabilities({ register: (definition, handler) => local.registerAction(definition, handler) }, {
@@ -55,7 +55,7 @@ for (const output of ["report", "changeset", "plan"] as const) for (const stop o
     t.after(async () => { releaseRead(); await platform.closeCoordination(); for (const id of platform.supervisor.enabledPluginIds()) { const active = platform.supervisor.state(id); platform.supervisor.revoke(id); if (active?.install_id) await platform.runtime.stop(active.install_id); }
       await local.close(); await adapter.close(); store.close(); await rm(home, { recursive: true, force: true }); });
     t.mock.method(globalThis, "fetch", async () => cogniaModelResponse(JSON.stringify({ title: "Fixture plan", steps: [{ title: "Read fixture", acceptance: "Keep source" }], blockers: "", change_reason: "" })));
-    const router = platform.router(), path = "/api/plugins/io.molis.work.coding/sessions/app";
+    const router = platform.router(), path = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/app";
     await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "app", title: "Fixture", runtime_id: "prologue", at: new Date().toISOString() });
     const started = await router.dispatch({ method: "POST", pathname: path + "/runs", actor_id: "web-user", body: { task: "Plan the fixture", intent: "plan", workspace_id: "work", provider_id: "fixture", model_id: "fixture" } });
     assert.equal(started?.status, 200, JSON.stringify(started?.body)); const run = (started!.body as { run: { ref: AgentRunRef } }).run.ref;
@@ -78,7 +78,7 @@ for (const output of ["report", "changeset", "plan"] as const) for (const stop o
         assert.ok(production); assert.ok(unregisterProduction);
         const definition = (await client.discover({ actor_id: "web-user", project_id: DEMO_PROJECT_ID, audience: "user", permissions: ["artifact:read", "artifact:write", "storage:private"] })).find(row => row.capability_id === target);
         assert.ok(definition); unregisterProduction();
-        registry.registerProvider({ provider: { provider_id: platform.supervisor.state("io.molis.work.coding")!.install_id!, plugin_install_id: platform.supervisor.state("io.molis.work.coding")!.install_id!, title: "Replacement", kind: "plugin", project_id: DEMO_PROJECT_ID },
+        registry.registerProvider({ provider: { provider_id: platform.supervisor.state("4195638c-0ef3-4d89-9f95-e97baad5e8c8")!.install_id!, plugin_install_id: platform.supervisor.state("4195638c-0ef3-4d89-9f95-e97baad5e8c8")!.install_id!, title: "Replacement", kind: "plugin", project_id: DEMO_PROJECT_ID },
           definitions: [definition], handlers: [{ ...production, handle: () => ({}) }] });
       }
     } finally { releaseRead(); }

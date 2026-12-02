@@ -5,7 +5,7 @@ import { pluginRouteMatcher } from "@molis-ai/molis-work-plugin-runtime";
 import { readLocalWebBody, sendLocalWebJson, sendUnhandledWebError } from "@molis-ai/molis-work-app-local-host";
 
 /** Where Feed's page routes live: its Manifest's routes, under the plugin prefix. */
-export const FEED_API = "/api/plugins/io.molis.work.feed";
+export const FEED_API = "/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51";
 
 const match = pluginRouteMatcher(feedManifest);
 

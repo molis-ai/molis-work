@@ -83,7 +83,7 @@ test("资料与来源移出当前列表后固定版本仍可读，领域与草�
 }));
 
 test("RAC-40: Cognia Runtime 路由更新和删除资料后，固定版本仍可通过路由读取", async t => {
-  const f = await serveHomeRuntime(t), space = await f.personal(["cognia"]), root = `/projects/${space.project_id}/api/plugins/io.molis.work.cognia/library`;
+  const f = await serveHomeRuntime(t), space = await f.personal(["cognia"]), root = `/projects/${space.project_id}/api/plugins/1057ecf4-58a6-4c70-9d49-8f55c16483f6/library`;
   const post = (path: string, body: object = {}) => f.request(root + path, { method: "POST", body });
   const { material } = await (await post("/materials", { title: "旧标题", body: "旧正文" })).json();
   const previous=await (await f.request(root+`/materials/${material.id}`)).json();
@@ -171,8 +171,8 @@ test("a directory with more files than a batch holds is refused whole as too lar
 async function scanDirectory(t: TestContext, vault: string) {
   const f = await serveHomeRuntime(t), space = await f.personal(["cognia"]);
   const caller = person(["cognia:read", "cognia:write", "directory:read"], space.project_id), client = f.host.actionClient(space.reference, false);
-  assert.equal((await f.request(`/projects/${space.project_id}/api/plugins/io.molis.work.cognia/library`)).status, 200); // the partition instance is running before the person picks a folder for it
-  const grant = await directoryForHome(f.home).select({plugin_id: "io.molis.work.cognia", project_id: space.project_id, actor_id: caller.actor_id}, async () => ({status: "picked", path: vault}));
+  assert.equal((await f.request(`/projects/${space.project_id}/api/plugins/1057ecf4-58a6-4c70-9d49-8f55c16483f6/library`)).status, 200); // the partition instance is running before the person picks a folder for it
+  const grant = await directoryForHome(f.home).select({plugin_id: "1057ecf4-58a6-4c70-9d49-8f55c16483f6", project_id: space.project_id, actor_id: caller.actor_id}, async () => ({status: "picked", path: vault}));
   assert.ok(grant);
   return client.invoke(caller, cogniaActions.scan, {grant_id: grant.grant_id, path: "."});
 }

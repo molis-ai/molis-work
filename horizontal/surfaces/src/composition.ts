@@ -94,9 +94,9 @@ export class SurfaceCompositionService {
       const result = home ? await composeHome(read, home) : await composeGroup(read);
       current();
       const reason = compositionReason(read, result.simpler, result.adjusted);
-      const { actor_id, project_id, audience, plugin_install_id, calling_plugin_id } = ports.caller;
+      const { actor_id, project_id, audience, plugin_install_id, calling_plugin_uuid } = ports.caller;
       const subjects = !home && request.slot.kind !== "attention" ? request.subjects : undefined;
-      const revision = revisionFor([[actor_id, project_id, audience, plugin_install_id, calling_plugin_id], request.slot, request.expanded,
+      const revision = revisionFor([[actor_id, project_id, audience, plugin_install_id, calling_plugin_uuid], request.slot, request.expanded,
         subjects, [...delivered].sort(), request.home_order, corrections.revision, result, reason]);
       const cached = this.#cache.get(revision);
       if (cached) return structuredClone(cached);

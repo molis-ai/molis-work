@@ -18,7 +18,7 @@ import { chinesePagePacks, pageTextForPacks, withPagePacks } from "./fixtures/pa
 // BL-646 (T-113) they are listed under the Plugin that declares the link kind, named by that Plugin, never all as Goals.
 const projectId = "links-project";
 const person: ActionCallContext = { actor_id: "web-user", audience: "user", project_id: projectId, permissions: ["artifacts:read", "goals:read"] };
-const GOALS = goalsManifest.plugin_id;
+const GOALS = goalsManifest.plugin_uuid;
 const goalNames = async (pluginId: string, ids: readonly string[]) =>
   new Map(pluginId === GOALS ? ids.map(id => [id, { title: `Goal ${id}`, open: { surface: "goals", id } }] as const) : []);
 const goalRow = (id: string, role: "input" | "output", proposal: boolean) => ({ id, title: `Goal ${id}`, role, proposal, open: { surface: "goals", id } });
@@ -33,10 +33,10 @@ test("RAC-2080: a Goal's proposed input, deliverable and confirmed ones are each
   const ledger = createContextLedger(db, { authorize: () => true });
   const at = { actor_id: "web-user", scope: { kind: "personal" as const, id: projectId } };
   const register = (artifactId: string) => artifacts.commands.registerVersion({ project_id: projectId, actor_id: "web-user", artifact_id: artifactId, version: 1,
-    artifact_type_id: "io.example.report", schema_version: 1, producer: { plugin_id: "io.example", plugin_version: "1", binding_signature: "s" },
+    artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1, producer: { plugin_id: "io.example", plugin_version: "1", binding_signature: "s" },
     content: { kind: "inline", payload: { title: artifactId } }, ...pinnedArtifact(artifactId) });
   const edge = (goal: string, type: string, artifactId: string) => ledger.commands.put(at, { key: `${type}:${goal}:${artifactId}@1`, type, cause: "an Agent's reason",
-    source: { module: "plugins", plugin_id: "io.molis.work.goals", object_type: "goal", id: goal, version: null, scope: at.scope }, target: { module: "artifacts", id: artifactId, version: 1, scope: at.scope } });
+    source: { module: "plugins", plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", object_type: "goal", id: goal, version: null, scope: at.scope }, target: { module: "artifacts", id: artifactId, version: 1, scope: at.scope } });
   for (const id of ["input-proposed", "output-proposed", "input-confirmed", "output-confirmed"]) register(id);
   edge("G1", "goal.input.proposal", "input-proposed");
   edge("G2", "goal.output.proposal", "output-proposed");
@@ -68,7 +68,7 @@ test("RAC-2080: a Goal's proposed input, deliverable and confirmed ones are each
     model: { view: { versions: [selected], selected, requested: null, compatibility: null }, routePrefix: "",
       links: [{ key: "ledger", state: "links", ...proposedLinks }], primitives: { escape: (value: string) => value, text: pageTextForPacks("zh", packs), formatDate: (value: string) => value } },
   }));
-  assert.match(String(html), /<h3 class="artifact-links-heading">Goals<\/h3><ul data-artifact-linked-plugin="io\.molis\.work\.goals"><li><a href="#" data-workbench-item-plugin="goals" data-workbench-item-id="G1" data-workbench-item-title="Goal G1" translate="no">Goal G1<\/a><span>提议的输入<\/span>/u);
+  assert.match(String(html), /<h3 class="artifact-links-heading">Goals<\/h3><ul data-artifact-linked-plugin="1bb0edb2-133e-4ec8-a8aa-f6461b1ba891"><li><a href="#" data-workbench-item-plugin="goals" data-workbench-item-id="G1" data-workbench-item-title="Goal G1" translate="no">Goal G1<\/a><span>提议的输入<\/span>/u);
   assert.doesNotMatch(String(html), /\/goals\//u, "RAC-2085: a row opens as a workbench item, never by a Goals address");
 });
 
@@ -81,9 +81,9 @@ test("RAC-420: with no Plugin declaring link kinds (Goals absent) the links and 
   const artifacts = new ArtifactsModule({ db, appendEvent: event => Number(db.prepare("INSERT INTO events (project_id) VALUES (?)").run(event.projectId).lastInsertRowid), eventCursor: eventCursorOf(db) });
   const ledger = createContextLedger(db, { authorize: () => true });
   const at = { actor_id: "web-user", scope: { kind: "personal" as const, id: projectId } };
-  artifacts.commands.registerVersion({ project_id: projectId, actor_id: "web-user", artifact_id: "a", version: 1, artifact_type_id: "io.example.report", schema_version: 1,
+  artifacts.commands.registerVersion({ project_id: projectId, actor_id: "web-user", artifact_id: "a", version: 1, artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1,
     producer: { plugin_id: "io.example", plugin_version: "1", binding_signature: "s" }, content: { kind: "inline", payload: { title: "a" } }, ...pinnedArtifact("a") });
-  ledger.commands.put(at, { key: "goal.input:G1:a@1", type: "goal.input", cause: "reason", source: { module: "plugins", plugin_id: "io.molis.work.goals", object_type: "goal", id: "G1", version: null, scope: at.scope },
+  ledger.commands.put(at, { key: "goal.input:G1:a@1", type: "goal.input", cause: "reason", source: { module: "plugins", plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", object_type: "goal", id: "G1", version: null, scope: at.scope },
     target: { module: "artifacts", id: "a", version: 1, scope: at.scope } });
   const actions = new ActionService();
   actions.registerProvider({
@@ -106,7 +106,7 @@ function linkedVersion(t: { after(fn: () => void): void }, sources: readonly Art
   const artifacts = new ArtifactsModule({ db, appendEvent: event => Number(db.prepare("INSERT INTO events (project_id) VALUES (?)").run(event.projectId).lastInsertRowid), eventCursor: eventCursorOf(db) });
   const ledger = createContextLedger(db, { authorize: () => true });
   const at = { actor_id: "web-user", scope: { kind: "personal" as const, id: projectId } };
-  artifacts.commands.registerVersion({ project_id: projectId, actor_id: "web-user", artifact_id: "a", version: 1, artifact_type_id: "io.example.report", schema_version: 1,
+  artifacts.commands.registerVersion({ project_id: projectId, actor_id: "web-user", artifact_id: "a", version: 1, artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1,
     producer: { plugin_id: "io.example", plugin_version: "1", binding_signature: "s" }, content: { kind: "inline", payload: { title: "a" } }, ...pinnedArtifact("a") });
   const actions = new ActionService();
   actions.registerProvider({
@@ -118,12 +118,12 @@ function linkedVersion(t: { after(fn: () => void): void }, sources: readonly Art
   return {
     // Batch 44 C6: an edge's object is named by the plugin it is in (Goals' `goal`, the Notes example's `note`).
     edge: (owner: "goals" | "notes", type: string, id: string) => ledger.commands.put(at, { key: `${type}:${id}:a@1`, type, cause: "reason",
-      source: { module: "plugins", plugin_id: owner === "goals" ? "io.molis.work.goals" : "example.notes", object_type: owner === "goals" ? "goal" : "note", id, version: null, scope: at.scope },
+      source: { module: "plugins", plugin_id: owner === "goals" ? "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" : "0420c694-8c8b-4234-8a69-735df17e0c58", object_type: owner === "goals" ? "goal" : "note", id, version: null, scope: at.scope },
       target: { module: "artifacts", id: "a", version: 1, scope: at.scope } }),
     links: (caller: ActionCallContext = person) => actions.invoke(caller, artifactsActions.links, { reference: { artifact_id: "a", version: 1 } }),
   };
 }
-const notesSource: ArtifactProducerSource = { plugin_id: "example.notes", name: "Notes", surface: "notes",
+const notesSource: ArtifactProducerSource = { plugin_id: "0420c694-8c8b-4234-8a69-735df17e0c58", name: "Notes", surface: "notes",
   artifacts: { produces: [], consumes: [], links: [{ kind: "note.cites", role: "output" }] },
   actions: [defineArtifactLinkSubjectsAction("notes.artifacts.link_subjects", 1, "笔记", ["notes:read"])] } as ArtifactProducerSource;
 const declarers = () => [...artifactProducerSources().filter(source => source.plugin_id === GOALS), notesSource];
@@ -132,15 +132,15 @@ test("RAC-2081: a second Plugin's linking object is listed under that Plugin wit
   const asked: Array<[string, string[]]> = [];
   const r = linkedVersion(t, declarers(), async (pluginId, ids) => {
     asked.push([pluginId, [...ids]]);
-    return pluginId === "example.notes" ? new Map([["N1", { title: "Field notes", open: { surface: "notes", id: "N1" } }]]) : goalNames(pluginId, ids);
+    return pluginId === "0420c694-8c8b-4234-8a69-735df17e0c58" ? new Map([["N1", { title: "Field notes", open: { surface: "notes", id: "N1" } }]]) : goalNames(pluginId, ids);
   });
   r.edge("goals", "goal.input", "G1");
   r.edge("notes", "note.cites", "N1");
   assert.deepEqual(await r.links(), { plugins: [
     { plugin_id: GOALS, plugin_title: "Goals", objects: [goalRow("G1", "input", false)] },
-    { plugin_id: "example.notes", plugin_title: "Notes", objects: [{ id: "N1", title: "Field notes", role: "output", proposal: false, open: { surface: "notes", id: "N1" } }] },
+    { plugin_id: "0420c694-8c8b-4234-8a69-735df17e0c58", plugin_title: "Notes", objects: [{ id: "N1", title: "Field notes", role: "output", proposal: false, open: { surface: "notes", id: "N1" } }] },
   ], other: 0 });
-  assert.deepEqual(asked.sort(), [["example.notes", ["N1"]], [GOALS, ["G1"]]], "each Plugin is asked once, about its own objects only");
+  assert.deepEqual(asked.sort(), [["0420c694-8c8b-4234-8a69-735df17e0c58", ["N1"]], [GOALS, ["G1"]]], "each Plugin is asked once, about its own objects only");
 });
 
 test("RAC-2082: an object its Plugin does not name (no port, a failure, an id left out) shows its id and opens on its edges' surface", async t => {
@@ -148,19 +148,19 @@ test("RAC-2082: an object its Plugin does not name (no port, a failure, an id le
   for (const port of [undefined, async () => { throw new Error("not for this caller"); }, async () => new Map()]) {
     const r = linkedVersion(t, declarers(), port);
     r.edge("notes", "note.cites", "N1");
-    assert.deepEqual(await r.links(), { plugins: [{ plugin_id: "example.notes", plugin_title: "Notes", objects: [fallback] }], other: 0 });
+    assert.deepEqual(await r.links(), { plugins: [{ plugin_id: "0420c694-8c8b-4234-8a69-735df17e0c58", plugin_title: "Notes", objects: [fallback] }], other: 0 });
   }
 });
 
 test("RAC-2083: one Plugin's answer cannot name another Plugin's object, and opens only on its own surface", async t => {
-  const r = linkedVersion(t, declarers(), async (pluginId, ids) => pluginId === "example.notes"
+  const r = linkedVersion(t, declarers(), async (pluginId, ids) => pluginId === "0420c694-8c8b-4234-8a69-735df17e0c58"
     ? new Map([["N1", { title: "Field notes", open: { surface: "goals", id: "G1" } }], ["G1", { title: "Hijacked", open: { surface: "notes", id: "G1" } }]])
     : goalNames(pluginId, ids));
   r.edge("goals", "goal.output", "G1");
   r.edge("notes", "note.cites", "N1");
   const plugins = (await r.links() as { plugins: Array<{ plugin_id: string; objects: unknown[] }> }).plugins;
   assert.deepEqual(plugins.find(group => group.plugin_id === GOALS)?.objects, [goalRow("G1", "output", false)]);
-  assert.deepEqual(plugins.find(group => group.plugin_id === "example.notes")?.objects,
+  assert.deepEqual(plugins.find(group => group.plugin_id === "0420c694-8c8b-4234-8a69-735df17e0c58")?.objects,
     [{ id: "N1", title: "Field notes", role: "output", proposal: false, open: { surface: "notes", id: "N1" } }], "an open on another Plugin's surface falls back to its own");
 });
 
@@ -187,11 +187,11 @@ test("RAC-2086: the link-subjects contract is recognised by its types, and the H
   assert.deepEqual(definition.action.audiences, ["user", "agent", "workflow", "mcp"], "it reaches every audience artifacts.links does, since it is asked as that caller");
   const found = artifactLinkSubjectActions(artifactProducerSources());
   assert.deepEqual([...found].map(([pluginId, action]) => [pluginId, action.capability_id, action.version]), [[GOALS, "goals.artifacts.link_subjects", 1]]);
-  assert.deepEqual([...artifactLinkSubjectActions([notesSource])].map(([pluginId]) => pluginId), ["example.notes"]);
+  assert.deepEqual([...artifactLinkSubjectActions([notesSource])].map(([pluginId]) => pluginId), ["0420c694-8c8b-4234-8a69-735df17e0c58"]);
 });
 
 // RAC-2089: the Host's half of the naming. A port is given a client that records what it is asked, or fails the way a caller is refused.
-const declarer = () => new Map([["example.notes", { capability_id: "notes.artifacts.link_subjects", version: 1 }]]);
+const declarer = () => new Map([["0420c694-8c8b-4234-8a69-735df17e0c58", { capability_id: "notes.artifacts.link_subjects", version: 1 }]]);
 const caller = { ...person, audience: "mcp" as const } as never;
 
 test("RAC-2089 the Host asks the declaring plugin pinned as provider, about the asked ids only, and keeps only those", async () => {
@@ -200,8 +200,8 @@ test("RAC-2089 the Host asks the declaring plugin pinned as provider, about the 
     calls.push(args.slice(1));
     return { objects: [{ id: "N1", title: "Field notes", open: { surface: "notes", id: "N1" } }, { id: "N9", title: "Not asked", open: { surface: "notes", id: "N9" } }] };
   } } as never, declarer);
-  const named = await port("example.notes", ["N1"], caller);
-  assert.deepEqual(calls, [[{ capability_id: "notes.artifacts.link_subjects", version: 1, provider_id: "example.notes" }, { ids: ["N1"] }]],
+  const named = await port("0420c694-8c8b-4234-8a69-735df17e0c58", ["N1"], caller);
+  assert.deepEqual(calls, [[{ capability_id: "notes.artifacts.link_subjects", version: 1, provider_id: "0420c694-8c8b-4234-8a69-735df17e0c58" }, { ids: ["N1"] }]],
     "pinned to the declaring plugin, so another installation that registered the same capability id is never asked");
   assert.deepEqual([...named], [["N1", { title: "Field notes", open: { surface: "notes", id: "N1" } }]]);
   assert.deepEqual([...await port("example.other", ["X1"], caller)], [], "a plugin without the action is not asked");
@@ -211,7 +211,7 @@ test("RAC-2089 a refusal (forbidden, not found, an MCP client not granted the ac
   const entries: HostLogEntry[] = [];
   const restore = captureHostLog(entries);
   try {
-    const failing = (error: unknown) => artifactLinkSubjectsPort({ invoke: async () => { throw error; } } as never, declarer)("example.notes", ["N1"], caller);
+    const failing = (error: unknown) => artifactLinkSubjectsPort({ invoke: async () => { throw error; } } as never, declarer)("0420c694-8c8b-4234-8a69-735df17e0c58", ["N1"], caller);
     for (const refusal of [new ActionError("actions.forbidden", "not yours"), new ActionError("actions.subject_unavailable", "gone", { kind: "not_found" }),
       new ActionError("mcp.action_revoked", "this client was not granted it", { kind: "forbidden" })]) {
       assert.deepEqual([...await failing(refusal)], []);
@@ -220,7 +220,7 @@ test("RAC-2089 a refusal (forbidden, not found, an MCP client not granted the ac
     assert.deepEqual([...await failing(new Error("the notes store broke: secret body text"))], []);
   } finally { restore(); }
   assert.deepEqual(entries.map(entry => [entry.level, entry.area, entry.event, entry.error, entry.fields]),
-    [["warn", "artifacts", "link_subjects_failed", { name: "Error" }, { plugin_id: "example.notes" }]]);
+    [["warn", "artifacts", "link_subjects_failed", { name: "Error" }, { plugin_id: "0420c694-8c8b-4234-8a69-735df17e0c58" }]]);
   assert.doesNotMatch(JSON.stringify(entries), /secret body text/u, "the failure's text is not written");
 });
 
@@ -228,19 +228,19 @@ test("RAC-2493 a refusal is told by its kind, not by its code: the same code wit
   const entries: HostLogEntry[] = [];
   const restore = captureHostLog(entries);
   try {
-    const failing = (error: unknown) => artifactLinkSubjectsPort({ invoke: async () => { throw error; } } as never, declarer)("example.notes", ["N1"], caller);
+    const failing = (error: unknown) => artifactLinkSubjectsPort({ invoke: async () => { throw error; } } as never, declarer)("0420c694-8c8b-4234-8a69-735df17e0c58", ["N1"], caller);
     assert.deepEqual([...await failing(new ActionError("mcp.action_revoked", "not granted", { kind: "forbidden" }))], []);
     assert.deepEqual(entries, [], "a refusal writes nothing");
     assert.deepEqual([...await failing(new ActionError("mcp.action_revoked", "not granted"))], []);
   } finally { restore(); }
   assert.deepEqual(entries.map(entry => [entry.level, entry.area, entry.event, entry.error, entry.fields]),
-    [["warn", "artifacts", "link_subjects_failed", { name: "ActionError", code: "mcp.action_revoked" }, { plugin_id: "example.notes" }]]);
+    [["warn", "artifacts", "link_subjects_failed", { name: "ActionError", code: "mcp.action_revoked" }, { plugin_id: "0420c694-8c8b-4234-8a69-735df17e0c58" }]]);
 });
 
 // RAC-2705 (T-113 二审增量 ①): the audience that reads 「被谁引用」 is passed on, so a workflow caller is answered as the workflow
 // caller. There is no independent test entry for a workflow caller after #1552, so this goes through the same port and action as the
 // MCP case, in process, without inventing a Host entry.
-const notesDeclarer = () => new Map([["example.notes", { capability_id: "notes.artifacts.link_subjects", version: 1 }]]);
+const notesDeclarer = () => new Map([["0420c694-8c8b-4234-8a69-735df17e0c58", { capability_id: "notes.artifacts.link_subjects", version: 1 }]]);
 const workflowCaller: ActionCallContext = { ...person, audience: "workflow" };
 const notesRow = { id: "N1", title: "Note N1", role: "output", proposal: false, open: { surface: "notes", id: "N1" } };
 const notesIdRow = { id: "N1", title: "N1", role: "output", proposal: false, open: { surface: "notes", id: "N1" } };
@@ -253,7 +253,7 @@ test("RAC-2705 a workflow caller reads 「被谁引用」 named by the declaring
   } };
   const r = linkedVersion(t, declarers(), artifactLinkSubjectsPort(client as never, notesDeclarer));
   r.edge("notes", "note.cites", "N1");
-  assert.deepEqual(await r.links(workflowCaller), { plugins: [{ plugin_id: "example.notes", plugin_title: "Notes", objects: [notesRow] }], other: 0 });
+  assert.deepEqual(await r.links(workflowCaller), { plugins: [{ plugin_id: "0420c694-8c8b-4234-8a69-735df17e0c58", plugin_title: "Notes", objects: [notesRow] }], other: 0 });
   assert.deepEqual(asked.map(caller => [caller.audience, caller.actor_id, caller.project_id]), [["workflow", "web-user", projectId]],
     "the declaring Plugin is asked as the workflow caller, not as a person or an MCP client");
 
@@ -264,7 +264,7 @@ test("RAC-2705 a workflow caller reads 「被谁引用」 named by the declaring
     const refusing = { invoke: async () => { throw new ActionError("actions.forbidden", "not for this caller"); } };
     const removed = linkedVersion(t, declarers(), artifactLinkSubjectsPort(refusing as never, notesDeclarer));
     removed.edge("notes", "note.cites", "N1");
-    assert.deepEqual(await removed.links(workflowCaller), { plugins: [{ plugin_id: "example.notes", plugin_title: "Notes", objects: [notesIdRow] }], other: 0 });
+    assert.deepEqual(await removed.links(workflowCaller), { plugins: [{ plugin_id: "0420c694-8c8b-4234-8a69-735df17e0c58", plugin_title: "Notes", objects: [notesIdRow] }], other: 0 });
   } finally { restore(); }
   assert.deepEqual(entries, [], "a refused read is an answer, not a failure to log");
 });
@@ -276,7 +276,7 @@ test("RAC-2706 a refused read is not logged; any other failure writes one line w
   const entries: HostLogEntry[] = [];
   const restore = captureHostLog(entries);
   try {
-    const failing = (error: unknown) => artifactLinkSubjectsPort({ invoke: async () => { throw error; } } as never, notesDeclarer)("example.notes", ["N1"], workflowCaller);
+    const failing = (error: unknown) => artifactLinkSubjectsPort({ invoke: async () => { throw error; } } as never, notesDeclarer)("0420c694-8c8b-4234-8a69-735df17e0c58", ["N1"], workflowCaller);
     for (const refusal of [new ActionError("actions.forbidden", "not yours"), new ActionError("actions.subject_unavailable", "gone", { kind: "not_found" })]) {
       assert.deepEqual([...await failing(refusal)], []);
     }
@@ -284,6 +284,6 @@ test("RAC-2706 a refused read is not logged; any other failure writes one line w
     assert.deepEqual([...await failing(new Error("the notes store broke: N1 Field notes"))], []);
   } finally { restore(); }
   assert.deepEqual(entries.map(entry => [entry.level, entry.area, entry.event, entry.error, entry.fields]),
-    [["warn", "artifacts", "link_subjects_failed", { name: "Error" }, { plugin_id: "example.notes" }]]);
+    [["warn", "artifacts", "link_subjects_failed", { name: "Error" }, { plugin_id: "0420c694-8c8b-4234-8a69-735df17e0c58" }]]);
   assert.doesNotMatch(JSON.stringify(entries), /N1|Field notes|notes store/u, "no id, title or error text is written");
 });

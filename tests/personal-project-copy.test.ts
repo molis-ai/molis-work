@@ -102,7 +102,7 @@ test('PCSYNC-OPT-15 S-122: atomic hidden staging never exposes partial copies, r
     targetWithCatalog: withMolisWorkProjectCatalog,
     async extraSources() {
       const owner = {
-        kinds: Object.freeze(['test.extra:item']),
+        kinds: Object.freeze(['fb185d28-6996-4d55-9447-a661a2655d5f:item']),
         read: () => null,
         snapshot: (projectId: string) => [{ key: JSON.stringify([projectId, 'item']), value: { ok: true } }],
         references: () => [],
@@ -114,13 +114,13 @@ test('PCSYNC-OPT-15 S-122: atomic hidden staging never exposes partial copies, r
           }
         },
       };
-      return { sources: [{ ownerId: 'test.extra', owner }], close() {} };
+      return { sources: [{ ownerId: 'fb185d28-6996-4d55-9447-a661a2655d5f', owner }], close() {} };
     },
     extraTarget(ownerId: string) {
-      if (ownerId !== 'test.extra') return null;
+      if (ownerId !== 'fb185d28-6996-4d55-9447-a661a2655d5f') return null;
       return {
         owner: {
-          kinds: Object.freeze(['test.extra:item']),
+          kinds: Object.freeze(['fb185d28-6996-4d55-9447-a661a2655d5f:item']),
           read: () => null,
           snapshot: () => [],
           references: () => [],

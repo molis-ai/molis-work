@@ -1,6 +1,7 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.cognia",
+  "owner": "1057ecf4-58a6-4c70-9d49-8f55c16483f6",
+  "text_prefix": "cognia",
   "locale": "en",
   "messages": {
     "cognia.action.add": "Add material",

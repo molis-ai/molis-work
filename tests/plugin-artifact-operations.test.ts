@@ -12,14 +12,14 @@ import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { artifactPreview } from "./fixtures/artifact-preview.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 
-const PLUGIN = "io.molis.work.operations-test";
+const PLUGIN = "83d13fd7-8764-4c78-8bb1-802aa4a69ef4";
 const TYPE = "example.note";
 const ITEM = "example.item";
 const ACTOR = "installed-person";
 
 function manifest(): PluginManifest {
   const preview = artifactPreview(PLUGIN, TYPE);
-  return { plugin_id: PLUGIN, version: "1.0.0", name: "Operations test", kind: "app",
+  return { plugin_uuid: PLUGIN, version: "1.0.0", name: "Operations test", kind: "app",
     publisher: { publisher_id: "molis", signature: "test-binding" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["artifact:read", "artifact:write"].map(permission => ({ permission, reason: "Fixed versions" })),
     capabilities: { provides: [], consumes: [] }, ui: { contributions: [] }, actions: [preview.definition],
@@ -131,7 +131,7 @@ test("W5-01-D1-02: process recovery uses only its store, producer signature and 
     const upgrade = { ...declaration, version: "2.0.0" };
     assert.deepEqual(rig.operations(upgrade).process.readOwn(first), ops.process.readOwn(first));
     assert.deepEqual(rig.operations(upgrade).process.head(first.artifact_id), { version: 2 });
-    for (const foreign of [rig.operations({ ...declaration, plugin_id: "io.molis.other" }),
+    for (const foreign of [rig.operations({ ...declaration, plugin_uuid: "c8e96d83-6943-4a7d-b9b2-4c28fd7c8bbc" }),
       rig.operations({ ...declaration, publisher: { ...declaration.publisher, signature: "different" } }),
       rig.operations(declaration, "other-person")]) {
       assert.throws(() => foreign.process.head(first.artifact_id), denied);
@@ -145,7 +145,7 @@ test("W5-01-D1-02: process recovery uses only its store, producer signature and 
     assert.throws(() => changedSignature.writer(() => {}, () => ACTOR).head(report.artifact_id), denied);
     assert.deepEqual(rig.operations(upgrade).client.readOwn(report), report, "RAC-411: the same ID and signature still reads its own line across upgrades");
     assert.deepEqual(rig.operations(declaration, "other-person").client.head(report.artifact_id), { version: 1, source_revision: 1 }, "RAC-411: an artifact has no per-actor owner");
-    assert.throws(() => rig.operations({ ...declaration, plugin_id: "io.molis.other" }).client.readOwn(report), denied);
+    assert.throws(() => rig.operations({ ...declaration, plugin_uuid: "c8e96d83-6943-4a7d-b9b2-4c28fd7c8bbc" }).client.readOwn(report), denied);
   } finally { rig.close(); }
 });
 

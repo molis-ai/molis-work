@@ -63,7 +63,7 @@ test("W5-01-PAGES-08 Inbox generates via Pages (a Runtime provider under the sam
   await assert.rejects(f.client.invoke({ ...f.caller, allowed_capability_ids: [inboxActions.generatePages.capability_id] }, inboxActions.generatePages, input), { code: "actions.forbidden" });
   assert.equal(calls, 0);
   const provider = (await f.bound.discover()).find(view => view.capability_id === pagesActions.generate.capability_id)!.provider;
-  assert.equal(provider.provider_id, "io.molis.work.pages");
+  assert.equal(provider.provider_id, "94020ba8-1177-4976-a21a-f2ee58b702e2");
   assert.ok(provider.plugin_install_id, "Pages is served by a Plugin Runtime installation, not a Host-registered provider");
   const result = await f.bound.invoke(inboxActions.generatePages, input);
   assert.equal(result.document.project_id, f.project.project_id);

@@ -37,7 +37,7 @@ test("RAC-950 S-94 the project has no permission switch route: the person, anoth
   assert.equal(answered.status >= 400, true, `the person finds no switch route: ${await answered.clone().text()}`);
   assert.equal((await f.post(SET, body, { authorized: false })).status >= 400, true, "no control token");
   assert.equal((await f.post(SET, body, { headers: { origin: "http://127.0.0.1:1" } })).status >= 400, true, "another origin");
-  const opened = await f.post("/api/host/plugin-pages", { plugin_id: "io.molis.work.cognia" });
+  const opened = await f.post("/api/host/plugin-pages", { plugin_id: "1057ecf4-58a6-4c70-9d49-8f55c16483f6" });
   assert.equal(opened.status, 200, await opened.clone().text());
   assert.equal((await f.post(SET, body, { headers: { "x-molis-plugin-page": (await opened.json()).page_id as string } })).status >= 400, true, "a plugin's own page");
   const now = (await f.overview()).plugins.find(item => item.install_id === plugin.install_id)!;
@@ -80,7 +80,7 @@ test("RAC-2604 S-94 the Host settings door has no switch-off, switch-on, uninsta
   const f = await serveHomeRuntime(t);
   for (const step of ["disable", "enable", "uninstall", "repair"] as const) {
     const target = { install_id: "install", installation_generation: "generation", version: "1.0.0", manifest_digest: "digest" };
-    const answer = await f.request(`/api/settings/plugin-permissions/${step}`, { method: "POST", body: { plugin_id: "com.example.any", keep_data: true, target } });
+    const answer = await f.request(`/api/settings/plugin-permissions/${step}`, { method: "POST", body: { plugin_id: "60a0143d-8a80-48eb-9920-d485c632d850", keep_data: true, target } });
     // No Host route answers it: the request falls through to the answer for a request with no project, and no action ran.
     const body = await answer.json() as { error?: string; code?: string };
     assert.equal(answer.status, 400, `${step}: the Host settings door does not have it: ${JSON.stringify(body)}`);

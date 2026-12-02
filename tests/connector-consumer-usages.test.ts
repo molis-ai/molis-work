@@ -20,7 +20,7 @@ test("BL-1050 the connections page counts saved Coding MCP settings in the visib
   const home = await openTestHome(t), a = await home.createProject("First"), b = await home.createProject("Second");
   const library = await ensureSystemAgentService(home.host, home.home).mcpLibrary();
   assert.ok(library);
-  const owner = (project_id: string) => ({ project_id, plugin_id: "io.molis.work.coding" });
+  const owner = (project_id: string) => ({ project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" });
   const endpoint = "https://mcp.example.test/tools";
   const accounts = withConnectorConnections(home.home, store => ["A", "B"].map(displayName => {
     const row = store.createToken({ serviceId: "mcp-bearer", displayName, token: "fixture-coding-usage-key" });
@@ -131,7 +131,7 @@ test("RAC-2669 ASC-10 ASC-13 BL-920: the plugin slots bound to a connection are 
   const feedInstalls = new Map([[a.project_id, await feedInstallIn(a)], [b.project_id, await feedInstallIn(b)]]);
   const account = withConnectorConnections(home.home, store => store.createToken({ serviceId: "github", displayName: "Work", token: "fixture-feed-usage-key" }));
   const bind = (scopeId: string, pluginId: string, slotId: string) => withConnectorConnections(home.home, store => store.bind({ scopeId, pluginId, slotId, serviceId: "github", connectionId: account.connection_id }));
-  bind(pluginBindingScope({ install_id: "install-example" }), "com.example.slots", "account");
+  bind(pluginBindingScope({ install_id: "install-example" }), "dec7366b-5606-4651-95c9-9dedbbc10990", "account");
   for (const [project, record] of [[a, "source-1"], [a, "source-2"], [b, "source-3"]] as const) {
     bind(pluginBindingScope({ install_id: feedInstalls.get(project.project_id)!, project_id: project.project_id, record_key: record }), FEED_PLUGIN_ID, "github");
   }
@@ -140,7 +140,7 @@ test("RAC-2669 ASC-10 ASC-13 BL-920: the plugin slots bound to a connection are 
   const rows = (usages: Usage[]) => usages.map(usage => JSON.stringify([usage.title, usage.detail, usage.enabled])).sort();
   assert.deepEqual(rows(platform(atHome)), rows([
     // An installation this Home no longer has keeps its ids: there is no Manifest left to name it by.
-    { title: "com.example.slots · account", detail: "插件这个安装发出的请求都用这个账号", enabled: true },
+    { title: "dec7366b-5606-4651-95c9-9dedbbc10990 · account", detail: "插件这个安装发出的请求都用这个账号", enabled: true },
     { title: "Feed · 读取你为这个来源选好的账号", detail: "项目「A」里 2 条记录用这个账号", enabled: true },
     { title: "Feed · 读取你为这个来源选好的账号", detail: "项目「B」里 1 条记录用这个账号", enabled: true },
   ] as Usage[]));
@@ -159,9 +159,9 @@ test("ASC-13 ASC-16: usage reporters are discovered by contract and a withdrawn 
   t.after(() => release.resolve());
   const account = withConnectorConnections(home.home, store => store.createToken({ serviceId: "github", displayName: "Report target", token: "fixture-report-target" }));
   const first = defineConnectorUsagesAction("fixture.first.usages", 1, "First owner", [], "home"), second = defineConnectorUsagesAction("fixture.second.usages", 1, "Slow owner", [], "home");
-  const disposeFirst = home.host.actionRegistry().registerProvider({ provider: { provider_id: "fixture.first", title: "First owner", kind: "system" }, definitions: [first],
+  const disposeFirst = home.host.actionRegistry().registerProvider({ provider: { provider_id: "038347ef-3d43-4f09-9235-b9bb13c9158e", title: "First owner", kind: "system" }, definitions: [first],
     handlers: [{ ...first, handle: () => ({ usages: [{ usage_id: "one", title: "Actual saved reference", enabled: true, actions: [] }] }) }] });
-  const disposeSecond = home.host.actionRegistry().registerProvider({ provider: { provider_id: "fixture.second", title: "Slow owner", kind: "system" }, definitions: [second],
+  const disposeSecond = home.host.actionRegistry().registerProvider({ provider: { provider_id: "84233e30-8fa1-4b55-9bfc-c37f64ddd7b1", title: "Slow owner", kind: "system" }, definitions: [second],
     handlers: [{ ...second, handle: async () => { entered.resolve(); await release.promise; return { usages: [] }; } }] });
   t.after(disposeFirst); t.after(disposeSecond);
   const pending = read(home.host.homeActionClient(), account.connection_id);
@@ -180,7 +180,7 @@ test("projectMcpUsagesHandler falls back to project_id when projectNames() rejec
     store.assertTarget(row.connection_id, "mcp-bearer", endpoint);
     return row.connection_id;
   });
-  await library.save({ project_id: project.project_id, plugin_id: "io.molis.work.coding" }, {
+  await library.save({ project_id: project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, {
     expected_version: 0, transport: "http", enabled: true, timeout_ms: 1000, endpoint, label: "Notes",
     auth: { kind: "connection", connection_id: account },
   });

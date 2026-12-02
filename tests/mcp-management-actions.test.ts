@@ -208,7 +208,8 @@ test("44B PEQ-15 the management transport serves only the platform's review tool
   const ports = { audience: "management" as const, createError };
   assert.deepEqual(JSON.parse(await dispatchMcpProjectTool(port, "molis_work_v1_review_request", { database_path: "/tmp/x.db", project_id: "p-1", request_id: "r" }, ports)), { ok: true });
   assert.deepEqual(calls, [[trustedReviewActions.read, { request_id: "r" }]], "the transport fields are not passed on");
-  for (const name of ["molis_work_v1_initialize", "molis_work_v1_example_prepare"]) {
+  // The retired decision tools (each once recorded a Goals decision outside the protected review) are unknown like any other name.
+  for (const name of ["molis_work_v1_initialize", "molis_work_v1_example_prepare", "molis_work_v1_goal_tree_decide", "molis_work_v1_event_decide"]) {
     await assert.rejects(dispatchMcpProjectTool(port, name, { project_id: "p-1", idempotency_key: "k" }, ports), { code: "mcp.tool_unknown" }, name);
   }
   await assert.rejects(dispatchMcpProjectTool(port, "molis_work_v1_review_request", { project_id: "p-2" }, ports), { code: "actions.scope_mismatch" });

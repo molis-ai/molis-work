@@ -40,9 +40,9 @@ test("RAC-132 opaque factories receive Manifest routes and Todo/Form requests fo
       pluginId: clientHost.pluginId, projectId: clientHost.projectId(), plugin: clientHost.pluginRoute('/probe'),
       platform: clientHost.route('/api/host/plugin-page-actions'), requests: clientRequests
     })`);
-    assert.equal(paths.pluginId, scene.manifest.plugin_id);
+    assert.equal(paths.pluginId, scene.manifest.plugin_uuid);
     assert.equal(paths.projectId, scene.project);
-    const pluginPrefix = prefix + "/api/plugins/" + scene.manifest.plugin_id;
+    const pluginPrefix = prefix + "/api/plugins/" + scene.manifest.plugin_uuid;
     assert.equal(paths.plugin, pluginPrefix + "/probe");
     assert.equal(paths.platform, prefix + "/api/host/plugin-page-actions");
     const requested = pluginPrefix + "/probe-project" + scene.firstPath;

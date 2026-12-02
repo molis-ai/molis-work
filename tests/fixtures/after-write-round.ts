@@ -11,7 +11,7 @@ export type Turn = { readonly tool: string; readonly input: Readonly<Record<stri
 export const write = (path: string, text: string, id?: string): Turn => ({ tool: "write", input: { path, text }, ...(id ? { id } : {}) });
 export const say = (text: string): Turn => ({ text });
 
-const OWNER = { project_id: "board", plugin_id: "io.molis.work.coding", install_id: "installed", actor_id: "user" };
+const OWNER = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "user" };
 const until = async <T>(read: () => T | Promise<T>, what: string, limit = 400): Promise<NonNullable<T>> => {
   for (let i = 0; i < limit; i++) { const result = await read(); if (result) return result as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 25)); }
   throw new Error(`not reached: ${what}`);

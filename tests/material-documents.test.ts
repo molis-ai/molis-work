@@ -57,7 +57,7 @@ for (const mode of ["cancelled", "revoked", "replaced"] as const) for (const pre
     const home = await mkdtemp(join(tmpdir(), "pages-import-authority-")), store = openPagesStore(home, "a"), other = openPagesStore(home, "b"), service = new ActionService();
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
     let permitted = true, pause = true, controller = new AbortController();
-    const register = () => service.registerProvider({ provider: { provider_id: pagesManifest.plugin_id, title: "Pages", kind: "plugin", project_id: "a" },
+    const register = () => service.registerProvider({ provider: { provider_id: pagesManifest.plugin_uuid, title: "Pages", kind: "plugin", project_id: "a" },
       definitions: pagesManifest.actions!, handlers: [...createPagesActionHandlers({ ...ownPagesStores(run => run(store)), modelAvailability: () => ({ available: false, code: "offline", reason: "unused" }),
         async prepareImport(files, caller) {
           const prepared = preparePagesImport(await readMaterialUploads(files.map(file => ({ file_name: file.name, data_base64: file.data })), { signal: caller.signal }));

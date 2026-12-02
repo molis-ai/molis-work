@@ -33,7 +33,7 @@ const view = (p: ActionView["provider"], capability_id: string, extra: Partial<A
   availability: available ? { available: true } : { available: false, code: "actions.disabled", reason: `${p.title} 已停用` },
   action: { title: capability_id, description: capability_id, kind: "query", scope: "project", audiences: ["user"], permissions: [], subject_kinds: ["doc"], input_schema: { type: "object" }, ...extra } as ActionView["action"],
 });
-const pages = provider("io.molis.work.pages", "Pages"), goals = provider("io.molis.work.goals", "Goals");
+const pages = provider("94020ba8-1177-4976-a21a-f2ee58b702e2", "Pages"), goals = provider("1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", "Goals");
 const choice = (offer_id: string, intent: FragmentOfferChoice["intent"], capability_id: string, extra: Partial<FragmentOfferChoice> = {}): FragmentOfferChoice =>
   ({ offer_id, title: offer_id, intent, apply: "result", hint: `${offer_id} hint`, action: { capability_id, version: 1 }, ...extra });
 const offers = (p: ActionView["provider"], id: string, choices: FragmentOfferChoice[]) => view(p, id, {
@@ -383,14 +383,14 @@ test("insert after returns the inserted range, which a quiet freeze can later re
 
 test("Pages prepares complete writing-assistant inputs for a fragment and a generation request for several documents", () => {
   const fragment = { object: { kind: "pages_document", id: "d1", version: 7 }, granularity: "range" as const, targets: [{ kind: "text_range" as const, role: "paragraph" as const, text: "一段话" }] };
-  const prepared = preparePagesFragmentOffers({ fragment, request_id: "r1" }, "pages_document", "io.molis.work.pages");
+  const prepared = preparePagesFragmentOffers({ fragment, request_id: "r1" }, "pages_document", "94020ba8-1177-4976-a21a-f2ee58b702e2");
   const concise = prepared.find(item => item.offer_id === "concise")!;
   assert.deepEqual(concise.input, { id: "d1", command: "rewrite", style: "concise", text: "一段话", expected_version: 7 });
-  assert.equal(concise.action.provider_id, "io.molis.work.pages");
+  assert.equal(concise.action.provider_id, "94020ba8-1177-4976-a21a-f2ee58b702e2");
   assert.ok(!prepared.some(item => item.offer_id === "compare"), "compare needs two or more parts");
   const objects = preparePagesFragmentOffers({ request_id: "r2", fragment: { object: { kind: "pages_document", id: "d1" }, granularity: "objects", targets: [
     { kind: "object", role: "object", text: "A 的正文", ref: { kind: "pages_document", id: "d1", version: 2, title: "A" } },
-    { kind: "object", role: "object", text: "B 的正文", ref: { kind: "pages_document", id: "d2", version: 5, title: "B" } }] } }, "pages_document", "io.molis.work.pages");
+    { kind: "object", role: "object", text: "B 的正文", ref: { kind: "pages_document", id: "d2", version: 5, title: "B" } }] } }, "pages_document", "94020ba8-1177-4976-a21a-f2ee58b702e2");
   const synthesize = objects.find(item => item.offer_id === "synthesize")!.input as { request_id: string; inputs: { item_id: string; revision: number }[]; title: string };
   assert.equal(synthesize.request_id, "r2");
   assert.deepEqual(synthesize.inputs.map(item => [item.item_id, item.revision]), [["d1", 2], ["d2", 5]]);
@@ -439,16 +439,16 @@ test("Pages prepares a whole-document choice from the document's own text, and o
   const object = { kind: "pages_document", id: "d1", version: 4, title: "计划" };
   const read = (id: string) => id === "d1" ? "整篇正文：第一段。第二段。" : null;
   const prepared = preparePagesFragmentOffers({ request_id: "r-w", fragment: { object, granularity: "object", targets: [{ kind: "object", role: "object", text: "截断的摘录" }] } },
-    "pages_document", "io.molis.work.pages", read);
+    "pages_document", "94020ba8-1177-4976-a21a-f2ee58b702e2", read);
   const proofread = prepared.find(item => item.offer_id === "proofread")!;
   assert.deepEqual(proofread.input, { id: "d1", command: "proofread", text: "整篇正文：第一段。第二段。", expected_version: 4 });
   assert.ok(prepared.some(item => item.offer_id === "translate_new"));
   assert.ok(prepared.some(item => item.offer_id === "summarize"), "passage choices that also declare the whole object are prepared for it");
   const fallback = preparePagesFragmentOffers({ request_id: "r-w2", fragment: { object: { ...object, id: "gone" }, granularity: "object", targets: [{ kind: "object", role: "object", text: "截断的摘录" }] } },
-    "pages_document", "io.molis.work.pages", read);
+    "pages_document", "94020ba8-1177-4976-a21a-f2ee58b702e2", read);
   assert.equal((fallback.find(item => item.offer_id === "proofread")!.input as { text: string }).text, "截断的摘录", "unreadable: the text in hand");
   const passage = preparePagesFragmentOffers({ request_id: "r-p", fragment: { object, granularity: "range", targets: [{ kind: "text_range", role: "paragraph", text: "一段话" }] } },
-    "pages_document", "io.molis.work.pages", read);
+    "pages_document", "94020ba8-1177-4976-a21a-f2ee58b702e2", read);
   assert.ok(!passage.some(item => item.offer_id === "proofread" || item.offer_id === "translate_new"), "a passage is not the whole document");
   for (const offer of prepared) assertActionInput(pagesActions.ai.action.input_schema, offer.input, `${offer.offer_id} input`);
 });
@@ -527,20 +527,20 @@ test("real platform offers: search looks up a selected word; 灵光 prepares a s
 test("a surface that opens one kind is named from the plugins' search sources; an ambiguous surface is not", () => {
   const source = (p: ActionView["provider"], id: string, kinds: { kind: string; surface: string }[]) =>
     view(p, id, { search_source: { kinds: kinds.map(entry => ({ ...entry, title: entry.kind })) } } as Partial<ActionView["action"]>);
-  const inbox = provider("io.molis.work.inbox", "Inbox"), other = provider("x.other", "Other");
+  const inbox = provider("41df8c2c-f1c7-4cd6-8f20-e59848760bc1", "Inbox"), other = provider("x.other", "Other");
   const map = surfaceKinds([source(inbox, "inbox.search.entries", [{ kind: "inbox_entry", surface: "inbox" }]),
     source(goals, "goals.search.entries", [{ kind: "goal", surface: "goals" }]),
     source(other, "other.search.entries", [{ kind: "note", surface: "shared" }]), source(inbox, "inbox.more", [{ kind: "draft", surface: "shared" }])]);
-  assert.deepEqual(map, { inbox: { kind: "inbox_entry", plugin_id: "io.molis.work.inbox" }, goals: { kind: "goal", plugin_id: "io.molis.work.goals" } });
+  assert.deepEqual(map, { inbox: { kind: "inbox_entry", plugin_id: "41df8c2c-f1c7-4cd6-8f20-e59848760bc1" }, goals: { kind: "goal", plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" } });
 });
 
 test("every input Pages prepares passes the input contract of the action it names, for a passage and for several documents", () => {
   const byCapability = new Map(Object.values(pagesActions).map(definition => [definition.capability_id, definition]));
   const passage = preparePagesFragmentOffers({ request_id: "r-p", fragment: { object: { kind: "pages_document", id: "d1", version: 3, title: "计划" }, granularity: "blocks",
-    targets: [{ kind: "text_range", role: "paragraph", text: "第一段" }, { kind: "text_range", role: "paragraph", text: "第二段" }] } }, "pages_document", "io.molis.work.pages");
+    targets: [{ kind: "text_range", role: "paragraph", text: "第一段" }, { kind: "text_range", role: "paragraph", text: "第二段" }] } }, "pages_document", "94020ba8-1177-4976-a21a-f2ee58b702e2");
   const documents = preparePagesFragmentOffers({ request_id: "r-o", fragment: { object: { kind: "pages_document", id: "d1", version: 3, title: "A" }, granularity: "objects",
     targets: [{ kind: "object", role: "object", text: "A\n正文", ref: { kind: "pages_document", id: "d1", version: 3, title: "A" } },
-      { kind: "object", role: "object", text: "B\n正文", ref: { kind: "pages_document", id: "d2", version: 1, title: "B" } }] } }, "pages_document", "io.molis.work.pages");
+      { kind: "object", role: "object", text: "B\n正文", ref: { kind: "pages_document", id: "d2", version: 1, title: "B" } }] } }, "pages_document", "94020ba8-1177-4976-a21a-f2ee58b702e2");
   assert.deepEqual(documents.map(offer => offer.offer_id).sort(), ["compare", "synthesize"]);
   for (const offer of [...passage, ...documents]) {
     const definition = byCapability.get(offer.action.capability_id)!;
@@ -561,13 +561,13 @@ test("W3-02-G1-03 memory: recalled for this situation when the directory has it;
     if (reference.capability_id === "memory.signals.report") return { state: "counted", count: 1, distinct: 1, candidate_id: null, threshold: { count: 3, distinct: 2 } };
     return { offers: preparePagesFragmentOffers(input as FragmentOffersInput, "pages_document", pages.provider_id) };
   } };
-  const f = focus({ plugin_id: "io.molis.work.pages", object: { kind: "pages_document", id: "d1", version: 3, title: "周报" }, belongs_to: { plugin_id: "io.molis.work.goals", kind: "goal", id: "G1", title: "留存" },
+  const f = focus({ plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", object: { kind: "pages_document", id: "d1", version: 3, title: "周报" }, belongs_to: { plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", kind: "goal", id: "G1", title: "留存" },
     surroundings: { heading_path: ["风险"] } });
   const recalled = await recallForJudgment(f, { directory: "memory-a", actions });
   assert.deepEqual(recalled, { state: "ok", items: [{ kind: "preference", text: "周报里风险写在最前面" }] });
   const asked = calls.find(call => call.capability_id === "memory.recall")!.input;
-  assert.deepEqual(asked.situation, { plugin_id: "io.molis.work.pages", object_kind: "pages_document",
-    objects: [{ plugin_id: "io.molis.work.pages", kind: "pages_document", id: "d1" }, { plugin_id: "io.molis.work.goals", kind: "goal", id: "G1" }] });
+  assert.deepEqual(asked.situation, { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", object_kind: "pages_document",
+    objects: [{ plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "pages_document", id: "d1" }, { plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", kind: "goal", id: "G1" }] });
   assert.ok(asked.query.startsWith("风险 我们认为") && asked.limit <= 8 && asked.budget_chars <= 1000);
   assert.deepEqual(await recallForJudgment(f, { directory: "memory-b", actions: { ...actions, discover: async () => views.slice(0, 2) } }), { state: "ok", items: [] }, "no memory here, nothing recalled");
 
@@ -635,7 +635,7 @@ test("RAC-2167 the labels and the occurrence reported to memory are cut at 40, 4
   let servers = 0;
   // One signal through the real route: `title` is the offered action's title (the signal's subject label), `surface` the plugin's title (the start of the situation label), `contextId` the context's id (the occurrence).
   const reported = async (title: string, surface: string, contextId: string) => {
-    const pagesHere = provider("io.molis.work.pages", surface), memory = provider("system.memory", "记忆");
+    const pagesHere = provider("94020ba8-1177-4976-a21a-f2ee58b702e2", surface), memory = provider("system.memory", "记忆");
     const views = [offers(pagesHere, "pages.fragment.offers", [choice("concise", "rewrite", "pages.ai", { title, granularities: ["range", "block"], apply: "replace" })]),
       view(pagesHere, "pages.ai"), view(memory, "memory.signals.report")];
     const sent: { subject: { label: string }; situation: { label: string }; occurrence: string }[] = [];
@@ -646,7 +646,7 @@ test("RAC-2167 the labels and the occurrence reported to memory are cut at 40, 4
     const server = createServer((request, response) => { void handleContextualHttp(request, response, new URL(request.url!, "http://local"), { scope: `rac-2167-${servers++}`, actor_id: "user", actions: () => actions }); });
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     try {
-      const f = focus({ plugin_id: "io.molis.work.pages", context_id: contextId });
+      const f = focus({ plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", context_id: contextId });
       const key = fragmentCandidates(views, f).find(item => item.offer_id === "concise")!.key;
       const response = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/contextual/signal`, { method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ pane_id: "main", focus: f, key, signal: "accepted", event_id: "ev-2167" }) });
@@ -682,7 +682,7 @@ test("W3-02-G1-03 host routes: rules at once, prepare returns the provider's own
     return { status: response.status, body: await response.json() as Record<string, any> };
   };
   try {
-    const f = focus({ plugin_id: "io.molis.work.pages", object: { kind: "pages_document", id: "d1", version: 3, title: "计划" } });
+    const f = focus({ plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", object: { kind: "pages_document", id: "d1", version: 3, title: "计划" } });
     const rules = await call("/api/contextual/candidates", { pane_id: "main", focus: f });
     assert.equal(rules.status, 200);
     assert.equal(rules.body.plan.context_id, "ctx-1");
@@ -726,7 +726,7 @@ test("W3-02-G1-03 host routes: rules at once, prepare returns the provider's own
 });
 
 // ---- one set of recommendations (§6.4.3): subject offers join the contextual service ------------------------------
-const feed = provider("io.molis.work.feed", "Feed");
+const feed = provider("04e96c4f-993a-405f-8b01-d65d1b47ef51", "Feed");
 const FEED_CHOICES = [
   { offer_id: "todo", title: "转为待办", action: { capability_id: "feed.items.todo", version: 1 } },
   { offer_id: "summary", title: "看摘要", action: { capability_id: "feed.items.summary", version: 1 } },
@@ -737,7 +737,7 @@ const subjectDirectory = (available = true): ActionView[] => [
     input_schema: { type: "object", properties: { item_id: { type: "string" } }, required: ["item_id"] } } as Partial<ActionView["action"]>, available),
   view(feed, "feed.items.summary", { kind: "query", subject_kinds: ["feed_item"] }),
 ];
-const wholeItem = focus({ context_id: "start:feed_item:i1:", plugin_id: "io.molis.work.feed", activity: "browsing", granularity: "object",
+const wholeItem = focus({ context_id: "start:feed_item:i1:", plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", activity: "browsing", granularity: "object",
   object: { kind: "feed_item", id: "i1", title: "一条新闻" }, targets: [{ kind: "object", role: "object", text: "一条新闻" }] });
 
 test("an object's subject offers are its candidates too, under the keys the Home / Dock rules already use", () => {
@@ -844,7 +844,7 @@ test("RAC-2185: the writing menu cuts an over-limit document's text once, and ev
   try {
     const prepared = preparePagesFragmentOffers({ request_id: "r-cut-once", fragment: {
       object: { kind: "pages_document", id: "d1", version: 1 }, granularity: "object", targets: [{ kind: "object", role: "object", text: "摘录" }],
-    } }, "pages_document", "io.molis.work.pages", () => big);
+    } }, "pages_document", "94020ba8-1177-4976-a21a-f2ee58b702e2", () => big);
     assert.equal(characters, 180_000, "the cut spreads the first 2N units once, not the whole document once per choice");
     const sent = prepared.map(offer => (offer.input as { text?: string }).text).filter((text): text is string => typeof text === "string");
     assert.equal(sent.length, 5, "every whole-document choice that sends text is prepared");

@@ -10,7 +10,7 @@ import { createPrologueNodeAdapter, PrologueAgentAdapter, type PrologueRuntimePo
 import type { AgentRunRef, AgentSessionRef, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { startModelStandIn } from "./fixtures/model-stand-in.ts";
 
-const owner = { project_id: "recovery-board", plugin_id: "io.molis.work.coding", install_id: "recovery-install" };
+const owner = { project_id: "recovery-board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "recovery-install" };
 const model = { protocol: "anthropic-compatible", endpoint: "https://127.0.0.1:1/v1/messages", model: "offline-fixture", credential_ref: "fixture" };
 
 test("BL-100: packed SDK crash prefix closes the original pending call, not the later tool-call, after cold restart", { timeout: 60_000 }, async t => {
@@ -30,7 +30,7 @@ test("BL-100: packed SDK crash prefix closes the original pending call, not the 
   await new Promise<void>(resolve => provider.listen(0, "127.0.0.1", resolve));
   const address = provider.address(); assert.ok(address && typeof address === "object");
   const endpoint = `http://127.0.0.1:${address.port}/v1/chat/completions`;
-  const app = { appId: "io.molis.work.approval-prefix", appVersion: "1.0.0" };
+  const app = { appId: "3ed1a78e-79f1-4c35-b1ae-43938385ec3a", appVersion: "1.0.0" };
   const child = spawn(process.execPath, ["--input-type=module", "--eval", `
     import { AgentReviewQueue, createPrologueNodeAdapter } from '@molis-ai/molis-work-service-agent-host';
     const root = ${JSON.stringify(root)};
@@ -134,7 +134,7 @@ for (const result of ["saved", "failed"] as const) {
 
 test("packed SDK: failed terminal ledger and frozen ownership survive restart without provider calls", { timeout: 30_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "molis-sdk-recovery-"));
-  const make = () => createPrologueNodeAdapter({ app: { appId: "io.molis.work.recovery-test", appVersion: "0.1.0" },
+  const make = () => createPrologueNodeAdapter({ app: { appId: "35cf2875-ab8b-4cf1-8deb-c8a1bdf10a68", appVersion: "0.1.0" },
     storageRoot: join(root, "runtime"), modelConfiguration: async () => model,
     // Private endpoints are rejected by SDK network policy before dispatch.
     resolveCredential: () => "fixture-not-a-real-provider-key" });
@@ -186,7 +186,7 @@ test("packed SDK: failed terminal ledger and frozen ownership survive restart wi
 
 test("RC-08: the recovery report lists the supplements waiting in the session for its next round, from the runtime's own record", { timeout: 30_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "molis-sdk-inputs-"));
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.recovery-test", appVersion: "0.1.0" },
+  const adapter = await createPrologueNodeAdapter({ app: { appId: "35cf2875-ab8b-4cf1-8deb-c8a1bdf10a68", appVersion: "0.1.0" },
     storageRoot: join(root, "runtime"), modelConfiguration: async () => model, resolveCredential: () => "fixture-not-a-real-provider-key" });
   try {
     const directory = { canonical_path: root, realpath_verified: true };
@@ -221,7 +221,7 @@ test("RC-08: the recovery report lists the supplements waiting in the session fo
 test("RC-09: the next round takes what waits in the session, shows it with its receipt, and takes it once", { timeout: 60_000 }, async () => {
   const provider = await startModelStandIn("stand-in-key", "好的");
   const root = await mkdtemp(join(tmpdir(), "molis-sdk-carry-"));
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.recovery-test", appVersion: "0.1.0" }, storageRoot: join(root, "runtime"),
+  const adapter = await createPrologueNodeAdapter({ app: { appId: "35cf2875-ab8b-4cf1-8deb-c8a1bdf10a68", appVersion: "0.1.0" }, storageRoot: join(root, "runtime"),
     modelConfiguration: async () => ({ protocol: "openai-compatible", endpoint: provider.baseUrl + "/chat/completions", model: "stand-in", credential_ref: "fixture" }),
     resolveCredential: () => "stand-in-key" });
   const ended = (ref: Parameters<typeof adapter.observe>[0]) => new Promise<Awaited<ReturnType<typeof adapter.read>>>((resolve, reject) => {
@@ -380,7 +380,7 @@ test("a replayed round keeps the step list it last had", async () => {
 
 test("packed SDK: a late stop on an ended live handle preserves later attempts across restart", { timeout: 30_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "molis-sdk-late-stop-"));
-  const make = () => createPrologueNodeAdapter({ app: { appId: "io.molis.work.late-stop-test", appVersion: "0.1.0" }, storageRoot: join(root, "runtime"), modelConfiguration: async () => model, resolveCredential: () => "fixture-not-a-real-provider-key" });
+  const make = () => createPrologueNodeAdapter({ app: { appId: "99bf029c-9a80-4993-a08e-9b1f270a9d01", appVersion: "0.1.0" }, storageRoot: join(root, "runtime"), modelConfiguration: async () => model, resolveCredential: () => "fixture-not-a-real-provider-key" });
   let adapter = await make();
   try {
     const directory = { canonical_path: root, realpath_verified: true };

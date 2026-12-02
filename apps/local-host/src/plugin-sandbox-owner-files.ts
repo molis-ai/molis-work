@@ -41,7 +41,7 @@ export function partitionOwnerFilesFor(scope: SandboxOwnerFilesScope & { readonl
   definition: PluginDefinition, context: Pick<PluginStartContext, "install_id" | "installation_generation" | "requireGrant">, assertActive: () => void): { readonly client: PluginOwnerFilesClient } | undefined {
   if (!scope.partitionScope || !definition.manifest.databases?.partition || definition.manifest.owner_files === undefined) return undefined;
   if (scope.partitionScope.install_id !== context.install_id || scope.partitionScope.partition_id !== scope.project_id) {
-    throw pluginErrors.declaration_invalid(`插件 ${definition.manifest.plugin_id} 的文件只给它在这个分区里的实例`);
+    throw pluginErrors.declaration_invalid(`插件 ${definition.manifest.plugin_uuid} 的文件只给它在这个分区里的实例`);
   }
   return ownFiles(scope, definition, context, assertActive, true);
 }
@@ -55,7 +55,7 @@ export function sandboxOwnerFilesFor(scope: SandboxOwnerFilesScope, definition: 
 function ownFiles(scope: SandboxOwnerFilesScope, definition: PluginDefinition,
   context: Pick<PluginStartContext, "install_id" | "installation_generation" | "requireGrant">, assertActive: () => void, located: boolean): { readonly client: PluginOwnerFilesClient } {
   const declaration = definition.manifest.owner_files!;
-  if (!scope.home) throw pluginErrors.declaration_invalid(`沙箱插件 ${definition.manifest.plugin_id} 声明了主人文件，但这个插件平台没有 Home`);
+  if (!scope.home) throw pluginErrors.declaration_invalid(`沙箱插件 ${definition.manifest.plugin_uuid} 声明了主人文件，但这个插件平台没有 Home`);
   const base = ensureOwnerFilesBase(ownerFilesRoot(scope.home.directory, scope.project_id), context.install_id);
   // A sandboxed package is given no location: `rootPath()` answers "unavailable", and the sandbox's broker has no method for it either way.
   return createPluginOwnerFilesClient(definition.manifest, declaration, openPluginOwnerFiles(base, declaration),

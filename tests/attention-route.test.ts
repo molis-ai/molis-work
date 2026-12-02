@@ -67,7 +67,7 @@ test("W4-10-01 QA-022 a real Todo reminder that came due is in the Home page's a
   t.mock.timers.tick(60_000); await pause(25);
   // Todo is a partition plugin since batch 108: the person's todo lives in the personal space, and its reminder falls due there.
   await addProjectPlugin(home.web, PERSONAL_SPACE_PROJECT_ID, "todo");
-  await home.web.post(`/projects/${PERSONAL_SPACE_PROJECT_ID}/api/plugins/io.molis.work.todo/items`, { title, remind_at: new Date(Date.now() + 10).toISOString() });
+  await home.web.post(`/projects/${PERSONAL_SPACE_PROJECT_ID}/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items`, { title, remind_at: new Date(Date.now() + 10).toISOString() });
   await pause(25); t.mock.timers.tick(60_000);
   const deadline = Date.now() + 10_000;
   let told: Notice[] = [];
@@ -97,7 +97,7 @@ test("W4-10-01 QA-022 a project page's attention read counts exactly the plugin 
   const db = openTestSqlite(project.database_path);
   try {
     const installs = installRecordsOf(db).list();
-    const source = installs.find(record => record.plugin_id === "io.molis.work.coding"), subscriber = installs.find(record => record.plugin_id === "io.molis.work.git");
+    const source = installs.find(record => record.plugin_id === "4195638c-0ef3-4d89-9f95-e97baad5e8c8"), subscriber = installs.find(record => record.plugin_id === "920e5488-c8d1-41dc-a336-5bcfd3581a69");
     assert.ok(source && subscriber, "Coding and Git run in the project");
     const events = new SqlitePluginEventsRepository(db), at = new Date().toISOString(), type = { event_type_id: CODING_FILE_CHANGED_EVENT, type_version: 1 };
     const event = events.append({ event_id: `qa022-${randomUUID()}`, project_id: project.project_id, source_plugin_id: source.plugin_id,
@@ -109,7 +109,7 @@ test("W4-10-01 QA-022 a project page's attention read counts exactly the plugin 
   } finally { db.close(); }
   const attention = await home.web.get<Attention>(`${base}/api/attention?surface=todo`);
   const { pending } = await home.web.get<{ pending: Array<{ cursor: { subscriber_plugin_id: string; state: string } }> }>(`${base}/api/plugins/runtime/events`);
-  assert.deepEqual(pending.map(view => [view.cursor.subscriber_plugin_id, view.cursor.state]), [["io.molis.work.git", "quarantined"]]);
+  assert.deepEqual(pending.map(view => [view.cursor.subscriber_plugin_id, view.cursor.state]), [["920e5488-c8d1-41dc-a336-5bcfd3581a69", "quarantined"]]);
   assert.equal(attention.plugin_events_pending, 1, "the held delivery, and only it");
   const { notices } = await home.web.get<{ notices: unknown[] }>(`${base}/api/assistant/notices?surface=todo`);
   assert.deepEqual(attention.notices, notices, "the surface's notices, as the Assistant tells them");

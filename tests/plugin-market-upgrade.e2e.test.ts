@@ -16,7 +16,7 @@ test("plugin market sends a manual upgrade after a real browser click", { timeou
     let attempts = 0;
     const projectId = ${JSON.stringify(projectId)};
     const candidate = {
-      plugin_id: "io.molis.work.coding",
+      plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
       install_id: "browser-fixture-install",
       installed_version: "1.0.0",
       target_version: "2.0.0",
@@ -33,7 +33,7 @@ test("plugin market sends a manual upgrade after a real browser click", { timeou
       if (pathname.endsWith("/api/plugins/runtime/updates")) {
         return new Response(JSON.stringify({ updates: [candidate] }), { headers: { "content-type": "application/json" } });
       }
-      if (pathname.endsWith("/api/plugins/io.molis.work.coding/upgrade") && init?.method === "POST") {
+      if (pathname.endsWith("/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/upgrade") && init?.method === "POST") {
         attempts += 1;
         requests.push({ pathname, method: init.method, headers: Object.keys(init.headers || {}) });
         return attempts === 1
@@ -53,7 +53,7 @@ test("plugin market sends a manual upgrade after a real browser click", { timeou
 
   await click('[data-global-menu] [data-plugin-id="market"]');
   await waitFor("document.querySelector('[data-work-surface=market]') && !document.querySelector('[data-work-surface=market]').hidden");
-  await waitFor("document.querySelector('[data-market-plugin=coding] [data-market-upgrade]')?.dataset.marketUpgrade === 'io.molis.work.coding'");
+  await waitFor("document.querySelector('[data-market-plugin=coding] [data-market-upgrade]')?.dataset.marketUpgrade === '4195638c-0ef3-4d89-9f95-e97baad5e8c8'");
   assert.equal(await evaluate<string>("document.querySelector('[data-global-menu] [data-market-update-count]').textContent"), "1");
   assert.equal(await evaluate<string>("document.querySelector('[data-market-plugin=coding] [data-market-version]').textContent"), "已安装 v1.0.0 · 可升级至 v2.0.0");
   assert.equal(await evaluate<string>("document.querySelector('[data-market-plugin=coding] [data-market-upgrade]').textContent"), "升级");
@@ -73,7 +73,7 @@ test("plugin market sends a manual upgrade after a real browser click", { timeou
   assert.equal(await evaluate<boolean>("document.querySelector('[data-market-plugin=coding] [data-market-version]').hidden"), true);
   assert.equal(await evaluate<string>("document.querySelector('[data-global-menu] [data-plugin-id=market]').getAttribute('aria-label')"), "插件市场");
   assert.deepEqual(await evaluate("window.__pluginUpgradeRequests"), [1, 2].map(() => ({
-    pathname: `/projects/${projectId}/api/plugins/io.molis.work.coding/upgrade`,
+    pathname: `/projects/${projectId}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/upgrade`,
     method: "POST",
     headers: ["content-type", "x-molis-work-page-session", "x-molis-work-idempotency-key"],
   })));

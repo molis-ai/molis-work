@@ -126,7 +126,7 @@ export function mountComments(host: CommentSideHost): void {
     const data=message as UiPageMessage & { context_epoch: number; context: UiSideContext|null; target: CommentOpening; request_id: string; object_id: string; stale?: boolean; error?: string } & CommentCommandResult;
     if(data?.type==='molis:side-context'){
       if(data.context_epoch<epoch)return;const id=context?.object_ref.id;context=data.context;epoch=data.context_epoch;
-      if(context?.plugin_id!=='io.molis.work.pages')context=null;
+      if(context?.plugin_id!=='94020ba8-1177-4976-a21a-f2ee58b702e2')context=null;
       q('title').textContent=context?.object_ref.title||uiText.text('pages.comments.pick-doc');q('notes').hidden=!context||mode!=='notes';q('discussion').hidden=!context||mode!=='comments';q('form').hidden=!context||mode!=='comments';
       if(id!==context?.object_ref.id){notesSeq++;active=context?activePages[context.object_ref.id]||'':'';loaded=null;threads=[];handed=false;error('');q('notes').replaceChildren();if(context){paint();void load();if(mode==='notes')void notes();}}
       else if(context){paintDraft();applyOpening();for(const [request_id,waiting] of commands)if(waiting.stale&&waiting.page===context.object_ref.id)ask(request_id,waiting);}

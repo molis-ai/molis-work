@@ -309,9 +309,12 @@ test("RISK-01 the severity grid lights one place, reads without colour, and carr
 });
 
 test("VUX-55: ui.help and sandbox help declarations validate structure, owner keys, locales, and default_topic", () => {
+  // Each plugin's words are keyed by its own prefix, as its `ui.locales.text_prefix` would declare: the Manifest's `schedule.*`, the sandbox contract's `tracker.*`.
+  const schedule = "4fe020a0-9f6b-4955-95ea-8787418f8e31", tracker = "14612bbf-0d52-44e1-b33f-3058253a6677";
+  sdkUi.declareTextPrefix(schedule, "schedule"); sdkUi.declareTextPrefix(tracker, "tracker");
   const locales = { default: "zh", available: ["zh", "en"] };
   const validManifest = {
-    plugin_id: "io.molis.work.native.schedule",
+    plugin_uuid: schedule,
     ui: {
       contributions: [] as string[],
       locales,
@@ -330,7 +333,7 @@ test("VUX-55: ui.help and sandbox help declarations validate structure, owner ke
   };
   assert.deepEqual(sdkUi.uiHelpDeclarationProblems(validManifest), []);
   assert.ok(sdkUi.uiHelpDeclarationProblems({
-    plugin_id: "io.molis.work.native.schedule",
+    plugin_uuid: schedule,
     ui: {
       contributions: [],
       locales,
@@ -338,21 +341,21 @@ test("VUX-55: ui.help and sandbox help declarations validate structure, owner ke
     },
   }).length >= 3, "rejects foreign key prefix, section without body/items, and unknown default_topic");
   assert.ok(sdkUi.uiHelpDeclarationProblems({
-    plugin_id: "io.molis.work.native.schedule",
+    plugin_uuid: schedule,
     ui: {
       contributions: [],
       help: { topics: [{ id: "page", title: { key: "schedule.help.title" }, sections: [{ id: "what", heading: { key: "common.help.section-what" }, body: { key: "schedule.help.what" } }] }] },
     },
   }).some((msg) => msg.includes("ui.locales")), "rejects plugin-owned keys when ui.locales is omitted");
   assert.deepEqual(sdkUi.uiHelpDeclarationProblems({
-    plugin_id: "io.molis.work.native.schedule",
+    plugin_uuid: schedule,
     ui: {
       contributions: [],
       help: { topics: [{ id: "page", title: { key: "common.help.title" }, sections: [{ id: "what", heading: { key: "common.help.section-what" }, body: { key: "common.help.load-failed-body" } }] }] },
     },
   }), [], "common.* keys do not require ui.locales");
   assert.ok(sdkUi.uiHelpDeclarationProblems({
-    plugin_id: "io.molis.work.native.schedule",
+    plugin_uuid: schedule,
     ui: {
       contributions: [],
       locales,
@@ -360,15 +363,15 @@ test("VUX-55: ui.help and sandbox help declarations validate structure, owner ke
     },
   }).length >= 2, "rejects literal text and parameterized args in manifest ui.help");
   assert.deepEqual(sdkUi.sandboxHelpDeclarationProblems({
-    pluginId: "io.molis.generated.tracker",
+    pluginId: "14612bbf-0d52-44e1-b33f-3058253a6677",
     help: { topics: [{ id: "page", title: "进度表", sections: [{ id: "what", heading: "这是什么", body: "记录每周进展" }] }] },
   }), []);
   assert.ok(sdkUi.sandboxHelpDeclarationProblems({
-    pluginId: "io.molis.generated.tracker",
+    pluginId: "14612bbf-0d52-44e1-b33f-3058253a6677",
     help: { topics: [{ id: "page", title: { key: "tracker.help.title" }, sections: [{ id: "what", heading: { key: "common.help.section-what" }, body: { key: "tracker.help.what" } }] }] },
   }).some((msg) => msg.includes("ui.locales")), "P2-9: sandbox contract help keys still require ui.locales");
   assert.deepEqual(sdkUi.sandboxHelpDeclarationProblems({
-    pluginId: "io.molis.generated.tracker",
+    pluginId: "14612bbf-0d52-44e1-b33f-3058253a6677",
     ui: { locales },
     help: { topics: [{ id: "page", title: { key: "tracker.help.title" }, sections: [{ id: "what", heading: { key: "common.help.section-what" }, body: { key: "tracker.help.what" } }] }] },
   }), [], "P2-9: sandbox contract help keys pass when ui.locales is declared");

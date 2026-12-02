@@ -100,7 +100,7 @@ test("RAC-630 placement's source names no Goals capability id", () => {
 
 test("RAC-631 a relation another plugin keeps is listed, attached, released, offered and created by the same code, and the provider is whoever declares it", async t => {
   const calls: string[] = [], inputs = new Map<string, unknown>();
-  const first = [...owner("io.example.topics", "topic", FIVE), reader("io.example.notes", "note"), reader("io.example.topics", "topic", "话题")];
+  const first = [...owner("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", FIVE), reader("36c0caec-8f06-4e7a-b6a8-e3842d06334e", "note"), reader("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", "话题")];
   const service = serviceOver(t, directory(first, calls, {}, inputs));
 
   const described = await service.describe(NOTE);
@@ -108,61 +108,61 @@ test("RAC-631 a relation another plugin keeps is listed, attached, released, off
   assert.deepEqual([attached?.label, attached?.removable, attached?.key], ["话题「第一个话题」", true, keyOf("t1")]);
   assert.deepEqual(attached?.target, { kind: "attached", project_id: "q4", object: TOPIC, noun: "话题", title: "第一个话题" });
   assert.deepEqual(await service.attachTargets("q4", NOTE), [{ kind: "topic", noun: "话题", targets: [{ id: "t1", title: "第一个话题", current: true }] }]);
-  assert.deepEqual(inputs.get("io.example.topics.pick"), { subject: { kind: "note", id: "n1" } }, "the candidates are asked for the object in hand");
+  assert.deepEqual(inputs.get("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87.pick"), { subject: { kind: "note", id: "n1" } }, "the candidates are asked for the object in hand");
   const other = { kind: "topic", id: "t2" };
   assert.deepEqual(await service.attach(NOTE, "q4", other, "r7"), { key: keyOf("t2") });
-  assert.deepEqual(inputs.get("io.example.topics.attach"), { subject: { kind: "note", id: "n1" }, target: other, read: { title: "一份笔记", revision: "r7" } },
+  assert.deepEqual(inputs.get("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87.attach"), { subject: { kind: "note", id: "n1" }, target: other, read: { title: "一份笔记", revision: "r7" } },
     "what the person read goes with it, so the owner can name it and tell later whether it changed");
   assert.deepEqual(await service.unlink(keyOf("t2")), { removed: true });
-  assert.deepEqual(inputs.get("io.example.topics.detach"), { subject: { kind: "note", id: "n1" }, target: other });
+  assert.deepEqual(inputs.get("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87.detach"), { subject: { kind: "note", id: "n1" }, target: other });
   const made = await service.convert(makeTopic("r1"));
   assert.deepEqual([made.object.kind, made.object.id, made.noun], ["topic", "t9", "话题"], "what is made is the target the owner names first, of the kind the declaration names, with its noun");
-  assert.deepEqual(inputs.get("io.example.topics.make"), { subject: { kind: "note", id: "n1" }, name: "一个话题", request_id: "placement:r1",
+  assert.deepEqual(inputs.get("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87.make"), { subject: { kind: "note", id: "n1" }, name: "一个话题", request_id: "placement:r1",
     read: { title: "一份笔记", revision: "r7", excerpt: "内容" } });
-  assert.ok(["attached", "attach", "detach", "pick", "make"].every(action => calls.includes(`io.example.topics.${action}`)), calls.join());
+  assert.ok(["attached", "attach", "detach", "pick", "make"].every(action => calls.includes(`d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87.${action}`)), calls.join());
 
   // Another plugin takes the relation over: the old provider is no longer asked anything.
   const after: string[] = [];
-  const second = [...owner("io.example.themes", "topic", FIVE), reader("io.example.notes", "note"), reader("io.example.themes", "topic", "主题")];
+  const second = [...owner("a36a3beb-3382-44f1-ada6-9e3afdbb06ae", "topic", FIVE), reader("36c0caec-8f06-4e7a-b6a8-e3842d06334e", "note"), reader("a36a3beb-3382-44f1-ada6-9e3afdbb06ae", "topic", "主题")];
   const replaced = serviceOver(t, directory(second, after));
   await replaced.describe(NOTE); await replaced.attachTargets("q4", NOTE); await replaced.attach(NOTE, "q4", TOPIC);
-  assert.ok(after.some(id => id.startsWith("io.example.themes.")) && !after.some(id => id.startsWith("io.example.topics.")), after.join());
+  assert.ok(after.some(id => id.startsWith("a36a3beb-3382-44f1-ada6-9e3afdbb06ae.")) && !after.some(id => id.startsWith("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87.")), after.join());
 });
 
 test("RAC-632 a relation whose provider lacks a part, or has it refused, answers target_unavailable for that part and never calls another", async t => {
   const calls: string[] = [];
   // Releasing is refused here and nothing is offered for creating: attaching still works, the other two do not.
-  const views = [...owner("io.example.topics", "topic", ["list", "bind", "candidates", "release"], ["release"]), reader("io.example.notes", "note")];
+  const views = [...owner("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", ["list", "bind", "candidates", "release"], ["release"]), reader("36c0caec-8f06-4e7a-b6a8-e3842d06334e", "note")];
   const service = serviceOver(t, directory(views, calls));
   await assert.rejects(service.unlink(keyOf("t1")), { code: "placement.target_unavailable" });
   await assert.rejects(service.convert(makeTopic("r2")), { code: "placement.target_unavailable" });
   assert.deepEqual(calls.filter(id => /\.(detach|make)$/.test(id)), [], "the parts that were refused or not offered were never called");
   assert.deepEqual(await service.attach(NOTE, "q4", TOPIC), { key: keyOf("t1") });
   // Attaching itself is refused: nothing can be attached or offered, while what is attached can still be taken off.
-  const refusedBind = serviceOver(t, directory([...owner("io.example.topics", "topic", FIVE, ["bind"]), reader("io.example.notes", "note")], calls));
+  const refusedBind = serviceOver(t, directory([...owner("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", FIVE, ["bind"]), reader("36c0caec-8f06-4e7a-b6a8-e3842d06334e", "note")], calls));
   await assert.rejects(refusedBind.attach(NOTE, "q4", TOPIC), { code: "placement.target_unavailable" });
   assert.deepEqual(await refusedBind.attachTargets("q4", NOTE), [], "with no attaching part there is nothing to choose");
   assert.deepEqual(await refusedBind.unlink(keyOf("t1")), { removed: true });
   // Its list part is refused: the relation says neither what it ends on nor what is attached, so every part of it is unavailable.
-  const refusedList = serviceOver(t, directory([...owner("io.example.topics", "topic", FIVE, ["list"]), reader("io.example.notes", "note")], calls));
+  const refusedList = serviceOver(t, directory([...owner("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", FIVE, ["list"]), reader("36c0caec-8f06-4e7a-b6a8-e3842d06334e", "note")], calls));
   for (const operation of [refusedList.attach(NOTE, "q4", TOPIC), refusedList.unlink(keyOf("t1")), refusedList.convert(makeTopic("r2b"))]) {
     await assert.rejects(operation, { code: "placement.target_unavailable" });
   }
   // A relation kept in another shape (a background task's `serves`, which the mainline service calls itself) is not placement's to offer.
-  const otherShape = owner("io.example.topics", "topic", FIVE).map(entry => ({ ...entry, action: { ...entry.action, input_type: undefined, output_type: undefined } }));
+  const otherShape = owner("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", FIVE).map(entry => ({ ...entry, action: { ...entry.action, input_type: undefined, output_type: undefined } }));
   const foreign: string[] = [];
-  const unshaped = serviceOver(t, directory([...otherShape, reader("io.example.notes", "note")], foreign));
+  const unshaped = serviceOver(t, directory([...otherShape, reader("36c0caec-8f06-4e7a-b6a8-e3842d06334e", "note")], foreign));
   assert.deepEqual(await unshaped.attachTargets("q4", NOTE), []);
   await assert.rejects(unshaped.attach(NOTE, "q4", TOPIC), { code: "placement.target_unavailable" });
-  assert.deepEqual(foreign.filter(id => id.startsWith("io.example.topics.")), []);
+  assert.deepEqual(foreign.filter(id => id.startsWith("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87.")), []);
   // Nobody declares the relation at all: nothing is listed, nothing is offered.
-  const none = serviceOver(t, directory([reader("io.example.notes", "note")], []));
+  const none = serviceOver(t, directory([reader("36c0caec-8f06-4e7a-b6a8-e3842d06334e", "note")], []));
   assert.deepEqual(await none.attachTargets("q4", NOTE), []);
   assert.deepEqual((await none.describe(NOTE)).associations.filter(item => item.type === "attached"), []);
 });
 
 test("RAC-633 a reader that leaves attached_to out is described as usual; one that gives them still shows the link it keeps itself", async t => {
-  const views = [...owner("io.example.topics", "topic", FIVE), reader("io.example.notes", "note"), reader("io.example.topics", "topic", "话题")];
+  const views = [...owner("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", FIVE), reader("36c0caec-8f06-4e7a-b6a8-e3842d06334e", "note"), reader("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", "话题")];
   const without = await serviceOver(t, directory(views, [])).describe(NOTE);
   assert.equal(without.state, "ok");
   assert.deepEqual(without.associations.filter(item => !item.removable), []);
@@ -175,8 +175,8 @@ test("RAC-633 a reader that leaves attached_to out is described as usual; one th
 
 test("RAC-632 a failing owner does not hide the refusal: the error is the owner's own", async t => {
   const calls: string[] = [];
-  const views = owner("io.example.topics", "topic", FIVE);
-  const refusing: ActionClient = fakeActionClient({ discover: async () => [...views, reader("io.example.notes", "note")], invoke: async (_context, reference, input) => {
+  const views = owner("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", FIVE);
+  const refusing: ActionClient = fakeActionClient({ discover: async () => [...views, reader("36c0caec-8f06-4e7a-b6a8-e3842d06334e", "note")], invoke: async (_context, reference, input) => {
     if (reference.capability_id.endsWith(".attach")) throw new ActionError("topics.closed", "话题已关闭");
     return await directory(views, calls).invoke(caller, reference, input);
   } });
@@ -185,8 +185,8 @@ test("RAC-632 a failing owner does not hide the refusal: the error is the owner'
 
 test("RAC-639 two providers declaring a relation onto the same kind in one directory is refused by every operation, and none of their actions is called", async t => {
   const calls: string[] = [];
-  const both = [...owner("io.example.topics", "topic", FIVE), ...owner("io.example.themes", "topic", FIVE), reader("io.example.notes", "note")];
-  const partial = [...owner("io.example.topics", "topic", ["list", "bind", "candidates"]), ...owner("io.example.themes", "topic", ["bind", "release", "create"]), reader("io.example.notes", "note")];
+  const both = [...owner("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", FIVE), ...owner("a36a3beb-3382-44f1-ada6-9e3afdbb06ae", "topic", FIVE), reader("36c0caec-8f06-4e7a-b6a8-e3842d06334e", "note")];
+  const partial = [...owner("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", ["list", "bind", "candidates"]), ...owner("a36a3beb-3382-44f1-ada6-9e3afdbb06ae", "topic", ["bind", "release", "create"]), reader("36c0caec-8f06-4e7a-b6a8-e3842d06334e", "note")];
   for (const views of [both, partial]) {
     const service = serviceOver(t, directory(views, calls));
     const refused = { code: "placement.relation_ambiguous", kind: "conflict" };
@@ -198,30 +198,30 @@ test("RAC-639 two providers declaring a relation onto the same kind in one direc
   }
   assert.deepEqual(calls.filter(id => /^io\.example\.(topics|themes)\./.test(id)), [], "neither provider was asked anything");
   // The refusal names the two, so the person knows which to turn off.
-  await assert.rejects(serviceOver(t, directory(both, calls)).attachTargets("q4", NOTE), (error: ActionError) => error.message.includes("io.example.topics") && error.message.includes("io.example.themes") && error.details?.relation === "topic");
+  await assert.rejects(serviceOver(t, directory(both, calls)).attachTargets("q4", NOTE), (error: ActionError) => error.message.includes("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87") && error.message.includes("a36a3beb-3382-44f1-ada6-9e3afdbb06ae") && error.details?.relation === "topic");
   // A second provider that is not enabled here is not a competitor: the enabled one keeps the relation alone.
-  const disabled = [...owner("io.example.topics", "topic", FIVE), ...owner("io.example.themes", "topic", FIVE, FIVE), reader("io.example.notes", "note"), reader("io.example.topics", "topic", "话题")];
+  const disabled = [...owner("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", FIVE), ...owner("a36a3beb-3382-44f1-ada6-9e3afdbb06ae", "topic", FIVE, FIVE), reader("36c0caec-8f06-4e7a-b6a8-e3842d06334e", "note"), reader("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", "话题")];
   assert.deepEqual(await serviceOver(t, directory(disabled, calls)).attachTargets("q4", NOTE), [{ kind: "topic", noun: "话题", targets: [{ id: "t1", title: "第一个话题", current: true }] }]);
-  assert.ok(calls.includes("io.example.topics.pick") && !calls.some(id => id.startsWith("io.example.themes.")), calls.join());
+  assert.ok(calls.includes("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87.pick") && !calls.some(id => id.startsWith("a36a3beb-3382-44f1-ada6-9e3afdbb06ae.")), calls.join());
   // Two relations, of two names, ending on the same kind: which keeps a binding would be a guess, so that is refused too.
   const twoNames: string[] = [];
-  const named = [...owner("io.example.topics", "topic", FIVE), ...owner("io.example.themes", "topic", FIVE, [], "theme"), reader("io.example.notes", "note")];
+  const named = [...owner("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", FIVE), ...owner("a36a3beb-3382-44f1-ada6-9e3afdbb06ae", "topic", FIVE, [], "theme"), reader("36c0caec-8f06-4e7a-b6a8-e3842d06334e", "note")];
   await assert.rejects(serviceOver(t, directory(named, twoNames)).attachTargets("q4", NOTE), { code: "placement.relation_ambiguous" });
   assert.deepEqual(twoNames.filter(id => /^io\.example\.(topics|themes)\./.test(id)), []);
 });
 
 test("RAC-638 what a conversion made says which plugin keeps it, from the owner's reader; with no reader to say, it says nothing and names no kind", async t => {
   const calls: string[] = [];
-  const views = [...owner("io.example.topics", "topic", FIVE), reader("io.example.notes", "note"), reader("io.example.topics", "topic", "话题")];
+  const views = [...owner("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", FIVE), reader("36c0caec-8f06-4e7a-b6a8-e3842d06334e", "note"), reader("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", "话题")];
   const service = serviceOver(t, directory(views, calls));
   await service.convert(makeTopic("r3"));
   const into = () => ((async () => (await service.describe(NOTE)).associations.find(item => item.type === "derived_into"))());
   const kept = await into();
   assert.equal(kept?.target.kind, "object");
-  assert.deepEqual(kept?.target.kind === "object" ? kept.target.plugin : undefined, { plugin_id: "io.example.topics", title: "话题" });
+  assert.deepEqual(kept?.target.kind === "object" ? kept.target.plugin : undefined, { plugin_id: "d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", title: "话题" });
   assert.match(kept?.label ?? "", /^已建成 话题《第一个话题》/);
   // The keeper is gone (a disabled plugin): the end still shows, with no plugin to name.
-  views.splice(views.findIndex(entry => entry.capability_id === "io.example.topics.read.topic"), 1);
+  views.splice(views.findIndex(entry => entry.capability_id === "d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87.read.topic"), 1);
   const gone = await into();
   assert.equal(gone?.target.kind === "object" ? gone.target.plugin : undefined, null);
 });

@@ -21,7 +21,7 @@ function holdFrameAssets(browser: GoalBrowser) {
   const client = new Promise<void>(resolve => { clientRequested = resolve; });
   browser.server.removeAllListeners("request");
   browser.server.on("request", (request, response) => {
-    if (request.method === "POST" && request.url?.endsWith("/api/plugins/io.molis.work.lingguang/sparks")) posts++;
+    if (request.method === "POST" && request.url?.endsWith("/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks")) posts++;
     const respond = () => { for (const handler of handlers) handler.call(browser.server, request, response); };
     if (request.method === "GET" && request.url === "/assets/molis-work-plugin-frame.js") {
       const answer = () => {
@@ -102,7 +102,7 @@ test("a visible plugin document precedes its listeners; the owner readiness gate
   const release = () => { held = false; for (const respond of waiting.splice(0)) respond(); };
   browser.server.removeAllListeners("request");
   browser.server.on("request", (request, response) => {
-    if (request.method === "POST" && request.url?.endsWith("/api/plugins/io.molis.work.lingguang/sparks")) posts++;
+    if (request.method === "POST" && request.url?.endsWith("/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks")) posts++;
     const respond = () => { for (const handler of handlers) handler.call(browser.server, request, response); };
     if (held && request.url === "/assets/molis-work-plugins/lingguang.js") { requested = true; waiting.push(respond); }
     else respond();
@@ -142,7 +142,7 @@ test("VUX-16: a side document waits through hidden markup and visible unmounted 
   const clientPaused = new Promise<void>(resolve => { clientRequested = resolve; });
   browser.server.removeAllListeners("request");
   browser.server.on("request", (request, response) => {
-    if (request.method === "POST" && request.url?.endsWith("/api/plugins/io.molis.work.lingguang/sparks")) posts++;
+    if (request.method === "POST" && request.url?.endsWith("/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks")) posts++;
     const respond = () => { for (const handler of handlers) handler.call(browser.server, request, response); };
     if (request.method === "GET" && request.url === "/assets/molis-work-plugin-frame.js") {
       // The owner must mount the real frame first. No-store makes the child's second request observable, even
@@ -566,7 +566,7 @@ test("RAC-2794 RAC-2797: a real background Goal refresh preserves the failed plu
         return response;
       };
     })()`);
-    await browser.web.post(prefix + "/api/plugins/io.molis.work.goals/goals", {
+    await browser.web.post(prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals", {
       goal_id: goalId, title: goalId, outcome: "Appear after another user's update", why: "Verify a real background refresh",
       business_logic: "Refresh the directory without reopening its failed plugin", priority: 10, acceptance_criteria: ["The new Goal appears while the plugin still offers retry"],
     });

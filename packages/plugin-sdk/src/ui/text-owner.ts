@@ -22,6 +22,17 @@ const made = (owner: string, prefix: string): TextOwner => Object.freeze({ owner
 
 const isOwnerName = (owner: unknown): owner is string => typeof owner === "string" && owner !== "" && owner.length <= TEXT_REF_LIMITS.owner;
 
+/**
+ * Refuses, with what to pass, a value that is not a `TextOwner` where one is needed (`parseLocalePack`, `ownedTextRef`, `tryOwnedTextRef`): an author
+ * without type checks who passes a plugin id, or nothing, learns it here rather than from a property of undefined.
+ */
+export function assertTextOwner(value: unknown, where: string): asserts value is TextOwner {
+  const fields = typeof value === "object" && value !== null ? value as { owner?: unknown; prefix?: unknown } : null;
+  if (fields === null || !isOwnerName(fields.owner) || typeof fields.prefix !== "string" || fields.prefix === "") {
+    throw new TypeError(`${where} needs a TextOwner, whose words these are: pass pluginTextOwner(manifest) for a plugin's own Manifest, or platformTextOwner(name)`);
+  }
+}
+
 /** What `pluginTextOwner` reads of a Manifest: an installed one, a package's, or one still being read (its `ui` not checked yet). */
 export interface TextOwnerManifest {
   readonly plugin_uuid: string;

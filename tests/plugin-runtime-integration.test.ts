@@ -1,4 +1,5 @@
 import { openPluginTestDatabase } from "./fixtures/plugin-test-database.js";
+import { driverConnector } from "./fixtures/connector-control.js";
 import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -21,7 +22,6 @@ import type {
 import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { fromProjectConnection, SignalsModule } from "@molis-ai/molis-work-plugin-feed/store";
 import { SourcesModule } from "@molis-ai/molis-work-plugin-feed/store";
-import { ConnectorHost } from "@molis-ai/molis-work-service-connector-host";
 import { ListenerHost } from "@molis-ai/molis-work-plugin-feed/store";
 import {
   createGithubIntegrationPlugin,
@@ -76,12 +76,7 @@ function saveSource(store: LocalProjectDatabase): void {
   });
 }
 
-function connectorFor(driver: Parameters<ConnectorHost["registerDriver"]>[0]): ConnectorHost {
-  const connector = new ConnectorHost();
-  connector.registerDriver(driver);
-  connector.connect({ connection_id: CONNECTION_ID, driver_id: driver.driver_id });
-  return connector;
-}
+const connectorFor = driverConnector;
 
 test("official GitHub Plugin installs, grants, produces Signal, recovers, and uninstalls without data loss", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-fd3-runtime-"));

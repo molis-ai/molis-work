@@ -220,6 +220,16 @@ test("FSS-69: two owners of one name cannot share `t`'s index, and say looks eac
   assert.equal(read({ owner: other.owner, key: "notes.main.title" }), "Other notes");
 });
 
+test("W1-c2: a plugin's pack installed for a test without its owner is refused with what to pass, not shown as the unavailable text", () => {
+  // A pack read from a file carries no prefix: left out of `owners`, its keys (`notes.*`) would be looked up under its UUID and never found.
+  const words = pack(OWNER, "en", { "notes.main.title": "Notes" });
+  assert.throws(() => installTextForTest({ packs: [words], locale: "en" }),
+    (error: unknown) => error instanceof TypeError && /^installTextForTest needs owners[\s\S]*notes\.main\.title[\s\S]*pluginTextOwner\(manifest\)/u.test(error.message));
+  const restore = installTextForTest({ packs: [words], locale: "en", owners: [NOTES_WORDS] });
+  try { assert.equal(t.text("notes.main.title"), "Notes"); }
+  finally { restore(); }
+});
+
 test("FSS-69: no module of the text tools keeps language or words in a variable of its own", () => {
   const directory = fileURLToPath(new URL("../packages/plugin-sdk/src/ui/", import.meta.url));
   const files = readdirSync(directory).filter((name) => /^(?:text|message-format|locale-pack)/u.test(name));

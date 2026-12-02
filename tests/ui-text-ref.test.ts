@@ -83,6 +83,17 @@ test("FSS-43: a key has one rule, the prefix decides whose it is, and common goe
   assert.deepEqual(ownedTextRef({ key: "notes.a" }, pluginTextOwner({ plugin_uuid: other, ui: NOTES })), { key: "notes.a", owner: other });
 });
 
+test("W1-c2: binding a reference needs a TextOwner; a plugin id or nothing is refused with what to pass, for a key and a literal alike", () => {
+  // An author without type checks (plain JS) gets this message, not a property of undefined from inside the SDK.
+  for (const owner of [OWNER, undefined, { owner: OWNER }]) {
+    for (const ref of [{ key: "notes.main.title" }, { literal: "Notes" }]) {
+      assert.throws(() => ownedTextRef(ref, owner as never), (error: unknown) => error instanceof TypeError && /^ownedTextRef needs a TextOwner[\s\S]*pluginTextOwner\(manifest\)/u.test(error.message));
+      assert.throws(() => tryOwnedTextRef(ref, owner as never), (error: unknown) => error instanceof TypeError && /^tryOwnedTextRef needs a TextOwner/u.test(error.message));
+    }
+  }
+  assert.deepEqual(tryOwnedTextRef({ key: "notes.main.title" }, WORDS), { key: "notes.main.title", owner: OWNER });
+});
+
 test("FSS-43: an owner whose prefix would be common is refused, whichever key it writes", () => {
   // A plugin cannot declare it (its Manifest is refused, and a reader keys its words by its UUID); an owner that names itself common writes no
   // key of its own either.

@@ -6,7 +6,7 @@ import { basename, dirname, join } from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import type { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { applySqliteBaseline, describeSqliteSchema, ensureStorageSpace, isPathInsideRoot, openOverviewIndex, openTextSearchIndex, readDatabaseSpace, homeSqlitePath, openHomeSqliteDatabase, openBaselineHomeSqlite, isSqliteVersionRefusal, heldHomeSqlite, releaseHeldHomeSqlite, TEXT_SEARCH_STORE, withHeldHomeSqlite } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, describeSqliteSchema, ensureStorageSpace, isPathInsideRoot, openOverviewIndex, openTextSearchIndex, readDatabaseSpace, homeSqlitePath, openHomeSqliteDatabase, openBaselineHomeSqlite, isSqliteVersionRefusal, heldHomeSqlite, onHeldHomeSqliteReleased, releaseHeldHomeSqlite, TEXT_SEARCH_STORE, withHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 
 test('binding a new Home store before first use does not masquerade as an old business schema', t => {
   const home = mkdtempSync(join(tmpdir(), 'molis-bound-baseline-'));
@@ -342,7 +342,13 @@ test("B103-02 a Home store holds separate RO and RW connections keyed by canonic
   assert.equal((replaced.prepare("SELECT count(*) AS n FROM notes").get() as { n: number }).n, 0);
   const replacedReader = withHeldHomeSqlite(home, "notes", baseline, db => db, { prepare, existingOnly: true });
   assert.ok(replacedReader && replacedReader !== replaced);
+  // An owner keeping an in-memory copy hears the release for its Home however the Home was named; one listener throwing stops nothing.
+  const heard: boolean[] = [];
+  const stopThrowing = onHeldHomeSqliteReleased(() => { throw new Error("a listener's own failure"); });
+  const stopHearing = onHeldHomeSqliteReleased(covers => { heard.push(covers(home), covers(join(home, "..", "another-home"))); });
+  t.after(() => { stopThrowing(); stopHearing(); });
   releaseHeldHomeSqlite(alias);
+  assert.deepEqual(heard, [true, false], "the release through the alias covers the real Home and no other");
   assert.equal(replaced.isOpen, false, "RW released with the Home via symlink alias");
   assert.equal(replacedReader.isOpen, false, "RO released with the Home via symlink alias");
   assert.notEqual(heldHomeSqlite(home, "notes", baseline, prepare), replaced, "a later borrower opens again");

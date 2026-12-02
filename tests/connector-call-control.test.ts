@@ -31,7 +31,7 @@ async function gmailRuntime(t: TestContext, transport: typeof fetch) {
   const home = resolveMolisWorkHome(), fixture = await openTestHome(t);
   const integrations = await homeIntegrationRegistry(home), polls: Promise<void>[] = [];
   const bindIntegration = integrations.bind.bind(integrations);
-  // Observe settlement of the actual SDK driver, beyond ConnectorHost's early timeout/abort race. No result or control is substituted.
+  // Observe settlement of the actual SDK driver after the call ends. No result or control is substituted.
   t.mock.method(integrations, "bind", async (...args: Parameters<typeof integrations.bind>) => {
     const bound = await bindIntegration(...args), driver = bound.connector_driver, poll = driver.poll.bind(driver);
     driver.poll = (...args) => {

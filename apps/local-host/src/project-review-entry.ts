@@ -7,7 +7,7 @@ import { PROJECT_APPROVAL_RULE_CHANGE_SCHEMA, PROJECT_APPROVAL_RULE_FILTER_SCHEM
   projectApprovalRuleActions, trustedReviewActions, type ProjectApprovalRuleChange, type ProjectApprovalRulePage,
   type TrustedReviewCommand, type TrustedReviewRead } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
-import { projectApprovalRules } from "@molis-ai/molis-work-service-project-approvals";
+import { projectApprovalRules } from "@molis-ai/molis-work-service-permissions";
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
 import { entryUserAction } from "./entry-user-action.js";
 import { withProtectedHostAction } from "./plugin-consent-settings-entry.js";

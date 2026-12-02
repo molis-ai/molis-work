@@ -5,8 +5,9 @@
 ## 开发要求
 
 - 负责：已提交的本人决定、项目审批规则、版本与原记录引用。
+- 负责（113-3）：统一权限服务 `createPermissionService`，即合同 `UnifiedPermissionService` 的唯一实现。长期授权存在 `permissions` 库，并在内存里建索引，`check` 同步判定、不碰盘。宿主才知道的事经构造期端口回答：`host`（`PermissionHost`：启用状态、需要碰文件系统的地板）和 `callEnded`。判定顺序、写方法只认本人、接线计划见 [接线与授权写入者](../../specs/slimming-and-unified-permissions/permission-wiring-and-grant-writers.md)。
 - 不负责：业务对象、待审版本和物化结果。这些事实由动作提供方保存。
-- 公开入口：`@molis-ai/molis-work-service-project-approvals`。项目库结构随宿主项目库基线创建。
+- 公开入口：`@molis-ai/molis-work-service-permissions`。项目库结构随宿主项目库基线创建。
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`、`@molis-ai/molis-work-storage`。
 - 不变量：
   - 只接受 Host 已核实的项目、动作、安装、入口和操作者。决定记录与业务写入共用项目库事务。

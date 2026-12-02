@@ -757,6 +757,8 @@ export declare function activeUiLocale(): string | null;
 
 export declare function assertPluginLocales(manifest: PluginLocaleManifest, read: PluginLocaleRead): readonly LocaleSetProblem[];
 
+export declare function assertTextOwner(value: unknown, where: string): asserts value is TextOwner;
+
 export declare function calendarTitle(year: number, month: number): string;
 
 export declare const contractTextOwner: (contract: {

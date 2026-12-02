@@ -9,7 +9,7 @@ import type { SandboxPluginContract, SandboxSchema } from "@molis-ai/molis-work-
 import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import { TRUSTED_REVIEW_OWNER_INPUT_SCHEMA, type ProjectApprovalRulePage, type ProjectTrustedDecision, type TrustedReviewLookup, type TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { defineAction, sandboxPluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { projectApprovalRules, projectReviewDecisions } from "@molis-ai/molis-work-service-project-approvals";
+import { projectApprovalRules, projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";
 import { openTestHome } from "./fixtures/test-home.js";
 import { person } from "./fixtures/home-sandbox.js";
 import { newPublisher, PACKAGE_PLUGIN_ID, signedPackage } from "./fixtures/sandbox-package.js";

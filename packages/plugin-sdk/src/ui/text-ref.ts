@@ -2,7 +2,7 @@ import { TEXT_DATE_STYLES, TEXT_NUMBER_STYLES, TEXT_REF_LIMITS, type OwnedTextRe
 import { isRecord } from "../json-value.js";
 import { keyOwnerProblem, PLATFORM_TEXT_OWNER, SHARED_OWNER, STABLE_KEY } from "./text-keys.js";
 import { uiTextErrors } from "./text-errors.js";
-import type { TextOwner } from "./text-owner.js";
+import { assertTextOwner, type TextOwner } from "./text-owner.js";
 import { isTextTimeZone } from "./message-format.js";
 
 // A piece of text as data (specs/font-and-skin-system/a-section-contract.md §2). `TEXT_REF_SCHEMA` cannot say which fields go together, so
@@ -98,7 +98,8 @@ export function textRefProblems(value: unknown, check: TextRefCheck = {}): reado
   return [...problems, ...(hasKey ? keyRefProblems(value, owned) : literalRefProblems(value))];
 }
 
-function bindingProblems(ref: unknown, owner: TextOwner): readonly string[] {
+function bindingProblems(ref: unknown, owner: TextOwner, where: string): readonly string[] {
+  assertTextOwner(owner, where);
   const problems = textRefProblems(ref);
   if (problems.length > 0 || !isRecord(ref) || ref.literal !== undefined) return problems;
   const ownerProblem = keyOwnerProblem(owner);
@@ -119,7 +120,7 @@ function bound(ref: TextRef, { owner }: TextOwner): OwnedTextRef {
  * owner; any other key has to start with the owner's own prefix (`TextOwner`), so a plugin cannot show its words as another's.
  */
 export function ownedTextRef(ref: TextRef, owner: TextOwner): OwnedTextRef {
-  const problems = bindingProblems(ref, owner);
+  const problems = bindingProblems(ref, owner, "ownedTextRef");
   if (problems.length > 0) throw uiTextErrors.text_ref_invalid(`文字引用不合规：${problems.join("；")}`);
   return bound(ref, owner);
 }
@@ -138,5 +139,5 @@ export function storedTextRefOf(value: unknown, owner: string): OwnedTextRef | n
 
 /** The same check for a page reading a value: a bad reference gives `null`, and the page shows the unavailable text rather than failing. */
 export function tryOwnedTextRef(ref: unknown, owner: TextOwner): OwnedTextRef | null {
-  return bindingProblems(ref, owner).length === 0 ? bound(ref as TextRef, owner) : null;
+  return bindingProblems(ref, owner, "tryOwnedTextRef").length === 0 ? bound(ref as TextRef, owner) : null;
 }

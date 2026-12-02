@@ -704,16 +704,35 @@ export function withHeldHomeSqlite<T>(home: string, storeName: string, baseline:
   return work(db, entry ? `${entry.stamp}:${changes}` : `${++nextSlotGeneration}:${changes}`);
 }
 
+/** Which Homes a release covers: the same comparison the release uses for its own connections (a symlinked Home included). */
+export type ReleasedHomes = (homeDirectory: string) => boolean;
+const releaseListeners = new Set<(covers: ReleasedHomes) => void>();
+
+/**
+ * Hears every `releaseHeldHomeSqlite` (a Home restore, recovery or shutdown may replace the files under it): an owner that keeps an
+ * in-memory copy of a store reads it again on its next use instead of checking the file on every read. A listener that throws does not
+ * stop the release or the other listeners.
+ */
+export function onHeldHomeSqliteReleased(listener: (covers: ReleasedHomes) => void): () => void {
+  releaseListeners.add(listener);
+  return () => { releaseListeners.delete(listener); };
+}
+
 /** Closes every read-only and read-write connection this process holds for the Home's stores, pooled partition libraries included. A later borrower opens again. */
 export function releaseHeldHomeSqlite(home: string): void {
   closeHomeLibraryPools(home);
   const roots = new Set([resolve(home), canonicalPath(home)]);
   const prefixes = [...roots].map(root => root + sep);
+  const inside = (path: string) => roots.has(path) || prefixes.some(prefix => path.startsWith(prefix));
   for (const [file, slots] of held) {
     if (!roots.has(slots.homeRoot) && !roots.has(slots.rawRoot)
       && !prefixes.some(prefix => file.startsWith(prefix) || slots.homeRoot.startsWith(prefix) || slots.rawRoot.startsWith(prefix))) continue;
     held.delete(file);
     closeHeld(slots.ro);
     closeHeld(slots.rw);
+  }
+  const covers: ReleasedHomes = directory => inside(resolve(directory)) || inside(canonicalPath(directory));
+  for (const listener of [...releaseListeners]) {
+    try { listener(covers); } catch { /* the connections are already released; a listener's failure is its own and must not undo that */ }
   }
 }

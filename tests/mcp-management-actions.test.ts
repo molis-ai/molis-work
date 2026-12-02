@@ -12,7 +12,7 @@ import { goalsActions, type GoalTreeProposalDecisionResult, type GoalTreeApplica
 import { trustedReviewActions, type ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { dispatchMcpProjectTool, mcpWebUrl, type McpToolResult } from "@molis-ai/molis-work-app-mcp";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
-import { projectReviewDecisions } from "@molis-ai/molis-work-service-project-approvals";
+import { projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";
 import { goalApplicationOf, boardSnapshot } from "./fixtures/goal-application.js";
 import { mcpGoalReviews, prepareGoalReview } from "./fixtures/project-review-entry.js";
 import { initializeBoard } from "./fixtures/goals-board.js";

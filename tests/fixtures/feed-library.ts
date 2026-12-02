@@ -6,7 +6,8 @@ import { feedErrors } from "@molis-ai/molis-work-plugin-feed/contract";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ConnectorConnectionRecord } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { homeIntegrationRegistry, withConnectorConnections, type IntegrationProviderFactory } from "@molis-ai/molis-work-app-local-host";
-import { ConnectorHost, pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
+import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
+import { driverConnector } from "./connector-control.js";
 import { LocalSqliteJournal, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import {
   FEED_PLUGIN_ID, feedSourceCatalog, FeedConnectorSync, FeedSourceScheduler, createFeedSourceSyncLease, integrationKeyOf, providerItemOf,
@@ -102,10 +103,8 @@ export function createLocalFeedConnectorSync(db: SqliteDatabase, projectId: stri
       const integration = await (await registry).bind(target.serviceId, "source", {
         source_id: source.source_id, connection_id: account.connection_id, credential_ref: account.credential_ref, config,
       });
-      const connector = new ConnectorHost();
+      const connector = driverConnector(integration.connector_driver);
       const connectionId = `source:${source.source_id}`;
-      connector.registerDriver(integration.connector_driver);
-      connector.connect({ connection_id: connectionId, driver_id: integration.connector_driver.driver_id });
       const sql = fromProjectConnection(db);
       const signals = new SignalsModule(sql);
       const listener = new ListenerHost(sql, connector, signals.commands, {

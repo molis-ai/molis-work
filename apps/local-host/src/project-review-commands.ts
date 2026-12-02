@@ -10,7 +10,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { assertActionInput, withTrustedDecision } from "@molis-ai/molis-work-kernel";
 import { assertSandboxJson, canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
-import { projectApprovalRules, projectReviewDecisions, projectReviewPresentation, reviewRequirementCoverage } from "@molis-ai/molis-work-service-project-approvals";
+import { projectApprovalRules, projectReviewDecisions, projectReviewPresentation, reviewRequirementCoverage } from "@molis-ai/molis-work-service-permissions";
 import { withProtectedHostAction } from "./plugin-consent-settings-entry.js";
 import { bindProjectReview } from "./project-review-effect.js";
 import type { MolisWorkLocalHost } from "./project-host.js";

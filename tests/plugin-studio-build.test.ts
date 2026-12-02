@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -7,7 +7,8 @@ import { registerHomeTables } from "@molis-ai/molis-work-storage";
 import { buildDraft, PLUGIN_STUDIO_HOME_TABLES, pluginStudioActionProvider, StudioDrafts, type StudioDraft } from "@molis-ai/molis-work-plugin-studio";
 
 // The Studio's build is the draft's only way into a package (spec §5.5 pillar one). It keeps two floors and nothing else:
-// C-10 (lifecycle scripts never run; a draft that declares them is only told so) and C-03 (nothing leaves the draft's real directory).
+// C-10 (lifecycle scripts never run; a draft that declares them is only told so) and C-03 (nothing leaves the draft's real directory;
+// its refusals are in tests/security-invariants-plugin-studio-build.test.ts, row S-studio-build-contained).
 
 function draft(files: Record<string, string>) {
   const base = mkdtempSync(join(tmpdir(), "molis-work-studio-build-"));
@@ -66,63 +67,6 @@ test("Node builtins, with or without the node: prefix, and the platform packages
   } finally { d.done(); }
 });
 
-test("C-03: a link inside the draft that stays inside it is allowed", async () => {
-  const d = draft({ ...MINIMAL, "src/shared.ts": "export const s = 1;\n", "src/index.ts": "import { s } from './linked.js';\nexport const v = s;\n" });
-  symlinkSync(join(d.root, "src/shared.ts"), join(d.root, "src/linked.ts"));
-  try {
-    const result = await buildDraft({ root: d.root, out: d.out });
-    assert.deepEqual(result.errors, []);
-  } finally { d.done(); }
-});
-
-test("C-03: an import that climbs out of the draft with ../ is refused", async () => {
-  const d = draft({ ...MINIMAL, "src/index.ts": "import secret from '../../outside.js';\nexport const s = secret;\n" });
-  writeFileSync(join(d.base, "outside.js"), "export default 'secret';\n");
-  try {
-    const result = await buildDraft({ root: d.root, out: d.out });
-    assert.equal(result.ok, false);
-    assert.ok(result.errors.some(error => error.text.includes("草稿目录之外")));
-    assert.equal(existsSync(join(d.out, "index.js")), false);
-  } finally { d.done(); }
-});
-
-test("C-03: an absolute import outside the draft is refused", async () => {
-  const d = draft(MINIMAL);
-  writeFileSync(join(d.base, "outside.js"), "export default 'secret';\n");
-  writeFileSync(join(d.root, "src/index.ts"), `import secret from ${JSON.stringify(join(d.base, "outside.js"))};\nexport const s = secret;\n`);
-  try {
-    const result = await buildDraft({ root: d.root, out: d.out });
-    assert.equal(result.ok, false);
-    assert.ok(result.errors.some(error => error.text.includes("草稿目录之外")));
-  } finally { d.done(); }
-});
-
-test("C-03: a symbolic link in the draft that points outside it is refused", async () => {
-  const d = draft(MINIMAL);
-  writeFileSync(join(d.base, "outside.ts"), "export const s = 'secret';\n");
-  symlinkSync(join(d.base, "outside.ts"), join(d.root, "src/linked.ts"));
-  try {
-    await assert.rejects(buildDraft({ root: d.root, out: d.out }), (error: { code?: string }) => error.code === "plugin_builder.build_path_escape");
-  } finally { d.done(); }
-});
-
-test("C-03: a hard link in the draft is refused", async () => {
-  const d = draft(MINIMAL);
-  writeFileSync(join(d.base, "outside.ts"), "export const s = 'secret';\n");
-  linkSync(join(d.base, "outside.ts"), join(d.root, "src/linked.ts"));
-  try {
-    await assert.rejects(buildDraft({ root: d.root, out: d.out }), (error: { code?: string }) => error.code === "plugin_builder.build_path_escape");
-  } finally { d.done(); }
-});
-
-test("C-03: the build output may not sit inside the draft", async () => {
-  const d = draft(MINIMAL);
-  try {
-    await assert.rejects(buildDraft({ root: d.root, out: join(d.root, "dist") }), (error: { code?: string }) => error.code === "plugin_builder.build_path_escape");
-    assert.equal(existsSync(join(d.root, "dist")), false);
-  } finally { d.done(); }
-});
-
 test("drafts are the person's rows in home.db, owned by the Studio; the four actions create, list, read and delete them", async () => {
   // The Host registers these at load (apps/local-host/src/home-stores.ts); a test that opens a bare Home registers them itself.
   registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
@@ -131,6 +75,8 @@ test("drafts are the person's rows in home.db, owned by the Studio; the four act
     const provider = pluginStudioActionProvider(home);
     assert.deepEqual(provider.definitions.map(definition => [definition.capability_id, definition.action.scope]),
       [["plugin_builder.drafts.create", "home"], ["plugin_builder.drafts.list", "home"], ["plugin_builder.drafts.get", "home"], ["plugin_builder.drafts.delete", "home"]]);
+    // Only the person deletes a draft until effect declarations tell a destructive call apart (113-3 W1-d).
+    assert.deepEqual(provider.definitions.find(definition => definition.capability_id === "plugin_builder.drafts.delete")?.action.audiences, ["user"]);
     type Answer = { draft: StudioDraft; drafts: StudioDraft[]; removed: boolean };
     const call = (index: number, input: unknown) => provider.handlers[index]!.handle({} as never, input) as Promise<Answer>;
     const { draft } = await call(0, { title: "Counter" });

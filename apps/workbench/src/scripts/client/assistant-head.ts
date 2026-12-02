@@ -183,13 +183,15 @@ export const ASSISTANT_HEAD_PART = String.raw`  /* ─── What the conversati
   /* ─── A task waits on the person (WLN-06) ──────────────────────────────── */
   // In the conversation in front (not one about an event, nor a comment's reply), the platform's own row for each task done for an
   // event on the line that waits on the person: written at once, with no model, where the conversation stood when this page first
-  // heard it wait; folded once it no longer waits. 「去处理」 opens the event; nothing opens or takes the caret by itself.
+  // heard it wait; folded once it no longer waits. 「去处理」 opens the event; nothing opens or takes the caret by itself. The
+  // conversation's own work waiting is not one of these rows: what it asks is already in front, on its own card.
   let waitingNow = [], waitingShown = "";
   const waitingHere = () => Boolean(host.lineWaiting) && !curEvent && !workById(curId)?.reply_target;
+  const waitingOthers = () => { const own = curId ? eventKey({ kind: WORK_KIND, id: curId }) + "|" : null; return host.lineWaiting().filter((row) => !own || !row.key.startsWith(own)); };
   function waitingRows(work, rounds, at, put) {
     // (Without a placer: the rows are read again, and those of tasks this page no longer shows here go.)
     if (!put) {
-      waitingNow = waitingHere() ? host.lineWaiting() : [];
+      waitingNow = waitingHere() ? waitingOthers() : [];
       waitingShown = JSON.stringify(waitingNow.map((row) => [row.key, row.settled]));
       [...thread.children].forEach((node) => { if (node.dataset.waitingTask && !waitingNow.some((row) => row.key === node.dataset.waitingTask)) node.remove(); });
       return;
@@ -213,7 +215,7 @@ export const ASSISTANT_HEAD_PART = String.raw`  /* ─── What the conversati
     if (!cardFor && curId && !curEvent) { eventSurface(); drawHead(); }
     // A task came to wait on the person, or no longer does: the line takes the table first, then the rows are drawn again.
     if (host.lineWaiting) setTimeout(() => {
-      if (waitingHere() && JSON.stringify(host.lineWaiting().map((row) => [row.key, row.settled])) !== waitingShown) render();
+      if (waitingHere() && JSON.stringify(waitingOthers().map((row) => [row.key, row.settled])) !== waitingShown) render();
     }, 0);
     const table = event.detail?.tasks, handed = curId && view?.delegated;
     if (!table || !handed) return;

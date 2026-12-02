@@ -343,6 +343,21 @@ test("SCS-08 SCS-11 SSC-18 automatic overview rejects cost, external actions, mo
   }
 });
 
+// Batch 113 W1-c2: a card's words are bound here, by the service, with the plugin's TextOwner from the Host (`tryOwnedTextRef`); the
+// composed value is checked afterwards only as a read-back of that binding. A plugin answering with a key of another plugin's prefix, with
+// or without its own name as the owner, is refused at this binding and its card shows no summary.
+test("W1-c2 an overview summary keyed with another plugin's prefix is refused where the service binds the card's words", async () => {
+  const alpha = installation("alpha", 0), beta = installation("beta", 1);
+  for (const summary of [{ key: "beta.home.summary" }, { owner: alpha.plugin_id, key: "beta.home.summary" }]) {
+    const h = harness([alpha, beta], [overview("alpha", alpha), overview("beta", beta)], {}, { overview: async view =>
+      view.capability_id === "alpha.overview" ? { summary, subjects: [], start: [] } : { summary: { key: "beta.home.summary" }, subjects: [], start: [] } });
+    const result = await h.compose();
+    assert.equal(card(result, alpha).state, "unreadable", JSON.stringify(summary));
+    assert.equal(card(result, alpha).plugin_card?.summary, undefined);
+    assert.deepEqual(card(result, beta).plugin_card?.summary, { owner: beta.plugin_id, key: "beta.home.summary" });
+  }
+});
+
 test("SCS-09 shared home batches split at 50 subjects or the union of 32 rule fields", async () => {
   const notes = installation("notes", 0);
   const a = Array.from({ length: 51 }, (_, index) => subject("note", "n" + index)), b = subject("ticket", "t");

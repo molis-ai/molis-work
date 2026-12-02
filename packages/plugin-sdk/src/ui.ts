@@ -28,7 +28,7 @@ export * from "./ui/process-fold.js";
 export { redrawInPlace, takeWordsInPlace } from "./ui/redraw-in-place.js";
 export { activeUiIntlLocale, activeUiLocale, format, installTextForTest, installUiText, say, t, tryUiText, UI_TEXT_UNAVAILABLE, type TextForTest } from "./ui/text.js";
 export * from "./ui/text-ref.js";
-export { textPrefixProblem } from "./ui/text-keys.js";
+export { SHARED_OWNER, textPrefixProblem } from "./ui/text-keys.js";
 export * from "./ui/text-owner.js";
 export { formatDate, formatMessage, formatNumber, type MessageFormatOptions } from "./ui/message-format.js";
 export * from "./ui/locale-pack.js";

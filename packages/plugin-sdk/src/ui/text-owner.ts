@@ -10,7 +10,7 @@ declare const TEXT_OWNER: unique symbol;
 
 /**
  * An owner of words and the first segment of its keys. Made by `pluginTextOwner` (from a Manifest) and `platformTextOwner` (a platform owner's
- * name); a page or a worker, which has no Manifest, reads back the ones the Host sent (`sentTextOwner`, `projectedTextOwners`).
+ * name); a page or a worker, which has no Manifest, reads back the ones the Host sent (`sentTextOwner`, `projectedTextOwner`).
  */
 export interface TextOwner {
   readonly owner: string;
@@ -34,8 +34,9 @@ const declaredPrefix = (ui: unknown): unknown => {
 };
 
 /**
- * A plugin's words, from its own Manifest: owned by its `plugin_uuid`, keyed by the `ui.locales.text_prefix` it declares, else by the UUID itself.
- * A `text_prefix` no key can start with is refused by the Manifest's own check; here it reads as not declared, so none of the short keys bind.
+ * A plugin's words, from its own Manifest: owned by its `plugin_uuid`, keyed by the `ui.locales.text_prefix` it declares. A Manifest that declares
+ * `ui.locales` must declare `text_prefix`, and one no key can start with is refused, both by the Manifest's own check. A Manifest that declares
+ * no words, or one still being read before that check, is keyed by its UUID itself.
  */
 export function pluginTextOwner(manifest: TextOwnerManifest): TextOwner {
   if (!isOwnerName(manifest.plugin_uuid)) throw new TypeError("pluginTextOwner needs the Manifest's plugin_uuid");
@@ -60,14 +61,8 @@ export function platformTextOwner(name: string): TextOwner {
 /** The platform's own words, and the owner every `common.*` key is bound to. */
 export const WORKBENCH_TEXT_OWNER: TextOwner = platformTextOwner(PLATFORM_TEXT_OWNER);
 
-/** Finds the owner of words by its name, for a caller that holds only a plugin id (a provider in the action catalog, a stored `{ owner, key }`). */
-export interface TextOwners {
-  of(owner: string): TextOwner | null;
-}
-
-/** Owners found by name and by the first segment of a key (`t`). Two owners of one prefix would answer each other's keys, so building one refuses that. */
-export interface TextOwnerIndex extends TextOwners {
-  ofPrefix(prefix: string): string | null;
+/** Owners found by the first segment of a key (`t`): prefix → owner. Two owners of one prefix would answer each other's keys, so building one refuses that. */
+export interface TextOwnerIndex {
   readonly prefixes: ReadonlyMap<string, string>;
 }
 
@@ -90,7 +85,7 @@ export function textOwnerIndex(owners: Iterable<TextOwner>): TextOwnerIndex {
     refuseSharedTextPrefix(prefixes.get(owner.prefix), owner);
     prefixes.set(owner.prefix, owner.owner);
   }
-  return { of: (owner) => byOwner.get(owner) ?? null, ofPrefix: (prefix) => prefixes.get(prefix) ?? null, prefixes };
+  return { prefixes };
 }
 
 /** A pack as the Host projects it to a page or a worker: the owner's prefix comes from the Host's `TextOwner`, never from the file. */
@@ -112,13 +107,11 @@ export const providerTextOwner = (provider: { readonly kind: string; readonly pl
   provider.kind === "plugin" ? sentTextOwner(provider.plugin_id, provider.text_prefix) : null;
 
 /**
- * The owners of packs the Host projected (`projectedLocalePack`), for a page or a worker, which has no Manifest of its own to read. A prefix no
- * key can start with is refused like two owners of one prefix: the projection is broken, and no word of it is shown as another owner's.
+ * The owner of one pack the Host projected (`projectedLocalePack`), for a page or a worker, which has no Manifest of its own to read. A prefix no
+ * key can start with is refused: the projection is broken, and no word of it is shown as another owner's.
  */
-export function projectedTextOwners(packs: readonly UiProjectedLocalePack[]): TextOwnerIndex {
-  return textOwnerIndex(packs.map(({ owner, prefix }) => {
-    const sent = sentTextOwner(owner, prefix);
-    if (sent === null) throw uiTextErrors.text_ref_invalid(`宿主下发的语言包 ${String(owner).slice(0, 80)} 的前缀不合规`);
-    return sent;
-  }));
+export function projectedTextOwner({ owner, prefix }: UiProjectedLocalePack): TextOwner {
+  const sent = sentTextOwner(owner, prefix);
+  if (sent === null) throw uiTextErrors.text_ref_invalid(`宿主下发的语言包 ${String(owner).slice(0, 80)} 的前缀不合规`);
+  return sent;
 }

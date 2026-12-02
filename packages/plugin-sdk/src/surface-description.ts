@@ -173,7 +173,9 @@ function cardWord(value: unknown, owner: string, at: string, literal: boolean): 
     if (!literal) throw malformed(at);
     return;
   }
-  // Bound by the service from the group's plugin (`ownedTextRef` with its `TextOwner`): a word of the card is that plugin's, or a shared one.
+  // A read-back, not a new binding: a card's words come only from the candidates, never from the value (`candidateGroup`), and the
+  // composition service bound each of them from the group's plugin with the TextOwner the Host gave it (`tryOwnedTextRef` in
+  // horizontal/surfaces/src/home.ts), which refused a key of another prefix. So here the owner's name is all there is to hold it to.
   if (storedTextRefOf(ref, owner) === null) throw malformed(at);
 }
 

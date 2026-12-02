@@ -3,10 +3,11 @@ import { packageMethod, signedAgentPackage } from "./fixtures/sandbox-package.js
 import { homeAgentDefinitions, readSandboxPackage } from "@molis-ai/molis-work-app-local-host";
 type PluginInstallPreviewResult = Awaited<ReturnType<PluginInstallService["preview"]>>;
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { chmod, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -21,10 +22,14 @@ import { pluginTextOwnerOfPrefix } from "@molis-ai/molis-work-ui-host";
 import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { MemoryPluginConsentLedger, SqlitePluginRuntimeRepository, pluginPackageSigningBytes, signPluginPackage, type PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { DEMO_PROJECT_ID, HomeConsentLedger, HOST_PLUGIN_IDS, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, SandboxPackageStore, molisWorkHostProjectReference,
-  pluginConsentProvider, pluginInstallActions, pluginInstallProvider, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+  pluginConsentProvider, pluginInstallActions, pluginInstallProvider, runLocalPluginDevelopment, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { homeSqlitePath } from "@molis-ai/molis-work-storage";
+import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { PACKAGE_PLUGIN_ID, newPublisher, packageFiles, payloadOf, signedPackage, type PackageFiles } from "./fixtures/sandbox-package.js";
 import { SECOND_PLUGIN_ID } from "./fixtures/home-sandbox.js";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
+
+const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
 // S-84 (ac-trust T2): a plugin is installed from a signed package only through one path the person walks, and the Host checks the package
 // before it writes anything. Unsigned, altered, wrongly signed, from a revoked publisher, or not in the sandbox package format: refused at
@@ -791,4 +796,33 @@ test("Q-cf2-04 preview refuses ReDoS OAuth regex patterns before evaluating defa
     assert.ok(Date.now() - startedAt < 500, "ReDoS pattern is rejected linearly without blocking the event loop");
     h.nothingWritten();
   } finally { await h.done(); }
+});
+
+// Batch 113 W1-c2 S-reserved-host-prefix: plugin dev installs straight into the Runtime, past the signed preview, so the Runtime itself
+// refuses a platform text_prefix; a development plugin learns here what its real install would refuse, and nothing is kept.
+test("W1-c2 S-reserved-host-prefix a development plugin whose text_prefix is the platform's is refused and stores nothing", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "molis-work-plugin-dev-platform-prefix-"));
+  try {
+    const sample = join(directory, "sample");
+    mkdirSync(join(sample, "locales"), { recursive: true });
+    for (const file of ["index.mjs", "package.json"]) cpSync(join(REPO_ROOT, "examples/plugin-sample", file), join(sample, file));
+    const rekey = (text: string) => text.replaceAll('"notes.', '"workbench.');
+    for (const locale of ["en", "ja", "zh"]) {
+      writeFileSync(join(sample, `locales/${locale}.json`), rekey(readFileSync(join(REPO_ROOT, `examples/plugin-sample/locales/${locale}.json`), "utf8")));
+    }
+    const manifest = JSON.parse(rekey(readFileSync(join(REPO_ROOT, "examples/plugin-sample/manifest.json"), "utf8"))) as {
+      permissions: Array<{ permission: string }>; ui: { locales: { text_prefix: string } } };
+    manifest.ui.locales.text_prefix = "workbench";
+    writeFileSync(join(sample, "manifest.json"), JSON.stringify(manifest));
+    mkdirSync(join(sample, "node_modules/@molis-ai"), { recursive: true });
+    symlinkSync(join(REPO_ROOT, "packages/plugin-sdk"), join(sample, "node_modules/@molis-ai/molis-work-plugin-sdk"), "dir");
+    const state = join(directory, "state");
+    await assert.rejects(runLocalPluginDevelopment({ directory: sample, state_directory: state,
+      grants: manifest.permissions.map(value => value.permission), allow_unsigned_development: true }), { code: "plugin.id_namespace_conflict" });
+    const database = homeSqlitePath(join(state, "home"), "plugin-runtime");
+    if (existsSync(database)) {
+      const db = openTestSqlite(database);
+      try { assert.deepEqual(new SqlitePluginRuntimeRepository(db).list(), [], "no installation is kept"); } finally { db.close(); }
+    }
+  } finally { rmSync(directory, { recursive: true, force: true }); }
 });

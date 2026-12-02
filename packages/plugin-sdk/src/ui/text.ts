@@ -4,7 +4,7 @@ import { escapeHtml } from "./html.js";
 import { formatDate, formatMessage, formatNumber } from "./message-format.js";
 import { uiTextErrors } from "./text-errors.js";
 import { findMessage, guarded, languageFor, localeChain, packsProvider, report, sayText, UI_TEXT_UNAVAILABLE, wordText } from "./text-lookup.js";
-import { platformTextOwner, projectedTextOwners, textOwnerIndex, type TextOwner } from "./text-owner.js";
+import { platformTextOwner, projectedTextOwner, textOwnerIndex, type TextOwner } from "./text-owner.js";
 import { textArgs, textRefProblems } from "./text-ref.js";
 
 export { UI_TEXT_UNAVAILABLE };
@@ -171,7 +171,7 @@ export function installTextForTest(input: TextForTest): () => void {
   const named = new Map<string, TextOwner>();
   for (const pack of input.packs) {
     if (given.has(pack.owner) || named.has(pack.owner)) continue;
-    named.set(pack.owner, "prefix" in pack ? projectedTextOwners([pack]).of(pack.owner)! : platformTextOwner(pack.owner));
+    named.set(pack.owner, "prefix" in pack ? projectedTextOwner(pack) : platformTextOwner(pack.owner));
   }
   return installUiText(packsProvider({ ...input, noContext: "throw", prefixes: textOwnerIndex([...(input.owners ?? []), ...named.values()]).prefixes }));
 }

@@ -22,7 +22,7 @@ import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/serv
 import type { SkillInstallPreview, SkillSceneChoice } from '@molis-ai/molis-work-contracts/services/skills';
 import type { SandboxEffects } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
 import type { PluginInstalledView, PluginInstallPreview, PluginPublisherPin, PluginUninstallTarget, ProjectPluginInstalledView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
-import { declarationsNeedingConsent, keptDataRefusal, verifyPluginPackageSignature, type PluginConsentLedger } from '@molis-ai/molis-work-plugin-runtime';
+import { assertTextPrefixUnreserved, declarationsNeedingConsent, keptDataRefusal, verifyPluginPackageSignature, type PluginConsentLedger } from '@molis-ai/molis-work-plugin-runtime';
 import type { InstalledRelease, PackageInstallChoices, PackageInstallSecret } from './installed-release.js';
 import { consentsChanged } from './consent-revision.js';
 import type { LocalPackageSignInput } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
@@ -228,16 +228,6 @@ const assertNotHostId = (pluginUuid: string, fromRelease: boolean, releaseIds: R
     throw pluginErrors.id_namespace_conflict(`插件 ${pluginUuid} 是本次发布随包带的，只能从随包的那一份安装`);
 };
 
-/**
- * A package keys its words with its own `ui.locales.text_prefix`, never with one of the platform's (S-reserved-host-prefix): the platform's words
- * are found by those prefixes, so a package that took one would have its words stand in for the platform's wherever a key is read.
- */
-const assertOwnTextPrefix = (manifest: { readonly plugin_uuid: string; readonly ui: { readonly locales?: { readonly text_prefix?: string } } }): void => {
-  const prefix = manifest.ui.locales?.text_prefix;
-  if (prefix !== undefined && PLATFORM_TEXT_PREFIXES.has(prefix))
-    throw pluginErrors.id_namespace_conflict(`插件 ${manifest.plugin_uuid} 的 text_prefix 是平台自己的 ${prefix}，请换一个自己的名字`);
-};
-
 /** A package's role materials as the preview lists them, and in an upgrade how each changed against the installed package's. */
 function rolePreviews(bodies: readonly SandboxAgentBody[], installed?: readonly SandboxAgentBody[]): NonNullable<PluginInstallPreviewResult['agent_bodies']> {
   const roles = (all: readonly SandboxAgentBody[]) => all.filter(body => body.kind === 'role'), next = roles(bodies), old = installed && roles(installed);
@@ -324,7 +314,8 @@ export class PluginInstallService {
     const releaseIds = this.ports.bundledDirectory && this.ports.bundledDirectory !== bundledPackagesDirectory()
       ? releasePackageIds(this.ports.bundledDirectory) : RELEASE_PACKAGE_IDS;
     assertNotHostId(manifest.plugin_uuid, 'bundled' in input, releaseIds);
-    assertOwnTextPrefix(manifest);
+    // The same refusal the Runtime makes at install (S-reserved-host-prefix), here before anything is confirmed.
+    assertTextPrefixUnreserved(manifest, { level: 'pinned', publisher_key_id: key_id }, PLATFORM_TEXT_PREFIXES);
     const rows = await this.ports.installed(who.project_id, manifest.plugin_uuid);
     const kept = { home: undefined, project: incompatibleGeneration(rows, manifest) };
     if (manifest.presentation !== undefined) assertSurfacePresentation(manifest, await this.presentationCatalog(who.project_id));

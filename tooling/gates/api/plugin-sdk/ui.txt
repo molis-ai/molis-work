@@ -601,6 +601,8 @@ export interface PresentationFormValues {
 
 export type ReturnBarState = "waiting" | "look" | "ready" | "gone";
 
+export declare const SHARED_OWNER = "common";
+
 export declare const STATE_RING_CORES: Record<string, string>;
 
 export { STATE_RING_FAMILIES } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -675,18 +677,13 @@ export interface TextOwner {
     readonly [TEXT_OWNER]: true;
 }
 
-export interface TextOwnerIndex extends TextOwners {
-    ofPrefix(prefix: string): string | null;
+export interface TextOwnerIndex {
     readonly prefixes: ReadonlyMap<string, string>;
 }
 
 export interface TextOwnerManifest {
     readonly plugin_uuid: string;
     readonly ui?: unknown;
-}
-
-export interface TextOwners {
-    of(owner: string): TextOwner | null;
 }
 
 export interface TextReaderInput {
@@ -861,7 +858,7 @@ export declare const processFold: (scope: string, { group, groupBody, step, step
 
 export declare const projectedLocalePack: (pack: UiLocalePack, owner: TextOwner) => UiProjectedLocalePack;
 
-export declare function projectedTextOwners(packs: readonly UiProjectedLocalePack[]): TextOwnerIndex;
+export declare function projectedTextOwner({ owner, prefix }: UiProjectedLocalePack): TextOwner;
 
 export declare const providerTextOwner: (provider: {
     readonly kind: string;

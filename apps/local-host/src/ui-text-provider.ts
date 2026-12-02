@@ -5,7 +5,7 @@ import type { UiProjectedLocalePack, UiResourceRow, UiTextProvider } from "@moli
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { BASELINE_REGISTRY } from "@molis-ai/molis-work-design-system";
 import { pluginLocaleReader, pluginManifestDigest, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
-import { createTextReader, installUiText, localeMessageArguments, platformTextOwner, pluginTextOwner, projectedLocalePack, say } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createTextReader, installUiText, localeMessageArguments, platformTextOwner, pluginTextOwner, projectedLocalePack, say, SHARED_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installCatalogTextScope, workbenchPlatformText, type MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
 import { pluginTextForOwner, pluginTextOwnerOfPrefix, registerPlatformText, type DirectoryWordResolver, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { hostLog } from "./host-log.js";
@@ -73,7 +73,7 @@ export function hostTextProblems(): readonly TextProblem[] {
  * the Host's own surfaces (Shelf, the plugin studio). A package that is not of the Host's build may not key its words with one (batch 113 W1-c):
  * `t()` finds the platform's words by these prefixes, and the Host reserves them before any plugin is activated.
  */
-export const PLATFORM_TEXT_PREFIXES: ReadonlySet<string> = new Set(["common",
+export const PLATFORM_TEXT_PREFIXES: ReadonlySet<string> = new Set([SHARED_OWNER,
   ...BASELINE_REGISTRY.resources.filter(row => row.kind === "locale").map(row => platformTextOwner(row.owner).prefix),
   ...HOST_SURFACE_REGISTRATIONS.map(({ manifest }) => pluginTextOwner(manifest).prefix)]);
 

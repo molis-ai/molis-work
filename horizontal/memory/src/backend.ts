@@ -31,7 +31,6 @@ export interface MemoryBackendPort {
   restore(input: Formal & { version: number; note?: string }): Promise<MemoryBackendEntry>;
   renew(input: Formal & { expires_at_ms: number }): Promise<MemoryBackendEntry>;
   setMeta(input: Formal & { meta: AgentMemoryMeta }): Promise<MemoryBackendEntry>;
-  pause(input: Formal & { reason: string }): Promise<MemoryBackendEntry>;
   disable(input: Formal & { reason: string }): Promise<MemoryBackendEntry>;
   resume(input: Formal): Promise<MemoryBackendEntry>;
   previewMutation(input: Scoped<Parameters<AgentMemoryCapability["previewMutation"]>[0]>): Promise<void>;

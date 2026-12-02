@@ -17,16 +17,16 @@ async function binding(f: Awaited<ReturnType<typeof memoryServiceHome>>, id = "b
 const scoped = { scope: "personal" as const, owner: LOCAL_PERSON_ACTOR_ID };
 const sessionClass: { scenes: string[]; lifecycle: "session" } = { scenes: ["coding"], lifecycle: "session" };
 
-test("Session clear independently inspects disabled, paused and expired fixed identities across scopes, preserving other Session and long-term", async t => {
+test("Session clear independently inspects disabled (by the person or for a gone basis) and expired fixed identities across scopes, preserving other Session and long-term", async t => {
   let now = new Date("2026-11-05T00:00:00.000Z");
   const f = await memoryServiceHome(t, { projects: ["project-a"], now: () => now }), service = await f.open(), who = await binding(f), other = await binding(f, "other");
   const paused = (await service.write({ ...who, operation_id: "paused" }, { scope: "personal", text: "Paused exact session memory", kind: "preference", classification: sessionClass })).memory!;
   await service.change({ ...who, operation_id: "pause" }, { action: "disable", memory_id: paused.memory_id, expected_version: paused.version });
   const expired = (await service.write({ ...who, operation_id: "expiry" }, { scope: "project", text: "Expired exact project session memory", kind: "preference",
     classification: sessionClass, expires_at: "2026-11-05T01:00:00.000Z" })).memory!;
-  const sourcePaused = (await service.write({ ...who, operation_id: "source-paused" }, { scope: "personal", text: "Public pause from a failed original source", kind: "preference", classification: sessionClass })).memory!;
-  const rawPaused = await f.raw(who).pause({ ...scoped, memory_id: sourcePaused.memory_id, expected_version: sourcePaused.version, operation_id: "pause-original-source", reason: "original source unavailable" });
-  assert.equal(rawPaused.paused?.reason, "original source unavailable");
+  const sourcePaused = (await service.write({ ...who, operation_id: "source-paused" }, { scope: "personal", text: "Switched off for a failed original source", kind: "preference", classification: sessionClass })).memory!;
+  const rawPaused = await f.raw(who).disable({ ...scoped, memory_id: sourcePaused.memory_id, expected_version: sourcePaused.version, operation_id: "pause-original-source", reason: "basis-gone" });
+  assert.equal(rawPaused.disabled?.reason, "basis-gone");
   for (const operation_id of ["stable-order-a", "stable-order-b", "stable-order-c"]) await service.write({ ...who, operation_id }, { scope: "personal", text: `Another selected canonical identity ${operation_id}`, kind: "preference", classification: sessionClass });
   const keep = (await service.write({ ...other, operation_id: "other" }, { scope: "personal", text: "Other session survives", kind: "preference", classification: sessionClass })).memory!;
   const long = (await service.write(person("long"), { scope: "personal", text: "Unselected long term survives", kind: "preference" })).memory!;

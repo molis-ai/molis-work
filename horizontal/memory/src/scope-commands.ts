@@ -113,7 +113,7 @@ export class MemoryScopeCommands {
     const located = entries.flatMap(entry => {
       if (forgetting.hidden({ scope, owner }, "memory", entry.memory_id)) return [];
       if (!belongsToMemorySession(caller, entry.meta) && !(allowNonSession && !entry.meta.session_ref && entry.meta.classification?.lifecycle !== "session")) return [];
-      const meta = fromEntryMeta({ memory_id: entry.memory_id, scope, owner, meta: entry.meta, ...(entry.paused ? { paused: entry.paused } : {}), ...(entry.disabled ? { disabled: entry.disabled } : {}),
+      const meta = fromEntryMeta({ memory_id: entry.memory_id, scope, owner, meta: entry.meta, ...(entry.disabled ? { disabled: entry.disabled } : {}),
         created_at_ms: entry.created_at_ms, updated_at_ms: entry.updated_at_ms });
       return meta && callerClassAllowed(prefs.at(caller.actor_id, { scope, owner, project }), caller, scope, entry.meta,
         caller.context_selection ? "explicit" : caller.purpose === "task" ? "task" : "explicit") ? [{ scope, owner, entry, project, meta }] : [];
@@ -141,7 +141,7 @@ export class MemoryScopeCommands {
       project_id: located.scope === "project" ? located.owner : located.scope === "character" ? located.project ?? null : null, character_id: located.scope === "character" ? this.characterEntry(located)?.subject ?? null : null,
       character_title: located.scope === "character" ? this.characterEntry(located)?.title ?? null : null,
       kind: meta.kind, text: located.entry.text, source: meta.source, basis: meta.basis, origin: located.entry.origin, evidence: meta.evidence, applies: meta.applies,
-      state: expired ? "disabled" : meta.state, state_reason: expired ? `已于 ${meta.expires_at!.slice(0, 10)} 到期` : meta.state_reason, expires_at: meta.expires_at,
+      state: expired ? "disabled" : meta.state, state_reason: expired ? "expired" : meta.state_reason, expires_at: meta.expires_at,
       approved_by: meta.approved_by, plugin_id: meta.plugin_id, created_at: meta.created_at, updated_at: meta.updated_at,
       last_used: use ? { at: use.at, consumer: use.consumer, title: use.title, ...(use.work_id ? { work_id: use.work_id } : {}) } : null };
   }
@@ -255,10 +255,8 @@ export class MemoryScopeCommands {
       const encoded = JSON.stringify(constraints);
       if (await clean(encoded) !== encoded) throw memoryErrors.unavailable("分类或会话约束包含不能导出的内容，没有生成记忆包");
       const state = located.entry.disabled
-        ? { state: { disabled: { reason: await clean(located.entry.disabled.reason), at: located.entry.disabled.at_ms > 0 ? new Date(located.entry.disabled.at_ms).toISOString() : null } } }
-        : located.entry.paused
-          ? { state: { paused: { reason: await clean(located.entry.paused.reason), at: located.entry.paused.at_ms > 0 ? new Date(located.entry.paused.at_ms).toISOString() : null } } }
-          : {};
+        ? { state: { disabled: { reason: located.meta.state_reason ?? "person", at: located.entry.disabled.at_ms > 0 ? new Date(located.entry.disabled.at_ms).toISOString() : null } } }
+        : {};
       entries.push({ text: await clean(located.entry.text), kind: located.meta.kind, source: located.meta.source, basis: located.meta.basis, applies: { ...applies, ...task }, origin: await clean(located.entry.origin), expires_at: located.meta.expires_at, ...constraints, ...state });
     }
     if (selected.some(one => this.ports.hidden(one.scope, one.owner, one.entry.memory_id)))
@@ -287,16 +285,13 @@ export class MemoryScopeCommands {
       const origin = `${date} · 导入 · 原出处：${item.origin.slice(0, 120)}`;
       const result = await (async () => {
         const res = await this.ports.importEntry(child, scope, item, origin);
-        if (res.outcome === "written" && res.memory && (item.state?.disabled || item.state?.paused)) {
+        if (res.outcome === "written" && res.memory && item.state?.disabled) {
           const located = (await this.located(child, scope, where.owner)).find(one => one.entry.memory_id === res.memory!.memory_id);
           if (located) {
-            const state = item.state.disabled ? "disabled" : "paused";
-            const rawReason = item.state.disabled ? item.state.disabled.reason : item.state.paused?.reason;
-            const reason = rawReason?.trim() || (state === "disabled" ? "你停用了" : "依据当前不可用");
-            const req = { scope, owner: where.owner, memory_id: located.entry.memory_id, ...this.ports.operations.formal(child, located, state), reason };
-            const updated = await (state === "disabled" ? this.ports.backend.withCaller(child).disable(req) : this.ports.backend.withCaller(child).pause(req));
+            const req = { scope, owner: where.owner, memory_id: located.entry.memory_id, ...this.ports.operations.formal(child, located, "disabled"), reason: item.state.disabled.reason };
+            const updated = await this.ports.backend.withCaller(child).disable(req);
             this.ports.ledger.transaction(() => {
-              const mark = this.ports.operations.find(child, `${state}:${located.entry.memory_id}`);
+              const mark = this.ports.operations.find(child, `disabled:${located.entry.memory_id}`);
               if (mark) this.ports.operations.committed(child, mark, { memory_id: updated.memory_id, version: updated.version });
             });
           }

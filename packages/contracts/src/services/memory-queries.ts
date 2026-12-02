@@ -39,7 +39,7 @@ const cost = { type: "object", properties: { directory_entries: measured, direct
 const classification = { type: "object", properties: { scenes: { type: "array", items: text }, lifecycle: text,
   extra: { type: "object", additionalProperties: { type: "array", items: text } } }, required: ["scenes", "lifecycle"] };
 const ownerProperties = { scope: { enum: ["personal", "project", "character"] }, character_id: { type: "string", minLength: 1, maxLength: 200 } };
-const filterProperties = { states: { type: "array", maxItems: 3, items: { enum: ["active", "paused", "disabled"] } },
+const filterProperties = { states: { type: "array", maxItems: 3, items: { enum: ["active", "disabled"] } },
   expired: { type: "boolean" }, unclassified: { type: "boolean" } };
 const continuationProperties = { query: { type: "string", maxLength: 400 }, limit: { type: "integer", minimum: 1, maximum: 100 },
   cursor: { type: "string", minLength: 1, maxLength: 65536 } };

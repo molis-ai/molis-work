@@ -92,16 +92,16 @@ test("MEM-FORM BL-1073 without the Host's rule for its protocol, a formation rep
   assert.deepEqual(result.formation.extraction.usage, { output_tokens: 75 });
 });
 
-test("MEM-31 MEM-FORM extraction excludes expired, disabled, paused and other-scene formal context without blocking new candidates", async t => {
+test("MEM-31 MEM-FORM extraction excludes expired, disabled (whatever the reason) and other-scene formal context without blocking new candidates", async t => {
   let now = new Date("2026-10-23T10:00:00Z");
   const originals = originalMemorySources(["project-a"]), extraction = scriptedMemoryExtraction();
   const contexts: Array<{ ids: string[]; targets: string[] }> = [];
   const env = await memoryServiceHome(t, { projects: ["project-a"], now: () => now, sources: originals.port, generate: extraction.generate });
   const memory = await env.open();
   const seed = async (text: string, expires_at?: string) => (await memory.write(person, { scope: "project", text, kind: "fact", ...(expires_at ? { expires_at } : {}) })).memory!;
-  const expired = await seed("旧短期发布事实", "2026-10-23T11:00:00Z"), disabled = await seed("停用的发布事实"), paused = await seed("暂停的发布事实");
-  await env.raw(person).disable({ scope: "project", owner: "project-a", memory_id: disabled.memory_id, expected_version: disabled.version, operation_id: "disable-context", reason: "本人停用" });
-  await env.raw(person).pause({ scope: "project", owner: "project-a", memory_id: paused.memory_id, expected_version: paused.version, operation_id: "pause-context", reason: "原对象不可用" });
+  const expired = await seed("旧短期发布事实", "2026-10-23T11:00:00Z"), disabled = await seed("停用的发布事实"), basisGone = await seed("依据不在的发布事实");
+  await env.raw(person).disable({ scope: "project", owner: "project-a", memory_id: disabled.memory_id, expected_version: disabled.version, operation_id: "disable-context", reason: "person" });
+  await env.raw(person).disable({ scope: "project", owner: "project-a", memory_id: basisGone.memory_id, expected_version: basisGone.version, operation_id: "basis-gone-context", reason: "basis-gone" });
   const other = await memory.write({ ...person, current_scene: "coding" }, { scope: "project", text: "仅编程场景可读事实", kind: "fact" });
   const active = await seed("仍然生效的发布事实"); now = new Date("2026-10-23T12:00:00Z");
   const before = await env.raw(person).list("project", "project-a");
@@ -115,7 +115,7 @@ test("MEM-31 MEM-FORM extraction excludes expired, disabled, paused and other-sc
   assert.equal(result.formation.outcome, "completed"); assert.equal(result.learned.length, 1);
   assert.deepEqual(contexts[0]!.ids, [active.memory_id]);
   assert.deepEqual(new Set(contexts[0]!.targets), new Set([active.memory_id]));
-  for (const id of [expired.memory_id, disabled.memory_id, paused.memory_id, other.memory!.memory_id]) assert.ok(!contexts[0]!.ids.includes(id));
+  for (const id of [expired.memory_id, disabled.memory_id, basisGone.memory_id, other.memory!.memory_id]) assert.ok(!contexts[0]!.ids.includes(id));
   assert.deepEqual(await env.raw(person).list("project", "project-a"), before, "forming a candidate does not clear old states or extend their deadlines");
   memory.savePrefs(person, "personal", { task_recall: false }); memory.savePrefs(person, "project", { task_recall: false });
   const next = "以后发布后再归档", source = originals.add("recall-off-source", next); extraction.set([proposal(next, { basis: "inferred" })]);

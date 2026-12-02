@@ -17,9 +17,8 @@ export interface AgentMemoryEntry {
   version: number;
   /** Bounded structured facts kept on the entry (Prologue validates the shape and size). */
   meta: AgentMemoryMeta;
-  /** Kept but never recalled (switched off, or what it rests on is gone). */
-  paused?: { reason: string; at_ms: number };
-  disabled?: { reason: string; at_ms: number };
+  /** Kept but never recalled. Work writes one of `MEMORY_DISABLED_REASONS` (`services/memory`); the runtime may carry none. */
+  disabled?: { reason?: string; at_ms: number };
   tombstoned: boolean;
   key?: { domain: string; key: string };
   /** 0 for entries written before the runtime kept times. */
@@ -98,7 +97,7 @@ export interface AgentMemoryRecallFact {
   method: "pinned" | "recall";
   injected: Array<{ memory_id: string; version: number }>;
   omitted: Array<{ memory_id: string; version: number }>;
-  /** Named, but deleted, paused or expired by the time the run started. */
+  /** Named, but deleted, switched off or expired by the time the run started. */
   unavailable: string[];
   /** Retrieved/prepared references are not proof that a Provider received them. Older records may lack these facts. */
   selected?: Array<{ memory_id: string; version: number }>;
@@ -208,7 +207,7 @@ export interface AgentMemoryChange { text: string; origin?: string; meta?: Agent
 /** The actual maintenance command, checked before preparing App history; execution still rechecks authority. */
 export type AgentMemoryPreviewMutation = { kind: "update"; change: AgentMemoryChange }
   | { kind: "restore"; version: number; note?: string }
-  | { kind: "pause" | "disable"; reason: string } | { kind: "resume" | "remove" };
+  | { kind: "disable"; reason: string } | { kind: "resume" | "remove" };
 /** Supplied only by trusted App/Host code, independently of business/model input. */
 export interface AgentMemoryCaller {
   /** Protected person's business binding only. Never a model or plugin input. */
@@ -270,7 +269,7 @@ export interface AgentMemoryPageQuery {
   scope: AgentMemoryEntry["scope"];
   owner: string;
   filter?: { namespace?: string | null; scenes?: readonly string[]; kinds?: readonly string[]; lifecycles?: readonly string[];
-    extra?: Readonly<Record<string, readonly string[]>>; sources?: readonly string[]; states?: readonly ("active" | "paused" | "disabled")[];
+    extra?: Readonly<Record<string, readonly string[]>>; sources?: readonly string[]; states?: readonly ("active" | "disabled")[];
     expired?: boolean; tombstone?: boolean };
   limit?: number;
   scan_limit?: number;
@@ -324,7 +323,6 @@ export interface AgentMemoryCapability {
   restore(input: AgentMemoryLocation & AgentMemoryMutation & { version: number; note?: string }): Promise<AgentMemoryEntry>;
   renew(input: AgentMemoryLocation & AgentMemoryMutation & { expires_at_ms: number }): Promise<AgentMemoryEntry>;
   setMeta(input: AgentMemoryLocation & AgentMemoryMutation & { meta: AgentMemoryMeta }): Promise<AgentMemoryEntry>;
-  pause(input: AgentMemoryLocation & AgentMemoryMutation & { reason: string }): Promise<AgentMemoryEntry>;
   disable(input: AgentMemoryLocation & AgentMemoryMutation & { reason: string }): Promise<AgentMemoryEntry>;
   resume(input: AgentMemoryLocation & AgentMemoryMutation): Promise<AgentMemoryEntry>;
   previewMutation(input: AgentMemoryLocation & AgentMemoryMutation & { mutation: AgentMemoryPreviewMutation }): Promise<void>;

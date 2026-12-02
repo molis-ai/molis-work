@@ -52,7 +52,6 @@ export function prologueMemoryBackend(source: () => Promise<AgentMemoryCapabilit
     restore: async input => view(await (await store()).restore({ ...input, scope: prologueScope(input.scope) })),
     renew: async input => view(await (await store()).renew({ ...input, scope: prologueScope(input.scope) })),
     setMeta: async input => view(await (await store()).setMeta({ ...input, scope: prologueScope(input.scope) })),
-    pause: async input => view(await (await store()).pause({ ...input, scope: prologueScope(input.scope) })),
     disable: async input => view(await (await store()).disable({ ...input, scope: prologueScope(input.scope) })),
     resume: async input => view(await (await store()).resume({ ...input, scope: prologueScope(input.scope) })),
     previewMutation: async input => (await store()).previewMutation({ ...input, scope: prologueScope(input.scope) }),

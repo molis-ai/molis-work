@@ -6377,7 +6377,6 @@
     "workbench.settings-memory.outcome-unknown": "Outcome unknown",
     "workbench.settings-memory.page-keeps-original-requests-accepted-forgetting-confirmed-batches": "This page keeps the original requests. Accepted forgetting and confirmed batches are restored from the service when you return, with their original versions.",
     "workbench.settings-memory.pairs-found-while-tidying-keep-one-other-switched": "Pairs found while tidying. Keep one and the other is switched off (you can switch it back on); keep both and the pair is not raised again.",
-    "workbench.settings-memory.paused": "Paused",
     "workbench.settings-memory.pending-candidate": "Pending candidate",
     "workbench.settings-memory.personal": "Personal",
     "workbench.settings-memory.personal-count": {
@@ -6420,7 +6419,6 @@
     "workbench.settings-memory.renewal-only-changes-expiry-time-disabled-paused-memories": "Renewal only changes the expiry time. Disabled or paused memories keep their state.",
     "workbench.settings-memory.replaced": "Replaced",
     "workbench.settings-memory.replaced-automatically": "Replaced automatically",
-    "workbench.settings-memory.resume-use": "Resume use",
     "workbench.settings-memory.resumed": "Resumed",
     "workbench.settings-memory.retention": "Retention",
     "workbench.settings-memory.retry-cleanup": "Retry this cleanup",
@@ -7952,7 +7950,6 @@
     "workbench.settings-memory.not-run-yet-n": "Not run yet: {n}",
     "workbench.settings-memory.object-list": "Objects {list}",
     "workbench.settings-memory.outcome-unknown-n": "Outcome unknown: {n}",
-    "workbench.settings-memory.paused-basis-gone-n": "Paused (basis gone): {n}",
     "workbench.settings-memory.plugins-list": "Plugins {list}",
     "workbench.settings-memory.plugins-n": "Plugin {name}",
     "workbench.settings-memory.retry-operation-named": "Retry this operation: {title}",
@@ -10374,6 +10371,13 @@
     },
     "workbench.package-install-card.what-it-may-do": "Once you agree, it can",
     "workbench.package-install-card.switch-off-or-uninstall-anytime": "Switch it off or uninstall it any time",
-    "workbench.package-install-specimens.into-the-personal-space": "Into the personal space"
+    "workbench.package-install-specimens.into-the-personal-space": "Into the personal space",
+    "workbench.settings-memory.state-disabled": "Switched off",
+    "workbench.settings-memory.basis-gone-n": "Switched off (basis gone): {n}",
+    "workbench.settings-memory.disabled-reason.person": "You switched it off",
+    "workbench.settings-memory.disabled-reason.assistant": "The assistant switched it off at your request",
+    "workbench.settings-memory.disabled-reason.expired": "Expired",
+    "workbench.settings-memory.disabled-reason.unused": "Not used in 90 days",
+    "workbench.settings-memory.disabled-reason.basis-gone": "Basis gone"
   }
 }

@@ -828,7 +828,7 @@ for (const source of ["manual", "said", "unverified", "plugin", "auto"] as const
     } finally { await env.close(); }
   });
 
-for (const state of ["active", "paused", "disabled"] as const) for (const failure of ["sdk-response", "ledger"] as const)
+for (const state of ["active", "disabled"] as const) for (const failure of ["sdk-response", "ledger"] as const)
   test(`ordinary adoption recovers ${failure} with bounded evidence and unchanged ${state}`, async t => {
     const setup = await fixture(t); let env = await setup.open();
     try {
@@ -836,7 +836,7 @@ for (const state of ["active", "paused", "disabled"] as const) for (const failur
       const oldEvidence = Array.from({ length: 6 }, (_, index) => ({ kind: "observation", text: `Original evidence ${index}`, at_ms: 1700000000000 + index }));
       let original = await env.raw.write({ scope: "personal", owner: "memory-owner", operation_id: "ordinary-auto", text, origin: "Original observation",
         meta: { kind: "preference", source: "auto", evidence: oldEvidence, classification: { scenes: ["coding"], lifecycle: "long-term" } } });
-      if (state !== "active") original = await env.raw[state === "paused" ? "pause" : "disable"]({ scope: "personal", owner: "memory-owner", memory_id: original.memory_id,
+      if (state !== "active") original = await env.raw.disable({ scope: "personal", owner: "memory-owner", memory_id: original.memory_id,
         expected_version: original.version, operation_id: "ordinary-original-state", reason: "Original state reason" });
       const who = { ...caller("ordinary-adopt"), person: false };
       // Long object references exercise the existing bounded evidence serializer on both attempts.
@@ -855,7 +855,7 @@ for (const state of ["active", "paused", "disabled"] as const) for (const failur
       assert.equal(applied.meta.evidence!.length, 6);
       assert.deepEqual(applied.meta.evidence!.slice(0, 4), oldEvidence.slice(2));
       assert.deepEqual(applied.meta.evidence!.slice(-2).map(item => item.kind), ["said", "object"]);
-      assert.deepEqual(applied.paused, original.paused); assert.deepEqual(applied.disabled, original.disabled);
+      assert.deepEqual(applied.disabled, original.disabled);
       const key = "memory-operation:ordinary-adopt:duplicate", mark = env.ledger.marker(who.actor_id, key)!;
       assert.equal((mark.body as { evidence_count: number }).evidence_count, 2);
       assert.equal(JSON.stringify(mark).includes(text), false); assert.equal(JSON.stringify(mark).includes("Original evidence"), false);
@@ -1160,13 +1160,13 @@ test("an import interrupted before a reliable duplicate decision stays unknown r
   } finally { await env.close(); }
 });
 
-for (const state of ["active", "paused", "disabled"] as const) for (const failure of ["sdk-response", "ledger"] as const)
+for (const state of ["active", "disabled"] as const) for (const failure of ["sdk-response", "ledger"] as const)
   test(`import adoption replays its facts CAS after ${failure} failure while preserving ${state}`, async t => {
     const setup = await fixture(t); let env = await setup.open();
     try {
       let original = await env.raw.write({ scope: "personal", owner: "memory-owner", operation_id: "automatic-seed", text: "Prefer concise release notes", origin: "Original automatic observation",
         meta: { kind: "preference", source: "auto", classification: { scenes: ["coding"], lifecycle: "long-term" } } });
-      if (state !== "active") original = await env.raw[state === "paused" ? "pause" : "disable"]({ scope: "personal", owner: "memory-owner", memory_id: original.memory_id,
+      if (state !== "active") original = await env.raw.disable({ scope: "personal", owner: "memory-owner", memory_id: original.memory_id,
         expected_version: original.version, operation_id: "original-state", reason: "Original state reason" });
       const pack = await env.service.exportScope(caller("export-adopt"), "personal"), who = caller("adopt-import");
       let responses = 0;
@@ -1186,7 +1186,7 @@ for (const state of ["active", "paused", "disabled"] as const) for (const failur
       const current = entries[0]!;
       assert.equal(current.memory_id, original.memory_id); assert.equal(current.version, original.version + 1);
       assert.deepEqual(current.meta, { ...original.meta, source: "imported" });
-      assert.deepEqual(current.paused, original.paused); assert.deepEqual(current.disabled, original.disabled);
+      assert.deepEqual(current.disabled, original.disabled);
       assert.equal(current.origin, original.origin); assert.deepEqual(env.ledger.revisions(current.memory_id), []);
       assert.deepEqual(env.ledger.changesOf(current.memory_id), []);
       assert.deepEqual(await env.service.importScope(who, "personal", pack), { written: 0, skipped: 1, refused: 0 });

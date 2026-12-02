@@ -12,7 +12,7 @@ interface OperationIdentity {
   memory_id?: string;
   candidate_id?: string;
   expected_version?: number;
-  original_state?: "active" | "paused" | "disabled";
+  original_state?: "active" | "disabled";
   candidate_expected_version?: number;
   /** Number of evidence additions in a fixed duplicate adoption; never their contents. */
   evidence_count?: number;

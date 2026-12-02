@@ -37,9 +37,9 @@ export const fromSdkMemoryMeta = (meta: SdkMeta): Meta => ({
 export const memoryView = (entry: MemoryEntry): Entry => ({ memory_id: entry.ref.id, scope: entry.scope as Entry["scope"], owner: entry.owner,
   text: entry.text, origin: entry.origin, tags: [...entry.tags], version: entry.version, meta: fromSdkMemoryMeta(entry.meta ?? {}),
   tombstoned: entry.tombstoned === true,
-  ...(entry.disabled ? { disabled: { reason: entry.disabled.reason, at_ms: entry.disabled.atMs } } : {}),
+  ...(entry.disabled ? { disabled: { ...(entry.disabled.reason === undefined ? {} : { reason: entry.disabled.reason }), at_ms: entry.disabled.atMs } } : {}),
   ...(entry.key ? { key: { ...entry.key } } : {}),
-  ...(entry.paused ? { paused: { reason: entry.paused.reason, at_ms: entry.paused.atMs } } : {}), created_at_ms: entry.createdAtMs ?? 0, updated_at_ms: entry.updatedAtMs ?? 0 });
+  created_at_ms: entry.createdAtMs ?? 0, updated_at_ms: entry.updatedAtMs ?? 0 });
 export const candidateView = (item: ScopedCandidate): Candidate => ({ candidate_id: item.ref.id, version: item.version,
   ...(item.replacement ? { replacement: { memory_id: item.replacement.ref.id, expected_version: item.replacement.expectedVersion } } : {}),
   ...(item.suggestedBasis === undefined ? {} : { suggested_basis: item.suggestedBasis }),

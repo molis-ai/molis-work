@@ -5759,7 +5759,6 @@
     "workbench.settings-memory.outcome-unknown": "結果不明",
     "workbench.settings-memory.page-keeps-original-requests-accepted-forgetting-confirmed-batches": "元のリクエストを保持し、承認済みの忘却や確定バッチは再訪時も元の版のまま復元します。",
     "workbench.settings-memory.pairs-found-while-tidying-keep-one-other-switched": "整理で見つかったペアです。片方を残すともう片方は無効になりますが、あとから復元できます。両方残すと今後は表示されません。",
-    "workbench.settings-memory.paused": "一時停止中",
     "workbench.settings-memory.pending-candidate": "承認待ち候補",
     "workbench.settings-memory.personal": "個人",
     "workbench.settings-memory.personal-count": "個人メモリ{count}件",
@@ -5790,7 +5789,6 @@
     "workbench.settings-memory.renewal-only-changes-expiry-time-disabled-paused-memories": "期限更新は期限日時のみを変更します。無効や一時停止の状態は変わりません。",
     "workbench.settings-memory.replaced": "置換済み",
     "workbench.settings-memory.replaced-automatically": "自動置換",
-    "workbench.settings-memory.resume-use": "利用を再開",
     "workbench.settings-memory.resumed": "再開済み",
     "workbench.settings-memory.retention": "保持期間",
     "workbench.settings-memory.retry-cleanup": "このクリーンアップを再試行",
@@ -7250,7 +7248,6 @@
     "workbench.settings-memory.not-run-yet-n": "未実行{n}",
     "workbench.settings-memory.object-list": "対象{list}",
     "workbench.settings-memory.outcome-unknown-n": "結果不明{n}",
-    "workbench.settings-memory.paused-basis-gone-n": "根拠消失により一時停止{n}",
     "workbench.settings-memory.plugins-list": "プラグイン{list}",
     "workbench.settings-memory.plugins-n": "プラグイン{name}",
     "workbench.settings-memory.retry-operation-named": "この操作を再試行：{title}",
@@ -9406,6 +9403,13 @@
     },
     "workbench.package-install-card.what-it-may-do": "同意すると、できること",
     "workbench.package-install-card.switch-off-or-uninstall-anytime": "使わないときはいつでも停止・アンインストールできます",
-    "workbench.package-install-specimens.into-the-personal-space": "個人スペースへ"
+    "workbench.package-install-specimens.into-the-personal-space": "個人スペースへ",
+    "workbench.settings-memory.state-disabled": "無効",
+    "workbench.settings-memory.basis-gone-n": "根拠消失により無効{n}",
+    "workbench.settings-memory.disabled-reason.person": "あなたが無効にしました",
+    "workbench.settings-memory.disabled-reason.assistant": "あなたの依頼でアシスタントが無効にしました",
+    "workbench.settings-memory.disabled-reason.expired": "期限切れ",
+    "workbench.settings-memory.disabled-reason.unused": "90 日間使われていません",
+    "workbench.settings-memory.disabled-reason.basis-gone": "根拠がありません"
   }
 }

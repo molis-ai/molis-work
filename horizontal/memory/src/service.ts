@@ -639,7 +639,7 @@ export class MemoryService {
         // Asked by the person through the Assistant: switched off in the Assistant's name, and the person can switch it back on.
         const assistant = !caller.person;
         const meta: MemoryMetaRecord = { ...located.meta, state: request.action === "disable" ? "disabled" : "active",
-          state_reason: request.action === "disable" ? (assistant ? "助理按你的要求停用了" : "你停用了") : null, updated_at: at };
+          state_reason: request.action === "disable" ? (assistant ? "assistant" : "person") : null, updated_at: at };
         const entry = await this.saveFacts(caller, located, meta, located.meta);
         const change = this.recordChange(caller, { kind: request.action === "disable" ? "disabled" : "enabled", scope, owner, project_id: project ?? null, memory_id: located.entry.memory_id, text: located.entry.text,
           applied_version: entry.version, by: assistant ? "assistant" : by, rule: null, reason: assistant ? "助理按你的要求停用，可以撤销" : null,
@@ -939,16 +939,14 @@ export class MemoryService {
     } else if (located) {
       const memoryId = located.entry.memory_id;
       if (plan.action === "restore") await this.change({ ...holder, person: true }, { memory_id: memoryId, action: "restore", version: plan.version, expected_version: undoMark!.expected_version }, true);
-      else if (plan.action === "pause") {
-        const prior = this.ports.ledger.change(plan.change_id);
-        if (!prior || prior.actor_id !== caller.actor_id || prior.memory_id !== memoryId || prior.kind !== "paused" || !prior.reason)
-          throw memoryErrors.conflict("原暂停记录已不可用，不能推断撤销理由");
-        const entry = await this.ports.backend.withCaller(holder).pause({ scope: located.scope, owner: located.owner,
+      else if (plan.action === "disable" && plan.reason) {
+        // Undoing an automatic resume switches it off again for the same reason, so it still comes back when its basis does.
+        const entry = await this.ports.backend.withCaller(holder).disable({ scope: located.scope, owner: located.owner,
           memory_id: memoryId, expected_version: undoMark!.expected_version!, operation_id: undoMark!.operation_id,
-          reason: prior.reason, ...(caller.signal ? { signal: caller.signal } : {}) });
+          reason: plan.reason, ...(caller.signal ? { signal: caller.signal } : {}) });
         this.ports.ledger.transaction(() => {
-          this.recordChange(holder, { kind: "paused", scope: located.scope, owner: located.owner, project_id: located.project ?? record.project_id ?? null, memory_id: memoryId, text: entry.text,
-            applied_version: entry.version, by: "person", rule: null, reason: prior.reason, undo: null });
+          this.recordChange(holder, { kind: "disabled", scope: located.scope, owner: located.owner, project_id: located.project ?? record.project_id ?? null, memory_id: memoryId, text: entry.text,
+            applied_version: entry.version, by: "person", rule: null, reason: null, undo: null });
           this.ports.ledger.saveChange({ ...record, state: "undone", undoable: false });
         });
       }
@@ -995,7 +993,7 @@ export class MemoryService {
 
   /**
    * One pass over every scope: expired and long-unused automatic ones are switched off, automatic duplicates are merged,
-   * ones whose object is gone are paused (and resume when it is back), and pairs that may repeat or contradict each
+   * ones whose object is gone are switched off (and resume by themselves when it is back), and pairs that may repeat or contradict each
    * other go to the person — upkeep never chooses between the person's own words. Every change is undoable in
    * recent changes; nothing is ever deleted for good here.
    */
@@ -1005,7 +1003,7 @@ export class MemoryService {
   }): Promise<MemoryUpkeepReport> {
     caller = this.operations.caller(caller);
     const now = this.now(), at = now.toISOString(), day = 86_400_000;
-    const report: MemoryUpkeepReport = { at, expired: 0, unused: 0, merged: 0, paused: 0, resumed: 0, pairs: 0, tidied: false };
+    const report: MemoryUpkeepReport = { at, expired: 0, unused: 0, merged: 0, basis_gone: 0, resumed: 0, pairs: 0, tidied: false };
     // The person's, each project's, and each project's Characters' (kept per project).
     const scopes: Array<{ scope: MemoryScope; owner: string; project: string | null }> = [{ scope: "personal", owner: caller.actor_id, project: null },
       ...[...new Set(options.projects)].flatMap(id => [{ scope: "project" as const, owner: id, project: id },
@@ -1028,18 +1026,16 @@ export class MemoryService {
           if (await this.maintenance.state(holder, one, "expired", "disable", `已于 ${one.meta.expires_at.slice(0, 10)} 到期`, "auto_disabled", { action: "enable", clear_expiry: true })) report.expired += 1;
           continue;
         }
-        // What it rests on: an object deleted or no longer readable pauses it; back again, it resumes.
+        // What it rests on: an object deleted or no longer readable switches it off as `basis-gone`; back again, only that reason resumes
+        // by itself. One the person (or the Assistant for them) switched off stays off whatever happens to its basis.
         const object = one.meta.evidence.find(item => item.kind === "object" && item.ref)?.ref;
         if (object && typeof object !== "string" && options.objectState) {
           const state = await options.objectState({ kind: object.kind, id: object.id, project_id: object.project_id ?? where.project }).catch(() => "unknown" as const);
           if (state === "missing" && one.meta.state === "active") {
-            if (await this.maintenance.state(holder, one, "paused", "pause", `依据已不存在或读不到了（${object.kind} ${object.id}）`, "paused", { action: "enable" })) report.paused += 1;
+            if (await this.maintenance.state(holder, one, "basis_gone", "disable", `依据已不存在或读不到了（${object.kind} ${object.id}）`, "auto_disabled", { action: "enable" })) report.basis_gone += 1;
           }
-          else if (state === "ok" && one.meta.state === "paused" && (one.meta.state_reason ?? "").startsWith("依据已不存在")) {
-            const prior = this.ports.ledger.changesOf(one.entry.memory_id).find(change => change.kind === "paused"
-              && change.actor_id === holder.actor_id && change.applied_version === one.entry.version && change.reason === one.meta.state_reason);
-            if (!prior) throw memoryErrors.conflict("维护未执行：缺少原版本的暂停记录，不能复制未知理由");
-            if (await this.maintenance.state(holder, one, "resumed", "resume", "依据又能读到了", "resumed", { action: "pause", change_id: prior.change_id })) report.resumed += 1;
+          else if (state === "ok" && one.meta.state === "disabled" && one.meta.state_reason === "basis-gone") {
+            if (await this.maintenance.state(holder, one, "resumed", "resume", "依据又能读到了", "resumed", { action: "disable", reason: "basis-gone" })) report.resumed += 1;
           }
         }
       }
@@ -1179,12 +1175,12 @@ export class MemoryService {
     if (!isDeepStrictEqual(nextMeta, located.entry.meta) || this.operations.find(caller, `facts:${located.entry.memory_id}`)) {
       located.entry = await this.ports.backend.withCaller(caller).update({ ...where, ...this.operations.formal(caller, located, "facts"), change: { text: located.entry.text, meta: nextMeta } });
     }
-    const was = before?.state ?? (located.entry.disabled ? "disabled" : located.entry.paused ? "paused" : "active");
+    const was = before?.state ?? (located.entry.disabled ? "disabled" : "active");
     if (meta.state === "active" && (was !== "active" || this.operations.find(caller, `resume:${located.entry.memory_id}`))) {
       located.entry = await this.ports.backend.withCaller(caller).resume({ ...where, ...this.operations.formal(caller, located, "resume") });
     } else if (meta.state !== "active" && (was !== meta.state || before?.state_reason !== meta.state_reason || this.operations.find(caller, `${meta.state}:${located.entry.memory_id}`))) {
-      const request = { ...where, ...this.operations.formal(caller, located, meta.state), reason: meta.state_reason ?? (meta.state === "disabled" ? "你停用了" : "依据当前不可用") };
-      located.entry = meta.state === "disabled" ? await this.ports.backend.withCaller(caller).disable(request) : await this.ports.backend.withCaller(caller).pause(request);
+      const request = { ...where, ...this.operations.formal(caller, located, meta.state), reason: meta.state_reason ?? "person" };
+      located.entry = await this.ports.backend.withCaller(caller).disable(request);
     }
     return located.entry;
   }

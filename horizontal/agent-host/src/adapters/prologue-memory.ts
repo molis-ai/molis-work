@@ -190,7 +190,6 @@ export function createPrologueMemory(runtime: Runtime, effects: Pick<PrologueEff
         throw error;
       }),
       setMeta: input => call(async bound => memoryView(await bound.memory.setMeta(await formal(bound, input), toSdkMemoryMeta(input.meta), mutation(input)))),
-      pause: input => call(async bound => memoryView(await bound.memory.pause(await formal(bound, input), input.reason, mutation(input)))),
       disable: input => call(async bound => memoryView(await bound.memory.disable(await formal(bound, input, caller?.run_explicit), input.reason, mutation(input)))),
       resume: input => call(async bound => memoryView(await bound.memory.resume(await formal(bound, input), mutation(input)))),
       previewMutation: input => call(async bound => {

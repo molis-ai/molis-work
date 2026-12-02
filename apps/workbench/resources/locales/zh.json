@@ -5914,7 +5914,6 @@
     "workbench.settings-memory.outcome-unknown": "结果未知",
     "workbench.settings-memory.page-keeps-original-requests-accepted-forgetting-confirmed-batches": "当前页保留原请求；已接受的遗忘和已确认批量会在重新进入后从服务恢复，不会改用后来版本。",
     "workbench.settings-memory.pairs-found-while-tidying-keep-one-other-switched": "整理时发现的两两一对。选一条保留，另一条会停用（可以随时恢复）；都保留则不再提这一对。",
-    "workbench.settings-memory.paused": "已暂停",
     "workbench.settings-memory.pending-candidate": "待审候选",
     "workbench.settings-memory.personal": "个人",
     "workbench.settings-memory.personal-count": "个人记忆 {count} 条",
@@ -5945,7 +5944,6 @@
     "workbench.settings-memory.renewal-only-changes-expiry-time-disabled-paused-memories": "续期只更新截止时间，停用或暂停状态保持不变。",
     "workbench.settings-memory.replaced": "替换",
     "workbench.settings-memory.replaced-automatically": "自动替换",
-    "workbench.settings-memory.resume-use": "恢复使用",
     "workbench.settings-memory.resumed": "恢复",
     "workbench.settings-memory.retention": "保留时间",
     "workbench.settings-memory.retry-cleanup": "重试本次清理",
@@ -7405,7 +7403,6 @@
     "workbench.settings-memory.not-run-yet-n": "还没执行 {n}",
     "workbench.settings-memory.object-list": "对象 {list}",
     "workbench.settings-memory.outcome-unknown-n": "结果未知 {n}",
-    "workbench.settings-memory.paused-basis-gone-n": "依据不在暂停 {n}",
     "workbench.settings-memory.plugins-list": "插件 {list}",
     "workbench.settings-memory.plugins-n": "插件 {name}",
     "workbench.settings-memory.retry-operation-named": "重试这次操作：{title}",
@@ -9576,6 +9573,13 @@
     },
     "workbench.package-install-card.what-it-may-do": "同意后它可以",
     "workbench.package-install-card.switch-off-or-uninstall-anytime": "不想用时可以随时停用或卸载",
-    "workbench.package-install-specimens.into-the-personal-space": "装进个人空间"
+    "workbench.package-install-specimens.into-the-personal-space": "装进个人空间",
+    "workbench.settings-memory.state-disabled": "已停用",
+    "workbench.settings-memory.basis-gone-n": "依据不在停用 {n}",
+    "workbench.settings-memory.disabled-reason.person": "你停用了",
+    "workbench.settings-memory.disabled-reason.assistant": "助理按你的要求停用",
+    "workbench.settings-memory.disabled-reason.expired": "已到期",
+    "workbench.settings-memory.disabled-reason.unused": "90 天没有用到",
+    "workbench.settings-memory.disabled-reason.basis-gone": "依据不在"
   }
 }

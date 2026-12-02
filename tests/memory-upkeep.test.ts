@@ -98,7 +98,7 @@ test("export has a version and no secrets or absolute paths; importing twice add
   const withSecret = { ...pack, entries: [{ text: "API key 是 sk-proj-abcdefghijklmnopqrstu12345", kind: "fact" as const, source: "manual" as const, basis: "explicit" as const, applies: {}, origin: "x", expires_at: null, classification: pack.entries[0]!.classification }] };
   assert.deepEqual(await memory.importScope(person(), "project", withSecret), { written: 0, skipped: 0, refused: 1 });
 
-  // MEM-11: disabled/paused state and generic applies.objects round-trip on export/import; legacy goal_ids is rejected whole.
+  // MEM-11: disabled state with its closed reason and generic applies.objects round-trip on export/import; legacy goal_ids is rejected whole.
   const withObject = (await memory.write(person(), {
     scope: "personal",
     text: "文档评审先看结构",
@@ -109,7 +109,7 @@ test("export has a version and no secrets or absolute paths; importing twice add
   const exportedWithState = await memory.exportScope(person(), "personal");
   const exportedDisabled = exportedWithState.entries.find(item => item.text === "文档评审先看结构")!;
   assert.deepEqual(exportedDisabled.applies.objects, [{ plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "doc", id: "doc-42" }]);
-  assert.equal(exportedDisabled.state?.disabled?.reason, "你停用了");
+  assert.equal(exportedDisabled.state?.disabled?.reason, "person");
   await assert.rejects(
     memory.importScope(person(), "project", {
       ...exportedWithState,
@@ -127,34 +127,26 @@ test("export has a version and no secrets or absolute paths; importing twice add
   await assert.rejects(
     memory.importScope(person(), "project", {
       ...exportedWithState,
-      entries: [{ ...exportedDisabled, state: { disabled: { reason: "   ", at: "2026-09-30T08:00:00.000Z" } } }],
+      entries: [{ ...exportedDisabled, state: { disabled: { reason: "你停用了" as never, at: "2026-09-30T08:00:00.000Z" } } }],
     }),
-    /状态说明损坏/,
-  );
-  await assert.rejects(
-    memory.importScope(person(), "project", {
-      ...exportedWithState,
-      entries: [{ ...exportedDisabled, state: { disabled: { reason: "x".repeat(201), at: "2026-09-30T08:00:00.000Z" } } }],
-    }),
-    /状态说明损坏/,
+    /停用原因不是可识别的一种/,
+    "#188: a stop reason outside the closed set refuses the whole package",
   );
   await assert.rejects(
     memory.importScope(person(), "project", {
       ...exportedWithState,
       entries: [{
         ...exportedDisabled,
-        state: {
-          disabled: { reason: "停用", at: "2026-09-30T08:00:00.000Z" },
-          paused: { reason: "暂停", at: "2026-09-30T08:00:00.000Z" },
-        },
+        state: { paused: { reason: "basis-gone", at: "2026-09-30T08:00:00.000Z" } } as never,
       }],
     }),
-    /同时带停用和暂停/,
+    /状态字段损坏/,
+    "#188: there is no paused state any more",
   );
   await assert.rejects(
     memory.importScope(person(), "project", {
       ...exportedWithState,
-      entries: [{ ...exportedDisabled, state: { disabled: { reason: "停用", at: "2026-09-30T08:00:00.000Z", extra: true } } }],
+      entries: [{ ...exportedDisabled, state: { disabled: { reason: "person", at: "2026-09-30T08:00:00.000Z", extra: true } as never } }],
     }),
     /状态字段损坏/,
   );
@@ -163,7 +155,7 @@ test("export has a version and no secrets or absolute paths; importing twice add
     { written: 1, skipped: 0, refused: 0 },
   );
   const importedDisabled = (await memory.list(person(), { scope: "project" })).items.find(item => item.text === "文档评审先看结构")!;
-  assert.equal(importedDisabled.state, "disabled");
+  assert.deepEqual([importedDisabled.state, importedDisabled.state_reason], ["disabled", "person"]);
   assert.deepEqual(importedDisabled.applies.objects, [{ plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "doc", id: "doc-42" }]);
   const disableOpMarker = env.ledger().marker(LOCAL_PERSON_ACTOR_ID, `memory-operation:import-disabled-op:import:0:disabled:${importedDisabled.memory_id}`);
   assert.partialDeepStrictEqual(disableOpMarker?.body, { phase: "committed", kind: "disabled" });
@@ -331,7 +323,7 @@ for (const deletion of ["remove", "clear"] as const) test(`upkeep merge keeps or
   assert.deepEqual((await memory.list(person(), { scope: "project" })).items, [], "merge undo cannot restore a forgotten item");
 });
 
-test("contradictions the model finds go to the person; until settled, recall takes the person's own words and names the other; an object gone pauses what rests on it", { timeout: 60_000 }, async t => {
+test("contradictions the model finds go to the person; until settled, recall takes the person's own words and names the other; an object gone switches off what rests on it", { timeout: 60_000 }, async t => {
   const clock = { now: new Date("2026-09-30T08:00:00.000Z") };
   const env = await memoryHome(t, clock);
   const memory = await env.open();
@@ -342,17 +334,17 @@ test("contradictions the model finds go to the person; until settled, recall tak
     tidy: async entries => ({ duplicates: [], conflicts: entries.some(item => item.memory_id === table.memory_id) ? [{ a: table.memory_id, b: bullets.memory_id, why: "周报格式一个说表格一个说要点" }] : [] }),
     objectState: async ref => ref.id === "page-1" ? "missing" : "unknown" });
   assert.equal(report.tidied, true);
-  assert.equal(report.paused, 1);
+  assert.equal(report.basis_gone, 1);
   const [pair] = await memory.pairs(person());
   assert.equal(pair!.kind, "conflict");
   const recalled = await memory.recall(assistant("work-9"), { query: "写周报" });
   assert.ok(recalled.items.some(item => item.memory_id === bullets.memory_id));
   assert.ok(!recalled.items.some(item => item.memory_id === table.memory_id));
   assert.deepEqual(recalled.omitted.find(item => item.memory_id === table.memory_id)?.reason, "conflict");
-  // Paused because its object is gone: listed with the reason, never recalled.
-  const paused = (await memory.list(person())).items.find(item => item.memory_id === doc.memory_id)!;
-  assert.equal(paused.state, "paused");
-  assert.match(paused.state_reason!, /依据已不存在/);
+  // Switched off because its object is gone: listed with that reason, never recalled.
+  const off = (await memory.list(person())).items.find(item => item.memory_id === doc.memory_id)!;
+  assert.equal(off.state, "disabled");
+  assert.equal(off.state_reason, "basis-gone");
   assert.ok(!(await memory.recall(assistant("work-9"), { query: "方案结构" })).items.some(item => item.memory_id === doc.memory_id));
   // The object is back: it resumes.
   const again = await memory.upkeep(person(), { projects: ["project-a"], objectState: async () => "ok" });
@@ -364,6 +356,31 @@ test("contradictions the model finds go to the person; until settled, recall tak
   assert.equal(asked, 1, "the resume changed the scope");
   await memory.upkeep(person(), { projects: ["project-a"], tidy: async () => { asked += 1; return { duplicates: [], conflicts: [] }; } });
   assert.equal(asked, 1, "nothing changed since: no model call");
+});
+
+// #188: one stop, one closed reason. Only `basis-gone` comes back by itself; the person's own switch-off never does.
+test("a memory switched off because its basis is gone resumes by itself when the basis is back; one the person switched off stays off", { timeout: 60_000 }, async t => {
+  const clock = { now: new Date("2026-09-30T08:00:00.000Z") };
+  const env = await memoryHome(t, clock);
+  const memory = await env.open();
+  const rests = (await keep(memory, assistant(), { scope: "project", text: "发布清单按页面上的顺序", said: "发布清单按页面上的顺序", rests_on: { kind: "page", id: "page-a" } })).memory!;
+  const theirs = (await keep(memory, assistant(), { scope: "project", text: "评审意见写在页面末尾", said: "评审意见写在页面末尾", rests_on: { kind: "page", id: "page-b" } })).memory!;
+  await memory.change(person(), { action: "disable", memory_id: theirs.memory_id, expected_version: theirs.version });
+  const item = async (id: string) => (await memory.list(person())).items.find(one => one.memory_id === id)!;
+  assert.equal((await item(theirs.memory_id)).state_reason, "person");
+
+  const gone = await memory.upkeep(person(), { projects: ["project-a"], objectState: async () => "missing" });
+  assert.equal(gone.basis_gone, 1, "only the active one is switched off for its basis");
+  assert.deepEqual([(await item(rests.memory_id)).state, (await item(rests.memory_id)).state_reason], ["disabled", "basis-gone"]);
+  assert.equal((await item(theirs.memory_id)).state_reason, "person", "the person's reason is not replaced");
+  const autoChange = (await memory.changes(person())).find(change => change.memory_id === rests.memory_id && change.kind === "auto_disabled");
+  assert.ok(autoChange?.undoable, "the automatic switch-off is in recent changes and can be undone");
+
+  const back = await memory.upkeep(person(), { projects: ["project-a"], objectState: async () => "ok" });
+  assert.equal(back.resumed, 1);
+  assert.equal((await item(rests.memory_id)).state, "active", "basis back: it resumes by itself");
+  assert.deepEqual([(await item(theirs.memory_id)).state, (await item(theirs.memory_id)).state_reason], ["disabled", "person"],
+    "the person switched it off: it stays off though its basis is readable");
 });
 
 test("a deleted memory does not come back through upkeep, a merge record or a restart", { timeout: 60_000 }, async t => {
@@ -400,23 +417,23 @@ test("upkeep recovers a committed pause after the ledger fails, survives restart
   const operation = { ...person(), operation_id: "upkeep-pause-receipt" };
   const save = env.ledger().saveChange.bind(env.ledger());
   t.mock.method(env.ledger(), "saveChange", (record: Parameters<typeof save>[0]) => {
-    if (record.kind === "paused") throw new Error("ledger unavailable after SDK commit");
+    if (record.kind === "auto_disabled") throw new Error("ledger unavailable after SDK commit");
     return save(record);
   });
   await assert.rejects(memory.upkeep(operation, { projects: ["project-a"], objectState: async () => "missing" }), /ledger unavailable/);
   const committed = (await memory.list(person())).items.find(item => item.memory_id === original.memory_id)!;
-  assert.equal(committed.state, "paused");
+  assert.deepEqual([committed.state, committed.state_reason], ["disabled", "basis-gone"]);
   assert.equal(committed.version, original.version + 1);
-  assert.equal((await memory.changes(person())).filter(change => change.kind === "paused").length, 0);
+  assert.equal((await memory.changes(person())).filter(change => change.kind === "auto_disabled").length, 0);
   await env.close();
   memory = await env.open();
   await memory.upkeep({ ...person(), operation_id: "next-scheduled-maintenance" }, { projects: ["project-a"], objectState: async () => "missing" });
-  const changes = (await memory.changes(person())).filter(change => change.kind === "paused");
-  assert.equal(changes.length, 1, "the original operation must recover the missing change, not skip the already paused entry");
+  const changes = (await memory.changes(person())).filter(change => change.kind === "auto_disabled");
+  assert.equal(changes.length, 1, "the original operation must recover the missing change, not skip the entry already switched off");
   assert.equal(env.ledger().change(changes[0]!.change_id)!.applied_version, committed.version);
   await memory.upkeep(operation, { projects: ["project-a"], objectState: async () => "missing" });
   assert.equal((await memory.list(person())).items.find(item => item.memory_id === original.memory_id)!.version, committed.version);
-  assert.equal((await memory.changes(person())).filter(change => change.kind === "paused").length, 1);
+  assert.equal((await memory.changes(person())).filter(change => change.kind === "auto_disabled").length, 1);
   await memory.undo(person(), changes[0]!.change_id);
   assert.equal((await memory.list(person())).items.find(item => item.memory_id === original.memory_id)!.state, "active");
 });
@@ -478,8 +495,8 @@ test("upkeep object-restored undo restores the original pause reason and rejects
   assert.equal(resumed.undoable, true);
   await memory.undo(person(), resumed.change_id);
   const undone = (await memory.list(person())).items.find(item => item.memory_id === original.memory_id)!;
-  assert.equal(undone.state, "paused");
-  assert.equal(undone.state_reason, paused.state_reason);
+  assert.deepEqual([undone.state, undone.state_reason], ["disabled", "basis-gone"], "undoing the resume switches it off for the same reason");
+  assert.equal(paused.state_reason, "basis-gone");
   await memory.upkeep(person(), { projects: ["project-a"], objectState: async () => "ok" });
   const next = (await memory.changes(person())).find(change => change.kind === "resumed" && change.state === "active")!;
   await memory.change(person(), { memory_id: original.memory_id, action: "update", text: "人工改成提交前复核" });
@@ -493,7 +510,7 @@ for (const later of ["edit", "forget"] as const) test(`pending upkeep refuses ${
   const original = (await memory.write(person(), { scope: "project", text: "发布前核对引用", rests_on: { kind: "page", id: "release" } })).memory!;
   const save = env.ledger().saveChange.bind(env.ledger());
   const fault = t.mock.method(env.ledger(), "saveChange", (record: Parameters<typeof save>[0]) => {
-    if (record.kind === "paused") throw new Error("receipt interrupted");
+    if (record.kind === "auto_disabled") throw new Error("receipt interrupted");
     return save(record);
   });
   await assert.rejects(memory.upkeep(person(), { projects: ["project-a"], objectState: async () => "missing" }), /receipt interrupted/);
@@ -502,7 +519,7 @@ for (const later of ["edit", "forget"] as const) test(`pending upkeep refuses ${
   const before = env.ledger().revisions(original.memory_id);
   await env.close(); memory = await env.open();
   await assert.rejects(memory.upkeep(person(), { projects: ["project-a"], objectState: async () => "missing" }));
-  assert.equal((await memory.changes(person())).filter(change => change.kind === "paused").length, 0);
+  assert.equal((await memory.changes(person())).filter(change => change.kind === "auto_disabled").length, 0);
   assert.deepEqual(env.ledger().revisions(original.memory_id), before);
   const entries = (await memory.list(person())).items;
   if (later === "forget") assert.deepEqual(entries, []);
@@ -542,7 +559,7 @@ test("cancellation after the real maintenance preview prepares no new history or
   assert.equal(previewed, true, "cancellation occurs after an actual accepted SDK preview");
   assert.deepEqual(env.ledger().revisions(original.memory_id), before);
   assert.equal((await memory.list(person())).items[0]!.version, original.version);
-  assert.equal((await memory.changes(person())).filter(change => change.kind === "paused").length, 0);
+  assert.equal((await memory.changes(person())).filter(change => change.kind === "auto_disabled").length, 0);
 });
 
 test("merge undo only recreates the removed item and leaves a later human survivor edit untouched", { timeout: 60_000 }, async t => {
@@ -577,10 +594,10 @@ test("concurrent maintenance passes cannot lose an in-flight plan or leave a sec
   const options = { projects: ["project-a"], objectState: async () => "missing" as const };
   const outcomes = await Promise.allSettled(["pass-a", "pass-b"].map(operation_id => racing.upkeep({ ...person(), operation_id }, options)));
   assert.equal(arrived, 2); assert.ok(outcomes.some(item => item.status === "fulfilled"));
-  assert.equal((await memory.changes(person())).filter(change => change.kind === "paused").length, 1);
+  assert.equal((await memory.changes(person())).filter(change => change.kind === "auto_disabled").length, 1);
   assert.equal((await memory.list(person())).items[0]!.version, original.version + 1);
   await memory.upkeep(person(), options);
-  assert.equal((await memory.changes(person())).filter(change => change.kind === "paused").length, 1);
+  assert.equal((await memory.changes(person())).filter(change => change.kind === "auto_disabled").length, 1);
 });
 
 test("an automatic merge without the exact prior history fails before either formal item changes", { timeout: 60_000 }, async t => {
@@ -643,7 +660,7 @@ test("a full pending upkeep slot refuses another scope without ledger or SDK wri
   const personal = (await memory.write(person(null), { scope: "personal", text: "我的发布检查清单", rests_on: { kind: "page", id: "personal-release" } })).memory!;
   const save = env.ledger().saveChange.bind(env.ledger());
   const fault = t.mock.method(env.ledger(), "saveChange", (record: Parameters<typeof save>[0]) => {
-    if (record.kind === "paused") throw new Error("pending project receipt");
+    if (record.kind === "auto_disabled") throw new Error("pending project receipt");
     return save(record);
   });
   await assert.rejects(memory.upkeep(person(), { projects: ["project-a"], objectState: async ref => ref.id === "project-release" ? "missing" : "ok" }), /pending project receipt/);
@@ -709,7 +726,7 @@ test("MEM-10 MEM-19 automatic changes record structured policy version and trigg
   assert.equal(undoneGate.change.text, "");
   assert.equal(undoneGate.change.trigger_evidence, undefined);
 
-  // 2. Upkeep (Dreaming) automatic changes: paused, resumed, merged, expired, unused all carry policy + trigger_evidence.
+  // 2. Upkeep (Dreaming) automatic changes: switched off for a gone basis, resumed, merged, expired, unused all carry policy + trigger_evidence.
   const anchored = (await keep(memory, assistant("work-obj"), {
     scope: "project",
     text: "接口契约参考规范页",
@@ -732,7 +749,7 @@ test("MEM-10 MEM-19 automatic changes record structured policy version and trigg
     objectState: async ref => ref.id === "spec-page-7" ? "missing" : "ok",
     tidy: async () => ({ duplicates: [[keepDup.memory_id, dropDup.memory_id]], conflicts: [] }),
   });
-  assert.equal(firstPass.paused, 1);
+  assert.equal(firstPass.basis_gone, 1);
   assert.equal(firstPass.expired, 1);
   assert.equal(firstPass.merged, 1);
 
@@ -749,7 +766,7 @@ test("MEM-10 MEM-19 automatic changes record structured policy version and trigg
   assert.equal(thirdPass.unused, 1);
 
   const changes = await memory.changes(person(), { limit: 50 });
-  const pausedChange = changes.find(item => item.memory_id === anchored.memory_id && item.kind === "paused")!;
+  const pausedChange = changes.find(item => item.memory_id === anchored.memory_id && item.kind === "auto_disabled")!;
   const resumedChange = changes.find(item => item.memory_id === anchored.memory_id && item.kind === "resumed")!;
   const expiredChange = changes.find(item => item.memory_id === expiring.memory_id && item.kind === "auto_disabled")!;
   const mergedChange = changes.find(item => item.memory_id === keepDup.memory_id && item.kind === "merged")!;
@@ -793,7 +810,7 @@ test("F-horiz-runtime-18: upkeep recovers pending steps across all enabled scope
 
   const save = env.ledger().saveChange.bind(env.ledger());
   const fault = t.mock.method(env.ledger(), "saveChange", (record: Parameters<typeof save>[0]) => {
-    if (record.kind === "paused") throw new Error("pending project receipt");
+    if (record.kind === "auto_disabled") throw new Error("pending project receipt");
     return save(record);
   });
   await assert.rejects(
@@ -805,7 +822,7 @@ test("F-horiz-runtime-18: upkeep recovers pending steps across all enabled scope
   t.mock.timers.setTime(clock.now.getTime());
 
   const report = await memory.upkeep(person(null), { projects: ["project-a"], objectState: async ref => ref.id === "project-release" ? "missing" : "ok" });
-  assert.equal(report.paused, 1);
+  assert.equal(report.basis_gone, 1);
   assert.equal(report.expired, 1);
   assert.deepEqual(env.ledger().marker(LOCAL_PERSON_ACTOR_ID, "memory-operation:upkeep-pending")?.body, { plans: [] });
 });
@@ -820,7 +837,7 @@ test("F-horiz-runtime-18: purging a deleted project clears its upkeep-pending st
 
   const save = env.ledger().saveChange.bind(env.ledger());
   const fault = t.mock.method(env.ledger(), "saveChange", (record: Parameters<typeof save>[0]) => {
-    if (record.kind === "paused") throw new Error("pending project receipt");
+    if (record.kind === "auto_disabled") throw new Error("pending project receipt");
     return save(record);
   });
   await assert.rejects(

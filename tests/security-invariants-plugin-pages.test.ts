@@ -469,28 +469,29 @@ test("SYS-15 S-47 RAC-1811 a plain request with bad percent-encoding is 400 for 
   assert.equal((await f.request(`/api/plugins/${id}/items/abc`)).status, 200, "a well-formed path still reaches the route");
   assert.deepEqual(answered, ["abc"]);
 });
-// RAC-2442 (T-218 S1): a page without an install_id (a registered page or the builder's trial page) ends the requests it has in flight as
-// a cancellation when the person who opened it leaves; only a withdrawal ends them as refused. The class is the same production authority
+// RAC-2442 (T-218 S1): a plugin page ends the requests it has in flight as a cancellation when the person who opened it leaves; only a
+// withdrawal ends them as refused. The class is the same production authority
 // the HTTP routes use, so the page state and the abort reason are the real ones.
-test("RAC-2442 a page without install_id cancels its in-flight requests when the person leaves, and refuses them on a withdrawal", async () => {
+test("RAC-2442 a plugin page cancels its in-flight requests when the person leaves, and refuses them on a withdrawal", async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-work-page-authority-"));
   try {
     const authority = pluginPagesFor(home);
     const manifest = { plugin_uuid: "5a2626f9-f7d8-48cb-9601-e71483954f68", ui: {}, actions: [], routes: [] } as PluginManifest;
-    const activation = () => ({ manifest, install_id: null, project_id: null, actor_id: "web-user", assertCurrent() {}, requestAllowed: () => true });
+    authority.connect({ manifest, install_id: "inst-leave", project_id: null, actor_id: "web-user", assertCurrent() {} });
     const requestOf = async (pageId: string) => {
-      const request = { headers: { "x-molis-plugin-page": pageId }, method: "GET" } as IncomingMessage;
-      await authority.bind(request, new URL("http://127.0.0.1/api/anything"));
+      // The availability check is a request every plugin page may make; it stands for any request the page has in flight.
+      const request = { headers: { "x-molis-plugin-page": pageId }, method: "POST" } as IncomingMessage;
+      await authority.bind(request, new URL("http://127.0.0.1/api/host/plugin-page-check"));
       return pluginPageRequest(request)!.signal;
     };
 
-    const person = authority.open("5a2626f9-f7d8-48cb-9601-e71483954f68", null, "web-user", undefined, activation());
+    const person = authority.open("5a2626f9-f7d8-48cb-9601-e71483954f68", null, "web-user");
     const left = await requestOf(person.page_id);
     await authority.finish(person.page_id, undefined);
     assert.equal((left.reason as { code?: string } | undefined)?.code, "actions.cancelled",
       "the person leaving ends the request as a cancellation, not a withdrawal");
 
-    const revoked = authority.open("5a2626f9-f7d8-48cb-9601-e71483954f68", null, "web-user", undefined, activation());
+    const revoked = authority.open("5a2626f9-f7d8-48cb-9601-e71483954f68", null, "web-user");
     const refused = await requestOf(revoked.page_id);
     authority.close(revoked.page_id);
     assert.equal((refused.reason as { code?: string } | undefined)?.code, "actions.forbidden",
@@ -509,13 +510,13 @@ test("B12 S-47 a page holding its own stream open keeps its authority; an idle p
   try {
     const authority = pluginPagesFor(home);
     const { manifest } = homeProbe("registered").definition;
-    const page = authority.open(manifest.plugin_uuid, null, "web-user", undefined,
-      { manifest, install_id: null, project_id: null, actor_id: "web-user", assertCurrent() {}, requestAllowed: () => true });
+    authority.connect({ manifest, install_id: "inst-stream", project_id: null, actor_id: "web-user", assertCurrent() {} });
+    const page = authority.open(manifest.plugin_uuid, null, "web-user");
     const send = async () => {
       const request = new IncomingMessage(new Socket()), response = new ServerResponse(request);
-      request.method = "GET";
+      request.method = "POST";
       request.headers["x-molis-plugin-page"] = page.page_id;
-      await authority.bind(request, new URL("http://127.0.0.1/api/anything"), response);
+      await authority.bind(request, new URL("http://127.0.0.1/api/host/plugin-page-check"), response);
       return () => { response.emit("close"); };
     };
     const minutes = (count: number) => t.mock.timers.tick(count * 60_000);
@@ -548,15 +549,15 @@ test("RAC-2442 BL-1006 two in-flight requests of one page each take their own ca
     const manifest = { plugin_uuid: "5a2626f9-f7d8-48cb-9601-e71483954f68", ui: {}, routes: [],
       actions: [{ ...reference, action: { permissions: [] } }] } as PluginManifest;
     const invoked: unknown[] = [];
-    const activation = () => ({ manifest, install_id: null, project_id: null, actor_id: "web-user", assertCurrent() {}, requestAllowed: () => true,
+    authority.connect({ manifest, install_id: "inst-two", project_id: null, actor_id: "web-user", assertCurrent() {},
       invoke: async (call: unknown) => { invoked.push(call); } });
     const requestOf = async (pageId: string) => {
-      const request = { headers: { "x-molis-plugin-page": pageId }, method: "GET" } as IncomingMessage;
-      await authority.bind(request, new URL("http://127.0.0.1/api/anything"));
+      const request = { headers: { "x-molis-plugin-page": pageId }, method: "POST" } as IncomingMessage;
+      await authority.bind(request, new URL("http://127.0.0.1/api/host/plugin-page-check"));
       return pluginPageRequest(request)!.signal;
     };
     const twoOpen = async () => {
-      const page = authority.open("5a2626f9-f7d8-48cb-9601-e71483954f68", null, "web-user", undefined, activation());
+      const page = authority.open("5a2626f9-f7d8-48cb-9601-e71483954f68", null, "web-user");
       const signals = [await requestOf(page.page_id), await requestOf(page.page_id)] as const;
       assert.ok(signals.every(signal => !signal.aborted), "both requests are still in flight before the page ends");
       return { page, signals };

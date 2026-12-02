@@ -365,13 +365,30 @@ export class BrowserPage {
     this.emit();
   }
 
-  private async refreshScreencast(): Promise<void> {
+  /**
+   * One screencast change at a time. Two overlapping starts made Chrome refuse the second ("Screencast is already active")
+   * while the record said nothing was casting, so the next resize skipped the stop, its start was refused too, and the
+   * page kept the old size's frames (BL-side-browser-stale-frame-after-resize). Each turn reads the page as it is when it
+   * runs and settles on its own; a turn that fails does not hold up the ones behind it.
+   */
+  private screencastTurn: Promise<void> = Promise.resolve();
+  private screencastStep(step: () => Promise<void>): Promise<void> {
+    const turn = this.screencastTurn.then(step);
+    this.screencastTurn = turn.catch(() => undefined);
+    return turn;
+  }
+
+  private refreshScreencast(): Promise<void> { return this.screencastStep(() => this.syncScreencast()); }
+
+  private stopScreencast(): Promise<void> { return this.screencastStep(() => this.endScreencast()); }
+
+  private async syncScreencast(): Promise<void> {
     const top = this.top;
     const wanted = !!top && [...this.listeners.values()].some(held => held.visible);
-    if (!wanted) { await this.stopScreencast(); return; }
+    if (!wanted) { await this.endScreencast(); return; }
     const key = `${top!.sessionId}:${this.viewport.width}x${this.viewport.height}@${this.viewport.dpr}`;
     if (this.screencasting === key) return;
-    await this.stopScreencast();
+    await this.endScreencast();
     this.screencasting = key;
     await this.connection!.send("Page.startScreencast", {
       format: "jpeg", quality: 78, everyNthFrame: 1,
@@ -379,7 +396,7 @@ export class BrowserPage {
     }, top!.sessionId).catch(() => { this.screencasting = null; });
   }
 
-  private async stopScreencast(): Promise<void> {
+  private async endScreencast(): Promise<void> {
     if (!this.screencasting || !this.connection) { this.screencasting = null; return; }
     const sessionId = this.screencasting.split(":")[0]!;
     this.screencasting = null;

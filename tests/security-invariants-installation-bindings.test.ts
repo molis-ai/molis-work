@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { captureHostLog, collectRetained, directoryForHome, homeAgentDefinitions, mayUseInstallationSlot, ProjectDeletionService, withConnectorConnections, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, collectRetained, directoryForHome, forgetSandboxHomeChoicesOf, homeAgentDefinitions, mayUseInstallationSlot, ProjectDeletionService, sandboxImageNamespace, sandboxModelDeclaration, withConnectorConnections, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
 import { ownerFilesProbe, ownerFilesProject } from "./fixtures/plugin-owner-files.js";
 
@@ -245,4 +246,46 @@ test("S-71 UPP-15 only the person, the personal assistant, the person's workflow
   assert.equal(as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "plugin", plugin_install_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb@molis" }), false, "another plugin's call");
   assert.equal(as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", delegated_by: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" }), false, "a delegated call");
   assert.equal(as({ actor_id: "member:someone", audience: "user" }), false, "another member");
+});
+
+test("S-71 B27-UN-02 the models chosen for a package that an uninstall keeps because the Home could not be read are said to the person taking it off; none, nothing is said; read, they go; installed elsewhere, they stay unsaid", { timeout: 60_000 }, async t => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "installation-model-choice-")));
+  t.after(() => { if (existsSync(join(home, "plugin-files"))) chmodSync(join(home, "plugin-files"), 0o700); rmSync(home, { recursive: true, force: true }); });
+  const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "GitHub", token: randomUUID() }));
+  const projectId = randomUUID(), scope = { home: { directory: home }, project_id: projectId };
+  const choice = (id: string) => { const { store_name, file_name } = sandboxModelDeclaration(id).preference; return join(home, store_name, file_name); };
+  /** An installation with an image slot bound and a model chosen: the two the uninstall of a package that keeps no data takes with the last place. */
+  const chosen = () => {
+    const id = randomUUID();
+    withConnectorConnections(home, store => store.bind({ scopeId: "home", pluginId: sandboxImageNamespace(id), slotId: "image", serviceId: "github", connectionId: connection.connection_id }));
+    mkdirSync(join(choice(id), ".."), { recursive: true }); writeFileSync(choice(id), "{}");
+    return id;
+  };
+  const kept = (id: string) => [withConnectorConnections(home, store => store.binding("home", sandboxImageNamespace(id), "image")) !== null, existsSync(choice(id))];
+  const uninstall = (id: string, holders: Parameters<typeof forgetSandboxHomeChoicesOf>[2]) =>
+    collectRetained(projectId, id, async () => { forgetSandboxHomeChoicesOf(scope, id, holders); });
+
+  const unread = chosen();
+  assert.deepEqual(await uninstall(unread, null), [{ kind: "model_choice", reason: "inventory_unavailable" }], "the Home could not be read: the models chosen for it stay, and that is said");
+  assert.deepEqual(kept(unread), [true, true]);
+  assert.deepEqual(await uninstall(randomUUID(), null), [], "nothing was chosen for it: nothing is said");
+  const read = chosen();
+  assert.deepEqual(await uninstall(read, []), [], "installed nowhere, read: they go, and there is nothing to say");
+  assert.deepEqual(kept(read), [false, false]);
+  // Another place still has the installation installed (the answer read says so): they are that place's too, so they stay, and that is not said.
+  const elsewhere = chosen(), at = "2026-12-02T00:00:00.000Z";
+  const record: PluginInstanceRecord = { install_id: elsewhere, installation_generation: "generation-1", plugin_id: randomUUID(), version: "1.0.0",
+    publisher_id: "example", publisher_signature: "elsewhere", publisher_trust: "host", manifest_digest: "digest", deployment: "local", selected_entrypoint: "main",
+    grants: [], execution: "sandbox", state: "running", recovery_count: 0, last_error_code: null, installed_at: at, updated_at: at, uninstalled_at: null, retain_private_data: false };
+  assert.deepEqual(await uninstall(elsewhere, [{ record, manifest: null, scope: { kind: "home" } }]), [], "still installed elsewhere: nothing is said");
+  assert.deepEqual(kept(elsewhere), [true, true], "and both stay for the place that has it");
+  // A check that cannot tell whether a model was chosen counts as one: what stays is said, never left unsaid.
+  const unknown = randomUUID();
+  mkdirSync(join(home, "plugin-files", unknown), { recursive: true });
+  chmodSync(join(home, "plugin-files"), 0o000);
+  let unsure: unknown;
+  const entries: HostLogEntry[] = [], stopLog = captureHostLog(entries);
+  try { unsure = await uninstall(unknown, null); } finally { stopLog(); chmodSync(join(home, "plugin-files"), 0o700); }
+  assert.deepEqual(unsure, [{ kind: "model_choice", reason: "inventory_unavailable" }]);
+  assert.ok(entries.some(entry => entry.event === "model_choice_unreadable"), `the check that could not tell is logged: ${JSON.stringify(entries.map(entry => entry.event))}`);
 });

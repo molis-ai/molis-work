@@ -2,7 +2,7 @@ import { PLUGIN_LOCALE_LIMITS, type PluginManifest } from "@molis-ai/molis-work-
 import { LOCALE_TAG } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isRecord } from "./json-value.js";
 import { DIRECTORY_WORD_LIMITS, staticDirectoryTextRefProblem } from "./ui/directory-words.js";
-import { keyOwnerProblem } from "./ui/text-keys.js";
+import { keyOwnerProblem, textPrefixProblem, withTextPrefix } from "./ui/text-keys.js";
 
 // Checks of `ui.locales` (specs/font-and-skin-system/a-section-contract.md §6.1). A tag is also a file name, `locales/<tag>.json`,
 // so the shape check is what keeps a declared language inside the package. The files themselves are read by the platform, not here.
@@ -29,21 +29,26 @@ function defaultProblems(defaultLocale: unknown, available: readonly unknown[]):
 
 function localeListProblems(declared: unknown): string[] {
   if (declared === null || typeof declared !== "object" || Array.isArray(declared)) return ["ui.locales 必须为对象"];
-  const { default: defaultLocale, available, ...rest } = declared as { default?: unknown; available?: unknown };
+  const { default: defaultLocale, available, text_prefix, ...rest } = declared as { default?: unknown; available?: unknown; text_prefix?: unknown };
   const stray = Object.keys(rest)[0];
+  const prefixProblem = text_prefix === undefined
+    ? "text_prefix 没写：声明了语言文件就要写键的第一段，例如 notes（键写成 notes.page.title），每个语言文件也写同一个 text_prefix"
+    : textPrefixProblem(text_prefix);
   return [
-    ...(stray === undefined ? [] : [`ui.locales 只能写 default、available，不认识 ${stray.slice(0, 40)}`]),
+    ...(stray === undefined ? [] : [`ui.locales 只能写 default、available、text_prefix，不认识 ${stray.slice(0, 40)}`]),
+    ...(prefixProblem === null ? [] : [`ui.locales.${prefixProblem}`]),
     ...(Array.isArray(available) ? [...availableProblems(available), ...defaultProblems(defaultLocale, available)] : ["ui.locales.available 必须为数组"]),
   ];
 }
 
 export function localeDeclarationProblems(manifest: PluginManifest): string[] {
   const { locales } = manifest.ui;
-  return locales === undefined ? [] : ownerLocaleProblems(manifest.plugin_id, locales);
+  return locales === undefined ? [] : ownerLocaleProblems(manifest.plugin_uuid, locales);
 }
 
 function ownerLocaleProblems(owner: string, locales: unknown): string[] {
-  const ownerProblem = keyOwnerProblem(owner);
+  const declared = isRecord(locales) && typeof locales.text_prefix === "string" && textPrefixProblem(locales.text_prefix) === null ? locales.text_prefix : undefined;
+  const ownerProblem = declared === undefined ? keyOwnerProblem(owner) : null;
   return [...(ownerProblem === null ? [] : [`ui.locales 写不了键：${ownerProblem}`]), ...localeListProblems(locales)];
 }
 
@@ -110,14 +115,16 @@ export function sandboxLocaleProblems(contract: {
 }): string[] {
   const ui = contract.ui;
   const uiProblems: string[] = [];
-  let hasLocales = false;
+  let hasLocales = false, prefix: unknown;
   if (ui !== undefined) {
     if (ui === null || typeof ui !== "object" || Array.isArray(ui) || Object.keys(ui).some(key => key !== "locales") || !("locales" in ui)) {
       uiProblems.push("合同的 ui 只声明 locales");
     } else {
       uiProblems.push(...ownerLocaleProblems(contract.pluginId, ui.locales));
       hasLocales = uiProblems.length === 0;
+      if (hasLocales) prefix = (ui.locales as { text_prefix: string }).text_prefix;
     }
   }
-  return [...uiProblems, ...sandboxLocalizedTextProblems(contract, hasLocales)];
+  // The contract's own words are checked against its declared prefix for this check only: a package is read before its identity is checked.
+  return [...uiProblems, ...withTextPrefix(contract.pluginId, prefix, () => sandboxLocalizedTextProblems(contract, hasLocales))];
 }

@@ -30,7 +30,7 @@ export function pluginSyncLibrary(port: PluginSyncLibraryPort): PluginSyncClient
     port.assertActive();
     const collection = port.manifest.sync?.collections.find(row => row.id === collectionId);
     if (!collection) throw new ActionError('actions.forbidden', '当前插件未声明这个同步集合');
-    const context = pluginSyncAuthority(port.home, { plugin_id: port.manifest.plugin_id,
+    const context = pluginSyncAuthority(port.home, { plugin_id: port.manifest.plugin_uuid,
       publisher_id: port.manifest.publisher.publisher_id, publisher_signature: port.manifest.publisher.signature,
       collection_id: collection.id, schema_version: collection.schema_version });
     const authorize = context.authorize;

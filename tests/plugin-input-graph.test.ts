@@ -1,4 +1,4 @@
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type {
@@ -23,9 +23,9 @@ import {
 } from "@molis-ai/molis-work-plugin-runtime";
 
 const BOARD = "board-wiring";
-const PROJECTS = "io.molis.work.projects";
-const FILES = "io.molis.work.files";
-const CODING = "io.molis.work.coding";
+const PROJECTS = "c11f5a02-6db0-417c-bb7d-d044d26829cc";
+const FILES = "4d58cf59-d69d-4fb8-8bfe-246a66520f93";
+const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 const PROJECT_TYPE = "projects.project";
 const FILES_TYPE = "files.selection";
 
@@ -60,7 +60,7 @@ function portPlugin(input: {
   const inputs = input.inputs ?? [];
   const outputs = input.outputs ?? [];
   const manifest: PluginManifest = {
-    plugin_id: input.id,
+    plugin_uuid: input.id,
     version: "1.0.0",
     name: input.id,
     kind: "app",
@@ -165,7 +165,7 @@ function artifactStore() {
 }
 
 function harness(definitions: PluginDefinition[]) {
-  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS });
   const supervisor = new PluginSupervisor(runtime);
   const artifacts = artifactStore();
   const graph = new PluginInputGraph({
@@ -645,7 +645,7 @@ test("an input port can be given a fixed 成果 version instead of another plugi
   const projects = portPlugin({ id: PROJECTS, outputs: [{ port: "project", type: PROJECT_TYPE }] });
   const coding = portPlugin({ id: CODING, inputs: [{ port: "project", type: PROJECT_TYPE }], onReady: (inputs) => { deliveries.push(inputs); } });
   coding.definition.manifest.artifacts.consumes = [{ artifact_type_id: PROJECT_TYPE, schema_version: 1 }];
-  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS }), supervisor = new PluginSupervisor(runtime), store = artifactStore(), library = new Set<string>();
+  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS }), supervisor = new PluginSupervisor(runtime), store = artifactStore(), library = new Set<string>();
   const graph = new PluginInputGraph({ projectId: BOARD, lifecycle: supervisor, repository: new MemoryPluginWiringRepository(),
     artifacts: { read: (reference) => store.read(reference),
       library: (reference) => library.has(`${reference.artifact_id}@${reference.version}`) ? store.read(reference) : null } });

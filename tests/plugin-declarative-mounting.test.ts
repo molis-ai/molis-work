@@ -1,4 +1,4 @@
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type {
@@ -16,9 +16,10 @@ import {
   type PluginHostLifecycle,
 } from "@molis-ai/molis-work-plugin-runtime";
 import { UiViewRegistry } from "@molis-ai/molis-work-ui-host";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
-const GOALS = "io.molis.work.goals";
-const CODING = "io.molis.work.coding";
+const GOALS = "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891";
+const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 
 function view(pluginId: string, viewId: string): UiContribution {
   return {
@@ -40,7 +41,7 @@ function manifestFor(input: {
   permissions?: string[];
 }): PluginManifest {
   return {
-    plugin_id: input.id,
+    plugin_uuid: input.id,
     version: "1.0.0",
     name: input.name,
     kind: "app",
@@ -69,7 +70,7 @@ function definitionFor(
     async start() {
       const contribution: PluginAppContribution = {
         kind: "app",
-        views: (manifest.ui.views ?? []).map((item) => view(manifest.plugin_id, item.view_id)),
+        views: (manifest.ui.views ?? []).map((item) => view(manifest.plugin_uuid, item.view_id)),
         ...(manifest.routes
           ? {
             routes: manifest.routes.map((route) => ({
@@ -109,10 +110,13 @@ const codingManifest = manifestFor({
   ],
 });
 
+/** The registry reads a directory entry: the plugin's identity under the platform's `plugin_id`, beside its Manifest's views. */
+const registryEntry = (manifest: PluginManifest) => ({ ...manifest, plugin_id: manifest.plugin_uuid });
+
 test("the shell's regions are derived from Manifests, in declared order", () => {
   const registry = new UiViewRegistry([
-    { manifest: codingManifest, enabled: true },
-    { manifest: goalsManifest, enabled: true },
+    { manifest: registryEntry(codingManifest), enabled: true },
+    { manifest: registryEntry(goalsManifest), enabled: true },
   ]);
 
   assert.deepEqual(
@@ -121,6 +125,7 @@ test("the shell's regions are derived from Manifests, in declared order", () => 
   );
   assert.deepEqual(
     registry.slot("stage").map((entry) => entry.contribution_id),
+    // The two stage views declare the same order, so their titles break the tie ("Coding" before "Goal board"), never the plugins' UUIDs.
     [`${CODING}.session`, `${GOALS}.board`],
   );
   assert.deepEqual(registry.slot("settings").map((entry) => entry.plugin_id), [CODING]);
@@ -128,8 +133,8 @@ test("the shell's regions are derived from Manifests, in declared order", () => 
 
 test("a disabled Plugin contributes nothing to the shell", () => {
   const registry = new UiViewRegistry([
-    { manifest: goalsManifest, enabled: true },
-    { manifest: codingManifest, enabled: false },
+    { manifest: registryEntry(goalsManifest), enabled: true },
+    { manifest: registryEntry(codingManifest), enabled: false },
   ]);
   assert.deepEqual(registry.slot("navigator").map((entry) => entry.plugin_id), [GOALS]);
   assert.deepEqual(registry.slot("settings"), []);
@@ -137,7 +142,7 @@ test("a disabled Plugin contributes nothing to the shell", () => {
 });
 
 test("declared routes are mounted under the Host prefix and undeclared paths fall through", async () => {
-  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS });
   const supervisor = new PluginSupervisor(runtime);
   await supervisor.start([{ definition: definitionFor(codingManifest) }]);
   const router = new PluginRouteRouter(supervisor, [codingManifest]);
@@ -174,7 +179,7 @@ test("declared routes are mounted under the Host prefix and undeclared paths fal
 });
 
 test("a route refuses a caller without the permission it declared", async () => {
-  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS });
   const supervisor = new PluginSupervisor(runtime);
   await supervisor.start([{ definition: definitionFor(codingManifest) }]);
   const router = new PluginRouteRouter(supervisor, [codingManifest]);
@@ -196,7 +201,7 @@ test("a route on a Plugin that cannot start reports unavailable rather than cras
       throw new Error("Coding 启动失败");
     },
   };
-  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS });
   const supervisor = new PluginSupervisor(runtime);
   await supervisor.start([{ definition: failing }]);
   const router = new PluginRouteRouter(supervisor, [codingManifest]);
@@ -240,7 +245,7 @@ test("route parameters reach the handler as declared", async () => {
     },
     async stop() {},
   };
-  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS });
   const supervisor = new PluginSupervisor(runtime);
   await supervisor.start([{ definition }]);
   const router = new PluginRouteRouter(supervisor, [codingManifest]);
@@ -354,7 +359,7 @@ test("OPEN-PLACE-01 a plugin opens where its declarations put it: the work area 
 
 test("OPEN-PLACE-01 RISK-04 a plugin installed at run time is placed by its Manifest as a built-in is: the page reads the places from the runtime directory", async () => {
   const { CLIENT_SCRIPT, builtinPluginDirectory, clientPluginDirectory, sanitizePluginDirectory, sideOpenedItemPlugins, sideOpenedPlugins, sidePlaces } = await import("@molis-ai/molis-work-app-workbench");
-  const entry = (id: string, views: Array<{ view_id: string; slot: "side" | "stage"; opens_items?: boolean }>) => ({ id, plugin_id: `io.example.${id}`, name: id, chosen: false,
+  const entry = (id: string, views: Array<{ view_id: string; slot: "side" | "stage"; opens_items?: boolean }>) => ({ id, plugin_id: testPluginUuid(`io.example.${id}`), name: id, chosen: false,
     ui: { views: views.map(view => ({ ...view, title: id })) } });
   const installed = sanitizePluginDirectory([
     entry("sidecar", [{ view_id: "pad", slot: "side" }]),

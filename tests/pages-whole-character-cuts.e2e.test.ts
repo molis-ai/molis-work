@@ -135,7 +135,7 @@ test("RAC-2268/RAC-2269: the draft handed to the Assistant and a block note's su
     window.__bind = window.MolisWorkPagesEditor.bindComments({ messages: { listen(handler){ window.__listen = handler; }, send(answer){ window.__answers.push(answer); } },
       selected: { id: 'page-1', version: 1 }, editor: { view: window.__editor.view }, unshowable: false, dirty: false,
       workbench: root, persistCurrent: async () => {}, showNote: () => {}, translate: value => value, projectId: 'p1', pluginRoute: path => path }); })()`);
-  const commandFor = (kind: string, requestId: string) => `window.__listen({ type: 'molis:side-context-command', context: { plugin_id: 'io.molis.work.pages', object_ref: { id: 'page-1' } }, request_id: ${JSON.stringify(requestId)}, command: { kind: ${JSON.stringify(kind)}, request_id: ${JSON.stringify(requestId)} } })`;
+  const commandFor = (kind: string, requestId: string) => `window.__listen({ type: 'molis:side-context-command', context: { plugin_id: '94020ba8-1177-4976-a21a-f2ee58b702e2', object_ref: { id: 'page-1' } }, request_id: ${JSON.stringify(requestId)}, command: { kind: ${JSON.stringify(kind)}, request_id: ${JSON.stringify(requestId)} } })`;
   await browser.evaluate(commandFor("draft", "r-draft"));
   await browser.waitFor("window.__answers.length === 1", 10_000);
   const draft = await browser.evaluate<{ text: string }>("window.__answers[0]");

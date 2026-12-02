@@ -367,17 +367,17 @@ test("the rules page suggests options by the real page rule: destination, versio
     destOf: (id: string) => { option_ids: string[] } | null;
   };
   const option = (option_id: string, title: string, extra: Record<string, unknown>) => ({ option_id, title, effect: "read" as const, source: "plugin" as const,
-    plugin_id: "example.review", plugin_title: "Review", subject_kinds: [] as string[], clickable: true, ...extra });
-  const scene = (scene_version: number) => ({ destination_id: "example.review", scene_version, provider_id: "example.review", kind: "event" as const, title: "Review", when: "Note submitted",
+    plugin_id: "884fd18d-8ea6-41e0-a481-49b57b410149", plugin_title: "Review", subject_kinds: [] as string[], clickable: true, ...extra });
+  const scene = (scene_version: number) => ({ destination_id: "884fd18d-8ea6-41e0-a481-49b57b410149", scene_version, provider_id: "884fd18d-8ea6-41e0-a481-49b57b410149", kind: "event" as const, title: "Review", when: "Note submitted",
     configure_at: "", effect: "", subject_kinds: ["note"], option_ids: ["ack", "later"] });
   const catalog: JudgmentRuleAuthoringCatalog = {
     subjects: [],
     destinations: [scene(1), scene(2), { destination_id: "agent.mcp", kind: "mcp", title: "Agent", when: "", configure_at: "", effect: "", subject_kinds: [], option_ids: ["a.generic", "a.note", "a.feed"] }],
     options: [
-      option("ack", "ack", { destination_id: "example.review", scene_version: 1, provider_id: "example.review", subject_kinds: ["note"] }),
-      option("later", "later", { destination_id: "example.review", scene_version: 1, provider_id: "example.review", subject_kinds: ["note"] }),
-      option("ack", "Version two approval", { destination_id: "example.review", scene_version: 2, provider_id: "example.review", subject_kinds: ["note"] }),
-      option("later", "Version two deferral", { destination_id: "example.review", scene_version: 2, provider_id: "example.review", subject_kinds: ["note"] }),
+      option("ack", "ack", { destination_id: "884fd18d-8ea6-41e0-a481-49b57b410149", scene_version: 1, provider_id: "884fd18d-8ea6-41e0-a481-49b57b410149", subject_kinds: ["note"] }),
+      option("later", "later", { destination_id: "884fd18d-8ea6-41e0-a481-49b57b410149", scene_version: 1, provider_id: "884fd18d-8ea6-41e0-a481-49b57b410149", subject_kinds: ["note"] }),
+      option("ack", "Version two approval", { destination_id: "884fd18d-8ea6-41e0-a481-49b57b410149", scene_version: 2, provider_id: "884fd18d-8ea6-41e0-a481-49b57b410149", subject_kinds: ["note"] }),
+      option("later", "Version two deferral", { destination_id: "884fd18d-8ea6-41e0-a481-49b57b410149", scene_version: 2, provider_id: "884fd18d-8ea6-41e0-a481-49b57b410149", subject_kinds: ["note"] }),
       option("a.generic", "Generic", { destination_id: "agent.mcp", action_ref: { capability_id: "generic.read" } }),
       option("a.note", "Note", { destination_id: "agent.mcp", subject_kinds: ["note"], action_ref: { capability_id: "note.read" } }),
       option("a.feed", "Feed", { destination_id: "agent.mcp", subject_kinds: ["feed_item"], action_ref: { capability_id: "feed.read" } }),
@@ -386,12 +386,12 @@ test("the rules page suggests options by the real page rule: destination, versio
   };
   // Chosen by id alone, with two versions registered: the page does not guess, it offers nothing.
   const unpinned = build(undefined, catalog);
-  assert.deepEqual(unpinned.suggestedOptions("example.review", ["note"]), []);
-  assert.deepEqual(unpinned.destOf("example.review")?.option_ids, []);
+  assert.deepEqual(unpinned.suggestedOptions("884fd18d-8ea6-41e0-a481-49b57b410149", ["note"]), []);
+  assert.deepEqual(unpinned.destOf("884fd18d-8ea6-41e0-a481-49b57b410149")?.option_ids, []);
   // Pinned to version 2 and its provider: that version's own labels, in the destination's order.
-  const pinned = build({ scene_id: "example.review", scene_version: 2, scene_provider_id: "example.review" }, catalog);
-  assert.equal(pinned.suggestedOptions("example.review", ["note"])[0]?.title, "Version two approval");
-  assert.deepEqual(pinned.suggestedOptions("example.review", ["note"]).map(row => row.title), ["Version two approval", "Version two deferral"]);
+  const pinned = build({ scene_id: "884fd18d-8ea6-41e0-a481-49b57b410149", scene_version: 2, scene_provider_id: "884fd18d-8ea6-41e0-a481-49b57b410149" }, catalog);
+  assert.equal(pinned.suggestedOptions("884fd18d-8ea6-41e0-a481-49b57b410149", ["note"])[0]?.title, "Version two approval");
+  assert.deepEqual(pinned.suggestedOptions("884fd18d-8ea6-41e0-a481-49b57b410149", ["note"]).map(row => row.title), ["Version two approval", "Version two deferral"]);
   // Agent: filtered by subject kind, never another scene's symbol, everything when no kind is chosen.
   assert.deepEqual(unpinned.suggestedOptions("agent.mcp", ["note"]).map(row => row.action_ref?.capability_id), ["generic.read", "note.read"]);
   assert.equal(unpinned.suggestedOptions("agent.mcp", []).length, 3);

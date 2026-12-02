@@ -175,7 +175,7 @@ function artifactDevice(t,f,name,fetcher=f.transport){
   const replica=createSqliteReplica(db,{authorize(){},read:()=>{const artifact=replication.read('asset');return artifact?{project:{id:'project',title:'R2 fixture'},artifact}:null;},apply:(_,value)=>replication.apply(value.artifact)});
   const registration={selection:f.selection,title:'Artifact',content:createArtifactSyncContent(space.spaceId),async refresh(){},async prepare(){},withReplica:run=>run(replica)};
   const make=()=>new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',authority:{signal:new AbortController().signal,assertCurrent(){},async accessToken(){return 'alice';}},fetch:fetcher,registrations:[registration]});
-  const publish=(version,payload,type='io.molis.work.document')=>{owner.commands.registerVersion({project_id:'project',artifact_id:'asset',version,actor_id:'alice',artifact_type_id:type,schema_version:1,origin:{kind:'imported',file_name:'file.bin'},title:'A saved file',media_type:'application/octet-stream',producer:{plugin_id:'io.example.import',plugin_version:'1.0.0',binding_signature:'synthetic'},content:{kind:'inline',payload},...(version>1?{supersedes_version:version-1}:{})});queueReplicaChange(db,key);};
+  const publish=(version,payload,type='io.molis.work.document')=>{owner.commands.registerVersion({project_id:'project',artifact_id:'asset',version,actor_id:'alice',artifact_type_id:type,schema_version:1,origin:{kind:'imported',file_name:'file.bin'},title:'A saved file',media_type:'application/octet-stream',producer:{plugin_id:'c12b8e72-eaf4-48a7-9f77-6407e2a7b45a',plugin_version:'1.0.0',binding_signature:'synthetic'},content:{kind:'inline',payload},...(version>1?{supersedes_version:version-1}:{})});queueReplicaChange(db,key);};
   return {home,owner,replication,publish,make,replica};
 }
 
@@ -184,7 +184,7 @@ test('PCSYNC-11/12/13 Artifact original bytes and large immutable bodies round-t
   const transport=async(url,options)=>{const result=await f.transport(url,options);if(options?.method==='PUT'&&new URL(String(url)).pathname==='/v1/blobs/chunk'){uploads++;if(fail){fail=false;throw new Error('simulated lost upload response');}}return result;};
   const a=artifactDevice(t,f,'source',transport),b=artifactDevice(t,f,'target');
   const file=Buffer.alloc(5*1024*1024,41),payload={original_file:{filename:'image.jpg',mime:'image/jpeg',data_base64:file.toString('base64')}};
-  a.publish(1,payload);a.publish(2,{content:'大正文'.repeat(100000)},'io.example.report');
+  a.publish(1,payload);a.publish(2,{content:'大正文'.repeat(100000)},'d91a8c21-a846-4afb-8463-25cf375569c2');
   let sender=a.make();await sender.save({spaceId:f.space('alice'),revision:0,selections:[f.selection]});await sender.run();assert.match(sender.status().error,/simulated lost/);assert.equal(a.replica.counts().pending,1);sender.close();
   sender=a.make();t.after(()=>sender.close());await sender.run();assert.equal(sender.status().error,null);assert.equal(a.replica.counts().pending,0);
   assert.equal(uploads,4,'lost reply resumes the stored first part rather than uploading it again');

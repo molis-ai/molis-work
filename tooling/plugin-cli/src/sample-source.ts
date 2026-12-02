@@ -70,7 +70,7 @@ export default definePlugin({
     if (!services?.storage || !services.actions) throw new Error("This sample requires the Molis Work application Host");
     const storage = services.storage;
     const artifactId = context.install_id + ":sample-result";
-    const definition = name => manifest.actions.find(action => action.capability_id === manifest.plugin_id + "." + name);
+    const definition = name => manifest.actions.find(action => action.capability_id === manifest.plugin_uuid + "." + name);
     const healthAction = definition("health"), readAction = definition("results.read"), publishAction = definition("results.publish"), previewAction = definition("results.preview");
     function savedCount() {
       const value = storage.get("saved-count");

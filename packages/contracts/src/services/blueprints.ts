@@ -27,14 +27,13 @@ export const BLUEPRINTS_PROVIDER_ID = "system.blueprints";
 
 /**
  * The scene owner's refusals (specs/scene-and-page-contract/spec.md, the error-model paragraph of section 13): a part whose owner does
- * not declare it, a step whose owner revision moved, a dependency that is not installed, and a preview that expired before it was used.
+ * not declare it, a step whose owner revision moved, and a dependency that is not installed. A preview does not expire: the owner revisions it was made on are checked again when it is applied.
  * Declared once, so callers of the `system.blueprints` provider (a workflow, a Skill, the interface) can tell them apart.
  */
 export const blueprintsErrors = /* @__PURE__ */ defineErrorCodes("blueprints", {
   part_unsupported: "invalid",
   step_conflict: "conflict",
   dependency_unmet: "unavailable",
-  preview_expired: "not_found",
 });
 
 type DraftSource = Extract<BlueprintSource, { kind: "draft" }>;
@@ -114,7 +113,6 @@ export interface BlueprintUpgradeComparison { adoption_id: string; locale: strin
 
 export interface BlueprintAdoptionPreviewResult {
   preview_id: string;
-  expires_at: string;
   source: BlueprintSource;
   target: BlueprintAdoptionTarget;
   locale: string;
@@ -177,7 +175,6 @@ export type BlueprintLibraryInput = { adoption_id?: never; preview_id?: never } 
 
 const token = { type: "string", pattern: "\\S" } as const;
 const locale = { type: "string", pattern: LOCALE_TAG.source } as const;
-const timestamp = { type: "string", format: "date-time" } as const;
 const nullValue = { type: "null" } as const;
 const boolean = { type: "boolean" } as const;
 const version = blueprintDraftSourceSchema.properties.revision;
@@ -263,9 +260,9 @@ const upgradePart = { oneOf: [
   objectSchema({ ...comparison, before: nullValue, after: proposalBody }),
 ] };
 const previewResult = objectSchema({
-  preview_id: token, expires_at: timestamp, source: BLUEPRINT_SOURCE_SCHEMA, target: previewTarget, locale, parts: items(previewPart),
+  preview_id: token, source: BLUEPRINT_SOURCE_SCHEMA, target: previewTarget, locale, parts: items(previewPart),
   upgrade: objectSchema({ adoption_id: token, locale, parts: items(upgradePart, 2 * BLUEPRINT_LIMITS.parts) }),
-}, ["preview_id", "expires_at", "source", "target", "locale", "parts"]);
+}, ["preview_id", "source", "target", "locale", "parts"]);
 
 const part = { part_id: token };
 const receipt = objectSchema({ action: exactAction, subject: ACTION_SUBJECT_SCHEMA, revision: ADOPTION_REVISION_SCHEMA });

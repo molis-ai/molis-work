@@ -10,7 +10,7 @@ import { projectPluginSyncFixture } from './fixtures/project-plugin-sync.js';
 import { runtimePersonalSync } from './fixtures/runtime-personal-sync.js';
 
 const home='/tmp/sync-authority-lifetime';
-const identity={plugin_id:'example.plugin',publisher_id:'example',publisher_signature:'verified',collection_id:'items',schema_version:1};
+const identity={plugin_id:'6af539f5-69ea-4d94-bdf4-599498ac1785',publisher_id:'example',publisher_signature:'verified',collection_id:'items',schema_version:1};
 function fixture(){
   const context={spaceId:'personal:test',authorize(){},project(){return {title:'Project'};},canUploadProject:()=>true,hasArtifact:()=>false};
   const authority={home,context,assertCollection(value:typeof identity){assert.deepEqual(value,identity);}};
@@ -241,7 +241,7 @@ test('a content read crossing policy or account revocation cannot return its old
 for (const [manifest, collectionId, permissions] of [
   [goalsManifest, 'project_goals', ['journal:project', 'context-ledger:read', 'context-ledger:write']],
 ] as const) {
-  test(`${manifest.plugin_id} retained sync adapters recheck every platform grant`, async t => {
+  test(`${manifest.plugin_uuid} retained sync adapters recheck every platform grant`, async t => {
     let denied: string | undefined;
     const definition = manifest.sync!.collections.find(row => row.id === collectionId)!.sections!;
     const owner = projectPluginSyncFixture({

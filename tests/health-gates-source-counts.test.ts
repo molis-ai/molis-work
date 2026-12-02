@@ -77,7 +77,7 @@ for (const [name, text, expected, inSource] of definitions) {
 // G1 (specs/plugin-specials-demotion §5.1): plugin names in the platform's sources, the ids read from the plugin directories.
 test("44B G1 definition: platform sources count plugin ids, packages, quoted short ids, classes, attributes and files named after a plugin", () => {
   const ids = pluginIdsOf(["plugins/native/goals/package.json", "plugins/content/methods/package.json", "plugins/official-integrations/catalog/package.json", "plugins/native/goals/src/a.ts"]);
-  assert.deepEqual(ids, { plugins: ["goals", "methods"], integrations: ["catalog"] });
+  assert.deepEqual(ids, { plugins: ["goals", "methods"], integrations: ["catalog"], uuids: [] });
   const named = 'import x from "@molis-ai/molis-work-plugin-goals"; const id = "io.molis.work.goals"; q("goals"); const css = ".goals-row [data-goals-id]";';
   assert.equal(countPlatformPluginNames("apps/local-host/src/a.ts", named, ids), 5);
   assert.equal(countPlatformPluginNames("modules/x/src/goals-link.ts", "", ids), 1, "a file named after a plugin");
@@ -89,6 +89,17 @@ test("44B G1 definition: platform sources count plugin ids, packages, quoted sho
   assert.equal(countPlatformPluginNames("apps/local-host/src/b.ts", 'const b = "subgoals"; const c = ".x.goals-y"; const d = "io.molis.work.goalsx"; const e = "goalsx.read";', ids), 0);
   // P-08 (user 2026-11-24): a plugin's permission, type or action id, and a prefix test on it, name the plugin too.
   assert.equal(countPlatformPluginNames("apps/local-host/src/c.ts", 'const a = "goals:read"; const b = `methods:write`; const c = "goals.goal.v1"; const d = id.startsWith("goals.");', ids), 4);
+});
+
+// Batch 113 W1-c (user 2026-12-01): a plugin's identity is its plugin_uuid, read from its language files' owner, and naming it counts as its id did.
+test("44B G1 definition: a plugin's UUID, read from its language files, counts wherever platform sources name it", () => {
+  const goals = "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", files = { "plugins/native/goals/package.json": "{}", "plugins/native/goals/locales/zh.json": JSON.stringify({ owner: goals }),
+    "plugins/official-integrations/catalog/providers/x/locales/zh.json": JSON.stringify({ owner: "a5800eba-d0ac-4438-9cd8-d206aee04a44" }), "plugins/native/goals/locales/broken.json": "{" };
+  const ids = pluginIdsOf(Object.keys(files), file => files[file as keyof typeof files]);
+  assert.deepEqual(ids.uuids, [goals, "a5800eba-d0ac-4438-9cd8-d206aee04a44"]);
+  assert.equal(countPlatformPluginNames("apps/local-host/src/a.ts", `const id = "${goals}"; const path = \`/api/plugins/${goals}/x\`; const t = "${goals}.run-updated";`, ids), 3);
+  assert.equal(countPlatformPluginNames("apps/local-host/src/a.ts", `const other = "${goals}0"; const another = "0${goals}";`, ids), 0, "a longer hex run is another value");
+  assert.equal(countPlatformPluginNames("plugins/native/goals/src/a.ts", `const id = "${goals}";`, ids), 0, "a plugin's own code");
 });
 
 test("UPP G3 path half definition: a platform source counts direct listings of projects/ and loops over listProjects(), nothing else", () => {

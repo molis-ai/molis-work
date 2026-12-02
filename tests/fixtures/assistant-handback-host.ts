@@ -36,7 +36,7 @@ globalThis.fetch = async (_url: unknown, init?: RequestInit) => {
 
 const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
 const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.handback-restart", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+const adapter = await createPrologueNodeAdapter({ app: { appId: "08cc60c4-83a1-4a7e-86f1-3f8418845fc1", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
   modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
 host.register(adapter);
 const store = new AssistantStore(new DatabaseSync(database));

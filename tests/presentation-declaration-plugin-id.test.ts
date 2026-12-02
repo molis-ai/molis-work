@@ -20,14 +20,14 @@ const presentation = {
   overview: { capability_id: "notes.presentation.overview", version: 1, note: { key: "declaration-rules.overview.note" }, start: [{ capability_id: "notes.create", version: 1 }] },
 };
 
-test("SSC-06 (words): with its plugin_id the declaration is clean, and without one the words are refused rather than skipped", () => {
-  assert.deepEqual(validatePresentationDeclaration({ plugin_id: DECLARATION_PLUGIN_ID, actions, presentation }), []);
+test("SSC-06 (words): with its plugin_uuid the declaration is clean, and without one the words are refused rather than skipped", () => {
+  assert.deepEqual(validatePresentationDeclaration({ plugin_uuid: DECLARATION_PLUGIN_ID, actions, presentation }), []);
   assert.deepEqual(validatePresentationDeclaration({ actions, presentation }), [
-    "presentation.objects[0].fields[0].label：plugin_id 缺失，无法核对文字前缀",
-    "presentation.overview.note：plugin_id 缺失，无法核对文字前缀",
+    "presentation.objects[0].fields[0].label：plugin_uuid 缺失，无法核对文字前缀",
+    "presentation.overview.note：plugin_uuid 缺失，无法核对文字前缀",
   ]);
 });
 
-test("SSC-06 (words): a Manifest without plugin_id but without any word still passes, so the new problem lands only on words", () => {
+test("SSC-06 (words): a Manifest without plugin_uuid but without any word still passes, so the new problem lands only on words", () => {
   assert.deepEqual(validatePresentationDeclaration({ actions: [], presentation: { objects: [] } }), []);
 });

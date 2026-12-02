@@ -7,7 +7,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 
 /**
  * Forms runs as a Plugin Runtime plugin in each project (W4-04, docs/system/RUNTIME-MIGRATION.md 5.1): its page reaches it under the
- * project's `/api/plugins/io.molis.work.form/forms`, and each route only maps the request to the action of the same name.
+ * project's `/api/plugins/320281a5-951e-4d88-8059-982a0578e75e/forms`, and each route only maps the request to the action of the same name.
  */
 const answerFile = (form: FormRecord, answerId: string, value: string) => ({ name: `${answerId}.molis-answer.json`,
   content: JSON.stringify({ format: FORM_ANSWER_FORMAT, form_id: form.id, form_version: form.version, answer_id: answerId,
@@ -16,7 +16,7 @@ const answerFile = (form: FormRecord, answerId: string, value: string) => ({ nam
 test("W4-04-03 the page reaches Forms through the project's Runtime routes: edit, collect, results, files and two pins", { timeout: 90_000 }, async t => {
   const home = await openTestHome(t);
   const project = await home.createProject("Forms on the Runtime", ["form"]);
-  const forms = `/projects/${project.project_id}/api/plugins/io.molis.work.form/forms`;
+  const forms = `/projects/${project.project_id}/api/plugins/320281a5-951e-4d88-8059-982a0578e75e/forms`;
   const { form: created } = await home.web.post<{ form: FormRecord }>(forms, { title: "周报", project_id: project.project_id });
   assert.equal(created.project_id, project.project_id);
   let { form } = await home.web.post<{ form: FormRecord }>(`${forms}/${created.id}`, { expected_version: created.version,
@@ -52,8 +52,8 @@ test("W4-04-03 the page reaches Forms through the project's Runtime routes: edit
 test("W4-04-04 a page asking one project's Forms about another project is refused, and an answer file still comes in after collection stops", { timeout: 90_000 }, async t => {
   const home = await openTestHome(t);
   const project = await home.createProject("Forms here", ["form"]), other = await home.createProject("Forms elsewhere", ["form"]);
-  const forms = `/projects/${project.project_id}/api/plugins/io.molis.work.form/forms`;
-  await home.web.post(`/projects/${other.project_id}/api/plugins/io.molis.work.form/forms`, { title: "别处的问卷" });
+  const forms = `/projects/${project.project_id}/api/plugins/320281a5-951e-4d88-8059-982a0578e75e/forms`;
+  await home.web.post(`/projects/${other.project_id}/api/plugins/320281a5-951e-4d88-8059-982a0578e75e/forms`, { title: "别处的问卷" });
   await assert.rejects(home.web.get(`${forms}?project_id=${encodeURIComponent(other.project_id)}`), { code: "actions.scope_mismatch" });
   await assert.rejects(home.web.post(forms, { title: "写到别处", project_id: other.project_id }), { code: "actions.scope_mismatch" });
   assert.deepEqual((await home.web.get<{ forms: FormRecord[] }>(forms)).forms, [], "nothing was written, and the other project's form is not listed here");
@@ -75,7 +75,7 @@ test("W4-04-05 「AI 生成题目」 asks first through the Runtime route: the H
       : { status: "needs_input", why: "先确认问卷给谁填", questions: [{ id: "audience", prompt: "给谁填？", options: [{ label: "内部同事", recommended: true }, { label: "外部客户" }] }] });
   } } });
   const project = await home.createProject("Forms drafting", ["form"]);
-  const forms = `/projects/${project.project_id}/api/plugins/io.molis.work.form/forms`;
+  const forms = `/projects/${project.project_id}/api/plugins/320281a5-951e-4d88-8059-982a0578e75e/forms`;
   const { form } = await home.web.post<{ form: FormRecord }>(forms, { title: "工具调研" });
   const asked = await home.web.post<{ status: string; interaction: { interaction_id: string; html: string } }>(`${forms}/${form.id}/draft-questions`,
     { prompt: "问问大家的常用工具", expected_version: form.version });

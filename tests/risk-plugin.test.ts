@@ -20,7 +20,7 @@ test("AC-M1-01 Risk replicates first delivery, edits, conflicts and tombstones a
   await call(source, riskActions.addNote, { ...fields, text: "Original note" });
   const subject = { kind: "risk", id: linked.risk_id };
   await call(source, riskActions.addLink, { ...fields, subject });
-  const a = await source.bind("io.molis.work.risk"), b = await target.bind("io.molis.work.risk");
+  const a = await source.bind("a2be2d9f-0fd8-4326-bf3a-fe0b50d0c1fe"), b = await target.bind("a2be2d9f-0fd8-4326-bf3a-fe0b50d0c1fe");
   const projectId = source.project().project_id;
   const linkedKey = JSON.stringify([projectId, JSON.stringify([projectId, "risk", linked.risk_id])]);
   const next = () => {
@@ -283,11 +283,11 @@ test("RISK-08 a review that found nothing new, one that failed, and one paused b
   assert.equal(failed.reads, null, "the platform could not say what it may read: unknown, not none");
   const otherGrant = toRiskReview({ ...base, run_at: "2026-11-03T01:00:00.000Z", enabled: true, last_run_at: null, turns: [] },
     [{ task_id: "t", categories: 1, granted: 1, needs_confirmation: 0, unavailable: 0, removed: 0,
-      groups: [{ provider_id: "io.molis.work.feed", group_id: "feed", status: "granted" }] }], now);
+      groups: [{ provider_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", group_id: "feed", status: "granted" }] }], now);
   assert.equal(otherGrant.reads?.risk, "none", "another plugin's grant does not read the risk");
   const ownGrant = toRiskReview({ ...base, run_at: "2026-11-03T01:00:00.000Z", enabled: true, last_run_at: null, turns: [] },
     [{ task_id: "t", categories: 1, granted: 1, needs_confirmation: 0, unavailable: 0, removed: 0,
-      groups: [{ provider_id: "io.molis.work.risk", group_id: "risk", status: "granted" }] }], now);
+      groups: [{ provider_id: "a2be2d9f-0fd8-4326-bf3a-fe0b50d0c1fe", group_id: "risk", status: "granted" }] }], now);
   assert.equal(ownGrant.reads?.risk, "granted");
   const paused = toRiskReview({ ...base, run_at: "2026-11-03T01:00:00.000Z", enabled: false, last_run_at: null, turns: [] }, [], now);
   assert.equal(paused.state, "paused");

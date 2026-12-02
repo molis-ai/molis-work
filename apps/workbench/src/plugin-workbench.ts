@@ -57,7 +57,7 @@ function withUsedClients(user: Registered, factory: string, all: readonly Regist
   const used = (user.clientUses ?? []).map(id => {
     const lent = all.find(candidate => candidate.project_plugin_id === id), manifest = catalog.find(entry => entry.project_plugin_id === id)?.manifest;
     if (!lent?.clientFactory || !manifest) throw new Error(`${user.project_plugin_id} uses the client of ${id}, which has none`);
-    const key = JSON.stringify(id), plugin = JSON.stringify(manifest.plugin_id), base = JSON.stringify(pluginRouteBase(manifest.plugin_id));
+    const key = JSON.stringify(id), plugin = JSON.stringify(manifest.plugin_uuid), base = JSON.stringify(pluginRouteBase(manifest.plugin_uuid));
     return `${key}: ports => globalThis.molisWorkbenchPluginFactories[${key}]({ ...host, ...ports, pluginId: ${plugin}, pluginRoute: path => host.route(${base} + path) })`;
   });
   return `(host) => (${factory})({ ...host, clients: { ${used.join(", ")} } })`;
@@ -87,7 +87,7 @@ export function pluginWorkbenchPacks(catalog: readonly HostSurfaceRegistration[]
         throw new Error(`${pack.project_plugin_id} 的贡献 ${contribution.descriptor.contribution_id} 自己写了插件身份；插件身份由平台按 Manifest 填写，请删掉 plugin_id`);
       }
       const manifest = owners.get(pack.project_plugin_id)!;
-      const owned = ownedContribution(contribution, manifest.plugin_id);
+      const owned = ownedContribution(contribution, manifest.plugin_uuid);
       // Only the canonical catalog can enter the Host's bound packaged text scope.
       return shipped ? { ...owned, render: request => drawCatalogText(manifest, () => owned.render(request)) } : owned;
     }) }));
@@ -230,7 +230,7 @@ export function pluginWorkbenchClientBootstrap(packs: readonly BuiltinPluginWork
 export interface PluginSurfaceClient { readonly id: string; readonly plugin_id: string; readonly bundle: string; readonly assets: readonly string[]; readonly styles: readonly string[]; readonly factory: string; readonly searchRow?: PluginWorkbenchRegistration["searchRow"]; readonly recordRow?: PluginWorkbenchRegistration["recordRow"] }
 
 const pluginIdOf = (catalog: readonly HostSurfaceRegistration[], projectPluginId: string): string =>
-  catalog.find(entry => entry.project_plugin_id === projectPluginId)?.manifest.plugin_id ?? "";
+  catalog.find(entry => entry.project_plugin_id === projectPluginId)?.manifest.plugin_uuid ?? "";
 
 /** Every surface with a client, each pointing at the one bundle that serves it. */
 export function pluginSurfaceClients(packs: readonly BuiltinPluginWorkbenchPack[] = BUILTIN_PLUGIN_WORKBENCH, catalog: readonly HostSurfaceRegistration[] = WORKBENCH_SURFACE_CATALOG): PluginSurfaceClient[] {

@@ -12,7 +12,7 @@ import { MolisWorkLocalHost, PLUGIN_CONSENT_PERMISSIONS, pluginConsentActions, p
 // S-77 (ac-trust T5): an agreement is taken back by the person and only the person. Revoking writes `revoked_at` once and nothing else
 // is rewritten; the host's own build does not agree again afterwards; what stood on the agreement (the 常开 list) stops at once.
 
-const GOALS = "io.molis.work.goals";
+const GOALS = "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891";
 const SIGNATURE = "goals-signature";
 const AT = "2026-10-25T00:00:00.000Z";
 const LATER = "2026-10-26T00:00:00.000Z";

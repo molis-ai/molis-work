@@ -28,7 +28,7 @@ test("RAC-214: Home renders and executes unknown plugin offers and Inbox status 
   let writes = 0;
   let releaseOffers!: () => void;
   const offersReady = new Promise<void>(resolve => { releaseOffers = resolve; });
-  const plugin = definePlugin({ manifest: { plugin_id: "com.example.browser-offers", version: "1.0.0", name: "材料标记",
+  const plugin = definePlugin({ manifest: { plugin_uuid: "8ef2c835-ff11-4f44-9482-93c3d9228dd2", version: "1.0.0", name: "材料标记",
     kind: "app", publisher: { publisher_id: "example", signature: "example-browser-offers" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: ["fixture:read", "fixture:write"].map(permission => ({ permission, reason: "处理自己的材料标记" })), capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [offers, write] },
     async start() { return { kind: "app", actions: [{ ...offers, handle: async (_caller, value) => {
@@ -57,10 +57,10 @@ test("RAC-214: Home renders and executes unknown plugin offers and Inbox status 
   store.db.exec("CREATE TABLE fixture_home_tags (id TEXT PRIMARY KEY, tag TEXT NOT NULL, revision INTEGER NOT NULL)");
   store.db.prepare("INSERT INTO fixture_home_tags VALUES (?, '', 1)").run(item.item_id);
   material = { db: store.db, projectId, itemId: item.item_id, entryId: taggedEntry.entry_id };
-  const { platform, install: installed } = await grantPartitionFixture(localHost, { project_id: projectId, reference }, plugin.manifest.plugin_id);
+  const { platform, install: installed } = await grantPartitionFixture(localHost, { project_id: projectId, reference }, plugin.manifest.plugin_uuid);
   // Withdrawn in this project the way switching it off does (revoked, then stopped), so no call starts it again until it is enabled.
-  const withdraw = async () => { platform.supervisor.revoke(plugin.manifest.plugin_id); await platform.runtime.stop(installed.install_id); };
-  const restore = async () => assert.equal((await platform.supervisor.enable(plugin.manifest.plugin_id)).status, "running");
+  const withdraw = async () => { platform.supervisor.revoke(plugin.manifest.plugin_uuid); await platform.runtime.stop(installed.install_id); };
+  const restore = async () => assert.equal((await platform.supervisor.enable(plugin.manifest.plugin_uuid)).status, "running");
   // The original Inbox offers and another provider's offer use the same Peek and the same execution gateway.
   const TAG = "[...document.querySelectorAll('[data-home-offer]')].find(button => button.textContent === '标记待核查')";
   const clickTag = async () => click(`[data-home-offer="${await evaluate<string>(`${TAG}.dataset.homeOffer`)}"]`);
@@ -94,7 +94,7 @@ test("RAC-214: Home renders and executes unknown plugin offers and Inbox status 
     await restore();
     await command("Page.addScriptToEvaluateOnNewDocument", { source: "window.__homeRequests=[]; const originalFetch=window.fetch; window.fetch=(url,options)=>{window.__homeRequests.push(String(url));return originalFetch(url,options)}" }, sessionId);
     await navigate(() => command("Page.navigate", { url: origin + "/projects/" + projectId + "/" }, sessionId));
-    await waitForHomeRow(browser, `[data-home-subject-kind="inbox_entry"][data-home-subject-id="${taggedEntry.entry_id}"] .mw-presentation__row-title`, "io.molis.work.inbox");
+    await waitForHomeRow(browser, `[data-home-subject-kind="inbox_entry"][data-home-subject-id="${taggedEntry.entry_id}"] .mw-presentation__row-title`, "41df8c2c-f1c7-4cd6-8f20-e59848760bc1");
     await click(`[data-home-subject-kind="inbox_entry"][data-home-subject-id="${taggedEntry.entry_id}"] .mw-presentation__row-title`);
     await waitFor("document.querySelector('[data-home-offers]')?.textContent.includes('正在查找')");
     assert.equal(await evaluate("!!document.querySelector('[data-home-open-talk]')"), false, "The retired Talk entry stays absent while offers load");
@@ -116,7 +116,7 @@ test("RAC-214: Home renders and executes unknown plugin offers and Inbox status 
       };
     })()`);
     const projectPath = "/projects/" + projectId;
-    await web.post(projectPath + "/api/plugins/io.molis.work.goals/goals", { title: "Refresh Home while an offer is prepared", idempotency_key: "refresh-home-offer" });
+    await web.post(projectPath + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals", { title: "Refresh Home while an offer is prepared", idempotency_key: "refresh-home-offer" });
     const { observed_event_cursor: cursor } = await web.get<{ observed_event_cursor: number }>(projectPath + "/api/board/cursor");
     await evaluate(`document.dispatchEvent(new CustomEvent("molis-work:attention", {detail:{board_cursor:${cursor}}}))`);
     try {
@@ -150,13 +150,13 @@ test("RAC-214: Home renders and executes unknown plugin offers and Inbox status 
     assert.equal(feed.getInboxEntry(projectId, entry.entry_id).revision, entry.revision + 1);
     const requests = await evaluate<string[]>("window.__homeRequests");
     assert.ok(requests.some(path => path.endsWith('/api/home/actions/execute')));
-    assert.ok(!requests.some(path => path.includes('/api/plugins/io.molis.work.inbox/entries/') && path.endsWith('/status')));
+    assert.ok(!requests.some(path => path.includes('/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/') && path.endsWith('/status')));
     assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
     await capture("mobile-inbox-complete");
     // The owner makes this material actionable again. Lose the next response after the real write.
     store.db.prepare("UPDATE fixture_home_tags SET tag = '', revision = revision + 1 WHERE id = ?").run(item.item_id);
     await reloadPage();
-    await waitForHomeRow(browser, `[data-home-subject-kind="inbox_entry"][data-home-subject-id="${taggedEntry.entry_id}"] .mw-presentation__row-title`, "io.molis.work.inbox");
+    await waitForHomeRow(browser, `[data-home-subject-kind="inbox_entry"][data-home-subject-id="${taggedEntry.entry_id}"] .mw-presentation__row-title`, "41df8c2c-f1c7-4cd6-8f20-e59848760bc1");
     await click(`[data-home-subject-kind="inbox_entry"][data-home-subject-id="${taggedEntry.entry_id}"] .mw-presentation__row-title`);
     await waitFor(`!!${TAG} && !${TAG}.disabled`);
     // Hold the committed response until the owner is offline. An ordinary background refresh may
@@ -182,7 +182,7 @@ test("RAC-214: Home renders and executes unknown plugin offers and Inbox status 
     assert.equal(await evaluate("!!document.querySelector('[data-home-offer]:not(:disabled)')"), false);
     await capture("mobile-response-unknown");
     await reloadPage();
-    await waitForHomeRow(browser, `[data-home-subject-kind="inbox_entry"][data-home-subject-id="${taggedEntry.entry_id}"] .mw-presentation__row-title`, "io.molis.work.inbox");
+    await waitForHomeRow(browser, `[data-home-subject-kind="inbox_entry"][data-home-subject-id="${taggedEntry.entry_id}"] .mw-presentation__row-title`, "41df8c2c-f1c7-4cd6-8f20-e59848760bc1");
     await click(`[data-home-subject-kind="inbox_entry"][data-home-subject-id="${taggedEntry.entry_id}"] .mw-presentation__row-title`);
     await waitFor("document.querySelector('[data-home-offers]')?.textContent.includes('执行结果还没确认') && !document.querySelector('[data-home-offers]').textContent.includes('正在查找')");
     assert.equal(writes, 2, "stopping the provider never converts uncertainty into a retry");

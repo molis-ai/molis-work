@@ -1,4 +1,4 @@
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { writeFile } from "node:fs/promises";
@@ -18,6 +18,7 @@ import { gitHomeHost } from "./fixtures/git-home-host.js";
 import { declaredReviews, reviewPlugins, type ProvidedActions } from "./fixtures/review-plugins.js";
 import { callAs, callerPlugin, issuedCaller, registerProbe, startPlugin } from "./fixtures/plugin-callers.js";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 // S-50 (PG-009, specs/coding-migration C5; batch 109-2, specs/unified-partition-plugins/git-plugin-contract-design.md §2(b)): a
 // person-reviewed operation is started only by the installation that declared its kind in its own Manifest (`reviews.kinds`) and holds
@@ -26,15 +27,15 @@ import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 // to plugins only) and needs what those actions declare, never a review kind. The kind checks are the platform's, the same for every
 // plugin, so the generic proofs ask through a plugin's own `services.reviews`; the Git proofs ask through Git's actions.
 
-const GIT = "io.molis.work.git";
+const GIT = "920e5488-c8d1-41dc-a336-5bcfd3581a69";
 const refused = { code: "agent.review_not_permitted" }, notHeld = { code: "plugin.grant_denied" };
 const STOPPED_WHILE_ASKED = { code: "actions.forbidden", message: /已停止/u }, CALLER_STOPPED = { code: "actions.forbidden", message: /已停止/u };
 const READ = "workspace:read";
-const pluginId = (name: string) => `com.example.${name}`;
+const pluginId = (name: string) => testPluginUuid(`com.example.${name}`);
 
 /** A Manifest declaring each kind its `review:` permissions name, unless `declare` is false. */
 function kindManifest(name: string, permissions: PluginManifest["permissions"], declare = true): PluginManifest {
-  return { plugin_id: pluginId(name), version: "1.0.0", name, kind: "app",
+  return { plugin_uuid: pluginId(name), version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `example-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions, capabilities: { provides: [], consumes: [gitActions.writersPrepare.capability_id] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...(declare ? declaredReviews(name, permissions) : {}) };
@@ -94,7 +95,7 @@ test("S-50 PG-009 a review: permission without its declared kind, a declared kin
   assert.throws(() => parsePluginManifest(withoutPermission), { code: "plugin.manifest_invalid" });
   const malformed = kindManifest("malformed", [{ permission: "review:Git_Reset", reason: "Not a kind name" }]);
   assert.throws(() => parsePluginManifest(malformed), { code: "plugin.manifest_invalid" });
-  assert.throws(() => new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS }).install({ trust: { level: "unsigned" }, definition: { manifest: undeclared, async start() { return { kind: "app" }; } }, deployment: "local", grants: ["review:git-reset"] }),
+  assert.throws(() => new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS }).install({ trust: { level: "unsigned" }, definition: { manifest: undeclared, async start() { return { kind: "app" }; } }, deployment: "local", grants: ["review:git-reset"] }),
     { code: "plugin.manifest_invalid" });
   // Any plugin's own declared kind is read the same way: the platform keeps no list (plugin equal standing).
   for (const kind of ["git-index", "git-operation", "git-worktree", "git-integration", "notes-publish"]) {
@@ -337,9 +338,9 @@ test("PG035-GIT-03 the inputs are the actions' schemas: an extra field is droppe
   assert.deepEqual(h.reviews.list(h.projectId), [], "no refused input reached Git's review");
   // A field the schema does not declare is dropped before the handler (batch 113 W1-b): a read naming a plugin reads what the plain read does.
   const plain = await holder.actions.invoke(gitActions.results, { workspace_id: h.workspaceId } as never);
-  assert.deepEqual(await holder.actions.invoke(gitActions.results, { workspace_id: h.workspaceId, plugin_id: "io.molis.work.git" } as never), plain, "a read naming a plugin");
+  assert.deepEqual(await holder.actions.invoke(gitActions.results, { workspace_id: h.workspaceId, plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69" } as never), plain, "a read naming a plugin");
   // The writes too: a staging input naming another plugin starts Git's own review, and the plugin it named is kept nowhere.
-  const forged = "com.example.named-by-the-input";
+  const forged = "0fd1662b-2056-40f3-92b9-c77083b9d81e";
   const staged = await holder.actions.invoke(gitActions.prepareIndex, { ...h.stage(revision.index, "index-extra"), plugin_id: forged } as never);
   const stagedReview = h.reviews.get(staged.review_id)!;
   assert.equal(stagedReview.plugin_id, GIT, "the review is Git's, not the plugin the input named");
@@ -455,8 +456,8 @@ test("PG035-WRITER-03 the writers' inputs are the actions' schemas: a named plug
   // A plugin or installation named in the input is dropped before the handler (batch 113 W1-b): each call answers as the plain call does.
   const outcome = (call: Promise<unknown>) => call.then(value => ({ value }), (error: { code?: string }) => ({ code: error.code }));
   for (const [label, action, plain, named] of [
-    ["a plugin id in a child's result", gitActions.integrationRead, childResult, { ...childResult, plugin_id: "io.molis.work.coding" }],
-    ["a listing naming a plugin", gitActions.writersList, { workspace_id: h.workspaceId }, { workspace_id: h.workspaceId, plugin_id: "io.molis.work.coding" }],
+    ["a plugin id in a child's result", gitActions.integrationRead, childResult, { ...childResult, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }],
+    ["a listing naming a plugin", gitActions.writersList, { workspace_id: h.workspaceId }, { workspace_id: h.workspaceId, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }],
     // The writes too: an integration naming another installation, or a file choice with a target of its own, is the declared integration.
     ["an installation id in an integration", gitActions.integrationPrepare, integrate("integration-plain"), { ...integrate("integration-install"), install_id: "another-installation" }],
     ["a file choice with a field of its own", gitActions.integrationPrepare, integrate("integration-choice"), { ...integrate("integration-field"), files: [{ ...choice, target: "deleted" }] }],
@@ -496,7 +497,7 @@ function askerActions(name: string, executed: string[], workspaceId: string): Pr
       input_schema: { type: "object" } } };
   return { ask, list, definitions: [ask, list], handlers: context => [
     { ...ask, handle: (_caller: unknown, input: AskInput) => context.services!.reviews!.prepare({ kind: input.kind, operation_id: input.operation_id, workspace_id: workspaceId,
-      proposal_fingerprint: `fingerprint-${input.operation_id}`, document: { shape: "operation", action_text: { owner: context.plugin_id, key: `${name}.review.action` }, fields: [] } },
+      proposal_fingerprint: `fingerprint-${input.operation_id}`, document: { shape: "operation", action_text: { owner: context.plugin_id, key: `${context.plugin_id}.review.action` }, fields: [] } },
     { check: () => {}, execute: async () => { executed.push(input.operation_id); } }) },
     { ...list, handle: async () => (await context.services!.reviews!.list()).map(({ review_id, kind }) => ({ review_id, kind })) },
   ] };

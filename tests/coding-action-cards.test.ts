@@ -12,7 +12,7 @@ import { noEffect } from "./fixtures/coding-sessions.js";
 import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
 
 const WRITE: ActionView = { capability_id: "fixture.notes.write", version: 1, operation: "command",
-  provider: { provider_id: "fixture.notes", kind: "plugin", title: "Notes" }, availability: { available: true },
+  provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, availability: { available: true },
   action: { title: "Save a note", description: "Store a note", kind: "operation", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [],
     input_schema: { type: "object", properties: { text: { type: "string", title: "内容" } }, required: ["text"] } } };
 const reference: ExactActionReference = { capability_id: WRITE.capability_id, version: WRITE.version, provider_id: WRITE.provider.provider_id };
@@ -36,7 +36,7 @@ async function codingCards(options: { offers?: AgentRunOffer[]; views?: () => Ac
     if (definition.capability_id === agent.listActions.capability_id) return options.views?.() ?? [WRITE];
     throw new Error("not in this fixture: " + definition.capability_id);
   } };
-  const context: PluginStartContext = { project_id: "board", plugin_id: "io.molis.work.coding", services: { storage, capabilities } } as never;
+  const context: PluginStartContext = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", services: { storage, capabilities } } as never;
   const routes = codingFixtureRoutes(context, sessions);
   // The fixture redeems Coding's own actions; the Agent Host's session and round reads and its action list (actions Coding calls as
   // itself, R8 batches 3 and 4) answer from the recorded Agent Host above, and its suggestion runner is recorded here.

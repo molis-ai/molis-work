@@ -32,10 +32,10 @@ const NOTES: PluginDatabaseDeclaration = {
     ) STRICT;
   `,
 };
-const OWNER = { plugin_id: "io.molis.work.notes-probe", publisher_signature: "publisher-a", declaration: NOTES };
+const OWNER = { plugin_id: "2be19f6f-5834-4668-8ffa-2f41b1a12c89", publisher_signature: "publisher-a", declaration: NOTES };
 
 const manifest = (databases: unknown) => ({
-    plugin_id: "io.molis.work.notes-probe", version: "0.1.0", name: "Notes", kind: "native",
+    plugin_uuid: "2be19f6f-5834-4668-8ffa-2f41b1a12c89", version: "0.1.0", name: "Notes", kind: "native",
     publisher: { publisher_id: "example", signature: "publisher-a" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "storage:private", reason: "把笔记存进项目库里自己的表" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
@@ -73,7 +73,7 @@ test("PLIB-02 the first open makes the declared tables in one transaction with t
   const first = open(db);
   assert.equal(first.created, true);
   assert.deepEqual(first.record, {
-    plugin_id: "io.molis.work.notes-probe", publisher_signature: "publisher-a", store_name: "notes", version: 1,
+    plugin_id: "2be19f6f-5834-4668-8ffa-2f41b1a12c89", publisher_signature: "publisher-a", store_name: "notes", version: 1,
     objects: ["notes_items", "notes_items_body_idx", "notes_links"], created_at: "2026-10-20T01:00:00.000Z",
   });
   const tables = describeSqliteSchema(db).tables, declared = describeSqliteBaseline({ version: 1, schema: NOTES.schema }).tables;
@@ -185,9 +185,9 @@ test("PLIB-04 with no ledger row, a library that already holds a name of the dec
     assert.deepEqual(ledger(db), [], setup);
   }
   const db = library();
-  open(db, inspector(), { ...OWNER, plugin_id: "io.molis.work.other-probe", declaration: { ...NOTES, schema: "CREATE TABLE other_items (x TEXT);" } });
+  open(db, inspector(), { ...OWNER, plugin_id: "661f4d3b-9195-4a1a-be96-257c8abd521e", declaration: { ...NOTES, schema: "CREATE TABLE other_items (x TEXT);" } });
   const before = objects(db);
-  refused("plugin.project_database.object_taken", () => open(db), /库名已归插件 io\.molis\.work\.other-probe/u);
+  refused("plugin.project_database.object_taken", () => open(db), /库名已归插件 661f4d3b-9195-4a1a-be96-257c8abd521e/u);
   assert.deepEqual(objects(db), before);
   assert.equal(ledger(db).length, 1);
 });
@@ -204,13 +204,13 @@ test("PLIB-04 a recorded library opens only for the publisher that made it, at i
   assert.throws(() => open(db, inspector(), { ...OWNER, declaration: { ...NOTES, version: 2 } }), (error: unknown) => {
     assert.ok(error instanceof ActionError);
     assert.equal(error.code, "plugin.project_database.version_mismatch");
-    for (const part of [PATH, "io.molis.work.notes-probe", "notes", "第 1 版", "第 2 版"]) assert.ok(error.message.includes(part), error.message);
+    for (const part of [PATH, "2be19f6f-5834-4668-8ffa-2f41b1a12c89", "notes", "第 1 版", "第 2 版"]) assert.ok(error.message.includes(part), error.message);
     assert.deepEqual(error.details, { path: PATH, store_name: "notes", recorded_version: 1, declared_version: 2 });
     return true;
   });
   // Only that plugin: another one still opens in the same library, and the refused one's ledger row is as it was.
-  assert.equal(open(db, inspector(), { ...OWNER, plugin_id: "io.molis.work.other-probe", declaration: { ...NOTES, store_name: "other", schema: "CREATE TABLE other_items (x TEXT);" } }).created, true);
-  assert.deepEqual(ledger(db).filter(row => row.plugin_id === "io.molis.work.notes-probe"), recorded);
+  assert.equal(open(db, inspector(), { ...OWNER, plugin_id: "661f4d3b-9195-4a1a-be96-257c8abd521e", declaration: { ...NOTES, store_name: "other", schema: "CREATE TABLE other_items (x TEXT);" } }).created, true);
+  assert.deepEqual(ledger(db).filter(row => row.plugin_id === "2be19f6f-5834-4668-8ffa-2f41b1a12c89"), recorded);
 
   // A library changed by hand under the same version no longer matches the declaration.
   for (const change of ["DROP INDEX notes_items_body_idx;", "CREATE INDEX notes_extra_idx ON notes_links(target);"]) {

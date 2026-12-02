@@ -6,7 +6,7 @@ import { PrologueAgentAdapter, type PrologueRuntimePort } from "@molis-ai/molis-
 import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
 import { agentHostCapabilities, type AgentRuntimeAdapter, type AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 
-const owner = { project_id: "project", plugin_id: "unknown.plugin", install_id: "install", actor_id: "actor" };
+const owner = { project_id: "project", plugin_id: "0d2fcbd0-df2c-447e-8ec8-086cd9d43814", install_id: "install", actor_id: "actor" };
 const directory = { canonical_path: "/authorized", realpath_verified: true as const };
 const manifest = { roles: [{ role_id: "reader", version: 1, name: "Reader", execution: "read-only" as const, host_tools: [] }], prompts: [] };
 function deferred() { let resolve = () => {}; const promise = new Promise<void>(done => { resolve = done; }); return { promise, resolve }; }

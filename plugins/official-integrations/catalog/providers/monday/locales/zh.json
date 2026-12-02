@@ -1,6 +1,7 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.monday",
+  "owner": "6fb37d2d-b903-4e2d-aa83-c9140b2c4500",
+  "text_prefix": "monday",
   "locale": "zh",
   "messages": {
     "monday.connection.auth-help": "monday.com 个人 API token。官方要求 Authorization 头直接放 token，不要加 Bearer。",

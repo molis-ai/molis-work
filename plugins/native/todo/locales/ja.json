@@ -1,6 +1,7 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.todo",
+  "owner": "e09bb1cc-e709-492a-a1f8-b27ed89514c8",
+  "text_prefix": "todo",
   "locale": "ja",
   "messages": {
     "todo.action.archive": "アーカイブ",

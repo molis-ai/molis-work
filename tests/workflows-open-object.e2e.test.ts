@@ -57,7 +57,7 @@ test("W2-18-WF-OPEN-01: real search replaces B with A, object tabs reopen A, and
 test("W2-18-WF-OPEN-01: the first search selection waits for the real lazy client/list and overrides remembered B", { timeout: 90_000 }, async t => {
   const browser = await openWorkflowsBrowser(t, { open: false });
   assert.equal(await browser.evaluate("document.querySelector('[data-work-surface=workflows]').hasAttribute('data-deferred-surface')"), true);
-  const grant = await browser.web.post<{ storage_scope: string }>(`/projects/${browser.projectId}/api/host/plugin-pages`, { plugin_id: "io.molis.work.native.workflows" });
+  const grant = await browser.web.post<{ storage_scope: string }>(`/projects/${browser.projectId}/api/host/plugin-pages`, { plugin_id: "738c293f-f4f6-4752-9526-2580d65c2ae4" });
   await browser.evaluate(`(() => {
     sessionStorage.setItem('molis-plugin-page:${grant.storage_scope}:molis-workflows:/projects/${browser.projectId}/', JSON.stringify({ workflow: '${browser.b.workflow_id}', instance: null, step: 0 }));
     const original = window.fetch.bind(window); let first = true;
@@ -65,10 +65,10 @@ test("W2-18-WF-OPEN-01: the first search selection waits for the real lazy clien
     window.fetch = async (input, init) => {
       const url = new URL(String(input), location.origin);
       const response = await original(input, init);
-      if (first && url.pathname === '/projects/${browser.projectId}/api/plugins/io.molis.work.native.workflows/workflows' && init?.method === 'GET') {
+      if (first && url.pathname === '/projects/${browser.projectId}/api/plugins/738c293f-f4f6-4752-9526-2580d65c2ae4/workflows' && init?.method === 'GET') {
         first = false; await response.clone().text(); window.__wfListHeld = true;
         await new Promise(resolve => { window.__wfReleaseList = resolve; });
-      } else if (url.pathname.includes('/api/plugins/io.molis.work.native.workflows/workflows/') && init?.method === 'GET') window.__wfOpened.push(url.pathname.split('/').at(-1));
+      } else if (url.pathname.includes('/api/plugins/738c293f-f4f6-4752-9526-2580d65c2ae4/workflows/') && init?.method === 'GET') window.__wfOpened.push(url.pathname.split('/').at(-1));
       return response;
     };
   })()`);

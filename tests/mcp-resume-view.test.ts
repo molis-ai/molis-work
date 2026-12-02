@@ -120,7 +120,7 @@ test("context_resolve restores Host focus outside the discovery window and write
     await served.grant("runtime:codex", project.project_id, [projectGuidanceActions.read, goalsActions.list].map(viewOf));
     const resolve = async () => JSON.parse(await runtime!.callTool("molis_work_v1_context_resolve", {}));
     const goals = (value: { resume: { sections: Array<{ plugin_id: string; focus: { subject: { id: string }; source: string; url: string } }> } }) =>
-      value.resume.sections.find(section => section.plugin_id === "io.molis.work.goals")!;
+      value.resume.sections.find(section => section.plugin_id === "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891")!;
     let result = await resolve();
     assert.deepEqual(result.resume, { sections: [] }, "C7: a resume summary the Runtime was not granted is not in its directory, so nothing is summarised");
     assert.equal(Object.hasOwn(result.connection, "goal_url_template"), false, "C7: no Goal address template; each item carries its own address");

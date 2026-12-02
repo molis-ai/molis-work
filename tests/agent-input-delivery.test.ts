@@ -32,7 +32,7 @@ async function adapterFor(options: { steer: (input: Steer) => unknown; queue?: b
   };
   const adapter = new PrologueAgentAdapter({ runtime,
     modelConfiguration: async () => ({ protocol: "anthropic-messages", endpoint: "https://x.test", model: "m", credential_ref: "c" }) });
-  const owner = { project_id: "project-1", actor_id: "person-1", plugin_id: "io.molis.work.coding", install_id: "coding-1" };
+  const owner = { project_id: "project-1", actor_id: "person-1", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "coding-1" };
   const directory = { canonical_path: "/tmp/ws", realpath_verified: true };
   await adapter.createSession({ ...owner, title: "t", directory });
   const handle = await adapter.start({
@@ -116,7 +116,7 @@ test("RC-04: the run view's version moves when a supplement moves, so a waiting 
   assert.notEqual(after, before, "an earlier supplement reaching the context is a change the page draws");
 });
 
-const owner = { project_id: "project", plugin_id: "io.molis.work.coding", install_id: "install", actor_id: "actor" };
+const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "install", actor_id: "actor" };
 
 /** `agent.inputs.*` as the Host registers them, over a runtime that records each supplement it is handed or asked to take back. */
 function registered() {

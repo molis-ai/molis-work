@@ -1,6 +1,6 @@
 /**
  * Writing Skills of one's own in settings (specs/prologue-strategies/skill.md §10, batch 41 item 2; 定样 docs/design/skill-authoring, scheme
- * B). A scope's own Skills are one content package (`SKILL_AUTHORED_PLUGIN_IDS`), made by the packer an import uses, signed by
+ * B). A scope's own Skills are one content package (`SKILL_AUTHORED_PLUGIN_UUIDS`), made by the packer an import uses, signed by
  * `plugins.local_packages.sign` with this Home's publisher identity and installed through the install service's own preview and
  * confirmation: a Skill written here is treated exactly as one imported from this machine. Saving one makes the package's next version
  * with every other Skill as it was; taking the last one away takes the package off. Only text: no resources, no scripts.
@@ -10,7 +10,7 @@ import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionExecutionContext } f
 import { fencedMaterials, instructed, composeInstructedPrompt, type InstructedPrompt } from '@molis-ai/molis-work-contracts/platform/model-prompts';
 import { CONTENT_PACKAGE_FILES, type SandboxAgentBody } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { SKILL_LIMITS, type PluginMethodDeclaration, type SkillAppliesTo } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
-import { SKILL_AUTHORED_PLUGIN_IDS, SKILL_DRAFT_INTENT_CHARS, skillErrors, type SkillAuthoredFields, type SkillAuthoredRemoveRequest, type SkillAuthoredRemoveResult,
+import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILL_DRAFT_INTENT_CHARS, skillErrors, type SkillAuthoredFields, type SkillAuthoredRemoveRequest, type SkillAuthoredRemoveResult,
   type SkillAuthoredSaveResult, type SkillDraftAdoptRequest, type SkillDraftAdoptResult, type SkillScope } from '@molis-ai/molis-work-contracts/services/skills';
 import { draftCases, untriedCases, type SkillDraftStore } from './agent-definitions/skill-drafts.js';
 import { builtinActiveSkillScenes, skillAudienceActive } from './memory/memory-plugin-scene.js';
@@ -107,8 +107,8 @@ export class SkillAuthoringService {
 
   /** The package holding `skills` at the scope's next version, as it would be signed. */
   private draftOf(skills: readonly FolderSkill[], scope: SkillScope, installed: Packaged | undefined,
-    retained = this.ports.retainedOf(SKILL_AUTHORED_PLUGIN_IDS[scope])) {
-    return contentPackageDraft({ plugin_id: SKILL_AUTHORED_PLUGIN_IDS[scope], name: PACKAGE_NAME, scope, ...(installed ? { compatible_from: [installed.manifest.version] } : {}),
+    retained = this.ports.retainedOf(SKILL_AUTHORED_PLUGIN_UUIDS[scope])) {
+    return contentPackageDraft({ plugin_uuid: SKILL_AUTHORED_PLUGIN_UUIDS[scope], name: PACKAGE_NAME, scope, ...(installed ? { compatible_from: [installed.manifest.version] } : {}),
       version: nextVersion(installed ? [...retained, installed] : retained), skills });
   }
 
@@ -144,13 +144,13 @@ export class SkillAuthoringService {
     if (!skillAudienceActive(fields.applies_to, active)) {
       throw skillErrors.authored_invalid('「给谁用」所选的场景当前不可用，请改选其他对象', { field: 'applies_to' });
     }
-    const installed = await this.ports.installed(SKILL_AUTHORED_PLUGIN_IDS[input.scope], input.scope, who.project_id), held = this.held(installed);
+    const installed = await this.ports.installed(SKILL_AUTHORED_PLUGIN_UUIDS[input.scope], input.scope, who.project_id), held = this.held(installed);
     const current = held.find(skill => skill.declaration.skill_id === input.skill_id)?.declaration;
     if (input.skill_id !== undefined && !current) throw skillErrors.authored_unknown('这个范围里没有你写的这个技能');
     const others = held.filter(skill => skill.declaration.skill_id !== input.skill_id);
     if (others.some(skill => skill.declaration.name.trim() === fields.name)) throw skillErrors.authored_name_taken(`你已经有一个叫「${fields.name}」的技能，换个名称`, { field: 'name' });
     if (!current && held.length >= SKILL_LIMITS.skillsPerPackage) throw skillErrors.authored_full(`这个范围里自己写的技能已有 ${SKILL_LIMITS.skillsPerPackage} 个，先删掉不用的`);
-    const retained = this.ports.retainedOf(SKILL_AUTHORED_PLUGIN_IDS[input.scope]);
+    const retained = this.ports.retainedOf(SKILL_AUTHORED_PLUGIN_UUIDS[input.scope]);
     const declaration = current ? declarationOf(current.skill_id, current.version + 1, fields)
       : declarationOf(newSkillId(fields.name, new Set([
         ...held.map(skill => skill.declaration.skill_id),
@@ -165,7 +165,7 @@ export class SkillAuthoringService {
   /** Takes one of the person's own Skills away: the package's next version without it, or the package itself when it was the last. */
   async remove(input: SkillAuthoredRemoveRequest, who: Who, caller: ActionExecutionContext): Promise<SkillAuthoredRemoveResult> {
     assertScopeInPartition(input.scope, who);
-    const installed = await this.ports.installed(SKILL_AUTHORED_PLUGIN_IDS[input.scope], input.scope, who.project_id), held = this.held(installed);
+    const installed = await this.ports.installed(SKILL_AUTHORED_PLUGIN_UUIDS[input.scope], input.scope, who.project_id), held = this.held(installed);
     const current = held.find(skill => skill.declaration.skill_id === input.skill_id)?.declaration;
     if (!current) throw skillErrors.authored_unknown('这个范围里没有你写的这个技能');
     if (current.version !== input.expected_version) throw skillErrors.authored_conflict('这个技能已经有更新的版本，请重新打开再删', { version: current.version });

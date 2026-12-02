@@ -1,4 +1,4 @@
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -28,12 +28,12 @@ async function fixture(run: (f: {
   const db = new DatabaseSync(join(home, "unknown-plugin.sqlite"));
   db.exec("CREATE TABLE drafts (id INTEGER PRIMARY KEY, project TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL)");
   const service = new ActionService();
-  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry: service, project_id: caller.project_id! } });
+  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS, actions: { registry: service, project_id: caller.project_id! } });
   const register = async (version?: number) => {
     const actions = Object.fromEntries(Object.entries(declarations).map(([role, definition]) => [role, version === undefined ? definition : { ...definition, version }])) as unknown as WorkflowContentActions;
     const plugin = definePlugin({ manifest: {
       upgrade_compatibility: { compatible_from_versions: ["1.0.0"] },
-      plugin_id: "com.example.unknown-drafts", version: `${version ?? 1}.0.0`, name: "未知草稿",
+      plugin_uuid: "ea45cdae-7498-4460-a999-81e0c3d1b998", version: `${version ?? 1}.0.0`, name: "未知草稿",
       kind: "app", publisher: { publisher_id: "example", signature: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: caller.permissions.map(permission => ({ permission, reason: "读取和保存草稿" })),
       capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: Object.values(actions),
@@ -53,7 +53,7 @@ async function fixture(run: (f: {
         receive: ({ title, body }, context) => create(title, body, context.project_id),
       }) };
     } });
-    const existing = runtime.list().find(item => item.plugin_id === plugin.manifest.plugin_id);
+    const existing = runtime.list().find(item => item.plugin_id === plugin.manifest.plugin_uuid);
     const installed = existing ? (await runtime.upgrade({ install_id: existing.install_id, definition: plugin })).install
       : runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: [...caller.permissions] }).install;
     await runtime.start(installed.install_id);
@@ -64,7 +64,7 @@ async function fixture(run: (f: {
     const install = await register();
     const ports = createWorkflowContentPorts(bindActionClient(service, () => caller));
     // The Workflows actions are registered over the same store and service, the way the Runtime plugin gives them their ports.
-    service.registerProvider({ provider: { provider_id: workflowsManifest.plugin_id, title: workflowsManifest.name, kind: "plugin", project_id: caller.project_id! },
+    service.registerProvider({ provider: { provider_id: workflowsManifest.plugin_uuid, title: workflowsManifest.name, kind: "plugin", project_id: caller.project_id! },
       definitions: workflowsManifest.actions!, handlers: createWorkflowsActionHandlers(caller.project_id!, workflowsTestPorts(store, service, portOptions)) });
     const actions = bindActionClient(service, () => ({ ...caller, audience: "user", permissions: [...caller.permissions, ...WORKFLOWS_ACTION_PERMISSIONS] }));
     await run({ home, db, service, runtime, install, ports, actions, store, register });

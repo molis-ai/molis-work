@@ -7,14 +7,14 @@ import type { PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platf
 
 
 export const lingguangAggregates:readonly SyncAggregateDefinition[] = [
-  {kind:'spark',copy:{kind:'io.molis.work.lingguang:spark'},table:'sparks',columns:['id','title','body','source_kind','status','created_at','updated_at'],timestampVersionColumn:'updated_at',
+  {kind:'spark',copy:{kind:'1664eed4-14e6-4a1d-816d-0583cff24bab:spark'},table:'sparks',columns:['id','title','body','source_kind','status','created_at','updated_at'],timestampVersionColumn:'updated_at',
     children:[{table:'spark_requests',parent:'spark_id',columns:['request_id','spark_id'],orderBy:'request_id',identityColumns:['request_id']}],
     validate({record:r,children}){
       base(r);check(typeof r.title==='string'&&r.title.trim().length>0&&!exceedsCharacters(r.title,80)&&typeof r.body==='string'&&!exceedsCharacters(r.body,LINGGUANG_BODY_LIMIT)&&r.source_kind==='manual'&&['inbox','discarded'].includes(String(r.status)));
       for(const row of children.spark_requests!)check(typeof row.request_id==='string'&&row.request_id.length>0);
     },
   },
-  {kind:'conversation',copy:{kind:'io.molis.work.lingguang:conversation',references(value,projectId){return sparkIds(value.record).map(id=>({kind:'io.molis.work.lingguang:spark',id,projectId}));},rebase(value,identity){const ids=sparkIds(value.record).map(id=>identity.id('io.molis.work.lingguang:spark',id)).sort();value.record.spark_key=ids.join(',');value.record.spark_ids_json=JSON.stringify(ids);}},table:'conversations',columns:['id','spark_key','spark_ids_json','created_at','updated_at'],timestampVersionColumn:'updated_at',
+  {kind:'conversation',copy:{kind:'1664eed4-14e6-4a1d-816d-0583cff24bab:conversation',references(value,projectId){return sparkIds(value.record).map(id=>({kind:'1664eed4-14e6-4a1d-816d-0583cff24bab:spark',id,projectId}));},rebase(value,identity){const ids=sparkIds(value.record).map(id=>identity.id('1664eed4-14e6-4a1d-816d-0583cff24bab:spark',id)).sort();value.record.spark_key=ids.join(',');value.record.spark_ids_json=JSON.stringify(ids);}},table:'conversations',columns:['id','spark_key','spark_ids_json','created_at','updated_at'],timestampVersionColumn:'updated_at',
     children:[{table:'messages',parent:'conversation_id',columns:['id','conversation_id','role','body','created_at'],orderBy:'rowid'}],
     validate({record:r,children}){
       base(r);const ids=sparkIds(r);check(ids.join(',')===r.spark_key&&[...ids].sort().join(',')===r.spark_key);

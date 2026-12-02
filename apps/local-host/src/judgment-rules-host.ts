@@ -25,7 +25,7 @@ function declaredRuleTargets(rule: DeclaredRuleSubject): JudgmentRuleSceneMap {
     for (const definition of manifest.actions ?? []) {
       const { action } = definition;
       if (action.input_type !== SUBJECT_OFFERS_INPUT_TYPE || action.output_type !== SUBJECT_OFFERS_OUTPUT_TYPE) continue;
-      const source = { capability_id: definition.capability_id, version: definition.version, provider_id: manifest.plugin_id };
+      const source = { capability_id: definition.capability_id, version: definition.version, provider_id: manifest.plugin_uuid };
       for (const choice of action.subject_offer_choices ?? []) {
         if (!rule.option_keys.includes(choice.offer_id) || !(choice.subject_kinds ?? action.subject_kinds).some(kind => rule.subject_kinds.includes(kind))) continue;
         targets.set(choice.offer_id, (targets.get(choice.offer_id) ?? new Set()).add(subjectOfferChoiceKey(source, choice)));

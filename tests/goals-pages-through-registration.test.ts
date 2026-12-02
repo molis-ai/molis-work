@@ -22,7 +22,7 @@ test("RAC-2683 every built-in plugin's declared route is answered by that plugin
     for (const route of manifest.ui.page_routes ?? []) {
       const path = route.path.replace(/:[a-z0-9_]+/gu, "x");
       const found = matchDeclaredPageRoute(manifests, path, new URLSearchParams());
-      assert.deepEqual([found?.plugin_id, found?.route_id], [manifest.plugin_id, route.route_id], `${manifest.plugin_id} ${route.route_id} ${path}`);
+      assert.deepEqual([found?.plugin_id, found?.route_id], [manifest.plugin_uuid, route.route_id], `${manifest.plugin_uuid} ${route.route_id} ${path}`);
       checked++;
     }
   }

@@ -45,7 +45,7 @@ type Proposals = { proposals: Array<{ proposal_id: string }> };
  */
 function sessionKeeper() {
   const contexts: PluginStartContext[] = [];
-  const definition: PluginDefinition = { manifest: { plugin_id: "com.example.round-sessions", version: "1.0.0",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: "1de31119-d2a9-4268-92ac-e409894cf685", version: "1.0.0",
     name: "Round sessions", kind: "app", publisher: { publisher_id: "example", signature: "round-sessions" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [], consumes: [agentHostCapabilities.startRun.capability_id, agentHostCapabilities.listActions.capability_id, agentOfferActions.run.capability_id] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
@@ -122,7 +122,7 @@ async function world(t: TestContext) {
       return { ref, frozen };
     },
   });
-  localHost.actionRegistry(project.reference).registerProvider({ provider: { provider_id: "fixture.agent", kind: "plugin", title: "Fixture" }, definitions: [note],
+  localHost.actionRegistry(project.reference).registerProvider({ provider: { provider_id: "d65bf8a5-d5cd-43f2-ad2a-010d4de22186", kind: "plugin", title: "Fixture" }, definitions: [note],
     handlers: [{ ...note, handle(context) { handled.push({ actor_id: context.actor_id, runtime_session_id: context.runtime_session_id, audit_actor_id: context.audit_actor_id }); return "noted"; } }] });
   const grants = await grantGoalsMcp(served, project, CLIENT, [note, connectorSetupAction, connectorSetupExecuteAction]);
   const reference = (capability_id: string): ExactActionReference => {
@@ -185,7 +185,7 @@ test("S-17 a start in a session the Host does not hold (RCPT-392)", { timeout: 1
   // The Runtime's own record disagrees with the request: another session, another plugin, install, person or project.
   const records: Array<[string, (session: AgentSessionRef) => AgentSessionView]> = [
     ["another session", session => ({ session: { ...session, session_id: "another" }, owner: w.owner, title: "Other", runs: [], latest_run: null })],
-    ["another plugin", session => ({ session, owner: { ...w.owner, plugin_id: "io.molis.work.other" }, title: "Other", runs: [], latest_run: null })],
+    ["another plugin", session => ({ session, owner: { ...w.owner, plugin_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" }, title: "Other", runs: [], latest_run: null })],
     ["another install", session => ({ session, owner: { ...w.owner, install_id: "other" }, title: "Other", runs: [], latest_run: null })],
     ["another person", session => ({ session, owner: { ...w.owner, actor_id: "someone-else" }, title: "Other", runs: [], latest_run: null })],
     ["another project", session => ({ session, owner: { ...w.owner, project_id: "another-project" }, title: "Other", runs: [], latest_run: null })],
@@ -264,8 +264,7 @@ test("S-37 a connector setup one round prepared is continued only by that sessio
   await w.start("s", refs);
   const preparing = w.last();
   // Nothing listens here: a continuation that got past the initiator check would fail on connecting, not with foreign_request.
-  const prepared = await preparing.invoke(prepare, { service_id: "mcp-bearer", method: "mcp", display_name: "Prepared MCP", expected_revision: null,
-    endpoint: "http://127.0.0.1:9/mcp", authentication: "none", transport: "http" }) as { authorization_id: string };
+  const prepared = await preparing.invoke(prepare, { service_id: "mcp-bearer", method: "mcp", display_name: "Prepared MCP", endpoint: "http://127.0.0.1:9/mcp", authentication: "none", transport: "http" }) as { authorization_id: string };
   await w.start("t", refs);
   await assert.rejects(w.last().invoke(execute, { authorization_id: prepared.authorization_id }), { code: "connector.setup.foreign_request" });
   assert.deepEqual(withConnectorConnections(w.home, store => store.list()), [], "the refused continuation connected and saved nothing");
@@ -311,8 +310,7 @@ test("S-37 a setup a click prepared is continued only by a click in the same ses
   await w.start("s", refs);
   const prepare = await w.suggest("offer-prepare", connectorSetupAction.capability_id);
   const execute = await w.suggest("offer-execute", connectorSetupExecuteAction.capability_id);
-  const prepared = (await w.click(prepare, { service_id: "mcp-bearer", method: "mcp", display_name: "Prepared MCP", expected_revision: null,
-    endpoint: "http://127.0.0.1:9/mcp", authentication: "none", transport: "http" }) as { output: { authorization_id: string } }).output;
+  const prepared = (await w.click(prepare, { service_id: "mcp-bearer", method: "mcp", display_name: "Prepared MCP", endpoint: "http://127.0.0.1:9/mcp", authentication: "none", transport: "http" }) as { output: { authorization_id: string } }).output;
   await w.start("t", refs);
   const elsewhere = await w.suggest("offer-execute-t", connectorSetupExecuteAction.capability_id);
   // Nothing listens here: a continuation that got past the initiator check would fail on connecting, not with foreign_request.

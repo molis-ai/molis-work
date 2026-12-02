@@ -24,7 +24,7 @@ export function pluginOverviewFor(manifest: PluginManifest, context: Pick<Plugin
   const installation = () => {
     assertActive();
     const current = record();
-    if (!current || current.install_id !== context.install_id || current.plugin_id !== manifest.plugin_id || current.state !== "running") {
+    if (!current || current.install_id !== context.install_id || current.plugin_id !== manifest.plugin_uuid || current.state !== "running") {
       throw new ActionError("actions.forbidden", "所属安装已停止");
     }
     return current.install_id;

@@ -121,7 +121,7 @@ test("S-surface-composition SCS-16 following the same host edition to repair req
   const definition: PluginDefinition = { manifest, start: async () => ({ kind: "app" }) };
   const repository = new MemoryPluginRuntimeRepository();
   let sources = [dependency];
-  const runtime = new PluginRuntime(repository, undefined, { scope: "home", hostIds: new Set([definition.manifest.plugin_id]), assertPresentation: manifest => {
+  const runtime = new PluginRuntime(repository, undefined, { scope: "home", hostIds: new Set([definition.manifest.plugin_uuid]), assertPresentation: manifest => {
     const catalog = presentationCatalog([...(manifest.actions ?? []), ...sources], true);
     const problems = validatePresentationDeclaration(manifest, catalog);
     if (problems.length) throw new ActionError("plugin.declaration_invalid", problems.join(" "));
@@ -171,7 +171,7 @@ test("QEA-82 SCS-16 an unreadable unsigned installation only refuses its actual 
   const platform = await h.host.withProject(h.reference, runtime => runningProjectPlatform(runtime.store, caller.project_id!));
   assert.ok(platform);
   const recordOf = (id: string) => platform.runtime.list().find(record => record.plugin_id === id && record.state !== "uninstalled") ?? null;
-  const owner = newPublisher(), missingId = "com.example.surface.restoring";
+  const owner = newPublisher(), missingId = "2cf38870-fe33-45a0-9f4a-2754e44cdeb7";
   const missing = readSandboxPackage(surfacePackage(owner, { pluginId: missingId, scope: "project" }).payload).manifest;
   const unsigned = { ...missing, presentation: undefined, publisher: { publisher_id: "fixture", signature: "fixture-surface-restoring" } };
   const definition: PluginDefinition = { manifest: unsigned, execution: "sandbox", start: async () => assert.fail("the retained installation is awaiting its declaration owner") };
@@ -180,7 +180,7 @@ test("QEA-82 SCS-16 an unreadable unsigned installation only refuses its actual 
   await confirm(client, caller, await previewOf(client, caller, candidate));
   assert.equal(recordOf(PACKAGE_PLUGIN_ID)?.state, "running", "unrelated self-contained presentation is valid");
   const reference = actionId(missingId, owner.identity, "notes.list") + "@1";
-  const deniedOwner = newPublisher(), deniedId = "com.example.surface.missing-ref";
+  const deniedOwner = newPublisher(), deniedId = "b608e1c2-3a1d-476a-a137-41ac79e07ebf";
   const denied = surfacePackage(deniedOwner, { pluginId: deniedId, dependency: reference, scope: "project" });
   await assert.rejects(previewOf(client, caller, denied), { code: "plugin.declaration_invalid" });
   assertAbsent(h.home, deniedId, deniedOwner.identity, () => recordOf(deniedId));

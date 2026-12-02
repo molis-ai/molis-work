@@ -18,8 +18,8 @@ export function createPersonalProjectRegistrations(home:string,spaceId:string,_u
  return builtinSyncBindings().flatMap(({entry,collection,binding,selection,dependencies})=>{
   if(binding.scope!=='project-library'&&binding.scope!=='project-private-values')return [];
   // The platform's own surfaces (the studio's drafts) are in every project; a plugin's collection follows the project's plugins.
-  const always=hostSurfaceByManifestId(entry.manifest.plugin_id)!==undefined;
-  const allowedIn=(c:Parameters<typeof projectPluginJudge>[0],id:string)=>always||projectPluginJudge(c,id)(entry.manifest.plugin_id)===true;
+  const always=hostSurfaceByManifestId(entry.manifest.plugin_uuid)!==undefined;
+  const allowedIn=(c:Parameters<typeof projectPluginJudge>[0],id:string)=>always||projectPluginJudge(c,id)(entry.manifest.plugin_uuid)===true;
   const projects=()=>{
    check();if(!readCatalog)throw replicaError('replica_project_unavailable');
    const values=readCatalog(c=>new Map(projectSyncCatalog(c).map(p=>[p.project_id,{title:p.display_name,path:p.database_path,recycled:p.recycled,allowed:allowedIn(c,p.project_id)}])));
@@ -40,7 +40,7 @@ export function createPersonalProjectRegistrations(home:string,spaceId:string,_u
     withPartition(id,operation,passive){const p=project(id,passive),authorize=()=>{const current=project(id,passive);if(current.path!==p.path)throw replicaError('replica_project_unavailable');};const context={spaceId,projectId:id,title:p.title,authorize,conflictState:createSyncConflictState};
      if(binding.scope==='project-library'){const library=binding.open(home,id);try{authorize();const result=operation(library.replica(context));authorize();return result;}finally{library.close();}}
      const store=new LocalProjectDatabase(p.path);
-     try{const result=operation(createSqliteReplica(namespacedReplicaDatabase(store.replicationDatabase,binding.namespace),{...privateValueReplicaOwner(store.db,binding.owner({home,authorize,verifyDistribution:verifySyncPluginDistribution,assertIdle:(pid,item)=>assertPassiveSyncIdle(home,pid,entry.manifest.plugin_id,item)}),context),conflictState:createSyncConflictState}));authorize();return result;}finally{store.close();}
+     try{const result=operation(createSqliteReplica(namespacedReplicaDatabase(store.replicationDatabase,binding.namespace),{...privateValueReplicaOwner(store.db,binding.owner({home,authorize,verifyDistribution:verifySyncPluginDistribution,assertIdle:(pid,item)=>assertPassiveSyncIdle(home,pid,entry.manifest.plugin_uuid,item)}),context),conflictState:createSyncConflictState}));authorize();return result;}finally{store.close();}
     }}));},
    async prepare(event){
     check();const id=projectId(event.key);project(id);if(event.value===null)return;

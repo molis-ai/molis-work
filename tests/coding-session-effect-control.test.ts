@@ -108,7 +108,7 @@ test("W5-01-CODING-17 Coding builds its store from the service the platform lend
 
 /** What a Host hands `start`, with only the services a case names (the platform's `ui` is always there). */
 function startContext(services: Partial<PluginHostServices>): PluginStartContext {
-  return { install_id: "coding-test", installation_generation: "1", plugin_id: "io.molis.work.coding", provider_id: "io.molis.work.coding", version: "0.0.0", deployment: "local", grants: [], project_id: "board",
+  return { install_id: "coding-test", installation_generation: "1", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", version: "0.0.0", deployment: "local", grants: [], project_id: "board",
     requireGrant() {}, services: { ui: { register() {}, unregister() {}, invalidate() {} }, ...services } };
 }
 const privateStorage = (): PluginPrivateStorage => {
@@ -230,10 +230,10 @@ for (const stop of ["cancel", "revoke"] as const) {
  * to another plugin.
  */
 function codingOwnsSessions(fixture: Awaited<ReturnType<typeof codingSdkRuntime>>) {
-  const install_id = fixture.platform.supervisor.state("io.molis.work.coding")?.install_id;
+  const install_id = fixture.platform.supervisor.state("4195638c-0ef3-4d89-9f95-e97baad5e8c8")?.install_id;
   assert.ok(install_id);
-  const owner = { project_id: P, plugin_id: "io.molis.work.coding", install_id, actor_id: "web-user" };
-  fixture.adapter.sessionLifecycle!.readOwner = async ref => ref.session_id === "sdk-other" ? { ...owner, plugin_id: "io.molis.work.other" } : owner;
+  const owner = { project_id: P, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id, actor_id: "web-user" };
+  fixture.adapter.sessionLifecycle!.readOwner = async ref => ref.session_id === "sdk-other" ? { ...owner, plugin_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" } : owner;
   type Letter = Awaited<ReturnType<NonNullable<typeof fixture.adapter.messages>["read"]>>[number];
   type Task = Awaited<ReturnType<NonNullable<typeof fixture.adapter.background>["read"]>>[number];
   fixture.adapter.messages!.read = async () => [{ message_id: "m1", from_session: "sdk-a", to_session: "sdk-b" } as Letter, { message_id: "m-other", from_session: "sdk-a", to_session: "sdk-other" } as Letter];
@@ -247,7 +247,7 @@ test("RAC-189 Coding message cancel and background stop keep the request fence t
   fixture.adapter.messages!.cancel = async () => { seen.push("cancel"); };
   fixture.adapter.background!.stop = async () => { seen.push("stop"); return true; };
   const dispatch = (path: string, beforeEffect: () => Promise<void>, signal?: AbortSignal) => fixture.platform.router().dispatch({
-    method: "POST", pathname: `/api/plugins/io.molis.work.coding/sessions/app/${path}`, actor_id: "web-user", body: {},
+    method: "POST", pathname: `/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/app/${path}`, actor_id: "web-user", body: {},
     execution: { beforeEffect, assert_authority_current: () => {}, ...(signal ? { signal } : {}) },
   });
   for (const [path, method] of [["messages/m1/cancel", "cancel"], ["background/t1/stop", "stop"]]) {
@@ -281,7 +281,7 @@ test("RAC-189 Coding message reads also carry their request control into the act
   codingOwnsSessions(fixture);
   const seen: string[] = [];
   fixture.adapter.messages!.read = async () => { seen.push("read"); return []; };
-  const response = await fixture.platform.router().dispatch({ method: "GET", pathname: "/api/plugins/io.molis.work.coding/sessions/app/messages", actor_id: "web-user",
+  const response = await fixture.platform.router().dispatch({ method: "GET", pathname: "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/app/messages", actor_id: "web-user",
     execution: { beforeEffect: revoked, assert_authority_current: () => {} } });
   assert.equal(response?.status, 403, JSON.stringify(response));
   assert.equal((response?.body as { code?: string }).code, "actions.forbidden");

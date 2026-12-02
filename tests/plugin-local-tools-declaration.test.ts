@@ -9,7 +9,7 @@ import { SHELF_LOCAL_TOOLS } from "@molis-ai/molis-work-module-shelf/surface";
 
 const TOOLS = { tools: [{ tool_id: "alpha", binaries: ["alpha-cli", "alpha"] }], directories: ["~/.alpha/bin", "/opt/tools/bin"], custom_executables: true };
 const manifest = (local_tools: unknown, permissions = ["storage:private", "local-tools:read"]) => ({
-  plugin_id: "io.molis.work.tools-probe", version: "0.1.0", name: "Tools", kind: "native",
+  plugin_uuid: "7666c891-51ca-4799-b220-61b7d8c30921", version: "0.1.0", name: "Tools", kind: "native",
   publisher: { publisher_id: "example", signature: "publisher-a" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: permissions.map(permission => ({ permission, reason: "找工具" })),
   capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
@@ -42,10 +42,10 @@ test("RAC-731 the Manifest's local_tools declare named tools with bare file name
 });
 
 test("RAC-731 Shelf's terminal Agents are its Manifest's local_tools: one tool per engine, the permission is declared, and no other shipped plugin declares any", () => {
-  const shelf = HOST_FRAMED_SURFACES.find(entry => entry.manifest.plugin_id === "system.shelf")!;
+  const shelf = HOST_FRAMED_SURFACES.find(entry => entry.manifest.plugin_uuid === "system.shelf")!;
   assert.equal(shelf.manifest.local_tools, SHELF_LOCAL_TOOLS);
   assert.ok(shelf.manifest.permissions.some(entry => entry.permission === "local-tools:read"), "Shelf declares the permission");
   assert.deepEqual(SHELF_LOCAL_TOOLS.tools.map(tool => tool.tool_id), ["grok", "claude", "gemini", "opencode", "cursor", "codex", "kimi", "codebuddy", "qwen"]);
-  assert.deepEqual([...BUILTIN_PLUGIN_CATALOG, ...HOST_FRAMED_SURFACES].filter(entry => entry.manifest.local_tools).map(entry => entry.manifest.plugin_id), ["system.shelf"]);
+  assert.deepEqual([...BUILTIN_PLUGIN_CATALOG, ...HOST_FRAMED_SURFACES].filter(entry => entry.manifest.local_tools).map(entry => entry.manifest.plugin_uuid), ["system.shelf"]);
   assert.doesNotThrow(() => parsePluginManifest(JSON.parse(JSON.stringify(shelf.manifest))), "the declaration Shelf ships passes the same check as any plugin's");
 });

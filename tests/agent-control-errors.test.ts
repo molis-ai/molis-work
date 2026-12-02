@@ -44,7 +44,7 @@ async function adapterFor(options: { answer?: Answer; stop?: () => void } = {}) 
     modelConfiguration: async () => ({ protocol: "anthropic-messages", endpoint: "https://x.test", model: "m", credential_ref: "c" }),
     ...(options.answer ? { answerPending: options.answer } : {}),
   });
-  const owner = { project_id: DEMO_PROJECT_ID, plugin_id: "io.molis.work.coding", install_id: "coding-test", actor_id: "web-user" };
+  const owner = { project_id: DEMO_PROJECT_ID, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "coding-test", actor_id: "web-user" };
   await adapter.createSession({ ...owner, title: "t", directory: { canonical_path: "/tmp/ws", realpath_verified: true } });
   const handle = await adapter.start({
     ...owner, session: { session_id: "session-1", runtime_id: "prologue" }, task: "看看这段代码", role_id: "reader",
@@ -116,7 +116,7 @@ test("BL305-BUSY-02 Agent busy reaches the production Coding HTTP failure route 
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     const address = server.address(); assert.ok(address && typeof address !== "string");
     const before = await item.adapter.read(item.ref);
-    const response = await fetch(`http://127.0.0.1:${address.port}/api/plugins/io.molis.work.coding/sessions/busy/control`, {
+    const response = await fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/busy/control`, {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ run_id: item.ref.run_id, kind: "stop" }),
     });
     const body = await response.json();

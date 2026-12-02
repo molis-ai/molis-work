@@ -27,7 +27,7 @@ test("SYS-15 S-47 real opaque page cannot read owner credentials, bypass its bro
     let owner='readable';try{parent.document.querySelector('meta[name=molis-work-page-session]')}catch(error){owner=error.name}
     return {owner,token:!!document.querySelector('meta[name=molis-work-page-session]'),native:!!window.__TAURI_INTERNALS__};
   })()`), { owner: "SecurityError", token: false, native: false });
-  const own = `/projects/${browser.projectId}/api/plugins/io.molis.work.cognia/library`;
+  const own = `/projects/${browser.projectId}/api/plugins/1057ecf4-58a6-4c70-9d49-8f55c16483f6/library`;
   assert.equal(await child.evaluate(`fetch(${JSON.stringify(own)}).then(response=>response.status)`), 200);
   assert.equal(await child.evaluate(`new Promise(resolve=>{
     const bytes=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII='),character=>character.charCodeAt(0));
@@ -35,8 +35,8 @@ test("SYS-15 S-47 real opaque page cannot read owner credentials, bypass its bro
     const finish=value=>{image.remove();URL.revokeObjectURL(address);resolve(value)};
     image.onload=()=>finish(image.naturalWidth===1);image.onerror=()=>finish(false);image.src=address;document.body.append(image);
   })`), true, "authorized bytes can be displayed as a local blob inside the opaque page");
-  for (const path of ["/api/settings/projects", `/projects/${browser.projectId}/api/plugins/io.molis.work.todo/items`,
-    "/projects/another-project/api/plugins/io.molis.work.cognia/library", "/api/plugins/io.molis.work.cognia/library"]) {
+  for (const path of ["/api/settings/projects", `/projects/${browser.projectId}/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items`,
+    "/projects/another-project/api/plugins/1057ecf4-58a6-4c70-9d49-8f55c16483f6/library", "/api/plugins/1057ecf4-58a6-4c70-9d49-8f55c16483f6/library"]) {
     assert.equal(await child.evaluate(`fetch(${JSON.stringify(path)}).then(response=>response.status)`), 403, path);
   }
   // SYS-15-U2: the read bridges are bound to this manifest's subject reader and this project.
@@ -56,10 +56,10 @@ test("SYS-15 S-47 real opaque page cannot read owner credentials, bypass its bro
   await child.evaluate("window.dispatchEvent(new CustomEvent('molis:assistant-message',{detail:{message_id:'forged-result',purpose:'reply',source:{surface:'other-plugin'}}}))");
   await child.evaluate("new Promise(resolve=>setTimeout(resolve,80))");
   assert.equal(await browser.evaluate("pageMessages.length"), 1);
-  for (const path of ["/api/host/plugin-pages", "/api/plugins/io.molis.work.cognia/disable"]) {
+  for (const path of ["/api/host/plugin-pages", "/api/plugins/1057ecf4-58a6-4c70-9d49-8f55c16483f6/disable"]) {
     assert.equal(await child.evaluate(`fetch(${JSON.stringify(`/projects/${browser.projectId}` + path)},{method:'POST',body:'{}'}).then(response=>response.status)`), 403, path);
   }
-  for (const operation of ["contextual/prepare", "contextual/attach", "placement/convert", "plugins/io.molis.work.todo/items"]) {
+  for (const operation of ["contextual/prepare", "contextual/attach", "placement/convert", "plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items"]) {
     const path: string = `/projects/${browser.projectId}/api/${operation}`;
     assert.equal(await child.evaluate(`fetch(${JSON.stringify(path)},{method:'POST',headers:{'x-molis-context-page':'invented'},body:'{}'}).then(response=>response.status)`), 403,
       "a child cannot turn its ordinary fetch into a trusted toolbar callback");
@@ -276,7 +276,7 @@ test("D0033-01 S-47 the real side plugin cannot read either trusted ancestor, it
     return {parent:read(parent),top:read(top),token:!!document.querySelector('meta[name=molis-work-page-session]'),native:!!window.__TAURI_INTERNALS__,separate:parent!==top};
   })()`), { parent: "SecurityError", top: "SecurityError", token: false, native: false, separate: true });
   assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(ownerFrame)}).contentDocument.querySelector('iframe[data-plugin-frame=shelf]').getAttribute('sandbox')`), "allow-scripts allow-forms");
-  for (const path of ["/api/settings/projects", `/projects/${browser.projectId}/api/plugins/io.molis.work.todo/items`, "/projects/another-project/api/platform/shelf/"]) {
+  for (const path of ["/api/settings/projects", `/projects/${browser.projectId}/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items`, "/projects/another-project/api/platform/shelf/"]) {
     assert.equal(await child.evaluate(`fetch(${JSON.stringify(path)}).then(response=>response.status)`), 403, path);
   }
   assert.equal(await child.evaluate(`fetch(${JSON.stringify(`/projects/${browser.projectId}/api/platform/shelf/`)}).then(response=>response.status)`), 200, "the same isolated bridge still serves the side plugin's own content");

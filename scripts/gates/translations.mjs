@@ -480,7 +480,7 @@ function declaredOwners(snapshot, problems) {
     const visit = node => {
       if (ts.isObjectLiteralExpression(node)) {
         const ui = recordAt(node, "ui");
-        if (ui && byKey(ui, "contributions") && byKey(node, "plugin_id")) {
+        if (ui && byKey(ui, "contributions") && byKey(node, "plugin_uuid")) {
           if (byKey(ui, "messages") || byKey(ui, "translations")) problems.push(`${file}: ui.messages and ui.translations have been replaced by ui.locales`);
           words ??= recordAt(ui, "locales");
         }
@@ -508,7 +508,7 @@ function readMessages(snapshot, definition, locale, problems) {
     for (const issue of result.problems) problems.push(`${issue.file}:${issue.line} ${issue.path}: ${issue.code}: ${issue.reason}`);
     return null;
   }
-  // Only the platform's own packs name a fixed owner here; a plugin's file is matched with its plugin_id when the Host loads it.
+  // Only the platform's own packs name a fixed owner here; a plugin's file is matched with its plugin_uuid when the Host loads it.
   if ((definition.owner !== undefined && result.value.owner !== definition.owner) || result.value.locale !== locale) {
     problems.push(`${file}: wrong owner or language`); return null;
   }

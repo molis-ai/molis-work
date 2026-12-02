@@ -85,7 +85,7 @@ export function renderProjectRuntimeStages(state: ProjectPluginState, store: Loc
       .map(entry => ({ entry: entry as StageEntry, contributionId: declaredStageContributionId(entry) })),
   ];
   for (const { entry, contributionId } of candidates) {
-    const pluginId = entry.manifest.plugin_id;
+    const pluginId = entry.manifest.plugin_uuid;
     if (!runs.has(pluginId) || !contributionId) continue;
     const key = `project:${entry.project_plugin_id}`;
     if (options.views && !Object.hasOwn(options.views, key)) continue;
@@ -112,7 +112,7 @@ function stageView(state: ProjectPluginState, pluginId: string, contributionId: 
 function runtimeStage(state: ProjectPluginState, store: LocalProjectDatabase, entry: StageEntry, contributionId: string,
   options: ProjectRuntimeStageOptions, prepared: PreparedStageView | null | undefined): ReturnType<typeof renderStagePage> | UnavailablePluginStage {
   const { homeDirectory, model, drawn } = options;
-  const pluginId = entry.manifest.plugin_id;
+  const pluginId = entry.manifest.plugin_uuid;
   const platform = projectPluginPlatform(state, pluginId), contribution = platform?.supervisor.contribution(pluginId);
   if (!contribution) {
     const active = platform?.supervisor.state(pluginId);
@@ -151,7 +151,7 @@ function runtimeStage(state: ProjectPluginState, store: LocalProjectDatabase, en
  * (W5-06 余项 3, BL-430). The Host decides the offer from the instance, never from the page: the shell's button only names it.
  */
 function unavailableStage(state: ProjectPluginState, entry: StageEntry, reason: string): UnavailablePluginStage {
-  const pluginId = entry.manifest.plugin_id, platform = projectPluginPlatform(state, pluginId), active = platform?.supervisor.state(pluginId);
+  const pluginId = entry.manifest.plugin_uuid, platform = projectPluginPlatform(state, pluginId), active = platform?.supervisor.state(pluginId);
   return { surface: entry.project_plugin_id, label: entry.manifest.name, reason, scope: "project", plugin_id: pluginId,
     ...(active && active.status !== "running" && active.code !== "plugin.revoked" ? { status: active.status, code: active.code } : {}), restart: restartOffer(platform, active) };
 }
@@ -233,7 +233,7 @@ export interface RuntimeStageOwner {
 export function captureRuntimeStageOwner(platform: { runtime: PluginRuntime; supervisor: PluginSupervisor } | undefined | null,
   scope: RuntimeStageOwner["scope"], entry: StageEntry): RuntimeStageOwner | undefined {
   if (!platform) return undefined;
-  const pluginId = entry.manifest.plugin_id, active = platform.supervisor.state(pluginId), manifest = platform.supervisor.manifest(pluginId);
+  const pluginId = entry.manifest.plugin_uuid, active = platform.supervisor.state(pluginId), manifest = platform.supervisor.manifest(pluginId);
   if (active?.status !== "running" || !active.install_id || !manifest) return undefined;
   // Another publisher's plugin under the same id is another plugin (BL-586): a Home plugin's stage is not drawn by the project's namesake.
   if (manifest.publisher.signature !== entry.manifest.publisher.signature) return undefined;
@@ -263,7 +263,7 @@ export function captureRuntimeStageOwner(platform: { runtime: PluginRuntime; sup
 
 /** The owner of the stage, without reading its data or rendering it. */
 export function runtimeStageOwner(state: ProjectPluginState, entry: StageEntry, home?: HomeStageHalves): { scope: RuntimeStageOwner["scope"]; owner?: RuntimeStageOwner } {
-  const platform = projectPluginPlatform(state, entry.manifest.plugin_id);
+  const platform = projectPluginPlatform(state, entry.manifest.plugin_uuid);
   const project = captureRuntimeStageOwner(platform, "project", entry), fromHome = home?.owner(entry);
   return project ? { scope: "project", owner: project } : fromHome ? { scope: "home", owner: fromHome }
     : { scope: entry.manifest.runtime?.scope === "home" ? "home" : "project" };
@@ -351,9 +351,9 @@ export async function readRuntimeStageData(state: ProjectPluginState, shown: rea
     // The Home renderer uses this presence mark for installed packages and opens their own authorized page.
     if (!owner) continue;
     try { stageSurfaceDescriptors(owner.entry.manifest, owner.view); }
-    catch (error) { hostLog.warn("plugins", "stage_surface_invalid", error, { plugin_id: entry.manifest.plugin_id }); continue; }
+    catch (error) { hostLog.warn("plugins", "stage_surface_invalid", error, { plugin_id: entry.manifest.plugin_uuid }); continue; }
     try {
-      const viewRevision = selected.scope === "project" ? projectPluginPlatform(state, owner.entry.manifest.plugin_id)?.viewRevision(owner.entry.manifest.plugin_id) : undefined;
+      const viewRevision = selected.scope === "project" ? projectPluginPlatform(state, owner.entry.manifest.plugin_uuid)?.viewRevision(owner.entry.manifest.plugin_uuid) : undefined;
       const result = await readRuntimeStageOwner(owner, bind, requests[entry.project_plugin_id] ?? {}, false, false);
       owner.assertCurrent();
       if (result === undefined && stageDataAction(owner.entry.manifest)) continue;

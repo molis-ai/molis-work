@@ -29,7 +29,7 @@ async function fixture(t: TestContext, line: Array<{ kind: string; id: string }>
     return reply(undefined, "好的。");
   }));
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.main-conversation", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ app: { appId: "61fd6d5b-4741-42eb-b51b-0adec77b59b3", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
@@ -80,7 +80,7 @@ test("WLN-15: what is said at 「现在」 goes to one standing main conversatio
   await done(ordinary.work.work_id, 1);
   assert.doesNotMatch(requests.at(-1)!, /这是你和用户的主对话/, "an ordinary work is not told it is the main conversation");
   // A main conversation is the Assistant's or a Character's, never an executor plugin's.
-  await assert.rejects(service.send({ text: "交给 Coding", main: true, executor: { kind: "plugin", plugin_id: "io.molis.work.coding" }, request_id: "req-main-0006" }, { project_ref: board }),
+  await assert.rejects(service.send({ text: "交给 Coding", main: true, executor: { kind: "plugin", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, request_id: "req-main-0006" }, { project_ref: board }),
     (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid");
   assert.equal(store.list("web-user").filter(work => work.main).length, 3, "the refused send opened nothing");
 });

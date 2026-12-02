@@ -1,6 +1,7 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.sentry",
+  "owner": "b3f5cff3-ef23-4360-844c-075668ff9f40",
+  "text_prefix": "sentry",
   "locale": "en",
   "messages": {
     "sentry.connection.auth-help": "Use a Sentry user or organization auth token with event:read and org:read.",

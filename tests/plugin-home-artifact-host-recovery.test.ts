@@ -348,7 +348,7 @@ test("BSH-03 · cold Host opens the registered pair and retries the same pin aft
   server = await serveTestHost(null, { home, host });
   const listeningMs = performance.now() - started;
   assert.equal(host.status().projects.some(row => row.project_id === project.project_id), false);
-  const route = `/projects/${project.project_id}/api/plugins/io.molis.work.form/forms`;
+  const route = `/projects/${project.project_id}/api/plugins/320281a5-951e-4d88-8059-982a0578e75e/forms`;
   const first = performance.now(), { form } = await server.web.post<{ form: FormRecord }>(route, { title: "Lock fixture" });
   const firstActionMs = performance.now() - first;
   assert.equal(form.version, 1);

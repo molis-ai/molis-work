@@ -2,7 +2,7 @@ import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui
 import { chinesePagePacks, pageTextForPacks } from "./page-text-packs.js";
 import { createUiRequest } from "@molis-ai/molis-work-ui-host";
 
-export const SCHEDULE_PLUGIN_ID = "io.molis.work.schedule";
+export const SCHEDULE_PLUGIN_ID = "4bf2ba62-9fbf-4992-afb8-a439d8224336";
 
 export const zh = pageTextForPacks("zh", chinesePagePacks("schedule"));
 

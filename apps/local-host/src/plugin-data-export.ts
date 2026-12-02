@@ -103,7 +103,7 @@ export function loadVerifiedManifest(
       /* missing or unreadable package is skipped during discovery */
     }
   }
-  if (!manifest || manifest.plugin_id !== row.plugin_id) return undefined;
+  if (!manifest || manifest.plugin_uuid !== row.plugin_id) return undefined;
   return manifest;
 }
 
@@ -111,7 +111,7 @@ function collectManifests(homeDirectory: string, projectDb?: SqliteDatabase): Ma
   const found = new Map<string, DiscoveredPluginData>();
   const quarantined = new Set<string>();
   for (const entry of shippedParts()) {
-    found.set(entry.manifest.plugin_id, { builtin: true, builtinManifest: entry.manifest });
+    found.set(entry.manifest.plugin_uuid, { builtin: true, builtinManifest: entry.manifest });
   }
   const packages = new SandboxPackageStore(homeDirectory);
   const readRepo = (db: PluginRuntimeDatabase, scope: "home" | "project") => {
@@ -123,7 +123,7 @@ function collectManifests(homeDirectory: string, projectDb?: SqliteDatabase): Ma
       if (row.state === "uninstalled" && !row.retain_private_data) continue;
       const manifest = loadVerifiedManifest(db, packages, row);
       if (!manifest) continue;
-      const existing = found.get(manifest.plugin_id);
+      const existing = found.get(manifest.plugin_uuid);
       if (existing?.builtin) continue;
       const candidate: DiscoveredScopeRecord = {
         manifest,
@@ -137,7 +137,7 @@ function collectManifests(homeDirectory: string, projectDb?: SqliteDatabase): Ma
       if (isMoreAuthoritative(candidate, entry[scope])) {
         entry[scope] = candidate;
       }
-      found.set(manifest.plugin_id, entry);
+      found.set(manifest.plugin_uuid, entry);
     }
   };
   // One install table, the Home's (batch 109): a project's installations are its rows too; the project's library keeps none.
@@ -239,12 +239,12 @@ function readOwnerFileSnapshots(
   const scopeRecord = section.scope === "home" ? discovered.home : discovered.project;
   // Non-builtin, non-sandbox (e.g. execution: "host") plugins never fall back to real homeDirectory.
   if (!discovered.builtin && !scopeRecord?.sandboxInstallId) {
-    throw new ActionError("actions.forbidden", `非内置非沙箱插件 ${manifest.plugin_id} 不能直接读取主人文件`);
+    throw new ActionError("actions.forbidden", `非内置非沙箱插件 ${manifest.plugin_uuid} 不能直接读取主人文件`);
   }
   const builtinPartition = discovered.builtin && section.scope === "project" && manifest.databases?.partition;
   const isHomeScoped = section.scope === "home" || (discovered.builtin ? !builtinPartition : manifest.runtime?.scope === "home" && !discovered.project?.sandboxInstallId);
   if (projectId !== null && isHomeScoped) {
-    throw new ActionError("actions.scope_mismatch", `插件 ${manifest.plugin_id} 的 Home 级文件不按项目隔离，不能在项目范围内导出`);
+    throw new ActionError("actions.scope_mismatch", `插件 ${manifest.plugin_uuid} 的 Home 级文件不按项目隔离，不能在项目范围内导出`);
   }
   const installation = builtinPartition ? installIdentity(manifest) : scopeRecord?.sandboxInstallId;
   const base = installation ? checkedOwnerFilesBase(homeDirectory, section.scope === "project" ? projectId : null, installation)
@@ -305,10 +305,10 @@ function verifyInstalledHomeLibrary(
   }
   const snapshots = installedLibrarySnapshots(realHome, reserved);
   const byStore = snapshots.find(row => row.store_name === dbDecl.store_name);
-  if (byStore && byStore.plugin_id !== manifest.plugin_id) {
+  if (byStore && byStore.plugin_id !== manifest.plugin_uuid) {
     throw new ActionError("actions.forbidden", "该 Home 库属于其他插件，拒绝导出");
   }
-  const byPlugin = snapshots.find(row => row.plugin_id === manifest.plugin_id);
+  const byPlugin = snapshots.find(row => row.plugin_id === manifest.plugin_uuid);
   const file = homeSqlitePath(realHome, dbDecl.store_name);
   const present = lstatSync(file, { throwIfNoEntry: false }) !== undefined;
   if (!byPlugin) {
@@ -339,7 +339,7 @@ function readPartitionLibraryItems(homeDirectory: string, discovered: Discovered
   tables: readonly string[], projectId: string): ReturnType<typeof readTableItems> {
   const manifest = discovered.builtinManifest;
   if (!discovered.builtin || !manifest) throw new ActionError("actions.forbidden", "第三方插件的分区独立库暂不支持导出");
-  const scope = partitionPluginScope(homeDirectory, projectId, manifest.plugin_id, installIdentity(manifest));
+  const scope = partitionPluginScope(homeDirectory, projectId, manifest.plugin_uuid, installIdentity(manifest));
   const file = scope.assertOwnPath(scope.libraryPath(declaration.store_name));
   if (!existsSync(file)) return { items: [], truncated: false };
   const db = openHomeSqliteFile(file, { readOnly: true });
@@ -424,7 +424,7 @@ function readSectionSnapshot(
       db,
       tables,
       projectId ?? undefined,
-      { requireProjectColumn: projectId !== null, pluginId: manifest.plugin_id },
+      { requireProjectColumn: projectId !== null, pluginId: manifest.plugin_uuid },
     );
     const truncated = result.truncated || fileData.truncated;
     return {
@@ -475,7 +475,7 @@ export async function exportPluginData(
 
 /** Only the person acting directly may inspect or export plugin data; an Agent, plugin, or delegated call is refused. */
 function assertPersonCaller(caller: ActionCallContext): void {
-  if (caller.audience !== "user" || caller.host_plugin || caller.delegated_by || caller.calling_plugin_id) {
+  if (caller.audience !== "user" || caller.host_plugin || caller.delegated_by || caller.calling_plugin_uuid) {
     throw new ActionError("actions.forbidden", "插件数据分段与导出只能由本人操作");
   }
 }
@@ -492,7 +492,7 @@ export function pluginDataActionProvider(ports: PluginDataExportPorts): ActionPr
     provider: { provider_id: PLUGIN_DATA_PROVIDER_ID, title: "插件数据分段与导出", kind: "system" },
     definitions: [pluginDataActions.sections, pluginDataActions.export],
     availability: caller => {
-      if (caller.audience !== "user" || caller.host_plugin || caller.delegated_by || caller.calling_plugin_id) {
+      if (caller.audience !== "user" || caller.host_plugin || caller.delegated_by || caller.calling_plugin_uuid) {
         return { available: false, code: "actions.forbidden", kind: "forbidden", reason: "插件数据分段与导出只能由本人操作" };
       }
       return { available: true };

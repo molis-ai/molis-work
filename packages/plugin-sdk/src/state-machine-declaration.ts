@@ -3,7 +3,7 @@ import { STATE_MACHINE_DECLARATION_LIMITS as LIMITS, type StateMachineDeclaratio
 import { STATE_RING_FAMILIES } from "@molis-ai/molis-work-contracts/platform/ui";
 import { validVersion } from "./declaration-problems.js";
 import { isRecord } from "./json-value.js";
-import { PLUGIN_ID } from "./plugin-id.js";
+import { isPluginUuid } from "./plugin-uuid.js";
 
 export const stateMachineErrors = defineErrorCodes("state_machines", {
   declaration_invalid: "invalid",
@@ -28,9 +28,9 @@ export function stateMachineDeclaration(value: unknown, at: string, pluginId?: s
   const { machine_id, version, states, initial, terminal } = value;
   if (typeof machine_id !== "string" || machine_id.length > LIMITS.id) return fail("的 machine_id 不合法");
   const split = machine_id.lastIndexOf("."), owner = machine_id.slice(0, split);
-  if (!stateMachineLocalId(machine_id.slice(split + 1)) || (!PLUGIN_ID.test(owner) && !(pluginId === undefined && PLATFORM_MACHINE_ID.test(machine_id))))
+  if (!stateMachineLocalId(machine_id.slice(split + 1)) || (!isPluginUuid(owner) && !(pluginId === undefined && PLATFORM_MACHINE_ID.test(machine_id))))
     return fail("的 machine_id 不合法");
-  if (pluginId !== undefined && owner !== pluginId) return fail("的 machine_id 须以自己的插件 ID 开头");
+  if (pluginId !== undefined && owner !== pluginId) return fail("的 machine_id 须以自己的插件 UUID 开头");
   if (!validVersion(version)) return fail("的 version 必须为正整数");
   if (!isRecord(states)) return fail("的 states 必须为状态到家族的对象");
   const entries = Object.entries(states);

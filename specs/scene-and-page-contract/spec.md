@@ -494,7 +494,7 @@ SDK 根入口 `inspectHomePageDraft(value: unknown)` 返回带字段路径的声
 | --- | --- | --- | --- |
 | `blueprints.drafts.save@1` | user、agent | command | 存或改一份草稿，带 `expected_revision`；先过静态检查。助理按目的生成草稿走它 |
 | `blueprints.drafts.read@1` | user、agent | query | 读草稿 |
-| `blueprints.adoption.preview@1` | user | command（write：存一份会过期的预览记录、发 `preview_id`，沿 `plugins.install.preview` 的预览句柄） | 输入：草稿或已装的场景包、目标（新项目、某个项目、个人）、选了哪些部分、本次改了哪些值。先做主人检查（第 3 节），再输出每个部分：会新建、复用、修改、要先安装还是跳过；当前值与来源、建议值、写到哪一层；后果标记；依赖是否就绪、缺了挡哪一步；同名冲突。主人的当前值按主人一次读齐 |
+| `blueprints.adoption.preview@1` | user | command（write：存一份预览记录、发 `preview_id`，沿 `plugins.install.preview` 的预览句柄） | 输入：草稿或已装的场景包、目标（新项目、某个项目、个人）、选了哪些部分、本次改了哪些值。先做主人检查（第 3 节），再输出每个部分：会新建、复用、修改、要先安装还是跳过；当前值与来源、建议值、写到哪一层；后果标记；依赖是否就绪、缺了挡哪一步；同名冲突。主人的当前值按主人一次读齐 |
 | `blueprints.adoption.apply@1` | user | command | 输入 `preview_id`、接受的 `part_id`、`request_id`。逐步调主人的动作，幂等键是 `<adoption_id>:<part_id>`；写完回读，读到才标「已生效」。遇到要安装的部分不装，标 `needs_install` 并给出它的 `preview_id`；首页那一步只存草稿，标 `needs_approval`（第 6.5 节） |
 | `blueprints.adoption.read@1` | user | query | 一次采用的逐步状态：未执行、要先安装、要本人批准、已生效、失败（带主人的错误）、待核对、跳过 |
 | `blueprints.adoption.revert@1` | user | command | 撤销这次采用仍归它的部分：主人当前的 revision 还是采用写下的那个，才恢复；否则跳过并写「之后被你改过」 |
@@ -525,7 +525,7 @@ SDK 根入口 `inspectHomePageDraft(value: unknown)` 返回带字段路径的声
 | 动作 | 最小输入 → 输出 |
 | --- | --- |
 | `drafts.save`／`drafts.read` | 保存新稿 `{ expected_revision: null, blueprint }`，改稿 `{ draft_id, expected_revision, blueprint }`。读 `{ draft_id }`。输出 `{ draft: { source, blueprint, locale } }`，`source` 为 `BlueprintSource` 的 draft 分支。保存走 `inspectBlueprint` 的 draft 模式。 |
-| `adoption.preview` | `{ source: BlueprintSource, target, part_ids, changes?, upgrade_of? }`。`target` 区分 `personal`、可信调用的 `current_project`、`new_project`（只带 `display_name`）。`changes` 每项为 `{ part_id, proposal?, selection?, action? }`，只接受同种替换建议与已提供的对象或主人候选。`selection` 选新建或 `reuse`／`update` 加 `subject`，revision 由预览读回。输出 `{ preview_id, expires_at, source, target, locale, parts, upgrade? }`。每个 part 给建议、层次、主人候选及当前值与来源、`create`／`reuse`／`update`／`needs_choice`／`needs_install`／`skip` 决定、后果和 `affected_step_ids`。 |
+| `adoption.preview` | `{ source: BlueprintSource, target, part_ids, changes?, upgrade_of? }`。`target` 区分 `personal`、可信调用的 `current_project`、`new_project`（只带 `display_name`）。`changes` 每项为 `{ part_id, proposal?, selection?, action? }`，只接受同种替换建议与已提供的对象或主人候选。`selection` 选新建或 `reuse`／`update` 加 `subject`，revision 由预览读回。输出 `{ preview_id, source, target, locale, parts, upgrade? }`。每个 part 给建议、层次、主人候选及当前值与来源、`create`／`reuse`／`update`／`needs_choice`／`needs_install`／`skip` 决定、后果和 `affected_step_ids`。 |
 | `adoption.apply`／`adoption.read` | 应用 `{ preview_id, part_ids, request_id }`，输出 `{ adoption_id, source, target, locale, steps }`。读取 `{ adoption_id }`，输出相同身份字段及 `{ apply_steps, latest_undo }`。`apply_steps` 保留采用历史，`latest_undo` 为最近一次撤销或移除的 `UndoResult`，没有则为 `null`。`target` 的实际项目由主人回给调用方。 |
 | `adoption.revert`／`adoption.remove` | `{ adoption_id, request_id }` → `{ adoption_id, undo: UndoResult }`。同请求核对并续做对应的撤销或移除，保留最初的采用凭据。 |
 | `packs.save` | `{ source: { kind: "draft", draft_id, revision } \| { kind: "adoption", adoption_id } }` → `{ preview_id }`。读取选定版本或该次采用已确认的快照，沿 §3.3 校验转词后交 §6.6。 |
@@ -544,7 +544,7 @@ SDK 根入口 `inspectHomePageDraft(value: unknown)` 返回带字段路径的声
 
 后续处理器按同一可信范围和 owner 读动作合并查询。已知对象读当前值，写出结果未知则按 `<adoption_id>:<part_id>` 查主人回执。失败、超时、数量不符或返回不全仍待核对。确认未提交后按原键补写。主人只提供当前值读取时，只有已证明可返回原回执的动作才能在成功回读后按原键核对式重放。相同当前值不能证明这次新建或具备撤销权，P-3a 的当前成员读取也无法单独证明失联写的来源。Characters 沿 36 的批读及复用 CAS，同时核对成员 revision 和原件版本，复用与回执同事务更新成员 revision，使旧解除凭据失效。Blueprints 不另存一份角色共享计数。
 
-第一次 apply 绑定可信本人、已确认预览、目标与原请求，同键异内容拒绝。预览未使用且过期时用 `blueprints.preview_expired`。一旦接受并记下 `adoption_id`，同请求重进沿该记录续做，原预览过期不让它重开一份。派发主人命令前经 `beforeEffect()` 留待核对的检查点，成功回读后才能记已生效。取消或撤权后停止派发和记账。迟到或重启后的检查点由下一次获准调用核对。新项目复用现有 `ProjectCatalog.createProject` 的可信稳定 ID 创建路径。现行目录没有 `projects.create` 动作，38 的设置采用在打开新项目后使用目标项目的本人授权续做；45 的场景包沿同一入口接入，不能修改一份 caller 对象冒充该项目的权限。
+第一次 apply 绑定可信本人、已确认预览、目标与原请求，同键异内容拒绝。预览不过期（第 113 批删去 15 分钟时限），采用时按各步主人的 revision 重新核对。一旦接受并记下 `adoption_id`，同请求重进沿该记录续做，不重开一份。派发主人命令前经 `beforeEffect()` 留待核对的检查点，成功回读后才能记已生效。取消或撤权后停止派发和记账。迟到或重启后的检查点由下一次获准调用核对。新项目复用现有 `ProjectCatalog.createProject` 的可信稳定 ID 创建路径。现行目录没有 `projects.create` 动作，38 的设置采用在打开新项目后使用目标项目的本人授权续做；45 的场景包沿同一入口接入，不能修改一份 caller 对象冒充该项目的权限。
 
 ## 8. 插件采用边界
 
@@ -624,7 +624,7 @@ type ContentAdoptionReadResult<Value> =
 - 快照文件名：`plugin-manifest.ts`、`plugin-package.ts` 没有自己的子路径，经 `platform/plugin` 导出，所以它们的改动都落在 api 快照 `contracts/platform/plugin.txt` 上；表里按源文件写，排序时视为同一份快照。
 - `plugin-manifest` 按 08 C-1 → 05② C-2 → P-1 → P-3b 接力。08 C-3 插在 08 C-1 之后、P-3b 之前，和 05② C-2、P-1 先准备好的先落，共用 `platform/plugin.txt`。`modules/projects` 是 05② C-1 → P-3a，`plugin-package` 由 08 C-1（#1936 的 `CONTENT_PACKAGE_FILES`）和 08 C-3（沙箱方法写法）接入，`platform/actions` 是 #1791 K0 → P-4。`host-actions.tsv` 按上表依次落，同一时间只有一片在途。
 - 全部在 M1 之前落，按 N35 一个 PR 改完所有消费者，不留兼容期。
-- 错误码用 `defineErrorCodes`：`blueprints.part_unsupported`（主人没声明）、`blueprints.step_conflict`（主人的 revision 变了）、`blueprints.dependency_unmet`、`blueprints.preview_expired`；设置的拒绝由主人用 `defineErrorCodes` 声明 `<主人>.setting_invalid`、`<主人>.setting_conflict`，SDK 的 bind 以强类型使用这两个码、不生成新码，不新增平台码。P-1 落时按 `tooling/gates/error-owners.json` 核主人名。
+- 错误码用 `defineErrorCodes`：`blueprints.part_unsupported`（主人没声明）、`blueprints.step_conflict`（主人的 revision 变了）、`blueprints.dependency_unmet`；设置的拒绝由主人用 `defineErrorCodes` 声明 `<主人>.setting_invalid`、`<主人>.setting_conflict`，SDK 的 bind 以强类型使用这两个码、不生成新码，不新增平台码。P-1 落时按 `tooling/gates/error-owners.json` 核主人名。
 
 **独立工作树执行（用户 2026-11-08 更正）。** 第 15、16 和第 20 批各在独立 worktree，修改不会互相覆盖。第 20 批不再等待跨批文件释放、不设跨批冻结窗口，也不为文件占用向其他批发协调消息。所需代码在本批工作树直接完成，整批写完后统一同步 main，解决实际合并冲突并验证。保留真实能力和合同依赖，但不能把文件重叠当成阻塞。08 的已合内容包能力 `416ee8cef0` 已按必要前置接入 `0e90dd8ec6`；其他在途批不提前合入。本批内仍只有一个产品写手。
 

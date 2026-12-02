@@ -1,6 +1,7 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.box",
+  "owner": "9bc53ba6-3b72-4ca1-879f-6d53a723ad11",
+  "text_prefix": "box",
   "locale": "en",
   "messages": {
     "box.connection.auth-help": "Use a Box developer token or OAuth access token.",

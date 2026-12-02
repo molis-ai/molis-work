@@ -253,7 +253,7 @@ test("effect guard rechecks the actual Catalog installation after an asynchronou
   const host = new LocalHost({ runtimeFactory: { open: () => ({ writes: 0 }), close: () => {} },
     actionAvailability: projectActionAvailability(async (_, run) => run(catalog), home) });
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
-  const action = { ...definition, action_provider: { provider_id: "io.molis.work.schedule", plugin_id: "io.molis.work.schedule", kind: "plugin" as const, title: "Schedule", project_id: project.project_id } };
+  const action = { ...definition, action_provider: { provider_id: "4bf2ba62-9fbf-4992-afb8-a439d8224336", plugin_id: "4bf2ba62-9fbf-4992-afb8-a439d8224336", kind: "plugin" as const, title: "Schedule", project_id: project.project_id } };
   host.registerAction(action, async (runtime, _input, invocation) => { entered.resolve(); await release.promise; await invocation.beforeEffect(); return ++runtime.writes; });
   const context: ActionCallContext = { ...caller, project_id: project.project_id }, client = host.actionClient(reference);
   try {

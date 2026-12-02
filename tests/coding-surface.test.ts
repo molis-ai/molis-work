@@ -75,7 +75,7 @@ test("W5-01-CODING-20 面板来自运行中的插件，会话来自它自己的�
     try {
       await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
       const address = server.address(); assert.ok(address && typeof address === "object");
-      const read = await fetch(`http://127.0.0.1:${address.port}/api/plugins/io.molis.work.coding/search/entries`);
+      const read = await fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/search/entries`);
       const answer = await read.text();
       assert.equal(read.status, 200, answer);
       assert.match(answer, /关联目标：让首次使用不再卡住/);
@@ -151,7 +151,7 @@ test("recovery receipt lists cross the formal HTTP surface without being rendere
   try {
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     const address = server.address(); assert.ok(address && typeof address === "object");
-    const response = await fetch(`http://127.0.0.1:${address.port}/api/plugins/io.molis.work.coding/sessions/app/recovery`);
+    const response = await fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/app/recovery`);
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), report);
   } finally {

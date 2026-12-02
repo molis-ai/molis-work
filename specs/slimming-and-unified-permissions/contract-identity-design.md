@@ -61,7 +61,7 @@ SDK 新文件 `packages/plugin-sdk/src/plugin-uuid.ts`：`mintPluginUuid()`（`c
 | 内置插件常量 | 各插件 `src/contract.ts` 的 `X_PLUGIN_ID = "io.molis.work.x"` 改为 `X_PLUGIN_UUID = "<固定 UUID>"`；固定值铸造一次写死，官方名单就是 `node scripts/generate-plugin-registry.mjs` 生成的内置登记（不另建名单文件） | C，M-ID |
 | 保留身份检查 | `HOST_PLUGIN_ID_PREFIX` 前缀检查（`assertNotHostId`、`assertInstallIdentity`，守 `S-reserved-host-prefix`）换成「外来包不得占用内置登记里的 UUID」（§3.2 ③）；同 PR 改写该不变量与它的拒绝测试 | C 出 M-ID，X 与 T 合审 |
 | 动作提供方 | `provider_id` 的值就是 `plugin_uuid`；`ActionProvider.plugin_id` 并入 `provider_id`。今天 `resolveActionProviderId` 按信任级别给插件号、沙箱提供方号或 `install_id`，授权管理按它匹配，所以这一步会改运行期身份，不是机械改名 | X，波 3，与删安装号同一个 PR；同时改 `CapabilityRegistry` 主键为 `[provider_id, capability_id, project_id]` |
-| 调用上下文 | `calling_plugin_id` 改名 `calling_plugin_uuid` | C，M-ID |
+| 调用上下文 | `calling_plugin_uuid` 改名 `calling_plugin_uuid` | C，M-ID |
 | 权限主体键 | `plugin:<plugin_uuid>` | P，波 2 起写入时直接用 |
 | 分区库 | `<partition>/libraries/<plugin_uuid>.db`，取代按 `store_name` | S，波 2 分库原语 |
 | 路由 | `/api/plugins/<plugin_uuid>/...`（`pluginRouteBase` 不改写法，值变了自然跟着变） | M-ID 后自动生效；U 线外壳里写死的路径在波 3 动态目录时清 |
@@ -423,13 +423,13 @@ SDK 的 `plugin-uuid.ts` 一并给 `mintAssetUuid()`。`113-3A` 合入后没人�
 
 ## 4. 机械窗口：全仓一次性改动的范围与时机
 
-窗口内只合这一个 PR；脚本连同运行记录写进 PR 描述；别的线可以照常在本地写，只是不合。每个窗口 PR 改完都跑 `pnpm api:update`（动作快照门禁退役前还要跑 `pnpm actions:update`）。
+窗口内只合这一个 PR；脚本连同运行记录写进 PR 描述；别的线可以照常在本地写，只是不合。每个窗口 PR 改完都跑 `pnpm api:update`（动作快照门禁已随 `113-2` G1 退役，没有 `actions:update` 了）。
 
 | 窗口 | 改动 | 估计触及文件 | 前置 | 执行 |
 | --- | --- | --- | --- | --- |
 | **W1-a** M-VER | 删 `/* @version */` 注解（值留下，如 `version: 1`）、Manifest `schema_version`/`host_api_version`、包格式号；`product.release` 不动（G 线答复：GA 草案里 `verify-release-versions` 只核对产品版本五处一致，`PRODUCT_VERSION` 前有没有注解都能过，版本号直接写在 `apps/local-host/src/product-version.ts`） | 约 900 | GA 已删 `tooling/versions.json`、`generate-versions.mjs`、`initial-versions.mjs`、`version-declarations.mjs`、`content-versions.mjs` 与合并驱动里的版本规则 | G 出脚本里门禁那一半，C 出合同那一半，合成一个 PR |
 | **W1-b** M-AP | 删 `additionalProperties: false` 与 `closedObjectSchema`；快照重生成 | 约 410 | 无 | C |
-| **W1-c** M-ID | Manifest `plugin_id` → `plugin_uuid`（按类型改名）；内置与官方集成插件的反向域名换成固定 UUID（按一张旧名→新值对照表替换字面量，不按前缀替换，因为 `io.molis.work.` 前缀也出现在类型名和语言键里）；`calling_plugin_id` → `calling_plugin_uuid`；删反向域名正则，保留前缀检查换成内置 UUID 名单检查并改写 `S-reserved-host-prefix`。**不**合并 `provider_id`（X 波 3） | 约 1,000（测试约 780） | 读 Manifest `plugin_id` 或反向域名前缀的门禁要么 GA 已删，要么本 PR 里一起改：`plugin-name-exceptions`、`translations.mjs`（按 `plugin_id` 键找语言文件主人）、`check-package-boundaries.mjs`（要求 `io.molis.work.integration.` 前缀）、`plugin-styles`、`artifacts-platform-ui`、`page-assets-measure`；本窗口跑完重建开发 Home（零迁移） | G 出门禁那一半，C 出合同与替换那一半，合成一个 PR；X、T 合审身份检查。G 线答复：`plugin-name-exceptions`、`plugin-styles`（要求 `project_plugin_id` 以小写字母开头，UUID 会红）、边界脚本的 `io.molis.work.integration.` 前缀检查，并入 GA 时删门禁自测被拒，待用户定；这是 G 线的门禁改动，由 G 线按红线问用户；C 线不等它：默认就按本行合成一个 PR，用户放行后改为 GA 先删、W1-c 只剩替换，两种都不改 W1-c 的范围。`page-assets`、`first-screen` 预算表里没有插件包名，不受影响 |
+| **W1-c** M-ID | Manifest `plugin_id` → `plugin_uuid`（按类型改名）；内置与官方集成插件的反向域名换成固定 UUID（按一张旧名→新值对照表替换字面量，不按前缀替换，因为 `io.molis.work.` 前缀也出现在类型名和语言键里）；`calling_plugin_uuid` → `calling_plugin_uuid`；删反向域名正则，保留前缀检查换成内置 UUID 名单检查并改写 `S-reserved-host-prefix`。**不**合并 `provider_id`（X 波 3） | 约 1,000（测试约 780） | 读 Manifest `plugin_id` 或反向域名前缀的门禁要么 GA 已删，要么本 PR 里一起改：`plugin-name-exceptions`、`translations.mjs`（按 `plugin_id` 键找语言文件主人）、`check-package-boundaries.mjs`（要求 `io.molis.work.integration.` 前缀）、`plugin-styles`、`artifacts-platform-ui`、`page-assets-measure`；本窗口跑完重建开发 Home（零迁移） | G 出门禁那一半，C 出合同与替换那一半，合成一个 PR；X、T 合审身份检查。G 线答复：`plugin-name-exceptions`、`plugin-styles`（要求 `project_plugin_id` 以小写字母开头，UUID 会红）、边界脚本的 `io.molis.work.integration.` 前缀检查，并入 GA 时删门禁自测被拒，待用户定；这是 G 线的门禁改动，由 G 线按红线问用户；C 线不等它：默认就按本行合成一个 PR，用户放行后改为 GA 先删、W1-c 只剩替换，两种都不改 W1-c 的范围。`page-assets`、`first-screen` 预算表里没有插件包名，不受影响 |
 | **W1-d** M-EFF | 现有 `ActionMetadata.effect` 原地改成必填 `EffectClass`，每个动作写明；按现有值推：`read`→`read`，`write`→`local_write`，起进程的→`exec`，`irreversible` 逐个分到 `external_send` 或 `destructive`（清单列在 PR 里）；同 PR 改完 22 个 `actionEffect(` 读取文件与 `withActionEffect` 调用，删 `IRREVERSIBLE_ID` 推测（判断「不可逆」改用一个 `external_send \|\| destructive` 的小函数） | 动作定义所在的约 150 个文件 + 22 个读取文件 + 测试 | P 线主会话在波 1 到位，并看过 `irreversible` 的分法 | C 与 P 合写 |
 | **W1-e** M-PRN | `ActionCallContext` 加必填 `principal`，按 `audience` + `actor_kind` + `direct_person_entry` 推 | 约 40 个构造点 + 约 534 个测试 | P 线确认推法 | C 跑脚本，P 合审 |
 | **W2** | X 去签名（第 3 节第 3 行）；P 删 `consumes`（第 6 行）。各是**一个原子 PR**：合同删除 + 全部消费者 + 夹具一起合（`publisher` 在合同里是必填、SDK 还要求 `publisher.signature`，夹具和合同分开合哪边先都会红） | 约 280 + 约 260 | C 在波 2 第一天先合自己的 SDK 长度条数硬拒删除 PR（同碰 `plugin-manifest.ts` 与 SDK `manifest.ts`）；之后两个 W2 PR 串行 | X、P 各出各的，C 合审 |
@@ -526,7 +526,7 @@ W1-d、W1-e 并进波 1 已定（第 9 节第 2 点）；P 线主会话没能在
   - 插件密钥与提示词按 `install_id` 登记（`109-3` 设计稿 4.2⑥）：`113` 要求卸载重装不丢授权，按 `install_id` 存的东西重装后会对不上，S 与 X 在波 3 改按 `plugin_uuid`。
   - 新合同文件 `plugin-vcs.ts`、`plugin-reviews.ts`、`partition-library-declarations.ts`：合入后归合同台，列入[终态包清单](end-state-packages.md)的合同包说明。
 - **`109` 合入后本稿要跟着改的地方**（C 线 2026-11-29 合审 PR #2371 头 `47c69bae` 时对出，2026-11-30 按合入后的 main 逐项核过，涉及的文件与符号都还在）：
-  - 第 2.1 节调用上下文：除 `calling_plugin_id` 改名外，删 `calling_install_id`；Git 插件把它存成 `caller_install_id`（`plugins/native/git/src/writers.ts`），X 波 3 删安装号时一起改键。
+  - 第 2.1 节调用上下文：除 `calling_plugin_uuid` 改名外，删 `calling_install_id`；Git 插件把它存成 `caller_install_id`（`plugins/native/git/src/writers.ts`），X 波 3 删安装号时一起改键。
   - 第 2.1 节与 W1-c M-ID：Manifest `dependencies[].plugin_id`（按反向域名指向另一个插件）也要换成 `plugin_uuid`。
   - 第 2.1 节 `project_plugin_id` 那一行：新加的 `ProjectPluginRegistry.requires?`、`disabledPartitionPlugins`、`setPartitionPluginDisabled` 都按 `ProjectPluginId` 键，X 波 3 一起换。
   - 第 3 节第 5 行（安装身份）补三处要改按 `plugin_uuid` 的，否则重装后对不上：`PluginReviewsClient.list` 按安装过滤（`plugin-reviews-service.ts`）、审查队列核对 `owner.install_id`、vcs 派生目录路径里的安装哈希（`.molis-work-writers/<root>/<install sha256>/`）。

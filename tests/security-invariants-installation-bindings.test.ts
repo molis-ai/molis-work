@@ -203,7 +203,7 @@ test("SKC-05 an uninstall removes the installation's Skill settings in every sco
 // partition. Only the person on this machine, the personal assistant acting for them, a workflow they run and the plugin's own work use it;
 // a project Agent, an MCP client, another plugin's call and a delegated call are refused before the account is read.
 test("S-71 UPP-15 only the person, the personal assistant, the person's workflows and the plugin's own work use an installation slot", () => {
-  const install_id = "io.molis.work.slots@molis";
+  const install_id = "3fd1edc6-18b4-45d3-ad89-a8c47be004b8@molis";
   const definition = { capability_id: "slots.use", version: 1 } as ActionDefinition;
   const as = (caller: Partial<ActionExecutionContext>) => runInPluginAction({ install_id, installation_generation: "1",
     definition, caller: { project_id: "personal", permissions: [], ...caller } as ActionExecutionContext }, () => mayUseInstallationSlot(install_id));
@@ -214,7 +214,7 @@ test("S-71 UPP-15 only the person, the personal assistant, the person's workflow
   assert.equal(as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "plugin", plugin_install_id: install_id }), true, "the plugin's own call");
   assert.equal(as({ actor_id: "agent:project-a", audience: "agent" }), false, "a project Agent");
   assert.equal(as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "mcp" }), false, "an MCP client");
-  assert.equal(as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "plugin", plugin_install_id: "io.molis.work.other@molis" }), false, "another plugin's call");
-  assert.equal(as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", delegated_by: "io.molis.work.other" }), false, "a delegated call");
+  assert.equal(as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "plugin", plugin_install_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb@molis" }), false, "another plugin's call");
+  assert.equal(as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", delegated_by: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" }), false, "a delegated call");
   assert.equal(as({ actor_id: "member:someone", audience: "user" }), false, "another member");
 });

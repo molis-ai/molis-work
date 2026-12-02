@@ -26,7 +26,7 @@ export const FEED_PROJECT_PLUGIN_ID = "feed";
  * except `functions:manage` (RAC-1038).
  */
 export const feedManifest: PluginManifest = {
-  plugin_id: FEED_PLUGIN_ID,
+  plugin_uuid: FEED_PLUGIN_ID,
   version: "0.1.0",
   name: "Feed",
   summary: "订阅来源，读消息，留下值得留的。", summary_text: { key: "feed.directory.summary" },
@@ -43,7 +43,7 @@ export const feedManifest: PluginManifest = {
     preview: { capability_id: "feed.artifacts.preview", version: 1 } }], consumes: [] },
   requires: [],
   // Enabling Feed enables Inbox with it, so the attention entries it adds have somewhere to show (V9).
-  dependencies: [{ plugin_id: "io.molis.work.inbox", enable_with: true, reason: "Feed 把值得处理的消息放进收件箱", reason_text: { key: "feed.dependency.inbox.reason" } }],
+  dependencies: [{ plugin_uuid: "41df8c2c-f1c7-4cd6-8f20-e59848760bc1", enable_with: true, reason: "Feed 把值得处理的消息放进收件箱", reason_text: { key: "feed.dependency.inbox.reason" } }],
   sync: feedSync,
   databases: { project: FEED_PROJECT_DATABASE },
   // Its scheduled and missed pulls, as rows of the platform's summary table in the partition's main database (V17).
@@ -83,7 +83,7 @@ export const feedManifest: PluginManifest = {
   // The Home says when a connection changed (never which account); the kept job then looks at each account source again.
   events: { publishes: [], subscribes: [{ event_type_id: HOST_CONNECTION_CHANGED_EVENT, type_version: 1 }] },
   background: { jobs: [feedWakeJob, feedReconcileJob], wakeups: [{ action: { capability_id: WAKE.capability_id, version: WAKE.version }, reason: WAKE.action.title }] },
-  ui: { locales: { default: "zh", available: ["zh", "en", "ja"] },
+  ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "feed" },
     help: {
       default_topic: "page",
       topics: [{

@@ -46,7 +46,7 @@ export const HOST_EVENT_TYPES: readonly HostEventType[] = [
   { event_type_id: HOST_AGENT_CONTINUATION_READY_EVENT, type_version: 1, delivery: "addressed" },
 ];
 
-/** `source_plugin_id` and `source_install_id` of a host event's record. Never a plugin id: those are `io.molis.work.…`. */
+/** `source_plugin_id` and `source_install_id` of a host event's record. Never a plugin id: those are UUIDs. */
 export const HOST_EVENT_SOURCE = "host";
 
 /**

@@ -165,7 +165,7 @@ test("live-stamped projectActionAvailability and web-catalog-access reuse snapsh
 
   const availability = projectActionAvailability(access.withCatalog, home);
   const caller = { actor_id: "user", project_id: project.project_id, audience: "user" as const, permissions: [] };
-  const pagesAction = { provider: { provider_id: "io.molis.work.pages", plugin_id: "io.molis.work.pages", title: "Pages", kind: "plugin" as const } };
+  const pagesAction = { provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", title: "Pages", kind: "plugin" as const } };
 
   let membershipReads = 0, projectListReads = 0;
   const origMembership = MolisWorkProjectCatalog.prototype.projectPluginMembership;

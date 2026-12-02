@@ -21,7 +21,7 @@ for (const change of ["unchanged", "remove", "class-off"] as const) test(`C1 act
   initializeMemoryForgetting({ homeDirectory: home, storageOwner, assertCurrent() {} });
   const ledger = openMemoryLedger({ homeDirectory: home, storageOwner });
   for (const key of ["personal", "project-default"] as const) ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, key, defaultPrefs(key === "personal" ? "personal" : "project", "reviewed"));
-  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "c1-project", consumer: "agent", plugin_id: "io.molis.work.coding", current_scene: "coding" } as const;
+  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "c1-project", consumer: "agent", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", current_scene: "coding" } as const;
   const person = { ...caller, consumer: "ui", person: true, purpose: "management" } as const;
   let service!: MemoryService, alive = true, expanding = false, recalledBoth = false, countA = 0, held = false, aId = "", bId = "";
   const policy = memoryRuntimePolicy(() => ({ alive: () => alive, prefsFor: (scope, project) => service.prefsFor(caller.actor_id, scope, project),

@@ -1,15 +1,15 @@
 import { openPluginTestDatabase } from "./plugin-test-database.js";
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./isolated-host.js";
+import { ISOLATED_HOST_IDS } from "./isolated-host.js";
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { PluginEventBus, PluginRuntime, PluginSupervisor, SqlitePluginEventsRepository } from '@molis-ai/molis-work-plugin-runtime';
 import { installRecordsOf } from "./plugin-installations.js";
 import type { PluginDefinition, PluginEventDeliveryContext } from '@molis-ai/molis-work-contracts/platform/plugin';
 
-export const EVENT_BOARD = 'crash-board', EVENT_SOURCE = 'io.molis.work.event-source', EVENT_SUBSCRIBER = 'io.molis.work.event-subscriber', EVENT_TYPE = EVENT_SOURCE + '.changed';
+export const EVENT_BOARD = 'crash-board', EVENT_SOURCE = 'a4d93b3c-7700-4146-a1bf-cdab4ffd0ae6', EVENT_SUBSCRIBER = 'c24c1f1f-b2a7-4286-a6dc-c8c288ac7adb', EVENT_TYPE = EVENT_SOURCE + '.changed';
 export function eventCrashDefinition(id: string, handler?: (context: PluginEventDeliveryContext) => void | Promise<void>): PluginDefinition {
   const publishes = id === EVENT_SOURCE ? [{ event_type_id: EVENT_TYPE, type_version: 1 }] : [];
-  return { manifest: { plugin_id: id, version: '1.0.0', name: id, kind: 'app',
+  return { manifest: { plugin_uuid: id, version: '1.0.0', name: id, kind: 'app',
     publisher: { publisher_id: 'fixture', signature: id }, entrypoints: [{ deployment: 'local', entrypoint: './event.mjs' }], permissions: [],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: [id + '.main'], views: [{ view_id: 'main', slot: 'stage', title: 'Main' }] },
@@ -22,7 +22,7 @@ export function eventCrashDefinition(id: string, handler?: (context: PluginEvent
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const db = openPluginTestDatabase(process.argv[2]!);
   db.exec('CREATE TABLE effects (value TEXT)');
-  const runtime = new PluginRuntime(installRecordsOf(db), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS }), supervisor = new PluginSupervisor(runtime);
+  const runtime = new PluginRuntime(installRecordsOf(db), undefined, { hostIds: ISOLATED_HOST_IDS }), supervisor = new PluginSupervisor(runtime);
   const bus = new PluginEventBus({ projectId: EVENT_BOARD, lifecycle: supervisor, repository: new SqlitePluginEventsRepository(db) });
   await supervisor.start([{ definition: eventCrashDefinition(EVENT_SOURCE) }, { definition: eventCrashDefinition(EVENT_SUBSCRIBER, async context => {
     context.beforeEffect(); db.prepare('INSERT INTO effects VALUES (?)').run('committed');

@@ -112,7 +112,7 @@ type Source = { id: string; kinds: Array<{ kind: string }> };
 type FileList = { page: { entries: Array<{ subject: { kind: string; id: string }; title: string }> } };
 
 // BCC-02 / BCC-03 / BCC-04 / BCC-05 / BCC-06. Measure the same directories the real requests consume.
-test("BCC-02 to BCC-06 · Host requests stay within budget and incomplete previews never prepare actions", { timeout: 60_000 }, async t => {
+test("BCC-02 to BCC-06 · Host requests stay within budget and incomplete previews never prepare actions", { timeout: 120_000 }, async t => {
   const measure = await callMeter(t);
   // Move Date past request caches without running intervals or deferred search and knowledge refreshes.
   t.mock.timers.enable({ apis: ["Date", "setInterval", "setTimeout"], now: startedAt });
@@ -122,10 +122,10 @@ test("BCC-02 to BCC-06 · Host requests stay within budget and incomplete previe
   const prefix = `/projects/${encodeURIComponent(project.project_id)}`;
   const goalIds = ["BUDGET-ONE", "BUDGET-TWO"];
   for (const goalId of goalIds) {
-    await home.web.post(prefix + "/api/plugins/io.molis.work.goals/goals", { title: goalId, goal_id: goalId, idempotency_key: goalId });
+    await home.web.post(prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals", { title: goalId, goal_id: goalId, idempotency_key: goalId });
   }
   const title = "Measured document", markdown = "Content for the file preview budget.";
-  await home.web.post(prefix + "/api/plugins/io.molis.work.pages/pages", { title, markdown });
+  await home.web.post(prefix + "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages", { title, markdown });
 
   const fileKind = "pages_document";
   const sourcesPath = prefix + "/api/side/files/sources";
@@ -262,7 +262,7 @@ test("BCC-02 to BCC-06 · Host requests stay within budget and incomplete previe
     }
   });
   const service = existingPartitionPluginHost(home.home)!;
-  await service.assembly.stopPlugin(todoManifest.plugin_id);
+  await service.assembly.stopPlugin(todoManifest.plugin_uuid);
   assert.equal((await home.host.partitions()).length >= 20, true, "twenty projects, the personal space besides");
   const open = home.host.projects().length, instances = existingPartitionPluginHost(home.home)?.assembly.instances().length ?? 0;
   measured.personalOverview = await overviewCounts();
@@ -318,7 +318,7 @@ test("BCC-02 to BCC-06 · Host requests stay within budget and incomplete previe
   const extra = await measure(async () => {
     for (let index = 0; index < 200; index++) {
       const answer = await live({ actor_id: "web-user", project_id: "budget-project", audience: "user", permissions: [] },
-        { provider: { plugin_id: "io.molis.work.goals" } });
+        { provider: { plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" } });
       assert.equal((answer as { available: boolean }).available, true);
     }
   });

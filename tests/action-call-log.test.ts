@@ -158,7 +158,7 @@ test("PREP-108-02/04: registered metadata does not start a Runtime or await Host
   const host = new LocalHost({ runtimeFactory: { open: () => { opened++; return {}; }, close: () => {} }, actionAvailability: policy,
     actionSettled: (caller, definition, outcome) => log.record(caller, definition, outcome) });
   const definition = areaAction("fixture.prepare.change");
-  host.actionRegistry().registerProvider({ provider: { provider_id: "fixture.prepare", title: "Visible metadata", kind: "system" }, definitions: [definition],
+  host.actionRegistry().registerProvider({ provider: { provider_id: "a18fb2f7-c6af-414c-85fa-9907303ff9b9", title: "Visible metadata", kind: "system" }, definitions: [definition],
     availability: () => { providerPolicies++; return { available: true }; },
     handlers: [{ ...definition, handle: () => { effects++; return "done"; } }] });
   const reference = { project_id: PROJECT, storage_key: "memory:prepare" }, caller = callBy(PROJECT, { actor_id: "prepare-person" });
@@ -185,8 +185,8 @@ test("PREP-108-01/02: cancellation, open failure or Host close during Runtime pr
     const opening = new Promise<{ opened: true }>((resolve, reject) => { release = resolve; fail = reject; });
     const host = new LocalHost({ runtimeFactory: { open: () => { entered(); return opening; }, close: () => {} },
       actionSettled: (caller, definition, outcome) => log.record(caller, definition, outcome) });
-    const definition = areaAction("fixture.preparation." + stage);
-    host.actionRegistry().registerProvider({ provider: { provider_id: "fixture.preparation", title: "Preparation", kind: "system" }, definitions: [definition],
+    const definition = areaAction("28d842eb-60e0-4d33-9e81-72252ae36d76." + stage);
+    host.actionRegistry().registerProvider({ provider: { provider_id: "28d842eb-60e0-4d33-9e81-72252ae36d76", title: "Preparation", kind: "system" }, definitions: [definition],
       handlers: [{ ...definition, handle: () => { effects++; return "done"; } }] });
     const signal = new AbortController(), reason = stage === "cancel" ? new ActionError("actions.cancelled", "stopped while opening") : new Error("private startup failure");
     const caller = callBy(PROJECT, { actor_id: stage + "-person", call_id: idOf(stage === "cancel" ? 9007 : stage === "close" ? 9008 : 9009), signal: signal.signal });
@@ -377,7 +377,7 @@ test("a read is recorded only when it failed, and a row says which kind of call 
 
 test("W5-01-DELEGATE-07 S-43 a call made through a plugin's action directory records which plugin made it, and never folds into the same call made another way", () => logOf("delegated", (_home, log) => {
   const by = (delegated_by?: string) => callBy(null, { actor_id: "runtime:logged", audience: "workflow", ...(delegated_by ? { delegated_by } : {}) });
-  const delegator = "com.example.delegator", other = "com.example.other";
+  const delegator = "333d0ef5-5ec4-4bdb-a0bf-1b87a6b04afb", other = "ec816a07-64a6-4a90-a5d1-0df59fc85458";
   log.record(by(delegator), action("w.command"), { ok: true });
   log.record(by(delegator), action("w.command"), { ok: true });
   log.record(by(), action("w.command"), { ok: true });

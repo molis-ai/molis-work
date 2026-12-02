@@ -14,7 +14,7 @@ export function syncActivation(home: string | undefined, manifest: PluginManifes
   assertActive();
   const documents: Record<string, SyncDocumentStorage> = Object.create(null);
   for (const {entry, collection, binding} of builtinSyncBindings()) {
-    if (binding.scope !== 'home-document' || entry.manifest.plugin_id !== manifest.plugin_id
+    if (binding.scope !== 'home-document' || entry.manifest.plugin_uuid !== manifest.plugin_uuid
       || entry.manifest.publisher.publisher_id !== manifest.publisher.publisher_id || entry.manifest.publisher.signature !== manifest.publisher.signature) continue;
     const declaration = entry.manifest.owner_files;
     if (!declaration || !binding.path.startsWith(declaration.store_name + '/')

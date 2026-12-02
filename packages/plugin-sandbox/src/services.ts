@@ -232,10 +232,10 @@ export const SANDBOX_NOT_GIVEN: readonly NotGiven[] = [
  */
 export function assertSandboxDeclarations(definition: SandboxDeclarations): void {
   try { assertSandboxAgentDefinition(definition); }
-  catch (error) { throw new SandboxError('sandbox.service_not_given', `Sandboxed plugin ${definition.manifest.plugin_id} asks for agent: ${error instanceof Error ? error.message : 'invalid sandbox text declaration'}`); }
+  catch (error) { throw new SandboxError('sandbox.service_not_given', `Sandboxed plugin ${definition.manifest.plugin_uuid} asks for agent: ${error instanceof Error ? error.message : 'invalid sandbox text declaration'}`); }
   for (const row of SANDBOX_NOT_GIVEN) {
     if (row.declared(definition)) {
-      throw new SandboxError('sandbox.service_not_given', `Sandboxed plugin ${definition.manifest.plugin_id} asks for ${row.service}: ${row.reason}`);
+      throw new SandboxError('sandbox.service_not_given', `Sandboxed plugin ${definition.manifest.plugin_uuid} asks for ${row.service}: ${row.reason}`);
     }
   }
 }

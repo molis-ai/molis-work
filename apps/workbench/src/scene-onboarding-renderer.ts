@@ -17,7 +17,7 @@ function sceneSettingText(packsFor: OnboardingRenderPrimitives["catalogTextPacks
     const packs = packsFor(manifest).map(pack => ({ ...pack, messages: Object.fromEntries(
       Object.entries(pack.messages).filter(([key]) => keys.has(key)),
     ) })).filter(pack => Object.keys(pack.messages).length);
-    return packs.length ? [{ slot: "scene:" + manifest.plugin_id, producer: manifest.plugin_id, packs }] : [];
+    return packs.length ? [{ slot: "scene:" + manifest.plugin_uuid, producer: manifest.plugin_uuid, packs }] : [];
   });
 }
 

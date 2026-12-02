@@ -89,13 +89,13 @@ test("WLN-39 another plugin's long task: an image still generating is a row in t
   const asked: string[] = [];
   const handlers = createImagesActionHandlers({ service: () => ({ listJobs: (projectId: string) => { asked.push(projectId); return jobs; } }) } as never);
   const tasks = handlers.find(handler => handler.capability_id === imagesActions.backgroundTasks.capability_id)!;
-  const { client, calls } = clientOf([view(imagesActions.backgroundTasks, "io.molis.work.images")], (capability, input) => capability === imagesActions.backgroundTasks.capability_id ? tasks.handle(CALLER as never, input) : { job: job("j1", "cancelled") });
+  const { client, calls } = clientOf([view(imagesActions.backgroundTasks, "9be7b865-e8f0-45b5-9a69-56d79237ad94")], (capability, input) => capability === imagesActions.backgroundTasks.capability_id ? tasks.handle(CALLER as never, input) : { job: job("j1", "cancelled") });
 
   const read = await readBackgroundTasks(CALLER, client);
   assert.deepEqual([read.issues, read.tasks.map(row => [row.subject.kind, row.subject.id, row.state, row.waiting, row.title])], [[], [["image_job", "j1", "generating", false, "一张图 j1"]]], "only what is still running is a task");
   assert.deepEqual(asked, ["p1"], "the caller's project");
   const row = read.tasks[0]!;
-  assert.deepEqual(row.commands.map(command => [command.role, command.action, command.input]), [["stop", { capability_id: imagesActions.cancel.capability_id, version: imagesActions.cancel.version, provider_id: "io.molis.work.images" }, { id: "j1" }]]);
+  assert.deepEqual(row.commands.map(command => [command.role, command.action, command.input]), [["stop", { capability_id: imagesActions.cancel.capability_id, version: imagesActions.cancel.version, provider_id: "9be7b865-e8f0-45b5-9a69-56d79237ad94" }, { id: "j1" }]]);
   assert.deepEqual([row.open?.kind, row.open?.surface, row.executor.kind], ["surface", "images", "plugin"]);
 
   assert.deepEqual(await runBackgroundTaskCommand(CALLER, client, { source: row.source, subject: row.subject, command: row.commands[0]! }), { role: "stop", output: { job: job("j1", "cancelled") } });

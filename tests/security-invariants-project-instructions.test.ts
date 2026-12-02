@@ -39,10 +39,10 @@ test("BCD-05 BCD-07 S-project-instructions-trust a trusted project's round is gi
     requests.push(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)); return endTurn();
   });
   const queue = new AgentReviewQueue();
-  const make = () => createPrologueNodeAdapter({ app: { appId: "io.molis.work.project-rules", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+  const make = () => createPrologueNodeAdapter({ app: { appId: "59ea113d-cc89-406d-b265-6c0bdd9e13ab", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   let adapter = await make();
-  const owner = { project_id: "p", plugin_id: "io.molis.work.coding", install_id: "i", actor_id: "user" }, directory = { canonical_path: output, realpath_verified: true };
+  const owner = { project_id: "p", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: output, realpath_verified: true };
   const folders = (trusted: boolean) => ({ revision: "r1", output: { workspace_id: "w-out", canonical_path: output }, inputs: [{ workspace_id: "w-in", canonical_path: input }], instructions_trusted: trusted });
   const round = async (trusted: boolean) => {
     const host = new AgentHost({ reviews: queue }); host.register(adapter);

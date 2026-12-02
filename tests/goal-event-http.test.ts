@@ -101,20 +101,20 @@ test("HTTP event APIs persist intent, blank planning, typed reports, decisions a
   const projectOrigin = `${origin}/projects/${encodeURIComponent(BOARD)}`;
   const fetchProject = (path: string, init?: RequestInit) => globalThis.fetch(path.startsWith(origin) ? projectOrigin + path.slice(origin.length) : path, init);
   try {
-    const stateRes = await fetchProject(`${origin}/api/plugins/io.molis.work.goals/goals/${encodeURIComponent(goalId)}/event-state`);
+    const stateRes = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/event-state`);
     assert.equal(stateRes.status, 200);
     const state = await stateRes.json() as { owner: { kind: string }; latest_reports: Array<{ title: string }>; current_decisions: unknown[] };
     assert.equal(state.owner.kind, "event_work");
     assert.equal(state.latest_reports[0]?.title, "开场已经能走进去");
-    const timelineRes = await fetchProject(`${origin}/api/plugins/io.molis.work.goals/goals/${encodeURIComponent(goalId)}/event-timeline?limit=20`);
+    const timelineRes = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/event-timeline?limit=20`);
     const timeline = await timelineRes.json() as { items: Array<{ event_id: string; title: string }>; next_cursor: number | null };
     assert.ok(timeline.items.length >= 4);
     const ids = timeline.items.map((item) => item.event_id);
     assert.equal(new Set(ids).size, ids.length);
-    const bodyRes = await fetchProject(`${origin}/api/plugins/io.molis.work.goals/goals/${encodeURIComponent(goalId)}/events/${encodeURIComponent(timeline.items[0]!.event_id)}`);
+    const bodyRes = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/events/${encodeURIComponent(timeline.items[0]!.event_id)}`);
     const body = await bodyRes.json() as { title: string; payload?: { piece?: string } };
     assert.ok(body.title);
-    const conflict = await fetchProject(`${origin}/api/plugins/io.molis.work.goals/goals/${encodeURIComponent(goalId)}/event-close`, {
+    const conflict = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/event-close`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -162,7 +162,7 @@ test("HTTP event-close rejects unknown kind without recording an event", async t
   const fetchProject = (path: string, init?: RequestInit) => globalThis.fetch(path.startsWith(origin) ? projectOrigin + path.slice(origin.length) : path, init);
   try {
     const before = app.goalEvents.readState(BOARD, created.goal.goal_id);
-    const response = await fetchProject(`${origin}/api/plugins/io.molis.work.goals/goals/${encodeURIComponent(created.goal.goal_id)}/event-close`, {
+    const response = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(created.goal.goal_id)}/event-close`, {
       method: "POST",
       headers: { "content-type": "application/json", origin, "x-molis-work-control-token": TOKEN, "x-molis-work-idempotency-key": "bogus-kind" },
       body: JSON.stringify({
@@ -176,7 +176,7 @@ test("HTTP event-close rejects unknown kind without recording an event", async t
     const after = app.goalEvents.readState(BOARD, created.goal.goal_id);
     assert.equal(after.work_status, before.work_status);
     assert.equal(after.observed_event_cursor, before.observed_event_cursor);
-    const missing = await fetchProject(`${origin}/api/plugins/io.molis.work.goals/goals/${encodeURIComponent(created.goal.goal_id)}/event-close`, {
+    const missing = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(created.goal.goal_id)}/event-close`, {
       method: "POST",
       headers: { "content-type": "application/json", origin, "x-molis-work-control-token": TOKEN, "x-molis-work-idempotency-key": "missing-kind" },
       body: JSON.stringify({
@@ -207,7 +207,7 @@ test("PG094-09: the Host serves Goals' declared routes by method and path; a bad
     project_id: BOARD, title: "声明的路由", outcome: "按方法与路径找到处理",
     actor_id: "web-user", actor_kind: "user", idempotency_key: "intent-routes",
   });
-  const goalPath = `/api/plugins/io.molis.work.goals/goals/${encodeURIComponent(created.goal.goal_id)}`;
+  const goalPath = `/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(created.goal.goal_id)}`;
   const origin = served.origin;
   const TOKEN = served.controlToken;
   // Every request this test makes belongs to the project: its pages and its Runtime plugin routes are served under the project prefix
@@ -222,7 +222,7 @@ test("PG094-09: the Host serves Goals' declared routes by method and path; a bad
 
     // A declared shape with a bad percent-encoding is the caller's invalid path: 400 before any handler runs (nothing is written).
     const beforeBad = app.goalEvents.listEvents(BOARD, created.goal.goal_id, { limit: 100 });
-    const badEncoding = await fetchProject(`${origin}/api/plugins/io.molis.work.goals/goals/%E0%A4%A/event-state`, { headers });
+    const badEncoding = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/%E0%A4%A/event-state`, { headers });
     assert.equal(badEncoding.status, 400);
     assert.equal((await badEncoding.json() as { code?: string }).code, "host.request_path_invalid");
     assert.deepEqual(app.goalEvents.listEvents(BOARD, created.goal.goal_id, { limit: 100 }), beforeBad, "the handler did not run for the malformed path");
@@ -234,7 +234,7 @@ test("PG094-09: the Host serves Goals' declared routes by method and path; a bad
 
     // An undeclared shape with a bad encoding is not this plugin's route: it falls through to the Host's own answer, not a 400 here and
     // never a 500 (the Runtime matcher's URIError is taken by the same declared-shape rule).
-    const undeclared = await fetchProject(`${origin}/api/plugins/io.molis.work.goals/not-declared/%E0%A4%A`, { headers });
+    const undeclared = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/not-declared/%E0%A4%A`, { headers });
     assert.notEqual(undeclared.status, 400, await undeclared.clone().text());
     assert.notEqual(undeclared.status, 500, await undeclared.clone().text());
     assert.doesNotMatch(await undeclared.text(), /host\.request_path_invalid/);
@@ -244,7 +244,7 @@ test("PG094-09: the Host serves Goals' declared routes by method and path; a bad
     assert.doesNotMatch(await elsewhere.text(), /host\.request_path_invalid/);
 
     // A project that is not there is the project chain's own refusal, before any plugin-shape answer: not this 400.
-    const unreachable = await fetch(`${origin}/projects/not-a-project/api/plugins/io.molis.work.goals/goals/%E0%A4%A/event-state`, { headers });
+    const unreachable = await fetch(`${origin}/projects/not-a-project/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/%E0%A4%A/event-state`, { headers });
     assert.notEqual(unreachable.status, 400);
     assert.doesNotMatch(await unreachable.text(), /host\.request_path_invalid/);
   } finally {
@@ -278,7 +278,7 @@ test("HTTP writes persist typed reports, scoped concerns and closure through the
     "x-molis-work-control-token": TOKEN,
   };
   try {
-    const configure = await fetchProject(`${origin}/api/plugins/io.molis.work.goals/goals/${encodeURIComponent(goalId)}/event-configure`, {
+    const configure = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/event-configure`, {
       method: "POST",
       headers: { ...headers, "x-molis-work-idempotency-key": "http-cfg" },
       body: JSON.stringify({
@@ -291,7 +291,7 @@ test("HTTP writes persist typed reports, scoped concerns and closure through the
     });
     assert.equal(configure.status, 200, await configure.clone().text());
     const configuredState = app.goalEvents.readState(BOARD, goalId);
-    const agree = await fetchProject(`${origin}/api/plugins/io.molis.work.goals/goals/${encodeURIComponent(goalId)}/event-agree`, {
+    const agree = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/event-agree`, {
       method: "POST",
       headers: { ...headers, "x-molis-work-idempotency-key": "http-agree" },
       body: JSON.stringify({
@@ -302,7 +302,7 @@ test("HTTP writes persist typed reports, scoped concerns and closure through the
     });
     assert.equal(agree.status, 200, await agree.clone().text());
     // A requirement is not the agreement's to change: the route refuses the field instead of dropping it (contract-design §10.3).
-    const naming = await fetchProject(`${origin}/api/plugins/io.molis.work.goals/goals/${encodeURIComponent(goalId)}/event-agree`, {
+    const naming = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/event-agree`, {
       method: "POST",
       headers: { ...headers, "x-molis-work-idempotency-key": "http-agree-requirement" },
       body: JSON.stringify({
@@ -314,7 +314,7 @@ test("HTTP writes persist typed reports, scoped concerns and closure through the
     assert.equal(naming.status, 400, await naming.clone().text());
     assert.equal((await naming.json() as { code: string }).code, "goals.event_http.unexpected_field");
     app.setRequirements(BOARD, goalId, [{ requirement_id: "need", statement: "能读回刚才写入的事实" }]);
-    const report = await fetchProject(`${origin}/api/plugins/io.molis.work.goals/goals/${encodeURIComponent(goalId)}/event-report`, {
+    const report = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/event-report`, {
       method: "POST",
       headers: { ...headers, "x-molis-work-idempotency-key": "http-rep" },
       body: JSON.stringify({
@@ -322,7 +322,7 @@ test("HTTP writes persist typed reports, scoped concerns and closure through the
       }),
     });
     assert.equal(report.status, 200, await report.clone().text());
-    const concern = await fetchProject(`${origin}/api/plugins/io.molis.work.goals/goals/${encodeURIComponent(goalId)}/event-concern`, {
+    const concern = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/event-concern`, {
       method: "POST",
       headers: { ...headers, "x-molis-work-idempotency-key": "http-concern" },
       body: JSON.stringify({
@@ -341,7 +341,7 @@ test("HTTP writes persist typed reports, scoped concerns and closure through the
     const decided = (await reviews.submit<{ decision: { decision_id: string; authority_source: string; actor_id: string } }>(command)).result!;
     assert.equal(decided.decision.authority_source, "web");
     assert.equal(decided.decision.actor_id, LOCAL_PERSON_ACTOR_ID);
-    const accept = await fetchProject(`${origin}/api/plugins/io.molis.work.goals/goals/${encodeURIComponent(goalId)}/event-concern`, {
+    const accept = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/event-concern`, {
       method: "POST",
       headers: { ...headers, "x-molis-work-idempotency-key": "http-accept" },
       body: JSON.stringify({
@@ -351,10 +351,10 @@ test("HTTP writes persist typed reports, scoped concerns and closure through the
     });
     assert.equal(accept.status, 200, await accept.clone().text());
     app.decide(BOARD, goalId, ["need"]);
-    const state = await (await fetchProject(`${origin}/api/plugins/io.molis.work.goals/goals/${encodeURIComponent(goalId)}/event-state`)).json() as {
+    const state = await (await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/event-state`)).json() as {
       agreement: { version: number }; config: { version: number }; latest_reports: Array<{ title: string }>;
     };
-    const closed = await fetchProject(`${origin}/api/plugins/io.molis.work.goals/goals/${encodeURIComponent(goalId)}/event-close`, {
+    const closed = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/event-close`, {
       method: "POST",
       headers: { ...headers, "x-molis-work-idempotency-key": "http-close" },
       body: JSON.stringify({
@@ -364,7 +364,7 @@ test("HTTP writes persist typed reports, scoped concerns and closure through the
       }),
     });
     assert.equal(closed.status, 200, await closed.clone().text());
-    const timeline = await (await fetchProject(`${origin}/api/plugins/io.molis.work.goals/goals/${encodeURIComponent(goalId)}/event-timeline?limit=20`)).json() as {
+    const timeline = await (await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/event-timeline?limit=20`)).json() as {
       items: Array<{ event_id: string; source?: string; title: string }>;
     };
     const ids = timeline.items.map((item) => item.event_id || item.title);
@@ -397,9 +397,9 @@ test("HTTP progress uses the Goal cursor and legal field ids stay content", asyn
   const fetchProject = (path: string, init?: RequestInit) => globalThis.fetch(path.startsWith(origin) ? projectOrigin + path.slice(origin.length) : path, init);
   const headers = { "content-type": "application/json", origin, "x-molis-work-control-token": TOKEN };
   try {
-    const state = await (await fetchProject(`${origin}/api/plugins/io.molis.work.goals/goals/${encodeURIComponent(goalId)}/event-state`)).json() as { goal_event_cursor: number };
+    const state = await (await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/event-state`)).json() as { goal_event_cursor: number };
     assert.ok(state.goal_event_cursor >= 1);
-    const progress = await fetchProject(`${origin}/api/plugins/io.molis.work.goals/goals/${encodeURIComponent(goalId)}/event-progress`, {
+    const progress = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/event-progress`, {
       method: "POST",
       headers: { ...headers, "x-molis-work-idempotency-key": "blank-progress" },
       body: JSON.stringify({ summary: "空白目标第一次记录进展", based_on_cursor: state.goal_event_cursor }),
@@ -416,7 +416,7 @@ test("HTTP progress uses the Goal cursor and legal field ids stay content", asyn
         })),
       }],
     });
-    const report = await fetchProject(`${origin}/api/plugins/io.molis.work.goals/goals/${encodeURIComponent(goalId)}/event-report`, {
+    const report = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/event-report`, {
       method: "POST",
       headers: { ...headers, "x-molis-work-idempotency-key": "special-report" },
       body: JSON.stringify({
@@ -430,7 +430,7 @@ test("HTTP progress uses the Goal cursor and legal field ids stay content", asyn
     const reportBody = await report.json() as { work_status?: string; events?: Array<{ journal_seq: number }>; goal_event_cursor?: number };
     assert.equal(reportBody.work_status, "open");
     const beforeScalar = app.goalEvents.listEvents(BOARD, goalId, { limit: 100 });
-    const scalarProgress = await fetchProject(`${origin}/api/plugins/io.molis.work.goals/goals/${encodeURIComponent(goalId)}/event-report`, {
+    const scalarProgress = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/event-report`, {
       method: "POST",
       headers: { ...headers, "x-molis-work-idempotency-key": "scalar-progress" },
       body: JSON.stringify({
@@ -472,14 +472,14 @@ test("HTTP progress uses the Goal cursor and legal field ids stay content", asyn
     });
     assert.equal(closed.completion_applied, true);
     // A retry names the act in the body and carries a fresh Host one-time key each time; only the body key repeats.
-    const firstResume = await fetchProject(`${origin}/api/plugins/io.molis.work.goals/goals/${encodeURIComponent(goalId)}/event-resume`, {
+    const firstResume = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/event-resume`, {
       method: "POST",
       headers: { ...headers, "x-molis-work-idempotency-key": randomUUID() },
       body: JSON.stringify({ reason: "明确开启下一轮", idempotency_key: "resume-replay" }),
     });
     assert.equal(firstResume.status, 200, await firstResume.clone().text());
     const firstBody = await firstResume.json() as { event_id: string };
-    const secondResume = await fetchProject(`${origin}/api/plugins/io.molis.work.goals/goals/${encodeURIComponent(goalId)}/event-resume`, {
+    const secondResume = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/event-resume`, {
       method: "POST",
       headers: { ...headers, "x-molis-work-idempotency-key": randomUUID() },
       body: JSON.stringify({ reason: "明确开启下一轮", idempotency_key: "resume-replay" }),
@@ -491,7 +491,7 @@ test("HTTP progress uses the Goal cursor and legal field ids stay content", asyn
       goal_id: "old-guard-first", title: "创建入口的业务幂等", outcome: "", why: "", business_logic: "",
     };
     // The business key travels in the body; the Host's one-time key is new for every attempt, so the handler answers the retry.
-    const postCreate = (body: Record<string, unknown>, key: string) => fetchProject(`${origin}/api/plugins/io.molis.work.goals/goals`, {
+    const postCreate = (body: Record<string, unknown>, key: string) => fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals`, {
       method: "POST",
       headers: { ...headers, "x-molis-work-idempotency-key": randomUUID() },
       body: JSON.stringify({ ...body, idempotency_key: key }),
@@ -551,7 +551,7 @@ test("HTTP draft route is gone; event owners and historical drafts stay unchange
     assert.doesNotMatch(page, /data-draft-editor/);
     const before = boardSnapshot(store, BOARD).goals.find((goal) => goal.goal_id === created.goal.goal_id)!;
     const beforeState = app.goalEvents.readState(BOARD, created.goal.goal_id);
-    const rejected = await fetchProject(`${origin}/api/plugins/io.molis.work.goals/goals/${encodeURIComponent(created.goal.goal_id)}/draft`, {
+    const rejected = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(created.goal.goal_id)}/draft`, {
       method: "POST",
       headers: { ...headers, "x-molis-work-idempotency-key": "http-draft-hijack" },
       body: JSON.stringify({
@@ -572,7 +572,7 @@ test("HTTP draft route is gone; event owners and historical drafts stay unchange
     assert.match(legacyPage, /未转交草稿/);
     assert.match(legacyPage, /旧结果/);
     assert.doesNotMatch(legacyPage, /data-draft-editor|data-open-goal-edit|data-event-form-open="note"|data-event-form="note"|data-event-form="type"|data-event-form="agreement"|data-event-form="closure"|data-event-form="continue"/);
-    const saved = await fetchProject(`${origin}/api/plugins/io.molis.work.goals/goals/legacy-http-draft/draft`, {
+    const saved = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/legacy-http-draft/draft`, {
       method: "POST",
       headers: { ...headers, "x-molis-work-idempotency-key": "http-legacy-draft" },
       body: JSON.stringify({
@@ -687,7 +687,7 @@ test("HTTP event-agree rejects unknown fields and omitted agreement version with
   const headers = { "content-type": "application/json", origin, "x-molis-work-control-token": TOKEN };
   try {
     const before = app.goalEvents.readState(BOARD, goalId);
-    const unknown = await fetchProject(`${origin}/api/plugins/io.molis.work.goals/goals/${encodeURIComponent(goalId)}/event-agree`, {
+    const unknown = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/event-agree`, {
       method: "POST",
       headers: { ...headers, "x-molis-work-idempotency-key": "unknown-agree" },
       body: JSON.stringify({
@@ -700,7 +700,7 @@ test("HTTP event-agree rejects unknown fields and omitted agreement version with
     assert.equal(unknown.status, 400);
     const unknownBody = await unknown.json() as { code?: string };
     assert.equal(unknownBody.code, "goals.event_http.unexpected_field");
-    const omitted = await fetchProject(`${origin}/api/plugins/io.molis.work.goals/goals/${encodeURIComponent(goalId)}/event-close`, {
+    const omitted = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/event-close`, {
       method: "POST",
       headers: { ...headers, "x-molis-work-idempotency-key": "omit-agreement" },
       body: JSON.stringify({
@@ -771,7 +771,7 @@ test("HTTP outcome replacement leaves the person's acceptance and the completion
   const headers = { "content-type": "application/json", origin, "x-molis-work-control-token": TOKEN };
   try {
     const beforeChange = app.goalEvents.readState(BOARD, goalId);
-    const replace = await fetchProject(`${origin}/api/plugins/io.molis.work.goals/goals/${encodeURIComponent(goalId)}/event-agree`, {
+    const replace = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/event-agree`, {
       method: "POST",
       headers: { ...headers, "x-molis-work-idempotency-key": "http-outcome-replace" },
       body: JSON.stringify({ ...versions(), outcome: "展示购买按钮即可", idempotency_key: "http-outcome-replace" }),
@@ -810,7 +810,7 @@ test("HTTP outcome replacement leaves the person's acceptance and the completion
       request_id: staleRequest.decision_request.request_id, selected_option_id: "yes", conclusion: "批准之前展示的结果变化",
       effects: [{ kind: "authorize_agreement_change" }] });
     // The outcome changes again before the person answers: the one the request would replace no longer stands.
-    const again = await fetchProject(`${origin}/api/plugins/io.molis.work.goals/goals/${encodeURIComponent(goalId)}/event-agree`, {
+    const again = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/event-agree`, {
       method: "POST",
       headers: { ...headers, "x-molis-work-idempotency-key": "http-outcome-again" },
       body: JSON.stringify({ ...versions(), outcome: "只展示价格", idempotency_key: "http-outcome-again" }),
@@ -862,7 +862,7 @@ test("HTTP create receipt has no retired state aliases and covers requirements a
   const projectOrigin = `${origin}/projects/${encodeURIComponent(BOARD)}`;
   const fetchProject = (path: string, init?: RequestInit) => globalThis.fetch(path.startsWith(origin) ? projectOrigin + path.slice(origin.length) : path, init);
   try {
-    const createdResponse = await fetchProject(`${origin}/api/plugins/io.molis.work.goals/goals`, {
+    const createdResponse = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -891,7 +891,7 @@ test("HTTP create receipt has no retired state aliases and covers requirements a
     }
     const finalCursor = Number(store.db.prepare("SELECT MAX(seq) AS n FROM events WHERE project_id=?").get(BOARD)?.n);
     assert.equal(created.observed_event_cursor, finalCursor);
-    const replayResponse = await fetchProject(`${origin}/api/plugins/io.molis.work.goals/goals`, {
+    const replayResponse = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -915,7 +915,7 @@ test("HTTP create receipt has no retired state aliases and covers requirements a
     assert.equal(replayed.replayed, true);
     assert.equal(replayed.goal.goal_id, created.goal.goal_id);
     assert.equal(replayed.observed_event_cursor, created.observed_event_cursor);
-    const failedParent = await fetchProject(`${origin}/api/plugins/io.molis.work.goals/goals`, {
+    const failedParent = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -930,7 +930,7 @@ test("HTTP create receipt has no retired state aliases and covers requirements a
       }),
     });
     assert.equal(failedParent.status, 400, await failedParent.clone().text());
-    const recovered = await fetchProject(`${origin}/api/plugins/io.molis.work.goals/goals`, {
+    const recovered = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -1062,7 +1062,7 @@ test("HTTP goal-tree decisions replay the original result with a stable business
     // A Host one-time key that a successful write already settled is refused on any address the Host does not replay: the page's own
     // retry spends a fresh Host key (the body key replays the act), so this repeat can only be a duplicate mutation.
     const settledKey = randomUUID();
-    const settled = await fetchProject(`${origin}/api/plugins/io.molis.work.goals/goals/${encodeURIComponent(boardSnapshot(store, BOARD).goals[0]!.goal_id)}/event-note`, {
+    const settled = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(boardSnapshot(store, BOARD).goals[0]!.goal_id)}/event-note`, {
       method: "POST",
       headers: { ...headers, "x-molis-work-idempotency-key": settledKey },
       body: JSON.stringify({ note: "这个键已经用过", idempotency_key: "settle-guard-note" }),
@@ -1211,7 +1211,7 @@ test("W3-02-H-02 actual Goals HTTP distinguishes input, owner conflict and inter
   const served = await serveTestHost(null, { home, host });
   t.after(async () => { await served.close(); await host.close(); rmSync(home, { recursive: true, force: true }); });
   const project = await served.createProject("错误出口", ["goals"]);
-  const path = "/projects/" + encodeURIComponent(project.project_id) + "/api/plugins/io.molis.work.goals/goals";
+  const path = "/projects/" + encodeURIComponent(project.project_id) + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals";
   const created = await served.web.post<{ goal: { goal_id: string } }>(path, { title: "保存原事实", idempotency_key: "create" });
   const goalId = created.goal.goal_id;
   const facts = () => host.withProject(project.reference, runtime => ({ events: runtime.store.readEventsDescending(project.project_id),

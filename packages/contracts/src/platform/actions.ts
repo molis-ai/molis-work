@@ -192,9 +192,9 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
    * handler answers, fresh on each call, and never one a caller carried in. A plugin's handler never sees the issued caller itself
    * (`host_plugin`), so this is how a handler of one plugin's Home half knows the call came from that plugin's project instance. Never business input.
    */
-  readonly calling_plugin_id?: string;
+  readonly calling_plugin_uuid?: string;
   /**
-   * The installation that made this call, beside `calling_plugin_id` and under the same rule (S-15): set by the Host on every call of the plugin
+   * The installation that made this call, beside `calling_plugin_uuid` and under the same rule (S-15): set by the Host on every call of the plugin
    * audience, fresh on each call, never one a caller carried in. Lets a plugin, and the platform for it, keep each installation's records apart
    * (batch 109-2, as S-50 records `install_id`). Never business input.
    */

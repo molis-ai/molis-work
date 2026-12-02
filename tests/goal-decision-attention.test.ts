@@ -187,7 +187,7 @@ test("RAC-806 the Inbox lists the decision reminder Goals keeps under its own id
     assert.equal(mine[0]?.owner_plugin_id, GOALS_PLUGIN_ID);
     // Another plugin may declare the same kind for the same bare id (S9-0b): the Inbox does not resolve it as a Goal's.
     const attention = new AttentionModule(data.store.db, { exists: () => true }, { eventSink: () => undefined });
-    const other = attention.commands.create({ project_id: BOARD, owner_plugin_id: "io.molis.work.other", subject_type: "goal_decision", subject_id: "root", reason: "goal_decision" }).entry;
+    const other = attention.commands.create({ project_id: BOARD, owner_plugin_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb", subject_type: "goal_decision", subject_id: "root", reason: "goal_decision" }).entry;
     // The Inbox is the platform's projection (RAC-808): Goals' Manifest declares the kind, the other plugin declared nothing.
     const declared = new Map([[GOALS_PLUGIN_ID, new Set(goalsManifest.attention?.waiting ?? [])]]);
     assert.deepEqual(attention.query.listWaiting(BOARD, declared).filter(entry => entry.subject_type === "goal_decision").map(entry => entry.entry_id), [mine[0]!.entry_id]);

@@ -153,7 +153,7 @@ test("RAC-2515 FULL16: revision updates and a hidden refresh retain the item tab
     };
     const descriptor=Object.getOwnPropertyDescriptor(MessagePort.prototype,'onmessage');
     Object.defineProperty(MessagePort.prototype,'onmessage',{...descriptor,set(handler){const port=this;descriptor.set.call(port,typeof handler!=='function'?handler:event=>{if(event.data?.type==='ui'&&event.data.name==='openItem')window.t403Tagged.push({tab:event.data.itemTabId,id:event.data.args[1]});handler.call(port,event);});}});
-    let frameApi;Object.defineProperty(globalThis,'molisPluginFrames',{configurable:true,get:()=>frameApi,set(api){const mount=api.mount;api.mount=(root,host,pack)=>{if(pack.id==='feed'){const request=globalThis.molisWorkRequest;let pollingSignal,polls=0;globalThis.molisWorkRequest=Object.assign(async(...args)=>{const own=root.dataset.pluginSurface==='workbench'&&String(args[0]).endsWith('/io.molis.work.feed/view-revision')&&args[1]?.signal&&args[1].headers?.['x-molis-plugin-page']===root.dataset.pluginPage;if(own){if(pollingSignal!==args[1].signal){pollingSignal=args[1].signal;polls=0;}window.t403OwningPolls=++polls;window.t403PollingPage=root.dataset.pluginPage;}const value=await request(...args);if(own&&!args[1].signal.aborted)window.t403PolledRevision=value.revision;return value;},request);window.t403TrustedRefresh=()=>host.invalidateView(root);root.addEventListener('molis-work:select-item',event=>{if(event.detail?.invalidate&&!root.checkVisibility())window.t403HiddenSignals++;});}return mount(root,host,pack);};frameApi=api;}});
+    let frameApi;Object.defineProperty(globalThis,'molisPluginFrames',{configurable:true,get:()=>frameApi,set(api){const mount=api.mount;api.mount=(root,host,pack)=>{if(pack.id==='feed'){const request=globalThis.molisWorkRequest;let pollingSignal,polls=0;globalThis.molisWorkRequest=Object.assign(async(...args)=>{const own=root.dataset.pluginSurface==='workbench'&&String(args[0]).endsWith('/04e96c4f-993a-405f-8b01-d65d1b47ef51/view-revision')&&args[1]?.signal&&args[1].headers?.['x-molis-plugin-page']===root.dataset.pluginPage;if(own){if(pollingSignal!==args[1].signal){pollingSignal=args[1].signal;polls=0;}window.t403OwningPolls=++polls;window.t403PollingPage=root.dataset.pluginPage;}const value=await request(...args);if(own&&!args[1].signal.aborted)window.t403PolledRevision=value.revision;return value;},request);window.t403TrustedRefresh=()=>host.invalidateView(root);root.addEventListener('molis-work:select-item',event=>{if(event.detail?.invalidate&&!root.checkVisibility())window.t403HiddenSignals++;});}return mount(root,host,pack);};frameApi=api;}});
     globalThis.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,factory){target[key]=host=>{if(key==='feed'){
       window.t403Host=host;window.t403Invalidations=0;window.t403PendingReads=0;window.t403ReadTrace=[];
       // Hold actual read results: the initial selected detail stays pending until a real refresh has taken it over.
@@ -204,12 +204,12 @@ test("RAC-2515 FULL16: revision updates and a hidden refresh retain the item tab
   assert.equal(takeoverRead.refreshReleased, true); assert.notEqual(takeoverRead.initialReleased, true);
   t.diagnostic("FULL16 real read handoff " + JSON.stringify(takeoverRead));
   await feed.evaluate("t403ReadHandoff.releaseInitial()");
-  await waitFor("t403OwningPolls>=2 && t403PollingPage===document.querySelector('[data-plugin-owner=\"io.molis.work.feed\"][data-plugin-surface=workbench]').dataset.pluginPage");
+  await waitFor("t403OwningPolls>=2 && t403PollingPage===document.querySelector('[data-plugin-owner=\"04e96c4f-993a-405f-8b01-d65d1b47ef51\"][data-plugin-surface=workbench]').dataset.pluginPage");
   assert.ok(localHost);
   // Feed runs in the project since batch 109-1: its page reads the project platform's Feed revision.
   const reference = localHost.projects().find(project => project.project_id === projectId);
   assert.ok(reference);
-  const platform = await localHost.withProject(reference, runtime => runningPluginPlatform(runtime.store, projectId!, "io.molis.work.feed"));
+  const platform = await localHost.withProject(reference, runtime => runningPluginPlatform(runtime.store, projectId!, "04e96c4f-993a-405f-8b01-d65d1b47ef51"));
   assert.ok(platform);
   // An open item takes the whole Feed page (36A-3): the list, and this row in it, stays behind 返回 through a revision.
   const rowState = () => feed.evaluate<{ visible: boolean }>(`(()=>{const target=document.querySelector('[data-frame-asset=feed][data-frame-asset-id="${b.item_id}"]');return{visible:Boolean(target?.isConnected),workbench:{...document.querySelector('[data-feed-workbench]').dataset},filters:[...document.querySelectorAll('[data-feed-search],[data-feed-source-filter],[data-feed-type-filter],[data-feed-time-filter],[data-feed-status-filter]')].map(field=>({name:[...field.attributes].find(a=>a.name.startsWith('data-feed-')).name,value:field.value})),rows:[...document.querySelectorAll('[data-feed-entry-id]')].map(row=>({id:row.dataset.feedEntryId,type:row.dataset.feedEntryType,source:row.dataset.feedEntrySourceId,status:row.dataset.feedEntryStatus,visible:row.checkVisibility(),hidden:row.closest('[data-feed-item-wrap]')?.hidden})),ancestors:(()=>{const nodes=[];for(let node=target;node;node=node.parentElement)nodes.push({tag:node.tagName,class:node.className,hidden:node.hidden,display:getComputedStyle(node).display});return nodes;})()};})()`);
@@ -220,12 +220,12 @@ test("RAC-2515 FULL16: revision updates and a hidden refresh retain the item tab
     t.diagnostic('revision owner read state '+JSON.stringify(await feed.evaluate(`({pending:t403PendingReads,trace:t403ReadTrace,row:{...document.querySelector('[data-feed-entry-id="${a.item_id}"]')?.dataset},expanded:document.querySelector('[data-feed-stage-shell]')?.dataset.expanded,retry:document.querySelector('[data-retry-feed-detail]')?.checkVisibility(),placeholder:document.querySelector('[data-feed-detail-empty]')?.textContent})`).catch(observation=>({observation:String(observation)}))));
     throw error;
   }
-  const revision = platform.viewRevision("io.molis.work.feed");
+  const revision = platform.viewRevision("04e96c4f-993a-405f-8b01-d65d1b47ef51");
   await waitFor(`t403PolledRevision===${JSON.stringify(revision)}`);
   assert.equal(await evaluate("t403PolledRevision"), revision, "the actual owning page reads its project's Feed revision");
   const beforeInvalidation = await feed.evaluate<number>("t403Invalidations");
-  platform.invalidateView("io.molis.work.feed");
-  const nextRevision = platform.viewRevision("io.molis.work.feed");
+  platform.invalidateView("04e96c4f-993a-405f-8b01-d65d1b47ef51");
+  const nextRevision = platform.viewRevision("04e96c4f-993a-405f-8b01-d65d1b47ef51");
   assert.notEqual(nextRevision, revision);
   await waitFor(`t403PolledRevision===${JSON.stringify(nextRevision)}`);
   await feed.waitFor(`t403Invalidations>${beforeInvalidation} && t403PendingReads===0`);
@@ -564,7 +564,7 @@ test("T405-FULL-16 FULL16-A FULL16-B: item navigation preserves the original Pag
       peakAppearanceStreams = Math.max(peakAppearanceStreams, appearanceStreams.size);
       response.once("close", () => appearanceStreams.delete(response));
     }
-    if (holdSaves && request.method === "POST" && new URL(request.url!, origin).pathname === `/projects/${projectId}/api/plugins/io.molis.work.pages/pages/${a.id}`) {
+    if (holdSaves && request.method === "POST" && new URL(request.url!, origin).pathname === `/projects/${projectId}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${a.id}`) {
       const end = response.end;
       response.end = (...args: Parameters<typeof end>) => {
         heldStatus = response.statusCode;

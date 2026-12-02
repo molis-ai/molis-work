@@ -44,7 +44,7 @@ const projectRole = {
   layer: "project", state: "active", revision: "member-revision-4", current: projectVersion, origin: null,
   sections: { work_style: follow, capabilities: follow },
 } satisfies CharacterRole;
-const packageSource = { kind: "package", plugin_id: "io.example.weekly-scene", version: "1.2.0" } satisfies BlueprintSource;
+const packageSource = { kind: "package", plugin_id: "b46b38cf-2a54-4c20-a7e8-aeadb47025b9", version: "1.2.0" } satisfies BlueprintSource;
 const draftSource = { kind: "draft", draft_id: "weekly-draft", revision: 1 } satisfies BlueprintSource;
 const packageOrigin = { source: packageSource, part_id: "writer" } satisfies BlueprintPartOrigin;
 const draftOrigin = { source: draftSource, part_id: "writer" } satisfies BlueprintPartOrigin;

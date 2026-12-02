@@ -38,7 +38,7 @@ test("D0347: received Feed and Schedule content stays disabled after Runtime res
     new SourcesModule(db).commands.save({ project_id: project.project_id, source_id: "portable-source", kind: "github", definition_id: "github.notifications", sync_kind: "github", name: "跨设备来源", description: "只同步描述与历史", status: "active", enabled: true, origin: "molis_work", config: { connection_id: "this-device-only-connection" }, schedule: { mode: "interval", enabled: true, interval_minutes: 30, next_pull_at: null }, connection_ref: "this-device-only-reference", account_label: "This device", last_sync_at: null, last_outcome: null, last_error_code: null, imported_at: "2026-11-08T00:00:00.000Z", updated_at: "2026-11-08T00:00:00.000Z" });
   } finally { sourceStore.close(); }
   await source.sync.run(); await target.sync.run();
-  const selections = [feedManifest, scheduleManifest].flatMap(manifest => manifest.sync!.collections.map(collection => ({ plugin_id: manifest.plugin_id, publisher_id: manifest.publisher.publisher_id, publisher_signature: manifest.publisher.signature, collection_id: collection.id, schema_version: collection.schema_version })));
+  const selections = [feedManifest, scheduleManifest].flatMap(manifest => manifest.sync!.collections.map(collection => ({ plugin_id: manifest.plugin_uuid, publisher_id: manifest.publisher.publisher_id, publisher_signature: manifest.publisher.signature, collection_id: collection.id, schema_version: collection.schema_version })));
   await source.sync.save({ ...source.sync.policy(), selections });
   for (let round = 0; round < 4; round++) { await source.sync.run(); await target.sync.run(); }
   assert.equal(source.sync.status().error, null); assert.equal(target.sync.status().error, null);

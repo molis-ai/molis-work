@@ -1,6 +1,7 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.discord",
+  "owner": "db1dd390-e7b4-4453-8ee1-0bbc9270c548",
+  "text_prefix": "discord",
   "locale": "en",
   "messages": {
     "discord.connection.auth-help": "Use a Discord Bot Token. This app sends the Bot prefix. The bot must belong to every server you want to read.",

@@ -307,7 +307,7 @@ test("MEM-FORM all 144 fixed destinations fit a real invocation and same-kind dr
       evidence: [{ source: input.sources[0]!, quote: "以后" }] })) };
   } } });
   await env.open();
-  const plugin = "io.molis.work.coding";
+  const plugin = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   const coding: MemoryCaller = { ...caller("max-slots"), consumer: "agent", plugin_id: plugin, current_scene: "coding" };
   const meta = { kind: "convention", source: "manual" as const, approved_by: { by: "person" as const },
     classification: { scenes: ["coding"], lifecycle: "long-term" }, namespace: plugin,

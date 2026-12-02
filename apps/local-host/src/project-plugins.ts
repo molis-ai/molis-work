@@ -14,12 +14,12 @@ import type { PluginDependencyCheck } from "./plugin-actions-client.js";
 import { consentRevision } from "./consent-revision.js";
 import { bindDeclaredDefaults } from "./plugin-default-bindings.js";
 import { registeredNativePlugin } from "./native-plugin-release-artifact.js";
-import { fixtureAdmission, fixtureDeclarationsFor, installedFixturesFor, pluginHomeFor, projectFixtureEntries } from "./home-side.js";
+import { everyShippedPluginWithoutCatalog, fixtureAdmission, pluginCatalogFor, fixtureDeclarationsFor, installedFixturesFor, pluginHomeFor, projectFixtureEntries } from "./home-side.js";
 import { installationSwitchedOff, projectPluginEnablement, projectPluginEnablementRefresh, type ProjectPluginRefreshResult } from "./project-plugin-enablement.js";
 import { projectPluginDatabaseRefusal, withoutRefusedPlugins } from "./project-plugin-databases.js";
 import { reviewSettlementForwarder, type ObserveReviewSettlements } from "./review-settlement-events.js";
 import { continuationForwarder, type ObserveContinuations } from "./agent-continuation-starts.js";
-import { projectRuntimeDeclarations } from "./plugin-registry.js";
+import { builtinPluginByManifestId, projectRuntimeDeclarations } from "./plugin-registry.js";
 import { assembledPerPartition, PARTITION_MAIN_GROUP, type PartitionPluginScope } from "./partition-plugin-assembly.js";
 import { existingPartitionPluginHost, partitionPluginHostFor, partitionPluginMembershipChanged, releasePartitionPlugins, type PartitionPluginInstance } from "./partition-plugin-host.js";
 import type { PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
@@ -395,9 +395,15 @@ async function startGroupInstance(ports: ProjectPluginPorts, entries: readonly P
   const observers = instanceObservers(platform, ports);
   try {
     const enabled = await projectPluginEnablement(ports.homeDirectory, ports.projectId);
+    // Without a bound catalog the membership is unknown and no plugin of the build is enabled (C-09); the group's refresh switches them on
+    // once the catalog is read. A fixture outside the build keeps its own rule (`partitionPluginMembers`), and a disposable Host built with
+    // `membersWithoutCatalog` (a test's, the demo seed's) or with no Home at all enables every one. A project a bound catalog does not list
+    // is left as it was.
+    const every = ports.homeDirectory === undefined || pluginCatalogFor(ports.homeDirectory) !== undefined || everyShippedPluginWithoutCatalog(ports.homeDirectory);
+    const unread = (pluginId: string) => every || !builtinPluginByManifestId(pluginId);
     await platform.start(withoutRefusedPlugins(ports.store.db, entries, entry => entry.definition.manifest.plugin_uuid).map(entry => {
       const pluginId = entry.definition.manifest.plugin_uuid;
-      return { ...entry, enabled: (enabled?.get(pluginId) ?? true) && !installationSwitchedOff(platform, pluginId) };
+      return { ...entry, enabled: (enabled ? enabled.get(pluginId) ?? true : unread(pluginId)) && !installationSwitchedOff(platform, pluginId) };
     }));
     bindDeclaredDefaults(platform, ports.projectId, ports.actorId);
   } catch (error) {

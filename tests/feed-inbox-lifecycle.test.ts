@@ -311,7 +311,7 @@ esac
     await new MolisWorkLocalHost({ homeDirectory: hostHome, completeText: null }).close();
     const database = join(hostHome, "project.sqlite");
     seedDemoBoard(database);
-    const store = new LocalProjectDatabase(database), host = new MolisWorkLocalHost({ homeDirectory: hostHome, completeText: null });
+    const store = new LocalProjectDatabase(database), host = new MolisWorkLocalHost({ homeDirectory: hostHome, membersWithoutCatalog: "every shipped plugin", completeText: null });
     try {
       const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID);
       const source = service.register({ kind: "research_library", repository: "fixture/research", research_source: "obs" }).source;

@@ -647,6 +647,46 @@ test("UPP-21 batch 107 taking a plugin out of a partition stops its instance the
   await assert.rejects(f.host.actionClient(a.reference).invoke(runtimePerson(DATASET_ACTION_PERMISSIONS, a.project_id), datasetActions.list, {}));
 });
 
+// A Host with no catalog bound (before `configurePersonalPlanning`, after `releaseHomeSide` while closing, or one that never binds it)
+// cannot read a partition's membership: it starts no plugin the app ships, and stops or disables none, so nothing is dropped either.
+test("UPP-21 S-partition-isolation a partition whose membership cannot be read starts no shipped plugin and stops or disables none; binding the catalog starts its members", { timeout: 120_000 }, async t => {
+  const f = await serveHomeRuntime(t);
+  const a = await f.project("分区 A", ["dataset"]);
+  await f.host.actionClient(a.reference).invoke(runtimePerson(DATASET_ACTION_PERMISSIONS, a.project_id), datasetActions.create, { title: "A" });
+  const installId = installIdentity((await import("@molis-ai/molis-work-plugin-dataset")).datasetManifest);
+  existingPartitionPluginHost(f.home)!.services!.registerDue({ install_id: installId, plugin_id: DATASET, partition_id: a.project_id },
+    { entry_key: "k", due_at: new Date(Date.now() + 3_600_000).toISOString() });
+  await f.host.close();
+
+  const second = new MolisWorkLocalHost({ homeDirectory: f.home, completeText: null });
+  try {
+    const shipped = new Set(existingPartitionPluginHost(f.home)?.plugins() ?? []);
+    const startedIn = () => (existingPartitionPluginHost(f.home)?.assembly.instances() ?? [])
+      .filter(item => item.partition_id === a.project_id && item.plugin_id !== "partition-main").map(item => item.plugin_id).sort();
+    const enabledIn = () => second.withProject(a.reference, async runtime => {
+      const state = await runningProjectPluginState(runtime.store, a.project_id);
+      return [state?.platform, ...state?.partitions?.platforms() ?? []].flatMap(platform => platform ? [...platform.supervisor.enabledPluginIds()] : []);
+    });
+    const dueIn = () => { const due = openDueRegistry(f.home); try { return due.entries().filter(entry => entry.install_id === installId).map(entry => entry.partition_id); } finally { due.close(); } };
+
+    await assert.rejects(second.actionClient(a.reference).invoke(runtimePerson(DATASET_ACTION_PERMISSIONS, a.project_id), datasetActions.list, {}),
+      { code: /^actions\./ }, "a member is not started while membership cannot be read");
+    assert.deepEqual(startedIn(), [], "no instance of a shipped plugin is acquired");
+    assert.deepEqual((await enabledIn()).filter(id => shipped.has(id)), [], "no supervisor counts a shipped plugin enabled");
+    assert.deepEqual(await second.withProject(a.reference, runtime => refreshRunningProjectPlugins(runtime.store, a.project_id)), [], "a round with unknown membership switches nothing");
+    assert.deepEqual(dueIn(), [a.project_id], "nothing was disabled: the member's due entry stays");
+
+    second.configurePersonalPlanning(f.home, withMolisWorkProjectCatalog);
+    await until("the open partition starts its member once the catalog is bound", () => startedIn().includes(DATASET));
+    // A round queues behind the one binding started, so this returns once that one has finished starting the member.
+    await second.withProject(a.reference, runtime => refreshRunningProjectPlugins(runtime.store, a.project_id));
+    assert.deepEqual(startedIn(), [DATASET], "only the member starts");
+    assert.ok((await enabledIn()).includes(DATASET));
+    await second.actionClient(a.reference).invoke(runtimePerson(DATASET_ACTION_PERMISSIONS, a.project_id), datasetActions.list, {});
+    assert.deepEqual(dueIn(), [a.project_id]);
+  } finally { await second.close(); }
+});
+
 test("UPP-21 batch 107 an instance read as enabled and switched off before it starts never starts; a new instance waits for the old one to finish stopping", async () => withPartitions(async (home, a) => {
   // A use that read the membership before a stop reads it again: the plugin was switched off there in between.
   let enabled = true, release!: () => void;

@@ -61,7 +61,7 @@ test("Coding state propagates workspace permission and availability failures", a
     projectDirectories: () => { reads++; throw failure; },
     projectPluginMembership: () => { throw Object.assign(new Error("standalone project"), { code: "catalog.project_not_found" }); },
   };
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   host.configurePersonalPlanning(home, async (_options, operation) => operation(catalog as MolisWorkProjectCatalog));
   const ref = molisWorkHostProjectReference({ databasePath: copy, projectId: DEMO_PROJECT_ID });
   const base = { actor_id: "web-user", project_id: DEMO_PROJECT_ID, audience: "user" as const, permissions: [] };
@@ -77,7 +77,7 @@ test("Coding state propagates workspace permission and availability failures", a
   } finally { await host.close(); }
 
   // With no Home catalog wired, nothing can answer the project's folders: the state says so instead of showing none.
-  const bare = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const bare = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   try {
     const state = (await bare.inspectActions(base, ref)).find(view => view.capability_id === "coding.state" && view.version === 1);
     assert.ok(state);

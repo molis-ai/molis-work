@@ -122,7 +122,7 @@ for (const kind of ["form", "dataset", "lingguang", "pages", "cognia", "ppt"] as
   test(`${kind}: ${mode} during model wait prevents all later original SQLite writes and permits authorized recovery`, { timeout: 15_000 }, async t => {
     const home = await mkdtemp(join(tmpdir(), `${kind}-effect-`)), entered = gate(), release = gate(); let enabled = true, allowed = true, dispatched = 0;
     // The Host's model port: wait (the runtime being prepared), then the action's own pre-dispatch check, then send.
-    const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: async (_prompt, options) => { entered.resolve(); await release.promise;
+    const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: async (_prompt, options) => { entered.resolve(); await release.promise;
       await options?.beforeDispatch?.(); dispatched++; return output[kind]; },
       actionAvailability: () => enabled ? { available: true } : { available: false, code: "actions.plugin_disabled", reason: "Disabled" } });
     const reference = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "a" });
@@ -171,7 +171,7 @@ for (const kind of ["form", "dataset", "lingguang", "pages", "cognia", "ppt"] as
     let allowed = true;
     let dispatched = 0;
     const host = new MolisWorkLocalHost({
-      homeDirectory: home,
+      homeDirectory: home, membersWithoutCatalog: "every shipped plugin",
       completeText: async (_prompt, options) => {
         await options?.beforeDispatch?.();
         dispatched++;

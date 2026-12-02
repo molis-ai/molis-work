@@ -196,7 +196,7 @@ test('Host discovery and invocation refresh generated cost without rewriting ins
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await publishedFixture(home, 'project', true);
   const reader = callerPlugin('costreader', 'project');
-  const host = new MolisWorkLocalHost({ homeDirectory: home, pluginFixtures: { project: [reader.definition] } }), client = host.actionClient(fixture.ref);
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", pluginFixtures: { project: [reader.definition] } }), client = host.actionClient(fixture.ref);
   let dispose = () => {}, calls = 0;
   const register = (cost: ActionExecutionPolicy['cost'], version = 1) => {
     dispose();
@@ -269,7 +269,7 @@ test(`QEA-81 SYS-15-S1 Host restores ${installation} installed actions and sched
   const home = await mkdtemp(join(tmpdir(), 'installed-headless-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await publishedFixture(home, 'project', false, [], installation === 'lifecycle'), { release, ref } = fixture;
-  let host = new MolisWorkLocalHost({ homeDirectory: home });
+  let host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin" });
   const action = (operation: string) => ({ capability_id: exposedActionId(release, operation), version: 1, provider_id: 'plugin:' + release.pluginId });
   try {
     if (installation === 'lifecycle') {
@@ -292,7 +292,7 @@ test(`QEA-81 SYS-15-S1 Host restores ${installation} installed actions and sched
     await client.invoke(caller, action('schedule'), new Date(at).toISOString());
     await host.close();
     assert.equal(withInstalls(home, rows => rows.get(fixture.install.install_id)?.state), 'installed', 'normal Host close preserves enabled intent');
-    host = new MolisWorkLocalHost({ homeDirectory: home });
+    host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin" });
     await host.inspectActions(caller, ref);
     assert.equal(await host.actionClient(ref).invoke(caller, action('read'), null), 'original data');
     await host.withProject(ref, async runtime => {
@@ -327,7 +327,7 @@ test("S-task-grant-subjects uninstalling a plugin from a project takes its tasks
   const home = await mkdtemp(join(tmpdir(), 'installed-task-grants-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await publishedFixture(home, 'project');
-  const host = new MolisWorkLocalHost({ homeDirectory: home });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin" });
   try {
     const installed = await (await openedByHost(host, fixture.ref)).withProject(fixture.ref, runtime => ensureInstalledPlugins({ store: runtime.store, projectId: DEMO_PROJECT_ID, homeDirectory: home,
       actions: { registry: host.actionRegistry(fixture.ref), client: { ...host.actionClient(fixture.ref), ...host.syncActionClient(fixture.ref) }, project_id: DEMO_PROJECT_ID } }));
@@ -417,7 +417,7 @@ async function hostWithProject(home: string, fixture: Awaited<ReturnType<typeof 
   const projectId = fixture.projectId, here = { ...caller, project_id: projectId };
   let catalog: typeof withMolisWorkProjectCatalog = withMolisWorkProjectCatalog;
   const open = () => {
-    const opened = new MolisWorkLocalHost({ homeDirectory: home });
+    const opened = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin" });
     // The open Host holds the Home's catalog: what the person switched off is read through its own handle.
     if (fixture.catalogued) catalog = opened.configurePersonalPlanning(home, withMolisWorkProjectCatalog) as typeof withMolisWorkProjectCatalog;
     return opened;
@@ -851,7 +851,7 @@ test('closing a project releases every owner and closes its database even when o
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await publishedFixture(home, 'project');
   let closedReferences = 0;
-  const host = new MolisWorkLocalHost({ homeDirectory: home, onRuntimeClose: () => { closedReferences++; } });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", onRuntimeClose: () => { closedReferences++; } });
   try {
     const { store, installed } = await (await openedByHost(host, fixture.ref)).withProject(fixture.ref, async runtime => ({ store: runtime.store, installed: await ensureInstalledPlugins({ store: runtime.store, projectId: DEMO_PROJECT_ID, homeDirectory: home,
       actions: { registry: host.actionRegistry(fixture.ref), client: { ...host.actionClient(fixture.ref), ...host.syncActionClient(fixture.ref) }, project_id: DEMO_PROJECT_ID } }) }));
@@ -952,7 +952,7 @@ test("S-71 RAC-865 the creator host's uninstall of the only installation the Hom
 
 async function signedInstallFixture() {
   const home = await mkdtemp(join(tmpdir(), 't2-first-install-'));
-  let host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  let host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const databasePath = join(home, 'project.sqlite'); seedDemoBoard(databasePath);
   const reference = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
   const ledger = new HomeConsentLedger(home), packages = new SandboxPackageStore(home);
@@ -967,7 +967,7 @@ async function signedInstallFixture() {
     actions: { registry: host.actionRegistry(reference), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, project_id: DEMO_PROJECT_ID } }));
   await control();
   return { home, reference, ledger, packages, confirm, control,
-    get host() { return host; }, async reopen() { await host.close(); host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null }); return control(); },
+    get host() { return host; }, async reopen() { await host.close(); host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null }); return control(); },
     async close() { try { await host.close(); } finally { await rm(home, { recursive: true, force: true }); } } };
 }
 

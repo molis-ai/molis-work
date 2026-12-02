@@ -30,7 +30,7 @@ async function fixture(t: TestContext) {
   catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "workflows", actor_id: "user" });
   catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "goals", actor_id: "user" });
   catalog.close();
-  const host = createMolisWorkLocalHost({ homeDirectory });
+  const host = createMolisWorkLocalHost({ homeDirectory, membersWithoutCatalog: "every shipped plugin" });
   t.after(async () => { await host.close(); rmSync(directory, { recursive: true, force: true }); });
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
   const authors: string[] = [];

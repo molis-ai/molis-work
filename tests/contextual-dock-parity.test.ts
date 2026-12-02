@@ -30,7 +30,7 @@ test("the Dock and the contextual service see one set: same offers and keys, the
       return { primitive: "choice", choice: "inbox.done", probabilities: { "inbox.done": 1 }, confidence: null, model: record.model, noul: null, score: null, legend: null };
     },
   } };
-  const host = new MolisWorkLocalHost({ homeDirectory: home, functions: options });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", functions: options });
   seedDemoBoard(databasePath);
   try {
     const runtime = await host.withProject(reference, runtime => runtime);

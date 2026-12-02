@@ -30,7 +30,7 @@ class Client {
 
 test("real Goal/Artifact actions survive phone retry, two members, revocation, restart and asset relocation", {timeout:120000}, async()=>{
   const directory=await mkdtemp(join(tmpdir(),'molis-continuity-'));
-  let host=new MolisWorkLocalHost({homeDirectory:directory,completeText:null});
+  let host=new MolisWorkLocalHost({homeDirectory:directory,membersWithoutCatalog:"every shipped plugin",completeText:null});
   const projectId='shared-project',goalId='PHONE-GOAL';
   const dbPath=join(directory,'project.sqlite');
   const db=new LocalProjectDatabase(dbPath),app=new GoalProjectApplication(db);
@@ -76,7 +76,7 @@ test("real Goal/Artifact actions survive phone retry, two members, revocation, r
     const committed=await desktop.get(path);assert.equal(committed.items[0].summary,command.summary);
     const committedCursor=committed.items[0].cursor;
     await running.close();storage.close();await host.close();
-    host=new MolisWorkLocalHost({homeDirectory:directory,completeText:null});
+    host=new MolisWorkLocalHost({homeDirectory:directory,membersWithoutCatalog:"every shipped plugin",completeText:null});
     storage=openServerDatabase(join(directory,'server'));identity=new Identity(storage.db);events=new ServerEvents(storage.db);service=new ContinuityService(storage.db,identity,events,factory);
     running=await startServer({identity,events,continuity:service,port:0});
     const replay=await phone.post(path+'/progress',command);assert.equal(replay.replayed,true);

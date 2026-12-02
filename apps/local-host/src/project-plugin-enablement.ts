@@ -4,7 +4,7 @@ import type { ProjectPluginMembership } from "@molis-ai/molis-work-contracts/mod
 import { pluginErrors, type PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginSupervisorState } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginPlatform } from "./plugin-platform.js";
-import { pluginCatalogFor } from "./home-side.js";
+import { everyShippedPluginWithoutCatalog, pluginCatalogFor } from "./home-side.js";
 import { cachedProjectReachablePlugins, pluginReachable, projectMembershipReach, projectReachStamp } from "./project-action-availability.js";
 
 function enablementMap(reachable: ReadonlySet<string>): ReadonlyMap<string, boolean> {
@@ -21,19 +21,28 @@ export async function projectPluginEnablement(home: string | undefined, projectI
   return enablementMap(reachable);
 }
 
+/** Which of a partition's plugins it enables now, and whether that was read from the catalog at all. */
+export interface PartitionPluginMembers {
+  readonly members: readonly string[];
+  /** False when the Home has no catalog bound (before the Host binds it, or once its Home side is released while closing): unknown. */
+  readonly known: boolean;
+}
+
 /**
  * The plugins of `pluginIds` this partition enables now, by the same reach its actions and routes are judged by (PG-013): those the
- * partition lists. One outside the build's catalog (a test fixture)
- * is enabled; without a catalog, all are.
+ * partition lists. One outside the build's catalog (a test fixture) is enabled. Without a catalog the membership is unknown, and no plugin
+ * of the build is a member (C-09): nothing the person turned off here may start because the list could not be read. A Host built with
+ * `membersWithoutCatalog` (a disposable Host that never binds a catalog: a test's, the demo seed's) has every plugin a member.
  */
-export async function partitionPluginMembers(home: string, partitionId: string, pluginIds: readonly string[]): Promise<readonly string[]> {
+export async function partitionPluginMembers(home: string, partitionId: string, pluginIds: readonly string[]): Promise<PartitionPluginMembers> {
+  const notShipped = (pluginId: string) => !builtinPluginByManifestId(pluginId);
   const catalog = pluginCatalogFor(home);
-  if (!catalog) return pluginIds;
+  if (!catalog) return everyShippedPluginWithoutCatalog(home) ? { members: pluginIds, known: true } : { members: pluginIds.filter(notShipped), known: false };
   const reachable = await catalog({ homeDirectory: home }, value => cachedProjectReachablePlugins(value, partitionId));
-  return pluginIds.filter(pluginId => {
+  return { members: pluginIds.filter(pluginId => {
     const entry = builtinPluginByManifestId(pluginId);
     return !entry || pluginReachable(entry, reachable);
-  });
+  }), known: true };
 }
 
 /** Compare what the supervisor is expected to run on either side of the committed Catalog change. */

@@ -18,7 +18,7 @@ test("W3-07-8-02 Goal progress refuses a plugin caller the Host did not issue an
   const home = await mkdtemp(join(tmpdir(), "goal-progress-plugin-identity-"));
   const project = await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "Identity", actor_id: "user" }));
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null }), goal_id = "IDENTITY-GOAL";
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null }), goal_id = "IDENTITY-GOAL";
   const caller = { actor_id: "web-user", actor_kind: "user" as const, audience: "user" as const, project_id: project.project_id, permissions: ["goals:read", "goals:write"] };
   const person = bindActionClient(host.actionClient(ref), () => caller);
   try {

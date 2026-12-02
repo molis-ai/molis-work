@@ -176,6 +176,19 @@ test("RAC-995 no production code hands a Host its test fixtures, and the develop
     visit(sourceOf(file));
   }
   assert.deepEqual(given, [], "pluginFixtures is declared on the Host's options and read by it; only a test, or a replay harness of the closed list, hands it a value");
+  // C-09: a partition whose membership cannot be read starts nothing the app ships. Of production code, only these exact files build a Host
+  // with membersWithoutCatalog, each on a Home that never has a catalog: the demo seed's fresh temporary Home and the development door's own.
+  const catalogFree: ReadonlySet<string> = new Set(["apps/local-host/src/demo-seed.ts", "apps/local-host/src/local-plugin-development.ts"]);
+  const everyPlugin: string[] = [];
+  for (const file of productionFiles) {
+    if (catalogFree.has(file) || !/\bmembersWithoutCatalog\b/u.test(readFileSync(join(root, file), "utf8"))) continue;
+    const visit = (node: ts.Node): void => {
+      if ((ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) && node.name.getText() === "membersWithoutCatalog") everyPlugin.push(at(file, node));
+      ts.forEachChild(node, visit);
+    };
+    visit(sourceOf(file));
+  }
+  assert.deepEqual(everyPlugin, [], "no Host that serves a Home (web, MCP, CLI, desktop) is built with membersWithoutCatalog");
   // The loaded plugin is the object `loadDevelopmentPlugin` returned in the same function, and no parameter can widen it.
   const file = "apps/local-host/src/plugin-development.ts", text = readFileSync(join(root, file), "utf8");
   assert.match(text, /const definition = await loadDevelopmentPlugin\(input\.directory\);/u);

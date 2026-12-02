@@ -15,7 +15,6 @@ import { CapabilityRegistry } from "./capability-registry.js";
 import { assertCallerProvenance } from "./action-authorship.js";
 import { assertCurrentAuthority, bindCall, describeCall, settleCall, settleCallSync, type CallContext, type CallInput, type CallReports } from "./action-settlement.js";
 import { actionSchemaAccepts, createActionSchemaCompiler, freezeActionDeclaration, undeclaredFields, validateActionValue, withoutUndeclared, type ActionValidator } from "./action-schema.js";
-import { validateActionInput } from "./version-precondition.js";
 import { registerActionExecution, type ActionExecutionEffects } from "./action-registered-execution.js";
 import { subjectOfferCompatibilityReason } from "./subject-offer-choices.js";
 import { inspectActionCrossReferences, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk/execution";
@@ -222,7 +221,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
       { capability_id: offered.capability_id, version: offered.version, provider_id: offered.provider.provider_id }, context);
     if (saved.definition.operation !== offered.operation || !isDeepStrictEqual(saved.definition.action, offered.action)) throw new ActionError("actions.definition_changed", "审查的能力合同已经变化");
     assertReadOnlyEffects(context, offered); assertCallerProvenance(offered.action, context);
-    validateActionInput(createActionSchemaCompiler()(offered.action.input_schema), offered, context, input);
+    validateActionValue(createActionSchemaCompiler()(offered.action.input_schema), input, "input");
     return this.registrationReviewControl(context, saved);
   }
 

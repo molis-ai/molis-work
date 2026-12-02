@@ -737,3 +737,35 @@ test("kernel fix C4 a role is filled when any of a provider's actions of that sh
   service.registerProvider({ provider: { provider_id: "notes", title: "笔记", kind: "system" }, definitions: [dependent], handlers: [{ capability_id: dependent.capability_id, version: 1, handle: () => ({}) }] });
   assert.equal(service.discover(context).find(view => view.capability_id === dependent.capability_id)?.availability.available, true);
 });
+
+// D-29 (113 kernel fixes): the platform no longer makes any caller send a read version. A version field is the owner's: optional in its
+// schema, it may be left out by AI and page alike; given, the owner holds it to the current version by its own rule; required by the
+// owner's schema, leaving it out is an input mistake for everyone.
+test("D-29 no caller is made to send a read version: left out it goes through, given and stale the owner refuses it, required by the owner's schema it is an input mistake for all", async () => {
+  const service = new ActionService();
+  let current = 3;
+  const saved: string[] = [];
+  const save = (field: string, required = false): ActionDefinition => ({ capability_id: `fixture.version.${field}${required ? ".required" : ""}`, version: 1, operation: "command",
+    action: { title: "保存", description: "按读到的版本保存", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent", "mcp", "user", "workflow", "plugin"],
+      permissions: [], subject_kinds: [], input_schema: { type: "object", properties: { value: { type: "string" }, [field]: { type: "integer", minimum: 0 } },
+        required: required ? ["value", field] : ["value"] } } });
+  const fields = ["expected_version", "expected_revision"], definitions = [...fields.map(field => save(field)), save("expected_revision", true)];
+  service.registerProvider({ provider: { provider_id: "fixture", title: "Fixture", kind: "system" }, definitions, handlers: definitions.map(definition => ({ ...definition,
+    handle: (_context: unknown, input: unknown) => {
+      const given = input as Record<string, unknown>, version = given.expected_version ?? given.expected_revision;
+      if (version !== undefined && version !== current) throw new ActionError("fixture.conflict", "已在别处修改，请重新读取");
+      saved.push(String(given.value)); current++;
+      return { saved: true };
+    } })) });
+  const as = (audience: ActionCallContext["audience"]): ActionCallContext => ({ ...context, audience });
+  for (const audience of ["agent", "mcp", "user", "workflow", "plugin"] as const) for (const [index, field] of fields.entries()) {
+    const action = definitions[index]!;
+    assert.deepEqual(await service.invoke(as(audience), action, { value: `${audience} 不带版本` }), { saved: true }, `${audience} ${field} left out`);
+    await assert.rejects(service.invoke(as(audience), action, { value: "旧版本", [field]: current - 1 }), { code: "fixture.conflict" }, `${audience} ${field} stale`);
+    assert.deepEqual(await service.invoke(as(audience), action, { value: `${audience} 带对的版本`, [field]: current }), { saved: true }, `${audience} ${field} current`);
+  }
+  const required = definitions[2]!, before = saved.length;
+  for (const audience of ["agent", "mcp", "user"] as const)
+    await assert.rejects(service.invoke(as(audience), required, { value: "缺必填版本" }), { code: "actions.input_invalid" }, audience);
+  assert.equal(saved.length, before, "an input mistake writes nothing");
+});

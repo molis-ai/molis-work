@@ -495,3 +495,7 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **其他公开形状：** `JudgmentRuleAuthoringOption.effect` 改为可选的 `EffectClass`，读不到目标动作时不给。工作台项目首页的动作描述在读不到动作时也不带 `effect`。`SandboxOperationFields` 加 `effect?: SandboxCommandEffect`，`SettingsActionsOptions.write` 必须写 `effect`。
   - **对调用方：** 插件作者给每个动作写上 `effect`：沙箱命令写 `local_write` 或 `destructive`，设置写动作同样只能是这两种之一。读效果的代码按五个值处理，判断要不要先问用 `isIrreversible`。回放语料 `generated-list` 的 v1/v2 补了命令效果，换了临时测试发布者重新签名。
   - **快照：** `pnpm api:update` 重生成 `contracts/platform/actions`、`plugin`、`permissions`、`plugin-sandbox`，`contracts/services/assistant`、`memory`，`contracts/modules/functions`，`plugin-sdk/index`、`ui`，以及 Goals 的 `contract`。
+- **第 113 批 kernel 补修：平台不再强制带读取版本（D-29，用户 2026-12-02「按原计划去掉」）**：开发前阶段，原地改、不留兼容。
+  - **`platform/actions`：** 删除错误码 `actions.version_required`。内核整删 `version-precondition.ts`，`@molis-ai/molis-work-kernel` 不再导出 `assertActionCommandInput`；助理 preflight 改用 `assertActionInput`，与派发同一份 Schema 校验。
+  - **对调用方：** AI、MCP、工作流、页面都只按动作自己的 Schema 校验。Schema 里写成可选的读取版本（`expected_version`、`expected_revision`、`expected_revisions`、`expected_updated_at`）不带也能改；带了而对不上，由事实主人按自己的规则拒绝（如 `todo.conflict`、判断规则的 `functions.draft_stale`）；Schema 写成必填的，缺了对谁都是 `actions.input_invalid`。原来按 `actions.version_required` 让模型「先读再改」的提示照旧有效，换成看主人的冲突码。
+  - **快照：** `contracts/platform/actions`、`contracts/platform/plugin` 重生成。

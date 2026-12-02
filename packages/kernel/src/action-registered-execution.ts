@@ -9,7 +9,6 @@ import { type ActionValidator, validateActionValue } from "./action-schema.js";
 import { assertCurrentAuthority, runActionHandler } from "./action-settlement.js";
 import { consumeTrustedDecision } from "./action-trusted-decision.js";
 import { outsideDirectoryPass } from "./directory-pass.js";
-import { validateActionInput } from "./version-precondition.js";
 
 export interface ActionExecutionEffects {
   beforeEffect?(context: ActionCallContext, reference: ActionReference): void | Promise<void>;
@@ -38,7 +37,7 @@ export function registerActionExecution({ registeredDefinition, handler, validat
   return (context: ActionCallContext, input: unknown) => {
     assertReadOnlyEffects(context, definition);
     context.signal?.throwIfAborted(); assertCallerProvenance(definition.action, context);
-    validateActionInput(validateInput, definition, context, input);
+    validateActionValue(validateInput, input, "input");
     const checkDecision = definition.action.requires_trusted_decision ? consumeTrustedDecision(context, reference, input) : undefined;
     const policy = definition.action.execution;
     if (policy?.max_calls_per_minute) {

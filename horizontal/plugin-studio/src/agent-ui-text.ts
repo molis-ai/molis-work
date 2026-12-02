@@ -118,13 +118,14 @@ export function freezeStudioUi(design: AgentDesign, supplied: unknown, languages
         throw new Error(`UI language ${locale}: ${slot.name} must use these parameters: ${slot.fields.map(pluginTemplateName).join(', ') || 'none'}.`);
       return [expected.get(slot.name)!, value];
     }));
-    const parsed = parseLocalePack(JSON.stringify({ format_version: UI_FORMAT_VERSIONS.locale, owner, locale, messages }), { file: `locales/${locale}.json` });
+    const parsed = parseLocalePack(JSON.stringify({ format_version: UI_FORMAT_VERSIONS.locale, owner, text_prefix: owner, locale, messages }), { file: `locales/${locale}.json` });
     if (!parsed.ok) throw new Error(parsed.problems.map(problem => `${problem.file} ${problem.path}: ${problem.reason}`).join('\n'));
     return parsed.value;
   });
 
   for (const slot of slots) slot.use({ key: expected.get(slot.name)! });
-  design.contract.ui = { locales: { default: fallback, available } };
+  // A Studio plugin's keys start with its own UUID (its build id), so its prefix is that UUID (batch 113 W1-c; the generator's choice is K's).
+  design.contract.ui = { locales: { default: fallback, available, text_prefix: owner } };
   design.localePacks = packs;
   // The Manifest's required name is the default spelling; it is not an independent source of translated UI.
   design.title = String(packs.find(pack => pack.locale === fallback)!.messages[expected.get(pluginTextSlot('plugin', 'name'))!]);

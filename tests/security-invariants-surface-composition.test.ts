@@ -8,7 +8,7 @@ import { SurfaceCompositionService, type SurfaceComposePorts, type SurfacePlugin
 import { openTestHome } from "./fixtures/test-home.js";
 
 const object = (kind: string): PresentationObject => ({ kind, fields: [{ key: "title", role: "title" }], forms: { row: { fields: ["title"] }, card: { fields: ["title"] } } });
-const pluginId = "io.example.records";
+const pluginId = "b3aeb17c-7ece-4619-958f-9323bd6d1dec";
 const note = (index: number) => ({ kind: `kind${index}`, id: `record-${index}` });
 const view = (definition: ActionDefinition): ActionView => ({ ...definition, availability: { available: true },
   provider: { provider_id: pluginId, plugin_install_id: pluginId, plugin_id: pluginId, kind: "plugin", title: "Records", project_id: "project" } });
@@ -128,7 +128,7 @@ test("S-surface-composition SCS-04 a real plugin call does not share the person'
     input_schema: { type: "object" }, output_schema: { type: "string" },
   } };
   const plugin: PluginDefinition = { manifest: {
-    plugin_id: "com.example.surface.probe", name: "Surface probe", version: "1.0.0",
+    plugin_uuid: "083c0f12-a4b5-4276-a5a8-16b30cd7f784", name: "Surface probe", version: "1.0.0",
     kind: "app", publisher: { publisher_id: "fixture", signature: "surface-probe" }, entrypoints: [{ deployment: "local", entrypoint: "./probe.mjs" }],
     permissions: [{ permission: "actions:invoke", reason: "Ask for a surface description" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [read],

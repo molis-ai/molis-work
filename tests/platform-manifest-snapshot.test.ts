@@ -1,4 +1,4 @@
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { createRequire, syncBuiltinESMExports } from "node:module";
 import test from "node:test";
@@ -15,12 +15,12 @@ import { openInstallTestDatabase } from "./fixtures/plugin-test-database.js";
  * instance, and the fence no longer re-serializes the copy on every check. The platform's view of a definition is still the Host's
  * object for every identity the Host keyed by it, and a copy of that view is not.
  */
-const ID = "io.molis.work.frozen-manifest-probe";
+const ID = "cca15fd8-a945-492d-b1e1-36817c651aef";
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
 
 function probe(manifestTweak?: (manifest: PluginManifest) => void) {
   const manifest = {
-    plugin_id: ID, version: "1.0.0", name: "Frozen probe", kind: "app",
+    plugin_uuid: ID, version: "1.0.0", name: "Frozen probe", kind: "app",
     publisher: { publisher_id: "molis", signature: "frozen-manifest-probe" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
@@ -44,7 +44,7 @@ function probe(manifestTweak?: (manifest: PluginManifest) => void) {
 }
 
 async function running(definition: PluginDefinition) {
-  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS });
   const supervisor = new PluginSupervisor(runtime);
   await supervisor.start([{ definition, grants: [] }]);
   assert.equal(supervisor.state(ID)?.status, "running");
@@ -76,7 +76,7 @@ test("T402 the platform reads a deep-frozen copy of the Manifest: changing it is
   Object.assign(manifest, { name: "Changed by the caller", version: "9.9.9" });
   (manifest.ui.views![0] as { slot: string }).slot = "island";
   (manifest.permissions as unknown[]).push({ permission: "storage:private", reason: "late" });
-  Object.assign(definition, { manifest: { ...manifest, plugin_id: "io.molis.work.other" } });
+  Object.assign(definition, { manifest: { ...manifest, plugin_uuid: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" } });
 
   assert.equal(supervisor.manifest(ID), platform, "the running instance keeps the same Manifest");
   assert.equal(JSON.stringify(platform), before, "and its content");
@@ -118,7 +118,7 @@ test("S-75 the platform's view of the Host's definition is admitted as that obje
   assert.equal(definitionOrigin(copy), copy, "a copy of the view is its own object, not the Host's");
   assert.notEqual(copy.manifest, definition.manifest);
 
-  const admitted = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, inProcess: { admit: new Set([definition]) } });
+  const admitted = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS, inProcess: { admit: new Set([definition]) } });
   assert.throws(() => admitted.install({ definition: copy, deployment: "local", grants: [], trust: UNSIGNED_TRUST }), code("plugin.in_process_denied"), "a copy of the view");
   assert.throws(() => admitted.install({ definition: { ...definition }, deployment: "local", grants: [], trust: UNSIGNED_TRUST }), code("plugin.in_process_denied"), "a copy of the Host's object");
   const { install } = admitted.install({ definition: view, deployment: "local", grants: [], trust: UNSIGNED_TRUST });
@@ -189,7 +189,7 @@ test("D0151 supervisor single and directory views expose starting while activati
   const entered = new Promise<void>(resolve => { enter = resolve; });
   const held = new Promise<void>(resolve => { release = resolve; });
   definition.start = async (...args) => { enter(); await held; return original(...args); };
-  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS });
   const supervisor = new PluginSupervisor(runtime);
   const start = supervisor.start([{ definition, grants: [] }]); await entered;
   try {

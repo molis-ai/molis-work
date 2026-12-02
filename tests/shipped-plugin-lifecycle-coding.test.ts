@@ -38,17 +38,17 @@ async function workspaceOf(web: Web, routes: string): Promise<string> {
 const phase = async (web: Web, routes: string) => [(await web.get<{ view: { phase: string } }>(`${routes}/state`)).view.phase];
 
 const CODING: Record<string, Shipped> = {
-  coding: { key: "coding", plugin_id: "io.molis.work.coding", scope: "project", joins: true, stops_when_removed: true,
+  coding: { key: "coding", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", scope: "project", joins: true, stops_when_removed: true,
     write: (web, routes, title) => web.post(`${routes}/sessions`, { title }),
     titles: async (web, routes) => (await web.get<{ sessions: Array<{ title: string }> }>(`${routes}/state`)).sessions.map(session => session.title) },
-  git: { key: "git", plugin_id: "io.molis.work.git", scope: "project", joins: true, stops_when_removed: true, kept: ["note"],
+  git: { key: "git", plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", scope: "project", joins: true, stops_when_removed: true, kept: ["note"],
     write: async (web, routes) => web.post(`${routes}/diff`, { workspace_id: await workspaceOf(web, routes), path: ["note"], side: "worktree" }),
     titles: async (web, routes) => {
       const { selected } = await web.get<{ selected: { path: readonly string[] } | null }>(`${routes}/state`);
       return selected ? [selected.path.join("/")] : [];
     } },
   // Stateless: no other plugin of the project embeds it, and the permission it needs is the one that reads the project's results.
-  diff: { key: "diff", plugin_id: "io.molis.work.diff", scope: "project", joins: true, stops_when_removed: true, revoke: "artifact:read", kept: ["waiting"],
+  diff: { key: "diff", plugin_id: "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb", scope: "project", joins: true, stops_when_removed: true, revoke: "artifact:read", kept: ["waiting"],
     write: async () => undefined, titles: phase },
 };
 

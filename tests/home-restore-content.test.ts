@@ -230,17 +230,17 @@ test("UPP-33 the personal space and each partition's own libraries are snapshott
   const projectA = await withMolisWorkProjectCatalog({ homeDirectory: f.home }, async catalog => (await catalog.createProject({ display_name: "项目 A", actor_id: LOCAL_PERSON_ACTOR_ID })).project_id);
   const declaration = { store_name: "notes", version: 1, schema: "CREATE TABLE notes (id TEXT PRIMARY KEY, body TEXT NOT NULL);", read_permission: "notes:read", write_permission: "notes:write" };
   const write = (partition: string, body: string) => {
-    const library = openPartitionPluginLibrary(partitionPluginScope(f.home, partition, "com.example.notes", "notes-install"), f.home, declaration);
+    const library = openPartitionPluginLibrary(partitionPluginScope(f.home, partition, "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", "notes-install"), f.home, declaration);
     try { library.writer.prepare("INSERT INTO notes (id, body) VALUES ('n1', ?) ON CONFLICT (id) DO UPDATE SET body = excluded.body").run(body); } finally { library.close(); }
   };
   const read = (partition: string) => {
-    const library = openPartitionPluginLibrary(partitionPluginScope(f.home, partition, "com.example.notes", "notes-install"), f.home, declaration);
+    const library = openPartitionPluginLibrary(partitionPluginScope(f.home, partition, "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", "notes-install"), f.home, declaration);
     try { return library.reader.prepare("SELECT body FROM notes WHERE id = 'n1'").get()?.body; } finally { library.close(); }
   };
   write("personal", "个人空间里记下的");
   write(projectA, "项目 A 里记下的");
   const due = openDueRegistry(f.home);
-  try { due.register({ install_id: "notes-install", plugin_id: "com.example.notes", partition_id: "personal" }, { entry_key: "r", due_at: "2026-12-01T00:00:00.000Z" }); }
+  try { due.register({ install_id: "notes-install", plugin_id: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", partition_id: "personal" }, { entry_key: "r", due_at: "2026-12-01T00:00:00.000Z" }); }
   finally { due.close(); }
   await createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot });
   const manifest = JSON.parse(readFileSync(join(f.snapshot, "manifest.json"), "utf8")) as HomeSnapshotManifest;
@@ -260,7 +260,7 @@ test("UPP-33 snapshot and restore refuse orphan personal-space databases/librari
     await catalog.createProject({ display_name: "项目 A", actor_id: LOCAL_PERSON_ACTOR_ID });
   });
   const declaration = { store_name: "notes", version: 1, schema: "CREATE TABLE notes (id TEXT PRIMARY KEY, body TEXT NOT NULL);", read_permission: "notes:read", write_permission: "notes:write" };
-  const lib = openPartitionPluginLibrary(partitionPluginScope(f.home, "personal", "com.example.notes", "notes-install"), f.home, declaration);
+  const lib = openPartitionPluginLibrary(partitionPluginScope(f.home, "personal", "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", "notes-install"), f.home, declaration);
   try { lib.writer.prepare("INSERT INTO notes (id, body) VALUES ('n1', 'hello')").run(); } finally { lib.close(); }
 
   // 1. Snapshot creation refuses stray SQLite databases under projects/personal/.

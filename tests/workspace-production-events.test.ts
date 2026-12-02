@@ -11,7 +11,7 @@ import { pluginActions, projectDirectories, withFakeAgentHost } from "./fixtures
 import { projectDirectoryActions, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import { gitAuthority, gitIntent } from "./fixtures/plugin-operation-intents.js";
 
-const CODING = "io.molis.work.coding", GIT = "io.molis.work.git", EVENT = `${GIT}.operation-updated`;
+const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8", GIT = "920e5488-c8d1-41dc-a336-5bcfd3581a69", EVENT = `${GIT}.operation-updated`;
 
 /**
  * The project's folders as the Host's own action answers them (`projects.directories.get@1`; Git asks it through `services.actions`
@@ -159,11 +159,11 @@ test("BL-379 a settled workspace operation another installation asked for makes 
     const platform = (await ensureProjectPlugins(ports)).platform!;
     await platform.wiring.drain();
     assert.ok(settle, "the Host forwards this project's settlements");
-    const coding = platform.supervisor.state("io.molis.work.coding")?.install_id;
+    const coding = platform.supervisor.state("4195638c-0ef3-4d89-9f95-e97baad5e8c8")?.install_id;
     const revisions = () => [platform.viewRevision(GIT)];
     const changed = { workspace_id: "one", cause: "plugin-operation" } as const;
     const cases: { kind: string; outcome: "succeeded" | "failed" | "unknown"; recipient: ReviewSettlement["recipient"] }[] = [
-      { kind: "git-integration", outcome: "succeeded", recipient: coding ? { plugin_id: "io.molis.work.coding", install_id: coding } : null },
+      { kind: "git-integration", outcome: "succeeded", recipient: coding ? { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: coding } : null },
       // The activation that asked has stopped: the operation ran all the same.
       { kind: "git-index", outcome: "failed", recipient: null },
       { kind: "git-operation", outcome: "unknown", recipient: null },

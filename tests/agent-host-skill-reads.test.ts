@@ -16,11 +16,11 @@ import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 // a catalog Skill's `tools` only describe it and never widen the role, at the Agent Host and at the Prologue registration alike; and the
 // round's record names the language it replies in.
 
-const PLUGIN = "io.molis.work.coding";
+const PLUGIN = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 const DIRECTORY = "/Users/tester/code/project";
 const manifest: AgentManifest = { directory_input_port: "project", roles: [{ role_id: "reader", version: 1, name: "Reader", host_tools: ["read-file"] }], prompts: [] };
 
-const ref = (n: number): SkillRef => ({ source: { kind: "plugin", plugin_id: "io.example.writing", plugin_version: "2.0.0", publisher_signature: "sig" },
+const ref = (n: number): SkillRef => ({ source: { kind: "plugin", plugin_id: "fa7e1fbf-0390-47e5-858a-02820dd16f03", plugin_version: "2.0.0", publisher_signature: "sig" },
   skill_id: `skill-${n}`, version: 1, install_id: "writing-install", installation_generation: "g1" });
 const entry = (skill: SkillRef, tools: string[] = ["read-file"]): SkillCatalogEntry => ({ ref: skill, name: skill.skill_id, description: "", applies_to: "both",
   user_invocable: true, tools, resources: [], connector_categories: [], runs_scripts: false, excerpt: "", state: "manual", settings_revision: 1,
@@ -140,12 +140,12 @@ test("SKC-13: the Prologue registration of a catalog Skill names only the role's
     systems.push(JSON.stringify(body.system ?? ""));
     return cogniaModelResponse("Done.");
   });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.skill-tools-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"),
+  const adapter = await createPrologueNodeAdapter({ app: { appId: "c4adb8d0-db3a-429c-9385-aa9ffce62491", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"),
     reviewQueue: new AgentReviewQueue(),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only" });
   t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
-  const owner = { project_id: "skills", plugin_id: "io.molis.work.test", install_id: "test", actor_id: "person" };
+  const owner = { project_id: "skills", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
   const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Skills" });
   const skill = { ref: ref(1), origin: "catalog" as const, name: "Write a weekly review", tools: ["ask-user", "change-capability"], named: false, body: "Use the review template." };
   const role = { role_id: "helper", version: 1, workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: ["ask-user"], skills: [skill] };

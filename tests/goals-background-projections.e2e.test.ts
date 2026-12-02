@@ -22,10 +22,10 @@ test("QEA-114 returning to a Goal reads artifact and input owners even after its
     permissions: ["goals:read", "goals:write", "context-ledger:write", "artifacts:read"] }));
   library.artifacts.commands.registerVersion({ project_id: DEMO_PROJECT_ID, actor_id: "web-user", artifact_id: "projection-brief", version: 1,
     artifact_type_id: "io.molis.work.pages.document", schema_version: 1,
-    producer: { plugin_id: "io.molis.work.pages", plugin_version: "1.0.0", binding_signature: "official-pages-binding" },
+    producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", plugin_version: "1.0.0", binding_signature: "official-pages-binding" },
     content: { kind: "inline", payload: { title: "Projection brief", body: { type: "doc", content: [] } } },
     ...pinnedArtifact("Projection brief", { kind: "pages_document", id: "projection-brief" }, "1") });
-  await b.web.post(prefix + "/api/plugins/io.molis.work.goals/goals/V1/artifact-inputs", { reference: { artifact_id: "projection-brief", version: 1 }, used: true });
+  await b.web.post(prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/V1/artifact-inputs", { reference: { artifact_id: "projection-brief", version: 1 }, used: true });
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + prefix + "/goals/V1?desktop=1" }, b.sessionId));
   await openDocument();
   await b.waitFor("document.querySelector('[data-placement-input-fixed]')?.textContent.includes('Projection brief')");

@@ -14,7 +14,7 @@ const reference = (module: ObjectRef["module"], id: string, version: number | nu
   ({ module, id, version, scope: access.scope });
 /** A plugin's object (PEQ-04: Goals and Feed are plugins, not modules of the platform). */
 const pluginObject = (plugin: "goals" | "feed", object_type: string, id: string): ObjectRef =>
-  ({ module: "plugins", plugin_id: `io.molis.work.${plugin}`, object_type, id, version: null, scope: access.scope });
+  ({ module: "plugins", plugin_id: plugin === "goals" ? "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" : "04e96c4f-993a-405f-8b01-d65d1b47ef51", object_type, id, version: null, scope: access.scope });
 
 test("Ledger retains exact reference revisions, idempotent replay, removal and scope isolation", () => {
   const db = openTestSqlite(":memory:");
@@ -256,7 +256,7 @@ test("F-modules-server-11 remove rejects blank key/cause and relationEdges repli
     assert.throws(() => ledger.commands.remove(access, "   ", "reason"), { code: "context_ledger.invalid_reference" });
     assert.throws(() => ledger.commands.remove(access, "agent-edge", "  "), { code: "context_ledger.invalid_reference" });
 
-    const def = relationEdgesReplicationDefinition("goals", "io.molis.work.goals");
+    const def = relationEdgesReplicationDefinition("goals", "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891");
     const validRow = {
       scope_kind: "personal", scope_id: "project-a", edge_key: "agent-edge", revision: 1,
       relation_type: "goal.conversation_input.proposal",

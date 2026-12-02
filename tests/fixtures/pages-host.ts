@@ -3,7 +3,7 @@ import { chinesePagePacks, pageTextForPacks } from "./page-text-packs.js";
 import { createUiRequest } from "@molis-ai/molis-work-ui-host";
 import type { fakeLifetime } from "./fake-client-lifetime.js";
 
-export const PAGES_PLUGIN_ID = "io.molis.work.pages";
+export const PAGES_PLUGIN_ID = "94020ba8-1177-4976-a21a-f2ee58b702e2";
 
 const zh = pageTextForPacks("zh", chinesePagePacks("pages"));
 

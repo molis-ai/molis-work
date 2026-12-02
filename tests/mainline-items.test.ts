@@ -170,11 +170,12 @@ test("MLC-05 an object becomes an item read as the caller, once; 「建成」 as
   notes.state.notes.set("n1", { id: "n1", title: "笔记一", status: "open" });
   notes.state.memos.add("m1");
   const read = await me.invoke(mainlineItemActions.read, {});
-  assert.deepEqual(read.sources, [{ kind: "goal", owner: "io.molis.work.goals", create: true, next: true }, { kind: "note", owner: "com.example.notes", create: true, next: true }],
+  // In the order the project lists its installations (by install key: the fixture's is its UUID, batch 113 W1-c).
+  assert.deepEqual(read.sources, [{ kind: "note", owner: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", create: true, next: true }, { kind: "goal", owner: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", create: true, next: true }],
     "each declared kind, with what its source offers; Goals is one source among others");
   const reader = as(person(projectId, { permissions: [MAINLINE_READ_PERMISSION, MAINLINE_ARRANGE_PERMISSION, "notes:read"] }));
-  assert.deepEqual((await reader.invoke(mainlineItemActions.read, {})).sources, [{ kind: "goal", owner: "io.molis.work.goals", create: false, next: false },
-    { kind: "note", owner: "com.example.notes", create: false, next: true }], "a part the caller cannot call is not offered; the kind still takes an existing object");
+  assert.deepEqual((await reader.invoke(mainlineItemActions.read, {})).sources, [{ kind: "note", owner: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", create: false, next: true },
+    { kind: "goal", owner: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", create: false, next: false }], "a part the caller cannot call is not offered; the kind still takes an existing object");
   const made = await me.invoke(mainlineItemActions.create, { from: { kind: "note", id: "n1" } });
   assert.deepEqual([made.item.source, made.item.name], [{ kind: "note", id: "n1" }, undefined], "an object's item has no name of its own");
   const again = await me.invoke(mainlineItemActions.create, { from: { kind: "note", id: "n1" }, group_id: "next" });
@@ -445,7 +446,7 @@ test("MLC-13 a 「建成」 retried under the same request makes one object; two
 
   // A next step whose `start` names another provider's action is not shown; the line says so.
   const n1 = (await me.invoke(mainlineItemActions.create, { from: N1 })).item;
-  notes.state.next.set("n1", { text: "去别处开工", start: { action: { capability_id: "goals.list", version: 1, provider_id: "io.molis.work.goals" }, input: {} } });
+  notes.state.next.set("n1", { text: "去别处开工", start: { action: { capability_id: "goals.list", version: 1, provider_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" }, input: {} } });
   const line = await me.invoke(mainlineActions.line, { ...WINDOW, item: n1.item_id });
   assert.deepEqual(line.events.filter(event => event.suggestion), []);
   assert.deepEqual(line.issues.map(issue => [issue.source.capability_id, issue.code]), [["notes.items.next", "mainline.owner_answer_invalid"]]);

@@ -12,7 +12,7 @@ import { observationActions } from "@molis-ai/molis-work-contracts/services/obse
 const WORKFLOWS_BODY_BYTES = 400_000;
 
 export const workflowsManifest: PluginManifest = {
-  plugin_id: WORKFLOWS_PLUGIN_ID,
+  plugin_uuid: WORKFLOWS_PLUGIN_ID,
   sync: workflowsSync,
   version: "0.1.0",
   name: "工作流程",
@@ -48,7 +48,7 @@ export const workflowsManifest: PluginManifest = {
     { route_id: "workflows.instance_start", method: "POST", path: "/workflows/:id/instances", max_body_bytes: WORKFLOWS_BODY_BYTES },
   ],
   artifacts: { produces: [], consumes: [] },
-  ui: { locales: { default: "zh", available: ["zh", "en", "ja"] },
+  ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "workflows" },
     help: {
       default_topic: "page",
       topics: [{
@@ -64,7 +64,7 @@ export const workflowsManifest: PluginManifest = {
     },
     contributions: [WORKFLOWS_UI_CONTRIBUTION_ID],
     views: [
-      { view_id: "directory", slot: "navigator", title: "工作流程", title_text: { key: "workflows.directory.view-directory" }, contribution_id: WORKFLOWS_UI_CONTRIBUTION_ID, icon: "workflow", hue: "orange", order: 25, group: "advance", accepts_objects: true },
+      { view_id: "directory", slot: "navigator", title: "工作流程", title_text: { key: "workflows.directory.view-directory" }, contribution_id: WORKFLOWS_UI_CONTRIBUTION_ID, icon: "workflow", hue: "orange", order: 24, group: "advance", accepts_objects: true },
     ],
   },
 };

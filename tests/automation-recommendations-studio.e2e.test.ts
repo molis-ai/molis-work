@@ -17,7 +17,7 @@ test("AUT-07: a Studio suggestion saves one editable Pages document and opens it
   await page.click("[data-automation-save]");
   await page.wait("document.querySelector('[data-automation-progress]')?.textContent.includes('文稿')");
   assert.equal(await page.evaluate("document.querySelector('[data-automation-error]').hidden"), true);
-  const saved = await fixture.web.get<{ documents: Array<{ id: string }> }>(base + "/api/plugins/io.molis.work.pages/pages");
+  const saved = await fixture.web.get<{ documents: Array<{ id: string }> }>(base + "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages");
   assert.equal(saved.documents.length, 1);
   await navigate(() => page.click("[data-automation-save]"));
   await page.wait("document.querySelector('iframe[data-plugin-frame=pages]')?.checkVisibility() || new URL(location.href).searchParams.get('openItem') === " + JSON.stringify(saved.documents[0]!.id));

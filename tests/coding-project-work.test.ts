@@ -36,11 +36,11 @@ test("sessions in one project see each other's work: overlaps before a round sta
     return response("其他。");
   });
   const queue = new AgentReviewQueue();
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.project-work-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ app: { appId: "06b0e933-6612-422f-8634-67800f8e9abb", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   try {
     const host = new AgentHost({ reviews: queue }); host.register(adapter);
-    const owner = { project_id: "b", plugin_id: "io.molis.work.coding", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
+    const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
     const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
     const sessionA = await adapter.createSession({ ...owner, directory, title: "新编码会话" });
     const sessionB = await adapter.createSession({ ...owner, directory, title: "标签加前缀" });

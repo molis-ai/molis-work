@@ -119,7 +119,7 @@ test("记忆: one toolbar with the search and two filters, the rest behind 更�
 });
 
 test("对外接入: who, where and what are rows of one card; each capability is one row that opens in place (POLISH-30, POLISH-32)", () => {
-  const entry = (capability_id: string, status: "ungranted" | "enabled" | "stale" | "unavailable", reason?: string) => ({ capability_id, version: 1, provider_id: "io.acme.notes", title: `<${capability_id}>`,
+  const entry = (capability_id: string, status: "ungranted" | "enabled" | "stale" | "unavailable", reason?: string) => ({ capability_id, version: 1, provider_id: "5cc985da-43fb-4fff-9399-eaba1bfbb05e", title: `<${capability_id}>`,
     provider_title: "Acme Notes", description: "整理笔记", kind: "operation", permissions: ["notes:write"], status, ...(reason ? { reason } : {}), can_enable: status !== "enabled" && status !== "unavailable", can_revoke: status === "enabled" });
   const access = (client_id: string | null, entries: ReturnType<typeof entry>[] = []) => documentOf(page({ ...settings("mcp"),
     mcp_access: { client_id, project_id: null, clients: [{ id: "runtime:codex", title: "Codex" }], entries, query: "", filter: "" } }));

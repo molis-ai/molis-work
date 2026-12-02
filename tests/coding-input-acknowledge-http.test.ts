@@ -23,7 +23,7 @@ test("RCPT-364, 3e-0b: a Coding round is offered acknowledge-inputs, sees the su
     return cogniaModelResponse("好的。");
   });
   await writeFile(join(f.directory, "note"), "login uses the old endpoint\n");
-  const project = f.project.project_id, coding = "/api/plugins/io.molis.work.coding";
+  const project = f.project.project_id, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   const session = await f.call<{ session: { session_id: string } }>(project, coding + "/sessions", {});
   const first = await f.call<{ run: { ref: AgentRunRef } }>(project, coding + `/sessions/${session.body.session.session_id}/runs`, {
     task: "把登录改到新接口", intent: "edit", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });

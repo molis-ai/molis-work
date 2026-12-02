@@ -70,14 +70,14 @@ test("VUX-12: every plugin that opens items by id tells the workbench when the i
 const denied = { code: "actions.forbidden", error: "没有读取权限" };
 const disabled = { code: "actions.plugin_disabled", error: "此项目未启用该插件" };
 const permissionCases = [
-  { plugin: "issues", said: "[data-issue-gone]", path: "/io.molis.work.issues/", toast: "[data-issue-toast]" },
-  { plugin: "workflows", said: "[data-wf-gone]", path: "/io.molis.work.native.workflows/", toast: "[data-wf-toast]" },
-  { plugin: "pages", said: "[data-pages-note]", path: "/io.molis.work.pages/", toast: "" },
-  { plugin: "todo", said: "[data-todo-note-text]", path: "/io.molis.work.todo/", toast: "" },
+  { plugin: "issues", said: "[data-issue-gone]", path: "/1af96624-4c5a-46a1-a53e-e5e5c6fdb973/", toast: "[data-issue-toast]" },
+  { plugin: "workflows", said: "[data-wf-gone]", path: "/738c293f-f4f6-4752-9526-2580d65c2ae4/", toast: "[data-wf-toast]" },
+  { plugin: "pages", said: "[data-pages-note]", path: "/94020ba8-1177-4976-a21a-f2ee58b702e2/", toast: "" },
+  { plugin: "todo", said: "[data-todo-note-text]", path: "/e09bb1cc-e709-492a-a1f8-b27ed89514c8/", toast: "" },
   // Jelly reads through its actions only (batch 112-2): its reads are POSTs to the page-action address.
   { plugin: "jelly", said: "[data-jelly-notice]", path: "/api/host/plugin-page-actions", toast: "", method: "POST" },
-  { plugin: "lingguang", said: "[data-lingguang-note]", path: "/io.molis.work.lingguang/", toast: "" },
-  { plugin: "coding", said: "[data-coding-status]", path: "/io.molis.work.coding/", toast: "" },
+  { plugin: "lingguang", said: "[data-lingguang-note]", path: "/1664eed4-14e6-4a1d-816d-0583cff24bab/", toast: "" },
+  { plugin: "coding", said: "[data-coding-status]", path: "/4195638c-0ef3-4d89-9f95-e97baad5e8c8/", toast: "" },
 ];
 
 test("VUX-12: a plugin refused the read says it is a permission matter (or that the project turned it off) where the missing-item words go, never that the item is gone", { timeout: 360_000 }, async (t) => {

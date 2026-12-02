@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { TEXT_REF_LIMITS, UI_FORMAT_VERSIONS, type TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { dateArg, numberArg, ownedTextRef, parseLocalePack, textArgs, textRefProblems, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { dateArg, declareTextPrefix, numberArg, ownedTextRef, parseLocalePack, textArgs, textRefProblems, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 // The code half of FSS-42, FSS-43 and FSS-45 (specs/font-and-skin-system/spec.md §11). The schema half is tests/ui-text-ref-contract.test.ts.
 
-const OWNER = "com.example.notes";
+const OWNER = "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9";
+// The plugin was taken in with `ui.locales.text_prefix: "notes"` (batch 113 W1-c option H): its keys start with notes.
+declareTextPrefix(OWNER, "notes");
 const BAD_REFS: Readonly<Record<string, unknown>> = {
   "an empty reference": {},
   "a key and a literal": { key: "notes.a", literal: "x" },
@@ -75,16 +77,20 @@ test("FSS-43: a key has one rule, the prefix decides whose it is, and common goe
   assert.equal(tryOwnedTextRef({ key: "todo.a" }, OWNER), null);
   assert.deepEqual(ownedTextRef({ key: "common.save" }, OWNER), { key: "common.save", owner: "workbench" });
   assert.deepEqual(ownedTextRef({ key: "workbench.a" }, "workbench"), { key: "workbench.a", owner: "workbench" });
-  // Two plugins of one last segment are two owners: the full id is bound, not the name.
-  assert.deepEqual(ownedTextRef({ key: "notes.a" }, "io.molis.work.b.notes"), { key: "notes.a", owner: "io.molis.work.b.notes" });
+  // Two plugins that declare one prefix are two owners: the full UUID is bound, not the prefix.
+  const other = "6b36f1b1-6cc8-42da-9e60-9e8b02029dd6";
+  declareTextPrefix(other, "notes");
+  assert.deepEqual(ownedTextRef({ key: "notes.a" }, other), { key: "notes.a", owner: other });
 });
 
-test("FSS-43: a plugin whose last segment is common is refused, whichever key it writes", () => {
-  for (const key of ["common.a", "other.a"]) assert.throws(() => ownedTextRef({ key }, "io.molis.work.common"), { code: "ui.text_ref_invalid" });
-  assert.deepEqual(ownedTextRef({ literal: "甲" }, "io.molis.work.common"), { literal: "甲" });
+test("FSS-43: an owner whose prefix would be common is refused, whichever key it writes", () => {
+  // A plugin cannot declare it; an owner that names itself common writes no key of its own either.
+  assert.throws(() => declareTextPrefix("b10187d7-cc1e-4152-a79b-79281e09f5e9", "common"), { code: "ui.text_ref_invalid" });
+  for (const key of ["common.a", "other.a"]) assert.throws(() => ownedTextRef({ key }, "common"), { code: "ui.text_ref_invalid" });
+  assert.deepEqual(ownedTextRef({ literal: "甲" }, "common"), { literal: "甲" });
 });
 
-test("FSS-43: each limit is refused, and one last segment too long to leave room for a key says so", () => {
+test("FSS-43: each limit is refused, and one prefix too long to leave room for a key says so", () => {
   const arg = (fields: object) => ({ key: "notes.a", args: [fields] });
   const limits: ReadonlyArray<readonly [(size: number) => object, number]> = [
     [(size) => ({ key: `notes.${"a".repeat(size - 6)}` }), TEXT_REF_LIMITS.key],
@@ -103,16 +109,17 @@ test("FSS-43: each limit is refused, and one last segment too long to leave room
   for (const owner of ["o".repeat(TEXT_REF_LIMITS.owner + 1), ""]) assert.throws(() => ownedTextRef({ literal: "甲" }, owner), { code: "ui.text_ref_invalid" });
 
   const longest = "a".repeat(TEXT_REF_LIMITS.key - 2);
-  assert.deepEqual(ownedTextRef({ key: `${longest}.x` }, `io.molis.work.${longest}`), { key: `${longest}.x`, owner: `io.molis.work.${longest}` });
-  assert.throws(() => ownedTextRef({ key: "a.x" }, `io.molis.work.${longest}a`), (error: Error) => {
-    assert.match(error.message, /最后一段长 119/);
+  // A platform owner's keys take its own name: one at the longest still leaves room for a key, one more does not and says so.
+  assert.deepEqual(ownedTextRef({ key: `${longest}.x` }, longest), { key: `${longest}.x`, owner: longest });
+  assert.throws(() => ownedTextRef({ key: "a.x" }, `${longest}a`), (error: Error) => {
+    assert.match(error.message, /键前缀长 119/);
     return true;
   });
 });
 
 test("FSS-43: language files and text references share the limits of keys and words", () => {
   const read = (key: string, text: string) => parseLocalePack(JSON.stringify({
-    format_version: UI_FORMAT_VERSIONS.locale, owner: OWNER, locale: "en", messages: { [key]: text },
+    format_version: UI_FORMAT_VERSIONS.locale, owner: OWNER, text_prefix: "notes", locale: "en", messages: { [key]: text },
   }));
   const key = "notes." + "a".repeat(TEXT_REF_LIMITS.key - "notes.".length);
   const word = "w".repeat(TEXT_REF_LIMITS.literal);

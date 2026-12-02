@@ -22,7 +22,7 @@ test("plan changes are checked, applied through the Host's revise action, and to
   const amendments: unknown[] = [], steers: string[] = []; let steerFails = false;
   // The live round hears of the change through agent.inputs.send, as the Host's note (never the person's words).
   const actions = pluginActions(store, DEMO_PROJECT_ID);
-  actions.registry.registerProvider({ provider: { provider_id: "fixture.agent-host", title: "fixture", kind: "system" }, definitions: [agentInputActions.send, agentCollaborationActions.revise], handlers: [
+  actions.registry.registerProvider({ provider: { provider_id: "fe35184e-25e4-431f-b521-881725439ead", title: "fixture", kind: "system" }, definitions: [agentInputActions.send, agentCollaborationActions.revise], handlers: [
     { ...agentCollaborationActions.revise, handle: async (_caller, input) => { const revise = input as { session_id: string; run_id: string; amendment: unknown; expected_version: number };
       assert.deepEqual([revise.session_id, revise.run_id], ["sdk", "r"]);
       amendments.push({ amendment: revise.amendment, version: revise.expected_version }); return { board: { ...board, version: board.version + 2 } }; } },
@@ -38,7 +38,7 @@ test("plan changes are checked, applied through the Host's revise action, and to
   const server = createServer((req, res) => { void handleProjectPluginHttp(req, res, new URL(req.url!, "http://localhost"), withFakeAgentHost(host())).catch(error => { res.writeHead(500); res.end(String(error)); }); });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
-  const post = async (body: unknown, run = "r") => { const result = await fetch(`http://127.0.0.1:${address.port}/api/plugins/io.molis.work.coding/sessions/app/runs/${run}/plan-amendments`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); return { status: result.status, body: await result.json() }; };
+  const post = async (body: unknown, run = "r") => { const result = await fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/app/runs/${run}/plan-amendments`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); return { status: result.status, body: await result.json() }; };
   try {
     assert.equal((await post({ amendment: { kind: "insert", after: "../x", title: "t", acceptance: "a" }, expected_version: 4 })).status, 400, "step references are checked before the Host");
     assert.equal((await post({ amendment: { kind: "skip", node: "step-2", reason: "  " }, expected_version: 4 })).status, 400, "a skip needs a reason");

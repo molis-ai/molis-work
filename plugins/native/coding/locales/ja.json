@@ -1,6 +1,7 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.coding",
+  "owner": "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
+  "text_prefix": "coding",
   "locale": "ja",
   "messages": {
     "coding.actions.gone": "元の機能、バージョン、または権限が利用できません。参照は保持されているため、明示的に削除するか提供元を復元してください。",

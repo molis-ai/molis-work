@@ -12,7 +12,7 @@ import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
 import { codingToolResponse } from "./fixtures/coding-sdk-runtime.js";
 
-const prefix = "/api/plugins/io.molis.work.coding";
+const prefix = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 type Host = Awaited<ReturnType<typeof codingProductHost>>;
 async function material(f: Host, text: string) {
   const admitted = await f.call<{ item: { item_id: string } }>(f.project.project_id, "/api/platform/shelf/items", { filename: "selected.md", bytes_base64: Buffer.from(text).toString("base64") });

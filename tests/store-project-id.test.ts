@@ -44,7 +44,7 @@ test("AIC-14: a Home-level call with no project is still refused as actions.proj
   await assert.rejects(pptTestPorts(ppt, "").actions.invoke(pptActions.list, {}), refused);
   const service = new ActionService();
   const actions = bindActionClient(service, () => ({ actor_id: "test", project_id: "", audience: "user", permissions: LINGGUANG_ACTION_PERMISSIONS }));
-  service.registerProvider({ provider: { provider_id: lingguangManifest.plugin_id, title: "Lingguang", kind: "plugin", project_id: "" }, definitions: lingguangManifest.actions!,
+  service.registerProvider({ provider: { provider_id: lingguangManifest.plugin_uuid, title: "Lingguang", kind: "plugin", project_id: "" }, definitions: lingguangManifest.actions!,
     handlers: [...createLingguangActionHandlers({ ...ownLingguangStores(run => run(spark)), modelAvailability: () => ({ available: false, code: "x", reason: "x" }) }), ...createLingguangContentHandlers(actions)] });
   await assert.rejects(actions.invoke(lingguangActions.list, {}), refused);
 });
@@ -61,8 +61,8 @@ test("AIC-14: a placement's to_project_id with blanks or past 120 characters is 
   }
   for (const manifest of [datasetManifest, formManifest, lingguangManifest, pagesManifest, pptManifest]) {
     const actions = (manifest.actions ?? []).map(({ action }) => action);
-    for (const part of [isObjectExporter, isObjectPutter, isObjectRemover]) assert.equal(actions.filter(part).length, 1, `${manifest.plugin_id} declares one ${part.name}`);
-    assert.equal(actions.some(action => JSON.stringify(action.input_schema).includes("to_project_id")), false, `${manifest.plugin_id} takes no target project`);
+    for (const part of [isObjectExporter, isObjectPutter, isObjectRemover]) assert.equal(actions.filter(part).length, 1, `${manifest.plugin_uuid} declares one ${part.name}`);
+    assert.equal(actions.some(action => JSON.stringify(action.input_schema).includes("to_project_id")), false, `${manifest.plugin_uuid} takes no target project`);
   }
 });
 

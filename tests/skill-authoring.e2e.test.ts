@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
-import { SKILL_AUTHORED_PLUGIN_IDS, type SkillAuthoredSource, type SkillCatalogEntry, type SkillDraft, type SkillDraftSummary } from "@molis-ai/molis-work-contracts/services/skills";
+import { SKILL_AUTHORED_PLUGIN_UUIDS, type SkillAuthoredSource, type SkillCatalogEntry, type SkillDraft, type SkillDraftSummary } from "@molis-ai/molis-work-contracts/services/skills";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
@@ -48,7 +48,7 @@ test("SKP-11 PWA-14 PWA-103 PWA-105 SKL-41-2-AU-10 B42-F02 B42-F05 B42-F06 B42-F
   };
   const api = async <T>(path: string, body: object = {}) => (await (await f.request(`/projects/${project.project_id}/api/skills/${path}`, { method: "POST", body })).json()) as T;
   const all = async () => (await api<{ skills: SkillCatalogEntry[] }>("list")).skills;
-  const mine = async () => (await all()).filter(skill => skill.pack.plugin_id === SKILL_AUTHORED_PLUGIN_IDS.project);
+  const mine = async () => (await all()).filter(skill => skill.pack.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS.project);
   const text = (selector: string) => page.evaluate<string>(`document.querySelector(${JSON.stringify(selector)})?.innerText ?? ""`);
   const state = "JSON.stringify({ href: location.href, wraps: [...document.querySelectorAll('[data-settings-panel]')].map(n => [n.dataset.settingsPanel, n.dataset.settingsSource, n.dataset.settingsSearch, n.isConnected]), drafts: document.querySelectorAll('[data-kit-act=sk-open]').length, notice: document.querySelector('[data-kit-notice]')?.innerText, work: document.querySelector('[data-sk-work]')?.innerText.slice(0, 600), detail: document.querySelector('.kit-detail')?.innerText.slice(0, 400) })";
   const act = (name: string, value?: string) => `[data-kit-settings] [data-kit-act="${name}"]${value ? `[data-kit-v="${value}"]` : ""}`;
@@ -418,7 +418,7 @@ test("SKP-11 PWA-14 PWA-103 PWA-105 SKL-41-2-AU-10 B42-F02 B42-F05 B42-F06 B42-F
   } finally { await page.evaluate("window.__qeaCopyReceipt.release()"); }
   await page.wait(noticeHas("原来的已关掉"), { describe: state });
   assert.equal((await mine()).length, 2);
-  assert.equal((await all()).find(item => item.name === "分析与决策" && item.pack.plugin_id !== SKILL_AUTHORED_PLUGIN_IDS.project)?.state, "off", "the original is off");
+  assert.equal((await all()).find(item => item.name === "分析与决策" && item.pack.plugin_id !== SKILL_AUTHORED_PLUGIN_UUIDS.project)?.state, "off", "the original is off");
   const copy = (await mine()).find(item => item.name === "分析与决策");
   assert.ok(copy?.based_on, "the copy remembers where it came from");
   const installedCopy = await api<SkillAuthoredSource>("source", { ref: copy.ref });
@@ -428,7 +428,7 @@ test("SKP-11 PWA-14 PWA-103 PWA-105 SKL-41-2-AU-10 B42-F02 B42-F05 B42-F06 B42-F
   assert.deepEqual([duringRevise, duringAdoption], [[true, true], [true, true]], "companion fields are protected for the same operation as the main fields");
 
   // B42-F02: a newer switch setting arrives before the page can turn the original off; the copy has already been adopted.
-  const original = (await all()).find(item => item.name === "分析与决策" && item.pack.plugin_id !== SKILL_AUTHORED_PLUGIN_IDS.project)!;
+  const original = (await all()).find(item => item.name === "分析与决策" && item.pack.plugin_id !== SKILL_AUTHORED_PLUGIN_UUIDS.project)!;
   const changeOriginal = (entry: SkillCatalogEntry, state: "auto" | "manual") => api<SkillCatalogEntry>("set", {
     scope: "project", install_id: entry.ref.install_id, skill_id: entry.ref.skill_id, expected_revision: entry.settings_revision, state,
   });

@@ -46,7 +46,7 @@ export function assertStageInstallation(scope: SurfaceInstallationRef["scope"], 
 
 const frozenDigests = new WeakMap<PluginManifest, string>();
 export function installedManifestMatches(record: PluginInstanceRecord, manifest: PluginManifest | undefined): manifest is PluginManifest {
-  if (!manifest || record.plugin_id !== manifest.plugin_id || record.version !== manifest.version
+  if (!manifest || record.plugin_id !== manifest.plugin_uuid || record.version !== manifest.version
     || record.publisher_id !== manifest.publisher.publisher_id || record.publisher_signature !== manifest.publisher.signature) return false;
   const frozen = isFrozenRegisteredManifest(manifest);
   const digest = frozen && frozenDigests.get(manifest) || pluginManifestDigest(manifest);

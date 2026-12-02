@@ -1,6 +1,7 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.gitlab",
+  "owner": "8ec73dcc-695e-4f2b-a589-a873223a5ecd",
+  "text_prefix": "gitlab",
   "locale": "en",
   "messages": {
     "gitlab.connection.auth-help": "Use a GitLab PAT with read_api or read_user. The default host is gitlab.com.",

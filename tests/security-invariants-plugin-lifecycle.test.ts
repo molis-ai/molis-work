@@ -103,22 +103,6 @@ const declaring = (...versions: string[]) => (files: Parameters<typeof readsAndW
   readsAndWrites(files); manifest.upgrade_compatibility = { compatible_from_versions: versions };
 };
 
-test("RAC-1838 S-75 S-84 another publisher's package whose plugin id is on the dotted path of the installed plugin's is refused at the confirmation with plugin.id_namespace_conflict, before its publisher is pinned or the package is kept; once the plugin is taken off, the id is free", mac, async () => {
-  const h = await installedPackageHost(), a = newPublisher(), b = newPublisher();
-  try {
-    await h.install(signedPackage(a, readsAndWrites));
-    const installed = await only(h), step = installStep(h);
-    const results: Record<string, { code: string; unchanged: boolean }> = {};
-    results["below the installed id"] = await step(signedPackage(b, readsAndWrites, { pluginId: `${PACKAGE_PLUGIN_ID}.extra` }));
-    results["above the installed id"] = await step(signedPackage(b, readsAndWrites, { pluginId: "io.molis.work.example" }));
-    const refusedUntouched = { code: "plugin.id_namespace_conflict", unchanged: true };
-    assert.deepEqual(results, { "below the installed id": refusedUntouched, "above the installed id": refusedUntouched }, "refused, with no publisher pinned and no package kept");
-    assert.deepEqual(await only(h), installed, "the installation is as it was");
-    await h.control("uninstall", { plugin_id: PACKAGE_PLUGIN_ID, keep_data: false });
-    await h.install(signedPackage(b, readsAndWrites, { pluginId: `${PACKAGE_PLUGIN_ID}.extra` }));
-  } finally { await h.close(); }
-});
-
 test("RAC-1839 S-84 BL-623 its own publisher's package of an installed plugin that is not an upgrade is refused at the confirmation with plugin.upgrade_required, before the package is kept: no new package on disk, and the installation and its data stay", mac, async () => {
   const h = await installedPackageHost(), publisher = newPublisher();
   try {
@@ -242,7 +226,7 @@ test("BL623-06 S-84 only the person in a project reaches the three actions: an A
 test("BL623-07 S-84 a plugin that did not come from a signed package is not touched by the three actions", mac, async () => {
   const h = await installedPackageHost();
   try {
-    for (const plugin_id of ["goals", "com.example.nowhere"]) {
+    for (const plugin_id of ["goals", "de325989-5045-4369-9147-cd49f22a6534"]) {
       await assert.rejects(h.control("disable", { plugin_id }), refused("plugin.state_invalid"), plugin_id);
       await assert.rejects(h.control("uninstall", { plugin_id, keep_data: false }), refused("plugin.state_invalid"), plugin_id);
     }

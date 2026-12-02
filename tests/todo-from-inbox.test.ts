@@ -46,7 +46,7 @@ test("a todo made from an Inbox entry or a 灵光 keeps it as its source; conver
   const home = mkdtempSync(join(tmpdir(), "todo-from-inbox-"));
   const store = openTodoStore(home);
   const service = new ActionService();
-  service.registerProvider({ provider: { provider_id: todoManifest.plugin_id, plugin_id: todoManifest.plugin_id, title: "待办", kind: "plugin" },
+  service.registerProvider({ provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
     definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)) }) });
   t.after(() => { store.close(); rmSync(home, { recursive: true, force: true }); });
   const inA = bindActionClient(service, () => ({ actor_id: "web-user", project_id: "project-a", audience: "user", permissions: TODO_ACTION_PERMISSIONS }));
@@ -72,7 +72,7 @@ test("RAC-135 a whole object or a passage made into a todo lands in the partitio
   const home = mkdtempSync(join(tmpdir(), "todo-offers-"));
   const store = openTodoStore(home);
   const service = new ActionService();
-  service.registerProvider({ provider: { provider_id: todoManifest.plugin_id, plugin_id: todoManifest.plugin_id, title: "待办", kind: "plugin" },
+  service.registerProvider({ provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
     definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)) }) });
   t.after(() => { store.close(); rmSync(home, { recursive: true, force: true }); });
   const from = (project: string) => bindActionClient(service, () => ({ actor_id: "web-user", project_id: project, audience: "user", permissions: TODO_ACTION_PERMISSIONS }));
@@ -92,7 +92,7 @@ test("RAC-1668 a selection made into a todo is cut in whole Unicode characters t
   const home = mkdtempSync(join(tmpdir(), "todo-offers-wide-"));
   const store = openTodoStore(home);
   const service = new ActionService();
-  service.registerProvider({ provider: { provider_id: todoManifest.plugin_id, plugin_id: todoManifest.plugin_id, title: "待办", kind: "plugin" },
+  service.registerProvider({ provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
     definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)) }) });
   t.after(() => { store.close(); rmSync(home, { recursive: true, force: true }); });
   const inA = bindActionClient(service, () => ({ actor_id: "web-user", project_id: "project-a", audience: "user", permissions: TODO_ACTION_PERMISSIONS }));

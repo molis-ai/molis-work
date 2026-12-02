@@ -62,11 +62,11 @@ async function fixture(t: TestContext, tool: "run-command" | "start-command", ex
   t.mock.method(globalThis, "fetch", async () => ++requests === 1
     ? cogniaScriptedResponse({ name: tool, input: { executable: "node", argv: ["-e", "require('node:fs').writeFileSync('effect.txt','executed')"] } })
     : cogniaScriptedResponse(undefined, "Finished checking the command receipt."));
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.run-dispatch", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ app: { appId: "f71341ff-d63d-4c26-8d1f-0b9b1c5def59", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only" });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
-  const owner = { project_id: "project", plugin_id: "io.molis.work.coding", install_id: "fixture", actor_id: "person" }, directory = { canonical_path: root, realpath_verified: true };
+  const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "fixture", actor_id: "person" }, directory = { canonical_path: root, realpath_verified: true };
   const session = await adapter.createSession({ ...owner, directory, title: "Original dispatch" });
   const started = await adapter.start({ ...owner, session, directory, role_id: "worker", task: "Run the specified command once.", budget: { max_turns: 2 },
     role: { role_id: "worker", version: 1, execution: "workspace-write", prompts: [], host_tools: [tool] } }, execution);
@@ -113,7 +113,7 @@ test("APR-11: cancelling an approved background command during dispatch preparat
 
 test("APR-07/08/11: the original command is reused across rounds and restart; changed argv stays pending", { timeout: 65_000 }, async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "molis-command-permission-")));
-  const owner = { project_id: "project", plugin_id: "fixture.coding", install_id: "fixture", actor_id: "person" };
+  const owner = { project_id: "project", plugin_id: "c98a12f7-caa4-43e3-b535-3de7599dedf7", install_id: "fixture", actor_id: "person" };
   const directory = { canonical_path: root, realpath_verified: true };
   const output = "original-output";
   const pending = [{ name: "run-command", input: { executable: "node", argv: ["-e", "require('node:fs').appendFileSync('receipt.txt', 'ran\\n')"] } }];
@@ -126,7 +126,7 @@ test("APR-07/08/11: the original command is reused across rounds and restart; ch
   const check = () => { if (!directoryAvailable) throw new Error("original directory revoked"); };
   const make = async () => {
     const queue = new AgentReviewQueue();
-    const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.command-permission", appVersion: "1.0.0" },
+    const adapter = await createPrologueNodeAdapter({ app: { appId: "c00c6e3a-7b6e-497c-bf8e-97a11a85bd26", appVersion: "1.0.0" },
       storageRoot: join(root, "runtime"), reviewQueue: queue,
       checks: { holdCommandWorkspace: async (project, id, path) => {
         assert.deepEqual([project, id, path], [owner.project_id, output, root]);
@@ -375,10 +375,10 @@ test("APR-11: interactive spawns are fail-closed without control, with revoked n
 test("APR-11: an async final Run fence is refused before a model request", { timeout: 20_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-run-sync-fence-")); let requests = 0;
   t.mock.method(globalThis, "fetch", async () => { requests++; return cogniaScriptedResponse(); });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.run-sync-fence", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
+  const adapter = await createPrologueNodeAdapter({ app: { appId: "856a8af6-3d90-409b-ab28-ce0a93f7131b", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
-  const owner = { project_id: "project", plugin_id: "io.molis.work.coding", install_id: "fixture", actor_id: "person" };
+  const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "fixture", actor_id: "person" };
   const session = await adapter.createSession({ ...owner, workspace: "none", role_id: "reader", title: "Bad final fence" });
   const handle = await adapter.start({ ...owner, session, workspace: "none", role_id: "reader", task: "Say done", role: {
     role_id: "reader", version: 1, workspace: "none", execution: "read-only", prompts: [], host_tools: [] } }, { assertBeforeDispatch: async () => {} });

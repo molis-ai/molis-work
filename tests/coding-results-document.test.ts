@@ -78,15 +78,15 @@ test("W5-01-CODING-04 archived, other-project, other-kind, forged and unavailabl
 });
 
 test("W5-01-CODING-05 a version another producer pinned is refused by the platform before Coding looks at it", async () => {
-  const other = reportRecord({ producer_plugin_id: "io.molis.work.other" });
+  const other = reportRecord({ producer_plugin_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" });
   await assert.rejects(ask(fakePlatform({ artifacts: [other] }, CODING_TYPES), REPORT_REFERENCE), refused("artifacts.plugin_denied"));
-  await assert.rejects(ask(fakePlatform({ processItems: [changeSetRecord({ producer_plugin_id: "io.molis.work.other" })] }, CODING_TYPES), CHANGESET_REFERENCE), refused("artifacts.plugin_denied"));
+  await assert.rejects(ask(fakePlatform({ processItems: [changeSetRecord({ producer_plugin_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" })] }, CODING_TYPES), CHANGESET_REFERENCE), refused("artifacts.plugin_denied"));
 });
 
 test("W5-01-CODING-06 Coding lists its own outputs by type through the platform, with no host port", () => {
   const second = reportOf("session-b", "run-2");
   const archived = reportOf("session-c", "run-3", { lifecycle_state: "archived" });
-  const foreign = reportOf("session-d", "run-4", { producer_plugin_id: "io.molis.work.other" });
+  const foreign = reportOf("session-d", "run-4", { producer_plugin_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" });
   const other = reportRecord({ artifact_id: "other-report:x", artifact_type_id: "other.report.v1" });
   const plan = changeSetRecord({ artifact_id: "coding-plan:session-a:run-1", artifact_type_id: "coding.plan.v1" });
   const platform = fakePlatform({ artifacts: [reportRecord(), second, archived, foreign, other], processItems: [changeSetRecord(), plan] }, new Set([...CODING_TYPES, "other.report.v1"]));

@@ -1,4 +1,4 @@
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,7 +16,7 @@ import { pluginActions } from "./fixtures/plugin-actions.js";
 // declares. A plugin that ships with the Host holds them at every start and every build it follows, whatever its record or its start
 // entry says; a fresh install of any other plugin holds them too, and the Runtime's own grant() is the only way to narrow one.
 
-const PLUGIN_ID = "com.example.bundled-grants";
+const PLUGIN_ID = "12e73bbe-3d48-453a-a618-0f63331bafd7";
 const CORE = { permission: "grants:core", reason: "插件没有它就不能运行" } as const;
 const EXTRA = { permission: "grants:extra", reason: "插件的一部分功能要用它" } as const;
 const NEWER = { permission: "grants:newer", reason: "只有新构建声明的能力" } as const;
@@ -30,7 +30,7 @@ const USE_EXTRA: ActionDefinition<Record<string, never>, string> = {
 
 function build(version: string, permissions: PluginManifest["permissions"]): PluginDefinition {
   const manifest: PluginManifest = {
-    plugin_id: PLUGIN_ID, version, name: "Bundled grants fixture", kind: "app",
+    plugin_uuid: PLUGIN_ID, version, name: "Bundled grants fixture", kind: "app",
     publisher: { publisher_id: "molis", signature: "bundled-grants-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions, capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [USE_EXTRA],
   };
@@ -183,7 +183,7 @@ test("PluginRuntime.install with host trust records every declared permission wh
   () => {
     const declared = [CORE.permission, EXTRA.permission];
     for (const given of [undefined, [], [CORE.permission], declared]) {
-      const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+      const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS });
       const definition = build("1.0.0", [CORE, EXTRA]);
       const label = JSON.stringify(given);
       const installed = runtime.install({ definition, deployment: "local", trust: { level: "host" }, ...(given ? { grants: given } : {}) });
@@ -195,18 +195,18 @@ test("PluginRuntime.install with host trust records every declared permission wh
       }
     }
 
-    const other = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+    const other = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS });
     const definition = build("1.0.0", [CORE, EXTRA]);
     assert.deepEqual(other.install({ trust: { level: "unsigned" }, definition, deployment: "local", grants: [CORE.permission] }).install.grants, [CORE.permission], "any other plugin gets what it was given");
     assert.throws(() => other.install({ trust: { level: "unsigned" }, definition, deployment: "local", grants: declared }),
       (error: unknown) => (error as { code?: string }).code === "plugin.state_invalid", "and a repeated install that names other grants is still a silent grant change");
-    const plain = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+    const plain = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS });
     assert.deepEqual(plain.install({ trust: { level: "unsigned" }, definition, deployment: "local" }).install.grants, declared, "given none, it holds every declared permission");
   });
 
 test("PluginRuntime.install with host trust gives a narrowed record every declared permission back, and following a build adds what the new build declares",
   () => {
-    const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+    const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS });
     const definition = build("1.0.0", [CORE, EXTRA]);
     const installId = runtime.install({ definition, deployment: "local", trust: { level: "host" } }).install.install_id;
     runtime.grant(installId, [CORE.permission]);
@@ -225,7 +225,7 @@ test("PluginRuntime.install with host trust gives a narrowed record every declar
 test("a sandboxed definition is never granted everything because an entry gives it host trust: the install is refused, with grants or without, and the supervisor records nothing",
   withDirectory(async directory => {
     const sandboxed = { ...build("1.0.0", [CORE, EXTRA]), execution: "sandbox" as const };
-    const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+    const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS });
     for (const grants of [undefined, [], [CORE.permission], [CORE.permission, EXTRA.permission]]) {
       assert.throws(() => runtime.install({ definition: sandboxed, deployment: "local", trust: { level: "host" }, ...(grants ? { grants } : {}) }),
         (error: unknown) => (error as { code?: string }).code === "plugin.grant_denied", `grants ${JSON.stringify(grants)}`);

@@ -169,7 +169,7 @@ test("global published invocation by the Host action client and by MCP uses the 
 
 test("system judgments use the selected TypeSafe account and a disconnected selection never falls back to an older key", async () => {
   const { resetSecretStoreCache, runWithMolisWorkHome, createLazyFileSecretStore } = await import("@molis-ai/molis-work-storage");
-  const OLD_FIXED_SLOT = "plugin:io.molis.work.functions:typesafe"; // where the key lived before connections
+  const OLD_FIXED_SLOT = "plugin:77a6f516-f288-4adf-b49b-7014afa7aa99:typesafe"; // where the key lived before connections
   const { withConnectorConnections } = await import("@molis-ai/molis-work-app-local-host");
   const { bindTypeSafeConnection } = await import("../apps/local-host/dist/typesafe-connection.js");
   const home = await mkdtemp(join(tmpdir(), "functions-account-"));

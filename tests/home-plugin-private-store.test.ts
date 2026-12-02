@@ -29,9 +29,9 @@ async function rejectedStore(version: 1 | 2) {
   const db = new DatabaseSync(runtimePath(home));
   try {
     db.exec(homeStores().stores.find(store => store.path === "plugin-runtime")!.library!.baseline.schema);
-    db.prepare("INSERT INTO plugin_runtime_installs (install_id, record_json, publisher_trust) VALUES (?,?,?)").run("original-install", JSON.stringify({ plugin_id: "example.retained", install_id: "original-install",
+    db.prepare("INSERT INTO plugin_runtime_installs (install_id, record_json, publisher_trust) VALUES (?,?,?)").run("original-install", JSON.stringify({ plugin_id: "5bca2afd-da80-4ccf-b6e9-fa3414079f23", install_id: "original-install",
       installation_generation: "original-generation", grants: ["storage:private", "retained:read"], state: "installed", version: "1.0.0", publisher_trust: "unsigned" }), "unsigned");
-    db.prepare("INSERT INTO plugin_runtime_release_artifacts VALUES (?,?,?,?,?)").run("example.retained", "original-publisher", "1.0.0", "original-digest", "{\"module_source\":\"original release\"}");
+    db.prepare("INSERT INTO plugin_runtime_release_artifacts VALUES (?,?,?,?,?)").run("5bca2afd-da80-4ccf-b6e9-fa3414079f23", "original-publisher", "1.0.0", "original-digest", "{\"module_source\":\"original release\"}");
     if (version === 1) db.exec("DROP TABLE plugin_private_values");
     db.exec(`PRAGMA user_version = ${version}`);
   } finally { db.close(); }
@@ -73,7 +73,7 @@ for (const version of [2, 1] as const) {
     assert.match(html, /Home 插件运行库不可用/u);
     // A Home plugin's own entry keeps its own failure. Since batch 109-3 the Home runs only its own surfaces (Shelf), a platform part with
     // no lifecycle operations, reached at `/api/platform/<name>/…` only (S-34), so its own route stands in for the probe's former `enable`.
-    const part = host.homePlugins!.registered()[0]!.manifest.plugin_id.slice("system.".length);
+    const part = host.homePlugins!.registered()[0]!.manifest.plugin_uuid.slice("system.".length);
     const own = await request(`/api/platform/${part}/view-revision`, { method: "POST", body: {} });
     assert.equal(own.status, 503, "the unavailable Home entry keeps its own failure");
     assert.deepEqual(readStore(runtimePath(home)), before, "no installs, grants, generations, releases, version or schema were changed");

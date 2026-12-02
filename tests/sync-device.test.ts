@@ -9,6 +9,7 @@ import {setImmediate} from 'node:timers/promises';
 import {PersonalSync,SYNC_STORE_BASELINE,syncNamespace,type SyncRegistration} from '@molis-ai/molis-work-module-sync-replication';
 import {ensureStorageSpace,homeSqlitePath,personalStorageSpace} from '@molis-ai/molis-work-storage';
 import {DatabaseSync} from 'node:sqlite';
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 function fixture(t:TestContext){
   t.mock.timers.enable({apis:['setTimeout','Date']});
@@ -110,7 +111,7 @@ test('PCSYNC-02 a copied or malformed preference is rejected instead of enabling
 // V7 (batch 106, user 2026-11-24): sync.db's one step was reset; its v1 structure has the retry columns, so the event is written into it directly.
 test('PCSYNC-OPT-13 a stored deferred event survives reopening the store and retry deadlines survive it too',async t=>{
   const f=fixture(t),{home,sync}=f.create();
-  const selection={plugin_id:'io.example.details',publisher_id:'example',publisher_signature:'example-key',collection_id:'docs',schema_version:1};
+  const selection={plugin_id:'4aaae2a6-e23f-4228-87c0-ec7c67f1546d',publisher_id:'example',publisher_signature:'example-key',collection_id:'docs',schema_version:1};
   const namespace=syncNamespace(selection),spaceId=sync.policy().spaceId;
   const path=homeSqlitePath(home,'sync');
   sync.close();
@@ -147,7 +148,7 @@ test('PCSYNC-OPT-07 independent collections sync in bounded parallel layers whil
   t.after(()=>rmSync(root,{recursive:true,force:true}));
   const space=personalStorageSpace('https://auth.example.test','work','alice');
   ensureStorageSpace(root,space);
-  const selections=Array.from({length:7},(_,i)=>({plugin_id:i===0?'io.molis.work.module.projects.v1':`io.example.col${i}`,publisher_id:i===0?'molis':'example',publisher_signature:i===0?'official-project-catalog-binding':'example-key',collection_id:i===0?'projects':`items-${i}`,schema_version:1}));
+  const selections=Array.from({length:7},(_,i)=>({plugin_id:i===0?'io.molis.work.module.projects.v1':`687eeabf-a8af-4715-b95b-3a24d7cc3cb4${i}`,publisher_id:i===0?'molis':'example',publisher_signature:i===0?'official-project-catalog-binding':'example-key',collection_id:i===0?'projects':`items-${i}`,schema_version:1}));
   const completed=new Set<string>(), waves:string[][]=[];
   let pending:Promise<void>|null=null, active=0, peak=0;
   // Every request started in this turn can finish in one network round trip.
@@ -195,7 +196,7 @@ test('CORE-13 declarative restoreTier orders catalog -> version-store -> referen
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const space = personalStorageSpace('https://auth.example.test', 'work', 'alice');
   ensureStorageSpace(root, space);
-  const makeSel = (id: string) => ({ plugin_id: `com.example.${id}`, publisher_id: 'example', publisher_signature: 'sig', collection_id: 'items', schema_version: 1 });
+  const makeSel = (id: string) => ({ plugin_id: testPluginUuid(`com.example.${id}`), publisher_id: 'example', publisher_signature: 'sig', collection_id: 'items', schema_version: 1 });
   const sDefault = makeSel('consumer');
   const sRef = makeSel('owner');
   const sVersion = makeSel('versions');
@@ -232,13 +233,13 @@ test('CORE-13 declarative restoreTier orders catalog -> version-store -> referen
   t.after(() => sync.close());
   await sync.run();
   assert.equal(sync.status().error, null);
-  assert.deepEqual(order, ['com.example.directory', 'com.example.versions', 'com.example.owner', 'com.example.consumer']);
+  assert.deepEqual(order, ['7442e080-d945-4379-8971-8a63722d3a6b', 'd455849a-96f8-4bb4-9c6e-52534b0799e1', 'cf9aa554-a684-4fba-8b61-e84a53ec77ad', 'd2d5f1e5-3d4e-492a-9361-fa9eddb79310']);
 });
 
 test('PCSYNC-OPT-09 indicatorStatus reflects local edits when automatic sync is off without refreshCatalog scans',async t=>{
   const f=fixture(t),{home,sync}=f.create();
   let pending=0,refreshes=0;
-  const selection={plugin_id:'io.example.ind',publisher_id:'example',publisher_signature:'example-key',collection_id:'docs',schema_version:1};
+  const selection={plugin_id:'a59f6114-72ee-4acb-98aa-e5a4cace1ed8',publisher_id:'example',publisher_signature:'example-key',collection_id:'docs',schema_version:1};
   const spaceId=sync.policy().spaceId;
   sync.close();
   const client=new PersonalSync({home,spaceId,endpoint:'http://127.0.0.1:8788',
@@ -271,7 +272,7 @@ test('PCSYNC-OPT-07 transport_backoff aborts concurrent sibling requests in the 
   const space = personalStorageSpace('https://auth.example.test', 'work', 'alice');
   ensureStorageSpace(root, space);
   const selections = Array.from({ length: 5 }, (_, i) => ({
-    plugin_id: `io.example.backoff${i}`,
+    plugin_id: `a691bd97-d31a-4ac1-bbf7-b0e7b037a035${i}`,
     publisher_id: 'example',
     publisher_signature: 'example-key',
     collection_id: i === 0 ? 'projects' : `items-${i}`,
@@ -344,7 +345,7 @@ test('P2-9 transport_backoff immediately aborts concurrent blob chunks within a 
   const space = personalStorageSpace('https://auth.example.test', 'work', 'alice');
   ensureStorageSpace(root, space);
   const selection = {
-    plugin_id: 'io.example.blobbackoff',
+    plugin_id: '76674255-a051-42da-ac99-903fb411066d',
     publisher_id: 'example',
     publisher_signature: 'example-key',
     collection_id: 'files',
@@ -463,8 +464,8 @@ test('F-modules-server-20 revoked setDevice does not persist device.json and ret
   assert.equal(persisted.automatic, true, 'revoked setDevice must not dirty device.json before draining and re-authenticating');
 
   // retryItem must enforce declared sync dependencies before retrying a download.
-  const dep = { plugin_id: 'io.example.dep', publisher_id: 'example', publisher_signature: 'sig', collection_id: 'base', schema_version: 1 };
-  const child = { plugin_id: 'io.example.child', publisher_id: 'example', publisher_signature: 'sig', collection_id: 'items', schema_version: 1 };
+  const dep = { plugin_id: 'c6dcb00f-7498-4d19-91e4-18d43d1b683c', publisher_id: 'example', publisher_signature: 'sig', collection_id: 'base', schema_version: 1 };
+  const child = { plugin_id: 'c736532b-cf53-402b-bc66-b0f6ca08da68', publisher_id: 'example', publisher_signature: 'sig', collection_id: 'items', schema_version: 1 };
   const childNs = syncNamespace(child);
   const home2 = join(root, 'retry-dep');
   ensureStorageSpace(home2, space);

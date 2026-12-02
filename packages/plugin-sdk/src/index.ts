@@ -1,5 +1,4 @@
 export { rollbackPreservingError } from "./transaction-errors.js";
-export { PLUGIN_ID } from "./plugin-id.js";
 export { isAssetUuid, isPluginUuid, mintAssetUuid, mintPluginUuid } from "./plugin-uuid.js";
 export { fillPromptCommand, mergePromptCommands, promptCommandName, readPromptCommand } from "./prompt-commands.js";
 /** The page runtime installs this helper; its shape is owned by the UI contract. */
@@ -138,12 +137,15 @@ import type {
   PluginStartContext,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { IntegrationAccountPresentation, IntegrationBinding, SourcePresentation, SourcePresentationInput } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import { declareTextPrefix } from "./ui/text-keys.js";
 export { checkedSourcePresentation, checkedSourcePresentationInput } from "./source-presentation.js";
 
 
 
 export function definePlugin(definition: PluginDefinition): PluginDefinition {
   assertManifest(definition.manifest);
+  // A plugin defined in code is its own author's: its words are keyed by its prefix from here on (reading a Manifest records nothing).
+  declareTextPrefix(definition.manifest.plugin_uuid, definition.manifest.ui?.locales?.text_prefix);
   return Object.freeze(definition);
 }
 
@@ -190,7 +192,7 @@ export function pollingIntegrationBinding({ manifest, provider, presentAccount, 
 }): ReturnType<PluginIntegrationContribution["bind"]> {
   return {
     connector_driver: {
-      driver_id: `${manifest.plugin_id}:connector`,
+      driver_id: `${manifest.plugin_uuid}:connector`,
       async health(control) {
         const health = await provider.health(control);
         await control.beforeEffect(); control.current();
@@ -224,7 +226,7 @@ export function pollingIntegrationBinding({ manifest, provider, presentAccount, 
           mode: result.mode,
           cursor_after: structuredClone(result.cursor),
           events: result.items.map((item, index) => ({
-            raw_event_id: `raw-event-${digest(`${manifest.plugin_id}\u0000${item.externalId}\u0000${JSON.stringify(item)}`)}`,
+            raw_event_id: `raw-event-${digest(`${manifest.plugin_uuid}\u0000${item.externalId}\u0000${JSON.stringify(item)}`)}`,
             provider_dedupe_id: item.externalId,
             occurred_at: normalizeDate(item.occurredAt, observedAt),
             observed_at: observedAt,
@@ -238,7 +240,7 @@ export function pollingIntegrationBinding({ manifest, provider, presentAccount, 
     },
     signal_adapter: {
       adapter: {
-        plugin_id: manifest.plugin_id,
+        plugin_id: manifest.plugin_uuid,
         version: manifest.version,
       },
       toSignalDraft(event, source) {
@@ -253,7 +255,7 @@ export function pollingIntegrationBinding({ manifest, provider, presentAccount, 
           payload,
           content_refs: [],
           provenance: {
-            provider_plugin_id: manifest.plugin_id,
+            provider_plugin_id: manifest.plugin_uuid,
             provider_plugin_version: manifest.version,
             project_id: source.project_id,
             source_id: source.source_id,

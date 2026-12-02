@@ -1,4 +1,4 @@
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -10,7 +10,7 @@ import { MemoryPluginConsentLedger, MemoryPluginRuntimeRepository, PluginRuntime
 
 function definition(extra: Record<string, unknown>): PluginDefinition {
   const manifest = {
-    plugin_id: "com.example.stays", version: "1.0.0", name: "Stays on", kind: "app",
+    plugin_uuid: "692453e8-b7d9-4512-bea5-22567466e3fb", version: "1.0.0", name: "Stays on", kind: "app",
     publisher: { publisher_id: "someone", signature: "stays-on-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...extra,
   } as PluginManifest;
@@ -19,7 +19,7 @@ function definition(extra: Record<string, unknown>): PluginDefinition {
 
 test("RAC-386 S-34 a Manifest that writes always_on installs as an ordinary plugin, asks no consent for it, and is uninstalled", async () => {
   const consents = new MemoryPluginConsentLedger();
-  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, consents });
+  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS, consents });
   const { install } = runtime.install({ trust: UNSIGNED_TRUST, definition: definition({ always_on: true }), deployment: "local", grants: [] });
   await runtime.start(install.install_id);
   assert.deepEqual(consents.consents(install.plugin_id), [], "nothing is agreed to on its behalf");

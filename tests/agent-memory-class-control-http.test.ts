@@ -16,7 +16,7 @@ import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { asideReply } from "./fixtures/ending-review.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 
-const CODING = "io.molis.work.coding";
+const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 const SENTINEL = "FROZEN_ACTION_MEMORY_CONVENTION";
 interface ProviderRequest {
   tools?: Array<{ name: string; description?: string }>;

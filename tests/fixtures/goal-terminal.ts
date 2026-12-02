@@ -10,7 +10,7 @@ export const workTerminalsPath = (projectId: string, pluginId: string, kind: str
 
 /** Platform work-terminals route for a Goal of a project (prefix the server's origin). */
 export const goalTerminalsPath = (projectId: string, goalId: string, key?: string) =>
-  workTerminalsPath(projectId, "io.molis.work.goals", "goal", goalId, key);
+  workTerminalsPath(projectId, "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", "goal", goalId, key);
 
 /** A leaf Goal Goals will start a terminal for, written to the project's library as Goals writes it. */
 export function addTerminalGoal(project: { database_path: string; project_id: string }, goalId: string): void {

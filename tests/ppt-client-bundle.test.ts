@@ -32,7 +32,7 @@ test("RAC-153 the PPT page's client is typed browser code bundled by esbuild, as
     assert.doesNotMatch(source, /\bfetch\(/u, `${file} calls fetch directly`);
     assert.doesNotMatch(source, /:\s*any\b|as any\b|as unknown as|catch\s*(\([^)]*\))?\s*\{\s*\}/u, `${file} has an untyped escape or an empty catch`);
     assert.doesNotMatch(source, /window\.(confirm|alert|prompt)\(/u, `${file} opens a browser dialog`);
-    assert.doesNotMatch(source, /io\.molis\.work\.|\/api\/plugins\//u, `${file} writes a plugin id or the plugin route prefix`);
+    assert.doesNotMatch(source, /[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|\/api\/plugins\//u, `${file} writes a plugin id or the plugin route prefix`);
   }
   assert.match(readFileSync(join(BROWSER, "request.ts"), "utf8"), /pluginRequest/);
   assert.match(PPT_CLIENT_FACTORY_SCRIPT, /molisWorkRequest/);
@@ -47,5 +47,5 @@ test("RAC-153 the PPT page's client is typed browser code bundled by esbuild, as
   for (const mark of ["data-assistant-context", "molis:placement-result", "molis:placement-changed", "molis-work:model-ready", "ppt.save.saved", "ppt.conflict"]) {
     assert.ok(PPT_CLIENT_FACTORY_SCRIPT.includes(mark), `the bundle carries ${mark}`);
   }
-  assert.doesNotMatch(PPT_CLIENT_FACTORY_SCRIPT, /molisWorkControlHeaders|io\.molis\.work\.ppt/u, "requests go through molisWorkRequest and the plugin id comes from the host");
+  assert.doesNotMatch(PPT_CLIENT_FACTORY_SCRIPT, /molisWorkControlHeaders|a1be8c16-c50b-45ea-9235-3bc9a4df9e89/u, "requests go through molisWorkRequest and the plugin id comes from the host");
 });

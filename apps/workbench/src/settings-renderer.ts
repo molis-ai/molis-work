@@ -70,14 +70,14 @@ export interface SettingsRenderPrimitives {
 /** Settings clients use stable keys carried as literals in the registered bundle. */
 function settingsText(page: ReturnType<typeof findPluginSettingsNavItem>, packsFor: SettingsRenderPrimitives["catalogTextPacks"]): string {
   if (!page) return "";
-  const manifest = SHIPPED_WORKBENCH_PARTS.find(entry => entry.manifest.plugin_id === page.plugin_id)?.manifest;
+  const manifest = SHIPPED_WORKBENCH_PARTS.find(entry => entry.manifest.plugin_uuid === page.plugin_id)?.manifest;
   const client = BUILTIN_PLUGIN_WORKBENCH.find(pack => pack.contributions.some(contribution =>
     contribution.descriptor.contribution_id === page.contribution_id))?.settingsClient;
   if (!manifest || !client) return "";
   const packs = packsFor(manifest).map(pack => ({ ...pack, messages: Object.fromEntries(
     Object.entries(pack.messages).filter(([key]) => client.includes(JSON.stringify(key))),
   ) })).filter(pack => Object.keys(pack.messages).length);
-  return packs.length ? renderInlinePageText([{ slot: `settings:${page.section_id}`, producer: manifest.plugin_id, packs }]) : "";
+  return packs.length ? renderInlinePageText([{ slot: `settings:${page.section_id}`, producer: manifest.plugin_uuid, packs }]) : "";
 }
 
 interface SettingsPageInput {

@@ -20,7 +20,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 // of the project's folders, fixes what the person saw as a process item it alone produces, hands it on at a port in the same commit, and
 // reads a reference back under the caller's current authority. A refusal at any step writes nothing.
 
-const DIFF = "io.molis.work.diff";
+const DIFF = "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb";
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 const reading = ["workspace:read"];
 // Opening and fixing write as well, so they ask what Files' open and capture asked (BSH-05).
@@ -322,10 +322,10 @@ test("BSH-08 the side panel's reader reaches the materials service as the person
 test("BSH-08 a Goal takes a fixed version of a project-folder file by its exact reference: checked with the materials service, kept by id and version, read back as the reader", { timeout: 60_000 }, async t => {
   const m = await materialsHome(t, ["diff", "goals"]);
   const prefix = `/projects/${m.project.project_id}`, goalId = "goal-materials";
-  await m.f.web.post(`${prefix}/api/plugins/io.molis.work.goals/goals`, { title: "资料目标", goal_id: goalId, idempotency_key: goalId });
+  await m.f.web.post(`${prefix}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals`, { title: "资料目标", goal_id: goalId, idempotency_key: goalId });
   const fixed = await m.f.web.post<MaterialsCaptureResult>(`${prefix}/api/materials/capture`, { workspace_id: m.output.workspace_id, path: ["notes.md"], fingerprint: sha("第一行\nsecond line 🙂\n") });
   type Bound = { binding_id: string; subject: { kind: string; id: string }; title: string; snapshot_digest?: string | null; ref?: MaterialRef; readable?: boolean };
-  const bind = (body: object) => m.f.web.post<{ binding: Bound; replayed: boolean }>(`${prefix}/api/plugins/io.molis.work.goals/goals/${goalId}/inputs`, { action: "bind", ...body });
+  const bind = (body: object) => m.f.web.post<{ binding: Bound; replayed: boolean }>(`${prefix}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${goalId}/inputs`, { action: "bind", ...body });
   const first = await bind({ ref: fixed.ref });
   assert.deepEqual([first.replayed, first.binding.subject, first.binding.title, first.binding.ref, first.binding.readable], [false, fixed.ref.subject, "notes.md", fixed.ref, true]);
   assert.match(String(first.binding.snapshot_digest), /^sha256:[0-9a-f]{64}$/u, "the digest the materials service read");

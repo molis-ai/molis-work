@@ -29,7 +29,7 @@ const plan = { source: { artifact_id: "fixed-plan", version: 1 }, title: "三步
   { id: "step-3", title: "合起来跑全部测试", acceptance: "npm test 全过", depends_on: ["step-1", "step-2"] },
 ] };
 const material = { material_id: "plan", source_artifact_id: plan.source.artifact_id, source_version: 1, title: plan.title, text: JSON.stringify(plan) };
-const owner = { project_id: "b", plugin_id: "io.molis.work.coding", install_id: "i", actor_id: "user" };
+const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
 
 async function bench(t: { mock: { method: Function } }, script: (side: "parent" | "child", body: any, turn: number) => Promise<Response> | Response) {
   // Plans with subtasks run under the parallel-writers role: each subtask in its own directory.
@@ -42,7 +42,7 @@ async function bench(t: { mock: { method: Function } }, script: (side: "parent" 
     return script(side, body, ++turns[side]);
   });
   const queue = new AgentReviewQueue();
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.step-claims-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ app: { appId: "67e2b822-c330-453f-a03e-2d9b83a1a342", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   const host = new AgentHost({ reviews: queue }); host.register(adapter);
   const directory = { canonical_path: main, realpath_verified: true };

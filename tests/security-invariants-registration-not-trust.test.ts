@@ -19,7 +19,7 @@ test("RAC-565 S-08 S-15 a plugin off the start list that carries a registration 
   assert.equal((await request(`/projects/${one.project_id}/api/plugins/${probe.id}/state`)).status, 200, "it runs in the project, under its own plugin id");
   const { install } = await partitionInstallation(host, one, probe.id);
 
-  assert.equal(PLATFORM_PLUGIN_REGISTRATIONS.some(entry => entry.manifest.plugin_id === probe.id), false, "not on the start list");
+  assert.equal(PLATFORM_PLUGIN_REGISTRATIONS.some(entry => entry.manifest.plugin_uuid === probe.id), false, "not on the start list");
   assert.equal(install.plugin_id, probe.id, "installed under its own plugin id, not the key it carries");
   assert.notEqual(install.publisher_trust, "host", "not vouched for as part of the build");
 
@@ -32,19 +32,19 @@ test("RAC-565 S-08 S-15 a plugin off the start list that carries a registration 
 test("RAC-565 S-08 S-15 a plugin off the start list under a built-in's plugin id does not start beside it", { timeout: 60_000 }, async t => {
   const todo = PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.project_plugin_id === "todo")!;
   const probe = homeProbe("takesbuiltinid", "1.0.0", "project");
-  const impostor = { ...probe.definition, manifest: { ...probe.definition.manifest, plugin_id: todo.manifest.plugin_id }, registration: carried };
+  const impostor = { ...probe.definition, manifest: { ...probe.definition.manifest, plugin_uuid: todo.manifest.plugin_uuid }, registration: carried };
   const { host, request, personal } = await serveHomeRuntime(t, { pluginFixtures: { project: [impostor] } });
   const space = await personal(["todo"]);
   // The built-in answers its own routes in the partition; the fixture's never run, and nothing of it is installed beside the built-in.
-  const items = `/projects/${space.project_id}/api/plugins/${todo.manifest.plugin_id}/items?view=all`;
+  const items = `/projects/${space.project_id}/api/plugins/${todo.manifest.plugin_uuid}/items?view=all`;
   const answered = await request(items);
   assert.equal(answered.status, 200, await answered.clone().text());
   assert.deepEqual((await answered.json() as { items: unknown[] }).items, [], "Todo's own list");
-  const own = await request(`/projects/${space.project_id}/api/plugins/${todo.manifest.plugin_id}/state`);
+  const own = await request(`/projects/${space.project_id}/api/plugins/${todo.manifest.plugin_uuid}/state`);
   assert.equal(own.status, 404, "the fixture's route is not there"); await own.text();
   assert.equal(probe.contexts.length, 0, "the fixture never started");
-  const { platform } = await partitionInstallation(host, space, todo.manifest.plugin_id);
-  assert.equal(platform.supervisor.manifest(todo.manifest.plugin_id)?.name, todo.manifest.name, "the running plugin is the built-in");
-  assert.deepEqual(platform.runtime.list().filter(record => record.plugin_id === todo.manifest.plugin_id).map(record => record.publisher_trust), ["host"],
+  const { platform } = await partitionInstallation(host, space, todo.manifest.plugin_uuid);
+  assert.equal(platform.supervisor.manifest(todo.manifest.plugin_uuid)?.name, todo.manifest.name, "the running plugin is the built-in");
+  assert.deepEqual(platform.runtime.list().filter(record => record.plugin_id === todo.manifest.plugin_uuid).map(record => record.publisher_trust), ["host"],
     "one installation under the id, the built-in's");
 });

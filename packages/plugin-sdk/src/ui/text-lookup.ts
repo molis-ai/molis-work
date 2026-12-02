@@ -1,5 +1,5 @@
 import type { OwnedTextRef, TextArg, UiLocalePack, UiMessage, UiSayOptions, UiTextProvider } from "@molis-ai/molis-work-contracts/platform/ui";
-import { PLATFORM_TEXT_OWNER } from "./text-keys.js";
+import { declareTextPrefix, PLATFORM_TEXT_OWNER } from "./text-keys.js";
 import { formatMessage } from "./message-format.js";
 import { uiTextErrors } from "./text-errors.js";
 import { refuseSharedTextPrefix, textKeyPrefix, textRefProblems } from "./text-ref.js";
@@ -110,7 +110,8 @@ export function sayText(provider: UiTextProvider, ref: OwnedTextRef, options: Ui
 /** For `t`: the first segment of a key to its full owner. Two owners of one name would answer each other's keys, so this is where that stops. */
 export function prefixIndex(packs: readonly UiLocalePack[]): ReadonlyMap<string, string> {
   const owners = new Map<string, string>();
-  for (const { owner } of packs) {
+  for (const { owner, text_prefix } of packs) {
+    declareTextPrefix(owner, text_prefix);
     const name = textKeyPrefix(owner);
     refuseSharedTextPrefix(owners.get(name), owner);
     owners.set(name, owner);
@@ -130,6 +131,7 @@ export interface PacksProviderInput {
 /** A provider over language packs in hand. The first pack of an owner is its default language. */
 export function packsProvider(input: PacksProviderInput): UiTextProvider {
   const byOwner = new Map<string, Map<string, UiLocalePack>>();
+  for (const pack of input.packs) declareTextPrefix(pack.owner, pack.text_prefix);
   for (const pack of input.packs) byOwner.set(pack.owner, (byOwner.get(pack.owner) ?? new Map<string, UiLocalePack>()).set(pack.locale, pack));
   return {
     locale: () => input.locale,

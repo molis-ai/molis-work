@@ -10,7 +10,7 @@ import {
 import { DIFF_ACTIONS } from "./actions.js";
 import { DIFF_UI_CONTRIBUTION_ID } from "./ui.js";
 
-export const DIFF_PLUGIN_ID = "io.molis.work.diff";
+export const DIFF_PLUGIN_ID = "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb";
 /** What the project database stores for this Plugin. */
 export const DIFF_PROJECT_PLUGIN_ID = "diff";
 
@@ -35,7 +35,7 @@ export const DIFF_GIT_GROUP = "git-change-set";
  * activation, and Diff with nothing bound is a legitimate, explainable state.
  */
 export const diffManifest: PluginManifest = {
-  plugin_id: DIFF_PLUGIN_ID,
+  plugin_uuid: DIFF_PLUGIN_ID,
   version: "0.1.0",
   name: "Diff",
   summary: "比较固定版本，逐项阅读差异。", summary_text: { key: "diff.directory.summary" },
@@ -43,7 +43,7 @@ export const diffManifest: PluginManifest = {
   publisher: { publisher_id: "molis", signature: "official-diff-binding" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   // Git's working-tree changes are read here; without Git, Diff still compares fixed versions (batch 109-2).
-  dependencies: [{ plugin_id: "io.molis.work.git", optional: true, reason: "Git 的工作区改动在这里逐项比较；没有 Git 时仍可比较固定版本",
+  dependencies: [{ plugin_uuid: "920e5488-c8d1-41dc-a336-5bcfd3581a69", optional: true, reason: "Git 的工作区改动在这里逐项比较；没有 Git 时仍可比较固定版本",
     reason_text: { key: "diff.dependency.git.reason" } }],
   permissions: [
     { permission: "artifact:read", reason: "读取用于对比的固定文件版本与变更", reason_text: { key: "diff.permission.artifact-read.reason" } },
@@ -87,14 +87,14 @@ export const diffManifest: PluginManifest = {
         artifact_type_id: CODING_CHANGESET_TYPE,
         schema_version: 1,
         optional: true,
-        default_source: { plugin_id: "io.molis.work.coding", port: "changeset" },
+        default_source: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", port: "changeset" },
       },
       {
         port: DIFF_GIT_INPUT_PORT,
         artifact_type_id: DIFF_CHANGESET_TYPE,
         schema_version: DIFF_CHANGESET_SCHEMA_VERSION,
         optional: true,
-        default_source: { plugin_id: "io.molis.work.git", port: "changeset" },
+        default_source: { plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", port: "changeset" },
       },
     ],
     outputs: [],
@@ -118,7 +118,7 @@ export const diffManifest: PluginManifest = {
     ],
   },
   routes: [{ route_id: "diff.state", method: "GET", path: "/state" }],
-  ui: { locales: { default: "zh", available: ["zh", "en", "ja"] },
+  ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "diff" },
     help: {
       default_topic: "page",
       topics: [{

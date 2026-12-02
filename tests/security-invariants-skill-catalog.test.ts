@@ -90,8 +90,8 @@ test("SKC-12: rejected, cancelled and stale acceptance receipts record no uses; 
   try {
     const definitions = homeAgentDefinitions(home), controller = new AbortController();
     let current = true;
-    const skill: CatalogSkill = { ref: { source: { kind: "plugin", plugin_id: "example.skills", plugin_version: "1.0.0", publisher_signature: "signature" }, install_id: "install", installation_generation: "generation-1", skill_id: "review", version: 1 },
-      declaration: { skill_id: "review", version: 1, name: "Review v1", summary: "Review", description: "Review a document", applies_to: "both", tools: [] }, body: "Read it", pack: { plugin_id: "example.skills", title: "Reviews", version: "1.0.0", publisher_label: "Example", trust: "pinned", scope: "project" }, availability: { available: true },
+    const skill: CatalogSkill = { ref: { source: { kind: "plugin", plugin_id: "242f7cad-0dfb-433e-9cec-78141a7051e4", plugin_version: "1.0.0", publisher_signature: "signature" }, install_id: "install", installation_generation: "generation-1", skill_id: "review", version: 1 },
+      declaration: { skill_id: "review", version: 1, name: "Review v1", summary: "Review", description: "Review a document", applies_to: "both", tools: [] }, body: "Read it", pack: { plugin_id: "242f7cad-0dfb-433e-9cec-78141a7051e4", title: "Reviews", version: "1.0.0", publisher_label: "Example", trust: "pinned", scope: "project" }, availability: { available: true },
       assertCurrent: () => { if (!current) throw new Error("Installation changed"); }, assertPublisher: () => undefined };
     const codingSkill: CatalogSkill = { ...skill, ref: { ...skill.ref, skill_id: "coding-review" },
       declaration: { ...skill.declaration, skill_id: "coding-review", name: "Coding Review", applies_to: "coding" }, body: "Coding body" };

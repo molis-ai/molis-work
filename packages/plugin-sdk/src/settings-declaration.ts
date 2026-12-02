@@ -56,7 +56,7 @@ const schemaFailure: SandboxSchemaFailure = (_kind, reason) => { throw pluginErr
 export function validateSettingsDeclaration(manifest: {
   readonly settings_entries?: unknown;
   readonly actions?: unknown;
-  readonly plugin_id?: unknown;
+  readonly plugin_uuid?: unknown;
 }): readonly PluginDeclarationProblem[] {
   const declaration = manifest.settings_entries;
   if (declaration === undefined) return [];
@@ -64,7 +64,7 @@ export function validateSettingsDeclaration(manifest: {
   const definitions: readonly unknown[] = Array.isArray(manifest.actions) ? manifest.actions : [];
   return [
     ...extraFields(declaration, ["entries", "read", "write"], root),
-    ...entryProblems(declaration.entries, manifest.plugin_id),
+    ...entryProblems(declaration.entries, manifest.plugin_uuid),
     ...settingsActionProblems(declaration, definitions),
   ];
 }

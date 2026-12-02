@@ -20,7 +20,7 @@ test("QEA-64 · a real generated pending handoff can finish after its model is d
     prepareHome: home => seedConfiguredModels(home, [{ provider_id: "workflow-model", model_id: "fixture" }], model.base),
   });
   assert.ok(b, "an isolated test browser is required");
-  const project = b.projectId!, path = `/projects/${project}/api/plugins/io.molis.work.native.workflows/workflows`;
+  const project = b.projectId!, path = `/projects/${project}/api/plugins/738c293f-f4f6-4752-9526-2580d65c2ae4/workflows`;
   const source = createLocalFeedSourceService(b.store.db, project).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "pending-generated-content" }).source;
   const feed = createLocalFeedApplication(b.store.db);
   const item = feed.ingestItem({ source, externalId: "original", title: "原始材料", summary: "待整理", body: "本次原始材料的正文", occurredAt: new Date().toISOString(), attention: false }).item;

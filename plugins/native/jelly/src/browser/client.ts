@@ -142,7 +142,7 @@ export function mountJelly(host: JellyHost): void {
     if (object)
       root.setAttribute(
         "data-assistant-context",
-        JSON.stringify({ plugin_id: "io.molis.work.jelly", surface_title: "Jelly", object }),
+        JSON.stringify({ plugin_id: "180d8725-84a4-4575-b313-1b2bc156db5b", surface_title: "Jelly", object }),
       );
     else if (contextBefore === null) root.removeAttribute("data-assistant-context");
     else root.setAttribute("data-assistant-context", contextBefore);

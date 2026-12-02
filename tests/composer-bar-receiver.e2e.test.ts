@@ -21,7 +21,7 @@ const probe = () => {
     const root = document.createElement("div"); root.id = "probe"; root.innerHTML = ${JSON.stringify(first)}; document.body.prepend(root);
     const seen = globalThis.seen = { drafts: [], sent: [], acts: [], acknowledgements: [] }; let draft = "";
     globalThis.probeOptions = { kind: "ai", entry: "probe", labels: ${JSON.stringify(COMPOSER_AI_LABELS)}, sources: true,
-      near: () => ({ kind: "composernotes.note", id: "n1", plugin_id: "io.molis.work.someone-else" }),
+      near: () => ({ kind: "composernotes.note", id: "n1", plugin_id: "f83028d2-11f9-4b19-946c-248c46f5ab60" }),
       draft: { adapter: { read: async () => draft, write: async (text) => { draft = text; seen.drafts.push(text); } } },
       receiver: () => ({ label: ${JSON.stringify(PROBE_LABEL)}, icon: "code", detail: "探针页", others: [{ id: "s2", label: "另一个探针", detail: "探针页" }], choose: (id) => seen.acts.push("choose:" + id) }),
       controls: [{ kind: "select", id: "mode", label: "方式", value: "a", options: [{ value: "a", label: "甲" }, { value: "b", label: "乙" }], change: (value) => seen.acts.push(value) }],

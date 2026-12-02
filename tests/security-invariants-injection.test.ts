@@ -182,7 +182,7 @@ test("S-13 the contextual judgment reads the selection as declared one-line mate
     object: { kind: forged("HOSTILE-KIND"), id: "d1", title: forged("HOSTILE-OBJECT-TITLE") },
     targets: [{ kind: "text_range", role: "paragraph", text: forged("HOSTILE-SELECTION") }],
     surroundings: { heading_path: [forged("HOSTILE-HEADING")], before: forged("HOSTILE-BEFORE"), after: forged("HOSTILE-AFTER") },
-    belongs_to: { plugin_id: "io.molis.work.goals", kind: "goal", id: "g1", title: forged("HOSTILE-OWNER-TITLE"), state: forged("HOSTILE-OWNER-STATE"), noun: forged("HOSTILE-OWNER-NOUN") },
+    belongs_to: { plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", kind: "goal", id: "g1", title: forged("HOSTILE-OWNER-TITLE"), state: forged("HOSTILE-OWNER-STATE"), noun: forged("HOSTILE-OWNER-NOUN") },
   };
   const state = judgmentState(focus, { recent: [forged("HOSTILE-RECENT")], memory: [{ kind: "preference", text: forged("HOSTILE-MEMORY") }] });
   const lines = state.text.split("\n");
@@ -200,7 +200,7 @@ test("S-13 the contextual judgment reads the selection as declared one-line mate
 
   // 3. The material is never part of the questions: those are the host's own words and the candidates' declared titles.
   const candidates: ContextualCandidate[] = ["a", "b"].map(name => ({ key: `frag.${name}`, offer_id: name, title: `动作 ${name}`, intent: "understand", apply: "result", hint: `提示 ${name}`,
-    source: { capability_id: "pages.fragment.offers", version: 1, provider_id: "io.molis.work.pages" }, action: { capability_id: "pages.ai", version: 1, provider_id: "io.molis.work.pages" },
+    source: { capability_id: "pages.fragment.offers", version: 1, provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" }, action: { capability_id: "pages.ai", version: 1, provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" },
     provider_title: "Pages", available: true }));
   const unavailable: ContextualCandidate = { ...candidates[0]!, key: "frag.off", offer_id: "off", available: false, reason: "已停用" };
   const questions = JSON.stringify(judgmentQuestions([...candidates, unavailable], focus));

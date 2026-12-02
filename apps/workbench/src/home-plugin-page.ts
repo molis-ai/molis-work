@@ -20,7 +20,7 @@ import { scriptJson } from "./plugin-directory.js";
 
 
 /** A Home plugin can be opened before any project exists. The same contribution and client also mount in Workbench. */
-export function renderHomePluginPage(entry: Pick<PluginRegistration, "project_plugin_id"> & { readonly manifest: Pick<PluginManifest, "name" | "plugin_id"> }, html: string | null, message: string | null, controlToken: string,
+export function renderHomePluginPage(entry: Pick<PluginRegistration, "project_plugin_id"> & { readonly manifest: Pick<PluginManifest, "name" | "plugin_uuid"> }, html: string | null, message: string | null, controlToken: string,
   locale: Pick<WorkbenchRendererPorts["locale"], "readText" | "htmlLang"> & Pick<WorkbenchRendererPorts, "accountRegistration"> & { appearance?: WorkbenchAppearance }, retry = false, side = false, project?: { project_id: string; display_name?: string }, frame?: string, lifecycle = true): string {
   const { readText, htmlLang, appearance } = locale;
   const name = escapeHtml(entry.manifest.name), id = entry.project_plugin_id;
@@ -35,12 +35,12 @@ export function renderHomePluginPage(entry: Pick<PluginRegistration, "project_pl
     projectTitle: project?.display_name ?? "",
     pack: {
       id,
-      plugin_id: entry.manifest.plugin_id,
+      plugin_id: entry.manifest.plugin_uuid,
       bundle: client?.bundle ?? id,
       assets: client?.assets ?? [],
       ...(client?.searchRow !== undefined ? { searchRow: client.searchRow } : {}),
     },
-    lifecycleRoute: `${pluginRouteBase(entry.manifest.plugin_id)}/`,
+    lifecycleRoute: `${pluginRouteBase(entry.manifest.plugin_uuid)}/`,
   };
   return renderWorkbenchDocument({ lang: htmlLang(), title: `${entry.manifest.name} · Molis Work`,
     body_attributes: { class: "immersive-workbench home-plugin-page", "data-home-side": side ? "true" : null, "data-side-view": side ? id : null, "data-project-id": project?.project_id ?? null, "data-route-prefix": route, ...(locale.accountRegistration ? {inert:true,'data-account-registering':true}:{}) },

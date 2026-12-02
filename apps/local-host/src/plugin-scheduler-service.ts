@@ -12,7 +12,7 @@ export function pluginSchedulerFor(manifest: PluginManifest, context: PluginStar
   schedule: ScheduleService | undefined, assertActive: () => void, ports: PluginSchedulerPorts): { client: PluginScheduleClient; dispose(): void } | undefined {
   if (!manifest.permissions.some(entry => entry.permission === SCHEDULE_READ_PERMISSION || entry.permission === SCHEDULE_WRITE_PERMISSION)) return undefined;
   if (!database || !schedule) return undefined;
-  const owner = manifest.plugin_id;
+  const owner = manifest.plugin_uuid;
   const activation = pluginSchedulerOwner(manifest, context, ports, assertActive);
   const dispose = schedule.connectActionOwner(activation.owner);
   const check = (permission: string) => {

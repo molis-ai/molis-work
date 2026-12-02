@@ -68,7 +68,7 @@ test("with the side pane out of sight, the top line offers 去确认, then 继�
     const index = turns++;
     if (index === 2) await held;
     res.writeHead(200, { "content-type": "text/event-stream" });
-    const todo = { capability_id: "todo.items.create", version: 1, provider_id: "io.molis.work.todo" };
+    const todo = { capability_id: "todo.items.create", version: 1, provider_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" };
     if (index === 0) res.end(turn({ name: "suggest-action", input: { ...todo, title: neighborTitle, summary: "待执行的操作建议", input: { title: "另一条待办" } } }));
     else if (index === 1) res.end(turn({ name: "change-capability", input: { ...todo, input: { title: "整理周报" } } }));
     else res.end(index === 2 ? turn({ name: "context-remaining", input: {} }) : turn());

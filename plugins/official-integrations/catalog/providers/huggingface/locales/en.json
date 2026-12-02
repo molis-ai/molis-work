@@ -1,6 +1,7 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.huggingface",
+  "owner": "f1e01d7d-e0dc-4b3a-8ce4-6e3b0bdc7679",
+  "text_prefix": "huggingface",
   "locale": "en",
   "messages": {
     "huggingface.connection.auth-help": "Use a Hugging Face access token. The integration checks the account with whoami, then reads its models.",

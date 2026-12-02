@@ -63,7 +63,7 @@ export function resolveActionLibraryWords(
       } else if (kind === "plugin" && plugin_id) {
         // Host-built Runtime definitions use their Manifest ID as provider ID; installed packages read from project/Home release packs.
         const manifest = provider_id === plugin_id
-          ? shippedParts().find(entry => entry.manifest.plugin_id === plugin_id)?.manifest
+          ? shippedParts().find(entry => entry.manifest.plugin_uuid === plugin_id)?.manifest
           : undefined;
         reader = manifest
           ? registeredBuiltinText(manifest)

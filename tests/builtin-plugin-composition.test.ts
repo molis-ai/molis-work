@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
@@ -14,9 +15,9 @@ const action: ActionDefinition = { capability_id: 'fixture.future.read', version
     input_schema: { type: 'object', properties: { value: { type: 'string' } }, required: ['value'] },
     output_schema: { type: 'string' } } };
 function futurePlugin(): PluginRegistration {
-  const id = 'io.molis.work.future', contribution = id + '.panel';
+  const id = '760f271d-1119-4e07-ad4c-bf38070f77d8', contribution = id + '.panel';
   return { project_plugin_id: 'future', catalog_order: 1, summary: 'Future plugin',
-    manifest: { plugin_id: id, version: '1.0.0', name: 'Future', kind: 'native',
+    manifest: { plugin_uuid: id, version: '1.0.0', name: 'Future', kind: 'native',
       publisher: { publisher_id: 'fixture', signature: 'fixture' }, entrypoints: [{ deployment: 'local', entrypoint: './index.js' }],
       permissions: [{ permission: 'fixture:read', reason: 'read fixture' }], actions: [action],
       capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
@@ -30,11 +31,11 @@ function futurePlugin(): PluginRegistration {
 }
 
 test('one unknown bundled entry supplies actual UI mounting, ordered assets, client initialization and search bindings', () => {
-  const entry = futurePlugin(), second: PluginRegistration = { ...entry, project_plugin_id: 'other', catalog_order: 2, manifest: { ...entry.manifest, plugin_id: 'io.molis.work.other' },
+  const entry = futurePlugin(), second: PluginRegistration = { ...entry, project_plugin_id: 'other', catalog_order: 2, manifest: { ...entry.manifest, plugin_uuid: '0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb' },
     workbench: { order: 20, contributions: [], stylesheet: '.other{color:blue}' } };
   const packs = pluginWorkbenchPacks([second, entry]);
   const host = createWorkbenchUiHost(packs);
-  assert.equal(host.mount({ slot: WORKBENCH_UI_SLOTS.main, contribution: { contribution_id: 'io.molis.work.future.panel', surface: 'panel', model: { title: 'Mounted from one entry' } } }).html,
+  assert.equal(host.mount({ slot: WORKBENCH_UI_SLOTS.main, contribution: { contribution_id: '760f271d-1119-4e07-ad4c-bf38070f77d8.panel', surface: 'panel', model: { title: 'Mounted from one entry' } } }).html,
     '<article>Mounted from one entry</article>');
   assert.equal(pluginWorkbenchStyles(packs), '.other{color:blue}', 'the framed plugin’s own rules leave the shared sheet');
   assert.equal(pluginOnDemandStylesheet('future', packs), '.future{color:red}', 'its frame links them in a sheet of its own');
@@ -43,30 +44,30 @@ test('one unknown bundled entry supplies actual UI mounting, ordered assets, cli
   runInNewContext(pluginWorkbenchClientBootstrap(packs, false), { mountPluginClient: (...args: unknown[]) => mounted.push(args),
     state: { project: { project_id: 'project-1' } }, api: () => {}, route: () => {} });
   assert.deepEqual(mounted.map(args => [...args as unknown[]]), [['future', 'project-1'], ['future.settings', 'project-1']]);
-  assert.equal(pluginSurfaceClients(packs, [second, entry]).find(client => client.id === 'future')?.plugin_id, 'io.molis.work.future');
+  assert.equal(pluginSurfaceClients(packs, [second, entry]).find(client => client.id === 'future')?.plugin_id, '760f271d-1119-4e07-ad4c-bf38070f77d8');
 });
 
 test('RAC-635 a built-in contribution is registered under the plugin its Manifest names, whatever the contribution itself says', () => {
   // Native UI is composed statically, not redeemed as a Runtime contribution; the platform fills the owner from the catalog entry's Manifest (PG-098).
   const ui = createWorkbenchUiHost().list();
   // The platform's own framed surface (the studio, 47-1 C) is composed the same way, under its Manifest's owner.
-  const owners = new Map([...BUILTIN_PLUGIN_CATALOG, ...HOST_FRAMED_SURFACES].flatMap(entry => (entry.workbench?.contributions ?? []).map(item => [item.descriptor.contribution_id, entry.manifest.plugin_id] as const)));
+  const owners = new Map([...BUILTIN_PLUGIN_CATALOG, ...HOST_FRAMED_SURFACES].flatMap(entry => (entry.workbench?.contributions ?? []).map(item => [item.descriptor.contribution_id, entry.manifest.plugin_uuid] as const)));
   owners.set("io.molis.work.native.artifacts.browser.v1", "system.artifacts");
   owners.set("io.molis.work.native.artifacts.reference.v1", "system.artifacts");
   assert.ok(ui.length > 20, 'the catalog registers its contributions');
   for (const descriptor of ui) assert.equal(descriptor.plugin_id, owners.get(descriptor.contribution_id), descriptor.contribution_id);
-  assert.equal(ui.find(entry => entry.contribution_id === 'io.molis.work.native.goals.proposal')?.plugin_id, 'io.molis.work.goals');
+  assert.equal(ui.find(entry => entry.contribution_id === 'io.molis.work.native.goals.proposal')?.plugin_id, '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891');
   // A contribution that names an owner of its own is refused, naming the plugin and the contribution; it is not overwritten with the Manifest's.
   const withOwner = (plugin_id: string) => BUILTIN_PLUGIN_CATALOG.map(entry => entry.project_plugin_id === 'todo' && entry.workbench
     ? { ...entry, workbench: { ...entry.workbench, contributions: entry.workbench.contributions.map(item => ({ ...item, descriptor: { ...item.descriptor, plugin_id } })) } } : entry);
   const first = BUILTIN_PLUGIN_CATALOG.find(entry => entry.project_plugin_id === 'todo')?.workbench?.contributions[0]?.descriptor.contribution_id;
   assert.ok(first);
-  for (const claimed of ['io.example.someone-else', 'io.molis.work.todo']) {
+  for (const claimed of ['bda5c243-89d0-4fdd-97a6-ef3ea0e941f1', 'e09bb1cc-e709-492a-a1f8-b27ed89514c8']) {
     assert.throws(() => pluginWorkbenchPacks(withOwner(claimed)), (error: Error) => error.message.includes('todo') && error.message.includes(first) && error.message.includes('plugin_id'), claimed);
   }
   const pack = pluginWorkbenchPacks().find(candidate => candidate.project_plugin_id === 'todo');
   assert.ok(pack?.contributions.length);
-  for (const item of pack.contributions) assert.equal(item.descriptor.plugin_id, 'io.molis.work.todo');
+  for (const item of pack.contributions) assert.equal(item.descriptor.plugin_id, 'e09bb1cc-e709-492a-a1f8-b27ed89514c8');
   // SC-3 (PG-082): the Goal terminal pane is the workbench's own surface (apps/workbench/src/terminal/pane.ts), no longer a Work contribution.
   assert.equal(ui.find(entry => entry.contribution_id === 'io.molis.work.native.work.terminal.v1'), undefined);
 });
@@ -122,7 +123,7 @@ test('RAC-540 PG-070 every client is a bundle of its own: Git and Diff borrow no
 
 test('RAC-541 W5-02-REG-08 a client gets the clients its registration names in clientUses, mounted as the plugin they belong to', () => {
   const entry = futurePlugin(), at = (id: string, order: number, workbench: Omit<PluginRegistration['workbench'], 'order' | 'contributions'>): PluginRegistration =>
-    ({ ...entry, project_plugin_id: id, catalog_order: order, manifest: { ...entry.manifest, plugin_id: 'io.molis.work.' + id }, workbench: { order, contributions: [], ...workbench } });
+    ({ ...entry, project_plugin_id: id, catalog_order: order, manifest: { ...entry.manifest, plugin_uuid: testPluginUuid('io.molis.work.' + id) }, workbench: { order, contributions: [], ...workbench } });
   const user = at('user', 1, { clientFactory: 'host => host.clients.lent({ root: "r" })', clientUses: ['lent'] });
   const lent = at('lent', 2, { clientFactory: 'host => host.root + ":" + host.pluginId + ":" + host.pluginRoute("/x")' });
   const packs = pluginWorkbenchPacks([lent, user]);
@@ -131,7 +132,7 @@ test('RAC-541 W5-02-REG-08 a client gets the clients its registration names in c
   const used = packs.find(pack => pack.project_plugin_id === 'user');
   assert.deepEqual(used?.clientAssets, ['/assets/molis-work-plugins/lent.js'], 'its bundle is loaded before the user mounts');
   const factories: Record<string, unknown> = { lent: runInNewContext(`(${lentOwn?.clientFactory})`) };
-  assert.equal(runInNewContext(`(${used?.clientFactory})({ root: 'page', route: path => '/p' + path })`, { molisWorkbenchPluginFactories: factories }), 'r:io.molis.work.lent:/p/api/plugins/io.molis.work.lent/x', 'it mounts with its own plugin\'s identity, never the user\'s');
+  assert.equal(runInNewContext(`(${used?.clientFactory})({ root: 'page', route: path => '/p' + path })`, { molisWorkbenchPluginFactories: factories }), 'r:cacb6ea2-812c-43af-9c4d-c09beed6886d:/p/api/plugins/cacb6ea2-812c-43af-9c4d-c09beed6886d/x', 'it mounts with its own plugin\'s identity, never the user\'s');
   assert.throws(() => pluginWorkbenchPacks([user, { ...lent, workbench: { ...lent.workbench, clientFactory: undefined } }]), /user uses the client of lent, which has none/);
   // The build: Coding calls Git's client (its files face reads through the platform, WMD-05); the workbench has no Coding-specific script.
   assert.deepEqual(BUILTIN_PLUGIN_CATALOG.find(entry => entry.project_plugin_id === 'coding')?.workbench.clientUses, ['git']);

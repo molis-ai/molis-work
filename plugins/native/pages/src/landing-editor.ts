@@ -20,7 +20,7 @@ import { wholeEnds } from "./whole-characters.js";
  *   the landing shows itself once without covering the text: a copper line at the cursor or the end, a light background
  *   under a selection. Not again while it shows, and not at all when the person asked for less motion.
  */
-const PLUGIN_ID = "io.molis.work.pages";
+const PLUGIN_ID = "94020ba8-1177-4976-a21a-f2ee58b702e2";
 const AROUND = 200;
 
 interface PagesLandingPort {

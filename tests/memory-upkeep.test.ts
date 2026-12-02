@@ -103,12 +103,12 @@ test("export has a version and no secrets or absolute paths; importing twice add
     scope: "personal",
     text: "文档评审先看结构",
     kind: "convention",
-    applies: { objects: [{ plugin_id: "io.molis.work.pages", kind: "doc", id: "doc-42" }] },
+    applies: { objects: [{ plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "doc", id: "doc-42" }] },
   })).memory!;
   await memory.change(person(), { action: "disable", memory_id: withObject.memory_id, expected_version: withObject.version });
   const exportedWithState = await memory.exportScope(person(), "personal");
   const exportedDisabled = exportedWithState.entries.find(item => item.text === "文档评审先看结构")!;
-  assert.deepEqual(exportedDisabled.applies.objects, [{ plugin_id: "io.molis.work.pages", kind: "doc", id: "doc-42" }]);
+  assert.deepEqual(exportedDisabled.applies.objects, [{ plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "doc", id: "doc-42" }]);
   assert.equal(exportedDisabled.state?.disabled?.reason, "你停用了");
   await assert.rejects(
     memory.importScope(person(), "project", {
@@ -164,7 +164,7 @@ test("export has a version and no secrets or absolute paths; importing twice add
   );
   const importedDisabled = (await memory.list(person(), { scope: "project" })).items.find(item => item.text === "文档评审先看结构")!;
   assert.equal(importedDisabled.state, "disabled");
-  assert.deepEqual(importedDisabled.applies.objects, [{ plugin_id: "io.molis.work.pages", kind: "doc", id: "doc-42" }]);
+  assert.deepEqual(importedDisabled.applies.objects, [{ plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "doc", id: "doc-42" }]);
   const disableOpMarker = env.ledger().marker(LOCAL_PERSON_ACTOR_ID, `memory-operation:import-disabled-op:import:0:disabled:${importedDisabled.memory_id}`);
   assert.partialDeepStrictEqual(disableOpMarker?.body, { phase: "committed", kind: "disabled" });
 });

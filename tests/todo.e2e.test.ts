@@ -184,7 +184,7 @@ test("Todo reminders and the project home: a due reminder shows once, later and 
   // below stay in Todo itself.
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
   await browser.waitFor("!!document.querySelector('[data-work-surface=home] [data-home-sources]')?.checkVisibility()");
-  assert.equal(await browser.evaluate("document.querySelector('[data-home-card=\"io.molis.work.todo\"]')"), null);
+  assert.equal(await browser.evaluate("document.querySelector('[data-home-card=\"e09bb1cc-e709-492a-a1f8-b27ed89514c8\"]')"), null);
   assert.doesNotMatch(String(await browser.evaluate("document.querySelector('[data-work-surface=home]').textContent")), /交报销单|逾期的方案/);
   await screenshot("home");
 

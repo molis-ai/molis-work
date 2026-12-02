@@ -56,7 +56,7 @@ test("07-2a N53 BL-1047: the chooser asks for no project's surfaces and top-leve
   t.diagnostic(`project home load: ${reads.seen.length} requests, ${reads.count("/api/contextual/surfaces")} surface reads`);
 
   const project = `/projects/${projectId}`;
-  const forms = `${project}/api/plugins/io.molis.work.form/forms`;
+  const forms = `${project}/api/plugins/320281a5-951e-4d88-8059-982a0578e75e/forms`;
   const { form } = await browser.web.post<{ form: { id: string; version: number } }>(forms, { title: "公开问卷" });
   await browser.web.post(`${forms}/${form.id}`, {
     expected_version: form.version,

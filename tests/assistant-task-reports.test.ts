@@ -520,7 +520,7 @@ test("WRB-06 transient failures retry via pending, batches stay bounded, permane
       scope: { kind: "project", project_id: "p" },
       project_ref: { project_id: "p", storage_key: "memory:p" },
       origin: null,
-      executor: { kind: "plugin", plugin_id: "io.molis.work.coding", title: "Coding", session_id: null },
+      executor: { kind: "plugin", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", title: "Coding", session_id: null },
     });
     await assert.rejects(
       service.dispatcher.executorDispatch(pluginWork, "report", [], null, undefined, "host", undefined, { byHost: true, report_only: true }),

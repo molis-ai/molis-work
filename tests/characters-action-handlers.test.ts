@@ -84,7 +84,7 @@ test("RAC-65 only this person's Character publications of this project are run",
   const content = parseCharacterContent(space.records.get(key(own.reference))!.payload);
   // The same Character's line, but not this project, owner, producer, signature, type or schema: none of them is one to run.
   const strangers: Array<[string, Partial<ArtifactVersionRecord>]> = [["project", { project_id: "project-b" }], ["owner", { owner_actor_id: "actor-b" }],
-    ["producer", { producer_plugin_id: "io.molis.work.other" }], ["signature", { producer_binding_signature: "someone-else" }],
+    ["producer", { producer_plugin_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" }], ["signature", { producer_binding_signature: "someone-else" }],
     ["type", { artifact_type_id: "note.v1" }], ["schema", { schema_version: 2 }]];
   strangers.forEach(([, over], index) => { const stranger = space.record(content, 10 + index, over); space.records.set(key(stranger), stranger); });
   for (const [label] of strangers) {

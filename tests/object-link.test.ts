@@ -7,6 +7,7 @@ import { ActionError, defineSubjectContextAction, objectLink, objectLinkAt, obje
 import { mainlineActions } from "@molis-ai/molis-work-contracts/services/mainline";
 import { openObject } from "@molis-ai/molis-work-service-mainline";
 import { installTextForTest, parseLocalePack } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 // specs/work-line/contract-design.md §7 (platform capability audit 2026-11-14, item 2): one writer of workbench addresses, and
 // one action that says where an object opens. WLN-11's 「打开」 and every later notification, reminder and search hit go through them.
@@ -52,7 +53,7 @@ test("WLN-11 no product source joins a workbench address by hand: objectLink is 
 
 const CALLER: ActionCallContext = { actor_id: "person", audience: "user", project_id: "p1", permissions: [] };
 function reader(kind: string, available = true): ActionView {
-  return { ...defineSubjectContextAction(`${kind}.context.read`, 1, kind, `读 ${kind}`, []), provider: { provider_id: `io.example.${kind}`, title: kind, kind: "plugin" },
+  return { ...defineSubjectContextAction(`${kind}.context.read`, 1, kind, `读 ${kind}`, []), provider: { provider_id: testPluginUuid(`io.example.${kind}`), title: kind, kind: "plugin" },
     availability: available ? { available: true } : { available: false, code: "actions.plugin_disabled", reason: "这个插件没有开启" } };
 }
 function clientOf(views: ActionView[], read: (subjectId: string) => unknown): { client: ActionClient; calls: Array<[string, unknown]> } {
@@ -84,6 +85,6 @@ test("WLN-11 objects.open@1 asks the owner's reader as the caller: its place is 
   await assert.rejects(openObject(CALLER, refused.client, { subject: note.subject }), (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden");
   const other = clientOf([reader("note")], () => ({ ...note, subject: { kind: "note", id: "n2" }, open: { surface: "pages", id: "n2" } }));
   await assert.rejects(openObject(CALLER, other.client, { subject: note.subject }), (error: unknown) => error instanceof ActionError && error.code === "actions.subject_mismatch");
-  const two = clientOf([reader("note"), { ...reader("note"), provider: { provider_id: "io.example.other", title: "other", kind: "plugin" } } as ActionView], () => note);
+  const two = clientOf([reader("note"), { ...reader("note"), provider: { provider_id: "f64208a8-629a-4b23-84e8-8ac6d9331bfc", title: "other", kind: "plugin" } } as ActionView], () => note);
   await assert.rejects(openObject(CALLER, two.client, { subject: note.subject }), (error: unknown) => error instanceof ActionError && error.code === "actions.subject_ambiguous");
 });

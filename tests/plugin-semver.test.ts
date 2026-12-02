@@ -1,4 +1,4 @@
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { comparePluginVersions } from "@molis-ai/molis-work-plugin-sdk";
@@ -28,7 +28,7 @@ test("W1-18-SEMVER-01 Runtime upgrades a hyphenated prerelease and refuses an un
   const starts: string[] = [];
   const definition = (version: string, from?: string): PluginDefinition => ({
     manifest: {
-      plugin_id: "io.molis.work.semver-probe", version, name: "SemVer probe", kind: "app",
+      plugin_uuid: "903ac1fd-b5fc-4d44-b643-171aa6277c27", version, name: "SemVer probe", kind: "app",
       publisher: { publisher_id: "fixture", signature: "semver-probe-binding" },
       entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }], permissions: [],
       capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
@@ -36,7 +36,7 @@ test("W1-18-SEMVER-01 Runtime upgrades a hyphenated prerelease and refuses an un
     },
     async start() { starts.push(version); return { kind: "app" }; },
   });
-  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS });
   const original = definition("1.0.0-alpha-a"), newer = definition("1.0.0-alpha-b", "1.0.0-alpha-a");
   const installId = runtime.install({ trust: { level: "unsigned" }, definition: original, deployment: "local", grants: [] }).install.install_id;
   try {

@@ -46,7 +46,7 @@ test("RAC-702 each built-in plugin declares the colour it had on the tab strip b
 
 test("RAC-703 the directory keeps a design-system hue and drops anything else; the page's data carries the first one declared", () => {
   const view = (hue: unknown, id = "main"): UiViewDeclaration => ({ view_id: id, slot: "navigator", title: "Ext", hue: hue as UiViewDeclaration["hue"] });
-  const entry = (...views: UiViewDeclaration[]) => ({ id: "ext", plugin_id: "ext.plugin", name: "Ext", chosen: false, ui: { views } });
+  const entry = (...views: UiViewDeclaration[]) => ({ id: "ext", plugin_id: "8561f861-76c7-4761-8983-a598ed7de99b", name: "Ext", chosen: false, ui: { views } });
   assert.deepEqual(clientPluginDirectory([]), [ARTIFACT_SURFACE, SESSIONS_SURFACE], "the platform's colours are present without a Plugin directory");
   assert.deepEqual(clientPluginDirectory(sanitizePluginDirectory([entry(view("pink"))])), [ARTIFACT_SURFACE, SESSIONS_SURFACE, { id: "ext", accepts_objects: false, hue: "pink" }]);
   for (const hostile of ["magenta", "#ff0000", "url(javascript:alert(1))", "pink; color: red", 3, null]) {

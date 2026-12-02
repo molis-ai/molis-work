@@ -12,7 +12,7 @@ export function assertPersonCaller(caller: ActionCallContext): void {
     || caller.actor_kind === "runtime"
     || caller.delegated_by
     || caller.host_plugin
-    || caller.calling_plugin_id
+    || caller.calling_plugin_uuid
   ) {
     throw observationErrors.forbidden("只有本人能管理工作记录设置与清理");
   }

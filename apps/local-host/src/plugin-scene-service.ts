@@ -26,7 +26,7 @@ const sceneKey = (sceneId: string, version: number) => `${sceneId}@${version}`;
 export function pluginScenesFor(manifest: PluginManifest, context: PluginStartContext, ports: PluginSceneServicePorts): PluginSceneClient | undefined {
   const declared = manifest.action_scenes ?? [];
   if (!ports.scenes || declared.length === 0 || !manifest.permissions.some(item => item.permission === PLUGIN_SCENES_PERMISSION)) return undefined;
-  const selection = { plugin_id: manifest.plugin_id, scenes: declared.map(({ scene_id, version }) => ({ scene_id, version })) };
+  const selection = { plugin_id: manifest.plugin_uuid, scenes: declared.map(({ scene_id, version }) => ({ scene_id, version })) };
   const scenes = ports.scenes, own = new Set(selection.scenes.map(scene => sceneKey(scene.scene_id, scene.version))), generation = ports.record()?.installation_generation;
   const isOwn = (view: ActionSceneView) => view.provider.plugin_id === selection.plugin_id && own.has(sceneKey(view.definition.scene_id, view.definition.version));
   const holding = () => {
@@ -54,7 +54,7 @@ export function pluginScenesFor(manifest: PluginManifest, context: PluginStartCo
     if (change === "wait" && scope.definition.action.scheduling !== "concurrent") throw new ActionError("actions.forbidden", "运行场景要等判断结果，只能由并行动作调用");
     const check = () => { holding(); requireSynchronous(original.assert_authority_current?.(), "最终授权检查必须同步完成"); };
     check();
-    const nested: ActionExecutionContext = { ...original, delegated_by: manifest.plugin_id };
+    const nested: ActionExecutionContext = { ...original, delegated_by: manifest.plugin_uuid };
     // Where the action that runs the scene was handed in from is that action's own fact, one hop; the scene's targets are not told it (BL-803).
     Reflect.deleteProperty(nested, "delegated_action"); Reflect.deleteProperty(nested, "direct_person_entry");
     // Nor whose object a Host grant was for (S-acceptance-subject-owner).
@@ -70,7 +70,7 @@ export function pluginScenesFor(manifest: PluginManifest, context: PluginStartCo
    */
   const registeredByThis = async (caller: ActionExecutionContext, sceneId: string, version: number) => {
     const view = (await scenes.discoverScenes(caller, undefined, { scene_id: sceneId, version })).find(item => item.definition.scene_id === sceneId && item.definition.version === version);
-    if (view && view.provider.plugin_id !== manifest.plugin_id) throw pluginErrors.scene_not_declared(`场景 ${sceneKey(sceneId, version)} 是别的提供方登记的`);
+    if (view && view.provider.plugin_id !== manifest.plugin_uuid) throw pluginErrors.scene_not_declared(`场景 ${sceneKey(sceneId, version)} 是别的提供方登记的`);
   };
   /** Resolve ownership after reading the rows: a declared id alone does not identify its current provider. */
   const ownProviders = async (caller: ActionExecutionContext) => new Map((await scenes.discoverScenes(caller))
@@ -90,7 +90,7 @@ export function pluginScenesFor(manifest: PluginManifest, context: PluginStartCo
     usages: judgment => call("none", async (caller, scope) => {
       const metadata = caller.stage_scene_metadata, entry = caller.current_action;
       if (metadata && (!entry || metadata.entry.capability_id !== scope.definition.capability_id || metadata.entry.version !== scope.definition.version
-        || metadata.entry.provider_id !== entry.provider_id || metadata.owner.plugin_id !== manifest.plugin_id
+        || metadata.entry.provider_id !== entry.provider_id || metadata.owner.plugin_id !== manifest.plugin_uuid
         || metadata.owner.install_id !== scope.install_id || metadata.owner.installation_generation !== scope.installation_generation
         || metadata.actor_id !== caller.actor_id || metadata.audience !== caller.audience || metadata.project_id !== caller.project_id)) {
         caller = { ...caller }; Reflect.deleteProperty(caller, "stage_scene_metadata");

@@ -12,7 +12,7 @@ import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { openTestHome } from "./fixtures/test-home.js";
 
-const PAGES = "io.molis.work.pages";
+const PAGES = "94020ba8-1177-4976-a21a-f2ee58b702e2";
 const clientId = "runtime:removed-pages";
 const doc = (text: string) => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
 const pagesListTool = `molis_work_v1_action_${pagesActions.list.capability_id}__v1`;
@@ -109,7 +109,7 @@ test("PSD-01 taking out any one built-in plugin leaves the Home page, the projec
     return response.status;
   };
   // Whose actions are whose: the removal must take effect, not only leave the pages answering.
-  const pluginIdOf = new Map(PLATFORM_PLUGIN_REGISTRATIONS.map(entry => [entry.project_plugin_id, entry.manifest.plugin_id]));
+  const pluginIdOf = new Map(PLATFORM_PLUGIN_REGISTRATIONS.map(entry => [entry.project_plugin_id, entry.manifest.plugin_uuid]));
   const offered = async (id: string) => (await client.discover(assistant) as ActionView[])
     .filter(view => view.provider.plugin_id === pluginIdOf.get(id) && view.availability.available).map(view => view.capability_id).sort();
   const rpc = new LocalMcpServer(withMolisWorkProjectCatalog, "runtime", { projectId: project.project_id, databasePath: project.database_path, webBaseUrl: home.origin },

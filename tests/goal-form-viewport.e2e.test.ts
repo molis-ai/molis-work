@@ -79,7 +79,7 @@ for (const [width, height] of [[1024, 400], [390, 500]]) {
     await openConcern();
     await click(`${form} .form-disclosure > summary`);
     await fill('scope_action', 'complete');
-    await command('Network.setBlockedURLs', { urls: [origin + prefix + '/api/plugins/io.molis.work.goals/goals/' + goalId + '/event-concern'] }, sessionId);
+    await command('Network.setBlockedURLs', { urls: [origin + prefix + '/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/' + goalId + '/event-concern'] }, sessionId);
     await click(`${form} button[type=submit]`);
     await waitFor(`!document.querySelector('${form} [data-form-status]').hidden && !document.querySelector('${form} button[type=submit]').disabled`);
     assert.match(await evaluate<string>(`document.querySelector('${form} [data-form-status]').textContent`), /你刚填的内容都保留着/);

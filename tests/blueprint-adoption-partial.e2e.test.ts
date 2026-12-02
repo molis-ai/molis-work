@@ -137,9 +137,9 @@ test("ONB-28/SPC-07/16: undo restores confirmed siblings after an uncertain writ
   const saved = await wheel();
   assert.ok(saved.state === "ok" && saved.value === false && saved.revision !== original.revision);
   const platform = await env.host.homePlugins!.ready();
-  const old = env.host.homePlugins!.installation(shelfManifest.plugin_id);
+  const old = env.host.homePlugins!.installation(shelfManifest.plugin_uuid);
   assert.ok(old?.installation_generation);
-  platform.supervisor.revoke(shelfManifest.plugin_id);
+  platform.supervisor.revoke(shelfManifest.plugin_uuid);
   await platform.runtime.stop(old.install_id);
   const stopped = await a.invoke(actions.preview, { source: draft.source, target: { kind: "current_project" }, part_ids: ["model"] });
   assert.ok(stopped.parts[0]?.decision === "skip" && stopped.parts[0].reason === "owner_disabled");
@@ -163,9 +163,9 @@ test("ONB-28/SPC-07/16: undo restores confirmed siblings after an uncertain writ
   const preferences = async () => JSON.parse(await readFile(catalog, "utf8")).preferences as { layers: Record<string, { revision: number }>; receipts: Record<string, unknown> };
   const kept = await preferences();
   assert.equal(Object.keys(kept.receipts).length, 1);
-  const enabled = await platform.supervisor.enable(shelfManifest.plugin_id);
+  const enabled = await platform.supervisor.enable(shelfManifest.plugin_uuid);
   assert.equal(enabled.status, "running");
-  assert.equal(env.host.homePlugins!.installation(shelfManifest.plugin_id)?.installation_generation, old.installation_generation);
+  assert.equal(env.host.homePlugins!.installation(shelfManifest.plugin_uuid)?.installation_generation, old.installation_generation);
   assert.deepEqual(await wheel(), saved);
   const reenabledStatus = await a.invoke(actions.read, { adoption_id: initial.adoption_id });
   assert.deepEqual(reenabledStatus.apply_steps[1], unknown);

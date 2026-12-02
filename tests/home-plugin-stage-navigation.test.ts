@@ -221,7 +221,7 @@ test("RAC-2621.2 a framed page is the page of a package running in this project 
   await h.install(PACKAGE_PLUGIN_ID);
   await h.install(SECOND_PLUGIN_ID);
   await h.control(SECOND_PLUGIN_ID, "disable");
-  const gone = "com.example.gone";
+  const gone = "69ce165b-6b5a-4034-98c5-bb64a975990b";
   await h.install(gone);
   await h.control(gone, "uninstall");
   // The running package answers, so the marker below is known to be what a framed page carries.

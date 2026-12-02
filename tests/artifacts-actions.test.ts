@@ -103,7 +103,7 @@ test("Artifacts share real records through Host and production MCP, preserving f
         assert.equal((await bound.invoke(a.browser, {})).versions.length, 2);
         // RAC-1044 (PG-077, D1): the project's plugin list gates the plugins' actions and no longer the 成果库's, which the platform provides.
         // The witness is Pages, which this project added (batch 107: no longer personal) and then takes out: its actions are refused here.
-        const isPages = (row: { provider: { plugin_id?: string } }) => row.provider.plugin_id === "io.molis.work.pages";
+        const isPages = (row: { provider: { plugin_id?: string } }) => row.provider.plugin_id === "94020ba8-1177-4976-a21a-f2ee58b702e2";
         const shown = (await client.discover({ ...caller, permissions: LOCAL_OWNER_PERMISSIONS })).filter(row => isPages(row) && row.availability.available).map(row => row.capability_id);
         assert.throws(() => catalog.removeProjectPlugin({ project_id: project.project_id, plugin_id: "artifacts", actor_id: "owner" }),
           (error: unknown) => error instanceof Error && "code" in error && error.code === "catalog.plugin_not_found");

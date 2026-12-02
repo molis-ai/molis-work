@@ -302,13 +302,13 @@ async function realRun(t: TestContext, surface: HostSurfaceDriver, actions: read
     }
   });
   const adapter = await createPrologueNodeAdapter({
-    app: { appId: "io.molis.work.surface-original", appVersion: "1.0.0" }, storageRoot: root, reviewQueue: queue,
+    app: { appId: "7a87e44a-d54b-4c78-bdfc-b7f8604afdcc", appVersion: "1.0.0" }, storageRoot: root, reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only", surfaces: { driverFor: () => surface.kind === "browser" ? surface : null,
       ...(surface.kind === "desktop" ? { desktop: () => surface } : {}), siteDecisions: () => [] },
   });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
-  const owner = { project_id: "project", plugin_id: "io.molis.work.test", install_id: "test", actor_id: "person" };
+  const owner = { project_id: "project", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
   const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Original Surface" });
   const role = { role_id: "helper", version: 1, workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: [] };
   const run = await adapter.start({ ...owner, session, workspace: "business", role_id: role.role_id, role, task: "Use the attached interface.", budget: { max_turns: Math.max(8, actions.length * 2 + 3) } });

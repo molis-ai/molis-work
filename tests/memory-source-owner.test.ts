@@ -19,7 +19,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 import { endingReviewAnswer } from "./fixtures/ending-review.js";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 
-const actor = LOCAL_PERSON_ACTOR_ID, coding = "io.molis.work.coding", project = "source-project";
+const actor = LOCAL_PERSON_ACTOR_ID, coding = "4195638c-0ef3-4d89-9f95-e97baad5e8c8", project = "source-project";
 const sourceRef = (session: string, input: string, kind = "original"): AgentMemorySourceRef => ({
   event_id: "molis-input:1:" + JSON.stringify([actor, session, kind, input]), version: "1",
 });

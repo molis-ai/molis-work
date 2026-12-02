@@ -190,15 +190,15 @@ test("OCL-12 OCL-17: project deletion and plugin purge override evaluation holds
   // Plugin-owned record in p1 + assistant record in p2
   await fx.service.invoke(
     {
-      actor_id: "plugin:io.molis.work.notes",
+      actor_id: "plugin:3fa81c26-b3c3-4aa7-acca-772ed57b1d6c",
       actor_kind: "runtime",
       audience: "plugin",
       project_id: "p1",
       permissions: [],
       host_plugin: {
-        plugin_id: "io.molis.work.notes",
+        plugin_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c",
         install_id: "notes-install-1",
-        actor_id: "plugin:io.molis.work.notes",
+        actor_id: "plugin:3fa81c26-b3c3-4aa7-acca-772ed57b1d6c",
         project_id: "p1",
         declaration: { manifest: {} as never },
         assertActive: () => {},
@@ -207,7 +207,7 @@ test("OCL-12 OCL-17: project deletion and plugin purge override evaluation holds
     observationActions.report,
     {
       facts: [{
-        fact: "io.molis.work.notes.saved",
+        fact: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c.saved",
         outcome: "succeeded",
         subjects: [{ kind: "note", id: "n-1" }],
         evidence: [{ role: "body", ref: { kind: "content", media_type: "text/plain", text: "secret-note-body" } }],
@@ -242,7 +242,7 @@ test("OCL-12 OCL-17: project deletion and plugin purge override evaluation holds
 
   const recordsBefore = readRecords(fx.db());
   assert.equal(recordsBefore.some(r => r.detail.action === "evaluation.runs.execute@1"), false, "system.evaluation meta-call not recorded as real work");
-  const noteRec = recordsBefore.find(r => r.fact === "io.molis.work.notes.saved")!;
+  const noteRec = recordsBefore.find(r => r.fact === "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c.saved")!;
   const p2Rec = recordsBefore.find(r => r.project_id === "p2")!;
   assert.ok(noteRec && p2Rec);
 
@@ -264,9 +264,9 @@ test("OCL-12 OCL-17: project deletion and plugin purge override evaluation holds
 
   // Plugin data purge overrides hold on `noteRec` and collects its encrypted blob
   fx.layer.purgePlugin({
-    plugin_id: "io.molis.work.notes",
+    plugin_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c",
     install_ids: ["notes-install-1"],
-    provider_ids: ["io.molis.work.notes"],
+    provider_ids: ["3fa81c26-b3c3-4aa7-acca-772ed57b1d6c"],
     project_id: "p1",
   });
   assert.equal(readRecords(fx.db()).some(r => r.record_id === noteRec.record_id), false);

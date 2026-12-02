@@ -61,7 +61,7 @@ export async function handleSubjectContextHttp(request: IncomingMessage, respons
       if (contexts.length >= UI_SUBJECT_CONTEXT_PLUGINS) break;
       abort.signal.throwIfAborted();
       const text = await ownerText(owner, kind, id, ports, abort.signal);
-      if (text) contexts.push({ plugin_id: owner.entry.manifest.plugin_id, source_context: text });
+      if (text) contexts.push({ plugin_id: owner.entry.manifest.plugin_uuid, source_context: text });
     }
     abort.signal.throwIfAborted();
     const answer: SubjectContextAnswer = { contexts };

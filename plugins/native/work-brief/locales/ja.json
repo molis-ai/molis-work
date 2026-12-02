@@ -1,6 +1,7 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.work-brief",
+  "owner": "1fcdcb0b-f1b8-4ae7-bed8-dc4925980bc8",
+  "text_prefix": "work-brief",
   "locale": "ja",
   "messages": {
     "work-brief.artifacts.type-title": "ブリーフ",

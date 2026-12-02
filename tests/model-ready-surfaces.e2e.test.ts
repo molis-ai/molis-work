@@ -89,7 +89,7 @@ const CLIENTS_READY = `!document.querySelector('[data-ui-client-state="loading"]
 // the folder hint beside the model one, the page's readiness answer says the folder is missing; the model half stays the Host's own.
 const NO_FOLDER = `if (!window.realFetch) { window.realFetch = window.fetch; window.fetch = async (url, options) => {
   const answer = await window.realFetch(url, options);
-  if (!String(url).endsWith('/api/plugins/io.molis.work.schedule/readiness') || !answer.ok) return answer;
+  if (!String(url).endsWith('/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/readiness') || !answer.ok) return answer;
   return new Response(JSON.stringify({ ...await answer.json(), workspace: false }), { status: 200, headers: { 'content-type': 'application/json' } }); }; }`;
 
 async function openScheduleDialog({ waitFor, click }: Pick<Awaited<ReturnType<typeof pluginFrameBrowser>>, "waitFor" | "click">, page: { evaluate: (expression: string) => Promise<unknown> }) {

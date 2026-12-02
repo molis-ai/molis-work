@@ -57,7 +57,7 @@ async function open(t: TestContext) {
   assert.ok(projectId);
   const client = new LocalHostHttpClient({ origin: browser.origin, controlToken: browser.controlToken });
   await client.post(`/api/settings/projects/${projectId}/plugins`, { plugin_id: "feed", expected_revision: await projectPluginRevision(client, projectId) });
-  const api = `/projects/${projectId}/api/plugins/io.molis.work.feed`;
+  const api = `/projects/${projectId}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51`;
   const source = (await client.post<{ source: { source_id: string } }>(api + "/sources/accounts", { service: "github", name: "Card source" })).source.source_id;
   await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='feed'?host=>{window.pageHost=host;return value(host)}:value;return true}});${OBSERVE}`);
   const child = atLeast(await pluginFrameBrowser(t, browser, "feed"));
@@ -66,7 +66,7 @@ async function open(t: TestContext) {
   const target = { kind: "slot", slot_id: "github", record_key: source };
   const account = (name: string) => withConnectorConnections(homeDirectory, store => store.createToken({ serviceId: "github", displayName: name, token: "fixture-value-" + name }));
   const bound = async (record = source) => (await client.get<{ connection: { connection_id: string } | null }>("/api/settings/connectors/plugin-slots/record?"
-    + new URLSearchParams({ project: projectId!, plugin_id: "io.molis.work.feed", slot_id: "github", record_key: record }))).connection;
+    + new URLSearchParams({ project: projectId!, plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", slot_id: "github", record_key: record }))).connection;
   /** An empty element in the plugin's document at a fixed place, and the card asked for on it. */
   const ask = async (id: string, style: string, asked: unknown = target) => {
     await child.evaluate(`(() => {

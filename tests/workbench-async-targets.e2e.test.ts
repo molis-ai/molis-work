@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { createArtifactReferenceRenderer } from "@molis-ai/molis-work-app-workbench";
@@ -120,7 +121,7 @@ async function installFileSource(browser: AuditBrowser, admitted: Set<PluginDefi
   const entries = defineFileEntriesAction("audit." + key + ".files.entries", 1, kinds, key + " files", ["audit:read"]);
   const content = defineFileContentAction("audit." + key + ".files.content", 1, kinds, key + " files", ["audit:read"]);
   const title = key.toUpperCase() + " document", subject = { kind: key + "-file", id: "same-id" };
-  const definition = definePlugin({ manifest: { plugin_id: "com.example.audit." + key, version: "1.0.0", name: title,
+  const definition = definePlugin({ manifest: { plugin_uuid: testPluginUuid("2a837882-7939-4720-ad73-dba700dfa11c." + key), version: "1.0.0", name: title,
     kind: "app", publisher: { publisher_id: "audit", signature: "audit-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "audit:read", reason: "Read fixture files" }], actions: [entries, content],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
@@ -140,7 +141,7 @@ async function installFileSource(browser: AuditBrowser, admitted: Set<PluginDefi
 }
 
 async function createPage(browser: AuditBrowser, title: string): Promise<string> {
-  const response = await fetch(browser.origin + "/projects/" + browser.projectId + "/api/plugins/io.molis.work.pages/pages", { method: "POST", headers: {
+  const response = await fetch(browser.origin + "/projects/" + browser.projectId + "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages", { method: "POST", headers: {
     origin: browser.origin, "content-type": "application/json", "x-molis-work-control-token": browser.controlToken, "x-molis-work-idempotency-key": randomUUID(),
   }, body: JSON.stringify({ title }) });
   assert.equal(response.status, 200, await response.clone().text());

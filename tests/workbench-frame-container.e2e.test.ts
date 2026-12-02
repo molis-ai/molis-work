@@ -116,7 +116,7 @@ test("RAC-2516 RAC-2518 trusted Feed and Inbox drag handles reach the actual Goa
   catch (error) {
     const snapshot = await Promise.allSettled([
       child.evaluate(`(()=>{const detail=document.querySelector('[data-feed-detail="${item.item_id}"]'),row=document.querySelector('[data-feed-entry-id="${item.item_id}"]');return {reads:{total:t403Reads.total,pending:t403Reads.pending,ids:[...t403Reads.pendingIds],trace:t403Reads.trace},detail:{connected:Boolean(detail?.isConnected),hasAction:Boolean(detail?.querySelector('[data-feed-action]'))},row:row?{...row.dataset}:null,placeholder:document.querySelector('[data-feed-detail-empty]')?.textContent.slice(-200),retry:document.querySelector('[data-retry-feed-detail]')?.checkVisibility(),scope:{alive:t403Host.scope.alive,visible:t403Host.scope.visible},bodyHidden:document.body.hidden}})()`),
-      b.evaluate("(()=>{const pane=document.querySelector('[data-tab-pane][data-t403-feed-pane]'),root=pane.querySelector('[data-plugin-owner=\"io.molis.work.feed\"][data-plugin-surface=workbench]'),frame=root?.querySelector('iframe[data-plugin-frame=feed]');return {pane:pane.dataset.tabPane,page:location.href,root:root?{...root.dataset}:null,frame:frame?{...frame.dataset}:null}})()"),
+      b.evaluate("(()=>{const pane=document.querySelector('[data-tab-pane][data-t403-feed-pane]'),root=pane.querySelector('[data-plugin-owner=\"04e96c4f-993a-405f-8b01-d65d1b47ef51\"][data-plugin-surface=workbench]'),frame=root?.querySelector('iframe[data-plugin-frame=feed]');return {pane:pane.dataset.tabPane,page:location.href,root:root?{...root.dataset}:null,frame:frame?{...frame.dataset}:null}})()"),
     ]);
     t.diagnostic(JSON.stringify(snapshot.map(value=>value.status==='fulfilled'?value.value:{unavailable:String(value.reason)})));
     throw error;
@@ -127,14 +127,14 @@ test("RAC-2516 RAC-2518 trusted Feed and Inbox drag handles reach the actual Goa
   await sourceHandle();
   // A fresh owner document can gain B while this still-current handle's original projection contains only A.
   const originalHandle = await child.evaluate<string>("t403Handle");
-  const originalProjection = await b.evaluate<string>("document.querySelector('[data-tab-pane][data-t403-feed-pane] [data-plugin-owner=\"io.molis.work.feed\"][data-plugin-surface=workbench] script[data-plugin-document]').textContent");
-  const revisionHold = await sendBarrier(b,[{urlPattern:"*/api/plugins/io.molis.work.feed/view-revision",requestStage:"Request"}]);
+  const originalProjection = await b.evaluate<string>("document.querySelector('[data-tab-pane][data-t403-feed-pane] [data-plugin-owner=\"04e96c4f-993a-405f-8b01-d65d1b47ef51\"][data-plugin-surface=workbench] script[data-plugin-document]').textContent");
+  const revisionHold = await sendBarrier(b,[{urlPattern:"*/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/view-revision",requestStage:"Request"}]);
   try {
     const added = feed.ingestItem({source,externalId:"fresh-outside-drag-projection",title:"Fresh owner material outside the old handle",summary:"A later real record outside the original drag projection",occurredAt:new Date(Date.parse(now)-20000).toISOString(),attention:false}).item;
     assert.equal(originalProjection.includes(added.item_id),false);
     assert.equal(await b.evaluate(`fetch(location.href).then(response=>response.text()).then(html=>html.includes(${JSON.stringify(added.item_id)}))`),true,"the real fresh owner HTML contains the later reference");
     assert.equal(await child.evaluate("t403Handle"),originalHandle,"the source handle has not rotated while revision delivery is held");
-    assert.equal(await b.evaluate(`document.querySelector('[data-tab-pane][data-t403-feed-pane] [data-plugin-owner="io.molis.work.feed"][data-plugin-surface=workbench] script[data-plugin-document]').textContent`),originalProjection);
+    assert.equal(await b.evaluate(`document.querySelector('[data-tab-pane][data-t403-feed-pane] [data-plugin-owner="04e96c4f-993a-405f-8b01-d65d1b47ef51"][data-plugin-surface=workbench] script[data-plugin-document]').textContent`),originalProjection);
     assert.equal(await b.evaluate(`window.molisPluginFrames.assets.localDrag({handle:${JSON.stringify(originalHandle)},reference:{kind:'feed_item',id:${JSON.stringify(added.item_id)}}}).then(asset=>asset?.reference??null)`),null,"production localDrag refuses a fresh-only ref absent from this handle's original projection");
   } finally { await revisionHold.close(); }
   await child.evaluate(`document.querySelector('[data-feed-search]').value='no matching drag source';document.querySelector('[data-feed-search]').dispatchEvent(new Event('input',{bubbles:true}))`);
@@ -318,9 +318,9 @@ test("RAC-2516 RAC-2518 trusted Feed and Inbox drag handles reach the actual Goa
     const held = await sendBarrier(b, [{urlPattern:`*/projects/${projectId}/`,requestStage:"Request"}]);
     try {
       await drop(pending); await held.next();
-      await b.evaluate(reason === "hidden" ? "document.querySelector('[data-tab-pane][data-t403-feed-pane] [data-plugin-owner=\"io.molis.work.feed\"][data-plugin-surface=workbench]').hidden=true" : "(()=>{const root=document.querySelector('[data-tab-pane][data-t403-feed-pane] [data-plugin-owner=\"io.molis.work.feed\"][data-plugin-surface=workbench]');window.t403OriginalProducer=root.dataset.pluginProducer;root.dataset.pluginProducer='replaced-producer';})()");
+      await b.evaluate(reason === "hidden" ? "document.querySelector('[data-tab-pane][data-t403-feed-pane] [data-plugin-owner=\"04e96c4f-993a-405f-8b01-d65d1b47ef51\"][data-plugin-surface=workbench]').hidden=true" : "(()=>{const root=document.querySelector('[data-tab-pane][data-t403-feed-pane] [data-plugin-owner=\"04e96c4f-993a-405f-8b01-d65d1b47ef51\"][data-plugin-surface=workbench]');window.t403OriginalProducer=root.dataset.pluginProducer;root.dataset.pluginProducer='replaced-producer';})()");
       await b.evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
-      await b.evaluate(reason === "hidden" ? "document.querySelector('[data-tab-pane][data-t403-feed-pane] [data-plugin-owner=\"io.molis.work.feed\"][data-plugin-surface=workbench]').hidden=false" : "document.querySelector('[data-tab-pane][data-t403-feed-pane] [data-plugin-owner=\"io.molis.work.feed\"][data-plugin-surface=workbench]').dataset.pluginProducer=t403OriginalProducer");
+      await b.evaluate(reason === "hidden" ? "document.querySelector('[data-tab-pane][data-t403-feed-pane] [data-plugin-owner=\"04e96c4f-993a-405f-8b01-d65d1b47ef51\"][data-plugin-surface=workbench]').hidden=false" : "document.querySelector('[data-tab-pane][data-t403-feed-pane] [data-plugin-owner=\"04e96c4f-993a-405f-8b01-d65d1b47ef51\"][data-plugin-surface=workbench]').dataset.pluginProducer=t403OriginalProducer");
     } finally { await held.close(); }
     await b.waitFor(`window.t403FrameTrace.filter(event=>event.method==='drag'&&('result' in event||'error' in event)).length>${previous}`);
     assert.deepEqual(await stored(),before,reason+" during the fresh read rejects the late add even after the surface returns");
@@ -384,13 +384,13 @@ test("Goal Frames use outer tabs, preserve references, and isolate project state
   const history = feed.ensureInboxEntryForFeedItem(projectId, historyItem.item_id, "manual").entry;
   feed.setInboxEntryStatus(projectId, history.entry_id, "done");
   new GoalProjectApplication(store).goalTreeSubmission.submitGoalTreeProposal({ project_id: projectId, actor_id: "runtime:frame-fixture:session", root_goal_id: "CORE", summary: "Frame 中保留待决定事项", items: [{ item_id: "frame-pending-child", kind: "goal", operation: "create", payload: { goal_id: "frame-pending-child", title: "待确认的 Frame 子目标", outcome: "保留原候选范围" }, source_refs: ["runtime"], reason: "用户确认后创建", confidence: 1 }], idempotency_key: "frame-pending-goal" });
-  const decision = new AttentionModule(store.db, { exists: (_project, kind, id) => kind === "goal_decision" && id === "CORE" }).query.findForSubject(projectId, "goal_decision", "CORE", "io.molis.work.goals")[0]!;
+  const decision = new AttentionModule(store.db, { exists: (_project, kind, id) => kind === "goal_decision" && id === "CORE" }).query.findForSubject(projectId, "goal_decision", "CORE", "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891")[0]!;
   assert.ok(decision, "Goals creates its own pending decision before the cold picker opens");
-  installProducers(store.db, { plugin_id: "example.writer", artifact_types: ["example.note"] });
+  installProducers(store.db, { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f", artifact_types: ["example.note"] });
   for (const version of [1, 2]) openProjectVersionStores(store).artifacts.commands.registerVersion({ ...pinnedArtifact("Frame artifact", undefined, String(version)),
     project_id: projectId, actor_id: "frame-container", artifact_id: "frame-note", version,
     artifact_type_id: "example.note", schema_version: 1,
-    producer: { plugin_id: "example.writer", plugin_version: "1.0.0", binding_signature: "fixture" },
+    producer: { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f", plugin_version: "1.0.0", binding_signature: "fixture" },
     content: { kind: "inline", payload: { text: "Frame artifact" } }, metadata: {},
   });
   const before = boardSnapshot(store, projectId);

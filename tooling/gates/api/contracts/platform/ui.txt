@@ -47,6 +47,7 @@ export declare const PLUGIN_PRESENTATION_CAPABILITY: {
 export interface PluginLocalesDeclaration {
     readonly default: string;
     readonly available: readonly string[];
+    readonly text_prefix?: string;
 }
 
 export declare const RECEIPT_WORDS: {
@@ -964,6 +965,7 @@ export type UiLanguageTag = string;
 export interface UiLocalePack {
     readonly format_version: typeof UI_FORMAT_VERSIONS.locale;
     readonly owner: string;
+    readonly text_prefix?: string;
     readonly locale: string;
     readonly direction?: UiTextDirection;
     readonly revision?: number;

@@ -51,7 +51,7 @@ import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { withPageText } from "./fixtures/page-text.js";
 import { chinesePagePacks, pageTextForPacks, withPagePacks } from "./fixtures/page-text-packs.js";
 
-const CODING_PREFIX = "/api/plugins/io.molis.work.coding";
+const CODING_PREFIX = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 const fixedRef = (reference: { artifact_id: string; version: number }, title = "notes") => ({
   ref: { subject: { kind: "artifact", id: artifactSubjectId(reference) }, pin: { mode: "fixed", version: { artifact_id: reference.artifact_id, version: reference.version } } },
   title,

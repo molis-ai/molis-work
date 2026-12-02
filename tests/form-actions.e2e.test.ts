@@ -100,7 +100,7 @@ for (const width of [1440,390]) test(`Form ${width}px: author, preview, historic
   // Real save responses are delayed; subsequent typing must survive and be committed after the first acknowledgement.
   await evaluate(`(()=>{const original=window.molisWorkRequest;window.formSaveRequests=0;window.molisWorkRequest=Object.assign(async(url,init)=>{
     const response=await original(url,init);
-    if(init?.method==='POST' && new URL(url,'http://plugin.invalid').pathname==='/projects/${projectId}/api/plugins/io.molis.work.form/forms/${id}'){
+    if(init?.method==='POST' && new URL(url,'http://plugin.invalid').pathname==='/projects/${projectId}/api/plugins/320281a5-951e-4d88-8059-982a0578e75e/forms/${id}'){
       window.formSaveRequests++;if(window.formSaveRequests===1)await new Promise(resolve=>window.releaseFormSave=resolve);
     }return response;
   },original);window.restoreFormFetch=()=>window.molisWorkRequest=original;})()`);
@@ -195,7 +195,7 @@ for (const width of [1440,390]) test(`Form ${width}px: author, preview, historic
   await click('[data-form-artifact-bar]');await idle();assert.equal(read().forms[0]!.artifact_version,1);assert.equal(read().forms[0]!.publication_pending,undefined);
   assert.equal(await evaluate("document.querySelector('[data-form-note]').hidden"),true, 'a successful fixed version clears its own failure');
   assert.equal(read().forms[0]!.description,'发布后继续编辑');assert.equal(read().forms[0]!.share_id,share);
-  const denied=await evaluate<number>(`fetch('/projects/${projectId}/api/plugins/io.molis.work.form/forms?project_id=${projectId}',{method:'POST',headers:molisWorkControlHeaders(),body:JSON.stringify({project_id:'wrong',title:'denied'})}).then(r=>r.status)`);
+  const denied=await evaluate<number>(`fetch('/projects/${projectId}/api/plugins/320281a5-951e-4d88-8059-982a0578e75e/forms?project_id=${projectId}',{method:'POST',headers:molisWorkControlHeaders(),body:JSON.stringify({project_id:'wrong',title:'denied'})}).then(r=>r.status)`);
   assert.equal(denied,403);assert.equal(read().forms.length,1);
   // The form being edited comes back by itself (specs/archive/page-interaction-flow: a plugin's page reopens the record that was open in it after a reload).
   await reloadPage();await open();await waitFor("document.querySelector('[data-form-title]')?.getClientRects().length > 0");await idle();

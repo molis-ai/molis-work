@@ -58,7 +58,7 @@ function methodsMaterial(raw: string): { text: string; rows: Array<Record<string
   return { text: texts.join("\n"), rows };
 }
 
-const PAGES_ID = "io.molis.work.pages";
+const PAGES_ID = "94020ba8-1177-4976-a21a-f2ee58b702e2";
 
 test("a method a Plugin offers for business work is declared with business tools only and registered with the Host by id and version while it runs", async () => {
   const declared = (methods: unknown[]) => manifestProblems(declarationManifest({ methods }));
@@ -333,7 +333,7 @@ test("M3: end-to-end Assistant round reads an auto Skill via compact handle and 
     return reply("已按会议纪要方法整理完成。");
   }));
   const queue = new AgentReviewQueue(), agentHost = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.assistant-handle-e2e", appVersion: "1.0.0" }, storageRoot: join(h.home, "sdk"), reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ app: { appId: "7b5d4b53-08ca-4b9b-b88c-8de9560ab7f1", appVersion: "1.0.0" }, storageRoot: join(h.home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only" });
   agentHost.register(adapter);
@@ -367,7 +367,7 @@ test("M3 S-skill-delegation: assistant-dispatch isolates per-round skill handles
   }];
   t.mock.method(globalThis, "fetch", answeringEndingReviews(text => reply(text), async () => reply("好的。")));
   const queue = new AgentReviewQueue(), agentHost = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.assistant-handle-child-iso", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ app: { appId: "bd7981cf-36e1-4663-b548-333a670b85cc", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only" });
   agentHost.register(adapter);
@@ -436,7 +436,7 @@ test("P1 #4: 30-item cap prioritizes dynamic safety context over semi-static cat
   let currentMethods: SkillCatalogEntry[] = manyMethods;
   t.mock.method(globalThis, "fetch", answeringEndingReviews(text => reply(text), async () => reply("收到。")));
   const queue = new AgentReviewQueue(), agentHost = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.assistant-overflow-cap", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ app: { appId: "7c95414d-6246-4da7-9cfa-4fa15ff28b1e", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture", context_tokens: 1_000_000 }),
     resolveCredential: () => "fixture-only" });
   agentHost.register(adapter);
@@ -469,7 +469,7 @@ test("P1 #4: 30-item cap prioritizes dynamic safety context over semi-static cat
     store.saveUndo("web-user", {
       undo_id: "undo-a", work_id: workA.work_id, title: "已撤销的改动", state: "undone",
       created_at: "2026-11-24T00:00:00.000Z", undone_at: "2026-11-24T00:01:00.000Z",
-      reference: { capability_id: "demo.undo", version: 1, provider_id: "demo.provider" }, input: {},
+      reference: { capability_id: "demo.undo", version: 1, provider_id: "a017e66d-2e5b-4708-a2c6-c8fbd3599ff9" }, input: {},
     });
     const sentA = await service.send({
       work_id: workA.work_id, text: "继续处理", request_id: "overflow-semi-1",
@@ -496,7 +496,7 @@ test("P1 #4: 30-item cap prioritizes dynamic safety context over semi-static cat
       store.saveUndo("web-user", {
         undo_id: `undo-b-${idx}`, work_id: workB.work_id, title: `${longUndoTitle}-${idx}`, state: "undone",
         created_at: "2026-11-24T00:00:00.000Z", undone_at: "2026-11-24T00:01:00.000Z",
-        reference: { capability_id: "demo.undo", version: 1, provider_id: "demo.provider" }, input: {},
+        reference: { capability_id: "demo.undo", version: 1, provider_id: "a017e66d-2e5b-4708-a2c6-c8fbd3599ff9" }, input: {},
       });
     }
     const sentB = await service.send({ work_id: workB.work_id, text: "继续处理", request_id: "overflow-dynamic-1" }, {});

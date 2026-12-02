@@ -22,7 +22,7 @@ const functionViews: ActionView[] = Object.values(functionsActions).map(action =
   provider: { provider_id: "system.functions", title: "Functions", kind: "system" }, availability: { available: true },
 }));
 const creativeViews: ActionView[] = [formManifest, pagesManifest, datasetManifest, pptManifest].flatMap(manifest => manifest.actions!.map(action => ({
-  ...action, provider: { provider_id: manifest.plugin_id, plugin_id: manifest.plugin_id, kind: "plugin" as const, title: manifest.name }, availability: { available: true as const },
+  ...action, provider: { provider_id: manifest.plugin_uuid, plugin_id: manifest.plugin_uuid, kind: "plugin" as const, title: manifest.name }, availability: { available: true as const },
 })));
 const names = (catalog: { tools: Array<{ name: string }> }) => catalog.tools.map(tool => tool.name);
 
@@ -94,7 +94,7 @@ test("assembleMcpCatalog lists exactly the granted actions that are available no
     authorized_actions: [reference(invoke), reference(formList)] });
   assert.deepEqual(names(granted).filter(name => name.startsWith("molis_work_v1_action_")).sort(),
     [molisWorkActionToolName(invoke), molisWorkActionToolName(formList)].sort());
-  assert.equal(granted.entries.find(entry => entry.definition.name === molisWorkActionToolName(formList))?.action?.provider.plugin_id, formManifest.plugin_id);
+  assert.equal(granted.entries.find(entry => entry.definition.name === molisWorkActionToolName(formList))?.action?.provider.plugin_id, formManifest.plugin_uuid);
   for (const view of actions) assert.ok(granted.known_names.has(molisWorkActionToolName(view)), "every discovered action is a known name");
   assert.equal(names(granted).includes("molis_work_v1_review_decide"), false, "a Runtime never lists a management tool");
   assert.ok(granted.known_names.has("molis_work_v1_review_decide"));

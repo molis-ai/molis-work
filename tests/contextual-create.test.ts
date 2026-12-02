@@ -20,7 +20,7 @@ const live = new AbortController().signal;
 const OWNER = { project: "s1", actor: "user" };
 const ports: DraftPorts = { instruction: () => "DRAFT-INSTRUCTION", screen: screenModelMaterial, today: () => "2026-10-18" };
 const PASSAGE = "下周三前完成新手引导改版，周五发给二十个老用户试用并收集反馈。";
-const focus = (context_id: string, text = PASSAGE): SurfaceFocus => ({ context_id, plugin_id: "io.molis.work.pages", activity: "selecting", granularity: "range",
+const focus = (context_id: string, text = PASSAGE): SurfaceFocus => ({ context_id, plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", activity: "selecting", granularity: "range",
   object: { kind: "pages_document", id: "doc-1", version: 3, title: "留存计划" }, targets: [{ kind: "text_range", role: "paragraph", text }] });
 
 test("W4-1 Q02/Q04/Q08: 记成待办 and 记下灵光 are creation entries, made at once and taken back only while unchanged", { timeout: 60_000 }, async () => {
@@ -95,7 +95,7 @@ test("W4-1 Q02/Q04/Q08: 记成待办 and 记下灵光 are creation entries, made
 });
 
 // ---- what decides between made at once and a card ---------------------------------------------------------------
-const provider = { provider_id: "io.example.notes", title: "Notes", plugin_id: "io.example.notes" } as ActionView["provider"];
+const provider = { provider_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e", title: "Notes", plugin_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e" } as ActionView["provider"];
 const view = (capability_id: string, action: Partial<ActionView["action"]> = {}, operation: ActionView["operation"] = "command"): ActionView => ({
   capability_id, version: 1, provider_id: provider.provider_id, operation, provider, availability: { available: true },
   action: { title: capability_id, description: capability_id, kind: operation === "query" ? "query" : "operation", scope: "project", audiences: ["user"], permissions: [],

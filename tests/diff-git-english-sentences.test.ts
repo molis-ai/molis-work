@@ -23,7 +23,7 @@ const shown = (locale: "zh" | "en" | "ja", view: DiffView) => diffUiContribution
 });
 
 test("VUX-40: Diff's path and rename sentences read in English on the English page and are unchanged for an Agent", () => {
-  const input = { content: run, source_plugin_id: "io.molis.work.coding", content_version: 1 };
+  const input = { content: run, source_plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", content_version: 1 };
   const cases: Array<[view: ReturnType<typeof compareRunChangeSet>, zh: string, en: string]> = [
     [compareRunChangeSet(input, "src/missing.ts"), "这一轮没有改动 src/missing.ts", "This turn didn’t change src/missing.ts"],
   ];
@@ -38,7 +38,7 @@ test("VUX-40: Diff's path and rename sentences read in English on the English pa
   // A Git rename and a mode change keep the paths they name; the notice that the text is the same is English too.
   const renamed = compareChangeSet({ content: { workspace: WS, path: ["new name.sh"], before_exists: true, after_exists: true, before: "echo\n", after: "echo\n",
     source: { kind: "comparison", comparison_id: "x" }, file_meta: { before_mode: "100644", after_mode: "100755", previous_path: ["old name.sh"] } },
-  source_plugin_id: "io.molis.work.git", content_version: 3 });
+  source_plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", content_version: 3 });
   assert.deepEqual(renamed.metadata_changes, ["重命名：old name.sh → new name.sh", "文件权限：新增执行权限（100644 → 100755）", "正文未改变"]);
   const english = shown("en", renamed).replace(/<[^>]*>/g, "");
   for (const line of ["Renamed: old name.sh → new name.sh", "File mode: made executable (100644 → 100755)", "The text is unchanged"]) assert.ok(english.includes(line), line);
@@ -125,7 +125,7 @@ test("VUX-40: the Git surface's branch, upstream and status lines read in Englis
 });
 
 test("F-plugins-rest-w2-10: out-of-range changeIndex renders localized file-index notice across zh/en/ja without literal undefined", () => {
-  const input = { content: run, source_plugin_id: "io.molis.work.coding", content_version: 1 };
+  const input = { content: run, source_plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", content_version: 1 };
   const missing = compareRunChangeSet(input, undefined, 3);
   assert.equal(missing.phase, "unavailable");
   assert.equal(missing.message, "这一轮没有第 4 个改动文件");

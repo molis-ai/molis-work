@@ -177,7 +177,7 @@ test('RAC-2840: an unrelated Goal refresh preserves the current source menu and 
     await native(b, '[data-feed-sources-close]'); await child(b).waitFor('window.__feedMenuTest.snapshot().dialogHidden');
     assert.equal((await snapshot(b)).cursor, c0); assert.equal(gate.count(), 0); gate.check();
     await gate.arm(); const goalId = randomUUID();
-    await client.post(prefix + '/api/plugins/io.molis.work.goals/goals', { goal_id: goalId, title: 'An unrelated Goal', outcome: 'Refresh the collection', why: 'Keep the current menu', business_logic: 'Public write', priority: 10, acceptance_criteria: ['Visible in the next public snapshot'] });
+    await client.post(prefix + '/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals', { goal_id: goalId, title: 'An unrelated Goal', outcome: 'Refresh the collection', why: 'Keep the current menu', business_logic: 'Public write', priority: 10, acceptance_criteria: ['Visible in the next public snapshot'] });
     const c1 = await cursorAfter(client, prefix, c0), commit = await gate.response(goalId); assert.ok(commit >= c1);
     const held = await snapshot(b); assert.equal(held.cursor, c0); assert.equal(held.selected, ''); assert.equal(held.task, 'all'); assert.equal(held.surface, 'feed'); assert.ok(held.attention.some(cursor => cursor > c0)); gate.check();
     await native(b, 'summary'); await child(b).waitFor('window.__feedMenuTest.snapshot().menuOpen'); const open = await snapshot(b); assert.ok(open.same && open.bodySame); gate.check();
@@ -202,7 +202,7 @@ test('RAC-2840: an unrelated Goal refresh preserves the current source menu and 
 test('RAC-2841: explicitly reselecting all, selecting a source and reselecting that source close the menu', { timeout: 60_000 }, async t => {
   const b = await browser(t), failures: unknown[] = [];
   try {
-    const result = await http(b).post<{ source: { source_id: string } }>(`/projects/${b.projectId}/api/plugins/io.molis.work.feed/sources`, { kind: 'custom_rss', feed_url: 'https://example.com/feed.xml', name: 'Menu source' });
+    const result = await http(b).post<{ source: { source_id: string } }>(`/projects/${b.projectId}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/sources`, { kind: 'custom_rss', feed_url: 'https://example.com/feed.xml', name: 'Menu source' });
     await page(b, t);
     for (const id of ['all', result.source.source_id, result.source.source_id]) {
       await native(b, 'summary'); await child(b).waitFor('window.__feedMenuTest.snapshot().menuOpen');

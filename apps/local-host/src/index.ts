@@ -343,7 +343,7 @@ export { raiseConnectionNotice } from "./assistant/assistant-connection-notices.
 export { assistantConnectionCard } from "./assistant/assistant-connection-card.js";
 export { AssistantService } from "./assistant/assistant-service.js";
 export { stopOriginalRun, stopOriginalRunWithSettlement } from "./assistant/assistant-work-permissions.js";
-export { AssistantReportRounds, AssistantTaskReports, reportOnlyAuthority, type TaskReport } from "./assistant/assistant-task-reports.js";
+export { AssistantReportRounds, AssistantTaskReports, REPORT_SURFACE, reportOnlyAuthority, type TaskReport } from "./assistant/assistant-task-reports.js";
 export { reportTurn } from "./assistant/assistant-dispatch.js";
 export { ASSISTANT_AGENT, ASSISTANT_REPORT_ROLE_ID } from "./assistant/assistant-agent.js";
 export { roundStartInput } from "./assistant/assistant-round-start.js";

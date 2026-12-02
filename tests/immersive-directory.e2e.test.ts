@@ -373,20 +373,20 @@ test("顶条与事项线：输入框常驻在线上，回答在上方先写问�
   await waitFor("!document.querySelector('[data-assistant-panel]').hidden && /模型/.test(document.querySelector('[data-assistant-thread] .assistant-problem')?.textContent || '')");
   assert.equal(await evaluate("document.querySelector('[data-assistant-thread] .assistant-problem a')?.getAttribute('href')"), "/settings/models", "the next step is one click away");
   assert.equal(await evaluate("document.querySelector('[data-assistant-composer] .mw-composer__input')?.value"), "hello", "a failed question stays in the input");
-  // What is typed on the line goes to the main conversation (specs/work-line §4.2): it makes no new work.
-  assert.match(await evaluate("document.querySelector('[data-assistant-work-title]')?.textContent"), /主对话/, "the question is in the main conversation");
+  // What is typed with no conversation in front starts one, named by its first words (user decision 2026-12-01).
+  assert.match(await evaluate("document.querySelector('[data-assistant-work-title]')?.textContent"), /hello/, "the question is in a conversation of its own");
   const stands = await evaluate<{ bottom: number; input: number; top: number }>(`(()=>{const p=document.querySelector('[data-assistant-panel]').getBoundingClientRect(),c=document.querySelector('[data-assistant-composer]').getBoundingClientRect();return { bottom: p.bottom, input: c.top, top: p.top };})()`);
   // The conversation stands on the input and the two share the one hairline between them (对话栏与输入框同宽，连成一体).
   assert.ok(stands.bottom <= stands.input + 1.5 && stands.top >= 0, `the panel opens above the input, inside the window (${JSON.stringify(stands)})`);
   // POLISH-19 (the tab row is gone), POLISH-72: one line names whom the words are said to; a wide window shows the information
   // column at the conversation's right, and the conversation stays right above the input.
-  assert.deepEqual(await evaluate("[document.querySelectorAll('.assistant-tab').length, document.querySelector('[data-assistant-head-title]').textContent, document.querySelector('[data-assistant-head]').dataset.about]"), [0, "助理", "main"], "no tab row: the line says it is the main conversation with the Assistant");
+  assert.deepEqual(await evaluate("[document.querySelectorAll('.assistant-tab').length, document.querySelector('[data-assistant-head-title]').textContent, document.querySelector('[data-assistant-head]').dataset.about === document.querySelector('[data-assistant-head]').dataset.about.replace(/^(new|event:.*)$/u, '')]"), [0, "hello", true], "no tab row: the line names the conversation the words started");
   // WLN-15: what the tab row reached has a place of its own: 另起一件 and 全部工作 are in the menu at the conversation's top right.
   assert.deepEqual(await evaluate("['[data-assistant-new]', '[data-assistant-works-toggle]'].map(key => Boolean(document.querySelector('[data-assistant-more-menu] ' + key)))"), [true, true], "WLN-15: 另起一件 and 全部工作 are under 更多");
   assert.ok(await evaluate(`(()=>{const s=document.querySelector('[data-assistant-side]').getBoundingClientRect(),m=document.querySelector('.assistant-main').getBoundingClientRect(),c=document.querySelector('[data-assistant-composer]').getBoundingClientRect(),p=document.querySelector('[data-assistant-panel]').getBoundingClientRect();
     return s.width>0 && s.left>=m.right-1 && Math.abs(m.left-c.left)<=1 && Math.abs(m.right-c.right)<=1 && p.left>=0 && s.right<=innerWidth;})()`), "the information column at the right, the conversation as wide as the input, all inside the window");
   assert.match(await evaluate("document.querySelector('[data-assistant-meta]')?.textContent || ''"), /属于/, "the side pane says where the work belongs");
-  assert.match(await evaluate<string>("document.querySelector('[data-assistant-composer] .mw-composer__to')?.textContent || ''"), /发给：助理/, "with the panel open the receiver row names who the next message goes to (POLISH-11: the main conversation is named by who it is with)");
+  assert.match(await evaluate<string>("document.querySelector('[data-assistant-composer] .mw-composer__to')?.textContent || ''"), /发给：hello/, "with the panel open the receiver row names the conversation the next message goes to");
   assert.equal(await evaluate("document.body.dataset.desktopSurface"), "home", "asking leaves the work area where it was");
   // With the panel open and the bar crowded, the input still keeps a place, and nothing runs under the bar's end.
   await command("Emulation.setDeviceMetricsOverride", { width: 900, height: 960, deviceScaleFactor: 1, mobile: false }, sessionId);

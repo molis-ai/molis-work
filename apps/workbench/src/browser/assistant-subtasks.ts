@@ -18,7 +18,7 @@ const sdkPath = (target: string) => { const [, work, run, child] = JSON.parse(ta
 const kind = (target: string) => (JSON.parse(target) as string[])[0];
 const say: typeof t.text = (key, values) => t.text(`workbench.subtask-conversation.${key === "unavailable" ? "not-available" : key}`, values);
 
-/** The native Assistant borrows the task panel's same float; it never changes the main conversation or main input receiver. */
+/** The native Assistant borrows the task panel's same float; it never changes the conversation in front or its input receiver. */
 export function installAssistantSubtasks(factories: AssistantSubtaskReviewFactories): void {
   const account = accountTransition();
   const home = document.querySelector(".arrival-bar[data-dock]") ? installTaskFloatShell({ dialog: "assistant-panel", back: () => home?.hide() }) : undefined;

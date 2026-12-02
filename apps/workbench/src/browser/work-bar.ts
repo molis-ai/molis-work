@@ -17,7 +17,7 @@ import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/acti
 import type { StateRingState, UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { BackgroundTasksReadResult, MainlineIssue, WorkLineEvent, WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { format, t as uiText, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { EARLIER_AFTER, WORK_LISTS, renderLineChecking, renderLineEvent, renderLineUnreadable, renderListEarlier, glyphOfEvent, renderListGroup, renderParkedList, renderStateGlyph, renderPlaceCard, renderReplyPlaced, renderReplyWaiting, renderStackCard, renderStackEmpty, renderStackLook, renderStackMain, renderStackOtherItems, type LineEventState, type LineEventView, type LineOwnerView, type WorkListId } from "../work-line-parts.js";
+import { EARLIER_AFTER, WORK_LISTS, renderLineChecking, renderLineEvent, renderLineUnreadable, renderListEarlier, glyphOfEvent, renderListGroup, renderParkedList, renderStateGlyph, renderPlaceCard, renderReplyPlaced, renderReplyWaiting, renderStackCard, renderStackEmpty, renderStackLook, renderStackOtherItems, type LineEventState, type LineEventView, type LineOwnerView, type WorkListId } from "../work-line-parts.js";
 import { installAcceptance } from "./work-acceptance.js";
 import { installEventCards, type EventCardHandle, type EventCardOpen, type PositionViews } from "./work-event-card.js";
 import { ASKS, FAILED, installTasks, type SubtaskRef } from "./work-tasks.js";
@@ -30,7 +30,7 @@ export interface WorkBarHost {
   route(path: string): string;
   /** A press on an event: its conversation in the conversation column and its page in the work area (specs/work-line §4.4). `mark` is its owner's mark as the foot draws it. */
   openEvent(event: { subject: ActionSubject; title: string; mark: string; owner: string }, quiet?: boolean): void;
-  /** Back to now: the main conversation in front and the caret in the one input (`quiet`: without the caret). */
+  /** Back to now: no conversation in front (the next words start one) and the caret in the one input (`quiet`: without the caret). */
   toNow(quiet?: boolean): void;
   openItem(surface: string, id: string, title: string): void;
   openSurface(surface: string): void;
@@ -46,10 +46,6 @@ export interface WorkBarHost {
   /** The steps given to sub-agents that the Assistant's page knows of, and a press on one: its own conversation in the float. */
   subtasks?(): readonly SubtaskRef[];
   openSubtask?(key: string): void;
-  /** The Assistant's main conversation waits for the person's confirmation: what it asks, in one line; null when it does not (or it is in front). */
-  mainWaiting?(): { ask: string } | null;
-  /** That conversation, opened and in front. */
-  openMain?(): void;
   /** The objects that want a look, as the page last read them (the bell's objects). */
   attention?(): readonly ActionSubject[];
   /** Their list, opened over the key that asked. */
@@ -87,9 +83,9 @@ function hues(): Map<string, string> {
 
 /** What the foot takes back and gives the conversation. */
 export interface WorkBarHandle {
-  /** Which event the conversation column is about (none: the main conversation). `said`: a reply is there to be read. */
+  /** Which event the conversation column is about (none: no event, the conversation in front or a new one). `said`: a reply is there to be read. */
   focus(subject: ActionSubject | null): void;
-  /** The Assistant's works changed (a reply came, the main conversation came to wait or no longer does): the expand key and the stack follow. */
+  /** The Assistant's works changed (a reply came, a conversation came to wait or no longer does): the expand key and the stack follow. */
   conversation(state: { unread: boolean }): void;
   /** The event of this object on the line as last read, as a press on it would open it; null when the line does not show it. */
   /** The event as a press on it would hand it over, with where it stands now (`group`: in the stack, or one of the lists). */
@@ -101,7 +97,7 @@ export interface WorkBarHandle {
   /** 「改」 was pressed: the task's card in the information column's place, with where it can go. */
   place(subject: ActionSubject): void;
   /**
-   * The rows the main conversation shows for tasks that wait on the person (WLN-06): one per task and decision, from when this
+   * The rows the conversation in front shows for tasks that wait on the person (WLN-06): one per task and decision, from when this
    * page first heard it wait (`at`), folded once it no longer waits. Kept for this page only: the table is what says it waits.
    */
   waiting(): { key: string; at: string; settled: boolean; html: string }[];
@@ -541,8 +537,8 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     },
     closeFloat: () => tasks.close(), parkedChanged: () => cards.sideChanged(), carry: (from, change) => (craft()?.carry ?? ((_from: Element, run: () => unknown) => run()))(from, change),
   });
-  // What waits for the person, in the stack's order: the events (the ones beside now first), the tasks that belong to no event,
-  // then the Assistant's main conversation when it waits for a confirmation and is not the one in front.
+  // What waits for the person, in the stack's order: the events (the ones beside now first, a conversation that waits among them),
+  // then the tasks that belong to no event.
   // POLISH-44: direct answers only when one single-step decision asks with <=2 approve/reject choices, no revise input, and no pending changes list.
   const directOf = (qs: ReturnType<typeof tasks.questions>) => {
     const ask = qs[0];
@@ -560,7 +556,6 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   const toLook = () => (host.attention?.() ?? []).filter(subject =>
     (!itemScope() || taskItems[keyOf(subject)]?.item_id === activeItemId) && !covered(subject));
   const waitingItems = (): StackItem[] => {
-    const main = host.mainWaiting?.() ?? null;
     const look = toLook().length;
     const other = itemScope() && otherItemsWaiting > 0 ? otherItemsWaiting : 0;
     return [
@@ -568,22 +563,21 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
         return renderStackCard({ id: event.id, title: event.title, owner: said.owner, more, ask: qs[0]?.ask ?? (said.stateLabel || event.summary || uiText.text("workbench.work-line.waiting-for-you")), ...decisionOf(qs) }); } })),
       ...tasks.loose().map(task => ({ id: `task:${task.id}`, draw: (more: number) => { const qs = tasks.questions(task);
         return renderStackCard({ id: `task:${task.id}`, title: task.title, owner: ownerOf(task.origin), more, ask: qs[0]?.ask ?? (task.step?.text || uiText.text("workbench.work-line.waiting-for-you")), ...decisionOf(qs) }); } })),
-      ...(main ? [{ id: "main", draw: (more: number) => renderStackMain({ ask: main.ask, more }) }] : []),
       ...(look ? [{ id: "look", draw: (more: number) => renderStackLook({ n: look, more }) }] : []),
       ...(other ? [{ id: "other-items", draw: (more: number) => renderStackOtherItems({ n: other, more }) }] : []),
     ];
   };
   const cardStack = installStack({ line, counts, stack }, { waiting: waitingItems, counted: () => paintWaiting(waitingCount()) });
-  // The key that opens the conversation: a dot when a reply came while it was closed, amber when the Assistant waits for a confirmation.
+  // The key that opens the conversation: a dot when a reply came while it was closed. A conversation that waits on the person is an
+  // event on the line with its own card, like any other (there is no main conversation).
   const expand = counts.querySelector<HTMLElement>("[data-dialog-open]"), dot = expand?.querySelector<HTMLElement>("[data-work-expand-dot]");
   let unread = false;
   const paintExpand = () => {
     if (!expand || !dot) return;
-    const open = !dialog.hidden, waits = !open && Boolean(host.mainWaiting?.()), said = !open && unread;
-    dot.hidden = !waits && !said;
-    dot.toggleAttribute("data-waits", waits);
+    const open = !dialog.hidden, said = !open && unread;
+    dot.hidden = !said;
     expand.setAttribute("aria-expanded", String(open));
-    const name = uiText.text(open ? "workbench.work-line.close-conversation" : waits ? "workbench.work-line.open-conversation-waits" : said ? "workbench.work-line.open-conversation-reply" : "workbench.work-line.open-conversation");
+    const name = uiText.text(open ? "workbench.work-line.close-conversation" : said ? "workbench.work-line.open-conversation-reply" : "workbench.work-line.open-conversation");
     expand.setAttribute("aria-label", name);
     expand.title = name;
   };
@@ -618,9 +612,9 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     issues = result.issues;
     return before;
   };
-  // What waits for the person, as the stack holds it with nothing in front: the events and loose tasks, the main conversation
-  // when it waits, and one for whatever wants a look. An event the conversation is about still counts (POLISH-40).
-  function waitingCount(): number { return waitingEvents().length + tasks.loose().length + (host.mainWaiting?.() ? 1 : 0) + (toLook().length ? 1 : 0); }
+  // What waits for the person, as the stack holds it with nothing in front: the events and loose tasks, and one for whatever wants
+  // a look. An event the conversation is about still counts (POLISH-40).
+  function waitingCount(): number { return waitingEvents().length + tasks.loose().length + (toLook().length ? 1 : 0); }
   const draw = (result: WorkLineDisplay, before = adopt(result)): boolean => {
     // The same events in the same states are the same lists: nothing is redrawn, so a press or a scroll under way is not lost.
     const drawn = JSON.stringify([result.events.map(event => [event.id, event.title, event.summary, event.wing, event.rank, stateOf(event), event.tasks.running, event.tasks.waiting, Boolean(event.suggestion)]), result.issues.map(issue => issue.title)]);
@@ -720,7 +714,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   });
   // The tab in front and the thing the words go to are the same (POLISH-66): when an event's page comes in front — its owner's
   // tab or the page drawn here — the conversation follows it without opening; when the page of the event talked about gives way
-  // to something that is no event, the words go to the main conversation again. A cover and the Assistant's own stage change nothing.
+  // to something that is no event, the words go to a conversation of no event again (a new one when none is in front). A cover and the Assistant's own stage change nothing.
   const pageKey = (event: WorkLineEvent) => JSON.stringify([event.subject.kind, event.subject.id]);
   const follow = () => {
     const front = host.front?.();
@@ -764,12 +758,6 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     if (target.closest("[data-work-stack-other]") || (!target.closest("button,a,input,textarea") && target.closest('[data-work-stack-card="other-items"]'))) {
       cardStack.close();
       document.dispatchEvent(new CustomEvent("molis-work:work-item-switch", { detail: { open_switcher: true } }));
-      return;
-    }
-    if (target.closest("[data-work-stack-main]") || (!target.closest("button,a,input,textarea") && target.closest("[data-work-stack-card][data-main]"))) {
-      cardStack.close();
-      list.show("info");
-      host.openMain?.();
       return;
     }
     const openId = target.closest<HTMLElement>("[data-work-event]")?.dataset.workEvent

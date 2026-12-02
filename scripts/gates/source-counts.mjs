@@ -57,6 +57,7 @@
 //                       whitespace before the marker. Count + and template substitutions. For +, unwrap parentheses
 //                       and read a template's text before its first substitution. General slices, chained calls after
 //                       slice, comments, text inside a string, and test fixtures do not count.
+import path from "node:path";
 import ts from "typescript";
 import { measureZeroDualTrack, zeroDualTrackRetiredProblems } from "./zero-dual-track.mjs";
 import { browserFetchScan, browserFetchProblems } from "./browser-fetch.mjs";
@@ -283,21 +284,82 @@ const measureSnapshot = (snapshot, { isSource }) => {
 // by its package `@molis-ai/molis-work-integration-<id>` and `io.molis.work.<id>` (its short ids, such as `catalog`, are platform words
 // too). The ids are read from the plugin directories of the same snapshot (plugins/native, plugins/content and
 // plugins/official-integrations), never written here. Since batch 113 W1-c a plugin's identity is its `plugin_uuid`: each UUID a plugin
-// directory's language files name as their `owner` counts one wherever it appears, as `io.molis.work.<id>` did (user 2026-12-01).
+// directory's Manifests declare as `plugin_uuid` counts one wherever it appears, as `io.molis.work.<id>` did (user 2026-12-01).
 const PLATFORM_SOURCE = /^(?:apps|packages|horizontal|modules|server)\//;
 const GENERATED_PLUGIN_REGISTRIES = new Set(["apps/local-host/src/plugin-registry.generated.ts", "apps/workbench/src/builtin-plugins.ts"]);
 const PLUGIN_PACKAGE_FILE = /^plugins\/(native|official-integrations|content)\/([a-z0-9-]+)\/package\.json$/;
 
-const PLUGIN_LOCALE_FILE = /^plugins\/(?:native|official-integrations|content)\/.+\/locales\/[^/]+\.json$/;
 const PLUGIN_UUID_TEXT = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-/** The UUIDs the plugin directories' language files name as their owner (a built-in's words are its own). */
+const PLUGIN_JSON_MANIFEST = /^plugins\/(?:native|official-integrations|content)\/[^/]+\/(?:manifest|pack-content)\.json$/;
+const PLUGIN_TS_SOURCE = /^plugins\/(?:native|official-integrations|content)\/[^/]+\/src\/.+\.ts$/;
+/**
+ * The UUIDs the plugin directories' Manifests declare as `plugin_uuid`: a JSON Manifest's own field, and in a plugin's TypeScript
+ * every Manifest-shaped object (`plugin_uuid` beside `name`). Its value is followed through what it names (a constant, a function and
+ * the table it reads, in the same file or one imported by a relative path), and every UUID literal reached counts, so a Manifest
+ * built per connector by a function names each UUID its table holds. Nothing here names a plugin (user 2026-12-01).
+ */
 const pluginUuidsOf = (files, read) => {
-  const uuids = new Set();
-  for (const file of files.filter((name) => PLUGIN_LOCALE_FILE.test(name))) {
-    try {
-      const owner = JSON.parse(read(file) ?? "null")?.owner;
-      if (typeof owner === "string" && PLUGIN_UUID_TEXT.test(owner)) uuids.add(owner);
-    } catch { /* a file that is not JSON names nobody */ }
+  const uuids = new Set(), known = new Set(files), sources = new Map();
+  const sourceAt = (file) => {
+    if (!sources.has(file)) {
+      const text = known.has(file) ? read(file) : null;
+      sources.set(file, typeof text === "string" ? ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true) : null);
+    }
+    return sources.get(file);
+  };
+  const declarationOf = (file, name) => {
+    const source = sourceAt(file);
+    if (!source) return null;
+    for (const statement of source.statements) {
+      if (ts.isVariableStatement(statement)) {
+        const found = statement.declarationList.declarations.find((item) => ts.isIdentifier(item.name) && item.name.text === name);
+        if (found) return { file, node: found.initializer };
+      }
+      if (ts.isFunctionDeclaration(statement) && statement.name?.text === name) return { file, node: statement.body };
+      const from = (ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement)) && statement.moduleSpecifier
+        && ts.isStringLiteral(statement.moduleSpecifier) && statement.moduleSpecifier.text.startsWith(".") ? statement.moduleSpecifier.text : null;
+      if (!from) continue;
+      const bindings = ts.isImportDeclaration(statement) ? statement.importClause?.namedBindings : statement.exportClause;
+      const element = bindings && (ts.isNamedImports(bindings) || ts.isNamedExports(bindings)) ? bindings.elements.find((item) => item.name.text === name) : null;
+      if (element) return declarationOf(path.posix.join(path.posix.dirname(file), from).replace(/\.js$/u, ".ts"), (element.propertyName ?? element.name).text);
+    }
+    return null;
+  };
+  const followed = new Set();
+  const collect = (file, node, depth) => {
+    if (!node || depth > 6) return;
+    if (ts.isStringLiteralLike(node)) { if (PLUGIN_UUID_TEXT.test(node.text)) uuids.add(node.text); return; }
+    if (ts.isIdentifier(node)) {
+      const key = file + "#" + node.text;
+      if (followed.has(key)) return;
+      followed.add(key);
+      const found = declarationOf(file, node.text);
+      if (found) collect(found.file, found.node, depth + 1);
+      return;
+    }
+    if (ts.isPropertyAccessExpression(node)) { collect(file, node.expression, depth); return; }
+    ts.forEachChild(node, (child) => collect(file, child, depth));
+  };
+  const property = (object, name) => object.properties.find((item) => (ts.isPropertyAssignment(item) || ts.isShorthandPropertyAssignment(item))
+    && (ts.isIdentifier(item.name) || ts.isStringLiteral(item.name)) && item.name.text === name);
+  for (const file of files) {
+    if (PLUGIN_JSON_MANIFEST.test(file)) {
+      try {
+        const uuid = JSON.parse(read(file) ?? "null")?.plugin_uuid;
+        if (typeof uuid === "string" && PLUGIN_UUID_TEXT.test(uuid)) uuids.add(uuid);
+      } catch { /* a file that is not JSON declares nothing */ }
+      continue;
+    }
+    if (!PLUGIN_TS_SOURCE.test(file) || /\.(?:test|d)\.ts$/u.test(file) || !(read(file) ?? "").includes("plugin_uuid")) continue;
+    const visit = (node) => {
+      if (ts.isObjectLiteralExpression(node) && property(node, "name")) {
+        const uuid = property(node, "plugin_uuid");
+        if (uuid) collect(file, ts.isShorthandPropertyAssignment(uuid) ? uuid.name : uuid.initializer, 0);
+      }
+      ts.forEachChild(node, visit);
+    };
+    const source = sourceAt(file);
+    if (source) visit(source);
   }
   return [...uuids].sort();
 };

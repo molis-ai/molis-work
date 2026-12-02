@@ -1,7 +1,6 @@
 {
   "format_version": 1,
   "owner": "a688945d-0ae3-4b58-8461-6c3c31b7ffae",
-  "text_prefix": "outlook",
   "locale": "en",
   "messages": {
     "outlook.connection.auth-help": "Use a delegated Microsoft Graph token with Mail.Read. Outlook, OneDrive, Teams and SharePoint can share the Graph token if it has the scopes for each service.",

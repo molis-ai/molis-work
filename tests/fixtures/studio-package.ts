@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { SANDBOX_PACKAGE_FILES, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentRelease } from "@molis-ai/molis-work-app-local-host";
 import { effectsFromContract, sandboxPluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { signPluginPackage, verifyPluginPackageSignature } from "@molis-ai/molis-work-plugin-runtime";
 import { HomeConsentLedger, readKeptPackage, SandboxPackageStore } from "@molis-ai/molis-work-app-local-host";
@@ -73,7 +74,8 @@ export function bilingualNotesPackage(publisher: StudioPublisher, pluginId: stri
   const { files } = packageFiles(publisher.identity, undefined, { pluginId });
   const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
   const { parts } = JSON.parse(files[SANDBOX_PACKAGE_FILES.interface]!) as { parts: PluginComponentPlan[] };
-  const key = (...slot: string[]) => ({ key: pluginTextSlotKey(pluginId, pluginTextSlot(...slot)) });
+  const owner = pluginTextOwner({ plugin_uuid: pluginId });
+  const key = (...slot: string[]) => ({ key: pluginTextSlotKey(owner, pluginTextSlot(...slot)) });
   const [list, add] = contract.operations as SandboxDataOperation[], access = { type: "string" as const, enum: ["personal", "team"] };
   add!.effects.storage = ["write", "read"];
   add!.input.properties!.text!.description = "摘录，保留引文";
@@ -97,7 +99,7 @@ export function bilingualNotesPackage(publisher: StudioPublisher, pluginId: stri
       "column/notes/access/value/personal": "Personal", "column/notes/access/value/team": "Team" },
   };
   const locales = Object.fromEntries(Object.entries(words).map(([locale, slots]) => ["locales/" + locale + ".json", JSON.stringify({ format_version: 1, owner: pluginId,
-    text_prefix: pluginId, locale, messages: Object.fromEntries(Object.entries(slots).map(([slot, text]) => [key(...slot.split("/")).key, text])) })]));
+    locale, messages: Object.fromEntries(Object.entries(slots).map(([slot, text]) => [key(...slot.split("/")).key, text])) })]));
   const nodes = parts.map(row => ({ ...row, kind: pluginComponentChoices(row, contract)[0]!.kind }));
   const presentation = { version: 1, pages: [{ pageId: "home", layout: { layout: "stack", children: parts.map(row => ({ part: row.id })) } }], parts: { notes: { detail: true } } };
   const manifest = sandboxPluginManifest({ pluginId, name: words.zh["plugin/name"], version: "1.0.0", publisher: { publisher_id: "molis-studio", signature: publisher.identity },

@@ -1,7 +1,6 @@
 {
   "format_version": 1,
   "owner": "721b0957-0220-4f6a-84ad-dcf67e5d34df",
-  "text_prefix": "cloudflare",
   "locale": "zh",
   "messages": {
     "cloudflare.connection.auth-help": "Cloudflare API Token。identity 打官方 /user/tokens/verify；不要用 Global API Key 的邮箱头。拉域名还需要 Zone.Read。",

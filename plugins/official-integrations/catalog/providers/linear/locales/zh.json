@@ -1,7 +1,6 @@
 {
   "format_version": 1,
   "owner": "cde054a0-2cc9-4921-aaf3-5bdcd928fb53",
-  "text_prefix": "linear",
   "locale": "zh",
   "messages": {
     "linear.connection.auth-help": "Linear Personal API key。只读 viewer 与最近 Issue。",

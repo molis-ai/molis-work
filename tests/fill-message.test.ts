@@ -4,7 +4,7 @@ import { fillMessage } from "@molis-ai/molis-work-plugin-sdk";
 import { BUILTIN_PLUGIN_CATALOG, catalogBoardText } from "@molis-ai/molis-work-app-workbench";
 
 import { runInNewContext } from "node:vm";
-import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { projectedLocalePack, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pagePack } from "./fixtures/page-text.js";
 import { pageTextScriptForPacks, withPagePacks } from "./fixtures/page-text-packs.js";
 
@@ -25,7 +25,7 @@ test("VUX-40: fillMessage fills named values once and picks the word that agrees
   assert.equal(fillMessage("{count} items", undefined), "{count} items");
 });
 
-const countPacks = ["zh", "en"].flatMap(locale => [catalogBoardText.pack(locale)!, pagePack("git", locale)]);
+const countPacks = ["zh", "en"].flatMap(locale => [projectedLocalePack(catalogBoardText.pack(locale)!, catalogBoardText.textOwner), pagePack("git", locale)]);
 
 test("VUX-40 FSS-39 QEA-165: Host and browser fill the same whole sentences; every plural form shows its count", () => withPagePacks("en", countPacks, () => {
   const page = { document: { documentElement: {} }, t: undefined as typeof t | undefined };

@@ -21,6 +21,7 @@ import { readWorkbenchText } from "./ui-error-words.js";
 import { manifestWordResolver, registeredBuiltinText } from "./ui-text-provider.js";
 import { projectActionLocaleReaders, resolveActionLibraryWords } from "./web-capabilities.js";
 import { webManagementAuthenticated } from "./web-sessions.js";
+import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const ROUTES = new Map<string, ActionDefinition>([
   ["line", mainlineActions.line as ActionDefinition],
@@ -128,7 +129,7 @@ async function handleReceiveRoutes(request: IncomingMessage, response: ServerRes
         }
         const shelfManifest = shippedOwnerManifest(PLATFORM_RECEIVE_STATION);
         const shelfTitle = shelfManifest?.name_text !== undefined
-          ? resolveManifestText(shelfManifest.plugin_uuid, shelfManifest.name, shelfManifest.name_text, manifestWordResolver(registeredBuiltinText(shelfManifest)))
+          ? resolveManifestText(pluginTextOwner(shelfManifest), shelfManifest.name, shelfManifest.name_text, manifestWordResolver(registeredBuiltinText(shelfManifest)))
           : readWorkbenchText("workbench.work-line.shelf");
         return { status: 200, body: { targets: [{ station: PLATFORM_RECEIVE_STATION, title: shelfTitle,
           ...(shelfManifest?.name_text && { title_text: { owner: shelfManifest.plugin_uuid, ...shelfManifest.name_text } }), icon: "bookmark" }, ...stations.values()] } };

@@ -1,4 +1,4 @@
-import { t, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { contractTextOwner, t, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { SandboxDataOperation, SandboxJson, SandboxPluginContract, SandboxSchema, SandboxVisibleText } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
 import type { PluginConnectionsDeclaration } from '@molis-ai/molis-work-contracts/platform/plugin-connections';
 import type { PluginImageTarget } from '@molis-ai/molis-work-contracts/platform/plugin';
@@ -154,7 +154,7 @@ function checkSurfaceSlot(part: PluginComponentPlan, contract: SandboxPluginCont
 
 export function validatePluginComponentPlans(value: unknown, contract: SandboxPluginContract, ui?: SandboxUiContribution, connections?: PluginConnectionsDeclaration): PluginComponentPlan[] {
   if (!Array.isArray(value) || value.length === 0 || value.length > 100) fail('需要 1–100 个界面零件');
-  const seen = new Set<string>();
+  const seen = new Set<string>(), owner = contractTextOwner(contract);
   for (const raw of value as unknown[]) try {
     if (!plain(raw) || Object.keys(raw).some(key => !['id', 'pageId', 'regionId', 'intent', 'purpose', 'props', 'read', 'submit', 'surfaceSlot', 'connectionNeed'].includes(key))) fail('未知零件属性');
     const part = raw as unknown as PluginComponentPlan;
@@ -167,11 +167,11 @@ export function validatePluginComponentPlans(value: unknown, contract: SandboxPl
     for (const [key, val] of Object.entries(part.props)) {
       if (key === 'columns') continue;
       const invalid = (PLUGIN_COMPONENT_WORD_KEYS as readonly string[]).includes(key)
-        ? (typeof val !== "string" && tryOwnedTextRef(val, contract.pluginId) === null || literalPluginWord(val as SandboxVisibleText).length > 2000) : typeof val !== 'string' || val.length > 2000;
+        ? (typeof val !== "string" && tryOwnedTextRef(val, owner) === null || literalPluginWord(val as SandboxVisibleText).length > 2000) : typeof val !== 'string' || val.length > 2000;
       if (invalid) fail('零件文本配置无效：' + key);
     }
-    if (part.props.columns !== undefined && (!Array.isArray(part.props.columns) || part.props.columns.length > 24 || part.props.columns.some(column => !plain(column) || Object.keys(column).some(key => !['field', 'label', 'values'].includes(key)) || !FIELD.test(column.field) || typeof column.label !== "string" && tryOwnedTextRef(column.label, contract.pluginId) === null || literalPluginWord(column.label).length > 120
-      || column.values !== undefined && (!plain(column.values) || Object.keys(column.values).length > 24 || Object.values(column.values).some(value => typeof value !== "string" && tryOwnedTextRef(value, contract.pluginId) === null || literalPluginWord(value).length > 60))))) fail('表格列配置无效');
+    if (part.props.columns !== undefined && (!Array.isArray(part.props.columns) || part.props.columns.length > 24 || part.props.columns.some(column => !plain(column) || Object.keys(column).some(key => !['field', 'label', 'values'].includes(key)) || !FIELD.test(column.field) || typeof column.label !== "string" && tryOwnedTextRef(column.label, owner) === null || literalPluginWord(column.label).length > 120
+      || column.values !== undefined && (!plain(column.values) || Object.keys(column.values).length > 24 || Object.values(column.values).some(value => typeof value !== "string" && tryOwnedTextRef(value, owner) === null || literalPluginWord(value).length > 60))))) fail('表格列配置无效');
     const allowed = contract.pages.find(page => page.id === part.pageId)!.regions.find(region => region.id === part.regionId)!.operationIds;
     for (const binding of [part.read, part.submit]) if (binding && !allowed.includes(binding.operationId)) fail('操作不属于这个区域');
     if (part.read) checkBinding(part.read, contract, true);

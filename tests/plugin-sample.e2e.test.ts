@@ -354,17 +354,19 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     // written inline: an author has no private design-system.
     const texts = spawnSync(process.execPath, ["--input-type=module", "-e", `
       import { readFileSync } from "node:fs";
-      import { installTextForTest, parseLocalePack, parseSkinFile, resolveUiEnvironment, t } from "@molis-ai/molis-work-plugin-sdk/ui";
-      const pack = parseLocalePack(readFileSync("locales/zh.json", "utf8"), { file: "locales/zh.json" });
+      import { installTextForTest, parseLocalePack, parseSkinFile, pluginTextOwner, resolveUiEnvironment, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+      const manifest = JSON.parse(readFileSync("manifest.json", "utf8"));
+      const owner = pluginTextOwner(manifest);
+      const pack = parseLocalePack(readFileSync("locales/zh.json", "utf8"), { owner, file: "locales/zh.json" });
       let before = null; try { t("notes.main.title"); } catch (error) { before = error.code; }
       const spec = { format_version: 1, id: "author-spec", revision: 1, baseline_skin: { id: "author-skin", revision: 1 }, baseline_font: { id: "author-font", revision: 1 }, groups: [], font_roles: [] };
       const skinFile = { format_version: 1, id: "author-skin", revision: 1, spec: { id: "author-spec", revision: 1 }, name: { literal: "Author" }, recommended_font: { id: "author-font", revision: 1 }, light: {}, dark: {}, shared: {}, terminal: {} };
       const skin = parseSkinFile(JSON.stringify(skinFile), spec, { file: "skin.json" });
       const environment = resolveUiEnvironment({ spec, skin: skinFile, locale: { tag: "zh", source: "explicit" } });
-      const withLanguage = installTextForTest({ packs: [pack.value], locale: "zh" });
+      const withLanguage = installTextForTest({ packs: [pack.value], locale: "zh", owners: [owner] });
       const title = t("notes.main.saved", { count: 2 });
       withLanguage();
-      const withoutLanguage = installTextForTest({ packs: [pack.value], locale: null });
+      const withoutLanguage = installTextForTest({ packs: [pack.value], locale: null, owners: [owner] });
       let none = null; try { t("notes.main.title"); } catch (error) { none = { code: error.code, key: error.message.includes("notes.main.title") }; }
       withoutLanguage();
       console.log(JSON.stringify({ pack: pack.ok, owner: pack.value.owner, before, skin: skin.ok ? true : skin.problems, locale: environment.locale.tag, title, none }));`],

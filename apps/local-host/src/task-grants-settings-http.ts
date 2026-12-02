@@ -3,7 +3,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentTaskGrantActions, type TaskGrantSetCategory } from "@molis-ai/molis-work-contracts/services/agent-task-grants";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
-import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
+import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import { localWebActionContext } from "./local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { installedPluginEntries } from "./plugin-installation-directory.js";
@@ -29,7 +29,7 @@ async function installationOf(context: WebRequestContext, project: LocalHostProj
 
 function installationName(installation: NonNullable<Awaited<ReturnType<typeof installationOf>>>): string {
   const { record, manifest } = installation;
-  return manifest ? projectDirectoryWords({ ...manifest, ui: {} }, directoryWordResolver(registeredInstallationText(record))).name : record.plugin_id;
+  return manifest ? pluginNameWords(manifest, directoryWordResolver(registeredInstallationText(record))).name : record.plugin_id;
 }
 
 /** The installation's own search source for the kind its Manifest says its tasks are (task-grants-platform-area.md §5.1), open to the person. */

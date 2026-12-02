@@ -1,7 +1,6 @@
 {
   "format_version": 1,
   "owner": "63b23dc4-5a96-4ac4-9100-862786194a07",
-  "text_prefix": "intercom",
   "locale": "zh",
   "messages": {
     "intercom.connection.auth-help": "Intercom access token。只读 me 与会话。",

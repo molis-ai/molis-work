@@ -10,6 +10,7 @@ export type FormKind = (typeof PRESENTATION_FORM_KINDS)[number];
 
 export type OwnedPresentationObject = PresentationObject & {
     readonly owner: string;
+    readonly owner_prefix: string;
 };
 
 export declare const PRESENTATION_ATTENTION_STATES: readonly ["needs_decision", "needs_acceptance", "failed", "partial", "stale"];

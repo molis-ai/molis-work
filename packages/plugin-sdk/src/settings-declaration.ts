@@ -10,6 +10,7 @@ import { quoted, validVersion } from "./declaration-problems.js";
 import { canonicalJsonText } from "./json-value.js";
 import { assertJson, assertSchema, isJsonObject, type SandboxSchemaFailure } from "./sandbox-schema.js";
 import { textRefProblems, tryOwnedTextRef } from "./ui/text-ref.js";
+import { draftTextOwner, type TextOwner } from "./ui/text-owner.js";
 
 interface SettingsActionOptions {
   readonly capability_id: string;
@@ -57,6 +58,7 @@ export function validateSettingsDeclaration(manifest: {
   readonly settings_entries?: unknown;
   readonly actions?: unknown;
   readonly plugin_uuid?: unknown;
+  readonly ui?: unknown;
 }): readonly PluginDeclarationProblem[] {
   const declaration = manifest.settings_entries;
   if (declaration === undefined) return [];
@@ -64,7 +66,7 @@ export function validateSettingsDeclaration(manifest: {
   const definitions: readonly unknown[] = Array.isArray(manifest.actions) ? manifest.actions : [];
   return [
     ...extraFields(declaration, ["entries", "read", "write"], root),
-    ...entryProblems(declaration.entries, manifest.plugin_uuid),
+    ...entryProblems(declaration.entries, draftTextOwner(manifest)),
     ...settingsActionProblems(declaration, definitions),
   ];
 }
@@ -112,7 +114,7 @@ function sameSchema(value: unknown, expected: unknown): boolean {
   catch { return false; }
 }
 
-function entryProblems(value: unknown, pluginId: unknown): PluginDeclarationProblem[] {
+function entryProblems(value: unknown, owner: TextOwner | null): PluginDeclarationProblem[] {
   const path = `${root}.entries`;
   if (!Array.isArray(value)) return [{ path, reason: "设置条目必须是数组" }];
   const entries: readonly unknown[] = value;
@@ -132,8 +134,8 @@ function entryProblems(value: unknown, pluginId: unknown): PluginDeclarationProb
     if (entry.consequence !== undefined && !choiceList(entry.consequence, SETTINGS_CONSEQUENCES)) {
       problems.push({ path: `${at}.consequence`, reason: `设置后果必须是 ${SETTINGS_CONSEQUENCES.join("、")} 中不重复的值` });
     }
-    problems.push(...wordProblems(entry.title, pluginId, `${at}.title`));
-    if (entry.summary !== undefined) problems.push(...wordProblems(entry.summary, pluginId, `${at}.summary`));
+    problems.push(...wordProblems(entry.title, owner, `${at}.title`));
+    if (entry.summary !== undefined) problems.push(...wordProblems(entry.summary, owner, `${at}.summary`));
     try { assertSchema(entry.schema, schemaFailure); }
     catch (error) { problems.push({ path: `${at}.schema`, reason: error instanceof Error ? error.message : "设置值 schema 无效" }); }
   }
@@ -146,10 +148,10 @@ function choiceList(value: unknown, choices: readonly string[]): value is readon
   return items.size === value.length && [...items].every(item => typeof item === "string" && choices.includes(item));
 }
 
-function wordProblems(value: unknown, pluginId: unknown, path: string): PluginDeclarationProblem[] {
+function wordProblems(value: unknown, owner: TextOwner | null, path: string): PluginDeclarationProblem[] {
   const problems = textRefProblems(value, { literal: false });
   if (problems.length) return problems.map(reason => ({ path, reason }));
-  if (typeof pluginId === "string" && tryOwnedTextRef(value, pluginId) !== null) return [];
+  if (owner !== null && tryOwnedTextRef(value, owner) !== null) return [];
   return [{ path, reason: "设置文字的键必须使用本主人的前缀或平台共有的 common." }];
 }
 

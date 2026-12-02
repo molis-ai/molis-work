@@ -5,17 +5,18 @@ import { quoted, validToken } from "./declaration-problems.js";
 import { isPluginUuid } from "./plugin-uuid.js";
 import { assertJson, isJsonObject } from "./sandbox-schema.js";
 import { textRefProblems, tryOwnedTextRef } from "./ui/text-ref.js";
+import type { TextOwner } from "./ui/text-owner.js";
 
 export type RoleTemplateInspectionOptions =
   | { readonly source: "draft" }
-  | { readonly source: "package"; readonly owner: string };
+  | { readonly source: "package"; readonly owner: TextOwner };
 
 const fields = ROLE_TEMPLATE_SCHEMA.properties;
 
 /** Inspect declared content. For a package, pass the owner from its trusted Manifest. */
 export function inspectRoleTemplate(value: unknown, options: RoleTemplateInspectionOptions): readonly PluginDeclarationProblem[] {
   if (!isJsonObject(value)) return [{ path: "$", reason: "角色模板必须是对象" }];
-  if (options.source === "package" && !isPluginUuid(options.owner)) {
+  if (options.source === "package" && !isPluginUuid(options.owner.owner)) {
     return [{ path: "$", reason: "场景包校验需要调用方提供插件 UUID" }];
   }
   const problems = unexpectedFields(value, fields, "$");

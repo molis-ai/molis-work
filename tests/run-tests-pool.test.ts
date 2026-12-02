@@ -187,37 +187,43 @@ test("TSA-04 --skip-macos-only runs mixed files, skips declared files, and keeps
   assert.deepEqual(readFileSync(seen, "utf8").trim().split("\n").sort(), ran);
 });
 
-test("TSA-04 --with-macos-only adds every file declaring macOS once, runs only those when none are given, and refuses --skip-macos-only", () => {
+test("TSA-04 --with-macos-cases adds once every file with a test only macOS runs, runs only those when none are given, and refuses --skip-macos-only", () => {
   // Inside the repository's ignored `.tmp/`: a single given file runs with `--import tsx`, which resolves from the working directory.
   const ignored = fileURLToPath(new URL("../.tmp/", import.meta.url));
   mkdirSync(ignored, { recursive: true });
   const made = mkdtempSync(path.join(ignored, "molis-run-tests-macos-"));
   scratch.push(made);
-  mkdirSync(path.join(made, "tests"));
+  mkdirSync(path.join(made, "tests", "fixtures"), { recursive: true });
+  writeFileSync(path.join(made, "tests", "fixtures", "platform.mjs"), 'export const mac = { skip: process.platform !== "darwin" };\n');
   const seen = path.join(made, "seen");
-  const write = (name: string, note: string) => {
-    writeFileSync(path.join(made, "tests", name), `// ${note}\nimport test from "node:test";\nimport { appendFileSync } from "node:fs";\ntest("runs", () => appendFileSync(${JSON.stringify(seen)}, ${JSON.stringify(name + "\n")}));\n`);
+  // Each file says it was loaded before its cases run, so what is asserted is which files ran, the same on macOS and Linux.
+  const write = (name: string, head: string, options = "{}") => {
+    writeFileSync(path.join(made, "tests", name), `${head}\nimport test from "node:test";\nimport { appendFileSync } from "node:fs";\n`
+      + `appendFileSync(${JSON.stringify(seen)}, ${JSON.stringify(name + "\n")});\ntest("runs", ${options}, () => {});\n`);
     return `tests/${name}`;
   };
-  const native = write("native.test.mjs", "@requires-platform darwin");
-  const mixed = write("mixed.test.mjs", "uses a fake Keychain");
-  write("other.test.mjs", "runs anywhere");
+  const native = write("native.test.mjs", "// @requires-platform darwin");
+  write("cased.test.mjs", "// one case only macOS runs", '{ skip: process.platform !== "darwin" }');
+  write("fixtured.test.mjs", 'import { mac } from "./fixtures/platform.mjs";', "mac");
+  const mixed = write("mixed.test.mjs", "// uses a fake Keychain");
+  write("other.test.mjs", '// branches on process.platform === "darwin" only for a key');
   const execute = (...args: string[]) => {
     rmSync(seen, { force: true });
     const run = spawnSync(process.execPath, [runner, "--jobs", "1", ...args], { encoding: "utf8", timeout: 120_000, cwd: made });
     return { run, ran: existsSync(seen) ? readFileSync(seen, "utf8").trim().split("\n").sort() : [] };
   };
-  const added = execute("--with-macos-only", mixed);
+  const macOnly = ["cased.test.mjs", "fixtured.test.mjs", "native.test.mjs"];
+  const added = execute("--with-macos-cases", mixed);
   assert.equal(added.run.status, 0, added.run.stdout + added.run.stderr);
-  assert.match(added.run.stdout, /added 1 macOS-only files to 1 given/);
-  assert.deepEqual(added.ran, ["mixed.test.mjs", "native.test.mjs"], "the given file and the declared one");
-  const given = execute("--with-macos-only", native);
-  assert.match(given.run.stdout, /added 0 macOS-only files to 1 given/);
-  assert.deepEqual(given.ran, ["native.test.mjs"], "a declared file that is also given runs once");
-  const alone = execute("--with-macos-only");
+  assert.match(added.run.stdout, /added 3 files with macOS-only tests to 1 given/);
+  assert.deepEqual(added.ran, [...macOnly, "mixed.test.mjs"].sort(), "the given file, the declared one and the two with macOS-only cases");
+  const given = execute("--with-macos-cases", native);
+  assert.match(given.run.stdout, /added 2 files with macOS-only tests to 1 given/);
+  assert.deepEqual(given.ran, macOnly, "a file that is also given runs once");
+  const alone = execute("--with-macos-cases");
   assert.equal(alone.run.status, 0, alone.run.stdout + alone.run.stderr);
-  assert.deepEqual(alone.ran, ["native.test.mjs"], "with no files given, only the declared ones run, never the whole suite");
-  const both = execute("--with-macos-only", "--skip-macos-only", mixed);
+  assert.deepEqual(alone.ran, macOnly, "with no files given, only those run, never the whole suite");
+  const both = execute("--with-macos-cases", "--skip-macos-only", mixed);
   assert.equal(both.run.status, 2, both.run.stdout + both.run.stderr);
   assert.deepEqual(both.ran, [], "nothing runs when the two options are given together");
 });

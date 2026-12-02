@@ -831,11 +831,17 @@ jobs:
   # files (`test:security:macos`) and every file declaring `// @requires-platform darwin` on macos-latest, so darwin-only tests
   # actually execute instead of reporting 0-execution green on Linux, where the full suite leaves them out (user 2026-12-02).
   security-invariants-macos:
-    name: Security invariants (macOS)
+    name: Security invariants (macOS ${{ matrix.shard }}/${{ strategy.job-total }})
     needs: [test-selection, queue-check]
     if: ${{ !cancelled() && !(github.event_name == 'push' && needs.queue-check.result == 'success' && needs.queue-check.outputs.verified == 'true') && !((github.event_name == 'pull_request' || (github.event_name == 'merge_group' && needs.test-selection.outputs.documentation_mode == 'only')) && needs.test-selection.result == 'success' && needs.test-selection.outputs.security_mode == 'none') }}
     runs-on: macos-latest
     timeout-minutes: 45
+    # Two parts of one list (scripts/run-tests.mjs --shard, dealt by tests/ci-shard-weights.json): the files with macOS-only cases
+    # took the job to about 32–39 minutes in one piece (T line's local timing, 2026-12-02), too close to the limit with a retry.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     env:
       MOLIS_WORK_TEST_JOBS: 2
     steps:
@@ -883,9 +889,11 @@ jobs:
       - name: Security invariants (macOS)
         env:
           NODE_COMPILE_CACHE: ${{ runner.temp }}/security-macos-node-cache
-        # The hand-kept list (the security-invariant files the gate checks) plus every file declaring `// @requires-platform darwin`,
-        # found by that first line: the full suite leaves those out on Linux, so this is where they run (user 2026-12-02).
-        run: pnpm test:security:macos --with-macos-only --retries 1
+        # The hand-kept list (the security-invariant files the gate checks) plus every file with a test only macOS runs: one declaring
+        # `// @requires-platform darwin` (the full suite leaves those out on Linux) and one whose cases include some skipped unless on
+        # darwin (Linux skips those cases). Found from the files themselves, the same way the security-invariants gate reads them,
+        # so this is where they run (user 2026-12-02, both steps).
+        run: pnpm test:security:macos --with-macos-cases --retries 1 --shard ${{ matrix.shard }}/2
 
   # Decision #14 (specs/archive/repository-anti-corruption), step 2 of W2-16: the user-flow part of the product suite runs in CI. The files are
   # listed in tests/ci-product-subset.txt (fast files that passed on Linux in the probe above, the main flow of each product area, the

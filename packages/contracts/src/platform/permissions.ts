@@ -2,7 +2,7 @@
  * The public shape of the one unified permission service (batch 113, specs/slimming-and-unified-permissions §2.4, with the corrections of
  * contract-identity-design §2.2–§2.4). Every grant, trust tier, switch and revocation in the repository goes through it; no package keeps a
  * parallel approval, policy or delegation table. Grants are lasting by default and keyed by (scope, subject key, capability) only: no expiry,
- * install number, digest, inode or version is part of a key. The service is implemented by `horizontal/project-approvals`; this file is only
+ * install number, digest, inode or version is part of a key. The service is implemented by `horizontal/permissions`; this file is only
  * its contract and a few pure spelling helpers.
  */
 import type { TextRef } from "./ui-text.js";

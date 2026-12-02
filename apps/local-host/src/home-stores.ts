@@ -1,7 +1,7 @@
 import { DUE_REGISTRY_HOME_STORE } from "@molis-ai/molis-work-service-scheduler";
 import { EVIDENCE_HOME_STORE } from "@molis-ai/molis-work-service-evidence";
 import { PERSON_SETTINGS_HOME_STORE } from "@molis-ai/molis-work-service-person-settings";
-import { PERMISSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-project-approvals";
+import { PERMISSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-permissions";
 import { MCP_CLIENT_CREDENTIAL_DIRECTORY } from "./mcp-client-credentials.js";
 import { dirname } from "node:path";
 import { HOME_SECURITY_DIRNAME, type HomeStore, type HomeStoreRegistry } from "@molis-ai/molis-work-storage";

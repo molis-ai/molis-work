@@ -58,7 +58,7 @@
 
 **不属于这张表：**
 
-- `horizontal/project-approvals` 的 `decisions`、`rules`、`coverage`：这是项目审批，即可信用户决定，不是权限判定。随改名为 `horizontal/permissions` 留在同一个包里。
+- `horizontal/permissions` 的 `decisions`、`rules`、`coverage`：这是项目审批，即可信用户决定，不是权限判定。随改名为 `horizontal/permissions` 留在同一个包里。
 - `home-restore-policy`、`memory-runtime-policy`、`artifact-row-storage-policy` 等：不是授权。
 
 ## 二、谁在写授权
@@ -103,7 +103,7 @@ caller 是宿主从受保护的本人入口签出的本人：已登录本人会�
 **到达 `recordGrant` 的路径：**
 
 1. 发起方的调用拿到 `check` 返回的 `prompt`，在那里挂起。
-2. 宿主在审阅界面出一张卡。这一步沿用 `horizontal/project-approvals` 的受保护决定入口，并核对精确版本。
+2. 宿主在审阅界面出一张卡。这一步沿用 `horizontal/permissions` 的受保护决定入口，并核对精确版本。
 3. 本人在宿主的可信界面点按钮，形成一次已登录本人会话的 HTTP 请求。
 4. 宿主为这次点击签出 `PermissionCaller`：主体是 human，`user_action` 为审批卡，没有 `delegated_by`。
 5. 调用 `recordGrant(本人, { origin: "explicit_grant", source: "approval_card", lifespan: "permanent" })`。点「仅本次」时写 `lifespan: "once", call_id: <发起方那次调用的 call_id>`。

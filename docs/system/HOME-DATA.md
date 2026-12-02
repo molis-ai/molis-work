@@ -133,7 +133,7 @@ server 库的表：`mw_server_identity`、`mw_members`、`mw_sessions`、`mw_pro
 当前个人版同步结构在主线平台／插件边界上维护空间归属与技术日志；业务字段仍归原 owner。开发前阶段项目库固定为干净第 1 版基线，改结构直接原地修改基线，零升级段。
 
 
-基线由各 owner 提供的建表语句组成（`apps/local-host/src/project-database-schema.ts` 的 `PROJECT_DATABASE_BASELINE`）；项目的身份是 `project_root` 的那一行，引用项目的外键指向它。平台可信决定与项目审批规则（`horizontal/project-approvals`，第 39 批）、项目指导（`modules/projects`，第 44 批）与要求认可（`modules/acceptance`，第 44 批）均在基线里；插件私有表（Goals、Feed、Coding、Inbox、Risk、Schedule）不在基线里，由各自插件的 Manifest `databases.project` 声明建（见下）：
+基线由各 owner 提供的建表语句组成（`apps/local-host/src/project-database-schema.ts` 的 `PROJECT_DATABASE_BASELINE`）；项目的身份是 `project_root` 的那一行，引用项目的外键指向它。平台可信决定与项目审批规则（`horizontal/permissions`，第 39 批）、项目指导（`modules/projects`，第 44 批）与要求认可（`modules/acceptance`，第 44 批）均在基线里；插件私有表（Goals、Feed、Coding、Inbox、Risk、Schedule）不在基线里，由各自插件的 Manifest `databases.project` 声明建（见下）：
 
 | owner | 段 | 表 |
 | --- | --- | --- |
@@ -158,7 +158,7 @@ server 库的表：`mw_server_identity`、`mw_members`、`mw_sessions`、`mw_pro
 | `modules/projects` | `MATERIAL_RECENT_USES_SCHEMA_SQL`（`src/material-recent.ts`） | `material_recent_uses`（每个调用方在这个项目里「最近用过」的资料引用，只记引用不记正文；现行干净 v1 基线已不含旧的 `project_browsing_settings`） |
 | `apps/local-host` | `PROJECT_REPLICATION_SCHEMA_SQL` | 成果库、过程项及已批准 Studio 例外的项目内复制状态与触发器表（`*_replica_*`） |
 | `horizontal/surfaces` | `SURFACE_CORRECTIONS_SCHEMA_SQL`（`src/schema.ts`） | `surface_corrections`（本人对位置中对象的形态、固定和移走选择，不存正文；包含在现行干净 v1 基线内，按 actor 与位置隔离，随项目库备份和删除） |
-| `horizontal/project-approvals` | `PROJECT_APPROVALS_SCHEMA_SQL`（`src/schema.ts`） | `project_review_decisions`、`project_approval_rules`（平台可信用户决定与项目审批规则，第 39 批落入项目库） |
+| `horizontal/permissions` | `PROJECT_APPROVALS_SCHEMA_SQL`（`src/schema.ts`） | `project_review_decisions`、`project_approval_rules`（平台可信用户决定与项目审批规则，第 39 批落入项目库） |
 | `apps/local-host` | `PROJECT_RUNTIME_SETTINGS_SCHEMA_SQL`（`src/project-runtime-settings.ts`） | `project_runtime_settings`、`project_runtime_setting_receipts`（项目选定的 Agent 运行时及操作回执，仅 `apps/local-host` 读写，Coding 与 Characters 经 `projects.settings.runtime.read` 取） |
 
 项目库的表由这份基线建。个别 owner 打开时还会执行 `IF NOT EXISTS`（见 BL-context-ledger-initialize-schema），在这里是空操作；开发前阶段改任何一段直接原地修改 v1 基线，版本号保持 `1`。

@@ -5,7 +5,7 @@ import type { HomeTables } from "@molis-ai/molis-work-storage";
  * else (specs/slimming-and-unified-permissions §2.4): no expiry, install number, digest, inode or version column. An allow and an explicit
  * deny may sit on the same key; the deny wins.
  */
-export const PERMISSIONS_HOME_TABLES: HomeTables = { owner: "horizontal/project-approvals", schema: `
+export const PERMISSIONS_HOME_TABLES: HomeTables = { owner: "horizontal/permissions", schema: `
 CREATE TABLE IF NOT EXISTS permission_grants (
   grant_id TEXT PRIMARY KEY,
   scope_key TEXT NOT NULL,

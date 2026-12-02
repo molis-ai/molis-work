@@ -28,7 +28,7 @@
 - [Blueprints](../../horizontal/blueprints/README.md)：场景包草稿、采用预览、逐项进度与撤销回执（库 `blueprints/blueprints.db`）；设置值归声明它的主人。
 - [Sessions](sessions.md)：在本人打开的读取范围内发现外部 AI 开发工具的会话，按来源实时只读正文、做项目归属与模型归属建议，供个人检索与个人助理单轮显式引用；不存对话正文，不发消息，不管理运行进程。
 - [项目自动化建议](automation-recommender.md)：只读扫描与推荐偏好，报告由 Pages 保存。
-- [项目审批](../../horizontal/project-approvals/README.md)：保存受保护入口的本人决定及项目审批规则。
+- [项目审批](../../horizontal/permissions/README.md)：保存受保护入口的本人决定及项目审批规则。
 - [Evidence](../../horizontal/evidence/README.md)：跨分区证据正文持有账本与平台回收入口（库 `evidence/evidence.db`）。
 - [Person Settings](../../horizontal/person-settings/README.md)：插件声明的随本人设置与可携偏好同步日志（库 `person-settings/person-settings.db`）。
 

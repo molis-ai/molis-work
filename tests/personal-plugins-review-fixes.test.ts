@@ -108,6 +108,7 @@ async function listenDispatcher(
 // Batch 108: Todo, Issues, Cognia, Images and Jelly keep a library in each partition (under `personal-space/` and `projects/`), none in the Home;
 // batch 109: Work Brief too, and Feed's body holds are the evidence ledger's.
 // Decision 69 clean-v1: retired `materials/` transcription cache exclusion removed from `homeStores()`.
+// Batch 113-3: the unified permission service's Home library `permissions/` (lasting grants only).
 test("Home 存储登记列出全部个人库、讨论库 server/ 和 Home 里的其余数据", () => {
   // The device bridge credential stays out of every snapshot: tests/security-invariants-home-backup.test.ts HB-06 and HB-09.
   assert.deepEqual(homeStores().stores.map(store => store.path).sort(), ["spaces", "storage-space.json", "config/native-session-token", "config/mcp-client-credentials", "sync", "projects", "personal-space", "outputs", "logs", "backups", "shelf", "plugin-runtime", "plugin-libraries", "plugin-packages", "assistant",

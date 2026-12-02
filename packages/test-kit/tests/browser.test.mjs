@@ -47,7 +47,8 @@ else {
   process.on("SIGUSR2", () => { report.signals.push({ signal: "SIGUSR2", at: Date.now() }); save(); process.exit(0); });
   if (mode === "helper-holds-stderr") {
     // Chrome's helper processes can inherit its stderr and outlive it: the pipe stays open for seconds after the main process is gone.
-    const helper = spawn(process.execPath, ["-e", "setTimeout(() => {}, 4000)"], { detached: true, stdio: ["ignore", "ignore", "inherit"] });
+    // It holds the pipe for a minute, far past anything closing may wait, and the test ends it: a slow machine cannot make it let go first.
+    const helper = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { detached: true, stdio: ["ignore", "ignore", "inherit"] });
     helper.unref();
     report.helperPid = helper.pid; save();
   }
@@ -168,7 +169,7 @@ test("closing a Chrome that obeys SIGTERM does not wait for the forced stop", as
   });
 });
 
-test("closing waits for the main process to exit and only briefly for its stderr to close: a helper that keeps the pipe open delays it by half a second at most", async () => {
+test("closing waits for the main process to exit and only briefly for its stderr to close: it gives a helper that keeps the pipe open its grace, then returns while the helper still holds it", async () => {
   await withFakeChrome("helper-holds-stderr", async ({ directory, executable, report }) => {
     const chrome = await launchHeadlessChrome({ executable, profileDirectory: join(directory, "profile") });
     const { pid, helperPid } = await report();
@@ -177,10 +178,12 @@ test("closing waits for the main process to exit and only briefly for its stderr
       const started = Date.now();
       await chrome.close();
       const elapsed = Date.now() - started;
-      // Waiting for the pipe would take the helper's full four seconds; closing gives the helpers 500 ms, then stops waiting.
-      assert.ok(elapsed >= 450 && elapsed < 1_400, `close() took ${elapsed} ms`);
+      // Closing gives the helpers their grace (500 ms) before it stops waiting: a timer never fires early, so this floor holds on any machine.
+      assert.ok(elapsed >= 450, `close() took ${elapsed} ms`);
       assert.equal(alive(pid), false);
-      assert.ok(alive(helperPid), "the helper outlives close() and still holds the pipe");
+      // The cause, not the clock: the pipe closes only when the helper ends, and it is still running, so close() returned without the
+      // pipe closing. A close() that waited for the pipe would return only after the helper ended, and this would fail.
+      assert.ok(alive(helperPid), "close() returned while the helper still holds the pipe");
     } finally {
       try { process.kill(helperPid, "SIGKILL"); } catch { /* it has already ended */ }
     }

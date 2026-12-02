@@ -9,7 +9,7 @@ import type { GoalEventTrustedAuthority, GoalTreeProposalDecisionAuthority, Reco
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
-import { approvalOutcomeCollection, projectApprovalRules, projectReviewDecisions, readApprovalOutcome } from "@molis-ai/molis-work-service-project-approvals";
+import { approvalOutcomeCollection, projectApprovalRules, projectReviewDecisions, readApprovalOutcome } from "@molis-ai/molis-work-service-permissions";
 import { goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { openAcceptance, type AcceptanceService } from "@molis-ai/molis-work-module-acceptance";
 import { ACCEPTANCE_PROVIDER_ID, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";

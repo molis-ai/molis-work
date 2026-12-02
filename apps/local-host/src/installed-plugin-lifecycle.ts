@@ -14,6 +14,7 @@ import { ownerFilesRoot } from './plugin-sandbox-owner-files.js';
 import { projectedPermissionDeclarations } from './installed-permission-projection.js';
 import { stageSandboxImageBindings } from './sandbox-image-generation.js';
 import { currentDiscardCleanup, flushPreExposeDiscardCleanup, forgetRetainedInstallationRecords } from './plugin-installation-cleanup.js';
+import { readHolders } from './plugin-holders.js';
 import { collectRetained } from './uninstall-retained.js';
 import { sameInstalledRelease, type InstalledPackageControl, type InstalledRelease } from './installed-release.js';
 import { assertUpgradeOf } from './package-upgrade.js';
@@ -281,7 +282,8 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
       };
       if (kept && earlier && discard) {
         // Clear retained records after replacement startup succeeds and before exposure so no live caller can race under the same install_id.
-        const clearRecords = () => forgetRetainedInstallationRecords(c.home, c.project_id, earlier, { excludeScopes: discardCtx?.excludeScopes });
+        // One read of the Home's installations for this clean-up's decisions (B27-UN-02), made when it runs.
+        const clearRecords = () => forgetRetainedInstallationRecords(c.home, c.project_id, earlier, readHolders(c.home, earlier.install_id), { excludeScopes: discardCtx?.excludeScopes });
         if (discardCtx) discardCtx.preExpose.push(clearRecords);
         if (discardCtx) await flushPreExposeDiscardCleanup();
         else { try { await clearRecords(); } catch (err) { standaloneCleanupError = err; } }

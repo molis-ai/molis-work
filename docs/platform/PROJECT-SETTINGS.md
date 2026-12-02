@@ -67,7 +67,7 @@ Workspace 不再进入产品 catalog 或启动图，也没有 navigator view。�
 | 项目名称、项目维护、本地数据位置 | 项目设置 → 常规 | 保留；名称属于项目记录 |
 | 输入目录、输出目录 | 项目设置 → 输入与输出 | 目录分输入与输出两种角色；页面看哪个目录不记在项目里 |
 | 背景、共同要求、约束、协作方式、质量标准 | 项目设置 → 项目说明（平台 `modules/projects`，`projects.guidance.*`） | 平台项目说明契约，第 44 批起归 `modules/projects`，不依赖 Goals，也不纳入通用 KV 设置协议 |
-| 项目审批规则 | `/settings/rules` 页面（平台 `horizontal/project-approvals`；规划方法是技能目录里的技能，第 41 批起不在项目设置里） | 平台审批规则与可信决定入口（全项目插件共用），不因“设置”改成通用 KV |
+| 项目审批规则 | `/settings/rules` 页面（平台 `horizontal/permissions`；规划方法是技能目录里的技能，第 41 批起不在项目设置里） | 平台审批规则与可信决定入口（全项目插件共用），不因“设置”改成通用 KV |
 | 外观、模型、Runtime、MCP、Connector、诊断 | 全局设置 | 属于本机/用户，继续共用；不复制到每个项目 |
 | 插件专有长期偏好 | 插件 `settings` contribution / `storage:private` | 设置槽是呈现位置，私有存储不是跨插件配置接口 |
 | Coding 的执行位置、模型、材料、运行配置 | 会话 | 一轮在输出目录里跑，或在宿主为这个会话建的独立工作树里跑（开轮时冻结）；目录候选读项目的 `projects.directories.get` |

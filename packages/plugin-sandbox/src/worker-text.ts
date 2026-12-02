@@ -43,7 +43,10 @@ export function sandboxWorkerText(owner: string, activeCall: () => string | unde
           || Object.keys(pack.messages).some(key => !key.startsWith('common.'))))) process.exit(74);
         const own = data.filter(pack => pack.owner === owner).map(pack => sentTextOwner(owner, pack.prefix)?.prefix ?? null);
         if (own.some(given => given === null || given !== own[0])) process.exit(74);
-        packs = data; prefix = own[0] ?? prefix; chunks = []; received = 0;
+        packs = data;
+        prefix = own[0] ?? prefix;
+        chunks = [];
+        received = 0;
       }
       return current.run({ id, locale }, task);
     },

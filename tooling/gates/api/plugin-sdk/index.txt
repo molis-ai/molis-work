@@ -1202,6 +1202,7 @@ export declare function validateSettingsDeclaration(manifest: {
     readonly settings_entries?: unknown;
     readonly actions?: unknown;
     readonly plugin_uuid?: unknown;
+    readonly ui?: unknown;
 }): readonly PluginDeclarationProblem[];
 
 export declare function wallClockIn(at: number, zone: string | undefined): {

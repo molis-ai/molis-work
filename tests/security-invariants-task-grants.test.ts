@@ -707,7 +707,7 @@ test("agent.task_grants.list localizes read_groups title_text and description_te
   const home = await openTestHome(t), project = await home.createProject("Localized task grants");
   const client = home.host.actionClient(project.reference);
   const publisher = newPublisher();
-  const locales = { default: "en", available: ["en", "zh"] } as const;
+  const locales = { default: "en", available: ["en", "zh"], text_prefix: "notes" } as const;
   const bundle = signedPackage(publisher, (files) => {
     const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
     const nextContract: SandboxPluginContract = {
@@ -723,11 +723,11 @@ test("agent.task_grants.list localizes read_groups title_text and description_te
       }],
     };
     files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(nextContract);
-    files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: PACKAGE_PLUGIN_ID, locale: "en", messages: {
+    files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: PACKAGE_PLUGIN_ID, text_prefix: "notes", locale: "en", messages: {
       "notes.rg.title": "Notes",
       "notes.rg.desc": "Read project notes",
     } });
-    files["locales/zh.json"] = JSON.stringify({ format_version: 1, owner: PACKAGE_PLUGIN_ID, locale: "zh", messages: {
+    files["locales/zh.json"] = JSON.stringify({ format_version: 1, owner: PACKAGE_PLUGIN_ID, text_prefix: "notes", locale: "zh", messages: {
       "notes.rg.title": "项目笔记",
       "notes.rg.desc": "读取本项目里的笔记",
     } });

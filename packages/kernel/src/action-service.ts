@@ -257,7 +257,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     let resolved: HostCapabilityDescriptor | undefined;
     const given: CallInput = { value: input };
     return settleCall(this.effects, bindCall(context), call => describeCall(this.registry, call, reference, resolved), async call => {
-      // A call cancelled before it is admitted asks no host policy (C-09).
+      // A call cancelled before it is admitted asks no host policy.
       call.signal?.throwIfAborted();
       await this.effects.admit?.(call, reference);
       const definition = resolved = requireDefinition(this.actionDefinition(call, reference), reference);

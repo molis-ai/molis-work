@@ -692,7 +692,7 @@ test("kernel fix C1 a call cancelled before it is admitted never reaches the hos
   const service = new ActionService(undefined, { admit: () => { admitted++; } });
   service.registerProvider({ provider, definitions: [judgment], handlers: [{ ...judgment, handle: () => ({ follow_up: true }) }] });
   const cancelled = new AbortController(); cancelled.abort();
-  await assert.rejects(service.invoke({ ...context, signal: cancelled.signal }, judgment, { text: "broken" }));
+  await assert.rejects(service.invoke({ ...context, signal: cancelled.signal }, judgment, { text: "broken" }), { name: "AbortError" });
   assert.equal(admitted, 0);
 });
 
@@ -727,15 +727,20 @@ test("kernel fix C4 a role is filled when any of a provider's actions of that sh
     action: { title: `转换 ${n}`, description: "转换格式", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
       input_type: "markdown", output_type: "html", input_schema: { type: "object" } } });
   const [first, second] = [shaped(1), shaped(2)];
+  let secondOn = true;
   service.registerProvider({ provider: { provider_id: "formats", title: "格式", kind: "system" }, definitions: [first, second], handlers: [
     { capability_id: first.capability_id, version: 1, handle: () => ({}), availability: () => ({ available: false, code: "formats.off", reason: "暂停" }) },
-    { capability_id: second.capability_id, version: 1, handle: () => ({}) },
+    { capability_id: second.capability_id, version: 1, handle: () => ({}), availability: () => secondOn ? { available: true } : { available: false, code: "formats.off", reason: "暂停" } },
   ] });
   const dependent: ActionDefinition = { capability_id: "notes.publish", version: 1, operation: "query",
     action: { title: "发布", description: "发布笔记", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
       required_roles: [{ input_type: "markdown", output_type: "html" }], input_schema: { type: "object" } } };
   service.registerProvider({ provider: { provider_id: "notes", title: "笔记", kind: "system" }, definitions: [dependent], handlers: [{ capability_id: dependent.capability_id, version: 1, handle: () => ({}) }] });
   assert.equal(service.discover(context).find(view => view.capability_id === dependent.capability_id)?.availability.available, true);
+  // With neither available the role is not filled, and the dependent says why.
+  secondOn = false;
+  const refused = service.discover(context).find(view => view.capability_id === dependent.capability_id)?.availability;
+  assert.deepEqual([refused?.available, refused && !refused.available ? refused.code : undefined], [false, "formats.off"]);
 });
 
 // D-29 (113 kernel fixes): the platform no longer makes any caller send a read version. A version field is the owner's: optional in its

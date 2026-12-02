@@ -218,3 +218,20 @@ test("kernel fix A C-09 a provider stopped by a caller's check during the check 
   });
   assert.equal(wrote, 0, "the last check did not take the directory's answer");
 });
+
+// Kernel fix A, review: a write made inside the check before an effect (an installation record saved by a caller's check, say) is
+// forgotten by the directory pass that check set aside, so the rows read after it in that pass read afresh.
+test("kernel fix A a write during the check before an effect is forgotten by the directory pass the call was made in", () => {
+  const service = new ActionService(), scope = {};
+  let reads = 0, armed = false;
+  const write: ActionDefinition = { ...action(1), capability_id: "notes.write-1", operation: "command", action: { ...action(1).action, kind: "operation", effect: "local_write" } };
+  service.registerProvider({ provider, definitions: [write], handlers: [{ capability_id: write.capability_id, version: 1, execution: "sync" as const,
+    handle: execution => { armed = true; execution.assert_authority_current?.(); return { ok: true }; } }] });
+  const caller: ActionCallContext = { ...context, assert_authority_current: () => { if (armed) forgetInDirectoryPass(scope, "install"); } };
+  inDirectoryPass(() => {
+    assert.equal(rememberInDirectoryPass(scope, "install", () => ++reads), 1);
+    assert.deepEqual(service.invokeSync(caller, write, {}), { ok: true });
+    assert.equal(rememberInDirectoryPass(scope, "install", () => ++reads), 2, "the record written during the check is read afresh");
+    assert.equal(rememberInDirectoryPass(scope, "install", () => ++reads), 2, "and kept again for the rest of the pass");
+  });
+});

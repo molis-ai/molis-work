@@ -7486,6 +7486,7 @@
     "workbench.settings-plugins.agree-source": "既定のソースに同意",
     "workbench.settings-plugins.task-permissions-given": "付与されたタスク権限",
     "workbench.settings-plugins.judgment-rules-brought": "同梱の判定ルール",
+    "workbench.settings-plugins.models-chosen-for-it": "このプラグイン用に選んだモデル",
     "workbench.settings-plugins.couldn-t-confirm-plugin-s-so-left": "このプラグインのものか確認できなかったため、安全のため残しました",
     "workbench.settings-plugins.same-plugin-elsewhere-another-project-personal-space": "別の場所（他プロジェクトまたは個人スペース）の同じプラグインがまだ使用中です",
     "workbench.settings-plugins.some-data-couldn-t-read-check-whether": "使用中か確認するための一部データを読み取れなかったため残しました",

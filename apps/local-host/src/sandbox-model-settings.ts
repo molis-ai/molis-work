@@ -1,7 +1,8 @@
+import { statSync } from "node:fs";
 import { join } from "node:path";
 import { OWNER_FILES_DIRECTORY } from "@molis-ai/molis-work-storage";
 import type { PluginDefinition, PluginModelClient, PluginModelConfigurationClient, PluginModelConfigurationInput, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createConsumerModelConfiguration, modelConfigurationInvalid, type ConsumerModelConfigurationDeclaration } from "./model-configuration.js";
+import { createConsumerModelConfiguration, modelConfigurationInvalid, preferencePath, type ConsumerModelConfigurationDeclaration } from "./model-configuration.js";
 import type { PluginPlatformHome } from "./home-side.js";
 import { sandboxProviderId } from "./sandbox-home-names.js";
 
@@ -20,6 +21,11 @@ export const SANDBOX_MODEL_SETTINGS_FOLDER = ".model-settings";
 export function sandboxModelDeclaration(installId: string): ConsumerModelConfigurationDeclaration {
   return { preference: { store_name: join(OWNER_FILES_DIRECTORY, installId, SANDBOX_MODEL_SETTINGS_FOLDER), file_name: "preference.json" },
     reserved_provider_id: sandboxProviderId(installId) };
+}
+
+/** Whether the installation has a model choice saved; reads only. A file that cannot be looked at throws (the caller decides what that means). */
+export function hasSandboxModelChoice(home: string, installId: string): boolean {
+  return statSync(preferencePath(home, sandboxModelDeclaration(installId)), { throwIfNoEntry: false }) !== undefined;
 }
 
 /**

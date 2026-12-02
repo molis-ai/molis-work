@@ -193,14 +193,14 @@ export function createHostObservation(home: string, ports: HostObservationPorts 
   for (const registration of shippedParts()) {
     for (const entry of registration.observation?.coverage ?? []) {
       extraCoverage.push({
-        owner: `plugin:${registration.manifest.plugin_id}`,
+        owner: `plugin:${registration.manifest.plugin_uuid}`,
         fact: entry.fact,
         entries: entry.entries,
         state: entry.state,
         ...(entry.reason ? { reason: entry.reason } : {}),
         ...(entry.record_kind ? { record_kind: entry.record_kind } : {}),
       });
-      if (entry.record_kind === "flow") flowOwners.add(registration.manifest.plugin_id);
+      if (entry.record_kind === "flow") flowOwners.add(registration.manifest.plugin_uuid);
     }
   }
   const layer = new ObservationLayer({ home, env, extraCoverage, flowOwners, keys: hasEvidence => {

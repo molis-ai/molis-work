@@ -48,6 +48,6 @@ test("RAC-860 PG-080 only the Host's own files register a version on a plugin's 
   assert.deepEqual(callers, Object.keys(HOST_WRITERS).sort(), "a file that registers a version for a plugin is a plugin's own write: use services.artifacts");
   // The demo seed and the demo script put sample content in a project; the rest write only what is the Host's.
   for (const file of Object.keys(HOST_WRITERS).filter(name => !/demo/.test(name))) {
-    assert.doesNotMatch(readFileSync(join(root, file), "utf8"), /PAGES_ARTIFACT_TYPE_ID|io\.molis\.work\.pages|"pages-"/, `${relative(root, join(root, file))} writes nothing for Pages`);
+    assert.doesNotMatch(readFileSync(join(root, file), "utf8"), /PAGES_ARTIFACT_TYPE_ID|94020ba8-1177-4976-a21a-f2ee58b702e2|"pages-"/, `${relative(root, join(root, file))} writes nothing for Pages`);
   }
 });

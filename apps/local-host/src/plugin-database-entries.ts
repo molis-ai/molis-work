@@ -27,7 +27,7 @@ export function assertDatabaseEntries(entries: readonly PluginDatabaseEntry[], h
     const rawDatabase = definition.manifest.databases?.home;
     const database = rawDatabase && pluginSyncDatabaseDeclaration(definition.manifest, rawDatabase);
     if (!database) continue;
-    const id = definition.manifest.plugin_id;
+    const id = definition.manifest.plugin_uuid;
     if (definition.execution === "sandbox") throw new Error(`沙箱插件 ${id} 不能有 Home 库：库是宿主进程里的服务，沙箱里的代码拿不到`);
     if (home === null) throw new Error(`插件 ${id} 声明了 Home 库，但这个插件平台没有 Home`);
     const name = database.store_name;
@@ -64,7 +64,7 @@ export interface HomeLibraryGrant {
  * that declares one (`openDeclaredLibrary`).
  */
 export function homeLibraryFor(definition: PluginDefinition, given: HomePluginDatabaseDeclaration | undefined, record: PluginInstanceRecord | null): HomeLibraryGrant | undefined {
-  const declared = definition.manifest.databases?.home, id = definition.manifest.plugin_id;
+  const declared = definition.manifest.databases?.home, id = definition.manifest.plugin_uuid;
   if (declared === undefined) return undefined;
   // Sandbox definitions use the installed owner even when a start list gives an unrelated native binding.
   if (given !== undefined && definition.execution !== "sandbox") return { declaration: pluginSyncDatabaseDeclaration(definition.manifest, given) };

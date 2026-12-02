@@ -69,7 +69,7 @@ test("W3-07-6-01 A3-DEV-01: Runtime refuses an undeclared development publicatio
       // The run's installation is kept in the development state's Home install table (batch 109), not in its library.
       const installs = openTestSqlite(homeSqlitePath(join(directory, "state", "home"), "plugin-runtime"));
       const installed = (() => {
-        try { return new SqlitePluginRuntimeRepository(installs).list().filter(row => row.plugin_id === "com.example.notes"); } finally { installs.close(); }
+        try { return new SqlitePluginRuntimeRepository(installs).list().filter(row => row.plugin_id === "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9"); } finally { installs.close(); }
       })();
       assert.equal(installed.length, 1);
       assert.equal(installed[0].state, "uninstalled");
@@ -122,15 +122,15 @@ test("W3-07-6-01 A3-DEV-02: the real development installation view makes the ver
   let bound = 0, released = 0;
   const write = (type: string, id: string) => rig.versions.artifacts.commands.registerVersion({ project_id: DEMO_PROJECT_ID,
     actor_id: rig.options.actor_id, artifact_id: id, version: 1, artifact_type_id: type, schema_version: 1,
-    producer: { plugin_id: rig.manifest.plugin_id, plugin_version: rig.manifest.version, binding_signature: rig.manifest.publisher.signature },
+    producer: { plugin_id: rig.manifest.plugin_uuid, plugin_version: rig.manifest.version, binding_signature: rig.manifest.publisher.signature },
     content: { kind: "inline", payload: { title: "Owner boundary" } }, title: "Owner boundary", media_type: "application/json",
     origin: { kind: "pinned", subject: { kind: "item", id }, revision: "1" } });
   try {
     const result = await runPluginDevelopment(rig.input, { ...rig.options, bindInstallation: view => {
       bound++;
-      assert.deepEqual(view.knownPluginIds(), [rig.manifest.plugin_id]);
-      assert.deepEqual(view.effectiveManifests().map(value => [value.plugin_id, value.version, value.artifacts.produces]),
-        [[rig.manifest.plugin_id, rig.manifest.version, rig.manifest.artifacts.produces]]);
+      assert.deepEqual(view.knownPluginIds(), [rig.manifest.plugin_uuid]);
+      assert.deepEqual(view.effectiveManifests().map(value => [value.plugin_uuid, value.version, value.artifacts.produces]),
+        [[rig.manifest.plugin_uuid, rig.manifest.version, rig.manifest.artifacts.produces]]);
       assert.equal(rig.repository.list()[0].state, "installed");
       const unbind = bindProjectArtifacts(rig.store.db, view);
       try {
@@ -139,7 +139,7 @@ test("W3-07-6-01 A3-DEV-02: the real development installation view makes the ver
         // Direct trusted owner entry deliberately isolates A3. A plugin-facing publish of this type would be refused earlier
         // by the Runtime client, so this assertion does not claim that an undeclared publication passed through that client.
         assert.throws(() => write("example.undeclared", "owner-refused"), { code: "artifacts.artifact.type_undeclared",
-          message: `${rig.manifest.plugin_id} 没有在 artifacts.produces 声明 example.undeclared@1，不能写入成果库` });
+          message: `${rig.manifest.plugin_uuid} 没有在 artifacts.produces 声明 example.undeclared@1，不能写入成果库` });
         assert.deepEqual(rig.versions.artifacts.query.listArtifacts(DEMO_PROJECT_ID), []);
         assert.deepEqual(rig.versions.artifacts.query.listArtifactVersions(DEMO_PROJECT_ID, "owner-refused"), []);
         assert.equal(rig.store.eventCursor(DEMO_PROJECT_ID), before, "A3 refusal records no version or business event");
@@ -158,7 +158,7 @@ test("W3-07-6-01 A3-DEV-02: the real development installation view makes the ver
     assert.deepEqual([bound, released], [1, 1]);
     assert.throws(() => write(rig.manifest.artifacts.produces[0].artifact_type_id, "after-release"), {
       code: "artifacts.artifact.type_undeclared",
-      message: `${rig.manifest.plugin_id} 没有找到这个项目的插件监督器，不能确认它装着，不能写入成果库`,
+      message: `${rig.manifest.plugin_uuid} 没有找到这个项目的插件监督器，不能确认它装着，不能写入成果库`,
     }, "the view was actually removed, not merely made ineffective");
     assert.deepEqual(rig.versions.artifacts.query.listArtifactVersions(DEMO_PROJECT_ID, "after-release"), []);
   } finally { rig.store.close(); rmSync(directory, { recursive: true, force: true }); }
@@ -172,7 +172,7 @@ test("W3-07-6-01 A3-DEV-03: a throwing binding callback preserves its error and 
     await assert.rejects(runPluginDevelopment(rig.input, { ...rig.options, bindInstallation: view => {
       captured = view;
       assert.equal(rig.repository.list()[0].state, "installed", "installation actually happened before the callback failed");
-      assert.equal(view.effectiveManifests()[0].plugin_id, rig.manifest.plugin_id);
+      assert.equal(view.effectiveManifests()[0].plugin_uuid, rig.manifest.plugin_uuid);
       throw expected; // No release function was acquired; cleanup must not invent one.
     } }), error => error === expected);
     assert.ok(captured);

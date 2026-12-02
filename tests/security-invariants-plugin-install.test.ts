@@ -11,10 +11,12 @@ import { isDeepStrictEqual } from "node:util";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord, PluginManifest, PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { SANDBOX_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { localPackageSignAction, type LocalPackageSignResult } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { ActionService, assertActionInput, compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { contentPackageDraft, skillFromFolder } from "@molis-ai/molis-work-plugin-sdk";
+import { textKeyPrefix, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { MemoryPluginConsentLedger, SqlitePluginRuntimeRepository, pluginPackageSigningBytes, signPluginPackage, type PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { DEMO_PROJECT_ID, HomeConsentLedger, HOST_PLUGIN_IDS, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, SandboxPackageStore, molisWorkHostProjectReference,
   pluginConsentProvider, pluginInstallActions, pluginInstallProvider, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
@@ -32,8 +34,8 @@ const who = { project_id: "project-one", actor_id: LOCAL_PERSON_ACTOR_ID };
 const refused = (code: string) => (error: unknown) => error instanceof ActionError && error.code === code;
 
 /** The record of a signed package as the Home's one install table keeps it (batch 109-3: there is no other). */
-const installRecord = (manifest: PluginManifest): PluginInstanceRecord => ({ install_id: `install-${manifest.plugin_id}-${manifest.version}`, installation_generation: "1",
-  plugin_id: manifest.plugin_id, version: manifest.version, publisher_id: "publisher", publisher_signature: manifest.publisher.signature, manifest_digest: "digest",
+const installRecord = (manifest: PluginManifest): PluginInstanceRecord => ({ install_id: `install-${manifest.plugin_uuid}-${manifest.version}`, installation_generation: "1",
+  plugin_id: manifest.plugin_uuid, version: manifest.version, publisher_id: "publisher", publisher_signature: manifest.publisher.signature, manifest_digest: "digest",
   deployment: "local", selected_entrypoint: "plugin.mjs", grants: [], execution: "sandbox", publisher_trust: "pinned", state: "running", recovery_count: 0,
   last_error_code: null, installed_at: AT, updated_at: AT, uninstalled_at: null, retain_private_data: false });
 
@@ -66,9 +68,9 @@ async function harness(ledger: PluginConsentLedger = new MemoryPluginConsentLedg
 const signRef = { capability_id: localPackageSignAction.capability_id, version: localPackageSignAction.version, provider_id: "plugin-install" };
 const signPerson: ActionCallContext = { ...who, audience: "user", permissions: PLUGIN_INSTALL_PERMISSIONS,
   user_action: { source: "management", conversation_ref: "local-package", message_ref: "publish" } };
-const localContentId = "com.example.local-signed-skills";
+const localContentId = "993e477b-1bdb-4ab7-a403-f0a221162406";
 const localDraft = (scope: "home" | "project" = "project", version = "1.0.0") => contentPackageDraft({
-  plugin_id: localContentId, version, name: "Signed Skills", scope,
+  plugin_uuid: localContentId, version, name: "Signed Skills", scope,
   skills: [skillFromFolder(new Map([
     ["SKILL.md", Buffer.from("---\nname: notes\ndescription: Organize notes.\napplies_to: both\n---\n\nSort the notes.\n")],
     ["assets/byte.txt", Buffer.from("M")],
@@ -254,7 +256,7 @@ const NOT_IN_THE_FORMAT: Array<[string, (files: PackageFiles, manifest: PluginMa
   ["a file the format does not have", files => { files["extra.txt"] = "hello"; }],
   ["no prompts.json", files => { delete files["prompts.json"]; }],
   ["no contract.json", files => { delete files["contract.json"]; }],
-  ["a contract for another plugin", files => { files["contract.json"] = files["contract.json"]!.replace(PACKAGE_PLUGIN_ID, "com.example.other"); }],
+  ["a contract for another plugin", files => { files["contract.json"] = files["contract.json"]!.replace(PACKAGE_PLUGIN_ID, "ec816a07-64a6-4a90-a5d1-0df59fc85458"); }],
   ["an interface key the format does not have", files => { files["interface.json"] = JSON.stringify({ ...JSON.parse(files["interface.json"]!), script: "alert(1)" }); }],
   ["no parts", files => { files["interface.json"] = JSON.stringify({ parts: [], nodes: [] }); }],
   ["a part that reads an operation its region does not have", files => {
@@ -269,7 +271,7 @@ const NOT_IN_THE_FORMAT: Array<[string, (files: PackageFiles, manifest: PluginMa
   // BL-588: whatever a Manifest declares beyond the sandbox shape has no sandbox form, so it is refused at the package, not installed to run in the Host.
   ["an integration plugin (a connector driver runs in the Host)", (_files, manifest) => { Object.assign(manifest, { kind: "integration" }); }],
   ["a look for local tools", (_files, manifest) => { Object.assign(manifest, { local_tools: { tools: [{ tool_id: "git", binaries: ["git"] }] } }); manifest.permissions = [...manifest.permissions, { permission: "local-tools:read", reason: "x" }]; }],
-  ["an event of its own", (_files, manifest) => { Object.assign(manifest, { events: { publishes: [{ event_type_id: "com.example.notes.changed", type_version: 1 }], subscribes: [] } }); }],
+  ["an event of its own", (_files, manifest) => { Object.assign(manifest, { events: { publishes: [{ event_type_id: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9.changed", type_version: 1 }], subscribes: [] } }); }],
   ["a port of its own", (_files, manifest) => { Object.assign(manifest, { ports: { inputs: [], outputs: [] } }); }],
   ["a permission the contract does not ask for", (_files, manifest) => { manifest.permissions = [...manifest.permissions, { permission: "network:any", reason: "x" }]; }],
 ];
@@ -496,20 +498,21 @@ test("RAC-1500 RAC-1501 RAC-1502 S-84 another publisher's package of a plugin th
   } finally { await h.done(); }
 });
 
-test("RAC-1680 RAC-1681 S-84 a package whose plugin id the Host's build ships, or sits on one's dotted path, is refused at the preview with plugin.id_namespace_conflict, before anything is written", async () => {
+test("RAC-1680 S-84 S-reserved-host-prefix a package with a UUID the Host's build ships is refused at the preview with plugin.id_namespace_conflict, before anything is written", async () => {
   const h = await harness(undefined, true);
   try {
-    // The plugin studio left the plugin catalog for a platform package (47-1 C); its id stays the Host's, so no package takes its page grants.
-    for (const id of ["io.molis.work.todo", "io.molis.work.git", "io.molis.work.native.workflows", "io.molis.work.plugin-builder"]) assert.ok(HOST_PLUGIN_IDS.has(id), `${id} is one of the Host's`);
-    assert.equal(HOST_PLUGIN_IDS.has("io.molis.work.files"), false, "retired Files id is refused by S-reserved-host-prefix without a HOST_PLUGIN_IDS entry");
+    // The plugin studio left the plugin catalog for a platform package (47-1 C); its UUID stays the Host's, so no package takes its page grants.
+    const todo = "e09bb1cc-e709-492a-a1f8-b27ed89514c8", git = "920e5488-c8d1-41dc-a336-5bcfd3581a69", studio = "0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca";
+    // A built-in integration (its drivers declare it) and a Skill pack that comes with the system are the Host's build too.
+    const github = "07f1ab23-3499-4e60-b804-8c6150d9c277", planning = "475194e3-663f-4855-87af-a64ff4b4b3d0";
+    for (const id of [todo, git, studio, github, planning]) assert.ok(HOST_PLUGIN_IDS.has(id), `${id} is one of the Host's`);
     const publisher = newPublisher();
     const cases: Array<[string, PluginPackageBundle]> = [
-      ["RAC-1680 a package with the Todo plugin's id", signedPackage(publisher, undefined, { pluginId: "io.molis.work.todo" })],
-      ["RAC-1680 a project package with a project plugin's id", signedPackage(publisher, undefined, { pluginId: "io.molis.work.git" })],
-      ["RAC-1680 a project package with the retired Files plugin's id", signedPackage(publisher, undefined, { pluginId: "io.molis.work.files" })],
-      ["RAC-1680 a project package with the platform studio's id", signedPackage(publisher, undefined, { pluginId: "io.molis.work.plugin-builder" })],
-      ["RAC-1681 a package under a Host plugin's id", signedPackage(publisher, undefined, { pluginId: "io.molis.work.todo.notes" })],
-      ["RAC-1681 a project package above a Host plugin's id", signedPackage(publisher, undefined, { pluginId: "io.molis.work.native" })],
+      ["RAC-1680 a package with the Todo plugin's UUID", signedPackage(publisher, undefined, { pluginId: todo })],
+      ["RAC-1680 a project package with a project plugin's UUID", signedPackage(publisher, undefined, { pluginId: git })],
+      ["RAC-1680 a project package with the platform studio's UUID", signedPackage(publisher, undefined, { pluginId: studio })],
+      ["RAC-1680 a package with the GitHub integration's UUID", signedPackage(publisher, undefined, { pluginId: github })],
+      ["RAC-1680 a package with the system planning-methods Skill pack's UUID", signedPackage(publisher, undefined, { pluginId: planning })],
     ];
     const results: Record<string, string> = {};
     for (const [name, bundle] of cases) results[name] = await h.service.preview({ bundle }, who).then(() => "previewed", (error: unknown) => error instanceof ActionError ? error.code : String(error));
@@ -518,19 +521,79 @@ test("RAC-1680 RAC-1681 S-84 a package whose plugin id the Host's build ships, o
   } finally { await h.done(); }
 });
 
-test("PSD-04 PSD-04a S-reserved-host-prefix a signed package outside the release asking for any io.molis.work. id is refused at the preview, the release's own pack id included, before anything is written", async () => {
+test("PSD-04 PSD-04a S-reserved-host-prefix a signed package from outside the release folder is refused the release's own pack UUID and any system. id at the preview, before anything is written", async () => {
   const h = await harness(undefined, true);
   try {
     const publisher = newPublisher();
-    const ids = ["io.molis.work.characters", "io.molis.work.assistant", "system.shelf", "io.molis.work.artifacts", "io.molis.work.not-yet-released", "io.molis.work.content.design-accessibility", "system.artifacts", "system.characters"];
-    // The two ids the old list missed: refused by the prefix alone, with no entry of their own.
-    for (const id of ["io.molis.work.characters", "io.molis.work.assistant", "io.molis.work.not-yet-released"]) assert.ok(!HOST_PLUGIN_IDS.has(id), `${id} is not in the Host's list`);
+    const ids = ["ab5074d0-0b24-4126-88f0-451866f53709", "system.shelf", "system.artifacts", "system.characters"];
     const results: Record<string, string> = {};
     for (const id of ids) results[id] = await h.service.preview({ bundle: signedPackage(publisher, undefined, { pluginId: id }) }, who)
       .then(() => "previewed", (error: unknown) => error instanceof ActionError ? error.code : String(error));
     assert.deepEqual(results, Object.fromEntries(Object.keys(results).map(name => [name, "plugin.id_namespace_conflict"])), "every one is refused at the preview");
     h.nothingWritten();
-    assert.equal(await confirmIn(h.service)(signedPackage(publisher, undefined, { pluginId: "studio.294ae82b-b3fe-4dd6-8e65-28613de2a18e" })), "installed", "a name of its own installs");
+    assert.equal(await confirmIn(h.service)(signedPackage(publisher, undefined, { pluginId: "294ae82b-b3fe-4dd6-8e65-28613de2a18e" })), "installed", "a UUID of its own installs");
+  } finally { await h.done(); }
+});
+
+// Batch 113 W1-c: a plugin keys its words with ui.locales.text_prefix. The platform's words are found by their prefixes, so a package may not
+// key its words with one of them; the refusal is the same as for the Host's own UUIDs and comes before anything is written.
+test("S-reserved-host-prefix a signed package whose text_prefix is one of the platform's is refused at the preview, before anything is written; its own prefix installs", async () => {
+  const h = await harness(undefined, true);
+  try {
+    const publisher = newPublisher();
+    const keyed = (prefix: string, pluginId: string) => signedPackage(publisher, (files, manifest) => {
+      const locales = { default: "en", available: ["en"], text_prefix: prefix };
+      const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as Record<string, unknown>;
+      files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify({ ...contract, ui: { locales } });
+      files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: pluginId, text_prefix: prefix, locale: "en", messages: { [`${prefix}.page.title`]: "Notes" } });
+      manifest.ui = { ...manifest.ui, locales };
+    }, { pluginId });
+    const results: Record<string, string> = {};
+    for (const prefix of ["workbench", "im-ui", "shelf", "plugin-builder"]) {
+      results[prefix] = await h.service.preview({ bundle: keyed(prefix, PACKAGE_PLUGIN_ID) }, who).then(() => "previewed", (error: unknown) => error instanceof ActionError ? error.code : String(error));
+    }
+    assert.deepEqual(results, { workbench: "plugin.id_namespace_conflict", "im-ui": "plugin.id_namespace_conflict",
+      shelf: "plugin.id_namespace_conflict", "plugin-builder": "plugin.id_namespace_conflict" }, "a platform prefix is the platform's");
+    // `common` is no prefix at all: the SDK refuses the Manifest before a package can even be signed.
+    assert.throws(() => keyed("common", PACKAGE_PLUGIN_ID), { message: /ui\.locales\.text_prefix 不能是 common/u });
+    h.nothingWritten();
+    assert.equal(await confirmIn(h.service)(keyed("notes", PACKAGE_PLUGIN_ID)), "installed", "a prefix of its own installs");
+  } finally { await h.done(); }
+});
+
+// Batch 113 W1-c review: a package's Manifest is read before its identity is checked, so reading it may not change whose words are whose. A
+// package that claims a plugin's UUID with another text_prefix is refused (a Host UUID) or not installed (another publisher's), and the
+// prefix the platform knows for that UUID, and the words found by it, are the same afterwards.
+const keyedPackage = (publisher: ReturnType<typeof newPublisher>, prefix: string, pluginId: string) => signedPackage(publisher, (files, manifest) => {
+  const locales = { default: "en", available: ["en"], text_prefix: prefix };
+  const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as Record<string, unknown>;
+  files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify({ ...contract, ui: { locales } });
+  files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: pluginId, text_prefix: prefix, locale: "en", messages: { [`${prefix}.page.title`]: "Notes" } });
+  manifest.ui = { ...manifest.ui, locales };
+}, { pluginId });
+
+test("S-84 S-reserved-host-prefix previewing a package that claims a Host plugin's UUID with another text_prefix is refused, and that plugin's prefix and words are unchanged", async () => {
+  const h = await harness(undefined, true);
+  try {
+    const todo = "e09bb1cc-e709-492a-a1f8-b27ed89514c8", before = textKeyPrefix(todo);
+    assert.notEqual(before, todo, "the Host's Todo plugin has a prefix of its own");
+    const result = await h.service.preview({ bundle: keyedPackage(newPublisher(), "taken-over", todo) }, who).then(() => "previewed", (error: unknown) => error instanceof ActionError ? error.code : String(error));
+    assert.equal(result, "plugin.id_namespace_conflict");
+    assert.equal(textKeyPrefix(todo), before, "reading the refused package did not rename the Host plugin's words");
+    assert.deepEqual(tryOwnedTextRef({ key: `${before}.page.title` }, todo), { key: `${before}.page.title`, owner: todo }, "its words are still its own");
+    assert.equal(tryOwnedTextRef({ key: "taken-over.page.title" }, todo), null, "the package's prefix never became the Host plugin's");
+    h.nothingWritten();
+  } finally { await h.done(); }
+});
+
+test("S-84 previewing another publisher's package that claims an installed plugin's UUID with another text_prefix leaves that plugin's prefix and words as they were", async () => {
+  const h = await harness(undefined, true);
+  try {
+    assert.equal(await confirmIn(h.service)(keyedPackage(newPublisher(), "notes", PACKAGE_PLUGIN_ID)), "installed");
+    const before = textKeyPrefix(PACKAGE_PLUGIN_ID);
+    await h.service.preview({ bundle: keyedPackage(newPublisher(), "borrowed", PACKAGE_PLUGIN_ID) }, who).catch(() => undefined);
+    assert.equal(textKeyPrefix(PACKAGE_PLUGIN_ID), before, "a preview names no one's words");
+    assert.equal(tryOwnedTextRef({ key: "borrowed.page.title" }, PACKAGE_PLUGIN_ID), null, "the other package's prefix never became the installed plugin's");
   } finally { await h.done(); }
 });
 
@@ -553,7 +616,6 @@ test("RAC-1682 S-84 a compatible upgrade is saved and sent to the install port f
 });
 
 type Harness = Awaited<ReturnType<typeof harness>>;
-const CHILD_ID = `${PACKAGE_PLUGIN_ID}.extra`, THIRD_ID = "com.example.third";
 
 /** What the install path has written so far: the pinned publishers, the kept packages, the installations. */
 const writtenBy = async (h: Harness) => ({ pins: h.ledger.publishers().map(pin => pin.key_id).sort(), installs: h.installed.length,
@@ -572,42 +634,6 @@ const installedBy = (publisher: ReturnType<typeof newPublisher>, pluginId: strin
 
 /** A package that says it can be upgraded to from these versions. */
 const declares = (...versions: string[]) => (_files: PackageFiles, manifest: PluginManifest) => { manifest.upgrade_compatibility = { compatible_from_versions: versions }; };
-
-test("RAC-1835 S-75 S-84 another publisher's package whose plugin id is on the dotted path of an installed plugin's, below it or above it, is refused at the confirmation with plugin.id_namespace_conflict, before its publisher is pinned or the package is kept", async () => {
-  const h = await harness(undefined, true);
-  try {
-    const a = newPublisher(), b = newPublisher(), c = newPublisher();
-    const confirm = confirmIn(h.service), step = confirmStep(h);
-    const results: Record<string, { code: string; unchanged: boolean }> = {};
-    // The project's Runtime holds a's notes plugin.
-    h.projectRecords.push(installedBy(a, PACKAGE_PLUGIN_ID));
-    results["project, b below a's id, b not pinned yet"] = await step(signedPackage(b, undefined, { pluginId: CHILD_ID }));
-    assert.equal(await confirm(signedPackage(c, undefined, { pluginId: THIRD_ID })), "installed", "c is pinned by a plugin of its own");
-    results["project, c below a's id, c pinned"] = await step(signedPackage(c, undefined, { pluginId: CHILD_ID }));
-    h.projectRecords[0] = installedBy(a, CHILD_ID);
-    results["project, b above a's id"] = await step(signedPackage(b, undefined, { pluginId: PACKAGE_PLUGIN_ID }));
-    // a's second plugin, installed through the confirmation itself.
-    assert.equal(await confirm(signedPackage(a, undefined, { pluginId: SECOND_PLUGIN_ID })), "installed");
-    results["installed, b below a's id"] = await step(signedPackage(b, undefined, { pluginId: `${SECOND_PLUGIN_ID}.extra` }));
-    results["installed, b above a's id"] = await step(signedPackage(b, undefined, { pluginId: "com.example" }));
-    const refusedUntouched = { code: "plugin.id_namespace_conflict", unchanged: true };
-    assert.deepEqual(results, Object.fromEntries(Object.keys(results).map(name => [name, refusedUntouched])), "refused, with no publisher pinned, no package kept and nothing installed");
-  } finally { await h.done(); }
-});
-
-test("RAC-1836 S-75 S-84 the dotted-path check refuses only another publisher's package: the same publisher's nests, and an id that only starts alike is not on the path", async () => {
-  const h = await harness(undefined, true);
-  try {
-    const a = newPublisher(), b = newPublisher();
-    const confirm = confirmIn(h.service);
-    h.projectRecords.push(installedBy(a, PACKAGE_PLUGIN_ID));
-    assert.equal(await confirm(signedPackage(a, undefined, { pluginId: CHILD_ID })), "installed", "a project: the same publisher's plugin below its own");
-    assert.equal(await confirm(signedPackage(b, undefined, { pluginId: `${PACKAGE_PLUGIN_ID}-extra` })), "installed", "a project: another publisher's id that only starts alike is not on the path");
-    assert.equal(await confirm(signedPackage(a, undefined, { pluginId: SECOND_PLUGIN_ID })), "installed");
-    assert.equal(await confirm(signedPackage(a, undefined, { pluginId: `${SECOND_PLUGIN_ID}.extra` })), "installed", "installed through the confirmation: the same publisher's plugin below its own");
-    assert.equal(h.installed.length, 4, "all four went on to the install");
-  } finally { await h.done(); }
-});
 
 test("RAC-1837 S-84 BL-623 in a project, its own publisher's package of an installed plugin that is not an upgrade is refused at the confirmation with plugin.upgrade_required, before the package is kept, and its upgrade goes on", async () => {
   const h = await harness();

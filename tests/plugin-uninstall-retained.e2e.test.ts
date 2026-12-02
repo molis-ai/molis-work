@@ -39,7 +39,7 @@ test("BL-915 B27-UN-02 B27-UN-04 B27-UN-05 a signed package taken off in a proje
     const pending = await served.web.post(`${trust}/install/preview`, { bundle }) as { preview_id: string };
     await served.web.post(`${trust}/install/confirm`, { preview_id: pending.preview_id, consent: true, pin_label: "Test publisher" });
     return (await served.web.get(`${trust}/overview`) as { plugins: Array<{ plugin_id: string; install_id: string }> })
-      .plugins.find(plugin => plugin.plugin_id === bundle.payload.manifest.plugin_id)!.install_id;
+      .plugins.find(plugin => plugin.plugin_id === bundle.payload.manifest.plugin_uuid)!.install_id;
   };
   // An account bound to the installation (S-71): an uninstall takes the binding off with the last installation, unless the Home's install table
   // cannot be read to tell; then it is kept, and said so (RAC-863).
@@ -62,7 +62,7 @@ test("BL-915 B27-UN-02 B27-UN-04 B27-UN-05 a signed package taken off in a proje
     t.after(done);
     return done;
   };
-  const kept = await keep("com.example.kept");
+  const kept = await keep("c1903a2b-8bf7-4fc1-bea1-d584042b9fe5");
 
   browser = await ChromeHarness.start(directory, { executable: requiredHeadlessTestBrowser() });
   const page = await browser.page();
@@ -105,7 +105,7 @@ test("BL-915 B27-UN-02 B27-UN-04 B27-UN-05 a signed package taken off in a proje
   // B47-K3: switch the same open Settings page across all three languages without replacing either row.
   const { plugins } = await served.web.get<{ plugins: { install_id: string; plugin_id: string; trust: string; state: string }[] }>(`${trust}/overview`);
   const shipped = plugins.find(row => row.trust === "host" && (row.state === "running" || row.state === "installed"));
-  const signed = plugins.find(row => row.plugin_id === "com.example.kept");
+  const signed = plugins.find(row => row.plugin_id === "c1903a2b-8bf7-4fc1-bea1-d584042b9fe5");
   assert.ok(shipped && signed);
   await page.evaluate(`window.projectStatus = document.getElementById(${JSON.stringify("plugin-trust-description-project-" + shipped.install_id)}).querySelector("span");
     window.keptSummary = document.getElementById(${JSON.stringify("plugin-trust-description-project-" + signed.install_id)}).closest('summary'); window.keptSummary.focus();`);
@@ -163,7 +163,7 @@ test("BL-915 B27-UN-02 B27-UN-04 B27-UN-05 a signed package taken off in a proje
 
   // Taken off deleting its data, in English and dark, by keyboard alone from the row's own summary: open it, reach the button, confirm in the
   // dialog, put the result away. The rest is said to be deleted.
-  const deleted = await keep("com.example.kept-en");
+  const deleted = await keep("908d4d37-0efd-4c02-9c2d-a186b7930868");
   await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
   await go(`/locale?lang=en&next=${encodeURIComponent(settings)}`);
   await page.evaluate(`[...document.querySelectorAll('${list} summary')].find(s => s.textContent.includes(${JSON.stringify(deleted.name)})).focus()`);
@@ -196,7 +196,7 @@ test("BL-915 B27-UN-02 B27-UN-04 B27-UN-05 a signed package taken off in a proje
 
   // B27-UN-05: a package installed in this project whose clean-up stops part way is said and retried in the project's list, and once nothing is
   // left it goes with the usual short note, nothing listed in its place.
-  const projectPackage = signedPackage(newPublisher(), undefined, { pluginId: "com.example.project-notes" }), projectName = projectPackage.payload.manifest.name;
+  const projectPackage = signedPackage(newPublisher(), undefined, { pluginId: "a7b8dc2f-542d-40b1-81eb-c1e7d6cfd761" }), projectName = projectPackage.payload.manifest.name;
   const projectInstall = await installHere(projectPackage);
   const projectFiles = join(h.home, "projects", project.project_id, "plugin-files"), projectHeld = projectFiles + "-held", projectOutside = mkdtempSync(join(tmpdir(), "b27-outside-project-"));
   t.after(() => rmSync(projectOutside, { recursive: true, force: true }));

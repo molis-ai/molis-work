@@ -7,6 +7,8 @@ import { createTextReader, installTextForTest, parseLocalePack, textArgs, textKe
 import type { UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 
 const ROOT = new URL("../../", import.meta.url);
+/** The first segment of a pack's keys: its declared `text_prefix`, else its platform owner's own name. */
+const prefixOf = (pack: UiLocalePack) => pack.text_prefix ?? textKeyPrefix(pack.owner);
 const cache = new Map<string, UiLocalePack>();
 /** Framed surfaces a platform package owns (47-1 C: the plugin studio; 44B: Shelf in its Module), whose packs sit in that package. */
 const PLATFORM_SURFACE_DIRS: Record<string, string> = { "plugin-builder": "horizontal/plugin-studio/locales/", shelf: "modules/shelf/locales/" };
@@ -20,7 +22,7 @@ export function shippedPagePack(owner: string, locale: string): UiLocalePack {
     : PLATFORM_SURFACE_DIRS[owner] ?? "plugins/native/" + owner + "/locales/";
   const path = dir + locale + ".json", checked = parseLocalePack(readFileSync(new URL(path, ROOT), "utf8"), { file: path });
   assert.ok(checked.ok, path);
-  assert.equal(textKeyPrefix(checked.value.owner), owner);
+  assert.equal(prefixOf(checked.value), owner);
   assert.equal(checked.value.locale, locale);
   cache.set(key, checked.value);
   return checked.value;
@@ -32,7 +34,7 @@ export function pageTextForPacks(locale: string, packs: readonly UiLocalePack[])
   const read = createTextReader({ locale, packs });
   return (key: string, args?: Record<string, string | number>) => {
     const prefix = key.split(".")[0];
-    const owner = prefix === "common" ? "workbench" : packs.find(pack => textKeyPrefix(pack.owner) === prefix)?.owner ?? "workbench";
+    const owner = prefix === "common" ? "workbench" : packs.find(pack => prefixOf(pack) === prefix)?.owner ?? "workbench";
     return read.text({ owner, key, ...(args ? { args: textArgs(args) } : {}) });
   };
 }
@@ -50,7 +52,7 @@ function browserTextScript(): string {
       const reader = createTextReader(options);
       return (key, args) => {
         const prefix = key.split(".")[0];
-        const owner = prefix === "common" ? "workbench" : options.packs.find(pack => textKeyPrefix(pack.owner) === prefix)?.owner ?? "workbench";
+        const owner = prefix === "common" ? "workbench" : options.packs.find(pack => (pack.text_prefix ?? textKeyPrefix(pack.owner)) === prefix)?.owner ?? "workbench";
         return reader.text({ owner, key, ...(args ? { args: textArgs(args) } : {}) });
       };
     };

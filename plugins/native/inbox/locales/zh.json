@@ -1,6 +1,7 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.inbox",
+  "owner": "41df8c2c-f1c7-4cd6-8f20-e59848760bc1",
+  "text_prefix": "inbox",
   "locale": "zh",
   "messages": {
     "inbox.directory.summary": "只看需要你介入的事项。",

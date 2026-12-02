@@ -21,7 +21,7 @@ async function fixture(t: TestContext, completion: Parameters<typeof openGoalBro
     try { return store.create({ title, body: body(text) }); } finally { store.close(); }
   };
   const a = create("Original document", "Original body");
-  const path = `/projects/${b.projectId}/api/plugins/io.molis.work.pages/pages/${a.id}`;
+  const path = `/projects/${b.projectId}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${a.id}`;
   await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?openPlugin=pages&openItem=${a.id}` }, b.sessionId));
   await frame.waitFor(`window.ownershipEditor?.view && document.querySelector('[data-pages-title]')?.value === ${JSON.stringify(a.title)}`);
   const read = () => { const store = openPagesStore(b.homeDirectory, b.projectId!); try { return store.get(a.id)!; } finally { store.close(); } };
@@ -94,7 +94,7 @@ async function selectFromSearch(f: NonNullable<Awaited<ReturnType<typeof fixture
 for (const refused of [false, true]) test(`QEA-70: selecting a document while reading it ${refused ? "keeps later edits visible when the real save is refused" : "saves later edits before switching"}`, { timeout: 90_000 }, async t => {
   const f = await fixture(t); if (!f) return;
   const other = f.create("Document newly available in search", "Other document body");
-  const otherPath = `/projects/${f.projectId}/api/plugins/io.molis.work.pages/pages/${other.id}`;
+  const otherPath = `/projects/${f.projectId}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${other.id}`;
   await f.frame.evaluate(`(() => {
     const original=window.molisWorkRequest, a=${JSON.stringify(f.path)}, b=${JSON.stringify(otherPath)};
     window.selectionRace={};

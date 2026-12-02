@@ -28,7 +28,7 @@ async function conversations(browser: SendBrowser, projectId: string, n: number)
 /** Images enabled in the project and started there, so its library in the partition exists (batch 108: each partition keeps its own). */
 async function withImages(browser: SendBrowser, projectId: string) {
   await addProjectPlugin(browser.web, projectId, "images");
-  const status = await browser.evaluate<number>(`fetch(${JSON.stringify(`/projects/${projectId}/api/plugins/io.molis.work.images/jobs`)}, { headers: molisWorkControlHeaders() }).then(r => r.status)`);
+  const status = await browser.evaluate<number>(`fetch(${JSON.stringify(`/projects/${projectId}/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94/jobs`)}, { headers: molisWorkControlHeaders() }).then(r => r.status)`);
   assert.equal(status, 200, "Images runs in the project");
 }
 

@@ -26,7 +26,7 @@ function fixture(t: { after(fn: () => void): void }, model: Model | null) {
     let partition = partitions.get(project_id);
     if (!partition) {
       const store = openTodoStore(home, undefined, project_id), service = new ActionService();
-      service.registerProvider({ provider: { provider_id: todoManifest.plugin_id, plugin_id: todoManifest.plugin_id, title: "待办", kind: "plugin" },
+      service.registerProvider({ provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
         definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)), today: () => TODAY,
           ...(model ? { completeText: async (prompt: InstructedPrompt) => { prompts.push(prompt); return model(prompt); } } : {}) }) });
       partitions.set(project_id, partition = { store, service });

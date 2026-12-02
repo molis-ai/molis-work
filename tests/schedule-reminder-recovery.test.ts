@@ -63,7 +63,7 @@ test("W3-02-E: inactive or foreign installations cannot set or cancel reminders 
     await assert.rejects(f.sdk.invoke(reminderActions.add, { at, text: "复习" }), refused);
     await assert.rejects(f.sdk.invoke(reminderActions.cancel, { reminderId: "any" }), refused);
   }
-  repository.save({ ...installed, plugin_id: "io.molis.work.test.other", state: "running" });
+  repository.save({ ...installed, plugin_id: "dc4887e6-a584-4817-ac50-1d5ec3825367", state: "running" });
   await assert.rejects(f.sdk.invoke(reminderActions.add, { at, text: "复习" }), { code: "actions.forbidden" });
   repository.save(installed);
   const reminder = await f.sdk.invoke(reminderActions.add, { at, text: "复习" });
@@ -117,7 +117,7 @@ test("reminder recovery through Host and HTTP uses current authorization and can
   assert.equal(f.clock.get(mine.job.job_id)?.enabled, false);
   let changed = 0;
   const routes = new SchedulePluginRouteTable(createScheduleRouteHandlers({ actions: f.person, changed() { changed++; } }));
-  const response = await routes.handle({ method: "POST", pathname: `/api/plugins/io.molis.work.schedule/jobs/${encodeURIComponent(input.job_id)}/recover-reminder`,
+  const response = await routes.handle({ method: "POST", pathname: `/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/jobs/${encodeURIComponent(input.job_id)}/recover-reminder`,
     query: new URLSearchParams(), body: { expected_installation_id: input.expected_installation_id, expected_generation: input.expected_generation } });
   assert.equal(response?.status, 200); assert.equal(changed, 1);
   assert.equal((response?.body as { job: ScheduleJobView }).job.reminder?.needs_confirmation, false);

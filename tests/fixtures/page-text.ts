@@ -19,7 +19,7 @@ export function pagePack(owner: string, locale: string): UiLocalePack {
   return pack;
 }
 
-export const pluginIdOf = (shortName: string): string => builtins.get(shortName)!.plugin_id;
+export const pluginIdOf = (shortName: string): string => builtins.get(shortName)!.plugin_uuid;
 
 function ownedPacks(locale: string, plugins: readonly string[]) {
   return ["workbench", ...plugins].flatMap(owner => {

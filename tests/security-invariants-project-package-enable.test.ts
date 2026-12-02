@@ -93,7 +93,7 @@ test("S-84 SCS-08 project enable rechecks after the project line and supervisor 
   const action: ActionDefinition = { capability_id: "fixture.hold_enable_line", version: 1, operation: "command",
     action: { title: "Hold project line", description: "Hold the real project line", scope: "project", kind: "operation", audiences: ["user"], permissions: [], subject_kinds: [], input_schema: empty, output_schema: { type: "null" } } };
   t.after(h.host.actionRegistry(h.reference).registerProvider({
-    provider: { provider_id: "fixture.hold_enable_line", title: "Hold project line", kind: "system" },
+    provider: { provider_id: "d03b3d43-410d-4000-8da5-b34a3dc41c87", title: "Hold project line", kind: "system" },
     definitions: [action],
     handlers: [{ ...action, async handle() { blocker.entered.resolve(); await blocker.release.promise; return null; } }],
   }));
@@ -318,11 +318,11 @@ test("S-84 SCS-08 a committed start still closes after caller withdrawal and can
 
 function projectedNotes() {
   return signedPackage(newPublisher(), (files, manifest) => {
-    const contract = packageContract(manifest.plugin_id);
+    const contract = packageContract(manifest.plugin_uuid);
     const add = contract.operations[1]!;
     add.external = true;
     files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract);
-    Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_id, name: manifest.name, version: manifest.version,
+    Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_uuid, name: manifest.name, version: manifest.version,
       publisher: manifest.publisher, presentation: false, contract }));
   });
 }
@@ -336,7 +336,7 @@ test("S-84 SCS-08 withdrawn project enable does not publish declared actions or 
   } });
   const project = await f.project("Exposure after enable"), observe = observeSignedPackageLifecycle(t), owned = projectPackage(f, project);
   t.after(f.host.actionRegistry(project.reference).registerProvider({
-    provider: { provider_id: "fixture.catalog_probe", title: "Independent query", kind: "system" },
+    provider: { provider_id: "75b4893a-5c29-4c9c-aaac-ed6dc7652b5e", title: "Independent query", kind: "system" },
     definitions: [{ ...probe, operation: "query", action: { title: "Independent query", description: "Hold the shared catalog read", scope: "project",
       kind: "query", effect: "read", audiences: ["user", "plugin", "agent"], permissions: [], subject_kinds: [], input_schema: empty, output_schema: { type: "null" } } }],
     handlers: [{ ...probe, handle: () => null }],

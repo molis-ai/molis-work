@@ -157,7 +157,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
     control?.assertCurrent?.();
     const admitted: PluginSupervisorEntry[] = [];
     for (const given of entries) {
-      const entry = { ...given, definition: platformDefinition(given.definition) }, pluginId = entry.definition.manifest.plugin_id;
+      const entry = { ...given, definition: platformDefinition(given.definition) }, pluginId = entry.definition.manifest.plugin_uuid;
       this.#entries.set(pluginId, entry);
       if (entry.enabled === false) this.revoke(pluginId);
       let active: PluginSupervisorEntry;
@@ -412,7 +412,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
     const refuse = (installId: string | null, code: string, message: string): PluginSupervisorState => prior
       ? this.#fail(pluginId, installId, code, message) : { plugin_id: pluginId, status: "failed", install_id: installId, code, message };
     if (!entry) return refuse(null, "plugin_unknown", "没有登记过这个插件");
-    if (entry.definition.manifest.plugin_id !== pluginId) {
+    if (entry.definition.manifest.plugin_uuid !== pluginId) {
       return refuse(null, "plugin.definition_conflict", "升级目标的 Plugin ID 不匹配");
     }
     let candidateContract: PluginEventContract;

@@ -14,7 +14,7 @@ export { TODO_PLUGIN_ID, TODO_PROJECT_PLUGIN_ID };
 const TODO_BODY_BYTES = 1_000_000;
 
 export const todoManifest: PluginManifest = {
-  plugin_id: TODO_PLUGIN_ID,
+  plugin_uuid: TODO_PLUGIN_ID,
   version: "0.1.0",
   name: "待办",
   name_text: { key: "todo.directory.name" },
@@ -58,7 +58,7 @@ export const todoManifest: PluginManifest = {
   agent: todoAgentManifest,
   // Offered to other Agents for business work; bodies in ./roles.ts.
   methods: todoSkills.map(({ body: _body, body_by_locale: _localized, ...declared }) => ({ ...declared, tools: [...declared.tools] })),
-  ui: { locales: { default: "zh", available: ["zh", "en", "ja"] },
+  ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "todo" },
     help: {
       default_topic: "page",
       topics: [{

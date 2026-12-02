@@ -14,7 +14,7 @@ import { addProjectPlugin, LocalHostHttpClient } from "@molis-ai/molis-work-test
 import { imagesManifest } from "@molis-ai/molis-work-plugin-images";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 
-const reminder = (over: Partial<PartitionReminder>): PartitionReminder => ({ partition_id: "project-a", plugin_id: "io.molis.work.todo", install_id: "todo-install",
+const reminder = (over: Partial<PartitionReminder>): PartitionReminder => ({ partition_id: "project-a", plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", install_id: "todo-install",
   entry_key: "task:t1", due_at: "2026-09-29T09:03:00Z", late: false, source_title: "待办", title: "给王总回电话", open: { surface: "todo", id: "t1" }, ...over });
 
 // Batch 108: the Host no longer asks the plugins for reminders each minute. A reminder time in a partition's overview table (or an entry
@@ -49,7 +49,7 @@ test("a reminder that fell due in a partition is told once, where to open it, un
 
   // B2R-05 / UPP-32. The same saved interruption still has the original subject when the reader changes language.
   for (const late of [false, true]) {
-    const entry = reminder({ plugin_id: imagesManifest.plugin_id, install_id: installIdentity(imagesManifest), entry_key: `job:${late}`, late,
+    const entry = reminder({ plugin_id: imagesManifest.plugin_uuid, install_id: installIdentity(imagesManifest), entry_key: `job:${late}`, late,
       interrupted: true, source_title: imagesManifest.name, title: "🌃 海报", open: { surface: "images", id: "poster" } });
     assert.equal(service.followUps.tellReminder(entry), true);
     assert.equal(service.followUps.tellReminder(entry), false);
@@ -119,7 +119,7 @@ test("W2-18-S8-TODO-01: a real Todo reminder automatically produces one Assistan
   const noticesOf = async () => (await request("/api/assistant/notices") as { notices: AssistantNotice[] }).notices.filter(notice => noticeText(notice).includes("Read the actual overdue draft"));
   try {
     await addProjectPlugin(new LocalHostHttpClient({ origin, controlToken: token }), PERSONAL_SPACE_PROJECT_ID, "todo");
-    const created = await request(`/projects/${PERSONAL_SPACE_PROJECT_ID}/api/plugins/io.molis.work.todo/items`, { title: "Read the actual overdue draft",
+    const created = await request(`/projects/${PERSONAL_SPACE_PROJECT_ID}/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items`, { title: "Read the actual overdue draft",
       remind_at: new Date(Date.now() + 200).toISOString() }) as { item: { id: string } };
     const deadline = Date.now() + 15_000;
     let notices: AssistantNotice[] = [];

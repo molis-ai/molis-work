@@ -44,7 +44,7 @@ test("a request the client abandons keeps its key in flight while the handler ru
   const web = await fixture(() => 200, () => web.executions() === 1 ? held : Promise.resolve());
   try {
     // A Goals event command at its plugin address. No path allows a same-key replay (RAC-1805): the page's retry below spends a new key.
-    const path = "/api/plugins/io.molis.work.goals/goals/g1/event-progress";
+    const path = "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/g1/event-progress";
     const page = new AbortController();
     const abandoned = web.send(path, "abandoned-key-1", page.signal).then(() => assert.fail("the page gave up"), () => undefined);
     await until(() => web.executions() === 1, "the first attempt reaches its handler");
@@ -102,7 +102,7 @@ test("a request that was answered keeps the behaviour it had: complete on succes
 
 test("RAC-1805 a key that has been served is refused with 409 at the old Goals addresses too, and the refusal leaves it used", async () => {
   // The guard once let a served key through at these addresses so the old page could retry a Goals command with the same key. The page now sends
-  // a fresh key for every attempt, to /api/plugins/io.molis.work.goals/…, and these addresses answer 404: no path is an exception any more.
+  // a fresh key for every attempt, to /api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/…, and these addresses answer 404: no path is an exception any more.
   // The last one is another publisher's plugin route that merely ends the same way.
   const web = await fixture(() => 200, 0);
   try {
@@ -113,7 +113,7 @@ test("RAC-1805 a key that has been served is refused with 409 at the old Goals a
       "/api/relations/r1/deactivate",
       "/api/goal-tree-proposals/t1/decision",
       "/projects/p1/api/goals/g1/event-close",
-      "/api/plugins/example.third-party/api/goals",
+      "/api/plugins/70b6da29-2577-4a6b-8838-1206c8e00e44/api/goals",
     ];
     for (const [index, path] of oldAddresses.entries()) {
       const key = `served-key-${index}`;

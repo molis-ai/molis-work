@@ -12,15 +12,16 @@ import { deferred, homeProbe, serveHomeRuntime } from "./fixtures/home-runtime.j
 import { partitionProbe, servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 import { backgroundProbe } from "./fixtures/plugin-background.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 
 test("ASR-07 page storage scopes isolate identical installations and projects by Home", () => {
   const homes = [mkdtempSync(join(tmpdir(), "page-scope-a-")), mkdtempSync(join(tmpdir(), "page-scope-b-"))];
   const disconnect: Array<() => void> = [];
   try {
-    const manifest = {plugin_id: "io.example.scope", ui: {}, actions: [], routes: []} as PluginManifest;
+    const manifest = {plugin_uuid: "5b3a6b06-0e92-43f5-a186-c5d26f2c41a0", ui: {}, actions: [], routes: []} as PluginManifest;
     const activation = {manifest, install_id: "same-install", project_id: "same-project", actor_id: "web-user", assertCurrent() {}};
     for (const home of homes) disconnect.push(pluginPagesFor(home).connect(activation));
-    const open = (home: string) => pluginPagesFor(home).open(manifest.plugin_id, "same-project", "web-user");
+    const open = (home: string) => pluginPagesFor(home).open(manifest.plugin_uuid, "same-project", "web-user");
     const a = open(homes[0]!), b = open(homes[1]!);
     assert.notEqual(a.storage_scope, b.storage_scope);
     const reopened = open(homes[0]!);
@@ -43,7 +44,7 @@ test("SYS-15 S-47 registered HTTP pages allow only their own concrete routes and
     assert.equal(response.status, 200, await response.clone().text());
     return { "x-molis-plugin-page": (await response.json()).page_id as string };
   };
-  for (const [id, read, foreign] of [["io.molis.work.plugin-builder", "/api/plugin-builder/studio/state", "/api/plugins/io.molis.work.todo/items"]]) {
+  for (const [id, read, foreign] of [["0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca", "/api/plugin-builder/studio/state", "/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items"]]) {
     const headers = await open(id), second = await open(id);
     assert.equal((await f.request(prefix + read, { headers })).status, 200);
     // QEA-16: choosing Home's attention projection never expands a plugin page's trusted route scope.
@@ -100,14 +101,14 @@ test("SYS-15 S-47 project page cannot switch project or Home and deletion invali
   // Cognia and Todo run in each project they are added to (batch 108): both projects have them, so a refusal is the page binding's.
   const f = await serveHomeRuntime(t), p = await f.project("Page owner", ["pages", "cognia", "todo"]), q = await f.project("Other page", ["pages", "cognia", "todo"]);
   const prefix = `/projects/${p.project_id}`;
-  const response = await f.request(prefix + "/api/host/plugin-pages", { method: "POST", body: { plugin_id: "io.molis.work.cognia" } });
+  const response = await f.request(prefix + "/api/host/plugin-pages", { method: "POST", body: { plugin_id: "1057ecf4-58a6-4c70-9d49-8f55c16483f6" } });
   assert.equal(response.status, 200, await response.clone().text());
   const { page_id } = await response.json(), headers = { "x-molis-plugin-page": page_id };
-  const library = "/api/plugins/io.molis.work.cognia/library";
+  const library = "/api/plugins/1057ecf4-58a6-4c70-9d49-8f55c16483f6/library";
   assert.equal((await f.request(prefix + library, { headers })).status, 200);
   assert.equal((await f.request(`/projects/${q.project_id}` + library, { headers })).status, 403);
   assert.equal((await f.request(library, { headers })).status, 403);
-  assert.equal((await f.request(prefix + "/api/host/directory-grants", { method: "POST", body: { plugin_id: "io.molis.work.todo" }, headers })).status, 403);
+  assert.equal((await f.request(prefix + "/api/host/directory-grants", { method: "POST", body: { plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" }, headers })).status, 403);
   await projectDeletedHooksFor(f.home).clear("plugin-pages", p.project_id);
   assert.equal((await f.request(prefix + library, { headers })).status, 403);
 });
@@ -131,7 +132,7 @@ test("SYS-15 S-47 closing a page cancels a running command without revoking the 
 test("SYS-15 S-47 toolbar callbacks retain the exact page, project and lifetime; an ordinary page cannot call them", async t => {
   const f = await serveHomeRuntime(t), p = await f.project("Toolbar owner", ["pages", "cognia", "todo"]), q = await f.project("Other toolbar", ["pages", "cognia", "todo"]);
   const prefix = `/projects/${p.project_id}`;
-  const opened = await f.request(prefix + "/api/host/plugin-pages", { method: "POST", body: { plugin_id: "io.molis.work.cognia" } });
+  const opened = await f.request(prefix + "/api/host/plugin-pages", { method: "POST", body: { plugin_id: "1057ecf4-58a6-4c70-9d49-8f55c16483f6" } });
   assert.equal(opened.status, 200);
   const { page_id } = await opened.json(), headers = { "x-molis-context-page": page_id };
   const post = (path: string, selected = headers) => f.request(path, { method: "POST", headers: selected, body: {} });
@@ -149,7 +150,7 @@ test("SYS-15 S-47 toolbar callbacks retain the exact page, project and lifetime;
   // SYS-15-U4: the shell may hand this page's object to another owner, never a forged source or an ordinary child request.
   for (const [path, body] of [
     ["/api/placement/convert", {source:{kind:"todo_item",id:"foreign"},to:{station:"pages"},to_project_id:p.project_id,request_id:"foreign"}],
-    ["/api/plugins/io.molis.work.todo/items", {title:"forged",sources:[{kind:"todo",title:"forged",subject:{kind:"todo_item",id:"foreign"}}]}],
+    ["/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items", {title:"forged",sources:[{kind:"todo",title:"forged",subject:{kind:"todo_item",id:"foreign"}}]}],
   ] as const) {
     const refused = await f.request(prefix + path, {method:"POST",headers,body});
     assert.equal(refused.status, 403, await refused.clone().text());
@@ -169,7 +170,7 @@ test("SYS-15-U14 S-47 object placement uses the owner's declared scope and rejec
     assert.equal(response.status, 200, await response.clone().text());
     return {"x-molis-plugin-page":(await response.json()).page_id as string};
   };
-  const shelf = await open("system.shelf"), pages = await open("io.molis.work.pages");
+  const shelf = await open("system.shelf"), pages = await open("94020ba8-1177-4976-a21a-f2ee58b702e2");
   const admitted = await f.request("/api/platform/shelf/items", {method:"POST",body:{text:"Personal material",title:"Personal material"}});
   assert.equal(admitted.status, 200, await admitted.clone().text());
   const item = (await admitted.json()).item;
@@ -328,7 +329,7 @@ test("SYS-15-U5 S-47 Coding and Git previews use declared public reads; raw fore
   }
   const rendered = await f.request(prefix + "/"); assert.equal(rendered.status, 200);
   for (const [source, capabilities] of [["git", ["diff.state"]], ["coding", ["diff.state"]]] as const) {
-    const opened = await f.request(prefix + "/api/host/plugin-pages", {method: "POST", body: {plugin_id: "io.molis.work." + source}});
+    const opened = await f.request(prefix + "/api/host/plugin-pages", {method: "POST", body: {plugin_id: builtinPluginUuid(source)}});
     assert.equal(opened.status, 200, await opened.clone().text());
     const {page_id} = await opened.json(), headers = {"x-molis-plugin-page": page_id};
     for (const capability_id of capabilities) {
@@ -336,12 +337,12 @@ test("SYS-15-U5 S-47 Coding and Git previews use declared public reads; raw fore
       assert.equal(response.status, 200, await response.clone().text());
       const result = await response.json(); assert.equal(result.view.phase, "waiting"); assert.match(result.html, /data-phase="waiting"/);
     }
-    assert.equal((await f.request(prefix + "/api/plugins/io.molis.work.diff/state", {headers})).status, 403);
+    assert.equal((await f.request(prefix + "/api/plugins/b146d5da-fb05-4e3a-9e7a-1b1038f79ceb/state", {headers})).status, 403);
     // SYS-15-U7: embedding declares only a presentation invalidation hint; ordinary routes retain their own authority.
-    assert.equal((await f.request(prefix + "/api/plugins/io.molis.work.git/view-revision", {headers})).status, source === "coding" || source === "git" ? 200 : 403);
+    assert.equal((await f.request(prefix + "/api/plugins/920e5488-c8d1-41dc-a336-5bcfd3581a69/view-revision", {headers})).status, source === "coding" || source === "git" ? 200 : 403);
     if (source === "coding") {
-      assert.equal((await f.request(prefix + "/api/plugins/io.molis.work.git/state", {headers})).status, 403);
-      assert.equal((await f.request(prefix + "/api/plugins/io.molis.work.pages/view-revision", {headers})).status, 403);
+      assert.equal((await f.request(prefix + "/api/plugins/920e5488-c8d1-41dc-a336-5bcfd3581a69/state", {headers})).status, 403);
+      assert.equal((await f.request(prefix + "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/view-revision", {headers})).status, 403);
     }
     assert.equal((await f.request(prefix + "/api/host/plugin-page-actions", {method: "POST", headers,
       body: {reference: {capability_id: "diff.compare", version: 1}, input: {before: "a", after: "b"}}})).status, 403);
@@ -498,7 +499,7 @@ test("RAC-2442 a page without install_id cancels its in-flight requests when the
   const home = mkdtempSync(join(tmpdir(), "molis-work-page-authority-"));
   try {
     const authority = pluginPagesFor(home);
-    const manifest = { plugin_id: "io.example.registered", ui: {}, actions: [], routes: [] } as PluginManifest;
+    const manifest = { plugin_uuid: "5a2626f9-f7d8-48cb-9601-e71483954f68", ui: {}, actions: [], routes: [] } as PluginManifest;
     const activation = () => ({ manifest, install_id: null, project_id: null, actor_id: "web-user", assertCurrent() {}, requestAllowed: () => true });
     const requestOf = async (pageId: string) => {
       const request = { headers: { "x-molis-plugin-page": pageId }, method: "GET" } as IncomingMessage;
@@ -506,13 +507,13 @@ test("RAC-2442 a page without install_id cancels its in-flight requests when the
       return pluginPageRequest(request)!.signal;
     };
 
-    const person = authority.open("io.example.registered", null, "web-user", undefined, activation());
+    const person = authority.open("5a2626f9-f7d8-48cb-9601-e71483954f68", null, "web-user", undefined, activation());
     const left = await requestOf(person.page_id);
     await authority.finish(person.page_id, undefined);
     assert.equal((left.reason as { code?: string } | undefined)?.code, "actions.cancelled",
       "the person leaving ends the request as a cancellation, not a withdrawal");
 
-    const revoked = authority.open("io.example.registered", null, "web-user", undefined, activation());
+    const revoked = authority.open("5a2626f9-f7d8-48cb-9601-e71483954f68", null, "web-user", undefined, activation());
     const refused = await requestOf(revoked.page_id);
     authority.close(revoked.page_id);
     assert.equal((refused.reason as { code?: string } | undefined)?.code, "actions.forbidden",
@@ -531,7 +532,7 @@ test("B12 S-47 a page holding its own stream open keeps its authority; an idle p
   try {
     const authority = pluginPagesFor(home);
     const { manifest } = homeProbe("registered").definition;
-    const page = authority.open(manifest.plugin_id, null, "web-user", undefined,
+    const page = authority.open(manifest.plugin_uuid, null, "web-user", undefined,
       { manifest, install_id: null, project_id: null, actor_id: "web-user", assertCurrent() {}, requestAllowed: () => true });
     const send = async () => {
       const request = new IncomingMessage(new Socket()), response = new ServerResponse(request);
@@ -567,7 +568,7 @@ test("RAC-2442 BL-1006 two in-flight requests of one page each take their own ca
   try {
     const authority = pluginPagesFor(home);
     const reference = { capability_id: "io.example.registered.save", version: 1 };
-    const manifest = { plugin_id: "io.example.registered", ui: {}, routes: [],
+    const manifest = { plugin_uuid: "5a2626f9-f7d8-48cb-9601-e71483954f68", ui: {}, routes: [],
       actions: [{ ...reference, action: { permissions: [] } }] } as PluginManifest;
     const invoked: unknown[] = [];
     const activation = () => ({ manifest, install_id: null, project_id: null, actor_id: "web-user", assertCurrent() {}, requestAllowed: () => true,
@@ -578,7 +579,7 @@ test("RAC-2442 BL-1006 two in-flight requests of one page each take their own ca
       return pluginPageRequest(request)!.signal;
     };
     const twoOpen = async () => {
-      const page = authority.open("io.example.registered", null, "web-user", undefined, activation());
+      const page = authority.open("5a2626f9-f7d8-48cb-9601-e71483954f68", null, "web-user", undefined, activation());
       const signals = [await requestOf(page.page_id), await requestOf(page.page_id)] as const;
       assert.ok(signals.every(signal => !signal.aborted), "both requests are still in flight before the page ends");
       return { page, signals };
@@ -807,18 +808,18 @@ test("RAC-2743 RAC-2744 S-47 the same factory follows replaced, added, removed a
 test("A4-M S-47 memory settings retain only their four declared session navigation parameters", () => {
   assert.equal(openSettingsAddress("/settings/memory?memory_session_kind=assistant&memory_session_id=work-1&session_ref=forged&scope=all&evil=1#raw"),
     "/settings/memory?memory_session_kind=assistant&memory_session_id=work-1");
-  assert.equal(openSettingsAddress("/projects/p1/settings/memory?memory_session_kind=coding&memory_session_plugin=io.molis.work.coding&memory_session_provider=io.molis.work.coding&memory_session_id=session-1&actor=forged&scope=all&evil=1#raw"),
-    "/projects/p1/settings/memory?memory_session_kind=coding&memory_session_plugin=io.molis.work.coding&memory_session_provider=io.molis.work.coding&memory_session_id=session-1");
+  assert.equal(openSettingsAddress("/projects/p1/settings/memory?memory_session_kind=coding&memory_session_plugin=4195638c-0ef3-4d89-9f95-e97baad5e8c8&memory_session_provider=4195638c-0ef3-4d89-9f95-e97baad5e8c8&memory_session_id=session-1&actor=forged&scope=all&evil=1#raw"),
+    "/projects/p1/settings/memory?memory_session_kind=coding&memory_session_plugin=4195638c-0ef3-4d89-9f95-e97baad5e8c8&memory_session_provider=4195638c-0ef3-4d89-9f95-e97baad5e8c8&memory_session_id=session-1");
   assert.deepEqual(PROJECT_SETTINGS_QUERY_EXTRAS.memory?.split(" "), ["memory_session_kind", "memory_session_id", "memory_session_plugin", "memory_session_provider"], "the project memory declaration adds the exact four session navigation names");
   assert.deepEqual(GLOBAL_SETTINGS_QUERY_EXTRAS.memory?.split(" "), ["memory_session_kind", "memory_session_id", "memory_session_plugin", "memory_session_provider"]);
   // Another dialog page reads its own names only; the memory session names do not follow the person there.
-  assert.equal(openSettingsAddress("/settings/models?memory_session_kind=assistant&memory_session_id=work-1&memory_session_plugin=io.molis.work.coding&memory_session_provider=p&evil=1"), "/settings/models");
+  assert.equal(openSettingsAddress("/settings/models?memory_session_kind=assistant&memory_session_id=work-1&memory_session_plugin=4195638c-0ef3-4d89-9f95-e97baad5e8c8&memory_session_provider=p&evil=1"), "/settings/models");
 });
 
 test("S-skill-authoring a plugin page cannot call the authored Skills routes through its page authority", async t => {
   const f = await serveHomeRuntime(t), project = await f.project("Skills authoring page", ["pages"]);
   const prefix = `/projects/${project.project_id}`;
-  const opened = await f.request(prefix + "/api/host/plugin-pages", { method: "POST", body: { plugin_id: "io.molis.work.plugin-builder" } });
+  const opened = await f.request(prefix + "/api/host/plugin-pages", { method: "POST", body: { plugin_id: "0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca" } });
   assert.equal(opened.status, 200, await opened.clone().text());
   const headers = { "x-molis-plugin-page": (await opened.json()).page_id as string };
   // Adopting a draft is the only way a Skill's content changes (batch 42); writing, replaying and the rest of the workshop are
@@ -849,7 +850,7 @@ test("P1-D2 S-47 declared project page route surfaces stageErrorsOf HTTP status 
 test("F-hc2-08 S-47 an expired or closing ordinary plugin page is refused and never resurrected across async scope validation", async () => {
   const home = mkdtempSync(join(tmpdir(), "page-lapse-"));
   const manifest: PluginManifest = Object.assign(Object.create(null), {
-    plugin_id: "io.example.lapse",
+    plugin_uuid: "b90db226-2af2-4fcf-b323-ecaeba979d83",
     ui: {},
     actions: [],
     routes: [{ route_id: "read", method: "GET", path: "/read" }],
@@ -859,14 +860,14 @@ test("F-hc2-08 S-47 an expired or closing ordinary plugin page is refused and ne
   try {
     const gate = deferred();
     const entered = deferred();
-    const opened = pages.open(manifest.plugin_id, "proj-lapse", "web-user", async () => {
+    const opened = pages.open(manifest.plugin_uuid, "proj-lapse", "web-user", async () => {
       entered.resolve();
       await gate.promise;
     });
     const request = new IncomingMessage(new Socket());
     request.method = "GET";
     request.headers = { "x-molis-plugin-page": opened.page_id };
-    const binding = pages.bind(request, new URL("http://127.0.0.1/projects/proj-lapse/api/plugins/io.example.lapse/read"));
+    const binding = pages.bind(request, new URL("http://127.0.0.1/projects/proj-lapse/api/plugins/b90db226-2af2-4fcf-b323-ecaeba979d83/read"));
     await entered.promise;
     const finishing = pages.finish(opened.page_id, undefined);
     gate.resolve();

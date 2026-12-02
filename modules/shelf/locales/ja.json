@@ -1,6 +1,7 @@
 {
   "format_version": 1,
   "owner": "system.shelf",
+  "text_prefix": "shelf",
   "locale": "ja",
   "messages": {
     "shelf.directory.name": "Shelf",

@@ -12,7 +12,7 @@ import { personSettingsInstallations } from "@molis-ai/molis-work-app-local-host
 import { partitionDeclarationProblems, type PartitionDeclarationFields } from "@molis-ai/molis-work-plugin-sdk";
 import { assertPersonSettingsCaller, openPersonSettings, personSettingsConfigReplica } from "@molis-ai/molis-work-service-person-settings";
 
-const INSTALL = "images-install", PLUGIN = "io.molis.work.images";
+const INSTALL = "images-install", PLUGIN = "9be7b865-e8f0-45b5-9a69-56d79237ad94";
 const owner = { install_id: INSTALL, plugin_id: PLUGIN };
 const declarations: PluginPersonSettingsDeclaration = { keys: [
   { key: "default_service", kind: "preference", portable: true },
@@ -45,10 +45,10 @@ test("UPP-15 S-person-settings-private only the person on this machine and the p
     ["another plugin", { audience: "plugin", actor_kind: "runtime", plugin_install_id: "other-install" }],
     ["another member (non-local person)", { actor_id: "member:teammate-1" }],
     ["another member's plugin background", { actor_id: "member:teammate-1", audience: "plugin", actor_kind: "runtime", plugin_install_id: INSTALL }],
-    ["a person call carrying calling_plugin_id", { calling_plugin_id: "io.molis.work.other" }],
+    ["a person call carrying calling_plugin_uuid", { calling_plugin_uuid: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" }],
     ["a plugin dependency action call (actor_kind user + host_plugin)", { audience: "plugin", actor_kind: "user", host_plugin: hostPlugin as never, plugin_install_id: INSTALL }],
     ["a plugin call carrying host_plugin", { audience: "plugin", actor_kind: "runtime", host_plugin: hostPlugin as never, plugin_install_id: INSTALL }],
-    ["a plugin call carrying calling_plugin_id", { audience: "plugin", actor_kind: "runtime", calling_plugin_id: PLUGIN, plugin_install_id: INSTALL }],
+    ["a plugin call carrying calling_plugin_uuid", { audience: "plugin", actor_kind: "runtime", calling_plugin_uuid: PLUGIN, plugin_install_id: INSTALL }],
     ["the person's call handed on by a plugin", { delegated_by: "other-install" }],
     ["its own background handed another plugin's call", { audience: "plugin", actor_kind: "runtime", plugin_install_id: INSTALL, delegated_by: "other-install" }],
     ["a runtime under the person's name", { actor_kind: "runtime" }],
@@ -70,7 +70,7 @@ test("UPP-15 S-person-settings-private only the person on this machine and the p
 
 test("UPP-15 S-person-settings-private the SDK refuses a secret, a connection or a path marked portable; the table refuses it too", async () => {
   // Read the way a Manifest file is read, so a key marked portable against the contract reaches the checks.
-  const manifest = (keys: readonly object[]): PartitionDeclarationFields => JSON.parse(JSON.stringify({ plugin_id: PLUGIN, person_settings: { keys } }));
+  const manifest = (keys: readonly object[]): PartitionDeclarationFields => JSON.parse(JSON.stringify({ plugin_uuid: PLUGIN, person_settings: { keys } }));
   assert.deepEqual(partitionDeclarationProblems(manifest(declarations.keys)), []);
   for (const kind of ["secret_ref", "connection_ref", "local_path"]) {
     const problems = partitionDeclarationProblems(manifest([{ key: "x", kind, portable: true }]));
@@ -120,7 +120,7 @@ test("UPP-15 S-person-settings-private two installations of one plugin id keep s
   assert.deepEqual(settings.get(person, installA, declarations, "default_service")?.value, { provider: "alpha" }, "installA's setting untouched");
 
   // personSettingsInstallations ignores uninstalled entries and refuses ambiguous multi-publisher installations.
-  const manifest = { plugin_id: PLUGIN, person_settings: declarations };
+  const manifest = { plugin_uuid: PLUGIN, person_settings: declarations };
   assert.equal(personSettingsInstallations(() => [{ install_id: installA, state: "uninstalled", manifest }])(PLUGIN), null);
   assert.equal(personSettingsInstallations(() => [{ install_id: installA, state: "enabled", manifest }, { install_id: installB, state: "enabled", manifest }])(PLUGIN), null);
   assert.equal(personSettingsInstallations(() => [{ install_id: installA, state: "uninstalled", manifest }, { install_id: installB, state: "enabled", manifest }])(PLUGIN)?.install_id, installB);
@@ -137,7 +137,7 @@ test("UPP-15 S-person-settings-private sync carries only the portable preference
   const outgoing = JSON.stringify(replica.next());
   assert.match(outgoing, /default_service/u);
   assert.doesNotMatch(outgoing, /Pictures|secret:|api_key/u, "nothing of this machine or a secret goes out");
-  for (const key of [`${PLUGIN}/api_key`, `${PLUGIN}/last_folder`, `${PLUGIN}/connection`, `${PLUGIN}/undeclared`, "com.example.not-installed/default_service"]) {
+  for (const key of [`${PLUGIN}/api_key`, `${PLUGIN}/last_folder`, `${PLUGIN}/connection`, `${PLUGIN}/undeclared`, "aed2ddeb-fdbd-4bfb-8709-e1dc16ad96ab/default_service"]) {
     assert.throws(() => replica.authorizeKey!(key), forbidden, `an incoming ${key} is refused`);
   }
   assert.doesNotThrow(() => replica.authorizeKey!(`${PLUGIN}/default_service`));

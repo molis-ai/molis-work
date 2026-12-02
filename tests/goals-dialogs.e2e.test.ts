@@ -40,7 +40,7 @@ test("QEA-167 refreshing create choices preserves the unsaved draft, selected re
     form.elements.parent_goal_id.dispatchEvent(new Event('change', {bubbles:true}));
     form.elements.title.focus(); form.elements.title.setSelectionRange(2, 7, 'backward');
   })()`);
-  const response = await fetch(origin + prefix + "/api/plugins/io.molis.work.goals/goals", {
+  const response = await fetch(origin + prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals", {
     method: "POST", headers: { "content-type": "application/json", origin,
       "x-molis-work-control-token": "goals-risk-test-control-token-0123456789",
       "x-molis-work-idempotency-key": "refresh-dialog-external-goal" },
@@ -97,7 +97,7 @@ test("Goal dialogs create once after retry, cancel without writes, and trash/res
   const dependencyTitle = before.goals.find(item => item.goal_id === "INTERFACES")!.title;
   assert.equal(await evaluate(dom("[data-parent-preview]") + ".textContent"), "关系预览：新目标归在「" + parentTitle + "」名下（只用于层级归类，不用等它先完成）。");
   assert.equal(await evaluate(dom("[data-dependency-preview]") + ".textContent"), "关系预览：新目标需等待 「" + dependencyTitle + "」 完成后才能收尾（平时记进展、做准备不受影响）。");
-  await command("Network.setBlockedURLs", { urls: [origin + prefix + "/api/plugins/io.molis.work.goals/goals"] }, sessionId);
+  await command("Network.setBlockedURLs", { urls: [origin + prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals"] }, sessionId);
   const createSubmit = '[data-create-form] button[type="submit"]';
   await click(createSubmit);
   await waitFor("!" + dom("[data-create-error]") + ".hidden && !" + dom(createSubmit) + ".disabled");
@@ -145,7 +145,7 @@ test("Goal dialogs create once after retry, cancel without writes, and trash/res
   assert.equal(await evaluate(dom(reason) + ".validity.valueMissing"), true);
   assert.deepEqual(goal(), saved);
   await evaluate(dom(reason) + ".value='Package migration browser test'");
-  await command("Network.setBlockedURLs", { urls: [origin + prefix + "/api/plugins/io.molis.work.goals/goals/" + goalId + "/trash"] }, sessionId);
+  await command("Network.setBlockedURLs", { urls: [origin + prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/" + goalId + "/trash"] }, sessionId);
   await click(trashSubmit);
   await waitFor("!" + dom("[data-goal-trash-error]") + ".hidden && !" + dom(trashSubmit) + ".disabled");
   assert.equal(await evaluate(dom(reason) + ".value"), "Package migration browser test");

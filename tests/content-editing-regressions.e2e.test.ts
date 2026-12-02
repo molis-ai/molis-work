@@ -134,7 +134,7 @@ for (const operation of ["create", "extract"] as const) test(`W2-18-PAGES-CREATE
   const store = openPagesStore(b.homeDirectory, b.projectId!);
   const page = (() => { try { return store.create({ title: "Source A", body: { type: "doc", content: [paragraph("Original words"), { type: "task_list", content: [{ type: "task_item", attrs: { checked: false }, content: [paragraph("Actual extracted task")] }] }] } }); } finally { store.close(); } })();
   await open(b, "pages", page.id); await b.frame.waitFor("document.querySelector('[data-pages-editor] .ProseMirror')");
-  await holdTimers(b); await holdReply(b, operation === "create" ? "/api/plugins/io.molis.work.pages/pages" : `/api/plugins/io.molis.work.pages/pages/${page.id}/extract`);
+  await holdTimers(b); await holdReply(b, operation === "create" ? "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages" : `/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${page.id}/extract`);
   // New is on the list, the page behind an open document (36A-3): a create begun there can still answer after a document
   // was opened and typed in. The key is pressed by script to hold that order with the document already open.
   if (operation === "create") await b.frame.evaluate("document.querySelector('[data-pages-new]').click()");

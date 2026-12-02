@@ -13,7 +13,7 @@ import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { asideReply } from "./fixtures/ending-review.js";
 
-const id = "com.example.awaited-agent", grant = "agent:run";
+const id = "6d47ad8f-c975-455a-82f8-b75ec5f5c264", grant = "agent:run";
 const run: ActionDefinition = { capability_id: "awaited-agent.run", version: 1, operation: "command", action: {
   title: "Run", description: "Run a declared role", kind: "operation", scope: "project", audiences: ["user"], permissions: [grant, "storage:private"], subject_kinds: [], scheduling: "concurrent",
   input_schema: { type: "object" }, output_schema: { type: "object" },
@@ -53,7 +53,7 @@ async function fixture(t: TestContext, hold = false, interaction = false) {
     artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(),
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
   let context: PluginStartContext, borrowed: PluginAgentClient | undefined;
-  const definition: PluginDefinition = { manifest: { plugin_id: id, name: "Awaited Agent", version: "1.0.0", kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name: "Awaited Agent", version: "1.0.0", kind: "app",
     publisher: { publisher_id: "example", signature: "awaited-agent" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [grant, "storage:private"].map(permission => ({ permission, reason: "Run the declared role and store its answer" })),
     capabilities: { provides: [], consumes: [agentHostCapabilities.readSession.capability_id] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [run, serial, denied, query],

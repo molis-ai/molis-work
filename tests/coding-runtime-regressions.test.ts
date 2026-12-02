@@ -64,7 +64,7 @@ test("revocation after an actual SDK send flush preserves the outbox but returns
   const messages = fixture.adapter.messages!, send = messages.sendForPeople!.bind(messages);
   t.mock.method(messages, "sendForPeople", async (...args) => { const accepted = await send(...args); current = false; return accepted; });
   const assertCurrent = () => { if (!current) throw new Error("original delegation authority revoked"); };
-  const result = await fixture.platform.router().dispatch({ method: "POST", pathname: "/api/plugins/io.molis.work.coding/sessions/A/delegations", actor_id: "web-user", body: { title: "Revoked", task: "One original target." },
+  const result = await fixture.platform.router().dispatch({ method: "POST", pathname: "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/A/delegations", actor_id: "web-user", body: { title: "Revoked", task: "One original target." },
     execution: { beforeEffect: async () => assertCurrent(), assert_authority_current: assertCurrent } });
   assert.ok(result && result.status >= 400); assert.ok(result!.body && typeof result!.body === "object");
   assert.equal(Object.hasOwn(result!.body, "session"), false); assert.equal(Object.hasOwn(result!.body, "delegation"), false);
@@ -112,7 +112,7 @@ test("Coding activation resumes a persisted SDK wait without opening a page and 
   await until("command approval did not appear", () => fixture.reviews.list(DEMO_PROJECT_ID, "pending").length > 0);
   for (const review of fixture.reviews.list(DEMO_PROJECT_ID, "pending")) await fixture.reviews.respond({ review_id: review.review_id, version: review.reference.version, actor_id: "web-user", decision: "approve" });
   await settle(fixture, opened.run.ref); const parked = (await fixture.adapter.collaboration!.read(DEMO_PROJECT_ID)).flatMap(view => view.wait ?? []); assert.equal(parked.length, 1); assert.equal(parked[0]!.state, "waiting");
-  const installation = fixture.platform.supervisor.state("io.molis.work.coding")!; await fixture.platform.runtime.stop(installation.install_id!);
+  const installation = fixture.platform.supervisor.state("4195638c-0ef3-4d89-9f95-e97baad5e8c8")!; await fixture.platform.runtime.stop(installation.install_id!);
   await until("the command did not end the wait", async () => (await fixture.adapter.collaboration!.read(DEMO_PROJECT_ID))[0]?.continuation?.state === "eligible", 15_000);
   await fixture.reopenSdk(); const persisted = (await fixture.adapter.collaboration!.read(DEMO_PROJECT_ID))[0]!;
   assert.deepEqual([persisted.wait?.wait_id, persisted.wait?.state, persisted.continuation?.state], [parked[0]!.wait_id, "satisfied", "eligible"], "the wait is over on the record");
@@ -125,10 +125,10 @@ test("Coding activation resumes a persisted SDK wait without opening a page and 
     if (failures < 4) { failures++; entered.resolve(); throw new Error("transient owner read failure"); }
     return original(project);
   });
-  await fixture.platform.supervisor.restart("io.molis.work.coding"); await answered.promise;
+  await fixture.platform.supervisor.restart("4195638c-0ef3-4d89-9f95-e97baad5e8c8"); await answered.promise;
   // The Host's word that the session may go on (what the Home's starter does for the runtime's start request): the loop reads again.
-  const restarted = fixture.platform.supervisor.state("io.molis.work.coding")!;
-  assert.ok(fixture.platform.hostEvents.notify({ plugin_id: "io.molis.work.coding", install_id: restarted.install_id! }, { event_type_id: HOST_AGENT_CONTINUATION_READY_EVENT, type_version: 1,
+  const restarted = fixture.platform.supervisor.state("4195638c-0ef3-4d89-9f95-e97baad5e8c8")!;
+  assert.ok(fixture.platform.hostEvents.notify({ plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: restarted.install_id! }, { event_type_id: HOST_AGENT_CONTINUATION_READY_EVENT, type_version: 1,
     payload: { runtime_id: "prologue", session_id: persisted.session_id, request_key: persisted.continuation!.request_key, wait_id: persisted.wait!.wait_id }, correlation_id: persisted.continuation!.request_key }));
   await entered.promise;
   // No HTTP/directory/session read starts this work: only the new plugin activation owns the loop.

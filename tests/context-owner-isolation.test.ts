@@ -19,7 +19,7 @@ test("losing the Ledger does not delete Goal, Artifact or Feed content or recrea
   let store = new LocalProjectDatabase(databasePath);
   const compose = () => {
     const coordinator = new GoalProjectApplication(store), library = openProjectVersionStores(store);
-    installProducers(store.db, { plugin_id: "io.example.writer", artifact_types: ["io.example.report"] });
+    installProducers(store.db, { plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4", artifact_types: ["d91a8c21-a846-4afb-8463-25cf375569c2"] });
     const ledger = createContextLedger(store.db, { authorize: () => true });
     let feed: FeedModule;
     const attention = new AttentionModule(store.db, { exists: (_projectId, _type, id) => feed.query.exists(id) });
@@ -33,8 +33,8 @@ test("losing the Ledger does not delete Goal, Artifact or Feed content or recrea
       why: "User requirement", business_logic: "Preserve content", acceptance_criteria: [] }, { actor_id: "user", idempotency_key: "goal" });
     const goal = first.coordinator.goalQueries.readGoalContract("project", "goal").goal;
     const artifact = first.library.artifacts.commands.registerVersion({ ...pinnedArtifact("Original report"), project_id: "project", artifact_id: "report", version: 1,
-      actor_id: "user", artifact_type_id: "io.example.report", schema_version: 1,
-      producer: { plugin_id: "io.example.writer", plugin_version: "1.0.0", binding_signature: "official-writer" },
+      actor_id: "user", artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1,
+      producer: { plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4", plugin_version: "1.0.0", binding_signature: "official-writer" },
       content: { kind: "inline", payload: { text: "Original report", custom: [1, 2] } }, metadata: {} }).artifact;
     const item = first.feed.commands.ingest({ project_id: "project", source_id: "source", source_kind: "github",
       source_label: "GitHub", external_id: "issue", title: "Original issue", summary: "Original summary",
@@ -42,7 +42,7 @@ test("losing the Ledger does not delete Goal, Artifact or Feed content or recrea
     const linked = first.feed.commands.linkGoal("project", item.item_id, "goal", "promoted");
     const scope = { kind: "personal" as const, id: "project" };
     first.ledger.commands.put({ actor_id: "user", scope }, { key: "output", type: "goal.output", cause: "confirmed",
-      source: { module: "plugins", plugin_id: "io.molis.work.goals", object_type: "goal", id: "goal", version: null, scope },
+      source: { module: "plugins", plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", object_type: "goal", id: "goal", version: null, scope },
       target: { module: "artifacts", id: "report", version: 1, scope } });
     const attention = first.attention.query.list("project");
     const events = first.feed.events.list("project");

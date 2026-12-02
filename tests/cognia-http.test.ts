@@ -16,7 +16,7 @@ import { serveTestHost } from "./fixtures/test-home.js";
 
 test("HTTP preview/commit roundtrip, concurrent retry, malformed JSON, downloads and missing model", async t => {
   // Cognia works in a partition (batch 108): the personal space's library, under its project path.
-  const f = await serveHomeRuntime(t), space = await f.personal(["cognia"]), path = `/projects/${space.project_id}/api/plugins/io.molis.work.cognia/library`;
+  const f = await serveHomeRuntime(t), space = await f.personal(["cognia"]), path = `/projects/${space.project_id}/api/plugins/1057ecf4-58a6-4c70-9d49-8f55c16483f6/library`;
   const url = f.origin + path;
   const post = (suffix: string, body: unknown) => f.request(path + suffix, { method: "POST", body });
   assert.equal((await f.request(path + "/import/preview", { method: "POST", authorized: false, body: { path: "/etc", kind: "markdown" } })).status, 403);
@@ -44,7 +44,7 @@ test("HTTP preview/commit roundtrip, concurrent retry, malformed JSON, downloads
 
 test("Cognia is a partition plugin: no personal mark, project-scoped read-only actions that read that partition's library", async t => {
   const entry = BUILTIN_PLUGIN_CATALOG.find(e => e.project_plugin_id === 'cognia');
-  assert.equal(Object.hasOwn(entry ?? {}, "personal"), false); assert.equal(entry?.manifest.plugin_id, COGNIA_PLUGIN_ID); assert.equal(entry?.manifest.databases?.home, undefined);
+  assert.equal(Object.hasOwn(entry ?? {}, "personal"), false); assert.equal(entry?.manifest.plugin_uuid, COGNIA_PLUGIN_ID); assert.equal(entry?.manifest.databases?.home, undefined);
   assert.ok(BUILTIN_PLUGIN_WORKBENCH.some(e => e.project_plugin_id === 'cognia'));
   assert.ok(!homeStores().stores.some(store => store.path === 'cognia'), 'no Home library: each partition keeps its own');
   for (const action of [cogniaActions.search, cogniaActions.read]) { assert.equal(action.operation, 'query'); assert.equal(action.action.scope, 'project'); }

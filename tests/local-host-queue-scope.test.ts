@@ -111,7 +111,7 @@ test("the Home line is held the same way: a concurrent Home action cannot overta
   const log: string[] = [];
   const home = host.homeActionClient();
   const caller: ActionCallContext = { actor_id: "u", project_id: null, audience: "user", permissions: [] };
-  host.actionRegistry().registerProvider({ provider: { provider_id: "fixture.home", title: "Fixture", kind: "system" }, definitions: [edit, save, draft],
+  host.actionRegistry().registerProvider({ provider: { provider_id: "20d3bb94-22c5-41ab-9d67-4b3bae9811b0", title: "Fixture", kind: "system" }, definitions: [edit, save, draft],
     handlers: [
       { capability_id: edit.capability_id, version: 1, handle: async () => { log.push("edit"); editEntered.resolve(); await gate.promise; log.push("edit done"); return {}; } },
       { capability_id: save.capability_id, version: 1, handle: () => { log.push("save"); return {}; } },
@@ -146,7 +146,7 @@ test("HomeLine and project-catalog pure reads run beside a held Home command; wr
   const catalog = host.actionClient(reference, false, "project-catalog");
   const homeCaller: ActionCallContext = { actor_id: "u", project_id: null, audience: "user", permissions: [] };
   const projectCaller: ActionCallContext = { actor_id: "u", project_id: "p1", audience: "user", permissions: [] };
-  host.actionRegistry().registerProvider({ provider: { provider_id: "fixture.home", title: "Fixture", kind: "system" }, definitions: [edit, read, marks, touch, slowRead],
+  host.actionRegistry().registerProvider({ provider: { provider_id: "20d3bb94-22c5-41ab-9d67-4b3bae9811b0", title: "Fixture", kind: "system" }, definitions: [edit, read, marks, touch, slowRead],
     handlers: [
       { capability_id: edit.capability_id, version: 1, handle: async () => {
         log.push("edit entered"); editEntered.resolve(); await gate.promise;
@@ -160,7 +160,7 @@ test("HomeLine and project-catalog pure reads run beside a held Home command; wr
       { capability_id: touch.capability_id, version: 1, handle: () => { log.push("touch"); return {}; } },
       { capability_id: slowRead.capability_id, version: 1, handle: async () => { slowEntered.resolve(); await slowGate.promise; slowFinished = true; return { done: true }; } },
     ] });
-  host.actionRegistry(undefined, "project-catalog").registerProvider({ provider: { provider_id: "fixture.catalog", title: "Catalog", kind: "system" }, definitions: [catalogRead, catalogWrite],
+  host.actionRegistry(undefined, "project-catalog").registerProvider({ provider: { provider_id: "535e286e-5095-4c32-9efc-58ff7fd48378", title: "Catalog", kind: "system" }, definitions: [catalogRead, catalogWrite],
     handlers: [
       { capability_id: catalogRead.capability_id, version: 1, handle: () => { log.push(`catalog.read ${value}`); return { value }; } },
       { capability_id: catalogWrite.capability_id, version: 1, handle: () => { log.push("catalog.write"); return {}; } },
@@ -171,9 +171,9 @@ test("HomeLine and project-catalog pure reads run beside a held Home command; wr
     const marking = home.invoke(homeCaller, marks, {});
     // Forging `operation: "query"` on a registered command reference must never bypass serial HomeLine ordering.
     const forgedTouch = home.invoke(homeCaller, { capability_id: touch.capability_id, version: 1, operation: "query" } as never, {});
-    const catalogWriting = catalog.invoke(projectCaller, { capability_id: catalogWrite.capability_id, version: 1, provider_id: "fixture.catalog" }, {});
+    const catalogWriting = catalog.invoke(projectCaller, { capability_id: catalogWrite.capability_id, version: 1, provider_id: "535e286e-5095-4c32-9efc-58ff7fd48378" }, {});
     assert.deepEqual(await home.invoke(homeCaller, read, {}), { value: 0 }, "Home pure read answers beside the held Home command");
-    assert.deepEqual(await catalog.invoke(projectCaller, { capability_id: catalogRead.capability_id, version: 1, provider_id: "fixture.catalog" }, {}), { value: 0 }, "project-catalog pure read answers beside the held Home command");
+    assert.deepEqual(await catalog.invoke(projectCaller, { capability_id: catalogRead.capability_id, version: 1, provider_id: "535e286e-5095-4c32-9efc-58ff7fd48378" }, {}), { value: 0 }, "project-catalog pure read answers beside the held Home command");
     await settle();
     assert.deepEqual(log, ["edit entered", "read 0", "catalog.read 0"], "write-effect queries and commands still wait behind the held Home command");
     gate.resolve();

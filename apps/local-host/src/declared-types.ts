@@ -33,7 +33,7 @@ export function projectArtifactDeclaration(db: object, version: ArtifactVersionR
     return artifactTypeDeclarations([source]).get(version.artifact_type_id);
   }
   const views = [...projectViews.get(db) ?? []].filter(view => view.alive());
-  const installation = views.flatMap(view => view.effectiveManifests().filter(m => m.plugin_id === id).map(manifest => ({ manifest, provider: view.providerId?.(id) })))[0];
+  const installation = views.flatMap(view => view.effectiveManifests().filter(m => m.plugin_uuid === id).map(manifest => ({ manifest, provider: view.providerId?.(id) })))[0];
   const shipped = builtinPluginByManifestId(id);
   const manifest = installation?.manifest ?? (views.some(view => view.knownPluginIds().includes(id)) ? undefined : shipped?.manifest);
   if (!manifest || manifest.publisher.signature !== version.producer_binding_signature) return undefined;
@@ -80,7 +80,7 @@ export function projectTypeDeclared(db: PluginRuntimeDatabase, restoring = false
           if (!installed) throw new Error(`读不到已装插件 ${producer.plugin_id}@${record.version} 的 Manifest`);
         }
       } else {
-        installed = views.flatMap(view => view.effectiveManifests()).find(manifest => manifest.plugin_id === producer.plugin_id);
+        installed = views.flatMap(view => view.effectiveManifests()).find(manifest => manifest.plugin_uuid === producer.plugin_id);
         known = views.some(view => view.knownPluginIds().includes(producer.plugin_id));
       }
     } catch (error) {

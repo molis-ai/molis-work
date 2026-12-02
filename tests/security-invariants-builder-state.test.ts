@@ -10,7 +10,7 @@ import type {PluginPrivateStorage} from '@molis-ai/molis-work-contracts/platform
 import {detail} from './fixtures/builder-workflow-design.js';
 
 const KEY='plugin-builder:agent-built:v1';
-const context={install_id:'builder-state-test',plugin_id:builderManifest.plugin_id,version:builderManifest.version,deployment:'local' as const,project_id:'project',grants:['storage:private'],requireGrant(){}};
+const context={install_id:'builder-state-test',plugin_id:builderManifest.plugin_uuid,version:builderManifest.version,deployment:'local' as const,project_id:'project',grants:['storage:private'],requireGrant(){}};
 async function fixture(t:TestContext){
  const root=await mkdtemp(join(tmpdir(),'molis-builder-state-')),path=join(root,'owner.db'),db=new DatabaseSync(path),other=new DatabaseSync(path);
  db.exec(PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL);

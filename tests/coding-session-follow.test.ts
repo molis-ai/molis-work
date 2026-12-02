@@ -84,32 +84,32 @@ for (const mode of ["normal", "reconcile-required", "stop", "cancel-receipt", "r
     const platform = (await ensureProjectPlugins(host())).platform!;
     // The platform's first web route announces the project as opened (BL-521), which makes Git read again once; open it
     // before the revisions below are taken, so they measure what the follower does.
-    await fetch(`http://127.0.0.1:${address.port}/api/plugins/io.molis.work.git/state`);
-    const beforeGit = platform.viewRevision("io.molis.work.git");
+    await fetch(`http://127.0.0.1:${address.port}/api/plugins/920e5488-c8d1-41dc-a336-5bcfd3581a69/state`);
+    const beforeGit = platform.viewRevision("920e5488-c8d1-41dc-a336-5bcfd3581a69");
     const body = { task: "改一个文件", intent: "execute", workspace_id: "work", provider_id: "p", model_id: "m" };
     if (interruptedReceipt) {
       // R-CODING-RECEIPT-02: reject the original receipt at each post-start fence, while its accepted Run stays followed.
-      const privateStorage = new SqlitePluginPrivateStorage(store.db), install = platform.supervisor.state("io.molis.work.coding")!.install_id!;
+      const privateStorage = new SqlitePluginPrivateStorage(store.db), install = platform.supervisor.state("4195638c-0ef3-4d89-9f95-e97baad5e8c8")!.install_id!;
       const before = privateStorage.snapshotInstallationData(install);
-      const result = await platform.router().dispatch({ method: "POST", pathname: "/api/plugins/io.molis.work.coding/sessions/s/runs", actor_id: "web-user", body,
+      const result = await platform.router().dispatch({ method: "POST", pathname: "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/s/runs", actor_id: "web-user", body,
         execution: { signal: controller.signal, beforeEffect: async () => { assertCurrent(); }, assert_authority_current: assertCurrent } });
       assert.ok(result && result.status >= 400, "the original caller is refused");
       assert.deepEqual(privateStorage.snapshotInstallationData(install), before, "no caller draft or last-start receipt was saved");
       assert.equal(sessions.get(DEMO_PROJECT_ID, "s").state, "idle", "the refused caller did not save a running state");
     } else {
-      const result = await fetch(`http://127.0.0.1:${address.port}/api/plugins/io.molis.work.coding/sessions/s/runs`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      const result = await fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/s/runs`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       assert.equal(result.status, 200, await result.text());
     }
     if (stop) {
       for (let i=0; i<100 && !releaseWait; i++) await new Promise(resolve=>setTimeout(resolve,10));
       assert.ok(releaseWait);assert.ok(waitSignal);
-      const state = sessions.get(DEMO_PROJECT_ID, "s").state, install = platform.supervisor.state("io.molis.work.coding")!.install_id!;
-      platform.supervisor.revoke("io.molis.work.coding");await platform.runtime.stop(install);
+      const state = sessions.get(DEMO_PROJECT_ID, "s").state, install = platform.supervisor.state("4195638c-0ef3-4d89-9f95-e97baad5e8c8")!.install_id!;
+      platform.supervisor.revoke("4195638c-0ef3-4d89-9f95-e97baad5e8c8");await platform.runtime.stop(install);
       assert.equal(waitSignal.aborted, true, "pending wait is cancelled by plugin stop");
       releaseWait();await new Promise(resolve=>setTimeout(resolve,80));
       assert.equal(sessions.get(DEMO_PROJECT_ID, "s").state,state,"late answer cannot write stopped session state");
-      assert.equal(platform.events.log(DEMO_PROJECT_ID).filter(event=>event.event_type_id==="io.molis.work.coding.run-updated").length,0);
-      assert.equal(platform.viewRevision("io.molis.work.git"),beforeGit);
+      assert.equal(platform.events.log(DEMO_PROJECT_ID).filter(event=>event.event_type_id==="4195638c-0ef3-4d89-9f95-e97baad5e8c8.run-updated").length,0);
+      assert.equal(platform.viewRevision("920e5488-c8d1-41dc-a336-5bcfd3581a69"),beforeGit);
       return;
     }
     const deadline = Date.now() + 10_000;
@@ -122,8 +122,8 @@ for (const mode of ["normal", "reconcile-required", "stop", "cancel-receipt", "r
     await new Promise(resolve => setTimeout(resolve, 200));
     assert.equal(waits, settled, "a settled round is no longer followed");
     await platform.events.drain();
-    assert.notEqual(platform.viewRevision("io.molis.work.git"), beforeGit);
-    const events = platform.events.log(DEMO_PROJECT_ID).filter(event => event.event_type_id === "io.molis.work.coding.run-updated");
+    assert.notEqual(platform.viewRevision("920e5488-c8d1-41dc-a336-5bcfd3581a69"), beforeGit);
+    const events = platform.events.log(DEMO_PROJECT_ID).filter(event => event.event_type_id === "4195638c-0ef3-4d89-9f95-e97baad5e8c8.run-updated");
     assert.equal(events.length, 1);
     assert.deepEqual(events[0]!.payload, { workspace_id: "work", session_id: "sdk", run_id: "r1", phase: finalPhase });
     assert.equal(learningAdmissions, interruptedReceipt || mode === "reconcile-required" ? 0 : 1, "MEM-V0-C2 only a receipted, completed round admits learning");
@@ -149,7 +149,7 @@ async function codingJobs() {
   let held: HeldWait | undefined;
   const fire = () => { held!.wait.state = "satisfied"; held!.wait.conditions[0]!.last = { status: "satisfied", at: now() }; held!.continuation.state = "eligible"; };
   const actions = pluginActions(store, DEMO_PROJECT_ID), events = continuationEvents(store, DEMO_PROJECT_ID);
-  actions.registry.registerProvider({ provider: { provider_id: "fixture.agent-host", title: "fixture", kind: "system" }, definitions: [collaboration.read], handlers: [
+  actions.registry.registerProvider({ provider: { provider_id: "fe35184e-25e4-431f-b521-881725439ead", title: "fixture", kind: "system" }, definitions: [collaboration.read], handlers: [
     { ...collaboration.read, handle: async (_caller, input) => {
       if ((input as { session_id?: string }).session_id === undefined) { calls.reads++; if (on.read) return { sessions: await on.read() }; }
       return { sessions: held ? [structuredClone(held)] : [] };
@@ -178,9 +178,9 @@ async function codingJobs() {
   const host = () => withFakeAgentHost({ store, homeDirectory: root, projectId: DEMO_PROJECT_ID, actions, actorId: "web-user",
     escapeHtml: (value: unknown) => String(value), translate: (value: string) => value, observeContinuations: events.observeContinuations, agentHost,
   });
-  const platform = (await ensureProjectPlugins(host())).platform!, install = platform.supervisor.state("io.molis.work.coding")!.install_id!;
+  const platform = (await ensureProjectPlugins(host())).platform!, install = platform.supervisor.state("4195638c-0ef3-4d89-9f95-e97baad5e8c8")!.install_id!;
   const send = (execution: { signal: AbortSignal; beforeEffect(): Promise<void>; assert_authority_current(): void }) => platform.router().dispatch({ method: "POST",
-    pathname: "/api/plugins/io.molis.work.coding/sessions/s/runs", actor_id: "web-user", execution,
+    pathname: "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/s/runs", actor_id: "web-user", execution,
     body: { task: "改一个文件", intent: "execute", workspace_id: "work", provider_id: "p", model_id: "m" } });
   const accepted = () => ({ signal: new AbortController().signal, beforeEffect: async () => {}, assert_authority_current: () => {} });
   const until = async (what: string, check: () => boolean, ms = 10_000) => {
@@ -224,7 +224,7 @@ test("the wake job's back-off ends when the plugin stops: no Agent call after, n
     jobs.on.read = async () => { throw new Error("暂时读不了"); };
     assert.equal((await jobs.send(jobs.accepted()))?.status, 200);
     await jobs.until("the loop asked once and backs off", () => jobs.calls.reads === 1);
-    jobs.platform.supervisor.revoke("io.molis.work.coding"); await jobs.platform.runtime.stop(jobs.install);
+    jobs.platform.supervisor.revoke("4195638c-0ef3-4d89-9f95-e97baad5e8c8"); await jobs.platform.runtime.stop(jobs.install);
     await new Promise(resolve => setTimeout(resolve, 5_500));
     assert.equal(jobs.calls.reads, 1, "the back-off's timer went with the job: the loop never asked again");
     assert.deepEqual([jobs.calls.startRun, jobs.calls.createSession], [1, 1]);
@@ -241,7 +241,7 @@ test("revoked as a continuation is handed over: the wake job starts no Run, open
     const before = privateStorage.snapshotInstallationData(jobs.install), asked = jobs.calls.reads;
     // The installation is withdrawn just as the continuation is handed over. The activation has not stopped yet: only the job's own
     // check before each write stands between the ready continuation and a new round.
-    jobs.on.read = async () => { jobs.platform.supervisor.revoke("io.molis.work.coding"); jobs.fire(); return [structuredClone(jobs.held())]; };
+    jobs.on.read = async () => { jobs.platform.supervisor.revoke("4195638c-0ef3-4d89-9f95-e97baad5e8c8"); jobs.fire(); return [structuredClone(jobs.held())]; };
     await jobs.tell();
     await jobs.until("the continuation is handed over", () => jobs.calls.reads > asked);
     await new Promise(resolve => setTimeout(resolve, 500));

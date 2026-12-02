@@ -36,13 +36,13 @@ function blueprint(language: "zh" | "en" = "zh"): Blueprint {
 
 function fillPack(files: Record<string, string>, manifest: PluginManifest, translated = true): void {
   manifest.blueprint = { locales: translated ? ["en"] : [] };
-  manifest.ui.locales = { default: "zh", available: translated ? ["zh", "en"] : ["zh"] };
+  manifest.ui.locales = { default: "zh", available: translated ? ["zh", "en"] : ["zh"], text_prefix: "meeting-skills" };
   files["blueprint.json"] = JSON.stringify(blueprint());
-  files["locales/zh.json"] = JSON.stringify({ format_version: 1, owner: manifest.plugin_id, locale: "zh",
+  files["locales/zh.json"] = JSON.stringify({ format_version: 1, owner: manifest.plugin_uuid, text_prefix: "meeting-skills", locale: "zh",
     messages: { [titleKey]: "写作 {file} <草稿>", [alternateKey]: "步骤" } });
   if (translated) {
     files["blueprint.en.json"] = JSON.stringify(blueprint("en"));
-    files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: manifest.plugin_id, locale: "en", messages: { [titleKey]: "Write {file} <draft>" } });
+    files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: manifest.plugin_uuid, text_prefix: "meeting-skills", locale: "en", messages: { [titleKey]: "Write {file} <draft>" } });
   }
 }
 
@@ -136,7 +136,7 @@ test("SPC-C04/SPC-C05: missing and extra files, UTF-8, translation drift and loc
 
   for (const message of ["{foo bar}", "{pr-number}", "{n|one|more}", "Changed {other}"]) {
     const broken = fixture();
-    broken.files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: broken.manifest.plugin_id, locale: "en", messages: { [titleKey]: message } });
+    broken.files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: broken.manifest.plugin_uuid, text_prefix: "meeting-skills", locale: "en", messages: { [titleKey]: message } });
     assert.ok(readProblems(broken.parse).some(problem => problem.path?.startsWith("locales/en.json")
       && (problem.path.includes(titleKey) || problem.reason.includes(titleKey))), message);
   }

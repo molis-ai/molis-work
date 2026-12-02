@@ -73,17 +73,17 @@ test("SPC-C08 Catalog dispatch follows its registered instance and a replacement
       return view.availability;
     },
   });
-  const registration = (handle: () => number) => ({ provider: { provider_id: "test.catalog", title: "Catalog", kind: "system" as const },
+  const registration = (handle: () => number) => ({ provider: { provider_id: "1ffb9af6-1b66-4b6c-bba4-76b06d9b8941", title: "Catalog", kind: "system" as const },
     definitions: [counter], handlers: [{ ...counter, handle }] });
   let foreignOpens = 0;
   const otherHost = new LocalHost({ runtimeFactory: { open: () => { foreignOpens++; return {}; }, close: () => {} } });
   const project = ref("catalog"), caller = context(project.project_id), client = host.actionClient(project);
-  const catalogOnly = host.actionClient(project, false, "project-catalog"), exact = { ...counter, provider_id: "test.catalog" };
+  const catalogOnly = host.actionClient(project, false, "project-catalog"), exact = { ...counter, provider_id: "1ffb9af6-1b66-4b6c-bba4-76b06d9b8941" };
   try {
     const catalog = host.actionRegistry(undefined, "project-catalog"), member = registration(() => 1);
     const homeAction = { ...counter, action: { ...counter.action, scope: "home" as const } };
     assert.throws(() => host.actionRegistry(project, "project-catalog"), { code: "actions.scope_mismatch" });
-    assert.throws(() => catalog.registerProvider({ ...member, provider: { ...member.provider, kind: "plugin", plugin_id: "test.plugin" } }), { code: "actions.scope_mismatch" });
+    assert.throws(() => catalog.registerProvider({ ...member, provider: { ...member.provider, kind: "plugin", plugin_id: "3ac1f500-d636-4911-8038-b509e30ab5e8" } }), { code: "actions.scope_mismatch" });
     assert.throws(() => catalog.registerProvider({ ...member, provider: { ...member.provider, plugin_install_id: "imposter" } }), { code: "actions.scope_mismatch" });
     assert.throws(() => catalog.registerProvider({ ...member, definitions: [homeAction] }), { code: "actions.scope_mismatch" });
     assert.deepEqual(host.status().capabilities, []);

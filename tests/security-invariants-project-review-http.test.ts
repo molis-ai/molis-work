@@ -22,7 +22,7 @@ async function removeGoals(env: Awaited<ReturnType<typeof openTestHome>>, pid: s
 }
 
 function notePlugin() {
-  const pluginId = "com.example.approval-notes", permission = "storage:private";
+  const pluginId = "f883dedd-8147-466d-95cd-ed29cf24ee07", permission = "storage:private";
   let wait: (() => Promise<void>) | undefined;
   let holdNextRead: (() => Promise<void>) | undefined;
   let mapOffer: ((offer: TrustedReviewOffer) => TrustedReviewOffer) | undefined;
@@ -57,7 +57,7 @@ function notePlugin() {
       commands: { accept: { id: row.id, version: row.revision, text: row.body } } } satisfies TrustedReviewOffer;
     return mapOffer ? mapOffer(offer) : offer;
   });
-  const manifest: PluginManifest = { plugin_id: pluginId, version: "1.0.0",
+  const manifest: PluginManifest = { plugin_uuid: pluginId, version: "1.0.0",
     name: "Approval notes", kind: "app", publisher: { publisher_id: "example", signature: "approval-notes-fixture" },
     entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [{ permission, reason: "Read and update the original note" }],
     capabilities: { provides: [], consumes: [] }, actions: [apply.definition, reader.definition], ui: { contributions: [] }, artifacts: { produces: [], consumes: [] },
@@ -84,7 +84,7 @@ test("APR-17/18 S-17 the real Web and management MCP reach one original review i
   const owner = (await env.host.inspectPreparedActionMetadata(activate, ref)).find(view => view.capability_id === fixture.apply.definition.capability_id)?.provider;
   const state = await env.host.withProject(ref, async runtime => (await runningProjectPlatform(runtime.store, pid))?.supervisor.state(fixture.pluginId));
   assert.ok(owner?.plugin_install_id, JSON.stringify(state));
-  assert.equal((await env.host.inspectPreparedActionMetadata(activate, ref)).some(view => view.provider.plugin_id === "io.molis.work.goals"
+  assert.equal((await env.host.inspectPreparedActionMetadata(activate, ref)).some(view => view.provider.plugin_id === "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891"
     && view.provider.project_id === pid), false);
   const action = { capability_id: fixture.apply.definition.capability_id, version: 1, provider_id: owner.provider_id };
   await env.host.withProject(ref, runtime => {
@@ -294,7 +294,7 @@ function signedNotesReview() {
         row: { table: "fixture_review_notes", id_column: "id", version_column: "revision" } },
       input: command, output: flag, errors: [], effects: { projectDatabase: ["write"] }, examples: [{ input: offer.commands.accept, output: true }],
     });
-    Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_id, publisher: manifest.publisher,
+    Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_uuid, publisher: manifest.publisher,
       name: manifest.name, version: manifest.version, presentation: false, contract,
       projectDatabase: { version: 1, schema: "CREATE TABLE fixture_review_notes (id TEXT PRIMARY KEY, body TEXT, revision INTEGER, accepted TEXT); CREATE TABLE fixture_review_audit (id TEXT);" } }));
     files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract);
@@ -334,7 +334,7 @@ test("APR-17/18 S-17 a signed sandbox package commits its review and project wri
   const entries = await env.host.inspectPreparedActionMetadata(active, reference);
   const row = entries.find(entry => entry.provider.plugin_id === PACKAGE_PLUGIN_ID && entry.action.local_id === "notes.accept");
   assert.ok(row);
-  assert.equal(entries.some(entry => entry.provider.plugin_id === "io.molis.work.goals" && entry.provider.project_id === pid), false);
+  assert.equal(entries.some(entry => entry.provider.plugin_id === "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" && entry.provider.project_id === pid), false);
   const prefix = `/projects/${pid}/api`;
   // The installed project library uses the existing U4 storage grant; this operation still requires its trusted decision.
   assert.deepEqual(row.action.permissions, ["storage:private"]);

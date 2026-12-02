@@ -12,7 +12,7 @@ test("a 成果 version lists the Assistant work that started from it, and opens 
   const library = openProjectVersionStores(store);
   library.artifacts.commands.registerVersion({ project_id: projectId!, actor_id: "web-user", artifact_id: "pages-brief", version: 1,
     artifact_type_id: "io.molis.work.pages.document", schema_version: 1,
-    producer: { plugin_id: "io.molis.work.pages", plugin_version: "1.0.0", binding_signature: "official-pages-binding" },
+    producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", plugin_version: "1.0.0", binding_signature: "official-pages-binding" },
     content: { kind: "inline", payload: { title: "需求说明", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "范围与验收" }] }] } } },
     ...pinnedArtifact("需求说明", { kind: "pages_document", id: "brief" }, "1") });
   const version = `/projects/${projectId}/artifacts/pages-brief/versions/1`;
@@ -30,7 +30,7 @@ test("a 成果 version lists the Assistant work that started from it, and opens 
   await waitFor("(document.querySelector('[data-assistant-context-strip]:not([hidden]) .is-optional')?.textContent || '').includes('正在看：需求说明没加入')", 10_000);
 
   // QRF-06: the active Pages reader actually fails on its stored document. All other sources are empty.
-  const { document: citing } = await b.web.post<{ document: { id: string } }>(`/projects/${projectId}/api/plugins/io.molis.work.pages/pages`, {
+  const { document: citing } = await b.web.post<{ document: { id: string } }>(`/projects/${projectId}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages`, {
     title: "引用需求的周报", markdown: `本周见[需求说明](${b.origin}${version})。`,
   });
   const pages = openPartitionLibraryDatabase(b.homeDirectory, projectId!, "pages");
@@ -44,7 +44,7 @@ test("a 成果 version lists the Assistant work that started from it, and opens 
   await waitFor("document.querySelector('[data-artifact-works]')?.dataset.complete === 'true'");
   assert.ok(await evaluate("Boolean(document.querySelector('[data-artifact-reference-retry]'))"), "the active Pages source can be retried");
   assert.equal(await evaluate("document.querySelector('[data-artifact-no-references]')?.hidden"), true);
-  await b.web.post(`/projects/${projectId}/api/plugins/io.molis.work.goals/goals/V1/deliverables`, { reference: { artifact_id: "pages-brief", version: 1 }, delivered: true });
+  await b.web.post(`/projects/${projectId}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/V1/deliverables`, { reference: { artifact_id: "pages-brief", version: 1 }, delivered: true });
 
   // The person asks the Assistant while this version's tab is open (here from a direct link, so the tab holds the prefixed
   // address): the work starts from it. Without a model the round does not run, but the work and where it started are kept.

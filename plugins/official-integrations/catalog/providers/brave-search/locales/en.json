@@ -1,6 +1,7 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.brave-search",
+  "owner": "095c4e7c-405d-4d84-a518-90b46a381532",
+  "text_prefix": "brave-search",
   "locale": "en",
   "messages": {
     "brave-search.connection.auth-help": "Create an API key in the Brave Search API dashboard (a card is required; there is a $5 monthly credit). Connecting runs one search to check the key, which counts as one query.",

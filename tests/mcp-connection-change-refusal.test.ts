@@ -45,7 +45,7 @@ async function withFixture(t: TestContext, run: (fixture: {
   let calls = 0;
   await home.host.withProject(project.reference, () => {
     home.host.actionRegistry(project.reference).registerProvider({
-      provider: { provider_id: "alias-fixture", title: "Alias fixture", kind: "plugin", plugin_id: "com.example.alias" },
+      provider: { provider_id: "alias-fixture", title: "Alias fixture", kind: "plugin", plugin_id: "5d8642ee-4bf4-4716-8752-5fb1d7ae79f7" },
       definitions: [action], handlers: [{ ...action, handle: () => { calls += 1; return { value: "dispatched" }; } }],
     });
   });

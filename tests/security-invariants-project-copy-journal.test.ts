@@ -16,9 +16,9 @@ function fixture(t:import('node:test').TestContext){
  const projects=[{id:'original-a',title:'First complete project'},{id:'original-b',title:'Second complete project'}],identity={operationId:'same-stable-operation',sourceSpaceId:local.spaceId,targetSpaceId:target.spaceId,projects},maps=projectCopyIdentities(identity);
  const context=(direction:'source'|'target',authorize:()=>void):AggregateCopyContext=>({direction,spaceId:direction==='source'?local.spaceId:target.spaceId,authorize,project(id){const found=projects.find(p=>(direction==='source'?p.id:maps.project(p.id))===id);assert.ok(found,'only selected project identities');return {title:found.title};},canUploadProject:()=>false,hasArtifact:()=>false});
  for(const project of projects){const form=openFormStore(localHome,project.id);form.create({title:'Complete original '+project.id});form.close();}
- const source=openPartitionedCopyOwner('form',localHome,context('source',check),openFormCopyOwner);t.after(()=>source.close());const sources=[{ownerId:'io.molis.work.form',owner:source.owner}],preview=previewProjectCopy({sourceSpaceId:local.spaceId,projectIds:projects.map(p=>p.id),sources,authorize:check});
+ const source=openPartitionedCopyOwner('form',localHome,context('source',check),openFormCopyOwner);t.after(()=>source.close());const sources=[{ownerId:'320281a5-951e-4d88-8059-982a0578e75e',owner:source.owner}],preview=previewProjectCopy({sourceSpaceId:local.spaceId,projectIds:projects.map(p=>p.id),sources,authorize:check});
  const visible=new Set<string>(),prepared=new Set<string>();
- const input:ProjectCopyExecution={...identity,fingerprint:preview.view.fingerprint,preview,sources,journal:journal(),authorize:check,target(ownerId,authorize){assert.equal(ownerId,'io.molis.work.form');return openPartitionedCopyOwner('form',targetHome,context('target',authorize),openFormCopyOwner);},async prepareProject(project,authorize){authorize();prepared.add(project.targetId);assert.equal(visible.size,0,'preparation does not publish');},async publishProject(project,authorize){authorize();visible.add(project.targetId);}};
+ const input:ProjectCopyExecution={...identity,fingerprint:preview.view.fingerprint,preview,sources,journal:journal(),authorize:check,target(ownerId,authorize){assert.equal(ownerId,'320281a5-951e-4d88-8059-982a0578e75e');return openPartitionedCopyOwner('form',targetHome,context('target',authorize),openFormCopyOwner);},async prepareProject(project,authorize){authorize();prepared.add(project.targetId);assert.equal(visible.size,0,'preparation does not publish');},async publishProject(project,authorize){authorize();visible.add(project.targetId);}};
  /** A store on one copied project's library, and the rows of every copied project: each project has its own library (U2). */
  const copiedForms=(project:string)=>openFormStore(targetHome,maps.project(project));
  const copiedRows=()=>projects.flatMap(project=>{const store=copiedForms(project.id);try{return store.list();}finally{store.close();}});
@@ -55,7 +55,7 @@ test('copy restart refuses a changed partial target and keeps both originals and
 
 test('copy attempt takeover during an owner final transaction check rolls back content and the normal sync journal',async t=>{
  const f=fixture(t);let stolen=false;
- f.input.target=(ownerId,check)=>{assert.equal(ownerId,'io.molis.work.form');let calls=0;const port=openPartitionedCopyOwner('form',f.targetHome,f.context('target',()=>{if(++calls===4&&!stolen){const current=f.journal().get(f.input.operationId)!;f.journal().start(f.input.operationId,current.planHash);stolen=true;}check();}),openFormCopyOwner);calls=0;return port;};
+ f.input.target=(ownerId,check)=>{assert.equal(ownerId,'320281a5-951e-4d88-8059-982a0578e75e');let calls=0;const port=openPartitionedCopyOwner('form',f.targetHome,f.context('target',()=>{if(++calls===4&&!stolen){const current=f.journal().get(f.input.operationId)!;f.journal().start(f.input.operationId,current.planHash);stolen=true;}check();}),openFormCopyOwner);calls=0;return port;};
  await assert.rejects(executeProjectCopy(f.input),{code:'placement.copy_journal_conflict'});assert.ok(stolen);assert.equal(f.visible.size,0);
  assert.equal(f.copiedRows().length,0);for(const project of f.input.projects){const target=f.copiedForms(project.id);try{assert.equal(target.replica(f.context('target',f.check)).counts().pending,0);}finally{target.close();}}
 });
@@ -66,7 +66,7 @@ test('copy revoked after asynchronous preparation cannot publish or write any ow
 });
 
 test('copy dependency waits are bounded and preserve the incomplete receipt without publishing',async t=>{
- const f=fixture(t);let calls=0;f.input.target=()=>({owner:{kinds:['io.molis.work.form:form'],snapshot(){return [];},read(){return null;},references(){return [];},fork(){throw new Error('NOT_SOURCE');},apply(){calls++;throw new ActionError('storage.sync_dependencies','Wait for exact dependency',{kind:'conflict',details:{sync_waiting:true}});}},close(){}});
+ const f=fixture(t);let calls=0;f.input.target=()=>({owner:{kinds:['320281a5-951e-4d88-8059-982a0578e75e:form'],snapshot(){return [];},read(){return null;},references(){return [];},fork(){throw new Error('NOT_SOURCE');},apply(){calls++;throw new ActionError('storage.sync_dependencies','Wait for exact dependency',{kind:'conflict',details:{sync_waiting:true}});}},close(){}});
  await assert.rejects(executeProjectCopy(f.input),/关联内容尚未全部到达/);assert.equal(calls,2);assert.equal(f.visible.size,0);assert.equal(f.journal().get(f.input.operationId)!.state,'copying');
 });
 

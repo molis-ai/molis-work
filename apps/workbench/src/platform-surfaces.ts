@@ -7,7 +7,6 @@ import { renderMolisWorkSessionsClientScript } from "./sessions/client-asset.js"
 /** A platform page's place in the rail and on tabs: independent of project plugin membership or any Manifest. */
 export interface PlatformNavigation {
   readonly id: PlatformSurfaceId;
-  readonly provider_id: string;
   readonly glyph: PluginIconName;
   readonly group: "make";
   readonly order: number;
@@ -22,12 +21,12 @@ const PLACES = {
   artifacts: { glyph: "package", group: "make", order: 60, hue: "pink", label: "workbench.artifacts.navigation-name", hint: "workbench.artifacts.navigation-hint" },
   characters: null,
   sessions: { glyph: "history", group: "make", order: 65, hue: "indigo", label: "workbench.sessions.navigation-name", hint: "workbench.sessions.navigation-hint" },
-} as const satisfies Readonly<Record<PlatformSurfaceId, Omit<PlatformNavigation, "id" | "provider_id"> | null>>;
+} as const satisfies Readonly<Record<PlatformSurfaceId, Omit<PlatformNavigation, "id"> | null>>;
 
 /** The platform's own pages that have a place in the rail, in the registration's order. */
-export const PLATFORM_NAVIGATION: readonly (PlatformNavigation & Pick<PlatformSurface, "accepts_objects">)[] = PLATFORM_SURFACES.flatMap(({ id, provider_id, accepts_objects }) => {
+export const PLATFORM_NAVIGATION: readonly (PlatformNavigation & Pick<PlatformSurface, "accepts_objects">)[] = PLATFORM_SURFACES.flatMap(({ id, accepts_objects }) => {
   const place = PLACES[id];
-  return place ? [{ id, provider_id, accepts_objects, ...place }] : [];
+  return place ? [{ id, accepts_objects, ...place }] : [];
 });
 
 /** Its name in the page's language; the default language's where a page reads the placement before a Host gave it a language. */

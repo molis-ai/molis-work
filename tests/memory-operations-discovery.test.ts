@@ -30,10 +30,10 @@ test("MEM-09/MEM-18: complete Session plans beyond the first marker page are not
   assert.ok(f.home.startsWith(tmpdir() + "/"));
   t.diagnostic(JSON.stringify({ home: f.home, storageRoot: join(f.home, "agent-runtime") }));
   const bind = async (id: string): Promise<MemoryCaller> => {
-    const session = await f.adapter().createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id: "io.molis.work.coding",
+    const session = await f.adapter().createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
       install_id: "coding", workspace: "none", role_id: "coding", title: id });
     return { ...person(id), session_id: session.session_id, current_scene: "coding", memory_session: {
-      session, current_scene: "coding", target: { kind: "coding", id, project_id: "project-a", plugin_id: "io.molis.work.coding", provider_id: "io.molis.work.coding" } } };
+      session, current_scene: "coding", target: { kind: "coding", id, project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" } } };
   };
   const who = await bind("business-a"), other = await bind("business-b");
   const previews: string[] = [];
@@ -99,10 +99,10 @@ test("MEM-09/MEM-18: complete Session plans beyond the first marker page are not
 test("MEM-09/MEM-18: conflicting retained tuple reports unknown reconciliation while normal partial acceptance remains resumable", { timeout: 30_000 }, async t => {
   const f = await memoryServiceHome(t, { projects: ["project-a"] }), service = await f.open();
   const bind = async (id: string): Promise<MemoryCaller> => {
-    const session = await f.adapter().createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id: "io.molis.work.coding",
+    const session = await f.adapter().createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
       install_id: "coding", workspace: "none", role_id: "coding", title: id });
     return { ...person(id), session_id: session.session_id, current_scene: "coding", memory_session: {
-      session, current_scene: "coding", target: { kind: "coding", id, project_id: "project-a", plugin_id: "io.molis.work.coding", provider_id: "io.molis.work.coding" } } };
+      session, current_scene: "coding", target: { kind: "coding", id, project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" } } };
   };
   const who = await bind("damaged-plan");
   await service.write({ ...who, operation_id: "original" }, { scope: "personal", text: "Original accepted Session tuple", kind: "preference", classification: sessionClass });

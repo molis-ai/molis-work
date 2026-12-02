@@ -12,6 +12,7 @@ import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { deferred } from "./fixtures/home-runtime.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 // S-63 (PG-094 S9-0): a plugin reaches the project's journal (the events and the idempotency records of its actions) only through
 // `services.project_database.journal`, which asks, on every call, what a statement of its own tables asks: the grants, and the
@@ -19,7 +20,7 @@ import { pluginActions } from "./fixtures/plugin-actions.js";
 // and the actor of a row is the caller's, never the plugin's to choose. The journal is shared by every owner of the project, so
 // each plugin has its own part of it: what it writes is stored under its plugin id, and it reads, counts and looks up only that.
 
-const HOST_ACTOR = "tester", OWNER = "owner", AT = "2026-10-23T00:00:00.000Z", JOURNAL = "journal:project", NAMESPACE = "com.example.";
+const HOST_ACTOR = "tester", OWNER = "owner", AT = "2026-10-23T00:00:00.000Z", JOURNAL = "journal:project";
 type Method = "appendEvent" | "putIdempotency" | "getIdempotency" | "eventCursor" | "readEventsDescending";
 const METHODS: readonly Method[] = ["appendEvent", "putIdempotency", "getIdempotency", "eventCursor", "readEventsDescending"];
 const WRITES: readonly Method[] = ["appendEvent", "putIdempotency"];
@@ -40,7 +41,7 @@ function journalCall(tx: PluginProjectDatabaseTransaction, method: Method, actor
 interface ProbeInput { readonly name: string; readonly step: string; readonly method?: Method; readonly actor?: string; readonly project?: string }
 
 /** A plugin that exists only for the test, with a table of its own in the project's library; `journal` says whether it asks for the journal permission. */
-function probe(short: string, journal: boolean, peer?: () => PluginHostServices, idOf = `com.example.${short}`) {
+function probe(short: string, journal: boolean, peer?: () => PluginHostServices, idOf = testPluginUuid(`com.example.${short}`)) {
   const id = idOf, read = `${short}:read`, write = `${short}:write`;
   const gate = { entered: deferred(), release: deferred(), left: undefined as Promise<unknown> | undefined, hook: () => {}, inner: undefined as unknown };
   let services: PluginHostServices | undefined;
@@ -50,7 +51,7 @@ function probe(short: string, journal: boolean, peer?: () => PluginHostServices,
     permissions: [write], subject_kinds: [], scheduling: "concurrent", title: "写一项并记日志", description: "写一项并记日志", kind: "operation",
     input_schema: { type: "object", required: ["name", "step"], properties: { name: { type: "string" }, step: { type: "string" },
       method: { type: "string" }, actor: { type: "string" }, project: { type: "string" } } }, output_schema: { type: "boolean" } } };
-  const manifest: PluginManifest = { plugin_id: id, version: "1.0.0", name: id, kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: id, version: "1.0.0", name: id, kind: "app",
     publisher: { publisher_id: "molis", signature: `probe-${short}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", read, write, ...(journal ? [JOURNAL] : [])].map(permission => ({ permission, reason: "写自己的数据" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [act], databases: { project: table },
@@ -109,7 +110,8 @@ async function platform(t: TestContext) {
     } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
   });
   const main = probe("journalmain", true), peer = probe("journalpeer", true, () => main.services()), bare = probe("journalbare", false);
-  const child = probe("journalchild", true, undefined, `${main.id}.child`);
+  // A plugin id is a UUID now, so no id is another's dot-prefix; the two installs stay as strangers sharing one library (S-63).
+  const child = probe("journalchild", true);
   assert.deepEqual((await running.start([main, peer, bare, child].map(item => ({ definition: item.definition, trust: { level: "host" } })))).running.toSorted(),
     [main.id, peer.id, bare.id, child.id].toSorted());
   const noted = (short: string, name: string) => store.db.prepare(`SELECT 1 FROM ${short}_notes WHERE text = ?`).get(name) !== undefined;
@@ -284,7 +286,7 @@ test("S-63 a plugin reads and counts only its own events: another owner's events
   hostEvent("later");
   const mainSeq = event("main-note")!.seq, peerSeq = event("peer-note")!.seq;
   assert.ok(peerSeq > mainSeq, "the other owner's event is the newer one, so a cursor that counted it would be higher");
-  assert.equal(event("main-note")!.type, `${NAMESPACE}journalmain:probe.noted`, "stored under the plugin's id and a colon");
+  assert.equal(event("main-note")!.type, `${main.id}:probe.noted`, "stored under the plugin's id and a colon");
   const mine = main.services().project_database!.journal, theirs = peer.services().project_database!.journal;
   assert.deepEqual(mine.readEventsDescending().map(item => `${item.object_id} ${item.type} ${item.object_type}`), ["main-note probe.noted probe"], "main: its own event, bare");
   assert.deepEqual(theirs.readEventsDescending().map(item => `${item.object_id} ${item.type} ${item.object_type}`), ["peer-note probe.noted probe"], "peer: its own event, bare");
@@ -294,8 +296,8 @@ test("S-63 a plugin reads and counts only its own events: another owner's events
   assert.equal(theirs.eventCursor(), peerSeq);
   assert.equal(mine.eventCursor("board"), 0, "the Host's object type is nobody's but the Host's");
   // A name that already carries another owner's namespace is only a longer name of this one's: it lands in main's part, not in the peer's.
-  await main.services().project_database!.transaction(async () => {}, tx => tx.journal.appendEvent({ eventId: "ev-impersonated", actorId: HOST_ACTOR, type: `${NAMESPACE}journalpeer.probe.noted`,
-    objectType: `${NAMESPACE}journalpeer.probe`, objectId: "impersonated", reason: "测试", payload: {}, at: AT }));
+  await main.services().project_database!.transaction(async () => {}, tx => tx.journal.appendEvent({ eventId: "ev-impersonated", actorId: HOST_ACTOR, type: `${peer.id}.probe.noted`,
+    objectType: `${peer.id}.probe`, objectId: "impersonated", reason: "测试", payload: {}, at: AT }));
   assert.deepEqual(theirs.readEventsDescending().map(item => item.object_id), ["peer-note"], "the peer still sees only its own");
   assert.equal(theirs.eventCursor(), peerSeq);
   assert.equal(mine.readEventsDescending()[0]?.object_id, "impersonated", "and the impersonating event is the plugin's own");
@@ -309,8 +311,8 @@ test("S-63 an idempotency operation is the plugin's own: two owners using the sa
   const get = (item: typeof main, key = "shared") => item.services().project_database!.transaction(async () => {}, tx => tx.journal.getIdempotency(HOST_ACTOR, "probe.note", key));
   await put(main, "main-hash");
   await put(peer, "peer-hash");
-  assert.deepEqual(records("shared"), [{ operation: `${NAMESPACE}journalmain:probe.note`, request_hash: "main-hash" },
-    { operation: `${NAMESPACE}journalpeer:probe.note`, request_hash: "peer-hash" }], "two records, each under its owner's id");
+  assert.deepEqual(records("shared"), [{ operation: `${main.id}:probe.note`, request_hash: "main-hash" },
+    { operation: `${peer.id}:probe.note`, request_hash: "peer-hash" }].sort((a, b) => a.operation < b.operation ? -1 : 1), "two records, each under its owner's id");
   assert.deepEqual(await get(main), { request_hash: "main-hash", outcome: { by: "main-hash" } });
   assert.deepEqual(await get(peer), { request_hash: "peer-hash", outcome: { by: "peer-hash" } });
   await main.services().project_database!.transaction(async () => {}, tx => tx.journal.putIdempotency({ actorId: HOST_ACTOR, operation: "probe.note", key: "only-main",
@@ -322,7 +324,6 @@ test("S-63 an idempotency operation is the plugin's own: two owners using the sa
 // RAC-296
 test("S-63 two installs whose ids are dot-prefixes of each other are strangers to the journal: no reads of each other's events, no writes under each other's names, no collisions of operations", async t => {
   const { main, child, event, records, hostEvent } = await platform(t);
-  assert.ok(child.id.startsWith(`${main.id}.`), "the child's id extends the parent's at a dot");
   const parent = main.services().project_database!, kid = child.services().project_database!;
   const append = (database: typeof parent, id: string, type: string, objectType: string) => database.transaction(async () => {}, tx => tx.journal.appendEvent({
     eventId: id, actorId: HOST_ACTOR, type, objectType, objectId: id, reason: "测试", payload: { id }, at: AT }));

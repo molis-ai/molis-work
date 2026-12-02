@@ -148,7 +148,7 @@ test("RAC-119 Desktop Web stops live SSE and upgraded PTY connections with real 
   const f = await web(t, "live-streams", async directory => { projectId = await seedEntryProject(directory); });
   const stream = await openEntryEventStream(t, f.origin, f.businessHome, projectId, f.identityHeaders);
   const terminal = await openEntryTerminal(t, f.origin, f.businessHome, projectId, f.identityHeaders);
-  const revision = await fetch(`${f.origin}/projects/${projectId}/api/plugins/io.molis.work.git/view-revision`, { headers: f.identityHeaders });
+  const revision = await fetch(`${f.origin}/projects/${projectId}/api/plugins/920e5488-c8d1-41dc-a336-5bcfd3581a69/view-revision`, { headers: f.identityHeaders });
   assert.equal(revision.status, 200);
   assert.equal(typeof (await revision.json() as { revision: string }).revision, "string", "view-revision answers JSON rather than holding a poll");
   assert.equal(stream.ended(), false);

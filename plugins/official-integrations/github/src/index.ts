@@ -13,7 +13,7 @@ export { createGithubProvider, githubWhoami, type GithubFetch, type GithubWhoami
 export { readResearchLibrary, type ResearchLibraryEntry } from "./research-library.js";
 
 export const githubIntegrationManifest = {
-  plugin_id: "io.molis.work.integration.github",
+  plugin_uuid: "07f1ab23-3499-4e60-b804-8c6150d9c277",
   // 1.2.0: the account check moved to the connector action `connectors.account.read`.
   // 1.3.0: declares its connection service and its Feed source (`connection_services`, `integrations`).
   // 1.4.0: declares its OAuth flow as data (W5-11).
@@ -34,7 +34,7 @@ export const githubIntegrationManifest = {
     consumes: ["connector.host.v1", "listener.host.v1", "signals.command.v1"],
   },
   artifacts: { produces: [], consumes: [] },
-  ui: { contributions: ["settings.integration.github"], locales: { default: "zh", available: ["zh", "en", "ja"] } },
+  ui: { contributions: ["settings.integration.github"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "github" } },
   connection_services: [{
     service_id: "github",
     title: "GitHub",

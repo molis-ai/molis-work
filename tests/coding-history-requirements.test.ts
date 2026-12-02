@@ -81,7 +81,7 @@ async function twoRounds(t: TestContext, summary: Summary) {
     return cogniaModelResponse(round === 1 ? "已按补充调整。" : "好的，继续。");
   });
   await writeFile(join(f.directory, "note"), "login uses the old endpoint\n");
-  const project = f.project.project_id, coding = "/api/plugins/io.molis.work.coding";
+  const project = f.project.project_id, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   const session = await f.call<{ session: { session_id: string } }>(project, coding + "/sessions", {});
   assert.equal(session.status, 200, JSON.stringify(session.body));
   const id = session.body.session.session_id;

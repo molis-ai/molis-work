@@ -69,7 +69,7 @@ test('compiled standalone launcher starts headless, restores a real Catalog proj
     server.child.kill('SIGTERM');assert.equal(await server.exited,0,server.errors());server=undefined;
     const bundle={format:'molis-work-assets',version:1,source_project_id:'headless-source',title:'Headless import',sections:[],notes:[],dependencies:[],artifacts:[{
       artifact_id:'headless-artifact',version:1,artifact_type_id:'io.test.document',schema_version:1,owner_actor_id:'source-owner',
-      producer:{plugin_id:'io.test.writer',plugin_version:'1.0.0',binding_signature:'original'},content:{kind:'inline',payload:{content:'CLI restored body'}},metadata:{title:'CLI artifact'},scope:'team_project',availability:'available',lifecycle_state:'active',
+      producer:{plugin_id:'3fcbfd13-5353-4ea8-8119-111e4bff3529',plugin_version:'1.0.0',binding_signature:'original'},content:{kind:'inline',payload:{content:'CLI restored body'}},metadata:{title:'CLI artifact'},scope:'team_project',availability:'available',lifecycle_state:'active',
       origin:{kind:'pinned',subject:{kind:'document',id:'headless-artifact'},revision:'1'},title:'CLI artifact',media_type:'application/json',supersedes_version:null,source_supersedes_version:null,
     }]};
     const bundleFile=join(directory,'bundle.json');await writeFile(bundleFile,JSON.stringify(bundle));
@@ -82,7 +82,7 @@ test('compiled standalone launcher starts headless, restores a real Catalog proj
     const personalBundle={...bundle,artifacts:bundle.artifacts.map(asset=>({...asset,scope:'personal'}))};
     await writeFile(bundleFile,JSON.stringify(personalBundle));
     const destination=join(directory,'new-home');
-    const restored=await command(['restore','--bundle',bundleFile,'--destination',destination]);assert.equal(restored.restored,1);assert.match(restored.project_id,/^project-onboarding-/);assert.ok(restored.warnings.some((warning:string)=>warning.includes('io.test.writer@1.0.0')));
+    const restored=await command(['restore','--bundle',bundleFile,'--destination',destination]);assert.equal(restored.restored,1);assert.match(restored.project_id,/^project-onboarding-/);assert.ok(restored.warnings.some((warning:string)=>warning.includes('3fcbfd13-5353-4ea8-8119-111e4bff3529@1.0.0')));
     const read=await command(['read-assets','--destination',destination,'--project','headless-source']);
     assert.equal(read.artifacts[0].project_id,restored.project_id);assert.equal(read.artifacts[0].payload.content,'CLI restored body');
   } finally {
@@ -115,7 +115,7 @@ test('W2-18-CONTINUITY-QA-01 BL-1032: the documented QA command starts, restores
     assert.equal(document.artifact_type_id, declaration.artifact_type_id);
     assert.equal(document.schema_version, declaration.schema_version);
     assert.deepEqual(document.producer, {
-      plugin_id: pagesManifest.plugin_id,
+      plugin_id: pagesManifest.plugin_uuid,
       plugin_version: pagesManifest.version,
       binding_signature: pagesManifest.publisher.signature,
     });

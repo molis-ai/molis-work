@@ -105,7 +105,7 @@ export function pluginNoReopenRecords(): readonly string[] {
 
 /** Manifest `plugin_id` for each built-in plugin and hosted platform part, keyed by its `project_plugin_id`. */
 export function pluginManifestIds(): Readonly<Record<string, string>> {
-  return Object.fromEntries(SHIPPED_WORKBENCH_PARTS.map(entry => [entry.project_plugin_id, entry.manifest.plugin_id]));
+  return Object.fromEntries(SHIPPED_WORKBENCH_PARTS.map(entry => [entry.project_plugin_id, entry.manifest.plugin_uuid]));
 }
 
 const SURFACE_ALIAS_MAP = pluginSurfaceAliases();
@@ -140,7 +140,7 @@ export const DIRECT_WORK_SURFACE_IDS: ReadonlySet<string> = new Set([
 export const OWN_DIRECTORY_SURFACES: readonly string[] = shippedSurfaces;
 
 function buildDirectory(words: (manifest: PluginManifest) => Pick<PluginDirectoryEntry, "name" | "summary" | "offers" | "ui">): PluginDirectory {
-  return BUILTIN_PLUGIN_CATALOG.map(entry => ({ id: entry.project_plugin_id, plugin_id: entry.manifest.plugin_id, chosen: true, ...words(entry.manifest) }));
+  return BUILTIN_PLUGIN_CATALOG.map(entry => ({ id: entry.project_plugin_id, plugin_id: entry.manifest.plugin_uuid, chosen: true, ...words(entry.manifest) }));
 }
 
 /**
@@ -148,12 +148,12 @@ function buildDirectory(words: (manifest: PluginManifest) => Pick<PluginDirector
  * their tab; they are never in the rail, the market, settings or a project's plugin list.
  */
 export function hostSurfaceDirectory(): PluginDirectory {
-  return HOST_FRAMED_SURFACES.map(entry => ({ id: entry.project_plugin_id, plugin_id: entry.manifest.plugin_id, chosen: false,
+  return HOST_FRAMED_SURFACES.map(entry => ({ id: entry.project_plugin_id, plugin_id: entry.manifest.plugin_uuid, chosen: false,
     ...drawCatalogText(entry.manifest, resolve => projectDirectoryWords(entry.manifest, resolve)) }));
 }
 
 function hostSurfacePlacement(): PluginDirectory {
-  return HOST_FRAMED_SURFACES.map(entry => ({ id: entry.project_plugin_id, plugin_id: entry.manifest.plugin_id, chosen: false, ...projectDirectoryWords(entry.manifest) }));
+  return HOST_FRAMED_SURFACES.map(entry => ({ id: entry.project_plugin_id, plugin_id: entry.manifest.plugin_uuid, chosen: false, ...projectDirectoryWords(entry.manifest) }));
 }
 
 /** The tab entries of the platform's own surfaces, from their own declarations (the same rule a plugin's tab follows). */
@@ -206,13 +206,14 @@ function railEntry({ id, entry, view }: PlacedDirectoryView): RailEntry {
 
 function railFrom(registry: DirectoryRegistry): RailEntry[] {
   const placed = placedDirectoryViews(registry, "navigator");
-  const views = placed.map(({ view }) => ({ order: view.order, plugin_id: view.plugin_id }));
+  const orders = placed.map(({ view }) => view.order);
   const entries = placed.map(railEntry);
   // The platform's own pages take their declared place among the plugins' (one registration, platform-surfaces.ts).
-  for (const { id, provider_id, glyph, group, order } of PLATFORM_NAVIGATION) {
-    const at = views.findIndex(item => item.order > order || (item.order === order && item.plugin_id.localeCompare(provider_id) > 0));
+  for (const { id, glyph, group, order } of PLATFORM_NAVIGATION) {
+    // After the plugins' views of the same order: a page of the platform's never takes a place by comparing identities.
+    const at = orders.findIndex(item => item > order);
     const pos = at < 0 ? entries.length : at;
-    views.splice(pos, 0, { order, plugin_id: provider_id });
+    orders.splice(pos, 0, order);
     entries.splice(pos, 0, { id, surface: id, label: platformNavigationLabel(id), glyph, group, rail: null, chosen: false });
   }
 
@@ -311,7 +312,7 @@ export function sideOpenedItemPlugins(entries: readonly PlacedPluginDeclarations
  */
 function directoryPlacements(directory: PluginDirectory): PlacedPluginDeclarations[] {
   return directory.map((entry) => {
-    const builtin = SHIPPED_WORKBENCH_PARTS.find((candidate) => candidate.project_plugin_id === entry.id && candidate.manifest.plugin_id === entry.plugin_id);
+    const builtin = SHIPPED_WORKBENCH_PARTS.find((candidate) => candidate.project_plugin_id === entry.id && candidate.manifest.plugin_uuid === entry.plugin_id);
     return { project_plugin_id: entry.id, manifest: { ui: { views: entry.ui.views } }, ...(builtin ? { workbench: builtin.workbench } : {}) };
   });
 }
@@ -331,9 +332,10 @@ export function sideEntries(enabled: readonly ProjectPluginId[], directory: Plug
 
 /** Settings pages for the enabled set, in Manifest order. */
 export function settingsEntries(enabled: readonly ProjectPluginId[], directory: PluginDirectory = builtinPluginDirectory()): UiPlacedView[] {
-  // The platform's own surfaces (Shelf, 44B) are in no plugin directory and in every project: their settings pages always count.
+  // The platform's own surfaces (Shelf, 44B) are in no plugin directory and in every project: their settings pages always count, after
+  // the plugins' (never placed among them by comparing identities).
   const surfaces = hostSurfaceDirectory().filter(surface => !directory.some(entry => entry.id === surface.id));
-  return registryFor([...directory, ...surfaces], enabled).slot("settings");
+  return [...registryFor(directory, enabled).slot("settings"), ...registryFor(surfaces, enabled).slot("settings")];
 }
 
 export function manifestFor(projectPluginId: ProjectPluginId): PluginManifest | undefined {
@@ -354,7 +356,7 @@ export function pluginMarketCards(directory: PluginDirectory = builtinPluginDire
     if (!nav) return [];
     return [{
       id: entry.project_plugin_id,
-      runtime_id: entry.manifest.plugin_id,
+      runtime_id: entry.manifest.plugin_uuid,
       label: nav.title,
       glyph: nav.icon ?? "package",
       copy: listed.summary,

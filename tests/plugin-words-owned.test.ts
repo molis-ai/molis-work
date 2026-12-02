@@ -63,7 +63,7 @@ test("RAC-770 RAC-771 RAC-2342 raw deletion descriptions and action titles keep 
 }));
 
 test("RAC-773 RAC-774 projected browser words stay with their owner; Host and other frames cannot read them", () => {
-  const ref = { owner: "io.molis.work.goals", key: "goals.quote.open", fallback: "Not present" };
+  const ref = { owner: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", key: "goals.quote.open", fallback: "Not present" };
   assert.equal(browser("en").read(ref), "Not present");
   assert.equal(browser("en", "pages").read(ref), "Not present");
   assert.notEqual(browser("en", "goals").read(ref), "Not present");

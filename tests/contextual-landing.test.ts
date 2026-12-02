@@ -100,7 +100,7 @@ test("W1-03: tool limits are fixed numbers the bar and the plugins share", () =>
   assert.deepEqual({ ...CONTEXT_TOOL_LIMITS }, { groups: 6, items: 24, label: 24 });
 });
 
-const pages = { provider_id: "io.molis.work.pages", title: "Pages" } as ActionView["provider"];
+const pages = { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", title: "Pages" } as ActionView["provider"];
 const choice = (offer_id: string): FragmentOfferChoice => ({ offer_id, title: offer_id, intent: "question", apply: "result", hint: offer_id, granularities: ["block"], action: { capability_id: "pages.ai", version: 1 } });
 const catalog = (): ActionView[] => [
   { capability_id: "shelf.fragment.offers", version: 1, provider_id: pages.provider_id, operation: "query", provider: pages, availability: { available: true },
@@ -143,7 +143,7 @@ test("RAC-1956 a name or title is cut at 200 units without leaving half a charac
   // The same text goes to every place the Host cuts at 200: the object's title, the owning object's id and title, a heading, a recent line, a pinned and a dismissed key,
   // a key of the previous plan, and the landing object's title.
   const places = (text: string) => {
-    const request = read(focusBody({ object: { kind: "shelf_item", id: "i1", title: text }, belongs_to: { plugin_id: "io.example.owner", kind: "goal", id: text, title: text }, surroundings: { heading_path: [text] } }),
+    const request = read(focusBody({ object: { kind: "shelf_item", id: "i1", title: text }, belongs_to: { plugin_id: "ef5be640-8624-45a8-8206-e738eef2d8ce", kind: "goal", id: text, title: text }, surroundings: { heading_path: [text] } }),
       { recent: [text], pinned: [text], dismissed: [text], previous: { context_id: "ctx-0", primary: [text] }, landing: landingBody({ object: { kind: "pages_document", id: "d1", title: text } }) });
     return { title: request.focus.object.title, owner_id: request.focus.belongs_to?.id, owner_title: request.focus.belongs_to?.title, heading: request.focus.surroundings?.heading_path[0],
       recent: request.recent?.[0], pinned: request.pinned?.[0], dismissed: request.dismissed?.[0], primary: request.previous?.primary[0], landing: request.landing?.object.title };
@@ -184,7 +184,7 @@ test("RAC-1959 a request that hits every cut leaves no half character anywhere i
   const near = (limit: number) => a(limit - 1) + PAIR; // one unit over the limit: the cut falls between the halves
   const request = read(
     focusBody({ object: { kind: "shelf_item", id: "i1", title: near(200) }, targets: [{ kind: "block", role: "paragraph", text: near(4000), ref: { kind: "shelf_item", id: "i2", title: near(200) } }],
-      surroundings: { heading_path: [near(200)], before: PAIR + a(299), after: near(300) }, belongs_to: { plugin_id: "io.example.owner", kind: "goal", id: near(200), title: near(200), state: near(40) } }),
+      surroundings: { heading_path: [near(200)], before: PAIR + a(299), after: near(300) }, belongs_to: { plugin_id: "ef5be640-8624-45a8-8206-e738eef2d8ce", kind: "goal", id: near(200), title: near(200), state: near(40) } }),
     { recent: [near(200)], pinned: [near(200)], dismissed: [near(200)], previous: { context_id: near(240), primary: [near(200)] },
       landing: landingBody({ object: { kind: "pages_document", id: "d1", title: near(200) }, position: "selection", targets: [{ kind: "text_range", text: near(4000), anchor: 1, head: 2 }],
         surroundings: { heading_path: [near(200)], before: PAIR + a(299), after: near(300) } }) });

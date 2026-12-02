@@ -11,7 +11,7 @@ import { attachedImages } from "@molis-ai/molis-work-service-agent-host";
 
 const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=", "base64");
 const upload = (file_name: string, bytes: Buffer) => ({ file_name, data_base64: bytes.toString("base64") });
-const coding = { plugin_id: "molis.coding", install_id: "install-coding", project_id: "project-a" };
+const coding = { plugin_id: "8441aa1f-13a5-4769-b950-5efc7f17e409", install_id: "install-coding", project_id: "project-a" };
 const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 const blobs = (home: string) => join(home, "conversation-attachments", "blobs");
 const notFound = { code: "material.attachment.not_found" };
@@ -28,7 +28,7 @@ test("S-conversation-attachments CATT-01 an attachment is read back only by the 
   assert.deepEqual(picture.ref, { subject: { kind: "conversation_attachment", id: `ca_${sha(pixel)}` }, pin: { mode: "current", read_revision: sha(pixel) } });
   assert.deepEqual((await readConversationAttachment(home, coding, picture.ref, { as: "image" })).image?.bytes, pixel);
   assert.match((await readConversationAttachment(home, coding, note.ref, { as: "text" })).text ?? "", /周三同步/);
-  for (const other of [{ ...coding, install_id: "install-other" }, { ...coding, project_id: "project-b" }, { ...coding, project_id: null }, { ...coding, plugin_id: "molis.assistant" }]) {
+  for (const other of [{ ...coding, install_id: "install-other" }, { ...coding, project_id: "project-b" }, { ...coding, project_id: null }, { ...coding, plugin_id: "454dbda9-26bf-4fe1-aa6f-aa48f36853c7" }]) {
     await assert.rejects(readConversationAttachment(home, other, picture.ref, { as: "image" }), notFound);
     await assert.rejects(readConversationAttachment(home, other, note.ref, { as: "text" }), notFound);
     assert.equal(holdsConversationAttachment(home, other, picture.ref), false);

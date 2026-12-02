@@ -22,7 +22,7 @@ async function startDemoRuntime(databasePath: string, projectId: string, homeDir
     if (homeDirectory) host.configurePersonalPlanning(homeDirectory, withMolisWorkProjectCatalog);
     const ref = molisWorkHostProjectReference({ projectId, databasePath });
     if (explicit) await host.actionClient(ref).invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "workflow",
-      permissions: feedManifest.permissions.map(item => item.permission) }, { ...feedManifest.demo_seed!, provider_id: feedManifest.plugin_id }, {});
+      permissions: feedManifest.permissions.map(item => item.permission) }, { ...feedManifest.demo_seed!, provider_id: feedManifest.plugin_uuid }, {});
     else await host.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user", permissions: [] }, ref);
     await operation?.(host, ref);
   } finally { await host.close(); }
@@ -102,7 +102,7 @@ async function assertDemoPluginFacts(input: {
       item: capture.metadata.feed_item_id, rule: capture.metadata.rule_id, plugin: capture.producer_plugin_id, version: capture.producer_plugin_version,
       signature: capture.producer_binding_signature, versions: query.listArtifactVersions(input.projectId, capture.artifact_id).length,
     }));
-    assert.deepEqual(captures, [{ item: article.item_id, rule: rule.rule_id, plugin: feedManifest.plugin_id, version: feedManifest.version,
+    assert.deepEqual(captures, [{ item: article.item_id, rule: rule.rule_id, plugin: feedManifest.plugin_uuid, version: feedManifest.version,
       signature: feedManifest.publisher.signature, versions: 1 }]);
   } finally {
     store.close();
@@ -260,12 +260,12 @@ test("D0041 D0078: restarting a demo never resurrects a deleted sample or re-ena
     let pausedId = "";
     await startDemoRuntime(project.database_path, project.project_id, home, false, async (host, ref) => {
       const client = host.actionClient(ref), caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, permissions: feedManifest.permissions.map(item => item.permission) };
-      const snapshot = await client.invoke(caller, { ...feedQueryActions.snapshot, provider_id: feedManifest.plugin_id }, {}) as FeedSnapshot;
+      const snapshot = await client.invoke(caller, { ...feedQueryActions.snapshot, provider_id: feedManifest.plugin_uuid }, {}) as FeedSnapshot;
       pausedId = snapshot.sources.find(source => source.kind === "rss")!.source_id;
       assert.ok(pausedId);
-      await client.invoke(caller, { ...feedSourceActions.enabled, provider_id: feedManifest.plugin_id }, { source_id: pausedId, enabled: false });
-      await client.invoke(caller, { ...feedSourceActions.delete, provider_id: feedManifest.plugin_id }, { source_id: DEMO_GITHUB_SOURCE_ID, history_decision: "delete_local_history" });
-      assert.deepEqual(await client.invoke({ ...caller, audience: "workflow" }, { ...feedManifest.demo_seed!, provider_id: feedManifest.plugin_id }, {}), { seeded: false });
+      await client.invoke(caller, { ...feedSourceActions.enabled, provider_id: feedManifest.plugin_uuid }, { source_id: pausedId, enabled: false });
+      await client.invoke(caller, { ...feedSourceActions.delete, provider_id: feedManifest.plugin_uuid }, { source_id: DEMO_GITHUB_SOURCE_ID, history_decision: "delete_local_history" });
+      assert.deepEqual(await client.invoke({ ...caller, audience: "workflow" }, { ...feedManifest.demo_seed!, provider_id: feedManifest.plugin_uuid }, {}), { seeded: false });
     });
     await startDemoRuntime(project.database_path, project.project_id, home);
     const store = new LocalProjectDatabase(project.database_path);

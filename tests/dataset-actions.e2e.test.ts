@@ -49,7 +49,7 @@ for (const width of [1440, 390]) test(`W5-01-DATASET-03: Dataset ${width}px: edi
   await evaluate(`(() => { const original = window.molisWorkRequest; window.datasetSaveRequests = 0;
     window.molisWorkRequest = Object.assign(async (url, init) => {
       const response = await original(url, init);
-      if (init?.method === 'POST' && new URL(url, ${JSON.stringify(origin)}).pathname.endsWith('/api/plugins/io.molis.work.dataset/datasets/${id}')) {
+      if (init?.method === 'POST' && new URL(url, ${JSON.stringify(origin)}).pathname.endsWith('/api/plugins/2c190cf4-acdf-4090-b805-ddfbc6327da3/datasets/${id}')) {
         window.datasetSaveRequests++;
         if (window.datasetSaveRequests === 1) await new Promise(resolve => { window.releaseDatasetSave = resolve; });
       }
@@ -127,7 +127,7 @@ for (const width of [1440, 390]) test(`W5-01-DATASET-03: Dataset ${width}px: edi
   assert.equal(read()[0]!.description, '发布中继续编辑');
   assert.equal(await evaluate("document.querySelector('[data-dataset-stage-workspace]').scrollLeft"), 0, 'toolbar scrolling must not shift the editor');
   // Scope spoofing is rejected by the real HTTP adapter, before any business mutation.
-  const denied = await browser.evaluate<{status:number}>(`fetch((document.body.dataset.routePrefix||'') + '/api/plugins/io.molis.work.dataset/datasets?project_id=${projectId}', {method:'POST',headers:molisWorkControlHeaders(),body:JSON.stringify({project_id:'other-project', title:'must not exist'})}).then(r=>({status:r.status}))`);
+  const denied = await browser.evaluate<{status:number}>(`fetch((document.body.dataset.routePrefix||'') + '/api/plugins/2c190cf4-acdf-4090-b805-ddfbc6327da3/datasets?project_id=${projectId}', {method:'POST',headers:molisWorkControlHeaders(),body:JSON.stringify({project_id:'other-project', title:'must not exist'})}).then(r=>({status:r.status}))`);
   assert.equal(denied.status, 403); assert.equal(read().length, 1);
   // The short native route is gone, with no compatibility alias: the Runtime route is the only one.
   const oldRoute = await browser.evaluate<{status:number}>(`fetch((document.body.dataset.routePrefix||'') + '/api/dataset?project_id=${projectId}').then(r=>({status:r.status}))`);
@@ -173,8 +173,8 @@ for (const phase of ["transport", "body", "save"] as const) test(`BSH-09 BL-1033
   browser.setFrameInitScript(`
     const state = window.datasetRead = { deny: ${phase === "transport"}, hold: null, confirmations: 0 };
     const urlOf = url => new URL(url, ${JSON.stringify(origin)});
-    const isList = (url, init) => init?.method === "GET" && url.pathname.endsWith("/api/plugins/io.molis.work.dataset/datasets");
-    const isSave = (url, init) => init?.method === "POST" && url.pathname.includes("/api/plugins/io.molis.work.dataset/datasets/")
+    const isList = (url, init) => init?.method === "GET" && url.pathname.endsWith("/api/plugins/2c190cf4-acdf-4090-b805-ddfbc6327da3/datasets");
+    const isSave = (url, init) => init?.method === "POST" && url.pathname.includes("/api/plugins/2c190cf4-acdf-4090-b805-ddfbc6327da3/datasets/")
       && url.pathname.split("/").at(-2) === "datasets";
     window.molisWorkbenchPluginFactories = new Proxy({}, { set(target, key, factory) {
       target[key] = key !== "dataset" ? factory : host => {

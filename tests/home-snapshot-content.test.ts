@@ -55,7 +55,7 @@ test("RAC-104-S-01/04 RAC-106-S-03: a populated Home keeps every actual owner, W
     assert.equal(manifest.stores.some(store => store.path === "sessions"), false);
     const projectFile = manifest.stores.find(store => store.path === "projects")!.entries.find(entry => entry.kind === "file" && entry.path === "projects/" + f.projects[0]!.project_id + "/molis-work.db");
     assert.ok(projectFile?.kind === "file" && projectFile.sqlite);
-    assert.equal(typeof projectFile.sqlite.owner_versions["plugin:io.molis.work.goals"], "number");
+    assert.equal(typeof projectFile.sqlite.owner_versions["plugin:1bb0edb2-133e-4ec8-a8aa-f6461b1ba891"], "number");
     const privateState = manifest.stores.find(store => store.path === "runtime")!.owner_payload;
     assert.ok(privateState);
     const cliSnapshot = JSON.parse(await readFile(join(f.snapshot, privateState.payload_path), "utf8"));

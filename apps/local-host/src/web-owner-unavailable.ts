@@ -28,7 +28,7 @@ const BLOCK_TEXT = { projects: "workbench.owner-unavailable.block.projects", she
 /** The part's name for the card's title (U3 design §2.4), in the person's words. */
 function partTitle(owner: UnavailableOwner, project: { display_name: string } | null): string {
   const { block } = owner;
-  if (block.kind === "plugin") return PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.manifest.plugin_id === block.plugin_id)?.manifest.name ?? block.plugin_id;
+  if (block.kind === "plugin") return PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === block.plugin_id)?.manifest.name ?? block.plugin_id;
   if (block.kind === "project") return project?.display_name ?? uiText.text("workbench.owner-unavailable.block.project");
   if (block.kind === "setting") return hostRecoveryPages.settingsSectionLabel(block.page) ?? block.page;
   return uiText.text(BLOCK_TEXT[block.kind]);

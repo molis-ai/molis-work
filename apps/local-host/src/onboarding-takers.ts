@@ -28,23 +28,23 @@ export interface OnboardingTaker {
  * 成果库 reads its producers. A personal registration is still a project plugin (Pages and Todo are), so it is offered when it declares one.
  */
 export function onboardingTakers(kind: OnboardingMaterialKind): OnboardingTaker[] {
-  const effective = installedArtifacts.effective(), byId = new Map(effective.map(manifest => [manifest.plugin_id, manifest] as const)), known = installedArtifacts.known();
+  const effective = installedArtifacts.effective(), byId = new Map(effective.map(manifest => [manifest.plugin_uuid, manifest] as const)), known = installedArtifacts.known();
   const shipped = shippedParts().flatMap(entry => {
-    const installed = byId.get(entry.manifest.plugin_id);
-    return installed ? [[installed, entry.project_plugin_id] as const] : known.has(entry.manifest.plugin_id) ? [] : [[entry.manifest, entry.project_plugin_id] as const];
+    const installed = byId.get(entry.manifest.plugin_uuid);
+    return installed ? [[installed, entry.project_plugin_id] as const] : known.has(entry.manifest.plugin_uuid) ? [] : [[entry.manifest, entry.project_plugin_id] as const];
   });
-  const shippedIds = new Set(shippedParts().map(entry => entry.manifest.plugin_id));
-  const sources: ReadonlyArray<readonly [PluginManifest, string]> = [...shipped, ...effective.filter(manifest => !shippedIds.has(manifest.plugin_id)).map(manifest => [manifest, manifest.plugin_id] as const)];
+  const shippedIds = new Set(shippedParts().map(entry => entry.manifest.plugin_uuid));
+  const sources: ReadonlyArray<readonly [PluginManifest, string]> = [...shipped, ...effective.filter(manifest => !shippedIds.has(manifest.plugin_uuid)).map(manifest => [manifest, manifest.plugin_uuid] as const)];
   return sources.flatMap(([manifest, project_plugin_id]) => {
     const action = manifest.actions?.find(item => intakeMaterial(item.action.intake, kind));
     if (!action) return [];
     const own = (ref: { capability_id: string; version: number }) => {
       const found = manifest.actions?.find(item => item.capability_id === ref.capability_id && item.version === ref.version);
-      return found && { ...found, provider_id: manifest.plugin_id } as ActionDefinition;
+      return found && { ...found, provider_id: manifest.plugin_uuid } as ActionDefinition;
     };
     const material = intakeMaterial(action.action.intake, "drafts"), get = material && own(material.get), keep = material && own(material.keep);
     if (material && !(get && keep)) return [];
-    return [{ plugin_id: manifest.plugin_id, project_plugin_id, name: manifest.name, take: { ...action, provider_id: manifest.plugin_id } as ActionDefinition,
+    return [{ plugin_id: manifest.plugin_uuid, project_plugin_id, name: manifest.name, take: { ...action, provider_id: manifest.plugin_uuid } as ActionDefinition,
       ...(get && keep ? { drafts: { get, keep, item_kind: (action.action.intake as { item_kind: string }).item_kind } } : {}) }];
   });
 }

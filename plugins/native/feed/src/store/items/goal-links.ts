@@ -8,7 +8,7 @@ function scope(projectId: string): ContextScope {
 }
 
 /** The plugin whose Goals an item is linked to (`feed.goal`), through its public contract. */
-const GOALS_OWNER = "io.molis.work.goals";
+const GOALS_OWNER = "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891";
 
 /** One of Feed's items, or a Goal it is linked to: each an object of the plugin that owns it (batch 44 C6). */
 function ref(projectId: string, kind: "feed_item" | "goal", id: string): ObjectRef {

@@ -217,7 +217,7 @@ test("Coding A1 A2 B35-R7 the / menu sends the exact prompt and /init writes onl
     window.__releaseFirstWs = null;
     window.fetch = (input, init) => {
       const url = String(input?.url || input);
-      if (url.includes("/api/plugins/io.molis.work.coding/commands")) {
+      if (url.includes("/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/commands")) {
         window.__cmdCalls.push(url);
         if (window.__failNextCmd) {
           window.__failNextCmd = false;

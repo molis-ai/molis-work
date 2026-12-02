@@ -85,7 +85,7 @@ async function runHostPair(subject) {
     commitPair(db, () => {
       artifacts.commands.registerVersion({ project_id: project, actor_id: "fixture", artifact_id: artifact, version: 1,
         artifact_type_id: datasetManifest.artifacts.produces[0].artifact_type_id, schema_version: 1,
-        producer: { plugin_id: datasetManifest.plugin_id, plugin_version: datasetManifest.version, binding_signature: datasetManifest.publisher.signature },
+        producer: { plugin_id: datasetManifest.plugin_uuid, plugin_version: datasetManifest.version, binding_signature: datasetManifest.publisher.signature },
         content: { kind: "inline", payload: { title: "Interrupted pin" } }, title: "Interrupted pin", media_type: "application/json",
         origin: { kind: "pinned", subject: { kind: "dataset", id: subject }, revision: "1" } });
       db.prepare("UPDATE peer.datasets SET artifact_id=?, artifact_version=1, version=2 WHERE id=?").run(artifact, subject);

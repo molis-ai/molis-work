@@ -113,7 +113,7 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
   const calls = { status: 0, cancel: 0, judge: 0, summary: 0, roundChecks: 0, discovers: 0, lookups: {} as Record<string, number> };
   const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
   const project = { project_id: "p", storage_key: "memory:p" };
-  const provider = { provider_id: "fixture.jobs", kind: "plugin" as const, title: "Jobs" };
+  const provider = { provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278", kind: "plugin" as const, title: "Jobs" };
   const status = definition("fixture.jobs.status", "query", "query", "Job status"), cancel = definition("fixture.jobs.cancel", "command", "operation", "Cancel job"),
     // A judgment asks a model; it is declared a command, even one that only reads.
     judge = definition("fixture.jobs.judge", "command", "judgment", "Judge job", "read"),
@@ -151,7 +151,7 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
     reviewed.push({ kind: document.kind, approved, what: document.kind === "text-edit" ? document.target_path : document.kind === "command" ? [document.command, ...document.args].join(" ") : document.tool });
     queueMicrotask(() => void queue.respond({ review_id: request.review_id, version: request.reference.version, decision: approved ? "approve" : "reject", actor_id: "user" }).catch(() => undefined));
   });
-  const open = () => createPrologueNodeAdapter({ app: { appId: "io.molis.work.external-checks-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+  const open = () => createPrologueNodeAdapter({ app: { appId: "2c342280-e644-4e4d-b4bb-45dd2c676308", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => live ? { protocol: "anthropic-compatible", endpoint: live.endpoint, model: live.model, credential_ref: "live:minimax" }
       : { protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" },
     resolveCredential: () => live ? live.key() : "test-only", checks: { directoryAuthorized: async (projectId, directory) => switches.directoryAuthorized && projectId === "p" && directory === root,
@@ -160,7 +160,7 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
   const adapter = await open();
   const host = new AgentHost({ reviews: queue }); host.register(adapter);
   t.after(async () => { await adapter.close(); await local.close(); await rm(root, { recursive: true, force: true }); await rm(writer, { recursive: true, force: true }); });
-  const owner = { project_id: "p", plugin_id: "io.molis.work.coding", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
+  const owner = { project_id: "p", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
   const session = await adapter.createSession({ ...owner, directory, title: "Waits outside" });
   const start = async (task: string, extra: object = {}, roundMs = live ? 300_000 : 30_000) => {
     const started = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task, session_title: "Waits outside", ...extra } as never, authority);

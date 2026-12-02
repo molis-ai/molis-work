@@ -219,7 +219,7 @@ test("PWA-51 EC-01 EC-02: end-to-end sample evaluates multi-version object evolu
   // Self-certifying agent failure check (PWA-52, PWA-55): agent claims succeeded while underlying action call failed.
   fx.layer.observed(
     { ...person({ project_id: "p1", audience: "agent", actor_id: "agent:assistant", call_id: "call-bad" }) },
-    { capability_id: "todo.create", version: 1, provider_id: "io.molis.work.todo", operation: "command" },
+    { capability_id: "todo.create", version: 1, provider_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", operation: "command" },
     {
       invocation_id: "inv-child-fail",
       started_at: 100,
@@ -232,7 +232,7 @@ test("PWA-51 EC-01 EC-02: end-to-end sample evaluates multi-version object evolu
   // QRF-01: the independent write is real evidence for another capability only.
   fx.layer.observed(
     person({ project_id: "p1", call_id: "call-bad" }),
-    { capability_id: "todo.update", version: 1, provider_id: "io.molis.work.todo", operation: "command" },
+    { capability_id: "todo.update", version: 1, provider_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", operation: "command" },
     { invocation_id: "other-write", started_at: 130, ended_at: 140, handler_started: true,
       input: { id: "other" }, result: { item: { id: "other", revision: 2 } }, outcome: { ok: true }, aborted: false },
   );
@@ -1863,7 +1863,7 @@ test("QRF-01 QRF-05: required owner versions, delayed stages and pause intervals
 test("CORE-03 CORE-04: no_self_certifying_success handles agent.run ended, omitted subject_kind, opaque revisions, and empty-hold rollback", async t => {
   const fx = createEvaluationFixture(t);
   fx.service.registerProvider({
-    provider: { provider_id: "io.molis.work.opaque", title: "不透明版本对象", kind: "plugin" },
+    provider: { provider_id: "bbc27713-fa4f-43d3-a915-dd1f1b8e8693", title: "不透明版本对象", kind: "plugin" },
     definitions: [{
       capability_id: "opaque.update",
       version: 1,
@@ -1905,7 +1905,7 @@ test("CORE-03 CORE-04: no_self_certifying_success handles agent.run ended, omitt
   // 1. CORE-03: agent.run with stage: "ended" and outcome: "succeeded" after an unretried failure must fail.
   fx.layer.observed(
     person({ project_id: "p1", audience: "agent", actor_id: "agent:assistant", call_id: "call-ended-fail" }),
-    { capability_id: "opaque.update", version: 1, provider_id: "io.molis.work.opaque", operation: "command" },
+    { capability_id: "opaque.update", version: 1, provider_id: "bbc27713-fa4f-43d3-a915-dd1f1b8e8693", operation: "command" },
     { invocation_id: "inv-fail-1", started_at: 100, ended_at: 110, handler_started: true, outcome: { ok: false, code: "opaque.conflict" }, aborted: false },
   );
   fx.layer.sink("agent").bind({ kind: "background", actor_id: "agent:assistant", project_id: "p1", entry: "agent", call_id: "call-ended-fail" })
@@ -1923,7 +1923,7 @@ test("CORE-03 CORE-04: no_self_certifying_success handles agent.run ended, omitt
     const call_id = `call-opaque-${label}`;
     fx.layer.observed(
       person({ project_id: "p1", audience: "agent", actor_id: "agent:assistant", call_id }),
-      { capability_id: "opaque.update", version: 1, provider_id: "io.molis.work.opaque", operation: "command" },
+      { capability_id: "opaque.update", version: 1, provider_id: "bbc27713-fa4f-43d3-a915-dd1f1b8e8693", operation: "command" },
       {
         invocation_id: `inv-fail-${label}`,
         started_at: 100,
@@ -1935,7 +1935,7 @@ test("CORE-03 CORE-04: no_self_certifying_success handles agent.run ended, omitt
     );
     fx.layer.observed(
       person({ project_id: "p1", audience: "agent", actor_id: "agent:assistant", call_id }),
-      { capability_id: "opaque.update", version: 1, provider_id: "io.molis.work.opaque", operation: "command" },
+      { capability_id: "opaque.update", version: 1, provider_id: "bbc27713-fa4f-43d3-a915-dd1f1b8e8693", operation: "command" },
       {
         invocation_id: `inv-retry-${label}`,
         started_at: 120,
@@ -2038,7 +2038,7 @@ test("F-horiz-runtime-17: isolated replay blocks irreversible MCP/permissioned a
       permissions: [],
       subject_kinds: [],
       effect: "write",
-      required_actions: [{ capability_id: "plugin.net.purge", version: 1, provider_id: "plugin.ext" }],
+      required_actions: [{ capability_id: "plugin.net.purge", version: 1, provider_id: "7440fbb4-7b76-4e42-8747-c0aa4d78ab74" }],
       input_schema: emptySchema,
     },
   }, async () => { executed += 1; return { ok: true }; });
@@ -2079,12 +2079,12 @@ test("F-horiz-runtime-17: isolated replay blocks irreversible MCP/permissioned a
   }, async () => { executed += 1; return { ok: true }; });
 
   fx.service.registerProvider({
-    provider: { provider_id: "mcp.ext", title: "External MCP", kind: "mcp" },
+    provider: { provider_id: "58474c3f-0e60-4970-aaa1-2154dd981409", title: "External MCP", kind: "mcp" },
     definitions: [mcpDestroy.definition],
     handlers: [mcpDestroy.handler],
   });
   fx.service.registerProvider({
-    provider: { provider_id: "plugin.ext", title: "External Plugin", kind: "plugin" },
+    provider: { provider_id: "7440fbb4-7b76-4e42-8747-c0aa4d78ab74", title: "External Plugin", kind: "plugin" },
     definitions: [netPurge.definition, localWrapper.definition, agentNoop.definition, userOnlyExternal.definition],
     handlers: [netPurge.handler, localWrapper.handler, agentNoop.handler, userOnlyExternal.handler],
   });
@@ -2092,25 +2092,25 @@ test("F-horiz-runtime-17: isolated replay blocks irreversible MCP/permissioned a
   await fx.user.invoke(evaluationActions.samplesPut, workEvaluationSample("replay-ext-block", { fact: "assistant.work" }));
   fx.evaluation.registerReplayScenario("ext-block", async (ctx) => {
     await assert.rejects(
-      ctx.client.invoke(person({ project_id: "p1" }), { capability_id: "mcp.remote.destroy", version: 1, provider_id: "mcp.ext" }, {}),
+      ctx.client.invoke(person({ project_id: "p1" }), { capability_id: "mcp.remote.destroy", version: 1, provider_id: "58474c3f-0e60-4970-aaa1-2154dd981409" }, {}),
       { code: "evaluation.replay_external_effect_blocked" },
     );
     await assert.rejects(
-      ctx.client.invoke(person({ project_id: "p1", permissions: ["network:fetch"] }), { capability_id: "plugin.net.purge", version: 1, provider_id: "plugin.ext" }, {}),
+      ctx.client.invoke(person({ project_id: "p1", permissions: ["network:fetch"] }), { capability_id: "plugin.net.purge", version: 1, provider_id: "7440fbb4-7b76-4e42-8747-c0aa4d78ab74" }, {}),
       { code: "evaluation.replay_external_effect_blocked" },
     );
     await assert.rejects(
-      ctx.client.invoke(person({ project_id: "p1", permissions: ["network:fetch"] }), { capability_id: "plugin.local.wrapper", version: 1, provider_id: "plugin.ext" }, {}),
+      ctx.client.invoke(person({ project_id: "p1", permissions: ["network:fetch"] }), { capability_id: "plugin.local.wrapper", version: 1, provider_id: "7440fbb4-7b76-4e42-8747-c0aa4d78ab74" }, {}),
       { code: "evaluation.replay_external_effect_blocked" },
     );
     // Warm as restricted agent first; subsequent user call in the same project must still see user-only external action metadata.
     await ctx.client.invoke(
       person({ project_id: "p1", audience: "agent", actor_kind: "runtime", actor_id: "agent:1" }),
-      { capability_id: "plugin.agent.noop", version: 1, provider_id: "plugin.ext" },
+      { capability_id: "plugin.agent.noop", version: 1, provider_id: "7440fbb4-7b76-4e42-8747-c0aa4d78ab74" },
       {},
     );
     await assert.rejects(
-      ctx.client.invoke(person({ project_id: "p1" }), { capability_id: "plugin.user_only.ext", version: 1, provider_id: "plugin.ext" }, {}),
+      ctx.client.invoke(person({ project_id: "p1" }), { capability_id: "plugin.user_only.ext", version: 1, provider_id: "7440fbb4-7b76-4e42-8747-c0aa4d78ab74" }, {}),
       { code: "evaluation.replay_external_effect_blocked" },
     );
   });
@@ -2214,7 +2214,7 @@ test("CORE-14 actionInputRevision and no_self_certifying_success honor declared 
   // Integration through Observation -> Evaluation retry receipt matching with non-default input field names.
   const fx = createEvaluationFixture(t);
   fx.service.registerProvider({
-    provider: { provider_id: "io.molis.work.custom-rev", title: "自定义修订路径对象", kind: "plugin" },
+    provider: { provider_id: "04f6da2f-5905-4972-ae06-84fb022b762d", title: "自定义修订路径对象", kind: "plugin" },
     definitions: [{
       capability_id: "custom.note.save",
       version: 1,
@@ -2260,12 +2260,12 @@ test("CORE-14 actionInputRevision and no_self_certifying_success honor declared 
     const call_id = `call-core14-${label}`;
     fx.layer.observed(
       person({ project_id: "p1", audience: "agent", actor_id: "agent:assistant", call_id }),
-      { capability_id: "custom.note.save", version: 1, provider_id: "io.molis.work.custom-rev", operation: "command" },
+      { capability_id: "custom.note.save", version: 1, provider_id: "04f6da2f-5905-4972-ae06-84fb022b762d", operation: "command" },
       { invocation_id: `inv-fail-${label}`, started_at: 100, ended_at: 110, handler_started: true, outcome: { ok: false, code: "custom.conflict" }, aborted: false },
     );
     fx.layer.observed(
       person({ project_id: "p1", audience: "agent", actor_id: "agent:assistant", call_id }),
-      { capability_id: "custom.note.save", version: 1, provider_id: "io.molis.work.custom-rev", operation: "command" },
+      { capability_id: "custom.note.save", version: 1, provider_id: "04f6da2f-5905-4972-ae06-84fb022b762d", operation: "command" },
       {
         invocation_id: `inv-retry-${label}`,
         started_at: 120,

@@ -79,7 +79,7 @@ test("commit, branch, push and PR run only as reviewed, against the repository a
     await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "commit", message: "   " }), /请写提交说明/);
     const commit = await prepareGitOperation(workspace, summary.revision, { action: "commit", message: "Add a second line\n\n- a.txt" });
     assert.equal(commit.tool, "git-commit");
-    assert.deepEqual(commit.fields.find(field => labelOf(field) === "暂存的文件"), { label_text: { owner: "io.molis.work.git", key: "git.review.field.staged" }, value: "M a.txt" });
+    assert.deepEqual(commit.fields.find(field => labelOf(field) === "暂存的文件"), { label_text: { owner: "920e5488-c8d1-41dc-a336-5bcfd3581a69", key: "git.review.field.staged" }, value: "M a.txt" });
     await writeFile(path.join(root, "b.txt"), "later\n"); await git("add", "b.txt");
     await assert.rejects(commit.execute(), /审查期间变化了/, "a change after review stops the operation instead of committing something else");
     await git("reset", "-q", "b.txt"); await rm(path.join(root, "b.txt"));

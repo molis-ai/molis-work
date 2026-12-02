@@ -53,17 +53,17 @@ test('ASR-02 PTR-01 S-124 authenticated personal cleanup refuses while complete 
   const project=(await json('/api/settings/projects',{display_name:'唯一原件的个人项目',user_confirmed:true})).project,prefix='/projects/'+project.project_id;
   await json('/api/settings/projects/'+project.project_id+'/plugins',{plugin_id:'pages',expected_revision:await projectPluginRevision({get:path=>json(path)},project.project_id)});
   const markdown='唯一正文🌲\r\n'+('原件不可被清理\n'.repeat(1300));
-  const document=(await json(prefix+'/api/plugins/io.molis.work.pages/pages',{title:'唯一正文',markdown})).document;
+  const document=(await json(prefix+'/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages',{title:'唯一正文',markdown})).document;
   const bytes=Buffer.from(Array.from({length:20017},(_,index)=>(index*31)%256)),items=prefix+'/api/platform/shelf/items';
   const item=(await json(items,{filename:'unique.bin',mime:'application/octet-stream',bytes_base64:bytes.toString('base64')})).item;
-  const beforeDocument=(await json(prefix+'/api/plugins/io.molis.work.pages/pages/'+document.id)).document;
+  const beforeDocument=(await json(prefix+'/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/'+document.id)).document;
   for(const path of ['/api/sync/purge-trash','/api/sync/history/purge']){
    const refused=await request(path,{namespace:'any',key:'original',revision:1,confirm:true});assert.equal(refused.status,409);assert.match((await refused.json()).error,/永久清理暂未开放/);
   }
   const deletion=await request('/api/settings/projects/'+project.project_id+'/delete',{delete_confirmed:true,idempotency_key:'trial-personal-delete-original'});
   assert.equal(deletion.status,503);assert.equal((await deletion.json()).code,'catalog.personal_deletion_unavailable');
   assert.ok((await json('/api/settings/projects')).projects.some((row:{project_id:string})=>row.project_id===project.project_id));
-  assert.deepEqual((await json(prefix+'/api/plugins/io.molis.work.pages/pages/'+document.id)).document,beforeDocument);
+  assert.deepEqual((await json(prefix+'/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/'+document.id)).document,beforeDocument);
   const file=await request(items+'/'+encodeURIComponent(item.item_id)+'/file');assert.equal(file.status,200);assert.deepEqual(Buffer.from(await file.arrayBuffer()),bytes);
  }finally{
   await new Promise<void>(resolve=>server.close(()=>resolve()));for(const[key,value]of Object.entries(before))if(value===undefined)delete process.env[key];else process.env[key]=value;rmSync(home,{recursive:true,force:true});

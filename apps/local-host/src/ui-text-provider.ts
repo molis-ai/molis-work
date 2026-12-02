@@ -5,7 +5,7 @@ import type { UiLocalePack, UiResourceRow, UiTextProvider } from "@molis-ai/moli
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { BASELINE_REGISTRY } from "@molis-ai/molis-work-design-system";
 import { pluginLocaleReader, pluginManifestDigest, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
-import { createTextReader, installUiText, localeMessageArguments, say, textKeyPrefix } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createTextReader, declareTextPrefix, installUiText, localeMessageArguments, say, textKeyPrefix } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installCatalogTextScope, workbenchPlatformText, type MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
 import { pluginTextForOwner, pluginTextOwnerOfPrefix, registerPlatformText, type DirectoryWordResolver, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { hostLog } from "./host-log.js";
@@ -68,6 +68,15 @@ export function hostTextProblems(): readonly TextProblem[] {
   return [...problems];
 }
 
+/**
+ * The key prefixes of the platform's own words: the shared words (`common`), the locale rows of the resource registry (`workbench`, `im-ui`) and
+ * the Host's own surfaces (Shelf, the plugin studio). A package that is not of the Host's build may not key its words with one (batch 113 W1-c):
+ * `t()` finds the platform's words by these prefixes, and the Host reserves them before any plugin is activated.
+ */
+export const PLATFORM_TEXT_PREFIXES: ReadonlySet<string> = new Set(["common",
+  ...BASELINE_REGISTRY.resources.filter(row => row.kind === "locale").map(row => textKeyPrefix(row.owner)),
+  ...HOST_SURFACE_REGISTRATIONS.map(({ manifest }) => manifest.ui?.locales?.text_prefix ?? textKeyPrefix(manifest.plugin_uuid))]);
+
 /** A platform owner has no Manifest: the first web language is its default, the one a page with no choice shows. */
 const PLATFORM_DEFAULT_LOCALE = DEFAULT_WEB_LOCALE;
 
@@ -82,7 +91,7 @@ function platformLocaleReader(row: UiResourceRow): PluginTextReader {
     const directory = join(registeredPackageDirectory(row.package), row.path);
     const available = readdirSync(directory).filter((name) => name.endsWith(".json")).map((name) => name.slice(0, -".json".length)).sort();
     const read = (path: string) => { const file = join(directory, basename(path)); return existsSync(file) ? readFileSync(file, "utf8") : null; };
-    reader = pluginLocaleReader({ plugin_id: row.owner, kind: "platform", ui: { locales: { default: PLATFORM_DEFAULT_LOCALE, available } } }, read)!;
+    reader = pluginLocaleReader({ plugin_uuid: row.owner, kind: "platform", ui: { locales: { default: PLATFORM_DEFAULT_LOCALE, available } } }, read)!;
     return reader;
   };
   return {
@@ -111,6 +120,8 @@ export function registeredBuiltinText(manifest: PluginManifest): PluginLocaleRea
   if (registeredWords.has(manifest)) return registeredWords.get(manifest)!;
   const entry = PLATFORM_PLUGIN_REGISTRATIONS.find(item => item.manifest === manifest) ?? HOST_SURFACE_REGISTRATIONS.find(item => item.manifest === manifest);
   if (!entry) return null;
+  // The build's own registration: its words are keyed by its prefix (reading a Manifest records nothing).
+  declareTextPrefix(manifest.plugin_uuid, manifest.ui?.locales?.text_prefix);
   const reader = pluginLocaleReader(manifest, registeredPluginLocaleFiles(entry.package_name, manifest));
   registeredWords.set(manifest, reader);
   return reader;

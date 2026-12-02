@@ -45,8 +45,8 @@ export function createHomeInstallationScope(options: {
 }
 
 const releaseIdentity = (manifest: PluginManifest) =>
-  JSON.stringify([manifest.plugin_id, manifest.publisher.publisher_id, manifest.publisher.signature, manifest.version, pluginManifestDigest(manifest)]);
-const hasRelease = (manifest: PluginManifest, record: PluginInstanceRecord) => manifest.plugin_id === record.plugin_id
+  JSON.stringify([manifest.plugin_uuid, manifest.publisher.publisher_id, manifest.publisher.signature, manifest.version, pluginManifestDigest(manifest)]);
+const hasRelease = (manifest: PluginManifest, record: PluginInstanceRecord) => manifest.plugin_uuid === record.plugin_id
   && manifest.publisher.publisher_id === record.publisher_id && manifest.publisher.signature === record.publisher_signature
   && manifest.version === record.version && pluginManifestDigest(manifest) === record.manifest_digest;
 
@@ -75,7 +75,7 @@ function installedActions(catalog: SurfaceInstallCatalog, candidate: PluginManif
   return installedPluginEntries(db).flatMap(({ record, manifest }) => {
     const planned = pending.get(record.plugin_id);
     pending.delete(record.plugin_id);
-    if (record.plugin_id === candidate.plugin_id) return [];
+    if (record.plugin_id === candidate.plugin_uuid) return [];
     const archived = manifest && hasRelease(manifest, record) ? manifest : readPluginReleaseManifest(db, record);
     // A plugin of the Host's build runs over its record at the build's Manifest whatever release the record holds (followHostBuild,
     // docs/releases/POLICY.md §7), so its declared actions are the build's; a built-in release left by an earlier build is not refused.
@@ -111,9 +111,9 @@ export function assertSurfacePresentation(candidate: PluginManifest, catalog: Su
   }
   const system = current && "system" in current ? current.system : catalog.registry?.presentationSystemActions?.() ?? [];
   const scope = catalog.projectId === null ? "home" : "project";
-  const pending = new Map(startingManifests(catalog, scope).map(manifest => [manifest.plugin_id, manifest]));
+  const pending = new Map(startingManifests(catalog, scope).map(manifest => [manifest.plugin_uuid, manifest]));
   const installed = installedActions(catalog, candidate, scope, pending);
-  pending.delete(candidate.plugin_id);
+  pending.delete(candidate.plugin_uuid);
   const declared = [...pending.values()].flatMap(manifest => (manifest.actions ?? []).filter(action => action.action.scope === scope));
   const problems = validatePresentationDeclaration(candidate, presentationCatalog([...system, ...installed, ...declared, ...(candidate.actions ?? [])], true));
   if (problems.length) throw pluginErrors.declaration_invalid(problems.join("\n"));

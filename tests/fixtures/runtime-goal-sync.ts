@@ -9,7 +9,7 @@ import { personalRuntimeSyncAuthority } from '@molis-ai/molis-work-app-local-hos
 import { bindPersonalSpaceAuthority } from '@molis-ai/molis-work-app-local-host';
 
 const collection=goalsManifest.sync!.collections.find(row=>row.id==='project_goals')!;
-export const goalSyncSelection={plugin_id:goalsManifest.plugin_id,publisher_id:goalsManifest.publisher.publisher_id,publisher_signature:goalsManifest.publisher.signature,collection_id:collection.id,schema_version:collection.schema_version};
+export const goalSyncSelection={plugin_id:goalsManifest.plugin_uuid,publisher_id:goalsManifest.publisher.publisher_id,publisher_signature:goalsManifest.publisher.signature,collection_id:collection.id,schema_version:collection.schema_version};
 /** Real discovery and the same account/policy adapter used by createPersonalSync. Facts are edited by the existing owner fixture. */
 export function runtimeGoalSync(home:string,spaceId:string,userId:string,authorize:()=>void) {
   const space=ensureStorageSpace(home);

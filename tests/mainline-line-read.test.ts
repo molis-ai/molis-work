@@ -135,7 +135,7 @@ test("WLN-08 N42 event membership asks only the matching registrants as the read
 test("WLN-37 the mainline service and its Host wiring name no plugin: a registrant is found by its types, a built-in one like any other", () => {
   const source = (path: string) => readFileSync(fileURLToPath(new URL(`../${path}`, import.meta.url)), "utf8");
   for (const file of ["horizontal/mainline/src/index.ts", "apps/local-host/src/mainline-actions.ts", "apps/local-host/src/mainline-http.ts", "packages/contracts/src/services/mainline.ts"]) {
-    assert.doesNotMatch(source(file), /io\.molis\.work\.|coding|todo|feed|inbox|goals|system\.assistant/i, file);
+    assert.doesNotMatch(source(file), /[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|coding|todo|feed|inbox|goals|system\.assistant/i, file);
   }
 });
 

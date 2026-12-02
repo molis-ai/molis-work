@@ -1,6 +1,7 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.monday",
+  "owner": "6fb37d2d-b903-4e2d-aa83-c9140b2c4500",
+  "text_prefix": "monday",
   "locale": "en",
   "messages": {
     "monday.connection.auth-help": "Use a monday.com personal API token. Send it directly in the Authorization header without the Bearer prefix.",

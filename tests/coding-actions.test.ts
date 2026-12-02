@@ -23,7 +23,7 @@ test("Coding's business surface is redeemed by the project Runtime, owner-bound,
   const client = host.actionClient(ref);
   const find = (id: string) => codingRouteActions[id]!.definition;
   try {
-    const directory = (await client.discover(owner)).filter(row => row.provider.plugin_id === "io.molis.work.coding");
+    const directory = (await client.discover(owner)).filter(row => row.provider.plugin_id === "4195638c-0ef3-4d89-9f95-e97baad5e8c8");
     // Its route actions plus the preview of its run reports (artifact-positioning A4): exactly what the Manifest declares for a person.
     // The text of a fixed result (`coding.results.document`) is declared too, but only a plugin can ask for it (W5-01-CODING-01), so a person's directory does not list it.
     // So is `memory.learning.run` (MEM-FORM): Coding's own durable learning task re-enters it, and its audience is plugins only.
@@ -54,7 +54,7 @@ test("Coding's business surface is redeemed by the project Runtime, owner-bound,
     for (const version of [2, 3, 4, 5, 6, 7, 8]) await assert.rejects(client.invoke(owner, { ...control, version }, {}), (error: unknown) => error instanceof ActionError && error.code === "actions.missing");
 
     // Other identities see the directory rows unavailable; starting rounds never reaches an Agent or MCP client at all.
-    const external = (await client.discover({ ...owner, actor_id: "runtime:client", audience: "mcp" })).filter(row => row.provider.plugin_id === "io.molis.work.coding");
+    const external = (await client.discover({ ...owner, actor_id: "runtime:client", audience: "mcp" })).filter(row => row.provider.plugin_id === "4195638c-0ef3-4d89-9f95-e97baad5e8c8");
     assert.ok(external.length > 0 && external.every(row => !row.availability.available));
     assert.ok(!external.some(row => ["coding.runs.start", "coding.runs.control", "coding.sessions.update"].includes(row.capability_id)));
     await assert.rejects(client.invoke({ ...owner, actor_id: "runtime:client", audience: "mcp" }, find("coding.state"), {}),

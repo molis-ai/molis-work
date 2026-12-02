@@ -83,7 +83,7 @@ function askingPackage(pluginId: string, prompts = [{ id: "summary", body: "Summ
 
 test("RAC-2610 a package installed in a project asks the project's instance: the model is asked once, with the instruction the package registered in the project", mac, async t => {
   const h = await modelHome(t);
-  const pluginId = await h.install("com.example.projectasks", [{ id: "summary", body: "PROJECT_SUMMARY" }]);
+  const pluginId = await h.install("89952316-f116-43cf-8afc-44be63f148aa", [{ id: "summary", body: "PROJECT_SUMMARY" }]);
   assert.equal(await h.ask("summary", pluginId), "GENERATED");
   assert.equal(h.systems.length, 1, "one request reached the model");
   assert.match(h.systems[0]!, /PROJECT_SUMMARY/, "with the project's registration");

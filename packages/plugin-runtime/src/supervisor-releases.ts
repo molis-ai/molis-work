@@ -19,7 +19,7 @@ export async function persistReleaseArtifact(entry: PluginSupervisorEntry, repos
   if (!repository) throw Object.assign(new Error("Native 插件 Runtime 发行物存储未装配"), { code: "plugin.release_store_unavailable" });
   const manifest = entry.definition.manifest;
   const digest = pluginManifestDigest(manifest);
-  if (repository.get(manifest.plugin_id, manifest.publisher.signature, manifest.version, digest)) return;
+  if (repository.get(manifest.plugin_uuid, manifest.publisher.signature, manifest.version, digest)) return;
   const source = isHostTrust(entry.trust ?? UNSIGNED_TRUST) ? undefined : await entry.releaseArtifact.capture();
   assertCurrent?.();
   repository.save(createPluginRuntimeReleaseArtifact(manifest, source));
@@ -60,7 +60,7 @@ function codedError(code: string, message: string): Error & { code: string } {
 export async function resolveInstalledEntry(candidate: PluginSupervisorEntry, installs: readonly PluginInstanceRecord[],
   repository: PluginRuntimeReleaseArtifactRepository | undefined, assertCurrent?: () => void): Promise<PluginSupervisorEntry> {
   const manifest = candidate.definition.manifest;
-  const installed = installs.find(record => record.plugin_id === manifest.plugin_id
+  const installed = installs.find(record => record.plugin_id === manifest.plugin_uuid
     && record.publisher_signature === manifest.publisher.signature
     && record.state !== "uninstalled");
   if (!installed || !candidate.releaseArtifact) return candidate;
@@ -73,7 +73,7 @@ export async function resolveInstalledEntry(candidate: PluginSupervisorEntry, in
   if (!repository) {
     throw codedError("plugin.release_store_unavailable", "Native 插件需要恢复已安装版本，但 Runtime 发行物存储未装配");
   }
-  const artifacts = repository.list(manifest.plugin_id, manifest.publisher.signature);
+  const artifacts = repository.list(manifest.plugin_uuid, manifest.publisher.signature);
   const exact = artifacts.filter(artifact => artifact.version === installed.version
     && artifact.manifest_digest === installed.manifest_digest);
   const compatible = artifacts.filter(artifact => artifact.version !== installed.version
@@ -83,13 +83,13 @@ export async function resolveInstalledEntry(candidate: PluginSupervisorEntry, in
 
   for (const artifact of [...exact, ...compatible]) {
     try {
-      if (artifact.plugin_id !== manifest.plugin_id
+      if (artifact.plugin_id !== manifest.plugin_uuid
         || artifact.publisher_signature !== manifest.publisher.signature
         || artifact.manifest.version !== artifact.version
         || artifact.manifest_digest !== pluginManifestDigest(artifact.manifest)
         || !artifact.module_source?.trim()) continue;
       const definition = await candidate.releaseArtifact.restore(artifact.module_source);
-      if (definition.manifest.plugin_id !== artifact.plugin_id
+      if (definition.manifest.plugin_uuid !== artifact.plugin_id
         || definition.manifest.publisher.signature !== artifact.publisher_signature
         || definition.manifest.version !== artifact.version
         || pluginManifestDigest(definition.manifest) !== artifact.manifest_digest) continue;

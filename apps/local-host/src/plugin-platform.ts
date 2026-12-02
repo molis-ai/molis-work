@@ -214,8 +214,8 @@ async function startPlatformEntries(ctx: {
   control?.assertCurrent?.();
   const listed = new Set<string>();
   for (const { definition } of entries) {
-    if (listed.has(definition.manifest.plugin_id)) throw new Error(`插件 ${definition.manifest.plugin_id} 在同一份启动名单里出现了两次`);
-    listed.add(definition.manifest.plugin_id);
+    if (listed.has(definition.manifest.plugin_uuid)) throw new Error(`插件 ${definition.manifest.plugin_uuid} 在同一份启动名单里出现了两次`);
+    listed.add(definition.manifest.plugin_uuid);
   }
   assertDatabaseEntries(entries, ctx.options.home);
   assertOwnerFilesEntries(homeOwnerFilesEntries(), entries, ctx.options.home);
@@ -226,11 +226,11 @@ async function startPlatformEntries(ctx: {
   await ctx.events.resume(ctx.options.project_id);
   await initializeDemoPlugins({ home: ctx.options.home?.directory, projectId: ctx.options.project_id, actorId: ctx.options.actor_id, client: ctx.options.actions.client,
     assertCurrent: control?.assertCurrent, acceptDemoRequirements: ctx.options.acceptDemoRequirements, entries: entries.flatMap(entry => {
-      const state = ctx.supervisor.state(entry.definition.manifest.plugin_id);
+      const state = ctx.supervisor.state(entry.definition.manifest.plugin_uuid);
       if (!state?.install_id || state.status !== "running") return [];
       const installId = state.install_id;
       return [{ manifest: entry.definition.manifest, providerId: resolveActionProviderId(ctx.runtime.get(installId)),
-        current: () => !ctx.closed() && ctx.supervisor.state(entry.definition.manifest.plugin_id)?.status === "running" && ctx.supervisor.state(entry.definition.manifest.plugin_id)?.install_id === installId }];
+        current: () => !ctx.closed() && ctx.supervisor.state(entry.definition.manifest.plugin_uuid)?.status === "running" && ctx.supervisor.state(entry.definition.manifest.plugin_uuid)?.install_id === installId }];
     }) });
   return report;
 }

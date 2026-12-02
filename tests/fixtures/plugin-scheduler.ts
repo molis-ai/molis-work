@@ -11,6 +11,7 @@ import { createScheduleService } from "@molis-ai/molis-work-service-scheduler";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import type { CallSettled } from "@molis-ai/molis-work-kernel";
 import { pluginActions } from "./plugin-actions.js";
+import { testPluginUuid } from "./plugin-uuids.js";
 
 
 export async function pluginSchedulerFixture(t: TestContext, options: { directory?: string; now?: () => Date; settled?: CallSettled } = {}) {
@@ -29,7 +30,7 @@ export async function pluginSchedulerFixture(t: TestContext, options: { director
     store.close(); rmSync(directory, { recursive: true, force: true });
   });
   const start = async (name: string) => {
-    const id = "com.example." + name.replaceAll("_", "-"), wakeupId = name.replaceAll("_", "-") + ".wakeup";
+    const id = testPluginUuid(name.replaceAll("_", "-")), wakeupId = name.replaceAll("_", "-") + ".wakeup";
     let services: PluginHostServices | undefined, work: (caller: ActionExecutionContext) => Promise<void> = async () => {};
     const command: ActionDefinition = { capability_id: name.replaceAll("_", "-") + ".write", version: 1, operation: "command", action: { kind: "operation", title: "保存", description: "保存任务与闹钟",
       scope: "project", audiences: ["user"], permissions: ["schedule:write"], subject_kinds: [],
@@ -37,7 +38,7 @@ export async function pluginSchedulerFixture(t: TestContext, options: { director
     let onWake: (caller: ActionExecutionContext, input: unknown) => Promise<unknown> = async () => ({ detail: "done" });
     const wake: ActionDefinition = { capability_id: wakeupId, version: 1, operation: "command", action: { ...command.action, audiences: ["plugin"], scheduling: "concurrent",
       input_schema: { type: "object" }, output_schema: { type: "object" } } };
-    const definition: PluginDefinition = { manifest: { plugin_id: id, name, version: "1.0.0", kind: "app",
+    const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, version: "1.0.0", kind: "app",
       publisher: { publisher_id: "probe", signature: "probe-" + name }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: ["storage:private", "schedule:read", "schedule:write"].map(permission => ({ permission, reason: "保存任务与闹钟" })),
       capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [command, wake], background: { jobs: [], wakeups: [{ action: { capability_id: wakeupId, version: 1 }, reason: "Execute a scheduled task" }] },

@@ -143,7 +143,7 @@ test("BRC-05 S-89 a Feed choice from a real GET cannot bind, preview, or run aft
   const home = await openTestHome(t);
   const host: MolisWorkLocalHost = home.host;
   const project = await home.createProject("Stale scene candidate", ["feed"]);
-  const api = `/projects/${encodeURIComponent(project.project_id)}/api/plugins/io.molis.work.feed`;
+  const api = `/projects/${encodeURIComponent(project.project_id)}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51`;
   const rules = api + "/out-rules", preview = rules + "/preview-judgment";
   const { source } = await home.web.post<{ source: FeedSourceRecord }>(api + "/sources", { kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id });
   const item = await host.withProject(project.reference, runtime => createLocalFeedApplication(runtime.store.db).ingestItem({

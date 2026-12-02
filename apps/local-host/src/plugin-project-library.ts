@@ -51,8 +51,8 @@ export function openPluginProjectLibrary(library: ProjectLibrary, manifest: Plug
   client: PluginProjectDatabase; sync?: ReturnType<typeof pluginSyncForVerifiedLibrary>; statements: PluginProjectStatements; reader: PluginDatabaseConnection; close(): Promise<void>;
 } {
   const declaration = manifest.databases?.project;
-  if (!declaration) throw new Error(`插件 ${manifest.plugin_id} 没有声明项目库`);
-  if (!library.path || library.path === ":memory:") throw new Error(`插件 ${manifest.plugin_id} 声明了项目库，但这个插件平台的项目库不是文件`);
+  if (!declaration) throw new Error(`插件 ${manifest.plugin_uuid} 没有声明项目库`);
+  if (!library.path || library.path === ":memory:") throw new Error(`插件 ${manifest.plugin_uuid} 声明了项目库，但这个插件平台的项目库不是文件`);
   authorize("storage:private");
   const record = openPluginTables(library.db, library.path, manifest);
   const storage = new LocalSqliteStorage(library.path, { readonly: true });
@@ -64,10 +64,10 @@ export function openPluginProjectLibrary(library: ProjectLibrary, manifest: Plug
     bindPluginSyncProject(library.db as ReplicaDatabase, pluginSyncLibraryManifest(manifest, declaration), projectId);
     const reads = pluginStatementGuard(reader, record, triggers), writes = pluginStatementGuard(library.db, record, triggers);
     const journal = library.journal
-      ? projectJournalBinding({ ...library.journal, reader: storage }, authorize, instance, manifest.plugin_id) : noJournal;
+      ? projectJournalBinding({ ...library.journal, reader: storage }, authorize, instance, manifest.plugin_uuid) : noJournal;
     const rules = projectId && library.db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='project_approval_rules'").get()
       ? projectApprovalRules(library.db as SqliteDatabase, projectId) : undefined;
-    const ruleOwner = { kind: "plugin", plugin_id: manifest.plugin_id, publisher_signature: manifest.publisher.signature } as const;
+    const ruleOwner = { kind: "plugin", plugin_id: manifest.plugin_uuid, publisher_signature: manifest.publisher.signature } as const;
     const checkRead = () => {
       if (closed) throw new ActionError("actions.plugin_unavailable", "插件数据库已关闭");
       authorize("storage:private"); authorize(declaration.read_permission); assertPluginReadCurrent(instance);

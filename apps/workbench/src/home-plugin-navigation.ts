@@ -16,7 +16,7 @@ export function homePluginSideTabs(routePrefix = "", directory: PluginDirectory 
   return SHIPPED_WORKBENCH_PARTS.filter(entry => entry.manifest.runtime?.scope === "home" || entry.project_runtime?.keys).flatMap(entry =>
     ((directory.find(item => item.id === entry.project_plugin_id) ?? surfaces.find(item => item.id === entry.project_plugin_id))?.ui.views ?? []).filter(view => view.slot === "side").map((view, index) => ({
       key: `${entry.project_plugin_id}/${view.view_id}`, title: view.title,
-      ...(view.context_binding ? { contextOwner: entry.manifest.plugin_id, contextSurface: entry.project_plugin_id } : {}),
+      ...(view.context_binding ? { contextOwner: entry.manifest.plugin_uuid, contextSurface: entry.project_plugin_id } : {}),
       icon: (view.icon ?? "package") as PluginIconName, ...(view.order === undefined ? {} : { order: view.order }),
       src: entry.project_runtime?.keys ? `${personal}/side/${encodeURIComponent(entry.project_plugin_id)}/${encodeURIComponent(view.view_id)}`
         : routePrefix ? `${routePrefix}/side/${encodeURIComponent(entry.project_plugin_id)}/${encodeURIComponent(view.view_id)}`

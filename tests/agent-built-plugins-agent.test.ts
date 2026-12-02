@@ -13,7 +13,7 @@ import { AgentReviewQueue } from '@molis-ai/molis-work-service-agent-host';
  * Runtime has a review queue, which gives it a writable posture; without one, build mode cannot write.
  */
 async function createPluginBuilderAgent(options: PluginBuilderAgentOptions) {
-  const adapter = await createPrologueNodeAdapter({ app: { appId: 'io.molis.work.builder-test', appVersion: '1.0.0' }, storageRoot: join(dirname(options.storageRoot), 'sdk'), reviewQueue: new AgentReviewQueue(),
+  const adapter = await createPrologueNodeAdapter({ app: { appId: '1a53c06c-3dfd-4045-b75a-8d867b7dfb78', appVersion: '1.0.0' }, storageRoot: join(dirname(options.storageRoot), 'sdk'), reviewQueue: new AgentReviewQueue(),
     modelConfiguration: options.modelConfiguration, resolveCredential: options.resolveCredential });
   const agent = await adapter.createBuilderAgent(options);
   return { ...agent, async close() { try { await agent.close(); } finally { await adapter.close(); } } };
@@ -98,7 +98,7 @@ test('code role refuses a read-only Runtime up front instead of failing every wr
   const root = await mkdtemp(join(tmpdir(), 'molis-code-readonly-')), build = join(root, 'build'); await mkdir(build);
   let calls = 0; t.mock.method(globalThis, 'fetch', async () => { calls++; return response(); });
   const model = async () => ({ protocol: 'anthropic-compatible' as const, endpoint: 'https://1.1.1.1/v1/messages', model: 'fixture', credential_ref: 'fixture' });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: 'io.molis.work.builder-readonly', appVersion: '1.0.0' }, storageRoot: join(root, 'sdk'), modelConfiguration: model, resolveCredential: () => 'fixture' });
+  const adapter = await createPrologueNodeAdapter({ app: { appId: '55f28b41-a609-424b-afc5-e033ee2394df', appVersion: '1.0.0' }, storageRoot: join(root, 'sdk'), modelConfiguration: model, resolveCredential: () => 'fixture' });
   const agent = await adapter.createBuilderAgent({ buildRoot: build, storageRoot: join(root, 'agent'), modelConfiguration: model, resolveCredential: () => 'fixture' });
   try {
     await assert.rejects(agent.run({ role: 'coder', instruction: 'x', task: 'y', promptVersion: 'p', contractRevision: '1', operationIds: ['save'], checks: async () => ({}) }), /可写/);
@@ -108,7 +108,7 @@ test('code role refuses a read-only Runtime up front instead of failing every wr
 
 test('two builds\' code agents on one Home Runtime never hold up each other\'s tools', { timeout: 45_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'molis-concurrent-agents-'));
-  const adapter = await createPrologueNodeAdapter({ app: { appId: 'io.molis.work.builder-test', appVersion: '1.0.0' }, storageRoot: join(root, 'sdk'), reviewQueue: new AgentReviewQueue(),
+  const adapter = await createPrologueNodeAdapter({ app: { appId: '1a53c06c-3dfd-4045-b75a-8d867b7dfb78', appVersion: '1.0.0' }, storageRoot: join(root, 'sdk'), reviewQueue: new AgentReviewQueue(),
     modelConfiguration: async () => ({ protocol: 'anthropic-compatible', endpoint: 'https://1.1.1.1/v1/messages', model: 'fixture', credential_ref: 'fixture' }), resolveCredential: () => 'fixture' });
   // Each run writes its own file, then answers; both wait for the other to be mid-run before they write.
   let writing = 0, release: () => void = () => {}; const bothWriting = new Promise<void>(resolve => { release = resolve; });
@@ -156,7 +156,7 @@ test('FSS-74 the plugin development Skill reaches the model through Prologue, as
   const root = await mkdtemp(join(tmpdir(), 'molis-skill-mount-')), build = join(root, 'build'); await mkdir(build);
   let seen = '', calls = 0;
   t.mock.method(globalThis, 'fetch', async (_url: unknown, init: RequestInit) => { calls++; seen = typeof init.body === 'string' ? init.body : new TextDecoder().decode(init.body as Uint8Array); return response(); });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: 'io.molis.work.builder-test', appVersion: '1.0.0' }, storageRoot: join(root, 'sdk'), reviewQueue: new AgentReviewQueue(),
+  const adapter = await createPrologueNodeAdapter({ app: { appId: '1a53c06c-3dfd-4045-b75a-8d867b7dfb78', appVersion: '1.0.0' }, storageRoot: join(root, 'sdk'), reviewQueue: new AgentReviewQueue(),
     modelConfiguration: async () => ({ protocol: 'anthropic-compatible', endpoint: 'https://1.1.1.1/v1/messages', model: 'fixture', credential_ref: 'fixture' }), resolveCredential: () => 'fixture' });
   const agent = await adapter.createBuilderAgent({ buildRoot: build, storageRoot: join(root, 'agent'), modelConfiguration: async () => ({ protocol: 'anthropic-compatible', endpoint: 'https://1.1.1.1/v1/messages', model: 'fixture', credential_ref: 'fixture' }), resolveCredential: () => 'fixture' });
   try {

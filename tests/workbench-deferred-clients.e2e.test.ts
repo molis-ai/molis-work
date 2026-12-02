@@ -25,7 +25,7 @@ test("RAC-2516 RAC-2517 RAC-2519 in-place membership owns every Feed mount, sour
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 960, deviceScaleFactor: 1, mobile: false }, sessionId);
   await b.navigate(() => command("Page.navigate", { url: b.origin + prefix + "/?openPlugin=inbox" }, sessionId));
   await inbox.waitFor("window.t403Host && t403Reads.total>0 && t403Reads.pending===0");
-  assert.equal(await b.evaluate("document.querySelectorAll('[data-plugin-owner=\"io.molis.work.feed\"]').length"), 0);
+  assert.equal(await b.evaluate("document.querySelectorAll('[data-plugin-owner=\"04e96c4f-993a-405f-8b01-d65d1b47ef51\"]').length"), 0);
   await b.evaluate("window.t403ShellMarker={retained:true}");
   const toggle = async (adding: boolean) => {
     await b.click('[data-plugin-picker-toggle]'); await b.click('[data-plugin-toggle=feed]'); if (!adding) await b.click('[data-plugin-toggle=feed]');
@@ -34,7 +34,7 @@ test("RAC-2516 RAC-2517 RAC-2519 in-place membership owns every Feed mount, sour
     assert.equal(await b.evaluate("window.t403ShellMarker?.retained"), true, "membership follows the page in place");
   };
   await toggle(true);
-  const mounts = () => b.evaluate<string[]>("[...document.querySelectorAll('[data-plugin-owner=\"io.molis.work.feed\"]')].map(root=>root.dataset.pluginSurface).sort()");
+  const mounts = () => b.evaluate<string[]>("[...document.querySelectorAll('[data-plugin-owner=\"04e96c4f-993a-405f-8b01-d65d1b47ef51\"]')].map(root=>root.dataset.pluginSurface).sort()");
   assert.deepEqual(await mounts(), ["source-directory", "source-workbench", "workbench"]);
   await b.click('[data-plugin-strip] [data-plugin-id=feed]');
   await feed.waitFor("window.t403Host && t403Reads.total>0 && t403Reads.pending===0");
@@ -55,7 +55,7 @@ test("RAC-2516 RAC-2517 RAC-2519 in-place membership owns every Feed mount, sour
   await b.click('[data-plugin-strip] [data-plugin-id=inbox]');
   await inbox.waitFor(`document.querySelector('[data-inbox-entry-id="${admitted.entry_id}"]') && t403Reads.pending===0`);
   assert.equal(await inbox.evaluate("t403Mounts"), 1, "the already mounted Inbox refreshes without remounting");
-  assert.equal(await inbox.evaluate("t403Reads.owners.every(owner=>owner==='io.molis.work.inbox')"), true);
+  assert.equal(await inbox.evaluate("t403Reads.owners.every(owner=>owner==='41df8c2c-f1c7-4cd6-8f20-e59848760bc1')"), true);
   await b.click('[data-plugin-strip] [data-plugin-id=feed]');
   const tabs = await b.evaluate<number>("document.querySelectorAll('[data-titlebar-tabs] .tab-item').length");
   // Feed's current product entry opens its main surface. Exercise its separately declared directory
@@ -80,7 +80,7 @@ test("RAC-2516 RAC-2517 RAC-2519 in-place membership owns every Feed mount, sour
   await directory.click('[data-feed-sources-open]');
   await feed.waitFor("!document.querySelector('[data-feed-sources-dialog]').hidden && document.querySelector('[data-feed-source-choices]').hidden===false");
   for (const view of [feed, directory, preview]) assert.equal(await view.evaluate("t403Mounts"), 1);
-  await b.evaluate("window.t403OldFeedFrames=[...document.querySelectorAll('[data-plugin-owner=\"io.molis.work.feed\"] iframe[data-plugin-frame]')]");
+  await b.evaluate("window.t403OldFeedFrames=[...document.querySelectorAll('[data-plugin-owner=\"04e96c4f-993a-405f-8b01-d65d1b47ef51\"] iframe[data-plugin-frame]')]");
   await toggle(false); assert.deepEqual(await mounts(), []);
   assert.equal(await b.evaluate("t403OldFeedFrames.every(frame=>!frame.isConnected)"), true);
   await toggle(true); assert.deepEqual(await mounts(), ["source-directory", "source-workbench", "workbench"]);
@@ -95,7 +95,7 @@ test("RAC-2518 RAC-2519 a replaced or hidden account picker cannot return a late
   assert.ok(projectId);
   const client = new LocalHostHttpClient({ origin: browser.origin, controlToken: browser.controlToken });
   await client.post(`/api/settings/projects/${projectId}/plugins`, { plugin_id: "feed", expected_revision: await projectPluginRevision(client, projectId) });
-  const prefix = `/projects/${projectId}`, api = prefix + "/api/plugins/io.molis.work.feed";
+  const prefix = `/projects/${projectId}`, api = prefix + "/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51";
   const a = await client.post<{ source: { source_id: string } }>(api + "/sources/accounts", { service: "github", name: "Account source A" });
   const b = await client.post<{ source: { source_id: string } }>(api + "/sources/accounts", { service: "github", name: "Account source B" });
   const account = withConnectorConnections(homeDirectory, store => store.createToken({ serviceId: "github", displayName: "Picker fixture account", token: "fixture-value" }));
@@ -120,7 +120,7 @@ test("RAC-2518 RAC-2519 a replaced or hidden account picker cannot return a late
     await close();
     await feed.evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
     assert.equal(await browser.evaluate("document.querySelectorAll('dialog[aria-label=\"请选择账号连接\"]').length"), 0, "the old in-flight choice never creates a dialog after source B takes over");
-    const query = (id: string) => "/api/settings/connectors/plugin-slots/record?" + new URLSearchParams({ project: projectId!, plugin_id: "io.molis.work.feed", slot_id: "github", record_key: id });
+    const query = (id: string) => "/api/settings/connectors/plugin-slots/record?" + new URLSearchParams({ project: projectId!, plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", slot_id: "github", record_key: id });
     assert.equal((await client.get<{ connection: unknown }>(query(a.source.source_id))).connection, null);
     await feed.click('[data-feed-task-config="' + b.source.source_id + '"] [data-feed-account-picker]');
     await browser.waitFor("document.querySelectorAll('dialog[aria-label=\"请选择账号连接\"]').length===1");
@@ -253,7 +253,7 @@ test("W5-02-REG-09 SYS-15-U9 the mounted Host confirms a workspace and translate
     await child.waitFor("!!window.workspaceTestHost");
     const operations = [
       { expression: "workspaceTestHost.workspaces.add('/confirmed/folder')", expected: linkFailure, path: "/api/host/plugin-page-workspaces", body: { operation: "add", value: "/confirmed/folder" }, confirm: true },
-      { expression: "workspaceTestHost.api('/api/plugins/io.molis.work.coding/sessions', 'POST', {})", expected: defaultFailure, path: "/api/plugins/io.molis.work.coding/sessions", body: {}, confirm: false },
+      { expression: "workspaceTestHost.api('/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions', 'POST', {})", expected: defaultFailure, path: "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions", body: {}, confirm: false },
     ];
     for (const operation of operations) {
       const barrier = await sendBarrier(browser, [{ urlPattern: "*" + operation.path, requestStage: "Request" }]);

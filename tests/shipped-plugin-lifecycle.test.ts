@@ -16,23 +16,23 @@ import { answer, declared, serve, titlesOf, viewOf, walk, type Shipped } from ".
 
 const day = new Date().toISOString().slice(0, 10);
 const SHIPPED: Record<string, Shipped> = {
-  todo: { key: "todo", plugin_id: "io.molis.work.todo", scope: "project", joins: true,
+  todo: { key: "todo", plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", scope: "project", joins: true,
     write: (web, routes, title) => web.post(`${routes}/items`, { title }),
     titles: async (web, routes) => titlesOf((await web.get<{ items: Array<{ title: string }> }>(`${routes}/items?view=all`)).items) },
   // Jelly has no routes since batch 112-2: the person writes and reads through its actions, refused the same way a route is.
-  jelly: { key: "jelly", plugin_id: "io.molis.work.jelly", scope: "project", joins: true,
+  jelly: { key: "jelly", plugin_id: "180d8725-84a4-4575-b313-1b2bc156db5b", scope: "project", joins: true,
     // A revoked partition instance registers none of its actions, so the call finds none.
     revoked_answer: "404 actions.missing",
     write: (_web, _routes, title, call) => call("jelly.item.create", 1, { item: { title, start_date: day } }),
     titles: async (_web, _routes, call) => titlesOf((await call<{ items: Array<{ title: string }> }>("jelly.calendar.list", 1, { start: day, end: day })).items) },
-  pages: { key: "pages", plugin_id: "io.molis.work.pages", scope: "project", joins: true,
+  pages: { key: "pages", plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", scope: "project", joins: true,
     write: (web, routes, title) => web.post(`${routes}/pages`, { title, markdown: "第一稿" }),
     titles: async (web, routes) => titlesOf((await web.get<{ documents: Array<{ title: string }> }>(`${routes}/pages`)).documents) },
-  lingguang: { key: "lingguang", plugin_id: "io.molis.work.lingguang", scope: "project", joins: true,
+  lingguang: { key: "lingguang", plugin_id: "1664eed4-14e6-4a1d-816d-0583cff24bab", scope: "project", joins: true,
     write: (web, routes, title) => web.post(`${routes}/sparks`, { title, body: "材料" }),
     titles: async (web, routes) => titlesOf((await web.get<{ sparks: Array<{ title: string }> }>(`${routes}/sparks`)).sparks) },
   // PEQ-01/PEQ-02/PEQ-12: Goals is a regular project plugin (not always_on): added, removed, re-added with data kept, revoked, upgraded and uninstalled.
-  goals: { key: "goals", plugin_id: "io.molis.work.goals", scope: "project", joins: true, stops_when_removed: true,
+  goals: { key: "goals", plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", scope: "project", joins: true, stops_when_removed: true,
     write: (web, routes, title) => web.post(`${routes}/goals`, { title }),
     titles: async (web, routes) => titlesOf((await web.get<{ goals: Array<{ title: string }> }>(`${routes}/goals/directory`)).goals) },
 };
@@ -91,7 +91,7 @@ test("RAC-1034 W6-02 BL-755 a project's supervisor keeps uninstall, restarts a l
     const project = await served.createProject("Restart", ["pages"]);
     const settings = `/api/settings/projects/${encodeURIComponent(project.project_id)}/plugins`;
     // Schedule is in a new project by its plugin list; Pages is added when the project is made (batch 107: no longer personal).
-    const schedule: Shipped = { key: "schedule", plugin_id: "io.molis.work.schedule", scope: "project", write: async () => undefined, titles: async () => [] };
+    const schedule: Shipped = { key: "schedule", plugin_id: "4bf2ba62-9fbf-4992-afb8-a439d8224336", scope: "project", write: async () => undefined, titles: async () => [] };
     const pages = SHIPPED.pages!;
     let scheduleAt = viewOf(served, project, schedule), pagesAt = viewOf(served, project, pages);
     assert.ok((await scheduleAt.callable()).length > 0, "the project's plugins have started");

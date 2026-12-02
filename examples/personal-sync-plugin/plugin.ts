@@ -26,7 +26,7 @@ const changeAction={capability_id:'com.example.personal-notes.change',version:1,
 export function createPersonalNotesSample(version = '1.0.0') {
   let document: SyncDocument<Data> | undefined;
   const definition = definePlugin({
-    manifest: { plugin_id: 'com.example.personal-notes', version,
+    manifest: { plugin_uuid: '8d799bc6-28ff-4709-879d-e8b8f6207a51', version,
       name: '个人同步笔记样例', kind: 'app', publisher: { publisher_id: 'sample-author', signature: 'sample-author-binding' },
       entrypoints: [{ deployment: 'local', entrypoint: './plugin.js' }], permissions: [{ permission: 'storage:private', reason: '保存笔记和原子同步日志' }],
       capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },

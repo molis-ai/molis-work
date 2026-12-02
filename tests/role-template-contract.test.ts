@@ -6,7 +6,7 @@ import { assertActionInput, compileActionSchema } from "@molis-ai/molis-work-ker
 
 const minimalTemplate: RoleTemplate = { title: { literal: "Summarizer" }, instructions: "" };
 const action = { capability_id: "notes.list", version: 1, provider_id: "system.connectors#mcp:notes" };
-const skill = { pack: "io.molis.work.notes", skill_id: "draft-summary" };
+const skill = { pack: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", skill_id: "draft-summary" };
 
 function assertRejected(value: unknown, reason: RegExp): void {
   assert.throws(() => assertActionInput(ROLE_TEMPLATE_SCHEMA, value), { code: "actions.input_invalid", message: reason });
@@ -53,7 +53,7 @@ test("SPC-C06: injected identity and unknown data are dropped from a template (W
   }
   // A text names no owner: one written there is dropped, and the owner is bound from the template's own source when it is shown.
   for (const field of ["title", "materials", "outputs"]) {
-    assert.deepEqual(assertActionInput(ROLE_TEMPLATE_SCHEMA, { ...minimalTemplate, [field]: { key: "notes.role.summarizer", owner: "io.molis.work.notes" } }),
+    assert.deepEqual(assertActionInput(ROLE_TEMPLATE_SCHEMA, { ...minimalTemplate, [field]: { key: "notes.role.summarizer", owner: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c" } }),
       { ...minimalTemplate, [field]: { key: "notes.role.summarizer" } }, field);
   }
 });

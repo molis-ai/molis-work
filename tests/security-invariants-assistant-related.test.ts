@@ -27,7 +27,7 @@ function harness() {
 const person: ActionCallContext = { actor_id: "local-person", project_id: "p1", audience: "user", permissions: [] };
 const plugin = (manifest: PluginManifest, permissions: readonly string[]): ActionCallContext => ({
   actor_id: "local-person", project_id: "p1", audience: "plugin", permissions,
-  host_plugin: { plugin_id: manifest.plugin_id, install_id: "install-1", actor_id: "local-person", project_id: "p1", declaration: { manifest }, assertActive: () => undefined } as HostPluginCaller,
+  host_plugin: { plugin_id: manifest.plugin_uuid, install_id: "install-1", actor_id: "local-person", project_id: "p1", declaration: { manifest }, assertActive: () => undefined } as HostPluginCaller,
 });
 const readerOf = (manifest: PluginManifest, kind: string) => manifest.actions!.find(definition => definition.action.input_type === "molis.subject-reference.v1"
   && definition.action.subject_kinds.includes(kind))!;

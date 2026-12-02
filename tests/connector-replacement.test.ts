@@ -16,8 +16,8 @@ test("ASC-59 every usage that did not move is named with its consumer's refusal"
 test("ASC-59 a consumer that failed as a whole gives its code to each of its usages, and no other provider's", () => {
   const outcome = connectorSwitchLeft({
     results: [{ provider_id: "system.connectors", switched: ["a"], refused: [] }],
-    failed: [{ provider_id: "plugin.notes", code: "connector.switch.consumer_unsupported" }],
-  }, [usage("a"), usage("n1", "plugin.notes"), usage("n2", "plugin.notes")]);
+    failed: [{ provider_id: "5932cdc4-e361-4e81-9663-eca1b8dc9ba7", code: "connector.switch.consumer_unsupported" }],
+  }, [usage("a"), usage("n1", "5932cdc4-e361-4e81-9663-eca1b8dc9ba7"), usage("n2", "5932cdc4-e361-4e81-9663-eca1b8dc9ba7")]);
   assert.deepEqual(outcome, { switched: 1, left: [
     { title: "用处 n1", code: "connector.switch.consumer_unsupported" }, { title: "用处 n2", code: "connector.switch.consumer_unsupported" },
   ] });
@@ -29,7 +29,7 @@ test("ASC-59 a usage whose reporter declares no switch is still counted as not m
 });
 
 test("ASC-59 a usage another provider switched under the same id is not taken as moved", () => {
-  const outcome = connectorSwitchLeft({ results: [{ provider_id: "plugin.other", switched: ["x"], refused: [] }], failed: [] }, [usage("x")]);
+  const outcome = connectorSwitchLeft({ results: [{ provider_id: "f2bb9b9a-536f-44ab-9eb0-513011d8a75e", switched: ["x"], refused: [] }], failed: [] }, [usage("x")]);
   assert.deepEqual(outcome, { switched: 1, left: [{ title: "用处 x", code: "" }] });
 });
 

@@ -29,8 +29,8 @@ function fixture(t: test.TestContext) {
   // As the Host authorizes it: by the project's personal scope, not by who is asking.
   const ledger = createContextLedger(db, { authorize: access => access.scope.kind === "personal" && access.scope.id === projectId });
   const publish = (override: Partial<RegisterArtifactVersionInput> = {}) => artifacts.commands.registerVersion({
-    project_id: projectId, actor_id: caller.actor_id, ...reference, artifact_type_id: "io.example.unknown-result", schema_version: 7,
-    producer: { plugin_id: "io.example.original", plugin_version: "1.0.0", binding_signature: "original-binding" },
+    project_id: projectId, actor_id: caller.actor_id, ...reference, artifact_type_id: "5b6d4ada-8f56-47ab-956e-67c31a7a37c4", schema_version: 7,
+    producer: { plugin_id: "2928756a-7e80-4a35-92a1-824bc72b30c8", plugin_version: "1.0.0", binding_signature: "original-binding" },
     content: { kind: "inline", payload: { title: "第一版原文", content: "仍需核验的旧判断", goal_id: "not-a-relation", session_id: "not-a-session" } },
     metadata: { producer: { plugin_id: "forged-metadata" } }, ...pinnedArtifact("第一版原文"), ...override,
   }).artifact;
@@ -76,7 +76,7 @@ test("resolveActionSubject discovers the original provider and reads an exact in
   const body = JSON.parse(context.content);
   assert.equal(body.version, 1);
   assert.deepEqual(body.payload, first.payload);
-  assert.deepEqual(body.producer, { plugin_id: "io.example.original", plugin_version: "1.0.0", binding_signature: "original-binding" });
+  assert.deepEqual(body.producer, { plugin_id: "2928756a-7e80-4a35-92a1-824bc72b30c8", plugin_version: "1.0.0", binding_signature: "original-binding" });
   assert.deepEqual(body.metadata, first.metadata);
   assert.equal(body.created_at, first.created_at);
   const current = await resolveActionSubject(f.actions, caller, subject({ ...reference, version: 2 }));

@@ -51,8 +51,8 @@ test("S-acceptance-person-decides APR-15: only the person's own page call accept
   for (const [name, caller] of Object.entries({
     agent: agent(a.project_id), "the Assistant's own round": agent(a.project_id, { skill_round: { consumer: "assistant" } as ActionCallContext["skill_round"] }),
     workflow: person(a.project_id, { audience: "workflow" }), mcp: person(a.project_id, { audience: "mcp" }), plugin: person(a.project_id, { audience: "plugin" }),
-    "handed on by a plugin": person(a.project_id, { delegated_by: "plugin.homebg", delegated_audience: "agent" }),
-    "a plugin's caller": person(a.project_id, { calling_plugin_id: "plugin.homebg" }),
+    "handed on by a plugin": person(a.project_id, { delegated_by: "bcc39075-2153-4938-be45-33b3797f1114", delegated_audience: "agent" }),
+    "a plugin's caller": person(a.project_id, { calling_plugin_uuid: "bcc39075-2153-4938-be45-33b3797f1114" }),
     "person bypassing protected trusted-decision entry": person(a.project_id, { actor_kind: "user", user_action: { source: "web", conversation_ref: "forged", message_ref: "forged" } }),
   })) {
     await assert.rejects(call(caller, acceptanceActions.decide, selection), REFUSED, name);
@@ -114,7 +114,7 @@ test("S-acceptance-person-decides APR-15 APR-16: same ReviewReference across Ass
   let readerAvailable = true;
   const env = await openTestHome(t, {
     host: {
-      actionAvailability: (_caller, view) => view.provider.plugin_id === "io.molis.work.todo" && !readerAvailable
+      actionAvailability: (_caller, view) => view.provider.plugin_id === "e09bb1cc-e709-492a-a1f8-b27ed89514c8" && !readerAvailable
         ? { available: false, code: "actions.forbidden", reason: "已收回原对象读取权限" }
         : { available: true },
     },
@@ -126,7 +126,7 @@ test("S-acceptance-person-decides APR-15 APR-16: same ReviewReference across Ass
       catalog.removeProjectPlugin({ project_id: pid, plugin_id: "goals", actor_id: LOCAL_PERSON_ACTOR_ID }));
   const personCtx = await env.host.localPersonContext(ref);
   const preparedMetadata = await env.host.inspectPreparedActionMetadata(personCtx, ref) as ReadonlyArray<{ provider: { plugin_id?: string; project_id?: string | null; provider_id: string } }>;
-  assert.equal(preparedMetadata.some(view => view.provider.plugin_id === "io.molis.work.goals" && view.provider.project_id === pid), false, "Goals is not active in this project");
+  assert.equal(preparedMetadata.some(view => view.provider.plugin_id === "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" && view.provider.project_id === pid), false, "Goals is not active in this project");
 
   const management = new LocalMcpServer(withCatalog, "management", null,
     { homeDirectory: env.home, runtimeContext: { runtime_id: "apr-16-mgmt", stable_work_context_id: "apr-16-ctx", host_declares_stable: true } },
@@ -200,7 +200,7 @@ test("S-acceptance-person-decides APR-15 APR-16: same ReviewReference across Ass
   assert.deepEqual(afterBoth.requirements.map(item => item.person), ["accepted", "accepted"]);
 
   // 2. Re-delivery v1 -> v2 carry-over vs invalidation, expired request refusal, missing read permission refusal, and settled history reopen (APR-16).
-  const gatedProvider = preparedMetadata.find(view => view.provider.plugin_id === "io.molis.work.todo")!.provider.provider_id;
+  const gatedProvider = preparedMetadata.find(view => view.provider.plugin_id === "e09bb1cc-e709-492a-a1f8-b27ed89514c8")!.provider.provider_id;
   const gatedSubject = { provider_id: gatedProvider, subject: { kind: "todo_item", id: "todo-1" } };
   // The person here holds the todo reader's grant too, as the person on this machine does.
   const todoPerson = person(pid, { permissions: [...ALL, "todo:read"] });
@@ -320,7 +320,7 @@ test("S-acceptance-person-decides concurrent same-request_key decide commits one
   const project = await env.createProject("Concurrent Decide", ["todo"]), pid = project.project_id, ref = project.reference;
   const todoPerson = person(pid, { permissions: [...ALL, "todo:read"] });
   const preparedMetadata = await env.host.inspectPreparedActionMetadata(todoPerson, ref) as ReadonlyArray<{ provider: { plugin_id?: string; provider_id: string } }>;
-  const providerId = preparedMetadata.find(view => view.provider.plugin_id === "io.molis.work.todo")!.provider.provider_id;
+  const providerId = preparedMetadata.find(view => view.provider.plugin_id === "e09bb1cc-e709-492a-a1f8-b27ed89514c8")!.provider.provider_id;
   const subject = { provider_id: providerId, subject: { kind: "todo_item", id: "todo-concurrent-1" } };
   const invoke = <T = AcceptanceView>(caller: ActionCallContext, action: { capability_id: string; version: number }, input: unknown) =>
     env.host.actionClient(ref).invoke(caller, { capability_id: action.capability_id, version: action.version, provider_id: ACCEPTANCE_PROVIDER_ID }, input) as Promise<T>;
@@ -362,7 +362,7 @@ test("S-acceptance-evidence-tier EVD-14 EVD-41 EVD-42: real AgentHost weighs mac
     readSession: async (session: { runtime_id: string; session_id: string }) => {
       if (session.session_id === "s-broken") throw new Error("store unavailable");
       if (session.session_id !== "s-worker") throw new ActionError("agent.session_unknown", "找不到这条会话");
-      return { session, owner: { project_id: a.project_id, plugin_id: "io.molis.work.pages", install_id: "installed", actor_id: LOCAL_PERSON_ACTOR_ID }, title: "Worker", runs: [{ session_id: "s-worker", run_id: "r-made" }] } as never;
+      return { session, owner: { project_id: a.project_id, plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", install_id: "installed", actor_id: LOCAL_PERSON_ACTOR_ID }, title: "Worker", runs: [{ session_id: "s-worker", run_id: "r-made" }] } as never;
     },
     read: async (run: unknown) => {
       await onCheckRun?.();
@@ -376,7 +376,7 @@ test("S-acceptance-evidence-tier EVD-14 EVD-41 EVD-42: real AgentHost weighs mac
     openProjectVersionStores(store).artifacts.commands.registerVersion({
       project_id: a.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, artifact_id: "art-evd", version: 1,
       artifact_type_id: "io.molis.work.pages.document", schema_version: 1,
-      producer: { plugin_id: "io.molis.work.pages", plugin_version: "1.0.0", binding_signature: "official-pages-binding" },
+      producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", plugin_version: "1.0.0", binding_signature: "official-pages-binding" },
       content: { kind: "inline", payload: { title: "报告", body: { type: "doc", content: [] } } },
       ...pinnedArtifact("报告", { kind: "document", id: "art-evd" }),
     });

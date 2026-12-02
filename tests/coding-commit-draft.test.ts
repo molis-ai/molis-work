@@ -50,13 +50,13 @@ test("packed SDK: drafts share their owning Runtime, have no tools and leave no 
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.draft-test", appVersion: "1.0.0" }, storageRoot: join(home, "owner-runtime") });
+  const adapter = await createPrologueNodeAdapter({ app: { appId: "d1cf6e7b-0b18-4d2d-8011-b58cf2e8dc41", appVersion: "1.0.0" }, storageRoot: join(home, "owner-runtime") });
   const options = { homeDirectory: home, env: { MOLIS_WORK_TEXT_API_KEY: "test-only", MOLIS_WORK_TEXT_BASE_URL: `http://127.0.0.1:${address.port}`,
     MOLIS_WORK_TEXT_API_FORMAT: "anthropic-messages", MOLIS_WORK_TEXT_MODEL: "fixture" }, resolveInference: async () => adapter.inference };
   // A draft's instruction is always one its plugin registered, while it runs (PG-051): here Form's, so Coding's own prompts stay unused below.
-  const running = (directory: string) => { for (const definition of [createFormPlugin(), createCodingPlugin()]) registerPluginAgentDefinitions({ directory, completeText: () => undefined, stores: homeStores() }, definition, `${definition.manifest.plugin_id}-install`); };
+  const running = (directory: string) => { for (const definition of [createFormPlugin(), createCodingPlugin()]) registerPluginAgentDefinitions({ directory, completeText: () => undefined, stores: homeStores() }, definition, `${definition.manifest.plugin_uuid}-install`); };
   running(home);
-  const fixturePlugin = "io.molis.work.form", fixturePrompt = "form.draft-questions";
+  const fixturePlugin = "320281a5-951e-4d88-8059-982a0578e75e", fixturePrompt = "form.draft-questions";
   const rules = homeAgentDefinitions(home).prompt(`${fixturePlugin}/${fixturePrompt}`).default_body.split("\n")[0]!.slice(0, 20);
   const before = await readdir(home), refs: string[] = [];
   try {
@@ -76,13 +76,13 @@ test("packed SDK: drafts share their owning Runtime, have no tools and leave no 
     await assert.rejects(draftText(options, { purpose: "p", prompt: fixturePrompt, material: "" }, { pluginId: fixturePlugin }), /为空或过长/);
     assert.equal(bodies.length, 2);
 
-    const definitions = homeAgentDefinitions(home), pluginId = "io.molis.work.coding";
+    const definitions = homeAgentDefinitions(home), pluginId = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
     const named = { purpose: "整理材料", prompt: "coding.commit-draft", material: "UNTRUSTED_MATERIAL" };
     const key = `${pluginId}/${named.prompt}`;
     assert.equal(definitions.uses.list(key).length, 0);
     await assert.rejects(draftText(options, named), { code: "actions.host_context_missing" });
     await assert.rejects(draftText(options, { ...named, prompt: "missing" }, { pluginId }), { code: "agent_definitions.not_found" });
-    await assert.rejects(draftText(options, named, { pluginId: "io.molis.work.jelly" }), { code: "agent_definitions.not_found" });
+    await assert.rejects(draftText(options, named, { pluginId: "180d8725-84a4-4575-b313-1b2bc156db5b" }), { code: "agent_definitions.not_found" });
     for (const stop of ["cancel", "revoke"] as const) {
       const controller = new AbortController(), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
       const pending = draftText(options, named, { pluginId, signal: controller.signal, beforeDispatch: async () => {

@@ -1,6 +1,7 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.gmail",
+  "owner": "141b6974-4801-4c93-a485-4b4349aa2342",
+  "text_prefix": "gmail",
   "locale": "zh",
   "messages": {
     "gmail.connection.inbound": "Feed 只读收信",

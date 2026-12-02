@@ -49,10 +49,10 @@ export function openPluginDatabase(home: string, declaration: PluginDatabaseDecl
 export function openPartitionPluginDatabase(scope: PartitionPluginScope, home: string, manifest: PluginManifest, authorize: (permission: string) => void,
   instance: PluginInstance): OpenedPluginDatabase {
   const business = manifest.databases?.partition;
-  if (!business) throw new Error(`插件 ${manifest.plugin_id} 没有申报分区独立库`);
+  if (!business) throw new Error(`插件 ${manifest.plugin_uuid} 没有申报分区独立库`);
   authorize("storage:private");
   const realHome = realpathSync(home);
-  const root = pinnedArtifactRoot(business, business.pinned_rows, manifest.plugin_id);
+  const root = pinnedArtifactRoot(business, business.pinned_rows, manifest.plugin_uuid);
   const declaration = pluginSyncDatabaseDeclaration(manifest, business);
   const connections = openPartitionPluginLibrary(scope, realHome, declaration);
   const path = scope.libraryPath(declaration.store_name);

@@ -120,11 +120,8 @@ export class FeedApplication {
     return { entry, created: result.created };
   }
 
-  addToInbox(projectId: string, itemId: string, expectedRevision?: number): FeedItemRecord {
+  addToInbox(projectId: string, itemId: string): FeedItemRecord {
     const item = this.getFeedItem(projectId, itemId);
-    if (expectedRevision != null && expectedRevision !== item.revision) {
-      throw feedErrors.revision_conflict("这条 Item 已经变化，请刷新后重试");
-    }
     admitToInbox(this, projectId, itemId, "web_user");
     return item;
   }
@@ -243,14 +240,13 @@ export class FeedApplication {
     projectId: string,
     itemId: string,
     disposition: FeedItemDisposition,
-    expectedRevision?: number,
   ): FeedItemRecord {
-    const item = this.ports.feed.commands.setDisposition(projectId, itemId, disposition, expectedRevision);
+    const item = this.ports.feed.commands.setDisposition(projectId, itemId, disposition);
     return feedItemRecord(item);
   }
 
-  restoreToFeed(projectId: string, itemId: string, expectedRevision?: number): FeedItemRecord {
-    return feedItemRecord(this.ports.feed.commands.restore(projectId, itemId, expectedRevision));
+  restoreToFeed(projectId: string, itemId: string): FeedItemRecord {
+    return feedItemRecord(this.ports.feed.commands.restore(projectId, itemId));
   }
 
   markRead(projectId: string, itemId: string): FeedItemRecord {

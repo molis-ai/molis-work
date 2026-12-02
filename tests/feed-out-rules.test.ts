@@ -586,11 +586,12 @@ test("Feed rule preview matches recent source messages without writes or backfil
     assert.deepEqual(data.feed.snapshot(DEMO_PROJECT_ID), before);
     assert.deepEqual(data.store.db.prepare("SELECT total_changes() AS n").get(), writesBefore);
     await assert.rejects(() => routes.handle({ ...request, body: { source_id: "source-from-another-project", contains: "launch" } }), /请选择当前项目的来源/);
-    await assert.rejects(() => routes.handle({ ...request, body: { source_id: data.source.source_id, contains: "x".repeat(201) } }), { code: "actions.input_invalid" });
+    // The keyword has no length cap of Feed's own: a long phrase is previewed like a short one.
+    assert.equal((await routes.handle({ ...request, body: { source_id: data.source.source_id, contains: "x".repeat(201) } }))?.status, 200);
   } finally { close(data); }
 });
 
-test("Feed rule validation cannot overwrite a rule edited while its selected capability was being checked", async () => {
+test("Feed rule saves the fields it gives and keeps a field edited elsewhere while its selected capability was being checked", async () => {
   const data = harness();
   try {
     const rule = data.feed.outRules.create(DEMO_PROJECT_ID, { name: "原规则", match: { contains: "launch" } });
@@ -607,9 +608,11 @@ test("Feed rule validation cannot overwrite a rule edited while its selected cap
     const pending = client.invoke(feedRuleActions.update, { rule_id: rule.rule_id, patch: {
       judgment: { capability_id: "fixture.judgment", version: 1, provider_id: "fixture" }, name: "旧页面修改" } });
     await ready;
-    data.feed.outRules.update(DEMO_PROJECT_ID, rule.rule_id, { name: "另一窗口的新修改" });
-    release(); await assert.rejects(pending, { code: "feed.revision_conflict" });
+    data.feed.outRules.update(DEMO_PROJECT_ID, rule.rule_id, { match: { contains: "另一窗口的新关键词" } });
+    release(); await pending;
+    // On this machine the last save wins (spec slimming §5.8), field by field: this save's name and judgment land, the other window's keyword stays.
     const saved = data.feed.outRules.list(DEMO_PROJECT_ID).find(value => value.rule_id === rule.rule_id)!;
-    assert.equal(saved.name, "另一窗口的新修改"); assert.equal(saved.judgment, null);
+    assert.equal(saved.name, "旧页面修改"); assert.equal(saved.judgment?.capability_id, "fixture.judgment");
+    assert.equal(saved.match.contains, "另一窗口的新关键词");
   } finally { close(data); }
 });

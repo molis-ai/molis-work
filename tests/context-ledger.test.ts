@@ -190,7 +190,7 @@ test("D0195: Feed pages fetch only selected materials and one exact-key ledger b
       const item = h.ingest(`page-${String(n).padStart(3, "0")}`);
       ingesting.commands.upsertMaterial({ project_id: "project-a", item_id: item.item_id, material_id: `material-${n}`, canonical_url: null,
         title: item.title, source_name: "GitHub", published_at: null, preview: `Selected material ${n}`, content_hash: null, content_ref: null,
-        content_available: true, content_type: "text/plain", character_count: 10, captured_at: null, provenance: {}, selected_for_context: false,
+        content_available: true, content_type: "text/plain", character_count: 10, captured_at: null, provenance: {},
         imported_at: "2026-11-08T00:00:00Z", updated_at: "2026-11-08T00:00:00Z" });
     }
     let gets = 0;

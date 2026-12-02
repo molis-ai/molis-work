@@ -61,7 +61,7 @@ test("RAC-515: Feed says whether an item may enter the Inbox: an ignored one may
     const item = ingest(feed, "a1");
     const { admission } = handlers(feed);
     assert.deepEqual(await admission(item.item_id), { item_id: item.item_id, admissible: true, reason: null });
-    feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "archived", item.revision);
+    feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "archived");
     assert.deepEqual(await admission(item.item_id), { item_id: item.item_id, admissible: false, reason: "ignored" });
     await assert.rejects(admission("no-such-item"), { code: "feed.item_not_found" });
   });
@@ -85,7 +85,7 @@ test("RAC-515: admitting opens the item's entry, reopens a closed one, records w
     assert.ok(reopened.revision > closed.revision);
 
     const ignored = ingest(feed, "b2");
-    feed.setDisposition(DEMO_PROJECT_ID, ignored.item_id, "archived", ignored.revision);
+    feed.setDisposition(DEMO_PROJECT_ID, ignored.item_id, "archived");
     await assert.rejects(admit(ignored.item_id), { code: "feed.invalid_transition" });
     assert.deepEqual(feed.listInboxEntries(DEMO_PROJECT_ID).filter(entry => entry.subject_id === ignored.item_id), []);
   });
@@ -111,12 +111,21 @@ test("RAC-515: the material is the item's body once the source is still usable, 
       { code: "actions.subject_unavailable" });
     await assert.rejects(handlers(feed).material(item.item_id, caller("workflow", AbortSignal.abort())), { name: "AbortError" });
 
-    // The item changes while the source is being checked: the reader is told to reload, not given a body that may be stale.
-    await assert.rejects(handlers(feed, { authorize: async () => { feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "saved", item.revision); return { authorized: true }; } }).material(item.item_id),
-      { code: "actions.offer_changed" });
+    // The item being saved while its source is checked is no reason to refuse: the reader gets the item as it is now (spec slimming §5.8).
+    const meanwhile = await handlers(feed, { authorize: async () => { feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "saved"); return { authorized: true }; } }).material(item.item_id);
+    assert.deepEqual([meanwhile.item_id, meanwhile.revision], [item.item_id, feed.getFeedItem(DEMO_PROJECT_ID, item.item_id).revision]);
+    // The source changing while it is checked is: what it allowed may no longer hold, so the reader is told to reload.
+    await assert.rejects(handlers(feed, { authorize: async () => {
+      const stored = feed.sources.get(DEMO_PROJECT_ID, SOURCE_ID); feed.sources.upsert({ ...stored, enabled: false } as never); return { authorized: true };
+    } }).material(item.item_id), { code: "actions.offer_changed" });
+    feed.sources.upsert({ ...feed.sources.get(DEMO_PROJECT_ID, SOURCE_ID), enabled: true } as never);
+    // An item ignored while its source is checked is not read.
+    const late = ingest(feed, "d3");
+    await assert.rejects(handlers(feed, { authorize: async () => { feed.setDisposition(DEMO_PROJECT_ID, late.item_id, "archived"); return { authorized: true }; } }).material(late.item_id),
+      { code: "actions.subject_unavailable" });
 
     const ignored = ingest(feed, "d2");
-    feed.setDisposition(DEMO_PROJECT_ID, ignored.item_id, "archived", ignored.revision);
+    feed.setDisposition(DEMO_PROJECT_ID, ignored.item_id, "archived");
     await assert.rejects(handlers(feed).material(ignored.item_id), { code: "actions.subject_unavailable" });
   });
 });

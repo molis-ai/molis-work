@@ -21,7 +21,6 @@ export interface FeedMaterialRecord {
   character_count: number | null;
   captured_at: string | null;
   provenance: Record<string, unknown>;
-  selected_for_context: boolean;
   imported_at: string;
   updated_at: string;
 }
@@ -103,9 +102,8 @@ export interface FeedCommands {
     projectId: string,
     itemId: string,
     disposition: FeedItemDisposition,
-    expectedRevision?: number,
   ): FeedItemRecord;
-  restore(projectId: string, itemId: string, expectedRevision?: number): FeedItemRecord;
+  restore(projectId: string, itemId: string): FeedItemRecord;
   markRead(projectId: string, itemId: string): FeedItemRecord;
   linkGoal(
     projectId: string,

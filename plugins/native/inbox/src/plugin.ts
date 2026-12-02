@@ -166,7 +166,7 @@ export function createInboxPlugin(): PluginDefinition {
           subject: async entry => (await resolveActionSubject(subjects, caller, inboxOrigin(entry), await directoryOnce())).context,
         });
       },
-      setStatus: async (entryId, status, revision, caller) => {
+      setStatus: async (entryId, status, caller) => {
         const entry = entryOf(entryId);
         // Reopening is admission too: an ignored item's entries stay closed until the person restores the item, and only Feed can say so.
         if ((status === "open" || status === "in_progress") && entry.subject_type === "feed_item") {
@@ -176,7 +176,8 @@ export function createInboxPlugin(): PluginDefinition {
         }
         return recordOf(await database.transaction(() => caller.beforeEffect(), tx => attention.join(tx, writer => {
           entryOf(entryId);
-          return writer.setStatus(entryId, status as AttentionStatus, revision);
+          // On this machine the last action wins (spec slimming §5.8): no revision is compared.
+          return writer.setStatus(entryId, status as AttentionStatus);
         })));
       },
     }), ...createInboxContentHandlers(content), ...createInboxPresentationHandlers(content, sceneRuntime.ports.recommendations)];

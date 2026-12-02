@@ -12,13 +12,10 @@ export class FeedDispositions {
     projectId: string,
     itemId: string,
     disposition: FeedItemDisposition,
-    expectedRevision?: number,
   ): FeedItemRecord {
+    // On this machine the last action wins (spec slimming §5.8); devices disagreeing meet at the sync conflict exit, not here.
     return this.records.db.transaction(() => {
       const current = this.records.get(projectId, itemId);
-      if (expectedRevision != null && expectedRevision !== current.revision) {
-        throw feedErrors.revision_conflict("这条 Item 已经变化，请刷新后重试");
-      }
       if (current.disposition === disposition) {
         if (disposition === "inbox") this.openManualAttention(projectId, itemId);
         return this.records.get(projectId, itemId);
@@ -51,12 +48,9 @@ export class FeedDispositions {
     });
   }
 
-  restore(projectId: string, itemId: string, expectedRevision?: number): FeedItemRecord {
+  restore(projectId: string, itemId: string): FeedItemRecord {
     return this.records.db.transaction(() => {
       const current = this.records.get(projectId, itemId);
-      if (expectedRevision != null && expectedRevision !== current.revision) {
-        throw feedErrors.revision_conflict("这条 Item 已经变化，请刷新后重试");
-      }
       if (current.disposition !== "archived") return current;
       const at = this.records.now().toISOString();
       this.records.db.run(`

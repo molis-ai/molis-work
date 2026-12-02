@@ -148,7 +148,7 @@ async function nativeInboxSurface(t: TestContext, late: boolean) {
     await b.waitFor(`document.documentElement.dataset.slotTestRead === "disconnected" && ${scrubbed}`);
     assert.deepEqual([stored().disposition, stored().revision], ["saved", material.revision + 1]);
     assert.equal(committed, 1);
-    const archived = feed.setDisposition(projectId, material.item_id, "archived", stored().revision);
+    feed.setDisposition(projectId, material.item_id, "archived");
     // Refresh the same trusted mount; prevent the child's independent Inbox list refresh from replacing this detail.
     await inbox.evaluate(`document.addEventListener("molis-work:select-item", event => {
       if (event.detail?.invalidate) event.stopPropagation();
@@ -156,7 +156,7 @@ async function nativeInboxSurface(t: TestContext, late: boolean) {
     await b.evaluate(`document.querySelector(${quoted(area)}).dataset.failedRead = "true";
       document.querySelector('iframe[data-plugin-frame="inbox"]').parentElement.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { invalidate: true } }));`);
     await b.waitFor(`document.documentElement.dataset.slotTestRead === "200" && !document.querySelector(${quoted(area + '[data-failed-read]')}) && ${scrubbed}`);
-    const restored = feed.restoreToFeed(projectId, material.item_id, archived.revision);
+    const restored = feed.restoreToFeed(projectId, material.item_id);
     await b.command("Network.setCookie", { name: "molis_work_locale", value: "en", url: b.origin }, b.sessionId);
     await b.command("Page.addScriptToEvaluateOnNewDocument", { source: `{
       const original = window.fetch.bind(window);
@@ -563,7 +563,7 @@ test("IUI-07 IUI-08 IUI-10: an Attention peek clears old content on close and a 
   await b.waitFor(scrubbed);
   await peek(0);
   const beforeRefresh = requests.size, gone = samples[0]!.item;
-  feed.setDisposition(projectId, gone.item_id, "saved", gone.revision);
+  feed.setDisposition(projectId, gone.item_id, "saved");
   const immediately = await b.evaluate(`(() => { document.dispatchEvent(new CustomEvent("molis-work:plugins-changed"));
     return [${q("[data-position-peek]")}.childElementCount, ${q("[data-position-offers]")}.childElementCount]; })()`);
   assert.deepEqual(immediately, [0, 0], "the in-flight list refresh already removed old details and actions");

@@ -67,7 +67,7 @@ test("Inbox declares and prepares its own stable Pages offer for Home without a 
   assert.ok(offer); assert.deepEqual(offer.availability, { available: true }); assert.ok(offer.recommendation_key);
   assert.deepEqual(offer, next.offers.find(value => value.offer_id === "inbox.pages"), "read time does not change prepared input");
   const input = offer.input as InboxPagesInput;
-  assert.match(input.request_id, /^[a-zA-Z0-9:_-]{8,128}$/); assert.equal(input.expected_materials![0]!.revision, 3);
+  assert.match(input.request_id, /^[a-zA-Z0-9:_-]{8,128}$/);
   assert.equal(JSON.stringify(input).includes(f.material.body), false);
   assert.equal(f.dispatches(), 0); assert.equal(f.store.generations().length, 0);
   const unavailable = await f.actions.invoke({ ...f.caller, permissions: ["inbox:read", "home:read"] }, homeOfferActions.offers,
@@ -76,15 +76,30 @@ test("Inbox declares and prepares its own stable Pages offer for Home without a 
   f.entry.status = "done"; assert.equal((await f.prepare()).offers.length, 0);
 });
 
-test("a changed material body invalidates the original prepared input even when its reported revision is unchanged", async t => {
+// Spec slimming §5.8 / §5.4: one machine, no version check, and a paid result is kept. A material edited after the offer was prepared, or
+// while the request was being prepared, is generated from as it is then, and the generation records what it read.
+test("a material edited after the offer was prepared still generates from the material as it is now", async t => {
   const f = await fixture(t), offer = (await f.prepare()).offers.find(value => value.offer_id === "inbox.pages")!;
   Object.assign(f.material, { body: "Changed source text" });
-  await assert.rejects(f.execute(offer), /参数已变化/);
-  await assert.rejects(f.actions.invoke(f.caller, inboxActions.generatePages, offer.input), /原材料已变化/);
-  assert.equal(f.dispatches(), 0); assert.equal(f.store.generations().length, 0);
+  await f.execute(offer);
+  assert.equal(f.dispatches(), 1); assert.equal(f.store.list().length, 1);
+  assert.equal(f.store.generation((offer.input as InboxPagesInput).request_id)!.inputs[0]!.body, "Changed source text");
 });
 
-for (const mode of ["source", "material", "permission", "provider"] as const) test(`${mode} withdrawal during request preparation blocks Pages dispatch and later SQLite commit`, async t => {
+test("a material edited while the request is being prepared keeps the paid document", async t => {
+  const f = await fixture(t), entered = deferred(), release = deferred();
+  t.after(() => release.resolve());
+  f.beforeRequest(async guard => { entered.resolve(); await release.promise; await guard!(); });
+  const offer = (await f.prepare()).offers.find(value => value.offer_id === "inbox.pages")!;
+  const pending = f.execute(offer);
+  await entered.promise;
+  Object.assign(f.material, { body: "Changed while credentials were prepared" });
+  release.resolve(); await pending;
+  assert.equal(f.dispatches(), 1); assert.equal(f.store.list().length, 1);
+  assert.equal(f.store.generations()[0]!.status, "completed");
+});
+
+for (const mode of ["source", "permission", "provider"] as const) test(`${mode} withdrawal during request preparation blocks Pages dispatch and later SQLite commit`, async t => {
   const f = await fixture(t), entered = deferred(), release = deferred();
   t.after(() => release.resolve());
   f.beforeRequest(async guard => { entered.resolve(); await release.promise; assert.equal(typeof guard, "function"); await guard!(); });
@@ -92,7 +107,6 @@ for (const mode of ["source", "material", "permission", "provider"] as const) te
   const pending = f.execute(offer), rejected = assert.rejects(pending);
   await entered.promise;
   if (mode === "source") f.setAuthorized(false);
-  if (mode === "material") Object.assign(f.material, { body: "Changed while credentials were prepared" });
   if (mode === "permission") f.revoke();
   if (mode === "provider") f.withdrawInbox();
   release.resolve(); await rejected;

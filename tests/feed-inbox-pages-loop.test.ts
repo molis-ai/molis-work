@@ -122,7 +122,9 @@ test("explicit auto admission separates positive, negative and review outcomes a
     assert.equal(feed.listInboxEntries(DEMO_PROJECT_ID).filter(entry => ids.includes(entry.subject_id) && entry.reason === "source_rule").length, 2);
     const snapshot = feed.snapshot(DEMO_PROJECT_ID), context = feedInformationPlanContext({ sources: snapshot.sources, items: snapshot.feed_items,
       attention_entries: snapshot.attention_entries, titleOf: () => undefined }, DEMO_PROJECT_ID, { prompt: "整理" });
-    assert.throws(() => checkedFeedInformationPlan({ message: "ok", action: { kind: "draft_pages", entry_ids: ["other-project"], title: "t", instructions: "i" } }, context), { code: "feed.plan_reply_invalid" });
+    // An action naming another project's entries is not offered to run; the paid answer is kept and shown (spec slimming §5.4).
+    const held = checkedFeedInformationPlan({ message: "ok", action: { kind: "draft_pages", entry_ids: ["other-project"], title: "t", instructions: "i" } }, context);
+    assert.equal(held.action, null); assert.match(held.message, /^ok\n\n/);
   } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
 });
 
@@ -285,6 +287,13 @@ test("BL-b44-information-plan-to-feed: an open Inbox entry older than the recent
     titleOf: id => id === "old" ? "旧消息" : undefined }, "project-a", { prompt: "整理" });
   assert.deepEqual(context.inbox, [{ entry_id: "e-old", item_id: "old", title: "旧消息" }], "only open entries, titled by their own item");
   assert.equal(checkedFeedInformationPlan({ message: "m", action: { kind: "draft_pages", entry_ids: ["e-old"], title: "t", instructions: "i" } }, context).action?.kind, "draft_pages");
-  assert.throws(() => checkedFeedInformationPlan({ message: "m", action: { kind: "draft_pages", entry_ids: ["e-done"], title: "t", instructions: "i" } }, context), { code: "feed.plan_reply_invalid" });
-  assert.throws(() => checkedFeedInformationPlan({ message: "m", action: { kind: "configure_filter", source_id: "s9", sample_item_id: "new", name: "n", instructions: "i" } }, context), { code: "feed.plan_reply_invalid" });
+  // What is not this project's (a closed entry, a source that is not here) is not offered to run, and what the model said is still shown.
+  for (const action of [{ kind: "draft_pages", entry_ids: ["e-done"], title: "t", instructions: "i" }, { kind: "configure_filter", source_id: "s9", sample_item_id: "new", name: "n", instructions: "i" },
+    { kind: "delete_everything" }, { kind: "configure_filter", source_id: "s1", sample_item_id: "new", name: "", instructions: "i" }]) {
+    const plan = checkedFeedInformationPlan({ message: "m", action }, context);
+    assert.equal(plan.action, null); assert.match(plan.message, /^m\n\n/);
+  }
+  assert.equal(checkedFeedInformationPlan("plain words", context).message.startsWith("plain words"), true, "a reply that is not an object is still shown");
+  // No length of the model's fields is capped: a rule name past the old 80 characters is offered as written.
+  assert.equal(checkedFeedInformationPlan({ message: "m", action: { kind: "configure_filter", source_id: "s1", sample_item_id: "new", name: "名".repeat(81), instructions: "i" } }, context).action?.kind, "configure_filter");
 });

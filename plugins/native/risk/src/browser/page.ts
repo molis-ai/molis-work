@@ -28,7 +28,7 @@ export const failureOf = (error: unknown) => error as Partial<UiRequestFailure> 
 export const isAbort = (error: unknown) => error instanceof Error && error.name === "AbortError";
 /** Refused for who may do it: an action's forbidden kind (packages/contracts/src/platform/action-errors.ts) answers 403 with an
  * `actions.` code. A 403 of the Host's own (its control token, the page's origin) or a session that is not signed in or not this
- * Home's is not about this person and this risk, so it does not turn the record read-only. */
+ * Home's is not about this person and this risk, so it is not said as one. */
 const SESSION_REFUSALS = new Set(["actions.unauthenticated", "actions.home_mismatch"]);
 export const isPermission = (error: unknown) => {
   const { status, code } = failureOf(error);
@@ -37,7 +37,7 @@ export const isPermission = (error: unknown) => {
 
 function initialState(): RiskPageState {
   return { view: "overview", filter: { status: "open", impact: "", owner_name: "", linked: "", linkedSubject: null, linkedLabel: "" }, rows: [], anyClosed: false, owners: [], next: null, overviewError: "",
-    loading: true, record: null, recordError: "", review: null, reviewError: "", readOnly: false, recordId: "", editing: false, conflict: null, pop: "", busy: false,
+    loading: true, record: null, recordError: "", review: null, reviewError: "", recordId: "", editing: false, pop: "", busy: false,
     overviewEpoch: 0, recordEpoch: 0, noteDraft: "" };
 }
 

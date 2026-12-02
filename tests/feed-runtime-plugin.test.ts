@@ -1049,15 +1049,17 @@ test("RAC-2665 BL-917 SCAF-06 a Runtime Feed adds a declared, pullable account s
   const row = f.store.db.prepare("SELECT config_json, credential_ref FROM feed_sources WHERE source_id = ?").get(added.source.source_id) as { config_json: string; credential_ref: string | null };
   assert.deepEqual([JSON.parse(row.config_json), row.credential_ref], [{}, null], "the source holds nothing of the account");
 
-  // Deleting it (keeping its history) takes the person's binding off it, and the same service and name do not bring it back.
+  // Deleting it (keeping its history) takes the person's binding off it; the same service and name bring it back under its own id, with no account.
   const scope = pluginBindingScope({ install_id: f.installId(), project_id: DEMO_PROJECT_ID, record_key: added.source.source_id });
   const boundNow = () => withConnectorConnections(f.home, store => store.binding(scope, feedManifest.plugin_uuid, "github"))?.connection_id ?? null;
   assert.equal(boundNow(), account.connection_id);
   await f.client.invoke(caller(DELETE).context, feedSourceActions.delete, { source_id: added.source.source_id, history_decision: "retain_history" });
   assert.equal(boundNow(), null, "a deleted source keeps no account");
-  await assert.rejects(add({ service: "github", name: "Work GitHub" }), { code: "feed.source_invalid_state" });
-  const kept = f.store.db.prepare("SELECT status, enabled FROM feed_sources WHERE source_id = ?").get(added.source.source_id) as { status: string; enabled: number };
-  assert.deepEqual([kept.status, kept.enabled], ["disconnected", 0], "the deleted source stays deleted");
+  const deleted = f.store.db.prepare("SELECT status, enabled FROM feed_sources WHERE source_id = ?").get(added.source.source_id) as { status: string; enabled: number };
+  assert.deepEqual([deleted.status, deleted.enabled], ["disconnected", 0]);
+  const revived = await add({ service: "github", name: "Work GitHub" }) as { source: { source_id: string; status: string; enabled: boolean } };
+  assert.deepEqual([revived.source.source_id, revived.source.status, revived.source.enabled], [added.source.source_id, "active", true]);
+  assert.equal(boundNow(), null, "the revived source holds no account until the person binds one again");
 });
 
 test("RAC-2664 feed.sources.update@1 changes a source's own fields only: an account is not one of them, and retired @2 is gone", async t => {

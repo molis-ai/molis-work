@@ -94,7 +94,7 @@ test("native event providers project original Feed, Inbox and source state", asy
     const materialItem = feed.ingestItem({ source, externalId: "material-only", title: "材料附件", summary: "不能替代原文的摘要", body: null, occurredAt: now.toISOString(), attention: false,
       material: { material_id: "retained-material", canonical_url: null, title: "材料附件", source_name: source.name, published_at: null,
         preview: "附件预览", content_hash: null, content_ref: retained.contentRef, content_available: true, content_type: "text/markdown",
-        character_count: retainedText.length, captured_at: now.toISOString(), provenance: {}, selected_for_context: true } }).item;
+        character_count: retainedText.length, captured_at: now.toISOString(), provenance: {} } }).item;
     const goal = boardSnapshot(runtime.store, reference.project_id).goals[0]!;
     feed.linkGoal(reference.project_id, ordinary.item_id, goal.goal_id, "promoted");
     const activeEntry = feed.ensureInboxEntryForFeedItem(reference.project_id, active.item_id, "manual").entry;

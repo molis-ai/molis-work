@@ -65,7 +65,6 @@ export interface FeedGoalPromotionInput {
   projectId: string;
   routePrefix: string;
   itemId: string;
-  expectedRevision?: number;
 }
 
 /**
@@ -73,24 +72,22 @@ export interface FeedGoalPromotionInput {
  * so a failure between them leaves a Goal that no item points to; the retry for the same revision finds that Goal again by its
  * key and finishes the input receipt and the link. A leftover Goal the person has since archived or discarded is not taken up
  * again (Goals refuses inputs for it): the retry moves on to the next key of the item's revision and makes a fresh Goal. An item
- * that changed while Goals worked is refused and written nothing.
+ * edited while Goals worked is still linked to the Goal just made (spec slimming §5.8: no version check on one machine, and no Goal left
+ * that no item points to); an item ignored meanwhile is not.
  */
 export async function promoteFeedItemToGoal(ports: FeedGoalPromotionPorts, input: FeedGoalPromotionInput) {
   const { feed, goals } = ports;
-  const { itemId, expectedRevision } = input;
-  // The checks read the stored item; they run again inside the write, where nothing can be awaited.
-  const check = (revision: number | undefined) => {
+  const { itemId } = input;
+  // The check reads the stored item; it runs again inside the write, where nothing can be awaited.
+  const check = () => {
     const stored = feed.getItem(input.projectId, itemId);
-    if (revision != null && revision !== stored.revision) {
-      throw feedErrors.revision_conflict("这条 Item 已经变化，请刷新后重试");
-    }
     if (stored.disposition === "archived") {
       throw feedErrors.invalid_transition("请先恢复这条已忽略的 Feed Item");
     }
     return stored;
   };
   const goalPath = (goalId: string) => `${input.routePrefix}/goals/${encodeURIComponent(goalId)}`;
-  const item = await ports.hydrateItem(check(expectedRevision));
+  const item = await ports.hydrateItem(check());
   const existing = item.linked_goal_id ? await goals.active(item.linked_goal_id) : null;
   if (existing) {
     return { item, goal_id: existing.goal_id, goal_path: goalPath(existing.goal_id), created: false };
@@ -118,7 +115,7 @@ export async function promoteFeedItemToGoal(ports: FeedGoalPromotionPorts, input
     reason: ports.by_person ? `用户从 ${itemTypeLabel} 创建 Goal 时确认该输入` : `从 ${itemTypeLabel} 创建 Goal 时提议该输入，待用户确认` });
   await ports.beforeEffect();
   return await ports.transaction(() => {
-    check(item.revision);
+    check();
     return { item: feed.linkGoal(input.projectId, item.item_id, goalId, "promoted"),
       goal_id: goalId, goal_path: goalPath(goalId), created: true };
   });

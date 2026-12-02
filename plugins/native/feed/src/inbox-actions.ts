@@ -94,7 +94,10 @@ export function createFeedInboxHandlers(feed: FeedApplication, board: string, po
       const authorization = await ports.authorize(source);
       if (!authorization.authorized) throw new ActionError("actions.source_unavailable", authorization.reason ?? "原材料来源已不可用");
       const current = feed.getFeedItem(board, item_id), latest = feed.sources.get(board, original.source_id);
-      if (current.revision !== original.revision || sourceState(latest) !== sourceState(source)) throw new ActionError("actions.offer_changed", "检查期间原材料或来源已变化，请重新载入");
+      // The source changed while it was checked (paused, disconnected, reconfigured): what it allowed may no longer hold, so read again. The
+      // item itself being edited meanwhile is no reason to refuse: the material returned is the item as it is now (spec slimming §5.8).
+      if (sourceState(latest) !== sourceState(source)) throw new ActionError("actions.offer_changed", "检查期间来源已变化，请重新载入");
+      if (isIgnored(current)) throw new ActionError("actions.subject_unavailable", "原材料已归档或移除");
       caller.signal?.throwIfAborted();
       const item = await ports.hydrate(current);
       const body = item.body || item.materials.map(material => material.content || material.preview).join("\n\n") || item.summary;

@@ -31,7 +31,7 @@ export class FeedSourceService {
     const syncKind = "public_source";
     const sourceId = stableId("feed-source", `${this.projectId}\u0000${normalized.kind}\u0000${normalized.configFingerprint}`);
     const stored = this.storedSource(sourceId);
-    if (stored && sourceDeletedAt(stored)) throw feedErrors.source_invalid_state("这个来源已删除，不能通过重复注册恢复");
+    if (stored && sourceDeletedAt(stored)) return this.revive(stored);
     const existing = this.feed.sources.find(
       this.projectId,
       syncKind,
@@ -78,7 +78,7 @@ export class FeedSourceService {
   /**
    * Adds an account source: it holds no account. The person binds one to it on the platform (the source is the record of the service's
    * `per_record` slot); until then a pull is refused for want of an account. The same service and name give back the source already there;
-   * a deleted one is not brought back (its row, its history and whatever was bound to the record stay the deleted source's).
+   * a deleted one comes back with its id and whatever history was kept, and the person binds an account to it again (deleting it unbound it).
    */
   addAccount(input: AddFeedAccountSourceInput): Promise<{ source: FeedSourceRecord; registered: boolean }> {
     const write = () => this.registerAccount(input);
@@ -90,7 +90,7 @@ export class FeedSourceService {
     if (!name) throw feedErrors.source_invalid_configuration("来源名称不能为空");
     const sourceId = stableId("feed-source", `${this.projectId}\u0000account\u0000${input.service}\u0000${name}`);
     const existing = this.storedSource(sourceId);
-    if (existing && sourceDeletedAt(existing)) throw feedErrors.source_invalid_state("这个名称的来源已删除，请换一个名称");
+    if (existing && sourceDeletedAt(existing)) return this.revive(existing);
     if (existing) return { source: existing, registered: false };
     const now = this.now().toISOString();
     const source = this.feed.sources.upsert({
@@ -258,6 +258,17 @@ export class FeedSourceService {
   delete(sourceId: string, historyDecision: SourceHistoryDecision): FeedSourceRecord {
     this.activeSource(sourceId);
     return this.feed.sources.retire(this.projectId, sourceId, historyDecision);
+  }
+
+  /**
+   * Adding a deleted source again brings it back (spec slimming §5.2: no permanent tombstone): the same id, so the messages and runs kept
+   * when it was deleted are its own again; the deletion mark is cleared and the source is active and enabled.
+   */
+  private revive(stored: FeedSourceRecord): { source: FeedSourceRecord; registered: boolean } {
+    const { _molis_work_lifecycle: _deleted, ...config } = stored.config;
+    const source = this.feed.sources.upsert({ ...stored, config, status: "active", enabled: true, updated_at: this.now().toISOString() });
+    this.ports.appendEvent(this.projectId, source.source_id, "feed_source.registered", "已重新添加删除过的来源，保留的历史接着用");
+    return { source, registered: true };
   }
 
   /** The source's row whatever its state, deleted ones included; none when the project never had it. */

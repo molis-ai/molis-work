@@ -31,14 +31,14 @@ test("a call withdrawn while Goals worked writes nothing of Feed's: neither the 
       beforeEffect: async (): Promise<void> => { calls.push("beforeEffect"); throw withdrawn; }, by_person: true };
 
     const fresh = ingest("withdrawn-new");
-    await assert.rejects(promoteFeedItemToGoal(ports, { projectId: PROJECT, routePrefix: "", itemId: fresh.item_id, expectedRevision: fresh.revision }), withdrawn);
+    await assert.rejects(promoteFeedItemToGoal(ports, { projectId: PROJECT, routePrefix: "", itemId: fresh.item_id }), withdrawn);
     assert.deepEqual(calls, ["create", "confirm", "beforeEffect"], "Goals worked, then the check ran before Feed wrote");
     const shape = (id: string) => { const row = feed.getItem(PROJECT, id); return { linked: row.linked_goal_id, revision: row.revision, disposition: row.disposition }; };
     assert.deepEqual(shape(fresh.item_id), { linked: null, revision: fresh.revision, disposition: fresh.disposition }, "the item is neither linked nor changed");
 
     calls.length = 0;
     const linked = feed.linkGoal(PROJECT, ingest("withdrawn-linked").item_id, "goal-existing", "promoted");
-    const reused = await promoteFeedItemToGoal(ports, { projectId: PROJECT, routePrefix: "", itemId: linked.item_id, expectedRevision: linked.revision });
+    const reused = await promoteFeedItemToGoal(ports, { projectId: PROJECT, routePrefix: "", itemId: linked.item_id });
     assert.deepEqual(calls, [], "reusing the Goal writes nothing, so nothing asks for the withdrawal check");
     assert.deepEqual([reused.goal_id, reused.created], ["goal-existing", false]);
     assert.deepEqual(shape(linked.item_id), { linked: "goal-existing", revision: linked.revision, disposition: "promoted" }, "the item stays promoted");
@@ -80,7 +80,7 @@ test("only the person names the creation channel: a Runtime's promotion is recor
   const f = fixture(["Runtime promotion"]);
   const [item] = f.items;
   try {
-    const promoted = await f.runtime.invoke(feedItemActions.promote, { item_id: item!.item_id, expected_revision: item!.revision });
+    const promoted = await f.runtime.invoke(feedItemActions.promote, { item_id: item!.item_id });
     assert.equal(promoted.created, true);
     assert.equal((await f.runtime.invoke(goalsActions.state, { goal_id: promoted.goal_id })).intent.source_kind, "runtime");
     const owned = await f.host.withProject(f.reference, runtime => goalApplicationOf(runtime).goalInputs.list().filter(binding => binding.goal_id === promoted.goal_id));
@@ -95,7 +95,7 @@ test("only the person's promotion confirms the input: an assistant, Agent, workf
   try {
     const receipts = await Promise.all(callers.map(async ([, caller], index) => {
       const item = f.items[index]!;
-      const promoted = await f.client.invoke(caller, feedItemActions.promote, { item_id: item.item_id, expected_revision: item.revision }) as { goal_id: string };
+      const promoted = await f.client.invoke(caller, feedItemActions.promote, { item_id: item.item_id }) as { goal_id: string };
       const owned = await f.host.withProject(f.reference, runtime => goalApplicationOf(runtime).goalInputs.list().filter(receipt => receipt.goal_id === promoted.goal_id));
       return owned.map(receipt => [receipt.state, receipt.created_by, receipt.reason]);
     }));
@@ -168,41 +168,49 @@ test("promotion uses the caller's own grants: a client allowed only the promotio
   try {
     const view = (await f.host.inspectActions(mcp, f.reference)).find(row => row.capability_id === feedItemActions.promote.capability_id)!;
     assert.deepEqual([view.availability.available, !view.availability.available && view.availability.code], [false, "actions.forbidden"]);
-    await assert.rejects(f.client.invoke(mcp, feedItemActions.promote, { item_id: item!.item_id, expected_revision: item!.revision }), { code: "actions.forbidden" });
+    await assert.rejects(f.client.invoke(mcp, feedItemActions.promote, { item_id: item!.item_id }), { code: "actions.forbidden" });
     assert.equal((await f.person.invoke(feedQueryActions.item, { item_id: item!.item_id })).item.linked_goal_id, null);
 
     // The grants for the three Goals actions it writes through make it available, and the Goal is the client's.
     const granted: ActionCallContext = { ...mcp, allowed_actions: [promotion, reference(goalsActions.directoryItem, GOALS_PLUGIN_ID),
       reference(goalsActions.create, GOALS_PLUGIN_ID), reference(goalsActions.inputsConfirm, GOALS_PLUGIN_ID), reference(goalsActions.state, GOALS_PLUGIN_ID)] };
-    const promoted = await f.client.invoke(granted, feedItemActions.promote, { item_id: item!.item_id, expected_revision: item!.revision }) as { goal_id: string; created: boolean };
+    const promoted = await f.client.invoke(granted, feedItemActions.promote, { item_id: item!.item_id }) as { goal_id: string; created: boolean };
     assert.equal(promoted.created, true);
     assert.equal((await f.client.invoke(granted, goalsActions.state, { goal_id: promoted.goal_id }) as { intent: { source_kind: string } }).intent.source_kind, "runtime");
   } finally { await f.done(); }
 });
 
-test("an item that changed while Goals worked is refused and Feed writes nothing for it", async () => {
-  const home = mkdtempSync(join(tmpdir(), "molis-work-feed-promotion-stale-"));
+test("an item edited while Goals worked is still linked to the Goal just made; one ignored meanwhile is not", async () => {
+  const home = mkdtempSync(join(tmpdir(), "molis-work-feed-promotion-changed-"));
   const databasePath = join(home, "project.db");
   seedBoard(databasePath, PROJECT);
   const store = new LocalProjectDatabase(databasePath);
   try {
     const feed = createLocalFeedApplication(store.db);
     const source = createLocalFeedSourceService(store.db, PROJECT).register({ kind: "web_query", query: "Review external input" }).source;
-    const item = feed.ingestItem({ source, externalId: "stale", title: "Changes underneath", summary: "s", body: "b", priority: "low",
+    const ingest = (externalId: string) => feed.ingestItem({ source, externalId, title: "Changes underneath " + externalId, summary: "s", body: "b", priority: "low",
       occurredAt: "2026-09-08T00:00:00.000Z", attention: false }).item;
-    const calls: string[] = [];
-    const goals: FeedGoalPromotionGoals = {
-      active: async () => null,
-      create: async () => { calls.push("create"); return { goal_id: "goal-made", replayed: false }; },
-      confirmInput: async () => { calls.push("confirm"); feed.setDisposition(PROJECT, item.item_id, "saved", item.revision); },
+    const promoteWhile = async (item: ReturnType<typeof ingest>, meanwhile: () => void) => {
+      const calls: string[] = [];
+      const goals: FeedGoalPromotionGoals = {
+        active: async () => null,
+        create: async () => { calls.push("create"); return { goal_id: "goal-" + item.item_id, replayed: false }; },
+        confirmInput: async () => { calls.push("confirm"); meanwhile(); },
+      };
+      const ports = { feed, goals, hydrateItem: (row: typeof item) => row, transaction: <T>(operation: () => T) => store.db.transaction(operation).immediate(), beforeEffect: async () => {}, by_person: true };
+      return { calls, result: promoteFeedItemToGoal(ports, { projectId: PROJECT, routePrefix: "", itemId: item.item_id }) };
     };
-    const ports = { feed, goals, hydrateItem: (row: typeof item) => row, transaction: <T>(operation: () => T) => store.db.transaction(operation).immediate(), beforeEffect: async () => {}, by_person: true };
-    await assert.rejects(promoteFeedItemToGoal(ports, { projectId: PROJECT, routePrefix: "", itemId: item.item_id, expectedRevision: item.revision }),
-      (error: unknown) => error instanceof ActionError && error.code === "feed.revision_conflict");
-    assert.deepEqual(calls, ["create", "confirm"]);
-    const after = feed.getItem(PROJECT, item.item_id);
-    assert.equal(after.linked_goal_id, null);
-    assert.equal(after.disposition, "saved");
+    // On this machine the last action wins (spec slimming §5.8): the promotion lands on the edited item, leaving no Goal that no item points to.
+    const saved = ingest("saved");
+    const edited = await promoteWhile(saved, () => feed.setDisposition(PROJECT, saved.item_id, "saved"));
+    assert.equal((await edited.result).goal_id, "goal-" + saved.item_id);
+    assert.deepEqual(edited.calls, ["create", "confirm"]);
+    assert.deepEqual([feed.getItem(PROJECT, saved.item_id).linked_goal_id, feed.getItem(PROJECT, saved.item_id).disposition], ["goal-" + saved.item_id, "promoted"]);
+    // An item the person ignored meanwhile comes back only through restore, so it is not linked.
+    const ignored = ingest("ignored");
+    const refused = await promoteWhile(ignored, () => feed.setDisposition(PROJECT, ignored.item_id, "archived"));
+    await assert.rejects(refused.result, (error: unknown) => error instanceof ActionError && error.code === "feed.invalid_transition");
+    assert.deepEqual([feed.getItem(PROJECT, ignored.item_id).linked_goal_id, feed.getItem(PROJECT, ignored.item_id).disposition], [null, "archived"]);
   } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
 });
 
@@ -214,7 +222,7 @@ test("RAC-2299 Feed promotion truncates the Goal title and its source title by w
   try {
     const titles: string[] = [];
     for (const item of f.items) {
-      const promoted = await f.person.invoke(feedItemActions.promote, { item_id: item.item_id, expected_revision: item.revision });
+      const promoted = await f.person.invoke(feedItemActions.promote, { item_id: item.item_id });
       titles.push((await f.person.invoke(goalsActions.contract, { goal_id: promoted.goal_id })).goal.title);
     }
     // The 104th unit is the first half of the 🙂: the source title keeps the whole character, and the Goal title with it.
@@ -235,8 +243,8 @@ test("RAC-2708 feed.item.promote ignores start_processing after the start chain 
   const f = fixture(["Review external input", "Plain promotion"]);
   const [sent, plain] = f.items;
   try {
-    const withField = await f.person.invoke(feedItemActions.promote, { item_id: sent!.item_id, expected_revision: sent!.revision, start_processing: true });
-    const without = await f.person.invoke(feedItemActions.promote, { item_id: plain!.item_id, expected_revision: plain!.revision });
+    const withField = await f.person.invoke(feedItemActions.promote, { item_id: sent!.item_id, start_processing: true });
+    const without = await f.person.invoke(feedItemActions.promote, { item_id: plain!.item_id });
     // The two promotions differ only in their own item, goal, time and place in the project's event stream; everything else, what was
     // started included, is the same.
     const read = async (promoted: typeof without, item: typeof sent) => {

@@ -510,8 +510,12 @@ test("source lifecycle keeps secrets out of configuration and honors explicit hi
       assert.equal(service.feed.snapshot(DEMO_PROJECT_ID).sources.some((item) => item.source_id === source.source_id), false);
       assert.equal(service.feed.snapshot(DEMO_PROJECT_ID).feed_items.length, 1);
 
-      // D0330: repeated registration must not overwrite the retained source's deletion marker.
-      assert.throws(() => service.register({ kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id }), { code: "feed.source_invalid_state" });
+      // Adding the deleted source again brings it back under its own id, with the history kept when it was deleted (spec slimming §5.2).
+      const revived = service.register({ kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id });
+      assert.deepEqual([revived.registered, revived.source.source_id, revived.source.status, revived.source.enabled], [true, source.source_id, "active", true]);
+      assert.equal(service.feed.snapshot(DEMO_PROJECT_ID).sources.some((item) => item.source_id === source.source_id), true);
+      assert.equal(service.feed.snapshot(DEMO_PROJECT_ID).feed_items.filter(item => item.source_id === source.source_id).length, 1);
+      service.delete(source.source_id, "retain_history");
       const replacement = service.register({ kind: "custom_rss", feed_url: "https://example.com/new-lifecycle.xml" }).source;
       service.feed.ingestItem({
         source: replacement,

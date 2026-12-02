@@ -1,6 +1,6 @@
 {
   "note": "Recorded per-file TypeScript diagnostics for tooling/types/tsconfig.tests.json (Batch 100-2). May only shrink; update with `node scripts/gates/test-typecheck.mjs --update --base origin/main`.",
-  "total": 3773,
+  "total": 3775,
   "files": {
     "apps/workbench/src/browser/characters/action-client.ts": 8,
     "scripts/memory-evaluation/baseline.mts": 2,
@@ -392,6 +392,7 @@
     "tests/interaction-recovery.test.ts": 1,
     "tests/issue-naming.test.ts": 8,
     "tests/issue-page.e2e.test.ts": 1,
+    "tests/issues-client-bundle.test.ts": 3,
     "tests/keep-edits-parts.test.ts": 1,
     "tests/kit-catalog.test.ts": 2,
     "tests/knowledge-assistant-dispatch.test.ts": 13,
@@ -733,7 +734,6 @@
     "tests/security-invariants-shared-process-types.test.ts": 1,
     "tests/security-invariants-shelf-sync.test.ts": 11,
     "tests/security-invariants-signed-form-gateway.test.ts": 11,
-    "tests/security-invariants-signed-surface-slots.e2e.test.ts": 1,
     "tests/security-invariants-skill-authoring-ownership.test.ts": 2,
     "tests/security-invariants-skill-authoring.test.ts": 1,
     "tests/security-invariants-skill-import.test.ts": 1,

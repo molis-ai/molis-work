@@ -116,7 +116,10 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
       };
     })()`);
     await child.click("[data-git-commit]");
-    await child.waitFor("window.reviewShownHeld > 0");
+    // The commit's own review has opened the result region. A held review-show alone does not say so: a refresh still running
+    // shows the workspace's reviews too, and a page covered before the Host answers the commit leaves its result closed (#2429's
+    // merge-queue run, shard 2/8).
+    await child.waitFor("window.reviewShownHeld > 0 && !document.querySelector('[data-git-results]').hidden");
     await browser.click(".navigator-project-settings");
     await browser.waitFor("document.querySelector('[data-tab-workspace]')?.dataset.exclusive==='project-settings'");
     await child.waitFor("document.body.hidden");

@@ -399,7 +399,7 @@ test("strata: VISUAL_AUDIT_TESTS exist on disk, isGateMetaTest excludes only gat
     assert.equal(isVisualAuditTest(file), true, file);
     assert.equal(isGateMetaTest(file), false, `${file} is visual audit, not gate meta`);
   }
-  for (const file of ["tests/health-gates-lint.test.ts", "tests/ci-install.test.ts", "tests/ci-font-install.test.ts", "tests/run-tests-pool.test.ts", "tests/affected-tests.test.ts", "tests/studio-replay.test.ts"]) {
+  for (const file of ["tests/health-gates-lint.test.ts", "tests/ci-install.test.ts", "tests/ci-font-install.test.ts", "tests/run-tests-pool.test.ts", "tests/affected-tests.test.ts"]) {
     assert.equal(isGateMetaTest(file), true, file);
   }
   const ciWorkflow = readFileSync(path.join(root, ".github/workflows/ci.yml"), "utf8");

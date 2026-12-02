@@ -11,7 +11,7 @@
  *   origin changes (C-04, S-10). A redirect that may not be followed (not https, credentials in its address, outside the caller's own
  *   rule, a body to carry to another origin) is not followed: its 3xx comes back as it is and nothing more is sent;
  * - bounded time (one limit for all hops) and, for the buffered door, response size (1 MiB, on the wire and once decoded: the buffered
- *   door asks for gzip, deflate or br itself, whatever the caller wrote, and hands back the decoded text).
+ *   door asks for gzip or br itself, whatever the caller wrote, and hands back the decoded text).
  *
  * Both doors (`sendPublicHttps` buffers the answer, `sendPublicHttpsResponse` streams it) open every hop with `openPinned` and follow
  * with `follow`; there is no other way out. It holds no error codes of its own: each caller turns a failure into its own refusal (`failure`).
@@ -33,8 +33,11 @@ const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const ORIGIN_CREDENTIALS = ['authorization', 'cookie', 'proxy-authorization'];
 /** Headers that describe a body, dropped with it when a redirect turns the request into a GET (WHATWG fetch). */
 const BODY_HEADERS = ['content-type', 'content-encoding', 'content-language', 'content-location', 'content-length'];
-/** What the buffered door accepts, set by it on every request: it decodes each of these (`readEncodedBody`). */
-const ACCEPT_ENCODING = 'gzip, deflate, br';
+/**
+ * What the buffered door asks for, set by it on every request. `readEncodedBody` decodes deflate too, but the door does not ask for it:
+ * some servers send deflate without its zlib wrapper, which would fail to decode, while gzip and br are sent one way only.
+ */
+const ACCEPT_ENCODING = 'gzip, br';
 
 /** Why a body could not be read: over the limit (on the wire, or once decoded), an encoding nobody decodes, a broken one, or the stream. */
 export interface EncodedBodyFailures {

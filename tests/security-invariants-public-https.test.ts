@@ -169,7 +169,8 @@ interface Seen { host: string; method: string; path: string; headers: IncomingHt
 
 /**
  * A TLS site answering as a.example and b.example on 127.0.0.1. `/go?status=…&to=…` answers that redirect, `/loop` redirects to itself,
- * `/gzip` answers gzip, `/endless` a gzip stream of zeros that never ends, anything else answers 200. Every request it got is in `seen`,
+ * `/gzip` answers gzip, `/endless` a gzip stream of zeros that never ends, `/hang` never answers, `/reset` drops the connection once it
+ * has the request, anything else answers 200. Every request it got is in `seen`,
  * in order.
  */
 async function redirectingSite(t: TestContext): Promise<{ seen: Seen[]; testServer: { port: number; ca: Buffer } }> {
@@ -187,6 +188,8 @@ async function redirectingSite(t: TestContext): Promise<{ seen: Seen[]; testServ
       seen.push({ host: String(request.headers.host).replace(/:\d+$/u, ""), method: request.method!, path: url.pathname, headers: request.headers, body: Buffer.concat(chunks).toString("utf8") });
       if (url.pathname === "/go" && to) { response.writeHead(Number(url.searchParams.get("status") ?? 302), { location: to }); response.end(); return; }
       if (url.pathname === "/loop") { response.writeHead(302, { location: "/loop" }); response.end(); return; }
+      if (url.pathname === "/hang") return;
+      if (url.pathname === "/reset") { request.socket.destroy(); return; }
       if (url.pathname === "/gzip") { response.writeHead(200, { "content-type": "text/plain", "content-encoding": "gzip" }); response.end(gzipSync("landed, compressed")); return; }
       if (url.pathname === "/endless") {
         response.writeHead(200, { "content-encoding": "gzip" });
@@ -309,10 +312,41 @@ test("C-04 S-10 A-54 sendPublicHttps asks for the encodings it decodes, whatever
   const answer = await send("/gzip", { "Accept-Encoding": "identity" });
   assert.equal(answer.body, "landed, compressed");
   assert.equal(answer.headers["content-encoding"], undefined, "the text that comes back is decoded, and says so");
-  assert.equal(seen.at(-1)!.headers["accept-encoding"], "gzip, deflate, br", "the caller's accept-encoding is the door's");
+  assert.equal(seen.at(-1)!.headers["accept-encoding"], "gzip, br", "the caller's accept-encoding is the door's");
   // The answer never ends: only a door that counts the decoded bytes and stops at the bound refuses it as too large; one that kept reading
   // would end at the time limit instead.
   await assert.rejects(send("/endless", {}), (error: unknown) => error instanceof Refused && error.reason === "too_large" && /解压后太大（超过 1MB）/u.test(error.message));
+});
+
+test("C-04 C-09 S-10 a name that never resolves ends at the time limit or with the caller's cancel, on either door, and nothing is connected", async t => {
+  const { port, connections } = await site(t);
+  const stuck: PublicLookup = () => undefined;
+  const common = { url: new URL("https://stuck.example/"), method: "GET", headers: {}, lookup: stuck, testServer: { port, ca: "" }, current: () => undefined, redirect: "manual" as const, failure };
+  await assert.rejects(sendPublicHttpsResponse({ ...common, signal: new AbortController().signal, timeoutMs: 100 }), plainAs("timeout"));
+  for (const door of DOORS) {
+    const cancel = new AbortController(), reason = new Error("the caller cancelled");
+    const sent = door === "sendPublicHttps" ? sendPublicHttps({ ...common, signal: cancel.signal }) : sendPublicHttpsResponse({ ...common, signal: cancel.signal });
+    queueMicrotask(() => cancel.abort(reason));
+    await assert.rejects(sent, (error: unknown) => error === reason, door);
+  }
+  assert.equal(connections(), 0, "nothing was connected");
+});
+
+test("C-04 S-10 S-57 a write that reached the server and lost its answer fails with its outcome unknown: no answer by the time limit, or the connection dropped; a cancel keeps the caller's own reason", async t => {
+  const { seen, testServer } = await redirectingSite(t);
+  const write = (path: string, signal: AbortSignal) => ({ url: new URL(`https://a.example${path}`), method: "POST", headers: { "content-type": "application/json" }, body: "{}",
+    signal, lookup: names(), allowAddress: LOCAL_ONLY, testServer, current: () => undefined, redirect: "manual" as const, failure });
+  const before = seen.length;
+  await assert.rejects(sendPublicHttpsResponse({ ...write("/hang", new AbortController().signal), body: new TextEncoder().encode("{}"), timeoutMs: 300 }), unknownAs("timeout"), "no answer in time");
+  await assert.rejects(sendPublicHttps(write("/reset", new AbortController().signal)), unknownAs("connect"), "sendPublicHttps: connection dropped");
+  await assert.rejects(sendPublicHttpsResponse({ ...write("/reset", new AbortController().signal), body: new TextEncoder().encode("{}") }), unknownAs("connect"), "sendPublicHttpsResponse: connection dropped");
+  // The caller cancels while the server holds the request: its own reason comes back, as for a cancel before it was sent (C-09).
+  const cancel = new AbortController(), reason = new Error("the caller cancelled");
+  const sent = sendPublicHttps(write("/hang", cancel.signal));
+  while (seen.length === before + 3) await new Promise(resolve => setImmediate(resolve));
+  cancel.abort(reason);
+  await assert.rejects(sent, (error: unknown) => error === reason);
+  assert.deepEqual(seen.slice(before).map(entry => [entry.method, entry.path]), [["POST", "/hang"], ["POST", "/reset"], ["POST", "/reset"], ["POST", "/hang"]], "each was sent once");
 });
 
 test("C-04 S-10 a redirect that is not https to https, or has credentials or nothing usable in its address, is not followed: its 3xx comes back as it is", async t => {

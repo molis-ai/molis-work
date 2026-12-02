@@ -5,10 +5,9 @@
  * - https only, on any port, no credentials in the address;
  * - every address the connection actually uses is public (resolved inside the connection, so DNS cannot be switched
  *   to a private address between a check and the connect);
- * - a redirect is followed only where the plugin may go itself (every hop checked as the first: https, the default port, a domain the
- *   person approved, a name and never an address), and the saved secret stays behind once a hop leaves the origin (another port is another
- *   origin); a redirect anywhere
- *   else is not followed and comes back as it is, so the plugin sees what the site answered;
+ * - a redirect is followed only where the plugin may go itself (every hop checked as the first: https, any port, a domain the person
+ *   approved, a name and never an address), and the saved secret stays behind once a hop leaves the origin (another port is another
+ *   origin); a redirect anywhere else is not followed and comes back as it is, so the plugin sees what the site answered;
  * - bounded time and response size (a compressed answer is decoded by the door and bounded once decoded); hop-by-hop headers and the
  *   accepted encodings are the host's.
  *

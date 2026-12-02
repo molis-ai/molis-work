@@ -135,13 +135,17 @@ function spaceRestrictions(caller: AgentMemoryCaller, prefs: MemoryPrefs, place:
 }
 
 /**
- * One read over both spaces carries one set of restrictions: the SDK's have no space dimension, while the person's
- * switches are per space. Interim (option A, pending the user's choice): a class closed in either space is closed in
- * both for that read. Only narrower, never wider; only a Run's opening recall reads both spaces at once.
+ * Each space read by one operation keeps its own restrictions (a Run's opening recall reads the person's and the project's
+ * memory together): every restriction carries the scopes of its space, so what the person closed in one space never
+ * narrows the other. A space with nothing readable becomes one restriction closing all of it.
  */
-export function acrossSpaces(each: readonly (readonly Restriction[] | "none")[]): readonly Restriction[] | "none" {
-  if (each.every(one => one === "none")) return "none";
-  return each.flatMap(one => one === "none" ? [{ read: "none" as const }] : one);
+function bySpace(caller: AgentMemoryCaller, places: readonly Place[], state: State, prefsAt: (caller: AgentMemoryCaller, place: Place, state: State) => MemoryPrefs): readonly Restriction[] | "none" {
+  const spaces = new Map<"personal" | "project", Place[]>();
+  for (const place of places) spaces.set(spaceOf(place), [...spaces.get(spaceOf(place)) ?? [], place]);
+  const each = [...spaces.values()].map(within => ({ scopes: within.map(place => ({ scope: place.scope, owner: place.owner })),
+    own: spaceRestrictions(caller, prefsAt(caller, within[0]!, state), within[0]!) }));
+  if (each.every(({ own }) => own === "none")) return "none";
+  return each.flatMap(({ scopes, own }) => own === "none" ? [{ scopes, read: "none" as const }] : own.map(restriction => ({ ...restriction, scopes })));
 }
 
 /** SDK authority sees only trusted caller bindings and current owner facts, never model-supplied permissions. */
@@ -203,9 +207,7 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
       return { allowed: matching && prefs.enabled && forms(prefs) && (caller.source_use !== "learning" || prefs.learn_from_work) && access(caller, prefs, place, "explicit").allowed };
     }
     if (operation === "read" || operation === "manage-read") {
-      const spaces = new Map<string, Place>();
-      for (const place of request.scopes) spaces.set(spaceOf(place), place);
-      const restrictions = acrossSpaces([...spaces.values()].map(place => spaceRestrictions(caller, prefsAt(caller, place, state), place)));
+      const restrictions = bySpace(caller, request.scopes, state, prefsAt);
       if (restrictions === "none") return deny;
       return { allowed: true, ...(restrictions.length ? { restrictions } : {}) };
     }

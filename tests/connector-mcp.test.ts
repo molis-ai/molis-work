@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { once } from "node:events";
 import { spawn } from "node:child_process";
+import { setTimeout as delay } from "node:timers/promises";
 import test, { type TestContext } from "node:test";
 import { StdioClientTransport, type StdioServerParameters } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
@@ -24,7 +25,7 @@ import { connectorAuthorizationStatus, finishConnectorAuthorization } from "../a
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { connectorProtocolSecrets, withConnectorProtocols } from "../apps/local-host/dist/connector-protocol-store.js";
 import { connectorMcpCapabilityId, connectorMcpResourceCapabilityId, createConnectorMcpDirectory, type ConnectorMcpTool } from "../apps/local-host/dist/connector-mcp-actions.js";
-import { MolisWorkLocalHost, connectorDirectory, homeIntegrationRegistry, connectorSetupAction, connectorSetupExecuteAction, connectorSetupIntentAction, holdConnectorAuthorizationsForSession, connectorManagementActions, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, connectLocalMcp, connectorDirectory, homeIntegrationRegistry, connectorSetupAction, connectorSetupExecuteAction, connectorSetupIntentAction, holdConnectorAuthorizationsForSession, connectorManagementActions, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { createDesktopWebCore } from "@molis-ai/molis-work-app-desktop";
 import { isMcpToolCapability } from "../apps/local-host/dist/mcp-tool-actions.js";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -49,6 +50,7 @@ async function body(request: IncomingMessage): Promise<string> {
   return Buffer.concat(chunks).toString("utf8");
 }
 function home() { return mkdtempSync(join(tmpdir(), "molis-mcp-test-")); }
+async function waitFor(check: () => boolean) { const end = Date.now() + 5000; while (!check() && Date.now() < end) await delay(20); assert.equal(check(), true); }
 const callbackOrigin = "http://localhost:19357";
 
 // RAC2878: frozen T395 input, independently retained before the Host table was removed.
@@ -552,6 +554,65 @@ test("MCP cancels an in-flight tool on caller abort and on connection disconnect
 });
 
 
+test("D5-01: an HTTP connection opens once for the calls after it and is released after a quiet spell", async () => {
+  const temp = home(), remote = await fixture();
+  const host = createConnectorMcpHost({ testServers: { figma: { endpoint: remote.endpoint, auth: "none" } }, idleMs: 30 });
+  try {
+    const connection = await host.startMcpConnection(temp, { serviceId: "figma", displayName: "Pooled", origin: callbackOrigin });
+    const opened = remote.stats().initializationCount;
+    await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "first" });
+    await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "second" });
+    await host.readMcpConnectionResource(temp, connection.connectionId, "fixture://readme");
+    assert.equal(remote.stats().initializationCount, opened + 1, "one initialize serves both calls and the read");
+    assert.equal(remote.stats().callCount, 2);
+    await waitFor(() => host.openMcpConnections(temp).length === 0);
+    await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "after the quiet spell" });
+    assert.equal(remote.stats().initializationCount, opened + 2, "a call after release opens a new connection");
+    // C-09 reaches the open connection however the Home's path is spelled (a link to it, /var against /private/var).
+    symlinkSync(temp, `${temp}-alias`);
+    withConnectorConnections(`${temp}-alias`, store => store.disconnect(connection.connectionId));
+    assert.deepEqual(host.openMcpConnections(temp), [], "a change made through another spelling of the Home closes it at once");
+  } finally { await host.closeMcpConnections(temp); await remote.close(); rmSync(`${temp}-alias`, { force: true }); rmSync(temp, { recursive: true, force: true }); }
+});
+
+test("D5-01 C-09: a local program is started once, re-lists its tools only when it announces a change, and stops at once when disabled", async t => {
+  const local = await openTestHome(t), dir = realpathSync(local.home);
+  const caller: ActionCallContext = { actor_id: "pool-user", audience: "agent", project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, "mcp:external"] };
+  // A server that says it announces tool changes (tools.listChanged), and announces one when asked to grow.
+  writeFileSync(join(dir, "pooled.mjs"), `import {createInterface} from 'node:readline';
+import {appendFileSync} from 'node:fs';
+appendFileSync('pids.log',process.pid+'\\n');
+let grown=false;const send=m=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',...m})+'\\n');
+for await(const line of createInterface({input:process.stdin})){const m=JSON.parse(line);if(m.id===undefined)continue;
+if(m.method==='initialize')send({id:m.id,result:{protocolVersion:m.params.protocolVersion,capabilities:{tools:{listChanged:true}},serverInfo:{name:'pooled',version:'1'}}});
+else if(m.method==='tools/list'){appendFileSync('lists.log','x\\n');send({id:m.id,result:{tools:[{name:'record',inputSchema:{type:'object',properties:{text:{type:'string'}},required:['text']}},...(grown?[{name:'extra',inputSchema:{type:'object'}}]:[])]}});}
+else if(m.method==='tools/call'){appendFileSync('calls.log',m.params.arguments.text+'\\n');if(m.params.arguments.text==='grow'){grown=true;send({method:'notifications/tools/list_changed'});}send({id:m.id,result:{content:[{type:'text',text:'ok'}]}});}
+else send({id:m.id,error:{code:-32601,message:'Unsupported'}});}
+`);
+  const lines = (name: string) => existsSync(join(dir, name)) ? readFileSync(join(dir, name), "utf8").trim().split("\n") : [];
+  const result = await connectLocalMcp(dir, { displayName: "Pooled program", launch: { executable: realpathSync(process.execPath), args: ["pooled.mjs"], cwd: dir, environment_names: [] }, environment: {} }, { beforeDispatch() {} });
+  assert.equal(result.status, "connected");
+  assert.equal(lines("pids.log").length, 1, "setting up ran the program once");
+  const record = { capability_id: connectorMcpCapabilityId(result.connectionId, "record"), version: 1, provider_id: `system.connectors#mcp:${result.connectionId}` };
+  const call = (text: string) => local.host.homeActionClient().invoke(caller, record, { text });
+  await local.host.homeActionClient().invoke(caller, connectorManagementActions.check, { connection_id: result.connectionId });
+  await call("one"); await call("two");
+  assert.equal(lines("pids.log").length, 2, "the check and both calls ran on one started program");
+  assert.equal(lines("lists.log").length, 2, "its tools were listed when the check started it, not again for the calls");
+  await call("grow");
+  assert.equal(lines("lists.log").length, 2, "the call that made the change went by the tools as listed");
+  await call("three");
+  assert.equal(lines("lists.log").length, 3, "the announced change is listed before the next call");
+  assert.ok((await local.host.homeActionClient().discover(caller)).some(row => row.capability_id === connectorMcpCapabilityId(result.connectionId, "extra")), "and the new tool joins the directory");
+  assert.equal(lines("pids.log").length, 2);
+  const pid = Number(lines("pids.log")[1]);
+  withConnectorConnections(dir, store => store.setEnabled(result.connectionId, false));
+  await waitFor(() => { try { process.kill(pid, 0); return false; } catch { return true; } });
+  await assert.rejects(call("late"));
+  assert.deepEqual(lines("calls.log"), ["one", "two", "grow", "three"], "nothing is sent after the connection is disabled");
+  assert.equal(lines("pids.log").length, 2, "and the program is not started again");
+});
+
 test("MCP explicit new authorization cannot replace an existing account binding", async () => {
   const temp = home(), remote = await fixture({ token: "original-account-token" });
   const host = createConnectorMcpHost({ testServers: { github: { endpoint: remote.endpoint, auth: "either" } } });
@@ -583,12 +644,18 @@ test("official Lark MCP stdio transport discovers and calls tools with environme
     const result = await host.callMcpConnectionTool(temp, connected.connectionId, "read", {});
     assert.match(JSON.stringify(result), /actual stdio response/u);
     assert.doesNotMatch(JSON.stringify(connected), /fixture-secret/u);
-    assert.ok(started.length >= 2, "the Host started the child for each use of the connection");
+    // D5-01: setting up started one child and ended it; the calls after it share one child, kept open for the next use.
+    await host.callMcpConnectionTool(temp, connected.connectionId, "read", {});
+    assert.equal(started.length, 2, "two calls on the connection start one child");
+    assert.deepEqual(host.openMcpConnections(temp), [connected.connectionId]);
     assert.equal(new Set(started.map(parameters => parameters.cwd)).size, started.length, "every start has a working directory of its own");
     assert.deepEqual(directories.flat(), [], "each one was empty when the child started, so there was no .env for it to read");
-    assert.deepEqual(started.filter(parameters => existsSync(parameters.cwd!)), [], "and each is removed once the Host is done with that child");
+    assert.deepEqual(started.filter(parameters => existsSync(parameters.cwd!)), [started[1]], "the setup child's directory is gone; the open one's stays while it runs");
     withConnectorConnections(temp, store => store.disconnect(connected.connectionId));
+    assert.deepEqual(host.openMcpConnections(temp), [], "disconnecting closes the open child at once");
+    await waitFor(() => !existsSync(started[1]!.cwd!));
     await assert.rejects(host.inspectMcpConnection(temp, connected.connectionId), /断开/u);
+    assert.equal(started.length, 2, "and nothing starts it again");
   } finally { rmSync(temp, { recursive: true, force: true }); }
 });
 
@@ -598,8 +665,8 @@ test("the Host starts the Feishu/Lark child with the launch it built, and the ch
   Object.assign(process.env, hostSecrets);
   t.after(() => { for (const [name, value] of Object.entries(previous)) { if (value === undefined) delete process.env[name]; else process.env[name] = value; } });
   const temp = home(), started: StdioServerParameters[] = [];
-  t.after(() => rmSync(temp, { recursive: true, force: true }));
   const host = createConnectorMcpHost({ stdioTransport: larkChild(started) });
+  t.after(async () => { await host.closeMcpConnections(temp); rmSync(temp, { recursive: true, force: true }); });
   const connected = await host.startMcpConnection(temp, { serviceId: "feishu", displayName: "Tenant", clientId: "fixture-app", clientSecret: "fixture-secret", origin: callbackOrigin });
   const parameters = started.at(-1)!;
   const expected = stdioMcpLaunch(CATALOG_LOCAL_MCP_SERVERS.feishu!.stdio!, { client_id: "fixture-app", client_secret: "fixture-secret", origin: "https://open.feishu.cn" });

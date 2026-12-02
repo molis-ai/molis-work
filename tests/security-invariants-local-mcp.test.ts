@@ -40,7 +40,10 @@ test("ASC-06 ASC-14: actual local stdio setup, discovery and one directory call 
     assert.match(JSON.stringify(output), /one approved note/); assert.deepEqual(calls(home.home), [{ text: "one approved note" }]);
     const listed = await home.host.homeActionClient().invoke(caller, connectorManagementActions.list, {});
     assert.doesNotMatch(JSON.stringify(listed), /fixture-local-credential|SERVICE_KEY|must-not-inherit/);
+    // D5-01: the program stays open for the connection's next use, and stops as soon as the connection is disabled.
     const pid = Number(readFileSync(join(home.home, "child-pid"), "utf8"));
+    assert.doesNotThrow(() => process.kill(pid, 0));
+    withConnectorConnections(home.home, store => store.setEnabled(result.connectionId, false));
     await waitFor(() => { try { process.kill(pid, 0); return false; } catch { return true; } });
   } finally { if (original === undefined) delete process.env.ASC_PARENT_PRIVATE; else process.env.ASC_PARENT_PRIVATE = original; }
 });

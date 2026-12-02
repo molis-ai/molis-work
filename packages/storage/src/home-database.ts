@@ -21,13 +21,22 @@ export interface HomeTables {
 
 const invalid = (message: string) => new ActionError("actions.input_invalid", message, { kind: "invalid" });
 
-/** Every object (table, index, trigger) registered in this process, by lowercase name, with its owner and creation statement. */
+/** Every owner's tables as the Host's list gave them, in order: plain data, nothing is read or checked when they are listed. */
+const listed: HomeTables[] = [];
+/** How many of `listed` have been worked out (`resolveListed`); each entry is worked out once. */
+let resolvedCount = 0;
+/** Every object (table, index, trigger) of an accepted registration, by lowercase name, with its owner and creation statement. */
 const objects = new Map<string, { readonly owner: string; readonly sql: string }>();
-/** Every registered table by its name, with its owner and its structure (columns, CHECKs, foreign keys, indexes) as SQLite makes it. */
+/** Every accepted table by its name, with its owner and its structure (columns, CHECKs, foreign keys, indexes) as SQLite makes it. */
 const tableShapes = new Map<string, { readonly owner: string; readonly shape: string }>();
-const registered: HomeTables[] = [];
+/** The registrations whose tables are in `home.db`, in the order they were listed. */
+const accepted: HomeTables[] = [];
+/** Each refused registration with why: its owner gets this error when it opens `home.db`. */
+const refused = new Map<HomeTables, ActionError>();
 /** Bumped by every new registration, so a connection opened before it gets the new tables on its next lease. */
 let generation = 0;
+
+const sameTables = (known: HomeTables, tables: HomeTables) => known.owner === tables.owner && known.schema === tables.schema;
 
 /** What a schema creates, read with SQLite itself on a scratch connection; running it twice must work, as every open runs it again. */
 function objectsOf(tables: HomeTables): { readonly objects: ReadonlyMap<string, string>; readonly shapes: ReadonlyMap<string, string> } {
@@ -52,12 +61,36 @@ function shapesOf(db: SqliteBaselineDatabase): ReadonlyMap<string, string> {
 }
 
 /**
- * Records an owner's tables: only the Host's assembly does this (`HOME_DATABASE_TABLES` in `apps/local-host/src/home-stores.ts`), so a
- * process that never opened `home.db` knows the same tables as one that did. A name another owner already registered, or the same owner registering a name again with a different
- * statement, is refused: two packages never share a table, and a table never has two shapes in one process.
+ * Lists an owner's tables: only the Host's assembly does this (`HOME_DATABASE_TABLES` in `apps/local-host/src/home-stores.ts`), so a
+ * process that never opened `home.db` knows the same tables as one that did. Listing is plain data: it opens nothing and checks nothing, so
+ * importing the Host's assembly never touches SQLite (a forwarding process must not, 113-4 lazy opening). The statements are worked out the
+ * first time something needs them (`resolveListed`).
  */
 export function registerHomeTables(tables: HomeTables): void {
-  if (registered.some(known => known.owner === tables.owner && known.schema === tables.schema)) return;
+  if (listed.some(known => sameTables(known, tables))) return;
+  listed.push(tables);
+  generation += 1;
+}
+
+/**
+ * Works out every listed registration not worked out yet, in the order they were listed, and keeps the result. A name another owner took
+ * first, the same owner giving a name a second statement, a statement that cannot run twice or one that makes no table is refused: two
+ * packages never share a table, and a table never has two shapes in one process. A refused registration adds nothing; its owner's open
+ * gets the refusal.
+ */
+function resolveListed(): void {
+  for (; resolvedCount < listed.length; resolvedCount += 1) {
+    const tables = listed[resolvedCount]!;
+    try {
+      accept(tables);
+    } catch (error) {
+      if (!(error instanceof ActionError)) throw error;
+      refused.set(tables, error);
+    }
+  }
+}
+
+function accept(tables: HomeTables): void {
   const { objects: created, shapes } = objectsOf(tables);
   if (shapes.size === 0) throw invalid(`${tables.owner} 给 home.db 的建表语句没有建任何表`);
   for (const [name, sql] of created) {
@@ -69,13 +102,13 @@ export function registerHomeTables(tables: HomeTables): void {
   }
   for (const [name, sql] of created) objects.set(name, { owner: tables.owner, sql });
   for (const [name, shape] of shapes) tableShapes.set(name, { owner: tables.owner, shape });
-  registered.push(tables);
-  generation += 1;
+  accepted.push(tables);
 }
 
-/** The statements `home.db` is made with: every registered owner's, in order. There is no version. */
+/** The statements `home.db` is made with: every accepted registration's, in the order listed. There is no version. */
 export function homeDatabaseBaseline(): SqliteBaseline {
-  return { version: 0, schema: registered.map(tables => `${tables.schema};`).join("\n") };
+  resolveListed();
+  return { version: 0, schema: accepted.map(tables => `${tables.schema};`).join("\n") };
 }
 
 const pools = new Map<string, LibraryPool<"home", PartitionLibrary>>();
@@ -90,6 +123,7 @@ const IDLE_MS = 30_000;
  * it, so there is nothing to refuse it for (an owner that drops a table leaves it on disk).
  */
 export function homeDatabaseMismatch(db: SqliteBaselineDatabase): { readonly table: string; readonly owner: string } | undefined {
+  resolveListed();
   const found = shapesOf(db);
   for (const [table, { owner, shape }] of tableShapes) {
     const there = found.get(table);
@@ -137,15 +171,20 @@ function poolOf(home: string): LibraryPool<"home", PartitionLibrary> {
 
 /**
  * The one way into `home.db`: checks the caller's tables are registered as they are given (`registerHomeTables`, by the Host's assembly),
- * so a table an owner uses but the Host's list lacks is refused at its first open, not later by a backup or restore. Then lends the Home's shared connection (a WAL writer with
+ * so a table an owner uses but the Host's list lacks is refused at its first open, not later by a backup or restore; a listed registration
+ * `resolveListed` refused is refused here with its reason. Then lends the Home's shared connection (a WAL writer with
  * `synchronous=NORMAL` and a read-only reader, see `openPartitionLibrary`). Give the lease back when done. The Home must already exist;
  * `releaseHeldHomeSqlite(home)` closes the connection (a restore swap, a revocation), and the next lease opens it again.
  */
 export function openHomeDatabase(home: string, tables: HomeTables): LibraryLease<PartitionLibrary> {
-  if (!registered.some(known => known.owner === tables.owner && known.schema === tables.schema)) {
+  const entry = listed.find(known => sameTables(known, tables));
+  if (entry === undefined) {
     throw new ActionError("actions.definition_invalid", `${tables.owner} 的 home.db 表没有登记在 Host 的表清单里（apps/local-host/src/home-stores.ts 的 HOME_DATABASE_TABLES），或与登记的建表语句不同`,
       { kind: "invalid" });
   }
+  resolveListed();
+  const refusal = refused.get(entry);
+  if (refusal !== undefined) throw refusal;
   if (!statSync(home, { throwIfNoEntry: false })?.isDirectory()) {
     throw new ActionError("actions.forbidden", "Home 不存在，不能打开 home.db", { kind: "forbidden" });
   }

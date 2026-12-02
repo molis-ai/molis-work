@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -288,17 +289,43 @@ test("SLIM-05 113-4① a disposed pool closes its libraries, leaves its Home's r
   assert.equal(kept.openCount(), 0, "the Home's remaining pool is still released");
 });
 
-test("SLIM-05 113-4② home.db refuses a table name another owner registered, a second shape of one name, and statements that cannot run twice", () => {
-  registerHomeTables({ owner: "tests/owner-a", schema: "CREATE TABLE IF NOT EXISTS slim05_shared (id TEXT PRIMARY KEY)" });
-  registerHomeTables({ owner: "tests/owner-a", schema: "CREATE TABLE IF NOT EXISTS slim05_shared (id TEXT PRIMARY KEY)" });
-  assert.throws(() => registerHomeTables({ owner: "tests/owner-b", schema: "CREATE TABLE IF NOT EXISTS slim05_shared (id TEXT PRIMARY KEY)" }),
-    { code: "actions.input_invalid", message: /tests\/owner-a/u }, "another owner cannot take the name");
-  assert.throws(() => registerHomeTables({ owner: "tests/owner-a", schema: "CREATE TABLE IF NOT EXISTS slim05_shared (id TEXT PRIMARY KEY, extra TEXT)" }),
-    { code: "actions.input_invalid" }, "one name never has two shapes");
-  assert.throws(() => registerHomeTables({ owner: "tests/owner-c", schema: "CREATE TABLE slim05_plain (id TEXT)" }), { code: "actions.input_invalid" }, "every open runs it again");
-  assert.throws(() => registerHomeTables({ owner: "tests/owner-c", schema: "SELECT 1" }), { code: "actions.input_invalid" }, "it has to make a table");
+test("SLIM-05 113-4② listing home.db tables opens no SQLite: importing the Host's list in a forwarding process touches no database", () => {
+  // The same preload a forwarding MCP runs under (`tests/fixtures/mcp-autostart-no-local-sql.mjs`): any SQLite connection fails loudly.
+  const preload = new URL("./fixtures/mcp-autostart-no-local-sql.mjs", import.meta.url).href;
+  const storage = import.meta.resolve("@molis-ai/molis-work-storage");
+  const child = `
+    const storage = await import(${JSON.stringify(storage)});
+    storage.registerHomeTables({ owner: "tests/listed-only", schema: "CREATE TABLE IF NOT EXISTS slim05_listed_only (id TEXT PRIMARY KEY)" });
+    storage.registerHomeTables({ owner: "tests/listed-only-bad", schema: "SELECT 1" });
+    let used = "no SQLite";
+    try { storage.homeDatabaseBaseline(); } catch (error) { used = error.message; }
+    process.stdout.write(used);`;
+  const env = { ...process.env };
+  delete env.MOLIS_WORK_MCP_WEB_STARTUP;
+  const out = execFileSync(process.execPath, ["--import", preload, "--input-type=module", "-e", child], { env, encoding: "utf8" });
+  assert.equal(out, "Forwarding MCP attempted to open a local SQLite database",
+    "listing, even a statement that will be refused, made no connection and threw nothing; only the first use works the statements out");
+});
+
+test("SLIM-05 113-4② home.db refuses a table name another owner registered, a second shape of one name, and statements that cannot run twice, at that owner's first open", t => {
+  const { home } = scratch(t);
+  mkdirSync(home, { recursive: true });
+  t.after(() => releaseHeldHomeSqlite(home));
+  const owned = { owner: "tests/owner-a", schema: "CREATE TABLE IF NOT EXISTS slim05_shared (id TEXT PRIMARY KEY)" };
+  const taken = { owner: "tests/owner-b", schema: "CREATE TABLE IF NOT EXISTS slim05_shared (id TEXT PRIMARY KEY)" };
+  const reshaped = { owner: "tests/owner-a", schema: "CREATE TABLE IF NOT EXISTS slim05_shared (id TEXT PRIMARY KEY, extra TEXT)" };
+  const once = { owner: "tests/owner-c", schema: "CREATE TABLE slim05_plain (id TEXT)" };
+  const empty = { owner: "tests/owner-d", schema: "SELECT 1" };
+  for (const tables of [owned, owned, taken, reshaped, once, empty]) registerHomeTables(tables);
+  assert.throws(() => openHomeDatabase(home, taken), { code: "actions.input_invalid", message: /tests\/owner-a/u }, "another owner cannot take the name");
+  assert.throws(() => openHomeDatabase(home, reshaped), { code: "actions.input_invalid" }, "one name never has two shapes");
+  assert.throws(() => openHomeDatabase(home, once), { code: "actions.input_invalid" }, "every open runs it again");
+  assert.throws(() => openHomeDatabase(home, empty), { code: "actions.input_invalid" }, "it has to make a table");
+  assert.throws(() => openHomeDatabase(home, taken), { code: "actions.input_invalid", message: /tests\/owner-a/u }, "the refusal is kept, not worked out again");
+  assert.equal(withHomeDatabase(home, owned, library => (library.reader.prepare("SELECT count(*) AS n FROM slim05_shared").get() as { n: number }).n), 0,
+    "the owner that listed it first is not held up by the refused ones");
   assert.match(homeDatabaseBaseline().schema, /slim05_shared/u);
-  assert.doesNotMatch(homeDatabaseBaseline().schema, /slim05_plain|extra TEXT/u, "nothing refused is registered");
+  assert.doesNotMatch(homeDatabaseBaseline().schema, /slim05_plain|extra TEXT|SELECT 1/u, "nothing refused is registered");
 });
 
 test("SLIM-05 113-4② home.db is one WAL library per Home, gets tables registered later on the next lease, is closed by releaseHeldHomeSqlite and never makes a missing Home", t => {

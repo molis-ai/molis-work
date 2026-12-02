@@ -20,7 +20,7 @@ import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase } from "@molis-
 import { AgentHost, AgentReviewQueue, emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
 
 const BOARD = "board-agent";
-const PLUGIN = "io.molis.work.coding";
+const PLUGIN = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 const DIRECTORY = "/Users/tester/code/project";
 
 const manifest: AgentManifest = {
@@ -128,7 +128,7 @@ function startInput(roleId: string): AgentStartInput {
 }
 
 const authority = { manifest, authorizedDirectories: [DIRECTORY] };
-const pluginManifest: PluginManifest = { plugin_id: PLUGIN, version: "1.0.0", name: "Fixture", kind: "app",
+const pluginManifest: PluginManifest = { plugin_uuid: PLUGIN, version: "1.0.0", name: "Fixture", kind: "app",
   publisher: { publisher_id: "example", signature: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
   capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, agent: manifest };
 

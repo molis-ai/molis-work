@@ -26,7 +26,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 // Audit #7 (PEQ-09): built-in and installed third-party plugins both expose their declared business data
 // sections through `plugins.data.sections@1` and read-only `plugins.data.export@1` in the same format.
 
-const THIRD_PARTY_ID = "com.example.exportable";
+const THIRD_PARTY_ID = "5e66b395-880b-4d92-bfcc-971e584be24b";
 const SCHEMA = "CREATE TABLE tp_items (id INTEGER PRIMARY KEY, label TEXT NOT NULL);";
 const CODE = `export const operations = {
   'items.add': async (input, sdk) => {
@@ -50,21 +50,21 @@ function exportablePackage(): PluginPackageBundle {
   return signedPackage(newPublisher(), (files: PackageFiles, manifest: PluginManifest) => {
     const contract: SandboxPluginContract = {
       version: 1,
-      pluginId: manifest.plugin_id,
+      pluginId: manifest.plugin_uuid,
       revision: "export-v1",
       entities: [],
       acceptance: [],
       operations: [
         {
           id: "items.add", kind: "command",
-          input: { type: "object", properties: { label: { type: "string", maxLength: 100 }, fileBase64: { type: "string", maxLength: 400 } }, required: ["label"], additionalProperties: false },
+          input: { type: "object", properties: { label: { type: "string", maxLength: 100 }, fileBase64: { type: "string", maxLength: 400 } }, required: ["label"] },
           output: { type: "boolean" }, errors: [], effects: { projectDatabase: ["read", "write"], ownerFiles: ["read", "write"] },
           examples: [{ input: { label: "alpha" }, output: true }],
         },
         {
           id: "items.list", kind: "query",
-          input: { type: "object", properties: {}, required: [], additionalProperties: false },
-          output: { type: "array", items: { type: "object", properties: { id: { type: "string" }, label: { type: "string" } }, required: ["id", "label"], additionalProperties: false } },
+          input: { type: "object", properties: {}, required: [] },
+          output: { type: "array", items: { type: "object", properties: { id: { type: "string" }, label: { type: "string" } }, required: ["id", "label"] } },
           errors: [], effects: { projectDatabase: ["read"] },
           examples: [{ input: {}, output: [] }],
         },
@@ -72,7 +72,7 @@ function exportablePackage(): PluginPackageBundle {
       pages: [{ id: "home", title: "导出样例", regions: [{ id: "main", title: "条目", operationIds: ["items.list", "items.add"] }] }],
     };
     Object.assign(manifest, sandboxPluginManifest({
-      pluginId: manifest.plugin_id,
+      pluginId: manifest.plugin_uuid,
       name: "Exportable Notes",
       version: manifest.version,
       publisher: manifest.publisher,
@@ -196,7 +196,7 @@ test("Audit #7 plugins.data.sections and plugins.data.export serve built-in and 
     refused("host.plugin_data_project_required"),
   );
   await assert.rejects(
-    homeClient.invoke(homeCaller, ref(pluginDataActions.export), { plugin_id: "io.molis.work.missing" }),
+    homeClient.invoke(homeCaller, ref(pluginDataActions.export), { plugin_id: "05886b24-0ec3-48a5-b7c3-708cee407978" }),
     refused("host.plugin_data_not_found"),
   );
 });
@@ -218,7 +218,7 @@ test("UPP-06 B2R-06 Images data export reads owner files only from the requested
     } finally { db.close(); }
   }
   for (const partition of ["personal", project.project_id]) {
-    const snapshot = await client.invoke(caller, ref(pluginDataActions.export), { plugin_id: imagesManifest.plugin_id, project_id: partition }) as PluginDataExportResult;
+    const snapshot = await client.invoke(caller, ref(pluginDataActions.export), { plugin_id: imagesManifest.plugin_uuid, project_id: partition }) as PluginDataExportResult;
     assert.deepEqual(snapshot.sections.flatMap(section => section.files ?? []).map(file => [file.path, Buffer.from(file.content_base64!, "base64").toString()]),
       [["assets/same-name.png", partition]]);
     const jobs = snapshot.sections.flatMap(section => section.items).find(item =>
@@ -232,5 +232,5 @@ test("UPP-06 B2R-06 Images data export reads owner files only from the requested
   await rename(libraries, libraries + ".saved");
   await symlink(other, libraries, "dir");
   await assert.rejects(client.invoke(caller, ref(pluginDataActions.export),
-    { plugin_id: imagesManifest.plugin_id, project_id: project.project_id }), { code: "actions.forbidden" });
+    { plugin_id: imagesManifest.plugin_uuid, project_id: project.project_id }), { code: "actions.forbidden" });
 });

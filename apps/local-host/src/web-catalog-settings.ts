@@ -160,11 +160,11 @@ async function discoverDynamicSettingsPlugins(
     const installation = installedStageIdentity(scope, record);
     const resolve = manifestWordResolver(localePacks, locale);
     const label = manifest.name_text !== undefined
-      ? resolveManifestText(manifest.plugin_id, manifest.name, manifest.name_text, resolve)
+      ? resolveManifestText(manifest.plugin_uuid, manifest.name, manifest.name_text, resolve)
       : manifest.name;
     found.push({
-      section_id: manifest.plugin_id + "~" + scope + "~" + record.install_id,
-      plugin_id: manifest.plugin_id,
+      section_id: manifest.plugin_uuid + "~" + scope + "~" + record.install_id,
+      plugin_id: manifest.plugin_uuid,
       label: label + " · " + readText(scope === "home" ? "workbench.settings-assistant.personal" : "workbench.settings-assistant.current-project"),
       manifest,
       declaration: manifest.settings_entries,

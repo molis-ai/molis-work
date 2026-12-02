@@ -98,12 +98,12 @@ test((race === "reply-last-wait" ? "PAS-10 S-18-102-02" : "PAS-10 S-18-102-03") 
           ...(body ? { body: JSON.stringify(body) } : {}) });
         return { status: response.status, body: await response.json() };
       };
-      const made = await request("/api/plugins/io.molis.work.pages/pages", { title: "Original", markdown: "原文档保持原样。" });
+      const made = await request("/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages", { title: "Original", markdown: "原文档保持原样。" });
       assert.equal(made.status, 200); const page = made.body.document as PagesRecord;
-      const path = "/api/plugins/io.molis.work.pages/pages/" + page.id + "/comments";
+      const path = "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/" + page.id + "/comments";
       const first = await request(path, { thread_id: "discussion", request_id: "first", body: "请在这里回复", expected_version: page.version, anchor: { kind: "document" } });
       assert.equal(first.status, 200); let thread = first.body.thread as PagesCommentThread;
-      const target = { provider_id: "io.molis.work.pages", subject_kind: "pages_document", subject_id: page.id, thread_id: thread.thread_id };
+      const target = { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", subject_kind: "pages_document", subject_id: page.id, thread_id: thread.thread_id };
       const start = (message_id: string) => request("/api/assistant/threads/start", { target, message_id });
       if (race === "stop-post-start-reader") {
         const initial = await start(thread.messages[0]!.message_id); assert.equal(initial.status, 200);
@@ -210,12 +210,12 @@ test("PAS-04 PAS-05 PAS-10 BL-974: real Host and Prologue keep replies in the or
         "x-molis-work-control-token": token, "x-molis-work-idempotency-key": randomUUID() }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
       const value = await response.json();assert.equal(response.status, 200, JSON.stringify(value));return (path === "/api/assistant/threads/status" ? value.status : value) as T;
     };
-    const create = async (title: string) => (await api<{ document: PagesRecord }>("/api/plugins/io.molis.work.pages/pages", { title, markdown: "# 专属上下文\n\n这篇正文必须保留。" })).document;
+    const create = async (title: string) => (await api<{ document: PagesRecord }>("/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages", { title, markdown: "# 专属上下文\n\n这篇正文必须保留。" })).document;
     const a = await create("原文档 A"), b = await create("另一个文档 B");
-    const path = (id: string) => `/api/plugins/io.molis.work.pages/pages/${id}/comments`;
+    const path = (id: string) => `/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${id}/comments`;
     const { thread } = await api<{ thread: PagesCommentThread }>(path(a.id), { thread_id: "discussion", request_id: "first", body: "请回答 A 的问题", expected_version: a.version, anchor: { kind: "document" } });
     assert.equal(requests.length, 0, "ordinary comments never start a model");
-    const target = { provider_id: "io.molis.work.pages", subject_kind: "pages_document", subject_id: a.id, thread_id: thread.thread_id };
+    const target = { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", subject_kind: "pages_document", subject_id: a.id, thread_id: thread.thread_id };
     assert.equal(await api<Status | null>("/api/assistant/threads/status", { target }), null, "a plain comment has no phantom assistant run");
     // BL-974: the owner's context is this head, then the draft, then the thread. The draft puts a 🟢 across units 17,999 and 18,000
     // of that context, where a cut by unit index alone falls between its two halves.
@@ -266,7 +266,7 @@ test("PAS-04 PAS-05 PAS-10 BL-974: real Host and Prologue keep replies in the or
       await new Promise(resolve => setTimeout(resolve, 1000));
       assert.equal((await api<Status>("/api/assistant/threads/status", { target })).state, "stopped");
       assert.equal((await api<{ threads: PagesCommentThread[] }>(path(a.id))).threads[0]!.messages.length, 3);
-      assert.equal((await api<{ document: PagesRecord }>(`/api/plugins/io.molis.work.pages/pages/${a.id}`)).document.version, a.version);
+      assert.equal((await api<{ document: PagesRecord }>(`/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${a.id}`)).document.version, a.version);
     } finally { db.close(); }
   }); } finally {
     if (server) { server.closeAllConnections();await new Promise<void>(resolve => server!.close(() => resolve())); }

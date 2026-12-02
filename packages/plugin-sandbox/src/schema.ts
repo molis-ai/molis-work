@@ -1,5 +1,5 @@
 import { sandboxHelpDeclarationProblems, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { compileActionSchema } from '@molis-ai/molis-work-kernel';
+import { assertActionInput, compileActionSchema } from '@molis-ai/molis-work-kernel';
 import { sandboxActionProtocolAction, sandboxReadProtocolAction } from '@molis-ai/molis-work-plugin-sdk/presentation';
 import { assertSandboxJson, assertSandboxMatches, assertSandboxSchema, sandboxBackgroundProblems, sandboxLocaleProblems, sandboxStartProblems, sandboxStateMachineProblems, type SandboxSchemaFailure } from '@molis-ai/molis-work-plugin-sdk';
 import type { SandboxEffects, SandboxJson, SandboxOperationContract, SandboxPluginContract, SandboxSchema } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
@@ -47,13 +47,27 @@ export function assertEffects(effects: unknown): asserts effects is SandboxEffec
 }
 
 
-type OperationValidator = (side: 'input' | 'output', value: unknown, checkBytes?: () => void) => void;
+/** Checks one side of a call and returns the value the worker gets: an input keeps only what the operation declares (batch 113 W1-b). */
+type OperationValidator = (side: 'input' | 'output', value: unknown, checkBytes?: () => void) => SandboxJson;
+
+/** The value with only the fields `schema` declares, as the action layer keeps it: an undeclared field never reaches the worker. */
+function declaredOnly(schema: SandboxSchema, value: unknown): unknown {
+  if (schema.type === 'array' && Array.isArray(value) && schema.items) return value.map(item => declaredOnly(schema.items!, item));
+  if (schema.type !== 'object' || !schema.properties || !value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const properties = schema.properties;
+  return Object.fromEntries(Object.entries(value).filter(([key]) => Object.hasOwn(properties, key)).map(([key, item]) => [key, declaredOnly(properties[key]!, item)]));
+}
 
 function operationValidator(operation: SandboxOperationContract): OperationValidator {
   if (operation.read_protocol === undefined && operation.action_protocol === undefined) {
     assertSchema(operation.input);
     assertSchema(operation.output);
-    return (side, value, checkBytes) => { assertMatches(operation[side], value); checkBytes?.(); };
+    return (side, value, checkBytes) => {
+      const kept = side === 'input' ? declaredOnly(operation.input, value) : value;
+      assertMatches(operation[side], kept);
+      checkBytes?.();
+      return kept;
+    };
   }
   const definition = (() => {
     try {
@@ -63,11 +77,19 @@ function operationValidator(operation: SandboxOperationContract): OperationValid
     }
     catch (error) { throw new SandboxError('sandbox.invalid_contract', error instanceof Error ? error.message : 'Invalid operation protocol'); }
   })();
-  const validators = { input: compileActionSchema(definition.action.input_schema), output: compileActionSchema(definition.action.output_schema!) };
+  const output = compileActionSchema(definition.action.output_schema!);
   return (side, value, checkBytes) => {
     assertJson(value);
     checkBytes?.();
-    if (!validators[side](value)) throw new SandboxError('sandbox.schema_mismatch', `Value does not match the fixed protocol ${side}`);
+    if (side === 'output') {
+      if (!output(value)) throw new SandboxError('sandbox.schema_mismatch', 'Value does not match the fixed protocol output');
+      return value;
+    }
+    let kept: unknown;
+    try { kept = assertActionInput(definition.action.input_schema, value); }
+    catch { throw new SandboxError('sandbox.schema_mismatch', 'Value does not match the fixed protocol input'); }
+    assertJson(kept);
+    return kept;
   };
 }
 

@@ -13,6 +13,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
 import { addProjectPlugin, createProject, LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { testPluginUuid } from "./plugin-uuids.js";
 
 export const deferred = () => { let resolve!: () => void; return { promise: new Promise<void>(done => { resolve = done; }), resolve }; };
 export const person = (permissions: readonly string[], projectId: string | null = null): ActionCallContext =>
@@ -99,7 +100,7 @@ export async function partitionInstallation(host: MolisWorkLocalHost, space: { p
  * fixture that runs in each partition (batch 109-3: fixtures are partition plugins); "home" keeps the Home actions some suites still read.
  */
 export function homeProbe(name = "homeprobe", version = "1.0.0", scope: "home" | "project" = "home") {
-  const id = `com.example.${name}`, read = `${name}:read`, write = `${name}:write`, configure = `${name}:configure`;
+  const id = testPluginUuid(`com.example.${name}`), read = `${name}:read`, write = `${name}:write`, configure = `${name}:configure`;
   const permissions = ["storage:private", read, write, configure, "model:invoke"];
   const contexts: PluginStartContext[] = [], stopped: unknown[] = [];
   const routed: Array<string | null> = [];
@@ -108,9 +109,9 @@ export function homeProbe(name = "homeprobe", version = "1.0.0", scope: "home" |
   const action = <Input, Output>(suffix: string, declared: "home" | "project", required: string[], operation: "query" | "command", input: ActionSchema): ActionDefinition<Input, Output> =>
     ({ capability_id: `${name}.${suffix}`, version: 1, operation, action: { title: suffix, description: "Home 实例的真实动作", scope: scope === "project" ? "project" : declared, permissions: required,
       kind: operation === "query" ? "query" : "operation", audiences: ["user", "mcp"], subject_kinds: [], input_schema: input } });
-  const empty = { type: "object", additionalProperties: false };
+  const empty = { type: "object" };
   const state = action<Record<string, never>, { value: string | null; project_id: string | null }>("state", "home", [read], "query", empty);
-  const save = action<{ text: string }, string>("save", "home", [write], "command", { type: "object", additionalProperties: false, required: ["text"], properties: { text: { type: "string" } } });
+  const save = action<{ text: string }, string>("save", "home", [write], "command", { type: "object", required: ["text"], properties: { text: { type: "string" } } });
   const project = action<Record<string, never>, string>("project", "project", [read], "query", empty);
   const serial = action<Record<string, never>, string>("serial", "home", ["model:invoke"], "command", empty);
   const ask = { ...serial, capability_id: `${name}.ask`, action: { ...serial.action, scheduling: "concurrent" as const } };
@@ -119,7 +120,7 @@ export function homeProbe(name = "homeprobe", version = "1.0.0", scope: "home" |
   const seen: Array<Pick<ActionExecutionContext, "project_id" | "page_context">> = [];
   const behavior = { ask: async (context: PluginStartContext) => (await context.services!.model!.complete(instructed(instruction, "  原始材料\n"))).text,
     stop: async (_context: PluginStartContext) => {} };
-  const definition: PluginDefinition = { manifest: { plugin_id: id, version, name, kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, version, name, kind: "app",
     publisher: { publisher_id: "example", signature: `home-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: permissions.map(permission => ({ permission, reason: "Home 探针的声明授权" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },

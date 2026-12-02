@@ -30,7 +30,7 @@ test('Coding child controls bind original run, keep acceptance separate, reject 
     agentHost});
   const server=createServer((req,res)=>{void handleProjectPluginHttp(req,res,new URL(req.url!,'http://localhost'),host()).catch(error=>{res.writeHead(500);res.end(String(error));});});
   await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const address=server.address();assert.ok(address&&typeof address!=='string');
-  const post=async(body:any,child='child',run='parent')=>{const res=await fetch(`http://127.0.0.1:${address.port}/api/plugins/io.molis.work.coding/sessions/app/runs/${run}/subagents/${child}`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});return {status:res.status,body:await res.json()};};
+  const post=async(body:any,child='child',run='parent')=>{const res=await fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/app/runs/${run}/subagents/${child}`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});return {status:res.status,body:await res.json()};};
   try{
     assert.equal((await post({action:'accepted',expected_revision:0})).status,400);
     assert.equal((await post({action:'stop',request_id:'stop-child',child_run:{session_id:'child-session',run_id:'child-run'}},'foreign')).status,400);assert.equal((await post({action:'stop',request_id:'stop-child',child_run:{session_id:'child-session',run_id:'child-run'}},'child','other')).status,400);assert.equal(cancels,0);

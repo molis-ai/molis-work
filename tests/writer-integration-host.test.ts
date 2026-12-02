@@ -23,7 +23,7 @@ function response(name?:string,input?:unknown){const frames=[{type:"message_star
  * plugin-only `git.writers.*` actions and needs only what they declare, the folder read; the platform answers whose session a source run
  * is from the call (S-50, git-plugin-contract-design §2(b) B3).
  */
-const CODING="io.molis.work.coding",REVIEWER="com.example.reviewer",READ="workspace:read";
+const CODING="4195638c-0ef3-4d89-9f95-e97baad5e8c8",REVIEWER="8441a282-e6f7-463c-b33a-a5f1e9e5fe5f",READ="workspace:read";
 const reader:PluginManifest["permissions"]=[{permission:READ,reason:"Reads what a worktree's result would bring back, through Git"}];
 const consumes=[gitActions.writersPrepare.capability_id,gitActions.writersList.capability_id,gitActions.integrationRead.capability_id,gitActions.integrationPrepare.capability_id,
  gitActions.integrationResults.capability_id,agent.readRunReviews.capability_id];
@@ -114,7 +114,7 @@ for (const parentOutcome of ["completed", "failed"] as const) test(`Git integrat
   assert.equal(composition.agentHost.reviews.list(f.projectId).length,asked,"none of those refusals left a review");
   const operation_id=randomUUID(),pending=await reads.invoke(gitActions.integrationPrepare,{...source,files,operation_id});
   const pendingReview=composition.agentHost.reviews.get(pending.review_id)!;
-  assert.equal(pendingReview.plugin_id,"io.molis.work.git","Git asks for the integration as itself (S-50)");
+  assert.equal(pendingReview.plugin_id,"920e5488-c8d1-41dc-a336-5bcfd3581a69","Git asks for the integration as itself (S-50)");
   assert.equal((await reads.invoke(gitActions.integrationPrepare,{...source,files,operation_id})).review_id,pending.review_id);
   await composition.agentHost.reviews.respond({review_id:pending.review_id, version: pendingReview.reference.version,decision:"reject",actor_id:"user"});assert.equal(await readFile(path.join(root,"note.txt"),"utf8"),"base\n");
   const stale=await reads.invoke(gitActions.integrationPrepare,{...source,files,operation_id:randomUUID()});
@@ -148,7 +148,7 @@ for (const parentOutcome of ["completed", "failed"] as const) test(`Git integrat
   assert.deepEqual(composition.agentHost.reviews.receipt(ready.review_id),receipt);assert.deepEqual(composition.agentHost.reviews.get(ready.review_id),request);
   // DEL-05/07: the settled integration stays in the queue Git's results read (`services.reviews.list`): Git's own, naming the round's child.
   const restoredRow=composition.agentHost.reviews.list(f.projectId).find(row=>row.review_id===ready.review_id);
-  assert.ok(restoredRow?.operation&&"source_run" in restoredRow.operation);assert.equal(restoredRow.plugin_id,"io.molis.work.git");
+  assert.ok(restoredRow?.operation&&"source_run" in restoredRow.operation);assert.equal(restoredRow.plugin_id,"920e5488-c8d1-41dc-a336-5bcfd3581a69");
   assert.deepEqual(restoredRow.operation.source_run,source);
   assert.deepEqual(restoredRow.document.kind==="file-changes"?restoredRow.document.files.map(file=>[file.path,file.after_text]):[],[["note.txt","changed after review\n"],["z-legacy.cfg",null]]);
   await assert.rejects(composition.agentHost.reviews.respond({review_id:ready.review_id, version: readyReview.reference.version,decision:"approve",actor_id:"user"}));assert.equal(parentCalls+childCalls,calls);
@@ -197,7 +197,7 @@ test("CODING-WORKTREE-05 CODING-WORKTREE-06 CODING-WORKTREE-08 a round that ran 
   await settleRound(composition,f.projectId,inOutput.ref);
   await assert.rejects(reads.invoke(gitActions.integrationRead,{session_id:session.session_id,run_id:inOutput.ref.run_id}),refusal("git.writer.source_missing","git.error.writer.not-worktree"));
   // Naming the worktree in the input does not make it the round's: only the round's record says where it ran.
-  await assert.rejects(reads.invoke(gitActions.integrationRead,{session_id:session.session_id,run_id:inOutput.ref.run_id,worktree_id:made.worktree_id} as never),{code:"actions.input_invalid"});
+  await assert.rejects(reads.invoke(gitActions.integrationRead,{session_id:session.session_id,run_id:inOutput.ref.run_id,worktree_id:made.worktree_id} as never),refusal("git.writer.source_missing","git.error.writer.not-worktree"),"the worktree named in the input is dropped, and the round's record still decides");
   // Since batch 109-2 the platform hands Git the round's frozen folder, and Git takes it only when it is a worktree it made for this output:
   // a record that places the round in another repository (here another project's output) is refused.
   const stray=(await f.project("stray")).repo;

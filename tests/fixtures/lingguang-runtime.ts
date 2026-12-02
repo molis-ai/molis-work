@@ -7,7 +7,7 @@ import { serveHomeRuntime, person } from "./home-runtime.js";
 /** Actual project Runtime and HTTP, with an isolated Home and no real model; `plugins` are what the project has (灵光 at least). */
 export async function serveLingguang(t: TestContext, options: Parameters<typeof serveHomeRuntime>[1] = {}, plugins: readonly string[] = ["lingguang"]) {
   const f = await serveHomeRuntime(t, options), project = await f.project("灵光 Runtime", plugins);
-  const path = `/projects/${project.project_id}/api/plugins/io.molis.work.lingguang/sparks`;
+  const path = `/projects/${project.project_id}/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks`;
   const caller = person(LINGGUANG_ACTION_PERMISSIONS, project.project_id), client = f.host.actionClient(project.reference);
   const request = (suffix: string, body?: unknown) => f.request(path + suffix, { method: body === undefined ? "GET" : "POST", body });
   const http = async <T>(suffix: string, body?: unknown): Promise<T> => {

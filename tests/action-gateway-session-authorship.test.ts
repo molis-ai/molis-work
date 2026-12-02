@@ -15,8 +15,8 @@ const CLIENT = "runtime:gateway-author";
 const recorded: ActionDefinition<{ text: string }, { author: string }> = { capability_id: "fixture.gateway.recorded", version: 1, operation: "command", action: {
   title: "记在会话名下", description: "作者取自可信调用上下文", kind: "operation", scope: "project", audiences: ["mcp"], permissions: ["notes:write"], subject_kinds: [],
   authorship: "session",
-  input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"], additionalProperties: false },
-  output_schema: { type: "object", properties: { author: { type: "string" } }, required: ["author"], additionalProperties: false } } };
+  input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+  output_schema: { type: "object", properties: { author: { type: "string" } }, required: ["author"] } } };
 
 test("the gateway refuses a Runtime client that names no Session for an action that declares authorship, and records the Session otherwise", { timeout: 60_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "action-gateway-authorship-"));
@@ -29,7 +29,7 @@ test("the gateway refuses a Runtime client that names no Session for an action t
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   const handled: string[] = [];
   await host.withProject(reference, () => {
-    host.actionRegistry(reference).registerProvider({ provider: { provider_id: "fixture-gateway", title: "Fixture", kind: "plugin", plugin_id: "com.example.gateway-author" },
+    host.actionRegistry(reference).registerProvider({ provider: { provider_id: "fixture-gateway", title: "Fixture", kind: "plugin", plugin_id: "ee1cb8db-961e-4c0a-94b1-ff06b135ba80" },
       definitions: [recorded], handlers: [{ ...recorded, handle: caller => { handled.push(caller.audit_actor_id ?? caller.actor_id); return { author: caller.audit_actor_id ?? caller.actor_id }; } }] });
   });
   // The provider above lives on this Host, so this Host serves the access settings the grant goes through, and the gateway.

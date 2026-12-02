@@ -8,7 +8,7 @@ const SURFACE_PROBLEMS = catalogProblems([...PLATFORM_PLUGIN_REGISTRATIONS, ...H
 if (SURFACE_PROBLEMS.length > 0) throw new Error(`Platform surfaces beside the plugin catalog: ${SURFACE_PROBLEMS.join("; ")}`);
 
 export function hostSurfaceByManifestId(pluginId: string): HostSurface | undefined {
-  return HOST_SURFACE_REGISTRATIONS.find(surface => surface.manifest.plugin_id === pluginId);
+  return HOST_SURFACE_REGISTRATIONS.find(surface => surface.manifest.plugin_uuid === pluginId);
 }
 
 export function hostSurfaceByProjectKey(key: string): HostSurface | undefined {

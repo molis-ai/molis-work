@@ -62,7 +62,7 @@ export async function packSandboxProject(directory: string, output: string, opti
   const { agent: projectedAgent, methods: projectedMethods, ...fixed } = sandboxPluginManifest({
     pluginId: contract.pluginId, name: options.name, version: options.version, contract,
     publisher: { publisher_id: options.publisherId, signature: options.publisherKeyId },
-    textDeclarations: { plugin_id: contract.pluginId, name_text: options.nameText, summary: options.summary, summary_text: options.summaryText },
+    textDeclarations: { plugin_uuid: contract.pluginId, name_text: options.nameText, summary: options.summary, summary_text: options.summaryText },
     stageTitleText: options.stageTitleText,
     presentation: surface.presentation !== undefined, effects: effectsFromContract(contract),
     ...(options.icon ? { icon: options.icon } : {}),

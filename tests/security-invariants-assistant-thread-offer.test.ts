@@ -12,7 +12,7 @@ import { ASSISTANT_STEP_ROW_FACTORY_SCRIPT, ASSISTANT_THREAD_REPLY_SCRIPT } from
 import { assistantThreadActions } from "@molis-ai/molis-work-app-local-host";
 import { pageTextScript } from "./fixtures/page-text.js";
 
-const PAGES = "io.molis.work.pages";
+const PAGES = "94020ba8-1177-4976-a21a-f2ee58b702e2";
 const PRESENTATION = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/presentation.ts", import.meta.url))],
   bundle: true, write: false, format: "iife", globalName: "Presentation", platform: "browser", target: "es2022" }).outputFiles[0]!.text;
 const COMMENTS = buildSync({ entryPoints: [fileURLToPath(new URL("../plugins/native/pages/src/comment-side-client.ts", import.meta.url))],
@@ -40,17 +40,17 @@ const asked = (source: Record<string, unknown>): Detail => ({ message_id: "x1", 
 
 test("RAC-914 S-47: the shell names the plugin from the frame; a page that claims another provider is overwritten", () => {
   const { sent, post } = shell(false);
-  post(asked({ surface: "todo", title: "Todo", plugin_id: "io.molis.work.todo" }));
+  post(asked({ surface: "todo", title: "Todo", plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" }));
   post(asked({ surface: "pages" }));
   assert.deepEqual(sent.map(detail => detail.source), [{ surface: "pages", title: "Pages", plugin_id: PAGES }, { surface: "pages", title: "Pages", plugin_id: PAGES }],
     "the frame's plugin, whatever the page wrote, and also when it wrote none");
   assert.deepEqual(sent[0]!.thread, THREAD, "the thread goes on to the Assistant as data; nothing is started here");
   const pressed = shell(true);
-  pressed.post({ ...asked({ surface: "pages", plugin_id: "io.molis.work.todo" }), purpose: "delegate" });
+  pressed.post({ ...asked({ surface: "pages", plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" }), purpose: "delegate" });
   assert.equal(pressed.sent[0]!.source!.plugin_id, PAGES, "a hand-over the person pressed in the page still names only the frame's plugin");
   // RAC-916-L5: the side-owner relay does not broaden what the actual opaque bridge admits or how it checks gestures.
   const unpressed = shell(false);
-  unpressed.post({ ...asked({ surface: "pages", plugin_id: "io.molis.work.todo" }), purpose: "delegate", card: { title: "forged" } });
+  unpressed.post({ ...asked({ surface: "pages", plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" }), purpose: "delegate", card: { title: "forged" } });
   assert.equal(unpressed.sent[0]!.purpose, "suggest");
   assert.equal(unpressed.sent[0]!.card, undefined);
   unpressed.post({ ...asked({ surface: "pages" }), purpose: "reply" });

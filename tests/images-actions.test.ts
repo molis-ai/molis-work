@@ -46,7 +46,10 @@ test('Images actions use real provider bytes, original jobs, retry identity and 
   const {connection}=await f.global.invoke(actions.saveConnection,{name:'Local images',api_format:'openai-images',base_url:`http://127.0.0.1:${address.port}/v1`,model:'fixture-images'});
   assert.equal(connection.available,true);assert.equal(connection.has_key,false);
   await assert.rejects(f.bind(f.host,'a',['images:read']).invoke(actions.start,{request_id:'denied',connection_id:connection.id,prompt:'denied'}),{code:'actions.forbidden'});
-  await assert.rejects(f.global.invoke(actions.saveConnection,{name:'bad',api_format:'openai-images',base_url:'https://example.com',model:'test',api_key:'not-accepted'} as never),{code:'actions.input_invalid'});
+  // A key is never an action input: one written there is dropped (W1-b), the connection is saved without it, and it is kept nowhere.
+  const keyless=(await f.global.invoke(actions.saveConnection,{name:'bad',api_format:'openai-images',base_url:'https://example.com',model:'test',api_key:'not-accepted'} as never)).connection;
+  assert.equal(keyless.has_key,false);assert.doesNotMatch(JSON.stringify(keyless),/not-accepted/);
+  await f.global.invoke(actions.deleteConnection,{id:keyless.id});
   const input={request_id:'one-click',connection_id:connection.id,prompt:'验证原始图片'};
   await assert.rejects(f.home_client.invoke(actions.start,input),{code:'actions.scope_mismatch'},'Images runs only in partitions; a call without a project is refused');
   const {job}=await f.client.invoke(actions.start,input);
@@ -199,15 +202,15 @@ test('PSD-02 the studio finds the image generator by role: Images today, any pro
     { 'services.list': actions.connections.capability_id, generate: actions.start.capability_id, 'generations.get': actions.get.capability_id, 'image.read': actions.image.capability_id });
   assert.deepEqual(found.permissions.sort(), [...new Set([actions.connections, actions.start, actions.get, actions.image].flatMap(definition => definition.action.permissions))].sort());
   const roleViews = IMAGE_GENERATION_ROLES.map(role => found.roles[role]);
-  const elsewhere = roleViews.map(view => ({ ...view, provider: { ...view.provider, provider_id: 'com.example.pictures' } }));
-  assert.equal(imageGeneratorOf(elsewhere)?.roles.generate.provider.provider_id, 'com.example.pictures', 'a third-party provider declaring the four roles is found the same way');
+  const elsewhere = roleViews.map(view => ({ ...view, provider: { ...view.provider, provider_id: '3609cf54-918d-4f7e-8e44-a06c8f52e083' } }));
+  assert.equal(imageGeneratorOf(elsewhere)?.roles.generate.provider.provider_id, '3609cf54-918d-4f7e-8e44-a06c8f52e083', 'a third-party provider declaring the four roles is found the same way');
   assert.equal(imageGeneratorOf(elsewhere.filter(view => view.capability_id !== actions.image.capability_id)), undefined, 'three roles are not a generator');
   // Unavailable providers are skipped in favor of the next available provider declaring all four roles.
   const unavailableFirst = roleViews.map(view => ({
     ...view,
-    provider: { ...view.provider, provider_id: 'com.example.disabled' },
+    provider: { ...view.provider, provider_id: '76be0389-5476-47ba-87b5-285d1519cf3b' },
     availability: { available: false as const, code: 'actions.unavailable', reason: 'disabled' },
   }));
-  assert.equal(imageGeneratorOf([...unavailableFirst, ...elsewhere])?.roles.generate.provider.provider_id, 'com.example.pictures', 'unavailable providers are skipped');
+  assert.equal(imageGeneratorOf([...unavailableFirst, ...elsewhere])?.roles.generate.provider.provider_id, '3609cf54-918d-4f7e-8e44-a06c8f52e083', 'unavailable providers are skipped');
   assert.equal(imageGeneratorOf(unavailableFirst), undefined, 'no available provider returns undefined');
 });

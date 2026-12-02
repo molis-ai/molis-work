@@ -1,4 +1,4 @@
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
@@ -15,12 +15,12 @@ test("unknown SDK plugin prepares real actions, Home revalidates exact input and
   let revision = 1, saved = "original", writes = 0, prepares = 0, mode: "normal" | "invalid" | "cross" | "duplicate" | "retarget" = "normal";
   const write: ActionDefinition = { capability_id: "unknown.note.replace", version: 1, operation: "command", action: {
     title: "替换笔记", description: "按原版本写入本插件笔记", kind: "operation", scope: "project", audiences: ["user", "mcp"], permissions: ["note:write"], subject_kinds: ["note"],
-    input_schema: { type: "object", properties: { id: { type: "string" }, expected_revision: { type: "integer" }, text: { type: "string" }, request_id: { type: "string" } }, required: ["id", "expected_revision", "text", "request_id"], additionalProperties: false },
+    input_schema: { type: "object", properties: { id: { type: "string" }, expected_revision: { type: "integer" }, text: { type: "string" }, request_id: { type: "string" } }, required: ["id", "expected_revision", "text", "request_id"] },
     output_schema: { type: "object", properties: { revision: { type: "integer" }, text: { type: "string" } }, required: ["revision", "text"] } } };
   const offers = defineSubjectOffersAction("unknown.note.offers", 1, ["note"], "笔记可用动作", ["note:read"], [
     { offer_id: "notes.replace", title: "整理笔记", action: { capability_id: write.capability_id, version: 1 } },
   ]);
-  const plugin = definePlugin({ manifest: { plugin_id: "com.example.offer-notes", version: "1.0.0", name: "Notes",
+  const plugin = definePlugin({ manifest: { plugin_uuid: "a8bf851c-ab8d-47a1-9928-5c9775d61828", version: "1.0.0", name: "Notes",
     kind: "app", publisher: { publisher_id: "example", signature: "example-offer" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: ["note:read", "note:write"].map(permission => ({ permission, reason: "读写原笔记" })), capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [write, offers] },
     async start() { return { kind: "app", actions: [{ ...write, handle: (_caller, value) => {
@@ -35,7 +35,7 @@ test("unknown SDK plugin prepares real actions, Home revalidates exact input and
       return { offers: mode === "duplicate" ? [offer, offer] : [offer] };
     } }] }; } });
   const repository = new MemoryPluginRuntimeRepository();
-  const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry: service, project_id: caller.project_id! } });
+  const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, actions: { registry: service, project_id: caller.project_id! } });
   const install = runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: ["note:read", "note:write"] }).install;
   const input = { subject: { kind: "note", id: "note-1" }, request_id: "fixed-request" };
   const prepare = async (context = caller) => await service.invoke(context, homeOfferActions.offers, input) as HomeActionOffers;

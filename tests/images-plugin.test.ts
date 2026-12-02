@@ -17,11 +17,11 @@ import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 
 // Since batch 108 Images is a partition plugin like any other: added to the personal space or a project, not marked personal.
 test("图片插件通过Manifest进入导航和市场（分区插件），客户端可解析", () => {
-  assert.equal(parsePluginManifest(imagesManifest).plugin_id, "io.molis.work.images");
+  assert.equal(parsePluginManifest(imagesManifest).plugin_uuid, "9be7b865-e8f0-45b5-9a69-56d79237ad94");
   assert.equal(imagesManifest.databases?.partition?.store_name, "images");
   installHostUiText();
   runWithLocale("zh", () => {
-    assert.equal(pluginMarketCards(builtinMarketDirectory()).find(card => card.id === "images")?.runtime_id, imagesManifest.plugin_id);
+    assert.equal(pluginMarketCards(builtinMarketDirectory()).find(card => card.id === "images")?.runtime_id, imagesManifest.plugin_uuid);
     assert.equal(railEntries(["images"]).find(entry => entry.id === "images")?.label, "图片");
   });
   assert.equal(imagesUiContribution.descriptor.navigation_id, "images");
@@ -35,14 +35,18 @@ test("W5-01-IMGPORT-02 HTTP Runtime binds project identity, reads bytes and save
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   t.after(() => { server.closeAllConnections(); return new Promise<void>(resolve => server.close(() => resolve())); });
   const address = server.address(); assert.ok(address && typeof address === "object");
-  const root = "/api/plugins/io.molis.work.images", first = `/projects/${one.project_id}${root}`, second = `/projects/${two.project_id}${root}`;
+  const root = "/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94", first = `/projects/${one.project_id}${root}`, second = `/projects/${two.project_id}${root}`;
   const post = (path: string, body: object) => f.request(path, { method: "POST", body });
   // The services follow the person (batch 108): saved from either project, both see them.
   const saved = await post(first + "/connections", { name: "Runtime HTTP", api_format: "openai-images", base_url: `http://127.0.0.1:${address.port}/v1`, model: "fixture" });
   assert.equal(saved.status, 200, await saved.clone().text());
   const { connection } = await saved.json();
+  // W1-b: a project in the body is dropped; the job belongs to the project in the route, and the other project never sees it.
   const forged = await post(first + "/jobs", { request_id: "forged", connection_id: connection.id, prompt: "forged", project_id: two.project_id });
-  assert.equal(forged.status, 400, await forged.clone().text());
+  assert.equal(forged.status, 202, await forged.clone().text());
+  const forgedJob: ImageJob = (await forged.json()).job;
+  assert.equal(forgedJob.project_id, one.project_id);
+  assert.equal((await f.request(second + `/jobs/${forgedJob.id}`)).status, 404);
   assert.equal((await post(first + "/jobs", { prompt: "x".repeat(170_000) })).status, 413);
   const accepted = await post(first + "/jobs", { request_id: "real", connection_id: connection.id, prompt: "HTTP image" });
   assert.equal(accepted.status, 202, await accepted.clone().text());

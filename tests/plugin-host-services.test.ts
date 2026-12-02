@@ -1,4 +1,4 @@
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import assert from "node:assert/strict";
@@ -25,15 +25,15 @@ import {
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { artifactPreview } from "./fixtures/artifact-preview.js";
 
-const PRODUCER = "io.molis.work.producer";
-const CONSUMER = "io.molis.work.consumer";
+const PRODUCER = "b73bec42-e0bf-45fd-a89c-949c71d676e7";
+const CONSUMER = "024d7107-c0bd-4200-8bfc-94850fa870d4";
 const TYPE = "demo.payload";
 const EVENT = `${PRODUCER}.updated`;
 
 function demoAction(capability_id: string): ActionDefinition<{ value: string }, string> {
   return { capability_id, version: 1, operation: "query", action: { title: capability_id, description: "Demo read", kind: "query", scope: "project",
     audiences: ["plugin"], permissions: [], subject_kinds: [],
-    input_schema: { type: "object", properties: { value: { type: "string" } }, required: ["value"], additionalProperties: false }, output_schema: { type: "string" } } };
+    input_schema: { type: "object", properties: { value: { type: "string" } }, required: ["value"] }, output_schema: { type: "string" } } };
 }
 const CAPABILITY = demoAction("demo.read.v1");
 const FORBIDDEN = demoAction("demo.secret.v1");
@@ -69,7 +69,7 @@ function manifestFor(input: {
     }
     : {};
   return {
-    plugin_id: input.id,
+    plugin_uuid: input.id,
     version: "1.0.0",
     name: input.id,
     kind: "app",
@@ -155,7 +155,7 @@ function harness(definitions: (register: Harness) => PluginDefinition[], partial
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
   });
   // A plugin that declares actions (the preview of a 成果 type it pins) is installed against the Kernel that holds them.
-  const runtime = new PluginRuntime(undefined, executor, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: pluginActions(store, DEMO_PROJECT_ID), ...(partial ? { redemption: () => ({ partial: true }) } : {}) });
+  const runtime = new PluginRuntime(undefined, executor, { hostIds: ISOLATED_HOST_IDS, actions: pluginActions(store, DEMO_PROJECT_ID), ...(partial ? { redemption: () => ({ partial: true }) } : {}) });
   const supervisor = new PluginSupervisor(runtime);
   const wiring = new PluginInputGraph({
     projectId: DEMO_PROJECT_ID,
@@ -213,10 +213,10 @@ function definitionFor(rig: Harness, manifest: PluginManifest, actions: PluginAp
       }
       : {}),
     async start(context) {
-      rig.services[manifest.plugin_id] = context.services;
+      rig.services[manifest.plugin_uuid] = context.services;
       const contribution: PluginAppContribution = {
         kind: "app",
-        views: [view(manifest.plugin_id)],
+        views: [view(manifest.plugin_uuid)],
         ...(actions.length > 0 ? { actions } : {}),
         ...((manifest.events?.subscribes ?? []).length > 0
           ? { onEvent: (event) => { rig.received.push(event.payload); } }
@@ -537,7 +537,7 @@ test("W5-01-D1-04 W5-01-D1-06: Host services retain the current action author an
     const preview = artifactPreview(PRODUCER, "example.note");
     const record: ActionDefinition = { capability_id: `${PRODUCER}.record`, version: 1, operation: "command", action: {
       title: "记下当前调用者", description: "用宿主绑定的身份固定结果", kind: "operation", scope: "project", audiences: ["user"],
-      permissions: ["artifact:write"], subject_kinds: [], input_schema: { type: "object", properties: {}, required: [], additionalProperties: false },
+      permissions: ["artifact:write"], subject_kinds: [], input_schema: { type: "object", properties: {}, required: [] },
       output_schema: { type: "null" },
     } };
     producer.actions = [preview.definition, record];

@@ -53,12 +53,12 @@ test("publication checks live scene contracts and retains drafts after missing, 
     async evaluate(_key, record) { return { primitive: "noul", noul: .9, choice: null, score: null, legend: null, probabilities: {}, confidence: null, model: record.model }; },
   } } });
   const actions = bindActionClient(host.homeActionClient(), () => owner);
-  const scene: ActionSceneDefinition = { scene_id: "example.review", version: 1, title: "Review", description: "Review original notes", trigger: "Note submitted",
+  const scene: ActionSceneDefinition = { scene_id: "884fd18d-8ea6-41e0-a481-49b57b410149", version: 1, title: "Review", description: "Review original notes", trigger: "Note submitted",
     scope: "home", permissions: [], subject_kinds: ["note"], result_type: "molis.behavior-recommendation.v1",
-    input_schema: { type: "object", properties: { content: { type: "string", minLength: 1, maxLength: 8000 } }, required: ["content"], additionalProperties: false },
+    input_schema: { type: "object", properties: { content: { type: "string", minLength: 1, maxLength: 8000 } }, required: ["content"] },
     result_schema: { type: "object", properties: { suggested_behavior_ids: { type: "array", items: { enum: ["ack", "later"] } } }, required: ["suggested_behavior_ids"] } };
   let available = true;
-  const register = (definition: ActionSceneDefinition, providerId = "example.review") => host.actionRegistry().registerProvider({ provider: { provider_id: providerId, title: "Review", kind: "system" },
+  const register = (definition: ActionSceneDefinition, providerId = "884fd18d-8ea6-41e0-a481-49b57b410149") => host.actionRegistry().registerProvider({ provider: { provider_id: providerId, title: "Review", kind: "system" },
     definitions: [], handlers: [], scenes: [definition], scene_handlers: [{ ...definition, bindings: () => [], bind: () => {}, consume: () => ({}) }],
     availability: () => available ? { available: true } : { available: false, code: "example.offline", reason: "Review unavailable" },
   });
@@ -81,8 +81,8 @@ test("publication checks live scene contracts and retains drafts after missing, 
     // Both versions are listed under one scene id, so a selection by id alone matches two destinations and the page (see
     // tests/functions-plugin.test.ts) suggests nothing; a pinned version and provider match one, whose first suggestion is its own label.
     const destinations = catalog.destinations.filter(row => row.destination_id === scene.scene_id);
-    assert.deepEqual(destinations.map(row => [row.scene_version, row.provider_id]), [[1, "example.review"], [2, "example.review"]], "old ID-only selection must not guess among versions");
-    const labelled = (version: number) => catalog.options.filter(row => row.destination_id === scene.scene_id && row.scene_version === version && row.provider_id === "example.review");
+    assert.deepEqual(destinations.map(row => [row.scene_version, row.provider_id]), [[1, "884fd18d-8ea6-41e0-a481-49b57b410149"], [2, "884fd18d-8ea6-41e0-a481-49b57b410149"]], "old ID-only selection must not guess among versions");
+    const labelled = (version: number) => catalog.options.filter(row => row.destination_id === scene.scene_id && row.scene_version === version && row.provider_id === "884fd18d-8ea6-41e0-a481-49b57b410149");
     assert.equal(destinations.find(row => row.scene_version === 2)?.option_ids[0], "ack");
     assert.equal(labelled(2).find(row => row.option_id === "ack")?.title, "Version two approval");
     assert.equal(labelled(1).find(row => row.option_id === "ack")?.title, "ack", "version one declares no label");
@@ -92,10 +92,10 @@ test("publication checks live scene contracts and retains drafts after missing, 
       subject_kinds: ["note"], criteria: { true_description: "Accept", false_description: "Later" }, scene_map: { true: "ack", false: "later" } } });
     await actions.invoke(authoring.preview, { id: pinned.id, expected_updated_at: await readVersion(actions, pinned.id), input: "Original note" });
     await assert.rejects(actions.invoke(authoring.publish, { id: pinned.id, expected_updated_at: await readVersion(actions, pinned.id) }), { code: "actions.scene_missing" });
-    await actions.invoke(authoring.update, { id: pinned.id, expected_updated_at: await readVersion(actions, pinned.id), patch: { scene_provider_id: "example.review" } });
+    await actions.invoke(authoring.update, { id: pinned.id, expected_updated_at: await readVersion(actions, pinned.id), patch: { scene_provider_id: "884fd18d-8ea6-41e0-a481-49b57b410149" } });
     const exact = (await actions.invoke(authoring.publish, { id: pinned.id, expected_updated_at: await readVersion(actions, pinned.id) })).function;
-    assert.equal(exact.scene_version, 2); assert.equal(exact.scene_provider_id, "example.review");
-    assert.deepEqual(publishedFunctionAction(exact).action.result_scene, { scene_id: scene.scene_id, version: 2, provider_id: "example.review" });
+    assert.equal(exact.scene_version, 2); assert.equal(exact.scene_provider_id, "884fd18d-8ea6-41e0-a481-49b57b410149");
+    assert.deepEqual(publishedFunctionAction(exact).action.result_scene, { scene_id: scene.scene_id, version: 2, provider_id: "884fd18d-8ea6-41e0-a481-49b57b410149" });
     let compatible = await host.sceneClient().discoverScenes(owner, publishedFunctionAction(exact));
     assert.equal(compatible.find(row => row.definition.version === 1)?.compatible, false);
     assert.equal(compatible.find(row => row.definition.version === 2)?.compatible, true);
@@ -116,7 +116,7 @@ test("publication checks live scene contracts and retains drafts after missing, 
     await actions.invoke(authoring.update, { id: draft.id, expected_updated_at: await readVersion(actions, draft.id), patch: { scene_map: { true: "ack", false: "later" } } });
     const published = (await actions.invoke(authoring.publish, { id: draft.id, expected_updated_at: await readVersion(actions, draft.id) })).function;
     assert.equal(published.status, "published");
-    assert.equal(published.scene_version, 1); assert.equal(published.scene_provider_id, "example.review", "legacy draft pins the sole validated scene during publication");
+    assert.equal(published.scene_version, 1); assert.equal(published.scene_provider_id, "884fd18d-8ea6-41e0-a481-49b57b410149", "legacy draft pins the sole validated scene during publication");
     remove();
     assert.equal((await actions.invoke(authoring.publish, { id: draft.id, expected_updated_at: await readVersion(actions, draft.id) })).function.id, published.id, "repeated publication does not mutate the immutable version");
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }

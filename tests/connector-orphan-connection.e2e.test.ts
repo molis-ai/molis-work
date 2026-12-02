@@ -9,7 +9,7 @@ import { newPublisher } from "./fixtures/sandbox-package.js";
 
 // RAC-2424 (T-119 follow-up): a connection whose package was removed has no card and no detail panel, so its own row carries the controls.
 // The person replaces the token there, sees the new token after reopening the page, then removes the connection from the same row.
-const PLUGIN_ID = "com.example.orphanprobe";
+const PLUGIN_ID = "3c3c0c90-1be9-4bbd-b1e7-e9a8ac4690af";
 const SERVICE = "example-orphan";
 /** A throwaway credential made per call, so no credential-shaped literal sits in the file. */
 const probeToken = (n: number) => `fixture-orphan-probe-token-${String(n).padStart(4, "0")}`;
@@ -32,7 +32,7 @@ async function diagnosticStatus(url: string): Promise<number | "unreachable"> {
 /** What a signed integration package declares; `attach` reads the declarations only, nothing runs. */
 function packageManifest(): PluginManifest {
   return {
-    plugin_id: PLUGIN_ID, version: "1.0.0", name: "Orphan probe", kind: "integration",
+    plugin_uuid: PLUGIN_ID, version: "1.0.0", name: "Orphan probe", kind: "integration",
     publisher: { publisher_id: "example", signature: newPublisher().identity },
     entrypoints: [{ deployment: "local", entrypoint: "./plugin.mjs" }],
     permissions: [{ permission: "storage:private", reason: "保存这个插件自己的数据" }],

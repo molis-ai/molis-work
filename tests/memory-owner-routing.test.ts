@@ -29,7 +29,7 @@ const METHOD = "OWNER_METHOD_RESEARCH：竞品研究依次收集来源、核对�
 const ONCE = "OWNER_ONCE_NPM：今天只试一次 npm。";
 /** The project's guidance is the platform's since batch 44 (contract-design §9). */
 const guidanceProvider = "system.project-guidance";
-const coding = "/api/plugins/io.molis.work.coding";
+const coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 type ModelRequest = CodingProviderRequest & { system?: unknown; tools?: Array<{ name: string; description?: string }> };
 type ModelStep = (request: ModelRequest) => { name: string; input: unknown } | string | Promise<{ name: string; input: unknown } | string>;
 const instructionText = (request: ModelRequest) => JSON.stringify(request.system ?? []);
@@ -136,7 +136,7 @@ async function ownerFixture(t: TestContext) {
 /** Since the user's 2026-11-12 decision (BL-1073) every plugin reads the project's approved facts by default; no configuration is needed. */
 async function allowCodingFacts(f: Awaited<ReturnType<typeof ownerFixture>>) {
   const manager = f.person(), prefs = (await manager.invoke(memoryActions.prefs, { scope: "project" })).prefs;
-  assert.equal(prefs.plugins["io.molis.work.coding"], undefined, "the person set nothing for Coding");
+  assert.equal(prefs.plugins["4195638c-0ef3-4d89-9f95-e97baad5e8c8"], undefined, "the person set nothing for Coding");
   assert.ok(pluginDefaultKinds("project").includes("fact"), "a plugin's project default includes the project's approved facts");
   assert.equal(PLUGIN_DEFAULT_KINDS.includes("fact"), false, "personal facts stay out of every plugin's default");
 }

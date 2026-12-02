@@ -84,13 +84,15 @@ test("published rules become versioned system actions without a project, preserv
     await assert.rejects(client.invoke({ ...caller, permissions: [] }, definition, { content: "no grant" }), { code: "actions.forbidden" });
     await assert.rejects(client.invoke(caller, { ...definition, version: 9 }, { content: "wrong version" }), { code: "actions.missing" });
     await assert.rejects(client.invoke({ ...caller, project_id: "forged" }, definition, { content: "scope" }), { code: "actions.scope_mismatch" });
-    await assert.rejects(client.invoke(caller, definition, { content: "text", project_id: "forged" }), { code: "actions.input_invalid" });
     options.env.TYPESAFE_API_KEY = "";
     const disconnected = (await client.discover(caller)).find(action => action.capability_id === definition.capability_id)!;
     assert.equal(disconnected.availability.available, false);
     await assert.rejects(client.invoke(caller, definition, { content: "no credential" }), { code: "actions.connection_required" });
     assert.equal(calls.value, beforeDenied);
     options.env.TYPESAFE_API_KEY = "fixture-provider-credential";
+    // A project named in the input is dropped before the judgment: it is not recorded under the project it names.
+    await client.invoke(caller, definition, { content: "text", project_id: "forged" } as never);
+    assert.equal(withFunctionsService(home, service => service.listJudgments(), options).some(row => row.subject.project_id === "forged"), false);
     const project = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "project-a" });
     await host.actionClient(project).invoke({ ...caller, project_id: "project-a" }, definition, { content: "project content" });
     const history = withFunctionsService(home, service => service.listJudgments(), options);
@@ -167,7 +169,7 @@ test("global published invocation by the Host action client and by MCP uses the 
 
 test("system judgments use the selected TypeSafe account and a disconnected selection never falls back to an older key", async () => {
   const { resetSecretStoreCache, runWithMolisWorkHome, createLazyFileSecretStore } = await import("@molis-ai/molis-work-storage");
-  const OLD_FIXED_SLOT = "plugin:io.molis.work.functions:typesafe"; // where the key lived before connections
+  const OLD_FIXED_SLOT = "plugin:77a6f516-f288-4adf-b49b-7014afa7aa99:typesafe"; // where the key lived before connections
   const { withConnectorConnections } = await import("@molis-ai/molis-work-app-local-host");
   const { bindTypeSafeConnection } = await import("../apps/local-host/dist/typesafe-connection.js");
   const home = await mkdtemp(join(tmpdir(), "functions-account-"));

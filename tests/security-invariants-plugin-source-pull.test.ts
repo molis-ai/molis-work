@@ -14,6 +14,7 @@ import { createEvidenceContentStore, resolveMolisWorkHome } from "@molis-ai/moli
 import { openTestHome } from "./fixtures/test-home.js";
 import { publishLibrary, RESEARCH_REVISION as REVISION } from "./fixtures/research-library.js";
 import { createLocalFeedSourceService } from "./fixtures/feed-library.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 // FI-4 step 4c (S-97 provisional, specs/archive/repository-anti-corruption/slices/feed-inbox-runtime-plugins.md §10): a plugin's `services.sourcePull` pulls public
 // feeds through the platform's own transports, tells the plugin each evidence body's reference before the body is written, reads bodies back
@@ -67,17 +68,17 @@ async function fixture(t: TestContext, integrations?: IntegrationRegistry) {
     for (const record of platform.runtime.list()) if (owned.has(record.plugin_id) && record.state === "running") await platform.runtime.stop(record.install_id);
   };
   const start = async (name: string, permissions: string[]) => {
-    const id = "com.example." + name;
+    const id = testPluginUuid(name);
     owned.add(id);
     const action = (suffix: string, needed: string[], shape: { concurrent?: boolean; query?: boolean } = {}): ActionDefinition<Record<string, never>, unknown> => ({
       capability_id: `${name}.${suffix}`, version: 1, operation: shape.query ? "query" : "command", action: { title: suffix, description: "Pulls sources as the plugin", scope: "project",
         kind: shape.query ? "query" : "operation", subject_kinds: [], audiences: ["user"], permissions: needed,
-        ...(shape.concurrent === false ? {} : { scheduling: "concurrent" as const }), input_schema: { type: "object", additionalProperties: false }, output_schema: {} },
+        ...(shape.concurrent === false ? {} : { scheduling: "concurrent" as const }), input_schema: { type: "object" }, output_schema: {} },
     });
     const run = action("run", permissions), serial = action("serial", permissions, { concurrent: false }), plain = action("plain", []), query = action("query", permissions, { query: true });
     const contexts: Array<{ services: PluginHostServices | undefined }> = [];
     let work: (services: PluginHostServices, caller: ActionExecutionContext) => Promise<unknown> = async () => null;
-    const definition: PluginDefinition = { manifest: { plugin_id: id, name, version: "1.0.0", kind: "app",
+    const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, version: "1.0.0", kind: "app",
       publisher: { publisher_id: "example", signature: "fixture-" + name }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: permissions.map(permission => ({ permission, reason: "Pull sources" })),
       capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [run, serial, plain, query] },
@@ -373,11 +374,11 @@ test("S-97 RAC-1019: repository.read refuses what is not a repository and a sour
 test("RAC-2507 a pure presentation rechecks the original consumer authority after its provider await", { timeout: 30_000 }, async t => {
   const registry = new IntegrationRegistry();
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); let presentations = 0;
-  const definition = definePollingIntegrationPlugin({ manifest: { plugin_id: "com.example.deferred-presentation", version: "1.0.0", name: "Pure display",
+  const definition = definePollingIntegrationPlugin({ manifest: { plugin_uuid: "944c96b3-8ac0-40ea-9cad-de7ecbfa7a12", version: "1.0.0", name: "Pure display",
     kind: "integration", publisher: { publisher_id: "example", signature: "deferred-display" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, source_presentations: ["deferred-display"] },
     createProvider() { throw new Error("a display cannot bind a source"); }, async presentSource() { presentations++; entered.resolve(); await release.promise; return { home_url: "https://example.com/" }; } });
-  await registry.enable(definition); t.after(() => registry.disable(definition.manifest.plugin_id));
+  await registry.enable(definition); t.after(() => registry.disable(definition.manifest.plugin_uuid));
   const f = await fixture(t, registry), probe = await f.start("purecurrent", [FEED]); let current = true;
   const pending = probe.in(services => services.sourcePull!.vocabulary!.presentation("deferred-display", {}), probe.query, [FEED],
     { assert_authority_current: () => { if (!current) throw new ActionError("actions.forbidden", "read authority revoked"); } });

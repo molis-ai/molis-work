@@ -6,6 +6,7 @@ import { inspectActionDeclarations, parsePluginManifest } from "@molis-ai/molis-
 import type { ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA, ONBOARDING_TAKE_RESULT_SCHEMA } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
+import { declarationManifest } from "./fixtures/declaration-manifest.js";
 
 // An earlier import of the package root can hide an initialization cycle in these handlers.
 test("AC-08 plugin action and sync handlers load before their manifest is imported", () => {
@@ -33,11 +34,11 @@ test("scene result labels belong to a finite recommendation contract", () => {
   ]) assert.ok(inspectActionDeclarations([], [invalid]).some(problem => problem.includes("推荐名称")));
 });
 
-const PLUGIN_ID = "io.molis.work.coding";
+const PLUGIN_ID = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 
 function currentManifest(): Record<string, unknown> {
   return {
-    plugin_id: PLUGIN_ID,
+    plugin_uuid: PLUGIN_ID,
     version: "0.1.0",
     name: "Coding",
     kind: "app",
@@ -73,7 +74,7 @@ function currentManifest(): Record<string, unknown> {
     events: {
       publishes: [{ event_type_id: `${PLUGIN_ID}.file-changed`, type_version: 1 }],
       subscribes: [
-        { event_type_id: "io.molis.work.files.refreshed", type_version: 1, from_plugin_ids: ["io.molis.work.files"] },
+        { event_type_id: "4d58cf59-d69d-4fb8-8bfe-246a66520f93.refreshed", type_version: 1, from_plugin_ids: ["4d58cf59-d69d-4fb8-8bfe-246a66520f93"] },
       ],
     },
     routes: [
@@ -115,6 +116,15 @@ function rejects(mutate: (manifest: Record<string, unknown>) => void, needle: st
   );
 }
 
+// Batch 113 W1-c review: a Manifest's id stands in routes and file names. It is a plugin's UUID or a platform part's `system.<name>`, and a
+// `system.` id has the same shape as everywhere else (lower-case letters, digits and hyphens), not whatever follows the prefix.
+test("S-reserved-host-prefix a Manifest whose id is system. followed by anything but a name is refused as plugin.manifest_invalid", () => {
+  for (const id of ["system.../x", "system.A b", "system.", "system.shelf/../../etc", "system.a.b"]) {
+    assert.throws(() => parsePluginManifest(declarationManifest({ plugin_uuid: id })), { code: "plugin.manifest_invalid" }, id);
+  }
+  assert.equal(parsePluginManifest(declarationManifest({ plugin_uuid: "system.shelf" })).plugin_uuid, "system.shelf", "a platform part's own id reads");
+});
+
 test("a Manifest keeps author declarations for ports, events, views, routes and agent", () => {
   const input = currentManifest();
   assert.deepEqual(parsePluginManifest(input), input);
@@ -139,7 +149,7 @@ test("port declarations reject duplicates and groups that name an undeclared por
 test("events stay inside the Plugin namespace and subscriptions must name their sources", () => {
   rejects((manifest) => {
     const events = manifest.events as { publishes: Array<{ event_type_id: string }> };
-    events.publishes[0]!.event_type_id = "io.molis.work.files.refreshed";
+    events.publishes[0]!.event_type_id = "4d58cf59-d69d-4fb8-8bfe-246a66520f93.refreshed";
   }, "命名空间");
   rejects((manifest) => {
     const events = manifest.events as { publishes: Array<{ event_type_id: string }> };
@@ -247,9 +257,9 @@ test("ports must agree with the Artifact permissions and declarations they rely 
 test("embedded plugin dependencies are explicit IDs, not implicit grants or self links", () => {
   const input = currentManifest();
   const ui = input.ui as Record<string, unknown>;
-  ui.embedded_plugins = ["com.example.reader"];
-  assert.deepEqual(parsePluginManifest(input).ui.embedded_plugins, ["com.example.reader"]);
-  for (const invalid of [[PLUGIN_ID], ["com.example.reader", "com.example.reader"], [" padded"], "com.example.reader", [null]]) {
+  ui.embedded_plugins = ["f61be499-3519-4039-87ad-6dd8d939272b"];
+  assert.deepEqual(parsePluginManifest(input).ui.embedded_plugins, ["f61be499-3519-4039-87ad-6dd8d939272b"]);
+  for (const invalid of [[PLUGIN_ID], ["f61be499-3519-4039-87ad-6dd8d939272b", "f61be499-3519-4039-87ad-6dd8d939272b"], [" padded"], "f61be499-3519-4039-87ad-6dd8d939272b", [null]]) {
     ui.embedded_plugins = invalid;
     assert.throws(() => parsePluginManifest(input), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.entrypoint_missing","plugin.permission_invalid","plugin.declaration_invalid"].includes(error.code) && error.kind === "invalid"));
   }
@@ -257,10 +267,10 @@ test("embedded plugin dependencies are explicit IDs, not implicit grants or self
 
 test("D0041: demo_seed refuses missing, query, wrong audience and nonempty input actions", () => {
   const base = currentManifest();
-  const command = { capability_id: "sample.demo.seed", version: 1, operation: "command", action: { kind: "operation", scope: "project", subject_kinds: ["project"], title: "Seed", description: "Sample", audiences: ["workflow"], permissions: [], input_schema: { type: "object", properties: {}, additionalProperties: false }, output_schema: { type: "object", properties: {}, additionalProperties: false } } };
+  const command = { capability_id: "sample.demo.seed", version: 1, operation: "command", action: { kind: "operation", scope: "project", subject_kinds: ["project"], title: "Seed", description: "Sample", audiences: ["workflow"], permissions: [], input_schema: { type: "object", properties: {} }, output_schema: { type: "object", properties: {} } } };
   const declaration = { capability_id: command.capability_id, version: 1 };
   assert.throws(() => parsePluginManifest({ ...base, demo_seed: declaration }), /demo_seed/);
-  for (const action of [ { ...command, action: { ...command.action, scope: "home" } }, { ...command, operation: "query" }, { ...command, action: { ...command.action, audiences: ["user"] } }, { ...command, action: { ...command.action, input_schema: { type: "object", properties: { text: { type: "string" } }, additionalProperties: false } } } ]) {
+  for (const action of [ { ...command, action: { ...command.action, scope: "home" } }, { ...command, operation: "query" }, { ...command, action: { ...command.action, audiences: ["user"] } }, { ...command, action: { ...command.action, input_schema: { type: "object", properties: { text: { type: "string" } } } } } ]) {
     assert.throws(() => parsePluginManifest({ ...base, actions: [action], demo_seed: declaration }), /demo_seed/);
   }
   assert.deepEqual(parsePluginManifest({ ...base, actions: [command], demo_seed: declaration }).demo_seed, declaration);
@@ -277,8 +287,8 @@ test("BCD-15: a code-root intake refuses a query, Home-scoped, shared or reshape
   refuses(() => parsePluginManifest({ ...base, actions: [taking], onboarding: { takes: [{ kind: "code_root", capability_id: command.capability_id, version: 1 }] } }));
   for (const action of [{ ...taking, action: { ...taking.action, scope: "home" } }, { ...taking, operation: "query", action: { ...taking.action, kind: "query" } },
     { ...taking, action: { ...taking.action, audiences: ["user", "agent"] } }, { ...taking, action: { ...taking.action, audiences: ["workflow"] } },
-    { ...taking, action: { ...taking.action, input_schema: { type: "object", properties: {}, additionalProperties: false } } },
-    { ...taking, action: { ...taking.action, output_schema: { type: "object", properties: {}, additionalProperties: false } } }])
+    { ...taking, action: { ...taking.action, input_schema: { type: "object", properties: {} } } },
+    { ...taking, action: { ...taking.action, output_schema: { type: "object", properties: {} } } }])
     refuses(() => parsePluginManifest({ ...base, actions: [action] }));
   for (const bad of [{ ...intake, accepts: [{ kind: "folder" }] }, { ...intake, accepts: [{ kind: "code_root" }, { kind: "code_root" }] }, { ...intake, accepts: [{ kind: "code_root", path: "/x" }] },
     { ...intake, extra: true }, { ...intake, title: "Take the folder" }, { ...intake, intake_id: "Bad Id" }])
@@ -290,9 +300,9 @@ test("BCD-15: a code-root intake refuses a query, Home-scoped, shared or reshape
   assert.deepEqual(parsePluginManifest(codingManifest).actions?.filter(item => intakeMaterial(item.action.intake, "code_root")).map(item => item.capability_id), ["coding.onboarding.take"]);
 });
 
-test("V16 a plugin id is a lowercase dotted reverse-domain name: one with capitals is rejected, any such name is accepted", () => {
+test("V16 a plugin_uuid is a lowercase UUID: a reverse-domain name, capitals and a version-0 or wrong-variant UUID are rejected, a UUID is accepted", () => {
   const manifest = {
-    plugin_id: "Com.Example.Notes",
+    plugin_uuid: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9",
     version: "1.0.0",
     name: "Notes",
     kind: "integration",
@@ -303,9 +313,12 @@ test("V16 a plugin id is a lowercase dotted reverse-domain name: one with capita
     artifacts: { produces: [], consumes: [] },
     ui: { contributions: [] },
   };
-  assert.throws(
-    () => parsePluginManifest(manifest),
-    (error: unknown) => (error as { kind?: string; code?: string }).kind === "invalid" && (error as { code?: string }).code === "plugin.manifest_invalid",
-  );
-  for (const plugin_id of ["com.example.notes", "io.goalboard.example.notes", "studio.294ae82b-b3fe-4dd6-8e65-28613de2a18e"]) assert.equal(parsePluginManifest({ ...manifest, plugin_id }).plugin_id, plugin_id);
+  for (const plugin_uuid of ["io.goalboard.example.notes", "A4D6E0E9-9848-4B54-A96D-DE5CF5F1C1C9", "a4d6e0e9-9848-0b54-a96d-de5cf5f1c1c9", "a4d6e0e9-9848-4b54-c96d-de5cf5f1c1c9"]) {
+    assert.throws(
+      () => parsePluginManifest({ ...manifest, plugin_uuid }),
+      (error: unknown) => (error as { kind?: string; code?: string }).kind === "invalid" && (error as { code?: string }).code === "plugin.manifest_invalid",
+      plugin_uuid,
+    );
+  }
+  for (const plugin_uuid of ["a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", "294ae82b-b3fe-8dd6-8e65-28613de2a18e"]) assert.equal(parsePluginManifest({ ...manifest, plugin_uuid }).plugin_uuid, plugin_uuid);
 });

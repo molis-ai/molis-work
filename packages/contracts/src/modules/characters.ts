@@ -2,9 +2,9 @@ import { defineArtifactPreviewAction, parseExactActionReferences, type ActionDef
 import { ACTION_REFERENCE_SCHEMA } from "../platform/action-offers.js";
 import { inputSchemaFor, type InferActionInput } from "../platform/action-input.js";
 import { BLUEPRINT_PART_ORIGIN_SCHEMA, type BlueprintPartOrigin } from "../platform/blueprint-source.js";
-import { closedObjectSchema } from "../platform/closed-object-schema.js";
-import { PLUGIN_ID_PATTERN } from "../platform/plugin-manifest.js";
-import { TEXT_REF_LIMITS, TEXT_REF_SCHEMA, type TextRef } from "../platform/ui-text.js";
+import { objectSchema } from "../platform/object-schema.js";
+import { PLUGIN_UUID_PATTERN } from "../platform/plugin-identity.js";
+import { TEXT_REF_SCHEMA, type TextRef } from "../platform/ui-text.js";
 import { parseCharacterImportSnapshot, type CharacterImportSnapshot } from "./character-import.js";
 import {
   CHARACTER_ROLE_READ_INPUT_SCHEMA, CHARACTER_ROLE_READ_OUTPUT_SCHEMA, CHARACTER_ROLE_SCHEMAS, CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA,
@@ -131,11 +131,10 @@ export const ROLE_TEMPLATE_SCHEMA = {
       items: {
         type: "object",
         properties: {
-          pack: { type: "string", pattern: PLUGIN_ID_PATTERN, maxLength: TEXT_REF_LIMITS.owner },
+          pack: { type: "string", pattern: PLUGIN_UUID_PATTERN },
           skill_id: { type: "string", pattern: "^[a-z0-9][a-z0-9-]*$" },
         },
         required: ["pack", "skill_id"],
-        additionalProperties: false,
       },
     },
     materials: TEXT_REF_SCHEMA,
@@ -143,7 +142,6 @@ export const ROLE_TEMPLATE_SCHEMA = {
     works_with: { type: "array", items: { type: "string", minLength: 1 }, uniqueItems: true },
   },
   required: ["title", "instructions"],
-  additionalProperties: false,
 } as const satisfies ActionSchema;
 
 type CharacterTemplateSelection<Template> =
@@ -164,15 +162,15 @@ const templateRequest = { origin: BLUEPRINT_PART_ORIGIN_SCHEMA, request_id: obse
 // TextRef's combinations are checked by the SDK after the gateway checks the wire envelope.
 type CharacterTemplateAdoptionEnvelope = CharacterTemplateRequest & CharacterTemplateSelection<InferActionInput<typeof ROLE_TEMPLATE_SCHEMA>>;
 export const CHARACTER_TEMPLATE_ADOPTION_INPUT_SCHEMA = inputSchemaFor<CharacterTemplateAdoptionEnvelope>()({ oneOf: [
-  closedObjectSchema({
-    ...templateRequest, layer: { enum: ["personal", "project"] }, selection: closedObjectSchema({ kind: { const: "create" } }),
+  objectSchema({
+    ...templateRequest, layer: { enum: ["personal", "project"] }, selection: objectSchema({ kind: { const: "create" } }),
     template: ROLE_TEMPLATE_SCHEMA,
   }),
-  closedObjectSchema({
-    ...templateRequest, layer: { const: "personal" }, selection: closedObjectSchema({ kind: { const: "reuse" }, role: personalVersion }),
+  objectSchema({
+    ...templateRequest, layer: { const: "personal" }, selection: objectSchema({ kind: { const: "reuse" }, role: personalVersion }),
   }),
-  closedObjectSchema({
-    ...templateRequest, layer: { const: "project" }, selection: closedObjectSchema({
+  objectSchema({
+    ...templateRequest, layer: { const: "project" }, selection: objectSchema({
       kind: { const: "reuse" }, role: projectRef, expected_revision: observation, expected_original_version: personalVersion.properties.version,
     }),
   }),
@@ -214,9 +212,9 @@ export const characterRoleActions: {
   defaults: ActionDefinition<CharacterDefaultSelection, { defaults: CharacterDefaults; effective: EffectiveCharacterSelection }>;
 } = {
   signedTemplates: roleAction("characters.roles.templates.list", 1, "query", "随包角色", "列出此项目可采用的签名插件角色", ["user"], {
-    input: closedObjectSchema({}), output: closedObjectSchema({ templates: { type: "array", items: closedObjectSchema({ ...signedTemplateRef, name: observation, purpose: observation }) } }) }),
+    input: objectSchema({}), output: objectSchema({ templates: { type: "array", items: objectSchema({ ...signedTemplateRef, name: observation, purpose: observation }) } }) }),
   adoptSigned: roleAction("characters.roles.templates.adopt", 1, "command", "采用随包角色", "从选定安装的签名正文创建项目角色", ["user"], {
-    input: closedObjectSchema({ ...signedTemplateRef, request_id: observation }), output: CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA }),
+    input: objectSchema({ ...signedTemplateRef, request_id: observation }), output: CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA }),
   fromTemplate: roleAction("characters.from_template", 1, "command", "采用角色模板", "按已确认的选择创建或复用角色；同一请求重放原回执",
     ["user"], { input: CHARACTER_TEMPLATE_ADOPTION_INPUT_SCHEMA, output: CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA }),
   read: roleAction("characters.roles.read", 1, "query", "批读角色与采用回执", "按角色引用或采用请求读取角色及回执",

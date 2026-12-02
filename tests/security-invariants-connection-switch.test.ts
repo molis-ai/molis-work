@@ -11,9 +11,10 @@ import { connectorAccountActionProvider, connectorPluginSlotSwitch, connectorUsa
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
 import { ActionError, actionReachesAudience, type ActionAudience, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CONNECTOR_USAGES_SWITCH_INPUT_TYPE, CONNECTOR_USAGES_SWITCH_OUTPUT_TYPE, defineConnectorUsagesSwitchAction } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { compileActionSchema } from "@molis-ai/molis-work-kernel";
+import { assertActionInput, compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { LocalHostHttpClient, isLocalHostHttpError } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { openTestHome } from "./fixtures/test-home.js";
+import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 
 const switchAction = defineConnectorUsagesSwitchAction("example.connection.switch", 1, "换用账号", ["connectors:management:write"], "home");
 
@@ -30,16 +31,16 @@ test("S-108 RAC-2941 a switch input names only the two connections and the usage
   const input = compileActionSchema(switchAction.action.input_schema);
   assert.equal(input({ from_connection_id: "a", to_connection_id: "b" }), true);
   assert.equal(input({ from_connection_id: "a", to_connection_id: "b", usage_ids: ["slot-1"] }), true);
+  // Who calls, where, or a credential is dropped before the handler (batch 113 W1-b).
   for (const trusted of ["actor_id", "project_id", "install_id", "audience", "credential"]) {
-    assert.equal(input({ from_connection_id: "a", to_connection_id: "b", [trusted]: "x" }), false, trusted);
+    assert.deepEqual(assertActionInput(switchAction.action.input_schema, { from_connection_id: "a", to_connection_id: "b", [trusted]: "x" }), { from_connection_id: "a", to_connection_id: "b" }, trusted);
   }
   assert.equal(input({ to_connection_id: "b" }), false);
   assert.equal(input({ from_connection_id: "", to_connection_id: "b" }), false);
   assert.equal(input({ from_connection_id: "a", to_connection_id: "b", usage_ids: [] }), false);
   const output = compileActionSchema(switchAction.action.output_schema!);
   assert.equal(output({ switched: ["slot-1"], refused: [{ usage_id: "slot-2", code: "connector.plugin_slots.slot_undeclared" }] }), true);
-  // A refusal says which usage and a stable `<owner>.<reason>` code; free text or a credential has no place to go.
-  assert.equal(output({ switched: [], refused: [{ usage_id: "slot-2", code: "connector.plugin_slots.slot_undeclared", message: "token abc" }] }), false);
+  // A refusal says which usage and a stable `<owner>.<reason>` code; anything else a consumer adds is not passed on (RAC-2941, below).
   for (const code of ["这个账号已经失效", "the account was revoked", "connector", "Connector.Slot", "connector.plugin slots"]) {
     assert.equal(output({ switched: [], refused: [{ usage_id: "slot-2", code }] }), false, code);
   }
@@ -94,6 +95,20 @@ test("S-108 RAC-2943 a model provider takes the new key only for the address tha
   assert.doesNotMatch(JSON.stringify(report), /fixture-switch-key/, "no key in the answer");
 });
 
+test("S-108 RAC-2941 the page hears a consumer's refusal as its usage and code only: free text or a credential the consumer adds is not passed on", { timeout: 60_000 }, async t => {
+  const { home, a, b } = await modelHome(t);
+  const consumer = { capability_id: "example.connection.switch", version: 1, provider: { provider_id: "system.example", title: "示例", kind: "system" },
+    availability: { available: true }, action: switchAction.action };
+  const stub = {
+    discover: async () => [consumer],
+    invoke: async () => ({ switched: ["slot-1"], refused: [{ usage_id: "slot-2", code: "connector.plugin_slots.slot_undeclared", message: "token fixture-switch-key-a" }], note: "fixture-switch-key-b" }),
+  };
+  const handler = connectorAccountActionProvider(home.home, () => {}, undefined, undefined, () => stub as never).handlers.find(entry => entry.capability_id === connectorUsagesSwitchAction.capability_id)!;
+  const report = await handler.handle({ ...user, beforeEffect: async () => {} } as never, { from_connection_id: a.connection_id, to_connection_id: b.connection_id }) as Report;
+  assert.deepEqual(report.results.map(result => [result.switched, result.refused]), [[["slot-1"], [{ usage_id: "slot-2", code: "connector.plugin_slots.slot_undeclared" }]]]);
+  assert.doesNotMatch(JSON.stringify(report), /fixture-switch-key|token/, "nothing the consumer added reaches the page");
+});
+
 /** A Home with two GitHub accounts and three plugin slots bound to the first; only `install-declared` declares its slot. */
 async function slotHome(t: TestContext, declareEverywhere = false) {
   const home = await mkdtemp(join(tmpdir(), "connection-switch-")); t.after(() => rm(home, { recursive: true, force: true }));
@@ -101,7 +116,7 @@ async function slotHome(t: TestContext, declareEverywhere = false) {
     store.createToken({ serviceId: "github", displayName: "Work", token: "fixture-switch-github-a" }),
     store.createToken({ serviceId: "github", displayName: "Personal", token: "fixture-switch-github-b" }),
   ]);
-  const plugin_id = "com.example.switch";
+  const plugin_id = "0fabadf2-c747-4678-a152-e7d7d729cb1e";
   withConnectorConnections(home, store => {
     for (const install_id of ["install-declared", "install-undeclared"]) store.bind({ scopeId: pluginBindingScope({ install_id }), pluginId: plugin_id, slotId: "account", serviceId: "github", connectionId: a!.connection_id });
     store.bind({ scopeId: pluginBindingScope({ install_id: "install-declared", project_id: "project-1", record_key: "repo-1" }), pluginId: plugin_id, slotId: "repos", serviceId: "github", connectionId: a!.connection_id });
@@ -117,7 +132,7 @@ const usage = (install_id: string, plugin_id: string, slot_id: string, project_i
 test("S-108 RAC-2944 a plugin slot is switched only where binding it would pass: an undeclared slot, a record outside the caller's project and an account made for another package are refused alone", { timeout: 30_000 }, async t => {
   const { home, a, b, plugin_id, handler, bound } = await slotHome(t);
   const call = (caller: ActionCallContext, input: object) => Promise.resolve(handler.handle({ ...caller, beforeEffect: async () => {} } as never, { from_connection_id: a.connection_id, to_connection_id: b.connection_id, ...input })) as Promise<{ switched: string[]; refused: Array<{ usage_id: string; code: string }> }>;
-  withConnectorConnections(home, store => store.declarers.pin(b.connection_id, { plugin_id: "com.example.other", install_id: "install-other", plugin_title: "Other" }));
+  withConnectorConnections(home, store => store.declarers.pin(b.connection_id, { plugin_id: "ec816a07-64a6-4a90-a5d1-0df59fc85458", install_id: "install-other", plugin_title: "Other" }));
   const pinned = await call(user, { usage_ids: [usage("install-declared", plugin_id, "account")] });
   assert.deepEqual(pinned, { switched: [], refused: [{ usage_id: usage("install-declared", plugin_id, "account"), code: "connector.plugin_slots.connection_pinned" }] });
   assert.equal(bound(), 3, "nothing moved");
@@ -155,8 +170,8 @@ test("S-108 RAC-2946 a consumer switch called directly does every check itself: 
     store.createToken({ serviceId: "github", displayName: "Made for another package", token: "fixture-switch-direct-b" }),
   ]);
   withConnectorConnections(home.home, store => {
-    store.bind({ scopeId: pluginBindingScope({ install_id: "install-direct" }), pluginId: "com.example.switch", slotId: "account", serviceId: "github", connectionId: work!.connection_id });
-    store.declarers.pin(pinned!.connection_id, { plugin_id: "com.example.other", install_id: "install-other", plugin_title: "Other" });
+    store.bind({ scopeId: pluginBindingScope({ install_id: "install-direct" }), pluginId: "0fabadf2-c747-4678-a152-e7d7d729cb1e", slotId: "account", serviceId: "github", connectionId: work!.connection_id });
+    store.declarers.pin(pinned!.connection_id, { plugin_id: "ec816a07-64a6-4a90-a5d1-0df59fc85458", install_id: "install-other", plugin_title: "Other" });
   });
   const direct = (consumer: typeof modelProviderSwitch, from: string, to: string, caller: ActionCallContext = user) =>
     client.invoke(caller, { capability_id: consumer.capability_id, version: consumer.version, provider_id: "system.connectors" }, { from_connection_id: from, to_connection_id: to }) as Promise<{ switched: string[]; refused: Array<{ usage_id: string; code: string }> }>;
@@ -165,7 +180,7 @@ test("S-108 RAC-2946 a consumer switch called directly does every check itself: 
     await assert.rejects(direct(consumer, a.connection_id, image.connection_id), code("connector.switch.service_mismatch"));
   }
   const slot = await direct(connectorPluginSlotSwitch, work!.connection_id, pinned!.connection_id);
-  assert.deepEqual(slot, { switched: [], refused: [{ usage_id: usage("install-direct", "com.example.switch", "account"), code: "connector.plugin_slots.connection_pinned" }] });
+  assert.deepEqual(slot, { switched: [], refused: [{ usage_id: usage("install-direct", "0fabadf2-c747-4678-a152-e7d7d729cb1e", "account"), code: "connector.plugin_slots.connection_pinned" }] });
   assert.equal(withConnectorConnections(home.home, store => store.pluginBindings(work!.connection_id).length), 1, "the slot keeps its account");
   withConnectorConnections(home.home, store => store.disconnect(b.connection_id));
   for (const consumer of [modelProviderSwitch, connectorPluginSlotSwitch]) await assert.rejects(direct(consumer, a.connection_id, b.connection_id), code("connector.switch.target_unavailable"));
@@ -174,12 +189,12 @@ test("S-108 RAC-2946 a consumer switch called directly does every check itself: 
 
 test("S-108 RAC-2947 a switch a plugin declares is never called: it goes into failed until the platform can tell a nested call (BL-1045)", { timeout: 30_000 }, async t => {
   const { home, a, b } = await slotHome(t);
-  const pluginConsumer = { capability_id: "example.connection.switch", version: 1, provider: { provider_id: "com.example.switch", title: "Example" },
+  const pluginConsumer = { capability_id: "example.connection.switch", version: 1, provider: { provider_id: "0fabadf2-c747-4678-a152-e7d7d729cb1e", title: "Example" },
     action: { input_type: CONNECTOR_USAGES_SWITCH_INPUT_TYPE, output_type: CONNECTOR_USAGES_SWITCH_OUTPUT_TYPE }, availability: { available: true } };
   const client = { discover: async () => [pluginConsumer], invoke: async () => assert.fail("a plugin's switch is not called") };
   const aggregate = connectorAccountActionProvider(home, () => {}, undefined, undefined, () => client as never).handlers.find(entry => entry.capability_id === connectorUsagesSwitchAction.capability_id)!;
   const report = await aggregate.handle({ ...user, beforeEffect: async () => {} } as never, { from_connection_id: a.connection_id, to_connection_id: b.connection_id });
-  assert.deepEqual(report, { results: [], failed: [{ capability_id: "example.connection.switch", version: 1, provider_id: "com.example.switch", code: "connector.switch.consumer_unsupported" }] });
+  assert.deepEqual(report, { results: [], failed: [{ capability_id: "example.connection.switch", version: 1, provider_id: "0fabadf2-c747-4678-a152-e7d7d729cb1e", code: "connector.switch.consumer_unsupported" }] });
 });
 
 // ASC-59: the settings page reaches where a connection is used, and the switch, only through the routes that call the same two actions as
@@ -192,14 +207,11 @@ const refusal = (expected: { status?: number; code?: string | RegExp }) => (erro
   return true;
 };
 
-test("S-108 ASC-59 the settings page's switch moves nothing for another service's connection, a body that names who asks, or a request without the Home's control token", { timeout: 60_000 }, async t => {
+test("S-108 ASC-59 the settings page's switch moves nothing for another service's connection, or a request without the Home's control token", { timeout: 60_000 }, async t => {
   const { home, a, b, image, keyOf } = await modelHome(t);
   const switchPath = (to: string) => `/api/settings/connectors/connections/${to}/switch`;
   await assert.rejects(home.web.post(switchPath(image.connection_id), { from_connection_id: a.connection_id }), refusal({ code: "connector.switch.service_mismatch" }));
   await assert.rejects(home.web.post(switchPath(a.connection_id), { from_connection_id: a.connection_id }), refusal({ code: "connector.switch.same_connection" }));
-  for (const trusted of ["actor_id", "project_id", "audience", "install_id"]) {
-    await assert.rejects(home.web.post(switchPath(b.connection_id), { from_connection_id: a.connection_id, [trusted]: "someone-else" }), refusal({ status: 400, code: "actions.input_invalid" }), trusted);
-  }
   const forged = new LocalHostHttpClient({ origin: home.origin, controlToken: "not-this-homes-control-token" });
   await assert.rejects(forged.post(switchPath(b.connection_id), { from_connection_id: a.connection_id }), refusal({ status: 403 }));
   // Everything the page sends but its control token: the same origin, JSON and a fresh one-time key. Only the missing token is left to refuse.
@@ -213,7 +225,11 @@ test("ASC-59 the settings page reads where the old connection is used and switch
   const { home, a, b, keyOf } = await modelHome(t);
   const read = await home.web.get<{ usages: Array<{ usage_id: string; source: { capability_id: string } }>; issues: string[] }>(`/api/settings/connectors/connections/${a.connection_id}/usages`);
   assert.deepEqual(read.usages.map(usage => usage.usage_id).sort(), ["here", "there"]);
-  const report = await home.web.post<Report>(`/api/settings/connectors/connections/${b.connection_id}/switch`, { from_connection_id: a.connection_id });
+  // A body that names who asks, where, or which installation is dropped before the handler (batch 113 W1-b): the switch is the person's own,
+  // in this Home, and none of those values is kept anywhere.
+  const named = { actor_id: "forged-switch-actor", project_id: "forged-switch-project", audience: "forged-switch-audience", install_id: "forged-switch-install" };
+  const report = await home.web.post<Report>(`/api/settings/connectors/connections/${b.connection_id}/switch`, { from_connection_id: a.connection_id, ...named });
+  for (const forged of Object.values(named)) assertWrittenNowhere(home.home, forged, "who asks, as the body said it");
   const models = report.results.find(result => result.capability_id === modelProviderSwitch.capability_id)!;
   assert.deepEqual(models.switched, ["here"]);
   assert.deepEqual(models.refused, [{ usage_id: "there", code: "model_provider.origin_mismatch" }]);

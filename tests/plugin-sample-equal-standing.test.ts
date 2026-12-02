@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { pluginInstallActions, readStudioDistribution, withFunctionsService, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { HOST_PLUGIN_IDS, pluginInstallActions, readStudioDistribution, withFunctionsService, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { MolisWorkServer } from "../apps/desktop/launchers/mcp/server.js";
 import { effectsFromContract, parsePluginManifest, sandboxPackageBuildId, sandboxPluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginComponentChoices, type PluginComponentPlan } from "@molis-ai/molis-work-design-system";
@@ -37,8 +37,9 @@ import { openTestHome } from "./fixtures/test-home.js";
 // declares what the built-in plugins declare. The Host offers each to the person as it offers a built-in one, and MCP reads its resume summary.
 
 const SAMPLE = new URL("../examples/plugin-sample/", import.meta.url);
-const PLUGIN = "com.example.notes";
-const id = (name: string) => PLUGIN + "." + name;
+const PLUGIN = "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9";
+/** The sample's action ids are its own words (`com.example.notes.*`); its identity is the UUID. */
+const id = (name: string) => "com.example.notes." + name;
 
 function settingsInstallation(html: string) {
   const section = html.match(/<section[^>]+data-dynamic-plugin-settings="[^"]+"[^>]*>/u)?.[0];
@@ -89,7 +90,7 @@ test("PEQ-05: in a project the sample's declarations are the person's to use, an
   }
   const made = await call<{ note: { id: string } }>("notes.create", {});
   const doc = { kind: "page", id: "doc-1" }, note = { kind: "sample_note", id: made.note.id };
-  // P1-4: notes.read returns reverse-domain open.surface without failing SUBJECT_CONTEXT_OUTPUT_SCHEMA validation.
+  // P1-4: notes.read returns a dotted open.surface without failing SUBJECT_CONTEXT_OUTPUT_SCHEMA validation.
   const noteContext = await call<{ subject: { kind: string; id: string }; open?: { surface: string; id: string } }>("notes.read", { subject_id: made.note.id });
   assert.deepEqual(noteContext.subject, note);
   assert.deepEqual(noteContext.open, { surface: PLUGIN, id: made.note.id });
@@ -192,7 +193,7 @@ test("PEQ-05: in a project the sample's declarations are the person's to use, an
   assert.equal(afterWebClear.focus, null, "PEQ-05: Workbench HTTP trusted decision atomically cleared sample notes");
 });
 
-const SIGNED_SANDBOX_ID = "com.example.sandbox-standing";
+const SIGNED_SANDBOX_ID = "4efd35d8-a9d0-487b-8e6c-652464c132d5";
 const SANDBOX_CODE = `
 async function readState(sdk) {
   const raw = await sdk.storage.get('state');
@@ -212,7 +213,7 @@ function attachedTo(state, key) {
 export const operations = {
   'scene.choose': async (input, sdk) => { const result = await sdk.scenes.run('proofread', input); return { status: result.status, suggested_behavior_ids: result.suggested_behavior_ids }; },
   'artifact.save': async (input, sdk) => {
-    const receipt = await sdk.artifacts.put({ artifact_id:'standing-card-'+input.word, version:1, artifact_type_id:'com.example.standing.note', schema_version:1,
+    const receipt = await sdk.artifacts.put({ artifact_id:'standing-card-'+input.word, version:1, artifact_type_id:'fe85fbce-81e7-4e64-8da6-59c6d6ce1ad0', schema_version:1,
       title:'Notebook record', media_type:'application/json', subject:{kind:'sandbox_card',id:'card-1'}, revision:'1', payload:{special_topic:input.word} });
     return receipt.artifact_id;
   },
@@ -310,14 +311,14 @@ function signedStandingPackage(publisher = newPublisher()): PluginPackageBundle 
   return signedPackage(publisher, (files: PackageFiles, manifest: PluginManifest) => {
     const contract: SandboxPluginContract = {
       version: 1,
-      pluginId: manifest.plugin_id,
+      pluginId: manifest.plugin_uuid,
       revision: "standing-v1",
       scenes: [{ id: "proofread", title: "Notebook proofreading", description: "Choose an editorial next step", trigger: "When the writer requests a review",
         instructions: "Choose revise if the note needs corrections", subject_kind: "sandbox_card", options: [{ key: "revise", description: "Revise the note" }, { key: "keep", description: "Keep the note" }] }],
       agent_scenario: { id: "editing", title: "Notebook editing", instructions: "Present the proposed wording before saving the card.",
         tools: [{ operation: "artifact.save", review: { kind: "accept-edit", title: "Accept the proposed wording", fields: [{ field: "word", label: "Proposed wording" }] } }] },
-      artifact_types: [{ artifact_type_id: "com.example.standing.note", schema_version: 1, title: "Notebook card", preview_operation: "artifact.preview", searchable_fields: ["special_topic"] }],
-      ui: { locales: { default: "en", available: ["en"] } },
+      artifact_types: [{ artifact_type_id: "fe85fbce-81e7-4e64-8da6-59c6d6ce1ad0", schema_version: 1, title: "Notebook card", preview_operation: "artifact.preview", searchable_fields: ["special_topic"] }],
+      ui: { locales: { default: "en", available: ["en"], text_prefix: "sandbox-standing" } },
       entities: [],
       acceptance: [],
       settings_entries: {
@@ -326,10 +327,10 @@ function signedStandingPackage(publisher = newPublisher()): PluginPackageBundle 
         write_operation: "settings.write",
       },
       operations: [
-        { id: "scene.choose", kind: "command", input: { type: "object", required: ["content"], properties: { content: { type: "string" } }, additionalProperties: false },
-          output: { type: "object", properties: { status: { type: "string" }, suggested_behavior_ids: { type: "array", items: { type: "string" } } }, required: ["status", "suggested_behavior_ids"], additionalProperties: false },
+        { id: "scene.choose", kind: "command", input: { type: "object", required: ["content"], properties: { content: { type: "string" } } },
+          output: { type: "object", properties: { status: { type: "string" }, suggested_behavior_ids: { type: "array", items: { type: "string" } } }, required: ["status", "suggested_behavior_ids"] },
           effects: { scenes: ["proofread"] }, errors: [], examples: [{ input: { content: "A draft" }, outputIncludes: { status: "ok" } }] },
-        { id: "artifact.save", kind: "command", ui_event: "card-saved", input: { type: "object", required: ["word"], properties: { word: { type: "string" } }, additionalProperties: false },
+        { id: "artifact.save", kind: "command", ui_event: "card-saved", input: { type: "object", required: ["word"], properties: { word: { type: "string" } } },
           output: { type: "string" }, effects: { artifacts: ["write"] }, errors: [], examples: [{ input: { word: "example" }, output: "standing-card-example" }] },
         { id: "artifact.preview", kind: "query", read_protocol: { kind: "artifact_preview" }, input: previewArtifact.action.input_schema, output: previewArtifact.action.output_schema!,
           effects: { artifacts: ["read"] }, errors: [], examples: [{ input: { artifact: {} }, outputIncludes: {} }] },
@@ -406,7 +407,7 @@ function signedStandingPackage(publisher = newPublisher()): PluginPackageBundle 
       pages: [{ id: "home", title: "沙箱样例", regions: [{ id: "main", title: "主区", operationIds: ["artifact.save"] }] }],
     };
     Object.assign(manifest, sandboxPluginManifest({
-      pluginId: manifest.plugin_id, name: "Signed Sandbox Standing", version: manifest.version,
+      pluginId: manifest.plugin_uuid, name: "Signed Sandbox Standing", version: manifest.version,
       publisher: manifest.publisher, presentation: false, effects: effectsFromContract(contract), contract,
     }));
     const parts: PluginComponentPlan[] = [
@@ -422,7 +423,7 @@ function signedStandingPackage(publisher = newPublisher()): PluginPackageBundle 
     files[SANDBOX_PACKAGE_FILES.entrypoint] = SANDBOX_CODE;
     files[SANDBOX_PACKAGE_FILES.interface] = JSON.stringify({ parts, nodes });
     files["locales/en.json"] = JSON.stringify({
-      format_version: 1, owner: manifest.plugin_id, locale: "en",
+      format_version: 1, owner: manifest.plugin_uuid, text_prefix: "sandbox-standing", locale: "en",
       messages: { "sandbox-standing.greeting": "Greeting", "sandbox-standing.greeting-summary": "Signed sandbox greeting" },
     });
   }, { pluginId: SIGNED_SANDBOX_ID });
@@ -656,10 +657,10 @@ test("P1-1 & P0-5: signed third-party sandbox package gets settings_entries (Wor
   assert.equal(alive, false, "P0-5: revoking publisher immediately kills live work-terminal OS process");
 });
 
-// 44C-3 (PSD-03, PSD-04a; BL-b44-psd03-sample-plugin): a third-party package under a reverse-domain id and a plugin studio package under
-// `studio.<id>` are each installed from the real entry (the install preview, then the person's confirm), and each opens its own page in
+// 44C-3 (PSD-03, PSD-04a; BL-b44-psd03-sample-plugin): a third-party package under its own UUID and a plugin studio package under
+// its build id (a UUID too, batch 113 W1-c) are each installed from the real entry (the install preview, then the person's confirm), and each opens its own page in
 // the workbench frame and answers a call from it, through the same routes a built-in plugin's page uses. Neither id is the Host's.
-test("44C-3 PSD-03 PSD-04a a signed com.example package and a studio.<id> package install from the real entry, open their pages and answer their calls", { ...mac, timeout: 120_000 }, async t => {
+test("44C-3 PSD-03 PSD-04a a signed third-party package and a studio package install from the real entry, open their pages and answer their calls", { ...mac, timeout: 120_000 }, async t => {
   const f = await serveHomeRuntime(t), project = await f.project("Third-party standing");
   const prefix = "/projects/" + project.project_id, client = f.host.actionClient(project.reference), caller = { ...sandboxPerson(), project_id: project.project_id };
   const publisher = fixturePublisher("PSD-04a");
@@ -677,8 +678,8 @@ test("44C-3 PSD-03 PSD-04a a signed com.example package and a studio.<id> packag
     const tab = await browser.page(), api = prefix + "/api/platform/characters/roles";
     const readRoles = async () => await (await f.request(api)).json() as CharacterRoleCatalog;
     for (const [bundle, role] of [[ordinary, sampleRole], [distributed, studioRole]] as const) {
-      const pluginId = bundle.payload.manifest.plugin_id;
-      assert.ok(!pluginId.startsWith("io.molis.work."), `${pluginId} is not under the Host's reserved prefix`);
+      const pluginId = bundle.payload.manifest.plugin_uuid;
+      assert.ok(!HOST_PLUGIN_IDS.has(pluginId), `${pluginId} is not a UUID the Host's build ships`);
       const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
       await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Example publisher" });
       const page = await f.request(prefix + "/plugins/" + pluginId + "?frame=workbench");
@@ -714,12 +715,12 @@ test("44C-3 PSD-03 PSD-04a a signed com.example package and a studio.<id> packag
 
 /** A signed package with one project-layer setting it keeps in its own storage, and its notes; the same release in every project. */
 function partitionSettingsPackage() {
-  const pluginId = "com.example.settings", key = "greeting", title = "Shared settings";
+  const pluginId = "c12e38b9-1e8a-468f-8803-e192fc65db15", key = "greeting", title = "Shared settings";
   const example = { values: [{ key, value: "Hello", state: "ok", source: "project", revision: "1" }] };
   return signedPackage(fixturePublisher("partition-settings"), (files, manifest) => {
     const contract: SandboxPluginContract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!);
     contract.operations.find(item => item.id === "notes.add")!.effects.storage = ["read", "write"];
-    const complete = { ...contract, ui: { locales: { default: "en", available: ["en"] } },
+    const complete = { ...contract, ui: { locales: { default: "en", available: ["en"], text_prefix: "settings" } },
       settings_entries: { entries: [{ key, title: { key: "settings.title" }, layers: ["project"], schema: { type: "string", maxLength: 80 } }], read_operation: "settings.read", write_operation: "settings.write" },
     } satisfies SandboxPluginContract;
     complete.operations.push(
@@ -728,7 +729,7 @@ function partitionSettingsPackage() {
       { id: "settings.write", kind: "command", action_protocol: { kind: "settings", role: "write" }, input: SETTINGS_WRITE_INPUT_SCHEMA, output: SETTINGS_READ_OUTPUT_SCHEMA,
         effects: { storage: ["read", "write"] }, errors: [], examples: [{ input: { key, layer: "project", change: { set: "Hello" }, expected_revision: "1", request_id: "set" }, output: example }] });
     files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(complete);
-    files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: pluginId, locale: "en", messages: { "settings.title": title } });
+    files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: pluginId, text_prefix: "settings", locale: "en", messages: { "settings.title": title } });
     files[SANDBOX_PACKAGE_FILES.entrypoint] = files[SANDBOX_PACKAGE_FILES.entrypoint]!.replace("export const operations", `
       const initial = ${JSON.stringify(example)};
       async function get(sdk) { return JSON.parse(await sdk.storage.get("setting") || JSON.stringify(initial)); }
@@ -751,7 +752,7 @@ function partitionSettingsPackage() {
 // in two projects, and each project's settings page reads and writes that project's own values, with its own revision, across a restart.
 test("44C-01/02 PSD-04 one installation's settings and data stay with each partition it runs in", { ...mac, timeout: 180_000 }, async t => {
   let f = await serveHomeRuntime(t);
-  const projects = [await f.project("Settings in A"), await f.project("Settings in B")], pluginId = "com.example.settings", bundle = partitionSettingsPackage();
+  const projects = [await f.project("Settings in A"), await f.project("Settings in B")], pluginId = "c12e38b9-1e8a-468f-8803-e192fc65db15", bundle = partitionSettingsPackage();
   for (const project of projects) {
     const client = f.host.actionClient(project.reference), caller = sandboxPerson(project.project_id);
     const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
@@ -760,7 +761,7 @@ test("44C-01/02 PSD-04 one installation's settings and data stay with each parti
   const page = async (index: number) => {
     const query = "?project=" + encodeURIComponent(projects[index]!.project_id);
     const nav = await (await f.request("/settings/appearance" + query)).text();
-    const path = nav.match(/\/settings\/com[.]example[.]settings[^"?#\s]*/u)?.[0];
+    const path = nav.match(new RegExp(`/settings/${pluginId}[^"?#\\s]*`, "u"))?.[0];
     assert.ok(path, "the project's settings list the package");
     const response = await f.request(path + query);
     assert.equal(response.status, 200);

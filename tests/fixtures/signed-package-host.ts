@@ -42,7 +42,7 @@ export function observeSignedPackageLifecycle(t: TestContext) {
     return startRuntime.apply(this, args);
   });
   t.mock.method(PluginSupervisor.prototype, "start", function(this: PluginSupervisor, ...args: Parameters<PluginSupervisor["start"]>) {
-    if (args[0].some(entry => entry.definition.manifest.plugin_id === PACKAGE_PLUGIN_ID)) supervisor = this;
+    if (args[0].some(entry => entry.definition.manifest.plugin_uuid === PACKAGE_PLUGIN_ID)) supervisor = this;
     return startSupervisor.apply(this, args);
   });
   return () => { assert.ok(runtime && supervisor, "the signed project package started under its production owners"); return { runtime, supervisor }; };

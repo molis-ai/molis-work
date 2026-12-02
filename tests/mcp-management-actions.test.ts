@@ -142,12 +142,12 @@ test("W3-07-4-01 / W3-07-4-02: pre-action refusals have no number or row; each a
   const fixture = await setup(t), host = fixture.host(), management = fixture.server(host), runtime = fixture.server(host, "runtime");
   await initializeBoard(host, fixture.reference, { actor_id: LOCAL_PERSON_ACTOR_ID });
   const before = await fixture.facts(host);
-  const refusal = async (server: LocalMcpServer, name: string, input: Record<string, unknown>, code: string, action?: string) => {
+  const refusal = async (server: LocalMcpServer, name: string, input: Record<string, unknown>, code: string, action?: string | readonly string[], refused = true) => {
     const rows = host.callLog!.list(PROJECT), count = recordCount(host), result = await message(server, name, fixture.args(input));
     assert.equal(result.isError, true, JSON.stringify(result)); assert.equal(result._meta?.["molis-work/callId"], undefined);
     const body = JSON.parse(result.content[0]!.text) as { code: string; call_id?: string; details?: { fields?: string[] } };
     assert.equal(body.code, code);
-    if (action) { oneAction(host, body.call_id, action, false, count); assert.equal(host.callLog!.find(body.call_id!)[0]!.refused, true); }
+    if (action) { oneAction(host, body.call_id, action, false, count); assert.deepEqual(host.callLog!.find(body.call_id!).map(row => row.refused), [action].flat().map(() => refused ? true : undefined)); }
     else { assert.equal(body.call_id, undefined); assert.deepEqual(host.callLog!.list(PROJECT), rows); }
     assert.deepEqual(host.callLog!.find(FORGED), []);
     assert.deepEqual(await fixture.facts(host), before, "refusal saves no Goal, event or governance decision");
@@ -162,9 +162,14 @@ test("W3-07-4-01 / W3-07-4-02: pre-action refusals have no number or row; each a
   // A review tool's input is the platform's review action's: the kernel refuses it against that contract, inside the settled call, so the
   // refusal has the operation number and one refused row of that action (AGENTS: one diagnostic row).
   const [read, decide] = [trustedReviewActions.read.capability_id, trustedReviewActions.decide.capability_id];
+  // W1-b: an actor or authority beside the request is dropped before the handler, so each is answered as the plain request (the Goal is
+  // absent): the review read and the Goal's own review read each settle once, and no facts change.
+  const ran = [read, goalsActions.eventReview.capability_id];
+  const plain = await refusal(management, "molis_work_v1_review_request", event, "goals.not_found", ran, false);
   for (const extra of [{ actor_id: "forged" }, { authority: { conversation_ref: "conversation://forged" } }]) {
-    await refusal(management, "molis_work_v1_review_request", { ...event, ...extra }, "actions.input_invalid", read);
+    await refusal(management, "molis_work_v1_review_request", { ...event, ...extra }, plain.code, ran, false);
   }
+  // The same fields beside a decision are dropped too; what is refused here is the missing approved reference.
   await refusal(management, "molis_work_v1_review_decide", { proposal_id: "absent", request_key: "tree", runtime_actor_id: "forged" }, "actions.input_invalid", decide);
   await refusal(management, "molis_work_v1_review_decide", { proposal_id: "absent", request_key: "tree", authority: { actor_id: "forged" } }, "actions.input_invalid", decide);
   await refusal(management, "molis_work_v1_review_request", { ...event, request_id: "" }, "actions.input_invalid", read);
@@ -203,7 +208,8 @@ test("44B PEQ-15 the management transport serves only the platform's review tool
   const ports = { audience: "management" as const, createError };
   assert.deepEqual(JSON.parse(await dispatchMcpProjectTool(port, "molis_work_v1_review_request", { database_path: "/tmp/x.db", project_id: "p-1", request_id: "r" }, ports)), { ok: true });
   assert.deepEqual(calls, [[trustedReviewActions.read, { request_id: "r" }]], "the transport fields are not passed on");
-  for (const name of ["molis_work_v1_initialize", "molis_work_v1_example_prepare"]) {
+  // The retired decision tools (each once recorded a Goals decision outside the protected review) are unknown like any other name.
+  for (const name of ["molis_work_v1_initialize", "molis_work_v1_example_prepare", "molis_work_v1_goal_tree_decide", "molis_work_v1_event_decide"]) {
     await assert.rejects(dispatchMcpProjectTool(port, name, { project_id: "p-1", idempotency_key: "k" }, ports), { code: "mcp.tool_unknown" }, name);
   }
   await assert.rejects(dispatchMcpProjectTool(port, "molis_work_v1_review_request", { project_id: "p-2" }, ports), { code: "actions.scope_mismatch" });

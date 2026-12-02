@@ -1,5 +1,5 @@
 /** Shared wire shapes for workspace plugin actions; authority stays outside business input. */
-export const object = (properties: Record<string, unknown>, required = Object.keys(properties)) => ({ type: "object", properties, required, additionalProperties: false });
+export const object = (properties: Record<string, unknown>, required = Object.keys(properties)) => ({ type: "object", properties, required });
 export const text = { type: "string" }, id = { type: "string", minLength: 1 }, integer = { type: "integer", minimum: 0 }, version = { type: "integer", minimum: 1 }, boolean = { type: "boolean" };
 export const nullable = (schema: Record<string, unknown>) => ({ anyOf: [schema, { type: "null" }] });
 export const path = { type: "array", minItems: 1, maxItems: 64, items: { type: "string", minLength: 1, maxLength: 255 } };

@@ -53,17 +53,17 @@ export interface ResumeSummary {
 const text = { type: "string", maxLength: 2000 } as const;
 const id = { type: "string", minLength: 1, maxLength: 200 } as const;
 const RESUME_ITEM_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, title: { ...text, maxLength: 500 }, next_hint: text, status_label: { type: "string", maxLength: 80 },
-  open: { type: "object", properties: { surface: id, id }, required: ["surface", "id"], additionalProperties: false }, detail: text },
-  required: ["subject", "title", "next_hint", "status_label", "open"], additionalProperties: false } as const;
+  open: { type: "object", properties: { surface: id, id }, required: ["surface", "id"] }, detail: text },
+  required: ["subject", "title", "next_hint", "status_label", "open"] } as const;
 const RESUME_PROGRESS_ITEM_SCHEMA = { type: "object", properties: { id, title: { ...text, maxLength: 500 }, status: { enum: ["open", "completed", "cancelled"] },
   next_hint: text, pending_decision_count: { type: "integer", minimum: 0 }, updated_at: { type: "string", maxLength: 80 } },
-  required: ["id", "title", "status", "next_hint", "pending_decision_count", "updated_at"], additionalProperties: false } as const;
+  required: ["id", "title", "status", "next_hint", "pending_decision_count", "updated_at"] } as const;
 export const RESUME_SUMMARY_SCHEMAS = {
-  input: inputSchemaFor<ResumeSummaryInput>()({ type: "object", properties: { focus: ACTION_SUBJECT_SCHEMA }, additionalProperties: false } as const),
+  input: inputSchemaFor<ResumeSummaryInput>()({ type: "object", properties: { focus: ACTION_SUBJECT_SCHEMA } } as const),
   output: { type: "object", properties: { title: { ...id, maxLength: 120 }, focus: { anyOf: [{ type: "null" }, RESUME_ITEM_SCHEMA] }, next: { type: "array", maxItems: 5, items: RESUME_ITEM_SCHEMA },
     progress: { type: "object", properties: { total: { type: "integer", minimum: 0 }, done: { type: "integer", minimum: 0 }, items: { type: "array", maxItems: 200, items: RESUME_PROGRESS_ITEM_SCHEMA } },
-      required: ["total", "done", "items"], additionalProperties: false } },
-    required: ["title", "focus", "next"], additionalProperties: false },
+      required: ["total", "done", "items"] } },
+    required: ["title", "focus", "next"] },
 } as const;
 
 /** A plugin's resume summary over the object kinds it names: a query in the project, for the person, their Agents and MCP. */

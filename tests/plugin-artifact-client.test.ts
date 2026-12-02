@@ -1,4 +1,4 @@
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginActions } from "./fixtures/plugin-actions.js";
@@ -17,16 +17,17 @@ import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { artifactPreview } from "./fixtures/artifact-preview.js";
 import { boardSnapshot, seedBoard } from "./fixtures/goal-application.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 /** A bare kernel has no action gateway; the client still runs under the caller its Host would issue the session. */
 const sessionCaller = (manifest: PluginManifest, context: PluginStartContext, actor: string): HostPluginCaller =>
-  ({ plugin_id: manifest.plugin_id, install_id: context.install_id, actor_id: actor, project_id: DEMO_PROJECT_ID, declaration: { manifest }, assertActive: () => {} });
+  ({ plugin_id: manifest.plugin_uuid, install_id: context.install_id, actor_id: actor, project_id: DEMO_PROJECT_ID, declaration: { manifest }, assertActive: () => {} });
 
 function artifactAuthor(name: string, schemaVersion = 1) {
-  const pluginId = `com.example.${name}`;
+  const pluginId = testPluginUuid(`com.example.${name}`);
   const preview = artifactPreview(pluginId);
   const manifest: PluginManifest = {
-    plugin_id: pluginId, version: "1.0.0", name, kind: "app",
+    plugin_uuid: pluginId, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "fixture", signature: "artifact-author" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [
@@ -49,7 +50,7 @@ test("W5-01-D1-01: installed Plugins exchange exact Artifact versions by type, w
   const api = new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) });
   const processItems = new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) });
   // A plugin that declares actions (the preview of its 成果 type) is installed against the Kernel that holds them.
-  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: pluginActions(store, DEMO_PROJECT_ID) });
+  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS, actions: pluginActions(store, DEMO_PROJECT_ID) });
   try {
     // W5-08-MOD-03/04: process-item publication stays behind the same business services.
     for (const entry of [processItems, processItems.service, processItems.query, processItems.commands]) {
@@ -81,7 +82,7 @@ test("W5-01-D1-01: installed Plugins exchange exact Artifact versions by type, w
     const first = producer.client.publish(value);
     assert.equal(first.artifact.project_id, DEMO_PROJECT_ID);
     assert.equal(first.artifact.owner_actor_id, "author");
-    assert.equal(first.artifact.producer_plugin_id, "com.example.producer");
+    assert.equal(first.artifact.producer_plugin_id, "0f5af56e-5d56-4b3e-b4b2-8481f1954201");
     assert.equal(first.artifact.scope, "personal");
     assert.deepEqual(consumer.client.read({ artifact_id: value.artifact_id, version: 1 }), first.artifact);
     const actions = pluginActions(store, DEMO_PROJECT_ID);
@@ -98,7 +99,8 @@ test("W5-01-D1-01: installed Plugins exchange exact Artifact versions by type, w
     assert.equal(wrongInstall.kind, "forbidden");
     await assert.rejects(actions.client.invoke({ ...caller, plugin_install_id: producer.installId }, read, { artifact_id: value.artifact_id, version: 1 }),
       (error: unknown) => error instanceof ActionError && error.code === "artifacts.plugin_denied" && error.kind === "forbidden" && actionHttpStatus(error) === 403);
-    await assert.rejects(actions.client.invoke(caller, read, { artifact_id: value.artifact_id, version: 1, actor_id: "forged" }));
+    // W1-b: an actor beside the reference is dropped before the handler, so the read is the caller's plain one.
+    assert.deepEqual(await actions.client.invoke(caller, read, { artifact_id: value.artifact_id, version: 1, actor_id: "forged" }), first.artifact);
     assert.equal(producer.client.publish(value).replayed, true);
     producer.client.publish({ ...value, version: 2, content: { kind: "inline", payload: { title: "Second" } } });
     assert.deepEqual(consumer.client.read({ artifact_id: value.artifact_id, version: 1 })!.payload, value.content.payload);
@@ -152,7 +154,7 @@ test("SCC-02 W5-01-D1-01 W5-01-D1-04 W5-01-D1-05: SDK actions expose fixed contr
   const api = new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) });
   const processItems = new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) });
   // A plugin that declares actions (the preview of its 成果 type) is installed against the Kernel that holds them.
-  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: pluginActions(store, DEMO_PROJECT_ID) });
+  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS, actions: pluginActions(store, DEMO_PROJECT_ID) });
   try {
     async function install(name: string, actor: string, read = true) {
       let hosted!: ReturnType<typeof createPluginArtifactClient>;
@@ -228,9 +230,16 @@ test("SCC-02 W5-01-D1-01 W5-01-D1-04 W5-01-D1-05: SDK actions expose fixed contr
       assert.throws(() => actions.client.invokeSync(noRead, unavailable, input), { code: "artifacts.plugin_denied" });
     }
     const listAction = sdk.find(value => value.capability_id === `${prefix}.list`)!;
-    for (const badFilter of [null, "com.example.producer", ["example.item"], 123, { producer_id: "com.example.producer" }, { actor_id: "forged" }, { project_id: "other" }]) {
+    for (const badFilter of [null, "0f5af56e-5d56-4b3e-b4b2-8481f1954201", ["example.item"], 123]) {
       assert.throws(() => Reflect.apply(producer.client.listConsumable, null, [badFilter]), { code: "actions.input_invalid" });
       assert.throws(() => actions.client.invokeSync(caller, listAction, badFilter), { code: "actions.input_invalid" });
+    }
+    // W1-b: a field the filter does not declare (an unknown producer key, an actor, a project) is dropped before the handler, so the list
+    // is the caller's plain one in its own project.
+    const outcome = (run: () => unknown) => { try { return { value: run() }; } catch (error) { return { code: (error as { code?: string }).code }; } };
+    for (const extra of [{ producer_id: "0f5af56e-5d56-4b3e-b4b2-8481f1954201" }, { actor_id: "forged" }, { project_id: "other" }]) {
+      assert.deepEqual(outcome(() => Reflect.apply(producer.client.listConsumable, null, [extra])), outcome(() => producer.client.listConsumable({})), JSON.stringify(extra));
+      assert.deepEqual(outcome(() => actions.client.invokeSync(caller, listAction, extra)), outcome(() => actions.client.invokeSync(caller, listAction, {})), JSON.stringify(extra));
     }
     const before = { artifacts: api.query.listArtifacts(DEMO_PROJECT_ID), process: processItems.query.listArtifacts(DEMO_PROJECT_ID), cursor: store.eventCursor(DEMO_PROJECT_ID) };
     for (const invalid of [
@@ -261,7 +270,7 @@ test("SCC-02 W5-01-D1-01 W5-01-D1-04 W5-01-D1-05: SDK actions expose fixed contr
 /** W5-01-D1-05: independent expected contracts keep the old five @1 shapes intact and fix the new queries' full schemas. */
 function sdkContracts() {
   const id = { type: "string", minLength: 1, pattern: "\\S" }, version = { type: "integer", minimum: 1 }, text = { type: "string" };
-  const object = (properties: Record<string, unknown>, required = Object.keys(properties)) => ({ type: "object", properties, required, additionalProperties: false });
+  const object = (properties: Record<string, unknown>, required = Object.keys(properties)) => ({ type: "object", properties, required });
   const nullable = (schema: unknown) => ({ anyOf: [schema, { type: "null" }] });
   const array = (items: unknown) => ({ type: "array", items });
   const reference = object({ artifact_id: id, version });

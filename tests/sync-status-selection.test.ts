@@ -15,7 +15,7 @@ test('sync status lists unselected collections without reading their business ad
   const space=personalStorageSpace('https://auth.example','test','alice');
   ensureStorageSpace(home,space);
   let reads=0;
-  const registration:SyncRegistration={selection:{plugin_id:'example.plugin',publisher_id:'example',publisher_signature:'sig',collection_id:'items',schema_version:1},title:'Items',async refresh(){},async prepare(){},withReplica(){reads++;throw new Error('unselected');}};
+  const registration:SyncRegistration={selection:{plugin_id:'6af539f5-69ea-4d94-bdf4-599498ac1785',publisher_id:'example',publisher_signature:'sig',collection_id:'items',schema_version:1},title:'Items',async refresh(){},async prepare(){},withReplica(){reads++;throw new Error('unselected');}};
   const sync=new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example',registrations:[registration],authority:{signal:new AbortController().signal,assertCurrent(){},async accessToken(){throw new Error('no network');}}});
   t.after(()=>sync.close());
   const status=sync.status();
@@ -29,7 +29,7 @@ test('QRF-03: one decision after 100 waiting items stays visible through each ad
   t.after(() => rmSync(home, {recursive:true, force:true}));
   const space = personalStorageSpace('https://auth.example','test','alice');
   ensureStorageSpace(home, space);
-  const selection = {plugin_id:'example.plugin',publisher_id:'example',publisher_signature:'sig',collection_id:'items',schema_version:1};
+  const selection = {plugin_id:'6af539f5-69ea-4d94-bdf4-599498ac1785',publisher_id:'example',publisher_signature:'sig',collection_id:'items',schema_version:1};
   const namespace = syncNamespace(selection);
   const policy = {spaceId:space.spaceId,revision:1,selections:[selection]};
   for (const mode of ['document', 'sqlite', 'partitioned']) {

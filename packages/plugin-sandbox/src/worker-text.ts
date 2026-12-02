@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { LOCALE_TAG, UI_FILE_LIMITS, type UiLocalePack } from '@molis-ai/molis-work-contracts/platform/ui';
-import { installUiText, textKeyPrefix } from '@molis-ai/molis-work-plugin-sdk/ui';
+import { declareTextPrefix, installUiText, textKeyPrefix } from '@molis-ai/molis-work-plugin-sdk/ui';
 
 /** The trusted parent can give two languages of the running owner and two projections of common words. */
 export const SANDBOX_TEXT_BYTES = UI_FILE_LIMITS.locale * 4 + 1024;
@@ -39,6 +39,7 @@ export function sandboxWorkerText(owner: string, activeCall: () => string | unde
         const data = JSON.parse(Buffer.concat(chunks, received).toString('utf8')) as UiLocalePack[];
         if (!Array.isArray(data) || data.length > 4 || data.some(pack => pack.owner !== owner && (pack.owner !== 'workbench'
           || Object.keys(pack.messages).some(key => !key.startsWith('common.'))))) process.exit(74);
+        try { for (const pack of data) if (pack.owner === owner) declareTextPrefix(owner, pack.text_prefix); } catch { process.exit(74); }
         packs = data; chunks = []; received = 0;
       }
       return current.run({ id, locale }, task);

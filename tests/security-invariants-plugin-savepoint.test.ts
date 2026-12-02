@@ -11,6 +11,7 @@ import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBo
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 // S-92 and RAC-793 (PG-094 S10/S11): a plugin undoes part of its own write transaction through `transaction.savepoint`, a primitive every plugin
 // has alike. The platform makes and names the point, so nothing the plugin passes reaches SQL; the body is synchronous; a nested
@@ -25,15 +26,15 @@ interface ProbeInput { readonly name: string; readonly step: Step }
 
 /** A plugin that exists only for the test, with a table of its own in the project's library and the journal permission. */
 function probe() {
-  const short = "savepointprobe", id = `com.example.${short}`, read = `${short}:read`, write = `${short}:write`;
+  const short = "savepointprobe", id = testPluginUuid(`com.example.${short}`), read = `${short}:read`, write = `${short}:write`;
   const gate = { hook: () => {}, value: undefined as unknown, kept: undefined as PluginProjectDatabaseTransaction | undefined };
   const table: PluginDatabaseDeclaration = { store_name: short, version: 1, read_permission: read, write_permission: write,
     schema: `CREATE TABLE ${short}_notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);` };
   const act: ActionDefinition<ProbeInput, boolean> = { capability_id: `${id}.act`, version: 1, operation: "command", action: { scope: "project", audiences: ["user"],
     permissions: [write], subject_kinds: [], scheduling: "concurrent", title: "写几项并撤销一部分", description: "写几项并撤销一部分", kind: "operation",
-    input_schema: { type: "object", additionalProperties: false, required: ["name", "step"], properties: { name: { type: "string" }, step: { type: "string" } } },
+    input_schema: { type: "object", required: ["name", "step"], properties: { name: { type: "string" }, step: { type: "string" } } },
     output_schema: { type: "boolean" } } };
-  const manifest: PluginManifest = { plugin_id: id, version: "1.0.0", name: id, kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: id, version: "1.0.0", name: id, kind: "app",
     publisher: { publisher_id: "molis", signature: `probe-${short}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", read, write, JOURNAL].map(permission => ({ permission, reason: "写自己的数据" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [act], databases: { project: table },

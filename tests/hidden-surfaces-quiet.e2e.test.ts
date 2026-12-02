@@ -38,7 +38,7 @@ const COUNT = `(() => {
 test("VUX-36: a hidden window and a parked plugin send no reads, and coming back catches up once", { timeout: 120_000 }, async (t) => {
   const browser = await openGoalBrowser(t, "seeded"); if (!browser) return;
   const { evaluate, waitFor, navigate, command, sessionId, origin, projectId } = browser;
-  const coding = "/api/plugins/io.molis.work.coding/state";
+  const coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/state";
   await command("Page.addScriptToEvaluateOnNewDocument", { source: SCALE_TIMERS }, sessionId);
   browser.setFrameInitScript(SCALE_TIMERS);
   const child = await pluginFrameBrowser(t, browser, "coding");
@@ -84,5 +84,5 @@ test("VUX-36: a hidden window and a parked plugin send no reads, and coming back
   reads.length = 0;
   await wait(13_000);
   assert.equal(await count(coding), 0, "a parked Coding does not read its state");
-  assert.ok(await count("/api/plugins/io.molis.work.todo/reminders") >= 1, "the plugin on show still does");
+  assert.ok(await count("/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/reminders") >= 1, "the plugin on show still does");
 });

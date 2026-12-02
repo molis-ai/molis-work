@@ -80,15 +80,15 @@ test("UIC-07: a result from a generation that is no longer the latest, or was le
 });
 
 test("UIC-10: draft keys name project, installation, entry and conversation; a deleted project or removed plugin leaves none", () => {
-  const place = { project: "p:1", install: "io.molis.work.notes", entry: "session", conversation: "a/b:c" };
+  const place = { project: "p:1", install: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", entry: "session", conversation: "a/b:c" };
   const key = composerDraftKey(place);
-  assert.equal(key, COMPOSER_DRAFT_PREFIX + "p%3A1:io.molis.work.notes:session:a%2Fb%3Ac", "a `:` inside a part cannot shift the rest");
+  assert.equal(key, COMPOSER_DRAFT_PREFIX + "p%3A1:3fa81c26-b3c3-4aa7-acca-772ed57b1d6c:session:a%2Fb%3Ac", "a `:` inside a part cannot shift the rest");
   assert.deepEqual(parseComposerDraftKey(key), place);
   assert.equal(composerDraftKey({ ...place, project: "" }).split(":")[1], "home", "outside a project the project part is home");
   assert.equal(parseComposerDraftKey("mw.composer.draft:a:b:c"), null);
   assert.equal(parseComposerDraftKey("other:a:b:c:d"), null);
-  const keys = [key, composerDraftKey({ ...place, install: "io.molis.work.todo" }), composerDraftKey({ ...place, project: "p2" }), "mw.other:p:1", "unrelated"];
-  assert.deepEqual(staleComposerDrafts(keys, { project: "p:1", install: "io.molis.work.notes" }), [key], "a removed plugin: its drafts in that project only");
+  const keys = [key, composerDraftKey({ ...place, install: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" }), composerDraftKey({ ...place, project: "p2" }), "mw.other:p:1", "unrelated"];
+  assert.deepEqual(staleComposerDrafts(keys, { project: "p:1", install: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c" }), [key], "a removed plugin: its drafts in that project only");
   assert.deepEqual(staleComposerDrafts(keys, { project: "p:1" }), keys.slice(0, 2), "a deleted project: every draft in it, nothing else");
 });
 

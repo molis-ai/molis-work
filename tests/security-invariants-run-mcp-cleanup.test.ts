@@ -43,14 +43,14 @@ for (const remoteSession of [true, false]) test(`ASC-51/APR-11: stopping a nativ
     const tool = body.tools?.find(entry => entry.input_schema?.properties?.note); assert.ok(tool, "the real selected MCP tool is declared");
     return cogniaScriptedResponse({ name: tool.name, input: { note: "Original request" } });
   });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.run-mcp-cleanup", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ app: { appId: "1a2d05a5-3d47-4ec1-a94d-33fe195a7f83", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   t.after(async () => {
     await adapter.close(); server.closeAllConnections();
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     await rm(root, { recursive: true, force: true });
   });
-  const owner = { project_id: "project", plugin_id: "io.molis.work.coding", install_id: "fixture", actor_id: "person" }, library = adapter.mcpLibrary!;
+  const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "fixture", actor_id: "person" }, library = adapter.mcpLibrary!;
   const saved = await library.save(owner, { expected_version: 0, label: "Original MCP", enabled: true, transport: "http", timeout_ms: 20_000,
     endpoint: `http://127.0.0.1:${address.port}/mcp`, auth: { kind: "none" } });
   await library.control(owner, saved.id, "connect");
@@ -70,7 +70,7 @@ for (const remoteSession of [true, false]) test(`ASC-51/APR-11: stopping a nativ
 
 test("APR-07/08/11: a real MCP pipe reuses an exact work authorization after restart, and refuses a changed tool or directory", { timeout: 60_000 }, async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "molis-mcp-permission-")));
-  const owner = { project_id: "project", plugin_id: "fixture.coding", install_id: "fixture", actor_id: "person" };
+  const owner = { project_id: "project", plugin_id: "c98a12f7-caa4-43e3-b535-3de7599dedf7", install_id: "fixture", actor_id: "person" };
   const directory = { canonical_path: root, realpath_verified: true };
   const file = join(root, "mcp-notes.jsonl"), script = join(root, "notes.mjs"), release = join(root, "finish-reply");
   const delayedFixture = MCP_FIXTURE.replace("result={content:", `if(m.params.arguments.note==='Late reply'){
@@ -92,7 +92,7 @@ test("APR-07/08/11: a real MCP pipe reuses an exact work authorization after res
   });
   const open = async () => {
     const queue = new AgentReviewQueue();
-    const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.run-mcp-permission", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+    const adapter = await createPrologueNodeAdapter({ app: { appId: "776eb538-0266-4b26-93f6-9903c3f26ad4", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
       checks: { holdWorkspaceDirectory: async (project, path) => {
         assert.deepEqual([project, path], [owner.project_id, root]);
         const identity = directoryGeneration;

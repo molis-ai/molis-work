@@ -59,19 +59,19 @@ const nullableText = { type: ["string", "null"] } as const;
 const mediaType = { type: "string", minLength: 3, maxLength: 200, pattern: "^[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+$" };
 const open = { anyOf: [{ type: "null" }, SEARCH_OPEN_TARGET_SCHEMA] };
 export const FILE_ENTRIES_INPUT_SCHEMA = { type: "object", properties: { cursor: nullableText, limit: { type: "integer", minimum: 1, maximum: FILE_ENTRIES_PAGE_LIMIT } },
-  required: ["cursor", "limit"], additionalProperties: false } as const;
+  required: ["cursor", "limit"] } as const;
 export const FILE_ENTRY_SCHEMA = { type: "object", properties: {
   subject: ACTION_SUBJECT_SCHEMA, revision: { ...id, maxLength: 200 }, title: { type: "string", minLength: 1, maxLength: 1000 },
   folder: { type: "array", maxItems: 32, items: { type: "string", minLength: 1, maxLength: 255 } }, media_type: mediaType,
   size: { type: ["integer", "null"], minimum: 0 }, updated_at: nullableText, open,
-}, required: ["subject", "revision", "title", "folder", "media_type", "size", "updated_at", "open"], additionalProperties: false };
+}, required: ["subject", "revision", "title", "folder", "media_type", "size", "updated_at", "open"] };
 export const FILE_ENTRIES_OUTPUT_SCHEMA = { type: "object", properties: { entries: { type: "array", maxItems: FILE_ENTRIES_PAGE_LIMIT, items: FILE_ENTRY_SCHEMA },
-  next_cursor: nullableText, collection_revision: { ...id, maxLength: 200 } }, required: ["entries", "next_cursor", "collection_revision"], additionalProperties: false };
-export const FILE_CONTENT_INPUT_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA }, required: ["subject"], additionalProperties: false } as const;
+  next_cursor: nullableText, collection_revision: { ...id, maxLength: 200 } }, required: ["entries", "next_cursor", "collection_revision"] };
+export const FILE_CONTENT_INPUT_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA }, required: ["subject"] } as const;
 export const FILE_CONTENT_OUTPUT_SCHEMA = { type: "object", properties: {
   subject: ACTION_SUBJECT_SCHEMA, revision: { ...id, maxLength: 200 }, title: { type: "string", minLength: 1, maxLength: 1000 }, media_type: mediaType,
   encoding: { enum: ["utf8", "base64"] }, data: { type: "string", maxLength: Math.ceil(FILE_CONTENT_MAX_BYTES * 4 / 3) + 4 }, truncated: { type: "boolean" },
-}, required: ["subject", "revision", "title", "media_type", "encoding", "data", "truncated"], additionalProperties: false };
+}, required: ["subject", "revision", "title", "media_type", "encoding", "data", "truncated"] };
 
 const metadata = (kinds: readonly FileSourceKind[], title: string, permissions: readonly string[], scope: "home" | "project", audiences: readonly ActionAudience[], role: FileSourceDeclaration["role"]) => ({
   title, kind: "query" as const, scope, scheduling: "concurrent" as const, audiences: [...audiences],
@@ -151,7 +151,7 @@ export function defineArtifactPreviewAction(capabilityId: string, version: numbe
     kind: "query", scope: "project", scheduling: "concurrent", audiences: ["user", "workflow"], plugin: false,
     permissions: [...permissions], subject_kinds: ["artifact"],
     input_type: ARTIFACT_PREVIEW_INPUT_TYPE, output_type: ARTIFACT_PREVIEW_OUTPUT_TYPE,
-    input_schema: { type: "object", properties: { artifact: { type: "object" } }, required: ["artifact"], additionalProperties: false },
+    input_schema: { type: "object", properties: { artifact: { type: "object" } }, required: ["artifact"] },
     output_schema: FILE_CONTENT_OUTPUT_SCHEMA } };
 }
 

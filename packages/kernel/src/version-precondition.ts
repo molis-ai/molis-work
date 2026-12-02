@@ -1,7 +1,7 @@
 import { isRecord as object } from "@molis-ai/molis-work-plugin-sdk";
 import type { ErrorObject } from "ajv";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
-import { compileActionSchema, validateActionValue, type ActionValidator } from "./action-schema.js";
+import { compileActionSchema, validateActionValue, withoutUndeclared, type ActionValidator } from "./action-schema.js";
 import { isActiveNestedAction } from "./action-settlement.js";
 
 const VERSION_FIELDS = ["expected_version", "expected_revision", "expected_revisions", "expected_updated_at"] as const;
@@ -47,7 +47,9 @@ export function validateActionInput(validate: ActionValidator, definition: Versi
   if (names.length) check(definition, names, input);
 }
 
-/** The assistant's preflight uses the same validation and prerequisite as actual dispatch. */
-export function assertActionCommandInput(definition: VersionedAction, context: ActionCallContext, input: unknown): void {
-  validateActionInput(compileActionSchema(definition.action.input_schema), definition, context, input);
+/** The assistant's preflight uses the same validation and prerequisite as actual dispatch: undeclared fields dropped first (batch 113 W1-b). */
+export function assertActionCommandInput(definition: VersionedAction, context: ActionCallContext, input: unknown): unknown {
+  const kept = withoutUndeclared(definition.action.input_schema, input);
+  validateActionInput(compileActionSchema(definition.action.input_schema), definition, context, kept);
+  return kept;
 }

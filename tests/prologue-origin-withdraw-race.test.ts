@@ -35,7 +35,7 @@ async function heldRound(t: TestContext) {
   t.mock.method(globalThis, "fetch", async () => { started = true; await held; return answer(); });
   const adapter = await createPrologueNodeAdapter({ app: { appId: "molis.origin-race.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: new AgentReviewQueue(),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "test" }), resolveCredential: () => "test-only" });
-  const owner = { project_id: "board", plugin_id: "io.molis.work.coding", install_id: "installed", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
+  const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
   const plan = { source: { artifact_id: "plan-a", version: 1 }, title: "改登录", steps: [{ id: "step-1", title: "改登录接口", acceptance: "测试通过" }] };
   const session = await adapter.createSession({ ...owner, directory, title: "origins" });
   const handle = await adapter.start({ ...owner, directory, session, task: "改登录", role_id: "builder", execution_plan: plan,

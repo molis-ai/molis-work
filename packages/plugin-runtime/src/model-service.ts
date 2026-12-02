@@ -112,7 +112,7 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
       if (!caller.permissions.includes(MODEL_INVOKE)) throw new ActionError("actions.forbidden", "这次调用没有模型调用权限");
       const selection = selectedModel(request.selection);
       const images = copiedImages(request.images);
-      const checked = checkRequest(manifest.plugin_id, prompt, request);
+      const checked = checkRequest(manifest.plugin_uuid, prompt, request);
       const signal = AbortSignal.any([caller.signal, request.signal].filter(item => item !== undefined)), onText = request.onText;
       const validateAuthority = (activeCaller = caller) => {
         if (activeCaller === caller) signal.throwIfAborted();
@@ -149,7 +149,7 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
         } } : {}),
         ...(request.system ? { system: request.system } : {}) };
       let answer: Awaited<ReturnType<PluginModelPort["complete"]>>;
-      try { answer = await port.complete(manifest.plugin_id, prompt, dispatch); }
+      try { answer = await port.complete(manifest.plugin_uuid, prompt, dispatch); }
       catch (error) {
         receiving = false;
         // The Host already rejected this binding. Do not replace that terminal refusal with

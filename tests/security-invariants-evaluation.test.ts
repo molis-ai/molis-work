@@ -139,7 +139,7 @@ test("S-evaluation-isolation 1: evaluation actions refuse non-person and delegat
       `${audience} must be refused`,
     );
   }
-  const delegated = person({ delegated_by: "io.molis.work.workflows" });
+  const delegated = person({ delegated_by: "6079ae78-aa2e-4339-8c0a-da40e1ab87e0" });
   await assert.rejects(
     service.invoke(delegated, evaluationActions.samplesPut, sampleFixture()),
     refused("evaluation.forbidden"),
@@ -233,8 +233,8 @@ test("S-evaluation-isolation 3: isolated replay blocks external side-effect acti
       audiences: ["user"],
       permissions: ["connector.write"],
       subject_kinds: [],
-      input_schema: { type: "object", properties: { to: { type: "string" } }, required: ["to"], additionalProperties: false },
-      output_schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"], additionalProperties: false },
+      input_schema: { type: "object", properties: { to: { type: "string" } }, required: ["to"] },
+      output_schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
     },
   };
   const localSaveDef: ActionDefinition<{ readonly text: string }, { readonly ok: boolean }> = {
@@ -250,8 +250,8 @@ test("S-evaluation-isolation 3: isolated replay blocks external side-effect acti
       audiences: ["user"],
       permissions: [],
       subject_kinds: [],
-      input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"], additionalProperties: false },
-      output_schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"], additionalProperties: false },
+      input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+      output_schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
     },
   };
 
@@ -267,7 +267,7 @@ test("S-evaluation-isolation 3: isolated replay blocks external side-effect acti
     return { ok: true };
   });
   service.registerProvider({
-    provider: { provider_id: "test.replay-targets", title: "回放目标", kind: "system" },
+    provider: { provider_id: "946f7b93-ebcd-4a64-8a78-9e133f649f84", title: "回放目标", kind: "system" },
     definitions: [boundExternal.definition, boundLocal.definition],
     handlers: [boundExternal.handler, boundLocal.handler],
   });

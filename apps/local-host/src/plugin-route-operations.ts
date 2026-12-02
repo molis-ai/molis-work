@@ -68,9 +68,11 @@ function takeNamedSkills(body: unknown, installId: string | null | undefined, co
   if (!body || typeof body !== "object" || Array.isArray(body) || !Object.hasOwn(body, "named_skills")) return body;
   const { named_skills: offered, ...input } = body as Record<string, unknown>;
   if (!installId || !control) throw new ActionError("actions.input_invalid", "点名信封无效");
-  try { assertActionInput({ type: "array", maxItems: SKILL_BODY_READ_MAX_REFS, items: SKILL_REF_SCHEMA }, offered); }
+  // A field a ref does not declare is dropped here, as on the action chain (batch 113 W1-b): only the declared ref reaches the named list.
+  let refs: SkillRef[];
+  try { refs = assertActionInput({ type: "array", maxItems: SKILL_BODY_READ_MAX_REFS, items: SKILL_REF_SCHEMA }, offered) as SkillRef[]; }
   catch { throw new ActionError("actions.input_invalid", "点名信封无效"); }
-  const own = (offered as SkillRef[]).filter(ref => ref.install_id === installId);
+  const own = refs.filter(ref => ref.install_id === installId);
   if (own.length) offerRoutedNamedSkills(control, own);
   return input;
 }

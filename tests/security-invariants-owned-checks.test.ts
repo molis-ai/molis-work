@@ -17,12 +17,12 @@ import { scriptedModelServer, untilSetup } from "./fixtures/connector-assistant-
 type Checker = NonNullable<NonNullable<PrologueNodeAdapterOptions["checks"]>["owned"]>[number];
 async function fixture(t: TestContext, read: Checker["read"], allowed: () => boolean = () => true) {
   const root = await mkdtemp(join(tmpdir(), "molis-owned-checks-"));
-  const owner = { project_id: "p", plugin_id: "io.molis.work.coding", install_id: "i", actor_id: "user" };
+  const owner = { project_id: "p", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
   let sessionId = "";
   const model = await scriptedModelServer(t, (_body, turn) => turn === 1 ? { name: "board-wait", input: {
     on: [{ kind: "external", checker: "molis.owned-fixture@1", params: { request: "mine" } }], reason: "等待本会话的请求", onFailure: "block",
   } } : "已经登记，等待请求完成。");
-  const checker: Checker = { id: "molis.owned-fixture", version: "1", params: { type: "object", properties: { request: { type: "string" } }, required: ["request"], additionalProperties: false },
+  const checker: Checker = { id: "molis.owned-fixture", version: "1", params: { type: "object", properties: { request: { type: "string" } }, required: ["request"] },
     checkParams: () => undefined,
     authorize: async scope => {
       assert.deepEqual(scope, { ...owner, session_id: sessionId });
@@ -179,7 +179,7 @@ test("S-27 ASC-25 ASC-33: connection waits reject foreign/stopped work, project 
   }
   const project = await f.home.createProject("Other project");
   const library = (await ensureSystemAgentService(f.home.host, f.home.home).mcpLibrary())!;
-  const server = await library.save({ project_id: project.project_id, plugin_id: "io.molis.work.coding" }, {
+  const server = await library.save({ project_id: project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, {
     expected_version: 0, timeout_ms: 3000, label: "Project connection", enabled: false, transport: "http", endpoint: "https://example.com/mcp", auth: { kind: "none" },
   });
   await assert.rejects(f.checker.authorize(f.scope, { ...f.params, connection_id: server.id }), { code: "actions.forbidden" });

@@ -3,8 +3,8 @@ import type { PluginEventType } from "@molis-ai/molis-work-contracts/platform/pl
 import { parseFilePath } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 
 /** Event ids owned by Git, living in this Plugin's own namespace (enforced by the Host). */
-export const GIT_OPERATION_UPDATED_EVENT = "io.molis.work.git.operation-updated";
-export const GIT_FILE_CHANGED_EVENT = "io.molis.work.git.file-changed";
+export const GIT_OPERATION_UPDATED_EVENT = "920e5488-c8d1-41dc-a336-5bcfd3581a69.operation-updated";
+export const GIT_FILE_CHANGED_EVENT = "920e5488-c8d1-41dc-a336-5bcfd3581a69.file-changed";
 
 export interface GitOperationUpdate {
   workspace_id: string;

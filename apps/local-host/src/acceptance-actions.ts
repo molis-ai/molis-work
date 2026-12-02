@@ -21,7 +21,7 @@ const READ_ARTIFACT = { capability_id: "artifacts.read", version: 1 } as const;
  */
 function callerOf(caller: ActionCallContext): AcceptanceCaller {
   if (!caller.project_id) throw acceptanceErrors.scope("要求与认可记在项目里，要在项目里调用");
-  return { project_id: caller.project_id, actor_id: caller.actor_id, person: caller.audience === "user" && !caller.host_plugin && !caller.delegated_by && !caller.calling_plugin_id,
+  return { project_id: caller.project_id, actor_id: caller.actor_id, person: caller.audience === "user" && !caller.host_plugin && !caller.delegated_by && !caller.calling_plugin_uuid,
     session: hostBoundSession(caller) ?? null };
 }
 

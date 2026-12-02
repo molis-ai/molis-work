@@ -31,7 +31,6 @@ export interface BlueprintAdoptionPreviewInput<Proposal = BlueprintProposal> {
 
 export interface BlueprintAdoptionPreviewResult {
     preview_id: string;
-    expires_at: string;
     source: BlueprintSource;
     target: BlueprintAdoptionTarget;
     locale: string;
@@ -249,7 +248,6 @@ export declare const blueprintsErrors: import("platform/action-errors").ErrorCod
     readonly part_unsupported: "invalid";
     readonly step_conflict: "conflict";
     readonly dependency_unmet: "unavailable";
-    readonly preview_expired: "not_found";
 }>;
 
 export declare const servicesBlueprintsContract: {

@@ -1,4 +1,4 @@
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,7 +21,7 @@ import { pluginActions } from "./fixtures/plugin-actions.js";
 
 installHostUiText();
 
-const pack = (owner: string, locale: string, messages: Record<string, string>): UiLocalePack => ({ format_version: 1, owner, locale, messages });
+const pack = (owner: string, locale: string, messages: Record<string, string>): UiLocalePack => ({ format_version: 1, owner, text_prefix: Object.keys(messages)[0]!.split(".")[0], locale, messages });
 const reader = (owner: string, packs: readonly UiLocalePack[]) => ({ owner, default: packs[0]!.locale, pack: (locale: string) => packs.find((item) => item.locale === locale) ?? null });
 const later = <T>(read: () => T) => new Promise<T>((resolve, reject) => setTimeout(() => { try { resolve(read()); } catch (error) { reject(error); } }, 5));
 const SAVE = "workbench.env.save";
@@ -87,7 +87,7 @@ test("FSS-69 a nested runWithLocale and a runBackgroundWork end their language t
 });
 
 test("FSS-60 t checks the in-process prefix, while say reads only the exact bound owner", () => {
-  const a = "io.molis.work.a.notes", b = "io.molis.work.b.notes";
+  const a = "1a6a9aa2-dd86-4bf8-84d9-1a7e5c10cd98.notes", b = "6b36f1b1-6cc8-42da-9e60-9e8b02029dd6.notes";
   const scope = (id: string) => ({ install_id: id, installation_generation: "copied" });
   const sourceA = scope(a), sourceB = scope(b);
   const words = (id: string, title: string) => reader(id, [pack(id, "en", { "notes.main.title": title })]);
@@ -112,7 +112,7 @@ test("FSS-60 t checks the in-process prefix, while say reads only the exact boun
 
 /** A project plugin with one stage view whose page says its own words, and the files its Manifest declares, counting what is read. */
 function viewsProbe(title = "My own words", zhTitle = "我自己的词", oldWord = "") {
-  const id = "com.example.views-probe", contribution_id = `${id}.main`;
+  const id = "3b03460a-e541-4adc-a9ba-c00530d8bc50", contribution_id = `${id}.main`;
   const files: Record<string, string> = {
     "locales/en.json": JSON.stringify(pack(id, "en", { "views-probe.main.title": title, ...(oldWord ? { "views-probe.main.old": oldWord } : {}) })),
     "locales/zh.json": JSON.stringify(pack(id, "zh", { "views-probe.main.title": zhTitle })),
@@ -121,12 +121,12 @@ function viewsProbe(title = "My own words", zhTitle = "我自己的词", oldWord
   const view: UiContribution = { descriptor: { contribution_id, kind: "embedded", label: "Probe", slots: [], surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }] },
     render: () => `<main data-work-surface="views-probe">${t("views-probe.main.title")}</main>` };
   const read = createActionDefinition(`${id}.read`, "query", { title: "Read", description: "Read the installation’s title", audiences: ["user"], permissions: [], subject_kinds: [],
-    input_schema: { type: "object", additionalProperties: false, properties: {} }, output_schema: { type: "string" } }, 1);
+    input_schema: { type: "object", properties: {} }, output_schema: { type: "string" } }, 1);
   const waiting = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>(), tail = Promise.withResolvers<string>();
-  const definition: PluginDefinition = { manifest: { plugin_id: id, version: "1.0.0", name: "Views probe", kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name: "Views probe", kind: "app",
     publisher: { publisher_id: "example", signature: "views-probe" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }], permissions: [],
     capabilities: { provides: [read.capability_id], consumes: [] }, actions: [read], routes: [{ route_id: "words", method: "GET", path: "/words" }], artifacts: { produces: [], consumes: [] },
-    ui: { contributions: [contribution_id], views: [{ view_id: "main", slot: "stage", title: "Probe", contribution_id }], locales: { default: "en", available: ["en", "zh"] } } },
+    ui: { contributions: [contribution_id], views: [{ view_id: "main", slot: "stage", title: "Probe", contribution_id }], locales: { default: "en", available: ["en", "zh"], text_prefix: "views-probe" } } },
   async start() {
     return { kind: "app", views: [view], actions: [{ ...read, handle: () => later(() => t.text("views-probe.main.title")) }],
       routes: [{ route_id: "words", async handle(request) {
@@ -159,7 +159,7 @@ function projectRig(t: TestContext, localePacks?: (definition: PluginDefinition)
   const executor = new CapturingExecutor({ actions, project_id: DEMO_PROJECT_ID, actor_id: "user",
     artifacts: new ArtifactsModule({ db: store.db, ...events }), processItems: new ProcessItemsModule({ db: store.db, ...events }), ui,
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }), ...(localePacks ? { localePacks } : {}) });
-  const runtime = new PluginRuntime(repository, executor, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions });
+  const runtime = new PluginRuntime(repository, executor, { hostIds: ISOLATED_HOST_IDS, actions });
   t.after(async () => {
     try { for (const item of runtime.list()) if (item.state === "running") await runtime.stop(item.install_id); }
     finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
@@ -169,7 +169,7 @@ function projectRig(t: TestContext, localePacks?: (definition: PluginDefinition)
 
 test("FSS-60 FSS-63 a plugin with stage views draws its own words through renderStagePage; a second render in a language reads no file", async (t) => {
   const probe = viewsProbe();
-  const { runtime, activation } = projectRig(t, (definition) => definition.manifest.plugin_id === probe.definition.manifest.plugin_id ? probe.words : null);
+  const { runtime, activation } = projectRig(t, (definition) => definition.manifest.plugin_uuid === probe.definition.manifest.plugin_uuid ? probe.words : null);
   const installId = runtime.install({ trust: { level: "unsigned" }, definition: probe.definition, deployment: "local", grants: [] }).install.install_id;
   await runtime.start(installId);
   const stage = runtime.contribution(installId);
@@ -186,7 +186,7 @@ test("FSS-60 FSS-63 a plugin with stage views draws its own words through render
 });
 
 test("FSS-60 the words leave with the session even when something released before them throws", async (t) => {
-  const probe = viewsProbe(), id = probe.definition.manifest.plugin_id, extra = `${id}.extra`;
+  const probe = viewsProbe(), id = probe.definition.manifest.plugin_uuid, extra = `${id}.extra`;
   const manifest = { ...probe.definition.manifest, permissions: [{ permission: "ui:register", reason: "Registers a page of its own" }],
     ui: { ...probe.definition.manifest.ui, contributions: [...probe.definition.manifest.ui.contributions, extra] } };
   const definition: PluginDefinition = { manifest, async start(context) {
@@ -195,7 +195,7 @@ test("FSS-60 the words leave with the session even when something released befor
   } };
   // Taking the page back throws, as a defect in any release before the words would (#1976 review ② item 3).
   class StuckUi extends UiHost { override unregister(): void { throw new Error("unregister stuck for the test"); } }
-  const { runtime, activation } = projectRig(t, (given) => given.manifest.plugin_id === id ? probe.words : null, new StuckUi());
+  const { runtime, activation } = projectRig(t, (given) => given.manifest.plugin_uuid === id ? probe.words : null, new StuckUi());
   const installId = runtime.install({ trust: { level: "unsigned" }, definition, deployment: "local", grants: ["ui:register"] }).install.install_id;
   await runtime.start(installId);
   assert.equal(pluginTextReader(activation(installId)), probe.words);
@@ -251,7 +251,7 @@ test("FSS-60 FSS-69 the same copied installation identifiers cannot mix readers;
 
 test("FSS-69 nested SDK actions inherit the verified language and a settled child cannot borrow its living parent", async t => {
   const probe = viewsProbe("Default title", "本轮语言");
-  const outer = createActionDefinition(`${probe.definition.manifest.plugin_id}.outer`, "query", { ...probe.read.action,
+  const outer = createActionDefinition(`${probe.definition.manifest.plugin_uuid}.outer`, "query", { ...probe.read.action,
     output_schema: { type: "array", items: { type: "string" } } }, 1);
   const definition: PluginDefinition = { ...probe.definition,
     manifest: { ...probe.definition.manifest, actions: [probe.read, outer], capabilities: { provides: [probe.read.capability_id, outer.capability_id], consumes: [] } },
@@ -261,8 +261,8 @@ test("FSS-69 nested SDK actions inherit the verified language and a settled chil
       let release: ReturnType<typeof Promise.withResolvers<void>>;
       let late: Promise<string>[];
       return { ...contribution, actions: [{ ...probe.read, handle() {
-        late.push(release.promise.then(() => say.text({ owner: probe.definition.manifest.plugin_id, key: "views-probe.main.title" })));
-        return say.text({ owner: probe.definition.manifest.plugin_id, key: "views-probe.main.title" });
+        late.push(release.promise.then(() => say.text({ owner: probe.definition.manifest.plugin_uuid, key: "views-probe.main.title" })));
+        return say.text({ owner: probe.definition.manifest.plugin_uuid, key: "views-probe.main.title" });
       } }, { ...outer, async handle() {
         release = Promise.withResolvers<void>(); late = [];
         const actions = context.services!.actions!;

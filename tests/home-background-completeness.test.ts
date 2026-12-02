@@ -55,7 +55,7 @@ test("B2R-02 removing one installation while Home attention waits drops only its
     await home.web.delete(`/api/settings/projects/${a.project_id}/plugins`, { plugin_id: "coding", expected_revision: await projectPluginRevision(home.web, a.project_id) });
   } finally { release.resolve(); }
   const tasks = (await pending).background_tasks.tasks;
-  assert.deepEqual(tasks.filter(task => task.subject.kind === codingManifest.plugin_id).map(task => task.title), ["Projected " + b.project_id]);
+  assert.deepEqual(tasks.filter(task => task.subject.kind === codingManifest.plugin_uuid).map(task => task.title), ["Projected " + b.project_id]);
   assert.deepEqual(tasks.filter(task => task.subject.kind === "homebg_task").map(task => task.project_id).sort(), [a.project_id, b.project_id].sort());
 });
 

@@ -105,7 +105,7 @@ export class HomePluginExecutor implements PluginExecutor {
       context.requireGrant(permission);
     };
     const ui = createPluginUiClient(new UiHost(), context, manifest,
-      { invalidate: () => this.options.invalidateView(manifest.plugin_id), active: () => active && this.options.active(), draw: draw => runWithPluginText(context, draw) });
+      { invalidate: () => this.options.invalidateView(manifest.plugin_uuid), active: () => active && this.options.active(), draw: draw => runWithPluginText(context, draw) });
     let database: ReturnType<typeof openPluginDatabase> | undefined;
     let sandboxLibrary: Awaited<ReturnType<typeof openSandboxHomeLibrary>> | undefined;
     let background: ReturnType<typeof pluginBackgroundFor>;
@@ -144,7 +144,7 @@ export class HomePluginExecutor implements PluginExecutor {
         { install_id: context.install_id, installation_generation: context.installation_generation, assertActive, requireGrant: authorize }, join(realpathSync(this.options.home), owned.declaration.store_name))
         : sandboxOwnerFilesFor({ home: { directory: this.options.home }, project_id: null }, definition, { install_id: context.install_id, installation_generation: context.installation_generation, requireGrant: authorize }, assertActive);
       withdrawAgentDefinitions = registerPluginAgentDefinitions(home, definition, context.install_id);
-      const caller = Object.freeze({ plugin_id: manifest.plugin_id, install_id: context.install_id, actor_id: this.options.actorId, project_id: null,
+      const caller = Object.freeze({ plugin_id: manifest.plugin_uuid, install_id: context.install_id, actor_id: this.options.actorId, project_id: null,
         declaration: structuredClone({ manifest, agent_prompts: definition.agent_prompts, agent_skills: definition.agent_skills }), assertActive });
       withdrawCaller = issuePluginCaller(caller, heldPermissions(manifest, context.grants), permission => {
         try { outsidePluginAction(() => context.requireGrant(permission)); return true; } catch { return false; }
@@ -160,9 +160,9 @@ export class HomePluginExecutor implements PluginExecutor {
       const connections = pluginConnectionsFor(home, definition, authorized, assertActive);
       const installations = pluginInstallationsFor(manifest, authorized, null, this.options.installations(), assertActive, this.options.home);
       // A platform part that takes text out of projects (Shelf) reads what producers mark `copy_out`, never a list of plugin types (44B review P-07).
-      const artifacts = homePluginArtifactsFor(manifest, authorized, this.options.projectArtifacts, assertActive, isHostedPlatformPart(manifest.plugin_id) ? () => copyOutTypes() : undefined);
+      const artifacts = homePluginArtifactsFor(manifest, authorized, this.options.projectArtifacts, assertActive, isHostedPlatformPart(manifest.plugin_uuid) ? () => copyOutTypes() : undefined);
       directory = manifest.permissions.some(item => item.permission === DIRECTORY_READ_PERMISSION)
-        ? directoryForHome(this.options.home).connect({ plugin_id: manifest.plugin_id, install_id: context.install_id, installation_generation: context.installation_generation, name: manifest.name,
+        ? directoryForHome(this.options.home).connect({ plugin_id: manifest.plugin_uuid, install_id: context.install_id, installation_generation: context.installation_generation, name: manifest.name,
           project_id: null, actor_id: this.options.actorId, assertCurrent: () => authorize(DIRECTORY_READ_PERMISSION) }) : undefined;
       // A Home instance's jobs have no project of their own: each takes the project of the call that kept it.
       background = pluginBackgroundFor(definition, authorized, assertActive, { actor_id: this.options.actorId, activation: context, home: this.options.home, record: activeRecord });
@@ -186,7 +186,7 @@ export class HomePluginExecutor implements PluginExecutor {
       const homeStanding = record?.publisher_trust === "pinned" ? publisherStanding(new HomeConsentLedger(this.options.home)) : undefined;
       registerWorkTerminalOwner({
         home: this.options.home, install_id: context.install_id, project_id: null,
-        installation_generation: context.installation_generation, plugin_id: manifest.plugin_id,
+        installation_generation: context.installation_generation, plugin_id: manifest.plugin_uuid,
         publisher_key_id: record?.publisher_trust === "pinned" ? record.publisher_signature : null,
         assertActive: () => {
           assertActive();
@@ -195,7 +195,7 @@ export class HomePluginExecutor implements PluginExecutor {
         },
         requireGrant: permission => authorize(permission),
       });
-      this.sessions.set(context.install_id, { context: given, execution, revoke: () => { active = false; this.options.wakeView(manifest.plugin_id); withdrawText?.(); try { terminal?.dispose(); disposeWorkTerminalsForOwner({ home: this.options.home, install_id: context.install_id, project_id: null }); } finally { withdrawPages?.(); directory?.dispose(); background?.close(); withdrawCaller?.(); } }, dispose, background });
+      this.sessions.set(context.install_id, { context: given, execution, revoke: () => { active = false; this.options.wakeView(manifest.plugin_uuid); withdrawText?.(); try { terminal?.dispose(); disposeWorkTerminalsForOwner({ home: this.options.home, install_id: context.install_id, project_id: null }); } finally { withdrawPages?.(); directory?.dispose(); background?.close(); withdrawCaller?.(); } }, dispose, background });
       return { contribution: pluginTextViews(contribution, context) };
     } catch (error) {
       try { dispose(); } catch (cleanup) { throw new AggregateError([error, cleanup], "Home 插件启动与服务释放失败"); }

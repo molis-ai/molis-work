@@ -24,7 +24,7 @@ export function renderProjectHome(name: string, { escapeHtml: e }: ImmersiveShel
         ${projectId && capture && create ? renderCollapsible({
           summary: uiText.text(personal ? "workbench.personal-tasks.all" : "workbench.personal-tasks.capture"),
           attrs: { "data-personal-tasks": personal ? "overview" : "capture", "data-task-member": capture.project_plugin_id,
-            "data-task-owner": capture.manifest.plugin_id, "data-task-route": create.path },
+            "data-task-owner": capture.manifest.plugin_uuid, "data-task-route": create.path },
           body: '<div data-personal-tasks-body aria-live="polite"></div><template data-personal-task-entry><form><label><span></span><input class="mw-input" required></label><button type="submit" class="mw-btn mw-btn--secondary"></button></form></template>',
         }) : ""}
         <div class="home-read-state" data-home-status aria-live="polite"></div>

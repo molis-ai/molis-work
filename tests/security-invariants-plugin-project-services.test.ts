@@ -21,6 +21,7 @@ import { deferred } from "./fixtures/home-runtime.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { GoalProjectApplication, seedBoard } from "./fixtures/goal-application.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 // S-68 (PG-087, PG-094 S9-0b): a plugin reaches the project's Attention entries and Context Ledger edges only through
 // `services.attention` and `services.contextLedger`. Each call asks the grants, the installation and the original caller of the action
@@ -67,7 +68,7 @@ const declaredSubject = (type: string) => ({ type, object_kind: type === "goal_d
 
 /** A plugin that exists only for the test, with a table of its own in the project's library; `grants` are the permissions it asks for. */
 function probe(short: string, grants: readonly string[], subjects: readonly string[], peer?: () => PluginHostServices, actionPermissions?: readonly string[],
-  idOf = `com.example.${short}`) {
+  idOf = testPluginUuid(`com.example.${short}`)) {
   const id = idOf, read = `${short}:read`, write = `${short}:write`;
   const gate = { entered: deferred(), release: deferred(), left: undefined as Promise<unknown> | undefined, hook: () => {}, inner: undefined as unknown, value: undefined as unknown, kept: undefined as (() => unknown) | undefined };
   let services: PluginHostServices | undefined;
@@ -75,10 +76,10 @@ function probe(short: string, grants: readonly string[], subjects: readonly stri
     schema: `CREATE TABLE ${short}_notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);` };
   const act: ActionDefinition<ProbeInput, boolean> = { capability_id: `${id}.act`, version: 1, operation: "command", action: { scope: "project", audiences: ["user"],
     permissions: [write, ...(actionPermissions ?? grants)], subject_kinds: [], scheduling: "concurrent", title: "写一项并记注意力", description: "写一项并记注意力", kind: "operation",
-    input_schema: { type: "object", additionalProperties: false, required: ["name", "step"], properties: { name: { type: "string" }, step: { type: "string" },
+    input_schema: { type: "object", required: ["name", "step"], properties: { name: { type: "string" }, step: { type: "string" },
       which: { type: "string" }, subject: { type: "string" }, target_owner: { type: "string" }, target_id: { type: "string" }, entry_id: { type: "string" },
       status: { enum: ["open", "in_progress", "done", "dismissed"] }, revision: { type: "integer" } } }, output_schema: { type: "boolean" } } };
-  const manifest: PluginManifest = { plugin_id: id, version: "1.0.0", name: id, kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: id, version: "1.0.0", name: id, kind: "app",
     publisher: { publisher_id: "molis", signature: `probe-${short}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", read, write, ...grants].map(permission => ({ permission, reason: "写自己的数据" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [act], databases: { project: table },
@@ -184,7 +185,8 @@ async function platform(t: TestContext) {
   const loose = probe("attnloose", all, ["goal_decision"], undefined, []);
   // The probes stand in for plugins this Host ships (host trust), so the dotted pair needs no shared pinned key.
   // An install whose id is main's id and a dot more: with a dot as the separator, main's namespace would contain its names.
-  const child = probe("attnchild", all, ["goal_decision"], undefined, undefined, `${main.id}.child`);
+  // A plugin id is a UUID now, so no id is another's dot-prefix; the two installs stay as strangers sharing one ledger (S-68).
+  const child = probe("attnchild", all, ["goal_decision"]);
   const source = probe("attnsource", all, ["source_fault"]);
   assert.deepEqual((await running.start([main, peer, reader, bare, loose, child, source].map(item => ({ definition: item.definition, trust: { level: "host" as const } })))).running.toSorted(),
     [main, peer, reader, bare, loose, child, source].map(item => item.id).toSorted());
@@ -365,7 +367,7 @@ test("S-68 ATTN-OWNER-08 the real Feed/Inbox read chain and Goals reconcile stay
   const subjectDefinition = inboxManifest.actions!.find(definition => definition.capability_id === subjectAction.capability_id)!;
   assert.ok(subjectDefinition);
   const inbox = new ActionService(), stop = inbox.registerProvider({
-    provider: { provider_id: inboxManifest.plugin_id, plugin_id: inboxManifest.plugin_id, project_id: DEMO_PROJECT_ID, title: "Inbox", kind: "plugin" },
+    provider: { provider_id: inboxManifest.plugin_uuid, plugin_id: inboxManifest.plugin_uuid, project_id: DEMO_PROJECT_ID, title: "Inbox", kind: "plugin" },
     definitions: [subjectDefinition], handlers: [subjectAction],
   });
   t.after(stop);
@@ -578,7 +580,7 @@ test("S-68 an Inbox entry and the plugin's own rows land together or not at all:
 
 // RAC-279
 test("S-68 a Manifest declares attention subjects only with attention:write, in the owner's own declared shape, once each", () => {
-  const base = { plugin_id: "com.example.subjects", version: "1.0.0", name: "subjects", kind: "app",
+  const base = { plugin_uuid: "ae07026a-d77c-496a-ac74-2233ebf052fe", version: "1.0.0", name: "subjects", kind: "app",
     publisher: { publisher_id: "molis", signature: "probe-subjects" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } };

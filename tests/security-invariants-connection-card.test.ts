@@ -16,6 +16,7 @@ import { mac, operate, operationsOf, person as installer, ref } from "./fixtures
 import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { setInstallGrant } from "./fixtures/runtime-grants.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 // S-plugin-connection-card (docs/system/security-invariants/S-plugin-connection-card.md), the Host's half of the in-place connection card (specs/assistant-service-connections/spec.md
 // §13.5 C2, C3; ASC-68): the trusted shell writes through `POST /api/host/plugin-page-connection` with the outer document's page header.
@@ -31,14 +32,14 @@ const MANAGEMENT = ["connectors:management:read", "connectors:management:write"]
 
 /** A plugin with image generation (`image_generation`), run per partition, and one action that binds its `cover` target at an address it names. */
 function imageProbe(name: string) {
-  const id = `com.example.${name}`, declaration = { store_name: name, read_permission: `${name}:read`, write_permission: `${name}:write`, generate_permission: `${name}:generate` };
+  const id = testPluginUuid(`com.example.${name}`), declaration = { store_name: name, read_permission: `${name}:read`, write_permission: `${name}:write`, generate_permission: `${name}:generate` };
   const permissions = ["storage:private", "model:invoke", declaration.read_permission, declaration.write_permission, declaration.generate_permission];
   const contexts: PluginStartContext[] = [];
   const rebind: ActionDefinition<{ base_url: string; connection_id: string }, { bound: true }> = { capability_id: `${name}.rebind`, version: 1, operation: "command", action: {
     title: "rebind", description: "以给定地址绑定封面的图片连接", scope: "project", kind: "operation", subject_kinds: [], audiences: ["user"], permissions: [declaration.write_permission],
-    input_schema: { type: "object", properties: { base_url: { type: "string" }, connection_id: { type: "string" } }, required: ["base_url", "connection_id"], additionalProperties: false } } };
+    input_schema: { type: "object", properties: { base_url: { type: "string" }, connection_id: { type: "string" } }, required: ["base_url", "connection_id"] } } };
   const definition: PluginDefinition = { manifest: {
-    plugin_id: id, version: "1.0.0", name, kind: "app",
+    plugin_uuid: id, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `connection-card-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: permissions.map(permission => ({ permission, reason: "连接卡测试声明" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [rebind], image_generation: declaration,
@@ -290,15 +291,15 @@ function imagePackage() {
     const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
     contract.operations.find(operation => operation.id === "notes.add")!.effects = { storage: ["read", "write"], imageGeneration: ["read", "bind"], networkDomains: ["images.example.com"] };
     // The package's own read of its image slot, through the broker and the Host's client of this project's instance (batch 109: no Home needed).
-    contract.operations.push({ id: "images.state", kind: "query", input: { type: "object", properties: {}, required: [], additionalProperties: false },
-      output: { type: "object", properties: { available: { type: "boolean" }, has_key: { type: "boolean" } }, required: ["available", "has_key"], additionalProperties: false },
+    contract.operations.push({ id: "images.state", kind: "query", input: { type: "object", properties: {}, required: [] },
+      output: { type: "object", properties: { available: { type: "boolean" }, has_key: { type: "boolean" } }, required: ["available", "has_key"] },
       effects: { imageGeneration: ["read"], networkDomains: ["images.example.com"] }, errors: [], examples: [{ input: {}, output: { available: false, has_key: false } }] });
     files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract);
     files[SANDBOX_PACKAGE_FILES.entrypoint] += `\nObject.assign(operations, { 'images.state': async (_input, sdk) => {
       const state = await sdk.imageGeneration.inspect({ slot_id: 'main', base_url: 'https://images.example.com/v1' });
       return { available: state.available, has_key: state.has_key };
     } });\n`;
-    Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_id, version: manifest.version, name: manifest.name, publisher: manifest.publisher, presentation: false,
+    Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_uuid, version: manifest.version, name: manifest.name, publisher: manifest.publisher, presentation: false,
       effects: effectsFromContract(contract) }));
   });
 }

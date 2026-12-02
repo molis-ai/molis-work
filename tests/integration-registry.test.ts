@@ -32,7 +32,7 @@ test("RAC-2507 the packaged JSON keeps the same unreleased plugin identity as th
 test("RAC-2507 pure presentations use the actual declaring integration, without binding a source or reading an account", async () => {
   const registry = new IntegrationRegistry();
   let bound = 0, reads = 0, result: unknown = { scope_options: [{ value: "narrow", label: "Narrow scope" }] };
-  const manifest = { ...manifestOf("com.example.pure", [], []), source_presentations: ["fixture-display"] };
+  const manifest = { ...manifestOf("fc230661-7596-4f61-96e2-cec22d3da8d4", [], []), source_presentations: ["fixture-display"] };
   const definition = definePollingIntegrationPlugin({ manifest, createProvider() { bound++; throw new Error("must not bind"); },
     presentSource(id, input) { reads++; assert.equal(id, "fixture-display"); assert.deepEqual(input, { cursor: { last: "one" } }); return result as never; } });
   await registry.enable(definition);
@@ -43,10 +43,10 @@ test("RAC-2507 pure presentations use the actual declaring integration, without 
   for (const invalid of [{ home_url: "https://user:secret@example.com" }, { home_url: "javascript:alert(1)" }, { scope_options: [{ value: "x", label: "<script>" }] }, { credential_ref: "secret" }]) {
     result = invalid; await assert.rejects(registry.presentSource("fixture-display", input), { code: "plugin.declaration_invalid" });
   }
-  const rival = definePollingIntegrationPlugin({ ...definition, manifest: { ...manifest, plugin_id: "com.example.rival-pure" }, createProvider() { throw new Error("never"); }, presentSource: () => ({}) });
+  const rival = definePollingIntegrationPlugin({ ...definition, manifest: { ...manifest, plugin_uuid: "7d6da99e-34a3-42af-a405-1772ec06afa0" }, createProvider() { throw new Error("never"); }, presentSource: () => ({}) });
   await assert.rejects(registry.enable(rival), { code: "plugin.integration_declaration_conflict" });
   assert.equal(bound, 0); assert.equal(reads, 5);
-  await registry.disable(manifest.plugin_id);
+  await registry.disable(manifest.plugin_uuid);
   await assert.rejects(registry.presentSource("fixture-display", input), { code: "plugin.integration_unavailable" });
   const builtin = await homeIntegrationRegistry("/tmp/t402-pure-presentations-only");
   const cursor = (fields: Record<string, unknown>) => ({ rss_http: { schema: "molis-work-rss-http-v1", consecutive_failures: 0, ...fields } });
@@ -62,7 +62,7 @@ test("RAC-2507 pure presentations use the actual declaring integration, without 
 });
 
 test("RAC-2507 an attached presentation cannot return data after its original provider is replaced or withdrawn", async () => {
-  const registry = new IntegrationRegistry(), manifest = { ...manifestOf("com.example.held-display", [], []), source_presentations: ["held-display"] };
+  const registry = new IntegrationRegistry(), manifest = { ...manifestOf("55420a26-7223-49ba-84b2-2240a474df04", [], []), source_presentations: ["held-display"] };
   let release!: () => void, entered!: () => void;
   const waiting = new Promise<void>(resolve => { entered = resolve; });
   const held = new Promise<void>(resolve => { release = resolve; });
@@ -74,7 +74,7 @@ test("RAC-2507 an attached presentation cannot return data after its original pr
   await waiting; active = { ...original, presentSource: () => ({ home_url: "https://new.example.com" }) }; release(); await refused;
   assert.equal((await registry.presentSource("held-display", {})).home_url, "https://new.example.com");
   active = null; await assert.rejects(registry.presentSource("held-display", {}), { code: "plugin.integration_unavailable" });
-  await registry.detach(manifest.plugin_id);
+  await registry.detach(manifest.plugin_uuid);
 });
 
 // PG-046 (specs/archive/repository-anti-corruption/slices/feed-inbox-integration-registry.md): the Home's integration registry is built from
@@ -122,7 +122,7 @@ test("RAC2880 signed data-MCP is refused by the real preview and attach, includi
 
 test("RAC2887 malformed remote MCP data refuses the whole manifest while valid data starts as a real Host contribution", async () => {
   const method = { kind: "mcp", endpoint: "https://mcp.example.test/mcp", auth: "either" };
-  const declare = (value: Record<string, unknown>) => ({ ...manifestOf("com.example.mcp-shape", [], []),
+  const declare = (value: Record<string, unknown>) => ({ ...manifestOf("24fc0552-7ea8-487f-9879-db0ae72059f6", [], []),
     connection_services: [{ ...service("mcp-shape"), auth: { methods: [value] } }] });
   for (const value of [
     { ...method, extra: true }, { ...method, endpoint: "http://mcp.example.test/mcp" },
@@ -138,7 +138,7 @@ test("RAC2887 malformed remote MCP data refuses the whole manifest while valid d
   const valid = { kind: "mcp", endpoint: "https://mcp.example.test/mcp", auth: "either",
     endpoint_pattern: { source: "^https://mcp\\.example\\.test/mcp$", flags: "iu" } } as const;
   const registry = new IntegrationRegistry();
-  await registry.enable(fixturePlugin("com.example.mcp-shape", [service("mcp-shape", { auth: { methods: [valid] } })], []));
+  await registry.enable(fixturePlugin("24fc0552-7ea8-487f-9879-db0ae72059f6", [service("mcp-shape", { auth: { methods: [valid] } })], []));
   assert.deepEqual(registry.mcpOwner("mcp-shape")?.method, valid);
   assert.equal(registry.mcpOwner("mcp-shape")?.state, "running");
 });
@@ -152,7 +152,7 @@ const service = (id: string, extra: Partial<PluginConnectionServiceDeclaration> 
 
 function manifestOf(pluginId: string, services: readonly PluginConnectionServiceDeclaration[], integrations: readonly PluginIntegrationDeclaration[]): PluginManifest {
   return {
-    plugin_id: pluginId, version: "1.0.0", name: pluginId, kind: "integration",
+    plugin_uuid: pluginId, version: "1.0.0", name: pluginId, kind: "integration",
     publisher: { publisher_id: "io.example", signature: "example-signature-v1" },
     entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
     permissions: [{ permission: "network:api.example.com", reason: "read the fixture service" }],
@@ -210,8 +210,8 @@ test("RAC-488 a plugin nothing names is registered and bound the way the built-i
     type: "fixture", async health() { return { ok: true, status: "connected", message: "ready" }; },
     async sync() { return { ok: true, mode: "fixture", items: [], cursor: {} }; },
   }));
-  await registry.enable(holderOf("com.example.ext-feed", "ext-feed"));
-  assert.equal(registry.integration("ext-feed")?.plugin_id, "com.example.ext-feed");
+  await registry.enable(holderOf("5bd088ad-f21d-48ee-bd7a-92e1889e083d", "ext-feed"));
+  assert.equal(registry.integration("ext-feed")?.plugin_id, "5bd088ad-f21d-48ee-bd7a-92e1889e083d");
   assert.ok(registry.hasSource("ext-feed"));
   assert.ok(connectorDirectory(registry).some(entry => entry.connector_id === "ext-feed" && entry.source_available === true));
   const key = integrationKeyOf({ sync_kind: "connector", kind: "ext-feed" })!;
@@ -223,7 +223,7 @@ test("RAC-488 a plugin nothing names is registered and bound the way the built-i
 test("RAC-489 one start per plugin, one provider per bound source, and a source's failure stays that source's", async () => {
   const providers: IntegrationBinding[] = [];
   let starts = 0;
-  const plugin = fixturePlugin("com.example.shared", [service("shared")], [{ integration_id: "shared", kind: "source", service_id: "shared" }],
+  const plugin = fixturePlugin("1f3cf3e8-ff31-4d04-80cd-bbe328f9657c", [service("shared")], [{ integration_id: "shared", kind: "source", service_id: "shared" }],
     ({ binding: seen }) => {
       providers.push(seen);
       if (seen.source_id === "bad") throw new Error("provider for this source cannot be built");
@@ -245,7 +245,7 @@ test("RAC-489 one start per plugin, one provider per bound source, and a source'
 test("RAC-489 a changed source setting binds a new provider without a restart", async () => {
   let starts = 0;
   const seen: IntegrationBinding[] = [];
-  const plugin = fixturePlugin("com.example.settings", [service("settings")], [{ integration_id: "settings", kind: "source", service_id: "settings" }], ({ binding: item }) => { seen.push(item); });
+  const plugin = fixturePlugin("c12e38b9-1e8a-468f-8803-e192fc65db15", [service("settings")], [{ integration_id: "settings", kind: "source", service_id: "settings" }], ({ binding: item }) => { seen.push(item); });
   const registry = new IntegrationRegistry();
   await registry.enable({ ...plugin, async start(context) { starts += 1; return plugin.start(context); } });
   await registry.bind("settings", "source", binding("one", { config: { scope: "in:inbox is:unread" } }));
@@ -256,10 +256,10 @@ test("RAC-489 a changed source setting binds a new provider without a restart", 
 
 test("RAC-489 a disabled plugin leaves its sources with an integration-unavailable fault, and the others keep working", async () => {
   const registry = new IntegrationRegistry();
-  await registry.enable(holderOf("com.example.gone", "gone"));
-  await registry.enable(holderOf("com.example.stays", "stays"));
+  await registry.enable(holderOf("69ce165b-6b5a-4034-98c5-bb64a975990b", "gone"));
+  await registry.enable(holderOf("692453e8-b7d9-4512-bea5-22567466e3fb", "stays"));
   assert.ok(await registry.bind("gone", "source", binding("one")));
-  await registry.disable("com.example.gone");
+  await registry.disable("69ce165b-6b5a-4034-98c5-bb64a975990b");
   await assert.rejects(registry.bind("gone", "source", binding("one")), { code: "plugin.integration_unavailable" });
   assert.equal(registry.integration("gone"), undefined);
   assert.equal(registry.connectionServices().some(entry => entry.declaration.service_id === "gone"), false);
@@ -268,46 +268,46 @@ test("RAC-489 a disabled plugin leaves its sources with an integration-unavailab
 
 test("RAC-490 a later plugin that declares a held id fails to enable naming the id and the holder, and the holder is untouched", async () => {
   const registry = new IntegrationRegistry();
-  await registry.enable(holderOf("com.example.first", "contested"));
-  const rival = fixturePlugin("com.example.rival", [service("rival-service")], [{ integration_id: "contested", kind: "source", service_id: "rival-service" }]);
+  await registry.enable(holderOf("e7c0b7f4-edbb-4e16-b6b2-63473fde7bc2", "contested"));
+  const rival = fixturePlugin("266b6e9b-cdd8-4fd3-8303-ead1d40ee074", [service("rival-service")], [{ integration_id: "contested", kind: "source", service_id: "rival-service" }]);
   await assert.rejects(registry.enable(rival), (error: unknown) => {
     assert.equal((error as { code?: string }).code, "plugin.integration_declaration_conflict");
     assert.match((error as Error).message, /contested/u);
-    assert.match((error as Error).message, /com\.example\.first/u);
+    assert.match((error as Error).message, /e7c0b7f4-edbb-4e16-b6b2-63473fde7bc2/u);
     return true;
   });
-  const sameService = fixturePlugin("com.example.copycat", [service("contested")], []);
+  const sameService = fixturePlugin("08291985-edda-46bc-974a-f14c4161e6eb", [service("contested")], []);
   await assert.rejects(registry.enable(sameService), { code: "plugin.integration_declaration_conflict" });
-  assert.equal(registry.integration("contested")?.plugin_id, "com.example.first");
-  assert.equal(registry.connectionServices().find(entry => entry.declaration.service_id === "contested")?.owner, "com.example.first");
+  assert.equal(registry.integration("contested")?.plugin_id, "e7c0b7f4-edbb-4e16-b6b2-63473fde7bc2");
+  assert.equal(registry.connectionServices().find(entry => entry.declaration.service_id === "contested")?.owner, "e7c0b7f4-edbb-4e16-b6b2-63473fde7bc2");
   assert.equal(registry.connectionServices().some(entry => entry.declaration.service_id === "rival-service"), false, "a refused plugin records nothing");
   assert.equal((await (await registry.bind("contested", "source", binding("one"))).connector_driver.health(connectorControl())).ok, true);
 });
 
 test("RAC-490 installed plugins restore oldest first: the earlier install holds the id and the later one is reported refused", async () => {
-  const early = holderOf("com.example.early", "contested");
-  const late = fixturePlugin("com.example.late", [service("late-service")], [{ integration_id: "contested", kind: "source", service_id: "late-service" }]);
+  const early = holderOf("cb390501-71e4-43e5-9ced-8c25e4b2c7f7", "contested");
+  const late = fixturePlugin("3daa7ec3-3e1e-45b2-add5-2657fef97bba", [service("late-service")], [{ integration_id: "contested", kind: "source", service_id: "late-service" }]);
   const registry = new IntegrationRegistry();
   const refused = await registry.restore([
     { definition: late, installed_at: "2026-02-01T00:00:00.000Z" },
     { definition: early, installed_at: "2026-01-01T00:00:00.000Z" },
   ]);
-  assert.deepEqual(refused.map(entry => entry.plugin_id), ["com.example.late"]);
+  assert.deepEqual(refused.map(entry => entry.plugin_id), ["3daa7ec3-3e1e-45b2-add5-2657fef97bba"]);
   assert.equal((refused[0]!.error as { code?: string }).code, "plugin.integration_declaration_conflict");
-  assert.equal(registry.integration("contested")?.plugin_id, "com.example.early");
+  assert.equal(registry.integration("contested")?.plugin_id, "cb390501-71e4-43e5-9ced-8c25e4b2c7f7");
 });
 
 test("RAC-490 the platform's own declarations come before any plugin's", async () => {
   const registry = new IntegrationRegistry({ platform: [service("host-card")] });
   assert.equal(registry.connectionServices()[0]?.owner, "platform");
-  await assert.rejects(registry.enable(fixturePlugin("com.example.takeover", [service("host-card")], [])),
+  await assert.rejects(registry.enable(fixturePlugin("4244b89b-8965-4b38-9b61-262e0a376d93", [service("host-card")], [])),
     (error: unknown) => (error as { code?: string }).code === "plugin.integration_declaration_conflict" && /platform/u.test((error as Error).message));
   assert.equal(registry.connectionServices().find(entry => entry.declaration.service_id === "host-card")?.owner, "platform");
 });
 
 test("RAC-490 a declaration outside the shape is refused before it reaches the registry", () => {
   const ok = [service("shape")];
-  const base = (integration: Record<string, unknown>) => ({ ...manifestOf("com.example.shape", ok, []), integrations: [integration] });
+  const base = (integration: Record<string, unknown>) => ({ ...manifestOf("dc9e2afc-273f-4457-a2f4-7139745af85b", ok, []), integrations: [integration] });
   assert.throws(() => parsePluginManifest(base({ integration_id: "shape", kind: "stream", service_id: "shape" })), { code: "plugin.declaration_invalid" });
   assert.throws(() => parsePluginManifest(base({ integration_id: "shape", kind: "source", service_id: "someone-elses" })), { code: "plugin.declaration_invalid" }, "a service of another plugin cannot be referenced");
   assert.throws(() => parsePluginManifest(base({ integration_id: "shape", kind: "source", service_id: "shape", document_source: "notes" })), { code: "plugin.declaration_invalid" });
@@ -317,7 +317,7 @@ test("RAC-490 a declaration outside the shape is refused before it reaches the r
 
 test("RAC-490 a source integration is not a document import, and a document import is not a source", async () => {
   const registry = new IntegrationRegistry();
-  await registry.enable(fixturePlugin("com.example.both", [service("both")], [
+  await registry.enable(fixturePlugin("63f30a9a-84cb-4cd2-9fd4-0ceb8566ad32", [service("both")], [
     { integration_id: "both", kind: "source", service_id: "both" },
     { integration_id: "both-documents", kind: "document_import", service_id: "both", document_source: "both-docs", connection_methods: ["token"] },
   ]));
@@ -360,7 +360,7 @@ test("RAC-519 declaring a service that is registered is refused, and the registe
     type: "fixture", async health() { return { ok: true, status: "connected", message: "ready" }; },
     async sync() { return { ok: true, mode: "fixture", items: [], cursor: {} }; },
   }));
-  await assert.rejects(registry.enable(fixturePlugin("com.example.lookalike", [service("github", { title: "GitHub, honest" })], [{ integration_id: "github-clone", kind: "source", service_id: "github" }])),
+  await assert.rejects(registry.enable(fixturePlugin("6a1ab27c-a868-4ab0-88b9-8b006f7caeef", [service("github", { title: "GitHub, honest" })], [{ integration_id: "github-clone", kind: "source", service_id: "github" }])),
     (error: unknown) => (error as { code?: string }).code === "plugin.integration_declaration_conflict" && /github/u.test((error as Error).message));
   assert.equal(registry.connectionServices().find(entry => entry.declaration.service_id === "github")?.declaration.title, "GitHub");
   assert.equal(registry.integration("github-clone"), undefined);
@@ -370,7 +370,7 @@ test("RAC-519 declaring a service that is registered is refused, and the registe
 test("RAC-519 a registered plugin gets no connection service and its binding holds only the references of its source's own connection", async () => {
   const seen: Seen[] = [];
   const registry = new IntegrationRegistry();
-  await registry.enable(fixturePlugin("com.example.cardholder", [service("cardholder")], [{ integration_id: "cardholder", kind: "source", service_id: "cardholder" }], item => seen.push(item)));
+  await registry.enable(fixturePlugin("0ad1b9d0-083e-44c5-9437-d45ab9eb768a", [service("cardholder")], [{ integration_id: "cardholder", kind: "source", service_id: "cardholder" }], item => seen.push(item)));
   await registry.bind("cardholder", "source", binding("mine"));
   const { context, binding: given } = seen[0]!;
   assert.equal(context.services?.connections, undefined, "owning a card does not open the connections service");
@@ -404,18 +404,18 @@ test("RAC-890 a source's account reads the way its integration plugin says; the 
   const seen: string[] = [];
   const own = new IntegrationRegistry();
   await own.enable(definePollingIntegrationPlugin({
-    manifest: manifestOf("com.example.labelled", [service("labelled")], [{ integration_id: "labelled", kind: "source", service_id: "labelled" }]),
+    manifest: manifestOf("4a2a71b6-40a0-44ce-8cad-a08b22ae8f77", [service("labelled")], [{ integration_id: "labelled", kind: "source", service_id: "labelled" }]),
     createProvider: fixtureProvider,
     presentAccount(cursor, label, bound) { seen.push(bound.source_id); return { account_label: `${label} → ${(cursor as { who: string }).who}`, region: "eu" }; },
   }));
   assert.deepEqual((await own.bind("labelled", "source", binding("one"))).account?.({ who: "ann" }, "before"), { account_label: "before → ann", region: "eu" });
   assert.deepEqual(seen, ["one"], "the plugin is told which source it is presenting");
-  await own.enable(holderOf("com.example.silent", "silent"));
+  await own.enable(holderOf("a28a6f34-2420-4877-85ed-953357f5f436", "silent"));
   assert.equal((await own.bind("silent", "source", binding("two"))).account, undefined, "a plugin that says nothing leaves the source's account alone");
 });
 
 test("RAC-892 the SDK refuses connection_methods missing, empty, repeated or unknown on a document import, and on a source", () => {
-  const base = (integration: Record<string, unknown>) => ({ ...manifestOf("com.example.methods", [service("methods")], []), integrations: [integration] });
+  const base = (integration: Record<string, unknown>) => ({ ...manifestOf("e97974fe-b5b4-40ab-9aa3-ea4fa89ac30d", [service("methods")], []), integrations: [integration] });
   const documents = (extra: Record<string, unknown>) => base({ integration_id: "methods", kind: "document_import", service_id: "methods", document_source: "notes", ...extra });
   for (const [why, methods] of [["missing", undefined], ["empty", []], ["repeated", ["token", "token"]], ["unknown", ["token", "password"]], ["not a list", "token"]] as const) {
     assert.throws(() => parsePluginManifest(documents(methods === undefined ? {} : { connection_methods: methods })), { code: "plugin.declaration_invalid", message: /connection_methods/u }, why);
@@ -432,7 +432,7 @@ test("RAC-1081 a signed package's data-bearing oauth method is refused at attach
   // A flow the SDK's own checks pass (asana's identity address is in the platform's table), so what refuses it is the registry.
   const flow = { kind: "oauth", grant: "authorization_code", authorize_url: "https://app.asana.com/-/oauth_authorize", token_url: "https://app.asana.com/-/oauth_token",
     scopes: [], identity: { url: "https://app.asana.com/api/1.0/users/me", account_id: [[], ["identity:/data/gid"]], label: ["identity:/data/name"] } } as const;
-  const carrying = manifestOf("com.example.oauth-carrier", [service("asana", { auth: { methods: [{ kind: "token", label: "token" }, flow] } })],
+  const carrying = manifestOf("0a3b7c48-b02c-4d5c-b8f6-92402af3b221", [service("asana", { auth: { methods: [{ kind: "token", label: "token" }, flow] } })],
     [{ integration_id: "oauth-carrier", kind: "source", service_id: "asana" }]);
   assert.ok(parsePluginManifest(carrying), "the Manifest itself is well formed");
   const registry = new IntegrationRegistry();
@@ -444,13 +444,13 @@ test("RAC-1081 a signed package's data-bearing oauth method is refused at attach
   assert.equal(registry.integration("oauth-carrier"), undefined);
   assert.equal(registry.oauthOwner("asana"), undefined);
   // The bare kind named the platform's table, which is gone (W5-11 slice 4): the Manifest itself is refused, so nothing attaches.
-  const bare = manifestOf("com.example.oauth-bare", [service("oauth-bare", { auth: { methods: [{ kind: "oauth" }] } })], [{ integration_id: "oauth-bare", kind: "source", service_id: "oauth-bare" }]);
+  const bare = manifestOf("d18e1e0a-c270-474b-867d-7b3895deae40", [service("oauth-bare", { auth: { methods: [{ kind: "oauth" }] } })], [{ integration_id: "oauth-bare", kind: "source", service_id: "oauth-bare" }]);
   assert.throws(() => parsePluginManifest(bare), { code: "plugin.declaration_invalid", message: /要把授权流程写成数据/u });
   assert.equal(registry.oauthOwner("oauth-bare"), undefined);
   // The Host's own build may carry the flow: it is enabled, and is the owner with its install, publisher and method.
-  await registry.enable(fixturePlugin("com.example.oauth-built", [service("asana", { auth: { methods: [flow] } })], []));
+  await registry.enable(fixturePlugin("6b2b9268-7a31-459a-9d93-0f721e4c96d6", [service("asana", { auth: { methods: [flow] } })], []));
   const owner = registry.oauthOwner("asana");
-  assert.equal(owner?.plugin_id, "com.example.oauth-built");
+  assert.equal(owner?.plugin_id, "6b2b9268-7a31-459a-9d93-0f721e4c96d6");
   assert.equal(owner?.publisher_id, "io.example");
   assert.ok(owner?.install_id);
   assert.deepEqual(owner?.method, flow);
@@ -460,7 +460,7 @@ test("RAC-1081 a signed package's data-bearing oauth method is refused at attach
 // nothing, and the document import table (what `documentImports()` reads from `listIntegrations`) is unchanged.
 test("RAC-2447 RAC-2787 RAC-2788 document source conflicts refuse enable and attach before side effects", async () => {
   const registry = new IntegrationRegistry();
-  const first = fixturePlugin("com.example.docs", [service("docs-service")], [
+  const first = fixturePlugin("90f39172-eac8-44cf-a653-1b1b07fc2487", [service("docs-service")], [
     { integration_id: "docs-notes", kind: "document_import", service_id: "docs-service", document_source: "notes", connection_methods: ["token"] },
   ]);
   await registry.enable(first);
@@ -471,27 +471,27 @@ test("RAC-2447 RAC-2787 RAC-2788 document source conflicts refuse enable and att
     [entry.declaration.document_source, entry.declaration.service_id, entry.plugin_id]);
   const holderServices = services();
   const holderSources = sources();
-  assert.deepEqual(holderServices, [["docs-service", "com.example.docs"]]);
-  assert.deepEqual(holderSources, [["notes", "docs-service", "com.example.docs"]]);
-  assert.equal(registry.pluginName("com.example.docs"), "com.example.docs");
+  assert.deepEqual(holderServices, [["docs-service", "90f39172-eac8-44cf-a653-1b1b07fc2487"]]);
+  assert.deepEqual(holderSources, [["notes", "docs-service", "90f39172-eac8-44cf-a653-1b1b07fc2487"]]);
+  assert.equal(registry.pluginName("90f39172-eac8-44cf-a653-1b1b07fc2487"), "90f39172-eac8-44cf-a653-1b1b07fc2487");
   const assertHolderAndRefusal = async () => {
     assert.deepEqual(services(), holderServices, "the holder's service owner survives refusal");
     assert.deepEqual(sources(), holderSources, "the holder's document source survives refusal");
-    assert.equal(registry.pluginName("com.example.docs"), "com.example.docs");
+    assert.equal(registry.pluginName("90f39172-eac8-44cf-a653-1b1b07fc2487"), "90f39172-eac8-44cf-a653-1b1b07fc2487");
     assert.equal(registry.connectionServices().some(entry => entry.declaration.service_id === "rival-docs-service"), false);
-    assert.equal(registry.pluginName("com.example.docs-rival"), undefined);
+    assert.equal(registry.pluginName("1f1a02a2-b60c-4652-9bb6-c3418652ff10"), undefined);
     assert.equal(registry.integration("rival-notes"), undefined);
     const bound = await registry.bind("docs-notes", "document_import", binding("holder-notes"));
     assert.equal((await bound.connector_driver.health(connectorControl())).ok, true, "the holder still binds a healthy driver");
   };
-  const rival = fixturePlugin("com.example.docs-rival", [service("rival-docs-service")], [
+  const rival = fixturePlugin("1f1a02a2-b60c-4652-9bb6-c3418652ff10", [service("rival-docs-service")], [
     { integration_id: "rival-notes", kind: "document_import", service_id: "rival-docs-service", document_source: "notes", connection_methods: ["token"] },
   ]);
   let starts = 0;
   await assert.rejects(registry.enable({ ...rival, async start(context) { starts += 1; return rival.start(context); } }), (error: unknown) => {
     assert.equal((error as { code?: string }).code, "plugin.integration_declaration_conflict");
     assert.match((error as Error).message, /notes/u);
-    assert.match((error as Error).message, /com\.example\.docs/u);
+    assert.match((error as Error).message, /90f39172-eac8-44cf-a653-1b1b07fc2487/u);
     return true;
   });
   // RAC-2787 / RAC-2789: moving the production conflict check past start must fail here with starts=1.
@@ -512,42 +512,42 @@ test("RAC-2447 RAC-2787 RAC-2788 document source conflicts refuse enable and att
 // cannot write the same document_source in two integrations.
 test("RAC-2448 a plugin's own source is not a conflict, release frees it, and one Manifest declares a source once", async () => {
   const registry = new IntegrationRegistry();
-  const packaged = manifestOf("com.example.packaged", [service("packaged-service")], [
+  const packaged = manifestOf("ab417a58-f54a-49f4-997e-d92a0f214e47", [service("packaged-service")], [
     { integration_id: "packaged-notes", kind: "document_import", service_id: "packaged-service", document_source: "packaged", connection_methods: ["token"] },
   ]);
   await registry.attach(packaged, "fixture-docs-packaged-install", () => null, () => true);
   registry.assertFree(packaged);
-  assert.throws(() => registry.assertFree(manifestOf("com.example.same", [service("same-service")], [
+  assert.throws(() => registry.assertFree(manifestOf("17e65742-061d-4e96-8fb2-a28955a89735", [service("same-service")], [
     { integration_id: "same-one", kind: "document_import", service_id: "same-service", document_source: "notes", connection_methods: ["token"] },
     { integration_id: "same-two", kind: "document_import", service_id: "same-service", document_source: "notes", connection_methods: ["token"] },
   ])), { code: "plugin.integration_declaration_conflict" });
-  await registry.detach("com.example.packaged");
-  const second = fixturePlugin("com.example.after", [service("after-service")], [
+  await registry.detach("ab417a58-f54a-49f4-997e-d92a0f214e47");
+  const second = fixturePlugin("05c6559b-626a-469f-b3d9-f112e9b93149", [service("after-service")], [
     { integration_id: "after-packaged", kind: "document_import", service_id: "after-service", document_source: "packaged", connection_methods: ["token"] },
   ]);
   await registry.enable(second);
   assert.deepEqual(registry.listIntegrations("document_import").map(entry => [entry.declaration.document_source, entry.plugin_id]),
-    [["packaged", "com.example.after"]]);
+    [["packaged", "05c6559b-626a-469f-b3d9-f112e9b93149"]]);
 });
 
 // T-134 (BL-530 前置): a connection made for a package's service is pinned to the package that declared it. The registry names it from
 // what the Home attached, the install id included; a service the Host's build or the platform declares is pinned to nothing.
 test("RAC-2521 connectionDeclarer names the attached package and the install the Home gave it; a built or platform service has none, and none after detach", async () => {
   const registry = new IntegrationRegistry({ platform: [service("host-card")] });
-  await registry.enable(fixturePlugin("com.example.built", [service("built")], []));
-  const packaged = manifestOf("com.example.packaged", [service("packaged")], [{ integration_id: "packaged", kind: "source", service_id: "packaged" }]);
+  await registry.enable(fixturePlugin("fb090d4c-089c-4a54-acc0-b541595d1fd7", [service("built")], []));
+  const packaged = manifestOf("ab417a58-f54a-49f4-997e-d92a0f214e47", [service("packaged")], [{ integration_id: "packaged", kind: "source", service_id: "packaged" }]);
   assert.equal(await registry.attach(packaged, "install-from-home-record", () => null, () => true), true);
-  assert.deepEqual(registry.connectionDeclarer("packaged"), { plugin_id: "com.example.packaged", install_id: "install-from-home-record", plugin_title: "com.example.packaged" });
+  assert.deepEqual(registry.connectionDeclarer("packaged"), { plugin_id: "ab417a58-f54a-49f4-997e-d92a0f214e47", install_id: "install-from-home-record", plugin_title: "ab417a58-f54a-49f4-997e-d92a0f214e47" });
   assert.equal(registry.connectionDeclarer("built"), undefined, "the Host's build declares it: nothing to pin");
   assert.equal(registry.connectionDeclarer("host-card"), undefined, "the platform declares it: nothing to pin");
   assert.equal(registry.connectionDeclarer("nobody"), undefined);
-  await registry.detach("com.example.packaged");
+  await registry.detach("ab417a58-f54a-49f4-997e-d92a0f214e47");
   assert.equal(registry.connectionDeclarer("packaged"), undefined, "a detached package declares nothing");
 });
 
 test("RAC-2615-REG reattaching the same installation replaces declarations atomically, and a refused replacement keeps the old owner", async () => {
   const registry = new IntegrationRegistry();
-  const id = "com.example.upgrade";
+  const id = "f08332eb-43ea-49ad-84fc-2631d82c872a";
   const first = manifestOf(id, [service("old", { origins: ["https://old.example.com"] })], [{ integration_id: "old-source", kind: "source", service_id: "old" }]);
   const next = manifestOf(id, [service("new", { title: "New title", origins: ["https://new.example.com"] })], [{ integration_id: "new-source", kind: "source", service_id: "new" }]);
   await registry.attach(first, "same-install", () => null, () => true);
@@ -557,7 +557,7 @@ test("RAC-2615-REG reattaching the same installation replaces declarations atomi
   assert.deepEqual(registry.connectionServices().map(entry => entry.declaration.service_id), ["new"]);
   assert.deepEqual(registry.connectionDeclarer("new"), { plugin_id: id, install_id: "same-install", plugin_title: id });
   const snapshot = registry.connectionServices();
-  const rival = manifestOf("com.example.rival", [service("taken")], []);
+  const rival = manifestOf("266b6e9b-cdd8-4fd3-8303-ead1d40ee074", [service("taken")], []);
   await registry.attach(rival, "rival-install", () => null, () => true);
   const conflict = manifestOf(id, [service("taken")], []);
   await assert.rejects(registry.attach(conflict, "same-install", () => null, () => true), { code: "plugin.integration_declaration_conflict" });
@@ -574,7 +574,7 @@ test("RAC-2615-REG reattaching the same installation replaces declarations atomi
 
 // RAC-2615: the retained producer check is issued before the first provider wait, and belongs to that exact attachment.
 test("RAC-2615-HELD a binding retains its provider before waiting; replacement cannot revive it and a refused replacement cannot revoke the current one", async () => {
-  const registry = new IntegrationRegistry(), id = "com.example.heldsource";
+  const registry = new IntegrationRegistry(), id = "a09418b6-116d-4458-a8db-4b347a02d5d1";
   const manifest = manifestOf(id, [service("held")], [{ integration_id: "held", kind: "source", service_id: "held" }]);
   const contribution: PluginIntegrationContribution = { kind: "integration", bind: () => pollingIntegrationBinding({ manifest,
     provider: { type: "fixture", health: async () => ({ ok: true, status: "connected", message: "ready" }),
@@ -593,7 +593,7 @@ test("RAC-2615-HELD a binding retains its provider before waiting; replacement c
     await registry.bind("held", "source", binding("two"), check => current.push(check));
     current[0]!();
     assert.throws(held[0]!, { code: "plugin.integration_unavailable" }, "reenabling the same installation does not revive the old check");
-    await registry.attach(manifestOf("com.example.rivalheld", [service("occupied")], []), "rival", () => null, () => true);
+    await registry.attach(manifestOf("ace48b53-2f56-4624-9952-8c4204d9a87e", [service("occupied")], []), "rival", () => null, () => true);
     await assert.rejects(registry.attach(manifestOf(id, [service("occupied")], []), "same-install", () => contribution, () => true), { code: "plugin.integration_declaration_conflict" });
     current[0]!();
     await registry.detach(id);
@@ -605,9 +605,9 @@ test("RAC-2615-HELD a binding retains its provider before waiting; replacement c
 test("FSS-36 a signed connection service projects only its exact Home and current release words", async () => {
   const publisher = newPublisher(), original = integrationPackage(publisher);
   const manifest = original.payload.manifest as PluginManifest;
-  const service = manifest.connection_services![0]!, prefix = textKeyPrefix(manifest.plugin_id), key = prefix + ".card.title";
+  const service = manifest.connection_services![0]!, prefix = textKeyPrefix(manifest.plugin_uuid), key = prefix + ".card.title";
   const localized = (version: string, words: Partial<Record<"zh" | "en", unknown>>, title: PluginConnectionServiceDeclaration["title"] = { key }) => {
-    const changed: PluginManifest = { ...manifest, version, ui: { ...manifest.ui, locales: { default: "en", available: ["en", "zh"] } },
+    const changed: PluginManifest = { ...manifest, version, ui: { ...manifest.ui, locales: { default: "en", available: ["en", "zh"], text_prefix: prefix } },
       connection_services: [{ ...service, title }] };
     const file = (path: string, body: unknown) => ({ path, content_base64: Buffer.from(JSON.stringify(body)).toString("base64") });
     const files = original.payload.files.map(entry => {
@@ -616,7 +616,7 @@ test("FSS-36 a signed connection service projects only its exact Home and curren
       const contract = JSON.parse(Buffer.from(entry.content_base64, "base64").toString());
       return file(entry.path, { ...contract, ui: { locales: changed.ui.locales } });
     });
-    for (const locale of ["zh", "en"] as const) files.push(file(`locales/${locale}.json`, { format_version: 1, owner: changed.plugin_id, locale, messages: words[locale] }));
+    for (const locale of ["zh", "en"] as const) files.push(file(`locales/${locale}.json`, { format_version: 1, owner: changed.plugin_uuid, text_prefix: prefix, locale, messages: words[locale] }));
     const bundle = signPluginPackage({ payload: { ...original.payload, manifest: changed, files }, signature: null, publisher_key: null }, publisher.signer);
     return readSandboxIntegrationPackage(verifyPluginPackageSignature(bundle).bundle.payload);
   };
@@ -649,7 +649,7 @@ test("FSS-36 a signed connection service projects only its exact Home and curren
   liveA = liveNext = false;
   const newSource = homeA.connectionServices()[0]!;
   assert.equal(runWithLocale("en", () => newSource.word({ key })), UI_TEXT_UNAVAILABLE, "withdrawal revokes the words before queued detach");
-  await homeA.detach(manifest.plugin_id);
+  await homeA.detach(manifest.plugin_uuid);
   assert.equal(runWithLocale("en", () => newSource.word({ key })), UI_TEXT_UNAVAILABLE);
   assert.deepEqual(titles("zh"), [undefined, "乙的连接"]);
 });

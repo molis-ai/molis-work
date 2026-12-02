@@ -93,7 +93,7 @@ export function pluginAttentionFor(manifest: PluginManifest, context: PluginStar
   const connection = ports.connection;
   if (!database || !connection || !("transaction" in connection) || typeof connection.transaction !== "function"
     || !declared(manifest, PLUGIN_ATTENTION_READ_PERMISSION) && !declared(manifest, PLUGIN_ATTENTION_WRITE_PERMISSION)) return undefined;
-  const projectId = ports.project_id, owner = manifest.plugin_id, gate = gateFor(context, projectId, assertActive, record), subjects = manifest.attention?.subjects ?? [];
+  const projectId = ports.project_id, owner = manifest.plugin_uuid, gate = gateFor(context, projectId, assertActive, record), subjects = manifest.attention?.subjects ?? [];
   let actor = ports.actor_id;
   const attentionModule = new AttentionModule(connection as AttentionSqliteDatabase, { exists: () => true }, { eventSink: event => {
     if (!ports.journal) throw new ActionError("actions.service_unavailable", "这个项目库没有日志");
@@ -167,7 +167,7 @@ export function pluginContextLedgerFor(manifest: PluginManifest, context: Plugin
   const connection = ports.connection;
   if (!database || !connection || !("transaction" in connection) || typeof connection.transaction !== "function"
     || !declared(manifest, PLUGIN_CONTEXT_LEDGER_READ_PERMISSION) && !declared(manifest, PLUGIN_CONTEXT_LEDGER_WRITE_PERMISSION)) return undefined;
-  const projectId = ports.project_id, gate = gateFor(context, projectId, assertActive, record), names = pluginNamespace(manifest.plugin_id);
+  const projectId = ports.project_id, gate = gateFor(context, projectId, assertActive, record), names = pluginNamespace(manifest.plugin_uuid);
   // An empty key stays empty, so the ledger's own refusal of it still applies.
   const named = (key: string) => key === "" ? key : names.named(key);
   const bare = (edge: ContextEdge): ContextEdge => ({ ...edge, key: names.bare(edge.key) });

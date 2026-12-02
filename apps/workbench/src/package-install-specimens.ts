@@ -16,7 +16,7 @@ const row = (permission: string, reason: string, more: Partial<PackageInstallPer
 
 function sample(more: Partial<PackageInstallSheet> = {}): PackageInstallSheet {
   const s = uiText.text;
-  return { preview_id: "specimen", kept_data_incompatible: false, plugin_id: "com.example.checkin", name: s("workbench.package-install-specimens.meeting-check-in"), version: "1.0.0", from_version: null,
+  return { preview_id: "specimen", kept_data_incompatible: false, plugin_id: "ac5bc63a-9ccd-4c70-a340-730fbb917e5a", name: s("workbench.package-install-specimens.meeting-check-in"), version: "1.0.0", from_version: null,
     runtime_scope: "project", publisher: { label: null, local: true, trusted: true },
     permissions: [row("storage:private", ""), row("capabilities:call", s("workbench.package-install-specimens.note-absences-in-goals")), row("network:request", "")],
     jobs: [{ reason: s("workbench.package-install-specimens.monday-reminder-to-import-the-list") }], secrets: [], network: ["calendar.example.com"], ...more };

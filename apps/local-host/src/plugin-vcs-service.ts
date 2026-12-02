@@ -893,9 +893,9 @@ export function pluginVcsFor(options: {
   const holds = manifest.permissions.some(item => item.permission === PLUGIN_VCS_PERMISSION);
   if (!holds && manifest.vcs === undefined) return undefined;
   if (options.sandboxed || (options.trust !== undefined && options.trust !== "host")) {
-    throw pluginErrors.declaration_invalid(`插件 ${manifest.plugin_id} 声明了 vcs：版本控制执行服务只给宿主自己构建的插件`);
+    throw pluginErrors.declaration_invalid(`插件 ${manifest.plugin_uuid} 声明了 vcs：版本控制执行服务只给宿主自己构建的插件`);
   }
-  if (!holds || !manifest.vcs) throw pluginErrors.declaration_invalid(`插件 ${manifest.plugin_id} 的 vcs 与 ${PLUGIN_VCS_PERMISSION} 要一起声明`);
+  if (!holds || !manifest.vcs) throw pluginErrors.declaration_invalid(`插件 ${manifest.plugin_uuid} 的 vcs 与 ${PLUGIN_VCS_PERMISSION} 要一起声明`);
   const assertInstall = () => {
     try {
       options.assertActive();
@@ -905,7 +905,7 @@ export function pluginVcsFor(options: {
   };
   const sourceRuns = options.sourceRuns;
   const install = createVcsInstall({
-    plugin_id: manifest.plugin_id, install_id: context.install_id, project_id: options.project_id, programs: manifest.vcs.programs, assertInstall,
+    plugin_id: manifest.plugin_uuid, install_id: context.install_id, project_id: options.project_id, programs: manifest.vcs.programs, assertInstall,
     directories: catalogVcsDirectories(options.home), ...(sourceRuns ? { sourceRuns } : {}), ...(options.process ? { process: options.process } : {}),
     observe: origin => liveObservation(options.home)?.sink("vcs").bind(origin),
   });

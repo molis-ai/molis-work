@@ -158,7 +158,7 @@ test("WMD-05 BSH-08 a plugin frame (Coding) shares the page's picker: a real pre
     await hostClick(`${CODING_COMPOSER} [data-composer-command="${at}"]`);
   };
   const id = await evaluate<string>("document.querySelector('[data-coding-session]').dataset.codingSession");
-  const saved = async () => (await web.get<{ materials: Picked["items"] }>(`/projects/${projectId}/api/plugins/io.molis.work.coding/sessions/${id}`)).materials;
+  const saved = async () => (await web.get<{ materials: Picked["items"] }>(`/projects/${projectId}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/${id}`)).materials;
   await evaluate("window.__picked = []; document.addEventListener('molis-work:knowledge-picked', event => window.__picked.push(event.detail))");
   const heard = () => evaluate<Picked[]>("window.__picked");
   const pickerOpen = "document.querySelector('.knowledge-picker')?.open === true";

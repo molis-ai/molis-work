@@ -414,16 +414,16 @@ test("APR-07/08/11 H1: the actual permission picker uses the live original Pages
 }));
 
 test("APR-11: an empty target needs a label from its own provider before it can be granted", { timeout: 45_000 }, async t => runWithLocale("en", async () => {
-  const pluginId = "com.example.fixture.permission-location";
+  const pluginId = "4c7cf133-5f08-4fd4-847c-a1d4cde12065";
   const action: ActionDefinition = { capability_id: "fixture.permission_location.move", version: 1, operation: "command", action: {
     title: "Move a note", description: "Set the note's folder or collection", kind: "operation", scope: "project", audiences: ["user", "agent"],
     permissions: [], subject_kinds: [],
-    input_schema: { type: "object", properties: { folder: { type: "string" }, collection: { type: "string" } }, additionalProperties: false },
+    input_schema: { type: "object", properties: { folder: { type: "string" }, collection: { type: "string" } } },
     delegation: {
       targets: [
-        { key: "folder", field: "folder", kind: "fixture-folder", title: "Folder", empty_title: { key: "permission-location.scope.root" } },
+        { key: "folder", field: "folder", kind: "fixture-folder", title: "Folder", empty_title: { key: `${pluginId}.scope.root` } },
         { key: "collection", field: "collection", kind: "fixture-collection", title: "Collection",
-          empty_title: { key: "permission-location.scope.collection", fallback: "No collection" } },
+          empty_title: { key: `${pluginId}.scope.collection`, fallback: "No collection" } },
       ],
       operations: [
         { key: "folder", title: "Choose folder", fields: ["folder"], targets: ["folder"], when: ["folder"] },
@@ -433,7 +433,7 @@ test("APR-11: an empty target needs a label from its own provider before it can 
     },
   } };
   const plugin: PluginDefinition = {
-    manifest: { plugin_id: pluginId, name: "Note location", kind: "app", version: "1.0.0",
+    manifest: { plugin_uuid: pluginId, name: "Note location", kind: "app", version: "1.0.0",
       publisher: { publisher_id: "fixture", signature: "fixture-permission-location" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
       capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, permissions: [], ui: { contributions: [] }, actions: [action] },
     async start() { return { kind: "app", actions: [{ ...action, handle: () => assert.fail("declaring a scope does not run the action") }] }; },
@@ -492,7 +492,7 @@ test("APR-07/08/11 ASC-51/52: Assistant reuses one real connector MCP tool acros
       else if (message.method === "tools/list") {
         const gate = pause;
         if (gate) { pause = undefined; gate.entered.resolve(); await gate.release.promise; }
-        result = { tools: [{ name: "record_note", inputSchema: { type: "object", properties: { note: { type: "string" } }, required: ["note"], additionalProperties: false } }] };
+        result = { tools: [{ name: "record_note", inputSchema: { type: "object", properties: { note: { type: "string" } }, required: ["note"] } }] };
       } else if (message.method === "tools/call") {
         writes.push({ account: request.url!, note: message.params.arguments.note });
         if (dropReceipt) { response.destroy(); return; }

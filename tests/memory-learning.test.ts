@@ -149,6 +149,25 @@ test("the drawing-out sends one registered instruction and the person's original
   const before = sent.length;
   assert.equal((await learnFromWork(service, { caller: inWork("work-3", "x"), said: ["帮我读一下这份材料"] })).ran, false);
   assert.equal(sent.length, before);
+  // D-18: a long statement is drawn out from whole, not given up on past 1,500 characters.
+  const long = "以后周报都把风险放最前面，" + "背景说明。".repeat(400);
+  setGeneration(reply((prompt: string) => ({ drafts: [{ slot_id: newProjectConvention(prompt), text: "周报把风险放最前面", suggested_basis: "inferred", evidence: [{ source_id: "s0", quote: "以后周报都把风险放最前面" }] }] })));
+  const whole = await learnFromWork(service, { caller: inWork("work-4", "周报"), said: [long], sources: [sources.add("long-original", long)] });
+  assert.equal(whole.ran, true); assert.ok(long.length > 1500);
+  assert.match(sent.at(-1)!.prompt, /背景说明。背景说明。/);
+});
+
+test("113 A2-c D-18 seven originals of 3,000 characters are all read: a wish in the oldest is still the person's whole words", { timeout: 60_000 }, async t => {
+  const { service, sources, model } = await memoryHome(t);
+  const wish = "以后周报都把风险放最前面";
+  const said = [wish, ...Array.from({ length: 6 }, (_, index) => `以后第${index + 1}份材料都附上说明。${"补充说明。".repeat(600)}`)];
+  assert.ok(said.slice(1).every(text => text.length >= 3000));
+  model.set([{ ...riskFirst, text: wish, quote: wish }]);
+  const outcome = await learnFromWork(service, { caller: inWork("seven-1", "周报"), said,
+    sources: said.map((text, index) => sources.add(`seven-1:${index}`, text)) });
+  assert.deepEqual(outcome.learned.map(item => item.outcome), ["candidate"]);
+  const [waiting] = await service.candidates(person, { scope: "project" });
+  assert.equal(waiting!.basis, "explicit", "the oldest of seven originals still counts as the person's own words");
 });
 
 test("a personal wish learned in a project's works never names those works: not in the suggestion, the memory's provenance or the recent change", { timeout: 60_000 }, async t => {
@@ -613,7 +632,7 @@ test("MEM-SOURCE-06: a new input after the final async learning check prevents t
 
 test("MEM-V0-A4-L repeated source binding preserves the first business owner's check as well as canonical proofs", async t => {
   const f = await memoryServiceHome(t, { projects: ["binding-project"] }); await f.open();
-  const adapter = f.adapter(), actor = LOCAL_PERSON_ACTOR_ID, owner = { actor_id: actor, project_id: "binding-project", plugin_id: "io.molis.work.coding", install_id: "binding-install", workspace: "none" as const, title: "Binding" };
+  const adapter = f.adapter(), actor = LOCAL_PERSON_ACTOR_ID, owner = { actor_id: actor, project_id: "binding-project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "binding-install", workspace: "none" as const, title: "Binding" };
   const a = await adapter.createSession(owner), b = await adapter.createSession(owner);
   const ref = (session_id: string) => ({ event_id: "molis-input:1:" + JSON.stringify([actor, session_id, "original", "input"]), version: "1" });
   const blocked = new Set<string>(), checked = new Set<string>();
@@ -667,7 +686,7 @@ for (const stage of ["prepare", "record"] as const) test(`MEM-V0-A4-L canonical 
   assert.deepEqual(f.marker(key), marker); assert.deepEqual((await f.service.changes(person)), []);
 });
 
-test("MEM-FORM BL-1073 the model sees one ID per destination and kind; drafts naming it take the free slots in turn, more than there are is refused, and an empty context is not sent", async t => {
+test("MEM-FORM BL-1073 the model sees one ID per destination and kind; drafts naming it take the free slots in turn, one past them or one malformed is left out alone (113-6 §5.4), and an empty context is not sent", async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-extractor-"));
   t.after(() => rm(home, { recursive: true, force: true }));
   const slot = (id: string, scope: "user" | "project", kind: string) => ({ id, scope, owner: "o", origin: "molis", meta: { kind } });
@@ -676,11 +695,11 @@ test("MEM-FORM BL-1073 the model sees one ID per destination and kind; drafts na
     slots: [slot("sdk-1", "project", "convention"), slot("sdk-2", "project", "convention"), slot("sdk-3", "user", "preference")],
     context: { work_title: "周报", existing: [], pending: [] },
     limits: { max_sources: 4, max_slots: 3, max_drafts: 3, max_source_chars: 2000, max_draft_chars: 200, timeout_ms: 1000 } };
-  let prompt = "", picks: string[] = [];
+  let prompt = "", picks: string[] = [], extra: unknown[] = [];
   const extractor = memoryExtractor(home, () => async text => {
     prompt = text;
-    return { value: "{}", structured: { drafts: picks.map(id => ({ slot_id: id, text: "周报把风险放在最前面", suggested_basis: "explicit",
-      evidence: [{ source_id: "s0", quote: "以后周报都把风险放最前面。" }] })) }, run_ref: { kind: "run", id: "x", revision: 1 },
+    return { value: "{}", structured: { drafts: [...picks.map(id => ({ slot_id: id, text: "周报把风险放在最前面", suggested_basis: "explicit",
+      evidence: [{ source_id: "s0", quote: "以后周报都把风险放最前面。" }] })), ...extra] }, run_ref: { kind: "run", id: "x", revision: 1 },
       state: "completed", configuredModel: "fixture", reportedModels: [], usage: [], validateResult() {} } as never;
   });
   picks = [];
@@ -692,7 +711,13 @@ test("MEM-FORM BL-1073 the model sees one ID per destination and kind; drafts na
   const two = await extractor.extract({} as never, request as never);
   assert.deepEqual(two.drafts.map(draft => draft.slot_id), ["sdk-1", "sdk-2"], "the second draft naming d0 takes the second slot behind it");
   picks = ["d1", "d1"];
-  await assert.rejects(extractor.extract({} as never, request as never), { code: "memory.invalid" });
+  const past = await extractor.extract({} as never, request as never);
+  assert.deepEqual(past.drafts.map(draft => draft.slot_id), ["sdk-3"], "the one past d1's only slot is left out, the first is kept");
+  // A draft citing a source this round did not hand over, or with no evidence, fails the draft schema and is left out alone.
+  picks = ["d0"]; extra = [{ slot_id: "d1", text: "另一条", suggested_basis: "explicit", evidence: [{ source_id: "s9", quote: "编的" }] },
+    { slot_id: "d1", text: "又一条", suggested_basis: "inferred", evidence: [] }];
+  const kept = await extractor.extract({} as never, request as never);
+  assert.deepEqual(kept.drafts.map(draft => [draft.slot_id, draft.evidence.map(evidence => evidence.source.event_id)]), [["sdk-1", ["e1"]]]);
 });
 
 test("允许记住 off on the personal page forms nothing in a project whose own switch is on: no extraction, no candidate", { timeout: 60_000 }, async t => {

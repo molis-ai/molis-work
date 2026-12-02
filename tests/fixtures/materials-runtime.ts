@@ -3,16 +3,17 @@ import type { PluginDefinition, PluginStartContext, PluginUpgradeContext } from 
 import type { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { grantPartitionFixture } from "./home-runtime.js";
+import { testPluginUuid } from "./plugin-uuids.js";
 
 export function materialsProbe(name = "materialsprobe", options: { permissions?: string[]; readPermissions?: string[]; version?: string; execution?: "sandbox" } = {}) {
-  const id = `com.example.${name}`, permissions = ["storage:private", ...(options.permissions ?? ["materials:read", "materials:fetch"])];
+  const id = testPluginUuid(`com.example.${name}`), permissions = ["storage:private", ...(options.permissions ?? ["materials:read", "materials:fetch"])];
   const contexts: PluginStartContext[] = [], preflight: PluginUpgradeContext[] = [];
   const action = (suffix: string, needed: string[], concurrent = true): ActionDefinition<Record<string, never>, unknown> => ({
     capability_id: `${name}.${suffix}`, version: 1, operation: "command", action: {
       title: suffix, description: "材料服务的真实探针动作", scope: "home", kind: "operation", subject_kinds: [],
       audiences: ["user", "agent", "workflow", "mcp", "plugin"],
       permissions: needed.filter(permission => permissions.includes(permission)),
-      ...(concurrent ? { scheduling: "concurrent" as const } : {}), input_schema: { type: "object", additionalProperties: false },
+      ...(concurrent ? { scheduling: "concurrent" as const } : {}), input_schema: { type: "object" },
     },
   });
   const read = action("read", options.readPermissions ?? ["materials:read"]), source = action("source", ["materials:fetch"]), serial = action("serial", ["materials:read"], false), plain = action("plain", []);
@@ -21,7 +22,7 @@ export function materialsProbe(name = "materialsprobe", options: { permissions?:
     source: async (context: PluginStartContext, _caller: ActionExecutionContext): Promise<unknown> => context.services!.materials!.readSource!("http://127.0.0.1/"),
   };
   const definition: PluginDefinition = { execution: options.execution, manifest: {
-    plugin_id: id, version: options.version ?? "1.0.0", name, kind: "app",
+    plugin_uuid: id, version: options.version ?? "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `materials-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: permissions.map(permission => ({ permission, reason: "材料服务测试声明" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [read, source, serial, plain],

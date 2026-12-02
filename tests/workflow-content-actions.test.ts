@@ -1,11 +1,11 @@
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { ActionService } from "@molis-ai/molis-work-kernel";
+import { ActionService, assertActionInput } from "@molis-ai/molis-work-kernel";
 import { PluginRuntime, MemoryPluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { definePlugin, defineWorkflowContentActions, bindWorkflowContentHandlers, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, bindActionClient, WORKFLOW_CONTENT_SCHEMAS, WORKFLOW_CONTENT_VERSIONS, type ActionCallContext, type ActionDefinition, type BoundActionClient, type WorkflowContentActions, type WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -28,12 +28,12 @@ async function fixture(run: (f: {
   const db = new DatabaseSync(join(home, "unknown-plugin.sqlite"));
   db.exec("CREATE TABLE drafts (id INTEGER PRIMARY KEY, project TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL)");
   const service = new ActionService();
-  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry: service, project_id: caller.project_id! } });
+  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS, actions: { registry: service, project_id: caller.project_id! } });
   const register = async (version?: number) => {
     const actions = Object.fromEntries(Object.entries(declarations).map(([role, definition]) => [role, version === undefined ? definition : { ...definition, version }])) as unknown as WorkflowContentActions;
     const plugin = definePlugin({ manifest: {
       upgrade_compatibility: { compatible_from_versions: ["1.0.0"] },
-      plugin_id: "com.example.unknown-drafts", version: `${version ?? 1}.0.0`, name: "未知草稿",
+      plugin_uuid: "ea45cdae-7498-4460-a999-81e0c3d1b998", version: `${version ?? 1}.0.0`, name: "未知草稿",
       kind: "app", publisher: { publisher_id: "example", signature: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: caller.permissions.map(permission => ({ permission, reason: "读取和保存草稿" })),
       capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: Object.values(actions),
@@ -53,7 +53,7 @@ async function fixture(run: (f: {
         receive: ({ title, body }, context) => create(title, body, context.project_id),
       }) };
     } });
-    const existing = runtime.list().find(item => item.plugin_id === plugin.manifest.plugin_id);
+    const existing = runtime.list().find(item => item.plugin_id === plugin.manifest.plugin_uuid);
     const installed = existing ? (await runtime.upgrade({ install_id: existing.install_id, definition: plugin })).install
       : runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: [...caller.permissions] }).install;
     await runtime.start(installed.install_id);
@@ -64,7 +64,7 @@ async function fixture(run: (f: {
     const install = await register();
     const ports = createWorkflowContentPorts(bindActionClient(service, () => caller));
     // The Workflows actions are registered over the same store and service, the way the Runtime plugin gives them their ports.
-    service.registerProvider({ provider: { provider_id: workflowsManifest.plugin_id, title: workflowsManifest.name, kind: "plugin", project_id: caller.project_id! },
+    service.registerProvider({ provider: { provider_id: workflowsManifest.plugin_uuid, title: workflowsManifest.name, kind: "plugin", project_id: caller.project_id! },
       definitions: workflowsManifest.actions!, handlers: createWorkflowsActionHandlers(caller.project_id!, workflowsTestPorts(store, service, portOptions)) });
     const actions = bindActionClient(service, () => ({ ...caller, audience: "user", permissions: [...caller.permissions, ...WORKFLOWS_ACTION_PERMISSIONS] }));
     await run({ home, db, service, runtime, install, ports, actions, store, register });
@@ -171,17 +171,19 @@ test("W4-6-01 receive is v1 with a flat input and a required request id; the oth
   assert.equal(stations.receive.action.input_type, "molis.workflow.content.receive.input.v1");
   assert.equal(stations.receive.action.output_type, "molis.workflow.content.receive.output.v1");
   assert.deepEqual(stations.list.action.input_type, "molis.workflow.content.list.input.v1");
-  const schema = stations.receive.action.input_schema as { properties: Record<string, { minLength?: number; maxLength?: number } | undefined>; required: string[]; additionalProperties: boolean };
+  const schema = stations.receive.action.input_schema as { properties: Record<string, { minLength?: number; maxLength?: number } | undefined>; required: string[] };
   assert.deepEqual(Object.keys(schema.properties).sort(), ["body", "request_id", "source", "source_ref", "title", "url"]);
   assert.deepEqual([...schema.required].sort(), ["body", "request_id", "title"]);
   assert.deepEqual([schema.properties.request_id?.minLength, schema.properties.request_id?.maxLength], [1, 160]);
-  assert.equal(schema.additionalProperties, false);
+  // W1-b: a field the protocol does not declare is dropped before the handler instead of refusing the delivery.
+  const delivery = { title: "x", body: "y", request_id: "r-1" };
+  assert.deepEqual(assertActionInput(stations.receive.action.input_schema, { ...delivery, payload: {} }), delivery);
 
   const service = new ActionService();
   const register = (definition: ActionDefinition) => () => service.registerProvider({ provider: { provider_id: "old-shape", title: "old", kind: "plugin" },
     definitions: [definition], handlers: [{ ...definition, handle: () => ({ subject: { kind: "unknown_draft", id: "1" }, title: "x" }) }] });
   const oldShape: ActionDefinition = { ...stations.receive, version: 1, action: { ...stations.receive.action, input_type: "molis.workflow.content.receive.input.v1",
-    input_schema: { type: "object", properties: { payload: WORKFLOW_CONTENT_SCHEMAS.read.output, context: { type: "object" } }, required: ["payload", "context"], additionalProperties: false } } };
+    input_schema: { type: "object", properties: { payload: WORKFLOW_CONTENT_SCHEMAS.read.output, context: { type: "object" } }, required: ["payload", "context"] } } };
   assert.throws(register(oldShape), /没有兑现工作流内容协议 receive v1 的输入合同/);
   // A flat input without the request id is the old shape too: the schema must be the protocol's own.
   const withoutRequestId: ActionDefinition = { ...stations.receive, action: { ...stations.receive.action,

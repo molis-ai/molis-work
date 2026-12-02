@@ -19,10 +19,10 @@ import { serveTestHost, type TestProject } from './test-home.js';
 import { partitionInstallation } from './home-runtime.js';
 import { setInstallGrant } from './runtime-grants.js';
 
-export const BACKGROUND_ID = 'com.example.background398';
+export const BACKGROUND_ID = '4dbb4476-dd90-443e-b89d-a4263be9ddf3';
 export const BACKGROUND_PERMISSIONS = ['storage:private', 'owner-files:read', 'owner-files:write', 'connections:use', 'materials:read', 'fixture:write'];
 const state: SandboxSchema = { type: 'string', enum: ['pending', 'accepted', 'running', 'done', 'failed', '待核对', 'missing'] };
-const object = (properties: Record<string, SandboxSchema>, required = Object.keys(properties)): SandboxSchema => ({ type: 'object', properties, required, additionalProperties: false });
+const object = (properties: Record<string, SandboxSchema>, required = Object.keys(properties)): SandboxSchema => ({ type: 'object', properties, required });
 const text: SandboxSchema = { type: 'string' }, jobInput = object({ job_id: text });
 const jobOutput = object({ job_id: text, state, last_state: text, execution_id: text, cancelled: { type: 'boolean' } });
 const example = { job_id: 'example', state: 'pending', last_state: 'pending', execution_id: '', cancelled: false };
@@ -95,7 +95,7 @@ export function signedBackgroundPackage(publisher = newPublisher(), options: { d
       op('job.work','command',object({job_id:text,mode:text,model_text:text},['job_id','mode']),{type:'boolean'}, {storage:['read'],database:['read','write'],ownerFiles:['write'],connections:['github'],materials:['read'],
         ...(options.dependency ? {capabilities:['fixture.bgwait']} : {})}, {input:{job_id:'example',mode:'fast'},output:true}),
     );
-    Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_id, version: manifest.version, name: manifest.name, publisher: manifest.publisher, presentation: false,
+    Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_uuid, version: manifest.version, name: manifest.name, publisher: manifest.publisher, presentation: false,
       upgradesFrom:['1.0.0'], effects:effectsFromContract(contract),contract, partitionDatabase:{version:1,schema},ownerFiles:[{name:'data',kind:'directory'}],
       connections:{slots:[{slot_id:'github',service_id:'github',reason:'读取已绑定的测试账号'}]} }));
     files[SANDBOX_PACKAGE_FILES.contract]=JSON.stringify(contract); files[SANDBOX_PACKAGE_FILES.entrypoint]=BODY;

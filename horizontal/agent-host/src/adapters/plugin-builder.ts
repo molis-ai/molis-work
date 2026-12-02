@@ -4,6 +4,7 @@ import { join, relative, isAbsolute } from 'node:path';
 import { DEFAULT_CONTEXT_WINDOW_TOKENS, collectRun, fillSkillBody, prepareSkillIntent, type ExactRef, type Runtime, type ScenarioPack, type Skill, type ToolRunner } from '@prologue/sdk';
 import { MAX_COMPOSED_INSTRUCTION_CHARS, stageInstructions } from './prologue-node-kit.js';
 import { runModelParams } from './prologue-run-params.js';
+import { windowOutputCeiling } from './prologue-frozen.js';
 import type { PrologueModelConfiguration } from './prologue.js';
 import type { ReviewDecisionControl } from '../review-decisions.js';
 
@@ -206,7 +207,7 @@ export async function createPluginBuilderAgent(options: PluginBuilderAgentOption
       const windowTokens = model.context_tokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS;
       const effort = model.reasoning_effort ? request.reasoningEffort : undefined;
       const rawCeiling = model.thinking ? Math.max(MAX_OUTPUT_TOKENS[request.role], 32_768) : MAX_OUTPUT_TOKENS[request.role];
-      const outputCeiling = Math.min(rawCeiling, Math.max(1_024, Math.floor(windowTokens / 2)));
+      const outputCeiling = Math.min(rawCeiling, windowOutputCeiling(model.context_tokens));
       const modelParams = runModelParams(model, { max_output_tokens: outputCeiling }, effort);
       const record: BuilderAgentRecord = { id: randomUUID(), role: request.role, promptVersion: request.promptVersion,
         contractRevision: request.contractRevision, instruction: request.instruction, input: request.task, output: '',
@@ -317,6 +318,6 @@ function checkPack(): ScenarioPack {
     memory: { scope: 'session', write: 'deny' }, roster: [{ role: 'builder-code', skills: [], writes: true }],
     planning: { plannedBy: 'builder-code', planFirst: false }, config: {}, tools: [{ executor: 'plugin-checks', registration: {
       name: 'plugin-checks', version: "1", description: 'Run host-owned type, bundle, contract, tests and sandbox checks for the current operation. Read the exact failure and repair implementation or tests. The host rechecks after your run.',
-      parameters: { type: 'object', properties: { operations: { type: 'array', items: { type: 'string' } } }, additionalProperties: false },
+      parameters: { type: 'object', properties: { operations: { type: 'array', items: { type: 'string' } } } },
       effectKind: 'mutate-local', gate: 'broker', timeoutMs: 300_000, idempotency: 'none' } }] };
 }

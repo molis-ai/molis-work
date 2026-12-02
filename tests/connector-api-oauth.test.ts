@@ -9,12 +9,11 @@ import test from "node:test";
 import { createServer } from "node:http";
 import { startApiOAuth, completeApiOAuth, resolveApiOAuthToken, apiOAuthContext, assertHeldOAuthDeclared } from "../apps/local-host/dist/connector-api-oauth.js";
 import { inspectApiConnection, resolveApiConnection } from "../apps/local-host/dist/connector-access.js";
+import { connectorAccountControl, oauthRefreshGuard } from "../apps/local-host/dist/connector-oauth-targets.js";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { connectorProtocolSecrets, withConnectorProtocols } from "../apps/local-host/dist/connector-protocol-store.js";
-import { createPluginConnectionsPort, readConnectorAccount, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { connectorProtocolSecrets, createPluginConnectionsPort, handleConnectorApiMethodsHttp, readConnectorAccount, withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-app-local-host";
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
 import { catalogOAuthMethod, createCatalogProvider, catalogWhoami } from "@molis-ai/molis-work-integration-catalog";
-import { handleConnectorApiMethodsHttp } from "../apps/local-host/dist/web-connector-api-methods.js";
 import { handleConnectorConnectionsHttp } from "../apps/local-host/dist/web-connector-connections.js";
 
 const origin = "http://localhost:19358";
@@ -100,7 +99,9 @@ test("API OAuth connects, survives host reload, refreshes with its own app and r
     assert.equal(JSON.stringify(withConnectorConnections(directory, store => store.list())).includes("secret-a"), false);
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
-test("ASC-19 ASC-35: disabling and reenabling during API refresh refuses stale token writes", async () => {
+// BM-1117 (113): a disable and enable while the one-time refresh token is out is not the person withdrawing it; losing the rotated
+// token would leave the connection unusable. A new authorization meanwhile still refuses the answer (S-95, tests/notion-oauth.test.ts).
+test("ASC-19 ASC-35: BM-1117 renaming, disabling and reenabling during API refresh keeps the rotated token", async () => {
   const directory = home();
   let release!: () => void, entered!: () => void;
   const waiting = new Promise<void>(resolve => { release = resolve; });
@@ -109,16 +110,15 @@ test("ASC-19 ASC-35: disabling and reenabling during API refresh refuses stale t
     const first = await startApiOAuth(directory, { serviceId: "asana", displayName: "Work", clientId: "app", clientSecret: "fixture-secret", origin });
     await completeApiOAuth(directory, callback(first.authorization_url), transport("work"));
     const secrets = connectorProtocolSecrets(directory, first.connection_id);
-    const before = [secrets.get("access"), secrets.get("oauth"), secrets.get("expires")];
     const refreshing = resolveApiOAuthToken(directory, first.connection_id, connectorControl(), true, async () => {
       entered(); await waiting;
       return json({ access_token: "late-access", refresh_token: "late-refresh", expires_in: 3600 });
     });
-    const rejected = assert.rejects(refreshing, /改变|变更|变化/);
     await reached;
-    withConnectorConnections(directory, store => { store.setEnabled(first.connection_id, false); store.setEnabled(first.connection_id, true); });
-    release(); await rejected;
-    assert.deepEqual([secrets.get("access"), secrets.get("oauth"), secrets.get("expires")], before);
+    withConnectorConnections(directory, store => { store.rename(first.connection_id, "Renamed"); store.setEnabled(first.connection_id, false); store.setEnabled(first.connection_id, true); });
+    release();
+    assert.equal(await refreshing, "late-access");
+    assert.deepEqual([secrets.get("access"), secrets.get("oauth")], ["late-access", "late-refresh"]);
     assert.equal(withConnectorConnections(directory, store => store.state(store.require(first.connection_id))), "connected");
   } finally { release(); rmSync(directory, { recursive: true, force: true }); }
 });
@@ -280,6 +280,52 @@ test("disconnect cancels an API preview already waiting on the provider", async 
   } finally { globalThis.fetch = originalFetch; release?.(); rmSync(directory, { recursive: true, force: true }); }
 });
 
+// BM-1117 C-09 (113 P co-review): the account read's guard holds the authorization the read started on. Disconnecting and connecting
+// again, or putting a new token in, while the read waits is the person withdrawing what it used: the read is refused and hands nothing back.
+test("BM-1117 C-09 an account read refuses its answer when the connection was reconnected or given a new token meanwhile", async t => {
+  for (const change of ["disconnect-and-reconnect", "new-token"] as const) await t.test(change, async () => {
+    const directory = home(), originalFetch = globalThis.fetch;
+    let entered!: () => void, release!: () => void, answered = 0;
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    const blocked = new Promise<void>(resolve => { release = resolve; });
+    try {
+      const connection = withConnectorConnections(directory, store => store.createToken({ serviceId: "asana", displayName: "A", token: "private-token" }));
+      globalThis.fetch = async () => { entered(); await blocked; answered++; return json({ data: { gid: "a", name: "A" } }); };
+      const pending = inspectApiConnection(directory, connection.connection_id);
+      await started;
+      withConnectorConnections(directory, store => {
+        if (change === "disconnect-and-reconnect") store.disconnect(connection.connection_id);
+        store.replaceToken(connection.connection_id, "another-private-token");
+      });
+      release();
+      // Inside a connector request the change also aborts the request (connector-lifecycle); the guard alone is shown in the next test.
+      await assert.rejects(pending, /连接已改变/u);
+      assert.equal(answered, 1, "the request that was out came back and its answer was not used");
+      assert.equal(withConnectorConnections(directory, store => store.resolveToken(connection.connection_id, "asana")), "another-private-token");
+    } finally { globalThis.fetch = originalFetch; release?.(); rmSync(directory, { recursive: true, force: true }); }
+  });
+});
+
+test("BM-1117 the account guard lets a rename and a disable and enable pass, and stops at a new authorization", async () => {
+  const directory = home();
+  try {
+    const connection = withConnectorConnections(directory, store => store.createToken({ serviceId: "asana", displayName: "A", token: "private-token" }));
+    const guard = oauthRefreshGuard(directory, connection.connection_id);
+    withConnectorConnections(directory, store => { store.rename(connection.connection_id, "Renamed"); store.setEnabled(connection.connection_id, false); });
+    assert.throws(guard, /停用或断开/u, "while it is disabled the read is stopped (C-09)");
+    withConnectorConnections(directory, store => store.setEnabled(connection.connection_id, true));
+    guard();
+    withConnectorConnections(directory, store => store.replaceToken(connection.connection_id, "another-private-token"));
+    assert.throws(guard, /重新授权或断开/u);
+    // A reader that holds the account control outside a connector request (no abort on change) is stopped by the guard alone, at its next
+    // check and before its next effect, once the connection was disconnected and connected again.
+    const control = connectorAccountControl(directory, connection.connection_id);
+    withConnectorConnections(directory, store => { store.disconnect(connection.connection_id); store.replaceToken(connection.connection_id, "third-private-token"); });
+    assert.throws(() => control.current(), /重新授权或断开/u);
+    await assert.rejects(control.beforeEffect(), /重新授权或断开/u);
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
 // RAC-1085 (W5-11 slice 5; 用户 10-27 定：只存新令牌): a cancelled call no longer aborts a refresh it already sent. When its answer comes
 // back with nobody waiting, only the rotated credentials are written back; the protocol, the connection and the refusal mark stay as they were.
 test("S-97 FI-C-02 RAC-1085: a cancelled refresh keeps only the rotated credentials, and leaves protocol and prior refusal state alone", { timeout: 30_000 }, async t => {
@@ -291,7 +337,7 @@ test("S-97 FI-C-02 RAC-1085: a cancelled refresh keeps only the rotated credenti
     const started = await startApiOAuth(directory, { serviceId: "asana", displayName: "Controlled", clientId: "fixture-client", clientSecret: "fixture-app", origin });
     await completeApiOAuth(directory, callback(started.authorization_url), transport("controlled"));
     const id = started.connection_id, secrets = connectorProtocolSecrets(directory, id);
-    const target = { install_id: "fixture-api-refusal", plugin_id: "com.example.refusal", slot_id: "account", service_id: "asana" };
+    const target = { install_id: "fixture-api-refusal", plugin_id: "8d807b2e-4809-449a-a7e0-20851a2f7ca2", slot_id: "account", service_id: "asana" };
     withConnectorConnections(directory, store => store.bind({ scopeId: pluginBindingScope(target), pluginId: target.plugin_id, slotId: target.slot_id, serviceId: target.service_id, connectionId: id }));
     const port = createPluginConnectionsPort(directory), state = () => port.describe(target).state;
     oauthNetwork(t, async () => {

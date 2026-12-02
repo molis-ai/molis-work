@@ -13,7 +13,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 const peer: ActionDefinition = { capability_id: "fixture.form.peer", version: 1, operation: "query", action: {
   title: "Granted peer", description: "An independently granted action with the same permissions", kind: "query", scope: "project",
   audiences: ["mcp"], permissions: ["form:read", "form:write", "model:invoke"], subject_kinds: [],
-  input_schema: { type: "object", additionalProperties: false }, output_schema: { type: "boolean" },
+  input_schema: { type: "object" }, output_schema: { type: "boolean" },
 } };
 const wrapper: ActionDefinition = { ...peer, capability_id: "fixture.form.wrapper", operation: "command", action: {
   ...peer.action, title: "Generate through an originating action", kind: "operation", scheduling: "concurrent",
@@ -34,7 +34,7 @@ for (const additional of [false, true]) test(`ACA005-03/07 accepted MCP backgrou
     } };
     let retained: RetainedActionAuthority | undefined;
     const dispose = home.host.actionRegistry(project.reference).registerProvider({
-      provider: { provider_id: "fixture.retained-grant", title: "Retained authority", kind: "system" }, definitions: [accept, peer],
+      provider: { provider_id: "f6926df7-ae74-4fc7-a20f-f636b853ce8c", title: "Retained authority", kind: "system" }, definitions: [accept, peer],
       handlers: [{ ...accept, handle: caller => { retained = caller.retainBackgroundAuthority!(additional ? ["model:invoke"] : []); return null; } },
         { ...peer, handle: () => true }],
     });
@@ -79,12 +79,12 @@ for (const nested of [false, true]) test(nested
   } });
   t.signal.addEventListener("abort", () => release.resolve(), { once: true });
   const project = await home.createProject("Exact effect authority", ["form"]);
-  const { form } = await home.web.post<{ form: FormRecord }>(`/projects/${project.project_id}/api/plugins/io.molis.work.form/forms`, { title: "Original facts" });
+  const { form } = await home.web.post<{ form: FormRecord }>(`/projects/${project.project_id}/api/plugins/320281a5-951e-4d88-8059-982a0578e75e/forms`, { title: "Original facts" });
   const input = { id: form.id, prompt: "One question", expected_version: form.version };
   const dispose = home.host.actionRegistry(project.reference).registerProvider({
-    provider: { provider_id: "fixture.form-authority", title: "Grantable fixture actions", kind: "system", project_id: project.project_id },
+    provider: { provider_id: "e5a443ea-643e-476d-bfb0-0ed9ed94fd16", title: "Grantable fixture actions", kind: "system", project_id: project.project_id },
     definitions: [peer, wrapper], handlers: [{ ...peer, handle: () => true }, { ...wrapper, handle: caller => {
-      const retained = retainActionAuthority(caller, { ...wrapper, provider_id: "fixture.form-authority" }, caller.beforeEffect);
+      const retained = retainActionAuthority(caller, { ...wrapper, provider_id: "e5a443ea-643e-476d-bfb0-0ed9ed94fd16" }, caller.beforeEffect);
       return bindActionClient(home.host.actionClient(project.reference, true), () => retained).invoke(formActions.draft, input, caller);
     } }],
   });

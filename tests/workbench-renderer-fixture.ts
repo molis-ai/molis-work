@@ -64,13 +64,13 @@ export const renderMolisWorkWorkbenchWithPluginStylesheets = (): string => rende
 export function renderMolisWorkWeb(view: MolisWorkWebView, goalId?: string, archive = false, trash = false, token = "", desktop = false, cli: Record<string, boolean> = {}): string {
   view = ownerStageFacts(view);
   const selection = trash ? "trash" : archive ? "archive" : "current";
-  return renderer.renderMolisWorkWeb({ ...view, page_owner: "io.molis.work.goals", cli_availability: cli,
+  return renderer.renderMolisWorkWeb({ ...view, page_owner: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", cli_availability: cli,
     stage_request: { ...view.stage_request, goals: { collection: selection, ...(goalId ? { goal_id: goalId } : {}) } },
     stage_data: { ...view.stage_data, goals: { collection: view, selection, selected: null, presentation_states: [] } },
   }, token, desktop);
 }
 function fragment(surface: string, view: MolisWorkWebView, goalId: string | undefined, selection: "current" | "archive" | "trash"): string {
-  return renderer.declaredPageSurface("io.molis.work.goals", surface, view, { collection: view, selection, selected: null, presentation_states: [] }, goalId ? { goal_id: goalId } : {});
+  return renderer.declaredPageSurface("1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", surface, view, { collection: view, selection, selected: null, presentation_states: [] }, goalId ? { goal_id: goalId } : {});
 }
 export const renderMolisWorkRefreshFragment = (view: MolisWorkWebView, goalId?: string, archive = false, trash = false) => {
   const selection = trash ? "trash" : archive ? "archive" : "current";

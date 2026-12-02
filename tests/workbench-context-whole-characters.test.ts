@@ -59,7 +59,7 @@ function page(script: string, mode: "frame" | "full") {
   const surface = element({
     contains: () => true,
     getAttribute: (name: string) => name === "data-assistant-context"
-      ? JSON.stringify({ plugin_id: "io.molis.work.pages", object: { kind: "pages_document", id: "doc-1", title: "计划" } }) : null,
+      ? JSON.stringify({ plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", object: { kind: "pages_document", id: "doc-1", title: "计划" } }) : null,
     // `unseen` are headings of a closed dialog (they come first in the document, as Shelf's do); the page leaves out a heading inside a closed dialog or a hidden element.
     querySelectorAll: () => [...unseen.map(textContent => ({ tagName: "H2", textContent, compareDocumentPosition: () => 4, closest: () => ({}) })),
       ...above.map(textContent => ({ tagName: "H2", textContent, compareDocumentPosition: () => 4, closest: () => null }))],
@@ -77,8 +77,8 @@ function page(script: string, mode: "frame" | "full") {
   };
   class PageElement {}
   // One write on the bar: the page turns it into a card for the Assistant (candidate.apply "record").
-  const action = { capability_id: "pages.docs.update", version: 1, provider_id: "io.molis.work.pages" };
-  const plan = { context_id: "ctx-1", primary: ["k"], more: [], candidates: [{ key: "k", title: "记下这段", hint: "", available: true, apply: "record", action, source: { provider_id: "io.molis.work.pages" } }] };
+  const action = { capability_id: "pages.docs.update", version: 1, provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" };
+  const plan = { context_id: "ctx-1", primary: ["k"], more: [], candidates: [{ key: "k", title: "记下这段", hint: "", available: true, apply: "record", action, source: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" } }] };
   const context = vm.createContext({
     window: top, document, location: { origin: ORIGIN, href: ORIGIN + "/projects/p/" }, innerWidth: 1440, innerHeight: 900, Node: { DOCUMENT_POSITION_FOLLOWING: 4 },
     matchMedia: () => ({ matches: false }), getSelection: () => passage ? selection : null, addEventListener() {}, MutationObserver: class { observe() {} },
@@ -108,7 +108,7 @@ function page(script: string, mode: "frame" | "full") {
     /** A surface reports `targets` as what is in hand, and the person picks the write on the bar: the texts of the cards the page places in the Assistant. */
     async cards(targets: string[]): Promise<string[]> {
       const editor = Object.setPrototypeOf(element(), PageElement.prototype) as Record<string, unknown>;
-      const focus = { context_id: "ctx-1", plugin_id: "io.molis.work.pages", activity: "selecting", granularity: "range",
+      const focus = { context_id: "ctx-1", plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", activity: "selecting", granularity: "range",
         object: { kind: "pages_document", id: "doc-1", title: "计划" }, targets: targets.map(text => ({ kind: "text_range", role: "paragraph", text })) };
       (documentListeners["molis:surface-focus"] ?? []).forEach(fn => fn({ target: editor, detail: focus }));
       await settle();
@@ -227,11 +227,11 @@ const TITLES = [
   { name: "a title whose emoji sits across unit 200 of the material's title", title: "题".repeat(191) + PAIR + "题".repeat(5) },
 ];
 const PANE_SELECTOR = '#side-panel iframe[data-pane-owner="side"]';
-const pagesAction = { capability_id: "pages.docs.update", version: 1, provider_id: "io.molis.work.pages" };
+const pagesAction = { capability_id: "pages.docs.update", version: 1, provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" };
 const pagesDefinition: ActionDefinition = { capability_id: pagesAction.capability_id, version: 1, operation: "command", action: {
   title: "Update document", description: "Write into a document", kind: "operation", scope: "project", audiences: ["agent"], permissions: ["pages:write"], subject_kinds: [],
-  input_schema: { type: "object", properties: { text: { type: "string" } }, additionalProperties: false },
-  output_schema: { type: "object", properties: { saved: { type: "boolean" } }, required: ["saved"], additionalProperties: false } } };
+  input_schema: { type: "object", properties: { text: { type: "string" } } },
+  output_schema: { type: "object", properties: { saved: { type: "boolean" } }, required: ["saved"] } } };
 
 /** The Assistant on the Host as it runs: what a page's card becomes once placed, or the Host's refusal. */
 async function assistantHost(t: { after(fn: () => unknown): void }) {
@@ -282,7 +282,7 @@ function workbench(title: string, host: (body: Record<string, unknown>) => Promi
     };
     return self;
   };
-  const candidate = { key: "k", title: "记下这段", hint: "", available: true, ...(options.apply ? { apply: options.apply } : {}), action: pagesAction, source: { provider_id: "io.molis.work.pages" } };
+  const candidate = { key: "k", title: "记下这段", hint: "", available: true, ...(options.apply ? { apply: options.apply } : {}), action: pagesAction, source: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" } };
   const plan = { context_id: "ctx-1", primary: ["k"], more: [], candidates: [candidate] };
   const request = (path: string, body: Record<string, unknown>) => {
     if (path.endsWith("/candidates") || path.endsWith("/judge")) return Promise.resolve({ plan, receipt: {} });
@@ -324,7 +324,7 @@ function workbench(title: string, host: (body: Record<string, unknown>) => Promi
   (vm.runInContext(`${served(CONTEXT_ACTIONS_FACTORY_SCRIPT)}\nglobalThis.factory`, paneRealm) as (host: unknown) => unknown)(
     { translate: (text: string) => text, route: (path: string) => path, showToast() {}, paneMessages: vm.runInContext(PANE_MESSAGES_SCRIPT, paneRealm) });
   const settle = async () => { for (let round = 0; round < 10; round += 1) { await new Promise(resolve => setImmediate(resolve)); timers.splice(0).forEach(fn => fn()); } };
-  const focus = { context_id: "ctx-1", plugin_id: "io.molis.work.pages", activity: "selecting", granularity: "range",
+  const focus = { context_id: "ctx-1", plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", activity: "selecting", granularity: "range",
     object: { kind: "pages_document", id: "doc-1", title }, targets: [{ kind: "text_range", role: "paragraph", text: SAYS }] };
   const report = async (where: "main" | "pane") => {
     const listeners = where === "main" ? mainDoc : paneDoc;
@@ -370,7 +370,7 @@ for (const { name, title } of TITLES) {
         assert.equal(card.materials?.length, 1);
         checkMaterial(card.materials![0]!, title);
         assert.deepEqual(card.source_object, { kind: "pages_document", id: "doc-1", title }, "the object the entry named stays");
-        assert.equal(card.from?.surface, "io.molis.work.pages");
+        assert.equal(card.from?.surface, "94020ba8-1177-4976-a21a-f2ee58b702e2");
       });
     }
     test(`BL-976 a selection the Assistant gets as it is in hand (no card can be made, ${where === "main" ? "workbench page" : "side pane"}) shows a readable title, ${name}`, async t => {
@@ -400,7 +400,7 @@ for (const { name, title } of TITLES) {
 test("BL-976 the Assistant's page messages cut each title and the passage on a whole character", async () => {
   const strip = assistantStrip();
   const long = "题".repeat(199) + PAIR + "题";
-  await strip.open({ source: { surface: "io.molis.work.pages", title: "页".repeat(79) + PAIR }, object: { kind: "pages_document", id: "doc-1", title: long },
+  await strip.open({ source: { surface: "94020ba8-1177-4976-a21a-f2ee58b702e2", title: "页".repeat(79) + PAIR }, object: { kind: "pages_document", id: "doc-1", title: long },
     materials: [{ title: long, text: "字".repeat(19999) + PAIR }, { title: long, subject: { kind: "pages_document", id: "doc-2" } }] });
   for (const file of strip.files as Array<Record<string, unknown>>) {
     for (const value of [file.title, (file.object as { title?: string } | undefined)?.title, (file.source as { title?: string } | undefined)?.title, file.text]) {

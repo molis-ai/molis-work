@@ -378,7 +378,7 @@ export async function personalSpacePlugins(source: ProjectPluginHost, keptFor?: 
   const homePlugins = source.homePlugins(), home = source.options.homeDirectory;
   const rows = await installedHomePlugins(homePlugins, keptFor);
   if (!homePlugins || !rows.length) return rows;
-  const own = new Set(homePlugins.registered().map(entry => entry.manifest.plugin_id));
+  const own = new Set(homePlugins.registered().map(entry => entry.manifest.plugin_uuid));
   const members = new Set((await partitionMembership(source, PERSONAL_SPACE_PROJECT_ID)?.())?.plugins ?? []);
   const packages = home ? new SandboxPackageStore(home) : undefined;
   return rows.filter(({ record }) => own.has(record.plugin_id) || members.has(record.plugin_id)

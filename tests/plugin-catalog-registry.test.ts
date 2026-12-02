@@ -23,11 +23,11 @@ const directory: PluginDirectory = [
     { view_id: "side", slot: "side", title: "停用侧栏", order: 1 },
     { view_id: "settings", slot: "settings", title: "停用设置" },
   ] } },
-  { id: "stage-only", plugin_id: "io.molis.example.stage", name: "原包名称", chosen: false, ui: { views: [
+  { id: "stage-only", plugin_id: "c2eb2fe7-c119-4366-9243-212e928ac4db", name: "原包名称", chosen: false, ui: { views: [
     { view_id: "later", slot: "stage", title: "次要舞台", order: 20 },
     { view_id: "first", slot: "stage", title: "首个舞台", icon: "file", order: 10 },
   ] } },
-  { id: "island", plugin_id: "io.molis.example.island", name: "岛屿插件", chosen: true, ui: { views: [
+  { id: "island", plugin_id: "1104b0ab-5503-4b74-9847-7049cc3bb729", name: "岛屿插件", chosen: true, ui: { views: [
     { view_id: "open", slot: "island", title: "岛屿入口", order: 1, group: "personal",
       creates: { station: "two", title: "新笔记" }, start: { title: "从笔记开始", hint: "记录一段内容" } },
     { view_id: "stage", slot: "stage", title: "岛屿舞台", order: 1 },

@@ -1,11 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
-  PROJECT_GUIDANCE_ENTRY_MAX_CHARS, PROJECT_GUIDANCE_KINDS, PROJECT_GUIDANCE_TOTAL_MAX_CHARS, projectGuidanceErrors as errors,
+  PROJECT_GUIDANCE_KINDS, projectGuidanceErrors as errors,
   type AddProjectGuidanceInput, type AddProjectGuidanceResult, type ProjectGuidanceEntryRecord, type ProjectGuidanceKind,
   type ProjectGuidanceRevisionRecord, type ProjectGuidanceView, type UpdateProjectGuidanceInput, type UpdateProjectGuidanceResult,
 } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { booleanInt, numeric, text, type ProjectsSqliteDatabase, type Row } from "./sqlite.js";
-import { PROJECT_GUIDANCE_REPLICA_SQL, withinCharacters } from "./project-guidance-replica.js";
+import { PROJECT_GUIDANCE_REPLICA_SQL } from "./project-guidance-replica.js";
 
 /*
  * A project's confirmed guidance (specs/plugin-equal-standing/contract-design.md §9): its two tables in the project library, beside
@@ -78,7 +78,6 @@ export interface ProjectGuidancePorts {
   now?(): Date;
 }
 
-const characters = (value: string) => [...value].length;
 const normalize = (value: string) => value.replace(/\r\n?/g, "\n").trim();
 const unique = (values: readonly string[]) => [...new Set(values)];
 const isKind = (value: string): value is ProjectGuidanceKind => (PROJECT_GUIDANCE_KINDS as readonly string[]).includes(value);
@@ -122,7 +121,7 @@ export function projectGuidancePromptPrefix(entries: readonly ProjectGuidanceEnt
     body, "</MOLIS_WORK_PROJECT_GUIDANCE>"].join("\n");
 }
 
-type Write = { reason: string; confirmation_summary: string };
+type Write = { reason?: string; confirmation_summary?: string };
 const CHANGE_KIND = { edit: "edited", deactivate: "deactivated", restore: "restored" } as const;
 
 /** Reads and writes one project library's guidance. Every write is one immediate transaction with its receipt and journal event. */
@@ -149,7 +148,8 @@ export function createProjectGuidance(ports: ProjectGuidancePorts) {
   };
   const confirmed = (input: { user_confirmed: boolean } & Write, message: string) => {
     if (input.user_confirmed !== true) throw errors.user_confirmation_required(message);
-    return { reason: input.reason.trim(), confirmation_summary: input.confirmation_summary.trim() };
+    // Why it is kept and what the person was shown are theirs to give or leave out (113 asset ⑤); the person's agreement is not.
+    return { reason: input.reason?.trim() ?? "", confirmation_summary: input.confirmation_summary?.trim() ?? "" };
   };
   const remembered = <T>(projectId: string, actorId: string, operation: string, key: string, hash: string): T | null => {
     const existing = journal.getIdempotency(projectId, actorId, operation, key);
@@ -157,8 +157,6 @@ export function createProjectGuidance(ports: ProjectGuidancePorts) {
     if (existing.request_hash !== hash) throw errors.idempotency_key_reused(`幂等键 ${key} 已被不同请求使用`);
     return existing.outcome as T;
   };
-  const activeLength = (rows: readonly ProjectGuidanceEntryRecord[], except?: string) =>
-    rows.filter(row => row.active && row.guidance_id !== except).reduce((sum, row) => sum + characters(row.content), 0);
 
   return {
     read(projectId: string): ProjectGuidanceView {
@@ -171,8 +169,7 @@ export function createProjectGuidance(ports: ProjectGuidancePorts) {
       const kind = String(input.kind).trim(), content = normalize(input.content);
       const sourceRefs = unique((input.source_refs ?? []).map(item => item.trim()).filter(Boolean));
       if (!isKind(kind)) throw errors.kind_invalid(`不支持的项目说明分类: ${kind}`);
-      if (!content || !reason || !confirmation_summary) throw errors.invalid("项目说明内容、持久化原因和用户确认摘要不能为空");
-      if (!withinCharacters(content, PROJECT_GUIDANCE_ENTRY_MAX_CHARS)) throw errors.entry_too_large(`单条项目说明不能超过 ${PROJECT_GUIDANCE_ENTRY_MAX_CHARS} 个字符`);
+      if (!content) throw errors.invalid("项目说明内容不能为空");
       const contentHash = projectGuidanceContentHash(content);
       // The same fields, in the same shape, Goals hashed: a retry of a request made before the move replays its receipt.
       const hash = ports.requestHash({ project_id: projectId, kind, content, source_refs: sourceRefs, reason, confirmation_summary, user_confirmed: true });
@@ -186,7 +183,6 @@ export function createProjectGuidance(ports: ProjectGuidancePorts) {
         let outcome: Outcome;
         if (existing) outcome = { entry: existing, created: false, observed_event_cursor: journal.eventCursor(projectId) };
         else {
-          if (activeLength(all) + characters(content) > PROJECT_GUIDANCE_TOTAL_MAX_CHARS) throw errors.total_too_large(`项目说明总长度不能超过 ${PROJECT_GUIDANCE_TOTAL_MAX_CHARS} 个字符`);
           const guidanceId = randomUUID(), position = all.reduce((max, entry) => Math.max(max, entry.position), 0) + 1;
           db.prepare(`INSERT INTO guidance_entries (guidance_id, project_id, position, revision, active, kind, content, content_hash, source_refs_json,
             created_by, confirmation_summary, reason, created_at, updated_by, updated_at) VALUES (?, ?, ?, 1, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
@@ -209,11 +205,10 @@ export function createProjectGuidance(ports: ProjectGuidancePorts) {
       const sourceRefs = input.source_refs == null ? null : unique(input.source_refs.map(item => item.trim()).filter(Boolean));
       if (!(["edit", "deactivate", "restore"] as const).includes(action)) throw errors.action_invalid(`不支持的项目说明操作: ${action}`);
       const guidanceId = input.guidance_id.trim();
-      if (!guidanceId || !reason || !confirmation_summary) throw errors.invalid("项目说明 ID、变更原因和用户确认摘要不能为空");
+      if (!guidanceId) throw errors.invalid("项目说明 ID 不能为空");
       if (action === "edit") {
         if (kind == null || !isKind(kind)) throw errors.kind_invalid(`不支持的项目说明分类: ${kind ?? ""}`);
         if (!content) throw errors.invalid("修改后的项目说明内容不能为空");
-        if (!withinCharacters(content, PROJECT_GUIDANCE_ENTRY_MAX_CHARS)) throw errors.entry_too_large(`单条项目说明不能超过 ${PROJECT_GUIDANCE_ENTRY_MAX_CHARS} 个字符`);
       }
       // Goals hashed exactly this request: the same keys, `null` for what was not given.
       const hash = ports.requestHash({ project_id: projectId, guidance_id: guidanceId, action, kind, content, source_refs: sourceRefs, reason,
@@ -236,9 +231,6 @@ export function createProjectGuidance(ports: ProjectGuidancePorts) {
         }
         if (all.some(entry => entry.guidance_id !== guidanceId && entry.kind === next.kind && entry.content_hash === next.content_hash)) {
           throw errors.duplicate("相同分类和内容的项目说明已经存在");
-        }
-        if (activeLength(all, guidanceId) + (next.active ? characters(next.content) : 0) > PROJECT_GUIDANCE_TOTAL_MAX_CHARS) {
-          throw errors.total_too_large(`项目说明总长度不能超过 ${PROJECT_GUIDANCE_TOTAL_MAX_CHARS} 个字符`);
         }
         const revision = current.revision + 1, at = now(), change_kind = CHANGE_KIND[action];
         db.prepare(`UPDATE guidance_entries SET revision = ?, active = ?, kind = ?, content = ?, content_hash = ?, source_refs_json = ?,

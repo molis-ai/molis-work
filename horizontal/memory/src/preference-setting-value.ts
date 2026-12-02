@@ -8,7 +8,7 @@ const flag: SandboxSchema = { type: "boolean" };
 const sceneName: SandboxSchema = { type: "string", minLength: 1, maxLength: 40 };
 const options = (values: readonly string[]): SandboxSchema => ({ type: "string", enum: [...values] });
 const object = (properties: Record<string, SandboxSchema>, required = Object.keys(properties)): SandboxSchema =>
-  ({ type: "object", properties, required, additionalProperties: false });
+  ({ type: "object", properties, required });
 
 /** Settings values have a closed schema. Per-plugin rules use a list so installation ids remain values. */
 export const preferenceSettingSchema = object({

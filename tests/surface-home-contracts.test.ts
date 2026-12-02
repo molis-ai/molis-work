@@ -7,15 +7,19 @@ import { PLACEMENT_PROVIDER_ID, placementActions } from "@molis-ai/molis-work-co
 import { SURFACE_HOME_ORDER_LIMIT, SURFACES_PROVIDER_ID, surfaceCompositionActions, type SurfaceDescription, type SurfaceGroup, type SurfaceInstallationRef, type SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { assertSurfaceDescription, isPresentationOverviewReader, validatePresentationDeclaration } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { SurfaceCompositionService, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
+import { declareTextPrefix } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
-const owner = "io.molis.work.notes";
+const owner = "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c";
+// The notes owner keys its words with `notes`, as its Manifest's ui.locales.text_prefix would declare when it is taken in.
+declareTextPrefix(owner, "notes");
 const release = { scope: "project", install_id: "notes-project", installation_generation: "gen-2", version: "1.2.0", manifest_digest: "notes-digest" } satisfies SurfaceInstallationRef;
 const overview = definePresentationOverviewAction("notes.overview", 1, "Overview", []);
 const open = { view_id: "stage", panel: "create-dialog" };
 // The start form is the start action's own (contract-design §2.4): its intake's `start.open`, and the overview names only the action.
 const formWith = (route: Record<string, unknown>) => ({ capability_id: "notes.create", version: 1, operation: "command", action: {
   scope: "project", kind: "operation", audiences: ["user"], permissions: [], subject_kinds: [], title: "Create", description: "Create a note",
-  input_schema: { type: "object", properties: { title: { type: "string" } }, required: ["title"], additionalProperties: false },
+  input_schema: { type: "object", properties: { title: { type: "string" } }, required: ["title"] },
   intake: { intake_id: "notes.create", item_kind: "note", title: "Note", verb: "Create", describe: "Create a blank note", accepts: [], examples: [],
     start: { title: "Write a note", hint: "Write it down first.", open: route } },
 } }) as ActionDefinition;
@@ -24,7 +28,7 @@ const declaration = { capability_id: "notes.overview", version: 1,
   start: [{ capability_id: "notes.create", version: 1 }] } satisfies PresentationOverviewDeclaration;
 
 test("SSC-18 overview declarations require the common free read protocol and an own Manifest stage for the start form", () => {
-  const manifest = { plugin_id: owner, actions: [overview, formAction], ui: { views: [{ view_id: "stage", slot: "stage" }] },
+  const manifest = { plugin_uuid: owner, actions: [overview, formAction], ui: { views: [{ view_id: "stage", slot: "stage" }] },
     presentation: { objects: [], overview: declaration } };
   assert.equal(overview.action.execution?.cost, "none");
   assert.equal(isPresentationOverviewReader(overview), true);
@@ -71,7 +75,7 @@ test("SCS-11 SCS-12 SSC-18 the Kernel action contract closes home order, start r
   assert.deepEqual(await ask({ ...home, home_order: [owner] }), answer);
   for (const input of [
     { ...home, home_order: [owner, owner] },
-    { ...home, home_order: Array.from({ length: SURFACE_HOME_ORDER_LIMIT + 1 }, (_, index) => "io.molis.work.p" + index) },
+    { ...home, home_order: Array.from({ length: SURFACE_HOME_ORDER_LIMIT + 1 }, (_, index) => testPluginUuid(`home-order-${index}`)) },
     { slot: { kind: "attention" }, home_order: [owner] },
   ]) await assert.rejects(ask(input), { code: "actions.input_invalid" });
   assert.equal(calls, 1);
@@ -81,7 +85,6 @@ test("SCS-11 SCS-12 SSC-18 the Kernel action contract closes home order, start r
     { ...card, start: [{ ...start, kind: "invoke" }] },
     { ...card, start: [{ ...start, action: { ...start.action, ref: "open" } }] },
     { ...card, start: [{ ...start, action: { ...start.action, provider_id: undefined } }] },
-    { ...card, start: [{ ...start, action: { ...start.action, prepared_input: { title: "confidential" } } }] },
     { ...card, open: { ...card.open, installation: { ...release, manifest_digest: undefined } } },
     { enable: { kind: "project_membership", action: start.action, installation: release } },
     { enable: { kind: "home_plugin_settings", installation: release } },
@@ -93,10 +96,16 @@ test("SCS-11 SCS-12 SSC-18 the Kernel action contract closes home order, start r
   await assert.rejects(ask(), { code: "actions.output_invalid" });
   // The action's output schema no longer knows a group that stands a plugin's page in for the home, nor its field.
   const stand = { installation: release, view_id: "stage" };
-  for (const led of [{ kind: "lead", owner_plugin_id: owner, state: "ok", items: [], lead: stand }, { ...group, lead: stand }]) {
-    answer = { ...description([]), groups: [led] };
-    await assert.rejects(ask(), { code: "actions.output_invalid" });
+  answer = { ...description([]), groups: [{ kind: "lead", owner_plugin_id: owner, state: "ok", items: [], lead: stand }] };
+  await assert.rejects(ask(), { code: "actions.output_invalid" });
+  // Outputs are open (W1-b): a field the schema does not declare is data the reader leaves alone, not a refusal. Nothing reads a start's
+  // `prepared_input` or a group's `lead`: a pressed start is matched to the card the Host composed itself and invoked with `{}`.
+  for (const extra of [{ ...card, start: [{ ...start, action: { ...start.action, prepared_input: { title: "confidential" } } }] }]) {
+    answer = { ...description([]), groups: [{ ...group, plugin_card: extra }] };
+    assert.deepEqual(await ask(), answer);
   }
+  answer = { ...description([]), groups: [{ ...group, lead: stand }] };
+  assert.deepEqual(await ask(), answer);
 });
 
 test("SCS-12 SSC-18 the SDK retains the candidate card facts and rejects rewritten or misplaced cards", () => {
@@ -133,7 +142,7 @@ test("POLISH-78 POLISH-82 the SDK keeps an owner's outline and opening sentences
   const outline = { kind: "outline", owner_plugin_id: owner, state: "ok", title: { owner, key: "notes.home.outline" }, items: [row("a"), row("b")],
     outline: [{ subject: goal("a"), depth: 0, progress: { done: 1, total: 2 } }, { subject: goal("b"), depth: 1 }] } satisfies SurfaceGroup;
   const lede = { label: { owner, key: "notes.home.version" }, as_of: "2026-11-22T08:00:00.000Z",
-    sentences: [{ text: "交付有延期风险。", sources: ["io.molis.work.risk"], mark: "yours" }, { text: "其余按计划。" }] } satisfies NonNullable<SurfacePluginCard["lede"]>;
+    sentences: [{ text: "交付有延期风险。", sources: ["a2be2d9f-0fd8-4326-bf3a-fe0b50d0c1fe"], mark: "yours" }, { text: "其余按计划。" }] } satisfies NonNullable<SurfacePluginCard["lede"]>;
   const written = { ...group, plugin_card: { ...card, lede } } satisfies SurfaceGroup;
   const candidate = description([written, outline]);
   assert.deepEqual(assertSurfaceDescription(candidate, candidate), { description: candidate, dropped: [] });
@@ -157,7 +166,7 @@ test("POLISH-78 POLISH-82 the SDK keeps an owner's outline and opening sentences
     ["no title", { ...outline, title: undefined }],
     ["a tree on a plugin group", { ...group, outline: outline.outline }],
     ["an outline group without its tree", { ...outline, outline: undefined }],
-    ["another plugin's object in it", { ...outline, items: [{ ...row("a"), owner_plugin_id: "io.molis.work.todo" }] }],
+    ["another plugin's object in it", { ...outline, items: [{ ...row("a"), owner_plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" }] }],
     ["a label that is not the owner's", { ...written, plugin_card: { ...card, lede: { ...lede, label: { owner: "other", key: "notes.home.version" } } } }],
     ["nine sentences", { ...written, plugin_card: { ...card, lede: { ...lede, sentences: Array.from({ length: 9 }, () => ({ text: "x" })) } } }],
     ["a sentence of 601 characters", { ...written, plugin_card: { ...card, lede: { ...lede, sentences: [{ text: "𠀀".repeat(601) }] } } }],
@@ -208,7 +217,7 @@ function registerComposer(actions: ActionService, plugin: SurfacePlugin, afterSa
 
 test("SCS-09 SCS-17 the Kernel binds the original directory row across a same-ref replacement immediately after discovery", { timeout: 10_000 }, async () => {
   // A start with no form is called as it is (`invoke`): its intake's start opens nothing.
-  const start = { ...formAction, action: { ...formAction.action, input_schema: { type: "object", properties: {}, additionalProperties: false },
+  const start = { ...formAction, action: { ...formAction.action, input_schema: { type: "object", properties: {} },
     intake: { ...formAction.action.intake!, start: { title: "Write a note", hint: "Write it down first." } } } } as ActionDefinition;
   const capability = { capability_id: start.capability_id, version: start.version };
   const startProvider = "notes-start", overviewProvider = "notes-overview";

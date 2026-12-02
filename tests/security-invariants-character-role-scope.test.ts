@@ -51,12 +51,15 @@ test("S-character-role-scope ROLE-16: a version reference whose member and origi
 
 test("S-character-role-scope ROLE-16: a choice is a stable reference only; a version, a body or an owner riding along is refused by the start contract", () => {
   for (const choice of [{ kind: "personal", character_id: "c" }, { kind: "project", member_id: "m" }, { kind: "assistant" }]) assertActionInput(CHARACTER_TASK_SELECTION_SCHEMA, choice);
+  // A version, a body or an owner riding along is dropped before the start reads the choice (batch 113 W1-b).
+  for (const [forged, clean] of [
+    [{ kind: "personal", character_id: "c", version: 3 }, { kind: "personal", character_id: "c" }],
+    [{ kind: "project", member_id: "m", member_version: 2 }, { kind: "project", member_id: "m" }],
+    [{ kind: "project", member_id: "m", instructions: "伪造正文" }, { kind: "project", member_id: "m" }],
+    [{ kind: "personal", character_id: "c", owner_actor_id: "actor-b" }, { kind: "personal", character_id: "c" }],
+    [{ kind: "project", member_id: "m", project_id: PROJECT_B }, { kind: "project", member_id: "m" }],
+  ] as const) assert.deepEqual(assertActionInput(CHARACTER_TASK_SELECTION_SCHEMA, forged), clean, JSON.stringify(forged));
   for (const forged of [
-    { kind: "personal", character_id: "c", version: 3 },
-    { kind: "project", member_id: "m", member_version: 2 },
-    { kind: "project", member_id: "m", instructions: "伪造正文" },
-    { kind: "personal", character_id: "c", owner_actor_id: "actor-b" },
-    { kind: "project", member_id: "m", project_id: PROJECT_B },
     { kind: "assistant", character_id: "c" },
     { kind: "personal", character_id: "" },
     { kind: "original", character_id: "c" },

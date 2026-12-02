@@ -8,7 +8,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentCollaborationActions } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentHostCapabilities, type AgentRuntimeAdapter, type AgentStepAmendment } from "@molis-ai/molis-work-contracts/services/agent-host";
 
-const owner = { project_id: "p", plugin_id: "io.molis.work.coding", install_id: "i", actor_id: "owner" };
+const owner = { project_id: "p", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "owner" };
 const input = { runtime_id: "fixture", session_id: "own-session", run_id: "own-run", amendment: { kind: "skip", node: "step-2", reason: "这次不做" }, expected_version: 4 };
 
 function registered() {
@@ -44,10 +44,12 @@ test("revise is a plugin's action, and its schema refuses a change of the wrong 
   refused({ ...input, amendment: { kind: "move", node: "step-2", direction: "left" } });
   refused({ ...input, amendment: { kind: "insert", after: "step-1", title: "t", acceptance: "a", mine: false } });
   refused({ ...input, amendment: { kind: "resolve", node: "user-1", state: "done", note: "x" } });
-  refused({ ...input, amendment: { kind: "skip", node: "step-2", reason: "x", by: "someone" } });
   refused({ ...input, expected_version: 0 });
   refused({ ...input, expected_version: 1.5 });
-  refused({ ...input, actor_id: "someone-else" });
+  // Who revises is the caller the Host passed: a name in the change or beside it is dropped (W1-b), and the change is the declared one.
+  assert.deepEqual(assertActionInput(action.input_schema, { ...input, amendment: { kind: "skip", node: "step-2", reason: "x", by: "someone" } }),
+    { ...input, amendment: { kind: "skip", node: "step-2", reason: "x" } });
+  assert.deepEqual(assertActionInput(action.input_schema, { ...input, actor_id: "someone-else" }), input);
   const { expected_version: _version, ...without } = input;
   refused(without);
   // RCPT-349: a new step may name one supplement, by its id only; nothing else takes one.

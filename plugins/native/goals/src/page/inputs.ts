@@ -36,7 +36,7 @@ export interface GoalInputsCreatableKind {
 
 export function renderGoalInputsHtml(item: GoalInputsItem, { escapeHtml, renderReference }: GoalInputsPrimitives, creatable: readonly GoalInputsCreatableKind[]): string {
   const goalId = escapeHtml(item.goal.goal_id);
-  const goalRoute = escapeHtml(`/api/plugins/io.molis.work.goals/goals/${encodeURIComponent(item.goal.goal_id)}`);
+  const goalRoute = escapeHtml(`/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(item.goal.goal_id)}`);
   const follows = `<span class="goal-input-mode" data-placement-input-mode="live">${uiText("goals.inputs.follow-original")}</span>`;
   const live = item.input_bindings.filter((binding) => binding.state !== "inactive").map((binding) => {
     // The buttons carry what they ask of the Goal's own route and what to say when it fails; one client handler serves them (placement.ts).

@@ -22,7 +22,7 @@ const shape = (sql: string) => { const db = new DatabaseSync(":memory:"); try { 
 for (const { declaration, manifest, table, seed } of cases) {
   const baseline = pluginSyncDatabaseDeclaration(manifest, declaration);
   const partitioned = manifest.databases?.partition === declaration;
-  const scope = (home: string) => partitionPluginScope(home, PARTITION, manifest.plugin_id, instance.install_id);
+  const scope = (home: string) => partitionPluginScope(home, PARTITION, manifest.plugin_uuid, instance.install_id);
   const open = (home: string, authorize: (permission: string) => void) => partitioned
     ? openPartitionPluginDatabase(scope(home), home, manifest, authorize, instance) : openPluginDatabase(home, baseline, authorize, instance, manifest);
   const where = (home: string) => partitioned ? scope(home).libraryPath(declaration.store_name) : join(home, declaration.store_name, `${declaration.store_name}.db`);

@@ -77,8 +77,8 @@ function assertSchemaShape(schema: unknown, fail: SandboxSchemaFailure, depth: n
   if (shape.type === "array") assertSchemaAtDepth(shape.items, fail, depth + 1);
   if (shape.type === "object") {
     const properties = shape.properties, required = shape.required;
-    if (!properties || typeof properties !== "object" || Array.isArray(properties) || shape.additionalProperties !== false) {
-      fail("invalid_schema", "Objects require properties and additionalProperties:false");
+    if (!properties || typeof properties !== "object" || Array.isArray(properties)) {
+      fail("invalid_schema", "Objects require properties");
     }
     if (!Array.isArray(required) || required.some(key => typeof key !== "string" || !Object.hasOwn(properties, key)) || new Set(required).size !== required.length) {
       fail("invalid_schema", "Object required must name unique declared properties");

@@ -20,7 +20,7 @@ import { IntegrationRegistry, readSandboxIntegrationPackage, sandboxedIntegratio
 // of its own kind, run in the sandbox and reached by the Host's proxy as the platform's operations. These tests take the parts that do not
 // wait for the Home's sandbox instance (BL-628): the package's shape, the proxy's reading of a pull, and where a service's origins come from.
 
-const PLUGIN_ID = "com.example.feedprobe";
+const PLUGIN_ID = "bcb63822-a68c-486f-8808-80a875a7d22f";
 const code = (expected: string) => (error: unknown) => (error as { code?: string } | undefined)?.code === expected;
 const mac = { skip: process.platform !== "darwin" };
 
@@ -32,7 +32,7 @@ const SERVICE = service("example-feed", { origins: ["https://api.example-feed.co
 
 function manifest(extra: Partial<PluginManifest> = {}): PluginManifest {
   return {
-    plugin_id: PLUGIN_ID, version: "1.0.0", name: "Feed probe", kind: "integration",
+    plugin_uuid: PLUGIN_ID, version: "1.0.0", name: "Feed probe", kind: "integration",
     publisher: { publisher_id: "io.example", signature: "example-signature-v1" },
     entrypoints: [{ deployment: "local", entrypoint: "./plugin.mjs" }],
     permissions: [{ permission: "storage:private", reason: "保存这个插件自己的数据" }],

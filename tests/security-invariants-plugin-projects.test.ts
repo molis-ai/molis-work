@@ -24,6 +24,7 @@ import { pluginActions } from "./fixtures/plugin-actions.js";
 import { projectsProbe } from "./fixtures/plugin-projects.js";
 import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 // S-96 (BL-680, 用户 2026-10-26 弹窗决定): `services.projects` tells a plugin, for project ids it passes in, whether each is still a project of
 // this Home, to a plugin that declared `projects:exist` and holds the person's grant, and says nothing else.
@@ -41,7 +42,7 @@ async function started(t: Parameters<typeof serveHomeRuntime>[0], probe = projec
   return { ...served, ...granted, space, grant, probe, remove, exist: (ids: string[]) => action.invoke({ ...probe.caller(), project_id: space.project_id }, probe.exist, { ids }) as Promise<Record<string, boolean>> };
 }
 
-const manifestWithout = (declared: boolean): PluginManifest => ({ plugin_id: "com.example.projectsunit", version: "1.0.0", name: "projectsunit", kind: "app",
+const manifestWithout = (declared: boolean): PluginManifest => ({ plugin_uuid: "fdf0798f-1e50-467a-b8e8-5ee08b3756c9", version: "1.0.0", name: "projectsunit", kind: "app",
   publisher: { publisher_id: "example", signature: "projects-unit" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: declared ? [{ permission: PLUGIN_PROJECTS_EXIST_PERMISSION, reason: "Ask" }] : [],
   capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] });
@@ -52,14 +53,14 @@ function projectsPackage(ids: readonly string[]) {
     const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
     const query = contract.operations.find(operation => operation.id === "notes.list")!;
     query.effects = { projects: ["exist"] };
-    query.input = { type: "object", properties: { ids: { type: "array", items: { type: "string" }, maxItems: 201 } }, required: [], additionalProperties: false };
+    query.input = { type: "object", properties: { ids: { type: "array", items: { type: "string" }, maxItems: 201 } }, required: [] };
     files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract);
     files[SANDBOX_PACKAGE_FILES.entrypoint] = `export const operations = {
       'notes.list': async (input, sdk) => { try { return [{id:'answer',text:JSON.stringify(await sdk.projects.exist(input.ids ?? ${JSON.stringify(ids)}))}]; }
         catch (error) { return [{id:'denied',text:error.code ?? String(error)}]; } },
       'notes.add': async () => true
     };`;
-    Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_id, version: manifest.version, name: manifest.name, publisher: manifest.publisher,
+    Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_uuid, version: manifest.version, name: manifest.name, publisher: manifest.publisher,
       presentation: false, effects: effectsFromContract(contract) }));
   });
 }
@@ -213,7 +214,7 @@ test("S-96 RAC-1065-MANIFEST only the validated projects effect derives the proj
 test("S-96 RAC-1065-BROKER operation approval and the unchanged 200-id bound guard the shared client", async () => {
   let reads = 0;
   const projects = createPluginProjectsClient(manifestWithout(true), { existing: async () => { reads++; return new Set(["kept", "unasked"]); } }, gate);
-  const identity = { projectId: "project", installationId: "sandbox-projects", pluginId: "com.example.projectsunit", namespace: "installed" } as const;
+  const identity = { projectId: "project", installationId: "sandbox-projects", pluginId: "fdf0798f-1e50-467a-b8e8-5ee08b3756c9", namespace: "installed" } as const;
   const operation = (approved: boolean): SandboxOperationContract => ({ id: "projects", kind: "query", input: { type: "null" }, output: { type: "null" },
     errors: [], effects: approved ? { projects: ["exist"] } : {}, examples: [] });
   const broker = new SandboxBroker(identity, { projects: ["exist"] }, { projects }, DEFAULT_SANDBOX_LIMITS);
@@ -311,11 +312,11 @@ test("S-96 RAC-1067 a project instance is given the service by the same rule, an
       artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
     platforms.push(platform);
     let context: PluginStartContext | undefined;
-    const definition: PluginDefinition = { manifest: { ...manifestWithout(declare), plugin_id: `com.example.${name}`, name, publisher: { publisher_id: "example", signature: `fixture-${name}` } },
+    const definition: PluginDefinition = { manifest: { ...manifestWithout(declare), plugin_uuid: testPluginUuid(`com.example.${name}`), name, publisher: { publisher_id: "example", signature: `fixture-${name}` } },
       async start(value) { context = value; return { kind: "app", actions: [] }; } };
     const report = await platform.start([{ definition, trust: { level: "host" } }]);
     assert.deepEqual(report.failed, []);
-    return { platform, services: () => context!.services!, install: () => platform.runtime.list().find(record => record.plugin_id === definition.manifest.plugin_id)! };
+    return { platform, services: () => context!.services!, install: () => platform.runtime.list().find(record => record.plugin_id === definition.manifest.plugin_uuid)! };
   };
   assert.equal((await start("projectshalfnone", false)).services().projects, undefined);
   const declared = await start("projectshalf", true);

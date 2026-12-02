@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PROJECT_GUIDANCE_ENTRY_MAX_CHARS, PROJECT_GUIDANCE_KINDS } from "@molis-ai/molis-work-contracts/modules/project-guidance";
+import { PROJECT_GUIDANCE_KINDS } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import type { ProjectReplicaRow } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import { canonicalJsonText, createSyncConflictState, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { createSqliteReplica, namespacedReplicaDatabase, replicaMarkSql, replicaSchemaSql, type ReplicaDatabase } from "@molis-ai/molis-work-storage";
@@ -13,13 +13,6 @@ import { createSqliteReplica, namespacedReplicaDatabase, replicaMarkSql, replica
 
 export const PROJECT_GUIDANCE_JOURNAL = "project_guidance";
 
-/**
- * Whether `value` holds at most `limit` characters (code points): one character may take two UTF-16 units, so a string of more than
- * `limit * 2` units is over the limit whatever it holds and only a shorter one is spread (as Goals counted it before batch 44).
- */
-export function withinCharacters(value: string, limit: number): boolean {
-  return value.length <= limit * 2 && [...value].length <= limit;
-}
 const mark = (row: "NEW" | "OLD") => replicaMarkSql(`json_array(${row}.project_id,'project_guidance',${row}.project_id)`, undefined, PROJECT_GUIDANCE_JOURNAL);
 
 /** The collection's transport tables and the marks that queue a project's key whenever its guidance changes. */
@@ -52,7 +45,6 @@ function validContent(row: GuidanceRow): boolean {
   let refs: unknown;
   try { refs = JSON.parse(String(row.source_refs_json)); } catch { return false; }
   return (PROJECT_GUIDANCE_KINDS as readonly unknown[]).includes(row.kind) && text(row.content)
-    && withinCharacters(row.content, PROJECT_GUIDANCE_ENTRY_MAX_CHARS)
     && row.content_hash === createHash("sha256").update(row.content).digest("hex")
     && Array.isArray(refs) && refs.every(ref => typeof ref === "string") && [0, 1].includes(row.active as number)
     && typeof row.reason === "string" && typeof row.confirmation_summary === "string" && positive(row.revision);

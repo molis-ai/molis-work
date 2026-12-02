@@ -18,7 +18,13 @@ import { currentCallId } from "@molis-ai/molis-work-kernel";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { grantMcpAction, revokeMcpAction, LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import type { McpToolResult } from "@molis-ai/molis-work-app-mcp";
-import { FORGED_CALL, residentManagement } from "./fixtures/resident-management.js";
+import { FORGED_CALL, MANAGEMENT_ROUTE, residentManagement } from "./fixtures/resident-management.js";
+import { storageOwnerProcesses } from "./fixtures/home-storage-owner.js";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { ACCOUNT_CONNECT_PATH, createPersonalNativeSession, sendWebHealth, WEB_CONTROL_TOKEN_RELATIVE_PATH } from "@molis-ai/molis-work-app-local-host";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 function oneRecord(host: Awaited<ReturnType<typeof residentManagement>>["host"], project: string, id: unknown, capability: string) {
   assert.equal(typeof id, "string"); assert.notEqual(id, FORGED_CALL);
@@ -101,6 +107,56 @@ test("W3-07-7-01 a stopped resident and a standalone database retain the origina
   } finally { await fallbackHost.close(); }
 });
 
+// C-12 (specs/slimming-and-unified-permissions/spec.md §1.3): with the resident gone, the command line falls back to a Host in its own
+// process, and that Host is a second writer of the Home unless it takes the Home's one lock first. Another process holding it refuses the
+// fallback before any project is opened, and the project's library is left as it was.
+test("C-12 W3-07-7-01 the command line's local fallback takes the Home's lock first: another holder refuses it before the project is opened", async t => {
+  const env = await residentManagement(t); await env.stop();
+  const digest = () => createHash("sha256").update(readFileSync(env.project.database_path)).digest("hex"), before = digest();
+  const peer = await storageOwnerProcesses(t).start(join(env.home, "agent-runtime"));
+  assert.equal((await peer.request("acquire")).state, "held");
+  t.mock.method(console, "log", () => undefined);
+  // Without the lock the fallback would open the project in this process and reach the platform (the control below).
+  await assert.rejects(runV1Cli(cliEntryProbe(env.project.database_path, env.project.project_id), { homeDirectory: env.home, actionServiceUrl: env.origin }),
+    { code: "storage.owner.busy" });
+  assert.equal(digest(), before, "the project's library is unchanged");
+  await peer.stop();
+  await assert.rejects(runV1Cli(cliEntryProbe(env.project.database_path, env.project.project_id), { homeDirectory: env.home, actionServiceUrl: env.origin }),
+    REACHED_THE_PLATFORM, "control: once the lock is free the same fallback reaches the platform");
+});
+
+// C-11 (specs/slimming-and-unified-permissions/spec.md §1.3): an installation's command line reaches its account's Home only through the
+// resident that connected the account. When that resident is gone by the time the review is sent, the command line does not open the
+// account's library in its own process (that would act with no account at all); the plain Home's fallback above is the contrast. The stand-in
+// resident proves this Home on /health, connects the account, then stops listening, so the review finds no one.
+test("C-11 W3-07-7-01 an installation's command line that loses its resident after connecting the account does not fall back to the Home in its own process", async t => {
+  const env = await residentManagement(t); await env.stop();
+  createPersonalNativeSession(env.home);
+  const token = readFileSync(join(env.home, WEB_CONTROL_TOKEN_RELATIVE_PATH), "utf8").trim();
+  const asked: string[] = [];
+  const resident = createServer((request, response) => {
+    const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    asked.push(url.pathname);
+    if (url.pathname === "/health") return sendWebHealth(response, 200, { status: "ok", desktop_tui: true }, token, url.searchParams.get("challenge"));
+    if (url.pathname === ACCOUNT_CONNECT_PATH) {
+      response.writeHead(200, { "content-type": "application/json", connection: "close" });
+      response.end(JSON.stringify({ homeDirectory: env.home, controlToken: token }));
+      resident.close();
+      return;
+    }
+    response.writeHead(500, { connection: "close" }); response.end("{}");
+  });
+  await new Promise<void>(resolve => resident.listen(0, "127.0.0.1", resolve));
+  t.after(() => { if (resident.listening) resident.close(); });
+  const origin = `http://127.0.0.1:${(resident.address() as AddressInfo).port}`;
+  const digest = () => createHash("sha256").update(readFileSync(env.project.database_path)).digest("hex"), before = digest();
+  t.mock.method(console, "log", () => undefined);
+  await assert.rejects(runV1Cli(cliEntryProbe(env.project.database_path, env.project.project_id), { homeDirectory: env.home, actionServiceUrl: origin }),
+    { code: "actions.service_unavailable" });
+  assert.deepEqual(asked, ["/health", ACCOUNT_CONNECT_PATH], "the account was connected and nothing else reached the stand-in");
+  assert.equal(digest(), before, "the account's library is unchanged");
+});
+
 test("W3-07-7-01 an online refusal preserves its code and details and never opens a fallback project", async t => {
   const env = await residentManagement(t, { actionAvailability: (_caller, action) => action.capability_id === "goals.tree.review"
     ? { available: false, code: "goals.test_refused", reason: "常驻入口拒绝" } : { available: true } });
@@ -117,11 +173,11 @@ test("W3-07-7-03 an authorized management action tool still executes through the
   const env = await residentManagement(t), actor = "runtime:management-actions";
   const action: ActionDefinition<{ text: string }, { saved: number }> = { capability_id: "unknown.management.save", version: 1, operation: "command", action: {
     title: "Save management note", description: "Persistent routing fixture", kind: "operation", scope: "project", audiences: ["mcp"], permissions: ["notes:write"], subject_kinds: [],
-    input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"], additionalProperties: false },
-    output_schema: { type: "object", properties: { saved: { type: "integer" } }, required: ["saved"], additionalProperties: false } } };
+    input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+    output_schema: { type: "object", properties: { saved: { type: "integer" } }, required: ["saved"] } } };
   await env.host.withProject(env.reference, runtime => {
     runtime.store.db.exec("CREATE TABLE management_notes (actor TEXT NOT NULL, text TEXT NOT NULL)");
-    env.host.actionRegistry(env.reference).registerProvider({ provider: { provider_id: "management-routing", title: "Routing", kind: "plugin", plugin_id: "com.example.routing" },
+    env.host.actionRegistry(env.reference).registerProvider({ provider: { provider_id: "management-routing", title: "Routing", kind: "plugin", plugin_id: "37e15347-b504-4826-9537-0f7e8277bcfa" },
       definitions: [action], handlers: [{ ...action, handle: async (context, input) => {
         await context.beforeEffect?.();
         runtime.store.db.prepare("INSERT INTO management_notes VALUES (?, ?)").run(context.actor_id, (input as { text: string }).text);
@@ -149,4 +205,30 @@ test("W3-07-7-03 an authorized management action tool still executes through the
   const rows = await env.host.withProject(env.reference, runtime => runtime.store.db.prepare("SELECT actor, text FROM management_notes").all() as { actor: string; text: string }[]);
   assert.deepEqual(rows.map(row => [row.actor, row.text]), [[actor, "唯一常驻写入"]]);
   assert.deepEqual(opened, [], "management action tools keep the resident execution and never fall back to a second project runtime");
+});
+
+// C-05 / C-11: the management port is the person's on this machine. A Runtime's MCP connection that sits beside a running resident, with
+// the resident's address and starter configured the way the installed composition has them, still holds no management port: both
+// review tools are refused before anything is forwarded, and the resident is neither started nor asked.
+test("C-05 C-11 W3-07-7-03 a Runtime's MCP connection beside a running resident gets no management port: the review tools are refused and nothing reaches the resident", async t => {
+  const env = await residentManagement(t);
+  let forwarded = 0, started = 0;
+  env.server.on("request", (request: { url?: string }) => { if (request.url === MANAGEMENT_ROUTE) forwarded += 1; });
+  const fallbackHost = createMolisWorkLocalHost({});
+  const runtime = new LocalMcpServer(withMolisWorkProjectCatalog, "runtime",
+    { projectId: env.project.project_id, databasePath: env.project.database_path, webBaseUrl: env.origin },
+    { homeDirectory: env.home, runtimeContext: { runtime_id: "runtime-beside-resident", stable_work_context_id: "resident-runtime", host_declares_stable: true } },
+    fallbackHost, env.origin, async () => { started += 1; });
+  t.after(async () => { await runtime.close(); await fallbackHost.close(); });
+  const facts = await env.facts(), rows = env.host.callLog!.list(env.project.project_id).length;
+  for (const name of ["molis_work_v1_review_request", "molis_work_v1_review_decide"]) {
+    const reply = await runtime.handleMessage({ id: 1, method: "tools/call", params: { name,
+      arguments: { database_path: env.project.database_path, project_id: env.project.project_id, request_key: "k" } } }) as { result: McpToolResult };
+    assert.equal(reply.result.isError, true, `${name}: ${JSON.stringify(reply.result)}`);
+    assert.equal((JSON.parse(reply.result.content[0]!.text) as { code?: string }).code, "mcp.authority_denied", name);
+  }
+  assert.equal(forwarded, 0, "no management request reached the resident");
+  assert.equal(started, 0, "the resident was not started for a Runtime");
+  assert.equal(env.host.callLog!.list(env.project.project_id).length, rows, "no call row");
+  assert.deepEqual(await env.facts(), facts, "no fact changed");
 });

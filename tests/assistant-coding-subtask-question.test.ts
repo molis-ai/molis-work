@@ -35,7 +35,7 @@ for (const parked of [false, true]) test(`SAI-02/06/08/10/15: a delegated Work c
   const workPath = `/works/${child.work_id}`;
   await until(async () => { const view = await call<AssistantWorkView>(`/works/${parent.work.work_id}`); return view.rounds.length === 2 && view.work.state === "completed" ? view : undefined; }, "original parent handback");
   const prior = await call<{ binding: AssistantSubtaskBinding }>(workPath + "/subtask");
-  const handed = await call<AssistantWorkView>(workPath + "/handover", { to: { kind: "plugin", plugin_id: "io.molis.work.coding" }, mode: "discuss" });
+  const handed = await call<AssistantWorkView>(workPath + "/handover", { to: { kind: "plugin", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, mode: "discuss" });
   assert.equal(handed.work.executor.kind, "plugin");
   const stale = await f.call(project, "/api/assistant/send", { work_id: child.work_id, request_id: "sai-old-executor", text: "Must not move", subtask: { binding: prior.binding, operation: "continue" } });
   assert.notEqual(stale.status, 200, "old executor reference is rejected before a new Run");

@@ -10,8 +10,8 @@ import { actionEffect, defineSearchEntriesAction, LOCAL_PERSON_ACTOR_ID, searchE
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
-const TITLED = "com.example.grantstitled", UNTITLED = "com.example.grantsuntitled";
-const empty = { type: "object", properties: {}, additionalProperties: false } as const;
+const TITLED = "d49dc5d4-7d76-432c-a272-a24a7cfd01f1", UNTITLED = "7fdb9adb-5ba1-4fc1-9d72-46eb611858e2";
+const empty = { type: "object", properties: {} } as const;
 const entry = (kind: string, id: string, title: string): SearchEntry => ({ subject: { kind, id }, revision: "r1", title, summary: "", updated_at: null, content: "summary", open: null });
 
 /**
@@ -25,7 +25,7 @@ function plugin(plugin_id: string, name: string, titled: boolean) {
   const search = defineSearchEntriesAction(`${name}.search.entries`, 1, [{ kind: "grants_task", title: "任务", surface: name }, { kind: "grants_note", title: "笔记", surface: name }], "任务", []);
   const entries = [entry("grants_note", "daily", "不是任务"), entry("grants_task", "daily", "每天早上的简报"), entry("grants_task", "weekly", "每周回顾"),
     ...Array.from({ length: 499 }, (_, index) => entry("grants_task", `t${index}`, `任务 ${index}`)), entry("grants_task", "zlate", "排在第二页的任务")];
-  const definition: PluginDefinition = { manifest: { plugin_id, version: "1.0.0", name, kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: plugin_id, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: name }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: titled ? [notes, search] : [notes],
     read_groups: [{ group_id: "notes", title: "笔记", description: "这个插件的笔记", actions: [notes.capability_id] }],
@@ -165,7 +165,7 @@ test("R-06 F-hc2-43 task-grants titles skips an empty filtered first page instea
     ...Array.from({ length: 500 }, (_, index) => entry("grants_note", `n${index}`, `不是任务 ${index}`)),
     entry("grants_task", "second-page-task", "第二页里的任务"),
   ];
-  const definition: PluginDefinition = { manifest: { plugin_id: "com.example.skipfilter", version: "1.0.0", name: "skipfilter", kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: "db0eb21c-67a8-459a-aa2c-891ec34d060b", version: "1.0.0", name: "skipfilter", kind: "app",
     publisher: { publisher_id: "example", signature: "skipfilter" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [notes, search],
     read_groups: [{ group_id: "notes", title: "笔记", description: "这个插件的笔记", actions: [notes.capability_id] }],

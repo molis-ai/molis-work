@@ -40,7 +40,7 @@ test("real Prologue HTTP dispatch rechecks persisted action grants after DNS pre
     let result: unknown;
     if (message.method === "initialize") result = { protocolVersion: message.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "dispatch-test", version: "1" } };
     else if (message.method === "tools/list") {
-      result = { tools: [{ name: "write_note", inputSchema: { type: "object", properties: { note: { type: "string", default: "not injected", "x-mcp-header": "note" } }, required: ["note"], additionalProperties: false } }] };
+      result = { tools: [{ name: "write_note", inputSchema: { type: "object", properties: { note: { type: "string", default: "not injected", "x-mcp-header": "note" } }, required: ["note"] } }] };
     } else if (message.method === "tools/call") {
       notes.push(message.params.arguments.note);
       if (message.params.arguments.note === "已经发出") { dispatched.resolve(); return; }
@@ -60,7 +60,7 @@ test("real Prologue HTTP dispatch rechecks persisted action grants after DNS pre
   const reference = project.reference;
   const directory = createExternalMcpDirectory({ localHost: host, homeDirectory: home });
   try {
-    const owner = { project_id: project.project_id, plugin_id: "io.molis.work.coding" }, library = adapter.mcpLibrary!;
+    const owner = { project_id: project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, library = adapter.mcpLibrary!;
     const saved = await library.save(owner, { expected_version: 0, label: "写笔记", transport: "http", enabled: true, timeout_ms: 5000,
       endpoint: `http://localhost:${address.port}/mcp`, auth: { kind: "none" } });
     await library.control(owner, saved.id, "connect");

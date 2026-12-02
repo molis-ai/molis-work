@@ -637,7 +637,7 @@ const text = (maxLength: number, minLength = 0): SandboxSchema => ({ type: 'stri
 const SOURCE: Record<string, SandboxSchema> = {
   source_id: text(128, 1), config_json: text(SANDBOX_INTEGRATION_LIMITS.configLength), has_connection: { type: 'boolean' },
 };
-const object = (properties: Record<string, SandboxSchema>, required: string[]): SandboxSchema => ({ type: 'object', properties, required, additionalProperties: false });
+const object = (properties: Record<string, SandboxSchema>, required: string[]): SandboxSchema => ({ type: 'object', properties, required });
 
 const ITEM = object({
   externalId: text(256, 1), title: text(512), summary: text(4096), body: text(65_536), url: { type: 'string', format: 'uri', maxLength: 4096 },

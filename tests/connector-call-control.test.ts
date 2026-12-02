@@ -55,12 +55,12 @@ async function gmailRuntime(t: TestContext, transport: typeof fetch) {
   const platform = createPluginPlatform({ db: projectRuntime.store.db, journal: projectRuntime.store, project_id: reference.project_id, actor_id: "fixture-person",
     actions: { registry, client, project_id: reference.project_id }, home: null, artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports),
     ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set() {}, delete: () => false }), sourcePullIntegrations: () => homeIntegrationRegistry(home) });
-  const id = "com.example.controlledgmail";
+  const id = "f86632fe-6a47-4673-ab24-88cc64e06eb6";
   const action: ActionDefinition<{ record_key: string }, ConnectorPullReceipt> = { capability_id: "controlled.gmail.pull", version: 1, operation: "command",
     action: { title: "Pull Gmail", description: "Exercise the current account source", scope: "project", kind: "operation", subject_kinds: [], audiences: ["user"],
-      permissions: PERMISSIONS, scheduling: "concurrent", input_schema: { type: "object", properties: { record_key: { type: "string" } }, required: ["record_key"], additionalProperties: false }, output_schema: {} } };
+      permissions: PERMISSIONS, scheduling: "concurrent", input_schema: { type: "object", properties: { record_key: { type: "string" } }, required: ["record_key"] }, output_schema: {} } };
   let delivered = 0;
-  const definition: PluginDefinition = { manifest: { plugin_id: id, version: "1.0.0", name: "Controlled Gmail", kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name: "Controlled Gmail", kind: "app",
     publisher: { publisher_id: "example", signature: "controlled-gmail-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: PERMISSIONS.map(permission => ({ permission, reason: "Pull a bound source" })), capabilities: { provides: [], consumes: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action],

@@ -40,7 +40,7 @@ test("DD2 UI guard rejects restored root implementations, bypassed mounts and le
   };
   const otherMount = replaced(8, "mount: mountContributionsOf(pluginId)", "mount: renderWorkbenchContribution");
   assert.match(checkProposalUiOwnership(...otherMount).join("\n"), /must bind and forward mountContributionsOf\(pluginId\)/);
-  const otherOwner = replaced(8, "?.manifest.plugin_id ?? projectPluginId", "?.manifest.name ?? projectPluginId");
+  const otherOwner = replaced(8, "?.manifest.plugin_uuid ?? projectPluginId", "?.manifest.name ?? projectPluginId");
   assert.match(checkProposalUiOwnership(...otherOwner).join("\n"), /pluginId from this projectPluginId's Manifest/);
   const lostPort = replaced(7, "return { ...drawing,", "return {");
   assert.match(checkProposalUiOwnership(...lostPort).join("\n"), /this model's drawing/);

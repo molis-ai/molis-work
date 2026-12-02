@@ -80,7 +80,7 @@ async function developPlugin(input: PluginDevelopmentInput, options: Parameters<
   const current = () => { ended.signal.throwIfAborted(); if (runtime.get(id)?.state !== "running") throw new Error("开发插件已停止"); };
   const control = { signal: ended.signal, current, beforeEffect: async () => current() };
   try {
-    release = options.bindInstallation?.({ alive: () => true, effectiveManifests: () => inEffect() ? [definition.manifest] : [], knownPluginIds: () => [definition.manifest.plugin_id] });
+    release = options.bindInstallation?.({ alive: () => true, effectiveManifests: () => inEffect() ? [definition.manifest] : [], knownPluginIds: () => [definition.manifest.plugin_uuid] });
     await runtime.start(id);
     const contribution = runtime.contribution(id);
     if (!contribution) throw new Error("Plugin 启动后没有返回 contribution");
@@ -91,12 +91,12 @@ async function developPlugin(input: PluginDevelopmentInput, options: Parameters<
     const { connector_driver } = contribution.bind({ source_id: "development", connection_id: null, credential_ref: null, config: {} });
     const health = await connector_driver.health(control);
     const poll = await connector_driver.poll({ cursor: null }, control);
-    const rendered_ui = options.ui.list().filter(value => value.plugin_id === definition.manifest.plugin_id)
+    const rendered_ui = options.ui.list().filter(value => value.plugin_id === definition.manifest.plugin_uuid)
       .flatMap(value => (value.surfaces ?? []).map(surface => ({ contribution_id: value.contribution_id,
         surface: surface.surface_id, html: runDevelopmentText(locale, () => options.ui.render({ contribution_id: value.contribution_id, surface: surface.surface_id, model: null })) })));
     // A personal 成果 belongs to the Home's person, so the run's own versions are told apart by who produced them, not by owner.
     result = { health, poll, rendered_ui, artifacts: options.artifacts.query.listArtifacts(options.project_id)
-      .filter(value => value.producer_plugin_id === definition.manifest.plugin_id
+      .filter(value => value.producer_plugin_id === definition.manifest.plugin_uuid
         && value.producer_binding_signature === definition.manifest.publisher.signature && value.created_by === options.actor_id) };
   } finally {
     ended.abort();

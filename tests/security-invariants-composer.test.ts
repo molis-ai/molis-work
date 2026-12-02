@@ -5,7 +5,6 @@ import * as composer from "@molis-ai/molis-work-contracts/platform/composer";
 import { composerDraftKey } from "@molis-ai/molis-work-design-system";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { inspectActionCrossReferences, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
-import { textKeyPrefix } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { registerPluginText } from "@molis-ai/molis-work-ui-host";
@@ -13,6 +12,7 @@ import { declarationManifest, manifestProblems } from "./fixtures/declaration-ma
 import { NOTE_KIND, composerMountPlugin, composerSourcePlugin } from "./fixtures/composer-plugins.js";
 import { homeProbe, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 // S-composer-source-call (docs/system/security-invariants/S-composer-source-call.md; specs/unified-input-voice/implementation-plan.md
 // §4 items 1 and 2, slice K0): a source in the unified input's `+` menu gets only this call's query, and a declaration that is not one
@@ -50,8 +50,8 @@ const widened = (schema: unknown, change: (copy: { properties: Record<string, Re
 
 test("S-composer-source-call UIC-01 the pick input holds only query, limit and near, and the subpath exports only the K0 contract", () => {
   assert.deepEqual(Object.keys(composer).sort(), ["COMPOSER_PICK_INPUT_SCHEMA", "COMPOSER_PICK_INPUT_TYPE", "COMPOSER_PICK_OUTPUT_SCHEMA", "COMPOSER_PICK_OUTPUT_TYPE", "composerErrors"]);
-  const input = COMPOSER_PICK_INPUT_SCHEMA as { properties: Record<string, unknown>; required: string[]; additionalProperties: boolean };
-  assert.deepEqual([Object.keys(input.properties), input.required, input.additionalProperties], [["query", "limit", "near"], ["query", "limit"], false]);
+  const input = COMPOSER_PICK_INPUT_SCHEMA as { properties: Record<string, unknown>; required: string[] };
+  assert.deepEqual([Object.keys(input.properties), input.required], [["query", "limit", "near"], ["query", "limit"]]);
   assert.deepEqual(Object.entries(composer.composerErrors).map(([reason, raise]) => [raise("x").code, raise("x").kind, reason]), [
     ["composer.source_unavailable", "unavailable", "source_unavailable"], ["composer.subject_unreadable", "not_found", "subject_unreadable"], ["composer.required_missing", "invalid", "required_missing"],
   ]);
@@ -115,17 +115,20 @@ test("S-composer-source-call UIC-02 item 2 a source of a kind its provider has n
   assert.throws(() => registered(source()), (error: unknown) => error instanceof ActionError && error.code === "actions.definition_invalid" && error.message === foreign);
 });
 
-test("S-composer-source-call item 1 a call carries only query, limit and the near the page handed over; anything else is refused before the handler", async () => {
+test("S-composer-source-call item 1 a call carries only query, limit and the near the page handed over; anything else never reaches the handler", async () => {
   const seen: unknown[] = [];
   const kernel = registered(source(), reader, (_context, input) => { seen.push(input); return { items: [] }; });
   const person: ActionCallContext = { actor_id: "local-user", project_id: "p1", audience: "user", permissions: [] };
   const pick = { capability_id: "notes.pick", version: 1 };
-  for (const input of [{ query: "q", limit: 5, draft: "没发出的字" }, { query: "q", limit: 5, receiver: "assistant" }, { query: "x".repeat(201), limit: 5 }, { query: "q", limit: 51 }]) {
+  for (const input of [{ query: "x".repeat(201), limit: 5 }, { query: "q", limit: 51 }]) {
     await assert.rejects(kernel.invoke(person, pick, input), (error: unknown) => error instanceof ActionError && error.code === "actions.input_invalid", JSON.stringify(input).slice(0, 60));
   }
   assert.deepEqual(seen, [], "the handler never ran");
-  assert.deepEqual(await kernel.invoke(person, pick, { query: "q", limit: 5 }), { items: [] });
-  assert.deepEqual(seen, [{ query: "q", limit: 5 }], "no current object unless the page handed one over");
+  // An unsent draft or a receiver riding along is dropped before the handler (batch 113 W1-b).
+  for (const input of [{ query: "q", limit: 5 }, { query: "q", limit: 5, draft: "没发出的字" }, { query: "q", limit: 5, receiver: "assistant" }]) {
+    assert.deepEqual(await kernel.invoke(person, pick, input), { items: [] });
+  }
+  assert.deepEqual(seen, Array.from({ length: 3 }, () => ({ query: "q", limit: 5 })), "no draft, no receiver and no current object unless the page handed one over");
 });
 
 // Items 3 to 5 and `near` (slice K2): the Workbench's own route is the only way a composer reaches a source. It lists and calls only
@@ -164,7 +167,7 @@ test("S-composer-source-call item 1 near: a source gets only query, limit and th
 // read from the activation the plugin directory reads (not from the built-in registrations), so a plugin that is not built in, as
 // one run with `molis-work plugin dev`, shows in English too. A release with no language files keeps the words it declared.
 test("S-composer-source-call the source's words come from the running release's language files; without them the declared words stay", async (t) => {
-  const prefix = "wordnotes", owner = `com.example.${prefix}`, key = textKeyPrefix(owner);
+  const prefix = "wordnotes", owner = testPluginUuid(`com.example.${prefix}`), key = prefix;
   const source = composerSourcePlugin(prefix, { name_text: { key: `${key}.directory.name` }, title_text: { key: `${key}.source.title` } });
   const f = await serveHomeRuntime(t, { pluginFixtures: { project: [source.definition] } });
   const project = await f.project("来源的词");
@@ -183,7 +186,7 @@ test("S-composer-source-call the source's words come from the running release's 
     : { [`${key}.directory.name`]: "词笔记", [`${key}.source.title`]: "测试笔记" };
   const reader = pluginLocaleReader(source.definition.manifest, path => {
     const locale = path.endsWith("en.json") ? "en" : "zh";
-    return JSON.stringify({ format_version: 1, owner, locale, messages: messages(locale) });
+    return JSON.stringify({ format_version: 1, owner, text_prefix: key, locale, messages: messages(locale) });
   });
   t.after(registerPluginText(reader!, { activation, t: false }));
   assert.deepEqual(await english(), ["Word notes", "Test notes"], "the running activation's English words, as the plugin directory shows them");
@@ -195,7 +198,7 @@ test("S-composer-source-call item 3: a source turned off is not listed, an open 
   const [entry] = await notes();
   const pick = (over: Record<string, unknown> = {}) => post("/api/composer/pick", { layer: "plain", capability_id: "composernotes.pick", version: 1, provider_id: entry!.provider_id, query: "", limit: 5, ...over });
   assert.equal((await pick()).status, 200);
-  for (const forged of [{ provider_id: "com.example.other" }, { version: 2 }, { capability_id: "composernotes.read" }]) {
+  for (const forged of [{ provider_id: "ec816a07-64a6-4a90-a5d1-0df59fc85458" }, { version: 2 }, { capability_id: "composernotes.read" }]) {
     const refused = await pick(forged);
     assert.deepEqual([refused.status, refused.body.code], [503, "composer.source_unavailable"], JSON.stringify(forged));
   }
@@ -232,7 +235,7 @@ test("S-composer-source-call N42–N56: a pick the page let go of is cancelled a
 test("UIC-10 the start-up sweep names the drafts whose project or plugin is gone, and nothing else", async (t) => {
   const { f, project, mount } = await composerHome(t);
   const key = (place: string, install: string) => composerDraftKey({ project: place, install, entry: "comment", conversation: "c1" });
-  const kept = [key(project.project_id, mount.id), key(project.project_id, "workbench"), key("home", "com.example.gone"), "mw.other:x", "unrelated"];
+  const kept = [key(project.project_id, mount.id), key(project.project_id, "workbench"), key("home", "69ce165b-6b5a-4034-98c5-bb64a975990b"), "mw.other:x", "unrelated"];
   const gone = [key("p-deleted", mount.id), key("p-deleted", "workbench"), `molis-plugin-page:h:${mount.id}:p-deleted:${key("p-deleted", mount.id)}`];
   const response = await f.request("/api/composer/drafts/sweep", { method: "POST", body: { keys: [...kept, ...gone, 7] } });
   assert.equal(response.status, 200, await response.clone().text());
@@ -316,7 +319,7 @@ test("S-composer-source-call B10-R4: a missing page owner does not turn a visibl
   const listed = await f.request(base + "/sources", { method: "POST", body: { layer: "ai" } });
   const entry = (await listed.json() as { sources: Array<{ capability_id: string }> }).sources.find(item => item.capability_id === "pretender.pick")!;
   const result = await f.request(base + "/pick", { method: "POST", body: { ...entry, query: "", limit: 5,
-    near: { kind: NOTE_KIND, id: "private-id", plugin_id: "com.example.composernotes" } } });
+    near: { kind: NOTE_KIND, id: "private-id", plugin_id: "db41f773-76ba-4174-b2fd-d4cb20ae785b" } } });
   assert.equal(result.status, 200, await result.text());
   assert.deepEqual(pretender.seen.at(-1), { query: "", limit: 5 });
 });

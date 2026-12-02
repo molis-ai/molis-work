@@ -100,9 +100,9 @@ const inputReviewFields = {
   note: { type: "string", maxLength: 200 },
 } as const;
 const inputReviewSchema = { oneOf: [
-  { type: "object", additionalProperties: false, properties: { ...inputReviewFields, decision: { const: "adopt_latest" } },
+  { type: "object", properties: { ...inputReviewFields, decision: { const: "adopt_latest" } },
     required: ["goal_id", "binding_id", "decision", "expected_old_digest", "observed_new_digest"] },
-  { type: "object", additionalProperties: false, properties: { ...inputReviewFields, decision: { const: "remove" } },
+  { type: "object", properties: { ...inputReviewFields, decision: { const: "remove" } },
     required: ["goal_id", "binding_id", "decision", "expected_old_digest"] },
 ] } as const;
 const inputReviewChange = goalAction<InferActionInput<typeof inputReviewSchema>, { decision: "adopt_latest"; binding_id: string; snapshot_digest: string } | { decision: "remove"; binding_id: string }>(

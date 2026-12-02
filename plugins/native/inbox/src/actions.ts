@@ -7,7 +7,7 @@ import type { InboxPagesDocument, InboxPagesGeneration } from "./pages-shapes.js
 import type { InboxBriefs } from "./content-actions.js";
 import type { InboxJudgmentState, InboxJudgmentSummary } from "./route-handlers.js";
 
-const empty = { type: "object", properties: {}, additionalProperties: false };
+const empty = { type: "object", properties: {} };
 const ids = { type: "array", minItems: 1, maxItems: 20, items: { type: "string", minLength: 1 } };
 const functionKey = { type: ["string", "null"] };
 const text = { type: "string" };
@@ -105,9 +105,9 @@ export interface InboxPagesMaterialRef { entry_id: string; item_id: string; revi
 export interface InboxPagesInput { request_id: string; entry_ids: string[]; title: string; instructions: string; expected_materials?: InboxPagesMaterialRef[] }
 const stage = action<Record<string, never>, InboxStageData>("inbox.stage.read", 1, "读取 Inbox 舞台", "读取当前事项、主体简介和仍有效的下一步建议；缺失主体保留原事项", "query", empty,
   { type: "object", properties: { entries: { type: "array", items: entrySchema },
-    subjects: { type: "array", items: { type: "object", properties: { entry_id: text, title: nullableText, source_label: nullableText }, required: ["entry_id", "title", "source_label"], additionalProperties: false } },
+    subjects: { type: "array", items: { type: "object", properties: { entry_id: text, title: nullableText, source_label: nullableText }, required: ["entry_id", "title", "source_label"] } },
     judgment: { type: "object", required: ["name", "enabled", "available", "reason"] }, judgments: { type: "array", items: judgmentSchema } },
-    required: ["entries", "subjects", "judgments"], additionalProperties: false }, ["inbox:read", "feed:read", "evidence:read"]);
+    required: ["entries", "subjects", "judgments"] }, ["inbox:read", "feed:read", "evidence:read"]);
 export const inboxActions = {
   stage: { ...stage, action: { ...stage.action, audiences: ["user"] } },
   offers: defineSubjectOffersAction("inbox.actions.prepare", 1, ["inbox_entry"], "Inbox 可用动作", ["inbox:read"], [
@@ -119,7 +119,7 @@ export const inboxActions = {
     empty, { type: "object", properties: { entries: { type: "array", items: entrySchema } }, required: ["entries"] }, ["inbox:read"]),
   setStatus: action<InboxStatusInput, { entry: InboxActionEntry }>("inbox.entry.status", 1, "更新事项状态", "按读取到的版本更新事项；版本过期时拒绝覆盖", "command", {
     type: "object", properties: { entry_id: { type: "string", minLength: 1 }, status: { enum: ["open", "in_progress", "done", "dismissed"] },
-      expected_revision: { type: "integer", minimum: 1 } }, required: ["entry_id", "status", "expected_revision"], additionalProperties: false,
+      expected_revision: { type: "integer", minimum: 1 } }, required: ["entry_id", "status", "expected_revision"],
   }, { type: "object", properties: { entry: entrySchema }, required: ["entry"] }, ["inbox:write", "attention:write"]),
   pagesResults: action<Record<string, never>, { results: readonly InboxPagesResult[] }>("inbox.pages.results", 1, "生成的文稿", "读取当前项目由 Inbox 材料生成的文稿和运行状态", "query",
     empty, { type: "object", properties: { results: { type: "array", items: generationSchema } }, required: ["results"] }, ["inbox:read", "pages:read"], undefined, undefined, undefined,
@@ -130,8 +130,8 @@ export const inboxActions = {
       expected_materials: { type: "array", minItems: 1, maxItems: 20, items: { type: "object", properties: {
         entry_id: { type: "string", minLength: 1 }, item_id: { type: "string", minLength: 1 }, revision,
         content_digest: { type: "string", pattern: "^[a-f0-9]{64}$" },
-      }, required: ["entry_id", "item_id", "revision", "content_digest"], additionalProperties: false } } },
-    required: ["request_id", "entry_ids", "title", "instructions"], additionalProperties: false,
+      }, required: ["entry_id", "item_id", "revision", "content_digest"] } } },
+    required: ["request_id", "entry_ids", "title", "instructions"],
   }, { type: "object", properties: { document: documentSchema, replayed: { type: "boolean" }, request_id: text, entry_ids: strings },
     required: ["document", "replayed", "request_id", "entry_ids"] }, ["inbox:read", "pages:read", "pages:write", "model:invoke"], undefined,
     // The material is Feed's, read again before the document is written: a client granted the generation must be granted Feed's material read with it.
@@ -144,10 +144,10 @@ export const inboxActions = {
   recommendations: action<Record<string, never>, { judgments: readonly JudgmentRecord[] }>("inbox.judgment.recommendations", 1, "当前下一步建议", "读取仍对应当前事项、绑定及授权的判断；旧记录保留在历史中", "query", empty,
     { type: "object", properties: { judgments: { type: "array", items: judgmentSchema } }, required: ["judgments"] }, ["inbox:read", "feed:read"]),
   writeJudgment: action<{ function_key: string | null }, { function_key: string | null }>("inbox.judgment.write", 1, "设置下一步判断", "绑定一个已发布规则；传空值解除绑定", "command", {
-    type: "object", properties: { function_key: functionKey }, required: ["function_key"], additionalProperties: false,
+    type: "object", properties: { function_key: functionKey }, required: ["function_key"],
   }, { type: "object", properties: { function_key: functionKey }, required: ["function_key"] }, ["inbox:write"]),
   evaluateJudgment: action<{ entry_ids: string[] }, { judgments: readonly JudgmentRecord[] }>("inbox.judgment.evaluate", 1, "判断下一步", "对选择的事项执行已绑定规则并保存判断结果", "command", {
-    type: "object", properties: { entry_ids: ids }, required: ["entry_ids"], additionalProperties: false,
+    type: "object", properties: { entry_ids: ids }, required: ["entry_ids"],
   }, { type: "object", properties: { judgments: { type: "array", items: judgmentSchema } }, required: ["judgments"] }, ["inbox:read", "model:invoke", "feed:read"], { scene_id: INBOX_NEXT_SCENE_ID, version: 1 },
     // The text the judgment reads is Feed's: a client granted the judgment must be granted Feed's content action with it.
     [{ capability_id: "feed.items.content", version: 1 }], { cost: "metered" }),

@@ -34,7 +34,7 @@ test('PCSYNC-IMG-READ-01 Images transfers saved bytes/history through actual D1/
  const {job:started}=await actions[0].invoke(imagesActions.start,{request_id:'only-click',connection_id:connection.id,prompt:'Saved picture'});
  let job;const deadline=Date.now()+5000;do{job=(await actions[0].invoke(imagesActions.get,{id:started.id})).job;if(job.status==='running')await setTimeout(10);}while(job.status==='running'&&Date.now()<deadline);
  assert.equal(job.status,'succeeded');assert.equal(executions,1);
- const selection={plugin_id:imagesManifest.plugin_id,publisher_id:imagesManifest.publisher.publisher_id,publisher_signature:imagesManifest.publisher.signature,collection_id:imagesManifest.sync.collections[0].id,schema_version:imagesManifest.sync.collections[0].schema_version};
+ const selection={plugin_id:imagesManifest.plugin_uuid,publisher_id:imagesManifest.publisher.publisher_id,publisher_signature:imagesManifest.publisher.signature,collection_id:imagesManifest.sync.collections[0].id,schema_version:imagesManifest.sync.collections[0].schema_version};
  const clients=runtimes.map(runtime=>runtime.sync);await clients[0].run();await clients[1].run();
  await clients[0].save({spaceId:space.spaceId,revision:0,selections:[selection]});await clients[0].run();await clients[1].run();clients.forEach(c=>assert.equal(c.status().error,null));
  const restored=(await actions[1].invoke(imagesActions.get,{id:job.id})).job;assert.equal(restored.prompt,job.prompt);assert.equal(restored.connection_id,'');assert.equal(restored.status,'succeeded');

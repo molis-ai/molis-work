@@ -76,10 +76,13 @@ test("tree actions preserve proposals, protected authority, atomic materializati
       project_id: project.project_id, actor_id: caller.audit_actor_id!, submitted_session_id: caller.runtime_session_id }));
     assert.equal(old.proposal.submitted_session_id, "session");
     assert.deepEqual(await bound.invoke(goalsActions.treeSubmit, input), { ...old, replayed: true });
-    // Action inputs refuse a Runtime identity or Session; both come from the trusted call context,
-    // so it never replays the Runtime's proposal, and nothing is written by the refused call.
+    // W1-b: a Runtime identity or Session in the input is dropped (both come from the trusted call context), so the call is answered as
+    // the caller's plain one: it never replays the Runtime's proposal, and nothing is written.
+    const outcome = (call: Promise<unknown>) => call.then(value => ({ value }), (error: { code?: string }) => ({ code: error.code }));
+    const plainSubmit = await outcome(client.invoke(trusted, goalsActions.treeSubmit, input));
+    assert.ok("code" in plainSubmit, JSON.stringify(plainSubmit));
     for (const identity of [{ actor_id: caller.audit_actor_id! }, { submitted_session_id: "session" }]) {
-      await assert.rejects(client.invoke(trusted, goalsActions.treeSubmit, { ...input, ...identity } as never), { code: "actions.input_invalid" });
+      assert.deepEqual(await outcome(client.invoke(trusted, goalsActions.treeSubmit, { ...input, ...identity } as never)), plainSubmit, JSON.stringify(identity));
     }
     assert.deepEqual(await bound.invoke(goalsActions.treeRead, { proposal_id: old.proposal.proposal_id }).then(read => read.proposals.map(item => item.proposal_id)), [old.proposal.proposal_id]);
     await assert.rejects(bound.invoke(goalsActions.treeSubmit, { ...input, summary: "Changed request" }));
@@ -87,7 +90,9 @@ test("tree actions preserve proposals, protected authority, atomic materializati
     const check = { proposal_id, idempotency_key: "check" };
     const checked = await bound.invoke(goalsActions.treeCheck, check);
     assert.deepEqual(checked.conflict_item_ids, []);
-    await assert.rejects(client.invoke(trusted, goalsActions.treeCheck, { ...check, actor_id: caller.audit_actor_id! } as never), { code: "actions.input_invalid" });
+    // W1-b: the Runtime's identity beside the check is dropped; the person's check is their own, and its plain retry answers the same.
+    const namedCheck = await outcome(client.invoke(trusted, goalsActions.treeCheck, { ...check, actor_id: caller.audit_actor_id! } as never));
+    assert.deepEqual(await outcome(client.invoke(trusted, goalsActions.treeCheck, check)), namedCheck);
     const localCheck = { proposal_id, idempotency_key: "check-local" };
     const localChecked = await client.invoke(trusted, goalsActions.treeCheck, localCheck);
     assert.deepEqual(localChecked.conflict_item_ids, checked.conflict_item_ids);
@@ -96,8 +101,9 @@ test("tree actions preserve proposals, protected authority, atomic materializati
     assert.deepEqual((await snapshot()).relations, empty.relations);
     const read = { proposal_id };
     assert.deepEqual(await bound.invoke(goalsActions.treeRead, read), await client.invoke(trusted, goalsActions.treeRead, read));
+    // W1-b: an actor, Session or project in the input is dropped, so each is the caller's plain retry of its own proposal.
     for (const extra of [{ actor_id: "forged" }, { submitted_session_id: "forged" }, { project_id: "foreign" }]) {
-      await assert.rejects(bound.invoke(goalsActions.treeSubmit, { ...input, ...extra } as never), { code: "actions.input_invalid" });
+      assert.deepEqual(await bound.invoke(goalsActions.treeSubmit, { ...input, ...extra } as never), { ...old, replayed: true }, JSON.stringify(extra));
     }
     await assert.rejects(client.invoke({ ...trusted, project_id: "foreign" }, goalsActions.treeRead, {}), { code: "actions.scope_mismatch" });
     await assert.rejects(client.invoke({ ...caller, project_id: "foreign" }, goalsActions.treeRead, {}), { code: "actions.scope_mismatch" });
@@ -119,12 +125,15 @@ test("tree actions preserve proposals, protected authority, atomic materializati
     assert.deepEqual((await readMcpActionAccess(served.web, { clientId: "runtime:tree", projectId: project.project_id })).grants, [], "a refused grant leaves no record");
     await assert.rejects(client.invoke({ ...trusted, user_action: undefined }, goalsActions.treeDecide, decision), { code: "goals.goal_tree_proposal.untrusted_actor" });
     await assert.rejects(client.invoke({ ...trusted, user_action: { ...trusted.user_action!, source: "runtime_dialogue" } }, goalsActions.treeDecide, decision), { code: "goals.goal_tree_proposal.untrusted_actor" });
-    await assert.rejects(client.invoke(trusted, goalsActions.treeDecide, { ...decision, authority }), { code: "actions.input_invalid" });
-    // W3-07-5-01: the reviewed business draft cannot carry a source or an identity.
+    // W3-07-5-01 / W1-b: the reviewed business draft cannot carry a source or an identity. An authority beside it is dropped before the
+    // handler: a direct call is answered as the plain one (only the protected entry decides), and a prepared request carries the plain draft.
+    const plainDecide = await outcome(client.invoke(trusted, goalsActions.treeDecide, decision));
+    assert.ok("code" in plainDecide, JSON.stringify(plainDecide));
     const evidence = { conversation_ref: authority.conversation_ref, message_ref: authority.message_ref, whole_confirmation_prompted: true };
     for (const forged of [{ ...authority, actor_id: "another-person" }, { ...authority, authority_source: "web" as const }, { ...evidence, actor_kind: "runtime" }, authority]) {
-      await assert.rejects(review.prepare(goalsActions.treeDecide, { ...decision, authority: forged } as typeof decision), { code: "actions.input_invalid" });
-      await assert.rejects(client.invoke(trusted, goalsActions.treeDecide, { ...decision, authority: forged } as never), { code: "actions.input_invalid" });
+      assert.doesNotMatch(JSON.stringify(await review.prepare(goalsActions.treeDecide, { ...decision, authority: forged } as typeof decision)),
+        /another-person|"authority"|"runtime"/u, JSON.stringify(forged));
+      assert.deepEqual(await outcome(client.invoke(trusted, goalsActions.treeDecide, { ...decision, authority: forged } as never)), plainDecide, JSON.stringify(forged));
     }
     const command = await review.prepare(goalsActions.treeDecide, decision);
     const before = await snapshot();
@@ -217,9 +226,9 @@ test("Web tree approval reaches action policy, preserves trusted provenance and 
     const blocked = await request("decide", command); assert.equal(blocked.status, 403); assert.match(await blocked.text(), /Tree disabled/);
     assert.deepEqual(await snapshot(), before);
     denied = false;
-    assert.equal((await request("decide", { ...command, authority: { actor_id: "forged" }, runtime_actor_id: "forged" })).status, 400);
-    assert.deepEqual(await snapshot(), before);
-    const response = await request("decide", command);
+    // W1-b: an authority or Runtime actor beside the approved command is dropped, so the decision is the person's own from the Web entry
+    // (checked on each decision below) and the plain retry replays it.
+    const response = await request("decide", { ...command, authority: { actor_id: "forged" }, runtime_actor_id: "forged" });
     assert.equal(response.status, 200, await response.clone().text());
     const { result, record } = await response.json() as { result: GoalTreeProposalDecisionResult<never>; record: unknown };
     assert.ok(result.proposal.decisions.length > 0 && result.proposal.decisions.every(d =>

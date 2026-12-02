@@ -226,7 +226,7 @@ function sandboxCaller(options: Pick<Parameters<typeof catalogCapabilities>[0], 
     throw new SandboxError('plugin.capability_denied', '插件的执行身份不属于这个项目');
   };
   assertScope();
-  if (!declaration || declaration.manifest.plugin_id !== identity.pluginId) throw new SandboxError('plugin.capability_denied', '这个插件的声明已失效');
+  if (!declaration || declaration.manifest.plugin_uuid !== identity.pluginId) throw new SandboxError('plugin.capability_denied', '这个插件的声明已失效');
   return Object.freeze({ plugin_id: identity.pluginId, install_id: identity.installationId, actor_id: 'plugin:' + identity.pluginId, project_id: options.actions.project_id, declaration,
     assertActive: () => {
       assertScope();

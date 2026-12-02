@@ -35,7 +35,7 @@ test('Builder diagnoses accepted reads with current selection, without another c
   const reader = { id: 'reader', pageId: notes.pageId, regionId: notes.regionId, intent: 'description', kind: 'card', purpose: '完整阅读', props: { titleField: 'title', textField: 'text' },
     read: { operationId: 'notes.read', input: { id: { source: 'selection', componentId: 'notes', field: 'id' } } } };
   const contract = structuredClone(readingContract);
-  contract.operations.push({ ...contract.operations.find(op => op.id === 'notes.list')!, id: 'notes.read', input: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false }, output: contract.operations.find(op => op.id === 'notes.list')!.output.items! });
+  contract.operations.push({ ...contract.operations.find(op => op.id === 'notes.list')!, id: 'notes.read', input: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, output: contract.operations.find(op => op.id === 'notes.list')!.output.items! });
   const view = { contract, nodes: [notes, reader], connected: contract.operations.map(op => op.id) };
   const draft = { design: { contract }, nodes: view.nodes, connected: view.connected };
   let reads = 0, fail = false, hold = false, release: (() => void) | undefined, entered: (() => void) | undefined;
@@ -89,10 +89,10 @@ test('Builder diagnoses accepted reads with current selection, without another c
 
 test('RAC-2934 RAC-2935 G7 collects independent actual failures and stops on failed isolation reset', { timeout: 120_000 }, async () => {
   const contract = {
-    version: 1, pluginId: 'test.batch', revision: 'one', entities: [], acceptance: [],
+    version: 1, pluginId: '87590f13-acfc-43db-a931-5ca758e2f544', revision: 'one', entities: [], acceptance: [],
     operations: [
-      { id: 'read', kind: 'query', input: { type: 'object', properties: {}, additionalProperties: false }, output: { type: 'string' }, effects: {}, errors: [], examples: [] },
-      { id: 'save', kind: 'command', input: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'], additionalProperties: false }, output: { type: 'boolean' }, effects: {}, errors: [], examples: [] },
+      { id: 'read', kind: 'query', input: { type: 'object', properties: {} }, output: { type: 'string' }, effects: {}, errors: [], examples: [] },
+      { id: 'save', kind: 'command', input: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] }, output: { type: 'boolean' }, effects: {}, errors: [], examples: [] },
     ], pages: [{ id: 'home', title: '批量', regions: [{ id: 'main', title: '批量', operationIds: ['read', 'save'] }] }],
   };
   const nodes = [

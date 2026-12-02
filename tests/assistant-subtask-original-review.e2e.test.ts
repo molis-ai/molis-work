@@ -13,7 +13,7 @@ test("SAI-06/08/09: taking back the original Work child before its float approva
       const first = JSON.stringify(body.messages.find(message => message.role === "user")?.content);
       if (first.includes("SAI_REVIEW_CHILD")) {
         if (++childCalls === 1) return reply({ name: "change-capability", input: { capability_id: "todo.items.create", version: 1,
-          provider_id: "io.molis.work.todo", input: { title: "SAI_MUST_NOT_WRITE_AFTER_TAKEBACK" } } });
+          provider_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", input: { title: "SAI_MUST_NOT_WRITE_AFTER_TAKEBACK" } } });
         return reply(undefined, "Child ended.");
       }
       if (first.includes("SAI_REVIEW_PARENT") && ++parentCalls === 1) return reply({ name: "delegate-work", input: {
@@ -25,7 +25,7 @@ test("SAI-06/08/09: taking back the original Work child before its float approva
   await b.setViewport(1440, 960);
   await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/` }, b.sessionId));
   const base = `/projects/${b.projectId}/api/assistant`;
-  const todo = `/projects/${b.projectId}/api/plugins/io.molis.work.todo/items`;
+  const todo = `/projects/${b.projectId}/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items`;
   const before = await b.web.get<{ items: unknown[] }>(todo);
   const sent = await b.web.post<AssistantSendResult>(base + "/send", { text: "SAI_REVIEW_PARENT", request_id: "sai-review-parent" });
   let child: AssistantWorkView | undefined;

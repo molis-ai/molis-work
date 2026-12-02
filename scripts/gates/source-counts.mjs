@@ -282,24 +282,39 @@ const measureSnapshot = (snapshot, { isSource }) => {
 // (`<id>-….ts`, `<id>.ts`) counts one more. An official integration counts
 // by its package `@molis-ai/molis-work-integration-<id>` and `io.molis.work.<id>` (its short ids, such as `catalog`, are platform words
 // too). The ids are read from the plugin directories of the same snapshot (plugins/native, plugins/content and
-// plugins/official-integrations), never written here.
+// plugins/official-integrations), never written here. Since batch 113 W1-c a plugin's identity is its `plugin_uuid`: each UUID a plugin
+// directory's language files name as their `owner` counts one wherever it appears, as `io.molis.work.<id>` did (user 2026-12-01).
 const PLATFORM_SOURCE = /^(?:apps|packages|horizontal|modules|server)\//;
 const GENERATED_PLUGIN_REGISTRIES = new Set(["apps/local-host/src/plugin-registry.generated.ts", "apps/workbench/src/builtin-plugins.ts"]);
 const PLUGIN_PACKAGE_FILE = /^plugins\/(native|official-integrations|content)\/([a-z0-9-]+)\/package\.json$/;
 
-/** The plugin and integration ids of a snapshot: the directory names of its packages. Exported for tests. */
-export const pluginIdsOf = (files) => {
+const PLUGIN_LOCALE_FILE = /^plugins\/(?:native|official-integrations|content)\/.+\/locales\/[^/]+\.json$/;
+const PLUGIN_UUID_TEXT = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+/** The UUIDs the plugin directories' language files name as their owner (a built-in's words are its own). */
+const pluginUuidsOf = (files, read) => {
+  const uuids = new Set();
+  for (const file of files.filter((name) => PLUGIN_LOCALE_FILE.test(name))) {
+    try {
+      const owner = JSON.parse(read(file) ?? "null")?.owner;
+      if (typeof owner === "string" && PLUGIN_UUID_TEXT.test(owner)) uuids.add(owner);
+    } catch { /* a file that is not JSON names nobody */ }
+  }
+  return [...uuids].sort();
+};
+
+/** The plugin and integration ids of a snapshot: the directory names of its packages, and with a reader the plugins' UUIDs. Exported for tests. */
+export const pluginIdsOf = (files, read) => {
   const found = files.map((file) => PLUGIN_PACKAGE_FILE.exec(file)).filter(Boolean);
   const of = (integration) => [...new Set(found.filter((match) => (match[1] === "official-integrations") === integration).map((match) => match[2]))].sort();
-  return { plugins: of(false), integrations: of(true) };
+  return { plugins: of(false), integrations: of(true), uuids: read ? pluginUuidsOf(files, read) : [] };
 };
 
 const namePatterns = new Map();
 /** Counts the plugin names one platform source carries (G1). Exported for tests. */
-export const countPlatformPluginNames = (file, text, { plugins, integrations }) => {
+export const countPlatformPluginNames = (file, text, { plugins, integrations, uuids = [] }) => {
   if (!PLATFORM_SOURCE.test(file) || GENERATED_PLUGIN_REGISTRIES.has(file) || !plugins.length || typeof text !== "string") return 0;
   const either = (ids) => ids.map((id) => id.replace(/[-.]/g, "\\$&")).join("|");
-  const key = `${plugins.join(",")};${integrations.join(",")}`, alternatives = either(plugins), all = either([...plugins, ...integrations]);
+  const key = `${plugins.join(",")};${integrations.join(",")};${uuids.join(",")}`, alternatives = either(plugins), all = either([...plugins, ...integrations]);
   let patterns = namePatterns.get(key);
   if (!patterns) {
     patterns = [
@@ -311,6 +326,7 @@ export const countPlatformPluginNames = (file, text, { plugins, integrations }) 
       /\bUNTRUSTED_FEED_ITEM_DATA\b/g,
       new RegExp(`(?<![\\w.-])\\.(?:${alternatives})-[a-z]`, "g"),
       new RegExp(`\\bdata-(?:${alternatives})-[a-z]`, "g"),
+      ...(uuids.length ? [new RegExp(`(?<![0-9a-f-])(?:${uuids.join("|")})(?![0-9a-f-])`, "g")] : []),
     ];
     namePatterns.set(key, patterns);
   }
@@ -375,7 +391,7 @@ const measurePlatformPluginNames = (snapshot, { isSource }) => {
   let result = platformNamePasses.get(snapshot);
   if (result) return result;
   result = {};
-  const ids = pluginIdsOf(snapshot.files);
+  const ids = pluginIdsOf(snapshot.files, (file) => snapshot.read(file));
   for (const file of snapshot.files) {
     if (!isSource(file) || !PLATFORM_SOURCE.test(file)) continue;
     const count = countPlatformPluginNames(file, snapshot.read(file), ids);

@@ -23,8 +23,8 @@ export interface MemoryLearningResult {
 /** The queue keeps its current owner checks; all automatic extraction and candidate writes go through SDK form. */
 export async function learnFromWork(service: MemoryService, request: MemoryLearningRequest,
   stillWanted: () => Promise<boolean> = async () => true): Promise<MemoryLearningResult> {
-  const said = request.said.map(text => text.trim()).filter(Boolean).slice(-6);
-  if (said.some(text => text.length > 1500)) return { ran: false, reason: "原始表态超出本轮提炼范围，没有截断后推断", learned: [] };
+  // Every original the caller gave is read whole (D-18): a window here would quietly make the oldest one not "their words".
+  const said = request.said.map(text => text.trim()).filter(Boolean);
   if (!await stillWanted()) return { ran: false, reason: "原始输入或学习权限已变化，什么都没有记", learned: [] };
   const result = await service.learnFromWork(request.caller, { said, ...(request.sources ? { sources: request.sources } : {}) });
   return { ran: result.formation.extraction.calls > 0,

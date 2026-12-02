@@ -84,7 +84,7 @@ for (const graph of ["project", "work"] as const) test(`PA-23: after a yield on 
   let adapter = await world.make();
   try {
     const host = new AgentHost({ reviews: world.queue }); host.register(adapter);
-    const owner = { project_id: "project", plugin_id: "io.molis.work.coding", install_id: "installed", actor_id: "person" };
+    const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "person" };
     const directory = { canonical_path: world.root, realpath_verified: true };
     const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [world.root] };
     const session = await adapter.createSession({ ...owner, directory, title: "P3a yield" });
@@ -133,7 +133,7 @@ test("PA-07: a child is not dispatched once the round's own check fails: the Hos
   const adapter = await world.make();
   try {
     const host = new AgentHost({ reviews: world.queue }); host.register(adapter);
-    const owner = { project_id: "project", plugin_id: "io.molis.work.coding", install_id: "installed", actor_id: "person" };
+    const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "person" };
     const directory = { canonical_path: world.root, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: "P3a dispatch check" });
     const run = await host.start("prologue", { ...owner, directory, session, role_id: "coordinator", task: "Ask one child to read README." },

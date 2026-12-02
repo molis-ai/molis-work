@@ -34,8 +34,8 @@ for (const [artifact_id, version, title] of [
   ["导入检查记录（测试数据）", 1, "来源引用不可用时保留原始元数据"],
 ] as const) {
   library.artifacts.commands.registerVersion({ ...pinnedArtifact(title), project_id: DEMO_PROJECT_ID, artifact_id, version,
-    actor_id: "fixture-user", artifact_type_id: "io.example.migration-report", schema_version: 1,
-    producer: { plugin_id: "io.example.report-writer", plugin_version: "1.0.0", binding_signature: "fixture-signature" },
+    actor_id: "fixture-user", artifact_type_id: "a62a1b3e-2c8c-4874-ba2f-9e1932865d15", schema_version: 1,
+    producer: { plugin_id: "75b9e3e9-03f5-40c1-9b29-b9dbcbad7fb3", plugin_version: "1.0.0", binding_signature: "fixture-signature" },
     content: { kind: "inline", payload: { title, sections: ["公开 API", "精确版本引用", "现有功能核对"], synthetic: true } },
     metadata: { source: "本地验收数据，不是真实项目结论" } });
 }
@@ -43,7 +43,7 @@ const ledger = createContextLedger(store.db, { authorize: () => true });
 const scope = { kind: 'personal' as const, id: DEMO_PROJECT_ID };
 for (const [key, type, version] of [['input', 'goal.input', 1], ['output', 'goal.output', 2]] as const) {
   ledger.commands.put({ actor_id: 'fixture-user', scope }, { key, type, cause: 'Explicit fixture relation',
-    source: { module: 'plugins', plugin_id: 'io.molis.work.goals', object_type: 'goal', id: 'AR3-REFERENCE', version: null, scope },
+    source: { module: 'plugins', plugin_id: '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891', object_type: 'goal', id: 'AR3-REFERENCE', version: null, scope },
     target: { module: 'artifacts', id: '架构迁移核对报告（测试数据）', version, scope } });
 }
 store.close();

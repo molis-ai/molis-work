@@ -9,6 +9,8 @@ import { FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, type ActionCallContext
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
 import { screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
 import { contextualCandidates, fragmentCandidates } from "@molis-ai/molis-work-kernel/contextual";
+/** Drafting sets no clock of its own (SUP-06): every draft is given the signal that ends it; nothing here cancels it. */
+const live = new AbortController().signal;
 
 /**
  * W4-1 (specs/context-program §21, quick-create §8 point 3, AC Q02/Q04/Q08): a creation entry chosen on the bar is drafted and,
@@ -18,7 +20,7 @@ import { contextualCandidates, fragmentCandidates } from "@molis-ai/molis-work-k
 const OWNER = { project: "s1", actor: "user" };
 const ports: DraftPorts = { instruction: () => "DRAFT-INSTRUCTION", screen: screenModelMaterial, today: () => "2026-10-18" };
 const PASSAGE = "下周三前完成新手引导改版，周五发给二十个老用户试用并收集反馈。";
-const focus = (context_id: string, text = PASSAGE): SurfaceFocus => ({ context_id, plugin_id: "io.molis.work.pages", activity: "selecting", granularity: "range",
+const focus = (context_id: string, text = PASSAGE): SurfaceFocus => ({ context_id, plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", activity: "selecting", granularity: "range",
   object: { kind: "pages_document", id: "doc-1", version: 3, title: "留存计划" }, targets: [{ kind: "text_range", role: "paragraph", text }] });
 
 test("W4-1 Q02/Q04/Q08: 记成待办 and 记下灵光 are creation entries, made at once and taken back only while unchanged", { timeout: 60_000 }, async () => {
@@ -39,7 +41,7 @@ test("W4-1 Q02/Q04/Q08: 记成待办 and 记下灵光 are creation entries, made
     const entries = contextualCandidates(directory, focus("c0")).filter(item => item.origin === "intake");
     const keyOf = (verb: string, at: SurfaceFocus) => contextualCandidates(directory, at).find(item => item.origin === "intake" && item.title === verb)!.key;
     assert.ok(entries.some(item => item.title === "记成待办") && entries.some(item => item.title === "记下灵光"), entries.map(item => item.title).join(" / "));
-    const create = (verb: string, at: SurfaceFocus, request: string) => createChosen(OWNER, directory, at, undefined, keyOf(verb, at), request, { actions, ports });
+    const create = (verb: string, at: SurfaceFocus, request: string) => createChosen(OWNER, directory, at, undefined, keyOf(verb, at), request, { actions, ports, signal: live });
 
     // 记下灵光: made at once from the provider's own prepare, once per request, the source named in its body.
     const spark = await create("记下灵光", focus("c1"), "req-spark");
@@ -93,7 +95,7 @@ test("W4-1 Q02/Q04/Q08: 记成待办 and 记下灵光 are creation entries, made
 });
 
 // ---- what decides between made at once and a card ---------------------------------------------------------------
-const provider = { provider_id: "io.example.notes", title: "Notes", plugin_id: "io.example.notes" } as ActionView["provider"];
+const provider = { provider_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e", title: "Notes", plugin_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e" } as ActionView["provider"];
 const view = (capability_id: string, action: Partial<ActionView["action"]> = {}, operation: ActionView["operation"] = "command"): ActionView => ({
   capability_id, version: 1, provider_id: provider.provider_id, operation, provider, availability: { available: true },
   action: { title: capability_id, description: capability_id, kind: operation === "query" ? "query" : "operation", scope: "project", audiences: ["user"], permissions: [],
@@ -119,7 +121,7 @@ for (const [name, entry, prepared] of [
     } };
     const at = focus("n1");
     const key = contextualCandidates(directory, at).find(item => item.origin === "intake")!.key;
-    const out = await createChosen(OWNER, directory, at, undefined, key, "r1", { actions, ports });
+    const out = await createChosen(OWNER, directory, at, undefined, key, "r1", { actions, ports, signal: live });
     assert.deepEqual([out.created, out.undo_token, called], [false, undefined, ["notes.offers"]]);
   });
 }
@@ -141,13 +143,13 @@ test("W4-1 Q08: with an undo offered now, the entry is made at once and the undo
       : reference.capability_id === "notes.create" ? { note: { id: "n-7" } } : { ok: true };
   } };
   const at = focus("n2");
-  const out = await createChosen(OWNER, directory, at, undefined, contextualCandidates(directory, at).find(item => item.origin === "intake")!.key, "r2", { actions, ports });
+  const out = await createChosen(OWNER, directory, at, undefined, contextualCandidates(directory, at).find(item => item.origin === "intake")!.key, "r2", { actions, ports, signal: live });
   assert.deepEqual([out.created, out.subject], [true, { kind: "note", id: "n-7" }]);
   await undoCreated(OWNER, out.undo_token!, actions);
   assert.deepEqual(called.map(call => [call.capability_id, call.input]).slice(1), [["notes.create", { title: "一条", request_id: "r2" }], ["notes.remove", { id: "n-7" }]]);
   // Without the undo offered now (switched off, not granted), nothing runs without a card.
   const without = [directory[0]!, offers];
-  const card = await createChosen(OWNER, without, at, undefined, contextualCandidates(without, at).find(item => item.origin === "intake")!.key, "r3", { actions, ports });
+  const card = await createChosen(OWNER, without, at, undefined, contextualCandidates(without, at).find(item => item.origin === "intake")!.key, "r3", { actions, ports, signal: live });
   assert.equal(card.created, false);
 });
 
@@ -174,7 +176,7 @@ test("W4-2-03 W4-2-04: 存为文档 is made at once by Pages, in Pages too, and 
     // The passage is in a Pages document: pulling it out into a document of its own is offered there as everywhere (decision D-2).
     const entry = contextualCandidates(directory, at).find(item => item.origin === "intake" && item.title === "存为文档");
     assert.ok(entry, "offered while selecting inside Pages");
-    const create = (request: string, from = at) => createChosen(OWNER, directory, from, undefined, entry!.key, request, { actions, ports });
+    const create = (request: string, from = at) => createChosen(OWNER, directory, from, undefined, entry!.key, request, { actions, ports, signal: live });
     const get = (id: string) => invoke<{ document: PagesDocument }>("pages.get", { id }).then(out => out.document);
 
     const made = await create("req-doc");
@@ -230,7 +232,7 @@ test("W4-2-05: 拆成目标步骤 always comes back as a draft for a card, and n
 
     const proposals = () => invoke<{ proposals: unknown[] }>("goals.tree.read", {}).then(out => out.proposals.length);
     const before = await proposals();
-    const out = await createChosen(OWNER, directory, at, undefined, entry.key, "req-goal", { actions, ports });
+    const out = await createChosen(OWNER, directory, at, undefined, entry.key, "req-goal", { actions, ports, signal: live });
     assert.deepEqual([out.created, out.undo_token, out.draft.basis, out.draft.missing], [false, undefined, "prepared", []]);
     const input = out.draft.input as { items: { kind: string; payload: { title?: string } }[]; idempotency_key: string; summary: string };
     assert.equal(input.idempotency_key, "req-goal");

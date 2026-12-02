@@ -29,7 +29,11 @@ test("Pages auto-registers all business contracts; HTTP and workflow use the sam
     const { document } = await bound.invoke(actions.create, { title: "Original", body: body("Original text"), folder_id: folder.id });
     await assert.rejects(client.invoke({ ...caller, project_id: "b" }, actions.list, {}), { code: "actions.scope_mismatch" });
     await assert.rejects(client.invoke({ ...caller, permissions: ["pages:read"] }, actions.create, { title: "Denied" }), { code: "actions.forbidden" });
-    await assert.rejects(bound.invoke(actions.create, { project_id: "b" } as never), { code: "actions.input_invalid" });
+    // W1-b: a project in the input is dropped before the handler, so the document is made in the caller's own project, never in b.
+    const named = (await bound.invoke(actions.create, { title: "Named", project_id: "b" } as never)).document;
+    assert.ok((await bound.invoke(actions.list, {})).documents.some(row => row.id === named.id));
+    await assert.rejects(client.invoke({ ...caller, project_id: "b" }, actions.get, { id: named.id }), { code: "actions.scope_mismatch" });
+    await bound.invoke(actions.delete, { id: named.id });
     const delivery = { title: "Workflow", body: "# Shared\nActual content", request_id: "workflow:workflow-1:1" };
     const received = await bound.invoke(content.receive, delivery);
     assert.equal((await bound.invoke(content.receive, delivery)).subject.id, received.subject.id, "W4-6-02 the same request id returns the document it made");

@@ -140,7 +140,7 @@ test("W5-01-CODING-33 UPP-37 the Home lists the Coding sessions under way or wai
     ["Beta", "b4", "running", false], ["Beta", "b1", "interrupted", false], ["Beta", "b2", "verify", true],
   ], "a finished session with nothing left for the person is not listed; a session cut off by a restart reads as interrupted, not as running; the unopened project is listed at once");
   assert.ok(!home.host.status().projects.some((project: { project_id: string }) => project.project_id === unopened.project_id), "listing it did not open it");
-  assert.ok(rows.every(row => row.origin.surface === "coding" && row.subject.kind === codingManifest.plugin_id && row.scope === "project" && row.executor.kind === "plugin"));
+  assert.ok(rows.every(row => row.origin.surface === "coding" && row.subject.kind === codingManifest.plugin_uuid && row.scope === "project" && row.executor.kind === "plugin"));
   assert.ok(rows.every(row => row.serves.length === 1 && row.serves[0]!.id === row.subject.id && row.open?.kind === "item" && row.open.surface === "coding" && row.open.id === row.subject.id));
   assert.ok(rows.every(row => row.commands.length === 0 && row.decisions.length === 0), "a row carries no command and no decision: they are read in the project");
   assert.equal(new Set(rows.map(row => row.id)).size, rows.length, "each row has its own id");
@@ -232,13 +232,13 @@ test("W5-01-CODING-34 Coding's reader lists the sessions that are active or hold
 
 const CODING = codingManifest as PluginManifest;
 const PROJECT = { project_id: "p-1", display_name: "P" };
-const indexRow = (fields: Record<string, unknown>, extra: Partial<OverviewIndexRow> = {}): OverviewIndexRow => ({ partition_id: "p-1", install_id: "install-1", plugin_id: CODING.plugin_id,
+const indexRow = (fields: Record<string, unknown>, extra: Partial<OverviewIndexRow> = {}): OverviewIndexRow => ({ partition_id: "p-1", install_id: "install-1", plugin_id: CODING.plugin_uuid,
   kind: "background_task", row_id: "j", fields: { title: "任务", state: "running", waiting: false, updated_at: "2026-10-01T10:00:00.000Z", ...fields } as OverviewIndexRow["fields"], ...extra });
 
 test("W5-01-CODING-36 UPP-37 the Home lists any plugin's `background_task` rows as they were written: its own surface and name, the partition's scope, no command", () => {
   const row = homeBackgroundTaskOf(indexRow({ open: { surface: "example", id: "job-1" }, started_at: "2026-10-01T09:00:00.000Z" }, { row_id: "job-1" }), CODING, PROJECT, undefined, Date.parse("2026-10-01T10:01:00.000Z"));
   assert.deepEqual(row && [row.id, row.subject, row.serves, row.origin.surface, row.executor, row.scope, row.open, row.started_at, row.commands, row.decisions, row.project_id, row.project_name], [
-    "install-1:job-1", { kind: CODING.plugin_id, id: "job-1" }, [{ kind: CODING.plugin_id, id: "job-1" }], "example", { kind: "plugin", label: CODING.name }, "project",
+    "install-1:job-1", { kind: CODING.plugin_uuid, id: "job-1" }, [{ kind: CODING.plugin_uuid, id: "job-1" }], "example", { kind: "plugin", label: CODING.name }, "project",
     { kind: "item", surface: "example", id: "job-1", title: "任务", label: "任务" }, "2026-10-01T09:00:00.000Z", [], [], "p-1", "P"]);
   const personal = homeBackgroundTaskOf(indexRow({}), CODING, { project_id: PERSONAL_SPACE_PROJECT_ID, display_name: "个人空间" }, undefined, Date.now());
   assert.equal(personal?.scope, "personal", "a row of the personal space is the person's own");

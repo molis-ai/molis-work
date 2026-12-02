@@ -1,4 +1,4 @@
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { molisWorkHostProjectReference, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
@@ -22,10 +22,10 @@ test("QEA-92/93 an unknown plugin keeps its event actions while retired Home Eve
   const offers = defineSubjectOffersAction("unknown.notes.offers", 1, [subject.kind], "笔记动作", ["fixture:read"]);
   const complete: ActionDefinition = { capability_id: "unknown.notes.complete", version: 1, operation: "command", action: {
     title: "确认记录", description: "更新插件自己的原记录", kind: "operation", scope: "project", audiences: ["user"], permissions: ["fixture:write"], subject_kinds: [subject.kind],
-    input_schema: { type: "object", properties: { revision: { type: "integer" }, request_id: { type: "string" } }, required: ["revision", "request_id"], additionalProperties: false },
-    output_schema: { type: "object", properties: { done: { type: "boolean" } }, required: ["done"], additionalProperties: false } } };
+    input_schema: { type: "object", properties: { revision: { type: "integer" }, request_id: { type: "string" } }, required: ["revision", "request_id"] },
+    output_schema: { type: "object", properties: { done: { type: "boolean" } }, required: ["done"] } } };
   let fail = false, writes = 0, eventReads = 0;
-  const plugin = definePlugin({ manifest: { plugin_id: "com.example.own-home-events", version: "1.0.0", name: "自有笔记",
+  const plugin = definePlugin({ manifest: { plugin_uuid: "9143ca77-79bb-454c-bcbd-732c76955d08", version: "1.0.0", name: "自有笔记",
     kind: "app", publisher: { publisher_id: "example", signature: "home-events" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: ["fixture:read", "fixture:write"].map(permission => ({ permission, reason: "操作原笔记" })), capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [events, context, offers, complete] },
     async start() { return { kind: "app", actions: [
@@ -46,7 +46,7 @@ test("QEA-92/93 an unknown plugin keeps its event actions while retired Home Eve
   // The project's own reader of its installations (batch 109), with the project's plugins started: an unknown plugin's running state is
   // kept by the project's instance, so what this Runtime saves is what the project's readers, the person's page authority among them, see.
   const records = await localHost.withProject(reference, projectRuntime => pluginInstallRecords(projectRuntime.store.db), { activatePlugins: true });
-  const runtime = new PluginRuntime(records, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry: localHost.actionRegistry(reference), project_id: projectId } });
+  const runtime = new PluginRuntime(records, undefined, { hostIds: ISOLATED_HOST_IDS, actions: { registry: localHost.actionRegistry(reference), project_id: projectId } });
   const install = runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: ["fixture:read", "fixture:write"] }).install;
   const prefix = "/projects/" + projectId;
   const window = { from: new Date(Date.now() - 60_000).toISOString(), to: new Date(Date.now() + 60_000).toISOString(), now: new Date().toISOString() };

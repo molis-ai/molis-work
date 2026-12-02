@@ -4,6 +4,7 @@ import { actionErrorResponse, bindPluginActionRoute } from "@molis-ai/molis-work
 import type { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { grantPartitionFixture } from "./home-runtime.js";
+import { testPluginUuid } from "./plugin-uuids.js";
 
 interface Input { url?: string; key?: string; max?: number }
 
@@ -15,14 +16,14 @@ interface Input { url?: string; key?: string; max?: number }
  * declares (install means grant, batch 109: a Manifest permission no longer says `required`).
  */
 export function localOriginalProbe(name = "localoriginal", options: { permissions?: string[]; version?: string } = {}) {
-  const id = `com.example.${name}`, permissions = ["storage:private", ...(options.permissions ?? ["materials:fetch", "materials:fetch_local", "materials:original"])];
+  const id = testPluginUuid(`com.example.${name}`), permissions = ["storage:private", ...(options.permissions ?? ["materials:fetch", "materials:fetch_local", "materials:original"])];
   const contexts: PluginStartContext[] = [];
   const action = (suffix: string, needed: string[]): ActionDefinition<Input, unknown> => ({
     capability_id: `${name}.${suffix}`, version: 1, operation: "command", action: {
       title: suffix, description: "本机页面与原始文件的真实探针动作", scope: "home", kind: "operation", subject_kinds: [],
       audiences: ["user", "agent", "workflow", "mcp", "plugin"], permissions: needed.filter(permission => permissions.includes(permission)),
       scheduling: "concurrent" as const,
-      input_schema: { type: "object", additionalProperties: false, properties: { url: { type: "string" }, key: { type: "string" }, max: { type: "integer" } } },
+      input_schema: { type: "object", properties: { url: { type: "string" }, key: { type: "string" }, max: { type: "integer" } } },
     },
   });
   const local = action("local", ["materials:fetch_local"]), source = action("source", ["materials:fetch"]), claim = action("claim", ["materials:original"]),
@@ -40,7 +41,7 @@ export function localOriginalProbe(name = "localoriginal", options: { permission
   };
   const route = (route_id: string, method: "GET" | "POST") => ({ route_id, method, path: `/${route_id}`, permission: "storage:private" });
   const definition: PluginDefinition = { manifest: {
-    plugin_id: id, version: options.version ?? "1.0.0", name, kind: "app",
+    plugin_uuid: id, version: options.version ?? "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `local-original-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: permissions.map(permission => ({ permission, reason: "本机页面与原始文件测试声明" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions,

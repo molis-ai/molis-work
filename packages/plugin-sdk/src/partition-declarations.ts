@@ -4,7 +4,7 @@ import {
   PUSH_POINTER_PATTERN,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isRecord } from "./json-value.js";
-import { PLUGIN_ID } from "./plugin-id.js";
+import { isPluginUuid } from "./plugin-uuid.js";
 import { DIRECTORY_WORD_LIMITS, staticDirectoryTextRefProblem } from "./ui/directory-words.js";
 
 /**
@@ -14,15 +14,15 @@ import { DIRECTORY_WORD_LIMITS, staticDirectoryTextRefProblem } from "./ui/direc
  * (S-person-settings-private): a secret, a connection or a path never follows the person through sync.
  */
 /** The Manifest fields these checks read; a caller hands the whole Manifest or just these. */
-export type PartitionDeclarationFields = Pick<PluginManifest, "plugin_id">
+export type PartitionDeclarationFields = Pick<PluginManifest, "plugin_uuid">
   & Partial<Pick<PluginManifest, "databases" | "overview_projection" | "market" | "dependencies" | "person_settings" | "actions" | "push">>
   & { readonly ui?: Pick<PluginManifest["ui"], "locales"> };
 
 export function partitionDeclarationProblems(manifest: PartitionDeclarationFields): string[] {
   return [
-    ...overviewProblems(manifest.overview_projection, manifest.databases?.partition?.schema, manifest.databases?.project !== undefined, manifest.plugin_id, Boolean(manifest.ui?.locales)),
+    ...overviewProblems(manifest.overview_projection, manifest.databases?.partition?.schema, manifest.databases?.project !== undefined, manifest.plugin_uuid, Boolean(manifest.ui?.locales)),
     ...marketProblems(manifest.market),
-    ...dependencyProblems(manifest.dependencies, manifest.plugin_id),
+    ...dependencyProblems(manifest.dependencies, manifest.plugin_uuid),
     ...personSettingProblems(manifest.person_settings),
     ...pushProblems(manifest.push, manifest.actions),
   ];
@@ -75,17 +75,17 @@ function dependencyProblems(value: unknown, pluginId: string): string[] {
   if (value.length > PLUGIN_DEPENDENCY_LIMIT) return [`dependencies 至多 ${PLUGIN_DEPENDENCY_LIMIT} 项`];
   const problems: string[] = [], seen = new Set<string>();
   for (const entry of value) {
-    if (!isRecord(entry) || only(entry, ["plugin_id", "enable_with", "optional", "reason", "reason_text"]).length || typeof entry.plugin_id !== "string" || !PLUGIN_ID.test(entry.plugin_id)) {
-      problems.push("dependencies 的每一项要有合法的 plugin_id 与 reason，可选 enable_with、optional、reason_text");
+    if (!isRecord(entry) || only(entry, ["plugin_uuid", "enable_with", "optional", "reason", "reason_text"]).length || !isPluginUuid(entry.plugin_uuid)) {
+      problems.push("dependencies 的每一项要有合法的 plugin_uuid 与 reason，可选 enable_with、optional、reason_text");
       continue;
     }
-    if (entry.plugin_id === pluginId) problems.push("dependencies 不能写插件自己");
-    if (seen.has(entry.plugin_id)) problems.push(`dependencies 重复：${entry.plugin_id}`);
-    seen.add(entry.plugin_id);
-    if (entry.enable_with !== undefined && entry.enable_with !== true) problems.push(`dependencies 里 ${entry.plugin_id} 的 enable_with 只能写 true`);
-    if (entry.optional !== undefined && entry.optional !== true) problems.push(`dependencies 里 ${entry.plugin_id} 的 optional 只能写 true`);
-    if (typeof entry.reason !== "string" || entry.reason.trim().length === 0 || entry.reason.length > 200) problems.push(`dependencies 里 ${entry.plugin_id} 要写一句给本人看的 reason（至多 200 字）`);
-    if (entry.reason_text !== undefined && !textKey(entry.reason_text)) problems.push(`dependencies 里 ${entry.plugin_id} 的 reason_text 只能写 { key }，key 是这个插件语言文件里的键`);
+    if (entry.plugin_uuid === pluginId) problems.push("dependencies 不能写插件自己");
+    if (seen.has(entry.plugin_uuid)) problems.push(`dependencies 重复：${entry.plugin_uuid}`);
+    seen.add(entry.plugin_uuid);
+    if (entry.enable_with !== undefined && entry.enable_with !== true) problems.push(`dependencies 里 ${entry.plugin_uuid} 的 enable_with 只能写 true`);
+    if (entry.optional !== undefined && entry.optional !== true) problems.push(`dependencies 里 ${entry.plugin_uuid} 的 optional 只能写 true`);
+    if (typeof entry.reason !== "string" || entry.reason.trim().length === 0 || entry.reason.length > 200) problems.push(`dependencies 里 ${entry.plugin_uuid} 要写一句给本人看的 reason（至多 200 字）`);
+    if (entry.reason_text !== undefined && !textKey(entry.reason_text)) problems.push(`dependencies 里 ${entry.plugin_uuid} 的 reason_text 只能写 { key }，key 是这个插件语言文件里的键`);
   }
   return problems;
 }

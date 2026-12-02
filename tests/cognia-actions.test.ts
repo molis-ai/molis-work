@@ -53,7 +53,10 @@ test("Cognia capabilities are discovered in its partition without UI; grants and
   const { material } = await f.bound.invoke(actions.createMaterial, { title: "Stored", body: "Original Home data" });
   assert.equal((await readonly.invoke(actions.read, { id: material.id })).material.body, "Original Home data");
   assert.equal((await other.read()).materials.length, 0);
-  await assert.rejects(f.service.invoke(f.caller, actions.createMaterial, { title: "spoof", body: "x", actor_id: "other" }), { code: "actions.input_invalid" });
+  // An identity named in the input is dropped before the handler: the material is the caller's own.
+  const spoof = (await f.bound.invoke(actions.createMaterial, { title: "spoof", body: "x", actor_id: "spoofed-actor" } as never)).material;
+  assert.equal((await f.bound.invoke(actions.read, { id: spoof.id })).material.body, "x");
+  assert.doesNotMatch(JSON.stringify(spoof), /spoofed-actor/u);
   await assert.rejects(f.bound.invoke(actions.read, { id: material.id, revision: 0 }), { code: "actions.input_invalid" });
   await f.host.close(); const reopened = new MolisWorkLocalHost({ homeDirectory: f.home, completeText: null });
   try { assert.equal((await bindActionClient(reopened.actionClient(f.reference), () => f.caller).invoke(actions.read, { id: material.id })).material.body, "Original Home data"); }
@@ -79,7 +82,7 @@ test("uploaded and directory imports use original preview receipts, bytes and fi
   await f.bound.invoke(actions.updateSource, { id: a.receipt.source_id, name: "Renamed" });
   assert.equal((await f.read()).sources.find(s => s.id === a.receipt.source_id)!.name, "Renamed");
   const vault = join(f.home, "vault"); mkdirSync(vault); writeFileSync(join(vault, "local.md"), "Local evidence"); symlinkSync(join(vault, "local.md"), join(vault, "alias.md"));
-  const grant = await directoryForHome(f.home).select({ plugin_id: "io.molis.work.cognia", project_id: "a", actor_id: f.caller.actor_id }, async () => ({ status: "picked", path: vault }));
+  const grant = await directoryForHome(f.home).select({ plugin_id: "1057ecf4-58a6-4c70-9d49-8f55c16483f6", project_id: "a", actor_id: f.caller.actor_id }, async () => ({ status: "picked", path: vault }));
   assert.ok(grant);
   await assert.rejects(uploaded.invoke(actions.previewDirectory, { grant_id: grant.grant_id, path: ".", kind: "markdown" }), { code: "actions.forbidden" });
   const scanned = await f.bound.invoke(actions.scan, { grant_id: grant.grant_id, path: "." });
@@ -91,7 +94,7 @@ test("uploaded and directory imports use original preview receipts, bytes and fi
   assert.equal(local.preview.source.locator, vaultLocator, "the source identity is the stable local locator, not this grant");
   const committed = await f.bound.invoke(actions.commit, { preview_id: local.preview.id });
   assert.equal(committed.receipt.added, 1);
-  const secondGrant = await directoryForHome(f.home).select({ plugin_id: "io.molis.work.cognia", project_id: "a", actor_id: f.caller.actor_id }, async () => ({ status: "picked", path: vault }));
+  const secondGrant = await directoryForHome(f.home).select({ plugin_id: "1057ecf4-58a6-4c70-9d49-8f55c16483f6", project_id: "a", actor_id: f.caller.actor_id }, async () => ({ status: "picked", path: vault }));
   assert.ok(secondGrant);
   const again = await f.bound.invoke(actions.previewDirectory, { grant_id: secondGrant.grant_id, path: ".", kind: "markdown", locator: vaultLocator });
   assert.equal(again.preview.source.id, committed.receipt.source_id, "a new grant for the same directory keeps the same source identity");

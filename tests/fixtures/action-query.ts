@@ -2,17 +2,18 @@ import type { ActionDefinition, ActionExecutionContext, ActionReference } from "
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
 import { pagesContentActions } from "@molis-ai/molis-work-plugin-pages";
+import { testPluginUuid } from "./plugin-uuids.js";
 
-export const queryInput = { type: "object", properties: { item_id: { type: "string" }, text: { type: "string" } }, additionalProperties: false };
+export const queryInput = { type: "object", properties: { item_id: { type: "string" }, text: { type: "string" } } };
 export function queryProbe(name = "queryprobe", scope: "home" | "project" = "home", pages = true, consumed = true) {
-  const id = `com.example.${name}`, contexts: PluginStartContext[] = [], seen: ActionExecutionContext[] = [];
+  const id = testPluginUuid(`com.example.${name}`), contexts: PluginStartContext[] = [], seen: ActionExecutionContext[] = [];
   const action: ActionDefinition<{ item_id?: string; text?: string }, unknown> = { capability_id: `${name}.read`, version: 1, operation: "command", action: {
     title: "Read selected material", description: "Query a declared owner under the original caller", kind: "operation", scope, scheduling: "concurrent",
     audiences: ["user", "agent", "mcp"], permissions: ["storage:private"], subject_kinds: [], input_schema: queryInput,
   } };
   const target: { current: ActionReference } = { current: pagesContentActions.read };
   const behavior: { before?(): Promise<void>; after?(): Promise<void>; handle?(context: PluginStartContext, caller: ActionExecutionContext): Promise<unknown> } = {};
-  const definition: PluginDefinition = { manifest: { plugin_id: id, version: "1.0.0", name, kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `query-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", ...(pages ? ["pages:read"] : [])].map(permission => ({ permission, reason: "Delegated fixture material" })),
     capabilities: { provides: [], consumes: consumed ? [pagesContentActions.read.capability_id, pagesContentActions.list.capability_id, "query.target", "query.command"] : [] },

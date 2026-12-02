@@ -17,12 +17,12 @@ import { pluginErrors, type PluginManifest } from "@molis-ai/molis-work-contract
  * the row; RAC-333 in `tests/plugin-model-service.test.ts` proves the same through the Host's private storage.
  */
 
-const PLUGIN = "com.example.heldresults";
+const PLUGIN = "718eaa84-cbb5-4a05-820f-0369f09359ed";
 const MODEL = "model:invoke";
 const prompt = instructed(defineInstructionPrompt({ owner_id: PLUGIN, prompt_id: "probe", version: 1, title: "探针", purpose: "测试",
   used_by: ["模型结果探针"], body: "回答。" }), "数据");
-const empty = { type: "object", additionalProperties: false } as const;
-const idInput = { type: "object", additionalProperties: false, required: ["id"], properties: { id: { type: "string" } } } as const;
+const empty = { type: "object" } as const;
+const idInput = { type: "object", required: ["id"], properties: { id: { type: "string" } } } as const;
 
 type Step = { step: string; outcome: string };
 const outcome = async (run: () => unknown): Promise<string> =>
@@ -37,15 +37,15 @@ async function openProbe() {
       scheduling: "concurrent", subject_kinds: [], input_schema: empty, output_schema: { type: "string" } } }, async () => "unused");
   const status = defineAction<{ id: string }, { state: string }>({ capability_id: `${PLUGIN}.status`, version: 1, operation: "query",
     action: { title: "status", description: "后台执行的状态", kind: "query", scope: "project", audiences: ["user"], permissions: [MODEL], subject_kinds: [],
-      input_schema: idInput, output_schema: { type: "object", additionalProperties: false, required: ["state"], properties: { state: { type: "string" } } } } },
+      input_schema: idInput, output_schema: { type: "object", required: ["state"], properties: { state: { type: "string" } } } } },
     async () => ({ state: "running" }));
   const start = defineAction<{ id: string }, { id: string; state: string }>({ capability_id: `${PLUGIN}.start`, version: 1, operation: "command",
     action: { title: "start", description: "后台调模型后写一行", kind: "operation", scope: "project", audiences: ["user"], permissions: [MODEL],
       scheduling: "concurrent", subject_kinds: [], input_schema: idInput,
-      output_schema: { type: "object", additionalProperties: false, required: ["id", "state"], properties: { id: { type: "string" }, state: { type: "string" } } },
+      output_schema: { type: "object", required: ["id", "state"], properties: { id: { type: "string" }, state: { type: "string" } } },
       background_job: { status: { capability_id: status.definition.capability_id, version: 1 }, id: "id", input: "id", state: "state", done: ["succeeded"], failed: ["failed"] } } },
     async () => ({ id: "unused", state: "running" }));
-  const manifest: PluginManifest = { plugin_id: PLUGIN, version: "1.0.0", name: "模型结果探针", kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: PLUGIN, version: "1.0.0", name: "模型结果探针", kind: "app",
     publisher: { publisher_id: "molis", signature: "held-results-example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: MODEL, reason: "模型结果探针" }], capabilities: { provides: [], consumes: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [ask.definition, status.definition, start.definition] };

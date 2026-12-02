@@ -15,7 +15,7 @@ test("Coding actually consumes the version Shelf saved into project knowledge af
   // The round's catalog listing brings knowledge current and organizes its cards in the background with the same Home model; those
   // requests carry no tools and are not a Coding round. Every Coding round's request carries its tools.
   const rounds = () => requests.filter(request => "tools" in request);
-  const prefix = "/api/plugins/io.molis.work.coding", original = "\ufeff固定原件🌲\r\n" + "Shelf 选择的完整材料。".repeat(120) + "\n独特尾句：只认这一版";
+  const prefix = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8", original = "\ufeff固定原件🌲\r\n" + "Shelf 选择的完整材料。".repeat(120) + "\n独特尾句：只认这一版";
   const admitted = await call<{ item: { item_id: string } }>(project.project_id, "/api/platform/shelf/items", { filename: "notes.md", bytes_base64: Buffer.from(original).toString("base64") });
   assert.equal(admitted.status, 200, JSON.stringify(admitted.body)); const item = admitted.body.item.item_id;
   const path = `/api/platform/shelf/items/${item}/project-material`;

@@ -48,7 +48,7 @@ function pluginWords(source: Source | null, version: Identity): Words | undefine
   const { manifest, reader } = source;
   const type = manifest.artifacts.produces.find(row => row.artifact_type_id === version.artifact_type_id && row.schema_version === version.schema_version);
   if (!type?.title) return undefined;
-  const ref = tryOwnedTextRef(type.title_text, manifest.plugin_id);
+  const ref = tryOwnedTextRef(type.title_text, manifest.plugin_uuid);
   const resolve = reader ? directoryWordResolver(reader) : undefined;
   return { title: ref && "key" in ref ? resolve?.(ref, type.title) ?? type.title : type.title,
     pluginTitle: projectDirectoryWords({ ...manifest, ui: {} }, resolve).name };
@@ -66,7 +66,7 @@ export function readArtifactDisplayFor({ store, localHost, hostReference }: {
       const source = await running({ plugin_id: version.producer_plugin_id, signature: version.producer_binding_signature });
       if (source) return source;
       // A shipped declaration's original label remains public if its word source is no longer running.
-      const manifest = PLATFORM_PLUGIN_REGISTRATIONS.find(row => row.manifest.plugin_id === version.producer_plugin_id
+      const manifest = PLATFORM_PLUGIN_REGISTRATIONS.find(row => row.manifest.plugin_uuid === version.producer_plugin_id
         && row.manifest.publisher.signature === version.producer_binding_signature)?.manifest;
       return manifest ? { manifest, reader: null } : null;
     };

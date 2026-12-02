@@ -31,7 +31,7 @@ export interface FeedSourceRegistered { source: FeedSourceRecord; registered: bo
 export const feedSourceActions = {
   register: define<FeedSourceRegistration, FeedSourceRegistered>("register", 1, "添加来源", "添加研究库、RSS、网页查询、YouTube 频道或自定义 RSS 来源；已有同一来源时返回原来源",
     { type: "object", properties: { kind: { enum: ["research_library", "rss", "web_query", "youtube_channel", "custom_rss"] }, name: text, repository: text, research_source: text,
-      definition_id: text, query: text, channel_id: text, feed_url: text }, required: ["kind"], additionalProperties: false },
+      definition_id: text, query: text, channel_id: text, feed_url: text }, required: ["kind"] },
     { type: "object", properties: { source, registered: { type: "boolean" } }, required: ["source", "registered"] }),
   add_account: define<AddFeedAccountSourceInput, FeedSourceRegistered>("add_account", 1, "添加账号来源", "为一个服务添加账号来源（service 是服务 id，如 github、gmail、notion、linear；只收 Feed 能按账号读的服务）；同一服务同名时返回原来源。账号由本人在来源设置里选，选好之前不能拉取",
     closed({ service: { enum: [...FEED_ACCOUNT_SERVICES] }, name: { type: "string", minLength: 1, maxLength: 80 } }, ["service", "name"]),
@@ -45,7 +45,7 @@ export const feedSourceActions = {
     { type: "object", properties: { source, history_decision: { type: "string" } }, required: ["source", "history_decision"] }),
   schedule: define<ConfigureFeedSourceScheduleInput & { source_id: string }, { source: FeedSourceRecord }>("schedule", 1, "设置拉取计划", "设为仅手动拉取，或按固定分钟间隔自动拉取",
     { type: "object", properties: { source_id: id, mode: { enum: ["manual", "interval"] }, enabled: { type: "boolean" }, interval_minutes: { type: "integer", minimum: 1 } },
-      required: ["source_id", "mode"], additionalProperties: false }, sourceResult),
+      required: ["source_id", "mode"] }, sourceResult),
   enabled: define<{ source_id: string; enabled: boolean }, { source: FeedSourceRecord }>("enabled", 1, "暂停或恢复来源", "暂停后不再拉取新消息，已收到的消息保留",
     closed({ source_id: id, enabled: { type: "boolean" } }, ["source_id", "enabled"]), sourceResult),
   disconnect: define<{ source_id: string }, { source: FeedSourceRecord }>("disconnect", 1, "断开来源账号", "断开账号型来源所用的账号；公开来源请暂停或删除",

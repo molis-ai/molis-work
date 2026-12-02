@@ -34,7 +34,7 @@ const atomically = (db: DatabaseSync) => <T>(run: () => T): T => {
 function openPartition(home: string, partition: string, declaration: { store_name: string }): { db: DatabaseSync; file: string } {
   const manifest = PLATFORM_PLUGIN_REGISTRATIONS.map(row => row.manifest).find(row => row.databases?.partition?.store_name === declaration.store_name);
   if (!manifest?.databases?.partition) throw new Error(`没有申报分区库 ${declaration.store_name} 的内置插件`);
-  const scope = partitionPluginScope(home, partition, manifest.plugin_id, `${manifest.plugin_id}-test`);
+  const scope = partitionPluginScope(home, partition, manifest.plugin_uuid, `${manifest.plugin_uuid}-test`);
   const library = openPartitionPluginLibrary(scope, home, pluginSyncDatabaseDeclaration(manifest, manifest.databases.partition));
   // Opened with its baseline and space by the Host's own path, then handed to the store as a plain connection to the same file.
   library.close();

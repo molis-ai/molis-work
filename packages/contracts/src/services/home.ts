@@ -5,7 +5,7 @@ import {
   CONTENT_ADOPTION_RESULT_SCHEMA, contentAdoptionInputSchema, contentAdoptionReadInputSchema, contentAdoptionReadOutputSchema,
   type ContentAdoptionInput, type ContentAdoptionQuery, type ContentAdoptionReadResult, type ContentAdoptionResult,
 } from "../platform/blueprints.js";
-import { closedObjectSchema } from "../platform/closed-object-schema.js";
+import { objectSchema } from "../platform/object-schema.js";
 import type { ContractDescriptor } from "../platform/package.js";
 import type { SandboxSchema } from "../platform/plugin-sandbox.js";
 
@@ -133,7 +133,7 @@ const version = { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER 
 const dateTime = { type: "string", format: "date-time" } as const;
 const nullValue = { type: "null" } as const;
 const pageRef = { page_id: token, version };
-const pageRefSchema = inputSchemaFor<HomePageRef>()(closedObjectSchema(pageRef));
+const pageRefSchema = inputSchemaFor<HomePageRef>()(objectSchema(pageRef));
 const fileList = <const S extends object>(items: S) => ({ type: "array", minItems: 1, maxItems: HOME_PAGE_LIMITS.files, items } as const);
 const exactFields = [...ACTION_REFERENCE_SCHEMA.required, "provider_id"] as const;
 const exactAction = {
@@ -143,66 +143,66 @@ const exactAction = {
 } satisfies SandboxSchema;
 const actions = { type: "array", maxItems: 100, items: exactAction } as const;
 const fileIdentity = { path: text, media_type: { type: "string", enum: [...mediaTypes] } satisfies SandboxSchema };
-const sourceFile = closedObjectSchema({ ...fileIdentity, text: { type: "string" } });
+const sourceFile = objectSchema({ ...fileIdentity, text: { type: "string" } });
 const sandboxFile = { ...sourceFile, required: [...sourceFile.required] } satisfies SandboxSchema;
 const pageContent = { title: text, entry: text, actions };
-const draftShape = closedObjectSchema({ ...pageContent, files: fileList(sandboxFile) });
+const draftShape = objectSchema({ ...pageContent, files: fileList(sandboxFile) });
 const draft = { ...draftShape, required: [...draftShape.required] } satisfies SandboxSchema;
 
 /** Also the body schema of the homepage content proposal. The SDK checks paths, bytes, and exact references. */
 export const HOME_PAGE_DRAFT_SCHEMA: SandboxSchema = draft;
 
-const metadata = closedObjectSchema({
+const metadata = objectSchema({
   ...fileIdentity, bytes: { type: "integer", minimum: 0, maximum: HOME_PAGE_LIMITS.fileBytes }, sha256: { type: "string", pattern: "^[0-9a-f]{64}$" },
 });
 const versionFields = {
   ...pageRef, ...pageContent, files: fileList(metadata), author: { enum: authors }, based_on: version, created_at: dateTime,
 };
 const versionRequired = ["page_id", "version", "title", "entry", "actions", "files", "author", "created_at"] as const;
-const pageVersion = closedObjectSchema(versionFields, versionRequired);
-const directSaveResult = closedObjectSchema({ version: pageVersion });
+const pageVersion = objectSchema(versionFields, versionRequired);
+const directSaveResult = objectSchema({ version: pageVersion });
 const saveInput = { oneOf: [
-  inputSchemaFor<{ draft: HomePageDraft }>()(closedObjectSchema({ draft })),
+  inputSchemaFor<{ draft: HomePageDraft }>()(objectSchema({ draft })),
   inputSchemaFor<Extract<HomePageDirectDraftSaveInput, { page_id: string }>>()(
-    closedObjectSchema({ draft, page_id: token, expected_version: version, based_on: version }, ["draft", "page_id", "expected_version"]),
+    objectSchema({ draft, page_id: token, expected_version: version, based_on: version }, ["draft", "page_id", "expected_version"]),
   ),
   contentAdoptionInputSchema(draft),
 ] };
 const saveResult = { oneOf: [directSaveResult, CONTENT_ADOPTION_RESULT_SCHEMA] };
 
-const basic = closedObjectSchema({ kind: { const: "basic" } });
-const generated = closedObjectSchema({ kind: { const: "page" }, ...pageRef });
+const basic = objectSchema({ kind: { const: "basic" } });
+const generated = objectSchema({ kind: { const: "page" }, ...pageRef });
 const selection = { oneOf: [basic, generated] };
 const state = { selection, revision: token };
-const approval = closedObjectSchema({ page: pageRefSchema, approved_actions: actions, approved_at: dateTime });
+const approval = objectSchema({ page: pageRefSchema, approved_actions: actions, approved_at: dateTime });
 const approvalReceiptFields = { request_id: token, selection: generated, revision: token, approval };
-const approvalReceipt = closedObjectSchema({ operation: { enum: approvalOperations }, ...approvalReceiptFields });
-const approvalReply = (operation: HomePageApprovalOperation) => closedObjectSchema({ operation: { const: operation }, ...approvalReceiptFields });
-const approvalReadInput = inputSchemaFor<HomePageApprovalReadQuery>()(closedObjectSchema({
+const approvalReceipt = objectSchema({ operation: { enum: approvalOperations }, ...approvalReceiptFields });
+const approvalReply = (operation: HomePageApprovalOperation) => objectSchema({ operation: { const: operation }, ...approvalReceiptFields });
+const approvalReadInput = inputSchemaFor<HomePageApprovalReadQuery>()(objectSchema({
   by: { const: "approval_request" }, operation: { enum: [...approvalOperations, "basic"] }, request_id: token,
 }));
-const current = closedObjectSchema(state);
-const readInput = { oneOf: [inputSchemaFor<Record<string, never>>()(closedObjectSchema({})), contentAdoptionReadInputSchema(draft, [approvalReadInput])] };
-const versions = closedObjectSchema({ ...versionFields, approval: { oneOf: [approval, nullValue] } }, [...versionRequired, "approval"]);
-const selectResult = closedObjectSchema({ selection: basic, revision: token, approval: nullValue });
+const current = objectSchema(state);
+const readInput = { oneOf: [inputSchemaFor<Record<string, never>>()(objectSchema({})), contentAdoptionReadInputSchema(draft, [approvalReadInput])] };
+const versions = objectSchema({ ...versionFields, approval: { oneOf: [approval, nullValue] } }, [...versionRequired, "approval"]);
+const selectResult = objectSchema({ selection: basic, revision: token, approval: nullValue });
 const readResult = { oneOf: [
-  closedObjectSchema({ ...state, versions: { type: "array", items: versions } }),
+  objectSchema({ ...state, versions: { type: "array", items: versions } }),
   contentAdoptionReadOutputSchema([
-    closedObjectSchema({ kind: { const: "receipt" }, receipt: { oneOf: [approvalReceipt, selectResult] }, current }),
-    closedObjectSchema({ kind: { const: "missing" }, current }),
+    objectSchema({ kind: { const: "receipt" }, receipt: { oneOf: [approvalReceipt, selectResult] }, current }),
+    objectSchema({ kind: { const: "missing" }, current }),
   ]),
 ] };
 
 const request = { request_id: token, expected_revision: token };
-const approveInput = inputSchemaFor<HomePageApprovalInput>()(closedObjectSchema({ ...pageRef, ...request, approved_actions: actions }));
-const selectInput = inputSchemaFor<HomePageSelectInput>()(closedObjectSchema({ ...basic.properties, ...request }));
+const approveInput = inputSchemaFor<HomePageApprovalInput>()(objectSchema({ ...pageRef, ...request, approved_actions: actions }));
+const selectInput = inputSchemaFor<HomePageSelectInput>()(objectSchema({ ...basic.properties, ...request }));
 const diff = { page_id: token, from_version: version, to_version: version };
-const diffInput = inputSchemaFor<HomePageDiffInput>()(closedObjectSchema(diff));
-const diffResult = closedObjectSchema({
+const diffInput = inputSchemaFor<HomePageDiffInput>()(objectSchema(diff));
+const diffResult = objectSchema({
   ...diff,
-  files: { type: "array", maxItems: 2 * HOME_PAGE_LIMITS.files, items: closedObjectSchema({ path: text, kind: { enum: fileChanges } }) },
-  entry: closedObjectSchema({ before: text, after: text }),
-  actions: closedObjectSchema({ added: actions, removed: actions }),
+  files: { type: "array", maxItems: 2 * HOME_PAGE_LIMITS.files, items: objectSchema({ path: text, kind: { enum: fileChanges } }) },
+  entry: objectSchema({ before: text, after: text }),
+  actions: objectSchema({ added: actions, removed: actions }),
 });
 
 const person = ["user"] as const;
@@ -220,14 +220,14 @@ export const homePageActions: {
 } = {
   read: homeAction("home.read", 1, "读取项目主页", "读取首页选择、版本或指定请求的原回执", "query", ["user", "plugin", "agent"], readInput, readResult),
   saveDraft: homeAction("home.pages.drafts.save", 1, "保存首页草稿", "新建或追加页面草稿版本，保存不改变当前首页", "command", ["user", "agent"], saveInput, saveResult),
-  preview: homeAction("home.pages.preview", 1, "试用首页草稿", "为固定的草稿版本打开只读动作的试用页面", "command", person, inputSchemaFor<HomePagePreviewInput>()(closedObjectSchema({ ...pageRef, include_files: { const: true } }, ["page_id", "version"])),
-    closedObjectSchema({ page: pageRefSchema, page_session_id: token, loaded: closedObjectSchema({ version: pageVersion, files: fileList(sourceFile) }) }, ["page", "page_session_id"])),
+  preview: homeAction("home.pages.preview", 1, "试用首页草稿", "为固定的草稿版本打开只读动作的试用页面", "command", person, inputSchemaFor<HomePagePreviewInput>()(objectSchema({ ...pageRef, include_files: { const: true } }, ["page_id", "version"])),
+    objectSchema({ page: pageRefSchema, page_session_id: token, loaded: objectSchema({ version: pageVersion, files: fileList(sourceFile) }) }, ["page", "page_session_id"])),
   adopt: homeAction("home.pages.adopt", 1, "采用生成首页", "确认固定页面版本与批准的动作，再设为项目主页", "command", person, approveInput, approvalReply("adopt")),
   restore: homeAction("home.pages.restore", 1, "恢复首页版本", "由本人再次批准后恢复指定页面版本", "command", person, approveInput, approvalReply("restore")),
   select: homeAction("home.select", 1, "切回基础首页", "按所见的选择修订切回项目的基础首页", "command", person, selectInput, selectResult),
   diff: homeAction("home.pages.diff", 1, "比较首页版本", "比较两个固定版本的文件、入口和动作集合", "query", person, diffInput, diffResult),
   readFiles: homeAction("home.pages.files.read", 1, "读取首页版本文件", "读取一个固定版本的文件清单和完整正文", "query", person, pageRefSchema,
-    closedObjectSchema({ version: pageVersion, files: fileList(sourceFile) })),
+    objectSchema({ version: pageVersion, files: fileList(sourceFile) })),
 };
 
 function homeAction<Input, Output>(capability_id: string, actionVersion: number, title: string, description: string,

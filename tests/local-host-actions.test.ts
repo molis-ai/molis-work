@@ -12,7 +12,7 @@ import { callAs, callerPlugin, issuedCaller, registerProbe, startPlugin } from "
 
 const counter: ActionDefinition<{ amount: number }, number> = { capability_id: "host.counter.add", version: 1, operation: "command",
   action: { title: "累计", description: "累计项目值", kind: "operation", scope: "project", audiences: ["user", "mcp"],
-    permissions: [], subject_kinds: [], input_schema: { type: "object", properties: { amount: { type: "integer" } }, required: ["amount"], additionalProperties: false },
+    permissions: [], subject_kinds: [], input_schema: { type: "object", properties: { amount: { type: "integer" } }, required: ["amount"] },
     output_schema: { type: "integer" } } };
 const ref = (id: string) => ({ project_id: id, storage_key: `memory:${id}` });
 const context = (id: string): ActionCallContext => ({ actor_id: "alice", project_id: id, audience: "user", permissions: [] });
@@ -73,17 +73,17 @@ test("SPC-C08 Catalog dispatch follows its registered instance and a replacement
       return view.availability;
     },
   });
-  const registration = (handle: () => number) => ({ provider: { provider_id: "test.catalog", title: "Catalog", kind: "system" as const },
+  const registration = (handle: () => number) => ({ provider: { provider_id: "1ffb9af6-1b66-4b6c-bba4-76b06d9b8941", title: "Catalog", kind: "system" as const },
     definitions: [counter], handlers: [{ ...counter, handle }] });
   let foreignOpens = 0;
   const otherHost = new LocalHost({ runtimeFactory: { open: () => { foreignOpens++; return {}; }, close: () => {} } });
   const project = ref("catalog"), caller = context(project.project_id), client = host.actionClient(project);
-  const catalogOnly = host.actionClient(project, false, "project-catalog"), exact = { ...counter, provider_id: "test.catalog" };
+  const catalogOnly = host.actionClient(project, false, "project-catalog"), exact = { ...counter, provider_id: "1ffb9af6-1b66-4b6c-bba4-76b06d9b8941" };
   try {
     const catalog = host.actionRegistry(undefined, "project-catalog"), member = registration(() => 1);
     const homeAction = { ...counter, action: { ...counter.action, scope: "home" as const } };
     assert.throws(() => host.actionRegistry(project, "project-catalog"), { code: "actions.scope_mismatch" });
-    assert.throws(() => catalog.registerProvider({ ...member, provider: { ...member.provider, kind: "plugin", plugin_id: "test.plugin" } }), { code: "actions.scope_mismatch" });
+    assert.throws(() => catalog.registerProvider({ ...member, provider: { ...member.provider, kind: "plugin", plugin_id: "3ac1f500-d636-4911-8038-b509e30ab5e8" } }), { code: "actions.scope_mismatch" });
     assert.throws(() => catalog.registerProvider({ ...member, provider: { ...member.provider, plugin_install_id: "imposter" } }), { code: "actions.scope_mismatch" });
     assert.throws(() => catalog.registerProvider({ ...member, definitions: [homeAction] }), { code: "actions.scope_mismatch" });
     assert.deepEqual(host.status().capabilities, []);
@@ -180,8 +180,9 @@ test("existing project workspace capability is discoverable and executable throu
     assert.ok(((await list())!.result as { tools: { name: string }[] }).tools.some(tool => tool.name === publicName));
     const actual = await server.handleMessage({ id: 3, method: "tools/call", params: { name: publicName, arguments: {} } });
     assert.deepEqual((actual!.result as { structuredContent: unknown }).structuredContent, folders);
-    const invalid = await server.handleMessage({ id: 31, method: "tools/call", params: { name: publicName, arguments: { project_id: "another-project" } } });
-    assert.match(JSON.stringify(invalid!.result), /actions.input_invalid/u);
+    // A project named in the arguments is dropped before the handler (W1-b): the answer is this project's own folders, the same as without it.
+    const named = await server.handleMessage({ id: 31, method: "tools/call", params: { name: publicName, arguments: { project_id: "another-project" } } });
+    assert.deepEqual((named!.result as { structuredContent: unknown }).structuredContent, folders);
     const dispose = host.actionRegistry(project).registerProvider({ provider: { provider_id: "dynamic", kind: "system", title: "Dynamic" },
       definitions: [counter], handlers: [{ ...counter, handle: () => 42 }] });
     const dynamicName = actionMcpToolName({ ...counter, capability_id: `molis_work_v1_action_${counter.capability_id}` });
@@ -324,9 +325,9 @@ function settlements() {
 }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const note: ActionDefinition<{ text: string }, string> = { capability_id: "host.notes.record", version: 1, operation: "command",
-  action: { ...counter.action, title: "记录", input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"], additionalProperties: false }, output_schema: { type: "string" } } };
+  action: { ...counter.action, title: "记录", input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] }, output_schema: { type: "string" } } };
 const broken: ActionDefinition<Record<string, never>, string> = { capability_id: "host.notes.broken", version: 1, operation: "command",
-  action: { ...counter.action, title: "坏掉的", input_schema: { type: "object", additionalProperties: false }, output_schema: { type: "string" } } };
+  action: { ...counter.action, title: "坏掉的", input_schema: { type: "object" }, output_schema: { type: "string" } } };
 const syncCounter: ActionDefinition<number, number> = { capability_id: "host.counter.sync", version: 1, operation: "command",
   action: { ...counter.action, title: "同步累计", audiences: ["plugin"], input_schema: { type: "integer" } } };
 /** A plugin started in a bare Host's project, acting for alice: its synchronous calls present the caller the Host issued it. */

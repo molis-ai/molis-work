@@ -7,10 +7,11 @@ import type { ActionCallContext, ActionDefinition, ActionExecutionContext } from
 import type { PluginActionDirectory, PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PENDING, within } from "./fixtures/stopped-calls.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 const target: ActionDefinition = { capability_id: "dependency.write", version: 1, operation: "command", action: {
   title: "Write", description: "Write after checking current authority", kind: "operation", scope: "project", audiences: ["plugin"], permissions: ["dependency:write"],
-  scheduling: "concurrent", subject_kinds: [], input_schema: { type: "object", additionalProperties: false, properties: { text: { type: "string" } }, required: ["text"] }, output_schema: { type: "string" },
+  scheduling: "concurrent", subject_kinds: [], input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] }, output_schema: { type: "string" },
 } };
 const query: ActionDefinition = { ...target, capability_id: "dependency.read", operation: "query", action: { ...target.action, kind: "query", permissions: [] } };
 const userOnly: ActionDefinition = { ...target, capability_id: "dependency.person", action: { ...target.action, audiences: ["user", "workflow"], permissions: [] } };
@@ -34,12 +35,12 @@ async function fixture(t: TestContext) {
       return stored;
     } })) });
   const start = async (name: string, declare = true, write = true) => {
-    const id = "com.example." + name;
+    const id = testPluginUuid(name);
     owned.add(id);
     const command: ActionDefinition = { ...target, capability_id: name + ".run", action: { ...target.action, audiences: ["user"], permissions: [], input_schema: { type: "object" }, output_schema: {} } };
     const read: ActionDefinition = { ...command, capability_id: name + ".read", operation: "query", action: { ...command.action, kind: "query" } };
     let context: PluginStartContext, work: (directory: PluginActionDirectory) => Promise<unknown> = async () => null, borrowed: PluginActionDirectory | undefined;
-    const definition: PluginDefinition = { manifest: { plugin_id: id, name, version: "1.0.0", kind: "app",
+    const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, version: "1.0.0", kind: "app",
       publisher: { publisher_id: "example", signature: "fixture-" + name }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [...declare ? ["actions:invoke"] : [], ...write ? ["dependency:write"] : []].map(permission => ({ permission, reason: "Call a public dependency" })),
       capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [command, read] },

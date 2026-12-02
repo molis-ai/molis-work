@@ -15,7 +15,7 @@ if(process.env.ASC_PARENT_PRIVATE||process.env.SERVICE_KEY!=='fixture-local-cred
 writeFileSync('child-pid',String(process.pid));
 for await(const line of createInterface({input:process.stdin})){const m=JSON.parse(line);if(m.id===undefined)continue;let result;
 if(m.method==='initialize')result={protocolVersion:m.params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'local-fixture',version:'1.0.0'}};
-else if(m.method==='tools/list')result={tools:[{name:'record',inputSchema:{type:'object',properties:{text:{type:'string'}},required:['text'],additionalProperties:false}}]};
+else if(m.method==='tools/list')result={tools:[{name:'record',inputSchema:{type:'object',properties:{text:{type:'string'}},required:['text']}}]};
 else if(m.method==='tools/call'){appendFileSync('calls.jsonl',JSON.stringify(m.params.arguments)+'\\n');if(m.params.arguments.text==='hold')await new Promise(r=>setTimeout(r,120000));result={content:[{type:'text',text:'Recorded: '+m.params.arguments.text}]};}
 else {process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:m.id,error:{code:-32601,message:'Unsupported'}})+'\\n');continue;}
 process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:m.id,result})+'\\n');}
@@ -108,8 +108,7 @@ for (const [family, names] of Object.entries(LOADER_FAMILIES)) {
 test("S-36 preparing a local launch refuses every loader family by the same prefix rule", async t => {
   const home = await openTestHome(t), plan = input(home.home), actions = home.host.homeActionClient();
   for (const name of Object.values(LOADER_FAMILIES).flat())
-    await assert.rejects(actions.invoke(caller, connectorLocalActions.prepare, { display_name: "Loader", expected_revision: null,
-      source: { kind: "executable", executable: plan.launch.executable }, args: plan.launch.args, cwd: plan.launch.cwd, environment_names: [name] }), { code: "connector.mcp.configuration" }, name);
+    await assert.rejects(actions.invoke(caller, connectorLocalActions.prepare, { display_name: "Loader", source: { kind: "executable", executable: plan.launch.executable }, args: plan.launch.args, cwd: plan.launch.cwd, environment_names: [name] }), { code: "connector.mcp.configuration" }, name);
 });
 
 test("S-36 ASC-14: local launch rejects relative executables and loader environment injection before executing", async t => {
@@ -119,6 +118,21 @@ test("S-36 ASC-14: local launch rejects relative executables and loader environm
     await assert.rejects(connectLocalMcp(home.home, launched, { beforeDispatch() {} }), /程序、参数/);
     assert.equal(existsSync(join(home.home, "child-pid")), false);
   }
+});
+
+// C-06 (specs/slimming-and-unified-permissions/spec.md §1.3): a local launch is the one door where a person's setup names a program and
+// its arguments, and it starts with no shell (`shell: false`): every argument reaches the program as it was written, and none of a
+// shell's separators, pipes, substitutions, redirections or globs is read. Asserted on the child's own argv and on the files a shell
+// would have left behind.
+test("C-06 S-36 a local launch hands its arguments to the program as they are: no shell reads `;`, `|`, `&&`, `$( )`, backticks, `>` or `*`", async t => {
+  const home = await openTestHome(t), plan = input(home.home);
+  writeFileSync(join(home.home, "argv.mjs"), "import {writeFileSync} from 'node:fs';writeFileSync('child-argv',JSON.stringify(process.argv.slice(2)));await import('./local.mjs');\n");
+  const hostile = ["; touch semicolon", "| touch piped", "&& touch chained", "$(touch substituted)", "`touch backticked`", "> redirected", "*"];
+  const result = await connectLocalMcp(home.home, { ...plan, launch: { ...plan.launch, args: ["argv.mjs", ...hostile] } }, { beforeDispatch() {} });
+  assert.equal(result.status, "connected");
+  assert.deepEqual(JSON.parse(readFileSync(join(home.home, "child-argv"), "utf8")), hostile, "each argument arrived as one literal string");
+  for (const left of ["semicolon", "piped", "chained", "substituted", "backticked", "redirected"])
+    assert.equal(existsSync(join(home.home, left)), false, `${left}: no shell ran the text`);
 });
 
 test("RAC-1351 credential-looking names that are not loader families still launch and are discovered", async t => {

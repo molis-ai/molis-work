@@ -5,15 +5,15 @@ import test from "node:test";
 
 const MCP_PROVIDERS = [
   "system.connectors#mcp:3f6c1a52-9b0e-4c1d-8a47-2d5e7b9c0f11",
-  "io.molis.work.coding#mcp:notes server",
-  "io.molis.work.coding#mcp:数据库/main",
+  "4195638c-0ef3-4d89-9f95-e97baad5e8c8#mcp:notes server",
+  "4195638c-0ef3-4d89-9f95-e97baad5e8c8#mcp:数据库/main",
 ];
 
 test("EXR-01 an exact selection accepts every provider id the platform makes, an external MCP's #mcp: ids included", () => {
   const refs = MCP_PROVIDERS.map(provider_id => ({ capability_id: "mcp.tool.call", version: 1, provider_id }));
   assert.deepEqual(parseExactActionReferences(refs), refs);
-  assert.deepEqual(parseExactActionReferences([{ capability_id: "goals.create", version: 2, provider_id: "io.molis.work.goals" }]),
-    [{ capability_id: "goals.create", version: 2, provider_id: "io.molis.work.goals" }]);
+  assert.deepEqual(parseExactActionReferences([{ capability_id: "goals.create", version: 2, provider_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" }]),
+    [{ capability_id: "goals.create", version: 2, provider_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" }]);
 });
 
 test("EXR-01 a Character's exact action_tools carry an external MCP provider through the content parser", () => {

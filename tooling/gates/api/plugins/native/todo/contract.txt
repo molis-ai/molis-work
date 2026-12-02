@@ -4,7 +4,7 @@
 
 export declare const TODO_ORGANIZE_MATERIAL_CHARS = 60000;
 
-export declare const TODO_PLUGIN_ID = "io.molis.work.todo";
+export declare const TODO_PLUGIN_ID = "e09bb1cc-e709-492a-a1f8-b27ed89514c8";
 
 export declare const TODO_PROJECT_PLUGIN_ID = "todo";
 

@@ -73,7 +73,7 @@ async function modelHome(t: TestContext) {
 function askingPackage(pluginId: string, prompts = [{ id: "summary", body: "Summarize the notes." }]) {
   return signedPackage(newPublisher(), files => {
     const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
-    contract.operations.push({ id: "notes.ask", kind: "command", input: { type: "object", properties: { prompt: { type: "string", maxLength: 40 } }, required: ["prompt"], additionalProperties: false },
+    contract.operations.push({ id: "notes.ask", kind: "command", input: { type: "object", properties: { prompt: { type: "string", maxLength: 40 } }, required: ["prompt"] },
       output: { type: "string" }, errors: [], effects: { capabilities: ["model.generate"] }, examples: [{ input: { prompt: "summary" }, output: "GENERATED" }] });
     files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract);
     files[SANDBOX_PACKAGE_FILES.entrypoint] += "operations['notes.ask'] = async (input, sdk) => (await sdk.capability.call('model.generate', { prompt: input.prompt, input: 'the notes' })).text;\n";
@@ -83,7 +83,7 @@ function askingPackage(pluginId: string, prompts = [{ id: "summary", body: "Summ
 
 test("RAC-2610 a package installed in a project asks the project's instance: the model is asked once, with the instruction the package registered in the project", mac, async t => {
   const h = await modelHome(t);
-  const pluginId = await h.install("com.example.projectasks", [{ id: "summary", body: "PROJECT_SUMMARY" }]);
+  const pluginId = await h.install("89952316-f116-43cf-8afc-44be63f148aa", [{ id: "summary", body: "PROJECT_SUMMARY" }]);
   assert.equal(await h.ask("summary", pluginId), "GENERATED");
   assert.equal(h.systems.length, 1, "one request reached the model");
   assert.match(h.systems[0]!, /PROJECT_SUMMARY/, "with the project's registration");

@@ -46,7 +46,7 @@ test("OCL-01 OCL-03: each MCP grant turned on, changed, turned off or taken away
 test("OCL-01 OCL-03: a folder grant given, taken back by the person, or taken by an uninstall is recorded one by one, with the folder chosen", async t => {
   const f = homeWithRecords(t), service = directoryForHome(f.home);
   const folders = ["first", "second", "third"].map(name => { const path = join(f.home, name); mkdirSync(path); return path; });
-  const binding = { plugin_id: "io.molis.work.test.reader", project_id: null, actor_id: LOCAL_PERSON_ACTOR_ID, install_id: "reader-install",
+  const binding = { plugin_id: "96cf6f69-4b51-499f-8c4f-858a8eaa9eb2", project_id: null, actor_id: LOCAL_PERSON_ACTOR_ID, install_id: "reader-install",
     installation_generation: "g1", name: "Reader", assertCurrent() {} };
   const connected = service.connect(binding); t.after(() => connected.dispose());
   const choose = async (path: string) => (await service.select({ plugin_id: binding.plugin_id, project_id: null, actor_id: LOCAL_PERSON_ACTOR_ID },
@@ -79,7 +79,7 @@ test("OCL-01 OCL-03: a grant change in a process with no running Host layer is s
   const home = realpathSync(mkdtempSync(join(tmpdir(), "observation-grants-file-")));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const folder = join(home, "chosen"); mkdirSync(folder);
-  const service = directoryForHome(home), binding = { plugin_id: "io.molis.work.test.reader", project_id: null, actor_id: LOCAL_PERSON_ACTOR_ID,
+  const service = directoryForHome(home), binding = { plugin_id: "96cf6f69-4b51-499f-8c4f-858a8eaa9eb2", project_id: null, actor_id: LOCAL_PERSON_ACTOR_ID,
     install_id: "reader-install", installation_generation: "g1", name: "Reader", assertCurrent() {} };
   const connected = service.connect(binding); t.after(() => connected.dispose());
   const grant = await service.select({ plugin_id: binding.plugin_id, project_id: null, actor_id: LOCAL_PERSON_ACTOR_ID }, async () => ({ status: "picked", path: folder }));

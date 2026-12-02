@@ -23,7 +23,7 @@ test("ASC-58 a connection notice waits on the person, opens its service's connec
   const db = new DatabaseSync(homeSqlitePath(f.home, "connectors"));
   try {
     db.prepare("INSERT OR REPLACE INTO connector_observations (connection_id, check_json, call_json) VALUES (?, NULL, ?)").run(connection.connection_id, JSON.stringify({ at: failingSince,
-      revision: connection.updated_at, outcome: "unknown", action: { capability_id: "example.sync", version: 1, provider_id: "io.molis.work.example" }, actor_id: "person",
+      revision: connection.updated_at, outcome: "unknown", action: { capability_id: "example.sync", version: 1, provider_id: "7dbf91a7-59c1-407d-97e9-67ad0b76db20" }, actor_id: "person",
       project_id: null, failures: 1, failing_since: failingSince, failure_class: "reauth" }));
   } finally { db.close(); }
   assert.equal(raiseConnectionNotice(f.home, { connection_id: connection.connection_id, revision: connection.updated_at, failure_class: "reauth",

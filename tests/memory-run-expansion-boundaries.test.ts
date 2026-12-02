@@ -55,7 +55,7 @@ for (const failure of ["start-failed", "waiting-cancelled", "unavailable", "ende
         memory: failure === "unavailable" ? undefined : { expand: async () => { expansions++; return { receiptId: "receipt", outcome: "none", queued: [], omitted: [], tokens: 0, basis: "conservative-estimate", remainingTokens: 800 }; } } };
     }, shutdown: async () => {} };
   const adapter = new PrologueAgentAdapter({ runtime, modelConfiguration: async () => ({ protocol: "anthropic-messages", endpoint: "https://unused.test", model: "unused", credential_ref: "unused" }) });
-  const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "binding-project", plugin_id: "io.molis.work.coding", install_id: "binding-install" }, directory = { canonical_path: "/tmp/binding", realpath_verified: true };
+  const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "binding-project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "binding-install" }, directory = { canonical_path: "/tmp/binding", realpath_verified: true };
   const session = await adapter.createSession({ ...owner, directory, title: "Binding lifecycle" });
   const starting = adapter.start({ ...owner, session, directory, task: "Read", role_id: "reader", role: { role_id: "reader", version: 1, execution: "read-only", prompts: [], host_tools: [], memory: recipe, actions: { tools: [view], client } } });
   await started.promise; assert.equal(invokes, 0); assert.equal(expansions, 0);
@@ -127,8 +127,8 @@ test("C1 actual generic gateway Memory Action uses the same body-free expansion 
   const ledger = openMemoryLedger({ homeDirectory: f.home });
   try {
     const memory = new MemoryService({ ledger, backend: prologueMemoryBackend(async () => adapter.memory!) });
-    const chosen = await memory.forRun({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.project.project_id, consumer: "agent", current_scene: "coding", plugin_id: "io.molis.work.coding" }, {}); assert.ok(chosen);
-    const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.project.project_id, plugin_id: "io.molis.work.coding", install_id: "gateway-host-test" };
+    const chosen = await memory.forRun({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.project.project_id, consumer: "agent", current_scene: "coding", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, {}); assert.ok(chosen);
+    const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "gateway-host-test" };
     const session = await adapter.createSession({ ...owner, workspace: "business", title: "Gateway selection" });
     const context = (signal?: AbortSignal, selection?: { assert_current(): void }) => ({ actor_id: "agent:prologue", actor_kind: "runtime" as const, project_id: f.project.project_id, audience: "agent" as const,
       permissions: [...MEMORY_PERMISSIONS], runtime_session_id: session.session_id, runtime_memory: { plugin_id: owner.plugin_id, current_scene: chosen.current_scene, class_restrictions: chosen.class_restrictions },
@@ -147,7 +147,7 @@ test("C1 actual generic gateway Memory Action uses the same body-free expansion 
 test("C1 nonempty readable parent does not grant its undeclared child canonical Memory or its executor", { timeout: 40_000 }, async t => {
   let parentCalls = 0, childCalls = 0, invoked = 0, actionName = "";
   const seenChild: Request[] = [], seenParent: Request[] = [];
-  const text = "NONEMPTY_PARENT_CANONICAL_ONLY", coding = "io.molis.work.coding";
+  const text = "NONEMPTY_PARENT_CANONICAL_ONLY", coding = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   let probing = false;
   const f = await codingProductHost(t, async given => {
     const request = given as Request;
@@ -182,7 +182,7 @@ test("C1 nonempty readable parent does not grant its undeclared child canonical 
   }); t.after(off);
   // Obtain the current owner from a real Coding business start; do not fabricate an install to grant Memory.
   t.diagnostic(JSON.stringify({ kind: "isolated-app", home: f.home, storageRoot: `${f.home}/agent-runtime` }));
-  const prefix = "/api/plugins/io.molis.work.coding";
+  const prefix = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   const created = await f.call<{ session: { session_id: string } }>(f.project.project_id, prefix + "/sessions", {});
   assert.equal(created.status, 200, JSON.stringify(created.body));
   const initial = await f.call<{ run: { ref: AgentRunView["ref"] } }>(f.project.project_id, `${prefix}/sessions/${created.body.session.session_id}/runs`, {
@@ -307,8 +307,8 @@ async function memory35Business(t: TestContext, business: Memory35Business, resp
     const before = seen.length;
     let ref: AgentRunRef;
     if (business === "coding") {
-      const created = await web.post<{ session: { session_id: string } }>(prefix + "/api/plugins/io.molis.work.coding/sessions", { title: "MEM-35 independent task" });
-      const result = await web.post<{ run: { ref: AgentRunRef } }>(prefix + `/api/plugins/io.molis.work.coding/sessions/${created.session.session_id}/runs`, {
+      const created = await web.post<{ session: { session_id: string } }>(prefix + "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions", { title: "MEM-35 independent task" });
+      const result = await web.post<{ run: { ref: AgentRunRef } }>(prefix + `/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/${created.session.session_id}/runs`, {
         task: text, intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model",
         original_input: { input_id: inputId, text },
       });
@@ -342,7 +342,7 @@ async function memory35Business(t: TestContext, business: Memory35Business, resp
   };
   // These cases exercise personally configured Coding fact access, not the default plugin kinds.
   if (business === "coding") await manager().invoke(memoryActions.savePrefs, { scope: "project", prefs: {
-    plugins: { "io.molis.work.coding": { allowed: true, kinds: ["preference", "convention", "fact"] } },
+    plugins: { "4195638c-0ef3-4d89-9f95-e97baad5e8c8": { allowed: true, kinds: ["preference", "convention", "fact"] } },
   } });
   return { home: f.home, project: f.project.project_id, prefix, start, reopen, manager, adapter,
     get web() { return web; } };

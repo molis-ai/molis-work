@@ -13,7 +13,7 @@ test("MEM-14 Run recipes use live switches without reading bodies, automatically
   let accesses = 0;
   const backend = new Proxy({}, { get() { accesses++; throw new Error("Preparing a recipe must not access SDK memory"); } }) as MemoryBackendPort;
   const service = new MemoryService({ backend, ledger });
-  const who: MemoryCaller = { actor_id: "alice", project_id: "project-a", consumer: "agent", current_scene: "coding", plugin_id: "io.molis.work.coding" };
+  const who: MemoryCaller = { actor_id: "alice", project_id: "project-a", consumer: "agent", current_scene: "coding", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" };
   const person = { ...who, consumer: "ui" as const, person: true };
   service.savePrefs(person, "personal", "off");
   service.savePrefs(person, "project", "reviewed");
@@ -22,7 +22,7 @@ test("MEM-14 Run recipes use live switches without reading bodies, automatically
   assert.equal(recipe!.task, true); assert.equal(recipe!.skip, false);
   assert.deepEqual(recipe!.pinned, []);
   assert.deepEqual(recipe!.scopes, [{ scope: "user", owner: "alice" }, { scope: "project", owner: "project-a" }]);
-  assert.deepEqual(recipe!.facts, { plugins: ["io.molis.work.coding"], object_kinds: ["file"] });
+  assert.deepEqual(recipe!.facts, { plugins: ["4195638c-0ef3-4d89-9f95-e97baad5e8c8"], object_kinds: ["file"] });
   assert.equal(recipe!.budget_tokens, 800); assert.equal(recipe!.budget_chars, 3000);
   assert.deepEqual(service.uses({ receipt_id: recipe!.receipt_id }), []);
   service.savePrefs(person, "project", "manual");

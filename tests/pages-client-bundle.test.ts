@@ -44,7 +44,7 @@ test("RAC-159 the Pages page's client is typed browser code bundled by esbuild, 
     assert.doesNotMatch(source, /\bfetch\(/u, `${file} calls fetch directly`);
     assert.doesNotMatch(source, /:\s*any\b|as any\b|as unknown as|catch\s*(\([^)]*\))?\s*\{\s*\}/u, `${file} has an untyped escape or an empty catch`);
     assert.doesNotMatch(source, /window\.(confirm|alert|prompt)\(/u, `${file} opens a browser dialog`);
-    assert.doesNotMatch(source, /io\.molis\.work\.|\/api\/plugins\//u, `${file} writes a plugin id or the plugin route prefix`);
+    assert.doesNotMatch(source, /[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|\/api\/plugins\//u, `${file} writes a plugin id or the plugin route prefix`);
   }
   assert.match(readFileSync(join(BROWSER, "request.ts"), "utf8"), /pluginRequest/);
   assert.match(PAGES_CLIENT_FACTORY_SCRIPT, /molisWorkRequest/);
@@ -60,7 +60,7 @@ test("RAC-159 the Pages page's client is typed browser code bundled by esbuild, 
   for (const mark of ["data-assistant-context", "molis:surface-focus", "molis:context-tools", "molis-work:select-item", "data-pages-back", "pages.error.no-project"]) {
     assert.ok(PAGES_CLIENT_FACTORY_SCRIPT.includes(mark), `the bundle carries ${mark}`);
   }
-  assert.doesNotMatch(PAGES_CLIENT_FACTORY_SCRIPT, /molisWorkControlHeaders|io\.molis\.work\./u, "requests go through molisWorkRequest and the plugin id comes from the host");
+  assert.doesNotMatch(PAGES_CLIENT_FACTORY_SCRIPT, /molisWorkControlHeaders|[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/u, "requests go through molisWorkRequest and the plugin id comes from the host");
 });
 
 test("RAC-916-L4 the comment side client only needs its plugin route and ships both oversize outcomes", () => {

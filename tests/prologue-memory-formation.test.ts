@@ -118,6 +118,7 @@ test("Host extractor performs one real HTTP generation, preserves canonical evid
   assert.equal((await bound().candidates.list("project", "project-form")).length, 1);
   body = { drafts: [{ slot_id: "model-invented", text: words, suggested_basis: "explicit", evidence: [{ source_id: "s0", quote: words }] }] };
   const invalid = await bound().candidates.form(request("invalid"));
-  assert.equal(invalid.outcome, "failed"); assert.equal(invalid.extraction.calls, 1); assert.equal(prompts.length, 2);
+  // A draft naming a slot this round did not offer is left out on its own; the round is not thrown away for it (113-6 §5.4, A2-c).
+  assert.equal(invalid.outcome, "completed"); assert.deepEqual(invalid.extraction, { calls: 1, usage: { input_tokens: 18, output_tokens: 7 } }); assert.equal(prompts.length, 2);
   assert.equal((await bound().candidates.list("project", "project-form")).length, 1, "malformed output creates no new candidate");
 });

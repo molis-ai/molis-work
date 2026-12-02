@@ -87,7 +87,7 @@ function probeDraft(title: string, extraCss = ""): HomePageDraft {
   }
   try {
     await window.molisHomePage.invokeAction(${JSON.stringify(COMMAND_ACTION)}, {
-      subject: { provider_id: "com.example.x", subject: { kind: "card", id: "1" } },
+      subject: { provider_id: "d9e91350-337d-4570-852f-66f531f37160", subject: { kind: "card", id: "1" } },
       requirements: [{ id: "r1", statement: "probe", requires_person: false }],
     });
   } catch (err) {
@@ -465,7 +465,7 @@ test("SPC-11 ONB-26: a pending approved write cannot outlive its page version or
   const otherProject = await createProject(web, "另一个项目");
   const ledger = join(browser.homeDirectory, "saved-notes.txt");
   appendFileSync(ledger, "");
-  const schema = { type: "object" as const, properties: {}, additionalProperties: false };
+  const schema = { type: "object" as const, properties: {} };
   const capabilityId = "fixture.review.notes.save";
   let started = Promise.withResolvers<void>();
   let release = Promise.withResolvers<void>();
@@ -548,7 +548,7 @@ test("SPC-11: the basic and generated home share the owner's presentation only a
   const root = `/projects/${projectId}`;
   const visit = () => browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + root + "/" }, browser.sessionId));
   const title = "核对两种首页的字段";
-  const created = await web.post<{ goal: { goal_id: string } }>(root + "/api/plugins/io.molis.work.goals/goals", {
+  const created = await web.post<{ goal: { goal_id: string } }>(root + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals", {
     title, outcome: "读取同一份呈现声明", idempotency_key: "compare-presentation",
   });
   const subject = { kind: "goal", id: created.goal.goal_id };

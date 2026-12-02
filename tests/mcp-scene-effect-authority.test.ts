@@ -17,7 +17,7 @@ test("W3-09-AUTH-03 a real published function cannot consume Home Dock after its
   const call: ActionDefinition = { capability_id: "fixture.home.consume", version: 1, operation: "command", action: {
     title: "Consume the configured Home judgment", description: "Call the real scene with an originating function permission", kind: "operation",
     scope: "project", scheduling: "concurrent", audiences: ["mcp"], permissions: ["functions:invoke"], subject_kinds: [],
-    required_scene: { scene_id: "home.dock", version: 1 }, input_schema: { type: "object", additionalProperties: false },
+    required_scene: { scene_id: "home.dock", version: 1 }, input_schema: { type: "object" },
   } };
   const home = await openTestHome(t, { host: {
     functions: { env: { TYPESAFE_API_KEY: "fixture-only" }, provider: { async evaluate(_key, record) {
@@ -45,10 +45,10 @@ test("W3-09-AUTH-03 a real published function cannot consume Home Dock after its
   });
   let bindingId: string | undefined;
   const dispose = home.host.actionRegistry(project.reference).registerProvider({ provider: {
-    provider_id: "fixture.home-authority", title: "Real scene caller", kind: "system", project_id: project.project_id,
+    provider_id: "a8d18c48-31da-4c87-bb71-fadc57cda2e8", title: "Real scene caller", kind: "system", project_id: project.project_id,
   }, definitions: [call], handlers: [{ ...call, handle: caller => {
     assert.ok(bindingId);
-    const origin = retainActionAuthority(caller, { ...call, provider_id: "fixture.home-authority" }, caller.beforeEffect);
+    const origin = retainActionAuthority(caller, { ...call, provider_id: "a8d18c48-31da-4c87-bb71-fadc57cda2e8" }, caller.beforeEffect);
     return home.host.sceneClient(project.reference).runScene({ ...origin, validate_permissions: async permissions => {
       await origin.validate_permissions?.(permissions);
       if (returned && permissions.includes("home:read")) scenePermissionsChecked = true;

@@ -59,7 +59,9 @@ test("Goals work actions keep atomic reports, original receipts, user authority,
     assert.equal(recorded.events[0]?.payload.body, "旧回执和原文保留");
     assert.equal(recorded.completion_effect, false);
     assert.equal((await management.invoke(goalsActions.report, report)).replayed, true);
-    await assert.rejects(management.invoke(goalsActions.report, { ...report, actor_id, actor_kind } as never), { code: "actions.input_invalid" });
+    // W1-b: an actor written into the input is dropped: the management call is the plain one and replays the person's report.
+    const named = await management.invoke(goalsActions.report, { ...report, actor_id, actor_kind } as never);
+    assert.equal(named.replayed, true); assert.deepEqual(named.events.map(event => [event.actor_id, event.actor_kind]), [[LOCAL_PERSON_ACTOR_ID, "user"]]);
     const runtimeReport = { ...report, idempotency_key: "runtime-report" };
     const runtimeRecorded = await actions.invoke(goalsActions.report, runtimeReport);
     assert.equal(runtimeRecorded.events[0]?.actor_id, actor_id);
@@ -80,7 +82,8 @@ test("Goals work actions keep atomic reports, original receipts, user authority,
     const otherCaller = bindActionClient(host.actionClient(ref), () => ({ actor_id: "other-runtime", audience: "agent",
       project_id: project.project_id, permissions: ["goals:read"] }));
     assert.equal(await otherCaller.invoke(goalsActions.progressReceipt, receiptQuery), null);
-    await assert.rejects(otherCaller.invoke(goalsActions.progressReceipt, { ...receiptQuery, actor_id } as never), { code: "actions.input_invalid" });
+    // W1-b: naming the author in the input is dropped, so another caller still reads only its own (absent) receipt.
+    assert.equal(await otherCaller.invoke(goalsActions.progressReceipt, { ...receiptQuery, actor_id } as never), null);
     await actions.invoke(goalsActions.create, { goal_id: "OTHER-GOAL", title: "另一个目标", idempotency_key: "other-goal" });
     assert.equal(await actions.invoke(goalsActions.progressReceipt, { ...receiptQuery, goal_id: "OTHER-GOAL" }), null);
     await assert.rejects(actions.invoke(goalsActions.progress, { ...progress, idempotency_key: "stale-progress", expected_goal_cursor: before }));
@@ -89,10 +92,17 @@ test("Goals work actions keep atomic reports, original receipts, user authority,
     const asked = await actions.invoke(goalsActions.requestDecision, { goal_id, idempotency_key: "ask", purpose: "action",
       question: "可以发布吗？", options: [{ option_id: "yes", label: "发布", impact: "对外可见" }, { option_id: "no", label: "再等等", impact: "继续工作" }], scope: { action: "publish" } });
     const versions = { expected_config_version: (await state()).config.version, expected_agreement_version: (await state()).agreement.version };
-    // The requirements are the platform's (contract-design §10): an agreement change cannot name one, let alone weaken it.
+    // The requirements are the platform's (contract-design §10): an agreement change cannot name one, let alone weaken it. W1-b: the field
+    // is dropped before the handler, so what is left changes nothing and is refused as such, pointing to the platform's requirements.
+    const requirementsBefore = (await state()).requirements;
     await assert.rejects(actions.invoke(goalsActions.agree, { goal_id, idempotency_key: "weaken", ...versions,
-      revise_requirements: [{ requirement_id: "human", human_decision_required: false }] } as never), { code: "actions.input_invalid" });
-    await assert.rejects(actions.invoke(goalsActions.report, { ...report, actor_kind: "user", idempotency_key: "forged" } as never), { code: "actions.input_invalid" });
+      revise_requirements: [{ requirement_id: "human", human_decision_required: false }] } as never), { code: "goals.event_agreement.no_changes" });
+    assert.deepEqual((await state()).requirements, requirementsBefore);
+    // W1-b: a Runtime naming itself a user is dropped; it is the Runtime's plain retry, and the report stays the Runtime's.
+    const namedUser = await actions.invoke(goalsActions.report, { ...runtimeReport, actor_kind: "user" } as never);
+    assert.equal(namedUser.replayed, true);
+    assert.deepEqual(namedUser.events.map(event => [event.actor_id, event.actor_kind]), runtimeRecorded.events.map(event => [event.actor_id, event.actor_kind]));
+    assert.notEqual(namedUser.events[0]?.actor_kind, "user");
     await assert.rejects(actions.invoke(goalsActions.citeDecision, { goal_id, decision_id: "fabricated", idempotency_key: "fake" }));
     const incomplete = await actions.invoke(goalsActions.close, { goal_id, kind: "complete", reason: "申请收尾", idempotency_key: "blocked", ...versions });
     assert.equal(incomplete.completion_applied, false); assert.ok(incomplete.unmet_reasons.length > 0);

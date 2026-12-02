@@ -113,7 +113,7 @@ test("S-task-grants-area TGA-01 TGA-06 TGA-07 TGA-11 TGA-12 TGA-16 the area is t
   assert.ok(rows.length >= 2, "the seeded project offers at least two categories");
   assert.ok(rows.every(row => row.status === "off"), "a new task reads nothing");
   // Schedule's reminders: its plugin runs (this is its page), so the category can be recorded now (R5).
-  const target = rows.findIndex(row => row.name === "io.molis.work.schedule\nreminders");
+  const target = rows.findIndex(row => row.name === "4bf2ba62-9fbf-4992-afb8-a439d8224336\nreminders");
   assert.ok(target >= 0, "Schedule offers its reminders");
   const reveal = () => browser.evaluate(`document.querySelectorAll(${JSON.stringify(AREA + " [data-task-grants-row]")})[${target}].scrollIntoView({ block: "nearest" })`);
   // The element is as tall as the shell's step for its width, nothing more (§3.1).
@@ -237,7 +237,7 @@ test("S-task-grants-area TGA-02 TGA-03 TGA-04 TGA-05 TGA-10 TGA-15 TGA-18 TGA-19
   const motion = () => browser.evaluate<string>(`getComputedStyle(document.querySelector(${JSON.stringify(AREA)})).animationName`);
   assert.equal(await motion(), "craft-rise", "the area's first reveal is the shared rise");
   const rows = await browser.evaluate<string[]>(`[...document.querySelectorAll("${AREA} [data-task-grants-row]")].map(row => row.dataset.taskGrantsRow)`);
-  const target = rows.indexOf("io.molis.work.schedule\nreminders");
+  const target = rows.indexOf("4bf2ba62-9fbf-4992-afb8-a439d8224336\nreminders");
   assert.ok(target >= 0, "Schedule offers its reminders");
   await browser.evaluate(`document.querySelectorAll(${JSON.stringify(AREA + " [data-task-grants-row]")})[${target}].scrollIntoView({ block: "nearest" })`);
   const toggle = p.control("switch", target);
@@ -413,8 +413,8 @@ test("S-task-grants-area TGA-02 TGA-03 TGA-04 TGA-05 TGA-10 TGA-15 TGA-18 TGA-19
 test("S-task-grants-area TGA-12 TGA-13 TGA-14 TGA-17 a change sends every category the task holds as recorded, allows and removes only on the person's word, and a changed key or a closed page writes nothing", { timeout: 150_000 }, async t => {
   const p = await open(t); if (!p) return;
   const { browser } = p;
-  const REMINDERS = "io.molis.work.schedule\nreminders", OPERATIONS = "io.molis.work.schedule\noperations", INBOX = "io.molis.work.inbox\ninbox";
-  const SCHEDULE = "io.molis.work.schedule";
+  const REMINDERS = "4bf2ba62-9fbf-4992-afb8-a439d8224336\nreminders", OPERATIONS = "4bf2ba62-9fbf-4992-afb8-a439d8224336\noperations", INBOX = "41df8c2c-f1c7-4cd6-8f20-e59848760bc1\ninbox";
+  const SCHEDULE = "4bf2ba62-9fbf-4992-afb8-a439d8224336";
   const file = join(browser.homeDirectory, "config", "mcp-tools.json");
   /** The rows by name, the one asked for scrolled into view. */
   const rowOf = async (name: string) => {
@@ -463,17 +463,17 @@ test("S-task-grants-area TGA-12 TGA-13 TGA-14 TGA-17 a change sends every catego
   await reread();
   assert.equal(await status(OPERATIONS), "needs_confirmation");
   assert.equal(await status(INBOX), "unavailable");
-  const operations = await grantsOf(SCHEDULE), inbox = await grantsOf("io.molis.work.inbox");
+  const operations = await grantsOf(SCHEDULE), inbox = await grantsOf("41df8c2c-f1c7-4cd6-8f20-e59848760bc1");
   const turnedOn = await act(REMINDERS, "switch", "granted");
   const refs = turnedOn.categories!.map(item => [item.provider_id + "/" + (item.group_id ?? ""), item.confirm ?? false]);
-  assert.deepEqual(refs.sort(), [[`${SCHEDULE}/operations`, false], [`${SCHEDULE}/reminders`, false], ["io.molis.work.inbox/inbox", false]].sort(),
+  assert.deepEqual(refs.sort(), [[`${SCHEDULE}/operations`, false], [`${SCHEDULE}/reminders`, false], ["41df8c2c-f1c7-4cd6-8f20-e59848760bc1/inbox", false]].sort(),
     "TGA-13 TGA-14 the set names every category the task holds, as held, with no confirm");
   assert.equal(await status(OPERATIONS), "needs_confirmation", "TGA-13 X still needs the person");
   assert.equal(await status(INBOX), "unavailable");
   const reminders = scheduleActions.reminders.capability_id;
   assert.deepEqual(JSON.parse(await grantsOf(SCHEDULE)).filter((row: string[]) => row[0] !== reminders), JSON.parse(operations),
     "TGA-13 X's records are as they were; its new reading is still not recorded");
-  assert.equal(await grantsOf("io.molis.work.inbox"), inbox, "TGA-14 Y's records stay while its provider is off");
+  assert.equal(await grantsOf("41df8c2c-f1c7-4cd6-8f20-e59848760bc1"), inbox, "TGA-14 Y's records stay while its provider is off");
   // Y's provider is back and unchanged: Y reads again, without the person doing anything.
   assert.equal((await plugins("POST", "inbox")).status, 200);
   await reread();

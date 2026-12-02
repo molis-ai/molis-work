@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
-import { SKILL_AUTHORED_PLUGIN_IDS, type SkillCatalogEntry, type SkillDraft } from "@molis-ai/molis-work-contracts/services/skills";
+import { SKILL_AUTHORED_PLUGIN_UUIDS, type SkillCatalogEntry, type SkillDraft } from "@molis-ai/molis-work-contracts/services/skills";
 import { homeSqlitePath, openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -361,7 +361,7 @@ test("QEA-120 the Skill workshop retries a failed real settlement in place", { t
     const response = await request(`/projects/${projectId}/api/skills/list`, { method: "POST", body: {} });
     assert.equal(response.status, 200);
     const { skills } = await response.json() as { skills: SkillCatalogEntry[] };
-    return skills.filter(item => item.pack.plugin_id === SKILL_AUTHORED_PLUGIN_IDS.project);
+    return skills.filter(item => item.pack.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS.project);
   };
   const alter = (sql: string) => {
     const db = openSqliteConnection(homeSqlitePath(home, "agent-definitions"), { fileMustExist: true });

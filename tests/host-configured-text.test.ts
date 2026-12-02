@@ -238,7 +238,7 @@ test("production settings HTTP -> shared connection -> Lingguang action actually
     const { connection } = await http("/api/settings/connectors/connections", { service_id: "model-api", display_name: "本机验证模型", token: "http-model-fixture-key" }, 201);
     await http("/api/settings/models/from-settings", { display_name: "配置页模型", base_url: f.modelOrigin + "/v1", api_format: "openai-chat-completions",
       prompt_cache: "off", enabled: true, models: [{ model_id: "settings-model", enabled: true }], connection_id: connection.connection_id });
-    const path = `/projects/${project.project_id}/api/plugins/io.molis.work.lingguang/sparks`;
+    const path = `/projects/${project.project_id}/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks`;
     const { spark } = await http(path, { title: "来自真实设置", body: "本轮材料" });
     const { conversation } = await http(path + "/conversations", { spark_ids: [spark.id] });
     const reply = await http(`${path}/conversations/${conversation.id}/messages`, { body: "继续讨论" });

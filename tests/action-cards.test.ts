@@ -10,7 +10,7 @@ const chinese = createTextReader({ locale: "zh", packs: [pagePack("workbench", "
 
 // specs/ai-interaction-experience D26: the action card rules live once, in the plugin SDK, behind two ports; any keeper of
 // cards (the Assistant now, Coding next) runs by them. These pin the rules with a keeper of nothing but memory.
-const reference = { capability_id: "todo.items.update", version: 1, provider_id: "io.molis.work.todo" };
+const reference = { capability_id: "todo.items.update", version: 1, provider_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" };
 const view = (extra: Partial<ActionView> = {}): ActionView => ({ ...reference, operation: "command", provider: { provider_id: reference.provider_id, title: "Todo" },
   action: { title: "改待办", description: "", subject_kinds: ["todo_item"], permissions: [], audiences: ["agent"],
     input_schema: { type: "object", properties: { todo_item_id: { type: "string" }, title: { type: "string" }, due: { type: "string", format: "date" }, priority: { type: "number" } } } },
@@ -87,6 +87,23 @@ test("D26: a suggestion becomes a card only for an action offered now, with a va
   assert.equal((await k.draft({ todo_item_id: "t1" }, { missing: [{ field: "title", question: "叫什么？" }] })).status, "needs-input", "a card still asking is checked when it runs");
   k.view = view({ availability: { available: false, reason: "off" } } as Partial<ActionView>);
   await assert.rejects(k.draft({ todo_item_id: "t1", title: "x" }), refused("revoked"));
+});
+
+test("W1-b review 7: a card shows and runs the input as the action will get it, never a field the action does not declare", async () => {
+  const k = keeper();
+  // The keeper's check answers what dispatch hands on, the way the Host's does (assertActionInput): here without `colour`.
+  const drop = ({ colour: _colour, ...kept }: Record<string, unknown>) => kept;
+  const ports = { ...k.ports, check: (_view: ActionView, input: unknown) => drop(input as Record<string, unknown>) };
+  const card = await draftActionCard("card-kept", { title: "改成明天", summary: "把「写周报」改到明天", reference, input: { todo_item_id: "t1", title: "写周报", colour: "red" }, editable: ["due"] },
+    [view()], ports);
+  assert.deepEqual(card.input, { todo_item_id: "t1", title: "写周报" }, "the card holds no field the action would not get");
+  k.cards.set(card.card_id, card);
+  const authority = await k.ports.authority();
+  const run = await runActionCard({ ...card, input: { ...card.input as object, colour: "blue" } }, { revision: 1, values: {} },
+    { ...k.ports, authority: async () => ({ ...authority, check: (_view, input) => drop(input as Record<string, unknown>) }) });
+  assert.equal(run.status, "done");
+  assert.deepEqual(k.invoked, [{ todo_item_id: "t1", title: "写周报" }], "it runs what was checked");
+  assert.deepEqual(run.input, { todo_item_id: "t1", title: "写周报" });
 });
 
 test("D26 / D27: a card runs once, exactly as shown at its revision, with only the fields it lets the person change", async () => {

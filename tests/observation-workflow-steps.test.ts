@@ -15,7 +15,7 @@ import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixt
 
 const STEP: ActionDefinition = { capability_id: "fixture.desk.ticket", version: 1, operation: "command", action: { title: "建工单", description: "A workflow step target",
   kind: "operation", scope: "project", audiences: ["user", "workflow"], permissions: ["workflows:write"], subject_kinds: [],
-  input_schema: { type: "object", properties: { title: { type: "string", minLength: 1 } }, required: ["title"], additionalProperties: false },
+  input_schema: { type: "object", properties: { title: { type: "string", minLength: 1 } }, required: ["title"] },
   output_schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] } } };
 
 test("OCL-03 OCL-08 EC-06: a failed step and its retry are two records of one run, each in the call that made it and joined to the action it ran", { timeout: 120_000 }, async t => {
@@ -55,7 +55,7 @@ test("OCL-03 OCL-08 EC-06: a failed step and its retry are two records of one ru
 
   const layer = served.host.observation!.layer; layer.flush();
   const all = readRecords(layer.writer.database()!.db, { limit: 5000 });
-  const steps = all.filter(record => record.fact === "io.molis.work.native.workflows.step");
+  const steps = all.filter(record => record.fact === "738c293f-f4f6-4752-9526-2580d65c2ae4.step");
   assert.deepEqual(steps.map(record => [record.outcome, record.stage, record.detail.retry ?? false]), [["failed", "function", false], ["succeeded", "function", true]],
     "the attempt that failed and the retry that went through, told apart; the refusal to resend changed nothing and is not a step");
   const continues = all.filter(record => record.fact === "action.call" && record.detail.action === "workflows.instances.continue@1");
@@ -165,6 +165,6 @@ test("OCL-11 S-35: a continuation cancelled or losing authority mid-handoff reco
 
   const layer = served.host.observation!.layer;
   layer.flush();
-  const steps = readRecords(layer.writer.database()!.db, { limit: 5000 }).filter(record => record.fact === "io.molis.work.native.workflows.step");
+  const steps = readRecords(layer.writer.database()!.db, { limit: 5000 }).filter(record => record.fact === "738c293f-f4f6-4752-9526-2580d65c2ae4.step");
   assert.deepEqual(steps, [], "neither an aborted continuation nor one that lost authority mid-flight reports a failed workflow step");
 });

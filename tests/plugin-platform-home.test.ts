@@ -19,11 +19,11 @@ import { pluginActions } from "./fixtures/plugin-actions.js";
 // reach in process, or `null`, which says it reaches none), and a Host can be given plugins that exist only for a test or a
 // probe (`pluginFixtures`). The services themselves (`services.homeStore`, `services.model`) come in D and E.
 
-const PROBE = "com.example.fixture-probe";
-const SECOND = "com.example.fixture-second";
-const SHIPPED = "io.molis.work.diff";
+const PROBE = "b3184d49-a3d0-416e-9fa8-a4858e3076f6";
+const SECOND = "db095889-db11-4a62-b8fa-bc8dcf85eac6";
+const SHIPPED = "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb";
 
-const shape = { scope: "project" as const, audiences: ["user" as const], subject_kinds: [], input_schema: { type: "object", additionalProperties: false } };
+const shape = { scope: "project" as const, audiences: ["user" as const], subject_kinds: [], input_schema: { type: "object" } };
 function hello(id: string): ActionDefinition<Record<string, never>, string> {
   return { capability_id: `${id}.hello`, version: 1, operation: "query",
     action: { ...shape, title: "问候", description: "夹具插件的一个只读动作", kind: "query", permissions: [], output_schema: { type: "string" } } };
@@ -33,7 +33,7 @@ function hello(id: string): ActionDefinition<Record<string, never>, string> {
 function probe(options: { pluginId?: string; execution?: "sandbox"; signature?: string } = {}): PluginDefinition {
   const { pluginId = PROBE, execution, signature = "fixture-probe" } = options;
   const action = hello(pluginId);
-  const manifest: PluginManifest = { plugin_id: pluginId, version: "1.0.0", name: pluginId, kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: pluginId, version: "1.0.0", name: pluginId, kind: "app",
     publisher: { publisher_id: "molis", signature }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action] };
   return { manifest, ...(execution ? { execution } : {}),
@@ -84,7 +84,7 @@ test("BFTC-02 BFTC-03 a project's database closed on its own leaves the shared a
   withDirectory(async directory => {
     const { home, projects } = await homeWithProjects(directory, "先关库", "仍开放");
     assert.notEqual(projects[0]!.project_id, projects[1]!.project_id);
-    const before = { effective: installedArtifacts.effective().map(manifest => manifest.plugin_id).sort(), known: [...installedArtifacts.known()].sort() };
+    const before = { effective: installedArtifacts.effective().map(manifest => manifest.plugin_uuid).sort(), known: [...installedArtifacts.known()].sort() };
     const items = projects.map((reference, index) => {
       const parts = platformParts(directory, reference), pluginId = index === 0 ? PROBE : SECOND;
       const typeId = `example.project-${index}`, action = hello(pluginId);
@@ -118,7 +118,7 @@ test("BFTC-02 BFTC-03 a project's database closed on its own leaves the shared a
       const declarations = artifactTypeDeclarations(); // Reads the production watch/view directory shared by both project platforms.
       assert.equal(declarations.has(closed.typeId), false);
       assert.equal(declarations.get(open.typeId)?.plugin_id, open.pluginId);
-      assert.equal(installedArtifacts.effective().some(manifest => manifest.plugin_id === closed.pluginId), false);
+      assert.equal(installedArtifacts.effective().some(manifest => manifest.plugin_uuid === closed.pluginId), false);
       // Its installation is the Home's (one install table, batch 109): still known to the open project, though nothing of it is in effect there.
       assert.equal(installedArtifacts.known().has(closed.pluginId), true);
       assert.equal(installedArtifacts.known().has(open.pluginId), true);
@@ -134,7 +134,7 @@ test("BFTC-02 BFTC-03 a project's database closed on its own leaves the shared a
       }));
       for (const result of cleanup) if (result.status === "rejected") throw result.reason;
     }
-    assert.deepEqual(installedArtifacts.effective().map(manifest => manifest.plugin_id).sort(), before.effective);
+    assert.deepEqual(installedArtifacts.effective().map(manifest => manifest.plugin_uuid).sort(), before.effective);
     assert.deepEqual([...installedArtifacts.known()].sort(), before.known, "both project watches have been removed");
   }));
 
@@ -225,7 +225,7 @@ test("a fixture that cannot run the way the Host runs a plugin stops the project
     try {
       // B2R-02: cold reminder discovery keeps working without admitting unsupported project fixtures.
       const declared = existingPartitionPluginHost(home)!.plugins();
-      assert.ok(declared.includes("io.molis.work.todo"));
+      assert.ok(declared.includes("e09bb1cc-e709-492a-a1f8-b27ed89514c8"));
       assert.ok(!declared.includes(SECOND));
       // A sandboxed definition is not a plugin the Host runs itself: assembling the project's plugins refuses it with its reason (W3-06-F-01).
       await assert.rejects(pluginsSeen(sandbox, sandboxed!, PROBE, SECOND, SHIPPED), /沙箱执行/u);

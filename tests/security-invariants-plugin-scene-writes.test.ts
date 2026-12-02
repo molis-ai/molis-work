@@ -9,6 +9,7 @@ import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBo
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 // S-88 (PG-032 P4, user decision 2026-10-26): a plugin's scene callback writes an Inbox entry or a ledger edge through
 // `services.attention` / `services.contextLedger` only when the scene itself declares the write permission, the callback may write
@@ -16,8 +17,8 @@ import { pluginActions } from "./fixtures/plugin-actions.js";
 // plugin's own project transaction.
 
 const OWNER = "owner", A_WRITE = "attention:write", L_WRITE = "context-ledger:write";
-const textInput = { type: "object", properties: { text: { type: "string", minLength: 1 } }, required: ["text"], additionalProperties: false };
-const decisionOutput = { type: "object", properties: { follow_up: { type: "boolean" } }, required: ["follow_up"], additionalProperties: false };
+const textInput = { type: "object", properties: { text: { type: "string", minLength: 1 } }, required: ["text"] };
+const decisionOutput = { type: "object", properties: { follow_up: { type: "boolean" } }, required: ["follow_up"] };
 const judgment: ActionDefinition = { capability_id: "judgments.scene-write", version: 1, operation: "command",
   action: { title: "判断", description: "判断一段文字", kind: "judgment", scope: "project", audiences: ["user", "workflow", "mcp", "agent"], permissions: [],
     subject_kinds: ["feedback"], input_schema: textInput, output_schema: decisionOutput } };
@@ -27,14 +28,14 @@ type Step = "write" | "no-before" | "revoked" | "ledger" | "retained";
 
 /** A plugin of the test: a scene whose callbacks do what `state.step` says, with a table of its own in the project's library. */
 function sceneProbe(short: string, scenePermissions: readonly string[]) {
-  const id = `com.example.${short}`, read = `${short}:read`, write = `${short}:write`;
+  const id = testPluginUuid(`com.example.${short}`), read = `${short}:read`, write = `${short}:write`;
   const scene: ActionSceneDefinition = { scene_id: `${id}.arrived`, version: 1, title: "到达", description: "处理到达的文字", trigger: "arrived", scope: "project",
     subject_kinds: ["feedback"], event_schema: textInput, input_schema: textInput, result_schema: decisionOutput, permissions: [...scenePermissions] };
   const state = { step: "write" as Step, hook: () => {}, outcome: undefined as unknown, prepared: undefined as unknown, services: undefined as PluginHostServices | undefined,
     retained: undefined as (() => unknown) | undefined, bindings: new Map<string, ActionSceneBinding>() };
   const table: PluginDatabaseDeclaration = { store_name: short, version: 1, read_permission: read, write_permission: write,
     schema: `CREATE TABLE ${short}_notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);` };
-  const manifest: PluginManifest = { plugin_id: id, version: "1.0.0", name: id, kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: id, version: "1.0.0", name: id, kind: "app",
     publisher: { publisher_id: "molis", signature: `probe-${short}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", read, write, A_WRITE, L_WRITE, "attention:read"].map(permission => ({ permission, reason: "写自己的数据" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [], action_scenes: [scene],

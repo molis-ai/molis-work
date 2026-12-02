@@ -78,7 +78,7 @@ test("声明的事件与带校验器的实现一一对应，不多不少", async
   assert.equal(published.includes(CODING_WORKSPACE_INVALIDATED_EVENT), true);
   // 每个事件 id 都必须在本插件命名空间下——平台会拒，这里先断住
   for (const id of published) {
-    assert.match(id, /^io\.molis\.work\.coding\./, `${id} 不在插件命名空间下`);
+    assert.match(id, /^4195638c-0ef3-4d89-9f95-e97baad5e8c8\./, `${id} 不在插件命名空间下`);
   }
   // 第 32 批（PWA-155，用户 2026-11-15 定）：Coding 只订阅宿主的接续就绪事件，收到后用请求键自己起一轮；不订阅别的插件
   assert.deepEqual(codingManifest.events?.subscribes, [{ event_type_id: "host.agent.continuation.ready", type_version: 1 }], "Coding 只订阅宿主的接续就绪");

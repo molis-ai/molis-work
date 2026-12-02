@@ -125,12 +125,12 @@ test("RAC-183 BL-374 a guard retained over the running action without its provid
 
 /** A project plugin whose page route runs its own action, which records what the dispatcher told it and calls a target through the directory. */
 function routeProbe() {
-  const id = "com.example.r7route", contexts: PluginStartContext[] = [], seen: (ActionUserAction | undefined)[] = [];
+  const id = "abca18b3-075c-47fa-a604-375734086b95", contexts: PluginStartContext[] = [], seen: (ActionUserAction | undefined)[] = [];
   const action: ActionDefinition<{ reference?: ActionReference }, unknown> = { capability_id: "r7route.run", version: 1, operation: "command", action: {
     title: "Record the person's operation", description: "R7 route probe", kind: "operation", scope: "project", scheduling: "concurrent",
     audiences: ["user"], permissions: ["storage:private"], subject_kinds: [],
-    input_schema: { type: "object", properties: { reference: { type: "object" } }, additionalProperties: false } } };
-  const definition: PluginDefinition = { manifest: { plugin_id: id, version: "1.0.0", name: "r7route", kind: "app",
+    input_schema: { type: "object", properties: { reference: { type: "object" } } } } };
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name: "r7route", kind: "app",
     publisher: { publisher_id: "example", signature: "r7-route" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "storage:private", reason: "Run its own action" },
       { permission: "actions:delegate", reason: "Call a target as the person" }],

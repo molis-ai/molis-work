@@ -29,7 +29,7 @@ function relaying(name: string) {
   const base = consumer(name, "project", "required"), { note } = probeActions("project"), nested: Promise<unknown>[] = [];
   const relay: ActionDefinition<{ text: string }, string> = { capability_id: `${base.id}.relay`, version: 1, operation: "command",
     action: { title: "转记", description: "经探针记下一段内容", kind: "operation", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: [READ], subject_kinds: [],
-      input_schema: { type: "object", additionalProperties: false, required: ["text"], properties: { text: { type: "string" } } }, output_schema: { type: "string" } } };
+      input_schema: { type: "object", required: ["text"], properties: { text: { type: "string" } } }, output_schema: { type: "string" } } };
   const definition: PluginDefinition = { manifest: { ...base.definition.manifest, actions: [relay] }, async start(context) {
     await base.definition.start(context);
     return { kind: "app", views: [], actions: [{ ...relay, handle: (_caller, input) => {
@@ -51,7 +51,7 @@ function selfRelaying(name: string) {
   const state = { stored: null as string | null, refusals: [] as unknown[], hold: undefined as { reached(): void; release: Promise<void> } | undefined };
   const own = (verb: string, title: string, permission: string): ActionDefinition<{ text: string }, string> => ({ capability_id: `${base.id}.${verb}`, version: 1, operation: "command",
     action: { title, description: title + "一段内容", kind: "operation", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: [permission], subject_kinds: [],
-      input_schema: { type: "object", additionalProperties: false, required: ["text"], properties: { text: { type: "string" } } }, output_schema: { type: "string" } } });
+      input_schema: { type: "object", required: ["text"], properties: { text: { type: "string" } } }, output_schema: { type: "string" } } });
   const relay = own("relay", "转存", READ), keep = own("keep", "存下", WRITE);
   const definition: PluginDefinition = { manifest: { ...base.definition.manifest, actions: [relay, keep] }, async start(context) {
     await base.definition.start(context);
@@ -267,7 +267,7 @@ test("PG110-08 S-15 the artifacts SDK runs only under its own session's live cal
   });
   const manifest = reader.definition.manifest;
   const borrowing = (caller: HostPluginCaller, installId: string) => {
-    const context: PluginStartContext = { install_id: installId, installation_generation: "1", provider_id: installId, plugin_id: manifest.plugin_id, version: manifest.version,
+    const context: PluginStartContext = { install_id: installId, installation_generation: "1", provider_id: installId, plugin_id: manifest.plugin_uuid, version: manifest.version,
       deployment: "local", grants: ["storage:private", READ, "artifact:read"], requireGrant: () => {} };
     return createPluginArtifactClient({ assertInput: assertActionInput, ...modules, manifest, context, plugin_caller: caller, project_id: two.project_id, actor_id: caller.actor_id, assertCallerCurrent: () => assertPluginActionCurrent(context.install_id),
       actions: { registry: host.actionRegistry(two.reference), client: host.syncActionClient(two.reference), project_id: two.project_id } });
@@ -479,13 +479,13 @@ test("PG110-18 S-15 a plugin's handler is told which plugin called it by the Hos
   const receiver = consumer("whoreceiver", "project", "required"), sender = callerPlugin("whosender", "project", {}, [`${receiver.id}.who`]);
   const who: ActionDefinition<Record<string, never>, string | null> = { capability_id: `${receiver.id}.who`, version: 1, operation: "query",
     action: { title: "谁在调用", description: "回答调用它的插件", kind: "query", scope: "project", audiences: ["plugin", "user"], permissions: [READ], subject_kinds: [],
-      input_schema: { type: "object", additionalProperties: false } } };
+      input_schema: { type: "object" } } };
   const base = receiver.definition;
   receiver.definition = { ...base, manifest: { ...base.manifest, actions: [who] }, async start(context) {
     await base.start(context);
-    return { kind: "app", actions: [{ ...who, handle: caller => caller.calling_plugin_id ?? null }] };
+    return { kind: "app", actions: [{ ...who, handle: caller => caller.calling_plugin_uuid ?? null }] };
   } };
   const { space, client } = await homeSetup(t, [sender, receiver]);
   assert.equal(await sender.actions(space.project_id).invoke(who, {}), sender.id, "the plugin that called is named by the Host");
-  assert.equal(await client.invoke({ ...person([READ], space.project_id), calling_plugin_id: "io.molis.work.feed" }, who, {}), null, "a person's call is told no plugin, whatever it carries");
+  assert.equal(await client.invoke({ ...person([READ], space.project_id), calling_plugin_uuid: "04e96c4f-993a-405f-8b01-d65d1b47ef51" }, who, {}), null, "a person's call is told no plugin, whatever it carries");
 });

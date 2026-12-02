@@ -13,7 +13,7 @@ const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json"
 const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
 
 for (const withMemory of [false, true]) test(`a revoked unaccepted start removes its complete intent, with memory recipe=${withMemory}`, { timeout: 30_000 }, async () => {
-  const home = await mkdtemp(join(tmpdir(), "molis-memory-start-abandon-")), appId = "io.molis.work.start-abandon-test";
+  const home = await mkdtemp(join(tmpdir(), "molis-memory-start-abandon-")), appId = "18215fa7-033b-4cbd-b05e-df3e63c13a9b";
   let providerCalls = 0;
   const server = createServer(async (request, response) => {
     for await (const _chunk of request) { /* consume the actual request without retaining its body */ }
@@ -36,7 +36,7 @@ for (const withMemory of [false, true]) test(`a revoked unaccepted start removes
     finally { bytes.fill(0); }
   };
   try {
-    const owner = { project_id: "project", plugin_id: "io.molis.work.coding", install_id: "coding", actor_id: "person" };
+    const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "coding", actor_id: "person" };
     const session = await adapter.createSession({ ...owner, workspace: "none", title: "Cancelled preparation" });
     const memory: AgentRecalledMemory = { consumer: "agent", current_scene: "coding", facts: { plugins: [owner.plugin_id] },
       scopes: [], pinned: [], task: false, skip: true, budget_chars: 1000, budget_tokens: 1000 };

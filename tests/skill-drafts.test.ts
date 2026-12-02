@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { SKILL_AUTHORED_PLUGIN_IDS, SKILLS_DRAFT_PERMISSION, SKILLS_PERMISSIONS, skillCatalogActions, skillDraftActions, skillPlaceholders, type SkillAuthoredFields,
+import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILLS_DRAFT_PERMISSION, SKILLS_PERMISSIONS, skillCatalogActions, skillDraftActions, skillPlaceholders, type SkillAuthoredFields,
   type SkillBodyReadResult, type SkillCatalogEntry, type SkillDraft, type SkillDraftAdoptResult, type SkillDraftSummary, type SkillTrial, type SkillVersion } from "@molis-ai/molis-work-contracts/services/skills";
 import { currentObservationSource, readRecords } from "@molis-ai/molis-work-service-observation";
 import { homeSqlitePath, openSqliteConnection } from "@molis-ai/molis-work-storage";
@@ -213,7 +213,7 @@ async function harness(model: ReturnType<typeof modelDouble> | null) {
   const call = <Result>(context: ActionCallContext, action: { capability_id: string; version: number }, input: object) => client.invoke(context, ref(action), input) as Promise<Result>;
   const draft = (input: object, context = person) => call<SkillDraft>(context, skillDraftActions.create, input);
   const catalog = async () => (await call<{ skills: SkillCatalogEntry[] }>(person, skillCatalogActions.list, {})).skills;
-  const mine = async () => (await catalog()).filter(skill => skill.pack.plugin_id === SKILL_AUTHORED_PLUGIN_IDS.project);
+  const mine = async () => (await catalog()).filter(skill => skill.pack.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS.project);
   const drafts = async () => (await call<{ drafts: SkillDraftSummary[] }>(person, skillDraftActions.list, {})).drafts;
   /** A new Skill of one's own, as the page writes one: a draft, then adopting it. */
   const write = async (written: SkillAuthoredFields) => { const opened = await draft({ scope: "project", target: { kind: "new" }, fields: written }); return adopt({ draft_id: opened.draft_id, expected_revision: opened.revision }); };
@@ -258,7 +258,7 @@ test("SKP-11 PWA-103 PWA-104 PWA-106 S-skill-authoring the Assistant drafts a Sk
     await assert.rejects(h.adopt({ draft_id: opened.draft_id, expected_revision: 1 }), refused("skills.trial_differs"));
     assert.deepEqual(await h.mine(), [], "nothing was adopted");
     const adopted = await h.adopt({ draft_id: opened.draft_id, expected_revision: 1, accept_differences: true });
-    assert.deepEqual([adopted.plugin_id, adopted.skill_version], [SKILL_AUTHORED_PLUGIN_IDS.project, 1]);
+    assert.deepEqual([adopted.plugin_id, adopted.skill_version], [SKILL_AUTHORED_PLUGIN_UUIDS.project, 1]);
     const [skill] = await h.mine();
     assert.deepEqual([skill?.name, skill?.state], ["周报整理", "off"], "a new Skill is off until the person switches it on");
     assert.deepEqual(await h.drafts(), [], "an adopted draft is closed");
@@ -394,7 +394,7 @@ test("PWA-14 PWA-105 every version of one's own Skill is listed from the signed 
 test("BL-166 SKP-11 a copy of a general Skill remembers its source and the placeholders it replaced; the source's newer version is told, brought into a draft with the replacements, or left", mac, async () => {
   const h = await harness(null);
   try {
-    const publisher = newPublisher(), pluginId = "com.example.weekly";
+    const publisher = newPublisher(), pluginId = "401e61d8-6c37-4cd7-a2c0-50a5424ea110";
     await h.install(signedContentPackage(publisher, { pluginId, skills: [{ id: "weekly", name: "周报", applies_to: "assistant", body: "# 周报\n\n把进展记进 ~~project tracker。\n" }] }), "示例发布者");
     const general = (await h.catalog()).find(skill => skill.pack.plugin_id === pluginId)!;
     const copy = await h.draft({ scope: "project", target: { kind: "custom", ref: general.ref } });

@@ -125,8 +125,8 @@ test("PRR-01 S-41 a plugin with knowledge:read but no workspace:read cannot read
   const owner = f.agent();
   const plugin = { ...f.agent(["knowledge:read"]), actor_id: "plugin-install-x", audience: "plugin" as const };
   const views = [
-    { capability_id: workspaceReadActions.file.capability_id, version: workspaceReadActions.file.version, provider: { provider_id: "io.molis.work.projects" }, availability: { available: true } },
-    { capability_id: projectDirectoryActions.get.capability_id, version: projectDirectoryActions.get.version, provider: { provider_id: "io.molis.work.projects" }, availability: { available: true } },
+    { capability_id: workspaceReadActions.file.capability_id, version: workspaceReadActions.file.version, provider: { provider_id: "c11f5a02-6db0-417c-bb7d-d044d26829cc" }, availability: { available: true } },
+    { capability_id: projectDirectoryActions.get.capability_id, version: projectDirectoryActions.get.version, provider: { provider_id: "c11f5a02-6db0-417c-bb7d-d044d26829cc" }, availability: { available: true } },
   ];
   const client = {
     discover: async (caller: ActionCallContext) => caller.permissions.includes("workspace:read") ? views : [],

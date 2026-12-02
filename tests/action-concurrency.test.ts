@@ -6,7 +6,7 @@ import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-c
 const ref = { project_id: "a", storage_key: "memory:a" };
 const gate = () => { let resolve!: () => void; const promise = new Promise<void>(r => { resolve = r; }); return { promise, resolve }; };
 const define = (id: string, scope: "home" | "project", concurrent: boolean): ActionDefinition => ({ capability_id: id, version: 1, operation: "command", action: {
-  title: id, description: "Explicit owner-managed transactions", kind: "operation", scope, ...(concurrent ? { scheduling: "concurrent" as const } : {}), audiences: ["user"], permissions: ["edit"], subject_kinds: [], input_schema: { type: "object", additionalProperties: false }, output_schema: { type: "integer" },
+  title: id, description: "Explicit owner-managed transactions", kind: "operation", scope, ...(concurrent ? { scheduling: "concurrent" as const } : {}), audiences: ["user"], permissions: ["edit"], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "integer" },
 } });
 for (const scope of ["home", "project"] as const) for (const fails of [false, true]) test(`${scope} concurrent action allows edits and close waits for ${fails ? "failure" : "success"}`, { timeout: 5000 }, async () => {
   const entered = gate(), released = gate(); let value = 0, closed = false;

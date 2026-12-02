@@ -7,7 +7,7 @@ import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
 
 const home = '[data-work-surface="home"]';
-const GOALS = "io.molis.work.goals";
+const GOALS = "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891";
 const source = `[data-home-card="${GOALS}"]`;
 const outline = `[data-home-group="outline:${GOALS}"]`;
 const next = '[data-home-group="next"]';
@@ -204,7 +204,7 @@ test("AC-23 SCS-12 FSS-34 the project home changes its owners' words in place wh
   if (!b) return;
   const project = await createProject(b.web, "Home words"), prefix = "/projects/" + project.project_id;
   await addProjectPlugin(b.web, project.project_id, "goals");
-  await b.web.post(prefix + "/api/plugins/io.molis.work.goals/goals", { title: "Home words goal", idempotency_key: "home-words-goal" });
+  await b.web.post(prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals", { title: "Home words goal", idempotency_key: "home-words-goal" });
   await b.command("Network.setCookie", { name: "molis_work_locale", value: "zh", url: b.origin }, b.sessionId);
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + prefix + "/" }, b.sessionId));
   await b.waitFor(`document.querySelector(${JSON.stringify(row + " .mw-status")}) && !document.querySelector(${JSON.stringify(home)}).hidden`, 15_000);

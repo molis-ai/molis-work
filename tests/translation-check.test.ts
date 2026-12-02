@@ -8,7 +8,7 @@ const manifest = DIR + "/src/manifest.ts";
 const messages = (locale: string, words: Record<string, unknown>, owner = ID) =>
   JSON.stringify({ format_version: 1, owner, locale, messages: words });
 const core = () => ({
-  [manifest]: 'import { OWNER as id } from "./id.js"; export const manifest = { plugin_id: id, ui: { contributions: [], locales: { default: "zh", available: ["en", "zh"] } } };',
+  [manifest]: 'import { OWNER as id } from "./id.js"; export const manifest = { plugin_uuid: id, ui: { contributions: [], locales: { default: "zh", available: ["en", "zh"] } } };',
   [DIR + "/src/id.ts"]: 'export const OWNER = "example.publisher.alpha";',
   [ZH]: messages("zh", { "alpha.page.open": "打开{name}", "alpha.page.close": "关闭", "alpha.page.unused": "旧" }),
   [EN]: messages("en", { "alpha.page.open": "Open {name}", "alpha.page.close": "Close", "alpha.page.unused": "Old" }),

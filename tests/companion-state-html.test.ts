@@ -20,7 +20,7 @@ import { diffPageText } from "./fixtures/diff-page-text.js";
 // specs/archive/repository-anti-corruption/privileges.md PG-062 (C7, the plugin half): Diff draws its own `/state` answer for a
 // page, in the page's language, with their own words; the Host no longer decorates their route results.
 
-const SOURCE = "com.example.state-html-source", ACTOR = "tester", HAN = /[一-鿿]/;
+const SOURCE = "ed2c566f-e8cf-4967-ab3d-74c8b30ce39b", ACTOR = "tester", HAN = /[一-鿿]/;
 const type = { artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: 1 };
 const snapshot = (text: string, workspaceId = "ws") => ({ workspace: { workspace_id: workspaceId, name: "Project" }, path: ["a.ts"], text });
 /** What the Host drew before: the page's translator (with the drawing Plugin's words, as it is that Plugin's surface), the design system's escape and icons. */
@@ -30,7 +30,7 @@ const diffPrimitives = (locale: ActionLocale) => ({ ...pagePrimitives(locale), t
 
 const source: PluginDefinition & { outputs?: PluginOutputsClient } = {
   manifest: {
-    plugin_id: SOURCE, version: "1.0.0", name: SOURCE, kind: "app",
+    plugin_uuid: SOURCE, version: "1.0.0", name: SOURCE, kind: "app",
     publisher: { publisher_id: "molis", signature: `${SOURCE}-binding` },
     entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "artifact:write", reason: "Hand on a snapshot" }],
@@ -69,7 +69,7 @@ async function withPlatform(run: (project: Platform) => Promise<void>) {
       publish: (text, workspaceId) => { source.outputs!.publish({ port: "after", content: { kind: "inline", payload: snapshot(text, workspaceId) } }); },
       pinBefore: text => {
         const artifact = artifacts.commands.registerVersion({ ...pinnedArtifact("before"), project_id: DEMO_PROJECT_ID, actor_id: ACTOR, artifact_id: "before", version: 1, ...type,
-          producer: { plugin_id: "io.molis.work.files", plugin_version: "1.0.0", binding_signature: "official-files-binding" },
+          producer: { plugin_id: "4d58cf59-d69d-4fb8-8bfe-246a66520f93", plugin_version: "1.0.0", binding_signature: "official-files-binding" },
           content: { kind: "inline", payload: snapshot(text) } }).artifact;
         platform.wiring.bindArtifact({ target_plugin_id: DIFF_PLUGIN_ID, target_port: "before", actor_id: ACTOR, artifact_id: artifact.artifact_id, version: artifact.version });
       },
@@ -122,8 +122,8 @@ test("PG062-01, PG062-02: a page's diff.state carries the plugin's own markup, i
 
 test("PG062-03: a model, a workflow or an MCP client reads the view alone, and its output declares the optional markup (V-16)", async () => {
   for (const definition of [diffActions.state]) {
-    const schema = definition.action.output_schema as { properties: Record<string, unknown>; required: readonly string[]; additionalProperties: boolean };
-    assert.deepEqual(schema.properties.html, { type: "string" }); assert.deepEqual(schema.required, ["view"]); assert.equal(schema.additionalProperties, false);
+    const schema = definition.action.output_schema as { properties: Record<string, unknown>; required: readonly string[] };
+    assert.deepEqual(schema.properties.html, { type: "string" }); assert.deepEqual(schema.required, ["view"]);
   }
   await withPlatform(async project => {
     project.pinBefore("a\n"); project.publish("b\n");

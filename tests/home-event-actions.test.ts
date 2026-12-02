@@ -1,4 +1,4 @@
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -25,12 +25,12 @@ test("formal unknown plugins supply namespaced events and checked navigation thr
   service.registerProvider({ provider: { provider_id: "system.home", title: "Home", kind: "system", project_id: caller.project_id! }, definitions: Object.values(homeEventActions), handlers: createHomeEventHandlers(service, { capability_id: "unavailable.recommendations", version: 1 }) });
   const query = defineWorkEventsAction("unknown.notes.events", 1, ["unknown-note"], "笔记事项", ["notes:read"]);
   let events = [original]; let duringRead: (() => void) | undefined;
-  const plugin = definePlugin({ manifest: { plugin_id: "com.example.event-notes", version: "1.0.0", name: "Notes", kind: "app",
+  const plugin = definePlugin({ manifest: { plugin_uuid: "d845e593-6878-4c40-86ea-a4ea1a0d4882", version: "1.0.0", name: "Notes", kind: "app",
     publisher: { publisher_id: "example", signature: "events" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "notes:read", reason: "读取原笔记" }], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [query] },
     async start() { return { kind: "app", actions: [{ ...query, handle: async () => { await Promise.resolve(); duringRead?.(); return { source: { surface: "notes", title: "我的笔记", icon: "note" }, events }; } }] }; } });
   const repository = new MemoryPluginRuntimeRepository();
-  const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry: service, project_id: caller.project_id! } });
+  const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, actions: { registry: service, project_id: caller.project_id! } });
   const install = runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: ["notes:read"] }).install;
   const read = async (context = caller) => await service.invoke(context, homeEventActions.events, window) as HomeEventsResult;
   try {
@@ -154,13 +154,13 @@ test("a recommendation read that fails never hides the events and leaves its cod
   const service = new ActionService();
   const recommendations = { capability_id: "test.home.recommendations", version: 1, operation: "query", action: { title: "首页建议", description: "读取首页建议",
     kind: "query", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: ["home:read"], subject_kinds: [],
-    input_schema: { type: "object", properties: {}, additionalProperties: false }, output_schema: { type: "object" } } } as ActionDefinition<Record<string, never>, unknown>;
+    input_schema: { type: "object", properties: {} }, output_schema: { type: "object" } } } as ActionDefinition<Record<string, never>, unknown>;
   service.registerProvider({ provider: { provider_id: "system.home", title: "Home", kind: "system", project_id: caller.project_id! }, definitions: Object.values(homeEventActions),
     handlers: createHomeEventHandlers(service, recommendations) });
-  service.registerProvider({ provider: { provider_id: "test.recommender", title: "Recommender", kind: "system", project_id: caller.project_id! }, definitions: [recommendations],
+  service.registerProvider({ provider: { provider_id: "7bf2559c-5c7c-404e-a808-13dfb56d4652", title: "Recommender", kind: "system", project_id: caller.project_id! }, definitions: [recommendations],
     handlers: [{ ...recommendations, handle: () => { throw new ActionError("test.judgment_down", "判断服务没有回应：用户的笔记正文"); } }] });
   const query = defineWorkEventsAction("test.notes.events", 1, ["unknown-note"], "笔记事项", ["notes:read"]);
-  service.registerProvider({ provider: { provider_id: "test.notes", title: "Notes", kind: "plugin", plugin_id: "test.notes", project_id: caller.project_id! },
+  service.registerProvider({ provider: { provider_id: "134a3c2e-ed1f-404a-9a16-36eddd71144d", title: "Notes", kind: "plugin", plugin_id: "134a3c2e-ed1f-404a-9a16-36eddd71144d", project_id: caller.project_id! },
     definitions: [query], handlers: [{ ...query, handle: () => ({ source: { surface: "notes", title: "我的笔记", icon: "note" }, events: [original] }) }] });
   const log: HostLogEntry[] = [], restore = captureHostLog(log);
   let result: HomeEventsResult;
@@ -181,13 +181,13 @@ test("RAC-2438 an unavailable source the project's plugin manifest lists is repo
     service.registerProvider({ provider: { provider_id: "system.home", title: "Home", kind: "system", project_id: projectId }, definitions: Object.values(homeEventActions),
       handlers: createHomeEventHandlers(service, { capability_id: "unavailable.recommendations", version: 1 }, lookup) });
     const query = defineWorkEventsAction(`${projectId}.off.notes.events`, 1, ["unknown-note"], "停用插件事项", ["notes:read"]);
-    service.registerProvider({ provider: { provider_id: `${projectId}.off.plugin`, title: "停用插件事项", kind: "plugin", plugin_id: "off.notes", project_id: projectId },
+    service.registerProvider({ provider: { provider_id: `${projectId}.off.plugin`, title: "停用插件事项", kind: "plugin", plugin_id: "4e235245-16f5-4e4b-9dbe-0ca6d648f999", project_id: projectId },
       availability: () => ({ available: false, code: "actions.plugin_disabled", reason: "此项目未启用该插件" }),
       definitions: [query], handlers: [{ ...query, handle: () => ({ source: { surface: "notes", title: "停用插件事项", icon: "note" }, events: [original] }) }] });
     return await service.invoke({ ...caller, project_id: projectId }, homeEventActions.events, window) as HomeEventsResult;
   };
   const unlisted = await read("manifest-without", async () => () => false);
-  const listed = await read("manifest-with", async () => (pluginId: string) => pluginId === "off.notes");
+  const listed = await read("manifest-with", async () => (pluginId: string) => pluginId === "4e235245-16f5-4e4b-9dbe-0ca6d648f999");
   assert.deepEqual(unlisted, { events: [], issues: [] }, "a project that does not list the plugin hears nothing about it");
   assert.deepEqual(listed.issues, ["停用插件事项：此项目未启用该插件"], "a listed plugin that cannot answer is shown");
   // A manifest lookup that fails is not "no manifest given": the person sees that the Home could not ask, instead of a plugin silently off.
@@ -222,7 +222,7 @@ test("RAC-2783/RAC-2784 real Host event reads use the project's actual plugin ca
       calls[project.project_id] = 0;
       const query = defineWorkEventsAction(`fixture.t374.${project.project_id}.events`, 1, ["unknown-note"], title, ["notes:read"]);
       stops.push(host.actionRegistry(reference).registerProvider({
-        provider: { provider_id: `t374.${project.project_id}`, title, kind: "plugin", plugin_id: "io.molis.work.feed", project_id: project.project_id },
+        provider: { provider_id: `t374.${project.project_id}`, title, kind: "plugin", plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", project_id: project.project_id },
         availability: () => ({ available: false, code: "actions.plugin_disabled", reason: "测试策略拒绝" }),
         definitions: [query], handlers: [{ ...query, handle: () => {
           calls[project.project_id] += 1;

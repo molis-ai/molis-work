@@ -34,7 +34,7 @@ test('SDK-1 PUB-1 the real workflow publishes complete signed bytes, preserves B
   assert.equal(release.packagePath, release.directory);
   const bundle = await readStudioDistribution(h.root, release), verified = verifyPluginPackageSignature(bundle);
   assert.equal(bundle.payload.manifest.runtime, undefined, 'a published package runs in the partition it is installed in (batch 109-3)');
-  assert.equal(bundle.payload.manifest.plugin_id, h.build.design!.contract.pluginId);
+  assert.equal(bundle.payload.manifest.plugin_uuid, h.build.design!.contract.pluginId);
   assert.equal(bundle.payload.manifest.version, '1.0.0');
   assert.equal(bundle.payload.manifest.publisher.signature, release.distribution!.publisher_key_id);
   assert.deepEqual(bundle.payload.files.map(file => file.path).sort(), ['contract.json', 'interface.json', 'manifest.json', 'plugin.mjs', 'prompts.json']);
@@ -96,7 +96,7 @@ test('FSS-38 FSS-74 Studio downloads the complete original signing payload and r
   t.after(async () => { await h.workflow.close(); await rm(home, { recursive: true, force: true }); });
   const release = await h.publish(), bundle = await readStudioDistribution(h.root, release);
   assert.equal(verifyPluginPackageSignature(bundle).key_id, release.distribution!.publisher_key_id);
-  assert.deepEqual(bundle.payload.manifest.ui.locales, { default: 'zh', available: ['zh', 'en'] });
+  assert.deepEqual(bundle.payload.manifest.ui.locales, { default: 'zh', available: ['zh', 'en'], text_prefix: release.pluginId });
   assert.deepEqual(bundle.payload.files.filter(file => file.path.startsWith('locales/')).map(file => file.path).sort(), ['locales/en.json', 'locales/zh.json']);
   const iface = Buffer.from(bundle.payload.files.find(file => file.path === 'interface.json')!.content_base64, 'base64').toString();
   assert.doesNotMatch(iface, /读书摘记|Save excerpt|Visibility/);
@@ -131,7 +131,7 @@ test('FSS-38 FSS-74 Studio downloads the complete original signing payload and r
   Object.assign(en.messages, { [label.key]: 'Different signed words' });
   assert.throws(() => owner.validate(wrong, 'author', h.build.id), /签名分发物与发布记录不符/);
   const forged = structuredClone(portable);
-  Object.assign(forged.releases[0]!.design.localePacks![0]!, { owner: 'io.molis.work.other' });
+  Object.assign(forged.releases[0]!.design.localePacks![0]!, { owner: '0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb' });
   assert.throws(() => owner.validate(forged, 'author', h.build.id), { code: 'plugin_builder.sync_invalid' });
   assert.deepEqual(await readStudioDistribution(h.root, release), bundle, 'rejected projections did not alter the signed archive');
 });
@@ -344,7 +344,7 @@ test('RAC-2656 RAC-2657 RAC-2658 KEY-2 local signatures still require personal p
 test('B47-F2 PBU-47-9 the draft signs and installs with its current studio ID', mac, async t => {
   const h = await fixture(t), draft = readyPublication(h.home, h.reference.project_id, 'project');
   const release = await draft.publish().finally(() => draft.workflow.close()), bundle = await readStudioDistribution(draft.root, release);
-  assert.equal(release.pluginId, 'studio.' + draft.build.id);
+  assert.equal(release.pluginId, draft.build.id);
   const client = h.projectClient(), caller = { ...h.projectCaller(), permissions: [...pluginInstallActions.installed.action.permissions] };
   await h.install(bundle);
   const listed = await client.invoke(caller, ref(pluginInstallActions.installed), {}) as { plugins: Array<{ plugin_id: string; state: string; install_id: string }> };

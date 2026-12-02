@@ -11,7 +11,7 @@ function definition(field: string, shape: ActionSchema = { type: "integer", mini
   return { capability_id: options.capability ?? `fixture.version.${field}`, version: 1, operation, action: {
     title: "保存版本", description: "按读到的版本保存", kind: operation === "query" ? "query" : "operation", scope: "project", audiences: ["agent", "mcp", "user", "workflow", "plugin"], permissions: ["write"], subject_kinds: [],
     input_schema: { type: "object", properties: { value: { type: "string" }, ids: { type: "array", items: { type: "string" } }, [field]: shape },
-      required: options.required ? ["value", field] : ["value"], additionalProperties: false } } };
+      required: options.required ? ["value", field] : ["value"] } } };
 }
 function fixture(action: ActionDefinition, handle?: (context: ActionExecutionContext, input: unknown) => unknown) {
   const service = new ActionService(); const facts: unknown[] = [];
@@ -42,7 +42,7 @@ for (const audience of ["user", "workflow", "plugin"] as const) test(`W3-09-3-01
 test("W3-09-3-01/02: missing required versions alone receive version_required; malformed values and other missing business fields remain input_invalid", async () => {
   const action = definition("expected_revision", { type: "integer", minimum: 0 }, { required: true }), { service, facts } = fixture(action);
   await assert.rejects(service.invoke(caller("mcp"), action, { value: "原稿" }), refuses("actions.version_required"));
-  for (const input of [{}, { expected_revision: 1 }, { value: "原稿", expected_revision: null }, { value: "原稿", expected_revision: "1" }, { value: "原稿", expected_revision: 1, forged_nested: true }])
+  for (const input of [{}, { expected_revision: 1 }, { value: "原稿", expected_revision: null }, { value: "原稿", expected_revision: "1" }])
     await assert.rejects(service.invoke(caller("mcp"), action, input), refuses("actions.input_invalid"));
   assert.deepEqual(facts, []);
 });

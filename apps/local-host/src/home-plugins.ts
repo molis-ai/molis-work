@@ -84,7 +84,7 @@ export class HomePluginHost {
    * surfaces (plugin studio, shelf; `HostSurfaceRegistration.runtime`). Every other plugin runs in a partition (batch 109-3).
    */
   registered(): readonly { readonly key: string; readonly manifest: PluginManifest }[] {
-    return this.options.entries.map(entry => ({ key: entry.key ?? entry.manifest.plugin_id, manifest: entry.manifest }));
+    return this.options.entries.map(entry => ({ key: entry.key ?? entry.manifest.plugin_uuid, manifest: entry.manifest }));
   }
   /** `started` reads what a started owner runs and none before it started or after it failed: for a read that must neither start nor wait for it. */
   installations(includeSurfaceSlots = false, started = false): Array<PluginInstanceRecord & { surface_slots?: readonly UiSlotDescriptor[] }> {
@@ -100,7 +100,7 @@ export class HomePluginHost {
   }
   manifest(pluginId: string): PluginManifest | undefined {
     return this.platform?.supervisor.manifest(pluginId)
-      ?? this.options.entries.find(entry => entry.manifest.plugin_id === pluginId)?.manifest;
+      ?? this.options.entries.find(entry => entry.manifest.plugin_uuid === pluginId)?.manifest;
   }
   /** Direct lookup by `install_id` without enumerating or decoding the entire Home install table. */
   installationById(installId: string): PluginInstanceRecord | null {
@@ -207,8 +207,8 @@ async function startHomePlatformRuntime(input: {
   const entries = shipped.filter(entry => !assembledPerPartition(entry.definition.manifest));
   const ids = new Set<string>();
   for (const entry of entries) {
-    if (ids.has(entry.definition.manifest.plugin_id)) throw new Error("Home 插件标识重复");
-    ids.add(entry.definition.manifest.plugin_id);
+    if (ids.has(entry.definition.manifest.plugin_uuid)) throw new Error("Home 插件标识重复");
+    ids.add(entry.definition.manifest.plugin_uuid);
   }
   const home = pluginHomeFor(options.home);
   assertOwnerFilesEntries(entries, projectFixtureEntries(options.home), home);
@@ -244,7 +244,7 @@ async function startHomePlatformRuntime(input: {
     })) };
   input.setLive({ db, executor, platform, releaseProjectOwners, installationDirectory, unwatchArtifacts });
   await supervisor.start(entries.map(entry => ({ ...entry,
-    enabled: !repository.list().some(record => record.plugin_id === entry.definition.manifest.plugin_id && ["disabled", "uninstalled"].includes(record.state)),
+    enabled: !repository.list().some(record => record.plugin_id === entry.definition.manifest.plugin_uuid && ["disabled", "uninstalled"].includes(record.state)),
   })));
   return platform;
 }

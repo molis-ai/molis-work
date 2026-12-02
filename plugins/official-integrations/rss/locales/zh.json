@@ -1,6 +1,7 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.rss",
+  "owner": "92a2b080-d770-485a-b695-0bac9e9c0c46",
+  "text_prefix": "rss",
   "locale": "zh",
   "messages": {
     "rss.directory.name": "RSS",

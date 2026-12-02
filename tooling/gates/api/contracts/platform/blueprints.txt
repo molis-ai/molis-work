@@ -53,7 +53,6 @@ export declare const BLUEPRINT_PART_ORIGIN_SCHEMA: {
                     };
                 };
                 readonly required: readonly ("kind" | "version" | "plugin_id")[];
-                readonly additionalProperties: false;
             }, {
                 readonly type: "object";
                 readonly properties: {
@@ -71,7 +70,6 @@ export declare const BLUEPRINT_PART_ORIGIN_SCHEMA: {
                     };
                 };
                 readonly required: readonly ("kind" | "revision" | "draft_id")[];
-                readonly additionalProperties: false;
             }];
         };
         readonly part_id: {
@@ -80,7 +78,6 @@ export declare const BLUEPRINT_PART_ORIGIN_SCHEMA: {
         };
     };
     readonly required: readonly ("source" | "part_id")[];
-    readonly additionalProperties: false;
 };
 
 export declare const BLUEPRINT_SOURCE_SCHEMA: {
@@ -100,7 +97,6 @@ export declare const BLUEPRINT_SOURCE_SCHEMA: {
             };
         };
         readonly required: readonly ("kind" | "version" | "plugin_id")[];
-        readonly additionalProperties: false;
     }, {
         readonly type: "object";
         readonly properties: {
@@ -118,7 +114,6 @@ export declare const BLUEPRINT_SOURCE_SCHEMA: {
             };
         };
         readonly required: readonly ("kind" | "revision" | "draft_id")[];
-        readonly additionalProperties: false;
     }];
 };
 
@@ -216,7 +211,6 @@ export declare const CONTENT_ADOPTION_RESULT_SCHEMA: {
                 };
             };
             readonly required: readonly ["kind", "id"];
-            readonly additionalProperties: false;
         };
         readonly revision: {
             readonly oneOf: readonly [{
@@ -230,7 +224,6 @@ export declare const CONTENT_ADOPTION_RESULT_SCHEMA: {
         };
     };
     readonly required: readonly ("subject" | "revision" | "outcome")[];
-    readonly additionalProperties: false;
 };
 
 export declare const CONTENT_ADOPTION_REVERT_INPUT_SCHEMA: Readonly<Record<string, unknown>>;
@@ -254,7 +247,6 @@ export declare const CONTENT_ADOPTION_REVERT_RESULT_SCHEMA: {
                 };
             };
             readonly required: readonly ["kind", "id"];
-            readonly additionalProperties: false;
         };
         readonly revision: {
             readonly oneOf: readonly [{
@@ -268,7 +260,6 @@ export declare const CONTENT_ADOPTION_REVERT_RESULT_SCHEMA: {
         };
     };
     readonly required: readonly ("subject" | "revision" | "outcome")[];
-    readonly additionalProperties: false;
 };
 
 export type ContentAdoptionCurrent<TValue = SandboxJson> = {

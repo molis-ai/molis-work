@@ -2927,7 +2927,6 @@ export declare const agentSubagentCommandSchema: {
             child_run: {
                 readonly type: "object";
                 readonly required: readonly ["run_id", "session_id"];
-                readonly additionalProperties: false;
                 readonly properties: {
                     readonly run_id: {
                         readonly type: "string";
@@ -2959,7 +2958,6 @@ export declare const agentSubagentCommandSchema: {
                 readonly items: {
                     readonly type: "object";
                     readonly required: readonly ["question"];
-                    readonly additionalProperties: false;
                     readonly properties: {
                         readonly question: {
                             readonly type: "integer";
@@ -2991,7 +2989,6 @@ export declare const agentSubagentCommandSchema: {
                                 readonly items: {
                                     readonly type: "object";
                                     readonly required: readonly ["kind", "id", "label"];
-                                    readonly additionalProperties: false;
                                     readonly properties: {
                                         readonly kind: {
                                             readonly type: "string";
@@ -3039,7 +3036,6 @@ export declare const agentSubagentCommandSchema: {
             child_run: {
                 readonly type: "object";
                 readonly required: readonly ["run_id", "session_id"];
-                readonly additionalProperties: false;
                 readonly properties: {
                     readonly run_id: {
                         readonly type: "string";
@@ -3073,7 +3069,6 @@ export declare const agentSubagentCommandSchema: {
             child_run: {
                 readonly type: "object";
                 readonly required: readonly ["run_id", "session_id"];
-                readonly additionalProperties: false;
                 readonly properties: {
                     readonly run_id: {
                         readonly type: "string";
@@ -3110,7 +3105,6 @@ export declare const agentSubagentCommandSchema: {
             child_run: {
                 readonly type: "object";
                 readonly required: readonly ["run_id", "session_id"];
-                readonly additionalProperties: false;
                 readonly properties: {
                     readonly run_id: {
                         readonly type: "string";
@@ -3140,7 +3134,6 @@ export declare const agentSubagentCommandSchema: {
             child_run: {
                 readonly type: "object";
                 readonly required: readonly ["run_id", "session_id"];
-                readonly additionalProperties: false;
                 readonly properties: {
                     readonly run_id: {
                         readonly type: "string";
@@ -3175,7 +3168,6 @@ export declare const agentSubagentCommandSchema: {
             child_run: {
                 readonly type: "object";
                 readonly required: readonly ["run_id", "session_id"];
-                readonly additionalProperties: false;
                 readonly properties: {
                     readonly run_id: {
                         readonly type: "string";

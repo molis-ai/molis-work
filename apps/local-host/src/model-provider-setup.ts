@@ -66,7 +66,6 @@ export interface ModelProviderSave {
 /** What a save refuses on its own, before a key is read or becomes a connection. Shared by the check and the commit. */
 function assertSaveable(catalog: MolisWorkProjectCatalog, save: ModelProviderSave) {
   if (save.api_key && save.connection_id) throw new Error(uiText.text("workbench.model-provider-setup.choose-saved-connection-enter-new-api-key-not"));
-  if (save.api_key && save.api_key.length < 8) throw new Error(uiText.text("workbench.model-provider-setup.api-key-too-short"));
   const existingProvider = catalog.models.get(save.provider_id);
   const alreadyStored = Boolean(existingProvider && (existingProvider.credential_ref.trim() || catalog.models.hasCredential(save.provider_id)));
   if (!save.api_key && !save.connection_id && !alreadyStored) throw new Error(uiText.text("workbench.model-provider-setup.enter-api-key-choose-saved-connection"));

@@ -42,10 +42,10 @@ test("every bundled Manifest parses and its action declarations raise no problem
   const manifests = BUILTIN_PLUGIN_CATALOG.map(entry => entry.manifest);
   const failures = manifests.flatMap(manifest => {
     const problems = inspectActionDeclarations(manifest.actions, manifest.action_scenes);
-    return problems.length ? [`${manifest.plugin_id}: ${problems.join(SEPARATOR)}`] : [];
+    return problems.length ? [`${manifest.plugin_uuid}: ${problems.join(SEPARATOR)}`] : [];
   });
   assert.deepEqual(failures, []);
-  assert.deepEqual(manifests.flatMap(manifest => { const verdict = manifestProblems(manifest); return verdict ? [`${manifest.plugin_id}: ${verdict}`] : []; }), []);
+  assert.deepEqual(manifests.flatMap(manifest => { const verdict = manifestProblems(manifest); return verdict ? [`${manifest.plugin_uuid}: ${verdict}`] : []; }), []);
   // The sweep means something only while the bundled set exercises every kind of declaration the rules check.
   for (const field of ["actions", "action_scenes", "agent", "methods", "ports", "events"] as const) {
     assert.ok(manifests.some(manifest => manifest[field] !== undefined && (!Array.isArray(manifest[field]) || manifest[field].length > 0)), `no bundled Manifest declares ${field}`);
@@ -67,7 +67,7 @@ const workflowShape = { id: "example-list", title: "Example", icon: "list", prot
 const receiveNow = { workflow_content: { ...workflowShape, role: "receive" }, kind: "operation", scope: "project", audiences: ["user", "agent", "workflow", "mcp"],
   input_type: "molis.workflow.content.receive.input.v1", output_type: "molis.workflow.content.receive.output.v1",
   input_schema: WORKFLOW_CONTENT_SCHEMAS.receive.input, output_schema: WORKFLOW_CONTENT_SCHEMAS.receive.output };
-const oldReceiveInput = { type: "object", additionalProperties: false, required: ["payload", "context"],
+const oldReceiveInput = { type: "object", required: ["payload", "context"],
   properties: { payload: WORKFLOW_CONTENT_SCHEMAS.read.output, context: { type: "object" } } };
 const { request_id: _requestId, ...flatWithoutRequestId } = (WORKFLOW_CONTENT_SCHEMAS.receive.input as { properties: Record<string, unknown> }).properties;
 
@@ -97,7 +97,7 @@ const ACTION_RULES: ReadonlyArray<{ rule: string; actions: unknown; scenes?: unk
   { rule: "no input schema", actions: [defined({ input_schema: undefined })], expected: incomplete },
   { rule: "an output schema that is not an object", actions: [defined({ output_schema: "x" })], expected: incomplete },
   { rule: "a result scene without a provider", actions: [defined({ result_scene: { scene_id: "example.review", version: 1 } })], expected: [`能力 ${KEY} 的结果场景引用无效`] },
-  { rule: "a conforming result scene", actions: [defined({ result_scene: { scene_id: "example.review", version: 1, provider_id: "io.molis.work.example" } })], expected: [] },
+  { rule: "a conforming result scene", actions: [defined({ result_scene: { scene_id: "example.review", version: 1, provider_id: "7dbf91a7-59c1-407d-97e9-67ad0b76db20" } })], expected: [] },
   { rule: "a result view without a summary", actions: [defined({ result_view: { summary: "" } })], expected: [`能力 ${KEY} 的结果展示定义无效`] },
   { rule: "a conforming result view", actions: [defined({ result_view: { summary: "Done" } })], expected: [] },
   { rule: "a zero timeout", actions: [defined({ execution: { timeout_ms: 0 } })], expected: [`能力 ${KEY} 的执行策略无效`] },
@@ -106,7 +106,7 @@ const ACTION_RULES: ReadonlyArray<{ rule: string; actions: unknown; scenes?: unk
   { rule: "required actions that are not a list", actions: [defined({ required_actions: "x" })], expected: [`能力 ${KEY} 的能力依赖无效`] },
   { rule: "a required action without a version", actions: [defined({ required_actions: [{ capability_id: "other.read" }] })], expected: [`能力 ${KEY} 的能力依赖无效`] },
   { rule: "a required action with a blank provider", actions: [defined({ required_actions: [{ capability_id: "other.read", version: 1, provider_id: " " }] })], expected: [`能力 ${KEY} 的能力依赖无效`] },
-  { rule: "conforming required actions", actions: [defined({ required_scene: { scene_id: "example.review", version: 1 }, required_actions: [{ capability_id: "other.read", version: 1, provider_id: "io.molis.work.other" }] })], expected: [] },
+  { rule: "conforming required actions", actions: [defined({ required_scene: { scene_id: "example.review", version: 1 }, required_actions: [{ capability_id: "other.read", version: 1, provider_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" }] })], expected: [] },
   { rule: "the subject context type with the wrong schemas", actions: [defined({ input_type: SUBJECT_REFERENCE_TYPE })], expected: [`能力 ${KEY} 没有兑现对象上下文协议 v1 的输入输出合同`] },
   { rule: "the subject offers type with the wrong schemas", actions: [defined({ output_type: SUBJECT_OFFERS_OUTPUT_TYPE })], expected: [`能力 ${KEY} 没有兑现事项动作协议 v1 的输入输出合同`] },
   { rule: "subject offer choices on an action that is not the offers query", actions: [defined({ subject_offer_choices: [] })], expected: [`能力 ${KEY} 的事项推荐选项必须有唯一标识、名称及本提供方的目标动作版本`] },
@@ -287,11 +287,11 @@ const MANIFEST_RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unk
   { rule: "an input group without ports", manifest: withPorts(portsOf({ input_groups: [{ group_id: "g", ports: [] }] })), expected: "输入组 g 必须至少包含一个端口" },
   { rule: "an input group naming an undeclared port", manifest: withPorts(portsOf({ input_groups: [{ group_id: "g", ports: ["source", "nowhere"] }] })), expected: "输入组 g 引用了未声明的输入端口 nowhere" },
   // W4-03-03: a port's default source and the default input group
-  { rule: "a default source naming another plugin's output", manifest: withPorts(portsOf({ inputs: [{ port: "source", ...INPUT_TYPE, default_source: { plugin_id: "io.molis.work.files", port: "before" } }] })), expected: "" },
-  { rule: "a default source naming the plugin itself", manifest: withPorts(portsOf({ inputs: [{ port: "source", ...INPUT_TYPE, default_source: { plugin_id: DECLARATION_PLUGIN_ID, port: "result" } }] })), expected: "输入端口 source 的默认来源要写另一个插件的 plugin_id 与输出端口名，或平台资料服务（system.materials）的输出端口" },
-  { rule: "a default source with a plugin id that is not one", manifest: withPorts(portsOf({ inputs: [{ port: "source", ...INPUT_TYPE, default_source: { plugin_id: "files", port: "before" } }] })), expected: "输入端口 source 的默认来源要写另一个插件的 plugin_id 与输出端口名，或平台资料服务（system.materials）的输出端口" },
-  { rule: "a default source with a bad port name", manifest: withPorts(portsOf({ inputs: [{ port: "source", ...INPUT_TYPE, default_source: { plugin_id: "io.molis.work.files", port: "Before" } }] })), expected: "输入端口 source 的默认来源要写另一个插件的 plugin_id 与输出端口名，或平台资料服务（system.materials）的输出端口" },
-  { rule: "a default source that is not an object", manifest: withPorts(portsOf({ inputs: [{ port: "source", ...INPUT_TYPE, default_source: "io.molis.work.files" }] })), expected: "输入端口 source 的默认来源要写另一个插件的 plugin_id 与输出端口名，或平台资料服务（system.materials）的输出端口" },
+  { rule: "a default source naming another plugin's output", manifest: withPorts(portsOf({ inputs: [{ port: "source", ...INPUT_TYPE, default_source: { plugin_id: "4d58cf59-d69d-4fb8-8bfe-246a66520f93", port: "before" } }] })), expected: "" },
+  { rule: "a default source naming the plugin itself", manifest: withPorts(portsOf({ inputs: [{ port: "source", ...INPUT_TYPE, default_source: { plugin_id: DECLARATION_PLUGIN_ID, port: "result" } }] })), expected: "输入端口 source 的默认来源要写另一个插件的 UUID 与输出端口名，或平台资料服务（system.materials）的输出端口" },
+  { rule: "a default source with a plugin id that is not one", manifest: withPorts(portsOf({ inputs: [{ port: "source", ...INPUT_TYPE, default_source: { plugin_id: "files", port: "before" } }] })), expected: "输入端口 source 的默认来源要写另一个插件的 UUID 与输出端口名，或平台资料服务（system.materials）的输出端口" },
+  { rule: "a default source with a bad port name", manifest: withPorts(portsOf({ inputs: [{ port: "source", ...INPUT_TYPE, default_source: { plugin_id: "4d58cf59-d69d-4fb8-8bfe-246a66520f93", port: "Before" } }] })), expected: "输入端口 source 的默认来源要写另一个插件的 UUID 与输出端口名，或平台资料服务（system.materials）的输出端口" },
+  { rule: "a default source that is not an object", manifest: withPorts(portsOf({ inputs: [{ port: "source", ...INPUT_TYPE, default_source: "4d58cf59-d69d-4fb8-8bfe-246a66520f93" }] })), expected: "输入端口 source 的默认来源要写另一个插件的 UUID 与输出端口名，或平台资料服务（system.materials）的输出端口" },
   { rule: "one default input group", manifest: withPorts(portsOf({ input_groups: [{ group_id: "a", title: "A", ports: ["source"], default: true }, { group_id: "b", title: "B", ports: ["source"] }] })), expected: "" },
   { rule: "two default input groups", manifest: withPorts(portsOf({ input_groups: [{ group_id: "a", title: "A", ports: ["source"], default: true }, { group_id: "b", title: "B", ports: ["source"], default: true }] })), expected: "最多一个输入组是默认组" },
   { rule: "an input group default that is not a boolean", manifest: withPorts(portsOf({ input_groups: [{ group_id: "a", title: "A", ports: ["source"], default: "yes" }] })), expected: "输入组 a 的 default 必须是布尔值" },
@@ -302,18 +302,18 @@ const MANIFEST_RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unk
   { rule: "an output port whose type is declared nowhere", manifest: withPorts(portsOf(), { artifacts: { produces: [], consumes: [INPUT_TYPE] } }), expected: "输出端口 result 的类型 example.output@1 没有列入 artifacts.produces 或 process_items.produces" },
   { rule: "an input port whose type is declared nowhere", manifest: withPorts(portsOf(), { artifacts: { produces: [PRODUCED_OUTPUT], consumes: [] } }), expected: "输入端口 source 的类型 example.input@1 没有列入 artifacts.consumes 或 process_items.consumes" },
   // events
-  { rule: "conforming events", manifest: declarationManifest({ events: { publishes: [{ event_type_id: `${NAMESPACE}.changed`, type_version: 1 }], subscribes: [{ event_type_id: "io.molis.work.files.refreshed", type_version: 1, from_plugin_ids: ["io.molis.work.files"] }] } }), expected: "" },
+  { rule: "conforming events", manifest: declarationManifest({ events: { publishes: [{ event_type_id: `${NAMESPACE}.changed`, type_version: 1 }], subscribes: [{ event_type_id: "4d58cf59-d69d-4fb8-8bfe-246a66520f93.refreshed", type_version: 1, from_plugin_ids: ["4d58cf59-d69d-4fb8-8bfe-246a66520f93"] }] } }), expected: "" },
   { rule: "a published event without a valid type id", manifest: declarationManifest({ events: { publishes: [{ event_type_id: "Bad Id", type_version: 1 }] } }), expected: "发布事件缺少合法类型 ID" },
   { rule: "a published event with version 0", manifest: declarationManifest({ events: { publishes: [{ event_type_id: `${NAMESPACE}.changed`, type_version: 0 }] } }), expected: `发布事件 ${NAMESPACE}.changed 的版本无效` },
   { rule: "a published event in a reserved namespace", manifest: declarationManifest({ events: { publishes: [{ event_type_id: "host.stopped", type_version: 1 }] } }), expected: "不能发布宿主保留事件 host.stopped" },
-  { rule: "a published event outside the Plugin's namespace", manifest: declarationManifest({ events: { publishes: [{ event_type_id: "io.molis.work.files.refreshed", type_version: 1 }] } }), expected: `事件 io.molis.work.files.refreshed 不属于 ${NAMESPACE} 的命名空间` },
+  { rule: "a published event outside the Plugin's namespace", manifest: declarationManifest({ events: { publishes: [{ event_type_id: "4d58cf59-d69d-4fb8-8bfe-246a66520f93.refreshed", type_version: 1 }] } }), expected: `事件 4d58cf59-d69d-4fb8-8bfe-246a66520f93.refreshed 不属于 ${NAMESPACE} 的命名空间` },
   { rule: "a published event twice", manifest: declarationManifest({ events: { publishes: [{ event_type_id: `${NAMESPACE}.changed`, type_version: 1 }, { event_type_id: `${NAMESPACE}.changed`, type_version: 1 }] } }), expected: `发布事件重复：${NAMESPACE}.changed@1` },
-  { rule: "a subscription without a valid type id", manifest: declarationManifest({ events: { subscribes: [{ event_type_id: "Bad Id", type_version: 1, from_plugin_ids: ["io.molis.work.files"] }] } }), expected: "订阅事件缺少合法类型 ID" },
-  { rule: "a subscription with version 0", manifest: declarationManifest({ events: { subscribes: [{ event_type_id: "io.molis.work.files.refreshed", type_version: 0, from_plugin_ids: ["io.molis.work.files"] }] } }), expected: "订阅事件 io.molis.work.files.refreshed 的版本无效" },
-  { rule: "a subscription without sources", manifest: declarationManifest({ events: { subscribes: [{ event_type_id: "io.molis.work.files.refreshed", type_version: 1, from_plugin_ids: [] }] } }), expected: "订阅 io.molis.work.files.refreshed 必须显式限定来源插件" },
-  { rule: "a subscription with a wildcard source", manifest: declarationManifest({ events: { subscribes: [{ event_type_id: "io.molis.work.files.refreshed", type_version: 1, from_plugin_ids: ["*"] }] } }), expected: "订阅 io.molis.work.files.refreshed 的来源声明无效" },
-  { rule: "a subscription naming a source twice", manifest: declarationManifest({ events: { subscribes: [{ event_type_id: "io.molis.work.files.refreshed", type_version: 1, from_plugin_ids: ["io.molis.work.files", "io.molis.work.files"] }] } }), expected: "订阅 io.molis.work.files.refreshed 的来源重复：io.molis.work.files" },
-  { rule: "a subscription twice", manifest: declarationManifest({ events: { subscribes: [{ event_type_id: "io.molis.work.files.refreshed", type_version: 1, from_plugin_ids: ["io.molis.work.files"] }, { event_type_id: "io.molis.work.files.refreshed", type_version: 1, from_plugin_ids: ["io.molis.work.files"] }] } }), expected: "订阅事件重复：io.molis.work.files.refreshed@1" },
+  { rule: "a subscription without a valid type id", manifest: declarationManifest({ events: { subscribes: [{ event_type_id: "Bad Id", type_version: 1, from_plugin_ids: ["4d58cf59-d69d-4fb8-8bfe-246a66520f93"] }] } }), expected: "订阅事件缺少合法类型 ID" },
+  { rule: "a subscription with version 0", manifest: declarationManifest({ events: { subscribes: [{ event_type_id: "4d58cf59-d69d-4fb8-8bfe-246a66520f93.refreshed", type_version: 0, from_plugin_ids: ["4d58cf59-d69d-4fb8-8bfe-246a66520f93"] }] } }), expected: "订阅事件 4d58cf59-d69d-4fb8-8bfe-246a66520f93.refreshed 的版本无效" },
+  { rule: "a subscription without sources", manifest: declarationManifest({ events: { subscribes: [{ event_type_id: "4d58cf59-d69d-4fb8-8bfe-246a66520f93.refreshed", type_version: 1, from_plugin_ids: [] }] } }), expected: "订阅 4d58cf59-d69d-4fb8-8bfe-246a66520f93.refreshed 必须显式限定来源插件" },
+  { rule: "a subscription with a wildcard source", manifest: declarationManifest({ events: { subscribes: [{ event_type_id: "4d58cf59-d69d-4fb8-8bfe-246a66520f93.refreshed", type_version: 1, from_plugin_ids: ["*"] }] } }), expected: "订阅 4d58cf59-d69d-4fb8-8bfe-246a66520f93.refreshed 的来源声明无效" },
+  { rule: "a subscription naming a source twice", manifest: declarationManifest({ events: { subscribes: [{ event_type_id: "4d58cf59-d69d-4fb8-8bfe-246a66520f93.refreshed", type_version: 1, from_plugin_ids: ["4d58cf59-d69d-4fb8-8bfe-246a66520f93", "4d58cf59-d69d-4fb8-8bfe-246a66520f93"] }] } }), expected: "订阅 4d58cf59-d69d-4fb8-8bfe-246a66520f93.refreshed 的来源重复：4d58cf59-d69d-4fb8-8bfe-246a66520f93" },
+  { rule: "a subscription twice", manifest: declarationManifest({ events: { subscribes: [{ event_type_id: "4d58cf59-d69d-4fb8-8bfe-246a66520f93.refreshed", type_version: 1, from_plugin_ids: ["4d58cf59-d69d-4fb8-8bfe-246a66520f93"] }, { event_type_id: "4d58cf59-d69d-4fb8-8bfe-246a66520f93.refreshed", type_version: 1, from_plugin_ids: ["4d58cf59-d69d-4fb8-8bfe-246a66520f93"] }] } }), expected: "订阅事件重复：4d58cf59-d69d-4fb8-8bfe-246a66520f93.refreshed@1" },
   // methods
   { rule: "conforming methods", manifest: declarationManifest({ methods: [method()] }), expected: "" },
   { rule: "methods that are not a list", manifest: declarationManifest({ methods: {} }), expected: "方法声明必须是列表" },
@@ -526,7 +526,7 @@ const BLOCKS: ReadonlyArray<readonly [string, (manifest: BlockFixture) => void]>
   ["agent", manifest => { manifest.agent = agentOf(); }],
   ["actions", manifest => { manifest.actions = []; }],
   ["action_scenes", manifest => { manifest.action_scenes = []; }],
-  ["ui.embedded_plugins", manifest => { manifest.ui.embedded_plugins = ["io.molis.work.other"]; }],
+  ["ui.embedded_plugins", manifest => { manifest.ui.embedded_plugins = ["0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb"]; }],
   ["ui.views", manifest => { manifest.ui.views = []; }],
 ];
 
@@ -557,7 +557,7 @@ const SHAPE_RULES: ReadonlyArray<{ rule: string; input: unknown; code: ManifestC
   { rule: "not an object", input: null, code: "plugin.manifest_invalid", message: "Manifest 必须为对象" },
   { rule: "an array", input: [], code: "plugin.manifest_invalid", message: "Manifest 必须为对象" },
   { rule: "no publisher", input: declarationManifest({ publisher: undefined }), code: "plugin.manifest_invalid", message: "publisher 必须为对象" },
-  { rule: "a plugin id that is not a dotted reverse-domain name", input: declarationManifest({ plugin_id: "thing" }), code: "plugin.manifest_invalid", message: "Plugin Manifest 身份、名称、类型或版本不合法" },
+  { rule: "a plugin_uuid that is not a UUID", input: declarationManifest({ plugin_uuid: "thing" }), code: "plugin.manifest_invalid", message: "Plugin Manifest 身份、名称、类型或版本不合法" },
   { rule: "a version that is not SemVer", input: declarationManifest({ version: "1.0" }), code: "plugin.manifest_invalid", message: "Plugin Manifest 身份、名称、类型或版本不合法" },
   { rule: "a numeric prerelease with a leading zero", input: declarationManifest({ version: "1.0.0-01" }), code: "plugin.manifest_invalid", message: "Plugin Manifest 身份、名称、类型或版本不合法" },
   { rule: "a blank name", input: declarationManifest({ name: " " }), code: "plugin.manifest_invalid", message: "Plugin Manifest 身份、名称、类型或版本不合法" },
@@ -583,9 +583,9 @@ const SHAPE_RULES: ReadonlyArray<{ rule: string; input: unknown; code: ManifestC
   { rule: "a process item type with schema_version 0", input: declarationManifest({ process_items: { produces: [{ artifact_type_id: "example.item", schema_version: 0 }], consumes: [] } }), code: "plugin.manifest_invalid", message: "类型必须声明 type ID 与正整数 schema_version" },
   { rule: "ui that is not an object", input: declarationManifest({ ui: "x" }), code: "plugin.manifest_invalid", message: "ui 必须为对象" },
   { rule: "ui.contributions that is not a list of strings", input: declarationManifest({ ui: { contributions: [1] } }), code: "plugin.manifest_invalid", message: "ui.contributions 必须为非空字符串数组（可为空数组）" },
-  { rule: "embedded plugins naming itself", input: declarationManifest({ ui: { contributions: [], embedded_plugins: [DECLARATION_PLUGIN_ID] } }), code: "plugin.manifest_invalid", message: "ui.embedded_plugins 必须为不含自身、重复项或首尾空白的 Plugin ID" },
-  { rule: "embedded plugins listing one twice", input: declarationManifest({ ui: { contributions: [], embedded_plugins: ["io.molis.work.other", "io.molis.work.other"] } }), code: "plugin.manifest_invalid", message: "ui.embedded_plugins 必须为不含自身、重复项或首尾空白的 Plugin ID" },
-  { rule: "embedded plugins naming something that is not a plugin id", input: declarationManifest({ ui: { contributions: [], embedded_plugins: ["other"] } }), code: "plugin.manifest_invalid", message: "ui.embedded_plugins 必须为不含自身、重复项或首尾空白的 Plugin ID" },
+  { rule: "embedded plugins naming itself", input: declarationManifest({ ui: { contributions: [], embedded_plugins: [DECLARATION_PLUGIN_ID] } }), code: "plugin.manifest_invalid", message: "ui.embedded_plugins 必须为不含自身、重复项的插件 UUID" },
+  { rule: "embedded plugins listing one twice", input: declarationManifest({ ui: { contributions: [], embedded_plugins: ["0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb", "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb"] } }), code: "plugin.manifest_invalid", message: "ui.embedded_plugins 必须为不含自身、重复项的插件 UUID" },
+  { rule: "embedded plugins naming something that is not a plugin id", input: declarationManifest({ ui: { contributions: [], embedded_plugins: ["other"] } }), code: "plugin.manifest_invalid", message: "ui.embedded_plugins 必须为不含自身、重复项的插件 UUID" },
   { rule: "background that is not an object", input: declarationManifest({ background: [] }), code: "plugin.declaration_invalid", message: "background 必须为对象" },
   { rule: "background with a field it does not know", input: declarationManifest({ background: { jobs: [JOB], extra: 1 } }), code: "plugin.declaration_invalid", message: "background 不认这些字段：extra" },
   { rule: "background without jobs", input: declarationManifest({ background: { jobs: [] } }), code: "plugin.declaration_invalid", message: "background.jobs 或 background.wakeups 至少要声明一项" },
@@ -616,7 +616,7 @@ test("Manifest shape: a current Manifest with every optional block spelled out p
   const input = declarationManifest({
     permissions: [...ARTIFACT_PERMISSIONS, { permission: "surface:browser", reason: "Show a site", origins: ["https://example.com", "http://localhost:3000"] }],
     artifacts: CONSUMES_INPUT, actions: [OUTPUT_PREVIEW], process_items: { produces: [], consumes: [] }, ports: portsOf(),
-    ui: { contributions: [], embedded_plugins: ["io.molis.work.other"] },
+    ui: { contributions: [], embedded_plugins: ["0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb"] },
   });
   assert.equal(manifestProblems(input), "");
   assert.deepEqual(parsePluginManifest(input), input);
@@ -666,7 +666,7 @@ test("every bundled Manifest passes the same contract a new plugin must meet, in
       parsePluginManifest(entry.manifest);
       return [];
     } catch (error) {
-      return [`${entry.manifest.plugin_id}: ${(error as Error).message}`];
+      return [`${entry.manifest.plugin_uuid}: ${(error as Error).message}`];
     }
   });
   assert.deepEqual(failures, []);
@@ -677,6 +677,6 @@ test("every Manifest in the built-in catalog has the product version", () => {
   const product = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
   assert.ok(BUILTIN_PLUGIN_CATALOG.length > 0);
   for (const entry of BUILTIN_PLUGIN_CATALOG) {
-    assert.equal(entry.manifest.version, product.version, entry.manifest.plugin_id);
+    assert.equal(entry.manifest.version, product.version, entry.manifest.plugin_uuid);
   }
 });

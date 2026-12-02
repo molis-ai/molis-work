@@ -27,12 +27,12 @@ const GRANTS: SandboxEffects = { background: ["work", "spin"], storage: ["read",
 const op = (id: string, kind: "query" | "command", effects: SandboxEffects, input: SandboxOperationContract["input"] = { type: "string" }): SandboxOperationContract =>
   ({ id, kind, input, output: { type: "string" }, errors: [], effects, examples: [{ input: input.type === "number" ? 1 : "x", output: "ok" }] });
 const jobState = { type: 'string', enum: ['running', 'done', 'failed'] } as const;
-const jobSchema: SandboxOperationContract['output'] = { type: 'object', properties: { id: {type:'string'}, state: jobState }, required: ['id','state'], additionalProperties: false };
+const jobSchema: SandboxOperationContract['output'] = { type: 'object', properties: { id: {type:'string'}, state: jobState }, required: ['id','state'] };
 const contract = (operations: SandboxOperationContract[]): SandboxPluginContract => ({ version: 1, pluginId: "bgprobe", revision: "one", entities: [], pages: [], acceptance: [], operations: [
   ...operations.map(operation => operation.effects.background?.length ? {...operation, output: jobSchema,
     background_job: {status:'status',id:'id',input:'id',state:'state',done:['done'],failed:['failed']},
     examples: operation.examples.map(example=>({...example,output:{id:'example',state:'running'}}))} : operation),
-  {id:'status',kind:'query',input:{type:'object',properties:{id:{type:'string'}},required:['id'],additionalProperties:false},output:jobSchema,effects:{},errors:[],examples:[{input:{id:'example'},output:{id:'example',state:'running'}}]},
+  {id:'status',kind:'query',input:{type:'object',properties:{id:{type:'string'}},required:['id']},output:jobSchema,effects:{},errors:[],examples:[{input:{id:'example'},output:{id:'example',state:'running'}}]},
 ] });
 const code = (expected: string) => (error: unknown) => (error as { code?: string } | undefined)?.code === expected;
 
@@ -170,7 +170,7 @@ test("S-67 RAC-236 the sandbox is given the Host's background client only with a
   assert.equal(sandboxServicesFor({ storage, background }).background, undefined, "no lane: a call is service_unavailable, not a run in the first process");
   assert.equal(sandboxServicesFor({ storage }, { backgroundLane: lane }).background, undefined);
   const row = SANDBOX_NOT_GIVEN.find(item => item.service === "background")!;
-  const manifest = (extra: object) => ({ manifest: { plugin_id: "p", permissions: [], artifacts: { produces: [], consumes: [] }, ...extra } as never });
+  const manifest = (extra: object) => ({ manifest: { plugin_uuid: "p", permissions: [], artifacts: { produces: [], consumes: [] }, ...extra } as never });
   assert.throws(() => assertSandboxDeclarations(manifest({ background: { jobs: [{ job: "tick" }] } })), code("sandbox.service_not_given"));
   assert.ok(row.declared(manifest({ background: { jobs: [{ job: "tick" }] } })));
   assert.ok(!row.declared(manifest({ actions: [{ action: { background_job: { scope: "x" } } }] })), "a run a command starts is given");

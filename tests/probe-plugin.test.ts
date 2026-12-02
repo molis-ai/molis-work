@@ -78,7 +78,7 @@ test("RAC-579 W4-01 the probe becomes a built-in by its own package and walks th
     assert.deepEqual(first.undo, { result: { ok: true }, left: 0 }, "the undo the create declares takes the note back");
     assert.equal(first.kept, 200);
     assert.equal(first.search_finds_note, true, "the system search lists it through the probe's search source");
-    assert.deepEqual(first.file_source, { plugin_id: "io.molis.work.probe", titles: ["kept probe note.txt"] }, "the side panel's files list it");
+    assert.deepEqual(first.file_source, { plugin_id: "5e20f0a3-18e4-472d-bdea-d804c0e6c437", titles: ["kept probe note.txt"] }, "the side panel's files list it");
     assert.deepEqual(first.methods, ["probe-notes@1"], "its method is registered when it starts");
 
     // The upgrade a built-in gets: a newer build of its package; the Host follows the build's version when the project starts.

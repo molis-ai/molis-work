@@ -7,11 +7,11 @@ import { AgentHost, actionDigest, emptyCapabilityMatrix, registerAgentHostCapabi
 import { ActionError, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentOfferActions, type AgentRunOffer, type AgentRunView, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 
-const owner = { project_id: "project", plugin_id: "io.molis.work.coding", install_id: "install", actor_id: "actor" };
+const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "install", actor_id: "actor" };
 const WRITE: ActionView = { capability_id: "fixture.notes.write", version: 1, operation: "command",
-  provider: { provider_id: "fixture.notes", kind: "plugin", title: "Notes" }, availability: { available: true },
+  provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, availability: { available: true },
   action: { title: "Save a note", description: "Store a note", kind: "operation", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [],
-    input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"], additionalProperties: false } } };
+    input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } } };
 const DELETE: ActionView = { ...WRITE, capability_id: "fixture.notes.delete", action: { ...WRITE.action, title: "Delete every note" } };
 const refOf = (view: ActionView): ExactActionReference => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
 const offer: AgentRunOffer = { offer_id: "offer-1", offered_at: "2026-10-16T08:00:00.000Z", title: "保存", summary: "存一条", reference: refOf(WRITE),
@@ -58,7 +58,7 @@ test("S-29 (D25) agent.offers.run is for plugins only: the directory takes no ot
 });
 
 test("S-29 (D25) a round of another plugin's session, an offer the round never made, or a reference that is not the offer's own runs nothing", async () => {
-  const foreign = registered({ sessionOwner: { ...owner, plugin_id: "io.molis.work.other" } });
+  const foreign = registered({ sessionOwner: { ...owner, plugin_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" } });
   await assert.rejects(foreign.call(input, live()), refusedWith("agent.session_unknown"));
   assert.equal(foreign.counts.invoked.length, 0);
 

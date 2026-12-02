@@ -400,6 +400,15 @@ test("K1-01 shared HTML escaping protects text and both attribute quote delimite
   assert.equal(escapeHtml(false), "false");
 });
 
+test("an attribute name that could end the attribute or the tag is refused; ordinary names, data- and aria- names are written as they are", () => {
+  for (const name of ["", "on click", "x\"y", "x'y", "a>b", "<img", "a/b", "a=b", "a\nb", "a\u0000b", "a\u007fb"]) {
+    assert.throws(() => renderAttrs({ [name]: "v" }), TypeError, JSON.stringify(name));
+  }
+  assert.equal(renderAttrs({ "data-create-submit": true, "aria-label": "名字", "x:y": "1", "@click": "go" }), ' data-create-submit aria-label="名字" x:y="1" @click="go"');
+  // A name whose value is left out is not written, so it is not checked either.
+  assert.equal(renderAttrs({ "bad name": undefined, ok: "1" }), ' ok="1"');
+});
+
 test("RAC-1823 the rail's thumb and texture rules name no assistant island, and the thumb reads the current option the one way", () => {
   assert.doesNotMatch(INTERACTION_TEXTURE_STYLES, /assistant-island/, "the texture layer has no rule for the island class");
   assert.doesNotMatch(MICRO_INTERACTION_CLIENT_SCRIPT, /assistant-island/, "the thumb's script does not look for the island card");

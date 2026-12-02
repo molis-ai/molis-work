@@ -4,8 +4,17 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /**
  * One owner's files in a partition (or in the Home, for the Home Runtime): `<root>/plugin-files/<owner>/`, the one path rule for them, beside
- * `<root>/libraries/<name>.db`. The owner is one directory name: a plugin installation's id, or a platform package's slug. The caller resolves
- * the root (`partitionRoot` in `modules/projects`, or the Home) and passes it canonical; nothing here knows what a partition is.
+ * `<root>/libraries/<name>.db`. The caller resolves the root (`partitionRoot` in `modules/projects`, or the Home) and passes it canonical;
+ * nothing here knows what a partition is.
+ *
+ * The owner is one directory name, and nobody picks it freely:
+ * - a plugin installation's is its install id, which the Host derives and the plugin never writes: `installIdentity` in
+ *   `packages/plugin-runtime` makes it `plugin-install-` followed by 32 lowercase hex digits of SHA-256 over the plugin's UUID and its
+ *   publisher's signature;
+ * - a platform package's is its own short name, a constant in its source (the Plugin Studio's drafts use `plugin-studio`).
+ * The two never meet: every install id has that one derived form, and no platform package's name takes it. A plugin cannot steer its id into
+ * a platform package's folder, and a platform package's constant is reviewed with its code. When the first platform package uses this
+ * (K2-dir), the name is checked by its form, not by a list: a platform owner in the install-id form is refused.
  */
 /** The folder under a root that holds every owner's folder. */
 export const OWNER_FILES_DIRECTORY = "plugin-files";

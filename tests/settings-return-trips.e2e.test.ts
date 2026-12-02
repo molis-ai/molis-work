@@ -230,7 +230,7 @@ test("DRT-10 the Assistant's 继续接入 opens the connections page for the wor
   const offered = await browser.evaluate<{ work_id: string; card: { card_id: string } }>(`fetch('/projects/${browser.projectId}/api/assistant/cards', {
     method: 'POST', headers: molisWorkControlHeaders(), body: JSON.stringify({ message_id: crypto.randomUUID(), source: { surface: 'pages', title: 'Pages' },
       card: { title: '接入工作服务', summary: '准备工作服务的接入', reference: { capability_id: 'connectors.setup.prepare', version: 1, provider_id: 'system.connectors' },
-        input: { service_id: 'model-api', method: 'token', display_name: 'Work service', expected_revision: null } } })
+        input: { service_id: 'model-api', method: 'token', display_name: 'Work service' } } })
   }).then(async r => { const body = await r.json(); if (!r.ok) throw new Error(JSON.stringify(body)); return body; })`);
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?desktop=1` }, browser.sessionId));
   await openWork(browser, offered.work_id);
@@ -366,7 +366,7 @@ test("DRT-10 going back from the connections page before connecting: back on the
   const offered = await browser.evaluate<{ work_id: string; card: { card_id: string } }>(`fetch('/projects/${browser.projectId}/api/assistant/cards', {
     method: 'POST', headers: molisWorkControlHeaders(), body: JSON.stringify({ message_id: crypto.randomUUID(), source: { surface: 'pages', title: 'Pages' },
       card: { title: '接入工作服务', summary: '准备工作服务的接入', reference: { capability_id: 'connectors.setup.prepare', version: 1, provider_id: 'system.connectors' },
-        input: { service_id: 'model-api', method: 'token', display_name: 'Work service', expected_revision: null } } })
+        input: { service_id: 'model-api', method: 'token', display_name: 'Work service' } } })
   }).then(async r => { const body = await r.json(); if (!r.ok) throw new Error(JSON.stringify(body)); return body; })`);
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?desktop=1` }, browser.sessionId));
   await openWork(browser, offered.work_id);

@@ -131,11 +131,11 @@ async function prepare(home: string, client: BoundActionClient, target: Resolved
   const service_id = target.slot.service_id;
   const input = connectionId !== undefined
     ? withConnectorConnections(home, store => { const previous = store.require(connectionId, service_id);
-      return { service_id, method: previous.auth_method, display_name: previous.display_name, connection_id: connectionId, expected_revision: previous.updated_at }; }, "required")
+      return { service_id, method: previous.auth_method, display_name: previous.display_name, connection_id: connectionId }; }, "required")
     : await (async () => {
       const entry = (await listConnectorSettingsCards(home)).find(row => row.connector_id === service_id);
       const options = entry?.method_options ?? [], method = options.find(row => row.kind === "oauth" && row.support === "in_app") ?? options.find(row => ["in_app", "paste"].includes(row.support));
-      return { service_id, method: method?.kind ?? "oauth", display_name: entry?.title ?? service_id, expected_revision: null };
+      return { service_id, method: method?.kind ?? "oauth", display_name: entry?.title ?? service_id };
     })();
   const output = await client.invoke(connectorSetupAction, input) as { authorization_id: string; status: string; url: string };
   return { authorization_id: output.authorization_id, status: output.status, url: output.url, method: input.method };
@@ -218,7 +218,7 @@ export async function pageConnectionNeed(context: WebRequestContext, reference: 
       const { connection_id } = current, record = withConnectorConnections(home, store => store.require(connection_id), "required");
       if (record.enabled) return respond(home, client, target);
       await page.beforeEffect();
-      await client.invoke(connectorManagementActions.control, { connection_id: record.connection_id, expected_revision: record.updated_at, action: "enable" });
+      await client.invoke(connectorManagementActions.control, { connection_id: record.connection_id, action: "enable" });
       return respond(home, client, target);
     }
     case "save_key": {

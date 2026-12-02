@@ -208,7 +208,7 @@ test("ASC-80 S-connector-candidate-key a page that goes away while its key is ch
 
 test("ASC-80 S-connector-candidate-key a prepared request cancelled while its key is checked is not begun, and nothing is written", async t => {
   const home = await openTestHome(t), actions = home.host.homeActionClient();
-  const request = await actions.invoke(caller, connectorSetupAction, { service_id: "github", method: "token", display_name: "Work account", expected_revision: null }) as { authorization_id: string };
+  const request = await actions.invoke(caller, connectorSetupAction, { service_id: "github", method: "token", display_name: "Work account" }) as { authorization_id: string };
   // The request is cancelled in the conversation while the service is being asked; the service then accepts the key.
   services(t, home, async url => {
     await actions.invoke(caller, connectorManagementActions.cancel, { authorization_id: request.authorization_id });

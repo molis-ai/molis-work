@@ -371,7 +371,7 @@ test("UPP-34 S-partition-wake-scope a synchronized write into a dormant partitio
 
 test("UPP-34 the overview table: the SDK checks each row's format and its limit, the Manifest names only kinds, and the platform reads it read-only", async () => withPartitions(async (home, a) => {
   // Read the way a Manifest file is read, so a shape the contract does not have (an unknown kind, a column map) reaches the checks.
-  const manifest = (fields: object): PartitionDeclarationFields => JSON.parse(JSON.stringify({ plugin_id: OVERVIEW_PLUGIN, ...fields }));
+  const manifest = (fields: object): PartitionDeclarationFields => JSON.parse(JSON.stringify({ plugin_uuid: OVERVIEW_PLUGIN, ...fields }));
   assert.deepEqual(partitionDeclarationProblems(overviewManifest), []);
   assert.equal(partitionDeclarationProblems(manifest({ overview_projection: { kinds: ["task"] } })).length, 1, "the table lives in the plugin's own partition library");
   assert.match(partitionDeclarationProblems(manifest({ databases: { partition: overviewDeclaration }, overview_projection: { kinds: ["task"], columns: { title: "name" } } }))[0]!, /不认/u,

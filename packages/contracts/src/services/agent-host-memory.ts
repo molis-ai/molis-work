@@ -55,10 +55,7 @@ export interface AgentMemoryCandidateEntry {
   origin: string;
   tags: string[];
   meta: AgentMemoryMeta;
-  state: "pending" | "accepted" | "promoted" | "discarded" | "expired" | "cancelled";
   created_at_ms: number;
-  settled_at_ms?: number;
-  memory_id?: string;
 }
 
 /** A memory the Host chose for one run, by the Prologue scope and owner it lives in. */
@@ -217,15 +214,6 @@ export interface AgentMemoryCaller {
   facts?: AgentRecalledMemory["facts"];
   purpose: "management" | "task";
 }
-export interface AgentMemoryDecisionReceipt {
-  outcome: "closed" | "needs-reconcile";
-  future_commit: "blocked" | "unknown";
-  past_commit: "committed" | "not-committed" | "unknown";
-  candidate: { candidate_id: string; version: number };
-  target: { memory_id: string; observed_version?: number; state: "present" | "cleared" | "unknown" };
-  operation_id: string;
-  decision_operation_id: string;
-}
 export interface AgentMemoryScopePreview {
   count: number;
   fingerprint: string;
@@ -274,7 +262,7 @@ export interface AgentMemoryPage {
 
 /** One SDK owner, with an immutable caller binding and current Host authority before effects. */
 export interface AgentMemoryCapability {
-  previewSessionPurge?(input: { kind: "memory" | "memory-candidate"; selection: import("./memory-session.js").MemorySessionPurgeSelection;
+  previewSessionPurge?(input: { selection: import("./memory-session.js").MemorySessionPurgeSelection;
     cursor?: string; limit?: number; signal?: AbortSignal }): Promise<import("./memory-session.js").MemorySessionPurgePage<string>>;
   purgeSessionTarget?(input: import("./memory-session.js").MemorySessionPurgeTarget<AgentMemoryEntry["scope"]> & { signal?: AbortSignal }): Promise<void>;
   withCaller(caller: AgentMemoryCaller): AgentMemoryCapability;
@@ -336,8 +324,6 @@ export interface AgentMemoryCandidateCapability {
   settleInto(input: AgentCandidateLocation & { candidate_expected_version: number; operation_id: string; signal?: AbortSignal;
     target: { memory_id: string; expected_version: number; change: AgentMemoryChange };
     by: { by: "person" } | { by: "policy"; policy: string; version: number } }): Promise<AgentMemoryEntry>;
-  discard(input: AgentCandidateLocation & AgentMemoryMutation): Promise<AgentMemoryCandidateEntry>;
-  expire(input: AgentCandidateLocation & AgentMemoryMutation): Promise<AgentMemoryCandidateEntry>;
-  reconcileDecision(input: AgentCandidateLocation & AgentMemoryMutation): Promise<AgentMemoryDecisionReceipt>;
-  purge(input: AgentCandidateLocation & AgentMemoryMutation): Promise<void>;
+  /** Gives the suggestion up (or lets it lapse): a tombstone with no body. Permanent removal is the formal `remove` on the same id. */
+  close(input: AgentCandidateLocation & AgentMemoryMutation): Promise<void>;
 }

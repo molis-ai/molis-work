@@ -1,4 +1,3 @@
-import { memoryPromotionFailure } from "./prologue-memory-promotion.js";
 import { formationInput, formationView } from "./prologue-memory-formation.js";
 import { candidateView, fromSdkMemoryMeta, memoryView, memoryPageView, toSdkMemoryMeta } from "./prologue-memory-values.js";
 import { randomUUID } from "node:crypto";
@@ -20,24 +19,24 @@ function sessionPurgeCapability(call: <T>(work: (bound: ReturnType<Runtime["bind
   Pick<AgentMemoryCapability, "previewSessionPurge" | "purgeSessionTarget"> {
   return {
       previewSessionPurge: input => call(async bound => {
-        const page = await bound.previewPurge({ kind: input.kind, selection: { kind: "session", sessionRef: input.selection.session_ref,
+        const page = await bound.previewPurge({ selection: { kind: "session", sessionRef: input.selection.session_ref,
           operationId: input.selection.operation_id }, ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
           ...(input.limit === undefined ? {} : { limit: input.limit }), ...(input.signal ? { signal: input.signal } : {}) });
-        return { ...page, items: page.items.map(item => ({ kind: item.kind, id: item.ref.id, scope: item.identity.scope, owner: item.identity.owner,
+        // One list holds candidates and formal memories alike; which one a row is comes from its own status.
+        return { ...page, items: page.items.map(item => ({ kind: item.state === "candidate" ? "memory-candidate" as const : "memory" as const, id: item.ref.id, scope: item.identity.scope, owner: item.identity.owner,
           version: item.expectedVersion, state: item.state, ...(item.sessionRef ? { session_ref: { ...item.sessionRef, revision: 1 as const } } : {}) })) };
       }),
       purgeSessionTarget: input => call(async bound => {
         const options = { expectedVersion: input.version, operationId: input.operation_id, identity: { scope: input.scope, owner: input.owner },
           selection: { kind: "session" as const, sessionRef: input.selection.session_ref, operationId: input.selection.operation_id }, ...(input.signal ? { signal: input.signal } : {}) };
-        if (input.kind === "memory") await bound.memory.purge({ kind: "memory", id: input.id, revision: 1 }, options);
-        else await bound.candidates.purge({ kind: "memory-candidate", id: input.id, revision: 1 }, options);
+        await bound.memory.purge({ kind: "memory", id: input.id, revision: 1 }, options);
       }),
   };
 }
 
 type Bound = ReturnType<Runtime["bindMemory"]>;
 type Entry = AgentMemoryEntry;
-const ref = <K extends "memory" | "memory-candidate">(kind: K, id: string): ExactRef<K> => ({ kind, id, revision: 1 });
+const ref = (kind: "memory", id: string): ExactRef<"memory"> => ({ kind, id, revision: 1 });
 const mutation = (input: AgentMemoryMutation) => ({ expectedVersion: input.expected_version, operationId: input.operation_id,
   ...(input.signal ? { signal: input.signal } : {}) });
 const change = (input: AgentMemoryChange) => ({ text: input.text, ...(input.origin === undefined ? {} : { origin: input.origin }),
@@ -49,8 +48,8 @@ const formal = async (bound: Bound, input: { scope: Entry["scope"]; owner: strin
   return reference;
 };
 const candidate = async (bound: Bound, input: { scope: Entry["scope"]; owner: string; candidate_id: string }) => {
-  await bound.candidates.hydrate([{ scope: input.scope, owner: input.owner }]);
-  const reference = ref("memory-candidate", input.candidate_id), found = await bound.candidates.get(reference);
+  await bound.memory.hydrate([{ scope: input.scope, owner: input.owner }]);
+  const reference = ref("memory", input.candidate_id), found = await bound.candidates.get(reference);
   if (found && (found.scope !== input.scope || found.owner !== input.owner)) throw agentErrors.capability_unavailable("候选不属于指定范围");
   return reference;
 };
@@ -128,7 +127,7 @@ function candidatesCapability(
       : call(async bound => (await bound.candidates.list({ scope, owner })).map(candidateView)),
     get: input => call(async bound => {
       input.signal?.throwIfAborted();
-      const found = await bound.candidates.get(ref("memory-candidate", input.candidate_id));
+      const found = await bound.candidates.get(ref("memory", input.candidate_id));
       input.signal?.throwIfAborted();
       if (found && (found.scope !== input.scope || found.owner !== input.owner)) throw agentErrors.capability_unavailable("候选不属于指定范围");
       return found ? candidateView(found) : undefined;
@@ -141,17 +140,8 @@ function candidatesCapability(
     settleInto: input => call(async bound => memoryView(await bound.candidates.settleInto(await candidate(bound, input), {
       ref: await formal(bound, { ...input, memory_id: input.target.memory_id }), expectedVersion: input.target.expected_version, change: change(input.target.change),
     }, input.by, mutation({ ...input, expected_version: input.candidate_expected_version })))),
-    discard: input => call(async bound => candidateView(await bound.candidates.discard(await candidate(bound, input), mutation(input)))),
-    expire: input => call(async bound => candidateView(await bound.candidates.expire(await candidate(bound, input), mutation(input)))),
-    purge: input => call(async bound => bound.candidates.purge(await candidate(bound, input), mutation(input))),
-    reconcileDecision: input => call(async bound => {
-      const receipt = await bound.candidates.reconcileDecision(await candidate(bound, input), mutation(input));
-      return { outcome: receipt.outcome, future_commit: receipt.futureCommit, past_commit: receipt.pastCommit,
-        candidate: { candidate_id: receipt.candidate.ref.id, version: receipt.candidate.version },
-        target: { memory_id: receipt.target.ref.id, state: receipt.target.state,
-          ...(receipt.target.observedVersion === undefined ? {} : { observed_version: receipt.target.observedVersion }) },
-        operation_id: receipt.operationId, decision_operation_id: receipt.decisionOperationId };
-    }),
+    // Giving a suggestion up, or letting it lapse, leaves a tombstone with no body; the App's own ledger says which it was.
+    close: input => call(async bound => { await bound.memory.remove(await candidate(bound, input), mutation(input)); }),
   };
 }
 
@@ -163,7 +153,7 @@ export function createPrologueMemory(runtime: Runtime, effects: Pick<PrologueEff
       if (!caller) return Promise.reject(agentErrors.capability_unavailable("记忆调用缺少可信身份绑定"));
       return binding.run(caller, () => {
         const operation = () => work(runtime.bindMemory(binding.context(caller)));
-        return effects.memory(control, operation).catch(error => { throw memoryPromotionFailure(error); });
+        return effects.memory(control, operation);
       }, formation, validateContext);
     };
     return {

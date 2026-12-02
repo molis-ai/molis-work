@@ -1,4 +1,4 @@
-import type { MemoryPage, MemoryEntry, MemoryMeta, MemorySourceIdentity, MemorySourceSnapshot, ScopedCandidate } from "@prologue/sdk";
+import type { MemoryPage, MemoryRecord, MemoryMeta, MemorySourceIdentity, MemorySourceSnapshot } from "@prologue/sdk";
 import type { AgentMemoryPage, AgentMemoryEntry as Entry, AgentMemoryMeta as Meta, AgentMemoryCandidateEntry as Candidate, AgentMemorySourceIdentity, AgentMemorySourceSnapshot } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 type SdkMeta = MemoryMeta;
@@ -34,18 +34,17 @@ export const fromSdkMemoryMeta = (meta: SdkMeta): Meta => ({
   ...(meta.expiresAtMs !== undefined ? { expires_at_ms: meta.expiresAtMs } : {}), ...(meta.approvedBy ? { approved_by: { ...meta.approvedBy } } : {}),
   ...(meta.namespace !== undefined ? { namespace: meta.namespace } : {}),
 });
-export const memoryView = (entry: MemoryEntry): Entry => ({ memory_id: entry.ref.id, scope: entry.scope as Entry["scope"], owner: entry.owner,
+export const memoryView = (entry: MemoryRecord): Entry => ({ memory_id: entry.ref.id, scope: entry.scope as Entry["scope"], owner: entry.owner,
   text: entry.text, origin: entry.origin, tags: [...entry.tags], version: entry.version, meta: fromSdkMemoryMeta(entry.meta ?? {}),
   tombstoned: entry.tombstoned === true,
   ...(entry.disabled ? { disabled: { ...(entry.disabled.reason === undefined ? {} : { reason: entry.disabled.reason }), at_ms: entry.disabled.atMs } } : {}),
   ...(entry.key ? { key: { ...entry.key } } : {}),
   created_at_ms: entry.createdAtMs ?? 0, updated_at_ms: entry.updatedAtMs ?? 0 });
-export const candidateView = (item: ScopedCandidate): Candidate => ({ candidate_id: item.ref.id, version: item.version,
+export const candidateView = (item: MemoryRecord): Candidate => ({ candidate_id: item.ref.id, version: item.version,
   ...(item.replacement ? { replacement: { memory_id: item.replacement.ref.id, expected_version: item.replacement.expectedVersion } } : {}),
   ...(item.suggestedBasis === undefined ? {} : { suggested_basis: item.suggestedBasis }),
   ...(item.sources ? { sources: item.sources.map(sourceIdentityView) } : {}), scope: item.scope as Candidate["scope"], owner: item.owner,
-  text: item.text, origin: item.origin, tags: [...item.tags], meta: fromSdkMemoryMeta(item.meta), state: item.state, created_at_ms: item.createdAtMs,
-  ...(item.settledAtMs !== undefined ? { settled_at_ms: item.settledAtMs } : {}), ...(item.entry ? { memory_id: item.entry.id } : {}) });
+  text: item.text, origin: item.origin, tags: [...item.tags], meta: fromSdkMemoryMeta(item.meta), created_at_ms: item.createdAtMs });
 
 /** Translate the whole management page without changing its cursor, counts or hidden costs. */
 export function memoryPageView(page: MemoryPage): AgentMemoryPage {

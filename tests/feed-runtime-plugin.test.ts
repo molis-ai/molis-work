@@ -1018,7 +1018,7 @@ test("RAC-1025 disconnecting an account source takes the person's binding off it
 // T-121 (FI-7b): Feed makes an account source empty and never writes which account it reads with; the person binds one on the platform.
 test("RAC-2665 BL-917 SCAF-06 a Runtime Feed adds a declared, pullable account source and uses the account the person binds", async t => {
   const f = await connecting(t);
-  const add = (input: unknown) => f.client.invoke(caller([...WRITE, "sources:pull_connector"]).context, feedSourceActions.add_account, input) as Promise<{ source: { source_id: string; sync_kind: string; config: Record<string, unknown>; status: string }; registered: boolean }>;
+  const add = (input: unknown) => f.client.invoke(caller([...WRITE, "sources:pull_connector"]).context, feedSourceActions.add_account, input) as Promise<{ source: { source_id: string; sync_kind: string; config: Record<string, unknown>; status: string; enabled: boolean }; registered: boolean }>;
   const added = await add({ service: "github", name: "Work GitHub" });
   assert.deepEqual([added.registered, added.source.sync_kind, added.source.config, added.source.status], [true, "github", {}, "active"]);
   const again = await add({ service: "github", name: "Work GitHub" });
@@ -1057,7 +1057,7 @@ test("RAC-2665 BL-917 SCAF-06 a Runtime Feed adds a declared, pullable account s
   assert.equal(boundNow(), null, "a deleted source keeps no account");
   const deleted = f.store.db.prepare("SELECT status, enabled FROM feed_sources WHERE source_id = ?").get(added.source.source_id) as { status: string; enabled: number };
   assert.deepEqual([deleted.status, deleted.enabled], ["disconnected", 0]);
-  const revived = await add({ service: "github", name: "Work GitHub" }) as { source: { source_id: string; status: string; enabled: boolean } };
+  const revived = await add({ service: "github", name: "Work GitHub" });
   assert.deepEqual([revived.source.source_id, revived.source.status, revived.source.enabled], [added.source.source_id, "active", true]);
   assert.equal(boundNow(), null, "the revived source holds no account until the person binds one again");
 });

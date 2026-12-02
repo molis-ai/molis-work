@@ -116,8 +116,8 @@ export async function promoteFeedItemToGoal(ports: FeedGoalPromotionPorts, input
     reason: ports.by_person ? `用户从 ${itemTypeLabel} 创建 Goal 时确认该输入` : `从 ${itemTypeLabel} 创建 Goal 时提议该输入，待用户确认` });
   await ports.beforeEffect();
   return await ports.transaction(() => {
-    feed.getItem(input.projectId, itemId);
-    return { item: feed.linkGoal(input.projectId, item.item_id, goalId, "promoted"),
+    const ignored = feed.getItem(input.projectId, itemId).disposition === "archived";
+    return { item: ignored ? feed.attachGoal(input.projectId, item.item_id, goalId) : feed.linkGoal(input.projectId, item.item_id, goalId, "promoted"),
       goal_id: goalId, goal_path: goalPath(goalId), created: true };
   });
 }

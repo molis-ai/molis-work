@@ -263,6 +263,11 @@ export class FeedApplication {
     return feedItemRecord(item);
   }
 
+  /** The Goal of a promotion asked before the item was ignored meanwhile; the item stays ignored (`FeedCommands.attachGoal`). */
+  attachGoal(projectId: string, itemId: string, goalId: string): FeedItemRecord {
+    return feedItemRecord(this.ports.feed.commands.attachGoal(projectId, itemId, goalId));
+  }
+
   private isArchived(projectId: string, itemId: string): boolean {
     return this.ports.feed.query.exists(itemId) && isIgnored(this.getFeedItem(projectId, itemId));
   }

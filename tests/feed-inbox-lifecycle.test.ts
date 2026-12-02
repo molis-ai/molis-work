@@ -202,7 +202,7 @@ test("the person cannot reopen an Inbox entry of an ignored Feed item, but can a
   await withProject("molis-work-feed-archived-reopen-", async store => {
     const feed = createLocalFeedApplication(store.db);
     const item = await itemWithTwoActiveEntries(feed);
-    const archived = feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "archived");
+    feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "archived");
     assert.deepEqual(entriesOf(feed, item.item_id), ["manual:dismissed", "source_rule:dismissed"]);
     for (const entry of feed.listInboxEntries(DEMO_PROJECT_ID).filter(row => row.subject_id === item.item_id)) {
       for (const status of ["open", "in_progress"] as const) {

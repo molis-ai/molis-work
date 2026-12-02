@@ -111,6 +111,8 @@ export interface FeedCommands {
     goalId: string,
     disposition: "promoted",
   ): FeedItemRecord;
+  /** Link the Goal of a promotion asked before the item was ignored; the item stays ignored. Refuses an item that is not ignored. */
+  attachGoal(projectId: string, itemId: string, goalId: string): FeedItemRecord;
   deleteBySource(projectId: string, sourceId: string): number;
 }
 

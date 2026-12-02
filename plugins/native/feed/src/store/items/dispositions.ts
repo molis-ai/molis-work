@@ -102,18 +102,18 @@ export class FeedDispositions {
   ): FeedItemRecord {
     return this.records.db.transaction(() => {
       const current = this.records.get(projectId, itemId);
-      // Ignored after the promotion was asked (the Goal is already made): the Goal is linked so none is left that no item points to, and the
-      // item stays ignored, the later of the two acts; restoring it later finds the Goal through the link.
-      const ignored = current.disposition === "archived";
-      if (current.linked_goal_id === goalId && (ignored || current.disposition === disposition)) return current;
+      if (current.disposition === "archived") {
+        throw feedErrors.invalid_transition("请先恢复这条已忽略的 Feed Item");
+      }
+      if (current.linked_goal_id === goalId && current.disposition === disposition) return current;
       const at = this.records.now().toISOString();
       this.records.goalLinks.set(projectId, itemId, goalId, at);
       this.records.db.run(`
         UPDATE feed_items
         SET disposition = ?, revision = revision + 1, updated_at = ?
         WHERE item_id = ?
-      `, ignored ? current.disposition : disposition, at, itemId);
-      if (!ignored) settleActiveAttention(this.attention, projectId, itemId, "done");
+      `, disposition, at, itemId);
+      settleActiveAttention(this.attention, projectId, itemId, "done");
       this.records.appendEvent(
         projectId,
         itemId,
@@ -123,6 +123,23 @@ export class FeedDispositions {
         { goal_id: goalId },
         at,
       );
+      return this.records.get(projectId, itemId);
+    });
+  }
+
+  /**
+   * A promotion asked before the item was ignored: its Goal is already made, so it is linked (no Goal is left that no item points to) and
+   * the item stays ignored, the later of the two acts; restoring it later finds the Goal through the link. Only that case comes here.
+   */
+  attachGoal(projectId: string, itemId: string, goalId: string): FeedItemRecord {
+    return this.records.db.transaction(() => {
+      const current = this.records.get(projectId, itemId);
+      if (current.disposition !== "archived") throw feedErrors.invalid_transition("只有已忽略的 Feed Item 只记关联");
+      if (current.linked_goal_id === goalId) return current;
+      const at = this.records.now().toISOString();
+      this.records.goalLinks.set(projectId, itemId, goalId, at);
+      this.records.db.run("UPDATE feed_items SET revision = revision + 1, updated_at = ? WHERE item_id = ?", at, itemId);
+      this.records.appendEvent(projectId, itemId, "feed_item.promoted", "feed_item.promoted", "用户把 Feed Item 升格为 Goal", { goal_id: goalId }, at);
       return this.records.get(projectId, itemId);
     });
   }

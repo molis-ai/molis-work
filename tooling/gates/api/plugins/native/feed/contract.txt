@@ -28,6 +28,7 @@ export interface FeedCommands {
     restore(projectId: string, itemId: string): FeedItemRecord;
     markRead(projectId: string, itemId: string): FeedItemRecord;
     linkGoal(projectId: string, itemId: string, goalId: string, disposition: "promoted"): FeedItemRecord;
+    attachGoal(projectId: string, itemId: string, goalId: string): FeedItemRecord;
     deleteBySource(projectId: string, sourceId: string): number;
 }
 

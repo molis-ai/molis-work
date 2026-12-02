@@ -45,6 +45,7 @@ export class FeedModule implements FeedApi {
       markRead: (projectId: string, itemId: string) => dispositions.markRead(projectId, itemId),
       linkGoal: (projectId: string, itemId: string, goalId: string, disposition: "promoted") =>
         dispositions.linkGoal(projectId, itemId, goalId, disposition),
+      attachGoal: (projectId: string, itemId: string, goalId: string) => dispositions.attachGoal(projectId, itemId, goalId),
       deleteBySource: (projectId: string, sourceId: string) => dispositions.deleteBySource(projectId, sourceId),
     };
     this.events = { list: (projectId: string, itemId?: string) => records.listEvents(projectId, itemId) };

@@ -47,7 +47,6 @@ test("Feed promotion makes the Goal and binds the item through Goals' actions, l
     assert.equal((await goals()).length, before + 1);
 
     await f.person.invoke(goalsActions.trash, { goal_id: first.goal_id, trashed: true, reason: "User discarded the previous draft", user_confirmed: true, idempotency_key: "trash-promoted-goal" });
-    const current = (await f.person.invoke(feedQueryActions.item, { item_id: item!.item_id })).item;
     const replacement = await f.person.invoke(feedItemActions.promote, { item_id: item!.item_id });
     assert.equal(replacement.created, true);
     assert.notEqual(replacement.goal_id, first.goal_id);

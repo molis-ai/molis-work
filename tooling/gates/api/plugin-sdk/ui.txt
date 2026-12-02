@@ -660,6 +660,10 @@ export interface StrictJsonOptions {
     readonly maxDepth?: number;
 }
 
+export type SynchronousResult = {
+    readonly then?: never;
+} | null | undefined | string | number | boolean | bigint | symbol;
+
 export interface TextForTest {
     readonly packs: readonly UiLocalePack[];
     readonly locale: string | null;
@@ -1518,7 +1522,7 @@ export declare function uiHelpDeclarationProblems(manifest: Pick<PluginManifest,
 
 export declare function withDevicePreferences(snapshot: UiEnvironmentSnapshot, device: UiDevicePreferences): UiEnvironmentSnapshot;
 
-export declare function withTextPrefix<T>(owner: string, prefix: unknown, check: () => T): T;
+export declare function withTextPrefix<T>(owner: string, prefix: unknown, check: () => T & SynchronousResult): T;
 
 // Declarations the exports above refer to, which no entry exports itself:
 

@@ -33,6 +33,8 @@ test.after(() => rm(fakeHome, { recursive: true, force: true }));
 
 const SAMPLE_URL = new URL("../examples/plugin-sample/index.mjs", import.meta.url);
 const SAMPLE_PLUGIN_ID = "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9";
+/** The sample names its actions with readable words of its own, not with its UUID (examples/plugin-sample/manifest.json). */
+const SAMPLE_ACTIONS = "com.example.notes";
 
 function addGoal(project: { database_path: string; project_id: string }, goalId: string, decomposition: "closed_leaf" | "closed_compound", parent?: string) {
   const store = new LocalProjectDatabase(project.database_path);
@@ -320,7 +322,7 @@ test("PEQ-17 a third-party plugin declares work_terminals with zero terminal/wor
   const { f, folder, project, reference } = await served(t, { pluginFixtures: { project: [sample] } });
   const before = await runs();
   const person = await f.host.localPersonContext(reference), client = f.host.actionClient(reference);
-  const createView = (await client.discover(person)).find(item => item.capability_id === `${SAMPLE_PLUGIN_ID}.notes.create`);
+  const createView = (await client.discover(person)).find(item => item.capability_id === `${SAMPLE_ACTIONS}.notes.create`);
   assert.ok(createView, "sample plugin's create action is available");
   const created = await client.invoke(person, {
     capability_id: createView.capability_id, version: createView.version, provider_id: createView.provider.provider_id,
@@ -426,7 +428,7 @@ test("PEQ-17 work-terminal open refuses mid-flight caller revocation or plugin d
   const thirdParty = await served(t, { pluginFixtures: { project: [sample] } });
   const tpPerson = await thirdParty.f.host.localPersonContext(thirdParty.reference);
   const tpClient = thirdParty.f.host.actionClient(thirdParty.reference);
-  const tpCreate = (await tpClient.discover(tpPerson)).find(item => item.capability_id === `${SAMPLE_PLUGIN_ID}.notes.create`)!;
+  const tpCreate = (await tpClient.discover(tpPerson)).find(item => item.capability_id === `${SAMPLE_ACTIONS}.notes.create`)!;
   const tpCreated = await tpClient.invoke(tpPerson, {
     capability_id: tpCreate.capability_id, version: tpCreate.version, provider_id: tpCreate.provider.provider_id,
   }, {}) as { note: { id: string } };

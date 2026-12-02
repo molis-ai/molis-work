@@ -7,8 +7,12 @@ import { PLACEMENT_PROVIDER_ID, placementActions } from "@molis-ai/molis-work-co
 import { SURFACE_HOME_ORDER_LIMIT, SURFACES_PROVIDER_ID, surfaceCompositionActions, type SurfaceDescription, type SurfaceGroup, type SurfaceInstallationRef, type SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { assertSurfaceDescription, isPresentationOverviewReader, validatePresentationDeclaration } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { SurfaceCompositionService, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
+import { declareTextPrefix } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 const owner = "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c";
+// The notes owner keys its words with `notes`, as its Manifest's ui.locales.text_prefix would declare when it is taken in.
+declareTextPrefix(owner, "notes");
 const release = { scope: "project", install_id: "notes-project", installation_generation: "gen-2", version: "1.2.0", manifest_digest: "notes-digest" } satisfies SurfaceInstallationRef;
 const overview = definePresentationOverviewAction("notes.overview", 1, "Overview", []);
 const open = { view_id: "stage", panel: "create-dialog" };
@@ -24,7 +28,7 @@ const declaration = { capability_id: "notes.overview", version: 1,
   start: [{ capability_id: "notes.create", version: 1 }] } satisfies PresentationOverviewDeclaration;
 
 test("SSC-18 overview declarations require the common free read protocol and an own Manifest stage for the start form", () => {
-  const manifest = { plugin_id: owner, actions: [overview, formAction], ui: { views: [{ view_id: "stage", slot: "stage" }] },
+  const manifest = { plugin_uuid: owner, actions: [overview, formAction], ui: { views: [{ view_id: "stage", slot: "stage" }] },
     presentation: { objects: [], overview: declaration } };
   assert.equal(overview.action.execution?.cost, "none");
   assert.equal(isPresentationOverviewReader(overview), true);
@@ -71,7 +75,7 @@ test("SCS-11 SCS-12 SSC-18 the Kernel action contract closes home order, start r
   assert.deepEqual(await ask({ ...home, home_order: [owner] }), answer);
   for (const input of [
     { ...home, home_order: [owner, owner] },
-    { ...home, home_order: Array.from({ length: SURFACE_HOME_ORDER_LIMIT + 1 }, (_, index) => "936576a6-9dfc-41f9-86be-bfb6f521342d" + index) },
+    { ...home, home_order: Array.from({ length: SURFACE_HOME_ORDER_LIMIT + 1 }, (_, index) => testPluginUuid(`home-order-${index}`)) },
     { slot: { kind: "attention" }, home_order: [owner] },
   ]) await assert.rejects(ask(input), { code: "actions.input_invalid" });
   assert.equal(calls, 1);

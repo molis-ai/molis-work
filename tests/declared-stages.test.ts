@@ -15,7 +15,7 @@ import { BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
 const PROJECT = "project-declared-stages";
 
 test("FIX-2 the shared view contribution rule preserves default ids and explicit overrides", () => {
-  const manifest = { ...BUILTIN_PLUGIN_CATALOG[0]!.manifest, plugin_id: "5d654ab9-8adc-4fa8-9806-2b1a997d104c" };
+  const manifest = { ...BUILTIN_PLUGIN_CATALOG[0]!.manifest, plugin_uuid: "5d654ab9-8adc-4fa8-9806-2b1a997d104c" };
   const view = { view_id: "main", slot: "stage" as const, title: "Probe" };
   assert.equal(stageContributionId({ ...manifest, ui: { views: [view] } }), "5d654ab9-8adc-4fa8-9806-2b1a997d104c.main");
   assert.equal(stageContributionId({ ...manifest, ui: { views: [{ ...view, contribution_id: "explicit.probe" }] } }), "explicit.probe");
@@ -23,14 +23,14 @@ test("FIX-2 the shared view contribution rule preserves default ids and explicit
 
 test("RAC-2519 a registration outside the builtin catalog mounts its declared surfaces independently and keeps main-only factories unchanged", () => {
   const id = "2c468bb5-40a1-4081-8b8b-a58af00cffaa", contribution_id = id + ".stage";
-  const manifest = { ...BUILTIN_PLUGIN_CATALOG[0]!.manifest, plugin_id: id, name: "External owner", ui: { contributions: [contribution_id], views: [{ view_id: "main", title: "External owner", slot: "stage" as const, contribution_id }] } };
+  const manifest = { ...BUILTIN_PLUGIN_CATALOG[0]!.manifest, plugin_uuid: id, name: "External owner", ui: { contributions: [contribution_id], views: [{ view_id: "main", title: "External owner", slot: "stage" as const, contribution_id }] } };
   const contribution: UiContribution = { descriptor: { contribution_id, surfaces: [
     { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
     { surface_id: "directory", target_slot_id: "workbench.directory", format: "declarative-html" },
     { surface_id: "overlays", target_slot_id: "workbench.overlay", format: "declarative-html" },
   ] }, render: request => request.surface === "overlays" ? "" : request.surface === "directory" ? '<aside data-directory-panel="external"><button>Own directory</button></aside>' : '<main data-work-surface="external">Own workbench</main>' };
   const mounted = renderStagePage(contribution, {}, "external", false, undefined, { manifest, client: { clientFactory: "host => {}", clientMounts: "surfaces" } });
-  assert.match(mounted.html, /data-plugin-owner="2c468bb5-40a1-4081-8b8b-a58af00cffaa".*data-plugin-contribution="24ad3613-9c5b-4ad7-b20a-fe69cf570f69".*data-plugin-surface="workbench".*data-plugin-slot="workbench.main"/);
+  assert.match(mounted.html, /data-plugin-owner="2c468bb5-40a1-4081-8b8b-a58af00cffaa".*data-plugin-contribution="2c468bb5-40a1-4081-8b8b-a58af00cffaa\.stage".*data-plugin-surface="workbench".*data-plugin-slot="workbench.main"/);
   assert.match(mounted.panels, /data-plugin-surface="directory".*data-plugin-slot="workbench.directory"/);
   assert.doesNotMatch(mounted.panels.match(/^<section[^>]*>/)![0], /\shidden(?:\s|>)/, "the outer plugin section owns directory visibility");
   assert.match(mounted.html.match(/^<section[^>]*>/)![0], /\shidden(?:\s|>)/, "main surfaces retain their existing deferred visibility");

@@ -125,8 +125,8 @@ test("the shell's regions are derived from Manifests, in declared order", () => 
   );
   assert.deepEqual(
     registry.slot("stage").map((entry) => entry.contribution_id),
-    // The two stage views declare the same order, so the plugin id breaks the tie (whichever UUID sorts first).
-    [`${CODING}.session`, `${GOALS}.board`].sort((left, right) => left.localeCompare(right)),
+    // The two stage views declare the same order, so their titles break the tie ("Coding" before "Goal board"), never the plugins' UUIDs.
+    [`${CODING}.session`, `${GOALS}.board`],
   );
   assert.deepEqual(registry.slot("settings").map((entry) => entry.plugin_id), [CODING]);
 });

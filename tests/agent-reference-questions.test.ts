@@ -120,7 +120,7 @@ test("BL-152: two rounds in one project see the same kinds in the same order, ho
   const listed = [external("x_note", "笔记"), external("x_card", "卡片", "d148d3e6-54bb-4554-8579-55aeaa971b45"), external("goal", "目标", "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891"), external("x_board", "看板")];
   let calls = 0;
   const { bodies } = await rounds(t, async () => (calls++ % 2 ? [...listed].reverse() : listed), () => cogniaModelResponse("好"), 2);
-  assert.deepEqual(enumOf(bodies[0]), ["x_card", "x_board", "x_note", "goal"], "by plugin id and kind, built-in or not (PG-015)");
+  assert.deepEqual(enumOf(bodies[0]), ["goal", "x_board", "x_note", "x_card"], "by plugin id and kind, built-in or not (PG-015)");
   assert.deepEqual(enumOf(bodies[1]), enumOf(bodies[0]), "the tool schema does not change between rounds, so the prompt cache holds");
   // Even duplicate (plugin_id, installation, kind) entries with different titles resolve deterministically regardless of input order.
   const a = boundReferenceKinds([external("x_note", "Z 笔记"), external("x_note", "A 笔记")]);

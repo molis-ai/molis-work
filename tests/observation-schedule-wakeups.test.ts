@@ -42,7 +42,7 @@ test("OCL-01 OCL-03: each wakeup is one record in the operation it ran as, share
   assert.notEqual(fired[0], fired[1], "two jobs due together are not one operation");
   for (const record of records) {
     assert.deepEqual([record.owner, record.entry, record.actor.actor_id, record.project_id, record.install_id, record.outcome, record.stage],
-      [{ kind: "service", id: "scheduler" }, "schedule", "plugin:0b4c2a17-dfa5-41b2-931c-80029130d658", "p1", "install-io.molis.work.test.owner", "succeeded", "once"]);
+      [{ kind: "service", id: "scheduler" }, "schedule", "plugin:0b4c2a17-dfa5-41b2-931c-80029130d658", "p1", "install-0b4c2a17-dfa5-41b2-931c-80029130d658", "succeeded", "once"]);
     assert.equal(record.detail.late_ms, 60_000);
     assert.equal(record.detail.reply, "sent");
     assert.equal(record.subjects[0]?.kind, "schedule_job");

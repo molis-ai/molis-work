@@ -52,7 +52,7 @@ function browserTextScript(): string {
       const reader = createTextReader(options);
       return (key, args) => {
         const prefix = key.split(".")[0];
-        const owner = prefix === "common" ? "workbench" : options.packs.find(pack => prefixOf(pack) === prefix)?.owner ?? "workbench";
+        const owner = prefix === "common" ? "workbench" : options.packs.find(pack => (pack.text_prefix ?? textKeyPrefix(pack.owner)) === prefix)?.owner ?? "workbench";
         return reader.text({ owner, key, ...(args ? { args: textArgs(args) } : {}) });
       };
     };

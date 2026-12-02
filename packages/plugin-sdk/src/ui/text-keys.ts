@@ -1,6 +1,6 @@
 import { TEXT_REF_LIMITS } from "@molis-ai/molis-work-contracts/platform/ui";
 import { uiTextErrors } from "./text-errors.js";
-import { recordedPrefix, recordPrefix, withCheckingPrefix } from "./owner-prefixes.js";
+import { recordedPrefix, recordPrefix, type SynchronousResult, withCheckingPrefix } from "./owner-prefixes.js";
 
 /** `owner.area.name`: lower-case segments, 2 to 5 of them. */
 export const STABLE_KEY = /^[a-z0-9][a-z0-9-]*(?:\.[a-z][a-z0-9_-]*){1,4}$/u;
@@ -21,7 +21,7 @@ export const messageOwnerOf = (owner: string): string => recordedPrefix(owner) ?
  * prefix is what it was before. For reading a Manifest or a package that has not passed its identity checks yet. `check` must be synchronous: a
  * promise would outlive the scope, and the prefix would not apply to what it does later.
  */
-export function withTextPrefix<T>(owner: string, prefix: unknown, check: () => T): T {
+export function withTextPrefix<T>(owner: string, prefix: unknown, check: () => T & SynchronousResult): T {
   if (typeof prefix !== "string" || textPrefixProblem(prefix) !== null) return check();
   return withCheckingPrefix(owner, prefix, () => {
     const result = check();

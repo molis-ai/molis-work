@@ -632,7 +632,7 @@ test("L5-12 a due time past the timer's 32-bit range waits: the timer neither ov
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const due = openDueRegistry(home);
   t.after(() => due.close());
-  due.register({ install_id: "inst-far", plugin_id: "io.molis.work.test", partition_id: "personal" },
+  due.register({ install_id: "inst-far", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", partition_id: "personal" },
     { entry_key: "far", due_at: new Date(Date.now() + 90 * 24 * 60 * 60_000).toISOString() });
   const overflowed: string[] = [];
   const onWarning = (warning: Error) => { if (warning.name === "TimeoutOverflowWarning") overflowed.push(warning.message); };

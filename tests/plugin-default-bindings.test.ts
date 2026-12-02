@@ -56,7 +56,10 @@ function project(run: (platform: ReturnType<typeof createPluginPlatform>) => Pro
 
 const port = (platform: ReturnType<typeof createPluginPlatform>, pluginId: string, name: string) =>
   platform.wiring.view().plugins.find(plugin => plugin.plugin_id === pluginId)?.ports.find(item => item.port === name);
-const short = (id: string) => id.startsWith("io.molis.work.") ? id.slice("io.molis.work.".length) : id;
+// Plugins are named by their UUIDs (batch 113 W1-c); the rows below read them by the names their packages give them.
+const SHORT = new Map([[createCodingPlugin(), "coding"], [createGitPlugin(), "git"], [createDiffPlugin(), "diff"]].map(([definition, name]) =>
+  [(definition as PluginDefinition).manifest.plugin_uuid, name as string]));
+const short = (id: string) => SHORT.get(id) ?? id;
 const defaults = (platform: ReturnType<typeof createPluginPlatform>) => platform.wiring.view().plugins.flatMap(plugin => plugin.ports
   .filter(item => item.origin === "default" && item.source).map(item => `${short(plugin.plugin_id)}.${item.port} ← ${short(item.source!.source_plugin_id)}.${item.source!.source_port}`)).sort();
 

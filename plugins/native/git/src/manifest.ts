@@ -153,7 +153,7 @@ export const gitManifest: PluginManifest = {
         contribution_id: GIT_UI_CONTRIBUTION_ID,
         icon: "git-branch",
         hue: "orange",
-        order: 30,
+        order: 29,
       },
     ],
   },

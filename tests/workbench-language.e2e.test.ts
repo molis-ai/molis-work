@@ -1861,7 +1861,7 @@ test("FSS-35 approved library titles and Assistant settings words preserve exact
     ["todo.reminders.due", "e09bb1cc-e709-492a-a1f8-b27ed89514c8", "到点提醒", "List due reminders"],
   ];
   const ids = cases.map(([id, provider]) => `library-index-${provider}:${id}@1`);
-  const detail = "library-detail-io.molis.work.dataset:dataset.create@1";
+  const detail = `library-detail-${cases[1][1]}:dataset.create@1`;
   const library = `/capabilities/library?project=${encodeURIComponent(b.projectId)}`;
   await go(library + "&action=dataset.create&version=1");
   await b.waitFor(`!!document.getElementById(${JSON.stringify(detail)})`);

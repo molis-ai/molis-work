@@ -2,13 +2,15 @@
  * Network access for generated plugins. The sandbox broker has already checked the request's host against what the
  * operation declared and the person approved; this is the host's side of the door:
  *
- * - https only, on the default port, no credentials in the address;
+ * - https only, on any port, no credentials in the address;
  * - every address the connection actually uses is public (resolved inside the connection, so DNS cannot be switched
  *   to a private address between a check and the connect);
  * - a redirect is followed only where the plugin may go itself (every hop checked as the first: https, the default port, a domain the
- *   person approved, a name and never an address), and the saved secret stays behind once a hop leaves the origin; a redirect anywhere
+ *   person approved, a name and never an address), and the saved secret stays behind once a hop leaves the origin (another port is another
+ *   origin); a redirect anywhere
  *   else is not followed and comes back as it is, so the plugin sees what the site answered;
- * - bounded time and response size; hop-by-hop and identity headers are the host's.
+ * - bounded time and response size (a compressed answer is decoded by the door and bounded once decoded); hop-by-hop headers and the
+ *   accepted encodings are the host's.
  *
  * Checks and acceptance never reach the network (they get a fixed stand-in); a person's trial reaches it for reading
  * (GET/HEAD) only; the installed plugin reaches it fully.
@@ -45,7 +47,6 @@ interface HostNetworkOptions {
 function checkTarget(url: URL, domains: readonly string[]): void {
   if (url.protocol !== 'https:') throw new SandboxError('plugin.not_authorized', '插件只能访问 https 网址');
   if (url.username || url.password) throw new SandboxError('plugin.not_authorized', '网址里不能带用户名或密码');
-  if (url.port && url.port !== '443') throw new SandboxError('plugin.not_authorized', '插件只能访问标准 https 端口');
   if (!domains.includes(url.hostname)) throw new SandboxError('plugin.not_authorized', '没有批准访问 ' + url.hostname);
   if (isIP(url.hostname.replace(/^\[|\]$/g, ''))) throw new SandboxError('plugin.not_authorized', '插件只能按域名访问网站，不能直接访问 IP 地址');
 }

@@ -100,7 +100,6 @@ export type AutomationPreferenceChoice = "ignored" | "already-have" | "hidden";
 
 export interface AutomationPreferenceInput {
     readonly save_token: string;
-    readonly expected_revision: string;
     readonly suggestion_id: string;
     readonly choice: AutomationPreferenceChoice | "show";
 }

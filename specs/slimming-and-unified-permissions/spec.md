@@ -155,10 +155,10 @@ export type PermissionSubject =
   | { readonly kind: "human" } // 身份只来自宿主签发的调用上下文（C-05），不带会话 ID；团队成员主体随 SRV 批加入
   | { readonly kind: "plugin"; readonly pluginUuid: string }
   | { readonly kind: "assistant" }
-  | { readonly kind: "subagent"; readonly parentRunId?: string }
-  | { readonly kind: "scheduled_task"; readonly taskId?: string } // 平台调度器的定时任务；插件（含 Coding）发起的 AI 工作按 plugin 主体，平台合同不点名任何插件
-  | { readonly kind: "workflow"; readonly workflowId?: string }
-  | { readonly kind: "mcp"; readonly serverId: string } // Molis 调用的外部 MCP 服务
+  // 子代理不是独立主体：按发起它的那一方（父级主体）检查（合同小 PR，113 波 1）
+  | { readonly kind: "scheduled_task"; readonly taskId: string } // 平台调度器的定时任务；插件（含 Coding）发起的 AI 工作按 plugin 主体，平台合同不点名任何插件；id 必填，没有所有任务共用的键
+  | { readonly kind: "workflow"; readonly workflowId: string }
+  | { readonly kind: "mcp"; readonly serverId: string } // Molis 调用的外部 MCP 服务；serverId 由宿主生成，只含字母、数字、_ 与 -，不含冒号
   | { readonly kind: "mcp_client"; readonly clientId: string } // 从外部接进来调 Molis 的客户端（BLIND-14 同域默认放行针对它）
   | { readonly kind: "browser"; readonly origin: string }
   | { readonly kind: "desktop_app"; readonly bundleId: string } // browser / desktop_app 记的是被操作的站点或应用，不是发起的 AI
@@ -189,10 +189,11 @@ export interface PermissionCheckRequest {
   readonly capability: string;
   readonly resourcePath?: string; // 供 Layer 0 (C-03) 与 Layer 1 目录两层模型判定
   readonly effect: EffectClass;
+  readonly caller: PermissionCaller; // 宿主签发的调用方（C-05）；「本人直接操作」只按 isDirectHuman(caller) 判
+  readonly once_grant_id?: string; // 「仅允许本次」返回的授权 id，只放行 caller.call_id 这一次
   readonly metadata?: {
     readonly commandPrefix?: string;
     readonly targetOrigin?: string;
-    readonly isDirectHumanUi?: boolean; // 仅可信本机 HTTP 入口设置，用于行为即授权直行
   };
 }
 
@@ -200,7 +201,7 @@ export type PermissionDecision =
   | {
       readonly verdict: "allow";
       readonly grantId?: string;
-      readonly via: "action_as_grant" | "persistent_grant" | "scope_default" | "tier_default";
+      readonly via: "action_as_grant" | "persistent_grant" | "once" | "scope_default" | "tier_default";
     }
   | {
       readonly verdict: "prompt";
@@ -222,6 +223,7 @@ export interface UnifiedPermissionService {
    * 唯一评估入口（内存事件失效缓存，零同步扫盘）。本顺序是全仓唯一权威求值顺序（§2.2 图里的分层只是归类，不另成一套）：
    * 0. 硬安全地板（C-02..C-07、C-11 跨账号/未勾选的跨空间）-> DENY
    * 1. 用户显式撤权 / 显式 deny / 插件停用（C-09），以及目录被设为「只读」时对该目录的 local_write -> DENY（只拦写，只读终端与只读命令照常可用）
+   *    之后，本人直接操作（isDirectHuman(req.caller)：宿主签发的 human、没有 delegated_by、没有 scene_binding）-> ALLOW，未经本人确认的 C-08 效应除外
    * 2. 持久长期授权与行为即授权 (scope, subjectKey, capability) -> ALLOW (persistent_grant | action_as_grant)
    * 3. 同域能力互调默认放行（via: "scope_default"）：调用方与目标插件/工具/场景/技能/连接器/已连 MCP 同属同一已启用作用域时，read / local_write -> ALLOW
    * 4. 目录内的命令执行按项目信任档给默认（via: "tier_default"）：高效工作区 -> ALLOW；谨慎 -> PROMPT。
@@ -232,23 +234,25 @@ export interface UnifiedPermissionService {
    * 其他主体没有授权记录时直接 DENY（只读、不弹窗），模型的修改建议走本人一步采纳。
    */
   check(req: PermissionCheckRequest): PermissionDecision;
-  /** 写入授权：lifespan 缺省默认 "permanent" 持久化落库（卸载重装/重启/升级绝不清理）；"once" 仅放行当次 */
-  recordGrant(input: {
-    readonly scope: PermissionScope;
-    readonly subjectKey: string;
-    readonly capability: string;
-    readonly lifespan?: GrantLifespan;
-    readonly origin: GrantOrigin;
-  }): Promise<{ readonly grantId: string; readonly lifespan: GrantLifespan }>;
+  /*
+   * 所有写方法第一个参数都是宿主签发的调用方（C-05）：本人决定只经受保护入口到达，身份只从调用上下文来、不从输入读；
+   * isDirectHuman(caller) 为假时，在落库或撤销之前以 actions.forbidden 拒（details.floor 为 C-05）。
+   */
+  /** 写入授权：lifespan 缺省默认 "permanent" 持久化落库（卸载重装/重启/升级绝不清理）；"once" 必带 call_id、只放行那一次调用（类型上缺了编译不过） */
+  recordGrant(caller: PermissionCaller, input: PermissionGrantInput): Promise<{ readonly grantId: string; readonly lifespan: GrantLifespan }>;
+  /** 本人的自然操作即授权 */
+  recordActionGrant(caller: PermissionCaller, input: PermissionActionGrantInput): Promise<{ readonly grantId: string }>;
   /** 供声明 supersedes 的新插件按用户显式选择一键复制旧 UUID 持久授权 */
-  copyGrantsFrom?(fromPluginUuid: string, toPluginUuid: string): Promise<number>;
-  setDirectoryAccess(partitionId: string, dirId: string, mode: "read-only" | "read-write"): Promise<void>;
-  setProjectTrustTier(partitionId: string, tier: "cautious" | "workspace-auto"): Promise<void>;
-  patchToggle(input: { readonly scope: PermissionScope; readonly subjectKey: string; readonly capability: string; readonly enabled: boolean }): Promise<void>;
+  copyGrantsFrom?(caller: PermissionCaller, fromPluginUuid: string, toPluginUuid: string): Promise<number>;
+  setDirectoryAccess(caller: PermissionCaller, partitionId: string, dirId: string, mode: "read-only" | "read-write"): Promise<void>;
+  setProjectTrustTier(caller: PermissionCaller, partitionId: string, tier: "cautious" | "workspace-auto"): Promise<void>;
+  patchToggle(caller: PermissionCaller, input: { readonly scope: PermissionScope; readonly subjectKey: string; readonly capability: string; readonly enabled: boolean }): Promise<void>;
   /** 仅用户显式手动撤销可移除持久授权：触发同步失效事件 -> 即时中止在途写盘 (C-09) */
-  revoke(grantId: string): Promise<void>;
+  revoke(caller: PermissionCaller, grantId: string): Promise<void>;
   /** 跨时间/长耗时业务动作的唯一防线订阅：仅在手动 revoke 时触发 abort，零私有权限表与快照 */
   onRevoked(listener: (ev: { readonly scopeKey: string; readonly subjectKey: string; readonly capability: string; readonly grantId: string }) => void): () => void;
+  /** 在途工作的撤权信号：第一条匹配的撤权即 abort（C-09），done 结束后不再监听 */
+  revocationSignal(filter: PermissionRevocationFilter, done?: AbortSignal): AbortSignal;
 }
 ```
 
@@ -749,7 +753,7 @@ export interface InvalidateTarget {
 
 16. **`109` 带来的 Git 变慢：先合入，在本批修**（2026-11-30 弹窗）。Git 搬进插件后，每条 Git 命令经执行服务（`services.vcs`）都先重做两项 `S-53` 检查：确认目录就是仓库根，关掉仓库配置的内容过滤程序。Git 的合入与读取约慢到原来的 3 倍，命令越多越明显。`109` 不为它调高超时、不改检查、不把相关用例放进隔离名单；修法归本批 B 线的 Git 写手（执行服务在 `apps/local-host/src/plugin-vcs-service.ts`，X 线为这一处让出文件）：同一次动作里这两项检查只做一次，`S-53` 的拒绝不放宽。这属于动安全边界，方案先过评审，拒绝测试保留。
 17. **换包等上游全部做完再开始**（2026-11-30 弹窗）。上游改 Work 接口的最后一个 PR（错误码与导出清扫，提交 `909b992a4`）已合入，但 Work 侧不提前准备：上游剩下的各刀（不改 Work 接口）连同文档收尾都合完之后，由统筹弹窗请用户确认具名提交，再开始换包。在那之前不动 `vendor/prologue-sdk/`，也不写换包改动。
-18. **Home 恢复后，快照之后删掉的仍保持删除**（2026-11-30 弹窗）。`D-57` 把重型 Home 快照与恢复换成整份热备之后，这一条行为不变：做完快照以后删掉的会话、删掉或停用的记忆，恢复后不被旧快照带回来。上游已删掉离线恢复句柄，所以由 Work 在被整份换回的目录之外记一份删除记录（只存标识与时间，不存正文，保留期跟着快照走），恢复后首次启动经在线接口重删、重新停用；重删完成之前这些内容不对助理和界面可见。要有走一遍「快照 → 删除 → 恢复」的行为测试。「保持删除」是用户原话，怎么做是统筹的要求。
+18. **Home 恢复 = 换回快照，一律以备份为准**（用户 2026-12-01 亲自裁决，推翻 2026-11-30 的「保持删除」；原话「所有，统一按备份的为准，备份后的都不生效，最简单。后续做服务端同步再说」）。`D-57` 的整份热备恢复后，Home 回到快照那一刻：快照之后新建、修改、删除或停用的会话、记忆与其他内容一概不生效，快照里有的都回来，不记删除记录、不在恢复后重删。被换下的内容整份放进 `restore-originals-<op>/`，由用户手动清（用户原话「留着，由我手动清」）。例外只有三类，逐项见 [Home 数据归属 §7](../../docs/system/HOME-DATA.md)：① 凭据材料——密钥、不许进快照的凭据、浏览器与已装工具现在的登录状态留在原处，快照之后才连上的客户端凭据移进原内容，恢复后不再有效；② 可再生与程序文件——缓存、派生库、受管工具的程序安装记录留在原处；③ 用户定的同步状态与输出目录——设备同步状态与本机约定「不退，保持现在的」，`outputs/`「维持现状，不进备份」。内容回退后与服务端的对齐归以后的服务端同步。
 
 19. **人用的工作终端入口收进个人助理，Goals 的终端在本批删掉，插件用终端的能力保留**（2026-12-01 用户提出并弹窗三条，[决定 77](../post-anticorruption-roadmap/reference/decisions.md#decision-77)）。终端进程本来就归平台，「对象终端」这一层只有 Goals 在用。用户定：人用的工作终端入口放在个人助理里，打开时把当前操作、页面或事项的上下文一次带进去；对象终端这一层取消，`S18` 原定的 `work_terminals` 不做。Goals 页面里的终端区和相关逻辑随 Goals 改成统一页面隔离一起删、不搬（用户选「113 批里就删，接受空窗」），归做 Goals 页面迁移的那条线。插件自己用终端的能力要有（用户原话：「能力要有，但是要复用底层同一套基础设施，插件调用终端的能力后续不直接被个人助理使用，而是个人助理或者AI通过插件的接口来使用，这个是插件控制的」）：`services.terminals`（`terminal:run`）保留并对全部插件同等开放，与助理终端共用同一套底层；个人助理和 AI 不直接接插件开的终端，要用就调该插件自己的动作。助理里的终端在 [`117-10`](../post-anticorruption-roadmap/reference/batches/117.md#batch-117-item-10) 做。统筹按原则定的两点（非用户原话，可改）：对象终端这一层在 Goals 放手后没有使用者，同批删净，只留共用底层；Goals 原来给终端的那段推进说明，改用 `S06` 的对象上下文申报提供。同日补两条用户决定（弹窗）：外部插件要用终端，**安装时问一次**（选项原文「安装时问一次（推荐）」，并入 §3.4 第 2 条的同一问，可撤回；随应用自带的视为已同意）；**置物架的对话终端也收进助理**（选项原文「也收进助理」），本批删掉置物架里这个入口，`117-10` 的助理终端接上，之间空窗。统筹再补三点（非用户原话，可改）：`terminal:run` 的判定主体是插件自己、按执行命令一类判，助理或 AI 经插件动作间接跑终端时不因此变宽；助理终端「仅限本人」做成入口限制，不做成可授予的权限；插件终端同样守「只读目录只开只读终端」（`D-10`）。角色页那块终端能向已在跑的进程输入和停止、不能开新进程，不算工作终端入口，不动。
 

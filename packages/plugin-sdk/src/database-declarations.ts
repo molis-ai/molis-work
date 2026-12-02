@@ -10,12 +10,8 @@ const STORE_NAME = /^[a-z][a-z0-9-]*$/u;
 const SCOPES = ["project", "home", "partition"] as const;
 const DECLARATION_FIELDS = new Set(["store_name", "version", "schema", "read_permission", "write_permission", "upgrades"]);
 const STEP_FIELDS = new Set(["from", "sql", "reduces_rows"]);
-/** A library in the Home may name the paths its snapshots leave out. */
-const HOME_FIELDS = new Set([...DECLARATION_FIELDS, "snapshot_exclusions"]);
 /** A partition's own library may name the table its pinned 成果 versions are recorded on, and what a project's deletion says of it. */
 const PARTITION_FIELDS = new Set([...DECLARATION_FIELDS, "pinned_rows", "deletion"]);
-const EXCLUSION_FIELDS = new Set(["path", "reason", "restore"]);
-const EXCLUSION_PATH = /^[a-z0-9][a-z0-9._-]*$/u;
 const PARTITION_SCHEMA_LIMITS = { bytes: 256 * 1024, statements: 128 } as const;
 const SQL_NAME = String.raw`(?:Q|[A-Za-z_\u0080-\u{10FFFF}][\w$\u0080-\u{10FFFF}]*)`;
 const PARTITION_CREATE_TABLE = new RegExp(String.raw`^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?${SQL_NAME}\s*\(`, "iu");
@@ -36,7 +32,7 @@ function declarationProblems(scope: (typeof SCOPES)[number], declaration: unknow
   const path = `databases.${scope}`;
   if (!isRecord(declaration)) return [`${path} 必须为对象`];
   const problems: string[] = [];
-  const fields = scope === "home" ? HOME_FIELDS : scope === "partition" ? PARTITION_FIELDS : DECLARATION_FIELDS;
+  const fields = scope === "partition" ? PARTITION_FIELDS : DECLARATION_FIELDS;
   const unknown = Object.keys(declaration).filter(field => !fields.has(field));
   if (unknown.length > 0) problems.push(`${path} 不认这些字段：${unknown.join("、")}`);
   if (typeof declaration.store_name !== "string" || !STORE_NAME.test(declaration.store_name)) {
@@ -52,28 +48,8 @@ function declarationProblems(scope: (typeof SCOPES)[number], declaration: unknow
     if (typeof permission !== "string" || !permissions.has(permission)) problems.push(`${path}.${field} 必须是这份 Manifest 在 permissions 里声明的权限`);
   }
   problems.push(...upgradeStepsProblems(path, declaration.upgrades, declaration.version));
-  if (scope === "home") problems.push(...snapshotExclusionsProblems(`${path}.snapshot_exclusions`, declaration.snapshot_exclusions));
   if (scope === "partition" && declaration.pinned_rows !== undefined) problems.push(...pinnedRowsProblems(`${path}.pinned_rows`, declaration.pinned_rows, declaration.schema));
   if (scope === "partition") problems.push(...partitionDeletionProblems(`${path}.deletion`, declaration.deletion));
-  return problems;
-}
-
-function snapshotExclusionsProblems(path: string, value: unknown): string[] {
-  if (value === undefined) return [];
-  if (!Array.isArray(value)) return [`${path} 必须是快照排除项数组`];
-  const problems: string[] = [], seen = new Set<string>();
-  value.forEach((entry, index) => {
-    const at = `${path}[${index}]`;
-    if (!isRecord(entry)) { problems.push(`${at} 必须为对象`); return; }
-    const unknown = Object.keys(entry).filter(field => !EXCLUSION_FIELDS.has(field));
-    if (unknown.length > 0) problems.push(`${at} 不认这些字段：${unknown.join("、")}`);
-    if (typeof entry.path !== "string" || !EXCLUSION_PATH.test(entry.path) || entry.path === "." || entry.path === "..") {
-      problems.push(`${at}.path 必须是单个相对路径段`);
-    } else if (seen.has(entry.path)) problems.push(`${at}.path 重复：${entry.path}`);
-    else seen.add(entry.path);
-    if (typeof entry.reason !== "string" || entry.reason.trim().length === 0) problems.push(`${at}.reason 必须写明排除原因`);
-    if (entry.restore !== undefined && entry.restore !== "preserve" && entry.restore !== "reset") problems.push(`${at}.restore 只能是 "preserve" 或 "reset"`);
-  });
   return problems;
 }
 

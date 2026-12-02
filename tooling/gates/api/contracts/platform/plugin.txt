@@ -3146,9 +3146,7 @@ export interface HomePageSubject {
     readonly version: number;
 }
 
-export interface HomePluginDatabaseDeclaration extends PluginDatabaseDeclaration {
-    readonly snapshot_exclusions?: readonly HomeStoreSnapshotExclusion[];
-}
+export type HomePluginDatabaseDeclaration = PluginDatabaseDeclaration;
 
 export interface HomeStoreBaseline {
     readonly version: number;
@@ -3170,13 +3168,6 @@ export interface HomeStoreDeclaration {
         readonly baseline: HomeStoreBaseline;
         readonly file?: string;
     };
-    readonly snapshot_exclusions?: readonly HomeStoreSnapshotExclusion[];
-}
-
-export interface HomeStoreSnapshotExclusion {
-    readonly path: string;
-    readonly reason: string;
-    readonly restore?: "preserve" | "reset";
 }
 
 export interface HostAgentContinuationReadyPayload {

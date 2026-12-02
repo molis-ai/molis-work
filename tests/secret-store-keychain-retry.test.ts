@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { createFileSecretStore, createLazyFileSecretStore, openBaselineHomeSqlite, openExistingHomePayload, sealExistingHomePayload, resetSecretStoreCache, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { createFileSecretStore, createLazyFileSecretStore, openBaselineHomeSqlite, resetSecretStoreCache, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { CONNECTORS_BASELINE } from "@molis-ai/molis-work-app-local-host";
 import { withFunctionsService, withFunctionsServiceAsync } from "../apps/local-host/dist/judgment-rules-host.js";
 import { functionsActions } from "@molis-ai/molis-work-module-judgment-rules";
@@ -86,7 +86,7 @@ for (const [reason, behavior] of [
     }, behavior));
 }
 
-test("S-12 RAC-104-B2b-01: an empty Keychain vault keeps its original backend for normal reopening and read-only owner payloads",
+test("S-12 RAC-104-B2b-01: an empty Keychain vault keeps its original backend for normal reopening",
   { skip: process.platform !== "darwin" }, () => withKeychainFixture(({ home, root, allow }) => {
     allow();
     runWithMolisWorkHome(home, () => createFileSecretStore().delete("fixture"));
@@ -95,9 +95,6 @@ test("S-12 RAC-104-B2b-01: an empty Keychain vault keeps its original backend fo
     process.env.MOLIS_WORK_SECRET_BACKEND = "file";
     resetSecretStoreCache();
     assert.equal(runWithMolisWorkHome(home, () => createFileSecretStore().backend().kind), "keychain+aes-gcm");
-    const sealed = sealExistingHomePayload(home, "original-owner", "private owner contents");
-    assert.equal(openExistingHomePayload(home, "original-owner", sealed), "private owner contents");
-    assert.equal(sealed.backend, "keychain+aes-gcm");
     assert.deepEqual(readFileSync(file), before); assert.equal(existsSync(join(home, "security", "secrets.key")), false);
     // The only PATH directory now has no security executable: neither a system lookup nor a replacement key is possible.
     rmSync(join(root, "bin", "security")); resetSecretStoreCache();
@@ -105,7 +102,6 @@ test("S-12 RAC-104-B2b-01: an empty Keychain vault keeps its original backend fo
     process.env.MOLIS_WORK_ENCRYPTION_KEY = Buffer.alloc(32, 31).toString("base64");
     assert.throws(() => runWithMolisWorkHome(home, createFileSecretStore), /Keychain/u);
     assert.throws(() => runWithMolisWorkHome(home, createFileSecretStore), /original Keychain item.*HOME-DATA\.md/u);
-    assert.throws(() => openExistingHomePayload(home, "original-owner", sealed), { code: "storage.secrets_snapshot.key_unavailable" });
     assert.deepEqual(readFileSync(file), before); assert.equal(existsSync(join(home, "security", "secrets.key")), false);
   }, "exit 36"));
 
@@ -255,6 +251,10 @@ test("QEA-88 Functions local reads work with locked Keychain across Host, HTTP a
     }
   }, "exit 36", true));
 
+// ASR-02's refusal is the shared account-service error (common.error.account-service-unavailable), whichever shipped language the Host speaks.
+const accountServiceUnavailable = ["zh", "en", "ja"].map(locale =>
+  JSON.parse(readFileSync(new URL(`../apps/workbench/resources/locales/${locale}.json`, import.meta.url), "utf8")).messages["common.error.account-service-unavailable"] as string);
+
 test("ASR-02 installation first login refuses locked Keychain without anonymous fallback or repeated unlock prompts",
   { skip: process.platform !== "darwin" }, () => withKeychainFixture(async ({ home, calls }) => {
     const file=join(home,"security","secrets.json"),before=readFileSync(file),token="keychain-first-login-control-0123456789";
@@ -265,7 +265,7 @@ test("ASR-02 installation first login refuses locked Keychain without anonymous 
       await new Promise<void>(resolve=>server.listen(0,"127.0.0.1",resolve));const address=server.address();assert.ok(address&&typeof address==="object");const origin=`http://127.0.0.1:${address.port}`;
       for(let attempt=0;attempt<3;attempt++){
         const response=await fetch(origin+"/api/personal/login",{method:"POST",headers:{Origin:origin,"content-type":"application/json","x-molis-work-control-token":token,"x-molis-work-idempotency-key":"locked-first-login-"+attempt},body:"{}"});
-        assert.equal(response.status,503,"credential failure remains a failed real installation login");assert.match((await response.json()).error,/登录会话暂时不可用/);
+        assert.equal(response.status,503,"credential failure remains a failed real installation login");assert.ok(accountServiceUnavailable.includes((await response.json()).error),"the refusal is the account-service-unavailable word, in the Host's language");
       }
       assert.equal((await fetch(origin+"/api/functions")).status,401,"credential failure never selects an anonymous editable Home");
       assert.deepEqual(calls(),["find-generic-password"]);assert.deepEqual(readFileSync(file),before);assert.equal(existsSync(join(home,"security","secrets.key")),false);

@@ -132,8 +132,8 @@ export function versionedFileStepsProblem(file: Pick<VersionedFile, "version" | 
 
 /**
  * For the files an installer reads before there is any Host (§2.6): same steps, other moment. Only an older file does anything here; anything else
- * is left for the reader to judge as it always has. No copy is left behind: the write replaces the file whole or not at all, and one more file in
- * `config/` would make `home snapshot` refuse the Home as holding something unregistered.
+ * is left for the reader to judge as it always has. No copy is left behind: the write replaces the file whole or not at all, so `config/` holds
+ * only the files their owners registered.
  */
 export function upgradeVersionedFileInPlace(file: VersionedFile, path: string): boolean {
   if (readVersionedFile(file, path).status !== "upgrade_pending") return false;

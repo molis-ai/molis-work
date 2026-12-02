@@ -57,7 +57,7 @@ export interface UpgradeLedger {
 
 export const unfinishedUnit = (unit: UpgradeUnit) => unit.state === "planned" || unit.state === "snapshotted" || unit.state === "restoring";
 
-/** The same digest as a `home restore` journal's `space_digest`: it names the Home's ownership, not where its directory happens to be. */
+/** A digest of the Home's storage space: it names the Home's ownership, not where its directory happens to be. */
 export function homeIdentity(root: string): string {
   const space = readStorageSpace(root);
   return space ? createHash("sha256").update(JSON.stringify(space)).digest("hex") : UNBOUND_HOME;

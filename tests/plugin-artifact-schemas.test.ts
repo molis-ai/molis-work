@@ -33,12 +33,11 @@ test("RAC-2341 resolved registrations cannot take the platform key or replace it
   assert.deepEqual(host.list(), before);
 });
 
+// A registered store is in every whole-Home snapshot unless the backup keeps it on the device (tests/security-invariants-home-backup.test.ts).
 test("RAC-2344 Artifact originals remain registered for Home snapshot and purge under their Module owner", () => {
   const stores = homeStores().stores.filter(store => store.path === "artifacts");
   assert.equal(stores.length, 1);
   assert.equal(stores[0]!.owner, "modules/artifacts");
-  assert.equal(stores[0]!.snapshot.emptyOnly, undefined);
-  assert.equal(stores[0]!.snapshot.omit, undefined);
 });
 
 test("RAC-2342: platform Artifact UI has no Plugin Manifest or registration; the Module serves the actions and the Host declares the type", () => {

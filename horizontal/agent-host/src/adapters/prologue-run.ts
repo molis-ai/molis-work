@@ -48,6 +48,8 @@ import { stopSdkRun } from "./prologue-stop-run.js";
 import { bindWorkDelegation, type PrologueWorkDelegation } from "./prologue-work-delegation.js";
 import type { WorkDelegationStore } from "../delegations.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
+import { TASKBOARD_PROMPT } from "../taskboard-prompt.js";
+import { worksOnBoard } from "../tool-catalog.js";
 
 /**
  * Starting one round on the Prologue runtime (W4-06 moved `startAgentRun` here from the Node composition, in stages):
@@ -236,7 +238,10 @@ async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: S
 }) {
   const { runtime, stepBoards, mcpLibrary } = deps;
   const { mode: { none, business }, surface, stepBoard, childRoles } = parts;
-  const instructions = await stageInstructions(runtime, [input.character.instructions, parts.childInstructions, ...parts.methods,
+  // How to use the board, once, for a round that works on one: bound to a plan, able to dispatch, or offered any tool the catalog
+  // marks as working on the board (a delegation tool of the capability gateway included).
+  const onBoard = Boolean(stepBoard) || childRoles.size > 0 || worksOnBoard([...input.character.tools, ...(parts.actionTools?.names ?? [])]);
+  const instructions = await stageInstructions(runtime, [input.character.instructions, ...(onBoard ? [TASKBOARD_PROMPT.body] : []), parts.childInstructions, ...parts.methods,
     ...(surface.surfaces.includes("browser") ? [SURFACE_GUIDANCE] : []), ...(surface.surfaces.includes("desktop") ? [DESKTOP_GUIDANCE] : []), ...(surface.note ? [`## 界面控制\n${surface.note}`] : []),
     ...(stepBoard ? [stepBoards.instructions(stepBoard, { dispatch: childRoles.size > 0 })] : []), (none || business ? "" : await deps.checkpoints?.context(input.session_id) ?? "")].join("\n\n"));
   if (!none && !business) {

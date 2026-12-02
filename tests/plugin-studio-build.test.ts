@@ -135,7 +135,7 @@ test("drafts are the person's: rows in home.db, files under the Studio's owner f
       ["plugin_builder.drafts.create", "home"], ["plugin_builder.drafts.list", "home"], ["plugin_builder.drafts.get", "home"],
       ["plugin_builder.drafts.delete", "home"], ["plugin_builder.build", "home"]]);
     type Answer = { draft: StudioDraft; drafts: StudioDraft[]; removed: boolean; errors: unknown[] };
-    const call = (index: number, input: unknown) => provider.handlers[index]!.handle({} as never, input) as Promise<Answer>;
+    const call = async (index: number, input: unknown) => provider.handlers[index]!.handle({} as never, input) as Promise<Answer>;
     const { draft } = await call(0, { title: "Counter" });
     const owner = join(partition, "plugin-files", "plugin-studio");
     assert.equal(existsSync(join(home, "home", "home.db")), true);

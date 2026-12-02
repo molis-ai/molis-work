@@ -167,15 +167,23 @@ test("W2-18-BROWSER-GRANT-01: a real Host rejection of the site save does not ap
   await browser.reloadPage();
   await observedSideBrowser(t, browser, a.origin + "/");
   await browser.waitFor("!!document.querySelector('[data-browser-action=approve-site]')", 15_000);
+  // The page is done loading: a load finishing later says "opened …" politely, in place of the refusal this test reads (#2432, shard 56).
+  await browser.waitFor("document.querySelector('[data-browser-action=stop]')?.hidden === true && document.querySelector('[data-browser-action=reload]')?.hidden === false", 15_000);
   await browser.evaluate(`(() => { const send=window.fetch;
     window.fetch=(input,init={})=>{if(String(input).endsWith('/api/browser/sites')&&init.method==='POST') {
       init={...init,headers:{...init.headers,'x-molis-work-page-session':'fixture-invalid-proof'}};
     } return send(input,init);}; })()`);
   await armResponse(browser, "denied-grant", "/api/browser/sites", "POST");
   await browser.click("[data-browser-action=approve-site]"); await waitHeld(browser, "denied-grant");
+  // Every line the side says from here on, to show what came in which order if the last one is not the refusal.
+  await browser.evaluate(`(() => { const live = document.querySelector('[data-browser-live]'); window.__said = [];
+    new MutationObserver(() => window.__said.push({ role: live.getAttribute('role'), text: live.textContent }))
+      .observe(live, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['role'] }); })()`);
   await releaseResponse(browser, "denied-grant");
-  await browser.evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
-  assert.equal(await browser.evaluate("document.querySelector('[data-browser-live]').getAttribute('role')"), "alert");
+  // The refused save is answered once the step's choices can be pressed again: the decision's `finally`, after its failure was said.
+  await browser.waitFor("document.querySelector('[data-browser-action=approve-site]')?.ariaDisabled !== 'true'");
+  assert.equal(await browser.evaluate("document.querySelector('[data-browser-live]').getAttribute('role')"), "alert",
+    JSON.stringify(await browser.evaluate("window.__said")));
   assert.equal(queue.receipt("save-rejected")?.status, "pending");
   assert.equal(await browser.evaluate("window.__auditRequests.filter(row=>row.path.endsWith('/api/agent/reviews/decide')).length"), 0);
   assert.deepEqual((await (await fetch(browser.origin + "/api/browser/sites")).json()).sites, []);

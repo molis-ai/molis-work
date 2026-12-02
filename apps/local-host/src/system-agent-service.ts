@@ -93,6 +93,9 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
         resolveMcpConnection: connectors.resolveMcpConnection, saveMcpConnection: connectors.saveMcpConnection,
         subscribeMcpConnections: connectors.subscribeMcpConnections,
         modelConfiguration: selection => models(store => prologueModelConfiguration(store?.resolveConfiguration(selection) ?? null)),
+        // INTERIM (A line, not to be pushed): the board rule must ask the Host's UnifiedPermissionService.check, which has no
+        // Host instance yet; until the coordinator decides how it is wired, only the same project's boards are reachable.
+        boardPermission: ({ caller, target }) => caller.project_id === target.project,
         resolveCredential: ref => models(store => {
           const provider = store?.list().find(entry => entry.credential_ref === ref);
           if (provider) return store!.resolveConfiguration({ provider_id: provider.provider_id })?.api_key ?? null;

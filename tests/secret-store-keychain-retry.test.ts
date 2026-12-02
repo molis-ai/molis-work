@@ -201,9 +201,10 @@ test("QEA-88 Functions local reads work with locked Keychain across Host, HTTP a
       console.log(JSON.stringify({listed:listed.functions.some(row=>row.function_key==='lazy_keychain'),name:described.function.name}));
       await host.close();`;
 
+    // Each child compiles the Host from source and opens it: on a loaded CI Mac that alone has taken over 20 s.
     for (let i = 0; i < 3; i++) {
       const result = execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script],
-        { encoding: "utf8", timeout: 20_000, stdio: ["ignore", "pipe", "pipe"] });
+        { encoding: "utf8", timeout: 90_000, stdio: ["ignore", "pipe", "pipe"] });
       assert.deepEqual(JSON.parse(result), { listed: true, name: live.name });
     }
     // W2-10: the served Home and credential-refusal action share one execution Host.

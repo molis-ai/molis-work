@@ -1807,6 +1807,9 @@ test("FSS-20 FSS-34 FSS-35 FSS-36 full live zh → en → ja → zh switching ac
     await waitFor(`typeof t === 'function' && document.documentElement.lang === '${htmlLang}' && !!document.querySelector('[data-ui-language-options] a[data-ui-language=ja]')`, 20_000);
     for (const width of [1440, 1024, 390] as const) {
       await b.setViewport(width, 900);
+      // Measure the page laid out at this width: the window and its emulation resize apart, and the shell settles a frame later.
+      await waitFor(`innerWidth === ${width}`, 15_000);
+      await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
       const layout = await evaluate<{
         tags: string[];
         systemText: string;

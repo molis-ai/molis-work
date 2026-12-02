@@ -208,3 +208,19 @@ caller 是宿主从受保护的本人入口签出的本人：已登录本人会�
     - **外部 MCP 客户端：** `config/mcp-tools.json`（`readMcpToolPreferenceSync`）。
     - **目录根：** `catalog.db` 的 `workspaces.canonical_path`，按 `dir_id = workspace_id` 查，再用 `isPathInsideRoot` 比对。
   - **缺口：外部 MCP 服务的启用状态现在只能异步读**（Prologue 运行时存的 `molis-mcp` 记录）。P3c 接线时，要先在宿主侧给它一份同步可读的记录。
+
+### 写文件只有目录这一条路（统筹 12-02 评审）
+
+- 凡是写文件，宿主都先把路径解析成它所在的目录，再查 `dir:write:<dir_id>`。`resourcePath` 只给地板用。
+- 下面这几种都不放行，一律按 `directory_read_only` 拒，不弹卡：
+  - 带 `resourcePath` 的 `local_write`，能力却不是 `dir:write:`（宿主没把路径解析到目录）；
+  - Home 范围里的 `dir:write`。
+- 下面这几种也绕不开目录的设定：
+  - 主体自己持有的 `dir:write:<dir_id>` 长期允许；
+  - 仅本次授权；
+  - 信任档。
+- `local:files` 和 `asset:edit:*` 各走各的规则，不受上面影响。
+- 目录设成只读，是在空间上记一条拒绝。本人直接写也会被拒，要等本人改回「可读写」。目录没设可读写时，只有本人能写。
+- **谁会写出「主体自己持有的 `dir:write:<dir_id>` 允许」：无。** 本人的「可读写」只写在空间主体 `space:<partitionId>` 上（`setDirectoryAccess`）。目录写不会弹卡，所以审批卡也不会写出这种授权。万一有这种记录，判定也不看它。
+- 拒绝测试：`tests/project-approvals.test.ts`「写文件只有目录这一条路」。
+- 仅本次授权缺 `call_id`：类型上不允许，运行时仍按 `actions.input_invalid` 拒，什么都不存。测试见「仅本次的授权绑定这一次调用」。

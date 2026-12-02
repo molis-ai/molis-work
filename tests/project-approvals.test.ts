@@ -6,7 +6,7 @@ import { ActionService, withTrustedDecision } from "@molis-ai/molis-work-kernel"
 import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
 import { approvalRequiresPerson, createPermissionService, projectApprovalReplica, projectApprovalRules, projectReviewDecisions, PERMISSIONS_HOME_TABLES,
   PROJECT_APPROVALS_SCHEMA_SQL, type PermissionHost } from "@molis-ai/molis-work-service-project-approvals";
-import { capability, type EffectClass, type PermissionCaller, type PermissionCheckRequest, type PermissionRevokedEvent, type PermissionScope,
+import { capability, type EffectClass, type PermissionCaller, type PermissionCheckRequest, type PermissionGrantInput, type PermissionRevokedEvent, type PermissionScope,
   type PermissionSubject, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { DatabaseSync } from "node:sqlite";
 import { PROJECT_ROOT_SCHEMA_SQL } from "@molis-ai/molis-work-module-projects";
@@ -509,6 +509,27 @@ test("权限服务 SUP-03：AI 写文件只看目录设没设「可读写」，�
   await service.setDirectoryAccess(me(), "p1", "d1", "read-only");
   assert.equal(heard.length, 2, "设回只读是撤权，当场通知");
   assert.deepEqual(service.check(write), readOnly, "谨慎档 + 只读目录：写被拒");
+  assert.deepEqual(service.check(ask(p1, { kind: "human" }, capability.dirWrite("d1"), "local_write", { caller: me() })), readOnly, "设成只读的目录，本人直接写也拒");
+});
+
+test("权限服务 SUP-03：写文件只有目录这一条路——路径没解析到目录、主体自己的长期允许、仅本次授权与 Home 范围都绕不开（统筹 12-01）", async (t) => {
+  const { open } = permissionLibrary(t), service = open();
+  const readOnly = { verdict: "deny", floorId: "directory_read_only", reasonKey: "permissions.deny.read_only" } as const;
+  // A file write the Host did not resolve to `dir:write:<dir_id>`: refused, never asked, so no "allow, lasting" can be pressed on it.
+  const unresolved = ask(p1, plugin, capability.action("notes.save"), "local_write", { resourcePath: "/repo/app/notes.md" });
+  assert.deepEqual(service.check(unresolved), readOnly, "带路径却没落到目录的写被拒，不弹卡");
+  await service.recordGrant(me(), { scope: p1, subjectKey: pluginKey, capability: unresolved.capability, origin: "explicit_grant", source: "approval_card" });
+  assert.deepEqual(service.check(unresolved), readOnly, "主体自己的长期允许也不能变成写文件的第二条路");
+  const once = await service.recordGrant(me(), { scope: p1, subjectKey: pluginKey, capability: unresolved.capability, origin: "explicit_grant", lifespan: "once", call_id: "call-1" });
+  assert.deepEqual(service.check({ ...unresolved, once_grant_id: once.grantId, caller: { ...unresolved.caller, call_id: "call-1" } }), readOnly, "仅本次授权也不行");
+  assert.equal(service.check(ask(p1, plugin, capability.action("notes.save"), "local_write")).verdict, "allow", "不碰文件的本地写照常放行");
+  // A grant on `dir:write:<dir_id>` held by the subject itself is not the folder's setting: only the space's allow counts.
+  const write = ask(p1, plugin, capability.dirWrite("d1"), "local_write", { resourcePath: "/repo/app/a.ts" });
+  await service.recordGrant(me(), { scope: p1, subjectKey: pluginKey, capability: capability.dirWrite("d1"), origin: "explicit_grant", source: "approval_card" });
+  assert.deepEqual(service.check(write), readOnly, "目录没设可读写，主体自己持有的 dir:write 允许不放行");
+  assert.deepEqual(service.check(ask({ kind: "home" }, plugin, capability.dirWrite("d1"), "local_write")), readOnly, "Home 范围没有项目目录，写被拒");
+  await service.setDirectoryAccess(me(), "p1", "d1", "read-write");
+  assert.equal(service.check(write).verdict, "allow", "本人设成可读写后放行");
 });
 
 test("权限服务 C-09：撤销同步通知并中止在途工作，之后不再放行；重启、重装、放宽都不撤、不通知", async (t) => {
@@ -553,6 +574,10 @@ test("权限服务：仅本次的授权绑定这一次调用，用过即失效�
   const unspent = await service.recordGrant(me(), { scope: p1, subjectKey: pluginKey, capability: send.capability, origin: "explicit_grant", lifespan: "once", call_id: "call-4" });
   library.endCall("call-4");
   assert.equal(service.check(presented(unspent.grantId, "call-4")).verdict, "prompt", "调用结束就清掉没用掉的仅本次");
+  // The type asks for the call, but a grant built at run time may lack it: refused, nothing kept.
+  const unbound: PermissionGrantInput = JSON.parse(JSON.stringify({ scope: p1, subjectKey: pluginKey, capability: send.capability, origin: "explicit_grant", lifespan: "once" }));
+  await assert.rejects(service.recordGrant(me(), unbound), (error: ActionError) => error.code === "actions.input_invalid", "仅本次必须绑定调用");
+  assert.equal(library.rows(), 0);
 });
 
 test("权限服务 C-11：system 不能落长期授权，只能放行这一次", async (t) => {

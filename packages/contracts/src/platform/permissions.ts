@@ -109,7 +109,10 @@ export interface PermissionCheckRequest {
   /** The id `recordGrant` returned for an "only this time" answer; it lets this one call (`caller.call_id`) through once. */
   readonly once_grant_id?: string;
   readonly capability: string;
-  /** For the path floor (C-03) and the directory model. */
+  /**
+   * The resolved real path, for the floors only (C-03: links, roots, the credential list). Which folder a write goes to is the capability's
+   * (`dir:write:<dir_id>`), never read from this path.
+   */
   readonly resourcePath?: string;
   readonly effect: EffectClass;
   readonly metadata?: {
@@ -200,7 +203,9 @@ export interface UnifiedPermissionService {
    * 3. a call between enabled plugins, tools, skills or connected MCP servers of the same scope, for `read` / `local_write` → allow (`scope_default`);
    * 4. a command inside a project folder follows the project's trust tier (`tier_default`): `trust:workspace-auto` → allow, cautious → prompt;
    *    a file write inside a folder does not look at the tier: the folder has the person's read-write (`dir:write:<dir_id>`) → allow, otherwise
-   *    → deny as read-only (spec §5.9 item 38);
+   *    → deny as read-only (spec §5.9 item 38). That is the only road to a file write: the Host resolves the path to the folder it lies in and
+   *    asks for `dir:write:<dir_id>`; a `local_write` with a `resourcePath` it did not resolve, a grant the subject holds itself, a one-time
+   *    grant and a prompt never let one through. A folder set to read-only refuses the person too;
    * 5. `external_send` / `destructive` (C-08) without a step-2 grant → prompt, "allow, lasting" first.
    * `local:files` / `local:network` are kept in the `home` scope and pass only on a stored allow (never steps 3–4); revoking one stores an
    * explicit deny on the same key, so installing or reseeding never turns it back on by itself.

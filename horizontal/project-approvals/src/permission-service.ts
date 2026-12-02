@@ -193,6 +193,8 @@ export function createPermissionService(options: PermissionServiceOptions): Unif
     const lifespan: GrantLifespan = input.lifespan ?? "permanent", effect = input.effect ?? "allow";
     if (input.lifespan === "once") {
       if (effect === "deny") throw new ActionError("actions.input_invalid", "一次性的只有允许，拒绝要长期记下");
+      // The type asks for the call, but the input is built at run time: a one-time grant no call is bound to could never be spent or dropped.
+      if (typeof input.call_id !== "string" || input.call_id === "") throw new ActionError("actions.input_invalid", "仅本次的授权要绑定它答复的那一次调用");
       const grantId = randomUUID();
       onceGrants.set(grantId, { grantId, scopeKey: permissionScopeKey(input.scope), subjectKey: input.subjectKey, capability: input.capability, callId: input.call_id });
       return { grantId, lifespan };

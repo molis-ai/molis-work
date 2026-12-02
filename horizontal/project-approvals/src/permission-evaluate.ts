@@ -111,11 +111,20 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   const folder = folderOf(capability), partition = request.scope.kind === "partition" ? request.scope.partitionId : undefined;
   const folderMode: { readonly allow?: GrantView; readonly deny?: GrantView } = folder !== undefined && partition !== undefined
     ? grants.find(scopeKey, spaceSubjectKey(partition), capabilities.dirWrite(folder)) : {};
+  // A folder set to read-only is a deny on the space: no one writes into it, the person included, until the person sets it read-write.
   if (folderMode.deny) return deny("directory_read_only", "read_only");
   const assetEdit = capability.startsWith("asset:edit:"), localAccess = capability.startsWith("local:");
   // The person's own act is itself the grant, past the floors and denies above; their external or destructive act needs the press on it that
   // the Host's protected entry signs into the call (`user_action`).
   if (person && !localAccess && (!ASKS.has(effect) || caller.user_action !== undefined)) return { verdict: "allow", via: "action_as_grant" };
+  // A file write is answered by its folder's setting alone (SUP-03, spec §5.9 item 38, user 12-01): the Host resolves the path to the folder
+  // it lies in and asks for `dir:write:<dir_id>`; `resourcePath` is there for the floors only. Read-write is the person's allow on the space;
+  // without it nobody but the person writes there. No other road reaches a file write: not a grant the subject holds itself, not a one-time
+  // grant, not the trust tier and not a prompt. A write with a path the Host did not resolve to a folder of this space is not writable either.
+  if (folder !== undefined || (effect === "local_write" && request.resourcePath !== undefined && !localAccess && !assetEdit)) {
+    if (folderMode.allow && inScope(request) && request.subject.kind !== "mcp") return allowed(folderMode.allow);
+    return deny("directory_read_only", "read_only");
+  }
   // 2. A lasting grant, an action that was itself the grant, or this call's one-time grant.
   if (own.allow) return allowed(own.allow);
   if (request.once_grant_id !== undefined && caller.call_id !== undefined) {
@@ -127,12 +136,6 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   // Local files and network pass only on the stored allow the install asked for (never steps 3–4).
   if (localAccess) return deny("explicit_deny", "local_access");
   const defaults = inScope(request);
-  // A file write into a folder is answered by that folder's setting alone (SUP-03, user 12-01): read-write is the person's stored allow on
-  // the space, and without it the folder is read-only to every subject but the person. The trust tier is not asked for file writes.
-  if (folder !== undefined && partition !== undefined) {
-    if (folderMode.allow && defaults && request.subject.kind !== "mcp") return allowed(folderMode.allow);
-    return deny("directory_read_only", "read_only");
-  }
   // 3. Between enabled parts of one scope, reading and ordinary writing pass; a command or a path follows the rules for folders instead.
   const touchesFolder = request.resourcePath !== undefined || capability.startsWith("dir:") || capability.startsWith("exec:");
   if ((effect === "read" || effect === "local_write") && !touchesFolder && defaults) return { verdict: "allow", via: "scope_default" };

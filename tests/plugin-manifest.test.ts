@@ -267,7 +267,7 @@ test("embedded plugin dependencies are explicit IDs, not implicit grants or self
 
 test("D0041: demo_seed refuses missing, query, wrong audience and nonempty input actions", () => {
   const base = currentManifest();
-  const command = { capability_id: "sample.demo.seed", version: 1, operation: "command", action: { kind: "operation", scope: "project", subject_kinds: ["project"], title: "Seed", description: "Sample", audiences: ["workflow"], permissions: [], input_schema: { type: "object", properties: {} }, output_schema: { type: "object", properties: {} } } };
+  const command = { capability_id: "sample.demo.seed", version: 1, operation: "command", action: { kind: "operation", effect: "local_write", scope: "project", subject_kinds: ["project"], title: "Seed", description: "Sample", audiences: ["workflow"], permissions: [], input_schema: { type: "object", properties: {} }, output_schema: { type: "object", properties: {} } } };
   const declaration = { capability_id: command.capability_id, version: 1 };
   assert.throws(() => parsePluginManifest({ ...base, demo_seed: declaration }), /demo_seed/);
   for (const action of [ { ...command, action: { ...command.action, scope: "home" } }, { ...command, operation: "query" }, { ...command, action: { ...command.action, audiences: ["user"] } }, { ...command, action: { ...command.action, input_schema: { type: "object", properties: { text: { type: "string" } } } } } ]) {
@@ -279,7 +279,7 @@ test("D0041: demo_seed refuses missing, query, wrong audience and nonempty input
 test("BCD-15: a code-root intake refuses a query, Home-scoped, shared or reshaped action, a second one in the Manifest, and the retired onboarding field", () => {
   // contract-design §2.5: a plugin says it takes the person's code folder by its take action's intake, not a Manifest `onboarding` list.
   const base = currentManifest();
-  const command = { capability_id: "sample.onboarding.take", version: 1, operation: "command", action: { kind: "operation", scope: "project", subject_kinds: ["project"], title: "Take", description: "Sample", audiences: ["user"], permissions: [], input_schema: ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA, output_schema: ONBOARDING_TAKE_RESULT_SCHEMA } };
+  const command = { capability_id: "sample.onboarding.take", version: 1, operation: "command", action: { kind: "operation", effect: "local_write", scope: "project", subject_kinds: ["project"], title: "Take", description: "Sample", audiences: ["user"], permissions: [], input_schema: ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA, output_schema: ONBOARDING_TAKE_RESULT_SCHEMA } };
   const intake = { intake_id: "onboarding.code-root", item_kind: "sample_session", accepts: [{ kind: "code_root" }] };
   const taking = { ...command, action: { ...command.action, intake } };
   const refuses = (run: () => unknown) => assert.throws(run, (error: { code?: string }) => error.code === "plugin.declaration_invalid");

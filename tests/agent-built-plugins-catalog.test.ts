@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ActionService } from '@molis-ai/molis-work-kernel';
 import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions } from '@molis-ai/molis-work-contracts/services/memory';
-import type { ActionCallContext, ActionDefinition } from '@molis-ai/molis-work-contracts/platform/actions';
+import type { ActionCallContext, ActionDefinition, EffectClass } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { HostPluginCaller } from '@molis-ai/molis-work-contracts/platform/app-host';
 import { goalPluginActions } from '@molis-ai/molis-work-plugin-goals/contract';
 import { REMINDER_ACTIONS, createReminderActionHandlers, SCHEDULE_REMINDER_PROVIDER_ID, SCHEDULE_OPERATION_ACTIONS, SCHEDULE_OPERATION_PROVIDER_ID, createScheduledOperationActionHandlers } from '@molis-ai/molis-work-plugin-schedule';
@@ -15,14 +15,14 @@ import { goalApplicationOf } from "./fixtures/goal-application.js";
 const schema = { type: 'object', properties: {} };
 /** What a generated plugin declared to the Host; these bare-kernel cases only need it to name the plugin. */
 const declared = (identity: { pluginId: string }) => ({ manifest: { plugin_uuid: identity.pluginId } }) as never;
-const goals = (capability_id: string, kind: 'query' | 'operation', output: object = { type: 'object', properties: { recorded: { type: 'boolean' } }, required: ['recorded'] }): ActionDefinition => ({
-  capability_id, version: 1, operation: kind === 'query' ? 'query' : 'command',
-  action: { title: capability_id, description: capability_id, kind, scope: 'project', audiences: ['user', 'agent', 'mcp'], permissions: ['goals:read'], subject_kinds: [], input_schema: schema, output_schema: output },
+const goals = (capability_id: string, effect: EffectClass, output: object = { type: 'object', properties: { recorded: { type: 'boolean' } }, required: ['recorded'] }): ActionDefinition => ({
+  capability_id, version: 1, operation: effect === 'read' ? 'query' : 'command',
+  action: { title: capability_id, description: capability_id, kind: effect === 'read' ? 'query' : 'operation', effect, scope: 'project', audiences: ['user', 'agent', 'mcp'], permissions: ['goals:read'], subject_kinds: [], input_schema: schema, output_schema: output },
 });
 function project() {
   const service = new ActionService(), actions = { registry: service, client: service, project_id: 'p' };
   const calls: Array<{ id: string; actor: string; audit?: string }> = [];
-  const definitions = [goals('goals.list', 'query', { type: 'object', properties: { goals: { type: 'array' } }, required: ['goals'] }), goals('goals.note', 'operation'), goals('goals.trash', 'operation')];
+  const definitions = [goals('goals.list', 'read', { type: 'object', properties: { goals: { type: 'array' } }, required: ['goals'] }), goals('goals.note', 'local_write'), goals('goals.trash', 'destructive')];
   service.registerProvider({ provider: { provider_id: 'goals', title: '目标', kind: 'plugin', plugin_id: 'goals', project_id: 'p' }, definitions,
     handlers: definitions.map(definition => ({ capability_id: definition.capability_id, version: 1, handle: (context: { actor_id: string; audit_actor_id?: string }) => {
       calls.push({ id: definition.capability_id, actor: context.actor_id, ...(context.audit_actor_id ? { audit: context.audit_actor_id } : {}) });
@@ -46,7 +46,7 @@ test('the capability board is the project\'s action directory: platform, install
   assert.equal(trash.offered, false); assert.match(trash.reason!, /不能撤销/);
   assert.deepEqual(catalog.find(entry => entry.id === 'model.generate')!.source, { kind: 'platform', title: '插件平台' });
   assert.deepEqual(catalog.find(entry => entry.id === 'goals.list')!.source, { kind: 'plugin', title: '目标', plugin_id: 'goals' });
-  assert.equal(catalog.find(entry => entry.id === 'goals.note')!.effect, 'write');
+  assert.equal(catalog.find(entry => entry.id === 'goals.note')!.effect, 'local_write');
   assert.match(catalog.find(entry => entry.id === 'goals.note')!.consent, /^写入：/);
   unregister();
   assert.equal((await capabilityCatalog(actions, 'web-user')).some(entry => entry.id === 'model.generate'), false, 'withdrawn with the studio');
@@ -83,7 +83,7 @@ test('a composition that hands the studio no metadata inspection still gets the 
 test('MCP tools show as MCP on the board whether a plugin or 服务连接 registered them', async () => {
   const { actions } = project();
   const tool = (capability_id: string): ActionDefinition => ({ capability_id, version: 1, operation: 'command',
-    action: { title: 'echo', description: 'echo', kind: 'operation', scope: 'project', audiences: ['user', 'agent', 'plugin'], permissions: [], subject_kinds: [], input_schema: schema } });
+    action: { title: 'echo', description: 'echo', kind: 'operation', effect: "local_write", scope: 'project', audiences: ['user', 'agent', 'plugin'], permissions: [], subject_kinds: [], input_schema: schema } });
   const handle = (definition: ActionDefinition) => ({ capability_id: definition.capability_id, version: 1, handle: () => ({}) });
   const external = tool('mcp.external.docs.echo'), connection = tool('mcp.connector.c1.echo');
   actions.registry.registerProvider({ provider: { provider_id: 'coding', title: 'Coding', kind: 'plugin', plugin_id: 'coding', project_id: 'p' }, definitions: [external], handlers: [handle(external)] });
@@ -153,7 +153,7 @@ test('a plugin that is not enabled in the project shows as not installed; its ac
 
 test('an action that only answers its own installation is on the board but not offered', async () => {
   const { actions } = project();
-  const own = goals('sdk.artifacts.install-1.read', 'query');
+  const own = goals('sdk.artifacts.install-1.read', 'read');
   actions.registry.registerProvider({ provider: { provider_id: 'sdk.artifacts.install-1', title: 'Word count · 成果 SDK', kind: 'system', project_id: 'p' },
     definitions: [{ ...own, provider_id: 'sdk.artifacts.install-1', action: { ...own.action, audiences: ['plugin'] } }],
     availability: call => call.plugin_install_id === 'install-1' ? { available: true } : { available: false, code: 'artifacts.plugin_denied', kind: 'forbidden', reason: '成果 SDK 属于其他安装实例或用户' },
@@ -167,8 +167,8 @@ test('an installed plugin\'s functions are actions of the directory: people, the
   const service = new ActionService(), actions = { registry: service, client: service, project_id: 'p' };
   const contract = { version: 1, pluginId: 'words', revision: 'r', entities: [], pages: [], acceptance: [], operations: [
     { id: 'words.list', kind: 'query', description: '列出生词', input: { type: 'object', properties: {} }, output: { type: 'array', items: { type: 'object' } }, errors: [], effects: { storage: ['read'] }, examples: [] },
-    { id: 'words.add', kind: 'command', description: '记一个生词', input: { type: 'object', properties: { word: { type: 'string' } }, required: ['word'] }, output: { type: 'object' }, errors: [], effects: { storage: ['read', 'write'] }, examples: [] },
-    { id: 'words.remove', kind: 'command', description: '删除一个生词', input: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, output: { type: 'object' }, errors: [], effects: { storage: ['read', 'write'] }, examples: [] },
+    { id: 'words.add', kind: 'command', effect: 'local_write', description: '记一个生词', input: { type: 'object', properties: { word: { type: 'string' } }, required: ['word'] }, output: { type: 'object' }, errors: [], effects: { storage: ['read', 'write'] }, examples: [] },
+    { id: 'words.remove', kind: 'command', effect: 'destructive', description: '删除一个生词', input: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, output: { type: 'object' }, errors: [], effects: { storage: ['read', 'write'] }, examples: [] },
   ] };
   const release = { buildId: '4603746a-46ed', pluginId: contract.pluginId, version: 2, design: { title: '生词本', contract, parts: [], acceptance: [] } } as never;
   const calls: unknown[] = [];
@@ -188,7 +188,7 @@ test('an installed plugin\'s functions are actions of the directory: people, the
 
 test('a capability that needs another action is not offered to generated plugins, which can only call it alone', async () => {
   const { actions } = project();
-  const meta = (title: string, extra: object = {}) => ({ title, description: title, kind: 'query' as const, scope: 'project' as const, audiences: ['user', 'agent'] as Array<'user' | 'agent'>,
+  const meta = (title: string, extra: object = {}) => ({ title, description: title, kind: 'query' as const, effect: "read" as const, scope: 'project' as const, audiences: ['user', 'agent'] as Array<'user' | 'agent'>,
     permissions: [], subject_kinds: [], input_schema: { type: 'object' }, ...extra });
   const directory: ActionDefinition = { capability_id: 'fixture.directory', version: 1, operation: 'query', action: meta('directory') };
   const talk: ActionDefinition = { capability_id: 'fixture.talk', version: 1, operation: 'query',
@@ -220,7 +220,7 @@ test('the designer\'s catalog stays within budget: what is in use and the most r
 test('arbitrarily named providers drive sandbox limits, cost disclosure and rate limits through the same directory', async () => {
   const { capabilityLimits, slowOperations } = await import('../apps/local-host/dist/installed-plugin-capabilities.js');
   const { actions } = project();
-  const base = goals('research.summarize', 'query');
+  const base = goals('research.summarize', 'read');
   const definition: ActionDefinition = { ...base, version: 2, action: { ...base.action, execution: { timeout_ms: 75_000, cost: 'metered', max_calls_per_minute: 1 } } };
   let calls = 0;
   actions.registry.registerProvider({ provider: { provider_id: 'research', title: 'Research', kind: 'plugin', project_id: 'p' }, definitions: [{ ...base, action: { ...base.action, execution: { timeout_ms: 100, cost: 'none' } } }, definition],
@@ -266,7 +266,7 @@ async function hostProject(t: import('node:test').TestContext, approve?: readonl
  * behind nothing and gets the gateway's own answer, instead of waiting for the held call that waits for it.
  */
 function heldPeek(actions: Awaited<ReturnType<typeof hostProject>>['actions']) {
-  const peek: ActionDefinition = { capability_id: 'callers.sandbox.peek', version: 1, operation: 'query', action: { title: '读取探针', description: '记下调用者', kind: 'query',
+  const peek: ActionDefinition = { capability_id: 'callers.sandbox.peek', version: 1, operation: 'query', action: { title: '读取探针', description: '记下调用者', kind: 'query', effect: "read",
     scope: 'project', scheduling: 'concurrent', audiences: ['plugin'], permissions: ['callers:read'], subject_kinds: [], input_schema: schema } };
   const seen: HostPluginCaller[] = [];
   let hold: { reached(): void; release: Promise<void> } | undefined;
@@ -283,7 +283,7 @@ function heldPeek(actions: Awaited<ReturnType<typeof hostProject>>['actions']) {
 
 test('PG110-09 S-15 a sandbox call runs under a caller the Host issues for that call: its project, its declaration, its installation and person, and only while it runs', async t => {
   const { actions, service, context, project } = await hostProject(t);
-  const peek: ActionDefinition = { capability_id: 'callers.sandbox.peek', version: 1, operation: 'query', action: { title: '读取探针', description: '记下调用者', kind: 'query',
+  const peek: ActionDefinition = { capability_id: 'callers.sandbox.peek', version: 1, operation: 'query', action: { title: '读取探针', description: '记下调用者', kind: 'query', effect: "read",
     scope: 'project', audiences: ['plugin'], permissions: ['callers:read'], subject_kinds: [], input_schema: schema } };
   const seen: HostPluginCaller[] = [];
   let hold: { reached(): void; release: Promise<void> } | undefined;
@@ -388,7 +388,7 @@ test('PG110-14 S-15 the board passes a sandbox call only for the capability the 
 test('PG110-15 D18 an action not offered to plugins is on the board as not offered, with why; the design AI never sees it; a sandbox call to it is refused before its provider', async t => {
   const { actions, service, context, approved } = await hostProject(t);
   const agentsOnly: ActionDefinition = { capability_id: 'fixture.agents-only.read', version: 1, operation: 'query', action: { title: '只给 Agent 读', description: '没有开放给插件',
-    kind: 'query', scope: 'project', audiences: ['user', 'agent'], plugin: false, permissions: [], subject_kinds: [], input_schema: schema } };
+    kind: 'query', effect: "read", scope: 'project', audiences: ['user', 'agent'], plugin: false, permissions: [], subject_kinds: [], input_schema: schema } };
   let calls = 0;
   actions.registry.registerProvider({ provider: { provider_id: 'fixture', title: 'Fixture', kind: 'system', project_id: actions.project_id }, definitions: [agentsOnly],
     handlers: [{ ...agentsOnly, handle: () => { calls++; return {}; } }] });

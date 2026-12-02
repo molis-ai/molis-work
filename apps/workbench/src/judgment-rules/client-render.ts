@@ -16,7 +16,7 @@ export const FUNCTIONS_CLIENT_RENDER_PART = `  const say = globalThis.t.text;
     const effect = document.createElement("span");
     effect.className = "functions-effect";
     effect.dataset.effect = beh.effect;
-    effect.textContent = beh.effect === "write" ? say("workbench.client-render.changes-data-when-executed") : say("workbench.client-render.read-only");
+    effect.textContent = beh.effect === "read" ? say("workbench.client-render.read-only") : say("workbench.client-render.changes-data-when-executed");
     const add = document.createElement("button");
     add.type = "button";
     add.className = "mw-btn mw-btn--ghost";

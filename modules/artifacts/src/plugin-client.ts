@@ -88,7 +88,7 @@ function sdkArtifactActions(installId: string) {
   const define = <Operation extends keyof typeof pluginArtifactContracts>(operation: Operation, version: number) => {
     const read = operation !== "publish" && operation !== "record";
     const contract = pluginArtifactContracts[operation];
-    const definition = createActionDefinition<InferActionInput<typeof pluginArtifactContracts[Operation]["input"]>>(`${providerId}.${operation}`, read ? "query" : "command", {
+    const definition = createActionDefinition<InferActionInput<typeof pluginArtifactContracts[Operation]["input"]>>(`${providerId}.${operation}`, read ? "query" : "local_write", {
       title: titles[operation], description: "使用当前安装实例的类型合同和生产者身份访问成果",
       audiences: ["plugin"], permissions: [read ? "artifact:read" : "artifact:write"], subject_kinds: ["artifact"],
       input_schema: contract.input, output_schema: contract.output,

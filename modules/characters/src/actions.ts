@@ -1,4 +1,4 @@
-import { createActionDefinition, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
+import { createActionDefinition, objectSchema as object, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { OWNED_TEXT_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PluginFolderBusyNotice } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { defineActionUsagesAction, defineSearchEntriesAction, defineSubjectContextAction, type ActionAudience, type ActionDefinition, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -20,7 +20,7 @@ const draft = { type: "object", required: ["character_id", "revision", "state", 
 /** A native run as Characters records it (`CharacterNativeRun`); the terminal's output is not part of it. */
 const run = object({ run_id: id, panel_id: id, title: text, created_at: text, reference, workspace_path: text,
   status: { enum: ["starting", "dispatched", "failed"] }, status_message: { anyOf: [text, { type: "null" }] } });
-function define<I, O>(name: string, version: number, title: string, description: string, operation: "query" | "command", input: ActionSchema, output: ActionSchema,
+function define<I, O>(name: string, version: number, title: string, description: string, operation: ActionShape, input: ActionSchema, output: ActionSchema,
   permissions: readonly string[], audiences: readonly ActionAudience[] = SHARED): ActionDefinition<I, O> {
   return createActionDefinition<I, O>(`characters.${name}`, operation, {
     title, description, audiences, permissions, subject_kinds: ["character"], input_schema: input, output_schema: output,
@@ -48,16 +48,16 @@ export const charactersActions = {
   actions: define<Record<string, never>, { actions: unknown[] }>("actions.catalog", 1, "角色可选能力", "读取已开放给内置 AI 的能力列表，用于设定角色的可用能力范围",
     "query", object({}), object({ actions: { type: "array" } }), ["artifact:read"]),
   create: define<CharacterCreateInput, { draft: CharacterDraft; version: number }>("create", 1, "新建角色",
-    "按给出的名称、做事方式与工具范围新建我的一个角色，并保存成第 1 版；保存后就能选来做任务", "command",
+    "按给出的名称、做事方式与工具范围新建我的一个角色，并保存成第 1 版；保存后就能选来做任务", "local_write",
     object({ title: text, instructions: text, host_tools: { anyOf: [{ type: "array", items: text }, { type: "null" }] }, action_tools: { anyOf: [{ type: "array", items: exact }, { type: "null" }] } },
       ["title", "instructions", "host_tools"]), object({ draft, version: revision }), []),
   update: define<CharacterUpdateInput, { draft: CharacterDraft; version: number }>("update", 1, "保存角色", "按读取时的修订号保存标题、做事方式与工具范围；内容有变就存成下一版，过期修改被拒绝",
-    "command", object({ id, expected_revision: revision, title: text, instructions: text, host_tools: { anyOf: [{ type: "array", items: text }, { type: "null" }] },
+    "local_write", object({ id, expected_revision: revision, title: text, instructions: text, host_tools: { anyOf: [{ type: "array", items: text }, { type: "null" }] },
       action_tools: { anyOf: [{ type: "array", items: exact }, { type: "null" }] } }, ["id", "expected_revision", "title", "instructions", "host_tools"]), object({ draft, version: revision }), []),
   state: define<{ id: string; expected_revision: number; state: CharacterState }, { draft: CharacterDraft }>("state", 1, "启用或停用角色",
-    "启用、停用或删除角色；启用前核对所选能力仍可用", "command", object({ id, expected_revision: revision, state: { enum: ["active", "disabled", "tombstoned"] } }), object({ draft }), []),
+    "启用、停用或删除角色；启用前核对所选能力仍可用", "destructive", object({ id, expected_revision: revision, state: { enum: ["active", "disabled", "tombstoned"] } }), object({ draft }), []),
   publish: define<{ id: string; expected_revision: number }, { reference: ArtifactReference; publication: unknown; replayed: boolean }>("publish", 1, "存进成果库",
-    "把当前角色存进本项目的成果库，作为可引用的固定成果；选角色做任务不需要这一步。内容未变时返回原版本", "command", object({ id, expected_revision: revision }),
+    "把当前角色存进本项目的成果库，作为可引用的固定成果；选角色做任务不需要这一步。内容未变时返回原版本", "local_write", object({ id, expected_revision: revision }),
     object({ reference, publication: { type: "object" }, replayed: { type: "boolean" } }), ["artifact:read", "artifact:write"]),
   /** Sessions cleanup SC-2: Characters' own records, without the terminal output. */
   runs: define<{ id: string }, { runs: CharacterNativeRun[] }>("runs", 1, "角色运行记录", "查看用外部 AI 工具运行该角色的记录（时间、版本、目录与启动状态，不含终端屏幕输出）",
@@ -67,7 +67,7 @@ export const charactersActions = {
   importFile: define<Record<string, unknown>, unknown>("imports.file", 1, "预览导入文件", "预览可导入设定中的单个文件内容", "query",
     { type: "object", required: ["candidate_id"] }, { type: "object" }, [], LOCAL),
   import: define<Record<string, unknown>, { draft: unknown; replayed: boolean }>("imports.import", 1, "导入为角色", "将电脑上 AI 工具的规则与技能导入为新角色或更新现有角色",
-    "command", { type: "object", required: ["candidate_id", "selection"] }, { type: "object", required: ["draft", "replayed"] }, [], LOCAL),
+    "local_write", { type: "object", required: ["candidate_id", "selection"] }, { type: "object", required: ["draft", "replayed"] }, [], LOCAL),
   draftFile: define<Record<string, unknown>, unknown>("drafts.file", 1, "预览角色来源文件", "预览角色导入备份中的单个文件", "query", { type: "object", required: ["id"] }, { type: "object" }, [], LOCAL),
   publicationFile: define<Record<string, unknown>, unknown>("publications.file", 1, "预览固定版本来源文件", "预览已保存固定版本中的单个来源文件", "query",
     { type: "object", required: ["reference"] }, { type: "object" }, ["artifact:read"], LOCAL),
@@ -78,7 +78,7 @@ export const charactersActions = {
   /** The person's Characters as AI kit roles, in the 「你的角色」 pack (specs/capability-pack/contract-design.md §4.8). */
   kitReport: defineKitReportAction("characters.kit.report", 1, "角色的能力包条目", [], { scope: "project" }),
   /** Sessions cleanup SC-2: the run is Characters' own record and the terminal is reached by its panel alone, without a Session. */
-  launch: define<CharacterLaunchInput, { run: CharacterNativeRun; spawn: { panelId: string; attachOnly: boolean }; folder_busy?: PluginFolderBusyNotice }>("launch", 1, "用外部 AI 工具运行角色", "在项目输出目录启动外部 AI 工具执行任务", "command",
+  launch: define<CharacterLaunchInput, { run: CharacterNativeRun; spawn: { panelId: string; attachOnly: boolean }; folder_busy?: PluginFolderBusyNotice }>("launch", 1, "用外部 AI 工具运行角色", "在项目输出目录启动外部 AI 工具执行任务", "local_write",
     { type: "object", properties: { reference, workspace_id: { type: "string" }, task: { type: "string" }, request_id: { type: "string" } },
       required: ["reference", "workspace_id", "task", "request_id"] }, object({ run, spawn: object({ panelId: id, attachOnly: { type: "boolean" } }),
       // A plugin's approved operation changing the folder right now is told, never refused (batch 109-2 B4).

@@ -162,7 +162,7 @@ test("formal Runtime HTTP entry discovers a new registered plugin without a Host
   const pluginId = randomUUID();
   const action: ActionDefinition<{ value: number }, { doubled: number; report: { title: string; body_markdown: string; run_id: string } }> = {
     capability_id: "unfamiliar.persist", version: 1, operation: "command", action: {
-      title: "Save doubled value", description: "Persist the result", kind: "operation", scope: "project",
+      title: "Save doubled value", description: "Persist the result", kind: "operation", effect: "local_write", scope: "project",
       audiences: ["user", "workflow", "mcp"], permissions: [], subject_kinds: [],
       input_schema: { type: "object", properties: { value: { type: "integer" } }, required: ["value"] },
       output_schema: { type: "object", properties: { doubled: { type: "integer" }, report: { type: "object",
@@ -247,7 +247,7 @@ test("product Web server mounts a registered unfamiliar plugin with control-toke
   const pluginId = randomUUID();
   const action: ActionDefinition<{ text: string }, { count: number }> = {
     capability_id: "unfamiliar.web.save", version: 1, operation: "command", action: {
-      title: "Save", description: "Save a project note", kind: "operation", scope: "project",
+      title: "Save", description: "Save a project note", kind: "operation", effect: "local_write", scope: "project",
       audiences: ["user"], permissions: [], subject_kinds: [],
       input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
       output_schema: { type: "object", properties: { count: { type: "integer" } }, required: ["count"] },

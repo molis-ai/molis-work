@@ -81,7 +81,7 @@ export const stateMachineActions = {
   list: {
     capability_id: "state_machines.list", version: 1, operation: "query",
     action: {
-      kind: "query", scope: "home", audiences: ["user", "agent", "mcp"], permissions: [], subject_kinds: [],
+      kind: "query", effect: "read", scope: "home", audiences: ["user", "agent", "mcp"], permissions: [], subject_kinds: [],
       title: "列出已申报的状态机",
       description: "列出平台和当前范围内各插件申报的状态机：每台机器的状态、所属状态家族、起始与终止状态。只含元数据，停用或没启动的插件也能读到。",
       input_schema: {
@@ -97,7 +97,7 @@ export const stateMachineActions = {
   get: {
     capability_id: "state_machines.get", version: 1, operation: "query",
     action: {
-      kind: "query", scope: "home", audiences: ["user", "agent", "mcp"], permissions: [], subject_kinds: [],
+      kind: "query", effect: "read", scope: "home", audiences: ["user", "agent", "mcp"], permissions: [], subject_kinds: [],
       title: "读取一台状态机的申报",
       description: "按 machine_id 读取一台已申报状态机的状态、状态家族、起始与终止状态，以及申报它的插件或平台服务。只含元数据。",
       input_schema: {

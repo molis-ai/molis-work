@@ -15,7 +15,7 @@ import { DEFAULT_SANDBOX_LIMITS, SandboxBroker, SandboxImageHolder, assertContra
 const IDENTITY = { projectId: null, installationId: "install-sbx", pluginId: "8dcfeb1d-f4e1-48d0-97ac-10a20d60ff30", namespace: "installed" } as const;
 const code = (expected: string) => (error: unknown) => (error as { code?: string } | undefined)?.code === expected;
 const HOST = "images.example.com", ADDRESS = `https://${HOST}/v1`;
-const operation = (kind: "query" | "command", effects: SandboxEffects): SandboxOperationContract => ({ id: "go", kind, input: { type: "null" }, output: { type: "null" }, errors: [], effects, examples: [] });
+const operation = (kind: "query" | "command", effects: SandboxEffects): SandboxOperationContract => ({ id: "go", kind, ...(kind === "command" ? { effect: "local_write" as const } : {}), input: { type: "null" }, output: { type: "null" }, errors: [], effects, examples: [] });
 const storage = { get: () => null, set: () => {}, delete: () => false, compareAndSet: () => true };
 const SETTINGS: SandboxEffects = { modelSettings: ["read", "save"] };
 const IMAGES: SandboxEffects = { imageGeneration: ["read", "bind", "generate"], networkDomains: [HOST] };
@@ -139,7 +139,7 @@ const costRelease = (name: string, effects: Record<string, SandboxEffects>) => (
     contract: {
       operations: Object.entries(effects).map(([id, opEffects]) => ({
         id,
-        kind: "command",
+        kind: "command", effect: "local_write",
         effects: opEffects,
         input: { type: "null" },
         output: { type: "string" },

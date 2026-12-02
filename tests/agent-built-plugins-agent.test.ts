@@ -140,7 +140,7 @@ test('FSS-74 the plugin development Skill reaches the model through Prologue, as
   assert.deepEqual(design.map(skill => skill.version), english.map(skill => skill.version), 'versions belong to the same chapters in every language');
   for (const [index, skill] of design.entries()) assert.notEqual(skill.id, english[index]?.id, 'a Runtime registers each actual body separately');
   const body = design.map(skill => skill.body).join('\n');
-  assert.match(body, /交付流程/); assert.match(body, /生成插件：怎么设计/); assert.match(body, /质量线（所有插件）/); assert.match(body, /能力：读、写、不可撤销/);
+  assert.match(body, /交付流程/); assert.match(body, /生成插件：怎么设计/); assert.match(body, /质量线（所有插件）/); assert.match(body, /能力：五类效果/);
   assert.match(code.body, /生成插件：代码怎么写/); assert.doesNotMatch(code.body, /生成插件：怎么设计/, 'the code stage mounts only what it needs');
   assert.match(body, /生成插件：AI 经 Prologue/); assert.match(code.body, /生成插件：AI 经 Prologue/);
   assert.match(code.body, /同一意图的重试必须复用/);

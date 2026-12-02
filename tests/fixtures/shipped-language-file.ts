@@ -38,7 +38,7 @@ function constantOf(file: string, name: string, depth: number): string | undefin
     const from = (ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement)) && statement.moduleSpecifier
       && ts.isStringLiteral(statement.moduleSpecifier) && statement.moduleSpecifier.text.startsWith(".") ? statement.moduleSpecifier.text : null;
     if (!from) continue;
-    const bindings = ts.isImportDeclaration(statement) ? statement.importClause?.namedBindings : statement.exportClause;
+    const bindings = ts.isImportDeclaration(statement) ? statement.importClause?.namedBindings : ts.isExportDeclaration(statement) ? statement.exportClause : undefined;
     const element = bindings && (ts.isNamedImports(bindings) || ts.isNamedExports(bindings)) ? bindings.elements.find(item => item.name.text === name) : undefined;
     if (element) return constantOf(join(dirname(file), from.replace(/\.js$/u, ".ts")), (element.propertyName ?? element.name).text, depth);
   }

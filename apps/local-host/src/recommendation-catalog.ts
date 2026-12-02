@@ -13,7 +13,7 @@ export function liveHostJudgmentRuleAuthoringCatalog(directory: readonly ActionV
     const action_ref = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
     return { option_id: "action." + createHash("sha256").update(JSON.stringify(action_ref)).digest("hex").slice(0, 56),
       action_ref, destination_id: AGENT_MCP_DESTINATION_ID, title: view.action.title, hint: view.action.description,
-      effect: view.operation === "query" ? "read" : "write", source: view.provider.kind === "system" ? "system" : "plugin",
+      effect: view.action.effect, source: view.provider.kind === "system" ? "system" : "plugin",
       plugin_id: pluginIdOf(view.provider), plugin_title: view.provider.title, subject_kinds: view.action.subject_kinds,
       clickable: true, availability: view.availability };
   });
@@ -33,7 +33,7 @@ export function liveHostJudgmentRuleAuthoringCatalog(directory: readonly ActionV
     for (const choice of offered) options.push({ option_id: choice.key, title: choice.title, destination_id: definition.scene_id, scene_version: definition.version, provider_id: provider.provider_id,
       hint: choice.availability.available ? choice.provider_title : choice.availability.reason,
       effect: directory.find(action => action.capability_id === choice.action.capability_id && action.version === choice.action.version
-        && action.provider.provider_id === choice.action.provider_id)?.operation === "query" ? "read" : "write",
+        && action.provider.provider_id === choice.action.provider_id)?.action.effect ?? "local_write",
       // The choice's source is a view of this same directory snapshot, and that view's provider says which plugin owns the offer.
       source: "plugin", plugin_id: pluginIdOf(views.get(JSON.stringify([choice.source.provider_id, choice.source.capability_id, choice.source.version]))!.provider), plugin_title: choice.provider_title,
       subject_kinds: choice.subject_kinds, clickable: true, availability: choice.availability });

@@ -66,7 +66,7 @@ export function createExternalMcpDirectory(options: { localHost: MolisWorkLocalH
         version: versions.versionOf(JSON.stringify([pluginId, server, tool.tool]), `${tool.configuration_version}:${tool.version}`), operation: "command" as const,
         action: { title: tool.tool, description: mcpToolDescription(tool.server_label, tool.description),
           // Every caller uses its own action authority; the source plugin does not lend its identity.
-          kind: "operation" as const, scope: "project" as const, audiences: ["user", "workflow", "agent", "mcp", "plugin"] as const, permissions: [EXTERNAL_MCP_PERMISSION],
+          kind: "operation" as const, effect: "local_write" as const, scope: "project" as const, audiences: ["user", "workflow", "agent", "mcp", "plugin"] as const, permissions: [EXTERNAL_MCP_PERMISSION],
           scheduling: "concurrent" as const, execution: { cost: "unknown" as const },
           subject_kinds: [], input_schema: contract.schema, output_schema: OUTPUT, result_view: { summary: "服务已返回", text_pointer: "/text" } } } }; });
       next.push({ server, label: list[0]!.server_label, entries });

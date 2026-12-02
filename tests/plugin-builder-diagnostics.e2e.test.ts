@@ -92,7 +92,7 @@ test('RAC-2934 RAC-2935 G7 collects independent actual failures and stops on fai
     version: 1, pluginId: '87590f13-acfc-43db-a931-5ca758e2f544', revision: 'one', entities: [], acceptance: [],
     operations: [
       { id: 'read', kind: 'query', input: { type: 'object', properties: {} }, output: { type: 'string' }, effects: {}, errors: [], examples: [] },
-      { id: 'save', kind: 'command', input: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] }, output: { type: 'boolean' }, effects: {}, errors: [], examples: [] },
+      { id: 'save', kind: 'command', effect: 'local_write', input: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] }, output: { type: 'boolean' }, effects: {}, errors: [], examples: [] },
     ], pages: [{ id: 'home', title: '批量', regions: [{ id: 'main', title: '批量', operationIds: ['read', 'save'] }] }],
   };
   const nodes = [

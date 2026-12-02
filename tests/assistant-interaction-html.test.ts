@@ -86,7 +86,7 @@ test("AC-21: what the card sends becomes the Runtime's answer: every question on
 
 const card = (status: AssistantCard["status"], fields: AssistantCard["fields"] = []): AssistantCard => ({
   card_id: "card-1", revision: 3, run_id: "run-1", title: "新建待办", summary: "把「报销」记成待办", provider: "待办", capability_title: "新建待办", capability_id: "todo.items.create",
-  effect: "write", fields, missing: [], status, created_at: "2026-10-13T00:00:00.000Z", updated_at: "2026-10-13T00:00:00.000Z" });
+  effect: "local_write", fields, missing: [], status, created_at: "2026-10-13T00:00:00.000Z", updated_at: "2026-10-13T00:00:00.000Z" });
 
 test("ASC-08 ASC-36: a completed operation exposes its protected result as navigation without an execution hook", () => {
   const presentation = { summary: "接入方案已准备", title: "知识库 <工作>", link: { label: "继续接入", href: "/capabilities/connections?setup=request-1&from=assistant" } };
@@ -109,7 +109,7 @@ test("ASC-08 ASC-36: a completed operation exposes its protected result as navig
 test("RING-07: Host action headings distinguish execution states from irreversible effects", () => {
   const expected = { ready: "ready", running: "running", done: "done", failed: "failed", unknown: "verify", stale: "stale", dismissed: "cancelled", "needs-input": "answer" } as const;
   for (const status of Object.keys(expected) as Array<keyof typeof expected>) {
-    const html = assistantCardHtml({ ...card(status), effect: "irreversible" }, say);
+    const html = assistantCardHtml({ ...card(status), effect: "destructive" }, say);
     const header = html.slice(0, html.indexOf("</header>"));
     assert.match(header, new RegExp(`mw-ix-kicker[^>]*><svg[^>]*data-mw-state="${expected[status]}"`), status);
     assert.equal((header.match(/data-mw-state=/g) ?? []).length, 1, "the effect badge is a description, not another execution state");

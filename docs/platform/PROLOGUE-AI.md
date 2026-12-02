@@ -228,7 +228,7 @@ Agent Host 的一轮只收图片引用（`image_materials` 的 `attachment: Mate
 - **宿主工具**：角色声明 `host_tools`（如 `read-file`、`search`），实现和效果分类归 Host。
 - **用途与方法**：同一个插件里不同用途（如规划、执行、讨论）定义为不同的角色；原按角色声明的 `skills: { allowed, default }` 已于第 09 批移除（`AgentRoleDeclaration` 不再包含该字段），技能统一由共同技能目录（`agent.skills` / `methods`）与角色工具上限（`host_tools`）管理。
 - **说明怎样处理补充**（`acknowledge-inputs`，`specs/ai-input-receipts` 3e-0）：一轮中途进来的补充，模型用它说自己怎样处理（马上照做、放到后面一步、不采纳、要问清楚……）、指向哪一步。展开 `BUSINESS_HOST_TOOLS` 的业务角色（助理的两个角色、Todo 整理）经这个常量自动带上；有目录的角色要自己在 `host_tools` 里列（Coding 里人直接对话的角色都列了，子任务的角色没列）。SDK 只把它当 AI 的自称记在输入账上，不改账本：不把补充标成做完，做没做看工具回执。补充的编号只在列了这个工具的一轮里给模型看。
-- **动作工具**：`action_tools` 只接受精确引用（capability_id + version + provider_id），调用仍走统一动作服务与逐客户端授权；动作的 `effect`（read/write/irreversible）决定是否要审查、是否对生成插件开放。
+- **动作工具**：`action_tools` 只接受精确引用（capability_id + version + provider_id），调用仍走统一动作服务与逐客户端授权；动作的 `effect`（`read` / `local_write` / `exec` / `external_send` / `destructive`）决定是否要审查、是否对生成插件开放：后两类（`isIrreversible`）默认要问。
 - **审查**：写文件、跑命令、调用写入动作都进 `AgentReviewQueue`，由人批准；批准不等于已发生，执行前再复查授权。
 - **预算**：`AgentRunBudget`（`max_turns`、`max_output_tokens`、`max_total_tokens`、`max_duration_ms`），在 SDK 里真实执行（`tests/agent-budget-prologue.test.ts`）。
 - **用量**：来自 SDK 的 `usage-recorded` 回执；供应商没报就显示未知，不填 0，也不按请求推断模型名（`reportedModels` 可为空）。

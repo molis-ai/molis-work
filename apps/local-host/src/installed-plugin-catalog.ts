@@ -7,8 +7,7 @@ import { createActionDefinition, isRecord as object } from "@molis-ai/molis-work
  *
  * This layer adds stand-ins for checks and trials and consent text; execution policy belongs to each provider.
  */
-import type { ActionCallContext, ActionClient, ActionExecutionPolicy, ActionDefinition, ActionHandlerBinding, ActionRegistryPort, ActionSchema, ActionView } from '@molis-ai/molis-work-contracts/platform/actions';
-import { actionEffect } from '@molis-ai/molis-work-contracts/platform/actions';
+import { isIrreversible, type ActionCallContext, type ActionClient, type ActionExecutionPolicy, type ActionDefinition, type ActionHandlerBinding, type ActionRegistryPort, type ActionSchema, type ActionView, type EffectClass } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { SandboxIdentity, SandboxJson } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
 import type { HostPluginCaller } from '@molis-ai/molis-work-contracts/platform/app-host';
 import { SandboxError, type SandboxServiceContext, type SandboxServices } from '@molis-ai/molis-work-plugin-sandbox';
@@ -39,7 +38,7 @@ export interface CatalogCapability {
   title: string; description: string;
   /** What the person approves at installation, in their words. */
   consent: string;
-  effect: 'read' | 'write' | 'irreversible';
+  effect: EffectClass;
   input: ActionSchema; output?: ActionSchema; permissions: readonly string[];
   source: { kind: 'platform' | 'plugin' | 'mcp'; title: string; plugin_id?: string };
   /** Offered to generated plugins; otherwise why not. */
@@ -54,10 +53,10 @@ const pluginOf = (context: ActionCallContext) => context.actor_id.startsWith('pl
 /** The studio's own capabilities, as actions of the platform provider: only plugins may call them. A partition registers them as its own. */
 export function registerPlatformCapabilities(actions: ProjectActions, implementations: Pick<CapabilityImplementations, 'generate'>): () => void {
   const providerId = PLATFORM_PROVIDER_ID, registeredId = MODEL_GENERATE_ID;
-  const define = (effect: 'read' | 'write', scheduling?: ActionDefinition['action']['scheduling']): ActionDefinition => {
+  const define = (effect: EffectClass, scheduling?: ActionDefinition['action']['scheduling']): ActionDefinition => {
     const known = studioCapability(MODEL_GENERATE_ID)!;
-    return { ...createActionDefinition(registeredId, 'command', {
-      ...(scheduling ? { scheduling } : {}), execution: known.execution, title: known.title, description: known.description, scope: 'project', effect, audiences: ['plugin'], permissions: [], subject_kinds: [],
+    return { ...createActionDefinition(registeredId, effect, {
+      ...(scheduling ? { scheduling } : {}), execution: known.execution, title: known.title, description: known.description, scope: 'project', audiences: ['plugin'], permissions: [], subject_kinds: [],
       input_schema: known.input as unknown as ActionSchema, output_schema: known.output as unknown as ActionSchema,
     }, 1), provider_id: providerId };
   };
@@ -85,7 +84,7 @@ export async function capabilityCatalog(actions: ProjectActions, actorId: string
   const words = resolveActionLibraryWords([...offered, ...agents], { locale, libraryKeyTitles: false });
   const entry = (view: ActionView, reachable: boolean): CatalogCapability => {
     const platform = isPlatformProvider(view.provider.provider_id), calledAs = view.capability_id;
-    const effect = actionEffect(view.action, calledAs), known = studioCapability(calledAs);
+    const effect = view.action.effect, known = studioCapability(calledAs);
     const title = words.titles.get(view) ?? view.action.title;
     const description = words.descriptions.get(view) ?? view.action.description;
     const providerTitle = words.providers.get(view) ?? view.provider.title;
@@ -104,7 +103,7 @@ export async function capabilityCatalog(actions: ProjectActions, actorId: string
     return { id: calledAs, scope: view.action.scope, ...(calledAs === view.capability_id ? {} : { registered_id: view.capability_id }), version: view.version, provider_id: view.provider.provider_id, title, description,
       consent: platform && known ? known.consent : (effect === 'read' ? '读取：' : '写入：') + title + '（' + providerTitle + '）',
       effect, input: view.action.input_schema, ...(view.action.output_schema ? { output: view.action.output_schema } : {}), permissions: view.action.permissions,
-      source, offered: isOffered, ...(isOffered ? {} : { reason: effect === 'irreversible' ? '不能撤销，不开放给插件' : refused ? '只对它自己的使用方开放' : dependent ? '依赖其他能力，插件一次只能调用一项，暂不开放' : '提供方没有开放给插件' }),
+      source, offered: isOffered, ...(isOffered ? {} : { reason: isIrreversible(effect) ? '不能撤销，不开放给插件' : refused ? '只对它自己的使用方开放' : dependent ? '依赖其他能力，插件一次只能调用一项，暂不开放' : '提供方没有开放给插件' }),
       installed: !disabled,
       execution: { ...view.action.execution, cost: view.action.execution?.cost ?? 'unknown' } };
   };

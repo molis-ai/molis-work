@@ -24,7 +24,7 @@ type Part = Record<string, unknown>;
 function defined(over: Part = {}, top: Part = {}): Part {
   return {
     capability_id: "example.read", version: 1, operation: "query",
-    action: { title: "Read", description: "Reads one thing", kind: "query", scope: "project", permissions: [], subject_kinds: [],
+    action: { title: "Read", description: "Reads one thing", kind: "query", effect: "read", scope: "project", permissions: [], subject_kinds: [],
       audiences: ["user"], input_schema: { type: "object" }, ...over },
     ...top,
   };
@@ -64,7 +64,7 @@ test("the fixture Manifest is clean, so a problem in a case below is the case's 
 const incomplete = [`能力 ${KEY} 的输入输出、权限或展示定义不完整`];
 const workflowShape = { id: "example-list", title: "Example", icon: "list", protocol: 1, role: "list" };
 /** A `receive` as the protocol declares it now (W4-6-01): the current flat input with a required request id. */
-const receiveNow = { workflow_content: { ...workflowShape, role: "receive" }, kind: "operation", scope: "project", audiences: ["user", "agent", "workflow", "mcp"],
+const receiveNow = { workflow_content: { ...workflowShape, role: "receive" }, kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "agent", "workflow", "mcp"],
   input_type: "molis.workflow.content.receive.input.v1", output_type: "molis.workflow.content.receive.output.v1",
   input_schema: WORKFLOW_CONTENT_SCHEMAS.receive.input, output_schema: WORKFLOW_CONTENT_SCHEMAS.receive.output };
 const oldReceiveInput = { type: "object", required: ["payload", "context"],

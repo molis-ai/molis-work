@@ -10,7 +10,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const provider = { provider_id: "fixture", title: "Fixture", kind: "system" as const };
 const caller: ActionCallContext = { actor_id: "alice", project_id: "project-one", audience: "user", permissions: ["items:write"] };
 const add: ActionDefinition<number, number> = { capability_id: "fixture.items.add", version: 1, operation: "command",
-  action: { title: "Add item", description: "Adds an item", kind: "operation", scope: "project", audiences: ["user"], permissions: ["items:write"],
+  action: { title: "Add item", description: "Adds an item", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: ["items:write"],
     subject_kinds: [], input_schema: { type: "integer" }, output_schema: { type: "integer" } } };
 const variant = (capability_id: string, change: Partial<ActionDefinition<number, number>["action"]> = {}): ActionDefinition<number, number> =>
   ({ ...add, capability_id, action: { ...add.action, ...change } });

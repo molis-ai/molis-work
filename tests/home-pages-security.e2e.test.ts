@@ -474,7 +474,7 @@ test("SPC-11 ONB-26: a pending approved write cannot outlive its page version or
     capability_id: capabilityId, version: 1, operation: "command",
     action: {
       title: "保存条目", description: "等待工作结束后保存条目", kind: "operation",
-      effect: "write", scope: "project", scheduling: "concurrent", audiences: ["user", "plugin"],
+      effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user", "plugin"],
       permissions: [], subject_kinds: [], input_schema: schema, output_schema: schema,
     },
   }, async (_runtime, _input, caller) => {

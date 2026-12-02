@@ -1,4 +1,4 @@
-import { actionEffect, type ActionDefinition, type ActionMetadata } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionDefinition, ActionMetadata, EffectClass } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginErrors, type PluginDeclarationProblem } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
   SETTINGS_CONSEQUENCES, SETTINGS_LAYERS, SETTINGS_READ_INPUT_SCHEMA, SETTINGS_READ_INPUT_TYPE, SETTINGS_READ_OUTPUT_SCHEMA,
@@ -20,10 +20,14 @@ interface SettingsActionOptions {
   readonly permissions: readonly string[];
 }
 
+/** Saving writes local data; `destructive` when a saved value also removes data on the spot (a shorter expiry that sweeps now). */
+export type SettingsWriteEffect = "local_write" | "destructive";
+const WRITE_EFFECTS: readonly unknown[] = ["local_write", "destructive"] satisfies readonly SettingsWriteEffect[];
+
 export interface SettingsActionsOptions {
   readonly scope: ActionMetadata["scope"];
   readonly read: SettingsActionOptions;
-  readonly write: SettingsActionOptions;
+  readonly write: SettingsActionOptions & { readonly effect: SettingsWriteEffect };
 }
 
 export interface SettingsActions {
@@ -32,20 +36,20 @@ export interface SettingsActions {
 }
 
 const endpoints = {
-  read: { operation: "query", kind: "query", effect: "read", audiences: ["user", "plugin", "agent"], input_type: SETTINGS_READ_INPUT_TYPE, input_schema: SETTINGS_READ_INPUT_SCHEMA },
-  write: { operation: "command", kind: "operation", effect: "write", audiences: ["user"], input_type: SETTINGS_WRITE_INPUT_TYPE, input_schema: SETTINGS_WRITE_INPUT_SCHEMA },
+  read: { operation: "query", kind: "query", audiences: ["user", "plugin", "agent"], input_type: SETTINGS_READ_INPUT_TYPE, input_schema: SETTINGS_READ_INPUT_SCHEMA },
+  write: { operation: "command", kind: "operation", audiences: ["user"], input_type: SETTINGS_WRITE_INPUT_TYPE, input_schema: SETTINGS_WRITE_INPUT_SCHEMA },
 } as const;
 type SettingsEndpoint = keyof typeof endpoints;
 
 export function defineSettingsActions(options: SettingsActionsOptions): SettingsActions {
-  return { read: settingsAction(options.read, options.scope, "read"), write: settingsAction(options.write, options.scope, "write") };
+  return { read: settingsAction(options.read, options.scope, "read", "read"), write: settingsAction(options.write, options.scope, "write", options.write.effect) };
 }
 
-function settingsAction<Input>(options: SettingsActionOptions, scope: ActionMetadata["scope"], name: SettingsEndpoint): ActionDefinition<Input, SettingsValues> {
+function settingsAction<Input>(options: SettingsActionOptions, scope: ActionMetadata["scope"], name: SettingsEndpoint, effect: EffectClass): ActionDefinition<Input, SettingsValues> {
   const { operation, ...metadata } = endpoints[name];
   const { capability_id, version, title, description, permissions } = options;
   return { capability_id, version, operation, action: {
-    ...metadata, scope, title, description, permissions: [...permissions], subject_kinds: [], audiences: [...metadata.audiences],
+    ...metadata, scope, effect, title, description, permissions: [...permissions], subject_kinds: [], audiences: [...metadata.audiences],
     output_type: SETTINGS_READ_OUTPUT_TYPE, output_schema: SETTINGS_READ_OUTPUT_SCHEMA,
   } };
 }
@@ -93,9 +97,9 @@ function inspectEndpoint(ref: unknown, definitions: readonly unknown[], name: Se
     return;
   }
   const action = definition.action, expected = endpoints[name];
-  const effect = action.effect === undefined ? actionEffect({ kind: expected.kind }, ref.capability_id) : action.effect;
-  if (definition.operation !== expected.operation || action.kind !== expected.kind || effect !== expected.effect) {
-    problems.push({ path, reason: `设置动作必须是 ${expected.operation}，效果为 ${expected.effect}` });
+  const effects: readonly unknown[] = name === "read" ? ["read"] : WRITE_EFFECTS;
+  if (definition.operation !== expected.operation || action.kind !== expected.kind || !effects.includes(action.effect)) {
+    problems.push({ path, reason: `设置动作必须是 ${expected.operation}，效果为 ${effects.join(" | ")}` });
   }
   const audiences: readonly unknown[] = Array.isArray(action.audiences) ? action.audiences : [];
   if (audiences.length !== expected.audiences.length || !expected.audiences.every(audience => audiences.includes(audience))) {

@@ -23,7 +23,7 @@ test("H1: a grant waiting on its original scene refuses a binding edit and write
     subject_kinds: [], input_schema: empty, result_schema: result };
   const provider_id = "69da3ea2-4415-4c69-ac27-edbce1dd449e";
   const judgment: ActionDefinition = { capability_id: "fixture.rule", version: 1, operation: "command",
-    action: { title: "Original rule", description: "Check the reviewed note.", scope: "project", audiences: ["mcp"], kind: "judgment", permissions: [],
+    action: { title: "Original rule", description: "Check the reviewed note.", scope: "project", audiences: ["mcp"], kind: "judgment", effect: "local_write", permissions: [],
       subject_kinds: [], input_schema: empty, output_schema: result } };
   const required: ActionDefinition = { capability_id: "fixture.use-rule", version: 1, operation: "command",
     action: { ...judgment.action, title: "Use original rule", kind: "operation", required_scene: { scene_id: scene.scene_id, version: scene.version } } };
@@ -65,7 +65,7 @@ test("local management discovers an unknown plugin, authorizes its exact contrac
   let connected = true, calls = 0;
   const id = `unknown.${randomUUID()}`;
   const definition: ActionDefinition = { capability_id: id, version: 7, operation: "command", action: {
-    title: "Unknown", description: "A new plugin's declared operation", kind: "operation", scope: "project", audiences: ["mcp"], permissions: ["fixture:write"], subject_kinds: [],
+    title: "Unknown", description: "A new plugin's declared operation", kind: "operation", effect: "local_write", scope: "project", audiences: ["mcp"], permissions: ["fixture:write"], subject_kinds: [],
     input_schema: { type: "object", properties: { payload: { type: "string" } }, required: ["payload"] }, output_schema: { type: "integer" },
   } };
   let stop = host.actionRegistry(ref).registerProvider({ provider: { provider_id: id, title: "未知插件", kind: "plugin" }, definitions: [definition],
@@ -276,7 +276,7 @@ test("RAC-1331 W3-02-G4-04 an unavailable action answers by the kind its owner d
   let connected = true, kind: "conflict" | "unavailable" | undefined;
   const id = `kind.${randomUUID()}`;
   const definition: ActionDefinition = { capability_id: id, version: 1, operation: "command", action: {
-    title: "Kind", description: "An action whose refusal kind its owner declares", kind: "operation", scope: "project", audiences: ["mcp"],
+    title: "Kind", description: "An action whose refusal kind its owner declares", kind: "operation", effect: "local_write", scope: "project", audiences: ["mcp"],
     permissions: ["fixture:write"], subject_kinds: [], input_schema: { type: "object", properties: {} }, output_schema: { type: "integer" },
   } };
   const stop = host.actionRegistry(ref).registerProvider({ provider: { provider_id: id, title: "种类的插件", kind: "plugin" }, definitions: [definition],
@@ -341,7 +341,7 @@ test("RAC-1333 the whole-read failures of the MCP settings answer by kind over H
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const id = `whole-read.${randomUUID()}`;
   const definition: ActionDefinition = { capability_id: id, version: 1, operation: "command", action: {
-    title: "Whole read", description: "An action that is discoverable but currently unavailable", kind: "operation", scope: "project", audiences: ["mcp"],
+    title: "Whole read", description: "An action that is discoverable but currently unavailable", kind: "operation", effect: "local_write", scope: "project", audiences: ["mcp"],
     permissions: [], subject_kinds: [], input_schema: { type: "object", properties: {} }, output_schema: { type: "integer" },
   } };
   const stop = host.actionRegistry(ref).registerProvider({ provider: { provider_id: id, title: "整次读取的插件", kind: "plugin" }, definitions: [definition],

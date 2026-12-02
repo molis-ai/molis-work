@@ -17,7 +17,7 @@ function definition(name: string, key: string, options: {
 } = {}): PluginDefinition {
   const plugin_id = testPluginUuid(`com.example.admission.${name}`);
   const action = (operation: string) => ({ capability_id: `${plugin_id}.settings.${operation}`, version: 1, title: operation, description: operation, permissions: [] });
-  const { read, write } = defineSettingsActions({ scope: "project", read: action("read"), write: action("write") });
+  const { read, write } = defineSettingsActions({ scope: "project", read: action("read"), write: { ...action("write"), effect: "local_write" } });
   return {
     manifest: { kind: "app", plugin_uuid: plugin_id, name, version: options.next ? "2.0.0" : "1.0.0",
       publisher: { publisher_id: "admission", signature: "settings-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "index.js" }],

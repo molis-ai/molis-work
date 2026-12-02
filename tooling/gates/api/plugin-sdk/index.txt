@@ -13,7 +13,7 @@ export interface ActionCard {
     summary: string;
     provider: string;
     capability_title: string;
-    effect: "read" | "write" | "irreversible";
+    effect: EffectClass;
     reference: ExactActionReference;
     input: unknown;
     input_schema: Record<string, unknown>;
@@ -85,6 +85,9 @@ export type { ActionSceneHandlerBinding } from "@molis-ai/molis-work-contracts/p
 export type { ActionSceneReference } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { ActionSceneTarget } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { ActionSceneTargetDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+
+export type ActionShape = "query" | EffectClass;
+
 export type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { ActionSubjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { ActionUsage } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -520,7 +523,9 @@ export interface SettingsActions {
 export interface SettingsActionsOptions {
     readonly scope: ActionMetadata["scope"];
     readonly read: SettingsActionOptions;
-    readonly write: SettingsActionOptions;
+    readonly write: SettingsActionOptions & {
+        readonly effect: SettingsWriteEffect;
+    };
 }
 
 export interface SettingsFileOwner extends Omit<SettingsOwner, "transaction"> {
@@ -551,6 +556,8 @@ export interface SettingsTransaction {
     writeChange(input: Pick<SettingsWriteInput, "key" | "layer" | "change">, restoringOriginal?: boolean): void;
     saveReceipt(identity: SettingsRequestIdentity, receipt: SettingsWriteReceipt): void;
 }
+
+export type SettingsWriteEffect = "local_write" | "destructive";
 
 export interface SettingsWriteReceipt {
     readonly request: SettingsWriteInput;
@@ -779,7 +786,7 @@ export declare function contentPackagePayload(input: ContentPackageInput): Plugi
 
 export declare function controlledConnectorFetch<Input>(fetchImpl: (input: Input, init?: RequestInit) => Promise<Response>, control: ConnectorCallControl): (this: unknown, input: Input, init?: RequestInit) => Promise<Response>;
 
-export declare function createActionDefinition<Input = unknown, Output = unknown>(capability_id: string, operation: ActionDefinition["operation"], metadata: Omit<ActionMetadata, "kind" | "scope"> & Partial<Pick<ActionMetadata, "kind" | "scope">>, version: number): ActionDefinition<Input, Output>;
+export declare function createActionDefinition<Input = unknown, Output = unknown>(capability_id: string, shape: ActionShape, metadata: Omit<ActionMetadata, "kind" | "scope" | "effect"> & Partial<Pick<ActionMetadata, "kind" | "scope">>, version: number): ActionDefinition<Input, Output>;
 
 export declare function createExecutionLifetime(options?: ExecutionLifetimeOptions): ExecutionLifetime;
 
@@ -1212,7 +1219,6 @@ export declare function wallClockIn(at: number, zone: string | undefined): {
     utc: number;
 };
 
-export { withActionEffect } from "@molis-ai/molis-work-contracts/platform/actions";
 export { withinDueReminderWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 export { withinRunsWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 export { withinWorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";

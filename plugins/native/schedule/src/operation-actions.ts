@@ -5,7 +5,7 @@ import type { ScheduledOperationIdentity, ScheduledOperationInput } from "./oper
 import type { ScheduleActionWrite } from "./actions.js";
 
 export const SCHEDULE_OPERATION_PROVIDER_ID = "schedule.operations";
-const define = <I, O>(capability_id: string, version: number, title: string, description: string, input: Record<string, unknown>, output: Record<string, unknown>): ActionDefinition<I, O> => createActionDefinition<I, O>(capability_id, "command", { title, description, effect: "write", audiences: ["plugin"],
+const define = <I, O>(capability_id: string, version: number, title: string, description: string, input: Record<string, unknown>, output: Record<string, unknown>): ActionDefinition<I, O> => createActionDefinition<I, O>(capability_id, "local_write", { title, description, audiences: ["plugin"],
     permissions: [], subject_kinds: [], execution: { timeout_ms: 10_000, cost: "none" }, input_schema: input, output_schema: output }, version);
 /** Stable capability ids and schemas preserve published plugin contracts. */
 export const scheduledOperationActions = {

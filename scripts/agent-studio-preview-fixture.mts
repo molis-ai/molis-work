@@ -18,7 +18,7 @@ function proposal(id: string, title: string, description: string, collection: st
   return { id, title, description, rationale, journey: ['写下一条笔记', '在' + collection + '里看到它', '回来时从最新的开始看'],
     operations: [
       { id: 'notes.list', kind: 'query', description: '列出笔记（最新在前）', input: {}, output: [{ id: 'string', text: 'string' }] },
-      { id: 'notes.add', kind: 'command', description: '保存一条笔记', input: { text: 'string(1..500) 笔记' }, output: { id: 'string' } },
+      { id: 'notes.add', kind: 'command', effect: 'local_write', description: '保存一条笔记', input: { text: 'string(1..500) 笔记' }, output: { id: 'string' } },
     ],
     pages: [{ id: 'home', title, parts: [
       { id: 'title', intent: 'heading', purpose: '说明这个插件' },
@@ -51,9 +51,9 @@ function detail(chosen: string, title?: string, defaultLocale = "zh") {
     } },
     operations: [
       { id: 'notes.list', kind: 'query', description: '列出笔记（最新在前）', input: {}, output: [{ id: 'string', text: 'string', 'expansion?': 'string' }], effects: { storage: ['read'] }, examples: [{ input: {}, output: [] }] },
-      { id: 'notes.add', kind: 'command', description: '保存一条笔记', input: { text: 'string(1..500) 笔记' }, output: { id: 'string' }, effects: { storage: ['read', 'write'] }, examples: [{ input: { text: '第一条笔记' }, includes: {} }] },
-      { id: 'notes.remove', kind: 'command', description: '删除一条笔记', input: { id: 'string' }, output: { removed: 'boolean' }, effects: { storage: ['read', 'write'] }, examples: [{ input: { id: 'missing' }, output: { removed: false } }] },
-      { id: 'notes.expand', kind: 'command', description: '让模型把一条笔记展开成具体的说明', input: { id: 'string' }, output: { id: 'string', expansion: 'string' }, effects: { storage: ['read', 'write'], capabilities: ['model.generate'] }, errors: [{ code: 'not_found', description: '笔记不存在' }], examples: [{ input: { id: 'missing' }, error: 'not_found' }] },
+      { id: 'notes.add', kind: 'command', effect: 'local_write', description: '保存一条笔记', input: { text: 'string(1..500) 笔记' }, output: { id: 'string' }, effects: { storage: ['read', 'write'] }, examples: [{ input: { text: '第一条笔记' }, includes: {} }] },
+      { id: 'notes.remove', kind: 'command', effect: 'destructive', description: '删除一条笔记', input: { id: 'string' }, output: { removed: 'boolean' }, effects: { storage: ['read', 'write'] }, examples: [{ input: { id: 'missing' }, output: { removed: false } }] },
+      { id: 'notes.expand', kind: 'command', effect: 'local_write', description: '让模型把一条笔记展开成具体的说明', input: { id: 'string' }, output: { id: 'string', expansion: 'string' }, effects: { storage: ['read', 'write'], capabilities: ['model.generate'] }, errors: [{ code: 'not_found', description: '笔记不存在' }], examples: [{ input: { id: 'missing' }, error: 'not_found' }] },
     ],
     pages: [{ id: 'home', title: name, parts: [
       { id: 'title', intent: 'heading', purpose: '说明这个插件', props: { title: name, description: base.description } },

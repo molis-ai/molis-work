@@ -1,4 +1,4 @@
-import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
+import { createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionHandler, defineRunDecisionAction, defineRunsOverviewAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import { checkedRoleSelection } from "./assistant-send-materials.js";
 import { SIGNED_MATERIAL_NOTICE } from "./assistant-signed-materials.js";
@@ -20,12 +20,12 @@ const KINDS: ReadonlyArray<[string, string]> = [["failed", "一轮失败"], ["ne
 
 const rulesOutput: ActionSchema = { type: "object", properties: { rules: { type: "array", title: "现在的提醒规则", items: { type: "object" } } }, required: ["rules"] };
 
-const define = (capability: string, version: number, operation: "query" | "command", title: string, description: string, input: ActionSchema, effect?: "write"): ActionDefinition => ({ ...createActionDefinition(capability, operation, { title, description, scope: "home", audiences: ["user", "agent"], permissions: [], subject_kinds: [],
-    ...(effect ? { effect } : {}), input_schema: input, output_schema: rulesOutput }, version), provider_id: ASSISTANT_RULES_PROVIDER });
+const define = (capability: string, version: number, operation: ActionShape, title: string, description: string, input: ActionSchema): ActionDefinition => ({ ...createActionDefinition(capability, operation, { title, description, scope: "home", audiences: ["user", "agent"], permissions: [], subject_kinds: [],
+    input_schema: input, output_schema: rulesOutput }, version), provider_id: ASSISTANT_RULES_PROVIDER });
 
 export const ASSISTANT_RULE_ACTIONS = {
   list: define("assistant.rules.list", 1, "query", "查看提醒规则", "列出用户为助理设的提醒规则：在哪些插件页面不提醒、暂停到何时、哪些情况例外。", { type: "object", properties: {} }),
-  add: define("assistant.rules.add", 1, "command", "添加提醒规则",
+  add: define("assistant.rules.add", 1, "local_write", "添加提醒规则",
     "按用户的话添加一条提醒规则：quiet 表示在所列插件页面（不列则处处）不提醒；pause 表示暂停提醒到 until。except 里的情况仍然提醒（例如“失败除外”写 failed）。label 用用户原话。“这次先别提醒”用 pause，并给出结束时间。",
     { type: "object", required: ["kind", "label"], properties: {
       kind: { type: "string", title: "规则类型", enum: ["quiet", "pause"], description: "quiet：在某些页面不提醒；pause：暂停提醒到某时" },
@@ -34,20 +34,20 @@ export const ASSISTANT_RULE_ACTIONS = {
       except: { type: "array", title: "仍然提醒的情况", items: { type: "string", enum: KINDS.map(([id]) => id) }, description: KINDS.map(([id, name]) => `${id}=${name}`).join("，") },
       until: { type: "string", format: "date-time", title: "到什么时候", description: "暂停必填；quiet 可不填（长期有效）" },
       label: { type: "string", title: "规则说法", maxLength: 200, description: "用户的原话，例如“写文档时不要提醒，失败除外”" },
-    } }, "write"),
-  remove: define("assistant.rules.remove", 1, "command", "删除提醒规则", "删除一条提醒规则（先用“查看提醒规则”找到它的 rule_id）。",
-    { type: "object", required: ["rule_id"], properties: { rule_id: { type: "string", title: "规则" } } }, "write"),
+    } }),
+  remove: define("assistant.rules.remove", 1, "local_write", "删除提醒规则", "删除一条提醒规则（先用“查看提醒规则”找到它的 rule_id）。",
+    { type: "object", required: ["rule_id"], properties: { rule_id: { type: "string", title: "规则" } } }),
 } as const;
 
 const followUpsOutput: ActionSchema = { type: "object", properties: { followups: { type: "array", title: "这项工作的定时", items: { type: "object" } } }, required: ["followups"] };
-const defineFollowUp = (capability: string, version: number, operation: "query" | "command", title: string, description: string, input: ActionSchema): ActionDefinition => ({
-  ...define(capability, version, operation, title, description, input, operation === "command" ? "write" : undefined),
-  action: { ...define(capability, version, operation, title, description, input, operation === "command" ? "write" : undefined).action, output_schema: followUpsOutput } });
+const defineFollowUp = (capability: string, version: number, operation: ActionShape, title: string, description: string, input: ActionSchema): ActionDefinition => ({
+  ...define(capability, version, operation, title, description, input),
+  action: { ...define(capability, version, operation, title, description, input).action, output_schema: followUpsOutput } });
 
 /** Timed rounds of a work: “每天六点汇总今天的工作”. They run only while Molis Work runs here; missed times are not replayed. */
 export const ASSISTANT_FOLLOW_UP_ACTIONS = {
   list: defineFollowUp("assistant.followups.list", 1, "query", "查看定时", "列出这项工作的定时安排：到点让助理做什么、下一次时间、上一次的结果（开始、错过、跳过、失败）。", { type: "object", properties: {} }),
-  add: defineFollowUp("assistant.followups.add", 1, "command", "添加定时",
+  add: defineFollowUp("assistant.followups.add", 1, "local_write", "添加定时",
     "按用户的要求给这项工作加一个定时：到 at（带时区的具体日期时间）时，助理用 text 开始这项工作的新一轮；repeat 为 daily/weekly 时之后每天/每周同一时间再做。只在 Molis Work 在这台电脑上运行时执行；那时没在运行就记为错过、提醒用户，不会事后补做。label 用用户的说法。",
     { type: "object", required: ["text", "at", "label"], properties: {
       text: { type: "string", title: "到时要做的事", maxLength: 4000 },
@@ -55,7 +55,7 @@ export const ASSISTANT_FOLLOW_UP_ACTIONS = {
       repeat: { type: "string", title: "重复", enum: ["none", "daily", "weekly"], description: "none=一次，daily=每天，weekly=每周" },
       label: { type: "string", title: "定时说法", maxLength: 120 },
     } }),
-  remove: defineFollowUp("assistant.followups.remove", 1, "command", "取消定时", "取消这项工作的一个定时（先用“查看定时”找到 followup_id）。",
+  remove: defineFollowUp("assistant.followups.remove", 1, "destructive", "取消定时", "取消这项工作的一个定时（先用“查看定时”找到 followup_id）。",
     { type: "object", required: ["followup_id"], properties: { followup_id: { type: "string", title: "定时" } } }),
 } as const;
 

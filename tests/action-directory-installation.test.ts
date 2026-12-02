@@ -19,7 +19,7 @@ test("directory reads installation once, while invocation and later discovery us
   const caller: ActionCallContext = { actor_id: "owner", project_id: project.project_id, audience: "user", permissions: [] };
   const empty = { type: "object", properties: {} };
   const query: ActionDefinition = { capability_id: "fixture.inbox.read", version: 1, operation: "query", action: {
-    title: "Read", description: "Read owner data", kind: "query", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [], input_schema: empty, output_schema: empty } };
+    title: "Read", description: "Read owner data", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [], input_schema: empty, output_schema: empty } };
   const write: ActionDefinition = { capability_id: "fixture.inbox.write", version: 1, operation: "command", action: { ...query.action,
     title: "Write", kind: "operation", required_actions: [{ capability_id: query.capability_id, version: 1 }] } };
   const sibling = { ...write, capability_id: "fixture.inbox.other-write" };

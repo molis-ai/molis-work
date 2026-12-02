@@ -279,7 +279,7 @@ test("a Runtime plugin registered under its plugin_id gets its local-user grants
   const space = await personal(["todo"]), { reference } = space, pluginId = TODO_PLUGIN_ID;
   const pluginRead = todoManifest.actions!.find(definition => definition.capability_id === "todo.items.list")!;
   const shape = { scope: "project" as const, audiences: ["user" as const], permissions: ["todo:read"], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "string" } };
-  const hostRead: ActionDefinition<Record<string, never>, string> = { capability_id: "shared.host-read", version: 1, operation: "query", action: { ...shape, title: "宿主读取", description: "宿主另外登记的、同名提供方的动作", kind: "query" } };
+  const hostRead: ActionDefinition<Record<string, never>, string> = { capability_id: "shared.host-read", version: 1, operation: "query", action: { ...shape, title: "宿主读取", description: "宿主另外登记的、同名提供方的动作", kind: "query", effect: "read" } };
   await bindLocalWebActions(host, reference, []).discover(); // the partition's Todo starts
   // What the Host assembles by hand for the same plugin (Shelf has such providers), under the same id and with no installation behind it.
   const withdrawHost = host.actionRegistry(reference).registerProvider({ provider: { provider_id: pluginId, plugin_id: pluginId, title: "宿主", kind: "plugin", project_id: reference.project_id },
@@ -387,7 +387,7 @@ test("S-15 with todo:write revoked from its installation, Todo's web route refus
   const { reference } = await project("宿主自己的提供方");
   let handled = 0;
   const hostWrite: ActionDefinition<Record<string, never>, string> = { capability_id: "hostowned.write", version: 1, operation: "query", action: { title: "宿主写入",
-    description: "宿主自己登记、要成果写入权限的动作", kind: "query", scope: "project", audiences: ["user"], permissions: ["artifact:write"], subject_kinds: [],
+    description: "宿主自己登记、要成果写入权限的动作", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: ["artifact:write"], subject_kinds: [],
     input_schema: { type: "object" }, output_schema: { type: "string" } } };
   const withdraw = host.actionRegistry(reference).registerProvider({ provider: { provider_id: "host-owned", plugin_id: "95003a2c-5466-4cc4-8aa4-0976f51fee8e", title: "宿主", kind: "plugin", project_id: reference.project_id },
     definitions: [hostWrite], handlers: [{ ...hostWrite, handle: () => { handled += 1; return "host"; } }] });
@@ -448,7 +448,7 @@ test("RAC-339-REVIEW-02 external MCP providers hold only mcp:external and remain
   for (const [providerId, scope] of [["system.connectors#mcp:review-connection", "home"], ["7dbf91a7-59c1-407d-97e9-67ad0b76db20#mcp:review-server", "project"]] as const) {
     let handled = 0;
     const tool: ActionDefinition = { capability_id: `review.${scope}.mcp`, version: 1, operation: "query", action: {
-      title: "外部工具", description: "提供方权限验证", kind: "query", scope, audiences: ["user"], permissions: ["mcp:external"], subject_kinds: [],
+      title: "外部工具", description: "提供方权限验证", kind: "query", effect: "read", scope, audiences: ["user"], permissions: ["mcp:external"], subject_kinds: [],
       input_schema: { type: "object", properties: {} }, output_schema: { type: "boolean" },
     } };
     const extra = { ...tool, capability_id: `${tool.capability_id}.extra`, action: { ...tool.action, permissions: ["mcp:external", "artifact:write"] } };
@@ -565,7 +565,7 @@ test("S-15 RAC-651 the permissions a route names reach a Runtime plugin's action
 test("RAC-2507 RAC-2509 trusted stage reads keep an external single entry and internal declared read-only authority", { timeout: 60_000 }, async t => {
   const ownerId = "305550c7-ced5-4a3e-9253-b4d7688b2226", sourceId = "4de6113c-081b-4ebc-abd7-c538d80dc970";
   const query = (capability_id: string, operation: "query" | "command" = "query", effect?: "metered"): ActionDefinition => ({ capability_id, version: 1, operation,
-    action: { title: capability_id, description: "Stage authority probe", scope: "project", kind: operation === "query" ? "query" : "operation", audiences: ["user", "workflow"],
+    action: { title: capability_id, description: "Stage authority probe", scope: "project", kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", audiences: ["user", "workflow"],
       permissions: ["stage-source:read"], subject_kinds: [], input_schema: { type: "object" }, output_schema: {}, ...(effect ? { execution: { cost: effect } } : {}) } });
   const source = query("stage-source.read"), undeclared = query("stage-source.other"), write = query("stage-source.write", "command"), metered = query("stage-source.paid", "query", "metered");
   const subjectReader = defineSubjectContextAction("stage-source.subject", 1, "stage-note", "舞台主题", ["stage-source:read"], "project");

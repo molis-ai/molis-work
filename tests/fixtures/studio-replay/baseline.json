@@ -3,35 +3,35 @@
   "skill": {
     "stages": {
       "design": {
-        "version": 194761425,
-        "chars": 21737
+        "version": 194213860,
+        "chars": 25432
       },
       "experience": {
-        "version": 41885595,
-        "chars": 6402
+        "version": 154883762,
+        "chars": 7820
       },
       "ui": {
-        "version": 48035880,
-        "chars": 8045
+        "version": 156804145,
+        "chars": 9554
       },
       "review": {
-        "version": 41885595,
-        "chars": 6402
+        "version": 154883762,
+        "chars": 7820
       },
       "code": {
-        "version": 13139241,
-        "chars": 10610
+        "version": 13914227,
+        "chars": 11967
       }
     },
     "prompts": {
-      "experience": "experience/2",
-      "review": "ui-review/2",
-      "ui": "ui/2",
-      "designer": "designer/4",
-      "implement": "implement/2",
-      "repair": "repair/2",
-      "revise": "revise/2",
-      "acceptance": "acceptance/2"
+      "experience": "experience/3",
+      "review": "ui-review/3",
+      "ui": "ui/3",
+      "designer": "designer/7",
+      "implement": "implement/4",
+      "repair": "repair/3",
+      "revise": "revise/3",
+      "acceptance": "acceptance/4"
     }
   },
   "entries": {
@@ -40,187 +40,187 @@
       "reason": "模型输出不是完整 JSON，第 # 个字符附近",
       "digest": "1f5ff5a4fca7eade"
     },
-    "detail-02678009a40c-s1": {
+    "detail-02678009a40c-s1-e1": {
       "pass": false,
       "reason": "操作 x 第 # 个示例的期望结果缺少 x：要么写全输出的必填字段，要么改用 \"includes\" 只检查其中几个字段",
-      "digest": "28b0215661ca3f96"
+      "digest": "dc301c889f55a404"
     },
-    "detail-0377ff070011-s1": {
+    "detail-0377ff070011-s1-e1": {
       "pass": false,
       "reason": "验收「…」第 # 步：没有组件 结果（组件有 x、x、x）",
-      "digest": "d3ce4778280b8c02"
+      "digest": "3c6845855ffab806"
     },
-    "detail-07363f5abe24-s1": {
+    "detail-07363f5abe24-s1-e1": {
       "pass": true,
-      "digest": "65b0d0263abf6cfc"
+      "digest": "b9620f1766df2c87"
     },
-    "detail-0756c3501ed1-s1": {
+    "detail-0756c3501ed1-s1-e1": {
       "pass": true,
-      "digest": "c9aa921b1070a345"
+      "digest": "3cc8b189beb91195"
     },
-    "detail-0dfa9919851f-s1": {
+    "detail-0dfa9919851f-s1-e1": {
       "pass": false,
       "reason": "界面合同无效：组件 x：内容零件需要读取操作",
-      "digest": "35f6dddda8275823"
+      "digest": "45f4bb2c890d738a"
     },
-    "detail-10223cf33f6d-s1": {
+    "detail-10223cf33f6d-s1-e1": {
       "pass": true,
-      "digest": "feca2eea247a7159"
+      "digest": "bb30085c519907bd"
     },
-    "detail-1158d3e297c4-s1": {
+    "detail-1158d3e297c4-s1-e1": {
       "pass": true,
-      "digest": "4192803fa2612ba8"
+      "digest": "07cd024491c84016"
     },
-    "detail-13c716630b1f": {
+    "detail-13c716630b1f-e1": {
       "pass": false,
       "reason": "细化方案：组件 x 读的 x 返回含数组的对象，集合部件须用 x 明确选中数组字段；不要修改操作的输出合同",
-      "digest": "05dc0c4ac4134d3b"
+      "digest": "d0277963f4127629"
     },
-    "detail-167ea370510f-s1": {
+    "detail-167ea370510f-s1-e1": {
       "pass": true,
-      "digest": "a72396cb4a967669"
+      "digest": "90d5fd7e1a25190a"
     },
-    "detail-17b77be395c4-s1": {
+    "detail-17b77be395c4-s1-e1": {
       "pass": true,
-      "digest": "a8ea0263bb7693a4"
+      "digest": "8aab733fb2490edf"
     },
-    "detail-17bd1532cbe5-s1": {
+    "detail-17bd1532cbe5-s1-e1": {
       "pass": true,
-      "digest": "e0cdeb21e33c6631"
+      "digest": "01cd7b78e5a64816"
     },
-    "detail-183f9cce6632-s1": {
+    "detail-183f9cce6632-s1-e1": {
       "pass": true,
-      "digest": "37d766a4a6a07747"
+      "digest": "5ed12c007104ab46"
     },
-    "detail-18bd68506cdb-s1": {
+    "detail-18bd68506cdb-s1-e1": {
       "pass": true,
-      "digest": "e2e7bfc45dfd2251"
+      "digest": "255d3a9a770b80f0"
     },
-    "detail-18ec7b29ab37-s1": {
+    "detail-18ec7b29ab37-s1-e1": {
       "pass": true,
-      "digest": "baf5dad6d88068d0"
+      "digest": "e3fcff84ccc41f04"
     },
-    "detail-1a2d545377c4-s1": {
+    "detail-1a2d545377c4-s1-e1": {
       "pass": true,
-      "digest": "805944ce889b4a93"
+      "digest": "469ae94e7c039598"
     },
-    "detail-1cfb298e69ad-s1": {
+    "detail-1cfb298e69ad-s1-e1": {
       "pass": false,
       "reason": "组件 x 的 x 取自 x，但 x 列出的记录里没有 x：把 x 加进 x 的 output，或者改成由用户填写",
-      "digest": "83d37407291e5ae2"
+      "digest": "2e8fc1a4d840322c"
     },
     "detail-1d21063bd9c9": {
       "pass": false,
       "reason": "模型输出不是完整 JSON；请重试此阶段",
       "digest": "01af197d63acc69e"
     },
-    "detail-20bfc3f412af": {
+    "detail-20bfc3f412af-e1": {
       "pass": false,
       "reason": "细化方案：操作 x 没有任何组件使用；删掉它，或给它一个组件（按钮和列表并列写在页面的 parts 里）",
-      "digest": "9d45ec61f0c340e8"
+      "digest": "561b5ea3e7d97253"
     },
-    "detail-2154be7b2be4-s1": {
+    "detail-2154be7b2be4-s1-e1": {
       "pass": true,
-      "digest": "19bf7ed58fafc9a5"
+      "digest": "bbf0aa59eeb38570"
     },
-    "detail-21a203db266c-s1": {
+    "detail-21a203db266c-s1-e1": {
       "pass": false,
       "reason": "验收「…」第 # 步：组件 x 没有可填写的字段 x（它的字段是 summary）。按条件筛选列表时，在 x 的 read 里写 {\"x\":",
-      "digest": "b8c59a89d600567e"
+      "digest": "58bd70c8246831b2"
     },
-    "detail-2317f2646b99-s1": {
+    "detail-2317f2646b99-s1-e1": {
       "pass": true,
-      "digest": "1cd6e9d2a801eb67"
+      "digest": "373c8cfc63a8e58d"
     },
-    "detail-24553ec3ad3a": {
+    "detail-24553ec3ad3a-e1": {
       "pass": false,
       "reason": "组件 x：read 绑定了不存在的操作 x",
-      "digest": "32ea5207d19ae022"
+      "digest": "2eb7249631bfb410"
     },
-    "detail-24ae55c2543e-s1": {
+    "detail-24ae55c2543e-s1-e1": {
       "pass": true,
-      "digest": "143675050f8a0c5a"
+      "digest": "98e409ed40143eb7"
     },
     "detail-254d162375d2": {
       "pass": false,
       "reason": "模型输出不是完整 JSON，第 # 个字符附近",
       "digest": "690518bba9b0654c"
     },
-    "detail-26339fe4c503-s1": {
+    "detail-26339fe4c503-s1-e1": {
       "pass": true,
-      "digest": "f6356aea18396741"
+      "digest": "c580336318b0abc0"
     },
-    "detail-2811c60939e4": {
+    "detail-2811c60939e4-e1": {
       "pass": false,
       "reason": "细化方案：有 # 处要一起改：（#）组件 x 的 read 绑定了不存在的操作 x；（#）操作 x 没有任何组件使用；删掉它，或给它一个组件",
-      "digest": "91bcbf2b91fffffb"
+      "digest": "413514ba150bb57a"
     },
-    "detail-284e713750c3-array-projection-required": {
+    "detail-284e713750c3-array-projection-required-e1": {
       "pass": false,
       "reason": "细化方案：组件 x 读的 x 返回含数组的对象，集合部件须用 x 明确选中数组字段；不要修改操作的输出合同",
-      "digest": "ef3ef36fd9d6dee7"
+      "digest": "5f1a496be4c4a233"
     },
     "detail-2941a9ba3603": {
       "pass": false,
       "reason": "操作 x 的 x：无法识别的类型「…」，可用 x / x / x / x / x / x / x / x|x 枚举 / 类型[]",
       "digest": "ee428c3732114363"
     },
-    "detail-2acd984f2693-s1": {
+    "detail-2acd984f2693-s1-e1": {
       "pass": true,
-      "digest": "4280e93012d2dd30"
+      "digest": "4b6291b9bdbe1f2e"
     },
-    "detail-2af268685f56-s1": {
+    "detail-2af268685f56-s1-e1": {
       "pass": true,
-      "digest": "7ea7408e30fcb250"
+      "digest": "c7c233a36b8d5b4f"
     },
-    "detail-2d72d9c41a4f-s1": {
+    "detail-2d72d9c41a4f-s1-e1": {
       "pass": true,
-      "digest": "e5810a6465a9b57b"
+      "digest": "635e7c2717c83c84"
     },
-    "detail-3042c78c89ff-s1": {
+    "detail-3042c78c89ff-s1-e1": {
       "pass": true,
-      "digest": "559125535f742525"
+      "digest": "afa09d363642d69b"
     },
     "detail-327be8f4ac93": {
       "pass": false,
       "reason": "细化方案：缺少 x",
       "digest": "9d67e37700ed6da5"
     },
-    "detail-3680fc6bba5d": {
+    "detail-3680fc6bba5d-e1": {
       "pass": false,
       "reason": "细化方案：操作 x 没有任何组件使用；删掉它，或给它一个组件（按钮和列表并列写在页面的 parts 里）",
-      "digest": "0a5cec3a06a190c7"
+      "digest": "0198655910a3f500"
     },
-    "detail-3705c1180070-s1": {
+    "detail-3705c1180070-s1-e1": {
       "pass": true,
-      "digest": "fc95a32975015d99"
+      "digest": "a9c76ff1a133ef25"
     },
-    "detail-38251ff23969-s1": {
+    "detail-38251ff23969-s1-e1": {
       "pass": true,
-      "digest": "e64e00f0d56c898b"
+      "digest": "c8cf3e5a5f050db9"
     },
-    "detail-3965c044a5e1-s1": {
+    "detail-3965c044a5e1-s1-e1": {
       "pass": true,
-      "digest": "fe23d9744b5aa74b"
+      "digest": "ccb7ab50f420d79a"
     },
-    "detail-3d27e98ced3d-s1": {
+    "detail-3d27e98ced3d-s1-e1": {
       "pass": false,
       "reason": "界面合同无效：组件 x：缺少必需输入的绑定：x（x 要求 x；按钮只带选中记录的字段，要用户给值就用表单，或把它改成可选）",
-      "digest": "d8896185fa8f3d86"
+      "digest": "32c1c35d99b872f8"
     },
-    "detail-3e8f7d308cac-s1": {
+    "detail-3e8f7d308cac-s1-e1": {
       "pass": true,
-      "digest": "79734145b56a3a7d"
+      "digest": "66e941e8727c2aac"
     },
-    "detail-3f6233d6210a-s1": {
+    "detail-3f6233d6210a-s1-e1": {
       "pass": false,
       "reason": "界面合同无效：组件 x：内容零件需要读取操作",
-      "digest": "bd654e84b277d3d2"
+      "digest": "cf768e7e06cfdb38"
     },
-    "detail-40c15a8f00c7-s1": {
+    "detail-40c15a8f00c7-s1-e1": {
       "pass": false,
       "reason": "操作 x 的示例输入缺少必填字段 x：可以不填的字段写成 \"x?\"（例如筛选条件），否则在示例里给出它",
-      "digest": "0225317e9037cb15"
+      "digest": "ccadb183cd88114f"
     },
     "detail-4256d5d7e378": {
       "pass": false,
@@ -232,659 +232,659 @@
       "reason": "模型输出不是完整 JSON，第 # 个字符附近",
       "digest": "e034720f19a82381"
     },
-    "detail-4384e7dce2cd-s1": {
+    "detail-4384e7dce2cd-s1-e1": {
       "pass": true,
-      "digest": "209af16240ccc674"
+      "digest": "0a0b796d5224fe58"
     },
-    "detail-4393bf20199c-s1": {
+    "detail-4393bf20199c-s1-e1": {
       "pass": false,
       "reason": "验收「…」第 # 步：没有组件 x（组件有 x、x）",
-      "digest": "4625c11969e76747"
+      "digest": "869faf930186b870"
     },
-    "detail-45384ffdcb48-s1": {
+    "detail-45384ffdcb48-s1-e1": {
       "pass": false,
       "reason": "操作 x 和平台能力同名：插件自己的操作用自己的前缀（例如 x），要用这个能力就在调用它的操作的 x 里写 \"x\"",
-      "digest": "3e066f8b47348400"
+      "digest": "b566d0137c85248f"
     },
-    "detail-4838b1f17434-s1": {
+    "detail-4838b1f17434-s1-e1": {
       "pass": true,
-      "digest": "c0f2577122a64b24"
+      "digest": "f6d2b21718f5b89e"
     },
     "detail-48a76c30fa28": {
       "pass": false,
       "reason": "模型输出不是完整 JSON，第 # 个字符附近",
       "digest": "c49691fb74561986"
     },
-    "detail-4d62e96c49d6-s1": {
+    "detail-4d62e96c49d6-s1-e1": {
       "pass": false,
       "reason": "界面合同无效：组件 x：内容零件需要读取操作",
-      "digest": "3aebbc2c5afd3bd8"
+      "digest": "02ff3654ce8c9018"
     },
     "detail-4d8608837109": {
       "pass": false,
       "reason": "模型输出不是完整 JSON，第 # 个字符附近",
       "digest": "130e1e4d66c1b5fe"
     },
-    "detail-4dffbc1abf92-s1": {
+    "detail-4dffbc1abf92-s1-e1": {
       "pass": false,
       "reason": "验收「…」第 # 步：组件 x 没有可填写的字段 x（它的字段是 x）。按条件筛选列表时，在 x 的 read 里写 {\"x\": 查询, \"",
-      "digest": "b394de07ad16e1d2"
+      "digest": "1cef8e93b5a80d14"
     },
-    "detail-4e1e4096a8ae-s1": {
+    "detail-4e1e4096a8ae-s1-e1": {
       "pass": false,
       "reason": "验收「…」第 # 步：组件 x 没有可填写的字段 x（它的字段是 summary）。按条件筛选列表时，在 x 的 read 里写 {\"x\":",
-      "digest": "ac989f99b115f2df"
+      "digest": "eee82a4945a0af60"
     },
-    "detail-5143ed436f71-s1": {
+    "detail-5143ed436f71-s1-e1": {
       "pass": true,
-      "digest": "983e6e648b390666"
+      "digest": "f8108d56dce1faa1"
     },
-    "detail-53223feae969-s1": {
+    "detail-53223feae969-s1-e1": {
       "pass": true,
-      "digest": "e72d8325b741b01f"
+      "digest": "a19395cd22a84f5a"
     },
-    "detail-53655c84aa7c": {
+    "detail-53655c84aa7c-e1": {
       "pass": false,
       "reason": "细化方案：操作 x、x 没有任何组件使用；删掉它，或给它一个组件（按钮和列表并列写在页面的 parts 里）",
-      "digest": "b7fd9f0566379fab"
+      "digest": "4c694d5b005310ce"
     },
-    "detail-571fc8fada9c-s1": {
+    "detail-571fc8fada9c-s1-e1": {
       "pass": true,
-      "digest": "f605f9bb6668e91f"
+      "digest": "86a1fdfd392b3af8"
     },
-    "detail-5729bac5fa0c-s1": {
+    "detail-5729bac5fa0c-s1-e1": {
       "pass": true,
-      "digest": "ed0b6e66e6bef25c"
+      "digest": "b42767057cb0d004"
     },
-    "detail-57d0d1311918-s1": {
+    "detail-57d0d1311918-s1-e1": {
       "pass": true,
-      "digest": "f9b4f4f0dce2fbb2"
+      "digest": "4af58627d5e906ad"
     },
     "detail-5a7c703725e6": {
       "pass": false,
       "reason": "模型输出不是完整 JSON，第 # 个字符附近",
       "digest": "e03e09b0f4f74638"
     },
-    "detail-5a96172294e5": {
+    "detail-5a96172294e5-e1": {
       "pass": false,
       "reason": "细化方案：有 # 处要一起改：（#）组件 x 的 submit 绑定了不存在的操作 x；（#）操作 x 没有任何组件使用；删掉它，或给它一个",
-      "digest": "7ddb7b8b13690c2a"
+      "digest": "5fd0e65d3411d9f5"
     },
-    "detail-5a987b2783b5-s1": {
+    "detail-5a987b2783b5-s1-e1": {
       "pass": true,
-      "digest": "3917691baafec3f9"
+      "digest": "4b9913648e1d3592"
     },
-    "detail-5b6f18bb0e38-s1": {
+    "detail-5b6f18bb0e38-s1-e1": {
       "pass": true,
-      "digest": "1c4ea3f64fb97d06"
+      "digest": "70fd7ccf80b0ac97"
     },
-    "detail-5dce666b443d-s1": {
+    "detail-5dce666b443d-s1-e1": {
       "pass": true,
-      "digest": "f022eaa30d7d19db"
+      "digest": "8e7f9e294dc7f5dd"
     },
-    "detail-5e795a66e434-s1": {
+    "detail-5e795a66e434-s1-e1": {
       "pass": false,
       "reason": "界面合同无效：组件 x：缺少必需输入的绑定：x（x 要求 x；按钮只带选中记录的字段，要用户给值就用表单，或把它改成可选）",
-      "digest": "7906705d272285c0"
+      "digest": "ff55944b3a2d2b58"
     },
-    "detail-5eb9f702b575-s1": {
+    "detail-5eb9f702b575-s1-e1": {
       "pass": true,
-      "digest": "b49e9689da24d9ba"
+      "digest": "b88995236b25a53d"
     },
-    "detail-61dcf20c6a76-s1": {
+    "detail-61dcf20c6a76-s1-e1": {
       "pass": true,
-      "digest": "0eb0cbea66306a94"
+      "digest": "5b4ac2d234fafa32"
     },
-    "detail-63a09c894398-s1": {
+    "detail-63a09c894398-s1-e1": {
       "pass": true,
-      "digest": "fbe71ada99149f1a"
+      "digest": "838d36808797a1ef"
     },
-    "detail-6492083696a7-s1": {
+    "detail-6492083696a7-s1-e1": {
       "pass": true,
-      "digest": "978994fa7a48c3ae"
+      "digest": "f30082db7b86bc6b"
     },
-    "detail-64de27002543-s1": {
+    "detail-64de27002543-s1-e1": {
       "pass": true,
-      "digest": "f00d691e37710fad"
+      "digest": "0352c9be4568ec10"
     },
     "detail-660d62026022": {
       "pass": false,
       "reason": "操作 x：查询（query）不能写入存储或发布事件；会改数据的操作用 command",
       "digest": "65136dd425648d5d"
     },
-    "detail-666e07ba89d6-s1": {
+    "detail-666e07ba89d6-s1-e1": {
       "pass": true,
-      "digest": "aa47740fd125e24f"
+      "digest": "3d25e84721a59324"
     },
-    "detail-66b3d0b1b636-s1": {
+    "detail-66b3d0b1b636-s1-e1": {
       "pass": false,
       "reason": "操作 x 的示例输入缺少必填字段 x：可以不填的字段写成 \"x?\"（例如筛选条件），否则在示例里给出它",
-      "digest": "924831becbb65b83"
+      "digest": "9280ed8b07384acb"
     },
     "detail-67fca7b85d41": {
       "pass": false,
       "reason": "模型输出不是完整 JSON，第 # 个字符附近",
       "digest": "d43889d442cb9e2a"
     },
-    "detail-6a7fcdbe3f2a-s1": {
+    "detail-6a7fcdbe3f2a-s1-e1": {
       "pass": false,
       "reason": "验收「…」第 # 步：组件 x 没有提交操作，不能 submit",
-      "digest": "290740719e78c348"
+      "digest": "d3fbf41b90757086"
     },
-    "detail-6c0646b25a18-s1": {
+    "detail-6c0646b25a18-s1-e1": {
       "pass": true,
-      "digest": "9c0af9bbdd6ca958"
+      "digest": "86ae9f90ef1f79c2"
     },
     "detail-6ee613164fbd": {
       "pass": false,
       "reason": "操作 x 的 x：无法识别的类型「…」，可用 x / x / x / x / x / x / x / x|x 枚举 / 类型[]",
       "digest": "c126a973293ad347"
     },
-    "detail-72c5a8addaa0": {
+    "detail-72c5a8addaa0-e1": {
       "pass": false,
       "reason": "细化方案：组件 x 读的 x 返回含数组的对象，集合部件须用 x 明确选中数组字段；不要修改操作的输出合同",
-      "digest": "ceebfb19a97dec81"
+      "digest": "63493fc32e5bbe57"
     },
-    "detail-73497ba42877-s1": {
+    "detail-73497ba42877-s1-e1": {
       "pass": true,
-      "digest": "88ff3a1f4f52b881"
+      "digest": "82390b1ec7df7764"
     },
-    "detail-73a1923f9ee7-s1": {
+    "detail-73a1923f9ee7-s1-e1": {
       "pass": true,
-      "digest": "af2eec011aa8e5b8"
+      "digest": "a5438ffb5b605f02"
     },
-    "detail-7614a2a6751c-s1": {
+    "detail-7614a2a6751c-s1-e1": {
       "pass": true,
-      "digest": "c201c94c20114db1"
+      "digest": "db110d9897d59c16"
     },
-    "detail-76fa00f73768-s1": {
+    "detail-76fa00f73768-s1-e1": {
       "pass": false,
       "reason": "浏览器用例需要具体操作与断言",
-      "digest": "bd0e558ff2cd8d42"
+      "digest": "7efbb60369956782"
     },
-    "detail-78a00c8cdb82-s1": {
+    "detail-78a00c8cdb82-s1-e1": {
       "pass": true,
-      "digest": "09e5bae5800acc9c"
+      "digest": "8a950b30c0163366"
     },
-    "detail-7bf1499d50f3-s1": {
+    "detail-7bf1499d50f3-s1-e1": {
       "pass": true,
-      "digest": "a1948380af77165b"
+      "digest": "a71c41662cf300a1"
     },
     "detail-7c1b0a69ed98": {
       "pass": false,
       "reason": "操作 x 的 x：枚举写成 x|x|x，例如 \"餐饮|交通|购物|其他\"",
       "digest": "b4744070445e327d"
     },
-    "detail-7cdbcfec3992-s1": {
+    "detail-7cdbcfec3992-s1-e1": {
       "pass": true,
-      "digest": "969f12e60ef9d32b"
+      "digest": "a68310bbd27c2e5e"
     },
-    "detail-81f78e1bbd8a-s1": {
+    "detail-81f78e1bbd8a-s1-e1": {
       "pass": true,
-      "digest": "75e4b82f2f079ee9"
+      "digest": "248c78f96775f8ff"
     },
     "detail-823d81212221": {
       "pass": false,
       "reason": "操作 x 的 x：无法识别的类型「…」，可用 x / x / x / x / x / x / x / x|x 枚举 / 类型[]",
       "digest": "0d3c9217a06db718"
     },
-    "detail-827a344a680f": {
+    "detail-827a344a680f-e1": {
       "pass": false,
       "reason": "细化方案：有 # 处要一起改：（#）组件 x 的 submit 绑定了不存在的操作 x；（#）操作 x 没有任何组件使用；删掉它，或给它一个",
-      "digest": "d0c3b3e616882e15"
+      "digest": "8b56cee64fd144d1"
     },
-    "detail-84971f9ea035-s1": {
+    "detail-84971f9ea035-s1-e1": {
       "pass": true,
-      "digest": "aafd340f19d0fcf5"
+      "digest": "d790fb6a041cc62a"
     },
     "detail-86300ee1a250": {
       "pass": false,
       "reason": "模型输出不是完整 JSON，第 # 个字符附近",
       "digest": "941c98962b874648"
     },
-    "detail-88903adc74b1-s1": {
+    "detail-88903adc74b1-s1-e1": {
       "pass": true,
-      "digest": "9932a71bb69aa7d0"
+      "digest": "bb067a0e18ce8b31"
     },
-    "detail-88ea75bfc908-array-projection-required": {
+    "detail-88ea75bfc908-array-projection-required-e1": {
       "pass": false,
       "reason": "细化方案：组件 x 读的 x 返回含数组的对象，集合部件须用 x 明确选中数组字段；不要修改操作的输出合同",
-      "digest": "4a847caaa87a3118"
+      "digest": "25b2f23e264d991c"
     },
-    "detail-8a2e4f8febaf-s1": {
+    "detail-8a2e4f8febaf-s1-e1": {
       "pass": true,
-      "digest": "9a8b71ca54d9adc2"
+      "digest": "e30e860df9bed12d"
     },
-    "detail-8a3efafa5aa6-s1": {
+    "detail-8a3efafa5aa6-s1-e1": {
       "pass": true,
-      "digest": "605d58bf4aafd478"
+      "digest": "1add16314c51f968"
     },
-    "detail-8ae08f6a7733-s1": {
+    "detail-8ae08f6a7733-s1-e1": {
       "pass": true,
-      "digest": "ad82e40b7f5fdfc3"
+      "digest": "cfc06ea0f7329ae8"
     },
-    "detail-8b38ae34bcca-s1": {
+    "detail-8b38ae34bcca-s1-e1": {
       "pass": true,
-      "digest": "c41f1f0f03b8c759"
+      "digest": "79743a767dadfe42"
     },
-    "detail-8d4168ceaa3f-s1": {
+    "detail-8d4168ceaa3f-s1-e1": {
       "pass": true,
-      "digest": "9188505a95f69f57"
+      "digest": "b9be4d98e40d2f2d"
     },
-    "detail-8e3c9c1cb871-s1": {
+    "detail-8e3c9c1cb871-s1-e1": {
       "pass": false,
       "reason": "界面合同无效：组件 x：自动读取只能绑定查询操作",
-      "digest": "1b929be02a30f794"
+      "digest": "bbcd90025465bc08"
     },
-    "detail-8e59e6959a92-array-projection-required": {
+    "detail-8e59e6959a92-array-projection-required-e1": {
       "pass": false,
       "reason": "细化方案：组件 x 读的 x 返回含数组的对象，集合部件须用 x 明确选中数组字段；不要修改操作的输出合同",
-      "digest": "ef198225c169126f"
+      "digest": "717d0988819b6ff7"
     },
-    "detail-94a4660ef511-s1": {
+    "detail-94a4660ef511-s1-e1": {
       "pass": false,
       "reason": "操作 x 和平台能力同名：插件自己的操作用自己的前缀（例如 x），要用这个能力就在调用它的操作的 x 里写 \"x\"",
-      "digest": "cd6cfb4bbe9860da"
+      "digest": "829cc6b4c8bf68b3"
     },
     "detail-976b84be5052": {
       "pass": false,
       "reason": "模型输出不是完整 JSON，第 # 个字符附近",
       "digest": "20819d6f72642d81"
     },
-    "detail-97d40236fc2b-s1": {
+    "detail-97d40236fc2b-s1-e1": {
       "pass": true,
-      "digest": "aa47740fd125e24f"
+      "digest": "3d25e84721a59324"
     },
-    "detail-9a0350226dbb-s1": {
+    "detail-9a0350226dbb-s1-e1": {
       "pass": false,
       "reason": "验收「…」第 # 步：组件 x 没有可填写的字段 summary（它的字段是 x）。按条件筛选列表时，在 x 的 read 里写 {\"x\":",
-      "digest": "7b634674e6447903"
+      "digest": "976c8a7148356adb"
     },
-    "detail-9c33020bce65-s1": {
+    "detail-9c33020bce65-s1-e1": {
       "pass": false,
       "reason": "验收「…」第 # 步：没有组件 结果（组件有 x、x、x）",
-      "digest": "fcbee13d0cd71ba4"
+      "digest": "c42a6643e9d8aa68"
     },
-    "detail-9f9f1101af12-s1": {
+    "detail-9f9f1101af12-s1-e1": {
       "pass": false,
       "reason": "界面合同无效：组件 x：自动读取只能绑定查询操作",
-      "digest": "4581e00171334bf3"
+      "digest": "f2574d59cdefc153"
     },
-    "detail-a0fffacac7cc": {
+    "detail-a0fffacac7cc-e1": {
       "pass": false,
       "reason": "组件 x：read 绑定了不存在的操作 x",
-      "digest": "77f33c99470f3c8b"
+      "digest": "69cb7959dd5a080e"
     },
-    "detail-a512f71953ad-s1": {
+    "detail-a512f71953ad-s1-e1": {
       "pass": true,
-      "digest": "a4c78eedaacc1b59"
+      "digest": "3a88bf818a86a451"
     },
     "detail-a6ccfdf29c35": {
       "pass": false,
       "reason": "模型输出不是完整 JSON，第 # 个字符附近",
       "digest": "1da0809125a840f2"
     },
-    "detail-a79125d11426-s1": {
+    "detail-a79125d11426-s1-e1": {
       "pass": false,
       "reason": "浏览器用例需要具体操作与断言",
-      "digest": "30cb29f52c36ed39"
+      "digest": "8a674bbf64ebc27f"
     },
-    "detail-a7a2ec93c8f5": {
+    "detail-a7a2ec93c8f5-e1": {
       "pass": false,
       "reason": "细化方案：有 # 处要一起改：（#）组件 x 的 read 绑定了不存在的操作 x；（#）组件 x 的 submit 绑定了不存在的操作 x",
-      "digest": "f055bbeb425db5c0"
+      "digest": "1851c8b6d079c33b"
     },
-    "detail-a8d1680188de": {
+    "detail-a8d1680188de-e1": {
       "pass": false,
       "reason": "细化方案：操作 x 没有任何组件使用；删掉它，或给它一个组件（按钮和列表并列写在页面的 parts 里）",
-      "digest": "e177f6ac4d16e523"
+      "digest": "42b4f1bb80909847"
     },
-    "detail-ad5b59c4e1fd-s1": {
+    "detail-ad5b59c4e1fd-s1-e1": {
       "pass": true,
-      "digest": "5f128e248079a87e"
+      "digest": "85da417747d2569c"
     },
-    "detail-af3f96a8e08f-s1": {
+    "detail-af3f96a8e08f-s1-e1": {
       "pass": true,
-      "digest": "7878caea2a5e8212"
+      "digest": "9d59b509a1f43c57"
     },
-    "detail-af415f160b82-s1": {
+    "detail-af415f160b82-s1-e1": {
       "pass": false,
       "reason": "验收「…」第 # 步：组件 x 没有可填写的字段 x（它的字段是 x）。按条件筛选列表时，在 x 的 read 里写 {\"x\": 查询, \"",
-      "digest": "9ec9bc0be6e946cb"
+      "digest": "b22d0de5683e7c27"
     },
-    "detail-afa20ceea635-s1": {
+    "detail-afa20ceea635-s1-e1": {
       "pass": false,
       "reason": "组件 x 的 x 取自 x，但 x 列出的记录里没有 x：把 x 加进 x 的 output，或者改成由用户填写",
-      "digest": "7a11fc694aeeb963"
+      "digest": "73423f9434080d56"
     },
-    "detail-b0bf9fca19b6": {
+    "detail-b0bf9fca19b6-e1": {
       "pass": false,
       "reason": "细化方案：组件 x 读的 x 返回含数组的对象，集合部件须用 x 明确选中数组字段；不要修改操作的输出合同",
-      "digest": "0ddcbc27bddf8347"
+      "digest": "ca493924f1163439"
     },
-    "detail-b2724efcce57-s1": {
+    "detail-b2724efcce57-s1-e1": {
       "pass": false,
       "reason": "浏览器用例需要具体操作与断言",
-      "digest": "a6353bd39ddd3d12"
+      "digest": "08b8978d9b872a54"
     },
-    "detail-b5ad63a1b964": {
+    "detail-b5ad63a1b964-e1": {
       "pass": false,
       "reason": "细化方案：有 # 处要一起改：（#）组件 x 的 submit 绑定了不存在的操作 x；（#）操作 x 没有任何组件使用；删掉它，或给它一个",
-      "digest": "e9ccc2d0090d95af"
+      "digest": "c91853940db6d0f9"
     },
     "detail-b9b6789dd4e4": {
       "pass": false,
       "reason": "模型输出不是完整 JSON，第 # 个字符附近",
       "digest": "063e9c0d4f630413"
     },
-    "detail-books-filter-bar-s1": {
+    "detail-books-filter-bar-s1-e1": {
       "pass": true,
-      "digest": "af8aea453ad9b440"
+      "digest": "ee49732a83742d94"
     },
-    "detail-books-states-declared": {
+    "detail-books-states-declared-e1": {
       "pass": true,
-      "digest": "f1f1a4fd784ba419"
+      "digest": "4331ca8d919bf501"
     },
-    "detail-books-states-missing": {
+    "detail-books-states-missing-e1": {
       "pass": false,
       "reason": "细化方案：缺少 x：写出记录会经历的状态，例如 [{\"x\": \"x\", \"x\": {\"未读\": \"x\", \"在读\": \"x\", \"已读\": ",
-      "digest": "6281e0ed95eca928"
+      "digest": "43352266dc042ad7"
     },
-    "detail-books-states-values-differ": {
+    "detail-books-states-values-differ-e1": {
       "pass": false,
       "reason": "细化方案：状态申报第 # 项（x）的取值要和字段的枚举完全一致：字段是 未读|在读|已读，申报的是 未读|在读",
-      "digest": "1e33764d232caba5"
+      "digest": "c299a992f2bcb073"
     },
-    "detail-broken-references": {
+    "detail-broken-references-e1": {
       "pass": false,
       "reason": "细化方案：有 # 处要一起改：（#）组件 x 的 read 绑定了不存在的操作 x；（#）组件 x 的 submit 绑定了不存在的操作 x",
-      "digest": "e313a9ee164629e2"
+      "digest": "ed2a4f6db7aa7e6e"
     },
-    "detail-c099c52d8b17-s1": {
+    "detail-c099c52d8b17-s1-e1": {
       "pass": true,
-      "digest": "3506df77fc953a85"
+      "digest": "2864e97eef4b4a66"
     },
-    "detail-c0f0b574b641-s1": {
+    "detail-c0f0b574b641-s1-e1": {
       "pass": true,
-      "digest": "4312ac8efe0249b3"
+      "digest": "c0bd7f004d2318a2"
     },
-    "detail-c15c87c4813b-s1": {
+    "detail-c15c87c4813b-s1-e1": {
       "pass": true,
-      "digest": "3d37e2e989ad4d49"
+      "digest": "634074bcef797f8a"
     },
-    "detail-c2e10e3233d4-s1": {
+    "detail-c2e10e3233d4-s1-e1": {
       "pass": true,
-      "digest": "9c49a9867399fac3"
+      "digest": "47bd65ad176c70b7"
     },
-    "detail-c5530bd10d97-s1": {
+    "detail-c5530bd10d97-s1-e1": {
       "pass": false,
       "reason": "界面合同无效：组件 x：缺少必需输入的绑定：x（x 要求 x；按钮只带选中记录的字段，要用户给值就用表单，或把它改成可选）",
-      "digest": "e52bdf07a9fa1b6d"
+      "digest": "e6ba6fd52c8b0d2e"
     },
-    "detail-ca6dd9432340-s1": {
+    "detail-ca6dd9432340-s1-e1": {
       "pass": true,
-      "digest": "95fa7e948e89e350"
+      "digest": "7216175e4bbdc75d"
     },
-    "detail-cc9416d64cdc-s1": {
+    "detail-cc9416d64cdc-s1-e1": {
       "pass": true,
-      "digest": "c61d1586aa000a6d"
+      "digest": "8fd872088389edb2"
     },
-    "detail-d01435ec80f3-s1": {
+    "detail-d01435ec80f3-s1-e1": {
       "pass": true,
-      "digest": "dbe8b31ffbf6e836"
+      "digest": "b316857f75846895"
     },
-    "detail-d0d4222f3ef6-s1": {
+    "detail-d0d4222f3ef6-s1-e1": {
       "pass": false,
       "reason": "界面合同无效：组件 x：自动读取只能绑定查询操作",
-      "digest": "d03f2e6a2de9d47f"
+      "digest": "2fbcaf9b6b7c447c"
     },
-    "detail-d13bb3c07355-s1": {
+    "detail-d13bb3c07355-s1-e1": {
       "pass": true,
-      "digest": "4b7b075ab0498010"
+      "digest": "be6ccf0b9064f307"
     },
-    "detail-d149cdaddb22-s1": {
+    "detail-d149cdaddb22-s1-e1": {
       "pass": true,
-      "digest": "c11edd186386ba05"
+      "digest": "3fd8165165e77381"
     },
-    "detail-d2bb0a478ebd-s1": {
+    "detail-d2bb0a478ebd-s1-e1": {
       "pass": false,
       "reason": "界面合同无效：组件 x：自动读取只能绑定查询操作",
-      "digest": "fe0f1481546cad02"
+      "digest": "92ac0c0799751160"
     },
-    "detail-d2bb5379f7b3-s1": {
+    "detail-d2bb5379f7b3-s1-e1": {
       "pass": false,
       "reason": "界面合同无效：组件 x：自动读取只能绑定查询操作",
-      "digest": "4581e00171334bf3"
+      "digest": "f2574d59cdefc153"
     },
-    "detail-d3207b5814d1-s1": {
+    "detail-d3207b5814d1-s1-e1": {
       "pass": false,
       "reason": "界面合同无效：组件 x：自动读取只能绑定查询操作",
-      "digest": "7d26cac3a5f68040"
+      "digest": "1ea1eda58925ff09"
     },
-    "detail-d387a4aca26f-s1": {
+    "detail-d387a4aca26f-s1-e1": {
       "pass": true,
-      "digest": "d3bb33dbb85bf313"
+      "digest": "3830442f3c512514"
     },
-    "detail-d4a02a9dc9a8": {
+    "detail-d4a02a9dc9a8-e1": {
       "pass": false,
       "reason": "细化方案：有 # 处要一起改：（#）组件 x 的 submit 绑定了不存在的操作 x；（#）操作 x 没有任何组件使用；删掉它，或给它一个",
-      "digest": "94f7e983752062dd"
+      "digest": "7a1d549ba763c2ee"
     },
-    "detail-d64a113d50ac": {
+    "detail-d64a113d50ac-e1": {
       "pass": false,
       "reason": "细化方案：有 # 处要一起改：（#）组件 x 的 submit 绑定了不存在的操作 x；（#）操作 x 没有任何组件使用；删掉它，或给它一个",
-      "digest": "43de91aa821672a5"
+      "digest": "8f8e2008424f5c26"
     },
     "detail-d76feea4099d": {
       "pass": false,
       "reason": "模型输出不是完整 JSON，第 # 个字符附近",
       "digest": "f5513bcf12e9da13"
     },
-    "detail-d887750ee9cf-s1": {
+    "detail-d887750ee9cf-s1-e1": {
       "pass": true,
-      "digest": "f9d90c28d01f9a8a"
+      "digest": "6a3171ddcb1851a1"
     },
-    "detail-d8db206c9059-s1": {
+    "detail-d8db206c9059-s1-e1": {
       "pass": true,
-      "digest": "d8e9e55f01c87b8d"
+      "digest": "6055dd66335484d3"
     },
     "detail-da706b96af86": {
       "pass": false,
       "reason": "操作 x 的 x：无法识别的类型「…」，可用 x / x / x / x / x / x / x / x|x 枚举 / 类型[]",
       "digest": "7e1a761cace176ad"
     },
-    "detail-da7957d18760-s1": {
+    "detail-da7957d18760-s1-e1": {
       "pass": true,
-      "digest": "dad4105d46ff443d"
+      "digest": "142173087093c913"
     },
-    "detail-da8c5ca6b05e-s1": {
+    "detail-da8c5ca6b05e-s1-e1": {
       "pass": true,
-      "digest": "d11da837aded162d"
+      "digest": "e0348e6e376d57a8"
     },
-    "detail-dba27941da5f-s1": {
+    "detail-dba27941da5f-s1-e1": {
       "pass": false,
       "reason": "界面合同无效：组件 x：常量「…」不是 x 的 x 能接受的值（只能是 未读/在读/已读）；要按当前记录推算（例如切到下一个状态），就让这个",
-      "digest": "e69717ced25ab295"
+      "digest": "fdb6801fa56db058"
     },
-    "detail-dee502cc09c0-s1": {
+    "detail-dee502cc09c0-s1-e1": {
       "pass": true,
-      "digest": "bb81359f164395d9"
+      "digest": "51aba97eeca1b3dc"
     },
-    "detail-def8532fdac3-s1": {
+    "detail-def8532fdac3-s1-e1": {
       "pass": true,
-      "digest": "0f4eec809fc90f41"
+      "digest": "6e669c404de17caf"
     },
-    "detail-e0941450cf22-s1": {
+    "detail-e0941450cf22-s1-e1": {
       "pass": true,
-      "digest": "166ba6c0f32b3767"
+      "digest": "2a579e41c7c019d8"
     },
-    "detail-e09b06792c77-s1": {
+    "detail-e09b06792c77-s1-e1": {
       "pass": true,
-      "digest": "224f12dfcc18608c"
+      "digest": "b8482d8b73c098d9"
     },
-    "detail-e13efcab2676-s1": {
+    "detail-e13efcab2676-s1-e1": {
       "pass": true,
-      "digest": "e481d1abbc01602e"
+      "digest": "0c76540c1c3a9273"
     },
-    "detail-e180ad904730-s1": {
+    "detail-e180ad904730-s1-e1": {
       "pass": true,
-      "digest": "41c6c7e16cd54488"
+      "digest": "d4e199d6d35fe2f6"
     },
-    "detail-e38885fa2e03-s1": {
+    "detail-e38885fa2e03-s1-e1": {
       "pass": true,
-      "digest": "aa871cdcddbf6649"
+      "digest": "7b468d9115861363"
     },
-    "detail-e63afed4b6ff-s1": {
+    "detail-e63afed4b6ff-s1-e1": {
       "pass": true,
-      "digest": "ab52748343a172e6"
+      "digest": "8abe405f6cdae59c"
     },
-    "detail-e6d568e2e024-s1": {
+    "detail-e6d568e2e024-s1-e1": {
       "pass": false,
       "reason": "界面合同无效：组件 x：缺少必需输入的绑定：x（x 要求 x；按钮只带选中记录的字段，要用户给值就用表单，或把它改成可选）",
-      "digest": "f101735367303846"
+      "digest": "8406b58a17fb16fc"
     },
-    "detail-e74ca9e188a2": {
+    "detail-e74ca9e188a2-e1": {
       "pass": false,
       "reason": "细化方案：操作 x 没有任何组件使用；删掉它，或给它一个组件（按钮和列表并列写在页面的 parts 里）",
-      "digest": "0dd504a104f290f3"
+      "digest": "4c147a6c4f6cdaa5"
     },
-    "detail-e86ce38623bf-s1": {
+    "detail-e86ce38623bf-s1-e1": {
       "pass": true,
-      "digest": "8249cd4254ec87ca"
+      "digest": "15ffb512f37761a5"
     },
-    "detail-e9059ea9b40e-s1": {
+    "detail-e9059ea9b40e-s1-e1": {
       "pass": false,
       "reason": "组件 x 的 x 取自 x，但 x 的命令结果里没有 x：把 x 加进 x 的 output，或者改成由用户填写",
-      "digest": "5eb5ae2ec2a03d21"
+      "digest": "25b6320d647a7a56"
     },
-    "detail-ea970b2bb10c": {
+    "detail-ea970b2bb10c-e1": {
       "pass": false,
       "reason": "验收：至少写一条从空数据开始、能在界面上走通的验收（acceptance）",
-      "digest": "53f02267d5fa3bab"
+      "digest": "bbdc8e902b515fee"
     },
-    "detail-ee8c105407f2": {
+    "detail-ee8c105407f2-e1": {
       "pass": false,
       "reason": "细化方案：操作 x、x 没有任何组件使用；删掉它，或给它一个组件（按钮和列表并列写在页面的 parts 里）",
-      "digest": "21c6e54077629261"
+      "digest": "220473ce590e89b1"
     },
-    "detail-eeb4f6dff561": {
+    "detail-eeb4f6dff561-e1": {
       "pass": false,
       "reason": "操作 x 的 x：无法识别的类型「…」，可用 x / x / x / x / x / x / x / x|x 枚举 / 类型[]",
-      "digest": "7ec67c905a3a5f37"
+      "digest": "d34de4d211369770"
     },
-    "detail-ef6bfded7b7c-s1": {
+    "detail-ef6bfded7b7c-s1-e1": {
       "pass": true,
-      "digest": "d7ee227ee70b91f4"
+      "digest": "b5325497643ab9f7"
     },
-    "detail-eff0307246ed-s1": {
+    "detail-eff0307246ed-s1-e1": {
       "pass": false,
       "reason": "界面合同无效：组件 x：缺少必需输入的绑定：x（x 要求 x；按钮只带选中记录的字段，要用户给值就用表单，或把它改成可选）",
-      "digest": "8522cfc5b1b4061b"
+      "digest": "66f4c92a28840104"
     },
     "detail-empty-store-example": {
       "pass": false,
       "reason": "操作 x 第 # 个示例：查询示例在空存储上运行，output/includes 不能期望已有记录；空列表写 output: []，需要已有",
       "digest": "ee07ad780f0856e6"
     },
-    "detail-expenses-filter-submit-s1": {
+    "detail-expenses-filter-submit-s1-e1": {
       "pass": true,
-      "digest": "f101510eaf424f9a"
+      "digest": "a0a491ff7b60a55e"
     },
-    "detail-f0d670c396af-s1": {
+    "detail-f0d670c396af-s1-e1": {
       "pass": true,
-      "digest": "faa8563c9b39e605"
+      "digest": "afaae892a779fb2e"
     },
-    "detail-f219cfc53c17-s1": {
+    "detail-f219cfc53c17-s1-e1": {
       "pass": true,
-      "digest": "acee6d0c523b05d0"
+      "digest": "b2ca323592f0ce56"
     },
-    "detail-f32a76a0f8d7-s1": {
+    "detail-f32a76a0f8d7-s1-e1": {
       "pass": true,
-      "digest": "8081e595fcea8c02"
+      "digest": "cc1aff3b901984a3"
     },
-    "detail-f491f39db5ea": {
+    "detail-f491f39db5ea-e1": {
       "pass": false,
       "reason": "细化方案：有 # 处要一起改：（#）组件 x 的 submit 绑定了不存在的操作 x；（#）操作 x 没有任何组件使用；删掉它，或给它一个",
-      "digest": "d0abeb7884647999"
+      "digest": "5e9db744ddf57e44"
     },
-    "detail-f4f0e7501e35-s1": {
+    "detail-f4f0e7501e35-s1-e1": {
       "pass": true,
-      "digest": "2f1088b224a367bd"
+      "digest": "017b4afe297614dc"
     },
-    "detail-f5cde5e0836e-s1": {
+    "detail-f5cde5e0836e-s1-e1": {
       "pass": true,
-      "digest": "00cc0a80d434e242"
+      "digest": "5971f46c512fd5f1"
     },
-    "detail-f7455828f3f2-s1": {
+    "detail-f7455828f3f2-s1-e1": {
       "pass": true,
-      "digest": "9a71d8b57a9f9708"
+      "digest": "45da827847a277d5"
     },
-    "detail-f76cff695c36-s1": {
+    "detail-f76cff695c36-s1-e1": {
       "pass": false,
       "reason": "界面合同无效：组件 x：输出字段路径无效",
-      "digest": "2281cb1aa05d45b6"
+      "digest": "4b6eda7574edc313"
     },
-    "detail-f8464f9b4533-s1": {
+    "detail-f8464f9b4533-s1-e1": {
       "pass": true,
-      "digest": "b7b29b1579ad78ad"
+      "digest": "477d72071c5c3e59"
     },
-    "detail-f8b57d8b4968": {
+    "detail-f8b57d8b4968-e1": {
       "pass": false,
       "reason": "细化方案：组件 x 读的 x 返回含数组的对象，集合部件须用 x 明确选中数组字段；不要修改操作的输出合同",
-      "digest": "a496dcf74e736306"
+      "digest": "da66cbffba712855"
     },
-    "detail-fa6661810722-s1": {
+    "detail-fa6661810722-s1-e1": {
       "pass": false,
       "reason": "操作 x 第 # 个示例的 x 是「…」，不在 未读/在读/已读 之内；所有操作和示例要用同一组取值",
-      "digest": "9924888771b58a3d"
+      "digest": "482ba6408a07b9a5"
     },
-    "detail-fa6e91a8cee3-s1": {
+    "detail-fa6e91a8cee3-s1-e1": {
       "pass": true,
-      "digest": "a50766c53c35b9d3"
+      "digest": "6986d1e53b41a61f"
     },
-    "detail-fe0e04b91160-s1": {
+    "detail-fe0e04b91160-s1-e1": {
       "pass": true,
-      "digest": "fce507d07a6ce6fb"
+      "digest": "329439101791fdfa"
     },
-    "detail-fe49360b8c29-s1": {
+    "detail-fe49360b8c29-s1-e1": {
       "pass": true,
-      "digest": "cd15bdb2ce72faaa"
+      "digest": "fe37f79136b45b23"
     },
-    "detail-ff32a576eeb6": {
+    "detail-ff32a576eeb6-e1": {
       "pass": false,
       "reason": "细化方案：操作 x 没有任何组件使用；删掉它，或给它一个组件（按钮和列表并列写在页面的 parts 里）",
-      "digest": "16cd518b9a392093"
+      "digest": "5c01231b052424e3"
     },
     "detail-metered-capability-in-query": {
       "pass": false,
       "reason": "操作 x：查询（query）不能调用收费能力：打开页面就会自动调用、产生费用；请放进 command，由按钮触发，回答存下来再由 query",
       "digest": "14cae9a574a0541b"
     },
-    "detail-model-ask-then-add-s1": {
+    "detail-model-ask-then-add-s1-e1": {
       "pass": true,
-      "digest": "43b000383bcf849a"
+      "digest": "5f42008a9b1a65ef"
     },
-    "detail-notes-plain-s1": {
+    "detail-notes-plain-s1-e1": {
       "pass": true,
-      "digest": "8006804558af38d3"
+      "digest": "e7871b63c5f6d7f5"
     },
-    "detail-notes-root-closed-early-s1": {
+    "detail-notes-root-closed-early-s1-e1": {
       "pass": true,
-      "digest": "d5b8358b024e9bb8"
+      "digest": "b7da30c15246dbcf"
     },
-    "detail-notes-think-and-fence-s1": {
+    "detail-notes-think-and-fence-s1-e1": {
       "pass": true,
-      "digest": "d2424f3e886ea0b7"
+      "digest": "01dfa4a651cfb0c2"
     },
     "detail-notes-truncated": {
       "pass": false,
       "reason": "模型输出不是完整 JSON，第 # 个字符附近",
       "digest": "078395cb31678e14"
     },
-    "detail-order-text-not-typed-s1": {
+    "detail-order-text-not-typed-s1-e1": {
       "pass": false,
       "reason": "浏览器用例需要具体操作与断言",
-      "digest": "ffae71b82da5ad7a"
+      "digest": "c98cce2b910616ed"
     },
     "minimax-notes-v1#1": {
       "pass": true,
@@ -1517,291 +1517,291 @@
       "pass": true,
       "digest": "ca909e339ee53ce0"
     },
-    "revise-067c38490bd5-s1": {
+    "revise-067c38490bd5-s1-e1": {
       "pass": true,
-      "digest": "9ffef2cf3d0739fc"
+      "digest": "2a76124dafa6a83f"
     },
-    "revise-0766eb759f1c-s1": {
+    "revise-0766eb759f1c-s1-e1": {
       "pass": true,
-      "digest": "464316c4e23e6bcd"
+      "digest": "508eb63d3905a12c"
     },
-    "revise-08a4803f440a-s1": {
+    "revise-08a4803f440a-s1-e1": {
       "pass": true,
-      "digest": "c5ac078dd9f9d931"
+      "digest": "04e1b19e88594f82"
     },
-    "revise-0cec7f2c80d4-s1": {
+    "revise-0cec7f2c80d4-s1-e1": {
       "pass": true,
-      "digest": "21be275ac183dd93"
+      "digest": "6b2a43f8e36f9d9a"
     },
     "revise-0dd067eec0be": {
       "pass": false,
       "reason": "操作 x 的 output：数组类型写成只含一个元素类型的数组，例如 [{ \"x\": \"x\" }]",
       "digest": "c7d62157b5e405e5"
     },
-    "revise-0e3fc3ffabc7-s1": {
+    "revise-0e3fc3ffabc7-s1-e1": {
       "pass": true,
-      "digest": "9f8f76098d03e80d"
+      "digest": "2252243435c68346"
     },
-    "revise-1193e8be6258-s1": {
+    "revise-1193e8be6258-s1-e1": {
       "pass": true,
-      "digest": "59e4d9523b89900e"
+      "digest": "147d83ba693e6a43"
     },
-    "revise-15fba20b0a1f-s1": {
+    "revise-15fba20b0a1f-s1-e1": {
       "pass": true,
-      "digest": "2dad4e870a6a2c99"
+      "digest": "292d64b725ea5e0c"
     },
-    "revise-16223a69e16e-s1": {
+    "revise-16223a69e16e-s1-e1": {
       "pass": false,
       "reason": "界面合同无效：组件 x：自动读取只能绑定查询操作",
-      "digest": "b2d7f70eaee65c8a"
+      "digest": "a9da77005b76bea7"
     },
-    "revise-1cbb532c6494-s1": {
+    "revise-1cbb532c6494-s1-e1": {
       "pass": true,
-      "digest": "611495675fe77563"
+      "digest": "02a34744261ede27"
     },
-    "revise-1ddf4b51cef1-s1": {
+    "revise-1ddf4b51cef1-s1-e1": {
       "pass": true,
-      "digest": "c22645b18443952c"
+      "digest": "3c13062b0889ff40"
     },
     "revise-2530ee0eb49d": {
       "pass": false,
       "reason": "模型输出不是完整 JSON，第 # 个字符附近",
       "digest": "cb51946ea49d7ad6"
     },
-    "revise-2aa5678e5abd-s1": {
+    "revise-2aa5678e5abd-s1-e1": {
       "pass": false,
       "reason": "操作 x 第 # 个示例的期望结果缺少 x：要么写全输出的必填字段，要么改用 \"includes\" 只检查其中几个字段",
-      "digest": "898ba81e254ff2cd"
+      "digest": "f5e477739d51fc28"
     },
-    "revise-2f767f44020d-s1": {
+    "revise-2f767f44020d-s1-e1": {
       "pass": false,
       "reason": "操作 x 第 # 个示例的期望结果缺少 x：要么写全输出的必填字段，要么改用 \"includes\" 只检查其中几个字段",
-      "digest": "7978f021b2e91641"
+      "digest": "3244fd7e1ca037c8"
     },
-    "revise-3548d199da6a-s1": {
+    "revise-3548d199da6a-s1-e1": {
       "pass": false,
       "reason": "操作 x 和平台能力同名：插件自己的操作用自己的前缀（例如 x），要用这个能力就在调用它的操作的 x 里写 \"x\"",
-      "digest": "430d11b217072b8f"
+      "digest": "b311ae6192541b17"
     },
-    "revise-3bde2170d08e-s1": {
+    "revise-3bde2170d08e-s1-e1": {
       "pass": false,
       "reason": "界面合同无效：组件 x：自动读取只能绑定查询操作",
-      "digest": "0bdba89975562c65"
+      "digest": "f6d1c101157623d2"
     },
-    "revise-3c1626e9758a-s1": {
+    "revise-3c1626e9758a-s1-e1": {
       "pass": true,
-      "digest": "584f713ad59e710e"
+      "digest": "1eb95a9b7ca519d9"
     },
-    "revise-3d3821a099a0-s1": {
+    "revise-3d3821a099a0-s1-e1": {
       "pass": true,
-      "digest": "a10e7548d74fa12b"
+      "digest": "31fd5fd716d90ccc"
     },
-    "revise-4b96e383df4d-s1": {
+    "revise-4b96e383df4d-s1-e1": {
       "pass": false,
       "reason": "界面合同无效：组件 x：自动读取只能绑定查询操作",
-      "digest": "6d134de101ceb456"
+      "digest": "2e8764044d0381ca"
     },
-    "revise-5448e8d7c4bd": {
+    "revise-5448e8d7c4bd-e1": {
       "pass": false,
       "reason": "细化方案：操作 x 没有任何组件使用；删掉它，或给它一个组件（按钮和列表并列写在页面的 parts 里）",
-      "digest": "a6a484741db177a5"
+      "digest": "2a64579d062e8c96"
     },
-    "revise-56eb5ea41bfc-s1": {
+    "revise-56eb5ea41bfc-s1-e1": {
       "pass": false,
       "reason": "操作 x 第 # 个示例的期望结果缺少 x：要么写全输出的必填字段，要么改用 \"includes\" 只检查其中几个字段",
-      "digest": "1743a4d2f299158d"
+      "digest": "2eb7605fa759e9ce"
     },
-    "revise-584868533d47-s1": {
+    "revise-584868533d47-s1-e1": {
       "pass": true,
-      "digest": "5481485e81fe4d7f"
+      "digest": "a39c74dd0d8e5015"
     },
-    "revise-59a33822c3d9-s1": {
+    "revise-59a33822c3d9-s1-e1": {
       "pass": true,
-      "digest": "ba28f8d9e7430ac0"
+      "digest": "f4279c42d6f5f937"
     },
-    "revise-5e5808501d35-s1": {
+    "revise-5e5808501d35-s1-e1": {
       "pass": false,
       "reason": "组件 x 的 x 取自 x，但 x 的命令结果里没有 x：把 x 加进 x 的 output，或者改成由用户填写",
-      "digest": "fe6c63a5c5ef1dfd"
+      "digest": "f8724470421632ac"
     },
-    "revise-624589edfe51-s1": {
+    "revise-624589edfe51-s1-e1": {
       "pass": true,
-      "digest": "ea70e453037cb9ad"
+      "digest": "12af4b5ade32612a"
     },
-    "revise-639d118ef9a7-s1": {
+    "revise-639d118ef9a7-s1-e1": {
       "pass": true,
-      "digest": "3d84c05ca76346c1"
+      "digest": "96e1f6e692ea75ac"
     },
-    "revise-68404b6d3115-s1": {
+    "revise-68404b6d3115-s1-e1": {
       "pass": false,
       "reason": "项目能力目录中没有：x",
-      "digest": "6d6ca090cdd5d169"
+      "digest": "f16142382316890b"
     },
-    "revise-7206cf980b4a-s1": {
+    "revise-7206cf980b4a-s1-e1": {
       "pass": true,
-      "digest": "f43547df7d51348e"
+      "digest": "08d2598e27c0f18b"
     },
-    "revise-722506bc71db-s1": {
+    "revise-722506bc71db-s1-e1": {
       "pass": false,
       "reason": "组件 x 的 x 取自 x，但 x 的命令结果里没有 x：把 x 加进 x 的 output，或者改成由用户填写",
-      "digest": "3c2ad2c3744363df"
+      "digest": "4532cca9cef26b10"
     },
-    "revise-764e37b708f3-s1": {
+    "revise-764e37b708f3-s1-e1": {
       "pass": false,
       "reason": "界面合同无效：组件 x：输出字段路径无效",
-      "digest": "ba80f75a623b1355"
+      "digest": "8684b8b051a6aa76"
     },
-    "revise-7a1fa264923d-s1": {
+    "revise-7a1fa264923d-s1-e1": {
       "pass": true,
-      "digest": "aacb1034d9efafdd"
+      "digest": "98bdbf98cd8d89bb"
     },
-    "revise-7cca7683c8e4-s1": {
+    "revise-7cca7683c8e4-s1-e1": {
       "pass": true,
-      "digest": "cfed1a7771bfa45b"
+      "digest": "d5af672cbed1cc41"
     },
-    "revise-7dc8e177cd27-s1": {
+    "revise-7dc8e177cd27-s1-e1": {
       "pass": false,
       "reason": "操作 x 和平台能力同名：插件自己的操作用自己的前缀（例如 x），要用这个能力就在调用它的操作的 x 里写 \"x\"",
-      "digest": "d4af98f8adf26c2a"
+      "digest": "ab0069bda49c9fa3"
     },
-    "revise-80c61acd8e52-s1": {
+    "revise-80c61acd8e52-s1-e1": {
       "pass": true,
-      "digest": "426a02ec343e98f5"
+      "digest": "d6067a49037854b7"
     },
-    "revise-840a0af3df53-s1": {
+    "revise-840a0af3df53-s1-e1": {
       "pass": true,
-      "digest": "ebe503c7db25695f"
+      "digest": "251ae6a47e1e2eec"
     },
-    "revise-88b6dca9e757-s1": {
+    "revise-88b6dca9e757-s1-e1": {
       "pass": true,
-      "digest": "f27b28fa7f464d06"
+      "digest": "631d41669ea9c8e1"
     },
-    "revise-91521dfdd91a-s1": {
+    "revise-91521dfdd91a-s1-e1": {
       "pass": true,
-      "digest": "f387a8f56f63d4dd"
+      "digest": "ac048b87b3084fda"
     },
-    "revise-935377969644-s1": {
+    "revise-935377969644-s1-e1": {
       "pass": true,
-      "digest": "1a4fa732ea5b67b5"
+      "digest": "d4587282eb728fbd"
     },
-    "revise-98656b597d4e-s1": {
+    "revise-98656b597d4e-s1-e1": {
       "pass": true,
-      "digest": "a67ffa87e5063b0f"
+      "digest": "39fbab71557a3d7f"
     },
-    "revise-9a8f05ed26b2-s1": {
+    "revise-9a8f05ed26b2-s1-e1": {
       "pass": false,
       "reason": "界面合同无效：组件 x：常量「…」不是 x 的 x 能接受的值（只能是 未读/在读/已读）；要按当前记录推算（例如切到下一个状态），就让这个",
-      "digest": "a88b05d5c784f8be"
+      "digest": "eb27a69c12ba5400"
     },
-    "revise-9f08c2778470-s1": {
+    "revise-9f08c2778470-s1-e1": {
       "pass": true,
-      "digest": "a06d3c35af254897"
+      "digest": "d3cd05419117c7f3"
     },
-    "revise-a1cd59eb0489-s1": {
+    "revise-a1cd59eb0489-s1-e1": {
       "pass": true,
-      "digest": "e73e74f0db03b285"
+      "digest": "89554bc25736b18c"
     },
-    "revise-a4ec60ad3d5f": {
+    "revise-a4ec60ad3d5f-e1": {
       "pass": false,
       "reason": "操作 x：每个操作至少写一个示例 {\"input\":…, \"output\":…}",
-      "digest": "91adcd6951a9916b"
+      "digest": "14cfdbb72dae696a"
     },
-    "revise-a71b9e8dd90b-s1": {
+    "revise-a71b9e8dd90b-s1-e1": {
       "pass": true,
-      "digest": "b484bae455e1de3a"
+      "digest": "98acbd7213fa82ce"
     },
-    "revise-a7e0c78693e2-s1": {
+    "revise-a7e0c78693e2-s1-e1": {
       "pass": true,
-      "digest": "e4ec70016573ea20"
+      "digest": "69a2c7cade8ae86f"
     },
-    "revise-aaed38ba66ec-s1": {
+    "revise-aaed38ba66ec-s1-e1": {
       "pass": false,
       "reason": "界面合同无效：组件 x：常量「…」不是 x 的 x 能接受的值（只能是 未读/在读/已读）；要按当前记录推算（例如切到下一个状态），就让这个",
-      "digest": "e287e2fcf1cdecaa"
+      "digest": "0a02d49a16c30ce2"
     },
-    "revise-b58d28aee90d-s1": {
+    "revise-b58d28aee90d-s1-e1": {
       "pass": true,
-      "digest": "0a38444010062e1d"
+      "digest": "26e6e9c465fe8eed"
     },
-    "revise-c108c828124e-s1": {
+    "revise-c108c828124e-s1-e1": {
       "pass": true,
-      "digest": "e1e6c15849577ada"
+      "digest": "dd7eb71729d6cd61"
     },
-    "revise-c13acd589649-s1": {
+    "revise-c13acd589649-s1-e1": {
       "pass": true,
-      "digest": "87f7ccfa7608b7b5"
+      "digest": "14596755787c36eb"
     },
-    "revise-c13da9dc2c70-s1": {
+    "revise-c13da9dc2c70-s1-e1": {
       "pass": true,
-      "digest": "b51a15746b213ecc"
+      "digest": "8bfd3d33af5c9836"
     },
-    "revise-c2c5e5ed7ba0-s1": {
+    "revise-c2c5e5ed7ba0-s1-e1": {
       "pass": true,
-      "digest": "fc0217c47007e81f"
+      "digest": "06c8c290c13c0600"
     },
-    "revise-c7bcb93b57cd-s1": {
+    "revise-c7bcb93b57cd-s1-e1": {
       "pass": true,
-      "digest": "12d5f6d6f0bd45c1"
+      "digest": "f0aef826697af7e6"
     },
-    "revise-cb87c8dce58e-s1": {
+    "revise-cb87c8dce58e-s1-e1": {
       "pass": true,
-      "digest": "f00fbea789260db5"
+      "digest": "2ba7daf9f71ba374"
     },
-    "revise-cf1797a19f51-s1": {
+    "revise-cf1797a19f51-s1-e1": {
       "pass": true,
-      "digest": "8b6dbbbfc420ba4b"
+      "digest": "65fa52f9571d11ae"
     },
-    "revise-d04ccbbfeb05-s1": {
+    "revise-d04ccbbfeb05-s1-e1": {
       "pass": true,
-      "digest": "9da4f8b5c15342bd"
+      "digest": "1f62dba8e651d857"
     },
-    "revise-d352f9880ded-s1": {
+    "revise-d352f9880ded-s1-e1": {
       "pass": false,
       "reason": "界面合同无效：组件 x：输出字段路径无效",
-      "digest": "c0b6efb9c4963c48"
+      "digest": "f06c40f9f0e0bcc4"
     },
-    "revise-d9503a2f5451-s1": {
+    "revise-d9503a2f5451-s1-e1": {
       "pass": true,
-      "digest": "8a9e3a9f52b138cb"
+      "digest": "572b1284e3662566"
     },
-    "revise-dab55409dd39-s1": {
+    "revise-dab55409dd39-s1-e1": {
       "pass": false,
       "reason": "界面合同无效：组件 x：常量「…」不是 x 的 x 能接受的值；要按当前记录推算（例如切到下一个状态），就让这个操作只收 x，在代码里算",
-      "digest": "5d1d2c48fda2cb3c"
+      "digest": "c8135100d7b8b2e2"
     },
-    "revise-df3fee532bcc-s1": {
+    "revise-df3fee532bcc-s1-e1": {
       "pass": true,
-      "digest": "caf0e320096ba701"
+      "digest": "c7141a410910817c"
     },
-    "revise-e1ba912c5938-s1": {
+    "revise-e1ba912c5938-s1-e1": {
       "pass": true,
-      "digest": "e284c9b7ba8351a9"
+      "digest": "11036d40ed0ebf84"
     },
-    "revise-edd1437ee26e-s1": {
+    "revise-edd1437ee26e-s1-e1": {
       "pass": true,
-      "digest": "3a693cfe2ce21fd9"
+      "digest": "5d5ff4b2036b2ef4"
     },
-    "revise-f84394f0c719-s1": {
+    "revise-f84394f0c719-s1-e1": {
       "pass": true,
-      "digest": "8ccc313abcb81334"
+      "digest": "6e7ab0a5f05982c2"
     },
-    "revise-f9713bfa8629-s1": {
+    "revise-f9713bfa8629-s1-e1": {
       "pass": true,
-      "digest": "6b619a2d5bef2ba4"
+      "digest": "85cb88b570541313"
     },
-    "revise-fc1482cf9616-s1": {
+    "revise-fc1482cf9616-s1-e1": {
       "pass": false,
       "reason": "操作 x 和平台能力同名：插件自己的操作用自己的前缀（例如 x），要用这个能力就在调用它的操作的 x 里写 \"x\"",
-      "digest": "3f3ddcde470196a4"
+      "digest": "7b99ec02688fbabb"
     },
-    "revise-notes-with-rework-s1": {
+    "revise-notes-with-rework-s1-e1": {
       "pass": true,
-      "digest": "7eeb996d35f60855"
+      "digest": "70144efabe22615a"
     },
-    "revise-rework-unknown-operation-s1": {
+    "revise-rework-unknown-operation-s1-e1": {
       "pass": false,
       "reason": "rework 引用了不存在的操作：x",
-      "digest": "62b74cbf9fed08ac"
+      "digest": "b955578990502516"
     }
   },
   "retired": {
@@ -2005,6 +2005,236 @@
     "detail-books-filter-bar": "predates the required states declaration (SMP-11); kept as detail-books-filter-bar-s1 with an empty one added",
     "detail-expenses-filter-submit": "predates the required states declaration (SMP-11); kept as detail-expenses-filter-submit-s1 with an empty one added",
     "revise-notes-with-rework": "predates the required states declaration (SMP-11); kept as revise-notes-with-rework-s1 with an empty one added",
-    "revise-rework-unknown-operation": "predates the required states declaration (SMP-11); kept as revise-rework-unknown-operation-s1 with an empty one added"
+    "revise-rework-unknown-operation": "predates the required states declaration (SMP-11); kept as revise-rework-unknown-operation-s1 with an empty one added",
+    "detail-notes-plain-s1": "predates the required command effect (113 W1-d); kept as detail-notes-plain-s1-e1 with each command's effect added by hand",
+    "detail-notes-think-and-fence-s1": "predates the required command effect (113 W1-d); kept as detail-notes-think-and-fence-s1-e1 with each command's effect added by hand",
+    "detail-notes-root-closed-early-s1": "predates the required command effect (113 W1-d); kept as detail-notes-root-closed-early-s1-e1 with each command's effect added by hand",
+    "detail-broken-references": "predates the required command effect (113 W1-d); kept as detail-broken-references-e1 with each command's effect added by hand",
+    "detail-order-text-not-typed-s1": "predates the required command effect (113 W1-d); kept as detail-order-text-not-typed-s1-e1 with each command's effect added by hand",
+    "detail-model-ask-then-add-s1": "predates the required command effect (113 W1-d); kept as detail-model-ask-then-add-s1-e1 with each command's effect added by hand",
+    "detail-books-filter-bar-s1": "predates the required command effect (113 W1-d); kept as detail-books-filter-bar-s1-e1 with each command's effect added by hand",
+    "detail-expenses-filter-submit-s1": "predates the required command effect (113 W1-d); kept as detail-expenses-filter-submit-s1-e1 with each command's effect added by hand",
+    "detail-books-states-declared": "predates the required command effect (113 W1-d); kept as detail-books-states-declared-e1 with each command's effect added by hand",
+    "detail-books-states-missing": "predates the required command effect (113 W1-d); kept as detail-books-states-missing-e1 with each command's effect added by hand",
+    "detail-books-states-values-differ": "predates the required command effect (113 W1-d); kept as detail-books-states-values-differ-e1 with each command's effect added by hand",
+    "revise-notes-with-rework-s1": "predates the required command effect (113 W1-d); kept as revise-notes-with-rework-s1-e1 with each command's effect added by hand",
+    "revise-rework-unknown-operation-s1": "predates the required command effect (113 W1-d); kept as revise-rework-unknown-operation-s1-e1 with each command's effect added by hand",
+    "detail-def8532fdac3-s1": "predates the required command effect (113 W1-d); kept as detail-def8532fdac3-s1-e1 with each command's effect added by hand",
+    "detail-ef6bfded7b7c-s1": "predates the required command effect (113 W1-d); kept as detail-ef6bfded7b7c-s1-e1 with each command's effect added by hand",
+    "detail-d13bb3c07355-s1": "predates the required command effect (113 W1-d); kept as detail-d13bb3c07355-s1-e1 with each command's effect added by hand",
+    "detail-0dfa9919851f-s1": "predates the required command effect (113 W1-d); kept as detail-0dfa9919851f-s1-e1 with each command's effect added by hand",
+    "detail-d2bb0a478ebd-s1": "predates the required command effect (113 W1-d); kept as detail-d2bb0a478ebd-s1-e1 with each command's effect added by hand",
+    "detail-3f6233d6210a-s1": "predates the required command effect (113 W1-d); kept as detail-3f6233d6210a-s1-e1 with each command's effect added by hand",
+    "detail-4d62e96c49d6-s1": "predates the required command effect (113 W1-d); kept as detail-4d62e96c49d6-s1-e1 with each command's effect added by hand",
+    "detail-d887750ee9cf-s1": "predates the required command effect (113 W1-d); kept as detail-d887750ee9cf-s1-e1 with each command's effect added by hand",
+    "detail-a79125d11426-s1": "predates the required command effect (113 W1-d); kept as detail-a79125d11426-s1-e1 with each command's effect added by hand",
+    "detail-5a987b2783b5-s1": "predates the required command effect (113 W1-d); kept as detail-5a987b2783b5-s1-e1 with each command's effect added by hand",
+    "detail-af3f96a8e08f-s1": "predates the required command effect (113 W1-d); kept as detail-af3f96a8e08f-s1-e1 with each command's effect added by hand",
+    "revise-7206cf980b4a-s1": "predates the required command effect (113 W1-d); kept as revise-7206cf980b4a-s1-e1 with each command's effect added by hand",
+    "revise-68404b6d3115-s1": "predates the required command effect (113 W1-d); kept as revise-68404b6d3115-s1-e1 with each command's effect added by hand",
+    "detail-5b6f18bb0e38-s1": "predates the required command effect (113 W1-d); kept as detail-5b6f18bb0e38-s1-e1 with each command's effect added by hand",
+    "detail-1158d3e297c4-s1": "predates the required command effect (113 W1-d); kept as detail-1158d3e297c4-s1-e1 with each command's effect added by hand",
+    "detail-57d0d1311918-s1": "predates the required command effect (113 W1-d); kept as detail-57d0d1311918-s1-e1 with each command's effect added by hand",
+    "detail-5e795a66e434-s1": "predates the required command effect (113 W1-d); kept as detail-5e795a66e434-s1-e1 with each command's effect added by hand",
+    "detail-e13efcab2676-s1": "predates the required command effect (113 W1-d); kept as detail-e13efcab2676-s1-e1 with each command's effect added by hand",
+    "detail-da8c5ca6b05e-s1": "predates the required command effect (113 W1-d); kept as detail-da8c5ca6b05e-s1-e1 with each command's effect added by hand",
+    "detail-e180ad904730-s1": "predates the required command effect (113 W1-d); kept as detail-e180ad904730-s1-e1 with each command's effect added by hand",
+    "detail-8d4168ceaa3f-s1": "predates the required command effect (113 W1-d); kept as detail-8d4168ceaa3f-s1-e1 with each command's effect added by hand",
+    "revise-584868533d47-s1": "predates the required command effect (113 W1-d); kept as revise-584868533d47-s1-e1 with each command's effect added by hand",
+    "detail-f219cfc53c17-s1": "predates the required command effect (113 W1-d); kept as detail-f219cfc53c17-s1-e1 with each command's effect added by hand",
+    "detail-6492083696a7-s1": "predates the required command effect (113 W1-d); kept as detail-6492083696a7-s1-e1 with each command's effect added by hand",
+    "detail-167ea370510f-s1": "predates the required command effect (113 W1-d); kept as detail-167ea370510f-s1-e1 with each command's effect added by hand",
+    "detail-64de27002543-s1": "predates the required command effect (113 W1-d); kept as detail-64de27002543-s1-e1 with each command's effect added by hand",
+    "detail-7614a2a6751c-s1": "predates the required command effect (113 W1-d); kept as detail-7614a2a6751c-s1-e1 with each command's effect added by hand",
+    "detail-13c716630b1f": "predates the required command effect (113 W1-d); kept as detail-13c716630b1f-e1 with each command's effect added by hand",
+    "detail-f0d670c396af-s1": "predates the required command effect (113 W1-d); kept as detail-f0d670c396af-s1-e1 with each command's effect added by hand",
+    "revise-7cca7683c8e4-s1": "predates the required command effect (113 W1-d); kept as revise-7cca7683c8e4-s1-e1 with each command's effect added by hand",
+    "detail-26339fe4c503-s1": "predates the required command effect (113 W1-d); kept as detail-26339fe4c503-s1-e1 with each command's effect added by hand",
+    "detail-6c0646b25a18-s1": "predates the required command effect (113 W1-d); kept as detail-6c0646b25a18-s1-e1 with each command's effect added by hand",
+    "detail-ff32a576eeb6": "predates the required command effect (113 W1-d); kept as detail-ff32a576eeb6-e1 with each command's effect added by hand",
+    "detail-2811c60939e4": "predates the required command effect (113 W1-d); kept as detail-2811c60939e4-e1 with each command's effect added by hand",
+    "detail-3d27e98ced3d-s1": "predates the required command effect (113 W1-d); kept as detail-3d27e98ced3d-s1-e1 with each command's effect added by hand",
+    "detail-a512f71953ad-s1": "predates the required command effect (113 W1-d); kept as detail-a512f71953ad-s1-e1 with each command's effect added by hand",
+    "detail-20bfc3f412af": "predates the required command effect (113 W1-d); kept as detail-20bfc3f412af-e1 with each command's effect added by hand",
+    "detail-53655c84aa7c": "predates the required command effect (113 W1-d); kept as detail-53655c84aa7c-e1 with each command's effect added by hand",
+    "detail-7cdbcfec3992-s1": "predates the required command effect (113 W1-d); kept as detail-7cdbcfec3992-s1-e1 with each command's effect added by hand",
+    "detail-2d72d9c41a4f-s1": "predates the required command effect (113 W1-d); kept as detail-2d72d9c41a4f-s1-e1 with each command's effect added by hand",
+    "detail-81f78e1bbd8a-s1": "predates the required command effect (113 W1-d); kept as detail-81f78e1bbd8a-s1-e1 with each command's effect added by hand",
+    "detail-4dffbc1abf92-s1": "predates the required command effect (113 W1-d); kept as detail-4dffbc1abf92-s1-e1 with each command's effect added by hand",
+    "detail-07363f5abe24-s1": "predates the required command effect (113 W1-d); kept as detail-07363f5abe24-s1-e1 with each command's effect added by hand",
+    "detail-af415f160b82-s1": "predates the required command effect (113 W1-d); kept as detail-af415f160b82-s1-e1 with each command's effect added by hand",
+    "detail-d149cdaddb22-s1": "predates the required command effect (113 W1-d); kept as detail-d149cdaddb22-s1-e1 with each command's effect added by hand",
+    "detail-17b77be395c4-s1": "predates the required command effect (113 W1-d); kept as detail-17b77be395c4-s1-e1 with each command's effect added by hand",
+    "detail-84971f9ea035-s1": "predates the required command effect (113 W1-d); kept as detail-84971f9ea035-s1-e1 with each command's effect added by hand",
+    "detail-8ae08f6a7733-s1": "predates the required command effect (113 W1-d); kept as detail-8ae08f6a7733-s1-e1 with each command's effect added by hand",
+    "detail-d387a4aca26f-s1": "predates the required command effect (113 W1-d); kept as detail-d387a4aca26f-s1-e1 with each command's effect added by hand",
+    "detail-c0f0b574b641-s1": "predates the required command effect (113 W1-d); kept as detail-c0f0b574b641-s1-e1 with each command's effect added by hand",
+    "detail-61dcf20c6a76-s1": "predates the required command effect (113 W1-d); kept as detail-61dcf20c6a76-s1-e1 with each command's effect added by hand",
+    "detail-3042c78c89ff-s1": "predates the required command effect (113 W1-d); kept as detail-3042c78c89ff-s1-e1 with each command's effect added by hand",
+    "revise-624589edfe51-s1": "predates the required command effect (113 W1-d); kept as revise-624589edfe51-s1-e1 with each command's effect added by hand",
+    "revise-1cbb532c6494-s1": "predates the required command effect (113 W1-d); kept as revise-1cbb532c6494-s1-e1 with each command's effect added by hand",
+    "detail-4e1e4096a8ae-s1": "predates the required command effect (113 W1-d); kept as detail-4e1e4096a8ae-s1-e1 with each command's effect added by hand",
+    "detail-d8db206c9059-s1": "predates the required command effect (113 W1-d); kept as detail-d8db206c9059-s1-e1 with each command's effect added by hand",
+    "revise-9f08c2778470-s1": "predates the required command effect (113 W1-d); kept as revise-9f08c2778470-s1-e1 with each command's effect added by hand",
+    "detail-2317f2646b99-s1": "predates the required command effect (113 W1-d); kept as detail-2317f2646b99-s1-e1 with each command's effect added by hand",
+    "revise-067c38490bd5-s1": "predates the required command effect (113 W1-d); kept as revise-067c38490bd5-s1-e1 with each command's effect added by hand",
+    "detail-53223feae969-s1": "predates the required command effect (113 W1-d); kept as detail-53223feae969-s1-e1 with each command's effect added by hand",
+    "detail-8a3efafa5aa6-s1": "predates the required command effect (113 W1-d); kept as detail-8a3efafa5aa6-s1-e1 with each command's effect added by hand",
+    "detail-c5530bd10d97-s1": "predates the required command effect (113 W1-d); kept as detail-c5530bd10d97-s1-e1 with each command's effect added by hand",
+    "detail-e74ca9e188a2": "predates the required command effect (113 W1-d); kept as detail-e74ca9e188a2-e1 with each command's effect added by hand",
+    "detail-a7a2ec93c8f5": "predates the required command effect (113 W1-d); kept as detail-a7a2ec93c8f5-e1 with each command's effect added by hand",
+    "detail-afa20ceea635-s1": "predates the required command effect (113 W1-d); kept as detail-afa20ceea635-s1-e1 with each command's effect added by hand",
+    "detail-5a96172294e5": "predates the required command effect (113 W1-d); kept as detail-5a96172294e5-e1 with each command's effect added by hand",
+    "detail-827a344a680f": "predates the required command effect (113 W1-d); kept as detail-827a344a680f-e1 with each command's effect added by hand",
+    "detail-d4a02a9dc9a8": "predates the required command effect (113 W1-d); kept as detail-d4a02a9dc9a8-e1 with each command's effect added by hand",
+    "detail-7bf1499d50f3-s1": "predates the required command effect (113 W1-d); kept as detail-7bf1499d50f3-s1-e1 with each command's effect added by hand",
+    "detail-a0fffacac7cc": "predates the required command effect (113 W1-d); kept as detail-a0fffacac7cc-e1 with each command's effect added by hand",
+    "detail-10223cf33f6d-s1": "predates the required command effect (113 W1-d); kept as detail-10223cf33f6d-s1-e1 with each command's effect added by hand",
+    "detail-f76cff695c36-s1": "predates the required command effect (113 W1-d); kept as detail-f76cff695c36-s1-e1 with each command's effect added by hand",
+    "revise-1ddf4b51cef1-s1": "predates the required command effect (113 W1-d); kept as revise-1ddf4b51cef1-s1-e1 with each command's effect added by hand",
+    "revise-764e37b708f3-s1": "predates the required command effect (113 W1-d); kept as revise-764e37b708f3-s1-e1 with each command's effect added by hand",
+    "revise-0e3fc3ffabc7-s1": "predates the required command effect (113 W1-d); kept as revise-0e3fc3ffabc7-s1-e1 with each command's effect added by hand",
+    "revise-15fba20b0a1f-s1": "predates the required command effect (113 W1-d); kept as revise-15fba20b0a1f-s1-e1 with each command's effect added by hand",
+    "revise-3bde2170d08e-s1": "predates the required command effect (113 W1-d); kept as revise-3bde2170d08e-s1-e1 with each command's effect added by hand",
+    "revise-1193e8be6258-s1": "predates the required command effect (113 W1-d); kept as revise-1193e8be6258-s1-e1 with each command's effect added by hand",
+    "revise-d352f9880ded-s1": "predates the required command effect (113 W1-d); kept as revise-d352f9880ded-s1-e1 with each command's effect added by hand",
+    "revise-e1ba912c5938-s1": "predates the required command effect (113 W1-d); kept as revise-e1ba912c5938-s1-e1 with each command's effect added by hand",
+    "revise-f84394f0c719-s1": "predates the required command effect (113 W1-d); kept as revise-f84394f0c719-s1-e1 with each command's effect added by hand",
+    "detail-d0d4222f3ef6-s1": "predates the required command effect (113 W1-d); kept as detail-d0d4222f3ef6-s1-e1 with each command's effect added by hand",
+    "detail-9f9f1101af12-s1": "predates the required command effect (113 W1-d); kept as detail-9f9f1101af12-s1-e1 with each command's effect added by hand",
+    "detail-d2bb5379f7b3-s1": "predates the required command effect (113 W1-d); kept as detail-d2bb5379f7b3-s1-e1 with each command's effect added by hand",
+    "detail-e9059ea9b40e-s1": "predates the required command effect (113 W1-d); kept as detail-e9059ea9b40e-s1-e1 with each command's effect added by hand",
+    "detail-c099c52d8b17-s1": "predates the required command effect (113 W1-d); kept as detail-c099c52d8b17-s1-e1 with each command's effect added by hand",
+    "revise-98656b597d4e-s1": "predates the required command effect (113 W1-d); kept as revise-98656b597d4e-s1-e1 with each command's effect added by hand",
+    "revise-935377969644-s1": "predates the required command effect (113 W1-d); kept as revise-935377969644-s1-e1 with each command's effect added by hand",
+    "detail-ee8c105407f2": "predates the required command effect (113 W1-d); kept as detail-ee8c105407f2-e1 with each command's effect added by hand",
+    "detail-73497ba42877-s1": "predates the required command effect (113 W1-d); kept as detail-73497ba42877-s1-e1 with each command's effect added by hand",
+    "detail-d01435ec80f3-s1": "predates the required command effect (113 W1-d); kept as detail-d01435ec80f3-s1-e1 with each command's effect added by hand",
+    "detail-02678009a40c-s1": "predates the required command effect (113 W1-d); kept as detail-02678009a40c-s1-e1 with each command's effect added by hand",
+    "detail-571fc8fada9c-s1": "predates the required command effect (113 W1-d); kept as detail-571fc8fada9c-s1-e1 with each command's effect added by hand",
+    "detail-ad5b59c4e1fd-s1": "predates the required command effect (113 W1-d); kept as detail-ad5b59c4e1fd-s1-e1 with each command's effect added by hand",
+    "detail-f7455828f3f2-s1": "predates the required command effect (113 W1-d); kept as detail-f7455828f3f2-s1-e1 with each command's effect added by hand",
+    "detail-6a7fcdbe3f2a-s1": "predates the required command effect (113 W1-d); kept as detail-6a7fcdbe3f2a-s1-e1 with each command's effect added by hand",
+    "detail-5dce666b443d-s1": "predates the required command effect (113 W1-d); kept as detail-5dce666b443d-s1-e1 with each command's effect added by hand",
+    "detail-1a2d545377c4-s1": "predates the required command effect (113 W1-d); kept as detail-1a2d545377c4-s1-e1 with each command's effect added by hand",
+    "revise-d9503a2f5451-s1": "predates the required command effect (113 W1-d); kept as revise-d9503a2f5451-s1-e1 with each command's effect added by hand",
+    "detail-eff0307246ed-s1": "predates the required command effect (113 W1-d); kept as detail-eff0307246ed-s1-e1 with each command's effect added by hand",
+    "detail-ea970b2bb10c": "predates the required command effect (113 W1-d); kept as detail-ea970b2bb10c-e1 with each command's effect added by hand",
+    "detail-e38885fa2e03-s1": "predates the required command effect (113 W1-d); kept as detail-e38885fa2e03-s1-e1 with each command's effect added by hand",
+    "detail-5eb9f702b575-s1": "predates the required command effect (113 W1-d); kept as detail-5eb9f702b575-s1-e1 with each command's effect added by hand",
+    "revise-0cec7f2c80d4-s1": "predates the required command effect (113 W1-d); kept as revise-0cec7f2c80d4-s1-e1 with each command's effect added by hand",
+    "revise-5448e8d7c4bd": "predates the required command effect (113 W1-d); kept as revise-5448e8d7c4bd-e1 with each command's effect added by hand",
+    "revise-840a0af3df53-s1": "predates the required command effect (113 W1-d); kept as revise-840a0af3df53-s1-e1 with each command's effect added by hand",
+    "revise-4b96e383df4d-s1": "predates the required command effect (113 W1-d); kept as revise-4b96e383df4d-s1-e1 with each command's effect added by hand",
+    "revise-a71b9e8dd90b-s1": "predates the required command effect (113 W1-d); kept as revise-a71b9e8dd90b-s1-e1 with each command's effect added by hand",
+    "detail-17bd1532cbe5-s1": "predates the required command effect (113 W1-d); kept as detail-17bd1532cbe5-s1-e1 with each command's effect added by hand",
+    "detail-a8d1680188de": "predates the required command effect (113 W1-d); kept as detail-a8d1680188de-e1 with each command's effect added by hand",
+    "detail-4393bf20199c-s1": "predates the required command effect (113 W1-d); kept as detail-4393bf20199c-s1-e1 with each command's effect added by hand",
+    "revise-3c1626e9758a-s1": "predates the required command effect (113 W1-d); kept as revise-3c1626e9758a-s1-e1 with each command's effect added by hand",
+    "detail-e86ce38623bf-s1": "predates the required command effect (113 W1-d); kept as detail-e86ce38623bf-s1-e1 with each command's effect added by hand",
+    "detail-3705c1180070-s1": "predates the required command effect (113 W1-d); kept as detail-3705c1180070-s1-e1 with each command's effect added by hand",
+    "detail-63a09c894398-s1": "predates the required command effect (113 W1-d); kept as detail-63a09c894398-s1-e1 with each command's effect added by hand",
+    "detail-1cfb298e69ad-s1": "predates the required command effect (113 W1-d); kept as detail-1cfb298e69ad-s1-e1 with each command's effect added by hand",
+    "detail-8b38ae34bcca-s1": "predates the required command effect (113 W1-d); kept as detail-8b38ae34bcca-s1-e1 with each command's effect added by hand",
+    "detail-2154be7b2be4-s1": "predates the required command effect (113 W1-d); kept as detail-2154be7b2be4-s1-e1 with each command's effect added by hand",
+    "detail-40c15a8f00c7-s1": "predates the required command effect (113 W1-d); kept as detail-40c15a8f00c7-s1-e1 with each command's effect added by hand",
+    "detail-cc9416d64cdc-s1": "predates the required command effect (113 W1-d); kept as detail-cc9416d64cdc-s1-e1 with each command's effect added by hand",
+    "detail-f4f0e7501e35-s1": "predates the required command effect (113 W1-d); kept as detail-f4f0e7501e35-s1-e1 with each command's effect added by hand",
+    "revise-cf1797a19f51-s1": "predates the required command effect (113 W1-d); kept as revise-cf1797a19f51-s1-e1 with each command's effect added by hand",
+    "detail-97d40236fc2b-s1": "predates the required command effect (113 W1-d); kept as detail-97d40236fc2b-s1-e1 with each command's effect added by hand",
+    "detail-666e07ba89d6-s1": "predates the required command effect (113 W1-d); kept as detail-666e07ba89d6-s1-e1 with each command's effect added by hand",
+    "detail-ca6dd9432340-s1": "predates the required command effect (113 W1-d); kept as detail-ca6dd9432340-s1-e1 with each command's effect added by hand",
+    "detail-e63afed4b6ff-s1": "predates the required command effect (113 W1-d); kept as detail-e63afed4b6ff-s1-e1 with each command's effect added by hand",
+    "detail-2af268685f56-s1": "predates the required command effect (113 W1-d); kept as detail-2af268685f56-s1-e1 with each command's effect added by hand",
+    "detail-24553ec3ad3a": "predates the required command effect (113 W1-d); kept as detail-24553ec3ad3a-e1 with each command's effect added by hand",
+    "detail-72c5a8addaa0": "predates the required command effect (113 W1-d); kept as detail-72c5a8addaa0-e1 with each command's effect added by hand",
+    "detail-b0bf9fca19b6": "predates the required command effect (113 W1-d); kept as detail-b0bf9fca19b6-e1 with each command's effect added by hand",
+    "detail-9a0350226dbb-s1": "predates the required command effect (113 W1-d); kept as detail-9a0350226dbb-s1-e1 with each command's effect added by hand",
+    "detail-21a203db266c-s1": "predates the required command effect (113 W1-d); kept as detail-21a203db266c-s1-e1 with each command's effect added by hand",
+    "detail-d3207b5814d1-s1": "predates the required command effect (113 W1-d); kept as detail-d3207b5814d1-s1-e1 with each command's effect added by hand",
+    "detail-8e3c9c1cb871-s1": "predates the required command effect (113 W1-d); kept as detail-8e3c9c1cb871-s1-e1 with each command's effect added by hand",
+    "detail-da7957d18760-s1": "predates the required command effect (113 W1-d); kept as detail-da7957d18760-s1-e1 with each command's effect added by hand",
+    "revise-2aa5678e5abd-s1": "predates the required command effect (113 W1-d); kept as revise-2aa5678e5abd-s1-e1 with each command's effect added by hand",
+    "detail-78a00c8cdb82-s1": "predates the required command effect (113 W1-d); kept as detail-78a00c8cdb82-s1-e1 with each command's effect added by hand",
+    "revise-56eb5ea41bfc-s1": "predates the required command effect (113 W1-d); kept as revise-56eb5ea41bfc-s1-e1 with each command's effect added by hand",
+    "revise-16223a69e16e-s1": "predates the required command effect (113 W1-d); kept as revise-16223a69e16e-s1-e1 with each command's effect added by hand",
+    "revise-2f767f44020d-s1": "predates the required command effect (113 W1-d); kept as revise-2f767f44020d-s1-e1 with each command's effect added by hand",
+    "revise-c2c5e5ed7ba0-s1": "predates the required command effect (113 W1-d); kept as revise-c2c5e5ed7ba0-s1-e1 with each command's effect added by hand",
+    "detail-fe0e04b91160-s1": "predates the required command effect (113 W1-d); kept as detail-fe0e04b91160-s1-e1 with each command's effect added by hand",
+    "revise-dab55409dd39-s1": "predates the required command effect (113 W1-d); kept as revise-dab55409dd39-s1-e1 with each command's effect added by hand",
+    "revise-80c61acd8e52-s1": "predates the required command effect (113 W1-d); kept as revise-80c61acd8e52-s1-e1 with each command's effect added by hand",
+    "detail-9c33020bce65-s1": "predates the required command effect (113 W1-d); kept as detail-9c33020bce65-s1-e1 with each command's effect added by hand",
+    "detail-0377ff070011-s1": "predates the required command effect (113 W1-d); kept as detail-0377ff070011-s1-e1 with each command's effect added by hand",
+    "detail-f5cde5e0836e-s1": "predates the required command effect (113 W1-d); kept as detail-f5cde5e0836e-s1-e1 with each command's effect added by hand",
+    "detail-fe49360b8c29-s1": "predates the required command effect (113 W1-d); kept as detail-fe49360b8c29-s1-e1 with each command's effect added by hand",
+    "detail-2acd984f2693-s1": "predates the required command effect (113 W1-d); kept as detail-2acd984f2693-s1-e1 with each command's effect added by hand",
+    "detail-b5ad63a1b964": "predates the required command effect (113 W1-d); kept as detail-b5ad63a1b964-e1 with each command's effect added by hand",
+    "detail-24ae55c2543e-s1": "predates the required command effect (113 W1-d); kept as detail-24ae55c2543e-s1-e1 with each command's effect added by hand",
+    "detail-3e8f7d308cac-s1": "predates the required command effect (113 W1-d); kept as detail-3e8f7d308cac-s1-e1 with each command's effect added by hand",
+    "detail-4838b1f17434-s1": "predates the required command effect (113 W1-d); kept as detail-4838b1f17434-s1-e1 with each command's effect added by hand",
+    "detail-dee502cc09c0-s1": "predates the required command effect (113 W1-d); kept as detail-dee502cc09c0-s1-e1 with each command's effect added by hand",
+    "detail-5143ed436f71-s1": "predates the required command effect (113 W1-d); kept as detail-5143ed436f71-s1-e1 with each command's effect added by hand",
+    "detail-5729bac5fa0c-s1": "predates the required command effect (113 W1-d); kept as detail-5729bac5fa0c-s1-e1 with each command's effect added by hand",
+    "revise-c13acd589649-s1": "predates the required command effect (113 W1-d); kept as revise-c13acd589649-s1-e1 with each command's effect added by hand",
+    "revise-08a4803f440a-s1": "predates the required command effect (113 W1-d); kept as revise-08a4803f440a-s1-e1 with each command's effect added by hand",
+    "detail-18ec7b29ab37-s1": "predates the required command effect (113 W1-d); kept as detail-18ec7b29ab37-s1-e1 with each command's effect added by hand",
+    "detail-183f9cce6632-s1": "predates the required command effect (113 W1-d); kept as detail-183f9cce6632-s1-e1 with each command's effect added by hand",
+    "revise-fc1482cf9616-s1": "predates the required command effect (113 W1-d); kept as revise-fc1482cf9616-s1-e1 with each command's effect added by hand",
+    "detail-45384ffdcb48-s1": "predates the required command effect (113 W1-d); kept as detail-45384ffdcb48-s1-e1 with each command's effect added by hand",
+    "revise-7dc8e177cd27-s1": "predates the required command effect (113 W1-d); kept as revise-7dc8e177cd27-s1-e1 with each command's effect added by hand",
+    "revise-3548d199da6a-s1": "predates the required command effect (113 W1-d); kept as revise-3548d199da6a-s1-e1 with each command's effect added by hand",
+    "detail-94a4660ef511-s1": "predates the required command effect (113 W1-d); kept as detail-94a4660ef511-s1-e1 with each command's effect added by hand",
+    "detail-88903adc74b1-s1": "predates the required command effect (113 W1-d); kept as detail-88903adc74b1-s1-e1 with each command's effect added by hand",
+    "detail-f8b57d8b4968": "predates the required command effect (113 W1-d); kept as detail-f8b57d8b4968-e1 with each command's effect added by hand",
+    "detail-284e713750c3-array-projection-required": "predates the required command effect (113 W1-d); kept as detail-284e713750c3-array-projection-required-e1 with each command's effect added by hand",
+    "detail-88ea75bfc908-array-projection-required": "predates the required command effect (113 W1-d); kept as detail-88ea75bfc908-array-projection-required-e1 with each command's effect added by hand",
+    "detail-8e59e6959a92-array-projection-required": "predates the required command effect (113 W1-d); kept as detail-8e59e6959a92-array-projection-required-e1 with each command's effect added by hand",
+    "detail-0756c3501ed1-s1": "predates the required command effect (113 W1-d); kept as detail-0756c3501ed1-s1-e1 with each command's effect added by hand",
+    "revise-722506bc71db-s1": "predates the required command effect (113 W1-d); kept as revise-722506bc71db-s1-e1 with each command's effect added by hand",
+    "revise-5e5808501d35-s1": "predates the required command effect (113 W1-d); kept as revise-5e5808501d35-s1-e1 with each command's effect added by hand",
+    "detail-18bd68506cdb-s1": "predates the required command effect (113 W1-d); kept as detail-18bd68506cdb-s1-e1 with each command's effect added by hand",
+    "revise-88b6dca9e757-s1": "predates the required command effect (113 W1-d); kept as revise-88b6dca9e757-s1-e1 with each command's effect added by hand",
+    "revise-c108c828124e-s1": "predates the required command effect (113 W1-d); kept as revise-c108c828124e-s1-e1 with each command's effect added by hand",
+    "revise-b58d28aee90d-s1": "predates the required command effect (113 W1-d); kept as revise-b58d28aee90d-s1-e1 with each command's effect added by hand",
+    "revise-c7bcb93b57cd-s1": "predates the required command effect (113 W1-d); kept as revise-c7bcb93b57cd-s1-e1 with each command's effect added by hand",
+    "revise-a1cd59eb0489-s1": "predates the required command effect (113 W1-d); kept as revise-a1cd59eb0489-s1-e1 with each command's effect added by hand",
+    "revise-91521dfdd91a-s1": "predates the required command effect (113 W1-d); kept as revise-91521dfdd91a-s1-e1 with each command's effect added by hand",
+    "revise-df3fee532bcc-s1": "predates the required command effect (113 W1-d); kept as revise-df3fee532bcc-s1-e1 with each command's effect added by hand",
+    "detail-8a2e4f8febaf-s1": "predates the required command effect (113 W1-d); kept as detail-8a2e4f8febaf-s1-e1 with each command's effect added by hand",
+    "revise-edd1437ee26e-s1": "predates the required command effect (113 W1-d); kept as revise-edd1437ee26e-s1-e1 with each command's effect added by hand",
+    "revise-cb87c8dce58e-s1": "predates the required command effect (113 W1-d); kept as revise-cb87c8dce58e-s1-e1 with each command's effect added by hand",
+    "detail-fa6e91a8cee3-s1": "predates the required command effect (113 W1-d); kept as detail-fa6e91a8cee3-s1-e1 with each command's effect added by hand",
+    "revise-a4ec60ad3d5f": "predates the required command effect (113 W1-d); kept as revise-a4ec60ad3d5f-e1 with each command's effect added by hand",
+    "revise-639d118ef9a7-s1": "predates the required command effect (113 W1-d); kept as revise-639d118ef9a7-s1-e1 with each command's effect added by hand",
+    "revise-a7e0c78693e2-s1": "predates the required command effect (113 W1-d); kept as revise-a7e0c78693e2-s1-e1 with each command's effect added by hand",
+    "detail-eeb4f6dff561": "predates the required command effect (113 W1-d); kept as detail-eeb4f6dff561-e1 with each command's effect added by hand",
+    "detail-f32a76a0f8d7-s1": "predates the required command effect (113 W1-d); kept as detail-f32a76a0f8d7-s1-e1 with each command's effect added by hand",
+    "detail-b2724efcce57-s1": "predates the required command effect (113 W1-d); kept as detail-b2724efcce57-s1-e1 with each command's effect added by hand",
+    "detail-38251ff23969-s1": "predates the required command effect (113 W1-d); kept as detail-38251ff23969-s1-e1 with each command's effect added by hand",
+    "revise-59a33822c3d9-s1": "predates the required command effect (113 W1-d); kept as revise-59a33822c3d9-s1-e1 with each command's effect added by hand",
+    "detail-73a1923f9ee7-s1": "predates the required command effect (113 W1-d); kept as detail-73a1923f9ee7-s1-e1 with each command's effect added by hand",
+    "detail-76fa00f73768-s1": "predates the required command effect (113 W1-d); kept as detail-76fa00f73768-s1-e1 with each command's effect added by hand",
+    "detail-4384e7dce2cd-s1": "predates the required command effect (113 W1-d); kept as detail-4384e7dce2cd-s1-e1 with each command's effect added by hand",
+    "detail-e0941450cf22-s1": "predates the required command effect (113 W1-d); kept as detail-e0941450cf22-s1-e1 with each command's effect added by hand",
+    "revise-d04ccbbfeb05-s1": "predates the required command effect (113 W1-d); kept as revise-d04ccbbfeb05-s1-e1 with each command's effect added by hand",
+    "revise-7a1fa264923d-s1": "predates the required command effect (113 W1-d); kept as revise-7a1fa264923d-s1-e1 with each command's effect added by hand",
+    "revise-3d3821a099a0-s1": "predates the required command effect (113 W1-d); kept as revise-3d3821a099a0-s1-e1 with each command's effect added by hand",
+    "detail-66b3d0b1b636-s1": "predates the required command effect (113 W1-d); kept as detail-66b3d0b1b636-s1-e1 with each command's effect added by hand",
+    "detail-f491f39db5ea": "predates the required command effect (113 W1-d); kept as detail-f491f39db5ea-e1 with each command's effect added by hand",
+    "detail-dba27941da5f-s1": "predates the required command effect (113 W1-d); kept as detail-dba27941da5f-s1-e1 with each command's effect added by hand",
+    "detail-c15c87c4813b-s1": "predates the required command effect (113 W1-d); kept as detail-c15c87c4813b-s1-e1 with each command's effect added by hand",
+    "detail-3680fc6bba5d": "predates the required command effect (113 W1-d); kept as detail-3680fc6bba5d-e1 with each command's effect added by hand",
+    "revise-aaed38ba66ec-s1": "predates the required command effect (113 W1-d); kept as revise-aaed38ba66ec-s1-e1 with each command's effect added by hand",
+    "revise-9a8f05ed26b2-s1": "predates the required command effect (113 W1-d); kept as revise-9a8f05ed26b2-s1-e1 with each command's effect added by hand",
+    "detail-d64a113d50ac": "predates the required command effect (113 W1-d); kept as detail-d64a113d50ac-e1 with each command's effect added by hand",
+    "revise-c13da9dc2c70-s1": "predates the required command effect (113 W1-d); kept as revise-c13da9dc2c70-s1-e1 with each command's effect added by hand",
+    "detail-e6d568e2e024-s1": "predates the required command effect (113 W1-d); kept as detail-e6d568e2e024-s1-e1 with each command's effect added by hand",
+    "detail-f8464f9b4533-s1": "predates the required command effect (113 W1-d); kept as detail-f8464f9b4533-s1-e1 with each command's effect added by hand",
+    "detail-fa6661810722-s1": "predates the required command effect (113 W1-d); kept as detail-fa6661810722-s1-e1 with each command's effect added by hand",
+    "detail-e09b06792c77-s1": "predates the required command effect (113 W1-d); kept as detail-e09b06792c77-s1-e1 with each command's effect added by hand",
+    "revise-0766eb759f1c-s1": "predates the required command effect (113 W1-d); kept as revise-0766eb759f1c-s1-e1 with each command's effect added by hand",
+    "revise-f9713bfa8629-s1": "predates the required command effect (113 W1-d); kept as revise-f9713bfa8629-s1-e1 with each command's effect added by hand",
+    "detail-c2e10e3233d4-s1": "predates the required command effect (113 W1-d); kept as detail-c2e10e3233d4-s1-e1 with each command's effect added by hand",
+    "detail-3965c044a5e1-s1": "predates the required command effect (113 W1-d); kept as detail-3965c044a5e1-s1-e1 with each command's effect added by hand"
   }
 }

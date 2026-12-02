@@ -13,7 +13,7 @@ import { currentCallId, newCallId, withCallId } from '@molis-ai/molis-work-kerne
 
 const identity: SandboxIdentity = { projectId: 'project-a', installationId: 'installation-a', pluginId: 'test', namespace: 'preview' };
 function contract(effects: SandboxEffects = {}): SandboxPluginContract {
-  return { version: 1, pluginId: 'test', revision: 'one', entities: [], pages: [], acceptance: [], operations: [{ id: 'run', kind: 'command', input: { type: 'string' }, output: { type: 'string' }, effects, errors: [], examples: [{ input: '', output: '' }] }] };
+  return { version: 1, pluginId: 'test', revision: 'one', entities: [], pages: [], acceptance: [], operations: [{ id: 'run', kind: 'command', effect: 'local_write', input: { type: 'string' }, output: { type: 'string' }, effects, errors: [], examples: [{ input: '', output: '' }] }] };
 }
 async function fixture(body: string, options: { effects?: SandboxEffects; grants?: SandboxEffects; services?: SandboxServices; limits?: Partial<SandboxLimits> } = {}): Promise<{ runner: SandboxRunner; close(): Promise<void>; directory: string }> {
   const directory = await mkdtemp(join(tmpdir(), 'sandbox-test-'));

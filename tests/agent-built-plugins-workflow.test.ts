@@ -592,7 +592,7 @@ test('an expectation that joins a column label to a value goes to the designer, 
 /** A project where the Goals plugin offers `goals.note` but is not enabled until the person says so. */
 function withDisabledPlugin(h: Harness) {
   const enabled: string[] = [];
-  h.ports.catalog = async () => [{ id: 'goals.note', title: '记录目标便笺', source: '目标（这个项目还没启用）', description: '给目标写一条便笺', effect: 'write', input: { type: 'object' } }];
+  h.ports.catalog = async () => [{ id: 'goals.note', title: '记录目标便笺', source: '目标（这个项目还没启用）', description: '给目标写一条便笺', effect: 'local_write', input: { type: 'object' } }];
   h.ports.missingPlugins = async design => enabled.includes('goals') || !design.contract.operations.some(operation => operation.effects.capabilities?.includes('goals.note')) ? []
     : [{ pluginId: 'goals', title: '目标', capabilities: ['记录目标便笺'] }];
   h.ports.enablePlugins = async ids => { enabled.push(...ids); };

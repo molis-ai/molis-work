@@ -2,7 +2,7 @@
   "format": "studio-replay-corpus/1",
   "entries": [
     {
-      "id": "detail-notes-plain-s1",
+      "id": "detail-notes-plain-s1-e1",
       "mode": "detail",
       "origin": "synthetic",
       "source": "hand-written for this corpus; shapes taken from tests/agent-built-plugins-authoring.test.ts and tests/agent-built-plugins-workflow.test.ts",
@@ -55,6 +55,7 @@
             {
               "id": "notes.add",
               "kind": "command",
+              "effect": "local_write",
               "description": "添加笔记",
               "input": {
                 "text": "string(1..200) 笔记"
@@ -126,10 +127,10 @@
           "states": []
         }
       },
-      "note": "a complete, valid detail answer: two operations, three parts, one acceptance case"
+      "note": "a complete, valid detail answer: two operations, three parts, one acceptance case Each command writes its effect (113 W1-d)."
     },
     {
-      "id": "detail-notes-think-and-fence-s1",
+      "id": "detail-notes-think-and-fence-s1-e1",
       "mode": "detail",
       "origin": "synthetic",
       "source": "hand-written for this corpus; shapes taken from tests/agent-built-plugins-authoring.test.ts and tests/agent-built-plugins-workflow.test.ts",
@@ -146,11 +147,11 @@
           "在列表里看到它"
         ]
       },
-      "answer": "<think>先想想用户要什么</think>\n```json\n{\"summary\":\"细化完成\",\"design\":{\"title\":\"笔记板\",\"description\":\"记下想法并随时回看\",\"journey\":[\"写一条笔记\",\"在列表里看到它\"],\"states\": [], \"operations\":[{\"id\":\"notes.list\",\"kind\":\"query\",\"description\":\"列出笔记\",\"input\":{},\"output\":[{\"id\":\"string\",\"text\":\"string\"}],\"effects\":{\"storage\":[\"read\"]},\"examples\":[{\"input\":{},\"output\":[]}]},{\"id\":\"notes.add\",\"kind\":\"command\",\"description\":\"添加笔记\",\"input\":{\"text\":\"string(1..200) 笔记\"},\"output\":{\"id\":\"string\"},\"effects\":{\"storage\":[\"write\"]},\"examples\":[{\"input\":{\"text\":\"第一条\"},\"includes\":{}}]}],\"pages\":[{\"id\":\"home\",\"title\":\"笔记板\",\"parts\":[{\"id\":\"title\",\"intent\":\"heading\",\"purpose\":\"说明插件\",\"props\":{\"title\":\"笔记板\"}},{\"id\":\"editor\",\"intent\":\"input\",\"purpose\":\"写一条笔记\",\"props\":{\"submitLabel\":\"添加\"},\"submit\":\"notes.add\"},{\"id\":\"notes\",\"intent\":\"collection\",\"purpose\":\"浏览笔记\",\"props\":{\"idField\":\"id\",\"titleField\":\"text\"},\"read\":\"notes.list\"}]}],\"acceptance\":[{\"id\":\"add-note\",\"description\":\"添加后能在列表里看到\",\"steps\":[\"fill editor.text = hello\",\"submit editor\",\"expect notes hello\"]}]}}\n```",
-      "note": "reasoning block and a Markdown fence around valid JSON are dropped by the host"
+      "answer": "<think>先想想用户要什么</think>\n```json\n{\"summary\":\"细化完成\",\"design\":{\"title\":\"笔记板\",\"description\":\"记下想法并随时回看\",\"journey\":[\"写一条笔记\",\"在列表里看到它\"],\"states\": [], \"operations\":[{\"id\":\"notes.list\",\"kind\":\"query\",\"description\":\"列出笔记\",\"input\":{},\"output\":[{\"id\":\"string\",\"text\":\"string\"}],\"effects\":{\"storage\":[\"read\"]},\"examples\":[{\"input\":{},\"output\":[]}]},{\"id\":\"notes.add\",\"kind\":\"command\", \"effect\": \"local_write\",\"description\":\"添加笔记\",\"input\":{\"text\":\"string(1..200) 笔记\"},\"output\":{\"id\":\"string\"},\"effects\":{\"storage\":[\"write\"]},\"examples\":[{\"input\":{\"text\":\"第一条\"},\"includes\":{}}]}],\"pages\":[{\"id\":\"home\",\"title\":\"笔记板\",\"parts\":[{\"id\":\"title\",\"intent\":\"heading\",\"purpose\":\"说明插件\",\"props\":{\"title\":\"笔记板\"}},{\"id\":\"editor\",\"intent\":\"input\",\"purpose\":\"写一条笔记\",\"props\":{\"submitLabel\":\"添加\"},\"submit\":\"notes.add\"},{\"id\":\"notes\",\"intent\":\"collection\",\"purpose\":\"浏览笔记\",\"props\":{\"idField\":\"id\",\"titleField\":\"text\"},\"read\":\"notes.list\"}]}],\"acceptance\":[{\"id\":\"add-note\",\"description\":\"添加后能在列表里看到\",\"steps\":[\"fill editor.text = hello\",\"submit editor\",\"expect notes hello\"]}]}}\n```",
+      "note": "reasoning block and a Markdown fence around valid JSON are dropped by the host Each command writes its effect (113 W1-d)."
     },
     {
-      "id": "detail-notes-root-closed-early-s1",
+      "id": "detail-notes-root-closed-early-s1-e1",
       "mode": "detail",
       "origin": "synthetic",
       "source": "hand-written for this corpus; shapes taken from tests/agent-built-plugins-authoring.test.ts and tests/agent-built-plugins-workflow.test.ts",
@@ -167,8 +168,8 @@
           "在列表里看到它"
         ]
       },
-      "answer": "{\"summary\":\"细化完成\",\"design\":{\"title\":\"笔记板\",\"description\":\"记下想法并随时回看\",\"journey\":[\"写一条笔记\",\"在列表里看到它\"],\"states\": [], \"operations\":[{\"id\":\"notes.list\",\"kind\":\"query\",\"description\":\"列出笔记\",\"input\":{},\"output\":[{\"id\":\"string\",\"text\":\"string\"}],\"effects\":{\"storage\":[\"read\"]},\"examples\":[{\"input\":{},\"output\":[]}]},{\"id\":\"notes.add\",\"kind\":\"command\",\"description\":\"添加笔记\",\"input\":{\"text\":\"string(1..200) 笔记\"},\"output\":{\"id\":\"string\"},\"effects\":{\"storage\":[\"write\"]},\"examples\":[{\"input\":{\"text\":\"第一条\"},\"includes\":{}}]}],\"pages\":[{\"id\":\"home\",\"title\":\"笔记板\",\"parts\":[{\"id\":\"title\",\"intent\":\"heading\",\"purpose\":\"说明插件\",\"props\":{\"title\":\"笔记板\"}},{\"id\":\"editor\",\"intent\":\"input\",\"purpose\":\"写一条笔记\",\"props\":{\"submitLabel\":\"添加\"},\"submit\":\"notes.add\"},{\"id\":\"notes\",\"intent\":\"collection\",\"purpose\":\"浏览笔记\",\"props\":{\"idField\":\"id\",\"titleField\":\"text\"},\"read\":\"notes.list\"}]}],\"acceptance\":[{\"id\":\"add-note\",\"description\":\"添加后能在列表里看到\",\"steps\":[\"fill editor.text = hello\",\"submit editor\",\"expect notes hello\"]}]},\"rework\":[]}",
-      "note": "the root object closed one brace early and went on with more keys; read as one object"
+      "answer": "{\"summary\":\"细化完成\",\"design\":{\"title\":\"笔记板\",\"description\":\"记下想法并随时回看\",\"journey\":[\"写一条笔记\",\"在列表里看到它\"],\"states\": [], \"operations\":[{\"id\":\"notes.list\",\"kind\":\"query\",\"description\":\"列出笔记\",\"input\":{},\"output\":[{\"id\":\"string\",\"text\":\"string\"}],\"effects\":{\"storage\":[\"read\"]},\"examples\":[{\"input\":{},\"output\":[]}]},{\"id\":\"notes.add\",\"kind\":\"command\", \"effect\": \"local_write\",\"description\":\"添加笔记\",\"input\":{\"text\":\"string(1..200) 笔记\"},\"output\":{\"id\":\"string\"},\"effects\":{\"storage\":[\"write\"]},\"examples\":[{\"input\":{\"text\":\"第一条\"},\"includes\":{}}]}],\"pages\":[{\"id\":\"home\",\"title\":\"笔记板\",\"parts\":[{\"id\":\"title\",\"intent\":\"heading\",\"purpose\":\"说明插件\",\"props\":{\"title\":\"笔记板\"}},{\"id\":\"editor\",\"intent\":\"input\",\"purpose\":\"写一条笔记\",\"props\":{\"submitLabel\":\"添加\"},\"submit\":\"notes.add\"},{\"id\":\"notes\",\"intent\":\"collection\",\"purpose\":\"浏览笔记\",\"props\":{\"idField\":\"id\",\"titleField\":\"text\"},\"read\":\"notes.list\"}]}],\"acceptance\":[{\"id\":\"add-note\",\"description\":\"添加后能在列表里看到\",\"steps\":[\"fill editor.text = hello\",\"submit editor\",\"expect notes hello\"]}]},\"rework\":[]}",
+      "note": "the root object closed one brace early and went on with more keys; read as one object Each command writes its effect (113 W1-d)."
     },
     {
       "id": "detail-notes-truncated",
@@ -193,7 +194,7 @@
       "note": "an answer cut off by the output limit is not guessed at"
     },
     {
-      "id": "detail-broken-references",
+      "id": "detail-broken-references-e1",
       "mode": "detail",
       "origin": "synthetic",
       "source": "hand-written for this corpus; shapes taken from tests/agent-built-plugins-authoring.test.ts and tests/agent-built-plugins-workflow.test.ts",
@@ -240,6 +241,7 @@
             {
               "id": "notes.add",
               "kind": "command",
+              "effect": "local_write",
               "description": "记一句备注",
               "input": {
                 "entry_id": "string",
@@ -332,7 +334,7 @@
         }
       },
       "expectFailure": "有 3 处要一起改",
-      "note": "three reference problems go back together, not one per round"
+      "note": "three reference problems go back together, not one per round Each command writes its effect (113 W1-d)."
     },
     {
       "id": "detail-empty-store-example",
@@ -406,7 +408,7 @@
       "note": "an example that cannot pass on an empty store is refused before any code is written"
     },
     {
-      "id": "detail-order-text-not-typed-s1",
+      "id": "detail-order-text-not-typed-s1-e1",
       "mode": "detail",
       "origin": "synthetic",
       "source": "hand-written for this corpus; shapes taken from tests/agent-built-plugins-authoring.test.ts and tests/agent-built-plugins-workflow.test.ts",
@@ -459,6 +461,7 @@
             {
               "id": "notes.add",
               "kind": "command",
+              "effect": "local_write",
               "description": "添加笔记",
               "input": {
                 "text": "string(1..200) 笔记"
@@ -531,7 +534,7 @@
         }
       },
       "expectFailure": "浏览器用例需要具体操作与断言",
-      "note": "an order check on text the case never typed is dropped by the host, which leaves the case with nothing to check"
+      "note": "an order check on text the case never typed is dropped by the host, which leaves the case with nothing to check Each command writes its effect (113 W1-d)."
     },
     {
       "id": "detail-metered-capability-in-query",
@@ -626,7 +629,7 @@
       "note": "a metered capability may not run from a page-load query"
     },
     {
-      "id": "detail-model-ask-then-add-s1",
+      "id": "detail-model-ask-then-add-s1-e1",
       "mode": "detail",
       "origin": "synthetic",
       "source": "hand-written for this corpus; shapes taken from tests/agent-built-plugins-authoring.test.ts and tests/agent-built-plugins-workflow.test.ts",
@@ -658,6 +661,7 @@
           {
             "id": "concepts.ask",
             "kind": "command",
+            "effect": "local_write",
             "input": {
               "concept": "string(1..200) 概念"
             },
@@ -682,6 +686,7 @@
           {
             "id": "concepts.add",
             "kind": "command",
+            "effect": "local_write",
             "input": {
               "concept": "string",
               "question": "string",
@@ -750,10 +755,10 @@
         ],
         "states": []
       },
-      "note": "a command that calls the model and a form prefilled from its result"
+      "note": "a command that calls the model and a form prefilled from its result Each command writes its effect (113 W1-d)."
     },
     {
-      "id": "detail-books-filter-bar-s1",
+      "id": "detail-books-filter-bar-s1-e1",
       "mode": "detail",
       "origin": "synthetic",
       "source": "hand-written for this corpus; shapes taken from tests/agent-built-plugins-authoring.test.ts and tests/agent-built-plugins-workflow.test.ts",
@@ -800,6 +805,7 @@
           {
             "id": "books.add",
             "kind": "command",
+            "effect": "local_write",
             "input": {
               "title": "string(1..100) 书名",
               "status": "未读|在读|已读"
@@ -872,10 +878,10 @@
         ],
         "states": []
       },
-      "note": "a separate filter part beside a list becomes the list's filter bar"
+      "note": "a separate filter part beside a list becomes the list's filter bar Each command writes its effect (113 W1-d)."
     },
     {
-      "id": "detail-expenses-filter-submit-s1",
+      "id": "detail-expenses-filter-submit-s1-e1",
       "mode": "detail",
       "origin": "synthetic",
       "source": "hand-written for this corpus; shapes taken from tests/agent-built-plugins-authoring.test.ts and tests/agent-built-plugins-workflow.test.ts",
@@ -921,6 +927,7 @@
           {
             "id": "expenses.add",
             "kind": "command",
+            "effect": "local_write",
             "input": {
               "note": "string",
               "category": "餐饮|交通"
@@ -989,10 +996,10 @@
         ],
         "states": []
       },
-      "note": "a form that submits the query a list reads becomes that list's filter bar"
+      "note": "a form that submits the query a list reads becomes that list's filter bar Each command writes its effect (113 W1-d)."
     },
     {
-      "id": "detail-books-states-declared",
+      "id": "detail-books-states-declared-e1",
       "mode": "detail",
       "origin": "synthetic",
       "source": "hand-written for this corpus (SMP-11); the shape is the one tests/agent-built-plugins-authoring.test.ts checks",
@@ -1060,6 +1067,7 @@
             {
               "id": "books.add",
               "kind": "command",
+              "effect": "local_write",
               "description": "加一本书",
               "input": {
                 "title": "string(1..100) 书名"
@@ -1129,10 +1137,10 @@
           ]
         }
       },
-      "note": "the record's state field is declared: every value of its enum has a family of the public vocabulary, with where it starts and where it ends"
+      "note": "the record's state field is declared: every value of its enum has a family of the public vocabulary, with where it starts and where it ends Each command writes its effect (113 W1-d)."
     },
     {
-      "id": "detail-books-states-missing",
+      "id": "detail-books-states-missing-e1",
       "mode": "detail",
       "origin": "synthetic",
       "source": "hand-written for this corpus (SMP-11); the shape is the one tests/agent-built-plugins-authoring.test.ts checks",
@@ -1186,6 +1194,7 @@
             {
               "id": "books.add",
               "kind": "command",
+              "effect": "local_write",
               "description": "加一本书",
               "input": {
                 "title": "string(1..100) 书名"
@@ -1256,10 +1265,10 @@
         }
       },
       "expectFailure": "缺少 states",
-      "note": "the answer leaves `states` out: it goes back for it, a design never passes with the declaration merely absent"
+      "note": "the answer leaves `states` out: it goes back for it, a design never passes with the declaration merely absent Each command writes its effect (113 W1-d)."
     },
     {
-      "id": "detail-books-states-values-differ",
+      "id": "detail-books-states-values-differ-e1",
       "mode": "detail",
       "origin": "synthetic",
       "source": "hand-written for this corpus (SMP-11); the shape is the one tests/agent-built-plugins-authoring.test.ts checks",
@@ -1326,6 +1335,7 @@
             {
               "id": "books.add",
               "kind": "command",
+              "effect": "local_write",
               "description": "加一本书",
               "input": {
                 "title": "string(1..100) 书名"
@@ -1396,10 +1406,10 @@
         }
       },
       "expectFailure": "取值要和字段的枚举完全一致",
-      "note": "the declared values are not the field's enum: refused with both lists"
+      "note": "the declared values are not the field's enum: refused with both lists Each command writes its effect (113 W1-d)."
     },
     {
-      "id": "revise-notes-with-rework-s1",
+      "id": "revise-notes-with-rework-s1-e1",
       "mode": "revise",
       "origin": "synthetic",
       "source": "hand-written for this corpus; shapes taken from tests/agent-built-plugins-authoring.test.ts and tests/agent-built-plugins-workflow.test.ts",
@@ -1452,6 +1462,7 @@
             {
               "id": "notes.add",
               "kind": "command",
+              "effect": "local_write",
               "description": "添加笔记",
               "input": {
                 "text": "string(1..200) 笔记",
@@ -1530,10 +1541,10 @@
           }
         ]
       },
-      "note": "a revision that lists the operation whose code must change"
+      "note": "a revision that lists the operation whose code must change Each command writes its effect (113 W1-d)."
     },
     {
-      "id": "revise-rework-unknown-operation-s1",
+      "id": "revise-rework-unknown-operation-s1-e1",
       "mode": "revise",
       "origin": "synthetic",
       "source": "hand-written for this corpus; shapes taken from tests/agent-built-plugins-authoring.test.ts and tests/agent-built-plugins-workflow.test.ts",
@@ -1586,6 +1597,7 @@
             {
               "id": "notes.add",
               "kind": "command",
+              "effect": "local_write",
               "description": "添加笔记",
               "input": {
                 "text": "string(1..200) 笔记",
@@ -1665,7 +1677,7 @@
         ]
       },
       "expectFailure": "rework 引用了不存在的操作",
-      "note": "rework must name an operation the design has"
+      "note": "rework must name an operation the design has Each command writes its effect (113 W1-d)."
     },
     {
       "id": "propose-two-candidates",

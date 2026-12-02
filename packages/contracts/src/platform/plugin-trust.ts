@@ -26,7 +26,7 @@ export const localPackageSignAction: ActionDefinition<LocalPackageSignInput, Loc
     title: "签名内容包",
     description: "本人明确发布时，以这个 Home 的发布身份签名内容包，返回待确认的安装预览",
     kind: "operation",
-    effect: "write",
+    effect: "local_write",
     audiences: ["user"],
     scope: "home",
     subject_kinds: [],

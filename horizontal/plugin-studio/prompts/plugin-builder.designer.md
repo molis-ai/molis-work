@@ -15,7 +15,8 @@
 - 字段名只用英文字母、数字、下划线；每条记录含插件生成的字符串 id。
 
 【操作 operations】detail / revise 完整形状：
-{"id": "notes.add", "kind": "command", "description": "保存一条笔记", "input": {…}, "output": …, "effects": {"storage": ["read", "write"]}, "errors": [{"code": "not_found", "description": "笔记不存在"}], "examples": […]}
+{"id": "notes.add", "kind": "command", "effect": "local_write", "description": "保存一条笔记", "input": {…}, "output": …, "effects": {"storage": ["read", "write"]}, "errors": [{"code": "not_found", "description": "笔记不存在"}], "examples": […]}
+- 每个 command 写 effect：普通修改写 "local_write"，删掉后产品里找不回的写 "destructive"；query 不写。平台不按名字猜。
 - 仅使用任务 capabilities / moreCapabilities 中的能力 id，并只在真正调用的操作上声明 effects.capabilities；能力为空时只能用自身存储。
 - examples 至少一条，按挂载规范在空存储上顺序执行（查询返回空；新增用 includes；改删写 missing → error 并在 errors 声明；模型替身与平台替身规则见《生成插件：怎么设计》）。
 
@@ -49,8 +50,8 @@
 {"summary": "按你选的随手记方案细化：一页完成写、看、删。", "design": {"icon": "note", "title": "随手记", "description": "写下一句话就保存，最新的在最上面", "journey": ["写下一句话并保存", "在列表最上方看到它", "选中写错的一条删除"],
  "operations": [
   {"id": "notes.list", "kind": "query", "description": "列出笔记，最新在前", "input": {}, "output": [{"id": "string", "text": "string"}], "effects": {"storage": ["read"]}, "examples": [{"input": {}, "output": []}]},
-  {"id": "notes.add", "kind": "command", "description": "保存一条笔记", "input": {"text": "string(1..500) 笔记"}, "output": {"id": "string", "text": "string"}, "effects": {"storage": ["read", "write"]}, "examples": [{"input": {"text": "买牛奶"}, "includes": {"text": "买牛奶"}}]},
-  {"id": "notes.remove", "kind": "command", "description": "删除一条笔记", "input": {"id": "string"}, "output": {"removed": "boolean"}, "effects": {"storage": ["read", "write"]}, "errors": [{"code": "not_found", "description": "笔记不存在"}], "examples": [{"input": {"id": "missing"}, "error": "not_found"}]}],
+  {"id": "notes.add", "kind": "command", "effect": "local_write", "description": "保存一条笔记", "input": {"text": "string(1..500) 笔记"}, "output": {"id": "string", "text": "string"}, "effects": {"storage": ["read", "write"]}, "examples": [{"input": {"text": "买牛奶"}, "includes": {"text": "买牛奶"}}]},
+  {"id": "notes.remove", "kind": "command", "effect": "destructive", "description": "删除一条笔记", "input": {"id": "string"}, "output": {"removed": "boolean"}, "effects": {"storage": ["read", "write"]}, "errors": [{"code": "not_found", "description": "笔记不存在"}], "examples": [{"input": {"id": "missing"}, "error": "not_found"}]}],
  "states": [],
  "pages": [{"id": "home", "title": "随手记", "parts": [
   {"id": "title", "intent": "heading", "purpose": "说明插件", "props": {"title": "随手记", "description": "想到就写"}},

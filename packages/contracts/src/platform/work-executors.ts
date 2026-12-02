@@ -166,7 +166,7 @@ export interface WorkExecutorActionOptions {
 export function defineWorkExecutorAction<R extends WorkExecutorRole>(name: R, options: WorkExecutorActionOptions): ActionDefinition<WorkExecutorCalls[R]["input"], WorkExecutorCalls[R]["output"]> {
   const { operation, ...contract } = WORK_EXECUTOR_PROTOCOL[name];
   return { capability_id: options.capability_id, version: options.version, operation, action: { title: options.title, description: options.description,
-    kind: operation === "query" ? "query" : "operation", scope: "project", audiences: [...new Set<ActionAudience>(["user", ...options.audiences ?? []])],
+    kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", scope: "project", audiences: [...new Set<ActionAudience>(["user", ...options.audiences ?? []])],
     permissions: [...options.permissions], subject_kinds: [...options.subject_kinds ?? []], ...(options.scheduling ? { scheduling: options.scheduling } : {}),
     ...(options.execution ? { execution: options.execution } : {}), ...contract } };
 }

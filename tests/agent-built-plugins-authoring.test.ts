@@ -78,7 +78,7 @@ test('examples that can never pass on an empty store are rejected before any cod
     const external = { ...design, operations: [{ ...design.operations[0], effects, examples: [{ input: {}, includes: [{ id: 'n1' }] }] }] };
     assert.doesNotThrow(() => expandDesign(external, base, 'studio.x', 'r', []), 'capability, network and static data are not an empty local store');
   }
-  const unused = { ...design, operations: [...design.operations.map(item => ({ ...item, examples: [{ input: {}, output: [] }] })), { id: 'notes.add', kind: 'command', input: { text: 'string' }, output: 'string', effects: ['storage'], examples: [{ input: { text: 'a' }, output: 'a' }] }] };
+  const unused = { ...design, operations: [...design.operations.map(item => ({ ...item, examples: [{ input: {}, output: [] }] })), { id: 'notes.add', kind: 'command', effect: 'local_write', input: { text: 'string' }, output: 'string', effects: ['storage'], examples: [{ input: { text: 'a' }, output: 'a' }] }] };
   assert.throws(() => expandDesign(unused, base, 'studio.x', 'r', []), /没有任何组件使用/);
   const query = { ...design, operations: [{ ...design.operations[0], effects: { storage: ['write'] }, examples: [{ input: {}, output: [] }] }] };
   assert.throws(() => expandDesign(query, base, 'studio.x', 'r', []), /查询（query）不能写入/);
@@ -127,8 +127,8 @@ test('a sketched proposal that repeats a part on its second page gets the repeat
 test('a form can take one field from another part and show a command result; the rest stays the person\'s to fill', () => {
   const design = {
     operations: [
-      { id: 'concepts.ask', kind: 'command', input: { concept: 'string(1..200) 概念' }, output: { concept: 'string', question: 'string' }, effects: { capabilities: ['model.generate'] }, examples: [{ input: { concept: 'x' }, includes: {} }] },
-      { id: 'concepts.add', kind: 'command', input: { concept: 'string', question: 'string', answer: 'string(1..2000) 我的回答' }, output: { id: 'string' }, effects: { storage: ['read', 'write'] }, examples: [{ input: { concept: 'x', question: 'q', answer: 'a' }, includes: {} }] },
+      { id: 'concepts.ask', kind: 'command', effect: 'local_write', input: { concept: 'string(1..200) 概念' }, output: { concept: 'string', question: 'string' }, effects: { capabilities: ['model.generate'] }, examples: [{ input: { concept: 'x' }, includes: {} }] },
+      { id: 'concepts.add', kind: 'command', effect: 'local_write', input: { concept: 'string', question: 'string', answer: 'string(1..2000) 我的回答' }, output: { id: 'string' }, effects: { storage: ['read', 'write'] }, examples: [{ input: { concept: 'x', question: 'q', answer: 'a' }, includes: {} }] },
     ],
     pages: [{ id: 'home', parts: [
       { id: 'asker', intent: 'input', purpose: '出题', submit: { op: 'concepts.ask', show: 'question' } },
@@ -151,8 +151,8 @@ test('a form can take one field from another part and show a command result; the
 test('a prefilled field must exist in what it is taken from, before any code is written', () => {
   const design = {
     operations: [
-      { id: 'concepts.ask', kind: 'command', input: { concept: 'string' }, output: { question: 'string' }, effects: { capabilities: ['model.generate'] }, examples: [{ input: { concept: 'x' }, includes: {} }] },
-      { id: 'concepts.add', kind: 'command', input: { concept: 'string', question: 'string' }, output: { id: 'string' }, effects: { storage: ['read', 'write'] }, examples: [{ input: { concept: 'x', question: 'q' }, includes: {} }] },
+      { id: 'concepts.ask', kind: 'command', effect: 'local_write', input: { concept: 'string' }, output: { question: 'string' }, effects: { capabilities: ['model.generate'] }, examples: [{ input: { concept: 'x' }, includes: {} }] },
+      { id: 'concepts.add', kind: 'command', effect: 'local_write', input: { concept: 'string', question: 'string' }, output: { id: 'string' }, effects: { storage: ['read', 'write'] }, examples: [{ input: { concept: 'x', question: 'q' }, includes: {} }] },
     ],
     pages: [{ id: 'home', parts: [
       { id: 'asker', intent: 'input', purpose: '出题', submit: { op: 'concepts.ask', show: 'question' } },
@@ -168,8 +168,8 @@ test('host messages name the part, the operation and the allowed values, so a re
   const design = (status: string, advance: unknown) => ({
     operations: [
       { id: 'books.list', kind: 'query', input: {}, output: [{ id: 'string', title: 'string' }], effects: { storage: ['read'] }, examples: [{ input: {}, output: [] }] },
-      { id: 'books.add', kind: 'command', input: { title: 'string', status: '未读|在读|已读' }, output: { id: 'string' }, effects: { storage: ['read', 'write'] }, examples: [{ input: { title: 'x', status }, includes: {} }] },
-      { id: 'books.update', kind: 'command', input: { id: 'string', status: '未读|在读|已读' }, output: { id: 'string' }, effects: { storage: ['read', 'write'] }, examples: [{ input: { id: 'missing', status: '在读' }, includes: {} }] },
+      { id: 'books.add', kind: 'command', effect: 'local_write', input: { title: 'string', status: '未读|在读|已读' }, output: { id: 'string' }, effects: { storage: ['read', 'write'] }, examples: [{ input: { title: 'x', status }, includes: {} }] },
+      { id: 'books.update', kind: 'command', effect: 'local_write', input: { id: 'string', status: '未读|在读|已读' }, output: { id: 'string' }, effects: { storage: ['read', 'write'] }, examples: [{ input: { id: 'missing', status: '在读' }, includes: {} }] },
     ],
     pages: [{ id: 'home', parts: [
       { id: 'editor', intent: 'input', purpose: '录入', submit: 'books.add' },
@@ -187,7 +187,7 @@ test('a constant the operation cannot accept is refused at design time with what
   const design = {
     operations: [
       { id: 'books.list', kind: 'query', input: {}, output: [{ id: 'string', title: 'string', status: 'string' }], effects: { storage: ['read'] }, examples: [{ input: {}, output: [] }] },
-      { id: 'books.update', kind: 'command', input: { id: 'string', status: '未读|在读|已读' }, output: { id: 'string' }, effects: { storage: ['read', 'write'] }, examples: [{ input: { id: 'missing', status: '在读' }, includes: {} }] },
+      { id: 'books.update', kind: 'command', effect: 'local_write', input: { id: 'string', status: '未读|在读|已读' }, output: { id: 'string' }, effects: { storage: ['read', 'write'] }, examples: [{ input: { id: 'missing', status: '在读' }, includes: {} }] },
     ],
     pages: [{ id: 'home', parts: [
       { id: 'books', intent: 'collection', purpose: '书单', props: { idField: 'id', titleField: 'title' }, read: 'books.list' },
@@ -237,7 +237,7 @@ test('an example that expects a type name instead of a value is sent back', () =
   assert.deepEqual(expandDesign(design, base, 'studio.x', 'r', dropped).contract.operations[0]!.examples[0], { input: {}, outputIncludes: { total: 0 } });
   assert.match(dropped.join(), /month（写成了类型名/);
   // A list written as the word "array" (seen from MiniMax on a model-backed operation) is dropped the same way.
-  const listed = { ...design, operations: [{ ...design.operations[0]!, id: 'minutes.extract', kind: 'command', input: { text: 'string' }, output: { id: 'string', todos: ['string'] }, effects: { storage: ['read', 'write'], capabilities: ['model.generate'] },
+  const listed = { ...design, operations: [{ ...design.operations[0]!, id: 'minutes.extract', kind: 'command', effect: 'local_write', input: { text: 'string' }, output: { id: 'string', todos: ['string'] }, effects: { storage: ['read', 'write'], capabilities: ['model.generate'] },
     examples: [{ input: { text: 'x' }, includes: { todos: 'array' } }] }], pages: [{ id: 'home', parts: [{ id: 'form', intent: 'input', purpose: '提炼', submit: 'minutes.extract' }] }] };
   const alsoDropped: string[] = [];
   assert.deepEqual(expandDesign(listed, base, 'studio.x', 'r', alsoDropped).contract.operations[0]!.examples[0], { input: { text: 'x' }, outputIncludes: {} });
@@ -248,7 +248,7 @@ test('a form that "submits" the query a list reads becomes that list\'s filter b
   const design = {
     operations: [
       { id: 'expenses.list', kind: 'query', input: { 'category?': '餐饮|交通' }, output: [{ id: 'string', note: 'string' }], effects: { storage: ['read'] }, examples: [{ input: {}, output: [] }] },
-      { id: 'expenses.add', kind: 'command', input: { note: 'string', category: '餐饮|交通' }, output: { id: 'string' }, effects: { storage: ['read', 'write'] }, examples: [{ input: { note: 'x', category: '餐饮' }, includes: {} }] },
+      { id: 'expenses.add', kind: 'command', effect: 'local_write', input: { note: 'string', category: '餐饮|交通' }, output: { id: 'string' }, effects: { storage: ['read', 'write'] }, examples: [{ input: { note: 'x', category: '餐饮' }, includes: {} }] },
     ],
     pages: [{ id: 'home', parts: [
       { id: 'filter', intent: 'input', purpose: '筛选', submit: 'expenses.list' },
@@ -267,7 +267,7 @@ test('a collection can be filtered by its query\'s own input, and a step on a mi
   const design = {
     operations: [
       { id: 'books.list', kind: 'query', input: { 'status?': '想读|在读|读完' }, output: [{ id: 'string', title: 'string', status: 'string' }], effects: { storage: ['read'] }, examples: [{ input: {}, output: [] }] },
-      { id: 'books.add', kind: 'command', input: { title: 'string(1..100) 书名', status: '想读|在读|读完' }, output: { id: 'string' }, effects: { storage: ['read', 'write'] }, examples: [{ input: { title: 'x', status: '想读' }, includes: {} }] },
+      { id: 'books.add', kind: 'command', effect: 'local_write', input: { title: 'string(1..100) 书名', status: '想读|在读|读完' }, output: { id: 'string' }, effects: { storage: ['read', 'write'] }, examples: [{ input: { title: 'x', status: '想读' }, includes: {} }] },
     ],
     pages: [{ id: 'home', parts: [
       { id: 'editor', intent: 'input', purpose: '加一本书', submit: 'books.add' },
@@ -287,7 +287,7 @@ test('a separate filter part beside a list (as MiniMax writes it) becomes the li
   const design = (status: string) => ({
     operations: [
       { id: 'books.list', kind: 'query', input: { [status]: '未读|在读|已读 状态（不填则全部）' }, output: [{ id: 'string', title: 'string', status: 'string' }], effects: { storage: ['read'] }, examples: [{ input: {}, output: [] }] },
-      { id: 'books.add', kind: 'command', input: { title: 'string(1..100) 书名', status: '未读|在读|已读' }, output: { id: 'string' }, effects: { storage: ['read', 'write'] }, examples: [{ input: { title: 'x', status: '未读' }, includes: {} }] },
+      { id: 'books.add', kind: 'command', effect: 'local_write', input: { title: 'string(1..100) 书名', status: '未读|在读|已读' }, output: { id: 'string' }, effects: { storage: ['read', 'write'] }, examples: [{ input: { title: 'x', status: '未读' }, includes: {} }] },
     ],
     pages: [{ id: 'home', parts: [
       { id: 'editor', intent: 'input', purpose: '录入', submit: 'books.add' },
@@ -323,7 +323,7 @@ test('an operation that reads a platform capability promises a partial result, n
 test('a case must choose a record before pressing a button that lives on records', () => {
   const design = { operations: [
       { id: 'logs.list', kind: 'query', input: {}, output: [{ id: 'string', text: 'string' }], effects: { storage: ['read'] }, examples: [{ input: {}, output: [] }] },
-      { id: 'logs.remove', kind: 'command', input: { id: 'string' }, output: { removed: 'boolean' }, effects: { storage: ['read', 'write'] }, errors: ['not_found: 不存在'], examples: [{ input: { id: 'missing' }, error: 'not_found' }] },
+      { id: 'logs.remove', kind: 'command', effect: 'destructive', input: { id: 'string' }, output: { removed: 'boolean' }, effects: { storage: ['read', 'write'] }, errors: ['not_found: 不存在'], examples: [{ input: { id: 'missing' }, error: 'not_found' }] },
     ],
     pages: [{ id: 'home', parts: [
       { id: 'logs', intent: 'collection', purpose: '记录', props: { idField: 'id', titleField: 'text' }, read: 'logs.list' },
@@ -373,7 +373,7 @@ test('RAC-2928 nested collection wrappers reject missing and scalar projections 
 test('RAC-2929 a list-type part over a query that returns one scalar summary keeps its output schema', () => {
   const design = { operations: [
       { id: 'water.today', kind: 'query', input: {}, output: { cups: 'integer 今天喝了几杯' }, effects: { storage: ['read'] }, examples: [{ input: {}, output: { cups: 0 } }] },
-      { id: 'water.add', kind: 'command', input: {}, output: { cups: 'integer' }, effects: { storage: ['read', 'write'] }, examples: [{ input: {}, output: { cups: 1 } }] },
+      { id: 'water.add', kind: 'command', effect: 'local_write', input: {}, output: { cups: 'integer' }, effects: { storage: ['read', 'write'] }, examples: [{ input: {}, output: { cups: 1 } }] },
     ],
     pages: [{ id: 'home', parts: [
       { id: 'today', intent: 'collection', purpose: '今天', read: 'water.today' },
@@ -398,9 +398,9 @@ test('real designer slips are normalized once, in the open: choices, optional ma
   const design = {
     operations: [
       { id: 'ideas.list', kind: 'query', input: { tag: 'string?' }, output: [{ id: 'string', title: 'string', tag: 'string' }], effects: { storage: ['read'] }, examples: [{ input: {}, output: [] }] },
-      { id: 'ideas.add', kind: 'command', input: { title: 'string(1..60)', tag: 'string(设计|阅读|产品)' }, output: { id: 'string' }, effects: { storage: ['write'] }, examples: [{ input: { title: '暗黑模式', tag: '设计' }, includes: {} }] },
-      { id: 'ideas.status', kind: 'command', input: { id: 'string', state: 'new|done' }, output: { id: 'string' }, effects: { storage: ['write'] }, errors: ['NOT_FOUND: 没有这条'], examples: [{ input: { id: 'x', state: '完成了' }, error: 'NOT_FOUND' }] },
-      { id: 'ideas.remove', kind: 'command', input: { id: 'string' }, output: { removed: 'boolean' }, effects: { storage: ['write'] }, errors: ['NOT_FOUND: 没有这条'], examples: [{ input: { id: 'missing' }, error: 'NOT_FOUND' }] }],
+      { id: 'ideas.add', kind: 'command', effect: 'local_write', input: { title: 'string(1..60)', tag: 'string(设计|阅读|产品)' }, output: { id: 'string' }, effects: { storage: ['write'] }, examples: [{ input: { title: '暗黑模式', tag: '设计' }, includes: {} }] },
+      { id: 'ideas.status', kind: 'command', effect: 'local_write', input: { id: 'string', state: 'new|done' }, output: { id: 'string' }, effects: { storage: ['write'] }, errors: ['NOT_FOUND: 没有这条'], examples: [{ input: { id: 'x', state: '完成了' }, error: 'NOT_FOUND' }] },
+      { id: 'ideas.remove', kind: 'command', effect: 'destructive', input: { id: 'string' }, output: { removed: 'boolean' }, effects: { storage: ['write'] }, errors: ['NOT_FOUND: 没有这条'], examples: [{ input: { id: 'missing' }, error: 'NOT_FOUND' }] }],
     pages: [{ id: 'home', parts: [
       { id: 'editor', intent: '输入', purpose: '记一条灵感', submit: { op: 'ideas.add', input: { title: 'form', tag: 'form' } } },
       { id: 'ideas', intent: '卡片', purpose: '浏览灵感', read: { op: 'ideas.list', input: { tag: 'form' } }, props: { idField: 'id', titleField: 'title', columns: [{ field: 'state', label: '状态', values: { new: '新的', done: '完成了' } }] } },
@@ -426,7 +426,7 @@ test('real designer slips are normalized once, in the open: choices, optional ma
 
 test('an example cannot expect a field its own output does not have: the expectation keeps what the output declares', () => {
   const design = { operations: [
-    { id: 'ideas.add', kind: 'command', input: { title: 'string(1..100)', description: 'string(1..1000)' }, output: { id: 'string', title: 'string' }, effects: { storage: ['write'] },
+    { id: 'ideas.add', kind: 'command', effect: 'local_write', input: { title: 'string(1..100)', description: 'string(1..1000)' }, output: { id: 'string', title: 'string' }, effects: { storage: ['write'] },
       examples: [{ input: { title: '留白', description: '在卡片之间留大量空白，让眼睛先看清结构' }, includes: { title: '留白', description: '在卡片之间留大量空白' } }] },
     { id: 'ideas.list', kind: 'query', input: {}, output: [{ id: 'string', title: 'string' }], effects: { storage: ['read'] }, examples: [{ input: {}, output: [] }] }],
     pages: [{ id: 'home', parts: [{ id: 'editor', intent: 'input', purpose: '记', submit: { op: 'ideas.add', input: { title: 'form', description: 'form' } } }, { id: 'ideas', intent: 'collection', purpose: '看', read: 'ideas.list', props: { idField: 'id', titleField: 'title' } }] }],
@@ -440,7 +440,7 @@ test('an example cannot expect a field its own output does not have: the expecta
 test('a plugin operation named like a capability, or a {{field}} its part cannot fill, goes back with what to write instead', () => {
   const design = (op: string, read: boolean, sentence: string) => ({ operations: [
     { id: op, kind: 'query', input: {}, output: { count: 'integer 今天的杯数' }, effects: { storage: ['read'] }, examples: [{ input: {}, output: { count: 0 } }] },
-    { id: 'water.add', kind: 'command', input: {}, output: { count: 'integer' }, effects: { storage: ['read', 'write'] }, examples: [{ input: {}, includes: { count: 1 } }] }],
+    { id: 'water.add', kind: 'command', effect: 'local_write', input: {}, output: { count: 'integer' }, effects: { storage: ['read', 'write'] }, examples: [{ input: {}, includes: { count: 1 } }] }],
     pages: [{ id: 'home', parts: [
       { id: 'count', intent: 'description', purpose: '今天的杯数', props: { description: sentence }, ...(read ? { read: op } : {}) },
       { id: 'add', intent: 'action', purpose: '记一杯', props: { submitLabel: '喝了一杯' }, submit: 'water.add' }] }],
@@ -454,8 +454,8 @@ test('a plugin operation named like a capability, or a {{field}} its part cannot
 test('a success example that looks a record up by id on an empty store is unmeetable: dropped with a note, the error kept', () => {
   const design = { operations: [
     { id: 'words.list', kind: 'query', input: {}, output: [{ id: 'string', word: 'string' }], effects: { storage: ['read'] }, examples: [{ input: {}, output: [] }] },
-    { id: 'words.add', kind: 'command', input: { word: 'string(1..60) 单词' }, output: { id: 'string' }, effects: { storage: ['read', 'write'] }, examples: [{ input: { word: 'apple' }, includes: {} }] },
-    { id: 'words.remove', kind: 'command', input: { id: 'string' }, output: { removed: 'boolean' }, effects: { storage: ['read', 'write'] }, errors: ['not_found: 单词不存在'],
+    { id: 'words.add', kind: 'command', effect: 'local_write', input: { word: 'string(1..60) 单词' }, output: { id: 'string' }, effects: { storage: ['read', 'write'] }, examples: [{ input: { word: 'apple' }, includes: {} }] },
+    { id: 'words.remove', kind: 'command', effect: 'destructive', input: { id: 'string' }, output: { removed: 'boolean' }, effects: { storage: ['read', 'write'] }, errors: ['not_found: 单词不存在'],
       examples: [{ input: { id: 'missing' }, error: 'not_found' }, { input: { id: 'w-1' }, output: { removed: true } }] }],
     pages: [{ id: 'home', parts: [{ id: 'editor', intent: 'input', purpose: '记', submit: 'words.add' }, { id: 'words', intent: 'collection', purpose: '看', read: 'words.list', props: { idField: 'id', titleField: 'word' } },
       { id: 'remove', intent: 'action', purpose: '删', props: { submitLabel: '删除' }, submit: { op: 'words.remove', input: { id: 'selection:words.id' } } }] }],
@@ -473,7 +473,7 @@ test('several broken operation references go back in one repair, not one per rou
   // The shape of a real answer: a list reading a misspelled query, a button for an operation never defined, one query unused.
   const design = { operations: [
     { id: 'attention_entries.list', kind: 'query', description: '列出待处理事项', input: {}, output: [{ id: 'string', title: 'string' }], effects: { storage: ['read'] }, examples: [{ input: {}, output: [] }] },
-    { id: 'notes.add', kind: 'command', description: '记一句备注', input: { entry_id: 'string', note: 'string' }, output: { id: 'string' }, effects: { storage: ['write'] }, examples: [{ input: { entry_id: 'e1', note: '先看' }, includes: {} }] },
+    { id: 'notes.add', kind: 'command', effect: 'local_write', description: '记一句备注', input: { entry_id: 'string', note: 'string' }, output: { id: 'string' }, effects: { storage: ['write'] }, examples: [{ input: { entry_id: 'e1', note: '先看' }, includes: {} }] },
     { id: 'notes.list', kind: 'query', description: '列出备注', input: {}, output: [{ id: 'string', note: 'string' }], effects: { storage: ['read'] }, examples: [{ input: {}, output: [] }] },
   ], pages: [{ id: 'home', title: '收件箱摘要', parts: [
     { id: 'editor', intent: 'input', purpose: '记备注', submit: 'notes.add' },
@@ -488,7 +488,7 @@ test('several broken operation references go back in one repair, not one per rou
 test('a part naming its own field ("editor.note") means the person fills it', () => {
   const design = { operations: [
     { id: 'items.list', kind: 'query', description: '列出事项', input: {}, output: [{ id: 'string', title: 'string', note: 'string' }], effects: { storage: ['read'] }, examples: [{ input: {}, output: [] }] },
-    { id: 'items.setnote', kind: 'command', description: '记备注', input: { id: 'string', note: 'string(1..500) 备注' }, output: { id: 'string' }, effects: { storage: ['write'] }, examples: [{ input: { id: 'x', note: '跟进' }, error: 'NOT_FOUND' }], errors: ['NOT_FOUND'] },
+    { id: 'items.setnote', kind: 'command', effect: 'local_write', description: '记备注', input: { id: 'string', note: 'string(1..500) 备注' }, output: { id: 'string' }, effects: { storage: ['write'] }, examples: [{ input: { id: 'x', note: '跟进' }, error: 'NOT_FOUND' }], errors: ['NOT_FOUND'] },
   ], pages: [{ id: 'home', title: '收件箱摘要', parts: [
     { id: 'items', intent: 'collection', purpose: '事项', read: 'items.list', props: { idField: 'id', titleField: 'title' } },
     { id: 'editor', intent: 'input', purpose: '记备注', submit: { op: 'items.setnote', input: { id: 'selection:items.id', note: 'editor.note' } } },
@@ -500,7 +500,7 @@ test('a part naming its own field ("editor.note") means the person fills it', ()
 test('a lookup by a snake_case id ("entry_id") that also expects to find one on empty storage keeps only the not-found example', () => {
   const design = { operations: [
     { id: 'notes.list', kind: 'query', description: '列出备注', input: {}, output: [{ id: 'string', text: 'string' }], effects: { storage: ['read'] }, examples: [{ input: {}, output: [] }] },
-    { id: 'notes.add', kind: 'command', description: '给事项记备注', input: { entry_id: 'string', text: 'string' }, output: { entry_id: 'string', text: 'string' }, effects: { storage: ['write'] }, errors: ['not_found'],
+    { id: 'notes.add', kind: 'command', effect: 'local_write', description: '给事项记备注', input: { entry_id: 'string', text: 'string' }, output: { entry_id: 'string', text: 'string' }, effects: { storage: ['write'] }, errors: ['not_found'],
       examples: [{ input: { entry_id: 'missing', text: '备注' }, error: 'not_found' }, { input: { entry_id: 'ent-1', text: '跟进' }, includes: { text: '跟进' } }] },
   ], pages: [{ id: 'home', title: '备注', parts: [
     { id: 'editor', intent: 'input', purpose: '记备注', submit: 'notes.add' },
@@ -515,7 +515,7 @@ test('a lookup by a snake_case id ("entry_id") that also expects to find one on 
 test('acceptance cannot expect another plugin\'s data to change or empty: those steps go, a case left with nothing to check goes too', () => {
   const design = { operations: [
     { id: 'tasks.list', kind: 'query', description: '列出 Inbox 待处理', input: {}, output: [{ id: 'string', title: 'string' }], effects: { capabilities: ['inbox.list'] }, examples: [{ input: {}, includes: [] }] },
-    { id: 'tasks.done', kind: 'command', description: '标为完成', input: { id: 'string' }, output: { status: 'string' }, effects: { capabilities: ['inbox.entry.status'] }, examples: [{ input: { id: 'x' }, includes: {} }] },
+    { id: 'tasks.done', kind: 'command', effect: 'local_write', description: '标为完成', input: { id: 'string' }, output: { status: 'string' }, effects: { capabilities: ['inbox.entry.status'] }, examples: [{ input: { id: 'x' }, includes: {} }] },
   ], pages: [{ id: 'home', title: '快处理', parts: [
     { id: 'tasks', intent: 'collection', purpose: '待处理', read: 'tasks.list', props: { idField: 'id', titleField: 'title', emptyText: '没有待处理事项' } },
     { id: 'done', intent: 'action', purpose: '完成', submit: { op: 'tasks.done', input: { id: 'selection:tasks.id' } }, props: { title: '完成' } },
@@ -537,7 +537,7 @@ test('acceptance cannot expect another plugin\'s data to change or empty: those 
 
 test('a site an operation reaches is named by its exact host', () => {
   const design = (domain: string) => ({ operations: [
-    { id: 'weather.today', kind: 'command', description: '查今天天气', input: {}, output: { text: 'string' }, effects: { storage: ['write'], networkDomains: [domain] }, examples: [{ input: {}, includes: {} }] },
+    { id: 'weather.today', kind: 'command', effect: 'local_write', description: '查今天天气', input: {}, output: { text: 'string' }, effects: { storage: ['write'], networkDomains: [domain] }, examples: [{ input: {}, includes: {} }] },
     { id: 'weather.list', kind: 'query', description: '查过的天气', input: {}, output: [{ id: 'string', text: 'string' }], effects: { storage: ['read'] }, examples: [{ input: {}, output: [] }] },
   ], pages: [{ id: 'home', title: '天气', parts: [
     { id: 'check', intent: 'input', purpose: '查一次', submit: 'weather.today', props: { submitLabel: '查天气' } },
@@ -562,7 +562,7 @@ test('a list result expected "to include" one record written as that record mean
 test('an operation that only passes a request to another plugin cannot promise that plugin\'s errors: its example checks the result\'s shape', () => {
   const design = { operations: [
     { id: 'tasks.list', kind: 'query', description: '列出 Inbox 待处理', input: {}, output: [{ id: 'string', title: 'string', revision: 'integer' }], effects: { capabilities: ['inbox.list'] }, examples: [{ input: {}, includes: [] }] },
-    { id: 'tasks.done', kind: 'command', description: '标为完成', input: { id: 'string', revision: 'integer' }, output: { id: 'string', status: 'string' }, errors: ['conflict'], effects: { capabilities: ['inbox.entry.status'] },
+    { id: 'tasks.done', kind: 'command', effect: 'local_write', description: '标为完成', input: { id: 'string', revision: 'integer' }, output: { id: 'string', status: 'string' }, errors: ['conflict'], effects: { capabilities: ['inbox.entry.status'] },
       examples: [{ input: { id: 'missing', revision: 1 }, error: 'conflict' }] },
   ], pages: [{ id: 'home', title: '快处理', parts: [
     { id: 'tasks', intent: 'collection', purpose: '待处理', read: 'tasks.list', props: { idField: 'id', titleField: 'title' } },
@@ -576,9 +576,9 @@ test('an operation that only passes a request to another plugin cannot promise t
 
 test('a command\'s result shown "beside" its binding is shown; a model stand-in expectation is checked as the prefix and the words', () => {
   const design = { operations: [
-    { id: 'notes.add', kind: 'command', description: '记一件事', input: { text: 'string' }, output: { id: 'string' }, effects: { storage: ['write'] }, examples: [{ input: { text: 'x' }, includes: {} }] },
+    { id: 'notes.add', kind: 'command', effect: 'local_write', description: '记一件事', input: { text: 'string' }, output: { id: 'string' }, effects: { storage: ['write'] }, examples: [{ input: { text: 'x' }, includes: {} }] },
     { id: 'notes.list', kind: 'query', description: '今天的事', input: {}, output: [{ id: 'string', text: 'string' }], effects: { storage: ['read'] }, examples: [{ input: {}, output: [] }] },
-    { id: 'summary.run', kind: 'command', description: '汇总成一句话', input: {}, output: { text: 'string' }, effects: { storage: ['read', 'write'], capabilities: ['model.generate'] }, examples: [{ input: {}, includes: {} }] },
+    { id: 'summary.run', kind: 'command', effect: 'local_write', description: '汇总成一句话', input: {}, output: { text: 'string' }, effects: { storage: ['read', 'write'], capabilities: ['model.generate'] }, examples: [{ input: {}, includes: {} }] },
   ], pages: [{ id: 'home', title: '小结', parts: [
     { id: 'editor', intent: 'input', purpose: '记事', submit: 'notes.add' },
     { id: 'today', intent: 'collection', purpose: '今天', read: 'notes.list', props: { idField: 'id', titleField: 'text' } },
@@ -593,7 +593,7 @@ test('a command\'s result shown "beside" its binding is shown; a model stand-in 
 
 test('a part choosing from itself ("selection:calendar.habitId" in its own read) means the person picks it', () => {
   const design = { operations: [
-    { id: 'habits.add', kind: 'command', description: '加一个习惯', input: { name: 'string' }, output: { id: 'string' }, effects: { storage: ['write'] }, examples: [{ input: { name: '跑步' }, includes: {} }] },
+    { id: 'habits.add', kind: 'command', effect: 'local_write', description: '加一个习惯', input: { name: 'string' }, output: { id: 'string' }, effects: { storage: ['write'] }, examples: [{ input: { name: '跑步' }, includes: {} }] },
     { id: 'habits.days', kind: 'query', description: '某个习惯的打卡日', input: { habitId: 'string' }, output: [{ id: 'string', date: 'date' }], effects: { storage: ['read'] }, examples: [{ input: { habitId: 'h' }, output: [] }] },
   ], pages: [{ id: 'home', title: '习惯', parts: [
     { id: 'editor', intent: 'input', purpose: '加习惯', submit: 'habits.add' },
@@ -611,7 +611,7 @@ test('an answer whose root closed one brace early and went on with more keys is 
 test('a list of another plugin\'s data stays the stand-in even when the design says it reads storage: a write never shows in it', () => {
   const design = { operations: [
     { id: 'tasks.list', kind: 'query', description: '列出 Inbox 待处理', input: {}, output: [{ id: 'string', title: 'string', status: 'string(open|done)' }], effects: { storage: ['read'], capabilities: ['inbox.list'] }, examples: [{ input: {}, includes: [] }] },
-    { id: 'tasks.done', kind: 'command', description: '标为完成', input: { id: 'string' }, output: { status: 'string' }, effects: { storage: ['read'], capabilities: ['inbox.entry.status'] }, examples: [{ input: { id: 'x' }, includes: {} }] },
+    { id: 'tasks.done', kind: 'command', effect: 'local_write', description: '标为完成', input: { id: 'string' }, output: { status: 'string' }, effects: { storage: ['read'], capabilities: ['inbox.entry.status'] }, examples: [{ input: { id: 'x' }, includes: {} }] },
   ], pages: [{ id: 'home', title: '快处理', parts: [
     { id: 'tasks', intent: 'collection', purpose: '待处理', read: 'tasks.list', props: { idField: 'id', titleField: 'title', emptyText: '没有待处理事项' } },
     { id: 'done', intent: 'action', purpose: '完成', submit: { op: 'tasks.done', input: { id: 'selection:tasks.id' }, show: 'status' }, props: { title: '完成' } },
@@ -626,7 +626,7 @@ test('a list of another plugin\'s data stays the stand-in even when the design s
 test('text expected on a part that only shows fixed words, right after another part ran a command, is that command\'s result shown where it ran', () => {
   const design = { operations: [
     { id: 'meetings.list', kind: 'query', description: '以前的提炼', input: {}, output: [{ id: 'string', preview: 'string' }], effects: { storage: ['read'] }, examples: [{ input: {}, output: [] }] },
-    { id: 'meetings.summarize', kind: 'command', description: '提炼待办', input: { text: 'string' }, output: { todos: ['string'], raw: 'string' }, effects: { storage: ['write'], capabilities: ['model.generate'] }, examples: [{ input: { text: 'x' }, includes: {} }] },
+    { id: 'meetings.summarize', kind: 'command', effect: 'local_write', description: '提炼待办', input: { text: 'string' }, output: { todos: ['string'], raw: 'string' }, effects: { storage: ['write'], capabilities: ['model.generate'] }, examples: [{ input: { text: 'x' }, includes: {} }] },
   ], pages: [{ id: 'home', title: '会议要点', parts: [
     { id: 'editor', intent: 'input', purpose: '粘贴会议记录', submit: 'meetings.summarize' },
     { id: 'result', intent: 'description', purpose: '提炼结果', props: { description: '提炼出的三条待办' } },
@@ -644,7 +644,7 @@ test('text expected on a part that only shows fixed words, right after another p
 test('an exact expected result missing a required output field is explained, not reported as "$: missing"', () => {
   const design = { operations: [
     { id: 'notes.list', kind: 'query', description: '这周记下的事', input: {}, output: [{ id: 'string', text: 'string' }], effects: { storage: ['read'] }, examples: [{ input: {}, output: [] }] },
-    { id: 'report.make', kind: 'command', description: '整理成周报', input: { week: 'string' }, output: { documentTitle: 'string', count: 'integer' }, effects: { storage: ['read', 'write'] }, examples: [{ input: { week: '本周' }, output: { count: 0 } }] },
+    { id: 'report.make', kind: 'command', effect: 'local_write', description: '整理成周报', input: { week: 'string' }, output: { documentTitle: 'string', count: 'integer' }, effects: { storage: ['read', 'write'] }, examples: [{ input: { week: '本周' }, output: { count: 0 } }] },
   ], pages: [{ id: 'home', title: '周报', parts: [
     { id: 'notes', intent: 'collection', purpose: '记下的事', read: 'notes.list', props: { idField: 'id', titleField: 'text' } },
     { id: 'make', intent: 'input', purpose: '整理', submit: 'report.make' },
@@ -655,7 +655,7 @@ test('an exact expected result missing a required output field is explained, not
 
 test('steps with nothing in them, fills on parts with nothing to fill, and cases about parts that do not exist are left out', () => {
   const design = { operations: [
-    { id: 'water.add', kind: 'command', description: '记一杯', input: {}, output: { count: 'integer' }, effects: { storage: ['read', 'write'] }, examples: [{ input: {}, includes: {} }] },
+    { id: 'water.add', kind: 'command', effect: 'local_write', description: '记一杯', input: {}, output: { count: 'integer' }, effects: { storage: ['read', 'write'] }, examples: [{ input: {}, includes: {} }] },
     { id: 'water.today', kind: 'query', description: '今天几杯', input: {}, output: { count: 'integer' }, effects: { storage: ['read'] }, examples: [{ input: {}, output: { count: 0 } }] },
   ], pages: [{ id: 'home', title: '喝水', parts: [
     { id: 'counter', intent: 'description', purpose: '杯数', read: 'water.today', props: { description: '今天已经喝了 {{count}} 杯' } },
@@ -673,7 +673,7 @@ test('steps with nothing in them, fills on parts with nothing to fill, and cases
 
 test('a field written into the text of a part that reads nothing is shown where the command that returns it runs', () => {
   const design = { operations: [
-    { id: 'meetings.summarize', kind: 'command', description: '提炼待办', input: { text: 'string' }, output: { action_items: ['string'] }, effects: { storage: ['write'] }, examples: [{ input: { text: 'x' }, includes: {} }] },
+    { id: 'meetings.summarize', kind: 'command', effect: 'local_write', description: '提炼待办', input: { text: 'string' }, output: { action_items: ['string'] }, effects: { storage: ['write'] }, examples: [{ input: { text: 'x' }, includes: {} }] },
     { id: 'meetings.list', kind: 'query', description: '以前的', input: {}, output: [{ id: 'string', preview: 'string' }], effects: { storage: ['read'] }, examples: [{ input: {}, output: [] }] },
   ], pages: [{ id: 'home', title: '会议要点', parts: [
     { id: 'editor', intent: 'input', purpose: '粘贴会议记录', submit: 'meetings.summarize' },
@@ -688,7 +688,7 @@ test('a field written into the text of a part that reads nothing is shown where 
 test('a sentence of record fields over a list query means the result of the command that returns them', () => {
   // Real MiniMax answer (会议要点, round 5): "显示最新一次的三条" read minutes.list with "{{title}}：1. {{task1}}…"; three repairs did not fix it.
   const design = { operations: [
-    { id: 'minutes.extract', kind: 'command', description: '提炼', input: { text: 'string(1..40000) 会议记录原文' }, output: { id: 'string', title: 'string', task1: 'string', task2: 'string', task3: 'string' }, effects: { storage: ['read', 'write'], capabilities: ['model.generate'] }, examples: [{ input: { text: 'x' }, includes: {} }] },
+    { id: 'minutes.extract', kind: 'command', effect: 'local_write', description: '提炼', input: { text: 'string(1..40000) 会议记录原文' }, output: { id: 'string', title: 'string', task1: 'string', task2: 'string', task3: 'string' }, effects: { storage: ['read', 'write'], capabilities: ['model.generate'] }, examples: [{ input: { text: 'x' }, includes: {} }] },
     { id: 'minutes.list', kind: 'query', description: '以前的', input: {}, output: [{ id: 'string', title: 'string', task1: 'string', task2: 'string', task3: 'string' }], effects: { storage: ['read'] }, examples: [{ input: {}, output: [] }] },
   ], pages: [{ id: 'home', title: '会议要点', parts: [
     { id: 'extract-input', intent: 'input', purpose: '粘贴会议记录并提炼', submit: 'minutes.extract' },
@@ -708,8 +708,8 @@ test('an idempotency key is the code\'s to make, and the sentence a command just
   // Real MiniMax design (目标进展助手, round 6): the person had to type "幂等键", and retype the polished sentence.
   const design = { operations: [
     { id: 'progress.goals.list', kind: 'query', description: '目标', input: {}, output: [{ id: 'string', title: 'string' }], effects: { capabilities: ['goals.list'] }, examples: [{ input: {}, output: [] }] },
-    { id: 'progress.polish', kind: 'command', description: '润色', input: { goal_id: 'string 所选目标 id', draft: 'string(1..1000) 本周做了什么原话' }, output: { polished: 'string 润色后的一句进展', goal_id: 'string' }, effects: { capabilities: ['model.generate'] }, examples: [{ input: { goal_id: 'g', draft: 'x' }, includes: {} }] },
-    { id: 'progress.record', kind: 'command', description: '记录', input: { goal_id: 'string 所选目标 id', summary: 'string(1..300) 一句进展', idempotency_key: 'string 幂等键，避免重复记录' }, output: { recorded: 'boolean' }, effects: { capabilities: ['goals.progress.record'] }, examples: [{ input: { goal_id: 'g', summary: 's', idempotency_key: 'k' }, includes: {} }] },
+    { id: 'progress.polish', kind: 'command', effect: 'local_write', description: '润色', input: { goal_id: 'string 所选目标 id', draft: 'string(1..1000) 本周做了什么原话' }, output: { polished: 'string 润色后的一句进展', goal_id: 'string' }, effects: { capabilities: ['model.generate'] }, examples: [{ input: { goal_id: 'g', draft: 'x' }, includes: {} }] },
+    { id: 'progress.record', kind: 'command', effect: 'local_write', description: '记录', input: { goal_id: 'string 所选目标 id', summary: 'string(1..300) 一句进展', idempotency_key: 'string 幂等键，避免重复记录' }, output: { recorded: 'boolean' }, effects: { capabilities: ['goals.progress.record'] }, examples: [{ input: { goal_id: 'g', summary: 's', idempotency_key: 'k' }, includes: {} }] },
   ], pages: [{ id: 'home', title: '目标进展助手', parts: [
     { id: 'goal-list', intent: 'collection', purpose: '选目标', read: 'progress.goals.list', props: { idField: 'id', titleField: 'title' } },
     { id: 'polish-btn', intent: 'action', purpose: '润色', submit: { op: 'progress.polish', show: 'polished', input: { goal_id: 'selection:goal-list.id', draft: 'form' } } },
@@ -729,8 +729,8 @@ test('buttons written inside the list they act on become parts of the page besid
   // Real MiniMax design (习惯打卡, round 8): "actions": [...] inside the list; three repairs over "没有任何组件使用".
   const design = { operations: [
     { id: 'habits.list', kind: 'query', description: '习惯', input: {}, output: [{ id: 'string', title: 'string' }], effects: { storage: ['read'] }, examples: [{ input: {}, output: [] }] },
-    { id: 'habits.add', kind: 'command', description: '加', input: { title: 'string(1..30) 习惯名' }, output: { id: 'string' }, effects: { storage: ['read', 'write'] }, examples: [{ input: { title: 'x' }, includes: {} }] },
-    { id: 'habits.remove', kind: 'command', description: '删', input: { id: 'string' }, output: { removed: 'boolean' }, effects: { storage: ['read', 'write'] }, examples: [{ input: { id: 'nope' }, includes: {} }] },
+    { id: 'habits.add', kind: 'command', effect: 'local_write', description: '加', input: { title: 'string(1..30) 习惯名' }, output: { id: 'string' }, effects: { storage: ['read', 'write'] }, examples: [{ input: { title: 'x' }, includes: {} }] },
+    { id: 'habits.remove', kind: 'command', effect: 'destructive', description: '删', input: { id: 'string' }, output: { removed: 'boolean' }, effects: { storage: ['read', 'write'] }, examples: [{ input: { id: 'nope' }, includes: {} }] },
   ], pages: [{ id: 'home', title: '习惯', parts: [
     { id: 'editor', intent: 'input', purpose: '加习惯', submit: 'habits.add' },
     { id: 'habits-list', intent: 'collection', purpose: '管理习惯', props: { idField: 'id', titleField: 'title' }, read: 'habits.list',
@@ -746,7 +746,7 @@ test('buttons written inside the list they act on become parts of the page besid
 test('an example value that only names its field ("loggedAt": "loggedAt") checks that the field is there', () => {
   // Real MiniMax design (喝水打卡, round 8): three code repairs could not return the literal word "loggedAt".
   const design = { operations: [
-    { id: 'water.add', kind: 'command', description: '记一杯', input: {}, output: { id: 'string', loggedAt: 'datetime' }, effects: { storage: ['read', 'write'] }, examples: [{ input: {}, output: { loggedAt: 'loggedAt' } }] },
+    { id: 'water.add', kind: 'command', effect: 'local_write', description: '记一杯', input: {}, output: { id: 'string', loggedAt: 'datetime' }, effects: { storage: ['read', 'write'] }, examples: [{ input: {}, output: { loggedAt: 'loggedAt' } }] },
     { id: 'water.today', kind: 'query', description: '今天几杯', input: {}, output: { count: 'integer' }, effects: { storage: ['read'] }, examples: [{ input: {}, output: { count: 0 } }] },
   ], pages: [{ id: 'home', title: '喝水', parts: [
     { id: 'today', intent: 'description', purpose: '杯数', read: 'water.today', props: { description: '今天已经喝了 {{count}} 杯' } },
@@ -762,8 +762,8 @@ test('an example value that only names its field ("loggedAt": "loggedAt") checks
 test('a form asking for the id of a record takes it from the list of those records on the page', () => {
   const design = { operations: [
     { id: 'habits.list', kind: 'query', description: '习惯', input: {}, output: [{ id: 'string', name: 'string' }], effects: { storage: ['read'] }, examples: [{ input: {}, output: [] }] },
-    { id: 'habits.add', kind: 'command', description: '加习惯', input: { name: 'string' }, output: { id: 'string' }, effects: { storage: ['write'] }, examples: [{ input: { name: '晨跑' }, includes: {} }] },
-    { id: 'checkins.add', kind: 'command', description: '打卡', input: { habitId: 'string', note: 'string?' }, output: { id: 'string' }, effects: { storage: ['write'] }, examples: [{ input: { habitId: 'h' }, includes: {} }] },
+    { id: 'habits.add', kind: 'command', effect: 'local_write', description: '加习惯', input: { name: 'string' }, output: { id: 'string' }, effects: { storage: ['write'] }, examples: [{ input: { name: '晨跑' }, includes: {} }] },
+    { id: 'checkins.add', kind: 'command', effect: 'local_write', description: '打卡', input: { habitId: 'string', note: 'string?' }, output: { id: 'string' }, effects: { storage: ['write'] }, examples: [{ input: { habitId: 'h' }, includes: {} }] },
   ], pages: [{ id: 'home', title: '习惯', parts: [
     { id: 'editor', intent: 'input', purpose: '加习惯', submit: 'habits.add' },
     { id: 'habits', intent: 'collection', purpose: '习惯', read: 'habits.list', props: { idField: 'id', titleField: 'name' } },
@@ -776,8 +776,8 @@ test('a form asking for the id of a record takes it from the list of those recor
 test('a case that expects an operation to report its declared error is left to the examples', () => {
   const design = { operations: [
     { id: 'water.today', kind: 'query', description: '今天几杯', input: {}, output: { count: 'integer' }, effects: { storage: ['read'] }, examples: [{ input: {}, output: { count: 0 } }] },
-    { id: 'water.add', kind: 'command', description: '记一杯', input: {}, output: { count: 'integer' }, effects: { storage: ['read', 'write'] }, examples: [{ input: {}, includes: {} }] },
-    { id: 'water.undo', kind: 'command', description: '撤销', input: {}, output: { count: 'integer' }, errors: [{ code: 'nothing_to_undo', description: '今天还没有打卡记录' }], effects: { storage: ['read', 'write'] }, examples: [{ input: {}, error: 'nothing_to_undo' }] },
+    { id: 'water.add', kind: 'command', effect: 'local_write', description: '记一杯', input: {}, output: { count: 'integer' }, effects: { storage: ['read', 'write'] }, examples: [{ input: {}, includes: {} }] },
+    { id: 'water.undo', kind: 'command', effect: 'local_write', description: '撤销', input: {}, output: { count: 'integer' }, errors: [{ code: 'nothing_to_undo', description: '今天还没有打卡记录' }], effects: { storage: ['read', 'write'] }, examples: [{ input: {}, error: 'nothing_to_undo' }] },
   ], pages: [{ id: 'home', title: '喝水', parts: [
     { id: 'summary', intent: 'description', purpose: '杯数', read: 'water.today', props: { description: '今天已经喝了 {{count}} 杯' } },
     { id: 'add', intent: 'action', purpose: '记一杯', submit: { op: 'water.add', input: {} } },
@@ -797,7 +797,7 @@ test('RAC-2934 explicit negative acceptance validates bindings, fields, outcomes
   const raw = {
     operations: [
       { id: 'notes.list', kind: 'query', input: {}, output: [{ id: 'string', text: 'string' }], effects: { storage: ['read'] }, examples: [{ input: {}, output: [] }] },
-      { id: 'notes.add', kind: 'command', input: { text: 'string(1..200)' }, output: { id: 'string' }, effects: { storage: ['write'] }, examples: [{ input: { text: 'one' }, includes: {} }] },
+      { id: 'notes.add', kind: 'command', effect: 'local_write', input: { text: 'string(1..200)' }, output: { id: 'string' }, effects: { storage: ['write'] }, examples: [{ input: { text: 'one' }, includes: {} }] },
     ],
     pages: [{ id: 'home', parts: [
       { id: 'editor', intent: 'input', purpose: '写', props: { requiredText: '正文不能为空' }, submit: 'notes.add' },
@@ -832,7 +832,7 @@ test('RAC-2934 explicit negative acceptance validates bindings, fields, outcomes
     const input = structuredClone(raw); input.acceptance[0]!.steps[0] = step as typeof input.acceptance[0]['steps'][number];
     assert.throws(() => expand(input), reason);
   }
-  const command = structuredClone(raw); command.operations[0]!.kind = 'command';
+  const command = structuredClone(raw); Object.assign(command.operations[0]!, { kind: 'command', effect: 'local_write' });
   assert.throws(() => expand(command), /query|查询/);
   const invalidProps = structuredClone(raw); Object.assign(invalidProps.pages[0]!.parts[0]!.props, { requiredText: 1 });
   assert.throws(() => expand(invalidProps), /requiredText 必须是文字/);
@@ -862,7 +862,7 @@ test('SMP-11 a design says which field carries a record\'s state; the host check
   const status = '未读|在读|已读';
   const books = (states: unknown) => ({ operations: [
     { id: 'books.list', kind: 'query', input: {}, output: [{ id: 'string', title: 'string', status }], effects: { storage: ['read'] }, examples: [{ input: {}, output: [] }] },
-    { id: 'books.add', kind: 'command', input: { title: 'string(1..100) 书名' }, output: { id: 'string', title: 'string', status }, effects: { storage: ['read', 'write'] },
+    { id: 'books.add', kind: 'command', effect: 'local_write', input: { title: 'string(1..100) 书名' }, output: { id: 'string', title: 'string', status }, effects: { storage: ['read', 'write'] },
       examples: [{ input: { title: '三体' }, includes: { title: '三体', status: '未读' } }] }],
     pages: [{ id: 'home', title: '书单', parts: [
       { id: 'editor', intent: 'input', purpose: '加一本书', props: { submitLabel: '添加' }, submit: 'books.add' },

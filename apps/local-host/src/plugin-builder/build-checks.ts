@@ -119,7 +119,7 @@ export async function runPluginChecks(options: BuildCheckOptions): Promise<Build
       const seeding = { ...operation.effects, storage: ['read', 'write'] as Array<'read' | 'write'> };
       const { read_protocol, action_protocol, ...testOperation } = operation;
       void read_protocol; void action_protocol;
-      const testContract: SandboxPluginContract = { ...options.contract, entities: [], pages: [], acceptance: [], operations: [{ ...testOperation, kind: 'command', effects: seeding, input: { type: 'null' }, output: { type: 'integer', minimum: 1 }, examples: [{ input: null, output: 1 }] }] };
+      const testContract: SandboxPluginContract = { ...options.contract, entities: [], pages: [], acceptance: [], operations: [{ ...testOperation, kind: 'command', effect: 'local_write', effects: seeding, input: { type: 'null' }, output: { type: 'integer', minimum: 1 }, examples: [{ input: null, output: 1 }] }] };
       const runner = await startRunner({ ...options, grants: { ...options.grants, storage: ['read', 'write'] } }, testPath, testContract, mockHost(options.mockServices), `tests-${index}`);
       try { tests += await runner.call(operation.id, null) as number; } finally { await runner.stop(); }
       const sampleRunner = await startRunner(options, productionPath, options.contract, mockHost(options.mockServices), `mock-${index}`);

@@ -7,7 +7,7 @@ export const SCHEDULE_REMINDER_WAKEUP = "schedule.reminder.wakeup";
 export const SCHEDULE_OPERATION_WAKEUP = "schedule.operation.wakeup";
 export const SCHEDULE_RECONCILE_JOB = "schedule-reconcile";
 const text = { type: "string", minLength: 1 };
-const wake = (capability_id: string, version: number, title: string, permissions: readonly string[]): ActionDefinition<ScheduleWakeupInput, ScheduleWakeupReply> => createActionDefinition<ScheduleWakeupInput, ScheduleWakeupReply>(capability_id, "command", { title, description: title, audiences: ["plugin"],
+const wake = (capability_id: string, version: number, title: string, permissions: readonly string[]): ActionDefinition<ScheduleWakeupInput, ScheduleWakeupReply> => createActionDefinition<ScheduleWakeupInput, ScheduleWakeupReply>(capability_id, "local_write", { title, description: title, audiences: ["plugin"],
     scheduling: "concurrent", permissions: ["storage:private", "schedule:read", "schedule:write", ...permissions], subject_kinds: [],
     execution: { timeout_ms: 660_000 }, input_schema: { type: "object", properties: {
       job_id: text, plugin_id: text, capability_id: text, object_ref: text, due_at: text,

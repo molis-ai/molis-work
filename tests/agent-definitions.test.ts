@@ -127,7 +127,7 @@ test("the two questions of the selection bar are listed under 选区推荐 with 
 const pagesProvider = { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", title: "Pages" } as ActionView["provider"];
 const pagesView = (capability_id: string, extra: Partial<ActionView["action"]> = {}): ActionView => ({
   capability_id, version: 1, provider_id: pagesProvider.provider_id, operation: extra.fragment_offer_choices ? "query" : "command", provider: pagesProvider, availability: { available: true },
-  action: { title: capability_id, description: capability_id, kind: "query", scope: "project", audiences: ["user"], permissions: [], subject_kinds: ["doc"], input_schema: { type: "object" }, ...extra } as ActionView["action"],
+  action: { title: capability_id, description: capability_id, kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: ["doc"], input_schema: { type: "object" }, ...extra } as ActionView["action"],
 });
 const selection = (): SurfaceFocus => ({ context_id: "ctx-wording", plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", activity: "selecting", granularity: "range",
   object: { kind: "pages_document", id: "d1", version: 3, title: "计划" }, targets: [{ kind: "text_range", role: "paragraph", text: "我们认为主因是上手困难。" }] });

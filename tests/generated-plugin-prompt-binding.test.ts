@@ -70,7 +70,7 @@ test('SBXN-04 installed and authoring model calls bind their own release through
   await mkdir(join(directory, 'src', 'operations'), { recursive: true });
   await writeFile(join(directory, 'src', 'operations', '0.ts'), `export const prompts = [{ id:'summary', title:'Summary', purpose:'p', body:'AUTHORING_DEFAULT' }];`);
   const contract: SandboxPluginContract = { version: 1, pluginId, revision: 'one', entities: [], pages: [], acceptance: [], operations: [
-    { id: 'generate', kind: 'command', input: { type: 'string' }, output: { type: 'string' }, effects: { capabilities: ['model.generate'] }, errors: [], examples: [{ input: 'summary', output: 'GENERATED' }] },
+    { id: 'generate', kind: 'command', effect: 'local_write', input: { type: 'string' }, output: { type: 'string' }, effects: { capabilities: ['model.generate'] }, errors: [], examples: [{ input: 'summary', output: 'GENERATED' }] },
   ] };
   const bundlePath = join(directory, 'plugin.mjs');
   await writeFile(bundlePath, `export const operations = { generate:async(prompt,sdk)=>(await sdk.capability.call('model.generate',{prompt,input:'material'})).text };`);

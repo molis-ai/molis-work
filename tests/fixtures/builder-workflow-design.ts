@@ -20,7 +20,7 @@ export function proposal(id: string, title: string) {
   return { id, title, description: '记下想法并随时回看', rationale: '最短的录入与浏览路径', journey: ['写一条笔记', '在列表里看到它'],
     operations: [
       { id: 'notes.list', kind: 'query', description: '列出笔记', input: {}, output: [{ id: 'string', text: 'string' }] },
-      { id: 'notes.add', kind: 'command', description: '添加笔记', input: { text: 'string(1..200) 笔记' }, output: { id: 'string' } },
+      { id: 'notes.add', kind: 'command', effect: 'local_write', description: '添加笔记', input: { text: 'string(1..200) 笔记' }, output: { id: 'string' } },
     ],
     pages: [{ id: 'home', title, parts: [
       { id: 'title', intent: 'heading', purpose: '说明插件' },
@@ -33,7 +33,7 @@ export function detail(title: string) {
   return JSON.stringify({ summary: '细化完成', design: { title, icon: 'note', description: '记下想法并随时回看', journey: ['写一条笔记', '在列表里看到它'], states: [],
     operations: [
       { id: 'notes.list', kind: 'query', description: '列出笔记', input: {}, output: [{ id: 'string', text: 'string' }], effects: { storage: ['read'] }, examples: [{ input: {}, output: [] }] },
-      { id: 'notes.add', kind: 'command', description: '添加笔记', input: { text: 'string(1..200) 笔记' }, output: { id: 'string' }, effects: { storage: ['write'] }, examples: [{ input: { text: '第一条' }, includes: {} }] },
+      { id: 'notes.add', kind: 'command', effect: 'local_write', description: '添加笔记', input: { text: 'string(1..200) 笔记' }, output: { id: 'string' }, effects: { storage: ['write'] }, examples: [{ input: { text: '第一条' }, includes: {} }] },
     ],
     pages: [{ id: 'home', title, parts: [
       { id: 'title', intent: 'heading', purpose: '说明插件', props: { title } },
@@ -95,12 +95,12 @@ export async function until<Build extends Pick<AgentBuild, 'phase' | 'error'>>(w
 }
 
 export const GOALS_CATALOG = [
-  { id: 'goals.note', title: '记录目标便笺', source: 'Goals', description: '在目标上附一条便笺', effect: 'write', input: { type: 'object' } },
-  { id: 'goals.progress.record', title: '记录目标进展', source: 'Goals', description: '记录目标的一次进展', effect: 'write', input: { type: 'object' } },
+  { id: 'goals.note', title: '记录目标便笺', source: 'Goals', description: '在目标上附一条便笺', effect: 'local_write', input: { type: 'object' } },
+  { id: 'goals.progress.record', title: '记录目标进展', source: 'Goals', description: '记录目标的一次进展', effect: 'local_write', input: { type: 'object' } },
   { id: 'goals.list', title: '目标目录', source: 'Goals', description: '列出项目目标', effect: 'read', input: { type: 'object' } },
-  { id: 'goals.archive.set', title: '设置目标归档状态', source: 'Goals', description: '归档或恢复目标', effect: 'write', input: { type: 'object' } },
+  { id: 'goals.archive.set', title: '设置目标归档状态', source: 'Goals', description: '归档或恢复目标', effect: 'local_write', input: { type: 'object' } },
   { id: 'pages.list', title: '文档列表', source: 'Pages', description: '列出文稿', effect: 'read', input: { type: 'object' } },
-  { id: 'inbox.entry.status', title: '更新事项状态', source: 'Inbox', description: '按版本更新事项', effect: 'write', input: { type: 'object' } },
+  { id: 'inbox.entry.status', title: '更新事项状态', source: 'Inbox', description: '按版本更新事项', effect: 'local_write', input: { type: 'object' } },
   // A project's directory is large; common words weigh little against it.
-  ...Array.from({ length: 40 }, (_, index) => ({ id: 'alchemist.item' + index, title: '记录一条炼金素材 ' + index, source: '炼金术士', description: '素材', effect: 'write', input: { type: 'object' } })),
+  ...Array.from({ length: 40 }, (_, index) => ({ id: 'alchemist.item' + index, title: '记录一条炼金素材 ' + index, source: '炼金术士', description: '素材', effect: 'local_write', input: { type: 'object' } })),
 ];

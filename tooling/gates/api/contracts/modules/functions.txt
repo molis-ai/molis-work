@@ -74,7 +74,7 @@ export interface JudgmentRuleAuthoringOption {
     readonly option_id: string;
     readonly title: string;
     readonly hint?: string;
-    readonly effect: "read" | "write";
+    readonly effect: import("platform/effect-class").EffectClass;
     readonly source: "system" | "plugin" | "mcp";
     readonly plugin_id: string;
     readonly plugin_title: string;

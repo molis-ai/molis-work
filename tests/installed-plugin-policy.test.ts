@@ -28,10 +28,10 @@ async function fixture(t: TestContext) {
     deleteInstallationData: id => storage.deleteInstallationData(id) });
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), finished = Promise.withResolvers<void>();
   let waiting = false, calls = 0, effects = 0, dispose = () => {};
-  const register = (policy: ActionExecutionPolicy, options: { provider?: string; version?: number; effect?: 'read' | 'write'; available?: boolean } = {}) => {
+  const register = (policy: ActionExecutionPolicy, options: { provider?: string; version?: number; effect?: 'read' | 'local_write'; available?: boolean } = {}) => {
     dispose();
-    const definition: ActionDefinition = { capability_id: 'fixture.lookup', version: options.version ?? 1, operation: options.effect === 'write' ? 'command' : 'query',
-      action: { title: 'Lookup', description: 'Policy fixture', kind: options.effect === 'write' ? 'operation' : 'query', effect: options.effect ?? 'read',
+    const definition: ActionDefinition = { capability_id: 'fixture.lookup', version: options.version ?? 1, operation: options.effect === 'local_write' ? 'command' : 'query',
+      action: { title: 'Lookup', description: 'Policy fixture', kind: options.effect === 'local_write' ? 'operation' : 'query', effect: options.effect ?? 'read',
         scope: 'project', audiences: ['plugin'], permissions: [], subject_kinds: [], execution: policy, input_schema: { type: 'string' }, output_schema: { type: 'string' } } };
     dispose = service.registerProvider({ provider: { provider_id: options.provider ?? 'fixture', title: 'Fixture', kind: 'system', project_id: 'p' }, definitions: [definition],
       availability: () => options.available === false ? { available: false, code: 'actions.plugin_disabled', reason: 'disabled' } : { available: true },
@@ -44,7 +44,7 @@ async function fixture(t: TestContext) {
   register({ timeout_ms: 1000, cost: 'none' });
   const effectsDeclaration = { capabilities: ['fixture.lookup'], storage: ['read', 'write'] as Array<'read' | 'write'> };
   const operation = (id: string, kind: 'query' | 'command', effects: typeof effectsDeclaration | { capabilities: string[] } | { storage: Array<'read'> }) => ({
-    id, kind, effects, input: { type: 'string' as const }, output: { type: 'string' as const }, errors: [], examples: [{ input: 'x', output: 'x' }] });
+    id, kind, ...(kind === 'command' ? { effect: 'local_write' as const } : {}), effects, input: { type: 'string' as const }, output: { type: 'string' as const }, errors: [], examples: [{ input: 'x', output: 'x' }] });
   const contract: SandboxPluginContract = { version: 1, pluginId: '2b41f368-70f7-4999-9156-f1ea65549918', revision: 'one', entities: [], pages: [], acceptance: [], operations: [
     operation('run', 'command', effectsDeclaration), operation('read', 'query', { capabilities: ['fixture.lookup'] }), operation('local', 'query', { storage: ['read'] }),
   ] };
@@ -75,7 +75,7 @@ test('a running installation rejects newly metered, write-only and disabled quer
   await assert.rejects(f.invoke('read'), /查询不能自动/);
   assert.deepEqual(f.counts(), { calls: 1, effects: 1 });
   assert.equal(await f.invoke('run', 'explicit'), 'explicit');
-  f.register({ timeout_ms: 2000, cost: 'none' }, { version: 3, effect: 'write' });
+  f.register({ timeout_ms: 2000, cost: 'none' }, { version: 3, effect: 'local_write' });
   await assert.rejects(f.invoke('read'), /查询不能/); assert.deepEqual(f.counts(), { calls: 2, effects: 2 });
   f.register({ timeout_ms: 2000, cost: 'none' }, { version: 4, available: false });
   await assert.rejects(f.invoke('run'), /不可用|未安装|停用|disabled/); assert.deepEqual(f.counts(), { calls: 2, effects: 2 });

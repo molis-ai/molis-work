@@ -229,7 +229,7 @@ const TITLES = [
 const PANE_SELECTOR = '#side-panel iframe[data-pane-owner="side"]';
 const pagesAction = { capability_id: "pages.docs.update", version: 1, provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" };
 const pagesDefinition: ActionDefinition = { capability_id: pagesAction.capability_id, version: 1, operation: "command", action: {
-  title: "Update document", description: "Write into a document", kind: "operation", scope: "project", audiences: ["agent"], permissions: ["pages:write"], subject_kinds: [],
+  title: "Update document", description: "Write into a document", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: ["pages:write"], subject_kinds: [],
   input_schema: { type: "object", properties: { text: { type: "string" } } },
   output_schema: { type: "object", properties: { saved: { type: "boolean" } }, required: ["saved"] } } };
 

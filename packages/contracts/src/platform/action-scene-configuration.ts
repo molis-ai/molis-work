@@ -18,7 +18,7 @@ export function sceneConfigurationActions(scene: ActionSceneDefinition) {
   const define = <I, O>(name: string, title: string, permissions: readonly string[], input_schema: Record<string, unknown>, output_schema: Record<string, unknown>, write = false): ActionDefinition<I, O> => ({
     capability_id: `scenes.${name}:${scene.scene_id}`, version: scene.version, operation: write ? "command" : "query", action: {
       title: `${title} · ${scene.title}`, description: `${scene.description}；使用原消费场景的配置与修订号。`,
-      kind: write ? "operation" : "query", scope: scene.scope, audiences: ["user", "mcp", "agent", "workflow", "plugin"],
+      kind: write ? "operation" : "query", effect: write ? "local_write" : "read", scope: scene.scope, audiences: ["user", "mcp", "agent", "workflow", "plugin"],
       permissions: [...new Set(permissions)], subject_kinds: [], input_schema, output_schema,
     },
   });

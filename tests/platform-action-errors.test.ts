@@ -10,7 +10,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 
 const command: ActionDefinition<Record<string, never>, null> = {
   capability_id: "example.platform.save", version: 1, operation: "command", action: {
-    title: "Save", description: "A rejected write", kind: "operation", scope: "project", audiences: ["mcp"],
+    title: "Save", description: "A rejected write", kind: "operation", effect: "local_write", scope: "project", audiences: ["mcp"],
     permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "null" },
   },
 };

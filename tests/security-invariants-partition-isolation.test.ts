@@ -371,7 +371,7 @@ test("UPP-34 S-partition-wake-scope a synchronized write into a dormant partitio
 
 test("UPP-34 the overview table: the SDK checks each row's format and its limit, the Manifest names only kinds, and the platform reads it read-only", async () => withPartitions(async (home, a) => {
   // Read the way a Manifest file is read, so a shape the contract does not have (an unknown kind, a column map) reaches the checks.
-  const manifest = (fields: object): PartitionDeclarationFields => JSON.parse(JSON.stringify({ plugin_id: OVERVIEW_PLUGIN, ...fields }));
+  const manifest = (fields: object): PartitionDeclarationFields => JSON.parse(JSON.stringify({ plugin_uuid: OVERVIEW_PLUGIN, ...fields }));
   assert.deepEqual(partitionDeclarationProblems(overviewManifest), []);
   assert.equal(partitionDeclarationProblems(manifest({ overview_projection: { kinds: ["task"] } })).length, 1, "the table lives in the plugin's own partition library");
   assert.match(partitionDeclarationProblems(manifest({ databases: { partition: overviewDeclaration }, overview_projection: { kinds: ["task"], columns: { title: "name" } } }))[0]!, /不认/u,
@@ -687,7 +687,7 @@ const SIGNED = "5e5e9806-508b-4f51-9917-045b1670c363";
 const SIGNED_KEY = `ed25519:sha256:${"c".repeat(64)}`;
 function signedNotes(version: "1.0.0" | "2.0.0", keys: readonly string[]): PluginDefinition {
   const action = (operation: string) => ({ capability_id: `${SIGNED}.settings.${operation}`, version: 1, title: operation, description: operation, permissions: [] });
-  const { read, write } = defineSettingsActions({ scope: "project", read: action("read"), write: action("write") });
+  const { read, write } = defineSettingsActions({ scope: "project", read: action("read"), write: { ...action("write"), effect: "local_write" } });
   return {
     manifest: { plugin_uuid: SIGNED, version, name: "Signed partition notes", kind: "app",
       publisher: { publisher_id: "example", signature: SIGNED_KEY }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
@@ -757,7 +757,7 @@ test("UPP-06 UPP-21 two partitions sharing Home plugin-runtime.db isolate instan
     version: 1,
     operation: "command",
     action: {
-      title: "写分区笔记", description: "在当前分区写入一条笔记", kind: "operation", scope: "project",
+      title: "写分区笔记", description: "在当前分区写入一条笔记", kind: "operation", effect: "local_write", scope: "project",
       audiences: ["user", "plugin"], permissions: ["notes:read", "notes:write"], subject_kinds: [],
       input_schema: { type: "object", properties: { id: { type: "string", minLength: 1 } }, required: ["id"] },
       output_schema: { type: "object", properties: { count: { type: "integer" }, partition: { type: "string" } }, required: ["count", "partition"] },
@@ -926,7 +926,7 @@ test("UPP-06 S-partition-isolation S-64 real sandbox ownerFiles and project_data
   const writeItem: ActionDefinition<{ id: string }, string[]> = {
     capability_id: "com.example.pitems.write", version: 1, operation: "command",
     action: {
-      title: "写项目表", description: "写入分区主库插件表", kind: "operation", scope: "project",
+      title: "写项目表", description: "写入分区主库插件表", kind: "operation", effect: "local_write", scope: "project",
       audiences: ["user"], permissions: ["pitems:read", "pitems:write"], subject_kinds: [],
       input_schema: { type: "object", properties: { id: { type: "string", minLength: 1 } }, required: ["id"] },
     },
@@ -987,7 +987,7 @@ test("UPP-06 S-82 S-147 per-partition plugin declaring settings_entries starts i
     const { read, write } = defineSettingsActions({
       scope: "project",
       read: { capability_id: `${pluginId}.settings.read`, version: 1, title: "read", description: "read", permissions: [] },
-      write: { capability_id: `${pluginId}.settings.write`, version: 1, title: "write", description: "write", permissions: [] },
+      write: { capability_id: `${pluginId}.settings.write`, version: 1, effect: "local_write", title: "write", description: "write", permissions: [] },
     });
     return {
       manifest: {

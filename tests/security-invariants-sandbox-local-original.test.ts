@@ -33,7 +33,7 @@ const manifest: PluginManifest = {
   capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
 };
 const operation = (kind: "query" | "command", effects: SandboxEffects): SandboxOperationContract =>
-  ({ id: "read", kind, input: { type: "null" }, output: { type: "null" }, errors: [], effects, examples: [] });
+  ({ id: "read", kind, ...(kind === "command" ? { effect: "local_write" as const } : {}), input: { type: "null" }, output: { type: "null" }, errors: [], effects, examples: [] });
 
 type Outcome = { ok: SandboxJson } | { error: string };
 interface Server_ { readonly origin: string; readonly port: number; readonly hits: string[]; readonly server: Server }
@@ -78,7 +78,7 @@ async function rig(t: TestContext, options: { install?: string; home?: string; p
     requireGrant: permission => { if (!state.granted) throw new ActionError("actions.forbidden", `没有 ${permission}`); } });
   const storage = { get: () => null, set: () => {}, delete: () => false, compareAndSet: () => true };
   const action: ActionDefinition = { capability_id: "example.sbx.local", version: 1, operation: "command", action: {
-    title: "read", description: "probe", scope: "project", kind: "operation", subject_kinds: [], audiences: ["user", "agent", "workflow", "mcp", "plugin"],
+    title: "read", description: "probe", scope: "project", kind: "operation", effect: "local_write", subject_kinds: [], audiences: ["user", "agent", "workflow", "mcp", "plugin"],
     permissions: ["materials:fetch_local", "materials:original"], scheduling: "concurrent", input_schema: { type: "object" } } };
   const caller = () => ({ permissions: ["materials:fetch_local", "materials:original"], audience: state.audience, signal: state.abort.signal, beforeEffect: async () => {},
     ...(state.offered ? { original_file: { path: state.offered, install_id: state.offeredFor } } : {}) }) as ActionExecutionContext;

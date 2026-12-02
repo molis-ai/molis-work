@@ -152,7 +152,7 @@ export function defineWorkTerminalPromptAction(
 ): ActionDefinition<WorkTerminalPromptInput, WorkTerminalPromptView> {
   return { capability_id, version, operation: "query", action: {
     title, description: "读取本插件单个对象的只读状态与推进指令，供平台工作终端检查和生成提示词。",
-    kind: "query", scope: "project", audiences: ["user"], permissions, subject_kinds: [kind],
+    kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions, subject_kinds: [kind],
     input_type: WORK_TERMINAL_PROMPT_INPUT_TYPE, output_type: WORK_TERMINAL_PROMPT_OUTPUT_TYPE,
     input_schema: WORK_TERMINAL_PROMPT_SCHEMAS.input, output_schema: WORK_TERMINAL_PROMPT_SCHEMAS.output,
   } };
@@ -167,7 +167,7 @@ function platformTerminalAction<Input, Output>(
   permissions: string[], input_schema: ActionSchema, output_schema: ActionSchema,
 ): ActionDefinition<Input, Output> {
   return { capability_id, version, operation, action: {
-    title, description, kind: operation === "query" ? "query" : "operation", scope: "project", audiences: ["user"],
+    title, description, kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", scope: "project", audiences: ["user"],
     ...(operation === "command" ? { authorship: "session" as const } : {}), permissions, subject_kinds: [], input_schema, output_schema,
   } };
 }

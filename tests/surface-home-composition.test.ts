@@ -34,8 +34,8 @@ function ownedView(plugin: SurfacePlugin, definition: ActionDefinition, availabi
     kind: "plugin", ...(plugin.scope === "project" ? { project_id: project } : {}) }, availability };
 }
 
-function command(id: string, schema: ActionDefinition["action"]["input_schema"] = emptyInput): ActionDefinition {
-  return { capability_id: id, version: 1, operation: "command", action: { kind: "operation", title: id, description: id,
+function command(id: string, schema: ActionDefinition["action"]["input_schema"] = emptyInput, effect: ActionDefinition["action"]["effect"] = "local_write"): ActionDefinition {
+  return { capability_id: id, version: 1, operation: "command", action: { kind: "operation", effect, title: id, description: id,
     scope: "project", audiences: ["user"], permissions: [], subject_kinds: [], input_schema: schema } };
 }
 
@@ -164,7 +164,7 @@ test("SCS-08 SCS-11 SCS-12 SSC-18 cards preserve exact starts and restore routes
   const created = command("notes.create", withRequired);
   const form = ownedView(ready, { ...created, action: { ...created.action, intake: { intake_id: "notes.create", item_kind: "note", title: "Note", verb: "New note",
     describe: "Start a blank note", accepts: [], examples: [], start: { title: "New note", hint: "Write a note", open: startForm } } } });
-  const irreversible = command("notes.remove");
+  const irreversible = command("notes.remove", emptyInput, "destructive");
   const invoke = ownedView(ready, { ...irreversible, action: { ...irreversible.action, external: true } });
   ready.home = { ...ready.home, forms: [{ ...startForm, action: exact(form) }] };
   const readReady = overview("notes", ready, [], { note: { key: "notes.home.note" }, start: [target(required), target(form), target(invoke)] });
@@ -326,7 +326,7 @@ test("SCS-08 SCS-11 SSC-18 automatic overview rejects cost, external actions, mo
     { ...original.action, execution: { cost: "metered" as const } },
     { ...original.action, external: true as const },
     { ...original.action, permissions: ["model:invoke"] },
-    { ...original.action, effect: "write" as const },
+    { ...original.action, effect: "local_write" as const },
     { ...original.action, scope: "home" as const },
   ];
   for (const action of attempts) {

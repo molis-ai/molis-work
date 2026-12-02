@@ -7,7 +7,8 @@ import {
   SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA_WITHOUT_OPEN,
   SUBJECT_CONTEXT_OUTPUT_SCHEMA_WITHOUT_PROJECT, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA,
   SUBJECT_OFFERS_INPUT_SCHEMA, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_SCHEMA, SUBJECT_OFFERS_OUTPUT_TYPE,
-  WORKFLOW_CONTENT_OUTPUT_VERSIONS, WORKFLOW_CONTENT_SCHEMAS, WORKFLOW_CONTENT_VERSIONS, validActionExecutionPolicy, validActionResultView, type WorkflowContentStation,
+  WORKFLOW_CONTENT_OUTPUT_VERSIONS, WORKFLOW_CONTENT_SCHEMAS, WORKFLOW_CONTENT_VERSIONS, EFFECT_CLASSES, isIrreversible, validActionExecutionPolicy, validActionResultView, type EffectClass,
+  type WorkflowContentStation,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { contextDeclarationProblems } from "./context-declarations.js";
 import {
@@ -42,6 +43,9 @@ function definitionProblems(raw: unknown, seen: Set<string>): string[] {
   const problems = seen.has(key) ? [`能力重复：${key}`] : [];
   seen.add(key);
   const action = raw.action;
+  if (isRecord(action) && !EFFECT_CLASSES.some(effect => effect === action.effect)) {
+    return [...problems, `能力 ${key} 要写明 effect：${EFFECT_CLASSES.join(" | ")} 之一（读、改本机数据、起进程、发出 Home、删了找不回）`];
+  }
   if (!isCompleteBody(action)) return [...problems, `能力 ${key} 的输入输出、权限或展示定义不完整`];
   return [
     ...problems,
@@ -108,7 +112,7 @@ type ActionBody = Record<string, unknown> & { subject_kinds: string[]; audiences
 const ACTION_KINDS = ["query", "judgment", "operation", "navigation"];
 const ACTION_SCOPES = ["home", "project"];
 const ACTION_AUDIENCES = ["user", "agent", "workflow", "mcp", "plugin"];
-const ACTION_EFFECTS = ["read", "write", "irreversible"];
+/** `ActionMetadata.effect`: every definition writes one (113 W1-d); nothing is inferred from the id. */
 
 function isCompleteBody(a: unknown): a is ActionBody {
   if (!isRecord(a) || !isText(a.title) || !isText(a.description)) return false;
@@ -116,7 +120,6 @@ function isCompleteBody(a: unknown): a is ActionBody {
   if ((a.scheduling !== undefined && a.scheduling !== "concurrent") || (a.authorship !== undefined && a.authorship !== "session")) return false;
   if (!isStrings(a.permissions) || !isStrings(a.subject_kinds) || !isStrings(a.audiences) || a.audiences.length === 0) return false;
   if (!a.audiences.every(audience => ACTION_AUDIENCES.includes(audience))) return false;
-  if (a.effect !== undefined && !ACTION_EFFECTS.includes(String(a.effect))) return false;
   if (a.external !== undefined && a.external !== true) return false;
   if (a.draft !== undefined && a.draft !== true) return false;
   if (a.requires_trusted_decision !== undefined && a.requires_trusted_decision !== true) return false;
@@ -297,7 +300,7 @@ function undoProblems(key: string, operation: unknown, a: ActionBody): string[] 
   if (a.undo === undefined) return [];
   const undo = a.undo;
   const fields = isRecord(undo) && isRecord(undo.input) ? Object.entries(undo.input) : [];
-  if (operation !== "command" || a.effect === "irreversible" || !isRecord(undo) || !isId(undo.capability_id) || !isVersion(undo.version) || !fields.length
+  if (operation !== "command" || isIrreversible(a.effect as EffectClass) || !isRecord(undo) || !isId(undo.capability_id) || !isVersion(undo.version) || !fields.length
     || fields.some(([, value]) => !(isOutputPath(value) || (Array.isArray(value) && value.length === 1 && isOutputPath(value[0]))))) {
     return [`能力 ${key} 的撤销声明必须是可撤回的命令，并写明同一提供方的撤销命令与其输入在本次输出里的位置`];
   }

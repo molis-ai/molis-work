@@ -20,7 +20,7 @@ async function componentPage(browser: NonNullable<Awaited<ReturnType<typeof open
 }
 const contract: SandboxPluginContract = {
   version: 1, pluginId: '1eefd536-5575-427e-9d57-c4990052e794', revision: 'one', entities: [], acceptance: [],
-  operations: [{ id: 'save', kind: 'command', input: { type: 'object', properties: { text: { type: 'string', maxLength: 100 }, enabled: { type: 'boolean' }, choice: { type: 'boolean', enum: [true, false] } }, required: ['text', 'enabled', 'choice'] }, output: { type: 'string' }, errors: [], effects: {}, examples: [{ input: { text: 'hello', enabled: false, choice: false }, output: 'saved' }] }],
+  operations: [{ id: 'save', kind: 'command', effect: 'local_write', input: { type: 'object', properties: { text: { type: 'string', maxLength: 100 }, enabled: { type: 'boolean' }, choice: { type: 'boolean', enum: [true, false] } }, required: ['text', 'enabled', 'choice'] }, output: { type: 'string' }, errors: [], effects: {}, examples: [{ input: { text: 'hello', enabled: false, choice: false }, output: 'saved' }] }],
   pages: [{ id: 'home', title: '编辑', regions: [{ id: 'body', title: '编辑', operationIds: ['save'] }] }],
 };
 const plan = { id: 'editor', pageId: 'home', regionId: 'body', intent: 'input' as const, purpose: '编辑文本', props: { title: '原始标题', submitLabel: '保存' }, submit: { operationId: 'save', input: { text: { source: 'form' as const, field: 'text' }, enabled: { source: 'form' as const, field: 'enabled' }, choice: { source: 'form' as const, field: 'choice' } } } };
@@ -171,7 +171,7 @@ test('real browser puts an action on each record it acts on, follows the view or
     version: 1, pluginId: '777d796d-923d-4000-8bbc-363eebc2c06a', revision: 'one', entities: [], acceptance: [],
     operations: [
       { id: 'notes.list', kind: 'query', input: { type: 'object', properties: {} }, output: { type: 'array', items: { type: 'object' } }, errors: [], effects: {}, examples: [] },
-      { id: 'notes.remove', kind: 'command', input: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, output: { type: 'boolean' }, errors: [], effects: {}, examples: [] }],
+      { id: 'notes.remove', kind: 'command', effect: 'destructive', input: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, output: { type: 'boolean' }, errors: [], effects: {}, examples: [] }],
     pages: [{ id: 'home', title: '笔记', regions: [{ id: 'main', title: '笔记', operationIds: ['notes.list', 'notes.remove'] }] }],
   };
   const nodes = [
@@ -331,8 +331,8 @@ test('the acceptance driver works through catalog overlays: a sheet form, choice
   const contract: SandboxPluginContract = { version: 1, pluginId: '1ffb9af6-1b66-4b6c-bba4-76b06d9b8941', revision: 'one', entities: [], acceptance: [],
     operations: [
       { id: 'ideas.list', kind: 'query', input: { type: 'object', properties: { tag } }, output: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, description: { type: 'string' }, tag } } }, errors: [], effects: {}, examples: [] },
-      { id: 'ideas.add', kind: 'command', input: { type: 'object', properties: { title: { type: 'string', maxLength: 60, description: '标题' }, description: { type: 'string', maxLength: 500, description: '描述' }, tag }, required: ['title', 'tag'] }, output: { type: 'object' }, errors: [], effects: {}, examples: [] },
-      { id: 'ideas.remove', kind: 'command', input: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, output: { type: 'boolean' }, errors: [], effects: {}, examples: [] }],
+      { id: 'ideas.add', kind: 'command', effect: 'local_write', input: { type: 'object', properties: { title: { type: 'string', maxLength: 60, description: '标题' }, description: { type: 'string', maxLength: 500, description: '描述' }, tag }, required: ['title', 'tag'] }, output: { type: 'object' }, errors: [], effects: {}, examples: [] },
+      { id: 'ideas.remove', kind: 'command', effect: 'destructive', input: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, output: { type: 'boolean' }, errors: [], effects: {}, examples: [] }],
     pages: [{ id: 'home', title: '灵感', regions: [{ id: 'main', title: '灵感', operationIds: ['ideas.list', 'ideas.add', 'ideas.remove'] }] }] };
   const nodes = [
     { id: 'title', pageId: 'home', regionId: 'main', intent: 'heading', purpose: '标题', props: { title: '灵感收集板' }, kind: 'frame' },
@@ -489,7 +489,7 @@ test('VUX-55 VUX-56 VUX-59: generated plugins mount Scheme A Help (declared or t
       }],
     },
     operations: [{
-      id: 'digest.send', kind: 'command',
+      id: 'digest.send', kind: 'command', effect: 'local_write',
       input: { type: 'object', properties: { summary: { type: 'string' } }, required: ['summary'] },
       output: { type: 'string' }, errors: [],
       effects: { model: ['invoke'], networkDomains: ['api.example.com'] },
@@ -528,7 +528,7 @@ test('VUX-55 VUX-56 VUX-59: generated plugins mount Scheme A Help (declared or t
   const localContract: SandboxPluginContract = {
     version: 1, pluginId: 'ba054986-15f2-4013-8072-edc60c7dcbfb', revision: 'two', entities: [], acceptance: [],
     operations: [{
-      id: 'notes.add', kind: 'command',
+      id: 'notes.add', kind: 'command', effect: 'local_write',
       input: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] },
       output: { type: 'string' }, errors: [],
       effects: { storage: ['write'] },

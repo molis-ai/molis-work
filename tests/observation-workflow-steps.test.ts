@@ -14,7 +14,7 @@ import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixt
 // of the same run, told apart, and the action the station ran is the exit's record under the same call. The handoff's text is named, not copied.
 
 const STEP: ActionDefinition = { capability_id: "fixture.desk.ticket", version: 1, operation: "command", action: { title: "建工单", description: "A workflow step target",
-  kind: "operation", scope: "project", audiences: ["user", "workflow"], permissions: ["workflows:write"], subject_kinds: [],
+  kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "workflow"], permissions: ["workflows:write"], subject_kinds: [],
   input_schema: { type: "object", properties: { title: { type: "string", minLength: 1 } }, required: ["title"] },
   output_schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] } } };
 

@@ -121,6 +121,16 @@ function kindOf(value: unknown, where: string): 'query' | 'command' {
   if (['command', 'write', 'mutation', 'action', 'create', 'update', 'delete'].includes(raw)) return 'command';
   return fail(where, 'kind 只能是 query（只读）或 command（会改数据）');
 }
+/**
+ * What a command does (113 W1-d): written by the design, never guessed from the id; a query reads and writes none. A proposal never runs
+ * and may leave it out, like its examples; the detailed design that runs must write it.
+ */
+function effectOf(value: unknown, kind: 'query' | 'command', where: string, required: boolean): { effect?: 'local_write' | 'destructive' } {
+  if (kind === 'query') return value === undefined || value === 'read' ? {} : fail(where, 'query 只读，不写 effect');
+  if (value === 'local_write' || value === 'destructive') return { effect: value };
+  if (value === undefined && !required) return {};
+  return fail(where, 'command 要写 effect：普通修改写 "local_write"，删掉后在产品里找不回的写 "destructive"');
+}
 /** Storage and the declared platform abilities; a command that writes its storage also reads it. */
 export function normalizeEffects(raw: unknown, kind: 'query' | 'command', where: string, capabilities: readonly CatalogEntry[] = STUDIO_CAPABILITIES): SandboxEffects {
   const effects: Record<string, Set<string>> = {};
@@ -266,7 +276,7 @@ function normalizeOperation(raw: unknown, index: number, dropped: string[], with
   const input = raw.input === undefined || (object(raw.input) && !Object.keys(raw.input).length) ? emptyObject : expandType(raw.input, at + ' 的 input', dropped);
   if (input.type !== 'object') fail(at, 'input 必须是对象（字段表）');
   const output = raw.output === undefined ? { type: 'null' as const } : expandType(raw.output, at + ' 的 output', dropped);
-  const base = { id, kind, description: text(raw.description).slice(0, 300) || id, input, output,
+  const base = { id, kind, ...effectOf(raw.effect, kind, at, withExamples), description: text(raw.description).slice(0, 300) || id, input, output,
     errors: normalizeErrors(raw.errors, at), effects: normalizeEffects(pick(raw, 'effects', 'uses'), kind, at, capabilities) };
   // A query's inputs are what the person filters by: one its examples leave out is optional, not missing.
   if (withExamples && kind === 'query' && input.type === 'object' && Array.isArray(raw.examples)) {

@@ -20,7 +20,7 @@ type LandingInput = Omit<PagesLandingWrite, "mode"> & { id: string; expected_ver
 type LandingOutput = { document: PagesRecord; change_id: string };
 
 function define(document: ActionSchema, mode: PagesLandingMode, version: number, verb: string, describe: string, positions: readonly ItemAttachPosition[]): ActionDefinition<LandingInput, LandingOutput> {
-  return createActionDefinition<LandingInput, LandingOutput>(`pages.landing.${mode}`, "command", { title: verb, description: describe,
+  return createActionDefinition<LandingInput, LandingOutput>(`pages.landing.${mode}`, "local_write", { title: verb, description: describe,
     audiences: ["user", "workflow", "agent", "mcp"], permissions: ["pages:write"], subject_kinds: ["pages_document"],
     input_schema: object(mode === "quote" ? { ...input, source } : input), output_schema: object({ document, change_id: id }),
     result_subject: { id: "document.id", revision: "document.version" },

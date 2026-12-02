@@ -10,7 +10,7 @@ export function materialsProbe(name = "materialsprobe", options: { permissions?:
   const contexts: PluginStartContext[] = [], preflight: PluginUpgradeContext[] = [];
   const action = (suffix: string, needed: string[], concurrent = true): ActionDefinition<Record<string, never>, unknown> => ({
     capability_id: `${name}.${suffix}`, version: 1, operation: "command", action: {
-      title: suffix, description: "材料服务的真实探针动作", scope: "home", kind: "operation", subject_kinds: [],
+      title: suffix, description: "材料服务的真实探针动作", scope: "home", kind: "operation", effect: "local_write", subject_kinds: [],
       audiences: ["user", "agent", "workflow", "mcp", "plugin"],
       permissions: needed.filter(permission => permissions.includes(permission)),
       ...(concurrent ? { scheduling: "concurrent" as const } : {}), input_schema: { type: "object" },

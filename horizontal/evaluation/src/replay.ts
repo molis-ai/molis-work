@@ -1,5 +1,4 @@
 import {
-  actionEffect,
   retainActionAuthority,
   type ActionCallContext,
   type ActionClient,
@@ -34,7 +33,7 @@ const EXTERNAL_CAPABILITY_PATTERNS = [
 
 function isExternalEffectCapability(capabilityId: string, view: ActionView | undefined): string | null {
   if (view) {
-    const effect = actionEffect(view.action, view.capability_id);
+    const effect = view.action.effect;
     if (view.action.external === true && effect !== "read") {
       return "isolated_replay_blocks_external_declared_action";
     }

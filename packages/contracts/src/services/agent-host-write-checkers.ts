@@ -76,14 +76,14 @@ const list = { type: "object", required: ["workspace_id", "version", "checkers"]
 export const agentWriteCheckerActions = {
   list: {
     capability_id: "agent.write_checkers.list", version: 1, operation: "query",
-    action: { title: "写后检查器", description: "列出当前项目每个已授权工作区的写后检查器与版本：写入文件后，由人配置的检查命令", kind: "query", scope: "project",
+    action: { title: "写后检查器", description: "列出当前项目每个已授权工作区的写后检查器与版本：写入文件后，由人配置的检查命令", kind: "query", effect: "read", scope: "project",
       audiences: ["user"], permissions: [], subject_kinds: ["project"],
       input_schema: { type: "object", properties: {} },
       output_schema: { type: "object", required: ["lists"], properties: { lists: { type: "array", items: list } } } },
   } as ActionDefinition<Record<string, never>, { lists: AgentWriteCheckerList[] }>,
   save: {
     capability_id: "agent.write_checkers.save", version: 1, operation: "command",
-    action: { title: "保存写后检查器", description: "替换一个已授权工作区的整份写后检查器清单；带上读取时的版本，版本过时就不保存", kind: "operation", scope: "project",
+    action: { title: "保存写后检查器", description: "替换一个已授权工作区的整份写后检查器清单；带上读取时的版本，版本过时就不保存", kind: "operation", effect: "local_write", scope: "project",
       audiences: ["user"], permissions: ["projects:settings"], subject_kinds: ["project"],
       input_schema: { type: "object", required: ["workspace_id", "expected_version", "checkers"], properties: {
         workspace_id: workspaceId, expected_version: { type: "integer", minimum: 0 }, checkers: { type: "array", maxItems: 20, items: checker } } },

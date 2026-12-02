@@ -109,7 +109,7 @@ test('FSS-74 BL-1049 BL-1057 a generated notebook publishes its words and icon, 
       assert.match(task.repair.validationError, /iconNames/);
       design.icon = 'book';
       design.connections = { slots: [{ slot_id: 'source', service_id: 'github', reason: 'Save a note for the chosen account' }] };
-      design.operations.push({ id: 'notes.account', kind: 'command', description: 'Keep a note for the connected account', input: { memo: 'string' }, output: 'boolean',
+      design.operations.push({ id: 'notes.account', kind: 'command', effect: 'local_write', description: 'Keep a note for the connected account', input: { memo: 'string' }, output: 'boolean',
         effects: { storage: ['read', 'write'], connections: ['source'] }, examples: [{ input: { memo: 'Draft' }, output: false }] });
       page.parts.push({ id: 'account', intent: 'input', purpose: 'Keep an account note', props: { submitLabel: 'Save account note' }, submit: 'notes.account', connectionNeed: { slot_id: 'source' } });
       for (const locale of ['zh', 'en']) {

@@ -128,7 +128,7 @@ export const FUNCTIONS_STYLES = `
   .functions-effect {
     flex: none; font-size: 11px; color: var(--muted);
   }
-  .functions-effect[data-effect="write"] { color: var(--tone-attention, var(--amber)); }
+  .functions-effect:not([data-effect="read"]) { color: var(--tone-attention, var(--amber)); }
   .functions-noul-fields { display: flex; flex-direction: column; gap: 8px; }
   .functions-criterion {
     display: grid; grid-template-columns: minmax(0, 1fr) minmax(64px, .3fr) auto; gap: 8px; align-items: start;

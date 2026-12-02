@@ -13,7 +13,8 @@ Follow the mounted design and experience chapters for scope, operation boundarie
 - Keys use Latin letters, digits and underscores; each record carries a plugin-generated string id.
 
 ## Operations (detail / revise)
-Shape: {"id":"notes.add","kind":"command","description":"Save a note","input":{…},"output":…,"effects":{"storage":["read","write"]},"errors":[{"code":"not_found","description":"Note not found"}],"examples":[…]}.
+Shape: {"id":"notes.add","kind":"command","effect":"local_write","description":"Save a note","input":{…},"output":…,"effects":{"storage":["read","write"]},"errors":[{"code":"not_found","description":"Note not found"}],"examples":[…]}.
+- Every command writes effect: "local_write" for an ordinary change, "destructive" when what it deletes cannot be brought back in the product; a query writes none. Nothing is guessed from the name.
 - Use only IDs from capabilities or moreCapabilities in effects.capabilities, and only on operations that call them; an empty list means private storage only.
 - Provide at least one example per operation following the mounted design standard (empty query output on fresh store, includes for random IDs, declared not_found error for missing edits/deletes, and stand-in rules).
 
@@ -48,8 +49,8 @@ Example detail response, for syntax only. Its short text, part order and flow ar
 
 {"summary":"The selected Quick notes design writes, reads and removes on one page.","design":{"icon":"note","title":"Quick notes","description":"Save a sentence and see the latest on top","journey":["Write and save a sentence","See it at the top","Select a mistaken note and remove it"],"operations":[
  {"id":"notes.list","kind":"query","description":"List newest notes first","input":{},"output":[{"id":"string","text":"string"}],"effects":{"storage":["read"]},"examples":[{"input":{},"output":[]}]},
- {"id":"notes.add","kind":"command","description":"Save a note","input":{"text":"string(1..500) Note text"},"output":{"id":"string","text":"string"},"effects":{"storage":["read","write"]},"examples":[{"input":{"text":"Buy milk"},"includes":{"text":"Buy milk"}}]},
- {"id":"notes.remove","kind":"command","description":"Remove a note","input":{"id":"string"},"output":{"removed":"boolean"},"effects":{"storage":["read","write"]},"errors":[{"code":"not_found","description":"Note not found"}],"examples":[{"input":{"id":"missing"},"error":"not_found"}]}],
+ {"id":"notes.add","kind":"command","effect":"local_write","description":"Save a note","input":{"text":"string(1..500) Note text"},"output":{"id":"string","text":"string"},"effects":{"storage":["read","write"]},"examples":[{"input":{"text":"Buy milk"},"includes":{"text":"Buy milk"}}]},
+ {"id":"notes.remove","kind":"command","effect":"destructive","description":"Remove a note","input":{"id":"string"},"output":{"removed":"boolean"},"effects":{"storage":["read","write"]},"errors":[{"code":"not_found","description":"Note not found"}],"examples":[{"input":{"id":"missing"},"error":"not_found"}]}],
  "states":[],
  "pages":[{"id":"home","title":"Quick notes","parts":[
  {"id":"title","intent":"heading","purpose":"Identify the plugin","props":{"title":"Quick notes","description":"Write it when you think of it"}},

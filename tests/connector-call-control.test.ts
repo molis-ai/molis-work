@@ -57,7 +57,7 @@ async function gmailRuntime(t: TestContext, transport: typeof fetch) {
     ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set() {}, delete: () => false }), sourcePullIntegrations: () => homeIntegrationRegistry(home) });
   const id = "f86632fe-6a47-4673-ab24-88cc64e06eb6";
   const action: ActionDefinition<{ record_key: string }, ConnectorPullReceipt> = { capability_id: "controlled.gmail.pull", version: 1, operation: "command",
-    action: { title: "Pull Gmail", description: "Exercise the current account source", scope: "project", kind: "operation", subject_kinds: [], audiences: ["user"],
+    action: { title: "Pull Gmail", description: "Exercise the current account source", scope: "project", kind: "operation", effect: "local_write", subject_kinds: [], audiences: ["user"],
       permissions: PERMISSIONS, scheduling: "concurrent", input_schema: { type: "object", properties: { record_key: { type: "string" } }, required: ["record_key"] }, output_schema: {} } };
   let delivered = 0;
   const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name: "Controlled Gmail", kind: "app",

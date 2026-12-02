@@ -8,6 +8,7 @@
 import type { TextRef } from "./ui-text.js";
 import { pluginSubjectKey, type PluginUuid } from "./plugin-identity.js";
 import type { Page, PageRequest } from "./refresh.js";
+import type { EffectClass } from "./effect-class.js";
 
 /** A stable logical scope. Never a session or round id. */
 export type PermissionScope =
@@ -63,8 +64,7 @@ export function subjectKeyOf(subject: PermissionSubject): string {
   return (SUBJECT_KEYS[subject.kind] as (value: PermissionSubject) => string)(subject);
 }
 
-/** The five effect classes. Only `external_send` and `destructive` (C-08) ask by default. */
-export type EffectClass = "read" | "local_write" | "exec" | "external_send" | "destructive";
+export { EFFECT_CLASSES, type EffectClass } from "./effect-class.js";
 
 /** Two lifespans only: lasting, or this one time. There is no session, project or timed lifespan. */
 export type GrantLifespan = "permanent" | "once";

@@ -1,4 +1,4 @@
-import { actionEffect, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isIrreversible, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FormKind, PresentationObject, PresentationObjectAction } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { PLACEMENT_PROVIDER_ID, placementActions } from "@molis-ai/molis-work-contracts/services/placement";
 import type { SurfaceCardAction, SurfaceConsequence, SurfaceItem, SurfaceItemAction, SurfaceItemNotice, SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
@@ -21,7 +21,7 @@ export function directoryAction(view: ActionView, primary: boolean): SurfaceCard
   const consequence: SurfaceConsequence[] = [];
   if (view.action.external) consequence.push("external");
   if (view.action.execution?.cost === "metered") consequence.push("cost");
-  if (actionEffect(view.action, view.capability_id) === "irreversible") consequence.push("irreversible");
+  if (isIrreversible(view.action.effect)) consequence.push("irreversible");
   return { ref: viewRef(view), provider_id: view.provider.provider_id, primary, ...(consequence.length ? { consequence } : {}) };
 }
 

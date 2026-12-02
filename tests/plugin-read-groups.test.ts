@@ -12,7 +12,7 @@ type Part = Record<string, unknown>;
 function action(id: string, operation: "query" | "command", over: Part = {}, version = 1): Part {
   return {
     capability_id: id, version, operation,
-    action: { title: id, description: id, kind: operation === "query" ? "query" : "operation", scope: "project", permissions: [], subject_kinds: [],
+    action: { title: id, description: id, kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", scope: "project", permissions: [], subject_kinds: [],
       audiences: ["user", "agent"], input_schema: { type: "object" }, ...over },
   };
 }
@@ -61,7 +61,7 @@ test("only a read-only query offered to agents may be in a group, judged on ever
   assert.equal(problems([group({ actions: ["notes.add"] })], [action("notes.add", "command")]),
     "读取分组 calendar 只能放只读的查询，notes.add@1 不是");
   // A query that declares a write effect (the Home's aggregate test, S-49) is not read-only either.
-  assert.equal(problems([group()], [action("notes.calendar.list", "query", { effect: "write" })]),
+  assert.equal(problems([group()], [action("notes.calendar.list", "query", { effect: "local_write" })]),
     "读取分组 calendar 只能放只读的查询，notes.calendar.list@1 不是");
   assert.equal(problems([group()], [calendar, action("notes.calendar.list", "query", { audiences: ["user"] }, 2)]),
     "读取分组 calendar 的动作 notes.calendar.list@2 要对 agent 开放");

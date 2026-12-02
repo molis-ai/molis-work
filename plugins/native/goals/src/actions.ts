@@ -105,7 +105,7 @@ export const goalsActions = {
   historyItem: action<GoalReadActionInput & { item_id: string }, GoalHistoryReadResult | null>("goals.history.read", 1, "读取目标历史正文", "读取完整历史列表中的条目及可展示正文；标明来自事件还是 Goals 日志，不存在时返回 null", "query",
     object({ goal_id: identifier, item_id: identifier }), nullable(object({ item: goalHistoryItemSchema, html: text }))),
   create: goalEntryActions.create,
-  note: action<GoalNoteActionInput, GoalEventMutationResult>("goals.note", 1, "记录目标便笺", "将正文记到指定目标的历史；便笺不会推进状态或代替用户决定。重试须保留相同 idempotency_key", "command",
+  note: action<GoalNoteActionInput, GoalEventMutationResult>("goals.note", 1, "记录目标便笺", "将正文记到指定目标的历史；便笺不会推进状态或代替用户决定。重试须保留相同 idempotency_key", "local_write",
     object({ goal_id: identifier, body: identifier, idempotency_key: identifier }),
     object({ event_id: text, observed_event_cursor: count, replayed: boolean, recorded: { const: true } })),
 } as const;

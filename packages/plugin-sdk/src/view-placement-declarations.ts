@@ -1,6 +1,5 @@
 import { isRecord } from "./json-value.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { actionEffect } from "@molis-ai/molis-work-contracts/platform/actions";
 import { UI_VIEW_GROUPS, UI_VIEW_HUES, UI_VIEW_RAILS, type UiViewDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
 import { PLUGIN_ICON_NAMES } from "./ui/icon-names.js";
 
@@ -29,7 +28,7 @@ export function settingsReadActions(parsed: PluginManifest): ReadonlySet<string>
   const versions = new Map<string, number>();
   for (const action of actions) versions.set(action.capability_id, (versions.get(action.capability_id) ?? 0) + 1);
   return new Set(actions.filter(action => versions.get(action.capability_id) === 1 && action.operation === "query" && isRecord(action.action)
-    && actionEffect(action.action, action.capability_id) === "read" && Array.isArray(action.action.audiences) && action.action.audiences.includes("user"))
+    && action.action.effect === "read" && Array.isArray(action.action.audiences) && action.action.audiences.includes("user"))
     .map(action => action.capability_id));
 }
 

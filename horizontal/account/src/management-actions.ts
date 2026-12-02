@@ -75,7 +75,7 @@ export const accountManagementActions = declarations.map(([operation, capability
   const definition: ActionDefinition = { capability_id, version, operation: read ? "query" : "command", action: {
     scope: "home", audiences: ["user"], subject_kinds: [], scheduling: "concurrent", title,
     description: title + "；以中央账号、当前租户权限和版本为准，不改变本地 Home。",
-    kind: read ? "query" : "operation", effect: read ? "read" : "write", permissions: [read ? "account:read" : "account:write"],
+    kind: read ? "query" : "operation", effect: read ? "read" : "external_send", permissions: [read ? "account:read" : "account:write"],
     input_schema: object(properties, required), output_schema: response.properties.data,
   } };
   const product = Object.entries(openapi.paths).find(([path, methods]) => path.startsWith('/api/account/') && Object.values(methods).some(d => d.operationId === 'product_' + operation));

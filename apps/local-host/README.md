@@ -47,6 +47,7 @@ Web 和进程内嵌入式 MCP 通过 `ensureSystemAgentService` 装配 Agent/Git
 | [src/host-surfaces.ts](src/host-surfaces.ts) | 平台自己的框架界面装配（插件创作台，47-1 C）：宿主据此给它页面请求、界面文字、提示词主人与草稿同步，不进插件目录与项目插件成员 |
 | [src/system-agent-service.ts](src/system-agent-service.ts) | Host 拥有的 Agent/Git 装配与原模型、连接引用 |
 | [src/local-host.ts](src/local-host.ts) | Host Client 与调用生命周期 |
+| [src/permission-host.ts](src/permission-host.ts) | 宿主里唯一的统一权限服务（113-3 P3 第一刀）：授权存在 home.db 的 `permission_grants`（经 `withHomeDatabase` 借连接）；启用只读监督器内存里的启用集（项目的取自打开的运行环境，Home 级的取自 `HomePluginHost.surfacePlatform()`），查不到一律按未启用拒（C-09）；路径地板只认已解析的真实路径（C-03）；恢复 Home 释放连接后索引标过期。挂在 `MolisWorkLocalHost.permissions`，只供宿主内部，不交给插件 |
 | [src/project-call-caller.ts](src/project-call-caller.ts) | 宿主自己的项目客户端（`LocalHost.invoke`）调动作时的调用者：本项目、`local-host`、用户受众、无额外权限；调用经 `ActionService.invoke` 结算 |
 | [src/project-capabilities.ts](src/project-capabilities.ts) | 能力绑定 |
 | [src/web-server.ts](src/web-server.ts) | Web 请求与 Home 装配 |

@@ -10,7 +10,11 @@ import { capability, type EffectClass, type PermissionCaller, type PermissionChe
   type PermissionSubject, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { DatabaseSync } from "node:sqlite";
 import { PROJECT_ROOT_SCHEMA_SQL } from "@molis-ai/molis-work-module-projects";
-import { LocalSqliteStorage } from "@molis-ai/molis-work-storage";
+import { LocalSqliteStorage, releaseHeldHomeSqlite, withHomeDatabase } from "@molis-ai/molis-work-storage";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createHostPermissions, hostEnabledPlugins, hostPermissionAnswers, type HostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
 
 const at = "2026-11-14T09:00:00.000Z";
 const person = { actor_id: "actual-person", source: { kind: "person", actor_id: "actual-person",
@@ -766,4 +770,120 @@ test("权限服务：check 不碰盘，库只在第一次用与文件被替换�
   for (const page_size of [Number.NaN, 0, 1.5]) {
     await assert.rejects(service.listGrants({}, { page_size }), (error: ActionError) => error.code === "actions.input_invalid", String(page_size));
   }
+});
+
+/** Makes the library refuse one write, as a full disk or a broken file would, so the transaction rolls back part way. */
+const refuseWritesOf = (db: DatabaseSync, refused: string) =>
+  db.exec(`CREATE TRIGGER refuse_${refused.replace(/\W/gu, "_")} BEFORE INSERT ON permission_grants WHEN NEW.capability = '${refused}'
+    BEGIN SELECT RAISE(ABORT, 'refused'); END`);
+
+test("权限服务：写到一半失败整笔回滚，内存里先记上的允许不算数，下次从库重读", async (t) => {
+  const library = permissionLibrary(t), service = library.open(), successor = "7f1e2d3c-4b5a-4968-8776-655443322110";
+  const heir: PermissionSubject = { kind: "plugin", pluginUuid: successor };
+  await service.recordGrant(me(), { scope: p1, subjectKey: pluginKey, capability: capability.action("notes.a"), origin: "explicit_grant" });
+  await service.recordGrant(me(), { scope: p1, subjectKey: pluginKey, capability: capability.action("notes.boom"), origin: "explicit_grant" });
+  refuseWritesOf(library.db, capability.action("notes.boom"));
+  // The copy writes notes.a for the successor first, then fails on notes.boom: nothing of it was kept.
+  await assert.rejects(service.copyGrantsFrom!(me(), plugin.kind === "plugin" ? plugin.pluginUuid : "", successor), /refused/u);
+  assert.equal(library.rows(), 2);
+  assert.equal(service.check(ask(p1, heir, capability.action("notes.a"), "external_send")).verdict, "prompt", "回滚掉的允许不放行");
+  assert.equal(service.check(ask(p1, plugin, capability.action("notes.a"), "external_send")).verdict, "allow", "前代原有的照旧");
+});
+
+test("权限服务 C-09：撤权只在写入提交后通知；写失败回滚时不通知、不中止在途工作，原有允许照旧放行", async (t) => {
+  const library = permissionLibrary(t), service = library.open(), successor = "7f1e2d3c-4b5a-4968-8776-655443322110";
+  const heir: PermissionSubject = { kind: "plugin", pluginUuid: successor }, heirKey = `plugin:${successor}`, heard: PermissionRevokedEvent[] = [];
+  service.onRevoked(event => heard.push(event));
+  await service.recordGrant(me(), { scope: p1, subjectKey: heirKey, capability: capability.action("notes.a"), origin: "explicit_grant" });
+  await service.recordGrant(me(), { scope: p1, subjectKey: pluginKey, capability: capability.action("notes.a"), origin: "explicit_grant", effect: "deny", source: "approval_card" });
+  await service.recordGrant(me(), { scope: p1, subjectKey: pluginKey, capability: capability.action("notes.boom"), origin: "explicit_grant" });
+  refuseWritesOf(library.db, capability.action("notes.boom"));
+  const signal = service.revocationSignal({ subjectKey: heirKey, capability: capability.action("notes.a") });
+  // Copying the predecessor's deny takes the successor's allow away, then the copy fails: the revocation never happened.
+  await assert.rejects(service.copyGrantsFrom!(me(), plugin.kind === "plugin" ? plugin.pluginUuid : "", successor), /refused/u);
+  assert.equal(heard.length, 0, "回滚的撤权不通知");
+  assert.equal(signal.aborted, false, "回滚的撤权不中止在途工作");
+  assert.equal(service.check(ask(p1, heir, capability.action("notes.a"), "external_send")).verdict, "allow");
+  // The same deny copied without the failing row commits, and only then is it heard.
+  library.db.exec("DROP TRIGGER refuse_action_notes_boom");
+  library.db.prepare("DELETE FROM permission_grants WHERE capability = ?").run(capability.action("notes.boom"));
+  library.replaceFile();
+  await service.copyGrantsFrom!(me(), plugin.kind === "plugin" ? plugin.pluginUuid : "", successor);
+  assert.deepEqual(heard.map(event => event.subjectKey), [heirKey]);
+  assert.equal(signal.aborted, true);
+  assert.equal(service.check(ask(p1, heir, capability.action("notes.a"), "external_send")).verdict, "deny", "提交后继任者带着复制来的拒绝");
+});
+
+test("权限服务：库文件被换成没有某条授权的那份（如恢复备份）后，这条授权不再放行", async (t) => {
+  const library = permissionLibrary(t), service = library.open();
+  await service.recordGrant(me(), { scope: p1, subjectKey: pluginKey, capability: capability.action("notes.a"), origin: "explicit_grant" });
+  assert.equal(service.check(ask(p1, plugin, capability.action("notes.a"), "external_send")).verdict, "allow");
+  library.db.exec("DELETE FROM permission_grants");
+  assert.equal(service.check(ask(p1, plugin, capability.action("notes.a"), "external_send")).verdict, "allow", "没被告知换文件前用内存里的");
+  library.replaceFile();
+  assert.equal(service.check(ask(p1, plugin, capability.action("notes.a"), "external_send")).verdict, "prompt");
+});
+
+// ---- The Host's one instance (apps/local-host/src/permission-host.ts) -----------------------------------------------------------------
+
+/** What the Host composition hands the permission host: its open project runtimes and the Home plugin host, here as plain stand-ins. */
+function hostSources(input: { open?: readonly string[]; home?: readonly string[] | "not started" } = {}) {
+  const runtimes = (input.open ?? []).map(project_id => ({ project_id, store: {} as never }));
+  const home = input.home === "not started" ? undefined : { enabledPluginIds: () => input.home === undefined ? [] : input.home as readonly string[] };
+  return hostEnabledPlugins({ projects: { openRuntimes: () => runtimes }, homePlugins: () => ({ surfacePlatform: () => home && { supervisor: home } }) });
+}
+function hostHome(t: TestContext) {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "molis-permission-host-")));
+  t.after(() => { releaseHeldHomeSqlite(home); rmSync(home, { recursive: true, force: true }); });
+  return home;
+}
+const homeScope: PermissionScope = { kind: "home" };
+
+test("权限宿主 C-09：启用只看监督器内存里的启用集，查不到（项目没装载、插件没起、Home 级不在集合里）一律按未启用拒", (t) => {
+  const uuid = plugin.kind === "plugin" ? plugin.pluginUuid : "";
+  const enabled = (sources: HostEnabledPlugins, scope: PermissionScope, subject: PermissionSubject = plugin) => hostPermissionAnswers(sources).enabled(subject, scope);
+  assert.equal(enabled(hostSources(), p1), false, "项目没装载");
+  assert.equal(enabled(hostSources({ open: ["p1"] }), p1), false, "项目开着、插件还没起（监督器未启动）");
+  assert.equal(enabled(hostSources({ home: "not started" }), homeScope), false, "Home 插件宿主还没起");
+  assert.equal(enabled(hostSources({ home: ["7f1e2d3c-4b5a-4968-8776-655443322110"] }), homeScope), false, "Home 级插件不在启用集里");
+  assert.equal(enabled(hostSources({ home: [uuid] }), homeScope), true);
+  assert.equal(enabled(hostSources({ home: [uuid] }), p1), true, "Home 级插件为每个分区服务");
+  assert.equal(enabled(hostSources({ home: [uuid] }), p1, { kind: "mcp_client", clientId: "codex" }), false, "外部工具在宿主里还没有启用记录，按未启用");
+  assert.equal(enabled(hostSources(), p1, { kind: "assistant" }), true, "助理没有可停用的");
+  // A process that runs no supervisors (the CLI, a forwarding entry) holds no enabled set: every plugin is refused, with no fallback.
+  const elsewhere = hostEnabledPlugins({ projects: { openRuntimes: () => [] }, homePlugins: () => undefined });
+  assert.equal(enabled(elsewhere, p1), false, "别的进程里查不到启用状态，分区一律拒");
+  assert.equal(enabled(elsewhere, homeScope), false, "别的进程里查不到启用状态，Home 一律拒");
+  // Through the one service the Host registers: not enabled is a C-09 refusal before any grant.
+  const { service, close } = createHostPermissions(hostHome(t), hostSources({ open: ["p1"] }));
+  t.after(close);
+  assert.deepEqual(service.check(ask(p1, plugin, capability.action("notes.read"), "read")), { verdict: "deny", floorId: "C-09", reasonKey: "permissions.deny.disabled" });
+});
+
+test("权限宿主 C-03：路径地板只认已解析的真实路径——相对、带 ..、经过链接的一律拒，本人也挡", (t) => {
+  const home = hostHome(t), folder = join(home, "folder"), linked = join(home, "linked");
+  mkdirSync(folder);
+  writeFileSync(join(folder, "a.txt"), "a");
+  symlinkSync(folder, linked);
+  const floor = (resourcePath: string) => hostPermissionAnswers(hostSources()).pathFloor(ask(p1, { kind: "human" }, capability.dirRead("d1"), "read", { caller: me("p1", pressed), resourcePath }));
+  assert.equal(floor(join(folder, "a.txt")), undefined);
+  assert.equal(floor(join(folder, "not-yet.txt")), undefined, "还没写出的文件按它所在的目录判断");
+  for (const path of [join(linked, "a.txt"), join(linked, "not-yet.txt"), `${folder}/../folder/a.txt`, "folder/a.txt", `${folder}/a\0.txt`]) {
+    assert.equal(floor(path), "C-03", path);
+  }
+});
+
+test("权限宿主：恢复 Home 释放连接后，库里已没有的授权不再放行", async (t) => {
+  const home = hostHome(t), uuid = plugin.kind === "plugin" ? plugin.pluginUuid : "";
+  const { service, close } = createHostPermissions(home, hostSources({ open: ["p1"], home: [uuid] }));
+  t.after(close);
+  await service.recordGrant(me(), { scope: p1, subjectKey: pluginKey, capability: capability.action("notes.send"), origin: "explicit_grant" });
+  const send = ask(p1, plugin, capability.action("notes.send"), "external_send");
+  assert.equal(service.check(send).verdict, "allow");
+  // The restore puts back a library without this grant, then releases the Home's connections.
+  withHomeDatabase(home, PERMISSIONS_HOME_TABLES, library => { library.writer.exec("DELETE FROM permission_grants"); });
+  releaseHeldHomeSqlite(home);
+  assert.equal(service.check(send).verdict, "prompt");
+  assert.equal(service.check(ask(p1, plugin, capability.action("notes.read"), "read", { caller: { principal: { kind: "plugin", plugin_uuid: uuid }, project_id: "p2" } })).verdict,
+    "deny", "没勾选的跨空间照旧拒");
 });

@@ -279,8 +279,8 @@ test('C-01 S-account-refresh a wrong, missing or doubled control token is refuse
   // An account path: the root token is the account's own; anything else is held to the space's token and refused.
   const cancel=(token?:string,times=1)=>fetch(f.origin+'/api/personal/login-cancel?attempt=none',{method:'POST',body:'{}',
    headers:headers({Origin:f.origin,'content-type':'application/json','x-molis-work-idempotency-key':'token-check-'+randomUUID()},token,times)});
-  const reached=await cancel(root);
-  assert.notEqual((await reached.json()).code,'host.request_refused','the root token passes the guard; the cancel itself answers');
+  // The root token passes the guard; the cancel itself answers that this caller holds no such attempt (as in ASR-05 above).
+  assert.equal((await cancel(root)).status,401,'the root token reaches the cancel');
   for(const [label,response] of [['one character off',await cancel(offByOne(root))],['missing',await cancel()],['sent twice',await cancel(root,2)]] as const){
    await refused(response,403,'host.request_refused',`account path: ${label}`);
   }

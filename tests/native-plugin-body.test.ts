@@ -37,9 +37,9 @@ test("W2-18-NATIVE-BODY-02 a platform route refuses a body that is not a JSON ob
   const edge = await serveHomeRuntime(t, { completeText: async () => { throw new Error('no model request expected'); } });
   const project = await edge.project('Body shape test');
   // Two routes that read their body without checking it first: before, `null` ended in a 500 at both, and the composer's sources took
-  // an array or a number as an empty request and answered 200.
+  // an array or a number as an empty request and answered 200. A string is not an object either.
   for (const route of ['/api/mainline/event/surfaces', '/api/composer/sources']) {
-    for (const raw of ['null', '[]', '123']) {
+    for (const raw of ['null', '[]', '123', '"text"']) {
       const refused = await edge.request(`/projects/${project.project_id}${route}`, { method: 'POST', raw });
       assert.deepEqual([refused.status, (await refused.json()).code], [400, 'actions.input_invalid'], `${route} ${raw}`);
     }

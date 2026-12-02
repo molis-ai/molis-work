@@ -56,7 +56,6 @@ export interface WorkItemChangedDetail {
   readonly first_entry: boolean;
   readonly source: ActionSubject | null;
   readonly other_waiting: number;
-  readonly revision: string;
   readonly sources: readonly MainlineSourceView[];
   readonly items: readonly WorkItemSummary[];
   readonly task_items: Readonly<Record<string, { readonly item_id: string; readonly name: string }>>;

@@ -44,7 +44,6 @@ interface Arrangement {
 }
 const DEFAULT_GROUPS: readonly MainlineGroupDefault[] = ["now", "next", "waiting"];
 const fresh = (): Arrangement => ({ groups: DEFAULT_GROUPS.map(name => ({ group_id: name, default: name, items: [] })), completed: [], current: null, recent: [] });
-const conflict = (current: Mainline) => mainlineErrors.conflict("主线在别处刚改过，请看当前的排列后再试", { current });
 const missing = () => mainlineErrors.item_missing("主线上没有这件事项");
 
 function placeInGroup(arrangement: Arrangement, itemId: string, groupId?: string): void {
@@ -85,13 +84,7 @@ export class MainlineStore {
   }
 
   /** Resolve the name before a conversion asks the source owner to create anything. */
-  readConversionName(expected: string, itemId: string): string {
-    const name = this.lightItemName(itemId);
-    this.requireRevision(expected, this.arrangement().revision);
-    return name;
-  }
-
-  private lightItemName(itemId: string): string {
+  readConversionName(itemId: string): string {
     const item = this.item(itemId);
     if (!item) throw missing();
     if (!item.name) throw new ActionError("actions.input_invalid", "这件事项已经由对象变成，不能再变");
@@ -135,15 +128,10 @@ export class MainlineStore {
     try { const result = work(); this.db.exec("COMMIT"); return result; } catch (error) { this.db.exec("ROLLBACK"); throw error; }
   }
 
-  private requireRevision(expected: string | undefined, revision: string): void {
-    if (expected !== undefined && expected !== revision) throw conflict(this.read());
-  }
-
-  /** One write: the arrangement as read, checked against `expected` when given, changed and saved under a new revision. */
-  private write<T>(expected: string | undefined, change: (arrangement: Arrangement) => T): T {
+  /** One write: the arrangement as it stands, changed and saved under a new revision; the last write wins (batch 113, no single-machine CAS). */
+  private write<T>(change: (arrangement: Arrangement) => T): T {
     return this.transaction(() => {
       const { revision, arrangement } = this.arrangement();
-      this.requireRevision(expected, revision);
       const result = change(arrangement);
       this.saveArrangement(revision, arrangement);
       return result;
@@ -165,7 +153,7 @@ export class MainlineStore {
   /** A light item named so, at the end of the group (the first by default). */
   createLight(name: string, groupId?: string): WorkItem {
     const item: WorkItem = { item_id: randomUUID(), name: checkedName(name), created_at: this.now() };
-    return this.write(undefined, arrangement => { placeInGroup(arrangement, item.item_id, groupId); this.insert(item); return item; });
+    return this.write(arrangement => { placeInGroup(arrangement, item.item_id, groupId); this.insert(item); return item; });
   }
 
   /** An object made into an item; one it already became is given back, wherever it is. */
@@ -174,7 +162,7 @@ export class MainlineStore {
     const existing = this.itemOf(source);
     if (existing) return { item: existing, created: false };
     const item: WorkItem = { item_id: randomUUID(), source: { kind: source.kind, id: source.id }, created_at: this.now() };
-    return this.write(undefined, arrangement => {
+    return this.write(arrangement => {
       if (this.itemOf(source)) return { item: this.itemOf(source)!, created: false };
       placeInGroup(arrangement, item.item_id, groupId); this.insert(item);
       return { item, created: true };
@@ -182,9 +170,9 @@ export class MainlineStore {
   }
 
   /** A light item becomes the object made for it: what it holds stays; its name is read from the source from now on. */
-  convert(expected: string, itemId: string, source: ActionSubject): WorkItem {
-    return this.write(expected, () => {
-      this.lightItemName(itemId);
+  convert(itemId: string, source: ActionSubject): WorkItem {
+    return this.write(() => {
+      this.readConversionName(itemId);
       if (this.itemOf(source)) throw mainlineErrors.conflict("这个对象已经是另一件事项", { current: this.read() });
       this.db.prepare("UPDATE mainline_items SET name = NULL, source_kind = ?, source_id = ?, revision = revision + 1 WHERE owner_actor_id = ? AND project_id = ? AND item_id = ?")
         .run(source.kind, source.id, this.actorId, this.projectId, itemId);
@@ -192,10 +180,9 @@ export class MainlineStore {
     });
   }
 
-  rename(expected: string, itemId: string, name: string): void {
+  rename(itemId: string, name: string): void {
     this.transaction(() => {
       const { revision, arrangement } = this.arrangement();
-      this.requireRevision(expected, revision);
       const item = this.item(itemId);
       if (!item) throw missing();
       if (item.source) throw new ActionError("actions.input_invalid", "由对象变成的事项，名字向来源读，不在这里改");
@@ -207,8 +194,8 @@ export class MainlineStore {
   }
 
   /** To `index` of the group among its own kind: a pinned item among the pinned ones, the others after them. */
-  move(expected: string, itemId: string, groupId: string, index: number, pinned?: boolean): void {
-    this.write(expected, arrangement => {
+  move(itemId: string, groupId: string, index: number, pinned?: boolean): void {
+    this.write(arrangement => {
       const from = arrangement.groups.find(group => group.items.some(entry => entry.item_id === itemId));
       const to = arrangement.groups.find(group => group.group_id === groupId);
       if (!from) throw this.item(itemId) ? new ActionError("actions.input_invalid", "已完成的事项要先放回，才能移动") : missing();
@@ -221,10 +208,9 @@ export class MainlineStore {
   }
 
   /** Put away as done, or back where it came from (its group, else the first). */
-  complete(expected: string, itemId: string, completed: boolean): void {
+  complete(itemId: string, completed: boolean): void {
     this.transaction(() => {
       const { revision, arrangement } = this.arrangement();
-      this.requireRevision(expected, revision);
       const group = arrangement.groups.find(candidate => candidate.items.some(entry => entry.item_id === itemId));
       const done = arrangement.completed.findIndex(entry => entry.item_id === itemId);
       if (completed) {
@@ -243,8 +229,8 @@ export class MainlineStore {
   }
 
   /** The container and what it holds go; the objects it held and its source object stay with their owners (MLN-10). */
-  remove(expected: string, itemId: string): void {
-    this.write(expected, arrangement => {
+  remove(itemId: string): void {
+    this.write(arrangement => {
       if (!this.item(itemId)) throw missing();
       for (const group of arrangement.groups) group.items = group.items.filter(entry => entry.item_id !== itemId);
       arrangement.completed = arrangement.completed.filter(entry => entry.item_id !== itemId);
@@ -257,7 +243,7 @@ export class MainlineStore {
 
   /** A group deleted gives its items to the group before it (else after it), none lost (MLN-04); the last group is never deleted. */
   editGroups(request: MainlineGroupEditRequest): void {
-    this.write(request.expected_revision, arrangement => {
+    this.write(arrangement => {
       const at = "group_id" in request ? arrangement.groups.findIndex(group => group.group_id === request.group_id) : -1;
       // Every edit but adding names its group: one without it (a misspelled `group_id` is dropped before here, batch 113 W1-b) is refused,
       // never taken as the last group.
@@ -282,7 +268,7 @@ export class MainlineStore {
 
   /** The current item, or none; the latest switched to first among the recent, at most three, none completed. */
   switchTo(itemId: string | null): void {
-    this.write(undefined, arrangement => {
+    this.write(arrangement => {
       if (itemId !== null) {
         if (!arrangement.groups.some(group => group.items.some(entry => entry.item_id === itemId))) {
           throw this.item(itemId) ? new ActionError("actions.input_invalid", "已完成的事项要先放回，才能切到它") : missing();

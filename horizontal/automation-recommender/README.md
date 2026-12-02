@@ -11,7 +11,7 @@
 - 不变量：
   - 扫描只读授权目录，保持偏好与业务数据原样，工作区内容始终作为数据处理。
   - 报告引用绑定用户、项目和项目创建身份。用户明确保存才写入，重复保存沿用原请求号。
-  - 偏好按原 revision 条件提交。
+  - 偏好保存不要求读时的 revision，后到的覆盖先到的（第 113 批去掉单机 CAS）；跨进程同时写由文件的比较后写入兜住。
   - 证据只留对上的线索（文件名、依赖名、远端主机），不留文件内容；扫描不为找线索新建连接目录。
   - 建议记录按读到的原文条件提交；开启只认该项目最近一张卡列出的建议。
 - 改动后必跑：`node scripts/run-tests.mjs --jobs 1 tests/security-invariants-automation-recommender.test.ts tests/security-invariants-automation-adoption.test.ts tests/automation-adoption.test.ts tests/automation-recommendations.e2e.test.ts`，按仓库规则使用机器槽位。

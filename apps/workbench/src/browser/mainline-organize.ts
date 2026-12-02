@@ -100,20 +100,12 @@ export function createMainlineOrganizeDialog(ports: OrganizePorts) {
       if (toastMsg) ports.toast(toastMsg);
       return true;
     } catch (error) {
-      const code = (error as { code?: string } | null)?.code;
-      if (code === "mainline.conflict") {
-        await ports.refresh();
-        paint();
-        ports.toast(uiText.text("workbench.mainline.conflict-retry"), true);
-      } else {
-        ports.toast(error instanceof Error ? error.message : String(error), true);
-      }
+      ports.toast(error instanceof Error ? error.message : String(error), true);
       return false;
     }
   };
 
   const handleAction = async (target: HTMLElement, view: MainlineViewResponse) => {
-    const rev = view.mainline.revision;
     if (target.closest("[data-org-close]")) {
       dialog?.close();
       return;
@@ -127,7 +119,7 @@ export function createMainlineOrganizeDialog(ports: OrganizePorts) {
     }
     const delBtn = target.closest<HTMLElement>("[data-org-group-delete]");
     if (delBtn?.dataset.orgGroupDelete) {
-      await runEdit("/api/mainline/groups/edit", { expected_revision: rev, op: "delete", group_id: delBtn.dataset.orgGroupDelete }, uiText.text("workbench.mainline.delete-group-toast"));
+      await runEdit("/api/mainline/groups/edit", { op: "delete", group_id: delBtn.dataset.orgGroupDelete }, uiText.text("workbench.mainline.delete-group-toast"));
       return;
     }
     const batchTarget = target.closest<HTMLElement>("[data-org-batch-target]");
@@ -139,17 +131,16 @@ export function createMainlineOrganizeDialog(ports: OrganizePorts) {
           const latest = ports.read();
           if (!latest) break;
           const dest = latest.mainline.groups.find((g) => g.group_id === groupId);
-          await ports.call("/api/mainline/items/move", { expected_revision: latest.mainline.revision, item_id: itemId, group_id: groupId, index: dest?.items.length ?? 0 });
+          await ports.call("/api/mainline/items/move", { item_id: itemId, group_id: groupId, index: dest?.items.length ?? 0 });
           await ports.refresh();
         }
         selected.clear();
         await ports.notifyChanged();
         paint();
       } catch (error) {
-        const code = (error as { code?: string } | null)?.code;
         await ports.refresh();
         paint();
-        ports.toast(code === "mainline.conflict" ? uiText.text("workbench.mainline.conflict-retry") : (error instanceof Error ? error.message : String(error)), true);
+        ports.toast(error instanceof Error ? error.message : String(error), true);
       }
       return;
     }
@@ -162,7 +153,7 @@ export function createMainlineOrganizeDialog(ports: OrganizePorts) {
       const group = view.mainline.groups.find((g) => g.group_id === groupId);
       const idx = group?.items.findIndex((entry) => entry.item_id === itemId) ?? -1;
       if (idx < 0) return;
-      await runEdit("/api/mainline/items/move", { expected_revision: rev, item_id: itemId, group_id: groupId, index: up ? Math.max(0, idx - 1) : idx + 1 });
+      await runEdit("/api/mainline/items/move", { item_id: itemId, group_id: groupId, index: up ? Math.max(0, idx - 1) : idx + 1 });
       return;
     }
     const pin = target.closest<HTMLElement>("[data-org-pin]");
@@ -170,18 +161,18 @@ export function createMainlineOrganizeDialog(ports: OrganizePorts) {
       const groupId = pin.dataset.orgGroup!;
       const group = view.mainline.groups.find((g) => g.group_id === groupId);
       const idx = group?.items.findIndex((entry) => entry.item_id === pin.dataset.orgPin) ?? 0;
-      await runEdit("/api/mainline/items/move", { expected_revision: rev, item_id: pin.dataset.orgPin, group_id: groupId, index: Math.max(0, idx), pinned: pin.dataset.orgPinned !== "true" });
+      await runEdit("/api/mainline/items/move", { item_id: pin.dataset.orgPin, group_id: groupId, index: Math.max(0, idx), pinned: pin.dataset.orgPinned !== "true" });
       return;
     }
     const done = target.closest<HTMLElement>("[data-org-done]");
     if (done?.dataset.orgDone) {
-      await runEdit("/api/mainline/items/complete", { expected_revision: rev, item_id: done.dataset.orgDone, completed: true });
+      await runEdit("/api/mainline/items/complete", { item_id: done.dataset.orgDone, completed: true });
       return;
     }
     const rem = target.closest<HTMLElement>("[data-org-remove]");
     if (rem?.dataset.orgRemove) {
       selected.delete(rem.dataset.orgRemove);
-      await runEdit("/api/mainline/items/remove", { expected_revision: rev, item_id: rem.dataset.orgRemove }, uiText.text("workbench.mainline.removed-toast"));
+      await runEdit("/api/mainline/items/remove", { item_id: rem.dataset.orgRemove }, uiText.text("workbench.mainline.removed-toast"));
     }
   };
 
@@ -214,7 +205,7 @@ export function createMainlineOrganizeDialog(ports: OrganizePorts) {
         const input = form.querySelector<HTMLInputElement>("[data-org-add-input]");
         const submitBtn = form.querySelector<HTMLButtonElement>("[data-org-add-submit]");
         const name = input?.value.trim() ?? "";
-        if (name) void runEdit("/api/mainline/groups/edit", { expected_revision: view.mainline.revision, op: "add", name }, undefined, submitBtn);
+        if (name) void runEdit("/api/mainline/groups/edit", { op: "add", name }, undefined, submitBtn);
       } else if (form.matches("[data-org-rename-form]")) {
         const groupId = form.dataset.orgRenameForm!;
         const input = form.querySelector<HTMLInputElement>("[data-org-rename-input]");
@@ -227,7 +218,7 @@ export function createMainlineOrganizeDialog(ports: OrganizePorts) {
         }
         void runEdit(
           "/api/mainline/groups/edit",
-          { expected_revision: view.mainline.revision, op: "rename", group_id: groupId, name },
+          { op: "rename", group_id: groupId, name },
           undefined,
           submitBtn,
           () => { renamingGroupId = null; },
@@ -266,7 +257,7 @@ export function createMainlineOrganizeDialog(ports: OrganizePorts) {
       const index = targetCard?.dataset.orgIndex ? Number(targetCard.dataset.orgIndex) : (group?.items.length ?? 0);
       const itemId = draggingId;
       draggingId = null;
-      void runEdit("/api/mainline/items/move", { expected_revision: view.mainline.revision, item_id: itemId, group_id: groupId, index });
+      void runEdit("/api/mainline/items/move", { item_id: itemId, group_id: groupId, index });
     });
     return dialog;
   };

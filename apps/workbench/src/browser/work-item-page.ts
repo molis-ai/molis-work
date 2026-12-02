@@ -65,7 +65,6 @@ export function mountWorkItemPage(host: WorkItemPageHost) {
 
   let items: readonly WorkItemSummary[] = [];
   let sources: readonly MainlineSourceView[] = [];
-  let revision = "";
   let lineEvents: readonly WorkLineEvent[] = [];
   let currentItemId: string | null = null;
   let renamingFor: string | null = null;
@@ -168,7 +167,7 @@ export function mountWorkItemPage(host: WorkItemPageHost) {
       const okBtn = el?.closest<HTMLElement>("[data-rem-ok]");
       if (okBtn) {
         void runBusy(okBtn, async () => {
-          await api("/api/mainline/items/remove", { expected_revision: revision, item_id: itemId });
+          await api("/api/mainline/items/remove", { item_id: itemId });
           dlg.close();
           document.dispatchEvent(new CustomEvent("molis-work:system-view-close", { detail: { owner: WORK_ITEM_SYSTEM_OWNER, id: itemId } }));
           await host.refreshMainline();
@@ -217,7 +216,6 @@ export function mountWorkItemPage(host: WorkItemPageHost) {
         const label = sources.find((s) => s.kind === kind)?.label ?? kind;
         void runBusy(convBtn, async () => {
           const res = await api<{ item?: { source?: { kind: string; id: string } } }>("/api/mainline/items/convert", {
-            expected_revision: revision,
             item_id: id,
             kind,
             request_id: crypto.randomUUID(),
@@ -241,19 +239,18 @@ export function mountWorkItemPage(host: WorkItemPageHost) {
         const id = doneBtn.dataset.itemPageComplete;
         const itemName = items.find((i) => i.item_id === id)?.name ?? "";
         void runBusy(doneBtn, async () => {
-          await api("/api/mainline/items/complete", { expected_revision: revision, item_id: id, completed: true });
-          const fresh = (await host.refreshMainline()) as { mainline?: { revision?: string } } | null;
+          await api("/api/mainline/items/complete", { item_id: id, completed: true });
+          await host.refreshMainline();
           document.dispatchEvent(new CustomEvent("molis-work:system-view-close", { detail: { owner: WORK_ITEM_SYSTEM_OWNER, id } }));
           const msg = uiText.text("workbench.mainline.completed-toast", { name: itemName });
           const card = (globalThis as typeof globalThis & {
             molisPlacement?: { card?(title: string, detail: string, actions: Array<{ label: string; primary?: boolean; run(): void }>, tone?: string): void };
           }).molisPlacement?.card;
           if (card) {
-            const nextRev = fresh?.mainline?.revision ?? revision;
             card(msg, "", [{
               label: uiText.text("workbench.mainline.undo"),
               run: () => {
-                void api("/api/mainline/items/complete", { expected_revision: nextRev, item_id: id, completed: false })
+                void api("/api/mainline/items/complete", { item_id: id, completed: false })
                   .then(() => host.refreshMainline())
                   .catch((err) => host.showToast(err, true));
               },
@@ -289,7 +286,7 @@ export function mountWorkItemPage(host: WorkItemPageHost) {
       const name = input?.value.trim() ?? "";
       if (!name) return;
       void runBusy(saveBtn, async () => {
-        await api("/api/mainline/items/rename", { expected_revision: revision, item_id: id, name });
+        await api("/api/mainline/items/rename", { item_id: id, name });
         renamingFor = null;
         await host.refreshMainline();
         repaintAll(true);
@@ -319,7 +316,6 @@ export function mountWorkItemPage(host: WorkItemPageHost) {
     const detail = (event as CustomEvent<WorkItemChangedDetail>).detail;
     items = detail.items;
     sources = detail.sources;
-    revision = detail.revision;
     currentItemId = detail.item_id;
     repaintAll();
   });

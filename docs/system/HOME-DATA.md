@@ -64,7 +64,7 @@ Host 持同一 Home 租约，按实际 Catalog 成员和声明的 Home 库检查
 
 | 路径 | owner 与打开它的代码 | 种类 · 版本 | 备份 | 卸载 |
 | --- | --- | --- | --- | --- |
-| `home/home.db` | `packages/storage/src/home-database.ts`：唯一入口 `openHomeDatabase` / `withHomeDatabase`（每个 Home 一个共用连接，WAL 写连接加只读连接，`releaseHeldHomeSqlite` 一并关）。表归各平台包：主人用 `registerHomeTables({ owner, schema })` 登记，`schema` 只写可重复执行的 `CREATE … IF NOT EXISTS`；别的主人登记过的名字、同名不同结构都拒绝。宿主在 `apps/local-host/src/home-stores.ts` 的 `HOME_DATABASE_TABLES` 列出全部平台包的表，模块加载时登记，这是唯一的登记处；`openHomeDatabase` 拒绝名单里没有的表。插件的表永不进这里，各用自己分区里的库 | SQLite 无版本 · WAL · 0（Home 收 4 块的第一块，113-4 ②；现在还没有主人） | 必备份。打开、备份、恢复同一口径（`homeDatabaseMismatch`）：已有的登记表与登记的语句结构不同即拒绝（打开时 `storage.schema_structure_mismatch`，写明表与主人），不迁移；登记了而库里还没有的表下次打开时建；没人登记的表原样留着、原样备份与带回 | 删 |
+| `home/home.db` | `packages/storage/src/home-database.ts`：唯一入口 `openHomeDatabase` / `withHomeDatabase`（每个 Home 一个共用连接，WAL 写连接加只读连接，`releaseHeldHomeSqlite` 一并关）。表归各平台包：主人用 `registerHomeTables({ owner, schema })` 登记，`schema` 只写可重复执行的 `CREATE … IF NOT EXISTS`；别的主人登记过的名字、同名不同结构都拒绝。宿主在 `apps/local-host/src/home-stores.ts` 的 `HOME_DATABASE_TABLES` 列出全部平台包的表，模块加载时登记，这是唯一的登记处。登记只记数据、不开库（转发进程 import 宿主也不碰 SQLite），语句在第一次用到时解析并核对、每条一次：被拒的条目让它的主人打开时失败，基线与备份恢复的比较遇到它就抛，不会少比一个主人（`tests/home-store-baselines.test.ts` 把宿主名单整个解析一遍）；`openHomeDatabase` 拒绝名单里没有的表。插件的表永不进这里，各用自己分区里的库 | SQLite 无版本 · WAL · 0（Home 收 4 块的第一块，113-4 ②；现在还没有主人） | 必备份。打开、备份、恢复同一口径（`homeDatabaseMismatch`）：已有的登记表与登记的语句结构不同即拒绝（打开时 `storage.schema_structure_mismatch`，写明表与主人），不迁移；登记了而库里还没有的表下次打开时建；没人登记的表原样留着、原样备份与带回 | 删 |
 | `assistant/assistant.db` | 宿主的 `apps/local-host/src/assistant/assistant-store.ts#ASSISTANT_STORE_BASELINE` 含 11 张助理表与 `modules/context-ledger` 的 `context_edges`。轮次保存图片与文档引用，原件及提取文字归对话附件库。 | SQLite 带版本 · `user_version` = 1 | 必备份 | purge |
 | `memory/memory.db` | `packages/storage/src/adapters/memory-ledger.ts` 的 `openMemoryLedger`，基线 `MEMORY_LEDGER_BASELINE` | SQLite 带版本 · WAL · 1 | 必备份。记忆的正文在 Prologue 条目里（即 `agent-runtime/`），账本只存修订、候选、使用回执等（`packages/storage/src/adapters/memory-ledger.ts`），两者取同一时点；`memory-forgetting.json` 记录顶层遗忘决定 | purge（`memory` 已登记） |
 | `restore-originals-<op>/`、`restore-stage-<op>/` | `apps/local-host/src/home-backup.ts`：恢复时被换下的 Home 内容与暂存的快照；原内容留着，由用户用 `home originals --remove` 手动清，从不在后台删（用户 2026-12-01） | 目录 | 不复制 | purge（`homeStores(home)` 按名字列入） |
@@ -133,7 +133,7 @@ server 库的表：`mw_server_identity`、`mw_members`、`mw_sessions`、`mw_pro
 当前个人版同步结构在主线平台／插件边界上维护空间归属与技术日志；业务字段仍归原 owner。开发前阶段项目库固定为干净第 1 版基线，改结构直接原地修改基线，零升级段。
 
 
-基线由各 owner 提供的建表语句组成（`apps/local-host/src/project-database-schema.ts` 的 `PROJECT_DATABASE_BASELINE`）；项目的身份是 `project_root` 的那一行，引用项目的外键指向它。平台可信决定与项目审批规则（`horizontal/project-approvals`，第 39 批）、项目指导（`modules/projects`，第 44 批）与要求认可（`modules/acceptance`，第 44 批）均在基线里；插件私有表（Goals、Feed、Coding、Inbox、Risk、Schedule）不在基线里，由各自插件的 Manifest `databases.project` 声明建（见下）：
+基线由各 owner 提供的建表语句组成（`apps/local-host/src/project-database-schema.ts` 的 `PROJECT_DATABASE_BASELINE`）；项目的身份是 `project_root` 的那一行，引用项目的外键指向它。平台可信决定与项目审批规则（`horizontal/permissions`，第 39 批）、项目指导（`modules/projects`，第 44 批）与要求认可（`modules/acceptance`，第 44 批）均在基线里；插件私有表（Goals、Feed、Coding、Inbox、Risk、Schedule）不在基线里，由各自插件的 Manifest `databases.project` 声明建（见下）：
 
 | owner | 段 | 表 |
 | --- | --- | --- |
@@ -158,7 +158,7 @@ server 库的表：`mw_server_identity`、`mw_members`、`mw_sessions`、`mw_pro
 | `modules/projects` | `MATERIAL_RECENT_USES_SCHEMA_SQL`（`src/material-recent.ts`） | `material_recent_uses`（每个调用方在这个项目里「最近用过」的资料引用，只记引用不记正文；现行干净 v1 基线已不含旧的 `project_browsing_settings`） |
 | `apps/local-host` | `PROJECT_REPLICATION_SCHEMA_SQL` | 成果库、过程项及已批准 Studio 例外的项目内复制状态与触发器表（`*_replica_*`） |
 | `horizontal/surfaces` | `SURFACE_CORRECTIONS_SCHEMA_SQL`（`src/schema.ts`） | `surface_corrections`（本人对位置中对象的形态、固定和移走选择，不存正文；包含在现行干净 v1 基线内，按 actor 与位置隔离，随项目库备份和删除） |
-| `horizontal/project-approvals` | `PROJECT_APPROVALS_SCHEMA_SQL`（`src/schema.ts`） | `project_review_decisions`、`project_approval_rules`（平台可信用户决定与项目审批规则，第 39 批落入项目库） |
+| `horizontal/permissions` | `PROJECT_APPROVALS_SCHEMA_SQL`（`src/schema.ts`） | `project_review_decisions`、`project_approval_rules`（平台可信用户决定与项目审批规则，第 39 批落入项目库） |
 | `apps/local-host` | `PROJECT_RUNTIME_SETTINGS_SCHEMA_SQL`（`src/project-runtime-settings.ts`） | `project_runtime_settings`、`project_runtime_setting_receipts`（项目选定的 Agent 运行时及操作回执，仅 `apps/local-host` 读写，Coding 与 Characters 经 `projects.settings.runtime.read` 取） |
 
 项目库的表由这份基线建。个别 owner 打开时还会执行 `IF NOT EXISTS`（见 BL-context-ledger-initialize-schema），在这里是空操作；开发前阶段改任何一段直接原地修改 v1 基线，版本号保持 `1`。

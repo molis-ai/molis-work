@@ -4,7 +4,7 @@ import test from "node:test";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { GoalsModule } from "./fixtures/goals-modules.js";
 import { fixtureProjectRule, GoalProjectApplication } from "./fixtures/goal-application.js";
-import { projectApprovalRules } from "@molis-ai/molis-work-service-project-approvals";
+import { projectApprovalRules } from "@molis-ai/molis-work-service-permissions";
 import { pluginLegalSql } from "./fixtures/plugin-legal-sql.js";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";

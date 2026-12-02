@@ -252,7 +252,7 @@ listGrants(query: { scopeKey?: PermissionScopeKey; subjectKey?: string; capabili
 - 不加 `PermissionDecision.prompt.batchable`，总规范 §2.4 同步删掉：用户 11-29 定了，AI 连着要做几件需要同意的事时，一件一张卡、逐件按，不做「全部允许」，这个字段没有消费者（U 线请求 3）。
 - `browser` 与 `desktop_app` 的主体键记的是**被操作的那个网站或应用**，不是发起操作的 AI；同一作用域里任何 AI 都沿用这条授权。§2.4 已经这样写，这里把含义写明。
 
-`UnifiedPermissionService` 在合同里只是接口；实现归 P 线，落在 `horizontal/project-approvals`（终态是否改名见[终态包清单](end-state-packages.md)第 3 节）。
+`UnifiedPermissionService` 在合同里只是接口；实现归 P 线，落在 `horizontal/permissions`（终态是否改名见[终态包清单](end-state-packages.md)第 3 节）。
 
 ### 2.3 能力命名表
 

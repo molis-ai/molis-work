@@ -65,10 +65,10 @@ Both exist so that the product still works in unusual environments. Only a name 
 
 ### 3. Web search (AnySearch)
 
-- **When:** a Feed web-search source is pulled, manually or on a schedule.
+- **When:** a Feed web-search source is pulled, manually or on a schedule; and each search through the platform web search when its built-in source is the default (one search call, no page extraction).
 - **Where to:** only `api.anysearch.com:443/mcp`, anonymous, without credentials.
 - **Limits:** there is **one implementation** of the outbound path to AnySearch (`apps/local-host/src/anysearch-transport.ts`): a fixed host; the resolved address must be public and is pinned, the certificate is verified and the connected peer address is checked; redirects are not followed; requests up to 64 KiB, responses up to 1 MiB. See class 10 for placeholder-address environments; Feed web search works there.
-- **What is sent:** the search words and the page addresses to extract.
+- **What is sent:** the search words; for a Feed pull, also the page addresses to extract.
 
 ### 4. Pages and links you name
 

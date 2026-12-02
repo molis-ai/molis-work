@@ -81,6 +81,14 @@ test("APR-13: production browser focus reads the open shadow chain and refuses u
     assert.equal(await page.evaluate("document.activeElement === document.body"), true);
     for (const keys of [["k"], ["/"], ["Shift+a"], ["Ctrl++"], ["Space"]]) await surface.perform({ what: "key", keys }, context, original);
     assert.deepEqual(await page.evaluate("window.keysSeen"), ["Enter|Enter|false|false", "k|KeyK|false|false", "/|Slash|false|false", "A|KeyA|true|false", "+|Equal|true|true", " |Space|false|false"]);
+    // A designMode page is editable as a whole: its body is a field, checked like contenteditable, for keys and text alike.
+    await page.evaluate("document.documentElement.replaceChild(document.createElement('body'), document.body); document.designMode = 'on'; document.body.focus()");
+    const whole = await surface.focusedField!(context, original);
+    assert.equal(whole.sensitive, false); assert.ok(whole.focus);
+    await surface.perform({ what: "key", keys: ["k"] }, context, original);
+    await surface.perform({ what: "text", text: "page text" }, context, original);
+    assert.equal(await page.evaluate("document.body.textContent"), "kpage text");
+    await page.evaluate("document.designMode = 'off'");
   });
 
   await t.test("APR-11/13: an editable host keeps its label and loses input when it gains an opaque shadow field", async () => {

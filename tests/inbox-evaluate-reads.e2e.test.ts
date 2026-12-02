@@ -160,5 +160,6 @@ test("BFP-01 BL-131: updating 20 Inbox suggestions reads the page once and says 
     assert.equal(item.reads, 1, `one document read after the judgment: ${JSON.stringify(samples)}`);
     assert.equal(item.suggestionsAtNotice, ENTRIES, `the notice comes after the ${ENTRIES} suggestions are shown: ${JSON.stringify(samples)}`);
   }
-  } finally { await runtime.stop(installed.install_id); }
+  // A held rule whose page read never came is let go, so a failed sample stops its batch instead of the plugin waiting out the test's limit.
+  } finally { progress.hold?.answer(); progress.hold?.send(); await runtime.stop(installed.install_id); }
 });

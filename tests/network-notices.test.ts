@@ -3,32 +3,12 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { builderUiContribution, renderAgentStudio, renderStudioStage } from "@molis-ai/molis-work-plugin-studio";
-import { withPageText } from "./fixtures/page-text.js";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
 // W2-18 decisions 7 and 14: the interface says where the product goes online in the places where that happens, and the
 // docs page that lists every outbound class is linked from Settings.
 
 const CONTROL = "network-notices-token-012345678901";
-
-const studioText = <T>(locale: "zh" | "en", draw: () => T) => withPageText(locale, ["plugin-builder"], draw);
-test("the plugin studio discloses the npm registry connection in both languages", () => {
-  const zh = studioText("zh", () => renderAgentStudio());
-  assert.match(zh, /registry\.npmjs\.org/u);
-  assert.match(zh, /公开组件包/u);
-  assert.match(zh, /不会上传你的任何内容/u);
-  assert.match(studioText("en", () => renderStudioStage()),
-    /data-as-network-note>Packaging check.*names and versions.*registry\.npmjs\.org.*none of your content is sent/u);
-});
-
-test("the studio contribution uses its active language for the npm sentence", () => {
-  const request = (surface: "workbench" | "directory") =>
-    builderUiContribution.render({ contribution_id: builderUiContribution.descriptor.contribution_id, surface, model: null });
-  assert.match(studioText("en", () => request("workbench")), /data-as-network-note>Packaging check.*registry\.npmjs\.org/u);
-  assert.match(studioText("zh", () => request("workbench")), /data-as-network-note>打包检查说明/u);
-  assert.equal(studioText("en", () => request("directory")), "", "the directory surface stays empty");
-});
 
 test("Settings links the docs page that lists every outbound class, in the interface language", { timeout: 30_000 }, async t => {
   const homeDirectory = await mkdtemp(join(tmpdir(), "network-notices-"));

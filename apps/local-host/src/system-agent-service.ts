@@ -8,7 +8,7 @@ import { hostQuestionTypes, hostReferenceKinds } from "./agent-question-surfaces
 import { referenceKindsPort } from "./agent-reference-kinds.js";
 import { createAgentConnectorPorts } from "./agent-connector-ports.js";
 import { openConfiguredModels } from "./configured-models.js";
-import { bindPrologueInference, bindPrologueBuilder } from "./prologue-inference-host.js";
+import { bindPrologueInference } from "./prologue-inference-host.js";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
 import type { ModelProviderStore } from "./model-provider-store.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
@@ -109,9 +109,8 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
       projectExists: async projectId => owner.withCatalog ? owner.withCatalog({ homeDirectory: storageHome }, catalog => catalog.listPartitions().some(project => project.project_id === projectId)) : null,
       projectTitle: async projectId => owner.withCatalog ? owner.withCatalog({ homeDirectory: storageHome }, catalog => projectOrNull(catalog, projectId)?.display_name ?? null) : null });
     const unbind = bindPrologueInference(storageHome, service.inference);
-    const unbindBuilder = bindPrologueBuilder(storageHome, service.createBuilderAgent);
     const unbindHistory = bindSavedHistory(storageHome, service.savedHistory);
-    owner.release = () => { unbind(); unbindBuilder(); unbindHistory(); };
+    owner.release = () => { unbind(); unbindHistory(); };
     owners.set(localHost, owner);
     const dispose = service.dispose.bind(service);
     let closing: Promise<void> | undefined;

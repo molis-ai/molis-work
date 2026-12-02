@@ -4,7 +4,7 @@ import type { PluginImageGenerationClient, PluginModelClient, PluginModelConfigu
 import { SANDBOX_IMAGE_LIMITS, type SandboxEffects, type SandboxJson, type SandboxOperationContract, type SandboxPluginContract, type SandboxSdkMethod } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { exposeInstalledPlugin, exposedActionId, exposedOperationCosts } from "@molis-ai/molis-work-app-local-host";
-import type { AgentRelease } from "@molis-ai/molis-work-plugin-studio";
+import type { AgentRelease } from "@molis-ai/molis-work-app-local-host";
 import { DEFAULT_SANDBOX_LIMITS, SandboxBroker, SandboxImageHolder, assertContract, sandboxServicesFor } from "@molis-ai/molis-work-plugin-sandbox";
 
 // BL-491 (PG-017; specs/archive/repository-anti-corruption/slices/pg011-pg017-remaining.md §6, S-60): a sandboxed package reaches its model settings and the person's image

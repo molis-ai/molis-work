@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { AgentRelease } from '@molis-ai/molis-work-plugin-studio';
 import type { SandboxEffects } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
 import { ActionService } from '@molis-ai/molis-work-kernel';
 import { capabilityCatalog } from '../apps/local-host/src/installed-plugin-catalog.js';
 import { exposeInstalledPlugin, exposedActionId, exposedOperationCosts } from '../apps/local-host/src/installed-plugin-exposed-actions.js';
 import { createMcpActionGrant, resolveMcpActionContext } from '../apps/local-host/src/mcp-action-grants.js';
 
+type AgentRelease = Parameters<typeof exposeInstalledPlugin>[1];
 const caller = { actor_id: 'owner', project_id: 'p', audience: 'user' as const, permissions: [] };
 const release = (name: string, effects: Record<string, SandboxEffects>) => ({ buildId: name, pluginId: name, version: 1,
   design: { title: name, contract: { operations: Object.entries(effects).map(([id, effects]) => ({ id, kind: 'command', effect: 'local_write', effects,

@@ -772,7 +772,6 @@ export { createPluginConnectionsClient, createCallConnectionsClient, type Plugin
 export { createPluginSourcePullClient, createPluginConnectorSourceClient, type PluginConnectorPort, type PluginSourcePullPort, type PluginSourcePullRun, type PluginSourcePullGate } from "./source-pull-service.js";
 export { createPluginSyncService, assertPluginSyncDeclarations, type PluginSyncServicePort } from './plugin-sync-service.js';
 export { validateSyncSections } from "./sync-sections-validation.js";
-export { privateValueReplicationJournalSql } from './private-replication-journal.js';
 export { inspectPluginProjectDatabaseSet } from "./project-snapshot.js";
 /** The Manifest as far as grants go: its own rows, then those the Host projected onto this definition (BL-701). */
 function grantCeiling(options: { permissionDeclarations?(definition: PluginDefinition): readonly PluginPermissionDeclaration[] | undefined }, definition: PluginDefinition): PluginManifest {

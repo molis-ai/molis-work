@@ -185,9 +185,11 @@ test("PG070-NB-01 RAC-767 a prefix cannot cover another plugin's hyphenated name
   assert.deepEqual(splitPluginStylesheet(owned + unrelated, "feed", [], ["work-"]), { scoped: owned, shared: unrelated },
     "the production splitter claims work-brief at the complete hyphen boundary");
   assert.deepEqual(catalogProblems(withPrefix("work-")), ["feed: stylesheet prefix work- repeats a plugin's id"]);
-  // The studio is a platform surface since 47-1 C; its pb- is still held against every plugin's prefixes.
-  assert.deepEqual(catalogProblems([...withPrefix("pb-"), ...HOST_FRAMED_SURFACES]), ["feed and plugin-builder both claim stylesheet prefix pb-"],
-    "plugin-builder already claims pb-, so another plugin cannot claim it");
+  // A platform surface's prefix is held against every plugin's (the studio is one since 47-1 C; it declares none since 113-5 K1).
+  const studio = HOST_FRAMED_SURFACES.find(entry => entry.project_plugin_id === "plugin-builder")!;
+  const claimed = { ...studio, workbench: { ...studio.workbench, stylesheetPrefixes: ["pb-"] } };
+  assert.deepEqual(catalogProblems([...withPrefix("pb-"), claimed]), ["feed and plugin-builder both claim stylesheet prefix pb-"],
+    "a surface that claims pb- keeps a plugin from claiming it");
   for (const prefix of ["wor-", "brief-", "workbrief-"]) assert.deepEqual(catalogProblems(withPrefix(prefix)), [], prefix);
   const feedEntry = BUILTIN_PLUGIN_CATALOG.find(entry => entry.project_plugin_id === "feed")!;
   const middleOnly = { ...feedEntry, project_plugin_id: "text-middle-extra", catalog_order: NEXT_POSITION,
@@ -195,11 +197,8 @@ test("PG070-NB-01 RAC-767 a prefix cannot cover another plugin's hyphenated name
   const otherNamespace = ".text-middle-extra-card{color:green}";
   assert.deepEqual(splitPluginStylesheet(otherNamespace, "feed", [], ["middle-"]), { scoped: "", shared: otherNamespace });
   assert.deepEqual(catalogProblems([...withPrefix("middle-"), middleOnly]), [], "a prefix in the middle of another id is unrelated");
-  // The studio is the platform's since 47-1 C; its prefixes are still held against every plugin's.
-  const studio = HOST_FRAMED_SURFACES.find(entry => entry.project_plugin_id === "plugin-builder")!;
-  for (const prefix of ["as-", "pb-"]) assert.ok(studio.workbench.stylesheetPrefixes?.includes(prefix));
   assert.equal(BUILTIN_PLUGIN_CATALOG.some(entry => entry.project_plugin_id === "plugin-builder"), false, "the studio is not a catalog plugin");
-  assert.deepEqual(catalogProblems([...BUILTIN_PLUGIN_CATALOG, ...HOST_FRAMED_SURFACES]), [], "the existing studio prefixes stay valid");
+  assert.deepEqual(catalogProblems([...BUILTIN_PLUGIN_CATALOG, ...HOST_FRAMED_SURFACES]), [], "the platform surfaces' declarations stay valid");
   assert.deepEqual(catalogProblems([...BUILTIN_PLUGIN_CATALOG, { ...studio, workbench: { ...studio.workbench, stylesheetPrefixes: ["feed-"] } }]),
     ["plugin-builder: stylesheet prefix feed- repeats a plugin's id"], "a platform surface cannot claim a plugin's namespace");
   // The Host's list and the shell's are the same declarations, so the shell never frames a surface the Host gives no requests or words.

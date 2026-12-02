@@ -2683,63 +2683,6 @@ export interface BoundedInferenceReceipt {
     }[];
 }
 
-export interface BuilderAgentActivity {
-    type: 'file' | 'check' | 'tool';
-    name: string;
-    detail: string;
-    path?: string;
-}
-
-export interface BuilderAgentRecord {
-    id: string;
-    role: BuilderAgentRequest['role'];
-    promptVersion: string;
-    contractRevision: string;
-    instruction: string;
-    input: string;
-    output: string;
-    configuredModel: string;
-    reportedModels: string[];
-    thinking?: 'adaptive';
-    reasoningEffort?: 'low' | 'medium' | 'high';
-    maxOutputTokens?: number;
-    windowTokens?: number;
-    sessionId?: string;
-    runId?: string;
-    phase: 'running' | 'completed' | 'failed' | 'cancelled' | 'interrupted';
-    startedAt: string;
-    finishedAt?: string;
-    error?: string;
-    activity: BuilderAgentActivity[];
-    usage: unknown[];
-}
-
-export interface BuilderAgentRequest {
-    role: 'designer' | 'coder';
-    instruction: string;
-    promptVersion: string;
-    skills?: readonly BuilderSkill[];
-    task: string;
-    contractRevision: string;
-    images?: readonly {
-        label: string;
-        bytes: Uint8Array;
-    }[];
-    operationIds?: readonly string[];
-    writable?: readonly string[];
-    reasoningEffort?: 'low' | 'medium' | 'high';
-    signal?: AbortSignal;
-    checks?(operationIds: readonly string[], signal: AbortSignal): Promise<unknown>;
-    onActivity?(activity: BuilderAgentActivity): void;
-}
-
-export interface BuilderSkill {
-    id: string;
-    version: number;
-    name: string;
-    body: string;
-}
-
 export declare const FIBONACCI_STORY_POINTS: readonly [1, 2, 3, 5, 8, 13, 21, 34, 55];
 
 export interface InferenceTokenCount {

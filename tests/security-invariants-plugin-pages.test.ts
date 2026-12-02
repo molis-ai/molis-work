@@ -36,29 +36,6 @@ test("ASR-07 page storage scopes isolate identical installations and projects by
   }
 });
 
-test("SYS-15 S-47 registered HTTP pages allow only their own concrete routes and do not receive Runtime services", { timeout: 30_000 }, async t => {
-  const f = await serveHomeRuntime(t), project = await f.project("Registered pages", ["pages"]), other = await f.project("Other registered pages", ["pages"]);
-  const prefix = `/projects/${project.project_id}`;
-  const open = async (pluginId: string) => {
-    const response = await f.request(prefix + "/api/host/plugin-pages", { method: "POST", body: { plugin_id: pluginId } });
-    assert.equal(response.status, 200, await response.clone().text());
-    return { "x-molis-plugin-page": (await response.json()).page_id as string };
-  };
-  for (const [id, read, foreign] of [["0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca", "/api/plugin-builder/studio/state", "/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items"]]) {
-    const headers = await open(id), second = await open(id);
-    assert.equal((await f.request(prefix + read, { headers })).status, 200);
-    // QEA-16: choosing Home's attention projection never expands a plugin page's trusted route scope.
-    for (const path of [foreign, "/api/settings/models", "/api/attention?view=home", "/api/attention/events", "/api/attention/events?view=home", `/api/plugins/${id}/view-revision`, "/api/host/directory-grants", "/api/host/plugin-page-actions", "/api/host/plugin-page-files", "/api/sessions/list", "/api/sessions/scope"]) {
-      const result = await f.request(prefix + path, { headers, ...(path.startsWith("/api/host/") ? { method: "POST", body: {} } : {}) });
-      assert.equal(result.status, 403, path + ": " + await result.text());
-    }
-    assert.equal((await f.request(`/projects/${other.project_id}` + read, { headers })).status, 403);
-    await f.request(prefix + "/api/host/plugin-pages/" + headers["x-molis-plugin-page"], { method: "DELETE" });
-    assert.equal((await f.request(prefix + read, { headers })).status, 403);
-    assert.equal((await f.request(prefix + read, { headers: second })).status, 200, "closing one view does not revoke a different view");
-  }
-});
-
 test("SYS-15 S-47 page authority allows declared routes and refuses other plugins, lifecycle and owner services", async t => {
   // The probes run in each partition (batch 109-3): their pages are opened, and their routes asked, in one project.
   const a = partitionProbe("pagea"), b = partitionProbe("pageb");
@@ -819,7 +796,8 @@ test("A4-M S-47 memory settings retain only their four declared session navigati
 test("S-skill-authoring a plugin page cannot call the authored Skills routes through its page authority", async t => {
   const f = await serveHomeRuntime(t), project = await f.project("Skills authoring page", ["pages"]);
   const prefix = `/projects/${project.project_id}`;
-  const opened = await f.request(prefix + "/api/host/plugin-pages", { method: "POST", body: { plugin_id: "0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca" } });
+  // The project's Pages plugin (94020ba8-…) is the page here: any plugin page is refused the Skills routes.
+  const opened = await f.request(prefix + "/api/host/plugin-pages", { method: "POST", body: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" } });
   assert.equal(opened.status, 200, await opened.clone().text());
   const headers = { "x-molis-plugin-page": (await opened.json()).page_id as string };
   // Adopting a draft is the only way a Skill's content changes (batch 42); writing, replaying and the rest of the workshop are

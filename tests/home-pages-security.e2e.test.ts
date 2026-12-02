@@ -7,8 +7,8 @@ import type { ExactActionReference } from "@molis-ai/molis-work-contracts/platfo
 import type { HomePageDraft, HomePageOverview, HomePageVersion } from "@molis-ai/molis-work-contracts/services/home";
 import type { SurfaceGroup } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
-import { HOME_PAGES_BASELINE, HOME_PAGES_HOME_STORE } from "@molis-ai/molis-work-service-home";
-import { openBaselineHomeSqlite } from "@molis-ai/molis-work-storage";
+import { HOME_PAGES_HOME_TABLES } from "@molis-ai/molis-work-service-home";
+import { registerHomeTables, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { createProject, LocalHostHttpClient, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 
@@ -376,18 +376,14 @@ test("S-home-page-files S-home-page-authority S-home-page-approval SPC-10 SPC-11
   await browser.evaluate(`document.querySelector('[data-hp-act="exit-compare"]').click()`);
   await browser.waitFor(`document.querySelector('[data-home-compare]')?.hidden === true`, WAIT_MS);
 
-  // 6. Tamper stored blob directly in home-pages.db -> reload -> outer shell detects SHA-256 mismatch, DOES NOT mount tampered page, falls back to default 36A First Page with warning alert!
+  // 6. Tamper stored blob directly in home.db -> reload -> outer shell detects SHA-256 mismatch, DOES NOT mount tampered page, falls back to default 36A First Page with warning alert!
   const ov = await client.post<HomePageOverview>(`/projects/${projectId}/api/home-pages/read`, {});
   const jsMeta = ov.versions.find(v => v.page_id === v1.page_id && v.version === 1)!.files.find(f => f.path === "app.js")!;
-  const db = openBaselineHomeSqlite(homeDirectory, HOME_PAGES_HOME_STORE.path, HOME_PAGES_BASELINE);
-  try {
-    db.prepare("UPDATE home_page_blobs SET content = ? WHERE sha256 = ?").run(
-      `window.parent.postMessage({ type: "hp-test-probe", mode: "tampered" }, "*");`,
-      jsMeta.sha256,
-    );
-  } finally {
-    db.close();
-  }
+  registerHomeTables(HOME_PAGES_HOME_TABLES);
+  withHomeDatabase(homeDirectory, HOME_PAGES_HOME_TABLES, ({ writer }) => writer.prepare("UPDATE home_page_blobs SET content = ? WHERE sha256 = ?").run(
+    `window.parent.postMessage({ type: "hp-test-probe", mode: "tampered" }, "*");`,
+    jsMeta.sha256,
+  ));
 
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/` }, browser.sessionId));
   await browser.waitFor(`Boolean(document.querySelector('[data-home-generated-notice] .mw-alert'))`, WAIT_MS);

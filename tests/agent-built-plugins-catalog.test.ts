@@ -6,7 +6,7 @@ import type { ActionCallContext, ActionDefinition, EffectClass } from '@molis-ai
 import type { HostPluginCaller } from '@molis-ai/molis-work-contracts/platform/app-host';
 import { goalPluginActions } from '@molis-ai/molis-work-plugin-goals/contract';
 import { REMINDER_ACTIONS, createReminderActionHandlers, SCHEDULE_REMINDER_PROVIDER_ID, SCHEDULE_OPERATION_ACTIONS, SCHEDULE_OPERATION_PROVIDER_ID, createScheduledOperationActionHandlers } from '@molis-ai/molis-work-plugin-schedule';
-import { capabilityCatalog, catalogCapabilities, designerCatalog, registerPlatformCapabilities, sampleFromSchema, standIn } from '../apps/local-host/dist/installed-plugin-catalog.js';
+import { capabilityCatalog, catalogCapabilities, registerPlatformCapabilities, sampleFromSchema, standIn } from '../apps/local-host/dist/installed-plugin-catalog.js';
 import { deferred } from './fixtures/home-runtime.js';
 import { openTestHome } from './fixtures/test-home.js';
 import { initializeBoard } from "./fixtures/goals-board.js";
@@ -125,21 +125,6 @@ test('a stand-in is a valid value for the capability\'s output', async () => {
   assert.deepEqual(standIn(model, { prompt: 'x', input: '间隔复习比集中复习记得更久' }), { text: '［模型替身］间隔复习比集中复习记得更久' }, 'the studio keeps its fixed stand-in');
 });
 
-test('the designer sees the capabilities that bear on the request in full, the ones in use always, and the rest summarised by source', async () => {
-  const { focusCatalog } = await import('@molis-ai/molis-work-plugin-studio');
-  const entry = (id: string, title: string, source: string) => ({ id, title, source, description: title, input: { type: 'object' } });
-  const catalog = [entry('model.generate', '调用模型', '插件平台'), entry('reminders.add', '到点提醒', '插件平台'), entry('reminders.cancel', '取消提醒', '插件平台'),
-    entry('goals.list', '目标目录', 'Goals'), entry('goals.note', '记录目标便笺', 'Goals'),
-    ...Array.from({ length: 40 }, (_, index) => entry('alchemist.item' + index, '记录一条炼金素材 ' + index, '炼金术士')), entry('pages.list', '文稿列表', 'Pages')];
-  const { capabilities, moreCapabilities } = focusCatalog(catalog, '做一个目标周报：列出这个项目的目标，选一个目标写一句本周进展');
-  const ids = capabilities.map(item => item.id);
-  assert.ok(ids.includes('goals.list') && ids.includes('goals.note'), 'goals bear on a goal report');
-  assert.ok(ids.includes('model.generate') && ids.includes('reminders.add'), 'the studio\'s own capabilities are always there');
-  assert.ok(!ids.some(id => id.startsWith('alchemist.')), 'a common word ("记录") does not pull in unrelated sources');
-  assert.deepEqual(moreCapabilities.find(item => item.source === '炼金术士')?.count, 40, 'the rest is summarised by source with example ids');
-  assert.ok(focusCatalog(catalog, '随便', ['pages.list']).capabilities.some(item => item.id === 'pages.list'), 'what the design already uses is always shown');
-});
-
 test('a plugin that is not enabled in the project shows as not installed; its actions stay on the board', async () => {
   const { actions } = project();
   // Like the host: a missing permission is reported first, and only then whether the plugin is enabled here.
@@ -204,17 +189,6 @@ test('a capability that needs another action is not offered to generated plugins
   const context = { identity: { projectId: 'p', installationId: 'i', pluginId: 'x', namespace: 'installed' as const }, signal: new AbortController().signal } as never;
   assert.deepEqual(await service.call(context, 'fixture.directory', {}), {});
   await assert.rejects(service.call(context, 'fixture.talk', {}), /没有开放给插件的能力/, 'the refusal says so up front');
-});
-
-test('the designer\'s catalog stays within budget: what is in use and the most relevant keep full schemas, the rest their field names', async () => {
-  const { withinBudget } = await import('@molis-ai/molis-work-plugin-studio');
-  const huge = (id: string) => ({ id, title: id, description: id, input: { type: 'object', properties: Object.fromEntries(Array.from({ length: 200 }, (_, index) => ['field' + index, { type: 'string', description: 'x'.repeat(40) }])) }, output: { type: 'object' } });
-  const entries = [huge('pages.create'), huge('pages.generate'), huge('pages.extract'), huge('goals.list')];
-  const trimmed = withinBudget(entries, ['goals.list'], 20_000);
-  assert.ok(JSON.stringify(trimmed).length < 45_000);
-  assert.deepEqual(trimmed.find(entry => entry.id === 'goals.list'), entries[3], 'what the design uses stays whole');
-  assert.equal(trimmed[0], entries[0], 'the most relevant fits');
-  assert.deepEqual((trimmed[1]!.input as { fields: string[] }).fields.slice(0, 2), ['field0', 'field1']);
 });
 
 test('arbitrarily named providers drive sandbox limits, cost disclosure and rate limits through the same directory', async () => {
@@ -385,7 +359,7 @@ test('PG110-14 S-15 the board passes a sandbox call only for the capability the 
   }
 });
 
-test('PG110-15 D18 an action not offered to plugins is on the board as not offered, with why; the design AI never sees it; a sandbox call to it is refused before its provider', async t => {
+test('PG110-15 D18 an action not offered to plugins is on the board as not offered, with why; a sandbox call to it is refused before its provider', async t => {
   const { actions, service, context, approved } = await hostProject(t);
   const agentsOnly: ActionDefinition = { capability_id: 'fixture.agents-only.read', version: 1, operation: 'query', action: { title: '只给 Agent 读', description: '没有开放给插件',
     kind: 'query', effect: "read", scope: 'project', audiences: ['user', 'agent'], plugin: false, permissions: [], subject_kinds: [], input_schema: schema } };
@@ -395,10 +369,7 @@ test('PG110-15 D18 an action not offered to plugins is on the board as not offer
   const board = await capabilityCatalog(actions, 'web-user');
   const entry = board.find(item => item.id === agentsOnly.capability_id);
   assert.deepEqual([entry?.offered, entry?.reason], [false, '提供方没有开放给插件'], '1. it is on the board, not offered, with the reason it cannot be asked for');
-  const designer = designerCatalog(board).map(item => item.id);
-  assert.ok(designer.includes(goalPluginActions.list.capability_id), 'the design AI sees what the board offers');
-  assert.equal(designer.includes(agentsOnly.capability_id), false, '2. and not what it does not offer');
   approved.add(agentsOnly.capability_id);
-  await assert.rejects(service.call(context(), agentsOnly.capability_id, {}), { code: 'plugin.capability_denied' }, '3. a sandbox call to it is refused, even approved');
+  await assert.rejects(service.call(context(), agentsOnly.capability_id, {}), { code: 'plugin.capability_denied' }, '2. a sandbox call to it is refused, even approved');
   assert.equal(calls, 0, 'and never reaches its provider');
 });

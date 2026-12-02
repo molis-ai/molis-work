@@ -13,7 +13,6 @@ test("AC-08 plugin action and sync handlers load before their manifest is import
   for (const file of [
     "../plugins/native/schedule/dist/missed-runs.js",
     "../plugins/native/coding/dist/onboarding-take.js",
-    "../horizontal/plugin-studio/dist/sync-owner.js",
   ]) {
     execFileSync(process.execPath, ["--input-type=module", "--eval", "await import(process.argv[1])", new URL(file, import.meta.url).href]);
   }

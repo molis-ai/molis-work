@@ -9,16 +9,18 @@ import { MAINLINE_ARRANGE_PERMISSION, WORK_ITEM_KIND, mainlineErrors, type Mainl
   type MainlineSwitchRequest, type WorkItem } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { PlacementRelationCandidates, PlacementRelationCreateInput, PlacementRelationResult, PlacementRelationSubjectInput,
   PlacementRelationTargetInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { HomeDatabaseResult } from "@molis-ai/molis-work-storage";
 import { nonblankName, type MainlineStore } from "./store.js";
 
 // Work items on the mainline (specs/work-mainline/contract-design.md §2–§5): one person's container of work in one project. What an item
 // is made of and what it holds are references; an object's title, state and body are its owner's and are read as the caller each time.
 // Whatever waits on another owner (reading or making the source object) is checked again with `beforeEffect` before the store is written.
+// The store is borrowed only for synchronous work: read, then wait outside the borrow, then borrow again to write against what was read.
 
 /** What the Host gives the service for one call: the person's store, and the item sources its trusted catalog declares in this project. */
 export interface MainlineItemPorts {
-  /** The person's mainline in the caller's project, over the Home's held connection: the call borrows it and does not close it. */
-  open(caller: ActionCallContext): MainlineStore;
+  /** Runs synchronous `work` on the person's mainline in the caller's project, over `home.db` borrowed for it and given back when it returns. */
+  withStore<T>(caller: ActionCallContext, work: (store: MainlineStore) => HomeDatabaseResult<T>): T;
   /** The presentation declarations of the installations this project reaches, each with the plugin that owns it (never self-reported). */
   declarations(caller: ActionCallContext): Promise<readonly ItemDeclaration[]>;
 }
@@ -31,8 +33,8 @@ const subjectKey = (subject: ActionSubject) => JSON.stringify([subject.kind, sub
 const asTarget = (itemId: string): ActionSubject => ({ kind: WORK_ITEM_KIND, id: itemId });
 const codeOf = (error: unknown) => error instanceof ActionError ? error.code : "actions.execution_failed";
 
-async function withStore<T>(caller: ActionCallContext, ports: MainlineItemPorts, work: (store: MainlineStore) => T | Promise<T>): Promise<T> {
-  return await work(ports.open(caller));
+function withStore<T>(caller: ActionCallContext, ports: MainlineItemPorts, work: (store: MainlineStore) => HomeDatabaseResult<T>): T {
+  return ports.withStore<T>(caller, work);
 }
 
 /** A kind's source as the caller's directory offers it: the declaring owner and each part it can call now. */
@@ -115,11 +117,12 @@ export function taskBelongsToItem(task: { subject: ActionSubject; serves: readon
 export async function readMainline(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, request: MainlineReadRequest,
   taskTable?: (directory: readonly ActionView[]) => Promise<{ tasks: Array<{ subject: ActionSubject; serves: ActionSubject[]; waiting: boolean; running: boolean }> }>): Promise<MainlineReadResult> {
   const directory = await client.discover(caller);
-  const [mainline, sources, held] = await withStore(caller, ports, async store => {
+  const [mainline, held] = withStore(caller, ports, store => {
     const read = store.read();
     const holds = request.counts ? new Map(read.items.map(item => [item.item_id, store.held(item.item_id)])) : new Map<string, ActionSubject[]>();
-    return [read, await itemSources(caller, client, ports, directory), holds] as const;
+    return [read, holds] as const;
   });
+  const sources = await itemSources(caller, client, ports, directory);
   const listed: MainlineItemSource[] = sources.map(source => ({ kind: source.kind, owner: source.owner, create: !!source.parts.create, next: !!source.parts.next }));
   if (!request.counts || !taskTable) return { mainline, sources: listed };
   return { mainline, sources: listed, counts: countsOf(mainline, held, (await taskTable(directory)).tasks) };
@@ -279,7 +282,7 @@ export async function holdsRelease(caller: ActionExecutionContext, ports: Mainli
 }
 
 /** The open items in the order of the mainline, the current one first. */
-export const holdsCandidates = (caller: ActionExecutionContext, ports: MainlineItemPorts, _input: PlacementRelationSubjectInput): Promise<PlacementRelationCandidates> =>
+export const holdsCandidates = async (caller: ActionExecutionContext, ports: MainlineItemPorts, _input: PlacementRelationSubjectInput): Promise<PlacementRelationCandidates> =>
   withStore(caller, ports, store => {
     const mainline = store.read(), open = mainline.groups.flatMap(group => group.items.map(entry => entry.item_id));
     const ordered = mainline.current ? [mainline.current, ...open.filter(id => id !== mainline.current)] : open;

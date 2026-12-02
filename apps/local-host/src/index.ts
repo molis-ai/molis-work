@@ -44,8 +44,10 @@ export { forgetSandboxHomeChoicesOf } from "./plugin-installation-cleanup.js";
 export { sandboxModelDeclaration, withSandboxModelSettings } from "./sandbox-model-settings.js";
 export { reservedHomeName, sandboxImageNamespace, sandboxProviderId } from "./sandbox-home-names.js";
 export { exposeInstalledPlugin, exposedActionId, exposedOperationCosts, exposedOperationPolicies, type ExposedOperationPolicy } from "./installed-plugin-exposed-actions.js";
-export { createStudioPublisher, readStudioDistribution } from "./plugin-builder/studio-release.js";
 export { sandboxedPluginDefinition } from "./installed-plugin-sandbox-definition.js";
+// The old studio release shape the installed package runtime still reads; only test fixtures make such packages (installed-release-shape.ts).
+export type { AgentRelease } from "./installed-release-shape.js";
+export { studioPublisherIdentity } from "./installed-plugin-publisher.js";
 export { createPluginPlatform } from "./plugin-platform.js";
 export { nativePluginReleaseArtifact } from "./native-plugin-release-artifact.js";
 export { bindDeclaredDefaults } from "./plugin-default-bindings.js";
@@ -317,7 +319,7 @@ export { createSearchEvidenceRuntime, type SearchEvidenceRuntime } from "./searc
 export { createAnySearchTransport } from "./anysearch-transport.js";
 // Home stores' one current schema each (repository-anti-corruption §4.1); compared with the stores' fixtures by tests/home-store-baselines.test.ts.
 export { CONNECTORS_BASELINE } from "./connectors-store.js";
-export { CONTEXT_ONBOARDING_BASELINE, withContextJourneys } from "./context-onboarding-store.js";
+export { CONTEXT_ONBOARDING_HOME_TABLES, withContextJourneys } from "./context-onboarding-store.js";
 // An onboarding round run with the caller's own ports (a stub model), for checking the page while it organizes.
 export { adoptContextJourney, readContextJourney, selectContextSources, startContextJourney, updateContextDraft, waitContextJourney } from "./context-onboarding-service.js";
 // Test fixtures for SRB-09 and the Sessions permission boundary.
@@ -465,7 +467,6 @@ export { createWebCatalogAccess } from "./web-catalog-access.js";
 /** Space-isolated HTTP dispatcher for embedders that supply their own Host surface lifecycle. */
 export { createSpaceWebServer, type SpaceWebSurface } from "./space-web-server.js";
 
-export { verifySyncPluginDistribution } from "./sync-distribution.js";
 
 export {connectResidentAccount,ACCOUNT_CONNECT_PATH,type ResidentAccountConnection} from "./resident-account-connection.js";
 
@@ -497,10 +498,8 @@ export { assertReadOnlyToolArgv, createHostSessionsPorts, type HostSessionsOptio
 export { integrationDriverDirectory } from "./builtin-drivers.js";
 export { createSourcePullPort, type SourcePullPortOptions } from "./plugin-source-pull-service.js";
 export { offerProjectAutomation } from "./automation-proactive.js";
-// A project's installed signed packages as pages and calls (47-1: the platform's), and the trials the studio answers for its drafts.
+// A project's installed signed packages as pages and calls (47-1: the platform's).
 export { handleInstalledPluginHttp, installedPluginStages, type InstalledPluginHttpOptions } from "./installed-plugin-http.js";
-export { generatedPluginManifest, studioTrials } from "./plugin-builder/studio-preview.js";
-export { imageGeneratorOf } from "./plugin-builder/studio-images.js";
 export { HOME_PAGE_SESSION_HEADER, HomePageSessionRegistry } from "./home-page-authority.js";
 export { overviewReadProvider, type OverviewReadPorts } from "./overview-actions.js";
 export { ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary } from "./partition-platform-services.js";

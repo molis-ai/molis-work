@@ -18,7 +18,7 @@ description: The single standard for building Molis Work plugins, hand-written o
 
 **所有插件逻辑完全一致（决定 70）**：官方、个人、第三方和创作台生成的插件共用同一套独立分区库（`WAL + synchronous=NORMAL` + 懒打开）、同一单扩展进程、同一按需懒加载 `srcdoc` iframe 渲染（无限分屏仅挂可见 N 格）、同一动作目录、统一轻量权限服务层与质量要求；**最多仅在展示层带可选官方标签**，运行期零基于来源或官方标识的分支，运行期与安装期零插件签名与发布者信任分级。[交付流程](process.md) · [界面质量线](ui.md#质量线所有插件) · [动作与能力](capabilities.md)
 
-命令原文、MCP 登记细则、动作四问判例与打包格式：仓库 `docs/platform/PLUGIN-DEVELOPMENT.md`。合同第一次可用的批次同步更新对应作者章节与 SDK 用例，写清谁能调用、成功结果和拒绝条件。命令、打包机制变动在手册维护；影响生成插件时核对[实际挂载章节](../../apps/local-host/src/plugin-builder/skill.ts)并按[回放和冒烟约定](../../docs/platform/STUDIO-SKILL-REPLAY.md)验证。
+命令原文、MCP 登记细则、动作四问判例与打包格式：仓库 `docs/platform/PLUGIN-DEVELOPMENT.md`。合同第一次可用的批次同步更新对应作者章节与 SDK 用例，写清谁能调用、成功结果和拒绝条件。命令、打包机制变动在手册维护；插件创作台读同一份 Skill，不另维护章节清单。
 
 ## 读哪份
 

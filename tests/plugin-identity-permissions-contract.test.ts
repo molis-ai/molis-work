@@ -65,11 +65,13 @@ test("C-05 only a person's own call is direct: not one a plugin handed in, not o
     { kind: "assistant" }, { kind: "scheduled_task", task_id: "t" },
     { kind: "workflow", workflow_id: "w" }, { kind: "plugin", plugin_uuid: plugin }, { kind: "mcp_client", client_id: "c" }, { kind: "system" },
   ];
-  assert.equal(isDirectHuman({ principal: human }), true);
-  assert.equal(isDirectHuman({ principal: human, call_id: "call-1" }), true);
-  assert.equal(isDirectHuman({ principal: human, delegated_by: "notes" }), false, "handed in by a plugin");
-  assert.equal(isDirectHuman({ principal: human, scene_binding: { scene_id: "s", binding_id: "b" } }), false, "run by a scene");
-  for (const principal of principals) assert.equal(isDirectHuman({ principal }), false, principal.kind);
+  const at = { project_id: "p1" } as const;
+  assert.equal(isDirectHuman({ principal: human, ...at }), true);
+  assert.equal(isDirectHuman({ principal: human, ...at, call_id: "call-1" }), true);
+  assert.equal(isDirectHuman({ principal: human, project_id: "personal" }), true, "the personal space is a space like any other here");
+  assert.equal(isDirectHuman({ principal: human, ...at, delegated_by: "notes" }), false, "handed in by a plugin");
+  assert.equal(isDirectHuman({ principal: human, ...at, scene_binding: { scene_id: "s", binding_id: "b" } }), false, "run by a scene");
+  for (const principal of principals) assert.equal(isDirectHuman({ principal, ...at }), false, principal.kind);
   assert.deepEqual(permissionSubjectOf({ kind: "human", entry: "cli" }), { kind: "human" });
   assert.equal(subjectKeyOf(permissionSubjectOf({ kind: "plugin", plugin_uuid: plugin })), `plugin:${plugin}`);
   assert.equal(subjectKeyOf(permissionSubjectOf({ kind: "workflow", workflow_id: "w" })), "workflow:w");
@@ -100,7 +102,10 @@ test("a Manifest keeps a well-formed local_access and refuses a malformed one", 
 });
 
 test("a check carries the signed caller, and a once grant names the call it lets through", () => {
-  const caller: PermissionCaller = { principal: { kind: "assistant" }, call_id: "call-1" };
+  const caller: PermissionCaller = { principal: { kind: "assistant" }, project_id: "p1", call_id: "call-1" };
+  const homeWide: PermissionCaller = { principal: { kind: "assistant" }, project_id: null };
+  // @ts-expect-error C-11 The caller's space is part of the signed caller: no caller is judged without it.
+  const nowhere: PermissionCaller = { principal: { kind: "assistant" } };
   const request: PermissionCheckRequest = { scope: { kind: "home" }, subject: { kind: "assistant" }, capability: capability.localFiles, effect: "read", caller };
   // @ts-expect-error The caller is required: no check is judged without the signed context.
   const unsigned: PermissionCheckRequest = { scope: { kind: "home" }, subject: { kind: "assistant" }, capability: capability.localFiles, effect: "read" };
@@ -114,7 +119,7 @@ test("a check carries the signed caller, and a once grant names the call it lets
   const onceWithoutCall: PermissionGrantInput = { ...base, lifespan: "once" };
   // @ts-expect-error A lasting grant is not bound to one call.
   const lastingWithCall: PermissionGrantInput = { ...base, call_id: "call-1" };
-  assert.equal([request, unsigned, flagged, once, lasting, lastingByDefault, onceWithoutCall, lastingWithCall].length, 8);
+  assert.equal([request, unsigned, flagged, once, lasting, lastingByDefault, onceWithoutCall, lastingWithCall, homeWide, nowhere].length, 10);
 });
 
 type PermissionWriter = "recordGrant" | "recordActionGrant" | "copyGrantsFrom" | "setDirectoryAccess" | "setProjectTrustTier" | "patchToggle" | "revoke";

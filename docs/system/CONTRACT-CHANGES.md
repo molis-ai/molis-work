@@ -456,7 +456,7 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **快照：** API 快照随本窗口重生成。
 - **第 113 批合同小 PR：权限检查带上签名调用方、子代理不再是主体、凭据名单进合同**（[合同与身份设计](../../specs/slimming-and-unified-permissions/contract-identity-design.md)第 2.4 节、[总规范](../../specs/slimming-and-unified-permissions/spec.md)第 2.4 节；凭据名单对谁生效按用户 2026-12-01 裁定）：开发前阶段，原地改、不留兼容。
   - **`platform/permissions`：**
-    - 新增 `PermissionCaller`（宿主签发的 `principal`，加上调用上下文里的 `delegated_by`、`scene_binding`、`user_action`、`call_id`）。`PermissionCheckRequest` 必带 `caller`，可带 `once_grant_id`；删去 `metadata.isDirectHumanUi`。
+    - 新增 `PermissionCaller`（宿主签发的 `principal`，加上调用上下文里的 `project_id`、`delegated_by`、`scene_binding`、`user_action`、`call_id`）。`project_id` 是调用方所在的空间（个人空间为 `"personal"`，Home 级为 `null`），跨空间底线（`C-11`）只从这里取；不走动作的调用方（如对话板的规则口）由宿主从自己的记录填写，不从输入读（统筹 12-01）。`PermissionCheckRequest` 必带 `caller`，可带 `once_grant_id`；删去 `metadata.isDirectHumanUi`。
     - `isDirectHuman` 改收 `PermissionCaller`：human 主体，且没有 `delegated_by`、没有 `scene_binding`，才算本人直接操作（`C-05`）。
     - 删去 `subagent`（`CallPrincipal` 与 `PermissionSubject` 都删）：子代理按发起它的一方检查。`scheduled_task.taskId`、`workflow.workflowId` 改必填，主体键不再有所有任务或工作流共用的 `scheduled_task`、`workflow`（`C-11`）。
     - `PermissionGrantInput` 改成判别联合：`lifespan: "once"` 必带 `call_id`，长期授权不能带。`system` 主体只能拿「仅本次」，由服务以 `actions.forbidden`（`details.floor` 为 `C-11`）拒长期的。

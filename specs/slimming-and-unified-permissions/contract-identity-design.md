@@ -289,8 +289,8 @@ export type CallPrincipal =
   | { readonly kind: "plugin"; readonly plugin_uuid: PluginUuid }
   | { readonly kind: "mcp_client"; readonly client_id: string }
   | { readonly kind: "system" };
-/** 检查时带上的调用方：宿主签发的主体，加上调用上下文里的 delegated_by、scene_binding、user_action、call_id（合同小 PR，113 波 1）。 */
-export type PermissionCaller = { readonly principal: CallPrincipal } & Pick<ActionCallContext, "delegated_by" | "scene_binding" | "user_action" | "call_id">;
+/** 检查时带上的调用方：宿主签发的主体，加上调用上下文里的 project_id（所在空间，个人空间为 "personal"，Home 级为 null；跨空间底线只从这里取）、delegated_by、scene_binding、user_action、call_id（合同小 PR，113 波 1）。 */
+export type PermissionCaller = { readonly principal: CallPrincipal } & Pick<ActionCallContext, "project_id" | "delegated_by" | "scene_binding" | "user_action" | "call_id">;
 /** 全仓唯一的「是不是本人直接操作」判断，取代 9 处口径不一的 isPerson：human 主体，且不是插件转交（delegated_by）、不是场景代跑（scene_binding）。 */
 export function isDirectHuman(caller: PermissionCaller): boolean;
 export function permissionSubjectOf(principal: CallPrincipal): PermissionSubject;

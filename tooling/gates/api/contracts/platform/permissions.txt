@@ -44,7 +44,7 @@ export interface PermissionActionGrantInput {
 
 export type PermissionCaller = {
     readonly principal: CallPrincipal;
-} & Pick<ActionCallContext, "delegated_by" | "scene_binding" | "user_action" | "call_id">;
+} & Pick<ActionCallContext, "project_id" | "delegated_by" | "scene_binding" | "user_action" | "call_id">;
 
 export interface PermissionCheckRequest {
     readonly scope: PermissionScope;

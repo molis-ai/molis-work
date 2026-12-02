@@ -41,7 +41,6 @@ import { discardSandboxPartitionLibraries } from './plugin-sandbox-partition-lib
 import { createPluginModelGeneration } from './installed-plugin-model.js';
 import { APPROVED_KEY, installedLifecycle, uninstallInstalledRecord, type InstalledLifecycleContext } from './installed-plugin-lifecycle.js';
 import { installedApprovals, installedCatalog, installedOffers, installedRecords, isInstalledPackage, isPersonalSkillPack, packagedReleases, installedPackageRecovery } from './installed-plugin-common.js';
-import { forgetInstallationConnections } from './plugin-installation-cleanup.js';
 import { forgetTaskGrantSubjects } from './task-grant-subjects.js';
 import { RecoveryErrors } from './installed-recovery-errors.js';
 import { hostLog } from './host-log.js';
@@ -283,8 +282,8 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
       forgetInstalledMemoryScene(projectId, pluginId);
       forgetPluginAgentDefinitions(pluginHomeFor(homeDirectory), installId);
       forgetDefinitions(pluginId);
-      // The account it used for each of its records here goes with it; its installation slot's account is every project's, and goes with the last one (BL-596).
-      forgetInstallationConnections(homeDirectory, installId, { kind: "project", project_id: projectId });
+      // Its connection bindings are not let go here: the executor's `uninstalled` (`forgetInstallationRecords`) already did, once per uninstall,
+      // and what it kept because the Home could not be read stays kept (B27-UN-02).
       // What the person let its tasks here read goes with it too (task grant subjects of this installation in this project).
       await forgetTaskGrantSubjects(homeDirectory, subject => subject.plugin_install_id === installId && subject.project_id === projectId, "uninstalled");
     } };

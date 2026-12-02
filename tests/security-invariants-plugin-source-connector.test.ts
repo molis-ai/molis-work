@@ -340,6 +340,53 @@ test("S-97 FI-C-01: binding changes during registry bind or the final authorizat
   }
 });
 
+/** The registry's binding for this rig, with its driver's poll replaced: what a provider's own code could answer or throw. */
+function withPoll(f: Awaited<ReturnType<typeof hostRig>>, poll: () => Promise<ConnectorPullReceipt["result"]>) {
+  const bind = f.registry.bind.bind(f.registry);
+  f.registry.bind = async (...args) => { const bound = await bind(...args); return { ...bound, connector_driver: { ...bound.connector_driver, poll } }; };
+}
+
+test("S-97 J2A-01: a provider event without its ids, real times or an object payload fails the whole pull", { timeout: 60_000 }, async t => {
+  const good: ConnectorRawEvent = { raw_event_id: "e1", provider_dedupe_id: "d1", occurred_at: "2026-11-30T00:00:00.000Z", observed_at: "2026-11-30T00:00:01.000Z", payload: { title: "ok" } };
+  const bad: Array<[string, unknown]> = [["blank id", { ...good, raw_event_id: " " }], ["no dedupe id", { ...good, provider_dedupe_id: undefined }],
+    ["not a date", { ...good, occurred_at: "not-a-date" }], ["no observed time", { ...good, observed_at: "" }], ["array payload", { ...good, payload: [] }],
+    ["null payload", { ...good, payload: null }], ["not an event", "event"]];
+  for (const [name, event] of bad) {
+    await t.test(name, async t => {
+      const f = await hostRig(t), account = f.connect();
+      f.bind(account.connection_id);
+      withPoll(f, async () => ({ ok: true, mode: "live", events: [good, event as ConnectorRawEvent], cursor_after: null }));
+      await assert.rejects(f.port.pull(f.target, f.request, f.run), { code: "connector.source_pull.provider_invalid" });
+    });
+  }
+  await t.test("no result at all", async t => {
+    const f = await hostRig(t), account = f.connect();
+    f.bind(account.connection_id);
+    // A driver is plugin code: what it hands back is parsed data, not a typed value, so `null` arrives the way a plugin would send it.
+    withPoll(f, async () => JSON.parse("null"));
+    await assert.rejects(f.port.pull(f.target, f.request, f.run), { code: "connector.source_pull.provider_invalid" });
+  });
+  const f = await hostRig(t), account = f.connect();
+  f.bind(account.connection_id);
+  withPoll(f, async () => ({ ok: true, mode: "live", events: [good], cursor_after: null }));
+  const receipt = await f.port.pull(f.target, f.request, f.run);
+  assert.deepEqual(receipt.result.ok && receipt.result.events, [good], "a well-formed event is handed on");
+});
+
+test("S-97 C-02: what a provider's driver throws leaves as a fixed failure, never with the token or URL it carried", { timeout: 60_000 }, async t => {
+  const leaks = [new Error(`GET https://work:${SECRET_VALUE}@api.example.com/notifications failed`),
+    new ActionError("actions.invalid", `token ${SECRET_VALUE} refused by https://api.example.com/?access_token=${SECRET_VALUE}`), `raw ${SECRET_VALUE}`];
+  for (const thrown of leaks) {
+    const f = await hostRig(t), account = f.connect();
+    f.bind(account.connection_id);
+    withPoll(f, async () => { throw thrown; });
+    const error = await f.port.pull(f.target, f.request, f.run).then(() => assert.fail("the pull must fail"), (caught: unknown) => caught as ActionError);
+    assert.equal(error.code, "connector.source_pull.provider_failed");
+    const text = `${error.message} ${JSON.stringify(error)} ${String(error.stack)}`;
+    for (const secret of [SECRET_VALUE, "api.example.com", account.connection_id]) assert.equal(text.includes(secret), false, secret);
+  }
+});
+
 test("S-97 FI-C-01: ABA never revives an old pull and does not cancel another record on the same account", { timeout: 60_000 }, async t => {
   for (const via of ["unbind", "other-account"]) await t.test(via, async t => {
     const gate = pullBarrier(); let first = true;

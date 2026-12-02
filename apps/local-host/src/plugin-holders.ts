@@ -52,13 +52,31 @@ export function pluginHeldElsewhere(home: string, pluginId: string, self: Instal
  * extension §5.1). `null` when the Home cannot be read all the way through (logged): the caller then keeps what it would have deleted.
  */
 export function installedIdentities(home: string, without?: InstallRef): Set<string> | null {
+  const holders = readHolders(home, without?.install_id ?? null);
+  return holders && installedIn(holders, without);
+}
+
+/**
+ * One read of what every installation in the Home holds, for a step that decides several things on it (an uninstall, a reinstall's clean-up):
+ * every decision gets the same answer, so one that kept something because the Home could not be read is not taken back by a later read in the
+ * same step (B27-UN-02). null: the Home could not be read all the way through, logged once (`installation_holders_unreadable`); every
+ * decision on it keeps.
+ */
+export type InstallHolders = readonly HeldInstall[] | null;
+
+export function readHolders(home: string, installId: string | null): InstallHolders {
   try {
-    return new Set(heldInstalls(home).filter(held => held.record.state !== "uninstalled"
-      && !(without !== undefined && held.record.install_id === without.install_id && sameInstallScope(held.scope, without.scope))).map(held => held.record.install_id));
+    return heldInstalls(home);
   } catch (error) {
-    hostLog.warn("connections", "installation_holders_unreadable", error, { install_id: without?.install_id ?? null });
+    hostLog.warn("connections", "installation_holders_unreadable", error, { install_id: installId });
     return null;
   }
+}
+
+/** The identities installed (state not `uninstalled`) in what was read, but for `without`. */
+export function installedIn(holders: readonly HeldInstall[], without?: InstallRef): Set<string> {
+  return new Set(holders.filter(held => held.record.state !== "uninstalled"
+    && !(without !== undefined && held.record.install_id === without.install_id && sameInstallScope(held.scope, without.scope))).map(held => held.record.install_id));
 }
 
 export const sameInstallScope = (a: InstallScope, b: InstallScope): boolean => a.kind === b.kind && (a.kind === "home" || (b.kind === "project" && a.project_id === b.project_id));

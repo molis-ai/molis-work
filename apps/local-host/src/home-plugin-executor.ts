@@ -16,6 +16,7 @@ import { openPluginDatabase } from "./plugin-home-database-client.js";
 import { refuseUngivenSandboxServices } from "./plugin-sandbox-start.js";
 import { removeInstallationFiles, sandboxOwnerFilesFor } from "./plugin-sandbox-owner-files.js";
 import { discardInstallationOwnerData, forgetInstallationRecords, forgetLeftoverInstallationBindings } from "./plugin-installation-cleanup.js";
+import { readHolders } from "./plugin-holders.js";
 import { homeLibraryFor } from "./plugin-database-entries.js";
 import { commitInstalledDatabaseUpgrade, withInstalledHomeSnapshot } from "./plugin-sandbox-database-upgrade.js";
 import { installedHomeUpgradeBlocked } from "./installed-home-upgrade-recovery.js";
@@ -248,14 +249,16 @@ export class HomePluginExecutor implements PluginExecutor {
       if (kept) noteRetained(null, record.install_id, { kind: "home_library", reason: kept.reason });
     }
     // Its work records in every project, and the content of the calls it answered or made, go with its data (observation-collection §6).
-    forgetInstallationRecords({ home: { directory: this.options.home }, project_id: null }, record);
+    // The uninstall's one read of who still has it installed decides all of that (B27-UN-02).
+    forgetInstallationRecords({ home: { directory: this.options.home }, project_id: null }, record, readHolders(this.options.home, record.install_id));
   }
   prepareReinstall(record: PluginInstanceRecord): void {
-    forgetInstallationRecords({ home: { directory: this.options.home }, project_id: null }, record);
-    this.prepareNewInstall(record.install_id);
+    const holders = readHolders(this.options.home, record.install_id);
+    forgetInstallationRecords({ home: { directory: this.options.home }, project_id: null }, record, holders);
+    forgetLeftoverInstallationBindings(this.options.home, record.install_id, { kind: "home" }, () => holders);
   }
   prepareNewInstall(installId: string): void {
-    forgetLeftoverInstallationBindings(this.options.home, installId, { kind: "home" });
+    forgetLeftoverInstallationBindings(this.options.home, installId, { kind: "home" }, () => readHolders(this.options.home, installId));
   }
   keptDataDiscarded(record: PluginInstanceRecord): void {
     discardInstallationOwnerData({ home: { directory: this.options.home }, project_id: null }, record, id => this.options.storage.deleteInstallationData(id));

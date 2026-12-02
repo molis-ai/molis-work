@@ -14,6 +14,7 @@ import { forgetPluginAgentDefinitions } from "./plugin-instructions.js";
 import { removeInstallationFiles } from "./plugin-sandbox-owner-files.js";
 import type { PluginDependencyCheck } from "./plugin-actions-client.js";
 import { discardInstallationOwnerData, forgetInstallationRecords, forgetLeftoverInstallationBindings, forgetSandboxHomeChoicesOf } from "./plugin-installation-cleanup.js";
+import { readHolders, type InstallHolders } from "./plugin-holders.js";
 import { directoryForHome } from "./plugin-directory-service.js";
 import type { SurfaceInstallRegistry } from "./surface-installation.js";
 import { awaitPluginStopHook, type PluginStopExecution } from "./plugin-stop-hook.js";
@@ -143,6 +144,8 @@ export class PluginHostExecutor implements PluginExecutor {
   }
 
   uninstalled(record: PluginInstanceRecord): void {
+    // One read of who still has it installed, for every decision this uninstall makes: what it kept, it said, and nothing later takes it (B27-UN-02).
+    const holders = this.holders(record.install_id);
     forgetPluginAgentDefinitions(this.options.home, record.install_id);
     // The local directories the person granted it in this project go with it (PG-049); kept data does not keep them.
     if (this.options.home) directoryForHome(this.options.home.directory).forgetInstallation(record.install_id, this.options.project_id);
@@ -150,21 +153,31 @@ export class PluginHostExecutor implements PluginExecutor {
     if (record.execution === "sandbox" && !record.retain_private_data) {
       if (this.options.home) removeInstallationFiles(this.options.home.directory, this.options.project_id, record.install_id);
       // Its image slots and model choice are the installation's, in the Home: they go once no project has it installed (S-60, S-91).
-      forgetSandboxHomeChoicesOf({ home: this.options.home, project_id: this.options.project_id }, record.install_id);
+      forgetSandboxHomeChoicesOf({ home: this.options.home, project_id: this.options.project_id }, record.install_id, holders);
     }
     // File registrations and record bindings are authorization, removed on every uninstall even when private data is kept (BL-356).
-    forgetInstallationRecords({ home: this.options.home, project_id: this.options.project_id }, record);
+    forgetInstallationRecords({ home: this.options.home, project_id: this.options.project_id }, record, holders);
     // Its rows in the partition's overview summary table are the platform's, like an authorization: they go on every uninstall (V17).
     if (this.options.projectLibrary?.db) forgetMainOverviewRows(this.options.projectLibrary.db, record.install_id);
   }
 
   prepareReinstall(record: PluginInstanceRecord): void {
-    forgetInstallationRecords({ home: this.options.home, project_id: this.options.project_id }, record);
-    this.prepareNewInstall(record.install_id);
+    const holders = this.holders(record.install_id);
+    forgetInstallationRecords({ home: this.options.home, project_id: this.options.project_id }, record, holders);
+    this.forgetLeftovers(record.install_id, () => holders);
   }
 
   prepareNewInstall(installId: string): void {
-    if (this.options.home) forgetLeftoverInstallationBindings(this.options.home.directory, installId, { kind: "project", project_id: this.options.project_id });
+    this.forgetLeftovers(installId, () => this.holders(installId));
+  }
+
+  private forgetLeftovers(installId: string, holders: () => InstallHolders): void {
+    if (this.options.home) forgetLeftoverInstallationBindings(this.options.home.directory, installId, { kind: "project", project_id: this.options.project_id }, holders);
+  }
+
+  /** This step's one read of the Home's installations (`readHolders`); none without a Home, where nothing it decides is reached. */
+  private holders(installId: string): InstallHolders {
+    return this.options.home ? readHolders(this.options.home.directory, installId) : null;
   }
 
   keptDataDiscarded(record: PluginInstanceRecord): void {

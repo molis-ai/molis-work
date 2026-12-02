@@ -1,9 +1,10 @@
 import { sendPublicHttps, type PublicHttpsTestServer, type PublicLookup } from "./public-https.js";
 
 // How the OAuth flow's requests leave the Host (W5-11 §2.2「请求都走一条路」): token, refresh, identity and context requests all go
-// through `sendPublicHttps`, so the address is pinned once resolved, never a private one, never redirected, and the call's checks run
+// through `sendPublicHttps`, so the address is pinned once resolved, never a private one, and the call's checks run
 // again after the name resolves and right before the connection opens (S-10). The flow reads the answer the way it reads a `fetch`
-// answer, so the sender takes that shape.
+// answer, so the sender takes that shape. A redirect comes back as it is and is never followed (`redirect: 'manual'`): token, refresh
+// and identity endpoints do not redirect (RFC 6749, RFC 8414), and following a 307 would carry the client secret in the body to the next address.
 
 /** The checks a request runs once its address is known: the authorization still pending, the method still declared, the call current. */
 export interface OAuthSendChecks {
@@ -31,6 +32,7 @@ export function publicOAuthFetch(checks: OAuthSendChecks, network: OAuthNetwork 
       signal: init.signal ?? AbortSignal.timeout(25_000),
       ...(checks.beforeEffect ? { beforeEffect: () => checks.beforeEffect!() } : {}),
       current: () => checks.current(),
+      redirect: "manual",
       ...(network.lookup ? { lookup: network.lookup } : {}),
       ...(network.allowAddress ? { allowAddress: (address: string) => network.allowAddress!(address) } : {}),
       ...(network.testServer ? { testServer: network.testServer } : {}),

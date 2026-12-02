@@ -149,6 +149,12 @@ async function readMcpFetchBody(input: Parameters<typeof fetch>[0], init?: Reque
   throw connectorErrors["connector.mcp.configuration"]("MCP 请求正文格式不受支持");
 }
 
+/** Where a remote MCP request, or a redirect of one, may go on the public path: https, no credentials in the address, an address written into it only a public one. */
+function publicMcpTarget(url: URL): void {
+  const host = url.hostname.replace(/^\[|\]$/gu, "");
+  if (url.username || url.password || url.protocol !== "https:" || (isIP(host) && !publicAddress(host))) throw connectorErrors["connector.mcp.configuration"]("MCP 授权服务返回了不安全的地址");
+}
+
 /** The transport may retry an authenticated POST. Keep effect tracking at the actual transport boundary. */
 function guardConnectorMcpFetch(config: McpConfiguration, checkActive: () => void, control: McpRequestOptions, testEndpoints: boolean): typeof fetch {
   return async (input, init) => {
@@ -157,9 +163,8 @@ function guardConnectorMcpFetch(config: McpConfiguration, checkActive: () => voi
     const url = new URL(input instanceof Request ? input.url : String(input));
     const configured = new URL(config.endpoint);
     const permittedLocal = url.origin === configured.origin && (testEndpoints || isLoopbackHttpUrl(configured) && (config.serviceId === CUSTOM_MCP_SERVICE || localMcpServer(config.serviceId)?.loopback === true));
-    if (url.username || url.password || (url.protocol !== "https:" && !(url.protocol === "http:" && permittedLocal))) throw connectorErrors["connector.mcp.configuration"]("MCP 授权服务返回了不安全的地址");
-    const host = url.hostname.replace(/^\[|\]$/gu, "");
-    if (!permittedLocal && isIP(host) && !publicAddress(host)) throw connectorErrors["connector.mcp.configuration"]("MCP 授权服务返回了不安全的地址");
+    if (!permittedLocal) publicMcpTarget(url);
+    else if (url.username || url.password || (url.protocol !== "https:" && url.protocol !== "http:")) throw connectorErrors["connector.mcp.configuration"]("MCP 授权服务返回了不安全的地址");
     await beforeDispatch?.();
     checkActive();
     init?.signal?.throwIfAborted();
@@ -186,6 +191,11 @@ function guardConnectorMcpFetch(config: McpConfiguration, checkActive: () => voi
       timeoutMs: REQUEST_TIMEOUT,
       ...(beforeDispatch ? { beforeEffect: async () => { await beforeDispatch(); } } : {}),
       current: checkActive,
+      // A redirect goes only where a request of its own could (the same rule as the first hop), and comes back as it is otherwise.
+      // The bearer stays behind on another origin.
+      redirect: { check: publicMcpTarget, credentials: [] },
+      // The outcome the door gives a failure is not used here: a business MCP request is already recorded as sent by `dispatch.send(id)`
+      // above, before it leaves, and its caller keeps the account of what may have taken effect from that.
       failure: (reason, detail) => reason === "private_address"
         ? connectorErrors["connector.mcp.configuration"]("MCP 授权服务返回了不安全的地址")
         : connectorErrors["connector.mcp.provider"](detail),

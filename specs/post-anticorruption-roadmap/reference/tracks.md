@@ -52,6 +52,8 @@ C1 管合同与快照，C2 管 AI 运行时与换包，C3 管独立平台服务�
 
 2026-11-30 按[决定 74](decisions.md#decision-74)：新增 [127](batches/127.md) 提示词与文案资产治理，逐项分轨：`127-1` 在 C1（合同先行，新包 `horizontal/prompts` 自成一份，不碰 110、111 的 C3 文件）；`127-2`、`127-3` 在 C2；`127-4` 在 D；`127-5` 不归轨道（同 `113-1`）；已补入下方「逐项看」明细表末尾。
 
+2026-12-01 按[决定 76](decisions.md#decision-76)、[决定 77](decisions.md#decision-77)、[决定 78](decisions.md#decision-78)：原 `62-4` 拆为并行 [`62-4A`](batches/62.md#batch-62-item-4a)（Goal×TaskBoard 通用底座、3+1 插话、共享 `/plan→cells`、中性 `step_pause_mode`、Opt-In 对话板/清理接入、唯一共享 `/` `prompt-commands` 与退役 `ending-review`）∥ [`62-4B`](batches/62.md#batch-62-item-4b)（中性会话底座、`AgentReviewRow`、`agent-host` 二级函数口与单点 `project-guidance` 注入），随 [62](batches/62.md) 归 C 轨（主责 C2，与 `62-2/3` 并行）；[91B](batches/91b.md) 拆出前置 [`91B-0`](batches/91b.md#batch-91b-item-0)（D 轨，协作 C1/C3：工作台管道与 `C-10` 隔离、统一侧栏槽与从 `127` 移出的 `CharacterMembers` 清理）→ [`91B-1`](batches/91b.md#batch-91b-item-1)（视觉打磨；5→1 审批卡、3→1 恢复卡、`ActionCardDeclaration` 与 `acceptance` 清理归 [`121-2`](batches/121.md#batch-121-item-2) 独占）；`115-2A` 随 [115](batches/115.md) 归 B 轨；新增 [`117-10`](batches/117.md#batch-117-item-10)（个人助理工作终端、上下文一次带入与唯一 3→1 PTY 宿主合流，仅限本人）随 [117](batches/117.md) 归 A 轨（协作 C3/D）。所有新增优化与双仓通用化均排在 113 合入之后，零打扰 113。
+
 2026-11-18 的 92～99 共新增 15 个交付项，逐项轨道接在下方明细表末尾。原有 7 条并入 6 个现有交付项，沿用 BL 上的维护人；73-3 的知识卡和权限夹具分文件执行。[排期与执行依赖](dependencies.md#deps-backlog-92-99)
 
 2026-11-20 按[决定 58](decisions.md#decision-58) 新增 `100`～`105` 共 6 批、12 个交付项（均不等 `38～89`），逐项轨道接在下方明细表末尾，见[11-20 依赖表](dependencies.md#deps-2026-11-20-harness)。
@@ -162,7 +164,7 @@ C1 管合同与快照，C2 管 AI 运行时与换包，C3 管独立平台服务�
 | [63A-1](batches/63a.md#batch-63a-item-1) | 记忆形成质量与情景记忆（P2-01） | C2 | 是 | A、B |
 | [63A-2](batches/63a.md#batch-63a-item-2) | Dreaming 空闲整理、按需查会话原话与静态常驻层（P2-02～05） | C2 | 是 | A、B、C1、C3 |
 | [64-4/5](batches/64.md#batch-64-item-4) | 五套初始主动场景 Skill 与访谈初始化底座 | A | 是 | C2、E |
-| [64-1/6/7](batches/64.md#batch-64-item-1) | 主动发现／周期报告、材料触发／历史回查与安静准备／观察试用 | A | 是 | C2、C3、F |
+| [64-1/6/7](batches/64.md#batch-64-item-1) | 主动发现／周期报告、材料触发／历史回查与安静准备（决定 76 已删观察试用） | A | 是 | C2、C3、F |
 | [64-2](batches/64.md#batch-64-item-2) | 智能组合第三片 | C3 | 是 | A、C2、E |
 | [64-3](batches/64.md#batch-64-item-3) | 主线建议与消费 `108` `overview_projection` 的跨项目个人主线视图 | A | 是 | C3 |
 | [66-1](batches/66.md#batch-66-item-1) | 写后报错当轮即时自修、有界迭代与三档依据写回同一验收卡 | B | 是 | C1、C2 |
@@ -179,7 +181,8 @@ C1 管合同与快照，C2 管 AI 运行时与换包，C3 管独立平台服务�
 | [91-3](batches/91.md#batch-91-item-3) | 个人助理 SSE 增量流与对话流精修 | A | 是 | D |
 | [91-4](batches/91.md#batch-91-item-4) | Coding SSE 增量流、回滚稳态与过程精修 | B | 是 | C1、D |
 | [91-5](batches/91.md#batch-91-item-5) | 后续开发指引与插件创作台规范同步更新（拆入 `91-0a` 先行落地 + `91-0b` 实装校准） | D | 是 | E |
-| [91B-1](batches/91b.md#batch-91b-item-1) | 入口、账号、市场、侧栏四视图、IM、Artifacts、Sessions、纯平台 Shelf 收口（创作台表面并入 114-2） | D | 是 | C3、F |
+| [91B-0](batches/91b.md#batch-91b-item-0) | 工作台管道与 `C-10` 隔离补口、清退 `?workbenchPane=` 与双 `rAF` 叠层、4→1 非插件表面、唯一统一侧栏槽与 `CharacterMembers` 清理 | D | 是 | C1、C3 |
+| [91B-1](batches/91b.md#batch-91b-item-1) | 入口、账号、市场、侧栏四视图、IM、4 个纯平台表面（Artifacts、Characters、Sessions、Shelf）视觉打磨与决定 63 令牌（创作台表面并入 114-2；5→1 审批与 3→1 恢复卡归 121-2） | D | 是 | C3、F |
 | [91B-2](batches/91b.md#batch-91b-item-2) | 工作主干 9 插件 + 3 个统一连接器驱动全面打磨 | E | 是 | D |
 | [91B-3](batches/91b.md#batch-91b-item-3) | 创作数据 5 + 收集知识 3 + 研发工具（Git/Diff）全面打磨 | E | 是 | B、D |
 | [91B-4](batches/91b.md#batch-91b-item-4) | 全站轻动效收口与五层自动化防回归门禁焊死 | 不归轨道 | 否 | B、D、E |
@@ -209,7 +212,7 @@ C1 管合同与快照，C2 管 AI 运行时与换包，C3 管独立平台服务�
 | [104-1](batches/104.md#batch-104-item-1) | 全量单次 AI 调用（11 内置插件 + 9 平台能力）双通道纳管与显式备用模型 | C2 | 是 | E |
 | [104-2](batches/104.md#batch-104-item-2) | 面向非技术用户的全站结构化三语报错转译与无损安全重试 | A | 是 | B、C2、D |
 | [105-1](batches/105.md#batch-105-item-1) | 防链式 RCE 免批护栏、分类跨重启审批续接与并行波原子审批 | C2 | 是 | A、B、C1、D |
-| [105-2](batches/105.md#batch-105-item-2) | 双子代理终态缓存、Mainline 增量校验与日常高频交互润色 | A | 是 | C2、C3、D |
+| [105-2](batches/105.md#batch-105-item-2) | 单引擎子代理终态缓存核验（113 PR-4 已合二为一）、Mainline 增量校验与日常高频交互润色 | A | 是 | C2、C3、D |
 | [44B-0](batches/44b.md#batch-44b-item-0) | P0 安全补洞：全局保留 `io.molis.work.` 前缀与修第三方前缀正则 | C1 | 是 | — |
 | [44B-1](batches/44b.md#batch-44b-item-1) | 合同、SDK、纯平台身份与 Clean v1 存储改名（D5+U13） | C1 | 是 | C3、E |
 | [44B-2](batches/44b.md#batch-44b-item-2) | Shelf 收归纯平台 `modules/shelf`、彻底删除旧 Alchemist、官方集成驱动化与宿主清零 | C3 | 是 | C1、C2、D、E、F |

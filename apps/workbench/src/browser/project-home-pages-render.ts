@@ -36,7 +36,8 @@ export interface InspectedAction extends ExactActionReference {
   readonly description: string;
   readonly provider_title: string;
   readonly operation: string;
-  readonly effect: EffectClass;
+  /** Absent when the action is not in the directory any more (`unavailable_code: "missing"`): nothing is guessed. */
+  readonly effect?: EffectClass;
   readonly external: boolean;
   readonly metered: boolean;
   readonly available: boolean;
@@ -416,7 +417,7 @@ export function renderApprovalDialogHtml(options: {
     ? inspect.actions
         .map((action, index) => {
           const carried = priorApprovedKeys.has(homeActionIdKey(action));
-          const consequence = uiText.text(EFFECT_TEXT[action.effect]);
+          const consequence = action.effect ? uiText.text(EFFECT_TEXT[action.effect]) : "";
           const extra = [
             consequence,
             action.external ? uiText.text("workbench.home-pages.effect-external") : "",

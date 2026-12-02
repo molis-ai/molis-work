@@ -55,7 +55,7 @@ export const ASSISTANT_FOLLOW_UP_ACTIONS = {
       repeat: { type: "string", title: "重复", enum: ["none", "daily", "weekly"], description: "none=一次，daily=每天，weekly=每周" },
       label: { type: "string", title: "定时说法", maxLength: 120 },
     } }),
-  remove: defineFollowUp("assistant.followups.remove", 1, "destructive", "取消定时", "取消这项工作的一个定时（先用“查看定时”找到 followup_id）。",
+  remove: defineFollowUp("assistant.followups.remove", 1, "local_write", "取消定时", "取消这项工作的一个定时（先用“查看定时”找到 followup_id）。",
     { type: "object", required: ["followup_id"], properties: { followup_id: { type: "string", title: "定时" } } }),
 } as const;
 

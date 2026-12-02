@@ -243,6 +243,7 @@
     "plugin-builder.agent-studio.working-out-need": "理解需求中",
     "plugin-builder.agent-studio.working-out-need-2": "正在理解需求",
     "plugin-builder.agent-studio.write": "写",
+    "plugin-builder.agent-studio.exec": "运行程序",
     "plugin-builder.agent-studio.write-file": "写入 {file}",
     "plugin-builder.agent-studio.writes-authorise-install-time-stand-used-during-trial": "会修改数据，安装时需要你同意；试用时不会改动真实数据",
     "plugin-builder.agent-studio.writing": "编写中",

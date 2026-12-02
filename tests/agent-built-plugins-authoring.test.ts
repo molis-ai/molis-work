@@ -66,6 +66,21 @@ test('one-line acceptance steps parse, and a single-field form needs no field na
   assert.throws(() => parseStep('click somewhere', parts, 's'), /看不懂/);
 });
 
+test('113 W1-d a detailed design that runs writes each command\'s effect; a missing or unknown one, or one on a query, goes back with how to write it', () => {
+  const text = BUILDER_PROMPTS.designer.text;
+  const start = text.indexOf('【mode = "detail" 的完整回答示例】') + '【mode = "detail" 的完整回答示例】'.length;
+  const example = parseModelJson(text.slice(start, text.indexOf('\n\nmode = "propose"', start)).trim()) as { design: { operations: Array<Record<string, unknown>> } };
+  const changed = (id: string, change: (operation: Record<string, unknown>) => void) => {
+    const copy = structuredClone(example);
+    change(copy.design.operations.find(operation => operation.id === id)!);
+    return () => expandAnswer(copy, base, 'studio.example', 'r1', []);
+  };
+  assert.doesNotThrow(changed('notes.add', () => {}));
+  assert.throws(changed('notes.add', operation => { delete operation.effect; }), /command 要写 effect/u);
+  assert.throws(changed('notes.add', operation => { operation.effect = 'exec'; }), /command 要写 effect/u);
+  assert.throws(changed('notes.list', operation => { operation.effect = 'local_write'; }), /query 只读，不写 effect/u);
+});
+
 test('examples that can never pass on an empty store are rejected before any code is written', () => {
   const design = { operations: [{ id: 'notes.list', kind: 'query', input: {}, output: [{ id: 'string' }], effects: { storage: ['read'] }, examples: [{ input: {}, output: [{ id: 'n1' }] }] }],
     pages: [{ id: 'home', parts: [{ id: 'notes', intent: 'collection', purpose: 'p', read: 'notes.list' }] }], acceptance: [{ id: 'a', steps: ['expect notes x'] }] };

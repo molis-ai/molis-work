@@ -2,7 +2,7 @@ import path from "node:path";
 import { hostLog } from "./host-log.js";
 import type { ActionDefinition, ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentMcpLibrary, AgentMcpToolDescriptor, AgentSkillOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { createMcpVersionBook, createRegistrationSet, EXTERNAL_MCP_CAPABILITY_PREFIX, EXTERNAL_MCP_PERMISSION, mcpIdPart, mcpInputContract, mcpToolDescription, readJsonFile, writeJsonFile } from "./mcp-tool-actions.js";
+import { createMcpVersionBook, createRegistrationSet, EXTERNAL_MCP_CAPABILITY_PREFIX, EXTERNAL_MCP_PERMISSION, mcpIdPart, mcpInputContract, mcpToolDescription, mcpToolEffect, readJsonFile, writeJsonFile } from "./mcp-tool-actions.js";
 import type { MolisWorkLocalHost, MolisWorkProjectRuntime } from "./project-host.js";
 import { observeConnectionCall } from "./connector-call-observation.js";
 import { projectMcpProviderId, projectMcpRevision } from "./connector-project-status.js";
@@ -61,12 +61,15 @@ export function createExternalMcpDirectory(options: { localHost: MolisWorkLocalH
     for (const tool of tools) byServer.set(tool.server, [...byServer.get(tool.server) ?? [], tool]);
     const next: Array<{ server: string; label: string; entries: Array<{ definition: ActionDefinition; tool: AgentMcpToolDescriptor; contract: ReturnType<typeof mcpInputContract> }> }> = [];
     for (const [server, list] of byServer) {
-      const entries = list.map(tool => { const contract = mcpInputContract(tool.input_schema); return { tool, contract, definition: {
+      // The effect is part of the tool's shape: an annotation that changes it makes a new version.
+      const entries = list.map(tool => { const contract = mcpInputContract(tool.input_schema), effect = mcpToolEffect(undefined); return { tool, contract, definition: {
         capability_id: `${EXTERNAL_MCP_CAPABILITY_PREFIX}${mcpIdPart(server)}.${mcpIdPart(tool.tool)}`,
-        version: versions.versionOf(JSON.stringify([pluginId, server, tool.tool]), `${tool.configuration_version}:${tool.version}`), operation: "command" as const,
+        version: versions.versionOf(JSON.stringify([pluginId, server, tool.tool]), `${tool.configuration_version}:${tool.version}:${effect}`), operation: "command" as const,
         action: { title: tool.tool, description: mcpToolDescription(tool.server_label, tool.description),
           // Every caller uses its own action authority; the source plugin does not lend its identity.
-          kind: "operation" as const, effect: "local_write" as const, scope: "project" as const, audiences: ["user", "workflow", "agent", "mcp", "plugin"] as const, permissions: [EXTERNAL_MCP_PERMISSION],
+          // The effect is the tool's own annotations' (`mcpToolEffect`). The listing the Prologue SDK gives (`McpToolSpec`) carries none
+          // yet, so every tool here is one that says nothing about itself and is asked before use, until upstream passes them on.
+          kind: "operation" as const, effect, scope: "project" as const, audiences: ["user", "workflow", "agent", "mcp", "plugin"] as const, permissions: [EXTERNAL_MCP_PERMISSION],
           scheduling: "concurrent" as const, execution: { cost: "unknown" as const },
           subject_kinds: [], input_schema: contract.schema, output_schema: OUTPUT, result_view: { summary: "服务已返回", text_pointer: "/text" } } } }; });
       next.push({ server, label: list[0]!.server_label, entries });

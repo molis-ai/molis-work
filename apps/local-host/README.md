@@ -405,7 +405,7 @@ WORK-07 的订阅、席位与平台变更专项联调：构建后以 `MOLIS_AUTH
 
 冲突解决由 workspace Git owner 核定已审正文、工作文件和暂存索引。准备和刷新临时索引时都禁用配置中的内容过滤器，受审文件的转换单独核对。发布前只刷新 stat，用户可以解决后直接放弃合并。刷新略过子模块检查与额外 hook，暂存内容由已审 blob 决定。原 HEAD、索引、文件身份和锁在发布时复核，部分写入仍给出待核对结果。`tests/git-operations.test.ts` 的 QEA-40/162 执行真实 resolve→merge-abort，核对其他暂存项、工作区修改和缺失项，以及过滤器和 hook 次数。
 
-助理保留的 `/api/assistant/memories` 读回正式 `version`，四种写操作经 `memory.change@1` 传原 `expected_version` 和HTTP取消，不绕过动作合同或补当前版本；缺版本拒绝。`memory-prefs`仍原子更新个人和项目默认，保留具体项目覆写。回归：`tests/security-invariants-assistant-memory-management.test.ts`（QEA-56/57）。
+助理保留的 `/api/assistant/memories` 读回正式 `version`，改写、停用、启用经 `memory.change@1`、删除经 `memory.remove@1`，都传原 `expected_version` 和HTTP取消，不绕过动作合同或补当前版本；缺版本拒绝。`memory-prefs`仍原子更新个人和项目默认，保留具体项目覆写。回归：`tests/security-invariants-assistant-memory-management.test.ts`（QEA-56/57）。
 
 场景执行与 required_scene 依赖按原场景引用查询，普通 usages 只投影实际绑定的判断；推荐来源为 subject-offers 时仍查询完整授权目录。Host 策略与 Kernel 当前授权各自负责原边界，不缓存跨等待的批准。Inbox 批量更新通过同一生产路径验证，见 quality-experience-audit QEA-90/91。
 

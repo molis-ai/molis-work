@@ -243,6 +243,7 @@
     "plugin-builder.agent-studio.working-out-need": "要件を整理中",
     "plugin-builder.agent-studio.working-out-need-2": "要件を整理しています",
     "plugin-builder.agent-studio.write": "書込",
+    "plugin-builder.agent-studio.exec": "プログラム実行",
     "plugin-builder.agent-studio.write-file": "{file}を書き込み",
     "plugin-builder.agent-studio.writes-authorise-install-time-stand-used-during-trial": "データを書き込みます。インストール時に許可が必要で、試用中は実データを変更しません。",
     "plugin-builder.agent-studio.writing": "作成中",

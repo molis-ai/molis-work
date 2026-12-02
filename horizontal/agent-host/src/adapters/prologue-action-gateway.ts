@@ -62,7 +62,7 @@ const describe = (view: ActionView, direct = false) => {
     title: view.action.title, available: false, reason: view.availability.reason };
   const effect = view.action.effect;
   return { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id, provider: view.provider.title,
-    title: view.action.title, effect: actionReads(view) ? "read" : effect === "destructive" ? "irreversible-change" : direct ? "reversible-change" : "change",
+    title: view.action.title, effect: actionReads(view) ? "read" : isIrreversible(effect) ? "irreversible-change" : effect === "exec" ? (direct ? "runs-program-reversible" : "runs-program") : direct ? "reversible-change" : "change",
     use: actionReads(view) ? GATEWAY_TOOLS.read : direct ? GATEWAY_TOOLS.direct : GATEWAY_TOOLS.change, description: view.action.description.slice(0, 600), ...(view.action.agent_scenario ? { scenario: { title: view.action.agent_scenario.title, instructions: view.action.agent_scenario.instructions } } : {}), input_schema: view.action.input_schema };
 };
 

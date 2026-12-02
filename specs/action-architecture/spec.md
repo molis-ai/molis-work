@@ -446,12 +446,19 @@ Pages 全量业务迁移沿用原文档库与 Artifact owner：文档查询/编�
 
 为让生成插件使用平台与已安装插件的能力，而不必逐个提供方改受众，只加两处，不改变任何现有调用方看到的内容：
 
-- **新字段**：`ActionMetadata` 新增可选 `effect: 'read' | 'write' | 'irreversible'` 与 `plugin?: false`。
-- **推断规则**（`actionEffect`）：未声明 `effect` 时，query/navigation 视为读；能力 id 以动词段含 delete / trash / purge / destroy / erase / wipe / reset / uninstall / remove 的视为不可撤销；其余视为写。
-- **受众规则**（`actionReachesAudience`）：`ActionService` 的目录与调用检查改用这条规则。
-  - 带 `agent` 受众的动作对 `plugin` 受众同样可见、可调用，除非它不可撤销，或声明了 `plugin: false`。
+- **效果字段**（2026-12-02，第 113 批 W1-d 改写）：`ActionMetadata.effect` 必填，取五个值之一（`packages/contracts/src/platform/effect-class.ts` 的 `EFFECT_CLASSES`）：
+  - `read`：只读；
+  - `local_write`：改本机数据，可撤销或可再改回；
+  - `exec`：起本机进程或运行程序；
+  - `external_send`：把内容发出 Home（外发）；
+  - `destructive`：删了找不回。
+  `isIrreversible(effect)` 只认 `external_send` 与 `destructive`。另有可选 `plugin?: false`。
+- **不再推断**：原来按 operation 与能力 id 里的动词段（delete / remove / reset…）推断效果的 `actionEffect`、`IRREVERSIBLE_ID` 与 `withActionEffect` 已删除。没写 `effect` 的定义由内核（`inspectActionDeclarations`）、Manifest 校验、设置协议与沙箱合同一律拒收，不按名字或种类补一个。外部 MCP 工具的效果取服务自己的标注（`readOnlyHint` → `read`；未标注或 `destructiveHint` 不为 `false` → `destructive`；`destructiveHint: false` 且 `openWorldHint: false` → `local_write`；其余 → `external_send`），标注变了即是新版本。
+- **受众规则**（`actionReachesAudience`）：`ActionService` 的目录与调用检查用这条规则。
+  - 带 `agent` 受众的动作对 `plugin` 受众同样可见、可调用，除非它不可撤销（`isIrreversible`），或声明了 `plugin: false`。
   - 显式带 `plugin` 受众的不可撤销动作也不给插件。
   - 其他受众完全不变。
 - **调用授权不变**：插件调用仍由宿主传入的 `allowed_actions`（安装时用户授予的精确引用）限制。
 
-提供方若认为某个写动作不该给插件，写 `plugin: false`；若某个名字像删除的动作其实可撤销，写 `effect: 'write'`。测试：`tests/action-plugin-audience.test.ts`。方案：`specs/archive/plugin-builder/work-items/studio-v3/spec.md` §6。
+提供方若认为某个写动作不该给插件，写 `plugin: false`；动作删了找不回就写 `destructive`，名字像删除但可撤销就写 `local_write`，由提供方自己写明，平台不猜。
+测试：`tests/action-plugin-audience.test.ts`。方案：`specs/archive/plugin-builder/work-items/studio-v3/spec.md` §6。

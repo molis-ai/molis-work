@@ -263,7 +263,7 @@ function runsProtocolProblems(key: string, operation: unknown, a: ActionBody): s
 
 /** Null when the action only reads: a query that calls no model and costs nothing; otherwise why not. */
 function readOnlyProblems(a: ActionBody): string | null {
-  if (a.kind !== "query" || (a.effect !== undefined && a.effect !== "read") || (a.permissions as string[]).includes("model:invoke")
+  if (a.kind !== "query" || a.effect !== "read" || (a.permissions as string[]).includes("model:invoke")
     || (isRecord(a.execution) && a.execution.cost === "metered") || !isText(a.output_type)) return "not read-only";
   return null;
 }

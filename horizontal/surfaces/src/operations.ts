@@ -39,7 +39,7 @@ function noticeApplies(declaration: PresentationObjectAction, status: string | u
 function safeNext(declaration: PresentationObjectAction, view: ActionView): boolean {
   const metadata = view.action;
   const read = view.operation === "query" && (metadata.kind === "query" || metadata.kind === "navigation")
-    && (metadata.effect === undefined || metadata.effect === "read") && metadata.external !== true && metadata.execution?.cost !== "metered"
+    && metadata.effect === "read" && metadata.external !== true && metadata.execution?.cost !== "metered"
     && !metadata.permissions.includes("model:invoke");
   const required = metadata.input_schema.required;
   return read && (!Array.isArray(required) || required.every(key => typeof key === "string" && Object.hasOwn(declaration.input_from ?? {}, key)));

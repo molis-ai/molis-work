@@ -118,6 +118,17 @@ test("RING-07: Host action headings distinguish execution states from irreversib
   }
 });
 
+test("113 W1-d: each of the five effects has its own word; a card stored with a value outside them draws no badge, never a blank word", () => {
+  const badge = (effect: string) => { const html = assistantCardHtml({ ...card("ready"), effect: effect as never }, say); return html.slice(0, html.indexOf("</header>")); };
+  assert.match(badge("exec"), /会在本机运行程序/);
+  assert.match(badge("external_send"), /会发到外部，不能撤回/);
+  for (const old of ["write", "irreversible"]) {
+    const header = badge(old);
+    assert.doesNotMatch(header, /undefined|workbench\.assistant-card-view\./u, old);
+    assert.match(header, /<span class="mw-ix-badge" data-ix-badge><\/span>/u, old);
+  }
+});
+
 test("AC-23: an open card is the shared operation card: the fields the person may change, the rest as exactly what runs, run or set aside", () => {
   const html = assistantCardHtml({ ...card("needs-input", [
     { key: "title", label: "标题", value: "报销", editable: false },

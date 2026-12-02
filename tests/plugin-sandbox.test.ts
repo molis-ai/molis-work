@@ -62,6 +62,15 @@ test('read-only proposal validation shares strict schema rules but cannot author
   assert.throws(()=>assertProposalContract(invalidBinding),code('sandbox.invalid_contract'));
   const invalidExample=structuredClone(proposal);invalidExample.operations[0]!.examples=[{input:42,output:'text'}];
   assert.throws(()=>assertProposalContract(invalidExample),code('sandbox.schema_mismatch'));
+  // 113 W1-d: a command writes its effect and a query writes none. Only a proposal, which never runs, may leave a command's effect for later.
+  const queryWithEffect=structuredClone(proposal);queryWithEffect.operations[0]!.kind='query';
+  assert.throws(()=>assertProposalContract(queryWithEffect),code('sandbox.invalid_contract'));
+  const unmarked=contract();Reflect.deleteProperty(unmarked.operations[0]!,'effect');
+  assert.throws(()=>assertContract(unmarked),code('sandbox.invalid_contract'));
+  const unmarkedProposal=structuredClone(unmarked);unmarkedProposal.operations[0]!.examples=[];
+  assert.doesNotThrow(()=>assertProposalContract(unmarkedProposal));
+  const unknownEffect=contract();Reflect.set(unknownEffect.operations[0]!,'effect','exec');
+  assert.throws(()=>assertContract(unknownEffect),code('sandbox.invalid_contract'));
 });
 
 test('the actual sandbox runner refuses an unproven proposal before reading a bundle', mac, async () => {

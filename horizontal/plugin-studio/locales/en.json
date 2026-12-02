@@ -255,6 +255,7 @@
     "plugin-builder.agent-studio.working-out-need": "Working out the need",
     "plugin-builder.agent-studio.working-out-need-2": "Working out the need",
     "plugin-builder.agent-studio.write": "Write",
+    "plugin-builder.agent-studio.exec": "Run program",
     "plugin-builder.agent-studio.write-file": "Write {file}",
     "plugin-builder.agent-studio.writes-authorise-install-time-stand-used-during-trial": "Writes data. You authorize it at install time; trials stay isolated from live data.",
     "plugin-builder.agent-studio.writing": "Writing",

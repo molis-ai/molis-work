@@ -372,7 +372,7 @@ export const assistantPanelActions = {
     }),
   notices: panel("notices", 1, "local_write", "记下通知已看或略过", ofPanel, (entry, { body }) => ({ settled: of(entry).service.notices.settleNotices(
     { ...(typeof body.notice_id === "string" ? { notice_id: body.notice_id } : {}), ...(typeof body.work_id === "string" ? { work_id: body.work_id } : {}) }, body.state === "dismissed" ? "dismissed" : "seen") })),
-  followupRemove: panel("followups.remove", 1, "destructive", "移除一项跟进", ofPanel,
+  followupRemove: panel("followups.remove", 1, "local_write", "移除一项跟进", ofPanel,
     async (entry, { body }) => ({ removed: await of(entry).service.followUps.remove(String(body.followup_id ?? "")) })),
   control: panel("works.control", 1, "local_write", "暂停、继续、停止或撤回", ofWork,
     (entry, input, caller) => of(entry).service.control(input.work_id, pageBody<AssistantControl>(input.body), assistantPermissionCaller(caller, entry.page))),
@@ -558,7 +558,8 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
         const action = body.action === "update" || body.action === "disable" || body.action === "enable" || body.action === "remove" ? body.action : null;
         if (!action) throw assistantErrors.invalid("不支持的操作");
         const person = bindLocalWebActions(ports.localHost, ports.projectRef, [MEMORY_WRITE_PERMISSION], { signal: responseAbortSignal(response) });
-        await person.invoke(memoryActions.change, { memory_id: body.memory_id as string, action, expected_version: body.expected_version as number,
+        if (action === "remove") await person.invoke(memoryActions.remove, { memory_id: body.memory_id as string, expected_version: body.expected_version as number });
+        else await person.invoke(memoryActions.change, { memory_id: body.memory_id as string, action, expected_version: body.expected_version as number,
           ...(body.text === undefined ? {} : { text: body.text as string }) });
         return { status: 200, body: { memories: await service.memory.memories(ports.projectRef?.project_id ?? null) } };
       }

@@ -103,7 +103,7 @@ export const pluginInstallActions = {
     output_schema: { type: "object", required: ["publishers"], properties: { publishers: { type: "array", items: pinView } } } } } as ActionDefinition<Record<string, never>, { publishers: unknown[] }>,
   revokePublisher: { capability_id: "plugins.publishers.revoke", version: 1, operation: "command", action: { ...metadata, scope: "home",
     title: "撤销对发布者的信任", description: "撤销本机对一个发布者的信任：它签的包不能再安装，已经装进任何项目的它的插件马上不能再做任何事、随后停用，数据保留，之后只能卸载；撤销不能撤回，要再信任它得换一个发布者密钥。",
-    kind: "operation", effect: "local_write", permissions: [PLUGIN_INSTALL_WRITE],
+    kind: "operation", effect: "destructive", permissions: [PLUGIN_INSTALL_WRITE],
     input_schema: { type: "object", properties: { key_id: { type: "string", minLength: 1, maxLength: 200 } }, required: ["key_id"] },
     output_schema: { type: "object", required: ["publisher"], properties: { publisher: pinView } } } } as ActionDefinition<{ key_id: string }, { publisher: PluginPublisherPin }>,
   homeInstalled: { capability_id: "plugins.home.installed.list", version: 1, operation: "query", action: { ...metadata, scope: "home",

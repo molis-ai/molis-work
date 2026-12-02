@@ -21,6 +21,9 @@ export interface EvaluationReplayContext {
 
 export type EvaluationReplayScenario = (context: EvaluationReplayContext) => Promise<void>;
 
+// Kept on purpose, including when the action has a view: not every action that sends content out declares `external_send` yet (built-in
+// image generation and web search are not marked), so the declared effect alone cannot hold the isolation boundary. Deleting this table
+// together with the inventory of `external` is BL-external-flag-and-replay-patterns (T line / 113-8).
 const EXTERNAL_CAPABILITY_PATTERNS = [
   /^connectors\./u,
   /\.send(?:\.|$)/u,

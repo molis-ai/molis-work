@@ -75,7 +75,9 @@ export function assistantCardHtml(card: AssistantCard, say: (text: string, value
   const confirmation = open && adoption ? adoptionConfirmation(card, say) : "";
   return renderInteractionOperation({
     id: card.card_id, kicker: open ? say("workbench.assistant-card-view.ready-run") : say("workbench.assistant-card-view.action"), state: CARD_RING[card.status], title: card.title,
-    badge: { label: say(EFFECT[card.effect]), tone: isIrreversible(card.effect) ? "failed" : "quiet", state: null },
+    // The badge names one of the five effects. A value outside them (a card stored before 113 W1-d held `write` or `irreversible`; the
+    // development Home is rebuilt, not migrated) draws no badge rather than a blank word; running the card reads the action's own effect anyway.
+    ...(Object.hasOwn(EFFECT, card.effect) ? { badge: { label: say(EFFECT[card.effect]), tone: isIrreversible(card.effect) ? "failed" as const : "quiet" as const, state: null } } : {}),
     target: { prefix: card.provider, label: card.capability_title }, ...(origin ? { about: origin } : {}), impact: card.summary,
     ...(editable.length ? { fields: editable.map(field => cardField(field, asked(field.key), say, zone)) } : {}),
     // The buttons come after everything that would run: under the exact values when there are any, else under the fields.

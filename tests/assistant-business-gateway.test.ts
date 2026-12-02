@@ -1403,7 +1403,7 @@ test("an input the contract accepts and its owner refuses carries the owner's ow
   const fits = async (_ref: unknown, input: unknown) => { if (typeof (input as { text?: unknown })?.text !== "string") throw new ActionError("actions.input_invalid", "输入不符合能力合同：/text type"); };
   const run = (client: object, tool: string, input: unknown) => prologueActionGateway({ client: { discover: async () => [view], ...client }, operate: true } as never).executors[tool]!({ args: { ...reference, input } } as never);
   for (const tool of ["read-capability", "change-capability"]) {
-    const read = tool === "read-capability" ? { ...view, operation: "query", action: { ...view.action, kind: "query" } } as ActionView : view;
+    const read = tool === "read-capability" ? { ...view, operation: "query", action: { ...view.action, kind: "query", effect: "read" } } as ActionView : view;
     const client = { discover: async () => [read], check: fits, invoke: owner };
     await assert.rejects(prologueActionGateway({ client, operate: true } as never).executors[tool]!({ args: { ...reference, input: { text: "x" } } } as never),
       (error: { code?: string; message: string }) => error.code === "HOST_RESPONSE_INVALID" && error.message.startsWith(`actions.input_invalid: ${refusal}`)
@@ -1505,7 +1505,7 @@ test("a card a page prepared from the person's selection is checked like the Ass
     const placed = await f.service.offers.offerFromPage({ message_id: "page-message-0001", source, card }, { project_ref: f.project });
     assert.equal(f.requests.length, before, "no model round starts");
     assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0, "nothing runs before the click");
-    assert.deepEqual([placed.card.status, placed.card.effect, placed.card.from, placed.card.source_object?.id], ["ready", "write", source, "doc-7"]);
+    assert.deepEqual([placed.card.status, placed.card.effect, placed.card.from, placed.card.source_object?.id], ["ready", "local_write", source, "doc-7"]);
     const view = await f.service.read(placed.work_id);
     assert.equal(view.work.title, "记到笔记");
     assert.deepEqual(view.objects.map(object => [object.relation, object.subject.kind, object.subject.id, object.recorded_revision]), [["origin", "pages_document", "doc-7", "3"]]);

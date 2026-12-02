@@ -198,6 +198,12 @@ test("registration fails atomically for unfulfilled handlers or invalid schemas"
   assert.throws(() => service.registerProvider({ provider, definitions: [judgment, broken], handlers: [judgment, broken].map(d => ({ ...d, handle: () => ({ follow_up: true }) })) }), (e: ActionError) => e.code === "actions.schema_invalid");
   assert.deepEqual(service.discover(context), []);
   assert.throws(() => service.registerProvider({ provider, definitions: [], handlers: [], scenes: [scene], scene_handlers: [] }), (e: ActionError) => e.code === "actions.unredeemed");
+  // 113 W1-d: what an action does is written on it; the kernel refuses a definition without an effect instead of guessing one from its kind or id.
+  const unmarked = structuredClone(judgment);
+  Reflect.deleteProperty(unmarked.action, "effect");
+  assert.throws(() => service.registerProvider({ provider, definitions: [unmarked], handlers: [{ ...unmarked, handle: () => ({ follow_up: true }) }] }),
+    (e: ActionError) => e.code === "actions.definition_invalid" && /要写明 effect/u.test(e.message));
+  assert.deepEqual(service.discover(context), []);
 });
 
 test("reloading either provider during a judgment cannot deliver an old result into the replacement", async () => {

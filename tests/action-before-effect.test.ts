@@ -118,6 +118,19 @@ function persisted(home: string, kind: Kind, input: Record<string, unknown>) {
   const store = openPagesStore(home, "a"); try { return { documents: store.list(), record: store.generation(input.request_id as string) }; } finally { store.close(); }
 }
 
+// The process's first Host checks every Home-level action schema as it registers them (Ajv code generation, cached for the
+// process: packages/kernel/src/action-schema.ts), and its first action does the same for the project's. That one-time cost
+// belongs to setup, not to whichever case below happens to build the first Host: under a loaded CI shard it alone outlasted
+// the case's limit. One throwaway Host and action pay it here; the cases' limits are unchanged.
+test.before(async () => {
+  const home = await mkdtemp(join(tmpdir(), "effect-warm-"));
+  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: async () => "" });
+  try {
+    const client = host.actionClient(molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "a" }));
+    await prepare("form", bindActionClient(client, () => caller));
+  } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
+});
+
 for (const kind of ["form", "dataset", "lingguang", "pages", "cognia", "ppt"] as const) for (const mode of ["revoked", "disabled", "cancelled"] as const) {
   test(`${kind}: ${mode} during model wait prevents all later original SQLite writes and permits authorized recovery`, { timeout: 15_000 }, async t => {
     const home = await mkdtemp(join(tmpdir(), `${kind}-effect-`)), entered = gate(), release = gate(); let enabled = true, allowed = true, dispatched = 0;

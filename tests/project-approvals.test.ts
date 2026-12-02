@@ -4,7 +4,7 @@ import { ActionError, type ActionCallContext, type ExactActionReference } from "
 import { TRUSTED_REVIEW_OWNER_INPUT_SCHEMA, type ProjectApprovalRuleScope, type ProjectTrustedDecision, type TrustedReviewCommand } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { ActionService, withTrustedDecision } from "@molis-ai/molis-work-kernel";
 import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
-import { approvalRequiresPerson, createPermissionService, projectApprovalReplica, projectApprovalRules, projectReviewDecisions, PERMISSIONS_BASELINE,
+import { approvalRequiresPerson, createPermissionService, projectApprovalReplica, projectApprovalRules, projectReviewDecisions, PERMISSIONS_HOME_TABLES,
   PROJECT_APPROVALS_SCHEMA_SQL, type PermissionHost } from "@molis-ai/molis-work-service-project-approvals";
 import { capability, type EffectClass, type PermissionCaller, type PermissionCheckRequest, type PermissionRevokedEvent, type PermissionScope,
   type PermissionSubject, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -362,7 +362,7 @@ const ask = (scope: PermissionScope, subject: PermissionSubject, cap: string, ef
 
 function permissionLibrary(t: TestContext) {
   const db = new DatabaseSync(":memory:");
-  db.exec(PERMISSIONS_BASELINE.schema);
+  db.exec(PERMISSIONS_HOME_TABLES.schema);
   t.after(() => db.close());
   const stale = new Set<() => void>(), ended = new Set<(callId: string) => void>();
   // The Host's records: plugins are on unless turned off; an outside MCP server or client only once the person enabled it here.

@@ -99,7 +99,8 @@ export const CONNECTOR_CONNECTIONS_SCHEMA = `
     removed_at TEXT,
     disconnected_at TEXT,
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    authorized_at TEXT NOT NULL
   );
   CREATE INDEX connector_connections_service_idx
     ON connector_connections(service_id, created_at);
@@ -143,6 +144,17 @@ export class ConnectorConnectionStore {
       : "SELECT * FROM connector_connections WHERE removed_at IS NULL ORDER BY service_id, created_at, connection_id";
     return (serviceId ? this.db.prepare(sql).all(serviceId) : this.db.prepare(sql).all())
       .map((row) => connectionFromRow(row as Row));
+  }
+
+  /**
+   * The connection's authorization generation: it moves when the connection is authorized (created, a token or OAuth grant saved, a CLI
+   * account saved) or disconnected, and not when it is renamed, disabled or enabled, or when a refresh rotates its tokens. A call that
+   * started on one generation and finds another was overtaken by the person authorizing or revoking it meanwhile (C-09, BM-1117).
+   */
+  authorization(connectionId: string): string | null {
+    if (!CONNECTION_ID.test(connectionId)) return null;
+    const row = this.db.prepare("SELECT authorized_at FROM connector_connections WHERE connection_id = ? AND removed_at IS NULL").get(connectionId) as { authorized_at: string } | undefined;
+    return row?.authorized_at ?? null;
   }
 
   get(connectionId: string): ConnectorConnectionRecord | null {
@@ -217,9 +229,9 @@ export class ConnectorConnectionStore {
     try {
       inConnectorTransaction(this.db, () => {
         this.db.prepare(`INSERT INTO connector_connections
-          (connection_id,service_id,display_name,account_label,auth_method,credential_ref,refresh_ref,expires_ref,source,disconnected_at,created_at,updated_at)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(connectionId, serviceId, displayName,
-          input.accountLabel?.trim() || null, input.authMethod ?? "token", ref, null, null, "managed", null, now, now);
+          (connection_id,service_id,display_name,account_label,auth_method,credential_ref,refresh_ref,expires_ref,source,disconnected_at,created_at,updated_at,authorized_at)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(connectionId, serviceId, displayName,
+          input.accountLabel?.trim() || null, input.authMethod ?? "token", ref, null, null, "managed", null, now, now, now);
         if (pin) this.declarers.pin(connectionId, pin);
       });
     } catch (error) {
@@ -249,12 +261,12 @@ export class ConnectorConnectionStore {
       if (existing && (existing.service_id !== input.serviceId || existing.auth_method !== "mcp")) throw connectorErrors["connector.connection.service_mismatch"]("连接不属于这个 MCP 服务");
       const now = nextChange(this.db, input.connectionId, this.now());
       this.db.prepare(`INSERT INTO connector_connections
-        (connection_id,service_id,display_name,account_label,auth_method,credential_ref,refresh_ref,expires_ref,source,disconnected_at,created_at,updated_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(connection_id) DO UPDATE SET
+        (connection_id,service_id,display_name,account_label,auth_method,credential_ref,refresh_ref,expires_ref,source,disconnected_at,created_at,updated_at,authorized_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(connection_id) DO UPDATE SET
         display_name=excluded.display_name,credential_ref=excluded.credential_ref,refresh_ref=excluded.refresh_ref,
-        expires_ref=excluded.expires_ref,disconnected_at=NULL,updated_at=excluded.updated_at`)
+        expires_ref=excluded.expires_ref,disconnected_at=NULL,updated_at=excluded.updated_at,authorized_at=excluded.authorized_at`)
         .run(input.connectionId, input.serviceId, displayName, null, "mcp", input.credentialRef,
-          input.refreshRef ?? null, input.expiresRef ?? null, "managed", null, existing?.created_at ?? now, now);
+          input.refreshRef ?? null, input.expiresRef ?? null, "managed", null, existing?.created_at ?? now, now, now);
       if (endpoint) this.db.prepare("INSERT INTO connector_connection_targets(connection_id,origin) VALUES (?,?) ON CONFLICT(connection_id) DO UPDATE SET origin=excluded.origin").run(input.connectionId, endpoint.origin);
       else this.db.prepare("DELETE FROM connector_connection_targets WHERE connection_id=?").run(input.connectionId);
       return Boolean(existing);
@@ -290,16 +302,16 @@ export class ConnectorConnectionStore {
       }
       const now = nextChange(this.db, input.connectionId, this.now());
       this.db.prepare(`INSERT INTO connector_connections
-        (connection_id,service_id,display_name,account_label,auth_method,credential_ref,refresh_ref,expires_ref,source,disconnected_at,created_at,updated_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+        (connection_id,service_id,display_name,account_label,auth_method,credential_ref,refresh_ref,expires_ref,source,disconnected_at,created_at,updated_at,authorized_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT(connection_id) DO UPDATE SET
           display_name=excluded.display_name,account_label=excluded.account_label,
           credential_ref=excluded.credential_ref,refresh_ref=excluded.refresh_ref,expires_ref=excluded.expires_ref,
-          disconnected_at=NULL,updated_at=excluded.updated_at`)
+          disconnected_at=NULL,updated_at=excluded.updated_at,authorized_at=excluded.authorized_at`)
         .run(input.connectionId, input.serviceId, displayName,
           input.accountLabel?.trim() || existing?.account_label || null, "oauth",
           input.accessRef, input.refreshRef, input.expiresRef ?? null, "managed", null,
-          existing?.created_at ?? now, now);
+          existing?.created_at ?? now, now, now);
       return Boolean(existing);
     });
     if (hadExisting) this.onChange?.(input.connectionId);
@@ -319,11 +331,11 @@ export class ConnectorConnectionStore {
     if (input.expectedRevisions ? input.expectedRevisions.get(connectionId) !== existing?.updated_at : existing) throw connectorErrors["connector.connection.invalid"]("CLI 检查期间连接已变化，请重新读取后连接");
     const now = nextChange(this.db, connectionId, this.now());
     this.db.prepare(`INSERT INTO connector_connections
-      (connection_id,service_id,display_name,account_label,auth_method,credential_ref,refresh_ref,expires_ref,source,disconnected_at,created_at,updated_at)
-      VALUES (?,?,?,?,'cli',NULL,NULL,NULL,'external',NULL,?,?)
+      (connection_id,service_id,display_name,account_label,auth_method,credential_ref,refresh_ref,expires_ref,source,disconnected_at,created_at,updated_at,authorized_at)
+      VALUES (?,?,?,?,'cli',NULL,NULL,NULL,'external',NULL,?,?,?)
       ON CONFLICT(connection_id) DO UPDATE SET display_name=excluded.display_name,account_label=excluded.account_label,
-        disconnected_at=NULL,removed_at=NULL,enabled=1,updated_at=excluded.updated_at`)
-      .run(connectionId, input.serviceId, requiredText(input.displayName, "连接名称", 100), input.accountLabel, now, now);
+        disconnected_at=NULL,removed_at=NULL,enabled=1,updated_at=excluded.updated_at,authorized_at=excluded.authorized_at`)
+      .run(connectionId, input.serviceId, requiredText(input.displayName, "连接名称", 100), input.accountLabel, now, now, now);
     if (existing) this.onChange?.(connectionId);
     return this.require(connectionId);
   }
@@ -340,8 +352,8 @@ export class ConnectorConnectionStore {
     if (!(["token", "oauth"] as string[]).includes(connection.auth_method) || !connection.credential_ref) throw connectorErrors["connector.connection.invalid"]("这条连接不能用令牌更新");
     const value = tokenValue(token);
     this.secrets.put(connection.credential_ref, value);
-    this.db.prepare("UPDATE connector_connections SET disconnected_at = NULL, updated_at = ? WHERE connection_id = ?")
-      .run(nextChange(this.db, connectionId, this.now()), connectionId);
+    const now = nextChange(this.db, connectionId, this.now());
+    this.db.prepare("UPDATE connector_connections SET disconnected_at = NULL, updated_at = ?, authorized_at = ? WHERE connection_id = ?").run(now, now, connectionId);
     this.onChange?.(connectionId);
     return this.require(connectionId);
   }
@@ -368,8 +380,8 @@ export class ConnectorConnectionStore {
     if (connection.expires_ref && connection.source !== "external") this.secrets.delete(connection.expires_ref);
     if (/^[0-9a-f-]{36}$/u.test(connectionId)) for (const name of ["access", "oauth", "expires", "client", "verifier", "environment"]) this.secrets.delete(`connector-protocol:${connectionId}:${name}`);
     const now = nextChange(this.db, connectionId, this.now());
-    this.db.prepare("UPDATE connector_connections SET disconnected_at = ?, updated_at = ? WHERE connection_id = ?")
-      .run(now, now, connectionId);
+    this.db.prepare("UPDATE connector_connections SET disconnected_at = ?, updated_at = ?, authorized_at = ? WHERE connection_id = ?")
+      .run(now, now, now, connectionId);
     this.onChange?.(connectionId);
     return this.require(connectionId);
   }

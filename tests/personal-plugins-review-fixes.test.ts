@@ -96,8 +96,8 @@ async function listenDispatcher(
 
 // W4-11: the Home's one store registry. The pinned list is what a Home holds today; a new store is added here on purpose.
 // Clean Home retires the offline Sessions reader and its store declaration; every current owner remains pinned.
-// Batch 05: each project's default output folder lives under the Home's `outputs/` (owner modules/projects, kept out of snapshots).
-// Batch 25: the running Host's `run/` (address file and presence, reset in snapshots) and the desktop's `config/desktop.json`.
+// Batch 05: each project's default output folder lives under the Home's `outputs/` (owner modules/projects, kept by this device across a restore).
+// Batch 25: the running Host's `run/` (address file and presence, kept by this device across a restore) and the desktop's `config/desktop.json`.
 // Batch 28: the observation service's Home library `observation/` (work records and evidence snapshots).
 // Batch 34: the external sessions service's Home library `external-sessions/` (index, read scopes, project AI reads, attributions and suggestions).
 // Batch 36: the mainline service's Home library `mainline/` (items, their groups and order; names and references only).
@@ -110,12 +110,12 @@ async function listenDispatcher(
 // Decision 69 clean-v1: retired `materials/` transcription cache exclusion removed from `homeStores()`.
 // Batch 113-3: the unified permission service's Home library `permissions/` (lasting grants only).
 test("Home 存储登记列出全部个人库、讨论库 server/ 和 Home 里的其余数据", () => {
-  assert.ok(homeStores().get("config/native-session-token")?.snapshot.omit, "本机账号桥接凭据必须排除在离线快照之外");
+  // The device bridge credential stays out of every snapshot: tests/security-invariants-home-backup.test.ts HB-06 and HB-09.
   assert.deepEqual(homeStores().stores.map(store => store.path).sort(), ["spaces", "storage-space.json", "config/native-session-token", "config/mcp-client-credentials", "sync", "projects", "personal-space", "outputs", "logs", "backups", "shelf", "plugin-runtime", "plugin-libraries", "plugin-packages", "assistant",
     "placement", "agent-definitions", "agent-declarations", "connectors", "runtime", "context-onboarding", "blueprints", "plugin-originals", "plugin-directories", "functions", "characters", "memory", "memory-forgetting.json", "observation", "evaluation", "external-sessions", "conversation-attachments", "mainline", "home-pages", "web-search", "search", "knowledge", "security", "server",
     "artifacts", "agent-runtime", "runtime-config-backups",
-    "runtime-integrations", "runtime-integration-attempts", "browser", "plugin-builder", "plugin-files", "cache", "config/automation-recommendations.json", "config/automation-offers.json", "config/onboarding.json", "config/plugin-publisher.json",
-    "config/project-arrival.json", "config/ui-locale.json", "config/mcp-tools.json", "config/external-mcp-tools.json", "config/connector-mcp-tools.json", "config/external-mcp-actions.json", "config/connector-mcp-actions.json", "computer", "directory-access", "due-registry", "evidence", "person-settings", "permissions", "interface", "upgrade", "run", "config/desktop.json"].sort());
+    "runtime-integrations", "runtime-integration-attempts", "browser", "plugin-builder", "plugin-files", "home", "cache", "config/automation-recommendations.json", "config/automation-offers.json", "config/onboarding.json", "config/plugin-publisher.json",
+    "config/project-arrival.json", "config/ui-locale.json", "config/mcp-tools.json", "config/external-mcp-tools.json", "config/connector-mcp-tools.json", "config/external-mcp-actions.json", "config/connector-mcp-actions.json", "computer", "directory-access", "due-registry", "evidence", "person-settings", "interface", "upgrade", "run", "config/desktop.json"].sort());
 });
 
 test("uninstall --purge 会把登记的每个 Home 存储列入删除并真正删掉", async () => {

@@ -1,5 +1,4 @@
 import path from "node:path";
-import type { AgentHostComposition } from "./agent-host-composition.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import { PrologueInferenceError, type PrologueInferenceClient } from "@molis-ai/molis-work-service-agent-host";
 
@@ -17,15 +16,3 @@ export async function resolvePrologueInference(homeDirectory = resolveConfigured
   return client;
 }
 
-const builderBindings = new Map<string, AgentHostComposition["createBuilderAgent"]>();
-export function bindPrologueBuilder(home: string, create: AgentHostComposition["createBuilderAgent"]): () => void {
-  const key = path.resolve(home);
-  if (builderBindings.has(key) && builderBindings.get(key) !== create) throw new Error("这个 Home 已有构建服务");
-  builderBindings.set(key, create);
-  return () => { if (builderBindings.get(key) === create) builderBindings.delete(key); };
-}
-export async function resolvePrologueBuilder(homeDirectory = resolveConfiguredHome()): Promise<AgentHostComposition["createBuilderAgent"]> {
-  const create = builderBindings.get(path.resolve(homeDirectory));
-  if (!create) throw new Error("这个 Home 的构建服务尚未装配");
-  return create;
-}

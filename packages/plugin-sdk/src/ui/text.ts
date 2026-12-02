@@ -1,9 +1,10 @@
-import type { OwnedTextRef, TextArgs, TextDateOptions, TextDateStyle, TextNumberStyle, UiFormatTool, UiLocalePack, UiSayOptions, UiSayTool, UiTextProvider, UiTextTool } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { OwnedTextRef, TextArgs, TextDateOptions, TextDateStyle, TextNumberStyle, UiFormatTool, UiLocalePack, UiProjectedLocalePack, UiSayOptions, UiSayTool, UiTextProvider, UiTextTool } from "@molis-ai/molis-work-contracts/platform/ui";
 import { PLATFORM_TEXT_OWNER, SHARED_OWNER } from "./text-keys.js";
 import { escapeHtml } from "./html.js";
 import { formatDate, formatMessage, formatNumber } from "./message-format.js";
 import { uiTextErrors } from "./text-errors.js";
-import { findMessage, guarded, languageFor, localeChain, packsProvider, prefixIndex, report, sayText, UI_TEXT_UNAVAILABLE, wordText } from "./text-lookup.js";
+import { findMessage, guarded, languageFor, localeChain, packsProvider, report, sayText, UI_TEXT_UNAVAILABLE, wordText } from "./text-lookup.js";
+import { platformTextOwner, projectedTextOwner, textOwnerIndex, type TextOwner } from "./text-owner.js";
 import { textArgs, textRefProblems } from "./text-ref.js";
 
 export { UI_TEXT_UNAVAILABLE };
@@ -152,14 +153,41 @@ export function installUiText(provider: UiTextProvider): () => void {
 }
 
 export interface TextForTest {
-  /** The first pack of an owner is its default language. */
-  readonly packs: readonly UiLocalePack[];
+  /** The first pack of an owner is its default language. A pack the Host projected (`projectedLocalePack`) keys its words by the prefix it carries. */
+  readonly packs: readonly (UiLocalePack | UiProjectedLocalePack)[];
   /** `null` is what code outside a page sees: `t`, `format` and `say` without a `locale` throw `ui.text_no_context`. */
   readonly locale: string | null;
   readonly problem?: UiTextProvider["problem"];
+  /**
+   * Whose keys `t` finds, with their prefixes: a plugin's `pluginTextOwner(manifest)`. A pack's owner left out here keys its words by its own
+   * name, as a platform owner and a plugin with no `text_prefix` do.
+   */
+  readonly owners?: readonly TextOwner[];
+}
+
+/**
+ * A pack read from a file carries no prefix, so one left out of `owners` is keyed by its owner's own name. A key that does not start with that
+ * name would never be found, and `t` would show the unavailable text: say instead that the owner is missing, and what to pass.
+ */
+function refuseUnnamedPack(pack: UiLocalePack, owner: TextOwner): void {
+  const stray = Object.keys(pack.messages).find((key) => {
+    const first = key.split(".")[0];
+    return first !== owner.prefix && !(first === SHARED_OWNER && owner.owner === PLATFORM_TEXT_OWNER);
+  });
+  if (stray !== undefined) {
+    throw new TypeError(`installTextForTest needs owners for the words of ${pack.owner.slice(0, 80)}: its key ${stray.slice(0, 80)} does not start with ${owner.prefix.slice(0, 80)}; pass owners: [pluginTextOwner(manifest)] for a plugin's own Manifest`);
+  }
 }
 
 /** For an author's tests and the two-package sample: words and a language in hand. Returns how to take them back. */
 export function installTextForTest(input: TextForTest): () => void {
-  return installUiText(packsProvider({ ...input, noContext: "throw", prefixes: prefixIndex(input.packs) }));
+  const given = new Set((input.owners ?? []).map(({ owner }) => owner));
+  const named = new Map<string, TextOwner>();
+  for (const pack of input.packs) {
+    if (given.has(pack.owner) || named.has(pack.owner)) continue;
+    const owner = "prefix" in pack ? projectedTextOwner(pack) : platformTextOwner(pack.owner);
+    if (!("prefix" in pack)) refuseUnnamedPack(pack, owner);
+    named.set(pack.owner, owner);
+  }
+  return installUiText(packsProvider({ ...input, noContext: "throw", prefixes: textOwnerIndex([...(input.owners ?? []), ...named.values()]).prefixes }));
 }

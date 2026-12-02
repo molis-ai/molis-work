@@ -2,7 +2,8 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ReviewDecisionReference, ReviewEvidence, ReviewRequirement, ReviewRequest, ReviewTarget } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ProjectReviewCoverage, ProjectTrustedDecision, TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
-import { tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { storedTextRefOf, tryOwnedTextRef, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 
 const invalid = () => new ActionError("actions.input_invalid", "审查的要求或证据无法对应到原目标和版本");
 const key = (value: unknown): value is string => typeof value === "string" && value.length <= 2800 && value.trim().length > 0;
@@ -93,37 +94,41 @@ export function reviewRequirementCoverage(requirements: readonly ReviewRequireme
   });
 }
 
-function choiceText(value: unknown, owner: Owner, stored: boolean) {
-  const textOwner = owner.kind === "plugin" ? owner.plugin_id : owner.provider_id;
-  if (!stored || !isRecord(value) || !Object.hasOwn(value, "owner")) return tryOwnedTextRef(value, textOwner);
-  const { owner: _owner, ...declared } = value;
-  const bound = tryOwnedTextRef(declared, textOwner);
-  return same(bound, value) ? bound : null;
+/**
+ * A choice's words. A fresh one is bound to the review's owner (`words`, its `TextOwner` from the Host); a stored one was bound then, and is held to
+ * the same owner: its own words, or a shared `common.*` one.
+ */
+function choiceText(value: unknown, owner: Owner, words: TextOwner | null): OwnedTextRef | null {
+  return words !== null ? tryOwnedTextRef(value, words) : storedTextRefOf(value, owner.kind === "plugin" ? owner.plugin_id : owner.provider_id);
 }
 
-function reviewChoice(value: unknown, owner: Owner, stored: boolean): ReviewRequest["choices"][number] {
+function reviewChoice(value: unknown, owner: Owner, words: TextOwner | null): ReviewRequest["choices"][number] {
   if (!isRecord(value) || !key(value.id) || value.id.length > 240 || !isRecord(value.availability)
     || typeof value.availability.available !== "boolean" || !Array.isArray(value.accepts) || !value.accepts.every(key)
     || !Array.isArray(value.returns) || !value.returns.every(key)) throw invalid();
-  const label = choiceText(value.label, owner, stored);
+  const label = choiceText(value.label, owner, words);
   if (!label) throw invalid();
   const base = { id: value.id, label, accepts: value.accepts, returns: value.returns };
   const { available, code, reason } = value.availability;
   if (available) return { ...base, availability: { available: true } };
-  const detail = choiceText(reason, owner, stored);
+  const detail = choiceText(reason, owner, words);
   if (!detail || !key(code)) throw invalid();
   return { ...base, availability: { available: false, code, reason: detail } };
 }
 
-/** A project command may describe only facts read by its registered review query. */
-export function projectReviewPresentation(value: unknown, owner: Owner, read?: ReadDecision, actorId?: string): TrustedReviewOffer["request"] {
+/**
+ * A project command may describe only facts read by its registered review query. `fresh` is a review just read from its owner: its choices'
+ * words are bound to `fresh.words`. Without it the value is a stored one, already bound.
+ */
+export function projectReviewPresentation(value: unknown, owner: Owner, fresh?: { readonly read: ReadDecision; readonly actorId?: string; readonly words: TextOwner }): TrustedReviewOffer["request"] {
+  const read = fresh?.read, actorId = fresh?.actorId;
   if (!isRecord(value) || typeof value.summary !== "string" || !value.summary.trim() || value.summary.length > 20_000
     || !Array.isArray(value.choices) || !value.choices.length || value.choices.length > 30
     || !isRecord(value.approver) || value.approver.kind !== "person" || value.approver.actor_id !== undefined && !key(value.approver.actor_id)
     || value.expires_at !== null && (typeof value.expires_at !== "string" || !Number.isFinite(Date.parse(value.expires_at)))) throw invalid();
   const requirements = readRequirements(value.requirements, owner, read, actorId);
   const ids = new Set(requirements.map(row => row.id));
-  const choices = value.choices.map(row => reviewChoice(row, owner, !read));
+  const choices = value.choices.map(row => reviewChoice(row, owner, fresh?.words ?? null));
   if (new Set(choices.map(row => row.id)).size !== choices.length || choices.some(({ accepts, returns }) => {
     const selected = [...accepts, ...returns];
     return new Set(selected).size !== selected.length || selected.some(id => !ids.has(id));

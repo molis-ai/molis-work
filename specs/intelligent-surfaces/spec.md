@@ -479,7 +479,7 @@ Inbox 的 `inbox.entry.status@1` 要求目标状态与读取时 revision；当�
 
 公共 D 在真实组件板上发现三处与 B 定样不符。插件图标改用柔和底色与同色系字形，圆角沿用名字片、控件、卡片和底部单的语义变量，卡片标题与摘要使用和其余字段相同的内容宽度。设计系统定向构建通过，真实组件板用例 2/2 通过。12 种组合实测最低图标对比度为浅色 4.21:1、深色 6.91:1，三个视口内卡片正文分别使用约 777、665、311 px。默认圆角按现有变量取值，皮肤变量优先级在同一页面以祖先变量覆盖验证。[组件板浏览器用例](../../tests/presentation-forms.e2e.test.ts)
 
-构建时发现创作台把固定读取协议当作普通操作 schema。修复固定头 `89e6b03ffd`。设计器展开时明确拒绝生成固定协议，已成形设计仍经沙箱校验并保留合法协议。页面绑定只读取普通操作的 schema。定向四项通过，创作台离线回放和隔离 Home 的 smoke 留主批统一核验。[创作台定向用例](../../tests/plugin-builder-read-protocol.test.ts)
+构建时发现创作台把固定读取协议当作普通操作 schema。修复固定头 `89e6b03ffd`。设计器展开时明确拒绝生成固定协议，已成形设计仍经沙箱校验并保留合法协议。页面绑定只读取普通操作的 schema。定向四项通过，创作台离线回放和隔离 Home 的 smoke 留主批统一核验。创作台定向用例（随旧创作台删除）
 
 消费片还要处理两点。业务状态标记为 `attention: "stale"` 时补足本地化状态说明，读取过期仍只依据真实 `read_at`。纯展示行仅在需要键盘查看截断内容或有可操作控件时提供 Tab 落点。
 
@@ -489,7 +489,7 @@ Inbox 的 `inbox.entry.status@1` 要求目标状态与读取时 revision；当�
 
 固定候选 `1af6bd8b6136ee5968b94ef4827fb039fb7cfc6c`（产品最后改动 `e6b6feb451`，随后仅许可记录）于 `f2cf9b4d5834` 合回 `batch/15`。首页 B 消费四 owner 的真实 overview／values，行与速览沿唯一 SDK renderer，保留原生与签包原页／原表单。Coding 原创建返回真实 session 引用，创建成功但打开失败只重试打开。Feed 归属取实际来源分区，缺源和退休来源不猜；同次 ActionView 跨 scope 不混批，每个对象只交付自身形态字段。
 
-新增与修改的定向验证中，四 owner／同源显示／分区／撤权与字段边界 18/18 通过；真实浏览器覆盖 Goals 原表单取消零写、提交一次、三宽中英深浅十二组合与键盘，原生 Inbox／Feed／Coding 精确打开、分屏迟到拒绝、未变化行保焦及旧书签保留。签包真实两个记录能打开准确对象；组件内重复和跨组件“二加一”同 ID 明确拒绝，选择、额外读取与写入为零。签包原表单保持打开／取消零写、提交一次。HTTP Coding 创建后失权的反例证明重试仅打开且仍只有一个会话。测试入口：[组合与分批](../../tests/surface-home-composition.test.ts)、[真实 owner 与授权](../../tests/security-invariants-surface-home-consumers.test.ts)、[签包显示边界](../../tests/security-invariants-surface-home-signed.test.ts)、[首页十二组合](../../tests/surface-home-workbench.e2e.test.ts)、[签包真实浏览器](../../tests/surface-home-signed-workbench.e2e.test.ts)、[原生导航与刷新](../../tests/project-home-start.e2e.test.ts)、[组件歧义反例](../../tests/agent-built-plugins-components.test.ts)。
+新增与修改的定向验证中，四 owner／同源显示／分区／撤权与字段边界 18/18 通过；真实浏览器覆盖 Goals 原表单取消零写、提交一次、三宽中英深浅十二组合与键盘，原生 Inbox／Feed／Coding 精确打开、分屏迟到拒绝、未变化行保焦及旧书签保留。签包真实两个记录能打开准确对象；组件内重复和跨组件“二加一”同 ID 明确拒绝，选择、额外读取与写入为零。签包原表单保持打开／取消零写、提交一次。HTTP Coding 创建后失权的反例证明重试仅打开且仍只有一个会话。测试入口：[组合与分批](../../tests/surface-home-composition.test.ts)、[真实 owner 与授权](../../tests/security-invariants-surface-home-consumers.test.ts)、[签包显示边界](../../tests/security-invariants-surface-home-signed.test.ts)、[首页十二组合](../../tests/surface-home-workbench.e2e.test.ts)、[签包真实浏览器](../../tests/surface-home-signed-workbench.e2e.test.ts)、[原生导航与刷新](../../tests/project-home-start.e2e.test.ts)、组件歧义反例（随旧创作台删除）。
 
 独立预审发现并关闭签包丢失对象 ID、重复 ID 混合场景漏拒的 P1；复核确认原通用 opaque 包装只保留 Host 已给的 producer，未伪造身份，读取／速览／打开交付前授权尾检保留。最终 `health --base`、diff 检查和实际 Host 资源比较通过。相对 `226ce892a8` 共 51 项资源，无新增：工作台脚本 +27,469 字节（前片 212 + 本片 27,257，在用户批准 28 KiB 内），样式 −14,358，创作台脚本 +1,862（独立评审确认准确选择与歧义拒绝的必要增长）。许可仅覆盖记录的具体增量，后续片继续按整批实际资源核对。
 

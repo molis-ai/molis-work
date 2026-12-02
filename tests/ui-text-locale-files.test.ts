@@ -12,7 +12,7 @@ import { PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions, readSandboxPackage } 
 import { packPluginProject, packSandboxProject, runPluginCli, validatePluginManifestFile } from "@molis-ai/molis-work-plugin-cli";
 import { assertPluginLocales, inspectPluginLocales, loadDevelopmentLocalePacks, parsePluginPackage, pluginLocaleFilePaths, pluginLocaleReader, signPluginPackage, verifyPluginPackageSignature } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { assertPluginLocales as validateAuthorLocales, createTextReader, inspectLocaleSet, parseLocalePack, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { assertPluginLocales as validateAuthorLocales, createTextReader, inspectLocaleSet, parseLocalePack, pluginTextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { scanTree } from "../scripts/gates/translations.mjs";
 import { declarationManifest } from "./fixtures/declaration-manifest.js";
 import { newPublisher, packageFiles, payloadOf, signedPackage, type PackageFiles } from "./fixtures/sandbox-package.js";
@@ -26,7 +26,9 @@ const LOCALES = { default: "en", available: ["en", "zh"], text_prefix: "notes" }
 const manifestOf = (parts: Record<string, unknown> = {}, locales: unknown = LOCALES) =>
   declarationManifest({ plugin_uuid: PLUGIN_ID, ui: { contributions: [], locales }, ...parts }) as PluginManifest;
 const packText = (locale: string, messages: Record<string, unknown>, parts: Record<string, unknown> = {}) =>
-  JSON.stringify({ format_version: 1, owner: PLUGIN_ID, text_prefix: "notes", locale, messages, ...parts });
+  JSON.stringify({ format_version: 1, owner: PLUGIN_ID, locale, messages, ...parts });
+/** Whose files they are, as the platform reads it from the Manifest: never from a language file. */
+const WORDS = pluginTextOwner(manifestOf());
 const GOOD: Record<string, string> = {
   "locales/en.json": packText("en", { "notes.main.saved": "Saved {count}" }),
   "locales/zh.json": packText("zh", { "notes.main.saved": "已保存 {count}" }),
@@ -120,7 +122,7 @@ test("FSS-70 a content pack's word goes through createTextReader escaped once, a
   const files = { ...GOOD, "locales/en.json": packText("en", { "notes.main.saved": "R&D {count}", "notes.main.pic": "<img onerror=x>" }), "locales/zh.json": packText("zh", { "notes.main.saved": "研发 {count}", "notes.main.pic": "图" }) };
   const pack = pluginLocaleReader(manifestOf({ kind: "content" }), reader(files))!.pack("en")!;
   const say = createTextReader({ packs: [pack], locale: "en" });
-  const picture = tryOwnedTextRef({ key: "notes.main.pic" }, PLUGIN_ID)!;
+  const picture = tryOwnedTextRef({ key: "notes.main.pic" }, WORDS)!;
   assert.equal(say(picture), "&lt;img onerror=x&gt;");
   assert.equal(say.text(picture), "<img onerror=x>");
 });
@@ -473,9 +475,9 @@ test("FSS-53 ja parseLocalePack and inspectLocaleSet validate trilingual packs, 
     "notes.main.title": "ノート",
   });
 
-  const zhPack = parseLocalePack(zhRaw, { file: "locales/zh.json" });
-  const enPack = parseLocalePack(enRaw, { file: "locales/en.json" });
-  const jaPack = parseLocalePack(jaRaw, { file: "locales/ja.json" });
+  const zhPack = parseLocalePack(zhRaw, { file: "locales/zh.json", owner: WORDS });
+  const enPack = parseLocalePack(enRaw, { file: "locales/en.json", owner: WORDS });
+  const jaPack = parseLocalePack(jaRaw, { file: "locales/ja.json", owner: WORDS });
   assert.equal(zhPack.ok, true);
   assert.equal(enPack.ok, true);
   assert.equal(jaPack.ok, true);
@@ -489,7 +491,7 @@ test("FSS-53 ja parseLocalePack and inspectLocaleSet validate trilingual packs, 
   })), []);
 
   // Raw markup in ja is refused by parseLocalePack.
-  const jaMarkup = parseLocalePack(packText("ja", { "notes.main.title": "ノート <raw>" }), { file: "locales/ja.json" });
+  const jaMarkup = parseLocalePack(packText("ja", { "notes.main.title": "ノート <raw>" }), { file: "locales/ja.json", owner: WORDS });
   assert.equal(jaMarkup.ok, false);
   if (!jaMarkup.ok) {
     assert.equal(jaMarkup.problems[0]?.code, "ui.locale_markup");
@@ -499,7 +501,7 @@ test("FSS-53 ja parseLocalePack and inspectLocaleSet validate trilingual packs, 
   const jaBadArgs = parseLocalePack(packText("ja", {
     "notes.main.saved": { plural_arg: "total", forms: { other: "{total} 件保存しました" } },
     "notes.main.title": "ノート",
-  }), { file: "locales/ja.json" });
+  }), { file: "locales/ja.json", owner: WORDS });
   assert.equal(jaBadArgs.ok, true);
   if (zhPack.ok && enPack.ok && jaBadArgs.ok) {
     const problems = inspectLocaleSet([zhPack.value, enPack.value, jaBadArgs.value], { default: "zh" });
@@ -507,7 +509,7 @@ test("FSS-53 ja parseLocalePack and inspectLocaleSet validate trilingual packs, 
   }
   const jaMissingKey = parseLocalePack(packText("ja", {
     "notes.main.saved": { plural_arg: "count", forms: { other: "{count} 件保存しました" } },
-  }), { file: "locales/ja.json" });
+  }), { file: "locales/ja.json", owner: WORDS });
   assert.equal(jaMissingKey.ok, true);
   if (zhPack.ok && enPack.ok && jaMissingKey.ok) {
     const problems = inspectLocaleSet([zhPack.value, enPack.value, jaMissingKey.value], { default: "zh" });
@@ -516,9 +518,9 @@ test("FSS-53 ja parseLocalePack and inspectLocaleSet validate trilingual packs, 
 });
 
 test("FSS-53 translations.mjs enforces 0 missing keys and arg parity across all declared languages and nested workbench sub-packs", () => {
-  // A plugin's pack (a UUID owner) writes the prefix its keys start with; a platform owner's keys start with its own name.
+  // A language file names only its owner; the prefix its keys start with is its Manifest's (a platform owner's is its own name).
   const pack = (owner: string, locale: string, messages: Record<string, string>) =>
-    JSON.stringify({ format_version: 1, owner, ...(owner.includes(".") || !owner.includes("-") ? {} : { text_prefix: Object.keys(messages)[0]!.split(".")[0] }), locale, messages });
+    JSON.stringify({ format_version: 1, owner, locale, messages });
   const registry = "packages/design-system/resources/registry.json";
   const baseFiles: Record<string, string> = {
     [registry]: JSON.stringify({ resources: [{ kind: "locale", owner: "workbench", package: "@molis/wb", path: "resources/locales" }] }),

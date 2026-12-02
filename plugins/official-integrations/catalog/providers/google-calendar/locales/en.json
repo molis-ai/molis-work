@@ -1,7 +1,6 @@
 {
   "format_version": 1,
   "owner": "abf9b8c3-3160-4938-ba0a-ee81c0d1180b",
-  "text_prefix": "google-calendar",
   "locale": "en",
   "messages": {
     "google-calendar.connection.auth-help": "Use a Google access token with calendar.readonly. You can use the same OAuth client as Gmail if its scopes include Calendar.",

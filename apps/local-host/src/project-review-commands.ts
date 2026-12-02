@@ -1,3 +1,4 @@
+import { platformTextOwner, providerTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createHash, randomUUID } from "node:crypto";
 import { ActionError, type ActionCallContext, type ActionUserAction, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -239,7 +240,10 @@ async function loadOffer(host: MolisWorkLocalHost, project: LocalHostProjectRefe
     { request_id: lookup.request_id, ...(lookup.draft ? { draft: lookup.draft } : {}) });
   held.assertCurrent();
   if (rules.read(false).revision !== rulesRevision) throw stale();
-  const offer = reviewOffer(candidate, held.definition.action.subject_kinds, held.targetOwner, decisions.findCommitted, held.caller.actor_id);
+  // A plugin's review words are bound by the prefix the Plugin Runtime stamped on its provider; a system provider's by its own name.
+  const words = held.targetOwner.kind === "plugin" ? providerTextOwner(held.definition.provider) : platformTextOwner(held.targetOwner.provider_id);
+  if (!words) throw missing();
+  const offer = reviewOffer(candidate, held.definition.action.subject_kinds, held.targetOwner, { read: decisions.findCommitted, actorId: held.caller.actor_id, words });
   const { request, target, whole_choices, round_id } = offer;
   // Each command as the action will get it (batch 113 W1-b): undeclared fields are dropped here, so the version the person decides on,
   // the frozen command and the call that runs are the same value, and the call is not refused after the decision for a dropped field.
@@ -275,14 +279,14 @@ function assertReviewJson(value: unknown): void {
 }
 
 function reviewOffer(value: unknown, kinds: readonly string[], owner: Parameters<typeof projectReviewPresentation>[1],
-  read: (id: string) => ProjectTrustedDecision | null, actorId?: string): TrustedReviewOffer {
+  fresh: NonNullable<Parameters<typeof projectReviewPresentation>[2]>): TrustedReviewOffer {
   assertReviewJson(value);
   if (!isRecord(value) || !isRecord(value.target) || !isRecord(value.commands)) throw missing();
   const t = value.target;
   if (!isRecord(t.subject) || typeof t.subject.kind !== "string" || !kinds.includes(t.subject.kind)
     || typeof t.subject.id !== "string" || !t.subject.id.trim() || typeof t.version !== "string" || !t.version.trim()
     || (canonicalJsonText(value)?.length ?? 100_001) > 100_000) throw missing();
-  const request = projectReviewPresentation(value.request, owner, read, actorId);
+  const request = projectReviewPresentation(value.request, owner, fresh);
   const ids = new Set(request.choices.map(choice => choice.id));
   if (Object.keys(value.commands).some(id => !ids.has(id))) throw missing();
   const whole = value.whole_choices;

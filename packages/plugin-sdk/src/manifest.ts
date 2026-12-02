@@ -27,7 +27,6 @@ import { ownerFilesDeclarationProblems } from "./owner-files-declaration.js";
 import { imageGenerationDeclarationProblems, localAccessDeclarationProblems, localToolsDeclarationProblems, reviewsDeclarationProblems, runtimeDeclarationProblems, vcsDeclarationProblems } from "./service-declarations.js";
 import { inspectContextDeclarations } from "./context-declarations.js";
 import { localeDeclarationProblems } from "./locale-declarations.js";
-import { withTextPrefix } from "./ui/text-keys.js";
 import { inspectEventDeclarations, inspectPortDeclarations } from "./wiring-declarations.js";
 import { pageRouteProblems } from "./page-routes.js";
 import { subjectContextProblems } from "./subject-context.js";
@@ -47,18 +46,11 @@ const PRERELEASE_IDENTIFIER = "(?:0|[1-9]\\d*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]
 const SEMVER = new RegExp(`^${NUMERIC}\\.${NUMERIC}\\.${NUMERIC}(?:-${PRERELEASE_IDENTIFIER}(?:\\.${PRERELEASE_IDENTIFIER})*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$`, "u");
 
 /**
- * Validate the public wire shape before authors or tools use any Manifest fields. Reading a Manifest records nothing: its words are checked
- * against its own `ui.locales.text_prefix` for the length of the check only (`withTextPrefix`), so a package that has not passed its identity
- * checks yet cannot change whose words are whose by being read (S-84, batch 113 W1-c review).
+ * Validate the public wire shape before authors or tools use any Manifest fields. Reading a Manifest records nothing: each of its declarations
+ * checks its words against the Manifest's own prefix (`pluginTextOwner`), so a package that has not passed its identity checks yet cannot change
+ * whose words are whose by being read (S-84).
  */
 export function parsePluginManifest(input: unknown): PluginManifest {
-  const owner = isRecord(input) && typeof input.plugin_uuid === "string" ? input.plugin_uuid : undefined;
-  const ui = isRecord(input) && isRecord(input.ui) ? input.ui : undefined;
-  const prefix = ui && isRecord(ui.locales) ? ui.locales.text_prefix : undefined;
-  return owner === undefined ? readManifest(input) : withTextPrefix(owner, prefix, () => readManifest(input));
-}
-
-function readManifest(input: unknown): PluginManifest {
   const manifest = record(input, "Manifest");
   const publisher = record(manifest.publisher, "publisher");
   // A plugin's UUID, or a platform part's `system.<name>` (lower-case letters, digits and hyphens): the id stands in routes and file names.

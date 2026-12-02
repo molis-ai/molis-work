@@ -7,7 +7,6 @@ import { isSupportedProtocol, listBuiltInProtocols } from "@prologue/sdk";
 import { createNodeHost } from "@prologue/sdk/node";
 import type { AgentRuntimeAdapter, AgentRuntimeDiagnostics, AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { endedOnPromise } from "./prologue-stop-guard.js";
-import type { createPluginBuilderAgent, PluginBuilderAgentOptions } from "./plugin-builder.js";
 import { actionToolRefs } from "./prologue-action-tools.js";
 import { createPrologueConditionCheckers } from "./prologue-checkers.js";
 import { createPrologueCheckpoints } from "./prologue-checkpoints.js";
@@ -91,7 +90,7 @@ export function prologueAcceptsProtocol(protocol: string): boolean {
  */
 export function createPrologueNodeAdapter(
   options: PrologueNodeAdapterOptions,
-): Promise<PrologueAgentAdapter & { inference: PrologueInferenceClient; savedHistory: PrologueSavedHistoryPort; createBuilderAgent(options: PluginBuilderAgentOptions): ReturnType<typeof createPluginBuilderAgent>; pluginOperations?: ProloguePluginOperationPort; writeCheckers: AgentWriteCheckerStore; delegations: WorkDelegationStore;
+): Promise<PrologueAgentAdapter & { inference: PrologueInferenceClient; savedHistory: PrologueSavedHistoryPort; pluginOperations?: ProloguePluginOperationPort; writeCheckers: AgentWriteCheckerStore; delegations: WorkDelegationStore;
   surfaces?: { decide(decision: Parameters<PrologueSurfaces["decide"]>[0]): void }; activeRunCount(): number; withEffect: NonNullable<AgentRuntimeAdapter["withEffect"]>; assertDirectoriesIdle(paths: readonly string[]): Promise<void> }> & { close(): Promise<void> } {
   let release: (() => void) | undefined, closeAdapter: (() => Promise<void>) | undefined, closing: Promise<void> | undefined;
   let storageCleanup: (() => Promise<void>) | undefined;
@@ -248,7 +247,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     }),
   }) : undefined;
   const closeCheckpoints = onFailureClose(() => checkpoints?.close());
-  const { inference, createBuilderAgent, close: stopInference } = createNodeInference(runtime, options, credentials, dispatchGuards);
+  const { inference, close: stopInference } = createNodeInference(runtime, credentials, dispatchGuards);
   const closeInference = onFailureClose(stopInference);
   const recovery = createPrologueRecovery({ runtime, index, state, checkpoints });
   const readQuestion = questionReader(runtime);
@@ -284,7 +283,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     endedOnPromise: (runId, sessionId) => endedOnPromise(state, runId, sessionId),
     approvals,
     answerPending: answerPending({ runtime, host, state, readQuestion, index, options, effects }),
-  }), { inference, savedHistory:createPrologueSavedHistory(runtime,index), createBuilderAgent, pluginOperations, delegations, writeCheckers: createPrologueWriteCheckers(runtime), diagnostics: () => {
+  }), { inference, savedHistory:createPrologueSavedHistory(runtime,index), pluginOperations, delegations, writeCheckers: createPrologueWriteCheckers(runtime), diagnostics: () => {
     const seen = runtimeDiagnostics(runtime);
     return { ...seen, ledger_failures: [...seen.ledger_failures, ...workGraphs.failures().map((entry, at) => ({ ...entry, seq: seen.ledger_failures.length + at + 1 }))] };
   },

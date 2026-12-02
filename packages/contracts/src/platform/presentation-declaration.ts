@@ -89,7 +89,11 @@ export interface PresentationItemSource {
 }
 
 /** An object's declaration as the platform holds it: with the owning plugin it filled in from its trusted catalog. A declaration never names one. */
-export type OwnedPresentationObject = PresentationObject & { readonly owner: string };
+/**
+ * A declared object with the plugin it belongs to, as it is shown: `owner_prefix` is the first segment of that plugin's keys, from its Manifest
+ * (`pluginTextOwner`), so the object's declared words bind to its owner wherever it is drawn, a page included (batch 113 W1-c2).
+ */
+export type OwnedPresentationObject = PresentationObject & { readonly owner: string; readonly owner_prefix: string };
 
 /** The plugin as a whole on the home page and the Shelf: one of its own query actions, defined with `definePresentationOverviewAction`. */
 export interface PresentationOverviewDeclaration {

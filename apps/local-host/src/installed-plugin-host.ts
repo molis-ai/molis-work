@@ -15,9 +15,7 @@ import { createCallConnectionsPort } from './connector-plugin-requests.js';
 import { sandboxedIntegrationDefinition } from './sandbox-integration.js';
 import { ActionService } from '@molis-ai/molis-work-kernel';
 import { openProjectVersionStores } from './project-version-stores.js';
-import type { AgentRelease, PluginPrompt } from '@molis-ai/molis-work-plugin-studio';
-// The Host's coupling to the plugin builder stays in this file: the lifecycle module takes these types from here.
-export type { AgentBuilderPorts, AgentRelease, AgentBuild } from '@molis-ai/molis-work-plugin-studio';
+import { studioStorage, type AgentRelease } from './installed-release-shape.js';
 import { projectPluginPlatformExtension, projectPluginSchemaInspector } from "./project-plugin-databases.js";
 import { stageProjectDatabaseDiscard, SqlitePluginPrivateStorage } from '@molis-ai/molis-work-plugin-runtime';
 import { SandboxError, type SandboxServices } from '@molis-ai/molis-work-plugin-sandbox';
@@ -27,7 +25,6 @@ import { ensureProjectPlugins, projectPlatformActions } from './project-plugins.
 import { existingPartitionPluginHost } from './partition-plugin-host.js';
 import { closePlugin, supervisedInstall } from './plugin-platform-close.js';
 import { configuredModelChoices } from './configured-models.js';
-import { studioStorage } from './plugin-builder/storage.js';
 import { installedVersion, type InstalledPackageControl, type InstalledRelease } from './installed-release.js';
 import { SandboxPackageStore } from './sandbox-package-store.js';
 import { isSkillPackReplacement } from './package-upgrade.js';
@@ -45,8 +42,6 @@ import { forgetTaskGrantSubjects } from './task-grant-subjects.js';
 import { RecoveryErrors } from './installed-recovery-errors.js';
 import { hostLog } from './host-log.js';
 import type { PluginUninstallTarget } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
-
-export const INSTALLED_MODEL_KEY = 'plugin-builder:agent-studio:model';
 
 export interface InstalledPluginHostOptions {
   store: LocalProjectDatabase;
@@ -129,7 +124,6 @@ export async function releaseInstalledPlugins(store: LocalProjectDatabase, proje
 
 async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   const { store, projectId, homeDirectory } = options, storage = studioStorage(store.db, projectId);
-  let trials: SandboxTrials | undefined;
   const given = options.actions ?? standaloneActions(projectId);
   const opened = await projectPlatform(options, given), platform = opened.platform;
   // The platform's own action handle, so what the Runtime registered for a package is the registration this host follows (one per registry).
@@ -204,16 +198,16 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   // A personal Skill pack's approval is its installation's (install means grant): a partition it joins by itself has given it none of its own.
   const approvalHere = installedApprovals(storage);
   const approvedFor = (pluginId: string) => approvalHere(pluginId) ?? (personalPack(pluginId) ? releaseFor(pluginId)?.permissions ?? null : null);
-  const titleOf = (pluginId: string) => releaseFor(pluginId)?.design.title ?? trials?.title(pluginId);
+  const titleOf = (pluginId: string) => releaseFor(pluginId)?.design.title;
   const assertInstalled = (identity: Readonly<SandboxIdentity>) => {
     const record = recordFor(identity.pluginId);
     if (closed || identity.namespace !== 'installed' || identity.projectId !== projectId || !record || record.install_id !== identity.installationId || record.state !== 'running' || !standing.trusted(record)) {
       throw staleInstallation();
     }
   };
-  const grantedCapabilities = (identity: Readonly<SandboxIdentity>) => sandboxGrants(identity, trials, { recordFor, releaseFor, approvedFor });
+  const grantedCapabilities = (identity: Readonly<SandboxIdentity>) => sandboxGrants(identity, { recordFor, releaseFor, approvedFor });
   const capabilityFor = (live: (identity: Readonly<SandboxIdentity>) => boolean): NonNullable<SandboxServices['capability']> => catalogCapabilities({ actions, catalog, live, author: titleOf,
-    declaration: identity => sandboxDeclaration(identity, trials, release => manifestOf(release), { recordFor, releaseFor }),
+    declaration: identity => sandboxDeclaration(identity, release => manifestOf(release), { recordFor, releaseFor }),
     granted: grantedCapabilities });
   // One set per installation at the Home level, whichever partition runs it (spec 4.2 第 6 条, batch 109-3): never this project's.
   const secrets = pluginSecrets(homeDirectory);
@@ -221,13 +215,11 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   const generate = options.generate ?? createPluginModelGeneration({ homeDirectory,
     declaredPrompts: async (pluginId, caller) => {
       if (closed || caller?.project_id !== actions.project_id || !caller.plugin_install_id) throw new SandboxError('plugin.capability_denied', '模型调用缺少当前项目的执行身份');
-      const trial = await trials?.prompts(caller.plugin_install_id, pluginId);
-      if (trial) return { kind: 'preview', prompts: trial };
       const record = recordFor(pluginId), installed = releaseFor(pluginId);
       if (!record || record.install_id !== caller.plugin_install_id || record.state !== 'running' || !installed?.packaged) throw new SandboxError('plugin.capability_denied', '模型调用的安装执行身份已失效');
       return { kind: 'installed', registration: pluginAgentRegistration(definition(installed, approvedFor(pluginId) ?? installed.permissions))! };
     },
-    selection: () => { const raw = storage.get(INSTALLED_MODEL_KEY); return raw ? JSON.parse(raw) : configuredModelChoices(homeDirectory)[0] ?? null; } });
+    selection: () => configuredModelChoices(homeDirectory)[0] ?? null });
   const disposePlatform = registerPlatformCapabilities(actions, { generate });
   const recoveryErrors = new RecoveryErrors();
   // An integration package offers sources, no actions: its instance here joins the installation's sources in the Home's registry while it runs.
@@ -468,11 +460,6 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
       /** Takes a signed package's installation off from its trusted row, its package not read; and the tombstones whose clean-up did not finish, listed until it has (BL-915). */
       uninstall: (pluginId: string, input: { keepData?: boolean; target?: PluginUninstallTarget; assertCurrent?: () => void }) => uninstallInstalledRecord(lifecycleContext, pluginId, input),
       pendingUninstalls,
-      /** The studio answers for its trials while it is open; the returned function takes the answer back. Without it a trial reaches nothing. */
-      useTrials(source: SandboxTrials) {
-        trials = source;
-        return () => { if (trials === source) trials = undefined; };
-      },
       refreshPublicActions, reconcilePublishers: stops.reconcile,
       /** The person's 「停用」 (`off`) or enable here was just recorded in the catalog: a restore here from now on reads it so. */
       noteSwitchedOff(pluginId: string, off: boolean) {
@@ -538,25 +525,10 @@ async function projectPlatform(options: InstalledPluginHostOptions, actions: Plu
 }
 
 /**
- * What a trial of an unpublished build may reach, answered by the studio for the builds it holds (47-1: this host reads no build). Each
- * answer is nothing for an identity that is not one of its live trials.
- */
-export interface SandboxTrials {
-  /** The Manifest the trial's build would install with, for the caller its capability calls run under (S-15). */
-  declaration(identity: Readonly<SandboxIdentity>): HostPluginCaller['declaration'] | undefined;
-  /** The capabilities its design declares (its writes stay stand-ins). */
-  grants(identity: Readonly<SandboxIdentity>): readonly string[];
-  /** The prompts a trial's model call may name, read from its build's sources; throws when the trial's build is gone. */
-  prompts(installId: string, pluginId: string): Promise<readonly PluginPrompt[] | undefined>;
-  /** A build's title, naming the author of a capability call. */
-  title(pluginId: string): string | undefined;
-}
-
-/**
  * What a sandboxed plugin declared to the Host, for the caller its capability calls run under (S-15): the Manifest its running
- * installation was started with, or for a trial, the one its build would install with. Anything else has declared nothing.
+ * installation was started with. Anything else has declared nothing.
  */
-export function sandboxDeclaration(identity: Readonly<SandboxIdentity>, trials: SandboxTrials | undefined, started: (release: AgentRelease) => PluginManifest | undefined,
+export function sandboxDeclaration(identity: Readonly<SandboxIdentity>, started: (release: AgentRelease) => PluginManifest | undefined,
   installed: { recordFor(pluginId: string): { install_id: string; state: string } | undefined; releaseFor(pluginId: string): AgentRelease | undefined }): HostPluginCaller['declaration'] | undefined {
   if (identity.namespace === 'installed') {
     const record = installed.recordFor(identity.pluginId);
@@ -564,19 +536,19 @@ export function sandboxDeclaration(identity: Readonly<SandboxIdentity>, trials: 
     const manifest = release && started(release);
     return manifest ? { manifest } : undefined;
   }
-  return trials?.declaration(identity);
+  return undefined;
 }
 
 /**
  * The capabilities a sandbox identity may reach: for an installed plugin, those its running release declares and the person
- * approved; for a trial, what the studio answers for it.
+ * approved; anything else reaches none.
  */
-export function sandboxGrants(identity: Readonly<SandboxIdentity>, trials: SandboxTrials | undefined, installed: { recordFor(pluginId: string): { install_id: string; state: string } | undefined;
+export function sandboxGrants(identity: Readonly<SandboxIdentity>, installed: { recordFor(pluginId: string): { install_id: string; state: string } | undefined;
   releaseFor(pluginId: string): AgentRelease | undefined; approvedFor(pluginId: string): SandboxEffects | null }): readonly string[] {
   if (identity.namespace === 'installed') {
     const record = installed.recordFor(identity.pluginId), approved = installed.approvedFor(identity.pluginId)?.capabilities ?? [];
     const release = record?.install_id === identity.installationId && record.state === 'running' ? installed.releaseFor(identity.pluginId) : undefined;
     return (release?.permissions.capabilities ?? []).filter(id => approved.includes(id));
   }
-  return trials?.grants(identity) ?? [];
+  return [];
 }

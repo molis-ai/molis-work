@@ -34,8 +34,6 @@ contracts 只保存同步类型和 schema；声明解析/依赖展开归 SDK，�
 
 SQLite 的比较指纹通过 contracts 的 `SyncConflictState` 端口由可信组合根传入 owner Context，再交给 Storage。组合根复用公开 SDK `createSyncConflictState`；Storage 不增加 SDK 依赖，也不复制算法。未注入端口时拒绝生成或确认用户比较，不回退到没有本机内容前提的覆盖。
 
-原数据在 Runtime 私有 KV 中的 owner 不直接读取 `plugin_private_values`。通过 `PrivateValueReplicationOwner` 描述可信固定前缀/key、数组及身份字段，以及逐对象 JSON 的投影、校验、护栏和恢复。Runtime 的 `installPrivateValueReplicationJournal` 在原 KV CAS 事务记录真实变化的独立对象，`privateValueReplicaOwner` 接到共同 Storage replica，不另存业务文档。源文档虽然一个 key，独立创作仍分别记账、隔离与冲突；其他私有 key 不选取，坏对象不能堵住健康对象。`validatePrivateValueReplication` 的纯校验先于项目创建和文件暂存；恢复及墓碑只改变所指对象，保留其他对象和目标本机高水位，不复活执行或安装批准。这些端口本身不注册目录、启动实例或授予权限，实际 Host 仍需完整装配及字节验证。
-
 可携带的跨对象关系仍归 Ledger。可信 owner 可经 contracts 的 `ContextHistoryReplication` 注入其公开 `createContextHistoryReplication`：明确来源、分区及允许的关系/目标类型，完整校验同源连续历史后在同连接事务替换该来源。不能让插件读写 Ledger SQL、重放普通绑定动作或借历史恢复执行授权；冲突确认、未采用分支和恢复前提仍由调用方 replica 保证。关系历史适配端口随实际登记的集合使用。
 
 旧 Work 会话及其交接同步已随主线移除，当前 Host 的个人空间同步目录里没有「工作会话与交接」集合。项目是否有待同步内容，只由当前登记的各数据主人判断。 [发布记录](../../docs/releases/CHANGELOG.md)
@@ -73,10 +71,6 @@ Coding 的固定 `coding.plan.v1` 可携带计划、原任务和会话/轮次引
 Inbox 的 `attention` 集合是 Module owner 描述符路径的另一个消费者：只恢复 Attention 自己的引用、处置与事件，关联对象由原查询解析，缺失时保留定位。同步写入不触发判断或执行；恢复同键记录抬高目标编辑修订，旧页面仍按原版本提交并被拒绝，不能临保存时替旧内容重取当前版本。
 
 内置 Module 内容在唯一目录用 `scope:'project-sections'`、`owners`、`kind`、`namespace` 描述，不把业务 Module 实现引入工作台。Host 的现有项目库组合根解析公开 owner 身份，公共 Storage `createProjectContentReplicaFactory` 负责事务技术；日志安装也从同一目录派生，不另建逐插件名单。
-
-Runtime 私有文档使用 `scope:'project-private-values'`、固定 `namespace/kind` 和 `owner` 工厂；Host 注入 Home、当前授权及逐对象活动检查，Runtime 只访问声明的 key。Builder 的 `authoring` 是实际消费者，完整文件字节由其明确投影到共同 R2，空文件保留为空；该注册不自动执行或安装收到的代码。错版的项目库被拒绝且不改写（开发前阶段直接清空旧开发 Home 重建，不做迁移）。
-
-创作内容接收还必须复用平台合同和实际界面的校验：冻结设计的 Schema/示例、计划/组件绑定、完整发布界面和历史来源均先于项目创建与文件暂存检查。候选方案允许尚无行为示例，但仍校验已有 Schema、示例和组件；平台的只读 `assertProposalContract` 不可替代执行入口的 `assertContract`。历史里声明的能力和资源只是内容引用，不是目标设备的授权；正常执行、模型选择和安装批准仍需目标 Host 的当前检查。可携带合同字段是显式清单，不接受藏入本机目录或执行身份的未知扩展字段。
 
 固定版本由原 Artifacts Module 共同拥有，但成果库与过程项仍是两份事实：同一目录条目的 `scope:'project-fixed-versions'` 明确 `store:'library'|'process'`，分别注册 `versions` 与 `process_items`，各自勾选和记日志。Coding 计划、变更集等固定过程项从原表完整传输，不伪装成成果，也不因恢复启用生产者或继承执行授权。接收完整解码并经 owner 无写入校验后，才创建缺少的目标项目；已有版本不同内容、跨项目 ID 和迟到撤权均拒绝。错版的项目库只拒绝（开发前阶段不做迁移）。这不代表 Coding 私有内容已完成全覆盖。
 

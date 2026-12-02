@@ -1,7 +1,6 @@
 {
   "format_version": 1,
   "owner": "1fcdcb0b-f1b8-4ae7-bed8-dc4925980bc8",
-  "text_prefix": "work-brief",
   "locale": "zh",
   "messages": {
     "work-brief.artifacts.type-title": "简报",

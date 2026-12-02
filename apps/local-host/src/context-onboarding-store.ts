@@ -1,4 +1,4 @@
-import { applySqliteBaseline, openHomeSqliteDatabase, type SqliteBaseline, type HomeStoreDeclaration } from "@molis-ai/molis-work-storage";
+import { withHomeDatabase, type HomeDatabaseResult, type HomeStoreDeclaration, type HomeTables, type PartitionLibrary } from "@molis-ai/molis-work-storage";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { OnboardingDocumentsResult, OnboardingDraftBatch } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 
@@ -160,36 +160,32 @@ export function contextJourneyId(value: unknown): string {
   if (typeof value !== "string" || !CONTEXT_ID.test(value)) throw new Error("整理标识无效，请重新开始");
   return value;
 }
-/** The context onboarding store's one current schema (repository-anti-corruption §4.1). */
-export const CONTEXT_ONBOARDING_BASELINE: SqliteBaseline = {
-  version: 1,
-  schema: "CREATE TABLE journeys (id TEXT PRIMARY KEY, body TEXT NOT NULL, updated_at TEXT NOT NULL);",
-  upgrades: [],
+/** The context onboarding journeys' table in `home.db` (113-4 ②): registered by the Host's list, opened only through `withHomeDatabase`. */
+export const CONTEXT_ONBOARDING_HOME_TABLES: HomeTables = {
+  owner: "apps/local-host",
+  schema: "CREATE TABLE IF NOT EXISTS context_onboarding_journeys (id TEXT PRIMARY KEY, body TEXT NOT NULL, updated_at TEXT NOT NULL);",
 };
-export function withContextJourneys<T>(home: string, run: (store: ContextJourneyStore) => T): T {
-  const db = openHomeSqliteDatabase(home, CONTEXT_ONBOARDING_HOME_STORE.path);
-  try { return run(new ContextJourneyStore(db)); } finally { db.close(); }
+export function withContextJourneys<T>(home: string, run: (store: ContextJourneyStore) => HomeDatabaseResult<T>): T {
+  return withHomeDatabase<T>(home, CONTEXT_ONBOARDING_HOME_TABLES, library => run(new ContextJourneyStore(library.writer)));
 }
 class ContextJourneyStore {
-  constructor(private readonly db: ReturnType<typeof openHomeSqliteDatabase>) {
-    applySqliteBaseline(db, CONTEXT_ONBOARDING_HOME_STORE.path, CONTEXT_ONBOARDING_BASELINE);
-  }
+  constructor(private readonly db: PartitionLibrary["writer"]) {}
   get(id: string): ContextJourney {
     const journey = this.find(id);
     if (!journey) throw new Error("这轮整理不存在，请重新开始");
     return journey;
   }
   find(id: string): ContextJourney | null {
-    const row = this.db.prepare("SELECT body FROM journeys WHERE id=?").get(contextJourneyId(id)) as { body: string } | undefined;
+    const row = this.db.prepare("SELECT body FROM context_onboarding_journeys WHERE id=?").get(contextJourneyId(id)) as { body: string } | undefined;
     return row ? JSON.parse(row.body) as ContextJourney : null;
   }
   /** The journey waiting for this authorization state, if one is. */
   waitingForOAuth(state: string): ContextJourney | null {
-    const row = this.db.prepare("SELECT body FROM journeys WHERE json_extract(body, '$.oauth_status') = 'pending' AND json_extract(body, '$.oauth_state') = ?").get(state) as { body: string } | undefined;
+    const row = this.db.prepare("SELECT body FROM context_onboarding_journeys WHERE json_extract(body, '$.oauth_status') = 'pending' AND json_extract(body, '$.oauth_state') = ?").get(state) as { body: string } | undefined;
     return row ? JSON.parse(row.body) as ContextJourney : null;
   }
   latestIncomplete(projectId?: string | null): Pick<ContextJourney, "id" | "phase" | "updated_at"> & { title: string | null } | null {
-    const row = this.db.prepare(`SELECT body FROM journeys
+    const row = this.db.prepare(`SELECT body FROM context_onboarding_journeys
       WHERE json_extract(body, '$.phase') != 'complete'
       AND (CASE WHEN ? IS NULL THEN COALESCE(json_extract(body, '$.existing'), 0) = 0
         ELSE json_extract(body, '$.existing') = 1 AND json_extract(body, '$.project_id') = ? END)
@@ -205,7 +201,7 @@ class ContextJourneyStore {
   /** A new round; with `projectId`, one that adds to that existing project (the caller checked it exists). */
   create(id: string, projectId?: string): ContextJourney {
     contextJourneyId(id);
-    this.db.prepare("INSERT OR IGNORE INTO journeys VALUES (?,?,?)").run(id, JSON.stringify({
+    this.db.prepare("INSERT OR IGNORE INTO context_onboarding_journeys VALUES (?,?,?)").run(id, JSON.stringify({
       id, phase: "selecting", sources: [], model: null, error: null, summary: null,
       project_id: projectId ?? `project-onboarding-${id}`, ...(projectId ? { existing: true as const } : {}), summary_open: null, updated_at: new Date().toISOString(),
     } satisfies ContextJourney), new Date().toISOString());
@@ -217,10 +213,10 @@ class ContextJourneyStore {
   }
   save(journey: ContextJourney): ContextJourney {
     journey.updated_at = new Date().toISOString();
-    this.db.prepare("UPDATE journeys SET body=?,updated_at=? WHERE id=?").run(JSON.stringify(journey), journey.updated_at, contextJourneyId(journey.id));
+    this.db.prepare("UPDATE context_onboarding_journeys SET body=?,updated_at=? WHERE id=?").run(JSON.stringify(journey), journey.updated_at, contextJourneyId(journey.id));
     return journey;
   }
 }
 
-/** This store in the Home's store registry (W4-11). */
-export const CONTEXT_ONBOARDING_HOME_STORE: HomeStoreDeclaration = { path: "context-onboarding", library: { baseline: CONTEXT_ONBOARDING_BASELINE } };
+/** The journeys' staged files in the Home's store registry (W4-11): `context-onboarding/journeys/<id>/`; the journeys' rows are in `home.db`. */
+export const CONTEXT_ONBOARDING_HOME_STORE: HomeStoreDeclaration = { path: "context-onboarding" };

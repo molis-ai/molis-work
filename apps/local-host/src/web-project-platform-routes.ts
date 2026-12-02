@@ -18,9 +18,7 @@ import { NO_FAVICON_LINK, t as uiText, escapeHtml } from "@molis-ai/molis-work-p
 import { bindLocalWebActions } from "./local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { HOME_ACTION_PERMISSIONS } from "./home-actions.js";
-import { handleAgentStudioHttp } from "./plugin-builder/agent-surface.js";
 import { handleInstalledPluginHttp } from "./installed-plugin-http.js";
-import { configuredModelChoices } from "./configured-models.js";
 import { handleSideFilesHttp } from "./side-files-http.js";
 import { handleProjectWorkspaceHttp } from "./project-workspace-http.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
@@ -180,29 +178,6 @@ export const projectWriteCheckersRoute: WebRoute<ProjectRuntimeContext> = { id: 
 export const installedPluginsRoute: WebRoute<ProjectRuntimeContext> = { id: "installed-plugins", handle: ({ request, response, url, store, options, serverOptions, pluginServices, composition, controlToken }) =>
   handleInstalledPluginHttp(request, response, url, { store, projectId: options.projectId, homeDirectory: serverOptions.homeDirectory,
     routePrefix: projectRoutePrefix(options), accountRegistration: composition.accountRegistration, pageCsp: composition.PAGE_CSP, actorId: LOCAL_PERSON_ACTOR_ID, actions: pluginServices.actions,
-    ...(pluginServices.dependencyCheck ? { dependencyCheck: pluginServices.dependencyCheck } : {}) }, controlToken) };
-
-/** The agent-built plugin studio: Prologue designer and code agent, sandboxed plugin backends. */
-export const pluginStudioRoute: WebRoute<ProjectRuntimeContext> = { id: "plugin-studio", handle: ({ request, response, url, store, options, serverOptions, pluginServices, composition, controlToken, localHost }) =>
-  handleAgentStudioHttp(request, response, url, { store, projectId: options.projectId, homeDirectory: serverOptions.homeDirectory,
-    routePrefix: projectRoutePrefix(options), accountRegistration:composition.accountRegistration,
-    // The one model list the platform keeps (V-13): what plugins read through `services.model`.
-    models: async () => serverOptions.homeDirectory ? configuredModelChoices(serverOptions.homeDirectory) : [], actorId: LOCAL_PERSON_ACTOR_ID,
-    actions: pluginServices.actions,
-    homeActions: { registry: localHost.actionRegistry(), client: localHost.homeActionClient(), inspect: caller => localHost.inspectActions(caller), project_id: null },
-    homeInstallation: id => localHost.homePlugins?.installation(id),
-    homeInstallations: async () => {
-      const home = localHost.homePlugins;
-      if (!home) return [];
-      await home.ready();
-      return home.installations().filter(record => record.publisher_trust === "pinned" && record.state !== "uninstalled").map(record => ({ record, error: undefined }));
-    },
-    // A generated plugin's design may need a built-in plugin this project has not enabled; the person enables it here.
-    ...(options.project ? { enablePlugin: async (pluginId: string) => {
-      const entry = builtinPluginByManifestId(pluginId);
-      if (!entry) throw new Error('这个插件不能在项目里启用：' + pluginId);
-      await composition.withCatalog({ homeDirectory: serverOptions.homeDirectory }, catalog => catalog.commit(() => catalog.addProjectPlugin({ project_id: options.project!.project_id, plugin_id: entry.project_plugin_id, actor_id: LOCAL_PERSON_ACTOR_ID })));
-    } } : {}),
     ...(pluginServices.dependencyCheck ? { dependencyCheck: pluginServices.dependencyCheck } : {}) }, controlToken) };
 
 /**

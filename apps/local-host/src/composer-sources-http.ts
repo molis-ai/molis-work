@@ -3,8 +3,8 @@ import { ActionError, isSubjectReader, type ActionSubject, type ActionView, type
 import { COMPOSER_PICK_INPUT_TYPE, COMPOSER_PICK_OUTPUT_TYPE, composerErrors, type ComposerPickInput, type ComposerPickOutput } from "@molis-ai/molis-work-contracts/platform/composer";
 import { COMPOSER_SWEEP_LIMIT, composerDraftInner, parseComposerDraftKey } from "@molis-ai/molis-work-design-system";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
-import { tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
+import { pluginTextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import type { RunningPluginText, RunningRelease } from "./running-plugin-text.js";
 import { directoryWordResolver } from "./ui-text-provider.js";
 import { readLocalWebBody as readBody, sendLocalWebJson as sendJson } from "./web-http.js";
@@ -123,6 +123,6 @@ async function sourceWords(view: ActionView, running: (release: RunningRelease) 
   const declares = manifest?.actions?.some(definition => definition.capability_id === view.capability_id && definition.version === view.version
     && definition.action.composer_source?.title === declared.title && JSON.stringify(definition.action.composer_source.title_text) === JSON.stringify(declared.title_text));
   if (!release || !manifest || !declares) return original;
-  const resolve = directoryWordResolver(release.reader), ref = tryOwnedTextRef(declared.title_text, manifest.plugin_uuid);
-  return { provider: projectDirectoryWords({ ...manifest, ui: {} }, resolve).name, title: ref && "key" in ref ? resolve(ref, declared.title) : declared.title };
+  const resolve = directoryWordResolver(release.reader), ref = tryOwnedTextRef(declared.title_text, pluginTextOwner(manifest));
+  return { provider: pluginNameWords(manifest, resolve).name, title: ref && "key" in ref ? resolve(ref, declared.title) : declared.title };
 }

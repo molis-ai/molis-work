@@ -6,12 +6,15 @@ import type { FormKind, PresentationDeclaration, PresentationOverview, Presentat
 import type { OwnedTextRef, UiSlotDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PlacedObject } from "@molis-ai/molis-work-contracts/services/placement";
 import type { SurfaceGroup, SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import type { TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { SurfaceCorrections } from "./corrections.js";
 import type { SurfaceFallbackProof, SurfaceSubjectReader } from "./fallback.js";
 import type { startDeadline } from "./values.js";
 
 export interface SurfacePlugin {
   plugin_id: string;
+  /** Whose words the plugin's declarations and answers name, keyed how: `pluginTextOwner` of the Manifest the Host read this plugin from. */
+  text_owner: TextOwner;
   install_id: string;
   scope: "project" | "home";
   revision: string;

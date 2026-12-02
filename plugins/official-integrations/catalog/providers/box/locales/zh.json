@@ -1,7 +1,6 @@
 {
   "format_version": 1,
   "owner": "9bc53ba6-3b72-4ca1-879f-6d53a723ad11",
-  "text_prefix": "box",
   "locale": "zh",
   "messages": {
     "box.connection.auth-help": "Box 开发者令牌或 OAuth access token。",

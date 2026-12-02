@@ -7,7 +7,7 @@ import { isPluginSceneName } from "@molis-ai/molis-work-contracts/platform/plugi
 import type { SkillSceneChoice } from "@molis-ai/molis-work-contracts/services/skills";
 import { matchLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { projectDirectoryWords, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
+import { pluginNameWords, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { builtinPluginByManifestId, shippedParts } from "../plugin-registry.js";
 import { BUNDLE_FILE } from "../sandbox-package-store.js";
 import { directoryWordResolver, hasHostUiText, registeredBuiltinText } from "../ui-text-provider.js";
@@ -186,7 +186,7 @@ export function activeSkillScenePlugins(
   const wordsOf = (manifest: PluginManifest, reader: PluginTextReader | null) => {
     if (!reader || !hasHostUiText()) return { name: manifest.name, summary: manifest.summary ?? "" };
     const matched = matchLocale(locale ?? activeLocale(), manifest.ui.locales?.available ?? [], reader.default || DEFAULT_WEB_LOCALE);
-    const words = projectDirectoryWords({ ...manifest, ui: {} }, directoryWordResolver(reader, matched));
+    const words = pluginNameWords(manifest, directoryWordResolver(reader, matched));
     return { name: words.name, summary: words.summary ?? manifest.summary ?? "" };
   };
   for (const entry of shippedParts()) {

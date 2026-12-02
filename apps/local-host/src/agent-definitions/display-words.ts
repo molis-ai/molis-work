@@ -1,6 +1,6 @@
 import type { AgentDefinitionRegistration, AgentDefinitionSource, AgentPromptView, AgentRoleView } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
-import { localeMessageArguments, textArgs, textKeyPrefix } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { localeMessageArguments, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { workbenchDisplayReader, workbenchPlatformText, type AgentDisplayModel as DisplayModel } from "../ui-text-provider.js";
 
 interface DisplaySource { reader: PluginTextReader; namespace: string; source: AgentDefinitionSource }
@@ -39,7 +39,7 @@ function sameSource(a: AgentDefinitionSource, b: AgentDefinitionSource): boolean
 
 function words(source: DisplaySource, kind: "role" | "prompt", id: string, original: Record<string, string>, locale?: string): Record<string, string> {
   const { reader, namespace } = source, selected = locale ? reader.pack(locale) : null, fallback = reader.pack(reader.default);
-  const prefix = textKeyPrefix(reader.owner), group = namespace ? `agent-${namespace}-${kind}` : `agent-${kind}`;
+  const prefix = reader.textOwner.prefix, group = namespace ? `agent-${namespace}-${kind}` : `agent-${kind}`;
   const result = { ...original };
   for (const field of Object.keys(original)) {
     const key = `${prefix}.${group}.${id.replaceAll(".", "-")}.${field}`;

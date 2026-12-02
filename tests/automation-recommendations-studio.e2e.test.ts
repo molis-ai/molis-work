@@ -1,19 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { openAutomationBrowser } from "./fixtures/automation-recommendations-browser.js";
 
-test("AUT-07: a Studio suggestion saves one editable Pages document and opens it", { timeout: 95_000 }, async t => {
-  const { fixture, browser, page, base, go, navigate, loaded } = await openAutomationBrowser(t);
-  const studio = await pluginFrameBrowser(t, {
-    sessionId: page.sessionId, command: browser.command.bind(browser), on: browser.on.bind(browser), evaluate: page.evaluate.bind(page),
-  }, "plugin-builder");
-
-  await go(base + "/?openPlugin=plugin-builder");
-  await studio.waitFor("document.querySelector('[data-automation-open]')?.checkVisibility()");
-  await studio.click("[data-automation-open]");
+// The old Studio's suggestion button went with it (113-5 K1); saving a suggestion as a Pages document is the same from the Home entry.
+// The file keeps its name because scripts/run-tests/pool.mjs times it by that name.
+test("AUT-07: a suggestion saves one editable Pages document and opens it", { timeout: 95_000 }, async t => {
+  const { fixture, project, page, base, go, navigate, loaded } = await openAutomationBrowser(t);
+  await go("/");
+  const open = `[data-automation-open="${project.project_id}"]`;
+  await page.wait("!!document.querySelector(" + JSON.stringify(open) + ")");
+  await page.click(open);
   await loaded();
-  assert.equal(await studio.evaluate("document.querySelector('[data-automation-result]')"), null);
   await page.click("[data-automation-save]");
   await page.wait("document.querySelector('[data-automation-progress]')?.textContent.includes('文稿')");
   assert.equal(await page.evaluate("document.querySelector('[data-automation-error]').hidden"), true);

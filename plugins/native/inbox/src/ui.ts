@@ -11,7 +11,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/platform/ui";
 import { INBOX_DISMISS_OPTION_ID, INBOX_DONE_OPTION_ID, INBOX_COMPOSE_OPTION_ID, INBOX_VERIFY_OPTION_ID, defaultInboxNextOptionIds } from "./scene-options.js";
 import { buildInboxUiEntries, isActiveInboxStatus, type InboxUiEntry, type InboxUiFilter } from "./projection.js";
-import { INBOX_ORIGIN_SLOT, INBOX_PLUGIN_ID } from "./identity.js";
+import { INBOX_ORIGIN_SLOT, INBOX_PLUGIN_ID, INBOX_TEXT_PREFIX } from "./identity.js";
 import { inboxOrigin } from "./content-actions.js";
 import { inboxPresentation } from "./presentation.js";
 
@@ -152,7 +152,7 @@ function renderInboxStageRow(entry: InboxUiEntry, p: InboxUiPrimitives): string 
   </article>`;
 }
 
-const inboxObject = { ...inboxPresentation.objects[0], owner: INBOX_PLUGIN_ID };
+const inboxObject = { ...inboxPresentation.objects[0], owner: INBOX_PLUGIN_ID, owner_prefix: INBOX_TEXT_PREFIX };
 const inboxOwner = { name: "Inbox", icon: "inbox", hue: presentationOwnerHue(INBOX_PLUGIN_ID) } as const;
 
 function renderInboxDetail(entry: InboxUiEntry, p: InboxUiPrimitives, locale: string | null): string {

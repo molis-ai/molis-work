@@ -25,6 +25,18 @@ export function assertRuleKeysUnreserved(manifest: PluginManifest, trust: Plugin
   if (taken.length) throw pluginErrors.rule_key_reserved(`默认规则 ${taken.join("、")} 是宿主自带场景的，未受宿主信任的插件不能声明`);
 }
 
+/**
+ * S-reserved-host-prefix: an install that is not of the Host's build keys its words with its own `ui.locales.text_prefix`, never one of the
+ * platform's (`reserved`, which the Host derives from its own registrations): `t()` finds the platform's words by those prefixes, so a
+ * package that took one would have its words stand in for the platform's. Checked at every install through the Runtime, whatever the way in
+ * (a signed package, `plugin dev`, the studio), and by the signed package's preview before it is confirmed.
+ */
+export function assertTextPrefixUnreserved(manifest: Pick<PluginManifest, "plugin_uuid" | "ui">, trust: PluginTrust, reserved: ReadonlySet<string> | undefined): void {
+  if (!reserved?.size || isHostTrust(trust)) return;
+  const prefix = manifest.ui?.locales?.text_prefix;
+  if (prefix !== undefined && reserved.has(prefix)) throw pluginErrors.id_namespace_conflict(`插件 ${manifest.plugin_uuid} 的 text_prefix 是平台自己的 ${prefix}，请换一个自己的名字`);
+}
+
 const LEVELS: readonly PluginTrustLevel[] = ["host", "pinned", "unsigned"];
 const KEY_ID = /^ed25519:sha256:[0-9a-f]{64}$/u;
 

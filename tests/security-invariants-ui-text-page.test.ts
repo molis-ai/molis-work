@@ -28,7 +28,7 @@ function connectText(home: string, projectId: string, title: string) {
   const reader = pluginLocaleReader(manifest, path => {
     read.push(path);
     const locale = path.endsWith("en.json") ? "en" : "zh";
-    return JSON.stringify({ format_version: 1, owner, text_prefix: "text-page", locale, messages: { "text-page.stage.title": locale === "en" ? title : "界面词" } });
+    return JSON.stringify({ format_version: 1, owner, locale, messages: { "text-page.stage.title": locale === "en" ? title : "界面词" } });
   });
   const disposeText = registerPluginText(reader!, { activation: instance, t: false });
   const disposePage = pluginPagesFor(home).connect({ manifest, install_id: instance.install_id, instance, project_id: projectId, actor_id: "web-user", assertCurrent() {} });

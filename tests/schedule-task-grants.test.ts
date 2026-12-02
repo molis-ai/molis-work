@@ -10,7 +10,7 @@ import { actionEffect, type ActionDefinition } from "@molis-ai/molis-work-contra
 import type { PluginJobControl, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentTaskGrantActions, TASK_GRANT_SUBJECT_KEY_PATTERN, type TaskGrantListResult, type TaskGrantSubject } from "@molis-ai/molis-work-contracts/services/agent-task-grants";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { textKeyPrefix } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assertPageWords } from "./fixtures/page-text.js";
 import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { inboxManifest } from "@molis-ai/molis-work-plugin-inbox";
@@ -91,7 +91,7 @@ test("PWA-148 the reminders query returns this project's reminders only, never a
 
 test("PWA-148 every group's words have their English in the plugin's own translations", () => {
   for (const [name, manifest] of Object.entries(MANIFESTS)) {
-    const prefix = manifest.ui?.locales?.text_prefix ?? textKeyPrefix(manifest.plugin_uuid);
+    const prefix = pluginTextOwner(manifest).prefix;
     assertPageWords(name, (manifest.read_groups ?? []).flatMap(group =>
       ["title", "description"].map(field => `${prefix}.read-group.${group.group_id}.${field}`)));
   }

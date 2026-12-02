@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { installTextForTest, parseLocalePack } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { WORKBENCH_TEXT_OWNER, installTextForTest, parseLocalePack } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderImmersiveHeader, renderPluginRail } from "../apps/workbench/src/immersive-shell.ts";
 import { builtinPluginDirectory, extendPluginIds, pluginMarketCards } from "../apps/workbench/src/plugin-catalog.ts";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
@@ -11,7 +11,7 @@ import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 // keep pin that once kept a plugin in the Dock is gone: the top strip keeps no plugins of its own (specs/screen-polish §3 方案 C).
 
 // The bar's Assistant says stable keys (`t`) since K3 (unified input): the Workbench's own words, as the Host installs them when it starts.
-const workbenchWords = parseLocalePack(readFileSync(new URL("../apps/workbench/resources/locales/zh.json", import.meta.url), "utf8"));
+const workbenchWords = parseLocalePack(readFileSync(new URL("../apps/workbench/resources/locales/zh.json", import.meta.url), "utf8"), { owner: WORKBENCH_TEXT_OWNER });
 if (!workbenchWords.ok) throw new Error(`the Workbench's words do not read: ${JSON.stringify(workbenchWords.problems)}`);
 installTextForTest({ packs: [workbenchWords.value], locale: "zh" });
 

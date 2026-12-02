@@ -4,7 +4,7 @@ import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { SurfaceGroup, SurfaceHomeEnable, SurfaceHomeStart, SurfaceInstallationRef, SurfaceLede, SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { isPresentationOverviewReader, isPresentationValuesReader, presentationOverviewProblems } from "@molis-ai/molis-work-plugin-sdk/presentation";
-import { tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { tryOwnedTextRef, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ComposeRead } from "./composition.js";
 import { composeObjects, groupState, readAttention, retainDisplayedOperations, type ObjectSource } from "./objects.js";
 import { directoryAction, ownsView } from "./operations.js";
@@ -29,7 +29,7 @@ interface OverviewAnswer {
 
 /** The overview's lede with its words bound to their owner; a lede whose label is not the owner's word is not shown, and a time
  *  that does not read as one is left out, so one plugin's odd answer never costs the whole surface. */
-function ledeOf(answer: PresentationOverview, owner: string): SurfaceLede | undefined {
+function ledeOf(answer: PresentationOverview, owner: TextOwner): SurfaceLede | undefined {
   const lede = answer.lede, label = lede && tryOwnedTextRef(lede.label, owner);
   if (!lede || !label) return undefined;
   const text = lede.invite && tryOwnedTextRef(lede.invite.text, owner), action = lede.invite && tryOwnedTextRef(lede.invite.action, owner);
@@ -82,12 +82,12 @@ async function readOverviews(read: ComposeRead, home: SurfaceHomePorts, groups: 
   read.retain(jobs.map(job => job.view));
   const overviews = new Map<string, OverviewAnswer>();
   await read.deadline.read(jobs, read.current, ({ view }, signal) => home.overview(view, signal, read.current), (job, result) => {
-    const owner = job.plugin.plugin_id;
+    const owner = job.plugin.plugin_id, words = job.plugin.text_owner;
     if ("value" in result) {
       const answer = result.value;
-      const summary = tryOwnedTextRef(answer.summary, owner);
+      const summary = tryOwnedTextRef(answer.summary, words);
       if (summary && !presentationOverviewProblems(job.declaration, answer).length) {
-        const note = job.declaration.note && tryOwnedTextRef(job.declaration.note, owner), lede = ledeOf(answer, owner);
+        const note = job.declaration.note && tryOwnedTextRef(job.declaration.note, words), lede = ledeOf(answer, words);
         overviews.set(owner, { job, answer, summary, ...(note ? { note } : {}), ...(lede ? { lede } : {}) });
         return;
       }
@@ -182,7 +182,7 @@ function cardPlans(read: ComposeRead, home: SurfaceHomePorts, groups: ReadonlyMa
  */
 function outlineGroup(owner: string, overview: OverviewAnswer | undefined, visible: Awaited<ReturnType<typeof composeObjects>>["visible"],
   displayed: Array<Awaited<ReturnType<typeof composeObjects>>["visible"][number]>): SurfaceGroup[] {
-  const outline = overview?.answer.outline, title = outline && tryOwnedTextRef(outline.title, owner);
+  const outline = overview?.answer.outline, title = outline && tryOwnedTextRef(outline.title, overview.job.plugin.text_owner);
   if (!outline || !title) return [];
   const rows = new Map(visible.filter(row => row.inOutline && row.item.owner_plugin_id === owner).map(row => [subjectKey(row.item.subject), row]));
   let parentShown = false;

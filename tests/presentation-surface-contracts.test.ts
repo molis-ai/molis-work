@@ -5,13 +5,13 @@ import { definePresentationOverviewAction, definePresentationValuesAction, bindP
   parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { assertSurfaceDescription, presentationCatalog, presentationFormFields, presentationOverviewProblems, presentationText, presentationValuesProblems,
   validatePresentationDeclaration } from "@molis-ai/molis-work-plugin-sdk/presentation";
-import { installTextForTest, say, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { installTextForTest, platformTextOwner, say, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError, defineSearchEntriesAction, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CONTEXT_RELATION_TYPES } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { PRESENTATION_OVERVIEW_INPUT_SCHEMA, PRESENTATION_OVERVIEW_OUTPUT_SCHEMA, PRESENTATION_LIMITS, type OwnedPresentationObject, type PresentationObject,
   type PresentationValueItem, type PresentationValues } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { SURFACES_PROVIDER_ID, surfaceCompositionActions, type SurfaceDescription } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { DECLARATION_PLUGIN_ID, declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
+import { DECLARATION_PLUGIN_ID, DECLARATION_TEXT_OWNER, DECLARATION_TEXT_PREFIX, DECLARATION_UI, declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 
 // specs/shared-sources-and-surfaces §5–§7 (C-2, C-3): the contracts and the SDK's shared checks. Nothing registers these actions in the
 // product yet, so the providers here are stand-ins answering what each test gives them; the refusals are the Kernel's schema checks and
@@ -103,8 +103,8 @@ test("SSC-18 (schema half): the overview action carries the platform's two schem
   // from its own catalog, refuses it, and the overview is left out rather than shown as another owner's words.
   answer = { summary: { owner: "workbench", key: "notes.overview.summary" }, subjects: [], start: [] };
   const named = await ask() as { summary: unknown };
-  assert.equal(tryOwnedTextRef(named.summary, "notes"), null);
-  assert.deepEqual(tryOwnedTextRef({ key: "notes.overview.summary" }, "notes"), { key: "notes.overview.summary", owner: "notes" });
+  assert.equal(tryOwnedTextRef(named.summary, platformTextOwner("notes")), null);
+  assert.deepEqual(tryOwnedTextRef({ key: "notes.overview.summary" }, platformTextOwner("notes")), { key: "notes.overview.summary", owner: "notes" });
   const refused: ReadonlyArray<readonly [string, unknown]> = [
     ["six objects", { summary: { literal: "x" }, subjects: Array.from({ length: 6 }, (_, index) => ({ kind: "note", id: `n${index}` })), start: [] }],
     ["four starts", { summary: { literal: "x" }, subjects: [], start: Array.from({ length: 4 }, () => start[0]) }],
@@ -145,14 +145,14 @@ const noteObject = {
 };
 const ownStart = { capability_id: "notes.create", version: 1 };
 const declaration = { objects: [noteObject], overview: { capability_id: "notes.presentation.overview", version: 1, note: { key: "declaration-rules.overview.note" }, start: [ownStart] } };
-const presenting = (presentation: unknown, actions: unknown[] = ownActions) => manifestProblems(declarationManifest({ actions, presentation }));
+const presenting = (presentation: unknown, actions: unknown[] = ownActions) => manifestProblems(declarationManifest({ ui: DECLARATION_UI, actions, presentation }));
 const withObject = (part: Record<string, unknown>) => ({ objects: [{ ...noteObject, ...part }] });
 const withOverview = (part: Record<string, unknown>) => ({ ...declaration, overview: { ...declaration.overview, ...part } });
 
 test("IUI-01 SSC-06: a right declaration parses for every plugin alike, and an author's own check of it finds nothing; a Manifest without one is unchanged", () => {
   assert.equal(presenting(declaration), "");
-  assert.deepEqual(parsePluginManifest(declarationManifest({ actions: ownActions, presentation: declaration })).presentation, declaration);
-  assert.deepEqual(validatePresentationDeclaration({ plugin_uuid: DECLARATION_PLUGIN_ID, actions: ownActions, presentation: declaration }), []);
+  assert.deepEqual(parsePluginManifest(declarationManifest({ ui: DECLARATION_UI, actions: ownActions, presentation: declaration })).presentation, declaration);
+  assert.deepEqual(validatePresentationDeclaration({ plugin_uuid: DECLARATION_PLUGIN_ID, ui: DECLARATION_UI, actions: ownActions, presentation: declaration }), []);
   assert.equal(presenting({ objects: [] }), "");
   assert.equal(manifestProblems(declarationManifest()), "");
 });
@@ -211,7 +211,7 @@ test("IUI-01 SSC-06: a wrong declaration is refused at install and the author is
     [{ objects: [{ kind: "note", fields: [{ key: "title", role: "title", label: "标题" }], forms: {} }] }, `${at}.fields[0].label 必须是文字引用`],
   ];
   for (const [presentation, problem, actions] of refused) assert.equal(presenting(presentation, actions), problem, problem);
-  assert.throws(() => parsePluginManifest(declarationManifest({ actions: ownActions, presentation: withObject({ kind: "task" }) })), code("plugin.declaration_invalid"));
+  assert.throws(() => parsePluginManifest(declarationManifest({ ui: DECLARATION_UI, actions: ownActions, presentation: withObject({ kind: "task" }) })), code("plugin.declaration_invalid"));
 });
 
 test("SSC-18 (install half): the overview names one of this Manifest's own actions with the platform's schemas, and offers only its own actions to start from", () => {
@@ -238,7 +238,7 @@ test("the catalog answers present, absent or unknown: this Manifest's own action
   assert.deepEqual([own("notes.publish", 1), own("notes.publish", 2), own("goals.attach", 1)], ["present", "absent", "unknown"]);
   const directory = presentationCatalog(ownActions, true);
   assert.deepEqual([directory("notes.publish", 1), directory("goals.attach", 1)], ["present", "absent"]);
-  assert.deepEqual(validatePresentationDeclaration({ plugin_uuid: DECLARATION_PLUGIN_ID, actions: ownActions, presentation: declaration }, directory),
+  assert.deepEqual(validatePresentationDeclaration({ plugin_uuid: DECLARATION_PLUGIN_ID, ui: DECLARATION_UI, actions: ownActions, presentation: declaration }, directory),
     ["presentation.objects[0].actions[1].ref goals.attach@1 不在动作目录里（本插件的动作要写声明过的版本）"]);
 });
 
@@ -299,9 +299,9 @@ test("SSC-10 (words): every word on a composed surface is bound to its owner, or
 
 test("presentationText: one line per text line from the owner's values, its words bound to the owner without throwing; stale values say so", () => {
   const messages = { "declaration-rules.note.title": "标题", "declaration-rules.note.edited": "改了正文", "declaration-rules.note.kept": "留着" };
-  const revoke = installTextForTest({ locale: "zh-CN", packs: [{ format_version: 1, owner: DECLARATION_PLUGIN_ID, locale: "zh-CN", messages }] });
+  const revoke = installTextForTest({ locale: "zh-CN", packs: [{ format_version: 1, owner: DECLARATION_PLUGIN_ID, locale: "zh-CN", messages }], owners: [DECLARATION_TEXT_OWNER] });
   try {
-    const object: OwnedPresentationObject = { ...noteObject, owner: DECLARATION_PLUGIN_ID,
+    const object: OwnedPresentationObject = { ...noteObject, owner: DECLARATION_PLUGIN_ID, owner_prefix: DECLARATION_TEXT_PREFIX,
       fields: [...noteObject.fields, { key: "activity", role: "activity" }, { key: "call", role: "judgment" }] as OwnedPresentationObject["fields"],
       text: { lines: ["title", "state", "activity", "call", "summary"] } } as OwnedPresentationObject;
     const values = { title: "周报", state: "draft", activity: { key: "declaration-rules.note.edited" }, call: { label: { key: "declaration-rules.note.kept" }, reason: { literal: "下周还要用" } } };

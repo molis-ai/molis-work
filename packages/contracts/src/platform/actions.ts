@@ -432,6 +432,11 @@ export interface ActionProvider {
    * shown later, so it reads in the language shown then. `title` is the Manifest's `name` as written.
    */
   readonly title_text?: OwnedTextRef;
+  /**
+   * Set only by the Plugin Runtime's registration, from the Manifest (`pluginTextOwner`): the first segment of the plugin's keys, so whoever reads
+   * its answers (a page, the Host, another plugin) binds their words to it without its Manifest (batch 113 W1-c2).
+   */
+  readonly text_prefix?: string;
   readonly kind: "system" | "plugin" | "mcp";
   /** A project activation cannot accidentally service another project's calls. */
   readonly project_id?: string;

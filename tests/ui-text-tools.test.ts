@@ -4,26 +4,30 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
-import { UI_FORMAT_VERSIONS, type OwnedTextRef, type UiLocalePack, type UiMessage, type UiTextProvider } from "@molis-ai/molis-work-contracts/platform/ui";
-import { createTextReader, dateArg, escapeHtml, format, installTextForTest, installUiText, numberArg, parseLocalePack, say, t, tryOwnedTextRef, tryUiText, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { UI_FORMAT_VERSIONS, type OwnedTextRef, type UiLocalePack, type UiMessage, type UiProjectedLocalePack, type UiTextProvider } from "@molis-ai/molis-work-contracts/platform/ui";
+import { createTextReader, dateArg, escapeHtml, format, installTextForTest, installUiText, numberArg, parseLocalePack, pluginTextOwner, say, t, tryOwnedTextRef, tryUiText, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 // `t`, `say`, `format` and the context behind them: FSS-44, FSS-69 and FSS-70 (specs/font-and-skin-system/spec.md §11). What needs a real Host and a
 // real page (requests, timers, a sandbox) is slice T8's; the bundled copy of the SDK reading the context is tests/ui-text-bundle.test.ts.
 
 const OWNER = "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9";
-// A plugin's pack names the first segment its keys take (`text_prefix`, batch 113 W1-c option H); a platform owner's keys take its own name.
-const pack = (owner: string, locale: string, messages: Readonly<Record<string, UiMessage>>, text_prefix?: string): UiLocalePack =>
-  ({ format_version: UI_FORMAT_VERSIONS.locale, owner, ...(text_prefix === undefined ? {} : { text_prefix }), locale, messages });
+// A plugin's keys take the first segment its Manifest declares (`text_prefix`, batch 113 W1-c option H), which the Host sends a page along
+// with its packs (`prefix`, W1-c2); a platform owner's keys take its own name.
+const pack = (owner: string, locale: string, messages: Readonly<Record<string, UiMessage>>, prefix?: string): UiLocalePack | UiProjectedLocalePack =>
+  ({ format_version: UI_FORMAT_VERSIONS.locale, owner, locale, messages, ...(prefix === undefined ? {} : { prefix }) });
+const NOTES_WORDS = pluginTextOwner({ plugin_uuid: OWNER, ui: { locales: { default: "en", available: ["en", "zh"], text_prefix: "notes" } } });
 
 test("FSS-74 FSS-52 a valid numeric owner keeps its full binding and no other key segment is widened", () => {
   const owner = "294ae82b-b3fe-4dd6-8e65-28613de2a18e";
   const key = "294ae82b-b3fe-4dd6-8e65-28613de2a18e.stage.title";
   const words = pack(owner, "en", { [key]: "Reading excerpts" });
-  assert.ok(parseLocalePack(JSON.stringify(words)).ok);
-  assert.deepEqual(tryOwnedTextRef({ key }, owner), { owner, key });
-  assert.equal(tryOwnedTextRef({ key }, OWNER), null);
-  assert.equal(tryOwnedTextRef({ key: key.replace(".stage", ".2stage") }, owner), null);
-  assert.ok(!parseLocalePack(JSON.stringify({ ...words, owner: "b10187d7-cc1e-4152-a79b-79281e09f5e9", messages: { "common.stage.title": "Wrong owner" } })).ok);
+  const owns = pluginTextOwner({ plugin_uuid: owner });
+  assert.ok(parseLocalePack(JSON.stringify(words), { owner: owns }).ok);
+  assert.deepEqual(tryOwnedTextRef({ key }, owns), { owner, key });
+  assert.equal(tryOwnedTextRef({ key }, NOTES_WORDS), null);
+  assert.equal(tryOwnedTextRef({ key: key.replace(".stage", ".2stage") }, owns), null);
+  const other = pluginTextOwner({ plugin_uuid: "b10187d7-cc1e-4152-a79b-79281e09f5e9" });
+  assert.ok(!parseLocalePack(JSON.stringify({ ...words, owner: other.owner, messages: { "common.stage.title": "Wrong owner" } }), { owner: other }).ok);
   const restore = installTextForTest({ packs: [words], locale: "en" });
   try { assert.equal(t.text(key), "Reading excerpts"); }
   finally { restore(); }
@@ -214,6 +218,16 @@ test("FSS-69: two owners of one name cannot share `t`'s index, and say looks eac
   const read = createTextReader({ packs: [NOTES_EN, other], locale: "en" });
   assert.equal(read(ref("notes.main.title")), "Notes");
   assert.equal(read({ owner: other.owner, key: "notes.main.title" }), "Other notes");
+});
+
+test("W1-c2: a plugin's pack installed for a test without its owner is refused with what to pass, not shown as the unavailable text", () => {
+  // A pack read from a file carries no prefix: left out of `owners`, its keys (`notes.*`) would be looked up under its UUID and never found.
+  const words = pack(OWNER, "en", { "notes.main.title": "Notes" });
+  assert.throws(() => installTextForTest({ packs: [words], locale: "en" }),
+    (error: unknown) => error instanceof TypeError && /^installTextForTest needs owners[\s\S]*notes\.main\.title[\s\S]*pluginTextOwner\(manifest\)/u.test(error.message));
+  const restore = installTextForTest({ packs: [words], locale: "en", owners: [NOTES_WORDS] });
+  try { assert.equal(t.text("notes.main.title"), "Notes"); }
+  finally { restore(); }
 });
 
 test("FSS-69: no module of the text tools keeps language or words in a variable of its own", () => {

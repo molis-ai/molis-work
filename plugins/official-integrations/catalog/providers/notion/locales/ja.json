@@ -1,7 +1,6 @@
 {
   "format_version": 1,
   "owner": "75e55aa9-bc35-4d63-bdbd-cf188edf985b",
-  "text_prefix": "notion",
   "locale": "ja",
   "messages": {
     "notion.connection.auth-help": "Notion の内部インテグレーショントークンを入力してください。読み取りたいページにインテグレーションを共有しておく必要があります。",

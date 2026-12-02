@@ -1,7 +1,6 @@
 {
   "format_version": 1,
   "owner": "0662db99-b6a7-4465-82d1-ed746055e453",
-  "text_prefix": "vercel",
   "locale": "zh",
   "messages": {
     "vercel.connection.auth-help": "Vercel 账户 Token。只读部署列表。",

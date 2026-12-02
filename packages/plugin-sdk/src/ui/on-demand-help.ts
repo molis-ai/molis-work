@@ -6,6 +6,7 @@ import { renderButton, type MwButtonOptions } from "./button.js";
 import { cx, escapeHtml, renderAttrs, type AttrValue } from "./html.js";
 import { icon, type PluginIconName } from "./icon.js";
 import { tryOwnedTextRef } from "./text-ref.js";
+import { contractTextOwner, pluginTextOwner, type TextOwner } from "./text-owner.js";
 
 const HELP_ID = /^[a-z][a-z0-9_-]{0,63}$/u;
 const MAX_VISIBLE_LITERAL = 2000;
@@ -96,21 +97,21 @@ export interface MwHelpTopicData {
   };
 }
 
-function helpTextProblem(value: unknown, owner: string, field: string, allowString: boolean, hasLocales: boolean): string | null {
+function helpTextProblem(value: unknown, owner: TextOwner, field: string, allowString: boolean, hasLocales: boolean): string | null {
   if (allowString && typeof value === "string") {
     return value.trim().length > 0 && value.length <= MAX_VISIBLE_LITERAL ? null : `${field} 必须是有效的文字引用`;
   }
+  // A plugin's own key needs its words declared first: without `ui.locales` it has no prefix of its own to be checked against.
+  const key = typeof value === "object" && value !== null ? (value as { key?: unknown }).key : undefined;
+  if (typeof key === "string" && !key.startsWith("common.") && !hasLocales) return `${field} 引用本插件的词须声明 ui.locales`;
   const ref = tryOwnedTextRef(value, owner);
   if (!ref) return `${field} 必须是有效的文字引用`;
   if (!allowString && "literal" in ref) return `${field} 须引用语言文件键，不能直接写原文`;
-  if ("key" in ref) {
-    if (ref.args !== undefined) return `${field} 不接收插值参数`;
-    if (!ref.key.startsWith("common.") && !hasLocales) return `${field} 引用本插件的词须声明 ui.locales`;
-  }
+  if ("key" in ref && ref.args !== undefined) return `${field} 不接收插值参数`;
   return null;
 }
 
-function inspectHelpObject(help: unknown, owner: string, path: string, allowString: boolean, hasLocales: boolean): string[] {
+function inspectHelpObject(help: unknown, owner: TextOwner, path: string, allowString: boolean, hasLocales: boolean): string[] {
   if (!isRecord(help)) return [`${path} 必须是对象`];
   const problems: string[] = [];
   for (const key of Object.keys(help)) {
@@ -189,13 +190,13 @@ function inspectHelpObject(help: unknown, owner: string, path: string, allowStri
 export function uiHelpDeclarationProblems(manifest: Pick<PluginManifest, "plugin_uuid" | "ui">): string[] {
   const help = manifest.ui?.help;
   if (help === undefined) return [];
-  return inspectHelpObject(help, manifest.plugin_uuid, "ui.help", false, Boolean(manifest.ui?.locales));
+  return inspectHelpObject(help, pluginTextOwner(manifest), "ui.help", false, Boolean(manifest.ui?.locales));
 }
 
 /** Validates `SandboxPluginContract.help` (VUX-55, VUX-59): allows literal copy or owned TextRefs. */
 export function sandboxHelpDeclarationProblems(contract: Pick<SandboxPluginContract, "pluginId" | "help" | "ui">): string[] {
   if (contract.help === undefined) return [];
-  return inspectHelpObject(contract.help, contract.pluginId, "help", true, Boolean(contract.ui?.locales));
+  return inspectHelpObject(contract.help, contractTextOwner(contract), "help", true, Boolean(contract.ui?.locales));
 }
 
 /** Trigger button for Scheme A on-demand help ("帮助" at header or "了解此项" beside a field). */

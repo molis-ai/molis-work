@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { IMPORTED_DOCUMENT_SCHEMA_VERSION, isImportedDocumentVersion, type ArtifactsApplicationApi, type ArtifactJsonValue, type ImportedDocumentWarning } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ownedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { ownedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ARTIFACT_PRODUCER } from "./artifact-provider.js";
 import { artifactVersionPath } from "./artifact-browser.js";
 
@@ -145,7 +145,7 @@ export async function importArtifactDocument(input: Record<string, unknown>, por
   const artifactId = `document-${digest(JSON.stringify([ports.projectId, document.source, document.source_id]))}`;
   const latest = ports.artifacts.query.latestArtifactVersion(ports.projectId, artifactId);
   if (latest && !isImportedDocumentVersion(latest)) throw documentErrors.unsupported_version("这个来源的固定版本格式暂不支持，请更新 Molis Work 后再导入");
-  const warnings = document.warnings.map(warning => ownedTextRef(warning, "workbench"));
+  const warnings = document.warnings.map(warning => ownedTextRef(warning, WORKBENCH_TEXT_OWNER));
   const payload = JSON.parse(JSON.stringify(document)) as ArtifactJsonValue;
   const previous = latest?.payload;
   const withoutSourceUrl = (record: Record<string, unknown>) => Object.fromEntries(Object.entries(record).filter(([key]) => key !== "source_url"));

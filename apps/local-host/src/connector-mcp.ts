@@ -215,20 +215,27 @@ function guardConnectorMcpFetch(config: McpConfiguration, checkActive: () => voi
 async function openStdioMcpChild(launch: LocalMcpLaunch, stdioTransport: ConnectorMcpHostOptions["stdioTransport"], watch: () => McpDispatchWatch,
   use: McpRequestOptions & { checkActive?: () => void }): Promise<OpenedMcpConnection> {
   const client = new Client({ name: "molis-work", version: PRODUCT_VERSION }, { capabilities: {} });
-  const close = async () => { await client.close().catch(() => {}); launch.cleanup(); }; // A connection that is already closed has nothing left to close.
+  const close = async () => {
+    await client.close().catch(() => {}); // A connection that is already closed has nothing left to close.
+    launch.cleanup();
+  };
   const abort = () => { void client.close().catch(() => {}); };
   try {
     const parameters: StdioServerParameters = { command: launch.command, args: launch.args, env: launch.env, cwd: launch.cwd, stderr: "pipe" };
     const transport = stdioTransport ? stdioTransport(parameters) : new StdioClientTransport(parameters);
     watchMcpStdioDispatch(transport, watch);
     await use.beforeDispatch?.();
-    use.signal?.throwIfAborted(); use.checkActive?.(); requireSynchronous(use.assertCurrent?.());
+    use.signal?.throwIfAborted();
+    use.checkActive?.();
+    requireSynchronous(use.assertCurrent?.());
     use.signal?.addEventListener("abort", abort, { once: true });
     await client.connect(transport, { timeout: 60_000, signal: use.signal });
     use.checkActive?.();
     return { client, close };
-  } catch (error) { await close(); throw error; }
-  finally { use.signal?.removeEventListener("abort", abort); }
+  } catch (error) {
+    await close();
+    throw error;
+  } finally { use.signal?.removeEventListener("abort", abort); }
 }
 
 /** One use of a declared local stdio server: the child is started for it and ended after it, however it ends. */
@@ -239,9 +246,13 @@ async function runStdioMcpChild<T>(launch: LocalMcpLaunch, use: Pick<ConnectorMc
   use.signal?.addEventListener("abort", abort, { once: true });
   try {
     const result = await run(opened.client);
-    use.checkActive?.(); use.signal?.throwIfAborted();
+    use.checkActive?.();
+    use.signal?.throwIfAborted();
     return { result };
-  } finally { use.signal?.removeEventListener("abort", abort); await opened.close(); } // The result (or the error) is already in hand.
+  } finally { // The result (or the error) is already in hand.
+    use.signal?.removeEventListener("abort", abort);
+    await opened.close();
+  }
 }
 
 /** A failure after which a pooled connection is still in a known state: the server answered, or the Host refused before sending. */
@@ -329,7 +340,7 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
       return session.authorizationUrl();
     }
   }
-  /** Connects to a remote server over its transport, falling back to legacy SSE only where HTTP is not offered. The caller closes it. */
+  /** Connects to a remote server over its transport (SSE only for a server that answers 404/405 to streamable HTTP before initialize). The caller closes it. */
   async function openRemote(config: McpConfiguration, authority: McpOperationAuthority, session: ReturnType<typeof provider>, signal: AbortSignal | undefined,
     watch: () => McpDispatchWatch): Promise<{ client?: Client; authorizationUrl?: string }> {
     const token = config.mode === "bearer" ? session.secrets.get("access") : null;
@@ -349,7 +360,10 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
         session.checkActive?.();
         config.transport = kind;
         return { client };
-      } catch (error) { await client.close().catch(() => {}); throw error; } // The connection's own failure already owns the outcome.
+      } catch (error) {
+        await client.close().catch(() => {}); // The connection's own failure already owns the outcome.
+        throw error;
+      }
       finally { signal?.removeEventListener("abort", abort); }
     };
     try { return await connect(config.transport); }
@@ -381,12 +395,16 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
     signal?.addEventListener("abort", abort, { once: true });
     try {
       const result = await run(client);
-      session.checkActive?.(); signal?.throwIfAborted();
+      session.checkActive?.();
+      signal?.throwIfAborted();
       return { result };
     } catch (error) {
       if (session.authorizationUrl()) return { authorizationUrl: session.authorizationUrl() };
       throw error;
-    } finally { signal?.removeEventListener("abort", abort); await client.close().catch(() => {}); } // The result (or the error) is already in hand.
+    } finally { // The result (or the error) is already in hand.
+      signal?.removeEventListener("abort", abort);
+      await client.close().catch(() => {});
+    }
   }
 
   /**
@@ -417,7 +435,11 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
     const opened = await openRemote(config, authority, session, signal, () => binding.control);
     if (!opened.client) throw reauthorize();
     const client = opened.client;
-    return { client, close: () => client.close(), async prepare() { session.checkActive(); if (await refreshRemote(config, session)) throw reauthorize(); } };
+    const prepare = async () => {
+      session.checkActive();
+      if (await refreshRemote(config, session)) throw reauthorize();
+    };
+    return { client, close: () => client.close(), prepare };
   }
 
   /** What the pooled connection was opened with: its configuration revision and, where the connection carries them, its credentials. */

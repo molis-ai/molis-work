@@ -63,7 +63,8 @@ export function createMcpConnectionPool(options: { idleMs?: number } = {}) {
   }
   function unwatchIdleHome(home: string) {
     if ([...entries.values()].some(entry => entry.home === home)) return;
-    homes.get(home)?.(); homes.delete(home);
+    homes.get(home)?.();
+    homes.delete(home);
   }
 
   function retire(entry: Entry): Promise<void> {
@@ -98,14 +99,20 @@ export function createMcpConnectionPool(options: { idleMs?: number } = {}) {
     keep: (error: unknown) => boolean): Promise<T> {
     const name = connectorHomeKey(home), key = keyOf(name, id);
     let entry = entries.get(key);
-    if (entry && entry.fingerprint !== fingerprint) { await retire(entry); entry = undefined; }
+    if (entry && entry.fingerprint !== fingerprint) {
+      await retire(entry);
+      entry = undefined;
+    }
     if (!entry) {
       entry = { home: name, id, fingerprint, binding: { control: IDLE }, busy: 0 };
       entries.set(key, entry);
       watchHome(name);
     }
     const current = entry;
-    if (current.idle) { clearTimeout(current.idle); current.idle = undefined; }
+    if (current.idle) {
+      clearTimeout(current.idle);
+      current.idle = undefined;
+    }
     current.busy++;
     current.binding.control = control;
     try {
@@ -120,7 +127,10 @@ export function createMcpConnectionPool(options: { idleMs?: number } = {}) {
         opened.client.setNotificationHandler(ResourceListChangedNotificationSchema, forget);
         // The server ended it (the program exited, the session was dropped): the next operation opens a new one.
         const onclose = opened.client.onclose;
-        opened.client.onclose = () => { onclose?.(); void retire(current); };
+        opened.client.onclose = () => {
+          onclose?.();
+          void retire(current);
+        };
         return opened;
       });
       const opened = await current.opened;
@@ -144,5 +154,9 @@ export function createMcpConnectionPool(options: { idleMs?: number } = {}) {
   /** The connections open now in this Home, by connection id. */
   const openConnections = (home: string) => [...entries.values()].filter(entry => entry.home === connectorHomeKey(home) && !entry.closed).map(entry => entry.id);
 
-  return { use, close, closeHome, openConnections, dispose: async () => { stopHostClose(); await Promise.all([...entries.values()].map(retire)); } };
+  const dispose = async () => {
+    stopHostClose();
+    await Promise.all([...entries.values()].map(retire));
+  };
+  return { use, close, closeHome, openConnections, dispose };
 }

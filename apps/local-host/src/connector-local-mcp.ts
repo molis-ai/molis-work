@@ -116,14 +116,19 @@ export async function openLocalMcpClient(config: LocalMcpConfiguration, environm
     signal?.addEventListener("abort", abort, { once: true });
     await client.connect(transport, { timeout: 30_000, signal });
     return client;
-  } catch (error) { await client.close().catch(() => {}); throw error; } // The connection's own failure already owns the outcome.
+  } catch (error) {
+    await client.close().catch(() => {}); // The connection's own failure already owns the outcome.
+    throw error;
+  }
   finally { signal?.removeEventListener("abort", abort); }
 }
 
 /** One use of a local MCP program, started for it and ended after it (checking a program before it is saved). */
 export async function useLocalMcpClient<T>(config: LocalMcpConfiguration, environment: Record<string, string>,
   options: { signal?: AbortSignal; beforeDispatch?(): void | Promise<void>; assertCurrent?(): void; dispatch?: McpDispatch }, run: (client: Client) => Promise<T>): Promise<{ result: T }> {
-  await options.beforeDispatch?.(); options.signal?.throwIfAborted(); requireSynchronous(options.assertCurrent?.());
+  await options.beforeDispatch?.();
+  options.signal?.throwIfAborted();
+  requireSynchronous(options.assertCurrent?.());
   const client = await openLocalMcpClient(config, environment, () => options, options.signal);
   try {
     await options.beforeDispatch?.(); options.signal?.throwIfAborted();

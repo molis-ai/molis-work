@@ -73,11 +73,7 @@ function personIntakes(manifest: DirectoryWordSource): { readonly intake: Person
  * `resolve`, built from that plugin's own language files (S-84).
  */
 export function projectDirectoryWords(manifest: DirectoryWordSource, resolve?: DirectoryWordResolver): Pick<PluginDirectoryEntry, "name" | "summary" | "offers" | "ui" | "dependency_reasons"> {
-  const owner = pluginTextOwner(manifest);
-  const copy = (original: string, ref?: TextRef): string => {
-    const word = tryOwnedTextRef(ref, owner);
-    return word === null ? original : "literal" in word ? word.literal : resolve?.(word, original) ?? original;
-  };
+  const copy = pluginWordCopier(manifest, resolve);
   // A plugin's intakes are placed on its first navigator or island view: where the home and 「从目标新建…」 open it.
   const intakes = personIntakes(manifest), launch = (manifest.ui.views ?? []).find(view => view.slot === "navigator" || view.slot === "island");
   const blank = intakes.find(({ intake, station }) => station && intake.accepts?.length === 0), started = intakes.find(({ intake }) => intake.start);
@@ -92,6 +88,30 @@ export function projectDirectoryWords(manifest: DirectoryWordSource, resolve?: D
   });
   // Only a reason the plugin worded for every language: its plain `reason` is one language and stays where it was written.
   const reasons = (manifest.dependencies ?? []).filter(dependency => dependency.reason_text).map(dependency => [dependency.plugin_uuid, copy(dependency.reason, dependency.reason_text)] as const);
-  return { name: copy(manifest.name, manifest.name_text), ...(manifest.summary === undefined ? {} : { summary: copy(manifest.summary, manifest.summary_text) }),
+  return { ...nameWords(manifest, copy),
     ...(offers.length ? { offers } : {}), ...(reasons.length ? { dependency_reasons: Object.fromEntries(reasons) } : {}), ui: { views } };
 }
+
+/** What `pluginNameWords` reads of a Manifest: its name, summary and declared words (`ui.locales`, whose `text_prefix` keys them). */
+export type PluginNameWordSource = Pick<PluginManifest, "plugin_uuid" | "name" | "name_text" | "summary" | "summary_text"> & { readonly ui: Pick<PluginManifest["ui"], "locales"> };
+
+/**
+ * A plugin's own name and summary in the current language, for a list that names a plugin without placing it (the AI kit, grants, a scene):
+ * read like `projectDirectoryWords`, by the prefix its Manifest declares, so its views are never read.
+ */
+export function pluginNameWords(manifest: PluginNameWordSource, resolve?: DirectoryWordResolver): { name: string; summary?: string } {
+  return nameWords(manifest, pluginWordCopier(manifest, resolve));
+}
+
+type WordCopier = (original: string, ref?: TextRef) => string;
+
+function pluginWordCopier(manifest: PluginNameWordSource, resolve?: DirectoryWordResolver): WordCopier {
+  const owner = pluginTextOwner(manifest);
+  return (original, ref) => {
+    const word = tryOwnedTextRef(ref, owner);
+    return word === null ? original : "literal" in word ? word.literal : resolve?.(word, original) ?? original;
+  };
+}
+
+const nameWords = (manifest: PluginNameWordSource, copy: WordCopier): { name: string; summary?: string } =>
+  ({ name: copy(manifest.name, manifest.name_text), ...(manifest.summary === undefined ? {} : { summary: copy(manifest.summary, manifest.summary_text) }) });

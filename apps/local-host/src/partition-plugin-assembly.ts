@@ -3,7 +3,7 @@ import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
-import { applySqliteBaseline, bindDatabaseSpace, ensureStorageSpace, openHomeSqliteFile } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, bindDatabaseSpace, ensureStorageSpace, openHomeSqliteFile, ownerFilesBase } from "@molis-ai/molis-work-storage";
 
 type LibraryConnection = ReturnType<typeof openHomeSqliteFile>;
 
@@ -316,7 +316,7 @@ export function partitionPluginScope(home: string, partitionId: string, pluginId
   return Object.freeze({
     partition_id: partitionId, plugin_id: pluginId, install_id: installId, root,
     libraryPath: (storeName: string) => partitionLibraryPath(root, storeName),
-    ownerFilesRoot: () => path.join(root, "plugin-files", installId),
+    ownerFilesRoot: () => ownerFilesBase(root, installId),
     assertOwnPath: inside,
   });
 }

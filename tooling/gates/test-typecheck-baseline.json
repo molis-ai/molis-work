@@ -733,7 +733,6 @@
     "tests/security-invariants-shared-process-types.test.ts": 1,
     "tests/security-invariants-shelf-sync.test.ts": 11,
     "tests/security-invariants-signed-form-gateway.test.ts": 11,
-    "tests/security-invariants-signed-surface-slots.e2e.test.ts": 1,
     "tests/security-invariants-skill-authoring-ownership.test.ts": 2,
     "tests/security-invariants-skill-authoring.test.ts": 1,
     "tests/security-invariants-skill-import.test.ts": 1,

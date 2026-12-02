@@ -75,9 +75,8 @@ export function resolveActionLibraryWords(
     // The reader is read from the plugin's Manifest; without one, the Plugin Runtime's stamp on the provider says whose words these are.
     const owner = kind === "system" ? WORKBENCH_TEXT_OWNER : reader?.textOwner ?? providerTextOwner(view.provider);
     const resolve = manifestWordResolver(reader, locale);
-    const manifestText = (original: string, ref: Parameters<typeof resolveManifestText>[2]) => owner ? resolveManifestText(owner, original, ref, resolve) : original;
     if (view.action.title_text !== undefined) {
-      titles.set(view, manifestText(view.action.title, view.action.title_text));
+      titles.set(view, resolveManifestText(owner, view.action.title, view.action.title_text, resolve));
     } else if (useLibraryKeyTitles && reader) {
       const scope = kind === "system" ? provider_id.replaceAll(".", "-") + "--" : "";
       // The approved display entries are keyed to their exact capability versions.
@@ -87,7 +86,7 @@ export function resolveActionLibraryWords(
       if (typeof message === "string" && localeMessageArguments(message).length === 0) titles.set(view, message);
     }
     if (view.action.description_text !== undefined) {
-      descriptions.set(view, manifestText(view.action.description, view.action.description_text));
+      descriptions.set(view, resolveManifestText(owner, view.action.description, view.action.description_text, resolve));
     }
     if (view.provider.title_text !== undefined) {
       const ref = view.provider.title_text;

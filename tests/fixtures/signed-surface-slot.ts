@@ -59,7 +59,7 @@ operations["references.context"] = async ({ subject_id }, sdk) => {
   return { contract, surface, code };
 }
 
-export async function packSignedObjectSlot(t: TestContext, scope: "home" | "project", pluginId: string, kind: string, reader?: ReaderFixture, publisher = newPublisher()) {
+export async function packSignedObjectSlot(t: TestContext, pluginId: string, kind: string, reader?: ReaderFixture, publisher = newPublisher()) {
   const directory = await mkdtemp(join(tmpdir(), "signed-object-slot-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const { contract, surface, code } = authoredObjectSlot(pluginId, kind, reader);
@@ -70,7 +70,7 @@ export async function packSignedObjectSlot(t: TestContext, scope: "home" | "proj
     writeFile(join(directory, SANDBOX_PACKAGE_FILES.prompts), "[]"),
   ]);
   const packed = await packSandboxProject(directory, join(directory, "unsigned.json"), {
-    name: "Original references " + scope, version: scope === "project" ? "1.0.0" : "2.0.0",
+    name: "Original references", version: "1.0.0",
     publisherId: "test-author", publisherKeyId: publisher.identity,
   });
   return { surface, publisher, bundle: signPluginPackage(packed, publisher.signer) };

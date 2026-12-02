@@ -4,7 +4,7 @@
 > 核心收口：只守 `C-01..C-12` 硬安全底线与【不干涉原则】，全员插件统一为唯一 UUID、独立分区库、单扩展进程与按需懒加载 `srcdoc` iframe（零运行期签名与插件版本号），权限与跨能力同域默认放行收口至统一轻量权限服务（默认长期有效、卸载重装不清理），Plugin Studio 重塑为特化 Coding Agent。
 > 本文中涉及旧 Ed25519 发布者签名与 `plugin_publishers`、Seatbelt 双轨宿主、`databases.project` / `databases.home`、休眠升级引擎、`tooling/versions.json` 及 380 条 `studio:replay` 的条款仅为过渡期现役记录，将于 `113-2`～`113-8` 随代码同步删改。
 
-状态：2026-10-08，防腐 §4.14（W1-12）。命令 `pnpm studio:replay`，代码在 `scripts/studio-replay.mts` 与 `scripts/studio-replay/`，守护在 `tests/studio-replay.test.ts`。**提交的语料含 380 份真实设计答卷（2026-10-08 按用户的决定，从他 Home 的拷贝里只读导出、审过再提交，见 2.2），所以「完整设计一次通过率」这个主数字现在有数：2026-10-08 实测首轮完整设计 42/80（53%）；以命令输出为准。这个数是「设计者当时的答卷，过现在的宿主检查」，不是答卷当时被怎样处理，也不是 Skill 文字对模型的影响（见 2.2 与第 6 节）。**
+状态：2026-10-08，防腐 §4.14（W1-12）；第 113 批随 K 线创作台重写退出 CI，CI 不再跑回放与它的自测，由 `113-5`/`113-8` 的 Isolated Test Sandbox 冒烟评测接替。命令 `pnpm studio:replay`，代码在 `scripts/studio-replay.mts` 与 `scripts/studio-replay/`，守护在 `tests/studio-replay.test.ts`。**提交的语料含 380 份真实设计答卷（2026-10-08 按用户的决定，从他 Home 的拷贝里只读导出、审过再提交，见 2.2），所以「完整设计一次通过率」这个主数字现在有数：2026-10-08 实测首轮完整设计 42/80（53%）；以命令输出为准。这个数是「设计者当时的答卷，过现在的宿主检查」，不是答卷当时被怎样处理，也不是 Skill 文字对模型的影响（见 2.2 与第 6 节）。**
 
 插件创作台在运行时把 `skills/molis-plugin-dev` 的章节挂给每个 Agent（`apps/local-host/src/plugin-builder/skill.ts` 的 `CHAPTERS`），并用 `horizontal/plugin-studio/src/agent-prompts.ts` 的提示词。改这些文字、或改宿主对设计答卷的整理与校验（`agent-authoring.ts` 的 `expandDesign`、`agent-validation.ts` 的 `validateAgentDesign`），就是在改生成插件的做法。本文规定这类改动怎样用同一种方式验证。
 

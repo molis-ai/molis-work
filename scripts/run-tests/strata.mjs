@@ -67,10 +67,10 @@ const REQUIRED_GATE_RULE_FILES = [
   "tests/verify-release-versions.test.ts",
 ];
 const namedGateRules = new Set(REQUIRED_GATE_RULE_FILES);
-// S-19 runs on every code build; native checks and Studio replay have their own jobs/steps.
+// S-19 runs on every code build; native checks have their own jobs; Studio replay is an on-demand tool (pnpm studio:replay).
 const separateGateTests = new Set([
   "tests/secret-scan.test.ts",
-  "tests/native-checks.test.mjs", "tests/studio-replay.test.ts",
+  "tests/native-checks.test.mjs",
 ]);
 const gateRuleFamily = /^tests\/(?:health-gates-|ci-|run-tests-|first-screen-)[\w.-]+\.test\.(?:ts|mjs)$/u;
 const normalize = (file) => String(file).replaceAll("\\", "/").replace(/^\.\//u, "");

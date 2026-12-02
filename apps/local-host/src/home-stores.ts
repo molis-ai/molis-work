@@ -44,10 +44,13 @@ import { SYNC_HOME_STORE } from "@molis-ai/molis-work-module-sync-replication";
 const owned = (owner: string, ...stores: readonly HomeStoreDeclaration[]): HomeStore[] => stores.map(store => ({ ...store, owner }));
 
 /**
- * Every platform package's tables in `home.db` (113-4 ②), each from the package that owns them. Registered here before anything opens or
- * checks the library, so a backup or restore knows them even in a process that never opened `home.db`; a table not listed here is refused there.
+ * Every platform package's tables in `home.db` (113-4 ②), each the constant its owning package exports; plugins' tables never go here
+ * (each plugin keeps its own library in its partition). A package adds its line in the PR that makes its tables. Registered when this module
+ * loads, before any request reaches a package: `openHomeDatabase` refuses tables not listed here, and a backup or restore knows them even in
+ * a process that never opened `home.db`.
  */
 const HOME_DATABASE_TABLES: readonly HomeTables[] = [PERMISSIONS_HOME_TABLES];
+for (const tables of HOME_DATABASE_TABLES) registerHomeTables(tables);
 const at = (...paths: string[]): HomeStoreDeclaration[] => paths.map(path => ({ path }));
 
 /**
@@ -57,7 +60,6 @@ const at = (...paths: string[]): HomeStoreDeclaration[] => paths.map(path => ({ 
  * library is registered here as its own. Built on first use: the stores are declared in modules that may import this one.
  */
 export function homeStores(homeDirectory?: string): HomeStoreRegistry {
-  if (registry === undefined) for (const tables of HOME_DATABASE_TABLES) registerHomeTables(tables);
   const registered = registry ??= homeStoreRegistry([
     ...owned("apps/local-host", ...at("projects", "logs")),
     // The personal space's partition root (specs/unified-partition-plugins §4.1, `partitionRoot`): kept like a project's, made at Home initialization.

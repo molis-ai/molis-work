@@ -198,7 +198,9 @@ export class MemoryForgetting {
     for (const selected of this.ports.operations.candidatePurges(caller, where, decision.candidates, [])) {
       // One table: a suggestion is deleted for good by the same permanent removal as a memory, under its own id.
       const { candidate_id, ...condition } = selected;
-      await backend!.remove({ ...where, ...condition, memory_id: candidate_id });
+      const removal = await this.ports.operations.tombstoneFirst(caller, where, candidate_id, condition,
+        at => backend!.tombstone({ ...where, memory_id: candidate_id, ...at }));
+      await backend!.remove({ ...where, ...removal, memory_id: candidate_id });
       await this.ports.beforeEffect?.();
       caller.signal?.throwIfAborted();
       this.ports.ledger.dropCandidate(selected.candidate_id);

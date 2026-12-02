@@ -111,6 +111,15 @@ function historyAndPortabilityCapability(call: <T>(work: (bound: Bound) => Promi
   };
 }
 
+/**
+ * The namespaces a caller other than the person reads: its own plugin's and shared (no namespace) entries. The SDK's
+ * authorization sees no namespaces, so every unnamed read here filters by it; a Run's own reads use its recipe filter.
+ */
+const readableNamespaces = (caller: AgentMemoryCaller | undefined): readonly (string | null)[] | undefined =>
+  !caller || caller.person === true ? undefined : caller.plugin_id ? [caller.plugin_id, null] : [null];
+const visibleTo = (namespaces: readonly (string | null)[] | undefined) => (entry: { meta: { namespace?: string } }) =>
+  !namespaces || namespaces.includes(entry.meta.namespace ?? null);
+
 function candidatesCapability(
   call: <T>(work: (bound: Bound) => Promise<T>, formation?: AgentMemoryFormationContext, validateContext?: () => Promise<void>) => Promise<T>,
   caller: AgentMemoryCaller | undefined,
@@ -124,13 +133,13 @@ function candidatesCapability(
       ...(input.sources ? { sources: input.sources.map(source => ({ eventId: source.event_id, version: source.version })) } : {}) }, mutation(input)))),
     list: (scope, owner) => caller?.candidate_access?.purpose === "formation-receipt"
       ? rebind({ ...caller, candidate_access: undefined }).candidates.list(scope, owner)
-      : call(async bound => (await bound.candidates.list({ scope, owner })).map(candidateView)),
+      : call(async bound => (await bound.candidates.list({ scope, owner })).filter(visibleTo(readableNamespaces(caller))).map(candidateView)),
     get: input => call(async bound => {
       input.signal?.throwIfAborted();
       const found = await bound.candidates.get(ref("memory", input.candidate_id));
       input.signal?.throwIfAborted();
       if (found && (found.scope !== input.scope || found.owner !== input.owner)) throw agentErrors.capability_unavailable("候选不属于指定范围");
-      return found ? candidateView(found) : undefined;
+      return found && visibleTo(readableNamespaces(caller))(found) ? candidateView(found) : undefined;
     }),
     accept: input => call(async bound => memoryView(await bound.candidates.accept(await candidate(bound, input), mutation(input), {
       ...(input.text !== undefined ? { text: input.text } : {}), ...(input.origin !== undefined ? { origin: input.origin } : {}),
@@ -156,6 +165,7 @@ export function createPrologueMemory(runtime: Runtime, effects: Pick<PrologueEff
         return effects.memory(control, operation);
       }, formation, validateContext);
     };
+    const namespaces = readableNamespaces(caller), visible = visibleTo(namespaces);
     return {
       withCaller: next => facade(Object.freeze(structuredClone(next)), control),
       withExecution: next => facade(caller, next),
@@ -166,10 +176,11 @@ export function createPrologueMemory(runtime: Runtime, effects: Pick<PrologueEff
       }),
       ...sessionPurgeCapability(call),
       ...historyAndPortabilityCapability(call, caller?.run_explicit),
-      list: (scope, owner) => call(async bound => (await bound.memory.list({ scope, owner, ...(caller?.run_explicit ? { readMode: "explicit" as const } : {}) })).map(memoryView)),
+      list: (scope, owner) => call(async bound => (await bound.memory.list({ scope, owner, ...(caller?.run_explicit ? { readMode: "explicit" as const } : {}) })).filter(visible).map(memoryView)),
       page: input => call(async bound => {
         const { scan_limit, ...query } = input;
-        return memoryPageView(await bound.memory.page({ ...query, ...(scan_limit === undefined ? {} : { scanLimit: scan_limit }) }));
+        const page = await bound.memory.page({ ...query, ...(scan_limit === undefined ? {} : { scanLimit: scan_limit }) });
+        return memoryPageView(namespaces ? { ...page, items: page.items.filter(visible) } : page);
       }),
       write: input => call(async bound => memoryView(await bound.memory.write({ scope: input.scope, owner: input.owner, text: input.text,
         origin: input.origin, idempotencyKey: input.operation_id, ...(input.signal ? { signal: input.signal } : {}),
@@ -193,7 +204,7 @@ export function createPrologueMemory(runtime: Runtime, effects: Pick<PrologueEff
       recall: input => call(async bound => {
         const result = await bound.memory.recall({ receiptId: randomUUID(), scopes: [{ scope: input.scope, owner: input.owner }],
           readMode: caller?.run_explicit ? "explicit" : "task", ...(input.keywords ? { keywords: input.keywords } : {}), ...(input.text !== undefined ? { text: input.text } : {}),
-          ...(input.kinds ? { filter: { kinds: input.kinds } } : {}), ...(input.limit !== undefined ? { limits: { maxItems: input.limit } } : {}) });
+          ...(input.kinds || namespaces ? { filter: { ...(input.kinds ? { kinds: input.kinds } : {}), ...(namespaces ? { namespace: namespaces } : {}) } } : {}), ...(input.limit !== undefined ? { limits: { maxItems: input.limit } } : {}) });
         if (!["ready", "none"].includes(result.outcome)) throw agentErrors.capability_unavailable("记忆召回尚未完成");
         return result.hits.map(hit => ({ entry: memoryView(hit.entry), score: hit.score }));
       }),

@@ -349,6 +349,20 @@ export class MemoryOperations {
     return held;
   }
 
+  /**
+   * Forgetting takes effect as a bodiless tombstone before the permanent removal, so no unnamed read (a list, a Run's
+   * recall) sees the entry while that removal is pending or retried. Returns the removal's condition on the tombstone.
+   */
+  async tombstoneFirst<C extends { expected_version: number; operation_id: string; signal?: AbortSignal }>(caller: MemoryCaller,
+    where: { scope: MemoryScope; owner: string }, id: string, condition: C,
+    tombstone: (at: { expected_version: number; operation_id: string; signal?: AbortSignal }) => Promise<{ version: number }>): Promise<C> {
+    const mark = this.begin(caller, `tombstone:${id}`, { kind: "tombstone", ...where, memory_id: id, expected_version: condition.expected_version });
+    if (mark.phase === "committed" && mark.result?.version !== undefined) return { ...condition, expected_version: mark.result.version };
+    const done = await tombstone({ expected_version: mark.expected_version!, operation_id: mark.operation_id, ...(condition.signal ? { signal: condition.signal } : {}) });
+    this.committed(caller, mark, { memory_id: id, version: done.version });
+    return { ...condition, expected_version: done.version };
+  }
+
   committed(caller: MemoryCaller, mark: OperationMark, result: OperationMark["result"]): void {
     // Called in the same ledger transaction as the corresponding history/change projections.
     const current = this.ledger.marker(caller.actor_id, `${PREFIX}${mark.operation_id}`)?.body as OperationMark | undefined;

@@ -6,6 +6,7 @@ import { memoryErrors } from "./errors.js";
 import { MEMORY_GATE_POLICY, MEMORY_GATE_RULE, MEMORY_GATE_VERSION, automaticMemoryHold } from "./policy.js";
 import { theirWords } from "./spoken.js";
 import { formationAllowed } from "./prefs.js";
+import { callerClassAllowed } from "./class-restrictions.js";
 
 interface PromotionPorts {
   ledger: MemoryLedgerPort;
@@ -78,7 +79,9 @@ export class MemoryPromotion {
     if (caller.source_use !== "learning" || request.policy !== MEMORY_GATE_POLICY || request.version !== MEMORY_GATE_VERSION || !prefs.enabled || !formationAllowed(this.ports.prefs(caller.actor_id, "personal", null), prefs) || !prefs.learn_from_work
       || !meta || !MEMORY_KINDS.includes(meta.kind as MemoryKind) || automaticMemoryHold(meta.kind as MemoryKind, meta.basis ?? null, prefs.auto)
       || meta.source !== "auto" || !isDeepStrictEqual(meta.approved_by, { by: "policy", policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION })
-      || !this.sourceAllowed(caller.actor_id, scope, entry.owner, request.sources)) return "hold";
+      || !this.sourceAllowed(caller.actor_id, scope, entry.owner, request.sources)
+      // The SDK's authorization sees no classes; this class's forming switch is checked here, on the suggestion itself.
+      || !callerClassAllowed(prefs, caller, scope, entry.meta as { kind?: string; classification?: { scenes: readonly string[]; lifecycle: string } | null }, "form")) return "hold";
     // A replacement never brings back a memory the person already chose to forget.
     const target = request.desired.target?.memory_id;
     if (target && (this.ports.ledger.marker("", `memory-forgotten:${target}`)

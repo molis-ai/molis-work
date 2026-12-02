@@ -1209,7 +1209,10 @@ export class MemoryService {
     try {
     await this.forgetting.prepare(caller, where, [{ memory_id: located.entry.memory_id, version: expectedVersion }]);
     accepted = true;
-    await this.ports.backend.withCaller(caller).remove({ ...where, memory_id: located.entry.memory_id, ...condition });
+    const backend = this.ports.backend.withCaller(caller);
+    const removal = await this.operations.tombstoneFirst(caller, where, located.entry.memory_id, condition,
+      at => backend.tombstone({ ...where, memory_id: located.entry.memory_id, ...at }));
+    await backend.remove({ ...where, memory_id: located.entry.memory_id, ...removal });
     await this.ports.beforeEffect?.();
     caller.signal?.throwIfAborted();
     return this.ports.ledger.transaction(() => {

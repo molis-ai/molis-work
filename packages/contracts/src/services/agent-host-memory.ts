@@ -83,6 +83,8 @@ export interface AgentRecalledMemory {
   budget_chars: number;
   /** Trusted applicability facts, independently of model/search query input. */
   facts?: { plugins?: string[]; object_kinds?: string[]; objects?: Array<{ plugin_id: string; kind: string; id: string }> };
+  /** The namespaces this Run reads (`null`: entries without one), narrowing its opening recall and in-Run expansion. */
+  namespaces?: Array<string | null>;
   /** Host display provenance, persisted with the attempt and never sent as model input. */
   usage?: { title: string; work_id?: string };
   /** App ledger correlation only; SDK per-retrieval/per-request receipts remain distinct. */

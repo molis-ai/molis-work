@@ -117,12 +117,15 @@ export class MemorySessionClear {
     const plan = this.load(actor, preview_id, binding);
     return plan.started && [...this.accepted(plan).values()].every(Boolean);
   }
-  authorizePurge(caller: Pick<MemoryCaller, "actor_id" | "memory_session">, target: MemorySessionPurgeTarget): boolean {
-    if (!caller.memory_session) return false;
-    const { selection, ...identity } = target;
-    const plan = this.load(caller.actor_id, selection.operation_id, caller.memory_session);
-    return plan.started && isDeepStrictEqual(selection, selectionFor(plan.binding, plan.operation_id))
-      && plan.targets.some(item => isDeepStrictEqual(item, { ...identity, learned: false })) && [...this.accepted(plan).values()].every(Boolean);
+  /** Every named entry is one this started plan found for the Session (not one it learned), in one of the operation's scopes. */
+  authorizePurge(caller: Pick<MemoryCaller, "actor_id" | "memory_session">, request: {
+    selection: MemorySessionPurgeTarget["selection"]; ids: readonly string[]; scopes: readonly { scope: MemoryScope; owner: string }[] }): boolean {
+    if (!caller.memory_session || !request.ids.length) return false;
+    const plan = this.load(caller.actor_id, request.selection.operation_id, caller.memory_session);
+    return plan.started && isDeepStrictEqual(request.selection, selectionFor(plan.binding, plan.operation_id))
+      && request.ids.every(id => plan.targets.some(item => !item.learned && item.id === id
+        && request.scopes.some(place => place.scope === item.scope && place.owner === item.owner)))
+      && [...this.accepted(plan).values()].every(Boolean);
   }
   async preview(caller: MemoryCaller): Promise<MemorySessionClearPreview> {
     const binding = this.binding(caller), backend = this.ports.backend.withCaller(caller);

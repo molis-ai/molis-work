@@ -16,8 +16,6 @@ import type { PrologueEffects } from "./prologue-effects.js";
 /** App policy and live grants; SDK types occur only at this SDK adapter boundary. */
 export interface PrologueMemoryOptions {
   policy: MemoryPolicyConfig;
-  /** Explicitly accept the SDK's deeply frozen canonical list read inputs. */
-  readInput?: "frozen";
   promotion?: AgentMemoryPromotion;
   extractor?: AgentMemoryExtractor;
   sources?: {

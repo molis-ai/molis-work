@@ -67,7 +67,8 @@ import type { MolisWorkWebView } from "./workbench-renderer-fixture.js";
 // "choose in model settings" line replaces Jelly's): on top of 112-1, each page changes by that alone, +2 characters in Chinese and -10 in English. Recorded again.
 // Batch 113-5 K1 took the old studio out: its framed stage (the studio's document, sheet link and controls) became the rebuilding notice
 // drawn in the shell. Drawn on main and on this branch and compared token by token, only that stage changed, -5114 characters in Chinese
-// and -5434 in English, in the 16 page records; the other records are byte for byte the same. Recorded again.
+// and -5434 in English, in the 16 page records; the other records are byte for byte the same. Recorded again,
+// and again after main took W1-c2 (1a21344de6): the same 16 records, the same two differences from main.
 // The view is the demo project read once by the real owners (times and ids fixed), so the pages have a Goal tree with children, a decision
 // waiting, an archived and a trashed Goal and a proposal.
 const GOLDEN = new URL("./fixtures/goals-page-golden/", import.meta.url);

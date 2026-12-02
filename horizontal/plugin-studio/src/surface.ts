@@ -12,7 +12,5 @@ export const studioSurface: HostSurfaceRegistration = {
     order: 1,
     contributions: [builderUiContribution],
     stylesheet: AGENT_STUDIO_STYLES,
-    // The studio's own classes predate its id (`as-`, `pb-`).
-    stylesheetPrefixes: ["as-", "pb-"],
   },
 };

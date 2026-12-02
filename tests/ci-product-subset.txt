@@ -515,3 +515,18 @@ tests/desktop-account-entry.test.ts
 tests/project-guidance-actions.test.ts
 tests/goals-terminal.test.ts
 tests/anysearch-single-owner.test.ts
+
+# Security refusals only the full suite ran (user 12-02): fast, non-browser files that assert a C-xx / S-xx refusal itself and that no
+# blocking job named; the PR that added them says which refusal each one keeps.
+tests/action-plugin-audience.test.ts
+tests/goal-progress-plugin-identity.test.ts
+tests/project-directories.test.ts
+tests/secret-store-missing-key.test.ts
+tests/feed-evidence-holds.test.ts
+tests/connector-connection-declarers.test.ts
+tests/host-log-listeners.test.ts
+tests/evaluation-service.test.ts
+tests/git-worktrees.test.ts
+tests/cli-goals-actions.test.ts
+tests/feed-out-rules.test.ts
+tests/connector-call-control.test.ts

@@ -29,6 +29,7 @@ export type {
   AgentRuntimeDiagnostics,
   AgentRuntimeAdapter,
   AgentSessionLifecycleCapability,
+  AgentConversationEnded,
   AgentSessionWriteObservation,
   AgentSessionLifecycleView,
 } from "./agent-host-runtime.js";

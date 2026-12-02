@@ -11,7 +11,7 @@ import type { AgentSubagentCommand, AgentSubagentConversation, AgentSubagentRequ
 import type { AgentMcpServerInput, AgentMcpServerView, AgentCheckpoint, AgentRecoveryReport, AgentSubagentView } from "./agent-host-ports.js";
 import type { AgentReviewReceipt, AgentReviewRequest } from "./agent-host-reviews.js";
 import type { AgentWriteCheckResult, AgentCommandOutput, AgentCommandOutputRef, AgentEvidenceCheck, AgentEvidenceCheckRequest, AgentRunControl, AgentRunHandle, AgentRunView, AgentSessionStatus, AgentSessionView } from "./agent-host-run-view.js";
-import type { AgentRunRef, AgentRuntimeDescriptor, AgentSessionLifecycleView, AgentSessionRef } from "./agent-host-runtime.js";
+import type { AgentConversationEnded, AgentRunRef, AgentRuntimeDescriptor, AgentSessionLifecycleView, AgentSessionRef } from "./agent-host-runtime.js";
 import type { AgentBackgroundTask, AgentMessageAttachment, AgentPeopleMessageAction, AgentPeopleMessageInput, AgentProjectConversation, AgentProjectConversationOverlap, AgentSessionMessage } from "./agent-host-session.js";
 import type { AgentCreateSessionInput, AgentStartInput } from "./agent-host-start.js";
 import { SKILL_REFS_MAX, skillRefSchema } from "./skill-ref-schema.js";
@@ -242,6 +242,9 @@ const mcpServerInput = { type: "object", required: ["expected_version", "label",
   id: entryId, expected_version: { type: "integer", minimum: 0 }, label: text(2000), enabled: { type: "boolean" }, timeout_ms: { type: "integer", minimum: 1, maximum: 3_600_000 },
   transport: { enum: ["stdio", "http"] }, directory: directoryInput, executable: text(4096), argv: { type: "array", maxItems: 200, items: text(32_768) }, endpoint: text(4096),
   auth: { type: "object", required: ["kind"], properties: { kind: { enum: ["none", "keep-existing", "replace-secret", "connection"] }, secret: text(65_536), connection_id: entryId } } } } as const;
+/** What ending a conversation stopped. */
+const conversationEndedOutput = { type: "object", required: ["cancelled"], properties: { cancelled: { type: "array", items: { type: "object", required: ["cell", "title"],
+  properties: { cell: { type: "string" }, title: { type: "string" } } } } } } as const;
 const sessionLifecycleOutput = { type: "object", required: ["session", "state"], properties: { session: sessionRefOutput, state: { enum: ["active", "archived"] } } } as const;
 const pluginOnly = { scope: "project", audiences: ["plugin"], permissions: [], subject_kinds: [] } as const;
 const subagentRequestOutput = { anyOf: [
@@ -336,6 +339,18 @@ export const agentHostCapabilities = {
     action: { title: "恢复执行会话", description: "读取或改变调用插件自己的原执行会话，不新建会话或修改记忆期限。", kind: "operation", ...pluginOnly,
       input_schema: { type: "array", minItems: 1, maxItems: 1, items: [sessionRef], additionalItems: false }, output_schema: sessionLifecycleOutput },
   } as ActionDefinition<[session: AgentSessionRef], AgentSessionLifecycleView>,
+  /** The conversation ends: its running round stops, then its unfinished cells are cancelled. Opening it again goes on. */
+  endConversation: {
+    capability_id: "agent.conversation.end", version: 1, operation: "command",
+    action: { title: "结束一段对话手上的事", description: "停下这段对话正在跑的一轮，取消它任务板上还没做完的格；之后再打开它照常继续。", kind: "operation", ...pluginOnly,
+      input_schema: { type: "array", minItems: 1, maxItems: 1, items: [sessionRef], additionalItems: false }, output_schema: conversationEndedOutput },
+  } as ActionDefinition<[session: AgentSessionRef], AgentConversationEnded>,
+  /** The conversation is deleted: it ends, and its task board goes. */
+  removeConversation: {
+    capability_id: "agent.conversation.remove", version: 1, operation: "command",
+    action: { title: "删掉一段对话的任务板", description: "先结束这段对话手上的事，再删掉它的任务板和它在项目板上的那一格。", kind: "operation", ...pluginOnly,
+      input_schema: { type: "array", minItems: 1, maxItems: 1, items: [sessionRef], additionalItems: false }, output_schema: conversationEndedOutput },
+  } as ActionDefinition<[session: AgentSessionRef], AgentConversationEnded>,
   readSession: {
     capability_id: "agent.session.read", version: 1, operation: "query",
     action: { title: "读 Agent 会话", description: "自己的一条会话：标题、各轮的引用和最近一轮。", kind: "query", ...pluginOnly,

@@ -266,6 +266,13 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
     if (session.state !== "active" && session.state !== "archived") throw agentErrors.session_unknown("原执行会话已永久结束");
     return { owner: { ...index.owner }, view: { session: { ...ref }, state: session.state } };
   };
+  /** The round running in the conversation stops first; only then are its cells cancelled (the board never stops a run). */
+  const end = async (ref: import("@molis-ai/molis-work-contracts/services/agent-host").AgentSessionRef) => {
+    await open(ref);
+    const run = deps.state.liveSessions.get(ref.session_id), active = run ? deps.state.activeRuns.get(run) : undefined;
+    if (active?.live()) await active.stop?.();
+    return deps.conversationBoards.end(ref.session_id);
+  };
   return {
     lifecycle: {
       async readOwner(ref) {
@@ -282,8 +289,14 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
         return deps.effects.observeSessionWrites([...new Set(refs.map(ref => ref.session_id))]);
       },
       read,
-      async archive(ref) { const { session } = await open(ref); if (session.state !== "archived") await session.archive(); return (await read(ref)).view; },
+      async archive(ref) { const { session } = await open(ref); await end(ref); if (session.state !== "archived") await session.archive(); return (await read(ref)).view; },
       async unarchive(ref) { const { session } = await open(ref); if (session.state !== "active") await session.restore(); return (await read(ref)).view; },
+      end,
+      async remove(ref) {
+        const ended = await end(ref);
+        await deps.conversationBoards.remove(ref.session_id);
+        return ended;
+      },
     },
     create: (input, execution) => deps.effects.start(execution, async () => {
       const session = await deps.runtime.sessions.create();

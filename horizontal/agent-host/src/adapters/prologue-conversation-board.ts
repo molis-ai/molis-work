@@ -300,12 +300,12 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
      * A conversation ends (its last tab closed, archived or deleted): every unfinished cell is cancelled and its project
      * cell taken down. Only the board: stopping the round is the caller's, before this.
      */
-    async end(session: string): Promise<{ cancelled: Array<{ node: string; title: string }> }> {
+    async end(session: string): Promise<{ cancelled: Array<{ cell: string; title: string }> }> {
       const saved = await indexOf(session), ref = await conversation(session), before = runtime.boards.get(ref);
       const open = before.nodes.filter(node => !ENDED_CELL.includes(node.state));
       if (open.length) await runtime.boards.cancelBoard({ ref, expectedVersion: before.version });
       await project.sync(saved.owner.project_id, session);
-      return { cancelled: open.map(node => ({ node: node.id, title: node.title })) };
+      return { cancelled: open.map(node => ({ cell: node.id, title: node.title })) };
     },
     /** A conversation is deleted: its board goes, and so does its cell on the project board. */
     async remove(session: string): Promise<void> {

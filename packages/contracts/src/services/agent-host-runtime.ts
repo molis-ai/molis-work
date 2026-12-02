@@ -156,9 +156,20 @@ export interface AgentSessionLifecycleCapability {
    * This grants no read/write or model permission. Used only to reconcile an already accepted fixed deletion. */
   readOwner?(session: AgentSessionRef): Promise<AgentSessionView["owner"] | undefined>;
   read(session: AgentSessionRef): Promise<{ owner: AgentSessionView["owner"]; view: AgentSessionLifecycleView }>;
+  /** Archiving ends the conversation first (`end`): its round stops and its unfinished cells are cancelled. */
   archive(session: AgentSessionRef): Promise<AgentSessionLifecycleView>;
   unarchive(session: AgentSessionRef): Promise<AgentSessionLifecycleView>;
+  /**
+   * The conversation ends (its last tab closed, archived): the round running in it stops first, then every unfinished cell
+   * of its board is cancelled and its cell on the project board taken down. Opening it again goes on as usual.
+   */
+  end(session: AgentSessionRef): Promise<AgentConversationEnded>;
+  /** The conversation is deleted: it ends, and its board goes with its cell on the project board. */
+  remove(session: AgentSessionRef): Promise<AgentConversationEnded>;
 }
+
+/** What ending a conversation stopped: the cells it cancelled (none when nothing was unfinished). */
+export interface AgentConversationEnded { cancelled: Array<{ cell: string; title: string }> }
 
 export interface AgentRuntimeAdapter {
   /** Trusted Host commit scope through the runtime's asynchronous preparation; never an Agent payload. */

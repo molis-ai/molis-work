@@ -426,7 +426,8 @@ export function shape(
     };
   });
   return {
-    project_id: board.ref.id,
+    board_id: board.ref.id,
+    plan: place.revision,
     version: planVersion(board, place, reconciledSteps),
     terminal: finished(board, place, reconciledSteps, unknownStepIds),
     progress_summary: computeWeightedStepBoardProgress(shapedNodes),

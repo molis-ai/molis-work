@@ -42,10 +42,10 @@ async function checkRoundStartable(context: RunStartContext, request: AgentStart
   if (role === undefined) {
     throw agentErrors.role_not_frozen("宿主没有冻结角色定义，不能在没有角色 Prompt 的情况下起跑");
   }
-  if (request.continue_step_board_of !== undefined) {
+  if (request.continue_plan_of !== undefined) {
     // Continuing a graph is only ever the same plan, in the same session, while that graph is unfinished.
     if (!request.execution_plan) throw agentErrors.capability_unavailable("继续计划需要原确认计划");
-    const earlier = await context.read({ session_id: request.session.session_id, run_id: request.continue_step_board_of });
+    const earlier = await context.read({ session_id: request.session.session_id, run_id: request.continue_plan_of });
     if (!isTerminalAgentPhase(earlier.phase)) throw agentErrors.session_busy("被继续的那一轮还没有结束");
     if (JSON.stringify(earlier.frozen.execution_plan) !== JSON.stringify(request.execution_plan)) throw agentErrors.capability_unavailable("继续计划必须使用那一轮的同一版确认计划");
     if (!earlier.step_board || earlier.step_board.terminal) throw agentErrors.capability_unavailable("那一轮的计划图已经结束，请调整计划后重新开始");
@@ -112,7 +112,7 @@ function startInput(request: AgentStartRequest, role: FrozenRole, model: Prologu
     ...(role.action_gateway ? { action_gateway: role.action_gateway } : {}),
     mode,
     ...(request.history === "digest" ? { history: "digest" as const } : {}),
-    ...(request.queued_work_id ? { queued_work_id: request.queued_work_id } : {}), ...(request.queued ? { queued: request.queued } : {}),
+    ...(request.queued_wait_id ? { queued_wait_id: request.queued_wait_id } : {}), ...(request.queued ? { queued: request.queued } : {}),
     ...(request.session_title ? { session_title: request.session_title.slice(0, 120) } : {}),
     ...(request.browser === false ? { browser: false as const } : {}),
   };

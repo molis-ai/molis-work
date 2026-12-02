@@ -71,8 +71,8 @@ function watchWorks(ports: { store: AssistantStore; actorId: string; host(): Pro
       let replaying = true;
       const stops = refs.flatMap(ref => { try { return [adapter.observe(ref, () => { if (!replaying) listener(); })]; } catch { return []; } });
       replaying = false;
-      const graphs = new Set(workIds.flatMap(id => { const work = ports.store.get(ports.actorId, id), graph = work.delegated_by?.graph_id ?? work.graph_id; return graph ? [graph] : []; }));
-      for (const graph of graphs) { try { stops.push(adapter.collaboration?.works?.watch(graph, listener) ?? (() => undefined)); } catch { /* no graph to hear */ } }
+      const graphs = new Set(workIds.flatMap(id => { const work = ports.store.get(ports.actorId, id), graph = work.delegated_by?.board_id ?? work.board_id; return graph ? [graph] : []; }));
+      for (const graph of graphs) { try { stops.push(adapter.collaboration?.boards?.watch(graph, listener) ?? (() => undefined)); } catch { /* no graph to hear */ } }
       return () => stops.forEach(stop => stop());
     },
   };

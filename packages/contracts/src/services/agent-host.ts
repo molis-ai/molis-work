@@ -72,9 +72,9 @@ export type {
   AgentStartRequest,
 } from "./agent-host-start.js";
 export type {
-  AgentProjectWork,
-  AgentProjectWorkOverlap,
-  AgentProjectWorkCapability,
+  AgentProjectConversation,
+  AgentProjectConversationOverlap,
+  AgentProjectBoardCapability,
   AgentSessionMessage,
   AgentMessageAttachment,
   AgentPeopleMessageInput,

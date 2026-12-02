@@ -68,7 +68,7 @@ export function codingWakeLoop<Execution>(deps: CodingWakeDeps<Execution>) {
     }
   };
   /** The round the person queued, kept here by the wait that starts it. */
-  const queuedOf = (waitId: string) => { const saved = storage()?.get(`queued:${waitId}`); return saved ? JSON.parse(saved) as { body: Record<string, unknown>; work_id: string } : undefined; };
+  const queuedOf = (waitId: string) => { const saved = storage()?.get(`queued:${waitId}`); return saved ? JSON.parse(saved) as { body: Record<string, unknown> } : undefined; };
   const hostActions = () => {
     if (!context.services?.actions) throw Object.assign(new Error("宿主未提供系统动作调用入口"), { code: "actions.unredeemed" });
     return context.services.actions;
@@ -182,12 +182,12 @@ export function codingWakeLoop<Execution>(deps: CodingWakeDeps<Execution>) {
     for (const listener of [...heard.get(runtimeId) ?? []]) listener();
     jobs.wake(execution, runtimeId, false);
   };
-  /** The person gives the wait up: a request it waited on is withdrawn, a queued round's project work item goes. */
+  /** The person gives the wait up: a request it waited on is withdrawn, a queued round's cell goes. */
   const cancel = async (record: CodingSessionRecord, view: CodingWaitView, beforeWrite: CodingBeforeWrite) => {
     const actions = codingActions(context, beforeWrite);
     for (const one of view.wait.conditions) if (one.kind === "envelope") await actions.invoke(agent.cancelMessage, [record.runtime_id, one.ref]).catch(() => undefined);
     const queued = queuedOf(view.wait.wait_id);
-    if (view.wait.by === "app" && queued) await actions.invoke(agent.releaseProjectRound, [record.runtime_id, queued.work_id, "用户取消了等待"]).catch(() => undefined);
+    if (view.wait.by === "app" && queued) await actions.invoke(agent.releaseProjectRound, [record.runtime_id, view.wait.wait_id, "用户取消了等待"]).catch(() => undefined);
     // An open wait is cancelled; one over whose step is held or eligible for the person gives the step back.
     if (view.wait.state === "waiting" || ["eligible", "blocked", "needs-reconciliation"].includes(view.continuation?.state ?? ""))
       await actions.invoke(collaboration.control, { runtime_id: record.runtime_id, kind: "cancel-wait", wait_id: view.wait.wait_id, note: "用户取消了等待" });
@@ -204,7 +204,7 @@ export function codingWakeLoop<Execution>(deps: CodingWakeDeps<Execution>) {
     return started;
   };
   /** Keep the round the person queued, by the wait that will start it. */
-  const keepQueued = (waitId: string, body: Record<string, unknown>, workId: string) => storage()!.set(`queued:${waitId}`, JSON.stringify({ body, work_id: workId }));
+  const keepQueued = (waitId: string, body: Record<string, unknown>) => storage()!.set(`queued:${waitId}`, JSON.stringify({ body }));
   return { openWaits, openWaitOf, waitView, wakeLoop, continuationReady, keep: jobs.keep, cancel, goOn, keepQueued };
 }
 

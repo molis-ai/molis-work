@@ -49,8 +49,8 @@ export class AssistantSubtaskReports {
       this.ports.signal.throwIfAborted();
       const child = store.get(actorId, workId), root = store.get(actorId, parent.work_id);
       if (child.archived || root.archived || child.delegated_by?.taken_back_at || child.session_id !== work.session_id || root.session_id !== parent.session_id
-        || child.delegated_by?.graph_id !== work.delegated_by!.graph_id || child.delegated_by.node_id !== work.delegated_by!.node_id
-        || root.graph_id !== work.delegated_by!.graph_id) throw assistantErrors.stale("原子任务通知的归属已改变");
+        || child.delegated_by?.board_id !== work.delegated_by!.board_id || child.delegated_by.node_id !== work.delegated_by!.node_id
+        || root.board_id !== work.delegated_by!.board_id) throw assistantErrors.stale("原子任务通知的归属已改变");
       requireSynchronous(authority.assertBeforeStart?.(), "最终授权检查必须同步完成");
     };
     const publish = async (key: string, text: string) => {

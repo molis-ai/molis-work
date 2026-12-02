@@ -173,8 +173,8 @@ async function workspaceCard(deps: ReviewDeps, pending: Pending, ref: ExactRef<"
       const project = (await deps.index.read(sessionId))?.owner.project_id;
       const mine = project === undefined ? undefined : (await boards.project.read(project)).items.find(item => item.session_id === sessionId);
       const seen = project === undefined || !mine ? { overlaps: [] } : await boards.project.read(project, { session_id: sessionId, directory: mine.directory, paths: [review.path] });
-      concurrent = seen.overlaps.map(({ work }) => {
-        const title = work.title.slice(0, 40), running = work.state === "running";
+      concurrent = seen.overlaps.map(({ conversation }) => {
+        const title = conversation.title.slice(0, 40), running = conversation.state === "running";
         if (concurrencyWords.length) concurrencyWords.push({ owner: "workbench", key: "common.list.separator" });
         concurrencyWords.push(reviewText(running ? "overlap-running" : "overlap-waiting", { title }));
         return `会话「${title}」（${running ? "进行中" : "等待开始"}）`;

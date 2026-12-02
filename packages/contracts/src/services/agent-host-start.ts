@@ -267,8 +267,8 @@ interface AgentFrozenStartFields {
   /** Exact imported Skill ids used by this Run; the full Character snapshot remains immutable. */
   character_skill_ids?: string[];
   execution_plan?: AgentExecutionPlan;
-  /** The earlier round of this session whose unfinished step graph this Run continues, instead of a new graph. */
-  continues_step_board_of?: string;
+  /** The earlier round of this session whose unfinished plan (its cells on the conversation's board) this Run continues, instead of a new plan. */
+  continues_plan_of?: string;
   /** Child directory grants frozen for this run; never a grant to write the parent. */
   subagent_workspaces?: AgentSubagentWorkspace[];
   /**
@@ -557,12 +557,12 @@ interface AgentStartInputFields {
   character_skill_ids?: string[];
   execution_plan?: AgentExecutionPlan;
   /**
-   * Continue the unfinished step graph of this earlier round in the same session. The plan must be exactly the
-   * one that round was frozen with; a person's inserted and skipped steps carry over because the graph does.
+   * Continue the unfinished plan of this earlier round in the same session: its cells on the conversation's board. The plan
+   * must be exactly the one that round was frozen with; a person's inserted and skipped steps carry over because the cells do.
    */
-  continue_step_board_of?: string;
-  /** The project work item this round waited as (see queueProjectRound); the round takes it over when it starts. */
-  queued_work_id?: string;
+  continue_plan_of?: string;
+  /** The wait this round was queued behind (see queueProjectRound); the round takes its cell over when it starts. */
+  queued_wait_id?: string;
   /** The supplements waiting in this session that the round takes (agent-inputs); none when absent, unless the session says `auto`. */ queued?: import("./agent-inputs.js").AgentQueuedInputs;
   /** The session's name as the person sees it, for the project's list of work under way. */
   session_title?: string;

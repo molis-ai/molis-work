@@ -135,7 +135,7 @@ const ROUTES: RouteMaker[] = [
       const entry = codingTaskBoardPlans(context, record.session_id, [run]).find(entry => entry.board);
       const board = entry?.board, node = board?.nodes.find(node => node.id === request.params.stepId);
       if (!board || !node || entry?.board_error || !node.reports.length) throw codingFailure("coding.server.step-no-report");
-      if (body.project_id !== board.project_id || body.board_version !== board.version) throw codingFailure("coding.server.step-report-changed");
+      if (body.board_id !== board.board_id || body.board_version !== board.version) throw codingFailure("coding.server.step-report-changed");
       if (!["accepted", "needs-work"].includes(String(body.action)) || body.action === "accepted" && (node.state !== "succeeded" || Boolean(node.unknown_outcome))) throw codingFailure("coding.server.accept-succeeded-only");
       const notes = typeof body.notes === "string" ? body.notes.trim() : "";
       if (notes.length > 4000 || body.action === "needs-work" && !notes) throw codingFailure("coding.server.rework-reason");
@@ -143,7 +143,7 @@ const ROUTES: RouteMaker[] = [
       const key = stepVerdictKey(record.session_id, ref.run_id, node.id), saved = context.services!.storage!.get(key);
       const revision = typeof saved === "string" ? JSON.parse(saved).revision : 0;
       if (body.expected_revision !== revision) throw codingFailure("coding.server.rating-changed");
-      const verdict = { revision: revision + 1, status: body.action, notes, project_id: board.project_id, board_version: board.version, actor: request.actor_id, at: new Date().toISOString() };
+      const verdict = { revision: revision + 1, status: body.action, notes, board_id: board.board_id, board_version: board.version, actor: request.actor_id, at: new Date().toISOString() };
       context.services!.storage!.set(key, JSON.stringify(verdict));
       return { verdict };
     });
@@ -318,14 +318,14 @@ const ROUTES: RouteMaker[] = [
       // subtasks count from every round of that plan, newest first: one finished two rounds ago must not be sent again.
       const planRuns = plan && run.step_board
         ? (await Promise.all(snapshot.runs.map(each => each.run_id === ref.run_id ? run : codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, each]))))
-          .filter(each => each.step_board?.project_id === run.step_board!.project_id).reverse()
+          .filter(each => each.step_board?.board_id === run.step_board!.board_id && each.step_board.plan === run.step_board!.plan).reverse()
         : [run];
       const withChildren = planRuns.filter(each => ["coordinator", "writers"].includes(each.frozen.role_id));
       const subagents = withChildren.length
         ? await Promise.all(withChildren.map(each => codingActions(a.context, beforeWrite).invoke(agent.listSubagents, [session, each.ref]))).then(lists => lists.flat(), () => null) : [];
       const next = codingContinuation({ number: index + 1, run, reviews, commands, plan_unfinished: Boolean(plan), subagents });
       // A plan run in parallel goes on in parallel; any other plan continues as one execution round.
-      return { ...next, continued_from: run.ref, ...(plan ? { intent: next.intent === "parallel" ? "parallel" : "execute", plan_revision: plan.revision, continue_step_board_of: run.ref.run_id } : {}) };
+      return { ...next, continued_from: run.ref, ...(plan ? { intent: next.intent === "parallel" ? "parallel" : "execute", plan_revision: plan.revision, continue_plan_of: run.ref.run_id } : {}) };
     });
   },
   (a) => {

@@ -1,5 +1,5 @@
 import { isTerminalEventType, type TerminalRunState, type ExactRef, type Runtime } from "@prologue/sdk";
-import type { AgentWorkGraphPort, AgentWorkNode } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import type { AgentConversationBoardPort, AgentBoardCell } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentErrors } from "../errors.js";
 import type { ConversationBoards } from "./prologue-conversation-board.js";
 import type { SessionIndexStore } from "./prologue-session-index.js";
@@ -55,7 +55,7 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
       break;
     }
   };
-  const view = (graph: string, node: Node): AgentWorkNode => {
+  const view = (graph: string, node: Node): AgentBoardCell => {
     const last = node.reports.at(-1), job = jobs.view(graph, node);
     return { node_id: node.id, ...(node.parent ? { parent: node.parent } : {}), title: node.title, state: node.state,
       ...(node.assignee?.kind === "session" ? { session_id: node.assignee.id } : {}),
@@ -104,20 +104,20 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
   };
 
   const waits = createWorkWaits(runtime, ROOT, isWorkGraph), jobs = createWorkJobs(runtime, ROOT, isWorkGraph);
-  const port: AgentWorkGraphPort = {
+  const port: AgentConversationBoardPort = {
     async open(input) {
       const ref = await boards.open(input.session_id);
       await place(ref, await sessionOf(input.session_id), { id: ROOT, title: input.title });
-      return { graph_id: ref.id };
+      return { board_id: ref.id };
     },
     async add(input) {
-      const ref = boardRef(input.graph_id);
+      const ref = boardRef(input.board_id);
       const add = async () => place(ref, await sessionOf(input.session_id), { id: input.node_id, title: input.title, parent: input.under ?? ROOT });
       if (!input.wait_reason) return add();
       // A step this hand-out adds is ended again when the work cannot wait for it; one that was there already stays as it was.
       const remove = runtime.boards.get(ref).nodes.some(node => node.id === input.node_id) ? undefined
-        : () => port.end({ graph_id: input.graph_id, node_id: input.node_id, note: "没能让这项工作等它，交出撤回" });
-      await waits.handOut(input.graph_id, { node: input.node_id, add, remove }, input.wait_reason);
+        : () => port.end({ board_id: input.board_id, node_id: input.node_id, note: "没能让这项工作等它，交出撤回" });
+      await waits.handOut(input.board_id, { node: input.node_id, add, remove }, input.wait_reason);
     },
     async read(graphId) { return runtime.boards.get(boardRef(graphId)).nodes.map(node => view(graphId, node)); },
     watch(graphId, listener) { return runtime.boards.subscribe(event => { if (event.board === graphId) listener(runtime.boards.get(boardRef(graphId)).nodes.map(node => view(graphId, node))); }); },
@@ -126,7 +126,7 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
     follow: jobs.follow,
     onJobEnded: jobs.onJobEnded,
     async end(input) {
-      const ref = boardRef(input.graph_id), board = runtime.boards.get(ref), node = board.nodes.find(one => one.id === input.node_id);
+      const ref = boardRef(input.board_id), board = runtime.boards.get(ref), node = board.nodes.find(one => one.id === input.node_id);
       if (!node) throw agentErrors.collaboration_unknown("工作的任务图上没有这一步");
       if (ENDED.includes(node.state) || (input.if_ready && node.state !== "ready")) return;
       const holder = node.assignee?.kind === "session" ? node.assignee : undefined;

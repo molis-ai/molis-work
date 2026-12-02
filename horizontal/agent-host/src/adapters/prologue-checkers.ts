@@ -53,7 +53,7 @@ export interface PrologueCheckPorts {
    * it): asked on every look, since no round registered that wait. None when the work is gone. Given when the Host is
    * assembled, so it is there for the first look after a restart.
    */
-  workAuthority?(at: { graph_id: string; node_id: string }): Promise<WorkCheckAuthority | undefined>;
+  workAuthority?(at: { board_id: string; node_id: string }): Promise<WorkCheckAuthority | undefined>;
 }
 
 /**
@@ -275,7 +275,7 @@ export function createPrologueConditionCheckers(deps: { readonly runtime: () => 
    */
   const workRound = async (wait: HeldWait): Promise<Remembered | CheckerResult> => {
     let authority: WorkCheckAuthority | undefined;
-    try { authority = await ports.workAuthority?.({ graph_id: wait.scope.board, node_id: wait.scope.node }); } catch (error) { return { status: "unknown", note: `还读不到这项工作：${error instanceof Error ? error.message : String(error)}`.slice(0, 300) }; }
+    try { authority = await ports.workAuthority?.({ board_id: wait.scope.board, node_id: wait.scope.node }); } catch (error) { return { status: "unknown", note: `还读不到这项工作：${error instanceof Error ? error.message : String(error)}`.slice(0, 300) }; }
     if (!authority) return refused(REFUSED, "跟进这个后台任务的工作已经不在");
     const tools = new Map<string, ExactActionReference>();
     for (const one of wait.on) {

@@ -70,7 +70,7 @@ export function createNodeCoordination(runtime: Runtime, index: SessionIndexStor
       const project = saved.owner.project_id, mine = (await boards.project.read(project)).items.find(item => item.session_id === sessionId && item.state === "running");
       if (!mine) return [];
       const seen = await boards.project.read(project, { session_id: sessionId, directory: mine.directory, paths: mine.paths });
-      return [...new Set(seen.overlaps.map(overlap => overlap.work.session_id))];
+      return [...new Set(seen.overlaps.map(overlap => overlap.conversation.session_id))];
     },
     async place(sessionId) {
       const saved = await index.read(sessionId).catch(() => undefined);

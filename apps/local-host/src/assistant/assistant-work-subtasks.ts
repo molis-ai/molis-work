@@ -46,7 +46,7 @@ export class AssistantWorkSubtasks {
     if (!work.delegated_by || !parent) throw assistantErrors.scope("This Work is not a delegated child");
     const view = await this.link.read(workId), latest = await this.latest(work);
     if (!latest) return { view, parent_subtask: Boolean(parent.delegated_by), binding: null, input_unavailable: "The original child execution is unavailable" };
-    const binding: AssistantSubtaskBinding = { work_id: workId, parent_work_id: parent.work_id, graph_id: work.delegated_by.graph_id,
+    const binding: AssistantSubtaskBinding = { work_id: workId, parent_work_id: parent.work_id, board_id: work.delegated_by.board_id,
       node_id: work.delegated_by.node_id, run: { ...latest.ref }, executor: work.executor.kind === "plugin" ? { kind: "plugin", plugin_id: work.executor.plugin_id } : { kind: "assistant" },
       ...(work.executor.kind === "plugin" && work.executor.session_id ? { executor_session_id: work.executor.session_id } : {}) };
     try { await this.assert(binding); return { view, binding, parent_subtask: Boolean(parent.delegated_by) }; }
@@ -96,10 +96,10 @@ export class AssistantWorkSubtasks {
     const host = await this.ports.host(), adapter = host.adapter("prologue");
     const assertLifetime = await holdAssistantWorkLifetime(host, work);
     input.assertCurrent(); assertLifetime?.();
-    if (!adapter.collaboration?.works) throw assistantErrors.unsupported("原子任务归属不可核对");
+    if (!adapter.collaboration?.boards) throw assistantErrors.unsupported("原子任务归属不可核对");
     let changed = false, accepted = false, prepared = false;
     const parent = this.store.get(this.actor, binding.parent_work_id);
-    const dispose = adapter.collaboration.works.watch(binding.graph_id, nodes => {
+    const dispose = adapter.collaboration.boards.watch(binding.board_id, nodes => {
       if (!nodes) { changed = true; return; }
       try { assertSubtaskNodes(nodes, work, parent); } catch { changed = true; }
     });

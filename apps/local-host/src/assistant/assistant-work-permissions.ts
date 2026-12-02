@@ -79,7 +79,7 @@ export function assistantEndControl(store: Pick<AssistantStore, "get">, work: St
     caller?.assertCurrent();
     const current = store.get(work.actor_id, work.work_id);
     if (!isDeepStrictEqual(current.executor, work.executor) || ownerOf(current) !== ownerOf(work)
-      || current.session_id !== work.session_id || current.delegated_by?.graph_id !== work.delegated_by?.graph_id
+      || current.session_id !== work.session_id || current.delegated_by?.board_id !== work.delegated_by?.board_id
       || current.delegated_by?.node_id !== work.delegated_by?.node_id) throw assistantErrors.state("原工作的执行方已经变化");
   };
   return { assertCurrent, beforeEffect: async () => { await caller?.beforeEffect(); assertCurrent(); } };

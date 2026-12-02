@@ -39,6 +39,10 @@ const BUSINESS: Record<(typeof BUSINESS_HOST_TOOLS)[number], { writes: boolean; 
   "update-todo": { writes: false, description: "Keep this round's own todo list." },
   "find-tools": { writes: false, description: "Look up the full schema of a tool offered by name only." },
   "context-remaining": { writes: false, description: "See how much context room this round has left." },
+  // The conversation's own board is the AI's to keep (the user's 12-01 plan): it opens, adds and revises cells itself.
+  "board-open": { writes: true, description: "Take up a ready cell of the conversation's board.", unasked: true, board: true },
+  "board-plan": { writes: true, description: "Add cells to the conversation's board, or hand one to another conversation's board.", unasked: true, board: true },
+  "board-revise": { writes: true, description: "Cancel or replace cells of the conversation's board.", unasked: true, board: true },
   "board-wait": { writes: false, description: "Say what this round's step waits for, and end the run.", unasked: true, board: true },
 };
 
@@ -68,10 +72,6 @@ export const AGENT_TOOLS: readonly AgentToolEntry[] = [
   ...Object.entries(SUBAGENT).map(([name, { writes, description, ...more }]) => runtime(name, writes, description, { origin: "subagent", ...more })),
   ...STEP_TOOLS.map(name => runtime(name, name !== "board-read", name === "board-read" ? "Read the conversation's task board, or another board the round may read." : "Report progress on the cells the round holds.",
     { origin: "plan-step", board: true, ...(name === "board-read" ? {} : { unasked: true as const }) })),
-  // The conversation's own board is the AI's to keep (the user's 12-01 plan): it opens, adds and revises cells itself.
-  runtime("board-open", true, "Take up a ready cell of the conversation's board.", { origin: "plan-step", board: true, unasked: true }),
-  runtime("board-plan", true, "Add cells to the conversation's board, or hand one to another conversation's board.", { origin: "plan-step", board: true, unasked: true }),
-  runtime("board-revise", true, "Cancel or replace cells of the conversation's board.", { origin: "plan-step", board: true, unasked: true }),
   host(GATEWAY_TOOLS.find, "gateway", false, "Search the business capabilities in this work's scope."),
   host(GATEWAY_TOOLS.read, "gateway", false, "Run a capability that only reads."),
   host(GATEWAY_TOOLS.change, "gateway", true, "Run a capability that changes data; the person reviews it first."),

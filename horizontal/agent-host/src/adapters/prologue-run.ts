@@ -147,7 +147,7 @@ async function roundChecks(deps: RunDeps, input: PrologueStartInput, index: Sess
  */
 async function roundMaterials(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, session: Session, none: boolean, onBoard: boolean, plan: PrologueStartInput["provenance"]["frozen"]["execution_plan"], textResources: Array<{ ref: ExactRef<"resource">; as: "original" }>) {
   const { runtime, stepBoards, conversationBoards, messages } = deps;
-  const continued = input.provenance.frozen.continues_step_board_of;
+  const continued = input.provenance.frozen.continues_plan_of;
   // A confirmed plan's steps become cells on the conversation's board; a continued plan keeps its cells — with every
   // step a person inserted, skipped or reordered — rather than starting over.
   let stepBoard: PlanPlace | undefined;
@@ -776,8 +776,8 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const materials = await roundMaterials(deps, input, index, session, mode.none, onBoard, plan, textResources);
     surface = await roundSurface(deps, input, index, session, mode.business, surfaceControl);
     // A round the person queued and starts now anyway: its queue's wait goes, so nothing starts it a second time.
-    if (input.queued_work_id && !index.parent_run)
-      await deps.waitsPort.queueTakenOver(session.ref.id, { board: (await deps.conversationBoards.open(session.ref.id)).id, node: input.queued_work_id }).catch(() => undefined);
+    const queuedCell = input.queued_wait_id && !index.parent_run ? await deps.conversationBoards.project.queuedCell(session.ref.id, input.queued_wait_id) : undefined;
+    if (queuedCell) await deps.waitsPort.queueTakenOver(session.ref.id, { board: (await deps.conversationBoards.open(session.ref.id)).id, node: queuedCell }).catch(() => undefined);
     const binding = await roundBinding(deps, index, session, onBoard);
     const { character, runTools, pinnedMemory } = await roundCharacter(deps, input, index, { mode, methods, childInstructions, childRoles, surface, stepBoard: materials.stepBoard, onBoard, actionTools,
       toolOverrides, excludedHostTools });

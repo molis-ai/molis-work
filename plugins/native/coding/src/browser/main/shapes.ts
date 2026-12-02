@@ -345,9 +345,10 @@ export interface RoundSelection {
   readonly images?: readonly KeptImage[];
 }
 
-/** Other work under way that names the same files as the round about to start. */
+/** Another conversation under way that names the same files as the round about to start. */
 export interface Overlap {
-  readonly work_id: string;
+  /** The other conversation's runtime session: what a queued round waits for. */
+  readonly runtime_session_id: string;
   readonly title: string;
   readonly state: string;
   readonly task?: string;
@@ -359,7 +360,7 @@ export interface ContinuationRead {
   readonly task?: string;
   readonly intent: string;
   readonly plan_revision?: number;
-  readonly continue_step_board_of?: string;
+  readonly continue_plan_of?: string;
   readonly continued_from?: { readonly session_id: string; readonly run_id: string };
 }
 

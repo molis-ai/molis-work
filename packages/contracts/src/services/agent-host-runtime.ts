@@ -4,7 +4,7 @@ import type { AgentMemoryExecutionControl, AgentMemoryCapability } from "./agent
 import type { AgentRecoveryCapability, AgentScheduleCapability, AgentCheckpointsCapability, AgentMcpLibrary, AgentSubagentsCapability } from "./agent-host-ports.js";
 import type { AgentCreateSessionRequest, AgentStartExecution, AgentStartRequest } from "./agent-host-start.js";
 import type { AgentSessionView, AgentSessionStatus, AgentRunHandle, AgentRunView, AgentRunControl, AgentCommandOutputRef, AgentCommandOutput, AgentWriteCheckResult } from "./agent-host-run-view.js";
-import type { AgentProjectWorkCapability, AgentSessionMessagesCapability, AgentBackgroundCapability } from "./agent-host-session.js";
+import type { AgentProjectBoardCapability, AgentSessionMessagesCapability, AgentBackgroundCapability } from "./agent-host-session.js";
 import type { AgentCollaborationPort } from "./agent-collaboration.js";
 import type { AgentOriginalInput, AgentOriginalInputRef } from "./agent-inputs.js";
 
@@ -180,7 +180,7 @@ export interface AgentRuntimeAdapter {
   /** True while the original start, recovery or publication still owns this session's transition. */
   sessionTransitionPending?(session: AgentSessionRef): boolean;
   /** The project's work under way, when this Runtime keeps it. */
-  readonly projectWork?: AgentProjectWorkCapability;
+  readonly projectBoard?: AgentProjectBoardCapability;
   /** Messages between the project's sessions, when this Runtime carries them. */
   readonly messages?: AgentSessionMessagesCapability;
   /** What the project's sessions wait for and how they go on, when this Runtime keeps a task graph. */

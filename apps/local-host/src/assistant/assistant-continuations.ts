@@ -140,7 +140,7 @@ export class AssistantContinuations {
     // The Host asking itself: `startFor` finds the work by project and session and never reads `owner`, which names a plugin's
     // installation only on a runtime's own ask.
     return this.startFor({ runtime_id: RUNTIME, project_id: owner(work), session_id: work.session_id!, owner: { plugin_id: "", install_id: "" },
-      request_key: next.request_key, wait_id: view.wait.wait_id, graph_id: next.graph_id, node_id: next.node_id });
+      request_key: next.request_key, wait_id: view.wait.wait_id, board_id: next.board_id, node_id: next.node_id });
   }
 
   /**

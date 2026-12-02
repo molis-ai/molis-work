@@ -68,7 +68,7 @@ export function createCollaborationHost(checks: DispatchChecks, starts: Continua
       const done = starts.mark(continuation.requestKey);
       try {
         const answer = await starter({ runtime_id: PROLOGUE_RUNTIME_ID, project_id: owner.project_id, session_id: sessionId, owner: { plugin_id: owner.plugin_id, install_id: owner.install_id },
-          request_key: continuation.requestKey, wait_id: continuation.wait.ref.id, graph_id: scope.board, node_id: scope.node });
+          request_key: continuation.requestKey, wait_id: continuation.wait.ref.id, board_id: scope.board, node_id: scope.node });
         if ("run" in answer) return { run: { kind: "run", id: answer.run.run_id, revision: 1 } as ExactRef<"run"> };
         return "refused" in answer ? { refused: bounded(answer.refused) } : { later: bounded(answer.later) };
       } finally { done(); }

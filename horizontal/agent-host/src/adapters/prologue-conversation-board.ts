@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ExactRef, Runtime } from "@prologue/sdk";
-import type { AgentProjectWork, AgentProjectWorkOverlap } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentProjectConversation, AgentProjectConversationOverlap } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { hostStarting } from "./prologue-collaboration.js";
 import type { SessionIndex, SessionIndexStore } from "./prologue-session-index.js";
@@ -26,6 +26,8 @@ export interface ConversationScope {
   directory: string;
   paths: string[];
   touched: string[];
+  /** While its next round waits for another conversation: the cell that waits, whom it waits for, and the wait. */
+  queue?: { cell: string; after: string; wait_id?: string };
 }
 /** Where the scopes live: one record per project, by conversation, beside the Host's other records. */
 export interface ConversationScopeStore {
@@ -150,24 +152,26 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
       if (cell) await settleCell(ref, cell.id, "succeeded", "这段对话手上的事都办完了");
     },
     /**
-     * The project's conversations under way, newest first: running while a main round runs, waiting while it has unfinished
-     * cells; with what overlaps a given scope when one is asked about.
+     * The project's conversations, newest first: running while a main round runs, waiting for another conversation while
+     * a queued round's cell is unfinished, waiting for the person while other cells are; with what overlaps a given scope.
      */
-    async read(projectId: string, probe?: { session_id?: string; directory: string; paths: string[] }): Promise<{ items: AgentProjectWork[]; overlaps: AgentProjectWorkOverlap[] }> {
-      const held = await scopesOf(projectId), cells = runtime.boards.get(await projectBoard(projectId)).nodes, items: AgentProjectWork[] = [];
+    async read(projectId: string, probe?: { session_id?: string; directory: string; paths: string[] }): Promise<{ items: AgentProjectConversation[]; overlaps: AgentProjectConversationOverlap[] }> {
+      const held = await scopesOf(projectId), cells = runtime.boards.get(await projectBoard(projectId)).nodes, items: AgentProjectConversation[] = [];
       for (const [session, scope] of Object.entries(held)) {
         const saved = await index.read(session).catch(() => undefined);
         if (!saved) continue;
         const mine = await conversation(session), cell = cells.find(node => node.id === mine.id);
-        const state = live(session) ? "running" : cell && !ENDED_CELL.includes(cell.state) ? "waiting" : "done";
-        items.push({ work_id: mine.id, session_id: session, ...(scope.run_id ? { run_id: scope.run_id } : {}), title: saved.title, task: scope.task, state,
-          directory: scope.directory, paths: [...new Set([...scope.paths, ...scope.touched])], updated_at_ms: cell?.reports.at(-1)?.atMs ?? 0 });
+        const queued = scope.queue && runtime.boards.get(mine).nodes.find(node => node.id === scope.queue!.cell && !ENDED_CELL.includes(node.state));
+        const state = live(session) ? "running" : queued ? "waiting-conversation" : cell && !ENDED_CELL.includes(cell.state) ? "waiting-person" : "idle";
+        items.push({ session_id: session, title: saved.title, doing: scope.task, state, directory: scope.directory,
+          paths: [...new Set([...scope.paths, ...scope.touched])], updated_at_ms: cell?.reports.at(-1)?.atMs ?? 0,
+          ...(queued ? { waits_for: [scope.queue!.after], ...(scope.queue!.wait_id ? { wait_id: scope.queue!.wait_id } : {}) } : {}) });
       }
       items.sort((a, b) => b.updated_at_ms - a.updated_at_ms);
-      const overlaps = probe ? items.flatMap(work => {
-        if (work.session_id === probe.session_id || !["running", "waiting"].includes(work.state) || work.directory !== probe.directory) return [];
-        const paths = overlapping(probe.paths, work.paths);
-        return paths.length ? [{ work, paths }] : [];
+      const overlaps = probe ? items.flatMap(conversation => {
+        if (conversation.session_id === probe.session_id || conversation.state === "idle" || conversation.directory !== probe.directory) return [];
+        const paths = overlapping(probe.paths, conversation.paths);
+        return paths.length ? [{ conversation, paths }] : [];
       }) : [];
       return { items, overlaps };
     },
@@ -192,12 +196,14 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
       });
     },
     /**
-     * The person holds a conversation's next round back until another conversation's work is done: a cell on its own board
-     * that the queue's wait hangs on. Which conversation it waits for is its cell on the project board.
+     * The person holds a conversation's next round back until another conversation (`after`, its session) has nothing in
+     * hand: a cell on its own board, which the queue's wait hangs on the other's cell on the project board.
      */
-    async queueCell(session: string, input: { after: string; task: string; directory: string; paths: string[]; person: string }): Promise<{ board: ExactRef<"task-board">; cell: string; work: AgentProjectWork }> {
+    async queueCell(session: string, input: { after: string; task: string; directory: string; paths: string[]; person: string }): Promise<{ board: ExactRef<"task-board">; cell: string; target: { board: string; node: string; title: string } }> {
       const saved = await indexOf(session), projectId = saved.owner.project_id, projectRef = await projectBoard(projectId);
-      const target = runtime.boards.get(projectRef).nodes.find(node => node.id === input.after);
+      const other = await index.read(input.after).catch(() => undefined);
+      if (!other || other.owner.project_id !== projectId || input.after === session) throw agentErrors.session_unknown("要等的那段对话不在这个项目里");
+      const theirs = await conversation(input.after), target = runtime.boards.get(projectRef).nodes.find(node => node.id === theirs.id);
       if (!target || ENDED_CELL.includes(target.state)) throw agentErrors.collaboration_conflict("要等待的那段对话手上的事已经办完，可以直接开始");
       const ref = await conversation(session), cell = `queue-${randomUUID().slice(0, 12)}`;
       await runtime.boards.add({ ref, expectedVersion: runtime.boards.get(ref).version, nodes: [{ id: cell,
@@ -206,24 +212,45 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
         note: `你决定等「${target.title.slice(0, 40)}」办完后再开始`, atMs: Date.now() });
       await serial(projectId, async () => {
         const held = await scopesOf(projectId);
-        held[session] = { task: input.task.slice(0, 200), directory: input.directory, paths: input.paths.slice(0, MAX_PATHS), touched: held[session]?.touched ?? [] };
+        held[session] = { task: input.task.slice(0, 200), directory: input.directory, paths: input.paths.slice(0, MAX_PATHS), touched: held[session]?.touched ?? [],
+          queue: { cell, after: input.after } };
         await store.save(projectId, held);
       });
       await project.sync(projectId, session);
-      return { board: ref, cell, work: { work_id: cell, session_id: session, title: saved.title, task: input.task.slice(0, 200), state: "waiting", directory: input.directory,
-        paths: input.paths.slice(0, MAX_PATHS), waits_for: [input.after], updated_at_ms: Date.now() } };
+      return { board: ref, cell, target: { board: projectRef.id, node: target.id, title: target.title } };
     },
-    /** A queued round given up: its cell is cancelled, and the wait on it with it. */
-    async release(projectId: string, cell: string, person: string, note: string): Promise<void> {
-      for (const [board, owner] of owners) {
-        if (owner.kind !== "conversation" || owner.project !== projectId) continue;
-        const ref = boardRef(board), node = runtime.boards.get(ref).nodes.find(one => one.id === cell);
-        if (!node) continue;
-        if (!ENDED_CELL.includes(node.state)) await runtime.boards.report({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId: cell, by: undefined,
-          human: { kind: "human", id: person }, override: true, note: note.slice(0, 480), atMs: Date.now(), to: "cancelled" });
-        await project.sync(projectId, owner.session);
-        return;
-      }
+    /** The cell a queued round waits in, by its wait; none once given up or for another conversation. */
+    async queuedCell(session: string, waitId: string): Promise<string | undefined> {
+      const scope = (await scopesOf((await indexOf(session)).owner.project_id))[session];
+      return scope?.queue?.wait_id === waitId ? scope.queue.cell : undefined;
+    },
+    /** The queue's wait is armed: it is what the person gives up later. */
+    async armed(session: string, waitId: string): Promise<AgentProjectConversation | undefined> {
+      const projectId = (await indexOf(session)).owner.project_id;
+      await serial(projectId, async () => {
+        const held = await scopesOf(projectId), scope = held[session];
+        if (!scope?.queue) return;
+        scope.queue = { ...scope.queue, wait_id: waitId };
+        await store.save(projectId, held);
+      });
+      return (await project.read(projectId)).items.find(item => item.session_id === session);
+    },
+    /** A queued round given up (by its wait, or by its cell before the wait was armed): its cell is cancelled, and the wait on it with it. */
+    async release(projectId: string, by: { wait_id: string } | { session: string; cell: string }, person: string, note: string): Promise<void> {
+      const held = await scopesOf(projectId);
+      const session = "wait_id" in by ? Object.keys(held).find(one => held[one]!.queue?.wait_id === by.wait_id) : by.session;
+      const cell = session && ("wait_id" in by ? held[session]!.queue!.cell : by.cell);
+      if (!session || !cell) return;
+      const ref = await conversation(session), node = runtime.boards.get(ref).nodes.find(one => one.id === cell);
+      if (node && !ENDED_CELL.includes(node.state)) await runtime.boards.report({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId: cell, by: undefined,
+        human: { kind: "human", id: person }, override: true, note: note.slice(0, 480), atMs: Date.now(), to: "cancelled" });
+      await serial(projectId, async () => {
+        const now = await scopesOf(projectId), scope = now[session];
+        if (scope?.queue?.cell !== cell) return;
+        delete scope.queue;
+        await store.save(projectId, now);
+      });
+      await project.sync(projectId, session);
     },
   };
 

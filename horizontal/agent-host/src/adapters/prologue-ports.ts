@@ -134,8 +134,8 @@ export interface PrologueStartInput {
   mode: "plan" | "build";
   /** `digest`: the task carries earlier rounds; do not replay the session's verbatim history. */
   history?: "digest";
-  /** The project work item this round waited as; it takes that item over. */
-  queued_work_id?: string;
+  /** The wait this round was queued behind; it takes that wait's cell over. */
+  queued_wait_id?: string;
   /** The supplements waiting in the session that this round takes (agent-inputs). */ queued?: import("@molis-ai/molis-work-contracts/services/agent-inputs").AgentQueuedInputs;
   /** The session's name as the person sees it. */
   session_title?: string;
@@ -163,7 +163,7 @@ export interface PrologueRuntimePort {
     listForRuns?(parents: readonly AgentRunRef[], readParent: (run: AgentRunRef) => Promise<unknown>): Promise<AgentSubagentView[]>;
     sessionOf(run: AgentRunRef, subagentId: string): string;
   };
-  projectWork?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentProjectWorkCapability;
+  projectBoard?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentProjectBoardCapability;
   messages?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentSessionMessagesCapability;
   collaboration?: import("./prologue-plan-steps.js").PlanCollaborationPort;
   /** The session's queue for the next round; absent where the runtime keeps none. */ queue?: SessionQueue;

@@ -154,16 +154,16 @@ function prioritize(deps: PortDeps): NonNullable<PrologueRuntimePort["messages"]
     const index = await deps.index.read(sessionId).catch(() => undefined);
     if (!index || index.owner.project_id !== project) throw agentErrors.session_unknown("会话不属于这个项目");
     // Its work under way (or waiting): the files it names, against the other work under way in its directory.
-    const mine = (await boards.project.read(project)).items.find(item => item.session_id === sessionId && ["running", "waiting"].includes(item.state));
+    const mine = (await boards.project.read(project)).items.find(item => item.session_id === sessionId && item.state !== "idle");
     if (!mine) return { notified: [], paths: [] };
     const seen = await boards.project.read(project, { session_id: sessionId, directory: mine.directory, paths: mine.paths });
     // Never expose overlapping paths or inject steers into sessions of another plugin, installation or person.
     const ownOverlaps = [];
     for (const overlap of seen.overlaps) {
-      const other = await deps.index.read(overlap.work.session_id).catch(() => undefined);
+      const other = await deps.index.read(overlap.conversation.session_id).catch(() => undefined);
       if (other && sameOwner(other.owner, index.owner)) ownOverlaps.push(overlap);
     }
-    const targets = [...new Set(ownOverlaps.map(overlap => overlap.work.session_id))].slice(0, MAX_BROADCAST);
+    const targets = [...new Set(ownOverlaps.map(overlap => overlap.conversation.session_id))].slice(0, MAX_BROADCAST);
     const paths = [...new Set(ownOverlaps.flatMap(overlap => overlap.paths))];
     if (!targets.length) return { notified: [], paths: [] };
     // The person's word, said by the Host to each round running now: it is not a letter between the sessions' agents.
@@ -178,8 +178,8 @@ function prioritize(deps: PortDeps): NonNullable<PrologueRuntimePort["messages"]
   };
 }
 
-/** The project's conversations under way: read, a round queued behind another conversation's work (its cell waits on it), released. */
-function projectWorkPort(deps: PortDeps): NonNullable<PrologueRuntimePort["projectWork"]> {
+/** The project's board: read, a conversation's next round queued behind another conversation (its cell waits on that one's cell), released. */
+function projectBoardPort(deps: PortDeps): NonNullable<PrologueRuntimePort["projectBoard"]> {
   const { conversationBoards: boards } = deps;
   return {
     read: (project, probe) => boards.project.read(project, probe && { ...(probe.session_id ? { session_id: probe.session_id } : {}), directory: probe.directory, paths: workPaths(probe.text) }),
@@ -187,24 +187,26 @@ function projectWorkPort(deps: PortDeps): NonNullable<PrologueRuntimePort["proje
       const index = await deps.index.read(input.session.session_id);
       if (!index || index.owner.project_id !== project) throw new Error("会话不属于这个项目");
       const queued = await boards.project.queueCell(index.ref.id, { after: input.after, task: input.task, directory: input.directory, paths: workPaths(input.task), person: actorId });
-      const projectRef = await boards.projectBoard(project), target = deps.runtime.boards.get(projectRef).nodes.find(node => node.id === input.after);
+      const giveUp = (note: string) => boards.project.release(project, { session: index.ref.id, cell: queued.cell }, actorId, note).catch(() => undefined);
       let armed: { waitId: string; already: boolean };
       try {
-        armed = await deps.waitsPort.queueBehind(index.ref, { board: queued.board.id, node: queued.cell }, { board: projectRef.id, node: input.after },
-          `等「${(target?.title ?? input.after).slice(0, 40)}」办完后再开始`);
+        armed = await deps.waitsPort.queueBehind(index.ref, { board: queued.board.id, node: queued.cell }, { board: queued.target.board, node: queued.target.node },
+          `等「${queued.target.title.slice(0, 40)}」办完后再开始`);
       } catch (error) {
         // That conversation is already waiting on this one: they would wait on each other for ever.
-        await boards.project.release(project, queued.cell, actorId, "没有排上：会互相等待").catch(() => undefined);
-        if ((error as { code?: unknown }).code === "WAIT_CYCLE") throw new Error(`不能这样等：「${(target?.title ?? input.after).slice(0, 40)}」那边已经在等这段对话，两边会一直互相等。先让其中一边继续，或者不等直接开始。`);
+        await giveUp("没有排上：会互相等待");
+        if ((error as { code?: unknown }).code === "WAIT_CYCLE") throw new Error(`不能这样等：「${queued.target.title.slice(0, 40)}」那边已经在等这段对话，两边会一直互相等。先让其中一边继续，或者不等直接开始。`);
         throw error;
       }
       if (armed.already) {
-        await boards.project.release(project, queued.cell, actorId, "要等待的那段对话手上的事已经办完").catch(() => undefined);
+        await giveUp("要等待的那段对话手上的事已经办完");
         throw new Error("要等待的那段对话手上的事已经办完，可以直接开始");
       }
-      return { ...queued.work, wait_id: armed.waitId };
+      const view = await boards.project.armed(index.ref.id, armed.waitId);
+      if (!view) throw new Error("排队没有记下");
+      return view;
     },
-    release: (project, workId, actorId, note) => boards.project.release(project, workId, actorId, note),
+    release: (project, waitId, actorId, note) => boards.project.release(project, { wait_id: waitId }, actorId, note),
   };
 }
 
@@ -789,7 +791,7 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
       },
       prioritize: prioritize(deps),
     },
-    collaboration: { ...deps.waitsPort.collaboration, serveStarts: starter => deps.starts.serve(starter), revise: (run, amendment, expectedVersion, actor, ledger) => stepBoards.amend(run, amendment, expectedVersion, actor, ledger), works: deps.workGraphs.port },
+    collaboration: { ...deps.waitsPort.collaboration, serveStarts: starter => deps.starts.serve(starter), revise: (run, amendment, expectedVersion, actor, ledger) => stepBoards.amend(run, amendment, expectedVersion, actor, ledger), boards: deps.workGraphs.port },
     // A supplement that is to wait for the next round, or whose round has ended: the session keeps it, under its key, and gives it back while it still waits.
     queue: {
       add: async (sessionId, input) => (await openSession(sessionId, "这条会话读不到，补充留不到下一轮")).queueInput(input),
@@ -809,7 +811,7 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
       },
       stop: (project, taskId) => deps.waitsPort.background.stop(project, taskId),
     },
-    projectWork: projectWorkPort(deps),
+    projectBoard: projectBoardPort(deps),
     images: createPrologueImageIntake(runtime, deps.options.storageRoot),
     memory: deps.platformMemory.capability,
     schedule: deps.schedule.port(runtime, deps.index, deps.effects),

@@ -1,5 +1,5 @@
 import type { ExactRef, Runtime } from "@prologue/sdk";
-import type { AgentWorkGraphPort } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import type { AgentConversationBoardPort } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentErrors } from "../errors.js";
 import { APP_WAIT_MS } from "./prologue-waits.js";
 
@@ -108,22 +108,22 @@ export function createWorkWaits(runtime: Runtime, root: string, isWorkGraph: (gr
         throw error;
       }
     }),
-    hold: (input => serially(input.graph_id, async () => {
-      await cancelOwn(input.graph_id, input.note.slice(0, 200));
+    hold: (input => serially(input.board_id, async () => {
+      await cancelOwn(input.board_id, input.note.slice(0, 200));
       // Over already: taken from the work's next round (what it brought is in the session already), if the Host armed it.
-      const step = rootOf(input.graph_id), continuation = step?.continuation;
+      const step = rootOf(input.board_id), continuation = step?.continuation;
       if (step && continuation?.state === "eligible" && runtime.waits.get(continuation.wait.ref.id)?.by === "app")
-        await runtime.boards.handOver({ ref: boardRef(input.graph_id), nodeId: root, from: step.assignee, to: step.assignee, scope: { node: root, generation: step.generation },
+        await runtime.boards.handOver({ ref: boardRef(input.board_id), nodeId: root, from: step.assignee, to: step.assignee, scope: { node: root, generation: step.generation },
           note: input.note.slice(0, 200), atMs: await now() });
-    })) satisfies AgentWorkGraphPort["hold"],
+    })) satisfies AgentConversationBoardPort["hold"],
     onReady: (listener => {
       const look = (graph: string) => void isWorkGraph(graph).then(work => {
         const continuation = work ? rootOf(graph)?.continuation : undefined;
-        if (continuation?.state === "eligible" && runtime.waits.get(continuation.wait.ref.id)?.by === "app") listener({ graph_id: graph, request_key: continuation.requestKey });
+        if (continuation?.state === "eligible" && runtime.waits.get(continuation.wait.ref.id)?.by === "app") listener({ board_id: graph, request_key: continuation.requestKey });
       }, () => undefined);
       const off = runtime.boards.subscribe(event => { if (event.type === "wait" && event.nodeId === root && event.state === "eligible") look(event.board); });
       for (const ref of runtime.boards.refs()) look(ref.id);
       return off;
-    }) satisfies AgentWorkGraphPort["onReady"],
+    }) satisfies AgentConversationBoardPort["onReady"],
   };
 }

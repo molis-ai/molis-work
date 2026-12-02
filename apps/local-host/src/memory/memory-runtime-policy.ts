@@ -38,7 +38,8 @@ export interface MemorySessionPurgeRequest {
 export type { MemoryForgettingPhase };
 
 const APP_ID = "io.molis.work";
-const ACTIONS = ["save", "propose", "accept", "promote", "read", "manage-read", "delete"] as const;
+/** The matrix grants the SDK's three actions; `judge` below narrows each operation (save, propose, manage-read, delete…) on live facts. */
+const ACTIONS = ["read", "write", "approve"] as const;
 const KINDS = ["preference", "convention", "fact", "experience", "habit", "project-decision"] as const;
 
 /** The App's declared classification over the Home's scene list (`memorySceneTaxonomy`); the person's live switches narrow it below. */
@@ -51,9 +52,10 @@ function declaredPolicy(scenes: readonly string[]): Options["policy"] {
     lifecycles: { values: [{ id: "long-term", label: "长期", retention: "persistent" },
       { id: "short-term", label: "短期", retention: "expiry" }, { id: "session", label: "会话", retention: "session" }] },
   },
-  matrix: { default: { actions: ["manage-read", "delete"], formation: [] },
+  // The default covers entries whose class no row matches: only the person's management reads and deletes reach them (`judge`).
+  matrix: { default: { actions: ["read", "write"], formation: [] },
     rows: scenes.map(scene => ({ id: scene, selector: { scenes: [scene], consumers: [...MEMORY_CONSUMERS] },
-      actions: ACTIONS, formation: [], read: { modes: ["explicit", "task", "resident"], unclassifiedModes: ["explicit", "task"], visible: { scenes: scene === "common" ? ["common"] : [scene, "common"] } },
+      actions: ACTIONS, formation: [], read: { modes: ["explicit", "task", "resident"], visible: { scenes: scene === "common" ? ["common"] : [scene, "common"] } },
       write: { approval: "person-or-policy", classes: { scenes: [...scenes] } },
     })),
   },

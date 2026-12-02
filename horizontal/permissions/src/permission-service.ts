@@ -15,6 +15,9 @@ import { PERMISSIONS_HOME_TABLES } from "./permission-schema.js";
 /** How the service reaches its library: `work` runs synchronously on the store's held connection and never waits (`withHomeDatabase`). */
 export type PermissionDatabase = <T>(work: (db: DatabaseSync) => HomeDatabaseResult<T>) => T;
 
+/** The process warning code a failing `onRevoked` listener is reported with; the revocation itself stands. */
+const REVOKE_LISTENER_FAILED = "MOLIS_PERMISSION_REVOKE_LISTENER_FAILED";
+
 export interface PermissionServiceOptions {
   readonly database: PermissionDatabase;
   /** What only the Host knows: whether a subject is enabled here, and the floors that need the file system. */
@@ -132,9 +135,26 @@ export function createPermissionService(options: PermissionServiceOptions): Unif
     if (slot && !slot.allow && !slot.deny) index.delete(key);
     byId.delete(row.grant_id);
   }
-  function emit(row: Pick<Row, "scope_key" | "subject_key" | "capability" | "grant_id">) {
-    const event: PermissionRevokedEvent = { scopeKey: row.scope_key as PermissionScopeKey, subjectKey: row.subject_key, capability: row.capability, grantId: row.grant_id };
-    for (const listener of [...listeners]) listener(event);
+  /**
+   * Tells every listener about every revoked row. The revocation is already committed, so one listener's failure must not keep the others or
+   * the later rows from hearing it (an in-flight call's abort may be among them, C-09); each failure is reported once all are told.
+   */
+  function emit(rows: readonly Pick<Row, "scope_key" | "subject_key" | "capability" | "grant_id">[]) {
+    const failures: unknown[] = [];
+    for (const row of rows) {
+      const event: PermissionRevokedEvent = { scopeKey: row.scope_key as PermissionScopeKey, subjectKey: row.subject_key, capability: row.capability, grantId: row.grant_id };
+      for (const listener of [...listeners]) {
+        try {
+          listener(event);
+        } catch (error) {
+          failures.push(error);
+        }
+      }
+    }
+    for (const error of failures) {
+      process.emitWarning(`a listener of onRevoked failed: ${error instanceof Error ? error.message : String(error)}`,
+        { code: REVOKE_LISTENER_FAILED, detail: error instanceof Error ? error.stack : undefined });
+    }
   }
   /** The allows the open write takes away; they are told once it commits, never before (a rolled-back revocation revoked nothing). */
   let revoking: Row[] | undefined;
@@ -183,7 +203,7 @@ export function createPermissionService(options: PermissionServiceOptions): Unif
     } finally {
       revoking = undefined;
     }
-    for (const row of revoked) emit(row);
+    emit(revoked);
     return result;
   };
 
@@ -282,7 +302,7 @@ export function createPermissionService(options: PermissionServiceOptions): Unif
       const once = onceGrants.get(grantId);
       if (once) {
         onceGrants.delete(grantId);
-        emit({ scope_key: once.scopeKey, subject_key: once.subjectKey, capability: once.capability, grant_id: grantId });
+        emit([{ scope_key: once.scopeKey, subject_key: once.subjectKey, capability: once.capability, grant_id: grantId }]);
         return;
       }
       write(db => {

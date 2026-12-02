@@ -814,6 +814,33 @@ test("权限服务 C-09：撤权只在写入提交后通知；写失败回滚时
   assert.equal(service.check(ask(p1, heir, capability.action("notes.a"), "external_send")).verdict, "deny", "提交后继任者带着复制来的拒绝");
 });
 
+test("权限服务 C-09：撤权已提交，第一个监听器抛错，其余监听器仍收到每一行、在途工作仍中止，错误记进程警告不吞", async (t) => {
+  const library = permissionLibrary(t), service = library.open(), successor = "7f1e2d3c-4b5a-4968-8776-655443322110", heirKey = `plugin:${successor}`;
+  for (const name of ["notes.a", "notes.b"]) {
+    await service.recordGrant(me(), { scope: p1, subjectKey: heirKey, capability: capability.action(name), origin: "explicit_grant" });
+    await service.recordGrant(me(), { scope: p1, subjectKey: pluginKey, capability: capability.action(name), origin: "explicit_grant", effect: "deny", source: "approval_card" });
+  }
+  const heard: string[] = [];
+  service.onRevoked(() => { throw new Error("a listener's own failure"); });
+  service.onRevoked(event => heard.push(event.capability));
+  const signal = service.revocationSignal({ subjectKey: heirKey, capability: capability.action("notes.b") });
+  const warned = t.mock.method(process, "emitWarning", () => undefined);
+  // One write takes both of the successor's allows away (the predecessor's denies are copied over).
+  await service.copyGrantsFrom!(me(), plugin.kind === "plugin" ? plugin.pluginUuid : "", successor);
+  warned.mock.restore();
+  assert.deepEqual(heard, [capability.action("notes.a"), capability.action("notes.b")], "后面的监听器两行都收到");
+  assert.equal(signal.aborted, true, "第二行的在途工作照样中止");
+  assert.deepEqual(warned.mock.calls.map(call => (call.arguments[1] as { code?: string } | undefined)?.code),
+    ["MOLIS_PERMISSION_REVOKE_LISTENER_FAILED", "MOLIS_PERMISSION_REVOKE_LISTENER_FAILED"], "每次失败各记一条");
+  // A one-time grant's revocation is told the same way.
+  const once = await service.recordGrant(me(), { scope: p1, subjectKey: heirKey, capability: capability.action("notes.c"), origin: "explicit_grant", lifespan: "once", call_id: "c1" });
+  const onceSignal = service.revocationSignal({ grantId: once.grantId });
+  t.mock.method(process, "emitWarning", () => undefined);
+  await service.revoke(me(), once.grantId);
+  assert.equal(heard.at(-1), capability.action("notes.c"));
+  assert.equal(onceSignal.aborted, true);
+});
+
 test("权限服务：库文件被换成没有某条授权的那份（如恢复备份）后，这条授权不再放行", async (t) => {
   const library = permissionLibrary(t), service = library.open();
   await service.recordGrant(me(), { scope: p1, subjectKey: pluginKey, capability: capability.action("notes.a"), origin: "explicit_grant" });

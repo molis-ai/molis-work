@@ -180,6 +180,8 @@ server 库的表：`mw_server_identity`、`mw_members`、`mw_sessions`、`mw_pro
 
 用户2026-10-30确认删除退役Sessions的技术登记、离线元数据reader、旧夹具与演练。新Home不创建sessions目录。旧数据留在整体搬开的旧Home里，不删除，也不通过现行程序转换。Coding/Prologue当前会话仍由各自owner保存，与这份退役目录无关。重新设计仍是BL-177，本片没有恢复Sessions产品。
 
+Cloud discussion uses the signed-in account's `home/home.db`. The Host registers `cloud_im_links`, `cloud_im_messages`, `cloud_im_threads`, `cloud_im_reads` and `cloud_im_outbox` through `CLOUD_IM_TABLES`. Ordinary uninstall preserves them. Purging the account Home removes them. A room access refusal clears cached shared content and retains the author's pending sends.
+
 ### 4.4 `placement/placement.db`、`assistant/assistant.db`、`server/server.sqlite`
 
 见 3.2、3.4。placement 含 `context_edges` 和宿主的 `placement_titles`。assistant 含宿主的 11 张 `assistant_*` 表及 `context_edges`。server 含 `modules/local-collab` 包的 `mw_*` 与 `im_*`。`modules/context-ledger` 的 `context_edges` 分别建在目录库、项目库、placement.db 和 assistant.db。

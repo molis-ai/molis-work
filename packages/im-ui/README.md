@@ -53,11 +53,11 @@ node scripts/run-tests.mjs tests/im-controller-initialization.test.ts tests/im-b
 ## 开发要求
 
 - 负责：项目群聊与内联话题界面。
-- 不负责：服务端身份、消息持久化与同步实现（在 `server/src/im`）。
+- 不负责：服务端身份、消息持久化与同步实现。本机讨论归 `modules/local-collab`，团队讨论归 `server/src/im`。
 - 公开入口：`@molis-ai/molis-work-im-ui`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/services/im`。
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-design-system`、`@molis-ai/molis-work-plugin-sdk`（页面部件 `/ui`）。方向：平台包只依赖 contracts/platform 与更低层平台包（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 不变量：
-  - 每个项目只有一个主群，权限来自 `mw_access`；浏览器不能自行取得项目权限。
+  - 本机项目主群沿用 `mw_access`。共享项目由所有者发布到指定团队，成员在侧栏选择团队与项目后接入。iframe 只访问本机宿主；宿主持有账号令牌。
   - 具名成员不按名字匹配、不替换另一名成员，不开放远端自动授权。
   - 正式话题与首条消息由服务端一次事务创建；未发送的表单只是本地草稿，成功回执只清除同一 `client_id` 的版本。
   - 只有对话可见、宿主展开、文档在前台且消息进入视口时才推进读游标。

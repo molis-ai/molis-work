@@ -18,11 +18,11 @@ export function createViews(root: HTMLElement, createFormat: typeof createMessag
   // Skip unchanged chrome so SSE does not destroy the current keyboard target.
   const markup = updateViewMarkup.bind(undefined, htmlCache);
   const roomList = (rooms: ImRoom[], selected: string | null) => {
-    markup(q('[data-room-list]'), rooms.length ? rooms.map(room => `<button class="im-room-item${room.id === selected ? ' is-active' : ''}" type="button" data-action="select-room" data-id="${escape(room.id)}" aria-current="${room.id === selected}">${icon('review')}<span><strong translate="no">${escape(room.title)}</strong>${room.latest_message ? `<small translate="no">${escape(room.latest_message)}</small>` : `<small>${uiText("im-ui.room.member-count-empty", { count: room.member_count })}</small>`}</span></button>`).join('') : `<p class="im-muted im-sidebar-empty">${uiText("im-ui.room.empty-directory")}</p>`);
+    markup(q('[data-room-list]'), rooms.length ? rooms.map(room => `<button class="im-room-item${room.id === selected ? ' is-active' : ''}" type="button" data-action="select-room" data-id="${escape(room.id)}" aria-current="${room.id === selected}">${icon('review')}<span><strong translate="no">${escape(room.title)}</strong>${room.latest_message ? `<small translate="no">${escape(room.latest_message)}</small>` : Number.isInteger(room.member_count) ? `<small>${uiText("im-ui.room.member-count-empty", { count: room.member_count })}</small>` : ""}</span></button>`).join('') : `<p class="im-muted im-sidebar-empty">${uiText("im-ui.room.empty-directory")}</p>`);
   };
   const groupHeader = (state: ImRoomState, selectedThread: string, seen: Record<string, boolean>, member: ImMember | null) => {
     setImHeading(q('[data-room-title]'), state.room.title);
-    q('[data-member-count]').textContent = uiText.text(state.room.project_id ? "im-ui.room.project-member-count" : "im-ui.room.group-member-count", { count: state.members.length });
+    q('[data-member-count]').textContent = !state.members.length ? '' : uiText.text(state.room.project_id ? "im-ui.room.project-member-count" : "im-ui.room.group-member-count", { count: state.members.length });
     markup(q('[data-member-avatars]'), state.members.slice(0, 4).map(avatar).join(''));
     q('[data-action="invite"]').hidden = Boolean(state.room.project_id) || state.room.owner_id !== member?.id;
     q('[data-destination="group"]').textContent = uiText.text("im-ui.message.to-main");
@@ -156,7 +156,7 @@ export function createViews(root: HTMLElement, createFormat: typeof createMessag
 
 function topicTabs(threads: ImThread[], selectedThread: string, seen: Record<string, boolean>, escape: (value: unknown) => string, icon: (name: string) => string): string {
   const home = `<button type="button" class="im-thread-chip is-home${!selectedThread ? ' is-active' : ''}${seen[''] ? ' is-unread' : ''}" data-action="close-thread" aria-pressed="${!selectedThread}">${uiText("im-ui.room.main")}</button>`;
-  const topics = threads.map(thread => `<button type="button" class="im-thread-chip${thread.id === selectedThread ? ' is-active' : ''}${seen[thread.id] ? ' is-unread' : ''}" data-action="select-thread" data-id="${escape(thread.id)}" title="${uiText("im-ui.thread.reply-count", { title: thread.title, count: thread.reply_count })}" aria-pressed="${thread.id === selectedThread}"><span translate="no"># ${escape(thread.title)}</span></button>`);
+  const topics = threads.map(thread => `<button type="button" class="im-thread-chip${thread.id === selectedThread ? ' is-active' : ''}${seen[thread.id] ? ' is-unread' : ''}" data-action="select-thread" data-id="${escape(thread.id)}" title="${Number.isInteger(thread.reply_count) ? uiText("im-ui.thread.reply-count", { title: thread.title, count: thread.reply_count }) : escape(thread.title)}" aria-pressed="${thread.id === selectedThread}"><span translate="no"># ${escape(thread.title)}</span></button>`);
   const add = uiText("im-ui.thread.new-public");
   return home + topics.join('') + `<button type="button" class="im-thread-chip im-thread-add" data-action="new-topic" aria-label="${add}" title="${add}">${icon('plus')}</button>`;
 }

@@ -191,11 +191,14 @@ function guardConnectorMcpFetch(config: McpConfiguration, checkActive: () => voi
       timeoutMs: REQUEST_TIMEOUT,
       ...(beforeDispatch ? { beforeEffect: async () => { await beforeDispatch(); } } : {}),
       current: checkActive,
-      // A redirect goes only where a request of its own could: the same rule as the first hop. The bearer stays behind on another origin.
+      // A redirect goes only where a request of its own could (the same rule as the first hop), and comes back as it is otherwise.
+      // The bearer stays behind on another origin.
       redirect: { check: publicMcpTarget, credentials: [] },
+      // The outcome the door gives a failure is not used here: a business MCP request is already recorded as sent by `dispatch.send(id)`
+      // above, before it leaves, and its caller keeps the account of what may have taken effect from that.
       failure: (reason, detail) => reason === "private_address"
         ? connectorErrors["connector.mcp.configuration"]("MCP 授权服务返回了不安全的地址")
-        : reason === "redirect" ? connectorErrors["connector.mcp.configuration"](detail) : connectorErrors["connector.mcp.provider"](detail),
+        : connectorErrors["connector.mcp.provider"](detail),
     });
     checkActive();
     return response;

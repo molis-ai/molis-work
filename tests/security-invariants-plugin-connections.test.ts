@@ -27,7 +27,7 @@ async function serve(t: TestContext, definitions: PluginDefinition[]) {
 
 // S-57 (docs/system/SECURITY-INVARIANTS.md): a plugin's `services.connections` sends requests with the account the person bound to one of
 // its declared slots. The plugin never sees the credential; it reaches only the slot's service origin, only public addresses, a redirect
-// only where the request itself could go (the credential left behind on another origin), and only from this instance's own running concurrent action (or kept job) declaring `connections:use`.
+// only where the request itself could go (the credential left behind on another origin; anywhere else it comes back as it is), and only from this instance's own running concurrent action (or kept job) declaring `connections:use`.
 
 const MANAGEMENT = ["connectors:management:read", "connectors:management:write"];
 /** Stands in for the person's saved GitHub credential; it must never come back to the plugin. */
@@ -254,6 +254,7 @@ async function githubStandIn(t: TestContext, names: readonly string[] = ["api.gi
       ...(names.length > 1 ? { host: request.headers.host?.replace(/:\d+$/u, "") } : {}) });
     if (request.url === "/moved") { response.writeHead(302, { location: "https://evil.example/collect", "set-cookie": "a=b" }); response.end(); return; }
     if (request.url === "/hop") { response.writeHead(302, { location: "/user" }); response.end(); return; }
+    if (request.url === "/posted") { response.writeHead(303, { location: "https://evil.example/collect" }); response.end(); return; }
     if (request.url === "/to-dash") { response.writeHead(302, { location: "https://dash.cloudflare.com/client/v4/user" }); response.end(); return; }
     // `/busy` is always unavailable; `/busy-twice` is unavailable for its first two requests.
     const busy = request.url === "/busy" || request.url === "/busy-twice" && seen.filter(entry => entry.path === "/busy-twice").length <= 2;
@@ -294,9 +295,9 @@ test("S-57 the Host adds the bound credential only on the service origin, hides 
   assert.equal(JSON.stringify(bound).includes(BEARER_VALUE), false);
   // A slot is keyed by the installation identity: another one (another publisher's build of the plugin id) has its own, unbound slot.
   assert.equal((await port.request({ ...target, install_id: "install-other" }, dispatch("https://api.github.com/user"))).authenticated, false);
-  // A redirect off the service's origins is refused, not followed without the credential: one request reached the server, none the new address.
-  const hits = seen.length;
-  await assert.rejects(port.request(target, dispatch("https://api.github.com/moved")), code("connector.plugin_requests.origin_refused"));
+  // A redirect off the service's origins is not followed: it comes back as it is, one request reached the server and none the new address.
+  const hits = seen.length, moved = await port.request(target, dispatch("https://api.github.com/moved"));
+  assert.deepEqual([moved.status, moved.headers.location, moved.headers["set-cookie"]], [302, "https://evil.example/collect", undefined]);
   assert.equal(seen.length, hits + 1, "the redirect was not followed");
   // With the real address policy, a name that resolves to a private address is refused before anything is sent.
   const strict = createPluginConnectionsPort(home, { lookup, testServer });
@@ -311,6 +312,10 @@ test("S-57 the Host adds the bound credential only on the service origin, hides 
   const hopped = await port.request(target, dispatch("https://api.github.com/hop"));
   assert.equal(hopped.status, 200);
   assert.deepEqual(seen.slice(-2).map(entry => [entry.path, entry.authorization]), [["/hop", `Bearer ${BEARER_VALUE}`], ["/user", `Bearer ${BEARER_VALUE}`]]);
+  // A write the service took before redirecting off its origins: the plugin gets that 303 itself, so it knows the write was taken; sent once.
+  const written = seen.length, posted = await port.request(target, dispatch("https://api.github.com/posted", { method: "POST", body: "{}" }));
+  assert.deepEqual([posted.status, posted.headers.location, posted.authenticated], [303, "https://evil.example/collect", true]);
+  assert.deepEqual(seen.slice(written).map(entry => [entry.path, entry.method]), [["/posted", "POST"]]);
   // The origin is the platform's; the port refuses another one even when it is handed one directly.
   await assert.rejects(port.request(target, dispatch("https://evil.example/")), code("connector.plugin_requests.origin_refused"));
   await assert.rejects(port.request({ ...target, service_id: "example-mail" }, dispatch("https://api.github.com/user")), code("connector.plugin_requests.service_unknown"));
@@ -326,9 +331,10 @@ test("S-57 a redirect never widens a pinned origin, and leaves the credential be
     if (pin) store.assertTarget(connection.connection_id, "cloudflare", "https://api.cloudflare.com");
     store.bind({ scopeId: pluginSlotScope(install_id), pluginId: slot(install_id).plugin_id, slotId: "cloudflare", serviceId: "cloudflare", connectionId: connection.connection_id });
   });
-  // Pinned to the API origin: a redirect to the service's other origin is refused, and nothing reaches it.
+  // Pinned to the API origin: a redirect to the service's other origin is not followed, it comes back as it is, and nothing reaches it.
   bindNew("install-pinned", true);
-  await assert.rejects(port.request(slot("install-pinned"), dispatch("https://api.cloudflare.com/to-dash")), code("connector.plugin_requests.origin_refused"));
+  const pinned = await port.request(slot("install-pinned"), dispatch("https://api.cloudflare.com/to-dash"));
+  assert.deepEqual([pinned.status, pinned.headers.location], [302, "https://dash.cloudflare.com/client/v4/user"]);
   assert.deepEqual(seen.map(entry => entry.host), ["api.cloudflare.com"]);
   // Not pinned: the redirect is followed to the other origin, without the credential.
   bindNew("install-free", false);

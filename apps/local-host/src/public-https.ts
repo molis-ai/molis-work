@@ -7,8 +7,9 @@
  * - every request opens its own connection, never one from a pool: a reused connection does not resolve the name again,
  *   so the recheck after DNS would not run and a call that lost its authority meanwhile would still be sent;
  * - a redirect is followed only when the caller says how (`redirect`), and then each hop is a request of its own: resolved again,
- *   every address checked again, the call rechecked before it connects, a new connection, https only, the caller's own rule for
- *   where it may go, and the credentials left behind when the origin changes (C-04, S-10);
+ *   every address checked again, the call rechecked before it connects, a new connection, and the credentials left behind when the
+ *   origin changes (C-04, S-10). A redirect that may not be followed (not https, credentials in its address, outside the caller's own
+ *   rule, a body to carry to another origin) is not followed: its 3xx comes back as it is and nothing more is sent;
  * - bounded time (one limit for all hops) and, for the buffered door, response size (1 MiB).
  *
  * Both doors (`sendPublicHttps` buffers the answer, `sendPublicHttpsResponse` streams it) open every hop with `openPinned` and follow
@@ -45,8 +46,9 @@ export function publicAddress(address: string): boolean {
 
 export type PublicLookup = (hostname: string, callback: (error: Error | null, addresses: LookupAddress[]) => void) => void;
 /**
- * Why a request did not come back: a private address, the time limit, an answer over 1 MiB, reading it, a redirect that is not
- * followed (too many, not https, credentials in its address, a body to carry to another origin), or anything else on the way.
+ * Why a request did not come back: a private address, the time limit, an answer over 1 MiB, reading it, more redirects than one request
+ * follows, or anything else on the way. A failure after a write (not GET or HEAD) reached the server, or after the hop that failed was
+ * sent, comes with `outcome: 'unknown'` (S-57): the server may have taken it.
  */
 export type PublicHttpsFailure = 'private_address' | 'timeout' | 'too_large' | 'read' | 'redirect' | 'connect';
 /** Only for tests: a local TLS server standing in for every site, by its port and the certificate to trust. */
@@ -55,10 +57,11 @@ export interface PublicHttpsTestServer { readonly port: number; readonly ca: str
 /**
  * What happens to a 3xx answer. Every caller chooses; there is no default.
  * - `'manual'`: it comes back as it is and nothing more is sent.
- * - `check` and `credentials`: it is followed. `check` is the caller's own rule for where its first request may go, run on every
- *   next address and throwing the caller's own refusal; `credentials` names the headers the caller added that carry a credential,
- *   left behind (with `authorization`, `cookie` and `proxy-authorization`) once a hop leaves the origin, and never added back.
- *   A request with a body is not carried to another origin by a 307 or 308: a body can hold a credential too.
+ * - `check` and `credentials`: it is followed where it may go. `check` is the caller's own rule for where its first request may go,
+ *   run on every next address; when it throws, the redirect is not followed and its 3xx comes back as it is (the same as an address
+ *   that is not https, has credentials in it, or would carry a body to another origin by a 307 or 308: a body can hold a credential
+ *   too). `credentials` names the headers the caller added that carry a credential, left behind (with `authorization`, `cookie` and
+ *   `proxy-authorization`) once a hop leaves the origin, and never added back.
  */
 export type PublicHttpsRedirect = 'manual' | { check(next: URL): void; readonly credentials: readonly string[] };
 
@@ -110,9 +113,37 @@ interface Way {
   current(): void;
   timedOut(): boolean;
   readonly timeoutDetail: string;
-  /** Something reached the server: an answer came back, or the request was flushed. */
-  dispatched(): void;
+  readonly outcome: Outcome;
+  /** The caller's refusal, with the outcome `outcome` gives it. */
   failure(reason: PublicHttpsFailure, detail: string): Error;
+}
+
+/** Failures that lose the answer to a request that was sent. */
+const LOST_ANSWER = new Set<PublicHttpsFailure>(['read', 'connect', 'timeout']);
+/** Failures of a later hop, or of following at all (too many redirects): after a write was sent, its outcome is not known either. */
+const AFTER_A_WRITE = new Set<PublicHttpsFailure>(['read', 'connect', 'timeout', 'private_address', 'redirect']);
+const NOT_A_WRITE = new Set(['GET', 'HEAD']);
+
+/**
+ * Whether a failure leaves the outcome unknown (S-57), the same for both doors: losing the answer to the hop that was sent (an answer
+ * came back or the request was flushed), or any failure after a write (not GET or HEAD) was sent on an earlier or this hop, since the
+ * server may have taken it before it redirected. A GET or HEAD stopped at a later hop is a plain failure; a cancel or a revocation is
+ * not a failure here and keeps its own refusal.
+ */
+class Outcome {
+  #hopSent = false;
+  #wrote = false;
+  /** A hop begins: nothing of it has been sent yet. */
+  begin(): void {
+    this.#hopSent = false;
+  }
+  sent(method: string): void {
+    this.#hopSent = true;
+    if (!NOT_A_WRITE.has(method.toUpperCase())) this.#wrote = true;
+  }
+  of(reason: PublicHttpsFailure): 'unknown' | undefined {
+    return (this.#hopSent && LOST_ANSWER.has(reason)) || (this.#wrote && AFTER_A_WRITE.has(reason)) ? 'unknown' : undefined;
+  }
 }
 
 const systemLookup: PublicLookup = (hostname, callback) => dnsLookup(hostname, { all: true, verbatim: true }, callback);
@@ -122,6 +153,7 @@ const systemLookup: PublicLookup = (hostname, callback) => dnsLookup(hostname, {
  * (the call asked again when the connection asks for its address). Resolves with the answer's head; the body is the caller's to read.
  */
 async function openPinned(hop: Hop, way: Way): Promise<IncomingMessage> {
+  way.outcome.begin();
   const host = hop.url.hostname.replace(/^\[|\]$/gu, '');
   const literal = isIP(host);
   const addresses: LookupAddress[] = literal
@@ -131,7 +163,7 @@ async function openPinned(hop: Hop, way: Way): Promise<IncomingMessage> {
       })), way.stopped]);
   if (!addresses.length || addresses.some(item => !way.allowed(item.address))) throw way.failure('private_address', '不能访问本机或内网地址');
   await Promise.race([Promise.resolve(way.beforeEffect?.()), way.stopped]);
-  way.stop.throwIfAborted();
+  if (way.stop.aborted) throw way.timedOut() ? way.failure('timeout', way.timeoutDetail) : way.signal.reason;
   way.current();
   const headers: Record<string, string> = {};
   for (const [name, value] of Object.entries(hop.headers)) if (name.toLowerCase() !== 'content-length') headers[name] = value;
@@ -157,13 +189,13 @@ async function openPinned(hop: Hop, way: Way): Promise<IncomingMessage> {
       if (way.stop.aborted) { response.destroy(); return; }
       // A response proves this transport reached the server, including an early response during an upload.
       answered = true;
-      way.dispatched();
+      way.outcome.sent(hop.method);
       way.stop.removeEventListener('abort', unanswered);
       done(response);
     });
     way.stop.addEventListener('abort', unanswered, { once: true });
     // ClientRequest finish means flushed to the underlying system; constructing or queueing the request is not dispatch evidence.
-    outgoing.once('finish', () => way.dispatched());
+    outgoing.once('finish', () => way.outcome.sent(hop.method));
     // Nothing is written before the socket is handed over; a reused one would have skipped the recheck, so it is never written to.
     outgoing.once('socket', () => { if (outgoing.reusedSocket) outgoing.destroy(new Error('连接被复用，发出前没有复核原调用')); });
     outgoing.on('error', error => {
@@ -178,31 +210,39 @@ async function openPinned(hop: Hop, way: Way): Promise<IncomingMessage> {
   }), way.stopped]);
 }
 
-/** Sends `first` and, when the caller follows redirects, each hop it leads to; resolves with the last answer's head. */
+/**
+ * Sends `first` and, when the caller follows redirects, each hop it leads to; resolves with the last answer's head. A redirect that may
+ * not be followed is that answer: it comes back as it is, so the caller sees what the server answered to what was sent, and nothing
+ * more is sent. Only what cannot come back as it is fails: a next hop that cannot be made (`openPinned`), and more than `MAX_REDIRECTS`.
+ */
 async function follow(first: Hop, redirect: PublicHttpsRedirect, way: Way): Promise<IncomingMessage> {
   let hop = first;
   for (let followed = 0; ; followed++) {
     const response = await openPinned(hop, way);
     const status = response.statusCode ?? 0, location = response.headers.location;
     if (redirect === 'manual' || !REDIRECT_STATUSES.has(status) || typeof location !== 'string') return response;
+    const next = nextHop(hop, status, location, redirect);
+    if (next === undefined) return response;
     // The redirect's own body is never read: its connection closes here, and the next hop opens one of its own.
     response.destroy();
     if (followed === MAX_REDIRECTS) throw way.failure('redirect', `网站跳转次数过多（超过 ${MAX_REDIRECTS} 次）`);
-    hop = nextHop(hop, status, location, redirect, way);
+    hop = next;
   }
 }
 
-/** Where a redirect leads, and what goes with it: https only, the caller's rule, credentials left at the origin they were written for. */
-function nextHop(hop: Hop, status: number, location: string, redirect: Exclude<PublicHttpsRedirect, 'manual'>, way: Way): Hop {
+/**
+ * Where a redirect leads, and what goes with it, or `undefined` when it may not be followed: not https, credentials in its address,
+ * outside the caller's own rule, or a body to carry to another origin. Credentials stay at the origin they were written for.
+ */
+function nextHop(hop: Hop, status: number, location: string, redirect: Exclude<PublicHttpsRedirect, 'manual'>): Hop | undefined {
   let url: URL;
-  try { url = new URL(location, hop.url); } catch { throw way.failure('redirect', '网站给出的跳转地址无效'); }
-  if (url.protocol !== 'https:') throw way.failure('redirect', '网站要求跳转到不安全的地址');
-  if (url.username || url.password) throw way.failure('redirect', '跳转地址里不能带用户名或密码');
-  redirect.check(url);
+  try { url = new URL(location, hop.url); } catch { return undefined; }
+  if (url.protocol !== 'https:' || url.username || url.password) return undefined;
+  try { redirect.check(url); } catch { return undefined; }
   const method = hop.method.toUpperCase();
   const toGet = status === 303 ? method !== 'HEAD' : (status === 301 || status === 302) && method === 'POST';
   const leaves = url.origin !== hop.url.origin;
-  if (leaves && !toGet && hop.body !== undefined) throw way.failure('redirect', '网站要求把请求内容转发到另一个网站');
+  if (leaves && !toGet && hop.body !== undefined) return undefined;
   const dropped = new Set([...(leaves ? [...ORIGIN_CREDENTIALS, ...redirect.credentials.map(name => name.toLowerCase())] : []), ...(toGet ? BODY_HEADERS : [])]);
   const headers: Record<string, string> = {};
   for (const [name, value] of Object.entries(hop.headers)) if (!dropped.has(name.toLowerCase())) headers[name] = value;
@@ -211,9 +251,8 @@ function nextHop(hop: Hop, status: number, location: string, redirect: Exclude<P
 
 export async function sendPublicHttps(request: PublicHttpsRequest): Promise<PublicHttpsResponse> {
   const { url, method, body, signal, failure } = request;
-  let dispatched = false;
-  const problem = (reason: PublicHttpsFailure, detail: string) => failure(reason, detail,
-    dispatched && (reason === 'read' || reason === 'connect' || reason === 'timeout') ? 'unknown' : undefined);
+  const outcome = new Outcome();
+  const problem = (reason: PublicHttpsFailure, detail: string) => failure(reason, detail, outcome.of(reason));
   signal.throwIfAborted();
   const timeout = AbortSignal.timeout(TIMEOUT_MS), stop = AbortSignal.any([signal, timeout]);
   let abort!: () => void;
@@ -225,7 +264,7 @@ export async function sendPublicHttps(request: PublicHttpsRequest): Promise<Publ
   const way: Way = { allowed: request.allowAddress ?? publicAddress, resolve: request.lookup ?? systemLookup, stop, stopped, connection: stop, signal,
     ...(request.testServer ? { testServer: request.testServer } : {}), ...(request.beforeEffect ? { beforeEffect: () => request.beforeEffect!() } : {}),
     current: () => request.current(), timedOut: () => timeout.aborted, timeoutDetail: '网站在 15 秒内没有响应',
-    dispatched: () => { dispatched = true; }, failure: problem };
+    outcome, failure: problem };
   try {
     const response = await follow({ url, method, headers: request.headers, ...(body === undefined ? {} : { body }) }, request.redirect, way);
     return await Promise.race([new Promise<PublicHttpsResponse>((done, fail) => {
@@ -256,7 +295,7 @@ export interface PublicHttpsStreamRequest {
   readonly lookup?: PublicLookup;
   allowAddress?(address: string): boolean;
   readonly testServer?: PublicHttpsTestServer;
-  failure(reason: PublicHttpsFailure, detail: string): Error;
+  failure(reason: PublicHttpsFailure, detail: string, outcome?: 'unknown'): Error;
 }
 
 /**
@@ -265,18 +304,20 @@ export interface PublicHttpsStreamRequest {
  */
 export async function sendPublicHttpsResponse(request: PublicHttpsStreamRequest): Promise<Response> {
   const { url, method, body, signal, failure, timeoutMs = 30_000 } = request;
+  const outcome = new Outcome();
+  const problem = (reason: PublicHttpsFailure, detail: string) => failure(reason, detail, outcome.of(reason));
   signal.throwIfAborted();
   const connectTimeout = AbortSignal.timeout(timeoutMs);
   const connectStop = AbortSignal.any([signal, connectTimeout]);
   let abortConnect!: () => void;
   const stopped = new Promise<never>((_resolve, reject) => {
-    abortConnect = () => reject(connectTimeout.aborted ? failure('timeout', '远程服务响应超时') : signal.reason);
+    abortConnect = () => reject(connectTimeout.aborted ? problem('timeout', '远程服务响应超时') : signal.reason);
     connectStop.addEventListener('abort', abortConnect, { once: true });
   });
   stopped.catch(() => {});
   const way: Way = { allowed: request.allowAddress ?? publicAddress, resolve: request.lookup ?? systemLookup, stop: connectStop, stopped, connection: signal, signal,
     ...(request.testServer ? { testServer: request.testServer } : {}), ...(request.beforeEffect ? { beforeEffect: () => request.beforeEffect!() } : {}),
-    current: () => request.current(), timedOut: () => connectTimeout.aborted, timeoutDetail: '远程服务响应超时', dispatched: () => {}, failure };
+    current: () => request.current(), timedOut: () => connectTimeout.aborted, timeoutDetail: '远程服务响应超时', outcome, failure: problem };
   try {
     const incoming = await follow({ url, method, headers: request.headers, ...(body === undefined ? {} : { body }) }, request.redirect, way);
     const status = incoming.statusCode ?? 0;

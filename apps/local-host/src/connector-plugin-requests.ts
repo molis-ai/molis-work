@@ -67,7 +67,7 @@ const VISIBLE = new Set(["content-type", "content-language", "etag", "last-modif
 const visibleHeader = (name: string) => VISIBLE.has(name) || name.startsWith("x-ratelimit-");
 const FAILURES: Record<PublicHttpsFailure, (detail: string) => Error> = {
   private_address: detail => pluginRequestErrors.private_address(detail), timeout: detail => pluginRequestErrors.timeout(detail),
-  too_large: detail => pluginRequestErrors.too_large(detail), read: detail => pluginRequestErrors.upstream(detail), redirect: detail => pluginRequestErrors.origin_refused(detail),
+  too_large: detail => pluginRequestErrors.too_large(detail), read: detail => pluginRequestErrors.upstream(detail), redirect: detail => pluginRequestErrors.upstream(detail),
   connect: detail => pluginRequestErrors.upstream(detail),
 };
 
@@ -84,7 +84,7 @@ export interface PluginConnectionsPortOptions {
  * disconnected, of another service, made for another package's installation (T-134), pinned to another origin (or, for a tenant's service, to none), or of a kind whose secret the Host
  * cannot send, is refused rather than sent without it. The person's credential is added here and nowhere else, written as the registry
  * says for the kind of connection. A redirect is followed only where the request itself may go (`followWithin`), every hop checked again,
- * and the credential stays behind once a hop leaves the origin.
+ * and the credential stays behind once a hop leaves the origin; one to anywhere else comes back as it is, unfollowed.
  * A 401 to a credential the Host can refresh (S-70 provisional: the service's `refresh: "host"` and real OAuth refresh material) is refreshed once
  * and the same request sent once more; a second 401 goes back to the plugin as it is, and so does the first one when there is no refresh
  * material. A failed refresh refuses the request. A GET or HEAD that hits a short break is sent again, at most twice (`send`).
@@ -151,7 +151,7 @@ function reachable(service: ConnectorRequestService, url: URL, what: string): st
 }
 
 /**
- * Where a redirect of a request sent to `sentTo` may lead: for a tenant's service, or an account pinned to its site, nowhere but that same
+ * Where a redirect of a request sent to `sentTo` may lead (a refusal here means the redirect comes back as it is, unfollowed): for a tenant's service, or an account pinned to its site, nowhere but that same
  * origin (a gateway's included), so a redirect never widens the pin; otherwise any origin the service may reach.
  */
 function followWithin(service: ConnectorRequestService, pinned: string | null, sentTo: URL, what: string): (next: URL) => void {

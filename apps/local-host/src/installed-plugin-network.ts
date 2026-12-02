@@ -6,7 +6,8 @@
  * - every address the connection actually uses is public (resolved inside the connection, so DNS cannot be switched
  *   to a private address between a check and the connect);
  * - a redirect is followed only where the plugin may go itself (every hop checked as the first: https, the default port, a domain the
- *   person approved, a name and never an address), and the saved secret stays behind once a hop leaves the origin; anywhere else refuses;
+ *   person approved, a name and never an address), and the saved secret stays behind once a hop leaves the origin; a redirect anywhere
+ *   else is not followed and comes back as it is, so the plugin sees what the site answered;
  * - bounded time and response size; hop-by-hop and identity headers are the host's.
  *
  * Checks and acceptance never reach the network (they get a fixed stand-in); a person's trial reaches it for reading
@@ -26,7 +27,7 @@ const RESERVED = new Set(['host', 'connection', 'content-length', 'transfer-enco
 const VISIBLE = ['content-type', 'content-language', 'etag', 'last-modified', 'location', 'retry-after', 'cache-control', 'date'];
 export const NETWORK_STAND_IN: SandboxNetworkResponse = { status: 200, headers: { 'content-type': 'text/plain; charset=utf-8', 'x-molis-stand-in': '1' }, body: '' };
 const FAILURE_CODES: Record<PublicHttpsFailure, string> = { private_address: 'plugin.not_authorized', timeout: 'plugin.timeout',
-  too_large: 'plugin.invalid_request', read: 'plugin.invalid_request', redirect: 'plugin.not_authorized', connect: 'plugin.invalid_request' };
+  too_large: 'plugin.invalid_request', read: 'plugin.invalid_request', redirect: 'plugin.invalid_request', connect: 'plugin.invalid_request' };
 
 interface HostNetworkOptions {
   /** How names resolve; the default is the system resolver. Tests pass their own. */

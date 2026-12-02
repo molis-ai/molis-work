@@ -42,8 +42,6 @@ export type PluginFrameStyleFeature =
 export interface PluginWorkbenchRegistration {
   /** A declared route accepting a task title from the person's capture control in the current workbench. */
   readonly personalTaskCaptureRoute?: string;
-  /** Exact existing HTTP routes for pages whose backend is registered outside Plugin Runtime. This grants no Runtime services. */
-  readonly pageRequests?: readonly { readonly method: string; readonly path: string }[];
   /** Asset cascade/initialization order, independent of navigation order in the Manifest. */
   readonly order: number;
   readonly contributions: readonly UiContribution[];

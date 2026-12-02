@@ -21,7 +21,6 @@ export const agentErrors = defineErrorCodes("agent", {
   input_not_origin: "invalid",
   model_not_configured: "invalid",
   memory_conflict: "conflict",
-  memory_promotion_record_pending: "conflict",
   memory_read_changed: "conflict",
   offer_mismatch: "forbidden",
   offer_unknown: "not_found",

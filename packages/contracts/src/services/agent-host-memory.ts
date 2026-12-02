@@ -167,34 +167,14 @@ export interface AgentMemoryPromotionRequest extends AgentMemoryPromotionIdentit
   desired: { kind: "create" | "replace"; change: AgentMemoryChange; target?: { memory_id: string; expected_version: number } };
   signal?: AbortSignal;
 }
-export interface AgentMemoryPromotionPreparation extends AgentMemoryPromotionIdentity {
-  before?: AgentMemoryEntry;
-  after: AgentMemoryEntry;
-  signal?: AbortSignal;
-}
-export interface AgentMemoryPromotionApplied extends AgentMemoryPromotionIdentity {
-  entry: AgentMemoryEntry;
-  signal?: AbortSignal;
-}
-export interface AgentMemoryPromotionReceipt extends AgentMemoryPromotionIdentity {
-  entry: { memory_id: string; version: number };
-  change_id: string;
-}
-/** Current App policy plus its existing durable history/undo owner; no SDK-side journal. */
+/**
+ * The App's automatic-approval policy. The SDK commits a promotion in one step once `decide` says "promote"; the memory
+ * owner that asked for it records its own history of the change when that call returns.
+ */
 export interface AgentMemoryPromotion {
   policy: string;
   version: number;
   decide(caller: AgentMemoryCaller, request: AgentMemoryPromotionRequest): "promote" | "hold" | Promise<"promote" | "hold">;
-  undo: {
-    prepare(caller: AgentMemoryCaller, request: AgentMemoryPromotionPreparation): Promise<void>;
-    record(caller: AgentMemoryCaller, request: AgentMemoryPromotionApplied): Promise<AgentMemoryPromotionReceipt>;
-  };
-}
-/** Formal storage has committed; complete the original operation instead of starting another one. */
-export interface AgentMemoryPromotionPendingError extends Error {
-  readonly code: "agent.memory_promotion_record_pending";
-  readonly operation_id: string;
-  readonly committed: { memory_id: string; version: number };
 }
 
 /** Version and operation identity are conditions, never authority. Retry keeps the complete original command. */
@@ -218,6 +198,11 @@ export interface AgentMemoryCaller {
   readonly class_restrictions?: AgentMemoryClassPolicy;
   /** Original Run binding permits SDK explicit tools, without changing automatic task reads. */
   readonly run_explicit?: boolean;
+  /**
+   * Set only by the memory owner's own code when this save switches a memory off: turning a memory off narrows its use and
+   * is allowed while forming memories is off (user 2026-11-12). Never a model or plugin input.
+   */
+  readonly change?: "disable";
   actor_id: string;
   character_id?: string;
   project_id: string | null;

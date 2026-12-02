@@ -2,7 +2,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { partitionedReplica, syncNamespace, type SyncRegistration, type SyncSelection } from "@molis-ai/molis-work-module-sync-replication";
 import { ACCEPTANCE_JOURNAL, acceptanceReplica } from "@molis-ai/molis-work-module-acceptance";
 import { PROJECT_GUIDANCE_JOURNAL, projectGuidanceReplica } from "@molis-ai/molis-work-module-projects";
-import { PROJECT_APPROVALS_JOURNAL, projectApprovalReplica } from "@molis-ai/molis-work-service-project-approvals";
+import { PROJECT_APPROVALS_JOURNAL, projectApprovalReplica } from "@molis-ai/molis-work-service-permissions";
 import type { ReplicaDatabase, SqliteReplica } from "@molis-ai/molis-work-storage";
 import { createSyncJsonContent } from "@molis-ai/molis-work-plugin-sdk";
 import { readDatabaseSpace } from "@molis-ai/molis-work-storage";

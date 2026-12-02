@@ -4,7 +4,7 @@ import type { PluginSyncCollection, PluginSyncIdentity } from "@molis-ai/molis-w
 import type { ProjectReplicaRows } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { approvalOutcomeCollection, approvalOutcomesFromFacts, assertApprovalOutcomeHistory, decisionOwnerMatches, projectReviewDecisions,
-  readApprovalOutcome, readProjectReviewDecision } from "@molis-ai/molis-work-service-project-approvals";
+  readApprovalOutcome, readProjectReviewDecision } from "@molis-ai/molis-work-service-permissions";
 import type { ReplicaDatabase, SqliteDatabase } from "@molis-ai/molis-work-storage";
 
 const errors = defineErrorCodes("host", { approval_dependency_missing: "conflict" });

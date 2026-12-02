@@ -1,5 +1,5 @@
 {
-  "name": "@molis-ai/molis-work-service-project-approvals",
+  "name": "@molis-ai/molis-work-service-permissions",
   "version": "0.0.0",
   "private": true,
   "description": "Project approval rules and the platform's record of protected person decisions.",

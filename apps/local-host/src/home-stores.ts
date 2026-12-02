@@ -1,6 +1,7 @@
 import { DUE_REGISTRY_HOME_STORE } from "@molis-ai/molis-work-service-scheduler";
 import { EVIDENCE_HOME_STORE } from "@molis-ai/molis-work-service-evidence";
 import { PERSON_SETTINGS_HOME_STORE } from "@molis-ai/molis-work-service-person-settings";
+import { PERMISSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-permissions";
 import { MCP_CLIENT_CREDENTIAL_DIRECTORY } from "./mcp-client-credentials.js";
 import { dirname } from "node:path";
 import { HOME_SECURITY_DIRNAME, type HomeStore, type HomeStoreRegistry } from "@molis-ai/molis-work-storage";
@@ -48,7 +49,7 @@ const owned = (owner: string, ...stores: readonly HomeStoreDeclaration[]): HomeS
  * loads, before any request reaches a package: `openHomeDatabase` refuses tables not listed here, and a backup or restore knows them even in
  * a process that never opened `home.db`.
  */
-const HOME_DATABASE_TABLES: readonly HomeTables[] = [];
+const HOME_DATABASE_TABLES: readonly HomeTables[] = [PERMISSIONS_HOME_TABLES];
 for (const tables of HOME_DATABASE_TABLES) registerHomeTables(tables);
 const at = (...paths: string[]): HomeStoreDeclaration[] => paths.map(path => ({ path }));
 

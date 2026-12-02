@@ -2,7 +2,7 @@ import { reviewSourceSummary } from "./agent-review-http.js";
 import { ASSISTANT_PERSONAL_OWNER } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { say, t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { projectReviewDecisions } from "@molis-ai/molis-work-service-project-approvals";
+import { projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { agentAuthorizationActions } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { authorizationOwnerTitles } from "./authorization-action-owners.js";

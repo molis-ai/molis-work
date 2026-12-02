@@ -8,7 +8,7 @@ import { pluginLegalSql } from "./fixtures/plugin-legal-sql.js";
 import { GoalProjectApplication, boardSnapshot } from "./fixtures/goal-application.js";
 import { chinesePagePacks, withPagePacks } from "./fixtures/page-text-packs.js";
 import { insertHistoricalPolicy } from "./historical-sql-fixture.js";
-import { projectApprovalRules } from "@molis-ai/molis-work-service-project-approvals";
+import { projectApprovalRules } from "@molis-ai/molis-work-service-permissions";
 
 test("public Query preserves complete rule history and Runtime dependency/replacement facts", () => {
   const store = new LocalProjectDatabase(":memory:");

@@ -1,22 +1,40 @@
-import { statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { homeSqlitePath } from "./home-sqlite.js";
 import { canonicalHome, createLibraryPool, openLibraryFile, type LibraryLease, type LibraryPool, type PartitionLibrary } from "./partition-library.js";
-import { describeSqliteSchema, storageErrors, type SqliteBaseline, type SqliteBaselineDatabase } from "./sqlite-baseline.js";
+import { describeSqliteSchema, storageErrors, type SqliteBaselineDatabase } from "./sqlite-baseline.js";
 
 /**
- * `home.db` (113-4 ②, the first of the Home's four blocks): the one library the platform packages keep their Home-wide tables in, at
- * `<Home>/home/home.db`. Plugins never put tables here; each plugin keeps its own library in its partition (`openPartitionLibrary`).
+ * The Home's blocks (113-4 ②, `SLIM-05`): the libraries the platform packages keep their Home-wide tables in, each at
+ * `<Home>/<block>/<block>.db`. `home` holds the packages' own records, `observation` the work records and their evaluation. The names are a
+ * closed set and this is the only place they are written: a block is added here in the PR that moves its first tables in. Plugins never put
+ * tables in a block; each plugin keeps its own library in its partition (`openPartitionLibrary`).
  */
-export const HOME_DATABASE_STORE = "home";
+export const HOME_BLOCKS = ["home", "observation"] as const;
+export type HomeBlock = (typeof HOME_BLOCKS)[number];
 
-/** One owner's tables in `home.db`. */
+/** What one owner forgets of a deleted project in its block: run in one transaction of that block (`forgetHomeProject`). */
+export interface HomeProjectForgetting {
+  /** The step the deletion receipt records, and the id a running service takes the step over by. */
+  readonly id: string;
+  /** What the confirmation lists; null when the person need not be told. */
+  readonly label: TextRef | null;
+  /** Deletes the project's rows; synchronous, on the block's writer, inside the transaction. */
+  forget(db: PartitionLibrary["writer"], projectId: string): void;
+}
+
+/** One owner's tables in one block. */
 export interface HomeTables {
+  /** The block the tables are in. */
+  readonly block: HomeBlock;
   /** The package that creates the tables and is the only one that reads and writes them (`tooling/gates/table-owners.json`). */
   readonly owner: string;
   /** Statements that can run again and again (`CREATE TABLE IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`): no version, no upgrade step. */
   readonly schema: string;
+  /** What the owner forgets when a project is deleted; the Host's deletion steps are read from the list, not written per owner. */
+  readonly forgetProject?: HomeProjectForgetting;
 }
 
 const invalid = (message: string) => new ActionError("actions.input_invalid", message, { kind: "invalid" });
@@ -26,17 +44,18 @@ const listed: HomeTables[] = [];
 /** How many of `listed` have been worked out (`resolveListed`); each entry is worked out once. */
 let resolvedCount = 0;
 /** Every object (table, index, trigger) of an accepted registration, by lowercase name, with its owner and creation statement. */
-const objects = new Map<string, { readonly owner: string; readonly sql: string }>();
-/** Every accepted table by its name, with its owner and its structure (columns, CHECKs, foreign keys, indexes) as SQLite makes it. */
-const tableShapes = new Map<string, { readonly owner: string; readonly shape: string }>();
-/** The registrations whose tables are in `home.db`, in the order they were listed. */
+const objects = new Map<string, { readonly block: HomeBlock; readonly owner: string; readonly sql: string }>();
+/** Every accepted table by its name, with its block, its owner and its structure (columns, CHECKs, foreign keys, indexes) as SQLite makes it. */
+const tableShapes = new Map<string, { readonly block: HomeBlock; readonly owner: string; readonly shape: string }>();
+/** The accepted registrations, in the order they were listed; each block's library is made of those in it. */
 const accepted: HomeTables[] = [];
-/** Each refused registration with why: its owner gets this error when it opens `home.db`. */
+/** Each refused registration with why: its owner gets this error when it opens its block. */
 const refused = new Map<HomeTables, ActionError>();
 /** Bumped by every new registration, so a connection opened before it gets the new tables on its next lease. */
 let generation = 0;
 
-const sameTables = (known: HomeTables, tables: HomeTables) => known.owner === tables.owner && known.schema === tables.schema;
+const sameTables = (known: HomeTables, tables: HomeTables) => known.block === tables.block && known.owner === tables.owner && known.schema === tables.schema;
+const fileOf = (block: HomeBlock) => `${block}/${block}.db`;
 
 /** What a schema creates, read with SQLite itself on a scratch connection; running it twice must work, as every open runs it again. */
 function objectsOf(tables: HomeTables): { readonly objects: ReadonlyMap<string, string>; readonly shapes: ReadonlyMap<string, string> } {
@@ -46,7 +65,7 @@ function objectsOf(tables: HomeTables): { readonly objects: ReadonlyMap<string, 
       db.exec(tables.schema);
       db.exec(tables.schema);
     } catch (error) {
-      throw invalid(`${tables.owner} 给 home.db 的建表语句要能重复执行（CREATE … IF NOT EXISTS）：${(error as Error).message}`);
+      throw invalid(`${tables.owner} 给 ${tables.block}.db 的建表语句要能重复执行（CREATE … IF NOT EXISTS）：${(error as Error).message}`);
     }
     const rows = db.prepare("SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL").all() as Array<{ name: string; sql: string }>;
     return { objects: new Map(rows.map(row => [row.name.toLowerCase(), row.sql])), shapes: shapesOf(db) };
@@ -62,7 +81,7 @@ function shapesOf(db: SqliteBaselineDatabase): ReadonlyMap<string, string> {
 
 /**
  * Lists an owner's tables: only the Host's assembly does this (`HOME_DATABASE_TABLES` in `apps/local-host/src/home-stores.ts`), so a
- * process that never opened `home.db` knows the same tables as one that did. Listing is plain data: it opens nothing and checks nothing, so
+ * process that never opened a block knows the same tables as one that did. Listing is plain data: it opens nothing and checks nothing, so
  * importing the Host's assembly never touches SQLite (a forwarding process must not, 113-4 lazy opening). The statements are worked out the
  * first time something needs them (`resolveListed`).
  */
@@ -91,17 +110,19 @@ function resolveListed(): void {
 }
 
 function accept(tables: HomeTables): void {
+  if (!(HOME_BLOCKS as readonly string[]).includes(tables.block)) throw invalid(`${tables.owner} 登记的块 ${String(tables.block)} 不是 Home 的块（${HOME_BLOCKS.join("、")}）`);
   const { objects: created, shapes } = objectsOf(tables);
-  if (shapes.size === 0) throw invalid(`${tables.owner} 给 home.db 的建表语句没有建任何表`);
+  if (shapes.size === 0) throw invalid(`${tables.owner} 给 ${tables.block}.db 的建表语句没有建任何表`);
+  // A name is the Home's, not a block's: one table never has a copy in two blocks.
   for (const [name, sql] of created) {
     const known = objects.get(name);
-    if (known && (known.owner !== tables.owner || known.sql !== sql)) {
-      throw invalid(known.owner === tables.owner ? `home.db 里的 ${name} 已由 ${known.owner} 以不同的结构登记`
-        : `home.db 里的 ${name} 已由 ${known.owner} 登记，${tables.owner} 不能再用这个名字`);
+    if (known && (known.block !== tables.block || known.owner !== tables.owner || known.sql !== sql)) {
+      throw invalid(known.owner === tables.owner && known.block === tables.block ? `${tables.block}.db 里的 ${name} 已由 ${known.owner} 以不同的结构登记`
+        : `${name} 已由 ${known.owner} 登记在 ${known.block}.db，${tables.owner} 不能在 ${tables.block}.db 再用这个名字`);
     }
   }
-  for (const [name, sql] of created) objects.set(name, { owner: tables.owner, sql });
-  for (const [name, shape] of shapes) tableShapes.set(name, { owner: tables.owner, shape });
+  for (const [name, sql] of created) objects.set(name, { block: tables.block, owner: tables.owner, sql });
+  for (const [name, shape] of shapes) tableShapes.set(name, { block: tables.block, owner: tables.owner, shape });
   accepted.push(tables);
 }
 
@@ -117,33 +138,36 @@ function resolveWhole(): void {
   }
 }
 
-const acceptedSchema = () => accepted.map(tables => `${tables.schema};`).join("\n");
+const acceptedSchema = (block: HomeBlock) => accepted.filter(tables => tables.block === block).map(tables => `${tables.schema};`).join("\n");
 
-/** The statements `home.db` is made with: every listed registration's, in order; a refused one is thrown (`resolveWhole`). There is no version. */
-export function homeDatabaseBaseline(): SqliteBaseline {
-  resolveWhole();
-  return { version: 0, schema: acceptedSchema() };
+/** One owner forgets a deleted project in one transaction of its block; a Home that never made the block has nothing to open. */
+export function forgetHomeProject(home: string, tables: HomeTables, projectId: string): void {
+  const forgetting = tables.forgetProject;
+  if (forgetting === undefined) throw new ActionError("actions.definition_invalid", `${tables.owner} 没有声明删项目时要删的行（forgetProject）`);
+  if (!existsSync(homeSqlitePath(home, tables.block))) return;
+  withHomeTransaction(home, tables, db => forgetting.forget(db, projectId));
 }
 
-const pools = new Map<string, LibraryPool<"home", PartitionLibrary>>();
+const pools = new Map<string, LibraryPool<HomeBlock, PartitionLibrary>>();
 const applied = new WeakMap<PartitionLibrary, number>();
-/** How long `home.db` stays open with no lease; the next lease opens it again. */
+/** How long a block stays open with no lease; the next lease opens it again. */
 const IDLE_MS = 30_000;
 
 /**
- * The first registered table a `home.db` holds in another structure than its registration (columns, CHECKs, foreign keys, indexes), with
- * its owner; `undefined` when every registered table there matches. The one comparison for `home.db`: an open, a backup and a restore all
+ * The first table registered in `block` that a library of that block holds in another structure than its registration (columns, CHECKs,
+ * foreign keys, indexes), with its owner; `undefined` when every registered table there matches. The one comparison for a block: an open, a backup and a restore all
  * use it, and a refused entry in the Host's list is thrown, not skipped (`resolveWhole`). A registered table not there yet is no mismatch (an open makes it), and a table nobody registers is left as it is: nobody reads
  * it, so there is nothing to refuse it for (an owner that drops a table leaves it on disk).
  */
-export function homeDatabaseMismatch(db: SqliteBaselineDatabase): { readonly table: string; readonly owner: string } | undefined {
+export function homeDatabaseMismatch(block: HomeBlock, db: SqliteBaselineDatabase): { readonly table: string; readonly owner: string } | undefined {
   resolveWhole();
-  return mismatchOf(db);
+  return mismatchOf(block, db);
 }
 
-function mismatchOf(db: SqliteBaselineDatabase): { readonly table: string; readonly owner: string } | undefined {
+function mismatchOf(block: HomeBlock, db: SqliteBaselineDatabase): { readonly table: string; readonly owner: string } | undefined {
   const found = shapesOf(db);
-  for (const [table, { owner, shape }] of tableShapes) {
+  for (const [table, { block: its, owner, shape }] of tableShapes) {
+    if (its !== block) continue;
     const there = found.get(table);
     if (there !== undefined && there !== shape) return { table, owner };
   }
@@ -155,30 +179,30 @@ function mismatchOf(db: SqliteBaselineDatabase): { readonly table: string; reado
  * version and no upgrade (113-4 ②, zero migration): a table an owner has since given another statement stays as it was on disk, so it is
  * refused here, naming the table and its owner, instead of being read and written in its old shape.
  */
-function applyRegistered(db: SqliteBaselineDatabase): void {
+function applyRegistered(block: HomeBlock, db: SqliteBaselineDatabase): void {
   resolveListed();
-  db.exec(acceptedSchema());
-  const mismatch = mismatchOf(db);
+  db.exec(acceptedSchema(block));
+  const mismatch = mismatchOf(block, db);
   if (mismatch === undefined) return;
-  throw storageErrors.schema_structure_mismatch(`home.db 里的 ${mismatch.table} 与 ${mismatch.owner} 现在登记的建表语句结构不同；home.db 没有版本、不迁移，不会就地修改。请移走这个 Home 的 home/home.db 让它重建。`,
-    { path: `${HOME_DATABASE_STORE}/${HOME_DATABASE_STORE}.db`, ...mismatch });
+  throw storageErrors.schema_structure_mismatch(`${block}.db 里的 ${mismatch.table} 与 ${mismatch.owner} 现在登记的建表语句结构不同；${block}.db 没有版本、不迁移，不会就地修改。请移走这个 Home 的 ${fileOf(block)} 让它重建。`,
+    { path: fileOf(block), ...mismatch });
 }
 
-function refreshRegistered(library: PartitionLibrary): void {
+function refreshRegistered(block: HomeBlock, library: PartitionLibrary): void {
   if ((applied.get(library) ?? -1) === generation) return;
-  applyRegistered(library.writer);
+  applyRegistered(block, library.writer);
   applied.set(library, generation);
 }
 
-function poolOf(home: string): LibraryPool<"home", PartitionLibrary> {
+function poolOf(home: string): LibraryPool<HomeBlock, PartitionLibrary> {
   const key = canonicalHome(home);
   let pool = pools.get(key);
   if (pool === undefined) {
-    pool = createLibraryPool<"home", PartitionLibrary>({
+    pool = createLibraryPool<HomeBlock, PartitionLibrary>({
       homeDirectory: home,
       idleMs: IDLE_MS,
-      open: () => {
-        const library = openLibraryFile(home, home, homeSqlitePath(home, HOME_DATABASE_STORE), applyRegistered);
+      open: block => {
+        const library = openLibraryFile(home, home, homeSqlitePath(home, block), db => applyRegistered(block, db));
         applied.set(library, generation);
         return library;
       },
@@ -189,7 +213,7 @@ function poolOf(home: string): LibraryPool<"home", PartitionLibrary> {
 }
 
 /**
- * The one way into `home.db`: checks the caller's tables are registered as they are given (`registerHomeTables`, by the Host's assembly),
+ * The one way into a block (`tables.block`): checks the caller's tables are registered as they are given (`registerHomeTables`, by the Host's assembly),
  * so a table an owner uses but the Host's list lacks is refused at its first open, not later by a backup or restore; a listed registration
  * `resolveListed` refused is refused here with its reason. Then lends the Home's shared connection (a WAL writer with
  * `synchronous=NORMAL` and a read-only reader, see `openPartitionLibrary`). Give the lease back when done. The Home must already exist;
@@ -199,24 +223,24 @@ function poolOf(home: string): LibraryPool<"home", PartitionLibrary> {
 export function openHomeDatabase(home: string, tables: HomeTables): LibraryLease<PartitionLibrary> {
   const entry = listed.find(known => sameTables(known, tables));
   if (entry === undefined) {
-    throw new ActionError("actions.definition_invalid", `${tables.owner} 的 home.db 表没有登记在 Host 的表清单里（apps/local-host/src/home-stores.ts 的 HOME_DATABASE_TABLES），或与登记的建表语句不同`,
+    throw new ActionError("actions.definition_invalid", `${tables.owner} 的 ${tables.block}.db 表没有登记在 Host 的表清单里（apps/local-host/src/home-stores.ts 的 HOME_DATABASE_TABLES），或与登记的块、建表语句不同`,
       { kind: "invalid" });
   }
   resolveListed();
   const refusal = refused.get(entry);
   if (refusal !== undefined) throw refusal;
   if (!statSync(home, { throwIfNoEntry: false })?.isDirectory()) {
-    throw new ActionError("actions.forbidden", "Home 不存在，不能打开 home.db", { kind: "forbidden" });
+    throw new ActionError("actions.forbidden", `Home 不存在，不能打开 ${tables.block}.db`, { kind: "forbidden" });
   }
-  const lease = poolOf(home).acquire("home");
+  const lease = poolOf(home).acquire(tables.block);
   if (lease.connection.writer.isTransaction) {
     // Every owner shares this writer: a borrow taken while a transaction is open would put its writes into that transaction, and the
     // transaction's rollback would take them away. A borrow only starts with the writer outside any transaction.
     lease.release();
-    throw new ActionError("actions.definition_invalid", `${tables.owner} 在 home.db 的事务里借用 home.db；借用只在事务之外开始，事务里的读写用事务自己的连接`);
+    throw new ActionError("actions.definition_invalid", `${tables.owner} 在 ${tables.block}.db 的事务里借用 ${tables.block}.db；借用只在事务之外开始，事务里的读写用事务自己的连接`);
   }
   try {
-    refreshRegistered(lease.connection);
+    refreshRegistered(tables.block, lease.connection);
   } catch (error) {
     lease.release();
     throw error;
@@ -224,17 +248,17 @@ export function openHomeDatabase(home: string, tables: HomeTables): LibraryLease
   return lease;
 }
 
-/** What a borrow or a transaction on `home.db` may hand back: anything but a promise. */
+/** What a borrow or a transaction on a block may hand back: anything but a promise. */
 export type HomeDatabaseResult<T> = T extends PromiseLike<unknown> ? never : T;
 
 const isThenable = (value: unknown): value is PromiseLike<unknown> => typeof (value as { then?: unknown } | null)?.then === "function";
 const notSynchronous = (owner: string, what: string, value: PromiseLike<unknown>) => {
   value.then(undefined, () => undefined);
-  return new ActionError("actions.definition_invalid", `${owner} ${what}返回了 Promise；home.db 的借用与事务只收同步函数，等外部结果放在借用之外`);
+  return new ActionError("actions.definition_invalid", `${owner} ${what}返回了 Promise；Home 块的借用与事务只收同步函数，等外部结果放在借用之外`);
 };
 
 /**
- * Borrows the Home's shared `home.db` connection for synchronous work and gives it back before returning. Every owner in the Home reads and
+ * Borrows the Home's shared connection to the tables' block for synchronous work and gives it back before returning. Every owner in the Home reads and
  * writes through that one connection, so nothing that waits (another owner's action, a model, `beforeEffect()`) happens while it is borrowed:
  * the type refuses a function that returns a promise, and one that gets through anyway is refused when it returns (the connection is given
  * back either way). Read synchronously, wait outside, then borrow again to write and commit against what was read.
@@ -243,7 +267,7 @@ export function withHomeDatabase<T>(home: string, tables: HomeTables, work: (lib
   const lease = openHomeDatabase(home, tables);
   try {
     const result: unknown = work(lease.connection);
-    if (isThenable(result)) throw notSynchronous(tables.owner, "借用 home.db 时", result);
+    if (isThenable(result)) throw notSynchronous(tables.owner, `借用 ${tables.block}.db 时`, result);
     return result as T;
   } finally {
     lease.release();
@@ -251,12 +275,12 @@ export function withHomeDatabase<T>(home: string, tables: HomeTables, work: (lib
 }
 
 /**
- * The one place a `home.db` transaction begins, commits and rolls back, on the writer a borrow handed out: `BEGIN IMMEDIATE`, the synchronous
+ * The one place a block's transaction begins, commits and rolls back, on the writer a borrow handed out: `BEGIN IMMEDIATE`, the synchronous
  * work, `COMMIT`, or `ROLLBACK` when it throws. Work that returns a promise is rolled back and refused, never committed after an `await`.
  * Transactions do not nest: starting one while the writer is already in one is refused and the outer one is left as it was.
  */
-export function homeTransaction<T>(db: PartitionLibrary["writer"], work: () => HomeDatabaseResult<T>, owner = "home.db"): T {
-  if (db.isTransaction) throw new ActionError("actions.definition_invalid", `${owner} 在 home.db 的事务里又开事务；home.db 的事务不嵌套`);
+export function homeTransaction<T>(db: PartitionLibrary["writer"], work: () => HomeDatabaseResult<T>, owner = "Home 块"): T {
+  if (db.isTransaction) throw new ActionError("actions.definition_invalid", `${owner} 在事务里又开事务；Home 块的事务不嵌套`);
   db.exec("BEGIN IMMEDIATE");
   let result: unknown;
   try {
@@ -267,7 +291,7 @@ export function homeTransaction<T>(db: PartitionLibrary["writer"], work: () => H
   }
   if (isThenable(result)) {
     if (db.isTransaction) db.exec("ROLLBACK");
-    throw notSynchronous(owner, "在 home.db 的事务里", result);
+    throw notSynchronous(owner, "在事务里", result);
   }
   db.exec("COMMIT");
   return result as T;

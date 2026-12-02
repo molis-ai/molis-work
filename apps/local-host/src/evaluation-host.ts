@@ -1,9 +1,8 @@
 import type { ActionCallContext, ActionClient, ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
-import { EvaluationService, type EvaluationReplayScenario } from "@molis-ai/molis-work-service-evaluation";
+import { EVALUATION_HOME_TABLES, EvaluationService, type EvaluationReplayScenario } from "@molis-ai/molis-work-service-evaluation";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 import { resolveConfiguredHome } from "./product-home.js";
 import { projectDeletedHooksFor } from "./project-deleted-hooks.js";
-import { EVALUATION_OWNER } from "./project-deleted-owners.js";
 
 export interface HostEvaluationOwner {
   readonly service: EvaluationService;
@@ -31,8 +30,10 @@ export function evaluationForHome(
     clientFor: (caller) => currentClientFor(caller),
     runInReplayScope: (fn, replayId) => withObservationSource("replay", fn, replayId),
   });
+  // The block's deletion step for the evaluation (EVALUATION_HOME_TABLES.forgetProject), taken over to drop the runs still being collected.
+  const { id, label } = EVALUATION_HOME_TABLES.forgetProject!;
   const disposeProjectOwner = projectDeletedHooksFor(home).register({
-    ...EVALUATION_OWNER,
+    id, label,
     survivesRebuild: false,
     alive: () => !closed,
     clear: (projectId) => {

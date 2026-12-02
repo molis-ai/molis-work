@@ -10,6 +10,7 @@ import {
   ObservationLayer, observationKeys, readCoverage, readCoverageGaps, readRecords, snapshotText, withObservationSource,
   type ExitAction, type ExitObservation, type ObservationEnvironment,
 } from "@molis-ai/molis-work-service-observation";
+import { observationBlock, observed } from "./fixtures/observation-block.js";
 
 /** An in-memory secret store: the layer only asks for `get` and `createIfAbsent`. */
 function memorySecrets() {
@@ -25,7 +26,7 @@ function fixture(t: test.TestContext, options: { demo?: string[]; now?: () => Da
   const open = () => new ObservationLayer({ home, env, keys: has => observationKeys(secrets, has), flushDelayMs: 5, batchRows: options.batchRows });
   let layer = open();
   t.after(() => { layer.close(); rmSync(home, { recursive: true, force: true }); });
-  const db = () => layer.writer.database()!.db;
+  const db = observationBlock(t, home, () => layer);
   return { home, secrets, projects, env, get layer() { return layer; }, reopen: () => { layer.close(); layer = open(); return layer; }, db,
     records: (filter?: Parameters<typeof readRecords>[1]) => { layer.flush(); return readRecords(db(), filter); } };
 }
@@ -84,7 +85,7 @@ test("OCL-05: a successful command keeps its input and result, sealed and compre
   const input = record!.evidence.find(item => item.role === "input")!.ref;
   assert.equal(input.kind, "snapshot");
   if (input.kind !== "snapshot") return;
-  assert.equal(snapshotText(f.db(), f.layer.writer.database()!.keys, input.digest), JSON.stringify({ title: "季度计划正文" }));
+  assert.equal(snapshotText(f.db(), observed(f.layer, (_db, keys) => keys)!.value, input.digest), JSON.stringify({ title: "季度计划正文" }));
   assert.notEqual(input.digest, createHash("sha256").update(JSON.stringify({ title: "季度计划正文" })).digest("hex"));
   const body = (f.db().prepare("SELECT body FROM evidence_blobs WHERE digest = ?").get(input.digest) as { body: Uint8Array }).body;
   assert.ok(!Buffer.from(body).toString("latin1").includes("title"), "the stored body is not plain text");
@@ -127,7 +128,7 @@ test("OCL-11: credential shapes are redacted before a snapshot is kept, and the 
   f.layer.observed(agent(), write, done({ header: "authorization: Bearer abc.def" }, { ok: true }));
   const input = f.records()[0]!.evidence.find(item => item.role === "input")!.ref;
   assert.ok(input.kind === "snapshot" && input.redacted === true);
-  assert.ok(!snapshotText(f.db(), f.layer.writer.database()!.keys, input.digest)!.includes("abc.def"));
+  assert.ok(!snapshotText(f.db(), observed(f.layer, (_db, keys) => keys)!.value, input.digest)!.includes("abc.def"));
   assert.equal(readCoverage(f.db())[0]!.redacted, 1);
   // Detail is not sealed, so a writer's free text loses credential shapes there too.
   const sink = f.layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: "agent:a", project_id: null });
@@ -261,7 +262,7 @@ test("OCL-15: a gap raised in a failed batch is retried, not dropped", t => {
   t.after(() => { layer.close(); rmSync(home, { recursive: true, force: true }); });
   layer.observed(agent(), write, done({ secret: "first" }, {}));
   layer.flush();
-  const db = layer.writer.database()!.db;
+  const db = observationBlock(t, home, () => layer)();
   assert.ok(readCoverageGaps(db).some(gap => gap.state === "unavailable" && gap.reason === "evidence_key"));
   db.exec("CREATE TRIGGER fail_gaps BEFORE INSERT ON coverage_gaps BEGIN SELECT RAISE(ABORT, 'disk full'); END");
   layer.observed(agent(), write, done({ secret: "second" }, {}));
@@ -284,7 +285,7 @@ test("OCL-15: a run that ended without writing its queue shows the stretch since
   const next = new ObservationLayer({ home: f.home, env: f.env, keys: has => observationKeys(f.secrets, has), flushDelayMs: 5 });
   t.after(() => next.close());
   next.flush();
-  assert.ok(readCoverageGaps(next.writer.database()!.db).some(gap => gap.reason === "unknown_exit" && gap.state === "lost"));
+  assert.ok(observed(next, db => readCoverageGaps(db))!.value.some(gap => gap.reason === "unknown_exit" && gap.state === "lost"));
 });
 
 test("OCL-11: the exit never records the observation layer's own calls, known by the provider that answered, not by the name", t => {
@@ -315,7 +316,7 @@ test("QEA-89 unavailable digests never fold different reads; newly available key
   layer.observed(agent(), read, done({ q: "first" }, { items: ["a"] }));
   layer.observed(agent(), read, done({ q: "second" }, { items: ["b"] }));
   layer.flush();
-  const { db, keys } = layer.writer.database()!;
+  const db = observationBlock(t, home, () => layer)(), keys = observed(layer, (_db, keys) => keys)!.value;
   const unknown = readRecords(db);
   assert.equal(unknown.length, 2, "missing digests do not prove these two reads were identical");
   assert.ok(unknown.every(row => row.coalesced === undefined && row.evidence.every(item => item.ref.kind === "missing" && item.ref.reason === "not_obtained")));

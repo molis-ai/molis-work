@@ -49,6 +49,8 @@ import type { EvaluationReplayScenario } from "./replay.js";
 import { isPluginDeliveryRole } from "./rules.js";
 import { executeSampleEvaluationRun } from "./run-executor.js";
 import { EvaluationStore, normalizeMetricsWindow } from "./store.js";
+import { EVALUATION_HOME_TABLES } from "./schema.js";
+import { forgetHomeProject } from "@molis-ai/molis-work-storage";
 import { workModeExpectsReply } from "./unknown-and-funnel.js";
 
 export interface EvaluationServiceOptions {
@@ -360,8 +362,9 @@ export class EvaluationService {
     };
   }
 
+  /** A project was deleted: its rows go as the tables declare it (`forgetProject`), and the runs this service still collects for it. */
   clearProject(projectId: string): void {
-    this.store.clearProject(projectId);
+    forgetHomeProject(this.options.home, EVALUATION_HOME_TABLES, projectId);
     for (const sample of this.collectingRuns) {
       if (sample.project_id === projectId) this.collectingRuns.delete(sample);
     }

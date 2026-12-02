@@ -18,6 +18,7 @@ import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { asideReply } from "./fixtures/ending-review.js";
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";
+import { observed } from "./fixtures/observation-block.js";
 
 async function scheduledAgent(t: TestContext, options: { hold?: boolean; workspace?: boolean; model?: boolean } = {}) {
   const f = await openTestHome(t), project = await f.createProject("Scheduled Agent");
@@ -99,7 +100,7 @@ test("SYS-15-A1/S4: the real Schedule wakeup runs the Home Prologue reader with 
   assert.ok(first.arguments[2].call_id, "the round carries a call id"); assert.notEqual(first.arguments[2].call_id, callId, "the wakeup's own, not the tick's");
   // The wakeup's own work record carries the same number: the round and the wakeup are one operation.
   const layer = f.host.observation!.layer; layer.flush();
-  const wakeups = readRecords(layer.writer.database()!.db, { fact: "scheduler.wakeup" });
+  const wakeups = observed(layer, db => readRecords(db, { fact: "scheduler.wakeup" }))!.value;
   assert.equal(wakeups.at(-1)!.work.call_id, first.arguments[2].call_id);
   // PWA-55 / OCL-17: one saved turn in a real wakeup with multiple Agent/gateway receipts is one delivery.
   const firstRun = await evaluateTask(f, "one-turn", first.arguments[2].call_id!);

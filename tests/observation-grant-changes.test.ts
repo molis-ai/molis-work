@@ -6,6 +6,7 @@ import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createHostObservation, directoryForHome, installHostUiText, removeMcpActionGrants, writeMcpActionGrant } from "@molis-ai/molis-work-app-local-host";
 import { ObservationLayer, observationKeys, readRecords, snapshotText } from "@molis-ai/molis-work-service-observation";
+import { observed } from "./fixtures/observation-block.js";
 
 installHostUiText();
 
@@ -18,7 +19,7 @@ const person = (project_id: string | null): ActionCallContext => ({ actor_id: LO
 function homeWithRecords(t: test.TestContext) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "observation-grants-"))), observation = createHostObservation(home);
   t.after(() => { observation.close(); rmSync(home, { recursive: true, force: true }); });
-  const records = (fact: string) => { observation.layer.flush(); return readRecords(observation.layer.writer.database()!.db, { fact }); };
+  const records = (fact: string) => { observation.layer.flush(); return observed(observation.layer, db => readRecords(db, { fact }))!.value; };
   return { home, observation, records };
 }
 
@@ -70,8 +71,7 @@ test("OCL-01 OCL-03: a folder grant given, taken back by the person, or taken by
   }
   const folder = records[3]!.evidence.find(item => item.role === "folder")?.ref;
   assert.equal(folder?.kind, "snapshot");
-  const store = f.observation.layer.writer.database()!;
-  assert.equal(snapshotText(store.db, store.keys, folder.kind === "snapshot" ? folder.digest : ""), folders[2],
+  assert.equal(observed(f.observation.layer, (db, keys) => snapshotText(db, keys, folder.kind === "snapshot" ? folder.digest : ""))!.value, folders[2],
     "the folder chosen, kept after its grant's row is gone");
 });
 
@@ -90,7 +90,7 @@ test("OCL-01 OCL-03: a grant change in a process with no running Host layer is s
     keys: has => observationKeys({ get: () => null, createIfAbsent: () => false }, has) });
   t.after(() => layer.close());
   layer.flush();
-  const records = readRecords(layer.writer.database()!.db, { fact: "grants.directory" });
+  const records = observed(layer, db => readRecords(db, { fact: "grants.directory" }))!.value;
   assert.deepEqual(records.map(record => [record.stage, record.subjects[0]?.kind]), [["granted", "directory_grant"], ["revoked", "directory_grant"]],
     "both the choice and its later withdrawal are kept without a running Host");
 });

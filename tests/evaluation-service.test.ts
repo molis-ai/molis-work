@@ -24,6 +24,7 @@ import {
   type ObservationEnvironment,
 } from "@molis-ai/molis-work-service-observation";
 import { openTestHome } from "./fixtures/test-home.js";
+import { observed } from "./fixtures/observation-block.js";
 
 installHostUiText();
 
@@ -677,10 +678,10 @@ test("EC-16 OCL-12 OCL-14 PWA-54 PWA-55: sample holds survive cleanup while unhe
   assert.equal(retainedRun.run_id, heldRun.run_id);
 });
 
-test("Host composition: MolisWorkLocalHost lazily opens evaluation.db, evaluates real Todo plugin work, and clears project rows on deletion", async (t) => {
+test("Host composition: evaluation keeps no library of its own and borrows the Home's observation block when called, evaluates real Todo plugin work, and clears project rows on deletion", async (t) => {
   const testHome = await openTestHome(t);
-  const evalDbFile = join(testHome.home, "evaluation", "evaluation.db");
-  assert.equal(existsSync(evalDbFile), false, "evaluation.db must not be created eagerly before evaluation.* is called");
+  const evaluationFolder = join(testHome.home, "evaluation"), blockFile = join(testHome.home, "observation", "observation.db");
+  assert.equal(existsSync(evaluationFolder), false, "evaluation makes no library of its own at startup");
 
   const project = await testHome.createProject("评测宿主集成项目", ["todo"]);
   const projectCaller = person({
@@ -725,7 +726,8 @@ test("Host composition: MolisWorkLocalHost lazily opens evaluation.db, evaluates
       },
     ],
   });
-  assert.equal(existsSync(evalDbFile), true, "evaluation.db opens lazily on first evaluation.* call");
+  assert.equal(existsSync(blockFile), true, "the sample is kept in the Home's observation block");
+  assert.equal(existsSync(evaluationFolder), false, "evaluation still has no library of its own");
 
   const run = await projectClient.invoke(projectCaller, evaluationActions.runsExecute, {
     sample_id: "host-todo-sample",
@@ -1224,7 +1226,7 @@ test("PWA-52 OCL-17: scoring cannot use reasoning or borrowed aliases to establi
     { ...ownerCriterion, stage: "execution", rule: { check: "evidence_text", fact: "agent.model_request", evidence_role: "request", contains_all: ["量化指标"] } },
   ] });
   const old = await fx.service.invoke(person(), evaluationActions.runsExecute, { sample_id: "old-input" }) as EvaluationRunView;
-  const db = new DatabaseSync(join(fx.home, "evaluation", "evaluation.db"));
+  const db = new DatabaseSync(join(fx.home, "observation", "observation.db"));
   try {
     db.prepare("UPDATE evaluation_samples SET spec_json = json_set(spec_json, '$.expectations[0].stage', 'delivery') WHERE sample_id = ?")
       .run("old-input");
@@ -1297,7 +1299,7 @@ test("QRF-04 PWA-54 OCL-17: v1 history attributes only observed owner work acros
   historyService.registerProvider(reopened.provider());
   const history = bindActionClient(historyService, person);
   const summarize = () => history.invoke(evaluationActions.metricsSummarize, { purpose: sample.purpose, project_id: "p1" });
-  const db = new DatabaseSync(join(fx.home, "evaluation", "evaluation.db"));
+  const db = new DatabaseSync(join(fx.home, "observation", "observation.db"));
   try {
     const counts = JSON.parse(String(db.prepare("SELECT outcome_counts FROM evaluation_runs WHERE run_id=?").get(first.run_id)!.outcome_counts));
     assert.deepEqual(counts, { succeeded: 3 }, "v1 stores only the original outcome counts");
@@ -1373,7 +1375,7 @@ test("MR19-03 plugin delivery accepts only the plugin's output, including unrest
   const unnamed = await run("query-only");
   assert.equal(unnamed.effective_verdict, "failed");
   assert.deepEqual(unnamed.expectation_results[0]!.evidence_refs.map(ref => ref.role), ["output"]);
-  const db = new DatabaseSync(join(fx.home, "evaluation", "evaluation.db"));
+  const db = new DatabaseSync(join(fx.home, "observation", "observation.db"));
   try {
     db.prepare("UPDATE evaluation_samples SET spec_json=json_set(spec_json, '$.expectations[0].rule.evidence_role','input') WHERE sample_id=?").run("with-output");
     db.prepare("UPDATE evaluation_samples SET spec_json=json_set(spec_json, '$.expectations[0].rule.evidence_role','input') WHERE sample_id=?").run("query-only");
@@ -1496,7 +1498,7 @@ test("QRF-02: run holds survive re-audit and release by sample version, includin
   assert.ok(receipt.hold_id);
   // Both samples protect the same owner fact. Model the original version which omitted its local hold receipt.
   await fx.user.invoke(evaluationActions.samplesPut, { ...sample, sample_id: "also-held", hold_records: true });
-  const db = new DatabaseSync(join(fx.home, "evaluation", "evaluation.db"));
+  const db = new DatabaseSync(join(fx.home, "observation", "observation.db"));
   try { db.prepare("UPDATE evaluation_samples SET hold_id=NULL, held_record_count=0 WHERE sample_id=?").run("held"); }
   finally { db.close(); }
   const removed = await fx.user.invoke(evaluationActions.samplesRemove, { sample_id: "held" });
@@ -1571,7 +1573,8 @@ test("QRF-02: large replay holds across runs roll back completely and release by
   });
   const held = async (version: number) => (await fx.user.invoke(observationActions.holdsList, { sample_id: `bulk-hold@${version}` })).holds;
   const first = await run(1, 260);
-  const observationDb = fx.layer.writer.database()!.db;
+  // A temp trigger lives on one connection: put it on the block's pooled connection, the one the holds are written through.
+  const observationDb = { exec: (sql: string) => observed(fx.layer, db => db.exec(sql)) };
   observationDb.exec(`CREATE TEMP TRIGGER keep_prior_memberships BEFORE DELETE ON evaluation_hold_records
     WHEN OLD.hold_id='eval:bulk-hold:v1' BEGIN SELECT RAISE(ABORT, 'rewrote retained records'); END`);
   const second = await run(1, 260);
@@ -1580,7 +1583,7 @@ test("QRF-02: large replay holds across runs roll back completely and release by
   assert.deepEqual([first.replay!.replay_record_ids.length, second.replay!.replay_record_ids.length, new Set(expected).size], [260, 260, 520]);
   const before = await held(1);
   assert.deepEqual(new Set(before.flatMap(h => h.record_ids)), new Set(expected));
-  const db = new DatabaseSync(join(fx.home, "evaluation", "evaluation.db"));
+  const db = new DatabaseSync(join(fx.home, "observation", "observation.db"));
   try {
     db.exec("CREATE TRIGGER refuse_run BEFORE INSERT ON evaluation_runs BEGIN SELECT RAISE(ABORT, 'run interrupted'); END");
     await assert.rejects(run(1, 501), /run interrupted/);
@@ -1637,9 +1640,8 @@ test("QRF-02: deleting a sample after authority returns clears an interrupted ru
   const foreign = (await fx.user.invoke(observationActions.holdsPut, {
     hold_id: "another-retention", owner: "another.owner", sample_id: "interrupted@1", record_ids: [record!.record_id],
   })).hold;
-  const db = fx.layer.writer.database()!.db;
   const caller = person({ validate_authority: () => {
-    if (db.prepare("SELECT 1 FROM evaluation_holds WHERE hold_id='eval:interrupted:v1'").get()) throw new Error("authority revoked");
+    if (observed(fx.layer, db => db.prepare("SELECT 1 FROM evaluation_holds WHERE hold_id='eval:interrupted:v1'").get())?.value) throw new Error("authority revoked");
   } });
   await assert.rejects(fx.service.invoke(caller, evaluationActions.runsExecute, { sample_id: sample.sample_id, hold_records: true }), /authority revoked/);
   assert.deepEqual((await fx.user.invoke(evaluationActions.runsList, { sample_id: sample.sample_id })).runs, []);
@@ -1654,28 +1656,27 @@ test("QRF-02: recovering first-put holds by exact version or all versions also w
   const fx = createEvaluationFixture(t);
   const sample_id = "first@percent%_";
   const remove = (version?: number) => fx.user.invoke(evaluationActions.samplesRemove, { sample_id, version });
-  const evalDb = join(fx.home, "evaluation", "evaluation.db");
   const obsDb = join(fx.home, "observation", "observation.db");
   for (const version of [undefined, 1]) assert.deepEqual(await remove(version), { removed_versions: [], released_hold_ids: [] });
-  assert.equal(existsSync(evalDb), false);
   assert.equal(existsSync(obsDb), false);
   fx.layer.sink("assistant").bind({ kind: "background", actor_id: "assistant", entry: "background", project_id: "p1" })
     .record({ fact: "assistant.work", outcome: "succeeded" });
   const [record] = (await fx.user.invoke(observationActions.recordsQuery, { project_id: "p1", fact: "assistant.work", use: "evaluation" })).records;
   const sample = workEvaluationSample(sample_id, { fact: "assistant.work" }, { hold_records: true, pinned_record_ids: [record!.record_id] });
   const holdId = (version: number | string) => `eval:${sample_id}:v${version}`;
-  const db = fx.layer.writer.database()!.db;
+  // The block is shared with the work records now: a revoked first put shows as no sample row, not as no file.
+  const samples = () => observed(fx.layer, db => Number(db.prepare("SELECT count(*) AS n FROM evaluation_samples").get()!.n))!.value;
   const revokeAfterHold = async (version: number) => {
     const caller = person({ validate_authority: () => {
-      if (db.prepare("SELECT 1 FROM evaluation_holds WHERE hold_id=?").get(holdId(version))) throw new Error("first put revoked");
+      if (observed(fx.layer, db => db.prepare("SELECT 1 FROM evaluation_holds WHERE hold_id=?").get(holdId(version)))?.value) throw new Error("first put revoked");
     } });
     await assert.rejects(fx.service.invoke(caller, evaluationActions.samplesPut, { ...sample, version }), /first put revoked/);
   };
   await revokeAfterHold(1);
-  assert.equal(existsSync(evalDb), false);
+  assert.equal(samples(), 0);
   assert.deepEqual((await fx.user.invoke(observationActions.holdsList, {})).holds.map(h => h.hold_id), [holdId(1)]);
   assert.deepEqual(await remove(1), { removed_versions: [], released_hold_ids: [holdId(1)] });
-  assert.equal(existsSync(evalDb), false);
+  assert.equal(samples(), 0);
   assert.deepEqual((await fx.user.invoke(observationActions.holdsList, {})).holds, []);
   for (const version of [2, 4]) await revokeAfterHold(version);
   await fx.user.invoke(evaluationActions.samplesPut, { ...sample, version: 3 });
@@ -1718,7 +1719,7 @@ test("QRF-02: exact hold identities survive a collision, and a late failure roll
     ...sample, sample_id: "two-versions", version, hold_records: true,
   });
   const before = await list();
-  const observationDb = fx.layer.writer.database()!.db;
+  const observationDb = { exec: (sql: string) => observed(fx.layer, db => db.exec(sql)) };
   // Interrupt the second actual DELETE after the first version's hold and children have been removed.
   observationDb.exec(`CREATE TEMP TRIGGER interrupt_release BEFORE DELETE ON evaluation_holds
     WHEN OLD.hold_id = 'eval:two-versions:v2' BEGIN SELECT RAISE(ABORT, 'release interrupted'); END`);
@@ -1950,8 +1951,8 @@ test("CORE-03 CORE-04: no_self_certifying_success handles agent.run ended, omitt
     fx.layer.sink("agent").bind({ kind: "background", actor_id: "agent:assistant", project_id: "p1", entry: "agent", call_id })
       .record({ fact: "agent.run", stage: "ended", outcome: "succeeded", work: { work_ref: `work-${label}` } });
     fx.layer.flush();
-    fx.layer.writer.database()!.db.prepare("UPDATE records SET subjects = ? WHERE invocation_id = ?")
-      .run(JSON.stringify([{ kind: "home_page", id: "page-1", version: "home-1-aaa" }]), `inv-fail-${label}`);
+    observed(fx.layer, db => db.prepare("UPDATE records SET subjects = ? WHERE invocation_id = ?")
+      .run(JSON.stringify([{ kind: "home_page", id: "page-1", version: "home-1-aaa" }]), `inv-fail-${label}`));
     await fx.user.invoke(evaluationActions.samplesPut, workEvaluationSample(`core03-opaque-${label}`, { call_id }, {
       expectations: [{ expectation_id: "opaque", stage: "execution", source: "deterministic", description: "省略 subject_kind 且使用不透明版本",
         rule: { check: "no_self_certifying_success", subject_id: "page-1" } }],
@@ -1966,12 +1967,11 @@ test("CORE-03 CORE-04: no_self_certifying_success handles agent.run ended, omitt
   fx.layer.flush();
   const emptyHoldSample = workEvaluationSample("empty-prev", { work_ref: "empty-prev-hold" });
   await fx.user.invoke(evaluationActions.samplesPut, emptyHoldSample);
-  const obsDb = fx.layer.writer.database()!.db;
-  obsDb.prepare(`
+  observed(fx.layer, obsDb => obsDb.prepare(`
     INSERT INTO evaluation_holds (hold_id, owner, sample_id, project_id, created_at, updated_at, expires_at, note)
     VALUES ('eval:empty-prev:v1', ?, 'empty-prev@1', 'p1', '2026-11-15T10:00:00.000Z', '2026-11-15T10:00:00.000Z', NULL, 'empty prior hold')
-  `).run(EVALUATION_PROVIDER_ID);
-  const evalDb = new DatabaseSync(join(fx.home, "evaluation", "evaluation.db"));
+  `).run(EVALUATION_PROVIDER_ID));
+  const evalDb = new DatabaseSync(join(fx.home, "observation", "observation.db"));
   try {
     evalDb.exec("CREATE TRIGGER abort_empty_prev BEFORE INSERT ON evaluation_runs BEGIN SELECT RAISE(ABORT, 'empty-prev rollback'); END");
     await assert.rejects(

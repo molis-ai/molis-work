@@ -15,7 +15,7 @@ import { CHARACTERS_HOME_STORE } from "@molis-ai/molis-work-module-characters";
 import { MAINLINE_HOME_TABLES } from "@molis-ai/molis-work-service-mainline";
 import { HOME_PAGES_HOME_TABLES } from "@molis-ai/molis-work-service-home";
 import { FUNCTIONS_HOME_STORE } from "@molis-ai/molis-work-module-judgment-rules";
-import { HOME_DATABASE_STORE, KNOWLEDGE_CARDS_HOME_STORE, OWNER_FILES_DIRECTORY, MEMORY_FORGETTING_HOME_STORE, MEMORY_LEDGER_HOME_STORE, TEXT_SEARCH_HOME_STORE,
+import { HOME_BLOCKS, KNOWLEDGE_CARDS_HOME_STORE, OWNER_FILES_DIRECTORY, MEMORY_FORGETTING_HOME_STORE, MEMORY_LEDGER_HOME_STORE, TEXT_SEARCH_HOME_STORE,
   homeStoreRegistry, registerHomeTables, type HomeStoreDeclaration, type HomeTables } from "@molis-ai/molis-work-storage";
 import { AGENT_DEFINITIONS_HOME_STORE } from "./agent-definitions/agent-definitions.js";
 import { AGENT_DECLARATIONS_HOME_STORE } from "./agent-definitions/agent-declarations.js";
@@ -26,9 +26,9 @@ import { AUTOMATION_OFFERS_PATH, AUTOMATION_PREFERENCES_PATH } from "@molis-ai/m
 import { CONNECTOR_TOOLS_HOME_STORE } from "./connector-tool-download.js";
 import { CONNECTORS_HOME_STORE } from "./connectors-store.js";
 import { WEB_SEARCH_HOME_STORE } from "./web-search-store.js";
-import { OBSERVATION_HOME_STORE } from "@molis-ai/molis-work-service-observation";
+import { OBSERVATION_HOME_TABLES } from "@molis-ai/molis-work-service-observation";
 import { BLUEPRINTS_HOME_STORE } from "@molis-ai/molis-work-service-blueprints";
-import { EVALUATION_HOME_STORE } from "@molis-ai/molis-work-service-evaluation";
+import { EVALUATION_HOME_TABLES } from "@molis-ai/molis-work-service-evaluation";
 import { EXTERNAL_SESSIONS_HOME_STORE } from "@molis-ai/molis-work-service-sessions";
 import { CONTEXT_ONBOARDING_HOME_STORE, CONTEXT_ONBOARDING_HOME_TABLES } from "./context-onboarding-store.js";
 import { HOME_PLUGIN_RUNTIME_HOME_STORE } from "./home-plugin-store.js";
@@ -44,12 +44,13 @@ import { SYNC_HOME_STORE } from "@molis-ai/molis-work-module-sync-replication";
 const owned = (owner: string, ...stores: readonly HomeStoreDeclaration[]): HomeStore[] => stores.map(store => ({ ...store, owner }));
 
 /**
- * Every platform package's tables in `home.db` (113-4 ②), each the constant its owning package exports; plugins' tables never go here
- * (each plugin keeps its own library in its partition). A package adds its line in the PR that makes its tables. Registered when this module
- * loads, before any request reaches a package: `openHomeDatabase` refuses tables not listed here, and a backup or restore knows them even in
- * a process that never opened `home.db`.
+ * Every platform package's tables in the Home's blocks (113-4 ②), each the constant its owning package exports, naming its block; plugins'
+ * tables never go here (each plugin keeps its own library in its partition). A package adds its line in the PR that makes its tables.
+ * Registered when this module loads, before any request reaches a package: `openHomeDatabase` refuses tables not listed here, a backup or
+ * restore knows them even in a process that never opened a block, and a project deletion runs each owner's `forgetProject` from here.
  */
-const HOME_DATABASE_TABLES: readonly HomeTables[] = [PERMISSIONS_HOME_TABLES, MAINLINE_HOME_TABLES, HOME_PAGES_HOME_TABLES, CONTEXT_ONBOARDING_HOME_TABLES];
+export const HOME_DATABASE_TABLES: readonly HomeTables[] = [PERMISSIONS_HOME_TABLES, MAINLINE_HOME_TABLES, HOME_PAGES_HOME_TABLES, CONTEXT_ONBOARDING_HOME_TABLES,
+  OBSERVATION_HOME_TABLES, EVALUATION_HOME_TABLES];
 for (const tables of HOME_DATABASE_TABLES) registerHomeTables(tables);
 const at = (...paths: string[]): HomeStoreDeclaration[] => paths.map(path => ({ path }));
 
@@ -82,8 +83,9 @@ export function homeStores(homeDirectory?: string): HomeStoreRegistry {
     ...owned("horizontal/person-settings", PERSON_SETTINGS_HOME_STORE),
     ...owned("modules/artifacts", ARTIFACTS_HOME_STORE),
     ...owned("modules/characters", CHARACTERS_HOME_STORE),
-    // `home.db`: the platform packages' Home-wide tables, one library (113-4 ②); its structure is the registered tables' (home-backup.ts).
-    ...owned("packages/storage", ...at(HOME_DATABASE_STORE)),
+    // The Home's blocks (`home.db`, `observation.db`): the platform packages' Home-wide tables, one library each (113-4 ②); each block's
+    // structure is the registered tables' (home-backup.ts).
+    ...owned("packages/storage", ...at(...HOME_BLOCKS)),
     ...owned("packages/storage", MEMORY_LEDGER_HOME_STORE,
       MEMORY_FORGETTING_HOME_STORE, TEXT_SEARCH_HOME_STORE,
       KNOWLEDGE_CARDS_HOME_STORE, ...at(HOME_SECURITY_DIRNAME)),
@@ -101,9 +103,7 @@ export function homeStores(homeDirectory?: string): HomeStoreRegistry {
     ...owned("horizontal/appearance", ...at(dirname(APPEARANCE_STATE_PATH), UI_LOCALE_RELATIVE_PATH)),
     ...owned("horizontal/agent-host", ...at("agent-runtime")),
     ...owned("horizontal/automation-recommender", ...at(AUTOMATION_PREFERENCES_PATH, AUTOMATION_OFFERS_PATH)),
-    ...owned("horizontal/observation", OBSERVATION_HOME_STORE),
     ...owned("horizontal/blueprints", BLUEPRINTS_HOME_STORE),
-    ...owned("horizontal/evaluation", EVALUATION_HOME_STORE),
     ...owned("horizontal/sessions", EXTERNAL_SESSIONS_HOME_STORE),
     ...owned("apps/local-host/src/installer", ...at("runtime-config-backups", "runtime-integrations", "runtime-integration-attempts")),
     ...owned("apps/local-host", ...at("browser", "plugin-builder", "cache", "computer", OWNER_FILES_DIRECTORY, "config/onboarding.json",

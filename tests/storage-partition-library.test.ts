@@ -540,7 +540,7 @@ test("SLIM-05 C-12 113-4② a COMMIT that fails is rolled back, so the shared wr
   mkdirSync(home, { recursive: true });
   t.after(() => releaseHeldHomeSqlite(home));
   // A deferred foreign key is checked at COMMIT: an orphan row makes the COMMIT itself fail, as a full disk or an I/O error would.
-  const tables = { owner: "tests/home-commit-fails", schema: `CREATE TABLE IF NOT EXISTS slim05_commit_parent (id TEXT PRIMARY KEY);
+  const tables = { block: "home" as const, owner: "tests/home-commit-fails", schema: `CREATE TABLE IF NOT EXISTS slim05_commit_parent (id TEXT PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS slim05_commit_child (id TEXT PRIMARY KEY, parent TEXT REFERENCES slim05_commit_parent (id) DEFERRABLE INITIALLY DEFERRED)` };
   registerHomeTables(tables);
   const orphan = (db: DatabaseSync, id: string) => db.prepare("INSERT INTO slim05_commit_child VALUES (?, 'missing')").run(id);

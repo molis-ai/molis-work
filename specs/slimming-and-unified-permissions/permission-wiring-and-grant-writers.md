@@ -182,3 +182,29 @@ caller 是宿主从受保护的本人入口签出的本人：已登录本人会�
   - 没设可读写的目录：AI 写被拒且不弹卡，本人自己写不受影响。
   - 外部 MCP 服务不借目录的可读写写本机目录。
   - 设回只读、改回谨慎，都是即时撤权。
+
+### 按合同一次改到位（#2429，12-01 深夜，叠在 #2446 上）
+
+- **判定只有一个入口：** `check(request)` 只收一个参数，`PermissionCallFacts` 整个删掉。
+  - 是不是本人：`isDirectHuman(request.caller)`。
+  - 本人对外发或删除的确认：宿主签进调用的 `caller.user_action`。
+  - 调用方所在空间：`caller.project_id`。`system` 的同域默认放行也只在这个空间里。
+  - 仅本次授权：`request.once_grant_id` 加 `caller.call_id`，放行时返回 `via: "once"`。
+- **宿主才知道的事经一个构造期端口 `PermissionHost` 回答：**
+  - `enabled(subject, scope)`：为假一律按 C-09 拒（`permissions.deny.disabled`）。外部 MCP 服务和客户端只有宿主记录说本人启用过才为真。
+  - `pathFloor(request)`：需要碰文件系统的地板，对本人也生效。
+  - 调用结束清掉没用掉的仅本次授权，改为构造期端口 `callEnded(listener)`，由动作链通知。
+- **凭据地板直接调合同的 `isCredentialPath`：** 只对非本人生效。名单与 SDK 的 `hitsHardSensitive` 逐条一致。`character-import-paths` 的 `sensitive()` 中凭据那部分也改调它，扫描另外跳过的目录和文件照旧。
+- **七个写方法：** 都按合同签名收签名调用方，`isDirectHuman` 为假一律以 C-05 拒，什么都不落。每个方法对七类非本人调用方各有一条拒绝测试。
+- **共用键判断删掉：** 只剩 `system:unbound` 不能落长期授权（C-11）。这一条放在落库处，`recordGrant`、`recordActionGrant`、`patchToggle` 都经过它。
+- **跨账号判断删掉：**
+  - 原来的 `sameAccount` 从来没有来源。
+  - 一个服务只服务一个 Home，一个 Home 属于一个账号（StorageSpace 物理隔离），所以服务看到的作用域都是同一账号的。
+- **宿主装配 `permission-service-host.ts` 删掉：**
+  - 它没有调用方，两处地板也一直是空实现。
+  - 第一个调用方出现的那个接线 PR（W1-e 之后的 P3 组）再带真实端口一起加回来，不留空实现。
+  - 已查到的同步来源：
+    - **插件启用：** `projects/catalog.db` 的 `partition_plugins`，用只读的 `LocalSqliteStorage` 加 `ProjectsModule` 读，和 `readPartitionReachSync` 同法。Home 级安装看 `plugin-runtime.db`。
+    - **外部 MCP 客户端：** `config/mcp-tools.json`（`readMcpToolPreferenceSync`）。
+    - **目录根：** `catalog.db` 的 `workspaces.canonical_path`，按 `dir_id = workspace_id` 查，再用 `isPathInsideRoot` 比对。
+  - **缺口：外部 MCP 服务的启用状态现在只能异步读**（Prologue 运行时存的 `molis-mcp` 记录）。P3c 接线时，要先在宿主侧给它一份同步可读的记录。

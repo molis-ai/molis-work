@@ -30,8 +30,14 @@ export function canonicalDocumentValue(value: unknown): string {
       : Object.fromEntries(Object.entries(input).sort(([a], [b]) => compareCodeUnits(a, b)).map(([key, item]) => [key, sort(item, depth + 1)]));
     ancestors.delete(input); return result;
   };
-  const encoded = JSON.stringify(sort(value));
-  if (encoded === undefined || Buffer.byteLength(encoded) > 100000000) throw syncError('limit', '同步资产超过内容上限');
+  // No byte cap of the SDK's own: what an upload may carry is the account's quota, which the service answers. Only a value the runtime
+  // cannot hold as one string refuses it here.
+  let encoded: string | undefined;
+  try { encoded = JSON.stringify(sort(value)); } catch (error) {
+    if (error instanceof RangeError) throw syncError('limit', '同步资产超过内容上限');
+    throw error;
+  }
+  if (encoded === undefined) throw syncError('invalid', '同步内容须为完整 JSON 值');
   return encoded;
 }
 export function documentKey(value: unknown): asserts value is string {

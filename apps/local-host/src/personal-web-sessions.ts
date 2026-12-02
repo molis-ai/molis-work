@@ -1,5 +1,7 @@
 import { randomBytes } from 'node:crypto';
+import type { IncomingMessage } from 'node:http';
 import { type PersonalAuth, type PersonalAccountLease } from './personal-auth.js';
+import { pageOwnRequest } from './web-sessions.js';
 
 export interface AccountNavigation { id:string;returnTo:string;complete:boolean;expires:number }
 export interface WebAccountSession { id:string;auth:PersonalAuth;expires:number;navigation:AccountNavigation|null;space:'local'|'account'; generation:number; authenticated:boolean; lease?:PersonalAccountLease }
@@ -17,7 +19,8 @@ export class PersonalWebSessions {
   private sweep():void {
     for(const session of this.sessions.values())if(session.expires<=this.now())this.remove(session);
   }
-  get(cookie:string|undefined):WebAccountSession|null {
+  /** Reads the cookie's session. Only `use`, the page's own request (see pageOwnRequest), renews it: the Host's own reads and the login callback's check never do. */
+  get(cookie:string|undefined,use?:IncomingMessage):WebAccountSession|null {
     this.sweep();
     const values=cookie?.split(';').map(part=>part.trim()).filter(part=>part.startsWith(WEB_ACCOUNT_COOKIE+'='))??[];
     if(values.length!==1)return null;
@@ -28,7 +31,7 @@ export class PersonalWebSessions {
     catch{this.remove(session);return null;}
     // Only a session that passed every check above is in use: one of another account generation or with a lease no longer current
     // was removed, and renewing never stands in for the lease's own refresh with Auth.
-    session.expires=this.now()+TTL;
+    if(use&&pageOwnRequest(use))session.expires=this.now()+TTL;
     return session;
   }
   /** The timer is only a sweep: when it fires it reads the session's end, which use may have moved, and waits again or removes it. */

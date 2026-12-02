@@ -134,8 +134,11 @@ test("WAS-05 a page session in use outlives its lifetime; idle for a lifetime it
   assert.equal((await write(next, {})).status, 403, "a write without Origin");
   assert.equal((await write({ cookie: next.cookie, proof: "x" + next.proof.slice(1) })).status, 403, "another proof");
   assert.equal((await fetch(origin + "/api/test", { method: "POST", headers: { origin, cookie: next.cookie, [HEADER]: next.proof } })).status, 400, "no one-time key");
+  // Nor does a read let through that another local port or another site sent with the cookie: it is not the page in use.
+  const elsewhere = (site: string) => fetch(origin + "/", { headers: { cookie: next.cookie, "sec-fetch-site": site } });
+  assert.equal((await elsewhere("same-site")).status, 200, "another local port reads"); assert.equal((await elsewhere("cross-site")).status, 200, "another site reads");
   now += 30_001;
-  assert.equal((await write(next)).status, 403, "refused requests did not move its end"); assert.equal(effects, effectsBefore);
+  assert.equal((await write(next)).status, 403, "refused requests and others' reads did not move its end"); assert.equal(effects, effectsBefore);
 
   // Logging out ends it at once, in use and within its lifetime; use after that never brings it back.
   const kept = await readPage(origin, next.cookie);

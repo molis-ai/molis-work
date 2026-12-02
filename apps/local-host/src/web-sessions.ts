@@ -199,11 +199,18 @@ export function shellPageRead(request: IncomingMessage, origin: string): boolean
 /**
  * Called by the common HTTP guard once it lets a request through, never before: a request refused anywhere in the guard does not
  * renew. The page's proof, when it sent one, must be its session's; a read that carries only the cookie (a navigation, an image) is
- * the cookie's session.
+ * the cookie's session. Only a request the browser attributes to the page itself or to the person (no Sec-Fetch-Site, same-origin or
+ * none) is use: another site, or another port of this machine, cannot keep an idle session alive by sending its cookie.
  */
 export function renewWebSession(request: IncomingMessage): void {
   const context = requestSessions.get(request);
-  if (context?.session) context.owner.renew(context, request.headers[WEB_PAGE_SESSION_HEADER] ?? context.session.proof);
+  if (context?.session && pageOwnRequest(request)) context.owner.renew(context, request.headers[WEB_PAGE_SESSION_HEADER] ?? context.session.proof);
+}
+
+/** The browser sent this request for the page itself or for the person, not for another site or another local port (S-web-sessions, S-account-refresh). */
+export function pageOwnRequest(request: IncomingMessage): boolean {
+  const site = request.headers["sec-fetch-site"];
+  return site === undefined || site === "same-origin" || site === "none";
 }
 
 export function revokeWebSession(request: IncomingMessage): void { requestSessions.get(request)?.owner.revoke(request); }

@@ -11,7 +11,8 @@ import { existsSync, mkdtempSync, rmSync, readFileSync, statSync } from 'node:fs
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createMolisWorkWebServer } from '../apps/desktop/launchers/web/server.js';
-import { createServer } from 'node:http';
+import { createServer, IncomingMessage } from 'node:http';
+import { Socket } from 'node:net';
 import { PersonalAuth, personalReturnPath } from '@molis-ai/molis-work-app-local-host';
 import { PERSONAL_ACCOUNT_CLIENT_SCRIPT } from '@molis-ai/molis-work-app-workbench';
 import { PersonalWebSessions } from '@molis-ai/molis-work-app-local-host';
@@ -252,7 +253,7 @@ test("S-account-refresh an account session's timer does not end a session used s
   const session=sessions.adopt(auth),cookie=sessions.cookie(session,false).split(';')[0];
   // Removing a session clears its pending navigation: that is how this test sees the timer act, without a read that would renew it.
   session.navigation={id:'synthetic-navigation',returnTo:'/',complete:false,expires:Number.MAX_SAFE_INTEGER};
-  now=5*hours;assert.equal(sessions.get(cookie),session);
+  now=5*hours;assert.equal(sessions.get(cookie,new IncomingMessage(new Socket())),session);
   // Its first 8 hours run out: the timer finds the end moved to 13 hours and waits again.
   now=8*hours+1;t.mock.timers.tick(8*hours);
   assert.notEqual(session.navigation,null,'a session used since it was made outlives its first timer');

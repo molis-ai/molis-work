@@ -65,7 +65,7 @@ test("RAC-2619 real signed File previews show exact origins for initial installa
   const screenshots = join(process.cwd(), ".impeccable/qa/review/t141"); if (shouldSaveReviewScreenshots()) await mkdir(screenshots, { recursive: true });
   for (const locale of ["zh", "en"] as const) {
     await Promise.all([browser.event("Page.domContentEventFired"), page.command("Page.navigate", { url: f.origin + "/locale?lang=" + locale + "&next=" + encodeURIComponent(`/projects/${project.project_id}/settings/plugins`) })]);
-    await page.wait("document.querySelector('[data-plugin-trust-home]')?.innerText.includes('1.0.0')");
+    await page.wait("document.querySelector('[data-plugin-trust-list]')?.innerText.includes('1.0.0')");
     await select(next, "upgrade-" + locale);
     assert.ok((await text()).includes(locale === "zh" ? "可访问的服务地址" : "Service addresses it may access"));
     for (const width of [1440, 1024, 390]) {
@@ -82,7 +82,7 @@ test("RAC-2619 real signed File previews show exact origins for initial installa
   }
   await page.viewport(1440, 1000);
   await select(next, "upgrade-confirm"); await confirm();
-  await page.wait("document.querySelector('[data-plugin-trust-home]').innerText.includes('1.1.0')");
+  await page.wait("document.querySelector('[data-plugin-trust-list]').innerText.includes('1.1.0')");
   assert.equal(f.host.homePlugins!.installation(pluginId)!.install_id, installed.record!.install_id);
   const registry = await homeIntegrationRegistry(f.home);
   assert.deepEqual(registry.connectionServices().find(entry => entry.owner === pluginId)!.declaration.origins, ["https://new.example.com", "https://second.example.com"]);
@@ -90,7 +90,7 @@ test("RAC-2619 real signed File previews show exact origins for initial installa
   const pulled = await bound.connector_driver.poll({ cursor: null }, connectorControl());
   assert.equal(pulled.ok, true); if (pulled.ok) assert.equal(pulled.events[0]!.payload.summary, "v2");
   await Promise.all([browser.event("Page.domContentEventFired"), page.command("Page.reload")]);
-  await page.wait("document.querySelector('[data-plugin-trust-home]')?.innerText.includes('1.1.0')");
+  await page.wait("document.querySelector('[data-plugin-trust-list]')?.innerText.includes('1.1.0')");
   // The same real picker continues to compare project packages against the project's list.
   const projectPublisher = newPublisher(), projectBundle = signedPackage(projectPublisher);
   const client = f.host.actionClient(project.reference);

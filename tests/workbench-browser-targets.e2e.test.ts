@@ -4,7 +4,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import type { AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { armResponse, clickBrowserPoint, openAuditBrowser, openSideBrowser, releaseResponse, setPickerFiles, until, waitHeld, type AuditBrowser } from "./fixtures/workbench-audit-browser.js";
+import { armResponse, clickBrowserPoint, openAuditBrowser, openSideBrowser, releaseResponse, setPickerFiles, typeField, until, waitHeld, type AuditBrowser } from "./fixtures/workbench-audit-browser.js";
 
 async function site(t: TestContext, title: string) {
   const uploads: Array<Array<{ name: string; text: string }>> = [];
@@ -167,14 +167,16 @@ test("W2-18-BROWSER-GRANT-01: a real Host rejection of the site save does not ap
   await browser.reloadPage();
   await observedSideBrowser(t, browser, a.origin + "/");
   await browser.waitFor("!!document.querySelector('[data-browser-action=approve-site]')", 15_000);
-  // The page is done loading first: a load finishing after the refusal says "opened …" politely in its place (#2432, shard 56). That is a
-  // defect this case steps around, not one that is gone: BL-side-browser-alert-overwritten.
+  // The page is done loading first, so this case is only about the refused save. A load that finishes after the refusal is the
+  // last case in this file (BL-side-browser-alert-overwritten).
   await browser.waitFor("document.querySelector('[data-browser-action=stop]')?.hidden === true && document.querySelector('[data-browser-action=reload]')?.hidden === false", 15_000);
   await browser.evaluate(`(() => { const send=window.fetch;
     window.fetch=(input,init={})=>{if(String(input).endsWith('/api/browser/sites')&&init.method==='POST') {
       init={...init,headers:{...init.headers,'x-molis-work-page-session':'fixture-invalid-proof'}};
     } return send(input,init);}; })()`);
   await armResponse(browser, "denied-grant", "/api/browser/sites", "POST");
+  // What the side says before the press (the step's own alert, "the Assistant asks you to confirm …"); the refusal must replace it.
+  const before = await browser.evaluate<string>("document.querySelector('[data-browser-live]').textContent");
   await browser.click("[data-browser-action=approve-site]"); await waitHeld(browser, "denied-grant");
   // Every line the side says from here on, to show what came in which order if the last one is not the refusal.
   await browser.evaluate(`(() => { const live = document.querySelector('[data-browser-live]'); window.__said = [];
@@ -185,6 +187,7 @@ test("W2-18-BROWSER-GRANT-01: a real Host rejection of the site save does not ap
   await browser.waitFor("document.querySelector('[data-browser-action=approve-site]')?.ariaDisabled !== 'true'");
   assert.equal(await browser.evaluate("document.querySelector('[data-browser-live]').getAttribute('role')"), "alert",
     JSON.stringify(await browser.evaluate("window.__said")));
+  assert.notEqual(await browser.evaluate("document.querySelector('[data-browser-live]').textContent"), before, JSON.stringify(await browser.evaluate("window.__said")));
   assert.equal(queue.receipt("save-rejected")?.status, "pending");
   assert.equal(await browser.evaluate("window.__auditRequests.filter(row=>row.path.endsWith('/api/agent/reviews/decide')).length"), 0);
   assert.deepEqual((await (await fetch(browser.origin + "/api/browser/sites")).json()).sites, []);
@@ -246,4 +249,53 @@ test("BBA-01 / BBA-02: a narrow Assistant leaves the browser's review choices re
   // POLISH-21 VUX-36: the press in the side panel put the conversation away, once its click had gone out (the key did not
   // move from under the pointer); the width is no longer shared, and the mark goes with it.
   await browser.waitFor("document.querySelector('[data-assistant-panel]').hidden && !document.body.hasAttribute('data-side-shared')");
+});
+
+test("BL-side-browser-alert-overwritten: a refused site save stays announced as an alert when the page finishes loading after it, until the person acts", { timeout: 90_000 }, async t => {
+  const browser = await openAuditBrowser(t); if (!browser) return;
+  // A site whose /slow page is answered only when the test says so: the page is still loading when the refusal is said.
+  const slow: { answer?: () => void } = {};
+  const server = createServer((request, response) => {
+    const send = (title: string) => { response.writeHead(200, { "content-type": "text/html; charset=utf-8" }); response.end(`<!doctype html><title>${title}</title><body>${title}</body>`); };
+    if (request.url === "/slow") { slow.answer = () => send("Slow page"); return; }
+    send(request.url === "/again" ? "Again page" : "Refused grant");
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const port = (server.address() as { port: number }).port, origin = `http://127.0.0.1:${port}`;
+  t.after(() => new Promise<void>((resolve, reject) => { server.close(error => error ? reject(error) : resolve()); server.closeAllConnections(); }));
+  const queue = queueOf(browser);
+  queue.request(review(browser, "refused-then-loaded", origin));
+  queue.registerDecisionHandler("refused-then-loaded", async (input, commit) => await commit());
+  await browser.reloadPage();
+  // Opened without openSideBrowser's frame-size wait: this case reads only the bar and the announcement, not the page's frames.
+  await browser.evaluate(`document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'browser', target: { url: ${JSON.stringify(origin + "/")} }, focus: true } }))`);
+  await browser.waitFor("!!document.querySelector('[data-browser-action=approve-site]') && document.querySelector('[data-browser-action=stop]').hidden && document.querySelector('[data-browser-view]').getAttribute('aria-label').includes('Refused grant')", 15_000);
+  await browser.evaluate(`(() => { const send=window.fetch;
+    window.fetch=(input,init={})=>{if(String(input).endsWith('/api/browser/sites')&&init.method==='POST') {
+      init={...init,headers:{...init.headers,'x-molis-work-page-session':'fixture-invalid-proof'}};
+    } return send(input,init);}; })()`);
+  await typeField(browser, "[data-browser-address]", origin + "/slow");
+  await browser.evaluate("document.querySelector('[data-browser-bar]').requestSubmit()");
+  await until(() => slow.answer, value => value !== undefined, "the slow page's request reached the site");
+  await browser.waitFor("!document.querySelector('[data-browser-action=stop]').hidden", 15_000);
+  await armResponse(browser, "refused", "/api/browser/sites", "POST");
+  // The step's own card is already said as an alert ("the Assistant asks you to confirm …"); the refusal must replace it.
+  const before = await browser.evaluate<string>("document.querySelector('[data-browser-live]').textContent");
+  await browser.click("[data-browser-action=approve-site]"); await waitHeld(browser, "refused");
+  await releaseResponse(browser, "refused");
+  // The refused save is answered once the step's choices can be pressed again: the decision's `finally`, after its failure was said.
+  await browser.waitFor("document.querySelector('[data-browser-action=approve-site]')?.ariaDisabled !== 'true'", 15_000);
+  assert.equal(await browser.evaluate("document.querySelector('[data-browser-live]').getAttribute('role')"), "alert");
+  const refusal = await browser.evaluate<string>("document.querySelector('[data-browser-live]').textContent");
+  assert.ok(refusal && refusal !== before, `the refusal replaced the card's line: ${JSON.stringify({ before, refusal })}`);
+  slow.answer!();
+  // The render that shows the loaded page's title is the one that would say it was opened.
+  await browser.waitFor("document.querySelector('[data-browser-action=stop]').hidden && document.querySelector('[data-browser-view]').getAttribute('aria-label').includes('Slow page')", 15_000);
+  assert.equal(await browser.evaluate("document.querySelector('[data-browser-live]').getAttribute('role')"), "alert");
+  assert.equal(await browser.evaluate("document.querySelector('[data-browser-live]').textContent"), refusal);
+  assert.equal(queue.receipt("refused-then-loaded")?.status, "pending");
+  // The person's own next action frees the alert: the next page opened is said again.
+  await typeField(browser, "[data-browser-address]", origin + "/again");
+  await browser.evaluate("document.querySelector('[data-browser-bar]').requestSubmit()");
+  await browser.waitFor("document.querySelector('[data-browser-live]').getAttribute('role')==='status' && document.querySelector('[data-browser-live]').textContent.includes('Again page')", 15_000);
 });

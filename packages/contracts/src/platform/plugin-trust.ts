@@ -176,9 +176,11 @@ export interface PluginUninstallTarget {
  * What an uninstall kept that it would otherwise have taken off (BL-915): the plugin's own Home library, its files, its bindings, declared rules,
  * or the models chosen for it (its image slots and its own model choice, kept when the Home could not be read; user 2026-12-02).
  */
-export type PluginRetainedKind = "home_library" | "owner_files" | "network_credential" | "installation_binding" | "task_grant" | "declared_rule" | "model_choice";
+export const PLUGIN_RETAINED_KINDS = ["home_library", "owner_files", "network_credential", "installation_binding", "task_grant", "declared_rule", "model_choice"] as const;
+export type PluginRetainedKind = (typeof PLUGIN_RETAINED_KINDS)[number];
 /** Why it was kept: what owns it could not be proven, something else still holds it, or the Home could not be read all the way through to tell. */
-export type PluginRetainedReason = "ownership_unverified" | "other_holder" | "inventory_unavailable";
+export const PLUGIN_RETAINED_REASONS = ["ownership_unverified", "other_holder", "inventory_unavailable"] as const;
+export type PluginRetainedReason = (typeof PLUGIN_RETAINED_REASONS)[number];
 
 /** One kind of thing an uninstall kept, and why; `label` only where its owner has a name that is safe to show. No path, reference or secret. */
 export interface PluginRetainedItem {

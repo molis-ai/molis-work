@@ -1,4 +1,4 @@
-import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
+import { pluginNameWords, projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -40,6 +40,16 @@ test("FSS-36 RAC-1720 only fixed owner-bound display references replace the old 
   for (const slot of ["navigator", "side", "stage"]) assert.throws(() =>
     parsePluginManifest(manifestOf(LEDGER, "账本", [view(LEDGER, "nav", slot, "记账", { title_en: "Ledger" })])), /title_en/u);
   assert.throws(() => parsePluginManifest(manifestOf(LEDGER, "账本", [], { summary_text: { literal: "Summary" } })), /summary/u);
+});
+
+test("W1-c2 a list that names a plugin reads its name and summary by the prefix its Manifest declares, as its directory entry does", () => {
+  const manifest = parsePluginManifest(manifestOf(LEDGER, "账本", [view(LEDGER, "nav", "navigator", "记账")],
+    { name_text: { key: "ledger.directory.name" }, summary: "记一笔", summary_text: { key: "ledger.directory.summary" } }));
+  const words: Record<string, string> = { "ledger.directory.name": "Ledger", "ledger.directory.summary": "Keep the books" };
+  const resolve = (ref: { key: string }, original: string) => words[ref.key] ?? original;
+  assert.deepEqual(pluginNameWords(manifest, resolve), { name: "Ledger", summary: "Keep the books" });
+  const { name, summary } = projectDirectoryWords(manifest, resolve);
+  assert.deepEqual({ name, summary }, pluginNameWords(manifest, resolve));
 });
 
 test("FSS-36 a directory's own locale files reject argument-bearing or multiline names before use", () => {

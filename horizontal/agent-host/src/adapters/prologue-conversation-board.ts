@@ -1,5 +1,6 @@
 import type { ExactRef, Runtime } from "@prologue/sdk";
 import { agentErrors } from "../errors.js";
+import { hostStarting } from "./prologue-collaboration.js";
 import type { SessionIndex, SessionIndexStore } from "./prologue-session-index.js";
 
 type Board = ReturnType<Runtime["boards"]["get"]>;
@@ -98,13 +99,18 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
     open: (session: string) => conversation(session),
     /** The project's board. */
     projectBoard,
-    /** Where a round of this conversation stands: on a cell whose wait is over (its continuation), else on the board alone. */
+    /**
+     * Where a round of this conversation stands: on a cell whose wait is over (its continuation, or one the runtime claimed
+     * to ask the Host to start it while that ask lasts), under its request key; else on the board alone. The runtime claims
+     * the continuation as the round starts and gives it back if the start fails.
+     */
     async bindingFor(session: string): Promise<{ board: string; node?: string; requestKey?: string }> {
       const ref = await conversation(session);
       for (const node of runtime.boards.get(ref).nodes) {
         const continuation = node.continuation;
-        if (continuation?.state === "eligible" && continuation.target.session.id === session)
-          return { board: ref.id, node: node.id, requestKey: continuation.requestKey };
+        const asked = continuation?.state === "claimed" && continuation.claim?.mode === "start" && hostStarting(runtime, continuation.requestKey);
+        if ((continuation?.state === "eligible" || asked) && continuation!.target.session.id === session)
+          return { board: ref.id, node: node.id, requestKey: continuation!.requestKey };
       }
       return { board: ref.id };
     },

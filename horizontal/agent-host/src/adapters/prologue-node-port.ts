@@ -635,7 +635,7 @@ function nodeSubagentsPort(deps: PortDeps): NonNullable<PrologueRuntimePort["sub
         path: attempt.frozen.directory?.canonical_path ?? null,
         roles: attempt.subagent_roles ?? [],
         roots: attempt.subagent_roots,
-        step_prefix: attempt.step_prefix,
+        plan_revision: attempt.plan_revision,
         budgets: attempt.subagent_budgets,
         attempt_sources: attempt.subagent_attempt_sources,
         attempt_reasons: attempt.subagent_attempt_reasons,

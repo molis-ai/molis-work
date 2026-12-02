@@ -66,8 +66,12 @@ export const AGENT_TOOLS: readonly AgentToolEntry[] = [
   runtime("find-symbol", false, "Find a symbol's definition and references, or list a file's top-level definitions.", { runtime_name: "coding.find-symbol" }),
   ...Object.entries(BUSINESS).map(([name, { writes, description, ...more }]) => runtime(name, writes, description, { origin: "business", ...more })),
   ...Object.entries(SUBAGENT).map(([name, { writes, description, ...more }]) => runtime(name, writes, description, { origin: "subagent", ...more })),
-  ...STEP_TOOLS.map(name => runtime(name, name !== "board-read", name === "board-read" ? "Read the steps of the round's confirmed plan." : "Report progress on the round's own plan steps.",
+  ...STEP_TOOLS.map(name => runtime(name, name !== "board-read", name === "board-read" ? "Read the conversation's task board, or another board the round may read." : "Report progress on the cells the round holds.",
     { origin: "plan-step", board: true, ...(name === "board-read" ? {} : { unasked: true as const }) })),
+  // The conversation's own board is the AI's to keep (the user's 12-01 plan): it opens, adds and revises cells itself.
+  runtime("board-open", true, "Take up a ready cell of the conversation's board.", { origin: "plan-step", board: true, unasked: true }),
+  runtime("board-plan", true, "Add cells to the conversation's board, or hand one to another conversation's board.", { origin: "plan-step", board: true, unasked: true }),
+  runtime("board-revise", true, "Cancel or replace cells of the conversation's board.", { origin: "plan-step", board: true, unasked: true }),
   host(GATEWAY_TOOLS.find, "gateway", false, "Search the business capabilities in this work's scope."),
   host(GATEWAY_TOOLS.read, "gateway", false, "Run a capability that only reads."),
   host(GATEWAY_TOOLS.change, "gateway", true, "Run a capability that changes data; the person reviews it first."),
@@ -100,8 +104,7 @@ export const RUNTIME_TOOLS_NOT_OFFERED: ReadonlyArray<{ runtime_name: string; wh
     why: "A round finds and reads Skills through the shared catalog (skills.catalog.list, skills.body.read), which keeps the person's settings, the round's limit and what it used (SKL-02); a second way in would pass them by." })),
   ...["hand-off", "session-list", "session-create", "session-fork", "session-wait", "session-archive", "session-inject"].map(runtime_name => ({ runtime_name,
     why: "Sessions are the plugin's to open and close; a round only messages another one (session-send)." })),
-  ...["leave-plan", "board-plan", "board-revise"].map(runtime_name => ({ runtime_name,
-    why: "The person confirms a plan; a round reports on its steps (board-report) and never rewrites them." })),
+  { runtime_name: "leave-plan", why: "Plan mode is a role's own round: the person confirms the plan and a new round carries it out." },
   { runtime_name: "command-input", why: "A background command takes no typed input from the model." },
   { runtime_name: "sleep", why: "A round waits on something (board-wait, await-commands), never on time alone." },
 ];

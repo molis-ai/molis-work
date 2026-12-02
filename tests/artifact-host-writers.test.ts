@@ -40,7 +40,7 @@ test("Host writer scan distinguishes explicit colocated tests from production so
 });
 
 test("RAC-860 PG-080 only the Host's own files register a version on a plugin's behalf, and Pages is not among them", () => {
-  const files = ["apps", "server"].flatMap(sources).filter(file => !file.includes("/tests/"));
+  const files = ["apps", "modules/local-collab", "server"].flatMap(sources).filter(file => !file.includes("/tests/"));
   const callers = files.filter(file => {
     const source = readFileSync(join(root, file), "utf8");
     return !isColocatedTest(file, source) && /\bregisterVersion\(|\bregisterVersion:/.test(source);

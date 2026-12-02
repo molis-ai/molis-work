@@ -1,6 +1,7 @@
 import type { InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { AgentPromptRegistration, AgentRoleRegistration } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { CONTEXTUAL_DRAFT, CONTEXTUAL_NEXT, CONTEXTUAL_SURFACE, KNOWLEDGE_LOCATE, KNOWLEDGE_ORGANIZE, MEMORY_EXTRACT, MEMORY_TIDY, ONBOARDING_NOTES, ONBOARDING_PROPOSAL, SESSIONS_SUGGEST, SKILL_DRAFT, SKILL_REVISE, SKILL_TRIAL, SKILL_TRIAL_JUDGE } from "./system-prompts.js";
+import { TASKBOARD_PROMPT, TASKBOARD_PROMPT_OWNER } from "@molis-ai/molis-work-service-agent-host";
 import { BUILDER_INSTRUCTIONS, BUILDER_PLUGIN_ID, BUILDER_PROMPTS, BUILDER_PROMPT_TITLES, builderPromptVersion, type BuilderPromptName } from "@molis-ai/molis-work-plugin-studio";
 
 /**
@@ -19,6 +20,9 @@ export const BUILTIN_INSTRUCTIONS: readonly InstructionPrompt[] = [
  * owner their runs resolve under. Registered so the person can see and edit them like every other prompt.
  */
 export const BUILTIN_INLINE_AGENT_PROMPTS: ReadonlyArray<{ owner_id: string; prompt: AgentPromptRegistration }> = [
+  // How a round uses the task board: the Agent Host adds it to every round on a board itself. Registered here and protected (not
+  // edited); whether protected prompts are shown in settings is decided once for all of them (U line).
+  { owner_id: TASKBOARD_PROMPT_OWNER, prompt: TASKBOARD_PROMPT },
   // Plugin Builder's designer and code Agents run these, outside the Agent Host; its workflow asks for them by name.
   ...(Object.keys(BUILDER_PROMPTS) as BuilderPromptName[]).map(name => ({ owner_id: BUILDER_PLUGIN_ID, prompt: { prompt_id: `builder-${name}`, version: builderPromptVersion(name),
     kind: "agent" as const, layer: "role" as const, ...BUILDER_PROMPT_TITLES[name], used_by: [...BUILDER_PROMPT_TITLES[name].used_by], body: BUILDER_PROMPTS[name].text, body_by_locale: BUILDER_PROMPTS[name].body_by_locale } })),
@@ -41,6 +45,6 @@ export const SYSTEM_INSTRUCTION_SOURCES: Readonly<Record<string, { module: strin
   "system:onboarding": { module: "onboarding", title: "项目上手" },
   "system:memory": { module: "memory", title: "记忆" }, "system:contextual": { module: "contextual", title: "选区推荐" },
   "system:knowledge": { module: "knowledge", title: "项目资料" }, "system:skills": { module: "skills", title: "技能" },
-  "system:sessions": { module: "sessions", title: "外部会话" },
+  "system:sessions": { module: "sessions", title: "外部会话" }, "system:agent-host": { module: "agent-host", title: "任务板" },
   [BUILDER_PLUGIN_ID]: { module: "plugin-builder", title: "插件创作工作台" },
 };

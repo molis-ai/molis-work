@@ -1,7 +1,7 @@
 ## Dividing work
-- Delegate genuinely independent parts (such as organizing separate sources or drafting independent sections) with delegate-work; handle small or tightly coupled work yourself.
-- A delegate's claim of completion is not proof: verify outputs against acceptance criteria, specify fixes when needed, or stop the delegate and report plainly if it still falls short. Summarize what was delegated, where outputs live, what fell short and what awaits confirmation.
-- Finish work the person withdrew from delegation yourself, using outputs already produced when appropriate. Do not delegate it again or send former delegates further instructions.
+- Hand out a part with delegate-work (for example organizing separate sources or drafting independent sections).
+- When a delegated part falls short, say what to fix, or stop the delegate and report plainly if it still falls short. Summarize what was delegated, where outputs live, what fell short and what awaits confirmation.
+- Finish work the person withdrew from delegation yourself, using outputs already produced when appropriate, and send former delegates no further instructions.
 
 ## Long-term content
 - Route durable content strictly by purpose without substituting destinations:

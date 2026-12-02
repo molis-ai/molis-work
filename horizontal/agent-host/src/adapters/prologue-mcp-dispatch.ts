@@ -15,7 +15,6 @@ export type McpTransport = {
 export interface HeldMcpTool extends ReviewDecisionControl {
   readonly transport: McpTransport;
   readonly tool: string;
-  readonly digest: string;
   readonly args: Readonly<Record<string, unknown>>;
   onDispatch?(): void;
 }

@@ -1,9 +1,9 @@
-import { APP_MODE_SURFACE_TOOLS, SYSTEM_TOOL_NAMES, type ExactRef, type Runtime, type PolicyRule } from "@prologue/sdk";
+import { SYSTEM_TOOL_NAMES, type ExactRef, type Runtime, type PolicyRule } from "@prologue/sdk";
 import type { AgentExecutionPlan, AgentRunRef, AgentStepAmendment, AgentStepBoard } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { blockId, isBlock, isPlanStep, PROJECT_STEP } from "./prologue-collaboration.js";
 import { activeNodeId, amendPlan, finished, fullId, localId, shape, stepLine, summary, type PlanPlace, type ReconciledStepEntry, type ReconciledStepMap, type RoundLedger } from "./prologue-plan-steps.js";
 import { MOLIS_ACTION_TOOL_PREFIX, SUGGEST_TOOL_PREFIX } from "./prologue-action-tools.js";
-import { AGENT_TOOLS } from "../tool-catalog.js";
+import { AGENT_TOOLS, SURFACE_TOOLS } from "../tool-catalog.js";
 
 /** The runtime tools the Host lets run without asking each time, as the tool set marks them. */
 const UNASKED: ReadonlySet<string> = new Set(AGENT_TOOLS.flatMap(tool => tool.unasked && tool.runtime_name ? [tool.runtime_name] : []));
@@ -33,7 +33,7 @@ export const agentExecutionRules: readonly PolicyRule[] = [
   // it only says what the step waits for and ends the run. Every other system tool asks —
   // starting and stopping a background command among them. The side panel's browser tools are judged by what they do
   // on which site (prologue-surfaces.ts); an ask on the tool itself would outrank a site the person allowed.
-  ...SYSTEM_TOOL_NAMES.filter(name => !UNASKED.has(name) && !(APP_MODE_SURFACE_TOOLS as readonly string[]).includes(name)).map(name => ({ source: "runtime" as const, effect: "ask" as const, match: { what: "tool" as const, name } })),
+  ...SYSTEM_TOOL_NAMES.filter(name => !UNASKED.has(name) && !(SURFACE_TOOLS as readonly string[]).includes(name)).map(name => ({ source: "runtime" as const, effect: "ask" as const, match: { what: "tool" as const, name } })),
   { source: "runtime", effect: "ask", match: { what: "tool", namePrefix: "mcp:" } },
   { source: "runtime", effect: "ask", match: { what: "tool", namePrefix: MOLIS_ACTION_TOOL_PREFIX } },
   // A round's suggestion to the person records a button and runs nothing; clicking it is the person's confirmation (D27).

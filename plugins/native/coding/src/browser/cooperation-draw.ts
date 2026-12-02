@@ -20,7 +20,6 @@ function words(_L: Translate) {
     mailEndNote: {
       "mail.recipient_failed": uiText.text("coding.coop.mail.ended-failed"),
       "mail.recipient_tripped": uiText.text("coding.coop.mail.ended-tripped"),
-      "mail.recipient_circuit_tripped": uiText.text("coding.coop.mail.ended-circuit-tripped"),
     } as Readonly<Record<string, string>>,
     task: { running: uiText.text("coding.coop.task.running"), succeeded: uiText.text("coding.coop.task.succeeded"), failed: uiText.text("coding.timeline.failed"), stopped: uiText.text("coding.phase.stopped"), interrupted: uiText.text("coding.coop.task.interrupted") } as Readonly<Record<string, string>>,
   };

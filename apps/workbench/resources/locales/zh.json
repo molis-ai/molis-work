@@ -9337,7 +9337,6 @@
     "workbench.assistant-stop.compaction-cancelled": "对话历史精简已取消，原有记录都保留着。",
     "workbench.assistant-stop.guardrail": "安全检查拦下了这次执行，已完成的修改都保留着。调整内容后可以继续。",
     "workbench.assistant-stop.guardrail-error": "安全检查遇到异常，为安全起见先停了下来，已完成的修改都保留着。稍后再试即可。",
-    "workbench.assistant-stop.circuit-breaker": "连续几次尝试没有进展，这一轮先停在这里；已完成的修改都保留着，说明怎么调整后就可以继续。",
     "workbench.assistant-stop.cancelled": "这一轮已取消，已完成的修改都保留着。",
     "workbench.assistant-stop.stopped": "这一轮已停止，已完成的修改都保留着。",
     "workbench.assistant-stop.model-error": "模型服务这次没能正常完成，已完成的修改都保留着。稍后再试或发送「继续」即可。",

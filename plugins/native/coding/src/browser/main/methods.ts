@@ -8,7 +8,7 @@ import type { McpServer, McpToolRef, SkillChoice } from "./shapes.js";
 interface ToolRow extends McpToolRef { readonly label: string; readonly available: boolean; readonly description: string }
 interface SourceRow { readonly server: string; readonly configuration_version: number; readonly label: string; readonly resources: readonly unknown[]; readonly available: boolean }
 
-const toolKey = (ref: McpToolRef) => JSON.stringify([ref.server, ref.tool, ref.version, ref.configuration_version]);
+const toolKey = (ref: McpToolRef) => JSON.stringify([ref.server, ref.tool, ref.configuration_version]);
 const sourceKey = (ref: { readonly server: string; readonly configuration_version: number }) => JSON.stringify([ref.server, ref.configuration_version]);
 const connected = (server: McpServer) => server.enabled && server.health === "connected";
 
@@ -36,7 +36,7 @@ function drawMcpTools(page: Page, list: HTMLElement) {
     const { row, check } = checkRow(chosen, !tool.available && !chosen, tool.label + " / " + tool.tool + (tool.available ? "" : " " + readText("coding.mcp.unavailable-mark")) + " · " + tool.description);
     lifetime.listen(check, "change", () => {
       s.mcpChoices = s.mcpChoices.filter(item => toolKey(item) !== toolKey(tool));
-      if (check.checked) s.mcpChoices.push({ server: tool.server, tool: tool.tool, version: tool.version, configuration_version: tool.configuration_version });
+      if (check.checked) s.mcpChoices.push({ server: tool.server, tool: tool.tool, configuration_version: tool.configuration_version });
     });
     list.append(row);
   }

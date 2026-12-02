@@ -109,7 +109,6 @@ const SIMPLE_STOP_KEYS = {
   "compaction-cancelled": "workbench.assistant-stop.compaction-cancelled",
   guardrail: "workbench.assistant-stop.guardrail",
   "guardrail-error": "workbench.assistant-stop.guardrail-error",
-  "circuit-breaker": "workbench.assistant-stop.circuit-breaker",
   cancelled: "workbench.assistant-stop.cancelled",
   stopped: "workbench.assistant-stop.stopped",
   "model-error": "workbench.assistant-stop.model-error",

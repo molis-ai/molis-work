@@ -208,7 +208,7 @@ export async function readResource(runtime: Runtime, ref: ExactRef<"resource">) 
 
 /** Translate the Host vocabulary at the SDK boundary; unknown tools fail before a Run. */
 /** The tools a scenario pack contributes: the round's pack provides them, so they are not in the SDK's system closed set. */
-const PACK_TOOL_NAMES: ReadonlySet<string> = new Set(OFFICIAL_CODING_PACK.tools.map(tool => tool.registration.name));
+const PACK_TOOL_NAMES: ReadonlySet<string> = new Set((OFFICIAL_CODING_PACK.tools ?? []).map(tool => tool.registration.name));
 
 export function prologueToolName(name: string): string {
   const translated = agentTool(name)?.runtime_name;

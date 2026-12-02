@@ -2,15 +2,15 @@ import { validateQuestionnaireAnswer, type ModelEvent, type PendingQuestion, typ
 import type { AgentQuestion, AgentQuestionProblem } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 
 /** Historical questions remain readable, but only their live owner can accept answers. */
-export function questionUnavailable(pending: { state: string; expiresAtMs: number }, now: number, live: boolean) {
+export function questionUnavailable(pending: { state: string; expiresAtMs?: number }, now: number, live: boolean) {
   return pending.state !== "open" ? "这条问题已经结束，不能再次回答"
-    : now >= pending.expiresAtMs ? "这条问题已过期，不能提交原答案"
+    : pending.expiresAtMs !== undefined && now >= pending.expiresAtMs ? "这条问题已过期，不能提交原答案"
     : !live ? "原执行者已经停止或离线，不能通过回答重新启动" : undefined;
 }
 
 /** A malformed question or confirmation may be corrected once. Stop at the second failed receipt,
  * before the next model call; a prompt alone cannot enforce this limit. The stop says which of the two was refused twice, in the
- * person's words like the runtime's own circuit breaker, without the refusal's internal text. */
+ * person's words, without the refusal's internal text. */
 export function withInteractionRepairLimit(stop: (reason: string) => void, listener: (event: ModelEvent) => void) {
   const failures = new Map<string, Set<string>>();
   return (event: ModelEvent) => {

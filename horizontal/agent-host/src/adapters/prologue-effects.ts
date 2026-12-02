@@ -99,7 +99,6 @@ export function prologueEffects(host: NodeHost): PrologueEffects {
     return (async () => { await beforeEffect(); assertCurrent(); return write(); })();
   };
   const storage: NodeHost["storage"] = {
-    ...(host.storage.mountMemory === undefined ? {} : { mountMemory: host.storage.mountMemory.bind(host.storage) }),
     ...(host.storage.observations === undefined ? {} : { observations: host.storage.observations.bind(host.storage) }),
     get: input => host.storage.get(input), list: input => host.storage.list(input), readSecure: input => host.storage.readSecure(input),
     commit: input => commitApp(() => host.storage.commit(input)),

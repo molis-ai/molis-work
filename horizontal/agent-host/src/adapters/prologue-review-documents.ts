@@ -196,11 +196,11 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       if (!pending) return undefined;
       const clock = await host.readClock();
       let expiresAtWallMs = state.deadlines.get(ref.id);
-      if (expiresAtWallMs === undefined) {
+      if (expiresAtWallMs === undefined && pending.expiresAtMs !== undefined) {
         expiresAtWallMs = clock.wallTimeMs + Math.max(0, pending.expiresAtMs - clock.monotonicMs);
         state.deadlines.set(ref.id, expiresAtWallMs);
       }
-      return { ...pending, expiresAtWallMs };
+      return { ...pending, ...(expiresAtWallMs === undefined ? {} : { expiresAtWallMs }) };
     },
     canAnswer(ref) {
       // EffectChain.whenSettled and ordinary Pending waits have different
@@ -242,7 +242,7 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       const selected = subject?.what === "surface" ? surfaceReview!.control : action?.control ?? mcp;
       if (changesAction && !selected) throw new Error("原能力审查授权不可读取");
       const app = effect && subject?.what === "surface" && subject.surface === "desktop" && !["app", "upload", "download"].includes(subject.action) && !run.workSelection
-        && (effect.proposal.kind === "mutate-local" || effect.proposal.kind === "user-visible") && pending.origin?.session && pending.origin.run
+        && effect.proposal.kind === "external_send" && pending.origin?.session && pending.origin.run
         ? await attemptOf(deps, pending).then(({ index }) => index && options.reviewQueue?.permissions.app(index.owner.project_id,
           { session_id: pending.origin!.session!, run_id: pending.origin!.run! }, subject.scope)) : undefined;
       const mcpInput = mcp && reusableInput(mcp.args), mcpIdentity = mcp?.transport.identity;
@@ -282,7 +282,7 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       return prologueReviewReference(index.owner, `prologue:${pending.ref.id}`, effect, {
         run: { session_id: pending.origin!.session, run_id: pending.origin!.run },
         directory: attempt.frozen.directory?.canonical_path, action,
-        mcp: mcp && { server: mcp.server, tool: mcp.tool, version: mcp.version, configuration_version: mcp.configuration_version },
+        mcp: mcp && { server: mcp.server, tool: mcp.tool, configuration_version: mcp.configuration_version },
       }, pending.ref.id);
     },
     async document(pending) {
@@ -340,7 +340,7 @@ export function createApprovals(deps: ReviewDeps, pendings: ProloguePendingPort,
       const effect = pending.effectRef && deps.runtime.effects.get(pending.effectRef), original = effect?.proposal.subject, document = request.document;
       if (!runId || !run || !run.live() || !run.stop || run.workSelection || document.kind !== "tool-operation" || !document.round_allow
         || original?.what !== "surface" || original.surface !== "desktop" || ["app", "upload", "download"].includes(original.action) || original.scope !== document.round_allow.app
-        || effect?.proposal.kind !== "mutate-local" && effect?.proposal.kind !== "user-visible" || receipt.source?.kind !== "person" || !receipt.decided_at) {
+        || effect?.proposal.kind !== "external_send" || receipt.source?.kind !== "person" || !receipt.decided_at) {
         throw new Error("原轮次或桌面应用许可不再有效");
       }
       queue.permissions.rememberApp(request, { id: original.scope, label: document.round_allow.label }, receipt.source.actor_id, receipt.decided_at,

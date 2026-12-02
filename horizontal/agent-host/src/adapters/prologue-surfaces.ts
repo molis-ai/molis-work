@@ -1,5 +1,5 @@
 import type { ExactRef, PolicyRule, UiExpectedTarget } from "@prologue/sdk";
-import { APP_MODE_SURFACE_TOOLS } from "@prologue/sdk";
+import { SURFACE_TOOLS } from "../tool-catalog.js";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostSurfaceDriver, HostSurfaceRoundEnd } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { agentErrors } from "../errors.js";
@@ -33,7 +33,7 @@ const SITE_ALLOWED_ACTIONS = ["pointer", "key", "text", "navigate"] as const;
 // Desktop-only actions are asked too. An unnamed surface action is denied, so switching apps never reached a confirm card.
 const ASKED_ACTIONS = [...SITE_ALLOWED_ACTIONS, "upload", "download", "scroll", "drag", "hover", "app", "menu"] as const;
 
-const SURFACE_TOOL_NAMES: readonly string[] = APP_MODE_SURFACE_TOOLS;
+const SURFACE_TOOL_NAMES: readonly string[] = SURFACE_TOOLS;
 
 /**
  * Rules the runtime starts with. "ask" is named per action: on the whole surface it would also cover looking.
@@ -52,7 +52,7 @@ export function surfaceRules(): PolicyRule[] {
 }
 
 function siteApprovals(scope: string): PolicyRule[] {
-  return SITE_ALLOWED_ACTIONS.map(action => ({ source: "user" as const, effect: "approved" as const,
+  return SITE_ALLOWED_ACTIONS.map(action => ({ source: "user" as const, effect: "allow" as const, standing: true as const,
     match: { what: "surface" as const, scope, action }, why: "The person lets the Assistant act on this site without asking." }));
 }
 

@@ -118,22 +118,22 @@ export function prologueActionTools(
     // Kept strictly locale-invariant so switching UI/reply language never mutates toolsFingerprint or invalidates KV-Cache (Decision 67 #5).
     const effect = actionEffect(view.action, view.capability_id);
     const label = `${view.provider.title} · ${effect === "read" ? "读取" : effect === "irreversible" ? "不可撤回" : "修改"} · ${view.action.title} [${view.provider.provider_id} / ${view.capability_id}@${view.version}]`;
-    return { executor: name, registration: { name, version: String(view.version), description: [label, view.action.description, scenarioDescription(view)].filter(Boolean).join("\n"),
+    return { executor: name, registration: { name, description: [label, view.action.description, scenarioDescription(view)].filter(Boolean).join("\n"),
       // A copy: the directory's declarations are frozen, and the runtime owns what it is handed.
       parameters: wrapped ? { type: "object", properties: { input: structuredClone(view.action.input_schema) }, required: ["input"] } : structuredClone(view.action.input_schema),
       // A read only when both say so: the runtime may start a read before the model has finished speaking.
-      effectKind: actionReads(view) ? "safe-read" as const : "mutate-external" as const,
-      gate: "broker" as const, timeoutMs: Math.min(timeoutMs, view.action.execution?.timeout_ms ?? timeoutMs), idempotency: "none" as const } };
+      effectKind: actionReads(view) ? "read" as const : "external_send" as const,
+      timeoutMs: Math.min(timeoutMs, view.action.execution?.timeout_ms ?? timeoutMs) } };
   });
   if (suggests) contributions.push(suggestTool(actions!, new Map(contributions.map((row, index) => [row.registration.name, tools[index]!])), scope, executors, runSignal));
   const names = contributions.map(item => item.registration.name);
-  const writes = new Set(contributions.filter(item => item.registration.effectKind === "mutate-external" && item.registration.name.startsWith("molis-action-")).map(item => item.registration.name));
+  const writes = new Set(contributions.filter(item => item.registration.effectKind === "external_send" && item.registration.name.startsWith("molis-action-")).map(item => item.registration.name));
   // Every round's pack also carries its after-write check, answered only where the round provides the executor; never offered to the model.
   const check = afterWriteTool(scope);
   const pack: ScenarioPack = { id: "molis-actions-" + scope,
-    version: "1.0.0", source: { kind: "app-embedded" }, needs: { hostCapabilities: [], executors: names },
+    source: { kind: "inline" }, needs: { hostCapabilities: [] },
     permissions: { tools: [...names, check.registration.name], network: [], paths: [] }, memory: { scope: "session", write: "deny" },
-    roster: [{ role: "action-user", skills: [], writes: contributions.some(row => row.registration.effectKind !== "safe-read") }],
+    roster: [{ role: "action-user", skills: [], writes: contributions.some(row => row.registration.effectKind !== "read") }],
     planning: { plannedBy: "action-user", planFirst: false }, config: {}, tools: [...contributions, check] };
   const prepareReview = async (origin: EffectOrigin | undefined, name: string, args: unknown) => {
     const view = tools.find(view => agentActionToolName({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, scope) === name);
@@ -163,10 +163,11 @@ export function packToDynamicTools(
   parameterBranches?: PackParameterBranches,
 ): readonly DynamicTool[] {
   const result: DynamicTool[] = [];
-  for (const tool of pack.tools) {
+  for (const tool of pack.tools ?? []) {
     const run = executors[tool.executor];
     if (!run) {
-      if (tool.optional === true) continue;
+      // A round without checkers gives no after-write executor; that one tool is then simply absent.
+      if (tool.afterWriteCheck === true) continue;
       throw new Error(`Missing executor "${tool.executor}" for dynamic tool "${tool.registration.name}"`);
     }
     const name = tool.registration.name;
@@ -201,7 +202,7 @@ function suggestTool(actions: NonNullable<AgentFrozenRole["actions"]>, byName: R
     if (Buffer.byteLength(result) > SUGGEST_RESULT_BYTES) throw new ActionError("actions.input_too_large", `The suggestion is over ${SUGGEST_RESULT_BYTES / 1024} KiB; nothing was suggested.`);
     return result;
   };
-  return { executor: name, registration: { name, version: "1",
+  return { executor: name, registration: { name,
     description: "Offer the person one of this round's action tools as a button, with its prepared input, when you suggest something they may want done but have not asked you to do. Nothing runs until they click it.",
     parameters: { type: "object", required: ["action", "title", "summary", "input"], properties: {
       action: { type: "string", enum: [...byName.keys()], description: "The name of the action tool to offer." },
@@ -211,5 +212,5 @@ function suggestTool(actions: NonNullable<AgentFrozenRole["actions"]>, byName: R
       editable: { type: "array", items: { type: "string" }, description: "Top-level input fields the person may adjust before running it." },
       missing: { type: "array", items: { type: "object", properties: { field: { type: "string" }, question: { type: "string" } }, required: ["field", "question"] }, description: "Required fields you could not fill, each with the question to ask." },
     } },
-    effectKind: "mutate-external" as const, gate: "broker" as const, timeoutMs: 15_000, idempotency: "none" as const } };
+    effectKind: "external_send" as const, timeoutMs: 15_000 } };
 }

@@ -148,9 +148,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   // Async context holds only a trusted denial guard, never serializes it in a Run.
   const dispatchGuards: DispatchGuards = new AsyncLocalStorage();
   const node = createNodeHost({
-    // This runtime owns or borrows the actual owner lock until all App I/O and Host storage have closed, so a write claim
-    // found there at start is one a crashed owner left: the Host clears it instead of refusing that record for ever.
-    storageRoot: options.storageRoot, exclusiveOwner: true, memoryStorageFormat: "indexed-v1",
+    storageRoot: options.storageRoot,
     resolveHost: resolveModelHostname,
     beforeNetworkDispatch: () => prepareDispatchFence(dispatchGuards.getStore()),
     beforeCommandDispatch: createCommandDispatchGuard(dispatchGuards),

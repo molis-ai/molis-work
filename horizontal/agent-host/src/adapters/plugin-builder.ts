@@ -124,14 +124,14 @@ function pluginChecks(request: BuilderAgentRequest, abort: AbortController, chec
   };
 }
 
-/** The standard this stage works to: an exact Skill version in Prologue's registry, inlined once, as Home mounts methods. */
+/** The standard this stage works to: one registration per exact content in Prologue's registry, inlined once, as Home mounts methods. */
 function mountSkills(sdk: Runtime, skills: Map<string, Skill>, request: BuilderAgentRequest) {
   const mounted: string[] = [];
   for (const definition of request.skills ?? []) {
     const key = definition.id + '@' + definition.version;
     let skill = skills.get(key);
     if (skill && skill.manifest.body !== definition.body) throw new Error('Skill 同版本正文发生变化：' + key);
-    if (!skill) { skill = sdk.skills.register({ id: definition.id, version: definition.version, label: definition.name, shape: 'bounded', tools: [], body: definition.body, humanInvocable: false }); skills.set(key, skill); }
+    if (!skill) { skill = sdk.skills.register({ id: key, label: definition.name, tools: [], body: definition.body, humanInvocable: false }); skills.set(key, skill); }
     const available = request.role === 'coder' ? [...TOOLS] : [];
     prepareSkillIntent({ registry: sdk.skills, skillRef: skill.ref, parameters: {}, mode: 'inline', parentTools: available, hostTools: available });
     mounted.push('## ' + definition.name + ' (' + key + ')\n' + fillSkillBody({ body: skill.manifest.body!, parameters: {} }));
@@ -186,7 +186,7 @@ export async function createPluginBuilderAgent(options: PluginBuilderAgentOption
   let current: ActiveRun | undefined;
   let closing = false;
   const sdk = bindings.runtime;
-  // Builds come and go, the Home Runtime stays: a Skill version is registered once per Runtime and reused by every build.
+  // Builds come and go, the Home Runtime stays: a Skill's exact content is registered once per Runtime and reused by every build.
   const skills = registeredSkills.get(sdk) ?? new Map<string, Skill>(); registeredSkills.set(sdk, skills);
   const authority = (sessionId: string) => frozenAuthority(sessionId, () => current);
   let activeDone: Promise<BuilderAgentRecord> | undefined;
@@ -253,9 +253,9 @@ export async function createPluginBuilderAgent(options: PluginBuilderAgentOption
           const instructionsRef = await stageInstructions(sdk, [request.instruction, ...mounted].join('\n\n'));
           await stageImages(sdk, authorized.ref, root, record, request, images);
           const tools = request.role === 'coder' ? [...TOOLS] : [];
-          const character = sdk.characters.publish(sdk.characters.create({ id: 'builder-' + record.id, version: 1,
+          const character = sdk.characters.create({ id: 'builder-' + record.id,
             name: request.role === 'coder' ? 'Plugin Code Agent' : 'Plugin Designer', role: 'builder-' + request.role,
-            instructionsRef, tools }).ref);
+            instructionsRef, tools });
           abort.signal.throwIfAborted();
           const started = await sdk.startAgentRun({ session, rootRef: authorized.ref, grants: { toolNames: tools, paths: request.role === 'coder' ? ['.'] : [] },
             context: { windowTokens },
@@ -276,8 +276,10 @@ export async function createPluginBuilderAgent(options: PluginBuilderAgentOption
           if (abort.signal.aborted) stop();
           await save(record);
           const result = await terminal;
+          // Reaching the collector's bounds does not end the run; it is stopped, and the build counts as not finished.
+          if (result.truncated) stop?.();
           record.phase = result.state === 'completed' ? 'completed' : result.state === 'cancelled' ? 'cancelled' : 'failed';
-          if (result.terminal.type === 'failed') record.error = result.terminal.error.safeMessage;
+          if (result.terminal?.type === 'failed') record.error = result.terminal.error.safeMessage;
           else if (record.phase === 'failed') record.error = '构建达到执行限制，已保留文件，请检查后继续';
           if (abort.signal.aborted) record.phase = 'cancelled';
           if (record.phase !== 'completed') throw new Error(record.error ?? 'Agent run did not complete');
@@ -313,11 +315,11 @@ export async function createPluginBuilderAgent(options: PluginBuilderAgentOption
 }
 
 function checkPack(): ScenarioPack {
-  return { id: 'molis-plugin-checks', version: "1.0.0", source: { kind: 'app-embedded' },
-    needs: { hostCapabilities: [], executors: ['plugin-checks'] }, permissions: { tools: ['plugin-checks'], paths: [], network: [] },
+  return { id: 'molis-plugin-checks', source: { kind: 'inline' },
+    needs: { hostCapabilities: [] }, permissions: { tools: ['plugin-checks'], paths: [], network: [] },
     memory: { scope: 'session', write: 'deny' }, roster: [{ role: 'builder-code', skills: [], writes: true }],
     planning: { plannedBy: 'builder-code', planFirst: false }, config: {}, tools: [{ executor: 'plugin-checks', registration: {
-      name: 'plugin-checks', version: "1", description: 'Run host-owned type, bundle, contract, tests and sandbox checks for the current operation. Read the exact failure and repair implementation or tests. The host rechecks after your run.',
+      name: 'plugin-checks', description: 'Run host-owned type, bundle, contract, tests and sandbox checks for the current operation. Read the exact failure and repair implementation or tests. The host rechecks after your run.',
       parameters: { type: 'object', properties: { operations: { type: 'array', items: { type: 'string' } } } },
-      effectKind: 'mutate-local', gate: 'broker', timeoutMs: 300_000, idempotency: 'none' } }] };
+      effectKind: 'local_write', timeoutMs: 300_000 } }] };
 }

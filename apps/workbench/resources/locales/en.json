@@ -10136,7 +10136,6 @@
     "workbench.assistant-stop.compaction-cancelled": "Conversation compaction was canceled. Your original history is kept.",
     "workbench.assistant-stop.guardrail": "A safety check stopped this turn. Completed changes are kept — adjust your request to continue.",
     "workbench.assistant-stop.guardrail-error": "A safety check ran into an issue and stopped this turn to stay safe. Completed changes are kept — try again in a moment.",
-    "workbench.assistant-stop.circuit-breaker": "Several attempts made no progress, so this turn paused here. Completed changes are kept — let the assistant know how to adjust and continue.",
     "workbench.assistant-stop.cancelled": "This turn was canceled. Completed changes are kept.",
     "workbench.assistant-stop.stopped": "This turn stopped. Completed changes are kept.",
     "workbench.assistant-stop.model-error": "The model service couldn’t finish this turn. Completed changes are kept — try again in a moment or say “Continue”.",

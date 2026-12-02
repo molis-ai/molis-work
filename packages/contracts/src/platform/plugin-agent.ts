@@ -166,8 +166,8 @@ export interface SkillResourceDeclaration {
 }
 
 /**
- * Prologue's `MAX_SKILL_BODY_CHARS` (`@prologue/sdk`, `skill/core/invoke`): the longest body a round takes whole. Written here
- * again because contracts and the plugin SDK never depend on Prologue; change both together.
+ * The longest Skill body a round takes whole. The Agent Host hands this same number to Prologue (`config.skill.maxBodyChars`),
+ * so a body this accepts is never one the SDK refuses.
  */
 export const MAX_SKILL_BODY_CHARS = 20_000;
 

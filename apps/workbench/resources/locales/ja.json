@@ -9167,7 +9167,6 @@
     "workbench.assistant-stop.compaction-cancelled": "会話履歴の整理はキャンセルされました。元の履歴はそのまま残っています。",
     "workbench.assistant-stop.guardrail": "安全チェックによりこのターンを停止しました。完了した変更は残っていますので、内容を調整して続行してください。",
     "workbench.assistant-stop.guardrail-error": "安全チェックで問題が発生したため、安全のため停止しました。完了した変更は残っていますので、少し待ってから再度お試しください。",
-    "workbench.assistant-stop.circuit-breaker": "複数回の試行で進展がなかったため、ここでいったん停止しました。完了した変更は残っていますので、調整方法を指定して続行してください。",
     "workbench.assistant-stop.cancelled": "このターンはキャンセルされました。完了した変更は残っています。",
     "workbench.assistant-stop.stopped": "このターンは停止しました。完了した変更は残っています。",
     "workbench.assistant-stop.model-error": "モデルサービスがこのターンを完了できませんでした。完了した変更は残っていますので、少し待ってから「続けて」でお試しください。",

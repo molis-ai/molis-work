@@ -58,7 +58,7 @@ export function mcpSelection(value: unknown): AgentMcpToolRef[] {
     if (!item || typeof item !== "object") throw codingFailure("coding.server.mcp-tool-ref");
     const entry = item as Record<string, unknown>;
     if (!Number.isInteger(entry.configuration_version) || Number(entry.configuration_version) < 1) throw codingFailure("coding.server.mcp-config-version");
-    return { configuration_version: entry.configuration_version as number, server: text(entry.server, "coding.field.mcp-server"), tool: text(entry.tool, "coding.field.mcp-tool"), version: text(entry.version, "coding.field.mcp-version") };
+    return { configuration_version: entry.configuration_version as number, server: text(entry.server, "coding.field.mcp-server"), tool: text(entry.tool, "coding.field.mcp-tool") };
   });
   if (new Set(refs.map(ref=>JSON.stringify([ref.server,ref.tool]))).size !== refs.length) throw codingFailure("coding.server.mcp-tool-repeat");
   return refs;

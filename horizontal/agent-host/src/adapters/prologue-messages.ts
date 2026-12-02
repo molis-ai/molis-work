@@ -167,12 +167,11 @@ export function createSessionMessages(runtime: Runtime, sessions: MessageSession
      * A round of this session failed: requests someone is waiting on are ended with why, so the waiting session wakes
      * and decides for itself (the person chose this), rather than waiting on a round that will not answer.
      */
-    async endUnanswered(sessionId: string, type: "failed" | "tripped" | "circuit-tripped") {
+    async endUnanswered(sessionId: string, type: "failed" | "tripped") {
       const open = unanswered(sessionId).filter(envelope => envelope.awaitReply);
       if (!open.length) return;
       const at = await now();
-      const reason = type === "failed" ? "mail.recipient_failed"
-        : type === "tripped" ? "mail.recipient_tripped" : "mail.recipient_circuit_tripped";
+      const reason = type === "failed" ? "mail.recipient_failed" : "mail.recipient_tripped";
       for (const envelope of open) runtime.delivery.cancel(envelope.ref, { event: type === "failed" ? "failed" : "stopped", note: reason }, at);
       await runtime.delivery.flush();
     },

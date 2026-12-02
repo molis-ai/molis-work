@@ -252,7 +252,7 @@ async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: S
   for (const selected of input.mcp_tools ?? []) {
     const conn = runtime.mcp.list().find(item => item.id === mcpConnectionId(selected))!;
     const snapshot = runtime.mcp.snapshotOf(conn.ref);
-    const at = snapshot.tools.findIndex(tool => tool.name === selected.tool && tool.shapeFingerprint === selected.version);
+    const at = snapshot.tools.findIndex(tool => tool.name === selected.tool);
     const adopted = runtime.adoptMcpTools(conn.ref);
     if (at < 0 || !adopted[at]) throw new Error("MCP 工具已变化，请重新选择");
     mcpTools.push(adopted[at]!);
@@ -263,11 +263,10 @@ async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: S
   // The memories the Host chose for this run, as exact references (one deleted meanwhile is simply not given).
   const pinnedMemory = input.memory?.pinned.map(item => ({ scope: item.scope, owner: item.owner,
     ref: { kind: "memory" as const, id: item.memory_id, revision: 1 as const }, ...(item.version === undefined ? {} : { version: item.version }) })) ?? [];
-  const created = runtime.characters.create({
-    // This is a projection of the frozen role, not a user-managed Character.
-    // A project prompt may change without changing the package role version.
+  const character = runtime.characters.create({
+    // This is a projection of the frozen role, not a user-managed Character: one per round, so a project prompt that
+    // changed meanwhile never reaches a round already under way.
     id: `molis-role-${randomUUID()}`,
-    version: input.character.version,
     name: input.character.name,
     role: input.character.name,
     ...(instructions === undefined ? {} : { instructionsRef: instructions }),
@@ -275,7 +274,7 @@ async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: S
     // Reads memory only when the Host chose some for this run; never writes through the runtime's own path.
     ...(input.memory ? { memoryPolicy: { recall: true, write: false } } : {}),
   });
-  return { character: runtime.characters.publish(created.ref), runTools, pinnedMemory };
+  return { character, runTools, pinnedMemory };
 }
 
 /**
@@ -561,7 +560,7 @@ function roundEnded(deps: RunDeps, at: RoundLifecycle, type: TerminalRunState): 
   const { state } = deps;
   const surfaceHost = deps.surfaces();
   const end = type === "completed" || type === "failed" ? type : "stopped";
-  if (type === "cancelled" || type === "tripped" || type === "circuit-tripped") onAborted();
+  if (type === "cancelled" || type === "tripped") onAborted();
   actionController.abort(); state.actionControllers.delete(started.run.ref.id); state.dispatchChecks.delete(started.run.ref.id); state.activeRuns.delete(started.run.ref.id);
   deps.options.reviewQueue?.permissions.releaseRun(started.run.ref.id);
   state.childAdmissions.delete(started.run.ref.id);
@@ -575,7 +574,7 @@ function roundEnded(deps: RunDeps, at: RoundLifecycle, type: TerminalRunState): 
   if (work) { state.runWork.delete(started.run.ref.id); void deps.projectWork.end(work.project, work.id, end).catch(() => undefined); }
   // A round that finished normally saw every message given to it; unanswered requests are settled.
   if (at.projectDirectory && type === "completed") void deps.messages.settle(session.ref.id).catch(() => undefined);
-  // A failure or a guardrail/circuit stop will not answer the requests someone waits on; they are ended so the waiting session wakes.
+  // A failure or a guardrail stop will not answer the requests someone waits on; they are ended so the waiting session wakes.
   // A person's cancellation stays on its existing wait-cancellation path.
   if (at.projectDirectory && type !== "completed" && type !== "cancelled") void deps.messages.endUnanswered(session.ref.id, type).catch(() => undefined);
 }

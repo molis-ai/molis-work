@@ -86,9 +86,12 @@ export const AGENT_TOOLS: readonly AgentToolEntry[] = [
   host(PLUGIN_CHECKS_TOOL, "builder", false, "Run the Host's checks on the plugin being built."),
 ];
 
+/** The side panel's interface tools: attached by the surface the person opened (prologue-surfaces.ts), never by a role. */
+export const SURFACE_TOOLS = ["surface-list", "surface-observe", "surface-act"] as const;
+
 /** SDK tools the Host does not offer as a role's tool, each with why. */
 export const RUNTIME_TOOLS_NOT_OFFERED: ReadonlyArray<{ runtime_name: string; why: string }> = [
-  ...["surface-list", "surface-observe", "surface-act"].map(runtime_name => ({ runtime_name,
+  ...SURFACE_TOOLS.map(runtime_name => ({ runtime_name,
     why: "The side panel's browser: given by the surface the person opened, judged per site (prologue-surfaces.ts), not by a role." })),
   ...["read-image", "fetch-page", "web-search", "generate-image", "speak", "transcribe"].map(runtime_name => ({ runtime_name,
     why: "Not offered yet: no role needs it, and its reach outside the round has no Host policy." })),

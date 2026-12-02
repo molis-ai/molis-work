@@ -205,7 +205,9 @@ export interface UnifiedPermissionService {
    *    a file write inside a folder does not look at the tier: the folder has the person's read-write (`dir:write:<dir_id>`) → allow, otherwise
    *    → deny as read-only (spec §5.9 item 38). That is the only road to a file write: the Host resolves the path to the folder it lies in and
    *    asks for `dir:write:<dir_id>`; a `local_write` with a `resourcePath` it did not resolve, a grant the subject holds itself, a one-time
-   *    grant and a prompt never let one through. A folder set to read-only refuses the person too;
+   *    grant and a prompt never let one through. A folder set to read-only refuses the person too. Deleting or overwrite-moving a file is
+   *    the same capability as `destructive`: refused as read-only unless the folder is read-write, and in a read-write folder it is C-08 (step 2
+   *    or step 5);
    * 5. `external_send` / `destructive` (C-08) without a step-2 grant → prompt, "allow, lasting" first.
    * `local:files` / `local:network` are kept in the `home` scope and pass only on a stored allow (never steps 3–4); revoking one stores an
    * explicit deny on the same key, so installing or reseeding never turns it back on by itself.

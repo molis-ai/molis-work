@@ -117,13 +117,16 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   // The person's own act is itself the grant, past the floors and denies above; their external or destructive act needs the press on it that
   // the Host's protected entry signs into the call (`user_action`).
   if (person && !localAccess && (!ASKS.has(effect) || caller.user_action !== undefined)) return { verdict: "allow", via: "action_as_grant" };
-  // A file write is answered by its folder's setting alone (SUP-03, spec §5.9 item 38, user 12-01): the Host resolves the path to the folder
-  // it lies in and asks for `dir:write:<dir_id>`; `resourcePath` is there for the floors only. Read-write is the person's allow on the space;
-  // without it nobody but the person writes there. No other road reaches a file write: not a grant the subject holds itself, not a one-time
-  // grant, not the trust tier and not a prompt. A write with a path the Host did not resolve to a folder of this space is not writable either.
-  if (folder !== undefined || (effect === "local_write" && request.resourcePath !== undefined && !localAccess && !assetEdit)) {
-    if (folderMode.allow && inScope(request) && request.subject.kind !== "mcp") return allowed(folderMode.allow);
-    return deny("directory_read_only", "read_only");
+  // A file write or delete is answered by its folder first (SUP-03, spec §5.9 item 38, user 12-01): the Host resolves the path to the folder
+  // it lies in and asks for `dir:write:<dir_id>` (`local_write` to write, `destructive` to delete or overwrite-move); `resourcePath` is there
+  // for the floors only. Read-write is the person's allow on the space; without it nobody but the person writes or deletes there, and no
+  // grant, one-time grant, trust tier or prompt opens another road. A path the Host did not resolve to a folder of this space is not writable.
+  const touchesFile = folder !== undefined
+    || ((effect === "local_write" || effect === "destructive") && request.resourcePath !== undefined && !localAccess && !assetEdit);
+  if (touchesFile) {
+    if (!(folderMode.allow && inScope(request) && request.subject.kind !== "mcp")) return deny("directory_read_only", "read_only");
+    // In a read-write folder a write passes; a delete is C-08 and goes on to step 2 or the prompt like any other destructive act.
+    if (effect !== "destructive") return allowed(folderMode.allow);
   }
   // 2. A lasting grant, an action that was itself the grant, or this call's one-time grant.
   if (own.allow) return allowed(own.allow);

@@ -532,6 +532,32 @@ test("权限服务 SUP-03：写文件只有目录这一条路——路径没解�
   assert.equal(service.check(write).verdict, "allow", "本人设成可读写后放行");
 });
 
+test("权限服务 SUP-03 C-08：删目录里的文件先看目录——不是可读写一律只读拒、不弹卡；可读写时按 C-08 问，长期允许后放行（统筹 12-02）", async (t) => {
+  const { open } = permissionLibrary(t), service = open();
+  const readOnly = { verdict: "deny", floorId: "directory_read_only", reasonKey: "permissions.deny.read_only" } as const;
+  // What the Host asks to delete (or overwrite-move) a file inside a project folder: the folder's `dir:write:<dir_id>` as `destructive`.
+  const remove = ask(p1, plugin, capability.dirWrite("d1"), "destructive", { resourcePath: "/repo/app/a.ts" });
+  const unresolved = ask(p1, plugin, capability.action("files.delete"), "destructive", { resourcePath: "/repo/app/a.ts" });
+  assert.deepEqual(service.check(remove), readOnly, "没设可读写的目录，AI 删文件被拒，不弹卡");
+  assert.deepEqual(service.check(unresolved), readOnly, "带路径却没落到目录的删除同样被拒，不弹卡");
+  await service.recordGrant(me(), { scope: p1, subjectKey: pluginKey, capability: unresolved.capability, origin: "explicit_grant", source: "approval_card" });
+  assert.deepEqual(service.check(unresolved), readOnly, "主体自己的长期允许也开不出删除的第二条路");
+  await service.setDirectoryAccess(me(), "p1", "d1", "read-only");
+  assert.deepEqual(service.check(remove), readOnly, "只读目录删文件被拒");
+  // Read-write: a delete still asks (C-08); the person's "allow, lasting" on that card lets this subject delete in this folder.
+  await service.setDirectoryAccess(me(), "p1", "d1", "read-write");
+  assert.equal(service.check(remove).verdict, "prompt", "可读写目录里删文件仍按 C-08 问");
+  assert.equal(service.check(ask(p1, plugin, capability.dirWrite("d1"), "local_write", { resourcePath: "/repo/app/a.ts" })).verdict, "allow", "同一目录写文件不问");
+  const { grantId } = await service.recordGrant(me(), { scope: p1, subjectKey: pluginKey, capability: capability.dirWrite("d1"), origin: "explicit_grant", source: "approval_card" });
+  assert.deepEqual(service.check(remove), { verdict: "allow", grantId, via: "persistent_grant" }, "本人点长期允许后放行");
+  // The folder still comes first: set back to read-only, the lasting allow opens nothing.
+  await service.setDirectoryAccess(me(), "p1", "d1", "read-only");
+  assert.deepEqual(service.check(remove), readOnly, "设回只读后，长期允许也删不了");
+  // The person's own delete in a folder with no setting: their act, on their press (D-16), never asked again.
+  const mine = ask(p1, { kind: "human" }, capability.dirWrite("d2"), "destructive", { resourcePath: "/repo/docs/old.md", caller: me("p1", pressed) });
+  assert.deepEqual(service.check(mine), { verdict: "allow", via: "action_as_grant" }, "本人点了删除就直接删");
+});
+
 test("权限服务 C-09：撤销同步通知并中止在途工作，之后不再放行；重启、重装、放宽都不撤、不通知", async (t) => {
   const library = permissionLibrary(t), service = library.open(), heard: PermissionRevokedEvent[] = [];
   service.onRevoked(event => heard.push(event));

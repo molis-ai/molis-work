@@ -221,6 +221,15 @@ caller 是宿主从受保护的本人入口签出的本人：已登录本人会�
   - 信任档。
 - `local:files` 和 `asset:edit:*` 各走各的规则，不受上面影响。
 - 目录设成只读，是在空间上记一条拒绝。本人直接写也会被拒，要等本人改回「可读写」。目录没设可读写时，只有本人能写。
-- **谁会写出「主体自己持有的 `dir:write:<dir_id>` 允许」：无。** 本人的「可读写」只写在空间主体 `space:<partitionId>` 上（`setDirectoryAccess`）。目录写不会弹卡，所以审批卡也不会写出这种授权。万一有这种记录，判定也不看它。
-- 拒绝测试：`tests/project-approvals.test.ts`「写文件只有目录这一条路」。
+- **删目录里的文件、覆盖式移走（统筹 12-02）：** 宿主同样把路径解析成所在目录，以 `dir:write:<dir_id>` 加效应 `destructive` 来查。
+  - 目录不是可读写（没设，或设成只读）：一律按 `directory_read_only` 拒，不弹卡。带 `resourcePath` 的 `destructive` 如果没解析到目录，同样拒。
+  - 目录是可读写：按 C-08，与总规范第 5 步、同域默认放行表中 `destructive` 一列一致，即先看第 2 步的长期授权，没有就弹卡，「长期允许」排第一。
+  - 本人自己删：带受保护入口的 `user_action` 就直接执行（D-16），不弹卡。目录设成只读时，本人也删不了。
+  - 走命令删（如 `rm`）属于命令执行，按信任档判，不在这一段。
+- **谁会写出「主体自己持有的 `dir:write:<dir_id>` 允许」：只有一个入口，即上面那张删除卡。**
+  - 本人在「AI 删可读写目录里的文件」的卡上点「长期允许」，经 `recordGrant(本人, { source: "approval_card" })` 写出。
+  - 这条授权只在删除（`destructive`）时、而且目录仍是可读写时才起作用。
+  - 写文件（`local_write`）不看它。目录改成只读或撤掉可读写之后，它什么也打不开。
+  - 本人的「可读写」本身只写在空间主体 `space:<partitionId>` 上（`setDirectoryAccess`）。
+- 拒绝测试：`tests/project-approvals.test.ts`「写文件只有目录这一条路」「删目录里的文件先看目录」。
 - 仅本次授权缺 `call_id`：类型上不允许，运行时仍按 `actions.input_invalid` 拒，什么都不存。测试见「仅本次的授权绑定这一次调用」。

@@ -187,7 +187,7 @@ test("TSA-04 --skip-macos-only runs mixed files, skips declared files, and keeps
   assert.deepEqual(readFileSync(seen, "utf8").trim().split("\n").sort(), ran);
 });
 
-test("TSA-04 --with-macos-cases adds once every file with a test only macOS runs, runs only those when none are given, and refuses --skip-macos-only", () => {
+test("TSA-04 --with-macos-cases adds once every file with a test only macOS runs, runs only those when none are given, deals them over --shard without loss or overlap, and refuses --skip-macos-only", () => {
   // Inside the repository's ignored `.tmp/`: a single given file runs with `--import tsx`, which resolves from the working directory.
   const ignored = fileURLToPath(new URL("../.tmp/", import.meta.url));
   mkdirSync(ignored, { recursive: true });
@@ -223,7 +223,13 @@ test("TSA-04 --with-macos-cases adds once every file with a test only macOS runs
   const alone = execute("--with-macos-cases");
   assert.equal(alone.run.status, 0, alone.run.stdout + alone.run.stderr);
   assert.deepEqual(alone.ran, macOnly, "with no files given, only those run, never the whole suite");
-  const both = execute("--with-macos-cases", "--skip-macos-only", mixed);
+  // The macOS job runs this in two shards and the security-invariants gate counts every added file as run: the two shards
+  // together are the given file and the added ones, each exactly once.
+  const shards = ["1/2", "2/2"].map(shard => execute("--with-macos-cases", mixed, "--shard", shard));
+  for (const shard of shards) assert.equal(shard.run.status, 0, shard.run.stdout + shard.run.stderr);
+  assert.deepEqual(shards.flatMap(shard => shard.ran).sort(), [...macOnly, "mixed.test.mjs"].sort(), "no file left out or run twice");
+  assert.ok(shards.every(shard => shard.ran.length), "each shard runs some of them");
+  const both =execute("--with-macos-cases", "--skip-macos-only", mixed);
   assert.equal(both.run.status, 2, both.run.stdout + both.run.stderr);
   assert.deepEqual(both.ran, [], "nothing runs when the two options are given together");
 });

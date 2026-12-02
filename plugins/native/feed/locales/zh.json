@@ -75,7 +75,7 @@
     "feed.sources.choose-account-source-saves-once": "为这个来源选一个账号，选好就保存。",
     "feed.sources.choose-source-follow": "选择你想关注的内容来源。",
     "feed.sources.count-count": "{count} 个来源",
-    "feed.sources.source-deleted-history-kept": "已删除来源，不再拉取；已有消息和运行记录都保留。再次添加同一来源即可恢复。",
+    "feed.sources.source-deleted-history-kept": "已删除来源，不再拉取；已有消息和运行记录都保留。再次添加同一来源可找回它们，定时拉取和账号需要重新设置。",
     "feed.sources.delete-source-together-its-local-messages-materials-inbox": "连同本地消息、资料、Inbox 引用和运行记录一起删除这个来源？删除后无法从 Molis Work 恢复。",
     "feed.sources.directory-feeds": "目录订阅",
     "feed.sources.latest-updates-all-sources": "所有来源的最新内容",

@@ -15,6 +15,7 @@ import type { RiskEvent, RiskHost, RiskLevel, RiskLink, RiskPage, RiskRecord, Ri
 type RecordAnswer = { risk: RiskRecord; links: RiskLink[]; events: RiskEvent[] };
 type ReviewAnswer = { state: "ok" | "unavailable"; review: RiskReview | null };
 type Candidate = { kind: string; id: string; label: string; plugin_title: string; snippet: string };
+type Hit = { subject: { kind: string; id: string }; title: string; plugin_title: string; snippet: string };
 
 let linkSlots: { dispose(): void } | null = null;
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
@@ -230,7 +231,14 @@ function searchLinks(page: RiskPage, query: string): void {
   searchTimer = setTimeout(() => page.run(async () => {
     if (!page.scope.alive || seq !== searchSeq) return;
     let found: Candidate[];
-    try { found = (await page.call<{ candidates: Candidate[] }>("search.references", { query: query.trim(), limit: 8 })).candidates; }
+    // Anything in this project the person can find may be linked (links.add reads it again through its owner): the project's
+    // search, not a list of kinds. The risk itself is left out.
+    try {
+      const hits = (await page.call<{ hits: Hit[] }>("search.query", { query: query.trim(), scope: "project", limit: 8 })).hits;
+      const self = page.state.record?.risk.risk_id;
+      found = hits.filter(hit => !(hit.subject.kind === "risk" && hit.subject.id === self))
+        .map(hit => ({ kind: hit.subject.kind, id: hit.subject.id, label: hit.title, plugin_title: hit.plugin_title, snippet: hit.snippet }));
+    }
     catch (error) {
       if (!page.scope.alive || seq !== searchSeq) return;
       list.innerHTML = `<li class="rk-muted">${esc(error instanceof Error && error.message ? error.message : text("error.failed"))}</li>`;

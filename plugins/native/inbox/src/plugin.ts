@@ -147,6 +147,15 @@ export function createInboxPlugin(): PluginDefinition {
         return { entry_id: entryId, item_id: material.item_id, revision: material.revision, title: material.title, body: material.body, url: material.url,
           source_label: material.source_label, captured_at: new Date().toISOString(), provenance: material.provenance } as InboxPagesInputSnapshot;
       },
+      recheckSource: async (entryId, caller) => {
+        await caller.validate_permissions?.(["inbox:read"]);
+        caller.signal?.throwIfAborted();
+        // Feed answers for its source (gone, disconnected, no longer allowed). Its "not available" for the item itself (ignored, or no body
+        // left) is about the item, not the source, and does not throw the paid document away.
+        try { await ask(FEED.material, { item_id: entryOf(entryId).subject_id }); }
+        catch (error) { if (!(error instanceof ActionError && error.code === "actions.subject_unavailable")) throw error; }
+        caller.signal?.throwIfAborted();
+      },
     });
     const content: InboxContentPorts = {
       entries: () => attention.listWaiting(), entry: entryOf, briefs,

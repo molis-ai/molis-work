@@ -328,8 +328,7 @@ test("QEA-147 Inbox consumes a registered judgment, retains the original binding
     assert.deepEqual(await recommendations(), [], "an edited entry invalidates previously saved advice");
     bodyUnavailable = true;
     await assert.rejects(recommendations(), { code: "actions.execution_failed" });
-    const current = feed.getInboxEntry(reference.project_id, entry.entry_id);
-    await actions.invoke(caller, inboxActions.setStatus, { entry_id: entry.entry_id, status: "dismissed", expected_revision: current.revision });
+    await actions.invoke(caller, inboxActions.setStatus, { entry_id: entry.entry_id, status: "dismissed" });
     assert.deepEqual(await recommendations(), [], "a dismissed subject cannot depend on unavailable content for advice");
     const stage = await actions.invoke(caller, inboxActions.stage, {}) as { entries: Array<{ entry_id: string; status: string }>; judgments: JudgmentRecord[] };
     assert.equal(stage.entries.find(item => item.entry_id === entry.entry_id)?.status, "dismissed");
@@ -384,7 +383,7 @@ test("admission actions wait for the Inbox next-step judgment beside the project
     });
 
     // feed.items.inbox: the admission is saved, then the judgment is awaited.
-    const admission = actions.invoke(caller, feedItemActions.inbox, { item_id: first.item_id, expected_revision: first.revision });
+    const admission = actions.invoke(caller, feedItemActions.inbox, { item_id: first.item_id });
     await asked.promise;
     assert.equal(await unrelatedRead(other.item_id), "answered");
     gate.resolve(); await admission;
@@ -550,7 +549,7 @@ test("F-plugins-rest-w2-02: disabling Feed degrades Inbox list/search/events cle
     });
     const actions = host.actionClient(reference);
     await actions.discover(caller);
-    const dismissed = await actions.invoke(caller, inboxActions.setStatus, { entry_id: entry.entry_id, status: "dismissed", expected_revision: entry.revision }) as { entry: { revision: number } };
+    await actions.invoke(caller, inboxActions.setStatus, { entry_id: entry.entry_id, status: "dismissed" });
     feedDisabled = true;
     const contentList = await actions.invoke(caller, inboxContentActions.list, {}) as unknown[];
     assert.ok(Array.isArray(contentList));
@@ -561,7 +560,7 @@ test("F-plugins-rest-w2-02: disabling Feed degrades Inbox list/search/events cle
     const events = await actions.invoke(caller, eventsAction, { from: "2026-01-01T00:00:00Z", to: "2027-01-01T00:00:00Z", now: "2026-06-01T00:00:00Z" }) as { events: unknown[] };
     assert.ok(Array.isArray(events.events));
     await assert.rejects(
-      actions.invoke(caller, inboxActions.setStatus, { entry_id: entry.entry_id, status: "open", expected_revision: dismissed.entry.revision }),
+      actions.invoke(caller, inboxActions.setStatus, { entry_id: entry.entry_id, status: "open" }),
       { code: "inbox.invalid" },
     );
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }

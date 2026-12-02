@@ -71,14 +71,15 @@ export interface FeedGoalPromotionInput {
  * Promote an item to a Goal, or reuse the active Goal it already has. Goals' actions and Feed's own write are separate steps,
  * so a failure between them leaves a Goal that no item points to; the retry for the same revision finds that Goal again by its
  * key and finishes the input receipt and the link. A leftover Goal the person has since archived or discarded is not taken up
- * again (Goals refuses inputs for it): the retry moves on to the next key of the item's revision and makes a fresh Goal. An item
- * edited while Goals worked is still linked to the Goal just made (spec slimming §5.8: no version check on one machine, and no Goal left
- * that no item points to); an item ignored meanwhile is not.
+ * again (Goals refuses inputs for it): the retry moves on to the next key of the item's revision and makes a fresh Goal. Once the Goal
+ * is made, the item is linked to it whatever happened to the item meanwhile: edited (spec slimming §5.8, no version check on one machine)
+ * or ignored (the promotion was asked first, and the ignoring does not undo it); so no Goal is left that no item points to, and a retry
+ * after the item is restored finds the Goal through its link instead of making a second one.
  */
 export async function promoteFeedItemToGoal(ports: FeedGoalPromotionPorts, input: FeedGoalPromotionInput) {
   const { feed, goals } = ports;
   const { itemId } = input;
-  // The check reads the stored item; it runs again inside the write, where nothing can be awaited.
+  // An ignored item is restored before it is promoted; once the Goal is made, the link is written whatever the item's state then.
   const check = () => {
     const stored = feed.getItem(input.projectId, itemId);
     if (stored.disposition === "archived") {
@@ -115,7 +116,7 @@ export async function promoteFeedItemToGoal(ports: FeedGoalPromotionPorts, input
     reason: ports.by_person ? `用户从 ${itemTypeLabel} 创建 Goal 时确认该输入` : `从 ${itemTypeLabel} 创建 Goal 时提议该输入，待用户确认` });
   await ports.beforeEffect();
   return await ports.transaction(() => {
-    check();
+    feed.getItem(input.projectId, itemId);
     return { item: feed.linkGoal(input.projectId, item.item_id, goalId, "promoted"),
       goal_id: goalId, goal_path: goalPath(goalId), created: true };
   });

@@ -58,13 +58,19 @@ export interface FeedRuleJudgmentSelection {
 export type FeedRuleCommit = <T>(caller: ActionExecutionContext, body: () => T) => Promise<T>;
 
 export function createFeedRuleHandlers(feed: FeedApplication, projectId: string, hydrate: FeedHydrate, judgments?: FeedRuleJudgmentSelection, commit?: FeedRuleCommit): ActionHandlerBinding[] {
-  const select = async (next: FeedOutRuleRecord, patch: Partial<FeedOutRuleWrite>, caller: ActionCallContext, current?: FeedOutRuleRecord) => {
-    const changed = "judgment" in patch;
-    if (next.enabled && next.admission === "inbox" && (!current || changed || "match" in patch || "admission" in patch || patch.enabled === true)
+  // Automatic admission writes to Inbox, so a save that makes or keeps it on through a change of its own needs `inbox:write`.
+  const checkAdmission = (next: FeedOutRuleRecord, patch: Partial<FeedOutRuleWrite>, caller: ActionCallContext, current?: FeedOutRuleRecord) => {
+    if (next.enabled && next.admission === "inbox" && (!current || "judgment" in patch || "match" in patch || "admission" in patch || patch.enabled === true)
       && !caller.permissions.includes("inbox:write")) throw new ActionError("actions.forbidden", "启用自动入箱需要 Inbox 写入权限");
-    if ((changed || (next.enabled && !current?.enabled)) && next.judgment) {
+  };
+  // A judgment is checked against the action directory when it is given, and when a rule using it is turned on.
+  const needsCheck = (next: FeedOutRuleRecord, patch: Partial<FeedOutRuleWrite>, current?: FeedOutRuleRecord) =>
+    Boolean(next.judgment) && ("judgment" in patch || (next.enabled && !current?.enabled));
+  const select = async (next: FeedOutRuleRecord, patch: Partial<FeedOutRuleWrite>, caller: ActionCallContext, current?: FeedOutRuleRecord) => {
+    checkAdmission(next, patch, caller, current);
+    if (needsCheck(next, patch, current)) {
       if (!judgments) throw new ActionError("actions.binding_invalid", "判断能力不可用，请重新选择");
-      next.judgment = await judgments.validate(next.judgment, caller);
+      next.judgment = await judgments.validate(next.judgment!, caller);
     }
     return next;
   };
@@ -95,13 +101,22 @@ export function createFeedRuleHandlers(feed: FeedApplication, projectId: string,
     }),
     bind(feedRuleActions.update, async (args, caller) => {
       checkSource(args.patch.match?.source_id);
-      const current = feed.outRules.list(projectId).find(rule => rule.rule_id === args.rule_id);
-      const checked = await select(feed.outRules.prepareUpdate(projectId, args.rule_id, args.patch), args.patch, caller, current);
+      const read = () => feed.outRules.list(projectId).find(rule => rule.rule_id === args.rule_id);
+      const before = feed.outRules.prepareUpdate(projectId, args.rule_id, args.patch);
+      const asked = before.judgment, first = read(), checkedAsked = needsCheck(before, args.patch, first);
+      const checked = await select(before, args.patch, caller, first);
       // On this machine the last save wins (spec slimming §5.8), and only for the fields this save gives: the rule is read again after the
-      // judgment was checked, so a field edited elsewhere during that wait is kept, not overwritten by the copy read before it.
+      // judgment was checked, so a field edited elsewhere during that wait is kept, not overwritten by the copy read before it. What is
+      // written is checked again as written: automatic admission still needs `inbox:write`, and a judgment that is turned on is the one
+      // checked above (a different one put on the rule meanwhile is not turned on unchecked).
       return { rule: await write(caller, () => {
-        const next = feed.outRules.prepareUpdate(projectId, args.rule_id, args.patch);
-        if ("judgment" in args.patch || (checked.enabled && !current?.enabled)) next.judgment = checked.judgment;
+        const current = read(), next = feed.outRules.prepareUpdate(projectId, args.rule_id, args.patch);
+        checkAdmission(next, args.patch, caller, current);
+        if ("judgment" in args.patch) next.judgment = checked.judgment;
+        else if (needsCheck(next, args.patch, current)) {
+          if (!checkedAsked || JSON.stringify(next.judgment) !== JSON.stringify(asked)) throw new ActionError("actions.binding_changed", "捕捉判断在保存期间被改了，请再启用一次");
+          next.judgment = checked.judgment;
+        }
         return feed.outRules.saveUpdate(next);
       }) };
     }),

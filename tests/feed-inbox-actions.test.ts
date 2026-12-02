@@ -116,9 +116,9 @@ test("RAC-515: the material is the item's body once the source is still usable, 
     assert.deepEqual([meanwhile.item_id, meanwhile.revision], [item.item_id, feed.getFeedItem(DEMO_PROJECT_ID, item.item_id).revision]);
     // The source changing while it is checked is: what it allowed may no longer hold, so the reader is told to reload.
     await assert.rejects(handlers(feed, { authorize: async () => {
-      const stored = feed.sources.get(DEMO_PROJECT_ID, SOURCE_ID); feed.sources.upsert({ ...stored, enabled: false } as never); return { authorized: true };
+      const stored = feed.sources.get(DEMO_PROJECT_ID, SOURCE_ID); feed.sources.upsert({ ...stored, enabled: false }); return { authorized: true };
     } }).material(item.item_id), { code: "actions.offer_changed" });
-    feed.sources.upsert({ ...feed.sources.get(DEMO_PROJECT_ID, SOURCE_ID), enabled: true } as never);
+    feed.sources.upsert({ ...feed.sources.get(DEMO_PROJECT_ID, SOURCE_ID), enabled: true });
     // An item ignored while its source is checked is not read.
     const late = ingest(feed, "d3");
     await assert.rejects(handlers(feed, { authorize: async () => { feed.setDisposition(DEMO_PROJECT_ID, late.item_id, "archived"); return { authorized: true }; } }).material(late.item_id),

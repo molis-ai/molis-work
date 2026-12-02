@@ -42,7 +42,7 @@ export const feedInboxActions = {
     closed({ item_id: id }, ["item_id"]),
     closed({ item_id: { type: "string" }, admissible: { type: "boolean" }, reason: { type: ["string", "null"] } }, ["item_id", "admissible", "reason"])),
   material: read<{ item_id: string }, FeedMaterial>("feed.items.material", 1, "读取可整理的材料",
-    "读取一条消息当前可读的原文：来源仍然有效、消息没有被忽略，检查期间消息和来源没有变化，并有正文",
+    "读取一条消息当前可读的原文：来源仍然有效、检查期间没有变化，消息没有被忽略，并有正文；读到的是消息现在的样子",
     closed({ item_id: id }, ["item_id"]),
     closed({ item_id: { type: "string" }, revision: { type: "integer" }, title: { type: "string" }, body: { type: "string" }, url: { type: ["string", "null"] },
       source_label: { type: ["string", "null"] }, provenance: { type: "array" } }, ["item_id", "revision", "title", "body", "url", "source_label", "provenance"])),

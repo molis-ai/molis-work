@@ -21,6 +21,7 @@ const VERSIONS: Readonly<Record<string, number>> = {
   "risk.review.schedule": 1,
   "risk.review.enabled": 1,
   "risk.review.cancel": 1,
+  "search.query": 1,
   "search.references": 1,
 };
 

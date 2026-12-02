@@ -8,8 +8,8 @@ import type { PluginSyncCollectionDefinition } from "@molis-ai/molis-work-contra
 const COLUMNS = ["rule_id", "name", "enabled", "match_json", "created_at", "updated_at", "admission", "judgment_json", "revision"] as const;
 type Row = Record<string, unknown>;
 
-function invalid(message = "Feed 捕捉规则同步数据不合法", code: Parameters<typeof syncError>[0] = "invalid"): never {
-  throw syncError(code, message);
+function invalid(message = "Feed 捕捉规则同步数据不合法"): never {
+  throw syncError("invalid", message);
 }
 function object(value: unknown): Row {
   if (!value || typeof value !== "object" || Array.isArray(value)) invalid();

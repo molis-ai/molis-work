@@ -479,3 +479,9 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **`services/automation-recommender`：** `automation.recommendations.preferences.set` 的输入去掉 `expected_revision`；跨进程同时写同一份偏好文件仍由比较后写入兜住（`C-12`）。
   - **对调用方：** 原来多发的 `expected_revision` 在 W1-b 之后于处理器前被丢掉，不会被拒；工作台已不再发。
   - **快照：** `contracts/services/mainline.txt`、`contracts/services/automation-recommender.txt` 重生成。
+- **第 113 批 W2-G3：Feed / Inbox / Risk 去掉非安全的运行期限制**（#2475；决定 70，总规范 §5.4、§5.8）：只放宽，安全拒绝（C-08 删除选择、C-09 撤权零写入、C-11/C-12 同步形状与冲突出口）不变。
+  - **去掉 `expected_revision`（单机后写为准）：** `feed.items.inbox`／`disposition`／`restore`／`promote`、`inbox.entry.status`、`risk.update`／`risk.status.set` 的输入；Risk 的 `risk.conflict` 错误码随之删除。场景绑定的 `expected_revision`（平台协议）不在其内。
+  - **`FeedCommands`：** `setDisposition`、`restore` 去掉末位的版本参数；`FeedMaterialRecord` 删 `selected_for_context`。
+  - **其余输入：** Inbox `inbox.pages.generate` 去掉 `expected_materials`（重试只认请求本身）；Feed 规则名与关键字不再限长；Risk 的关联不再限 20 个、任何有读取器的内容都可关联。
+  - **库结构：** Feed 项目库 `feed_items` 删 `selected_for_context` 列，同步形状同删，仍是第 1 版；开发前阶段零迁移，旧库按基线比对拒开，删掉重建（113.md「批内库结构变化清单」）。
+  - **对调用方：** 原来多发的 `expected_revision` 在 W1-b 之后于处理器前被丢掉，不会被拒；仓内页面、测试与 sync-worker 已同 PR 改。快照 `tooling/gates/api/plugins/native/feed/contract.txt` 由 `pnpm api:update` 重生成。

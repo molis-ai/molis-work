@@ -182,7 +182,7 @@ test("D0195: exact-key ledger batches are bounded, isolated and preserve removal
   } finally { db.close(); }
 });
 
-test("D0195: Feed pages fetch only selected materials and one exact-key ledger batch", () => {
+test("D0195: Feed pages fetch only the materials they show and one exact-key ledger batch", () => {
   const h = feedHarness();
   try {
     const ingesting = h.open();

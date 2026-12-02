@@ -608,7 +608,7 @@ test("F-pm3-07 writing() rejects AsyncFunction command handlers and rolls back s
     .find(binding => binding.capability_id === feedItemActions.inbox.capability_id)!;
   const [wrappedInbox] = createFeedWriter(database, ports).writing([feedItemActions.inbox], [itemBinding]);
   await assert.rejects(
-    wrappedInbox!.handle(context, { item_id: "item-1", expected_revision: 1 }),
+    wrappedInbox!.handle(context, { item_id: "item-1" }),
     { code: "feed.invalid_transition" },
   );
   assert.deepEqual(log, ["before", "begin", "actor:audited", "write:ensure", "rollback"]);
@@ -1470,9 +1470,9 @@ test("FI-C-03 a synced item's retained text reaches its capture recommendation, 
   await assert.rejects(recommend(without(JUDGING)), { code: "actions.forbidden" }, "a caller who may not read the bodies is refused, not given a shorter list");
 
   // A caller without evidence:read is refused before Goals is asked or Feed writes anything.
-  await assert.rejects(f.client.invoke(caller(without(PROMOTE)).context, feedItemActions.promote, { item_id: itemId, expected_revision: before.revision }), { code: "actions.forbidden" });
+  await assert.rejects(f.client.invoke(caller(without(PROMOTE)).context, feedItemActions.promote, { item_id: itemId }), { code: "actions.forbidden" });
   assert.deepEqual([f.goalsAsked.created, f.goalsAsked.confirmed, (await read()).linked_goal_id], [[], [], null], "the refused promotion reached nothing");
-  const promoted = await f.client.invoke(caller(PROMOTE).context, feedItemActions.promote, { item_id: itemId, expected_revision: before.revision }) as { goal_id: string; created: boolean };
+  const promoted = await f.client.invoke(caller(PROMOTE).context, feedItemActions.promote, { item_id: itemId }) as { goal_id: string; created: boolean };
   assert.equal(promoted.created, true);
   assert.deepEqual([f.goalsAsked.created, f.goalsAsked.confirmed.map(row => [row.goal_id, row.source_id])], [[promoted.goal_id], [[promoted.goal_id, itemId]]]);
   assert.equal((await read()).linked_goal_id, promoted.goal_id);
@@ -1539,10 +1539,9 @@ test("RAC-1035 admitting an item to the Inbox asks the Inbox and Home to judge t
   // Ignoring the item settles its entry, and restoring it is allowed again: both write the Inbox, so both are actions that may.
   const open = () => f.count("SELECT count(*) AS n FROM attention_entries WHERE entry_id = ? AND status IN ('open', 'in_progress')", admitted.entry_id);
   assert.equal(open(), 1);
-  const revision = async () => (await f.client.invoke(caller(BODIES).context, feedQueryActions.item, { item_id: item.item_id }) as { item: { revision: number } }).item.revision;
-  await f.client.invoke(caller(JUDGING).context, feedItemActions.disposition, { item_id: item.item_id, disposition: "archived", expected_revision: await revision() });
+  await f.client.invoke(caller(JUDGING).context, feedItemActions.disposition, { item_id: item.item_id, disposition: "archived" });
   assert.equal(open(), 0, "ignoring the item closed its entry");
-  await f.client.invoke(caller(JUDGING).context, feedItemActions.restore, { item_id: item.item_id, expected_revision: await revision() });
+  await f.client.invoke(caller(JUDGING).context, feedItemActions.restore, { item_id: item.item_id });
 });
 
 // FI-C-08 (specs/.../feed-inbox-runtime-plugins.md §13): a hand-in that a rule admits to the Inbox, without a judgment, opens the entry in the same
@@ -2182,11 +2181,7 @@ test("F-pm3-09 feed.items.inbox flushes the exact manual Inbox entry rather than
   assert.equal(initialEntries[0]!.reason, "source_rule");
 
   f.seen.inbox.length = 0;
-  const current = await f.client.invoke(caller(BODIES).context, feedQueryActions.item, { item_id: written.item_id }) as { item: { revision: number } };
-  await f.client.invoke(caller(JUDGING).context, feedItemActions.inbox, {
-    item_id: written.item_id,
-    expected_revision: current.item.revision,
-  });
+  await f.client.invoke(caller(JUDGING).context, feedItemActions.inbox, { item_id: written.item_id });
   const manualEntry = f.entriesOf(written.item_id).find(entry => entry.reason === "manual");
   assert.ok(manualEntry && manualEntry.entry_id !== initialEntries[0]!.entry_id);
   assert.deepEqual(f.seen.inbox.flat(), [manualEntry.entry_id], "manual admission judges the manual entry, not the older source_rule entry");

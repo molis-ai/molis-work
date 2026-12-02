@@ -113,13 +113,20 @@ test("Feed binds unknown judgments and rejects stale rule, item, provider and au
       await ready; await change(); release(); await assert.rejects(pending, { code }); assert.equal(f.history().length, before);
     };
     // A rule or an item edited while the model worked does not throw the paid answer away (spec slimming §5.4): it is kept as history of the
-    // version it read, and, being about an earlier version, puts nothing new in the Inbox.
-    const entries = () => feed.listInboxEntries(runtime.project_id).filter(entry => entry.subject_id === item.item_id).length;
+    // version it read, and, being about an earlier version, does not act on the Inbox: the entry stays as the change left it (handled, here),
+    // where admitting again would have opened it.
+    const entry = () => feed.listInboxEntries(runtime.project_id).filter(value => value.subject_id === item.item_id);
     const kept = async (change: () => unknown | Promise<unknown>) => {
-      const before = f.history().length, entriesBefore = entries();
+      const before = new Set(f.history().map(record => record.judgment_id));
+      const readRevision = f.history().find(record => record.subject.id === item.item_id)!.scene_provenance!.subject_revision;
       delayed = true; const ready = new Promise<void>(resolve => { started = resolve; }); const pending = run();
-      await ready; await change(); release(); await pending;
-      assert.equal(f.history().length, before + 1); assert.equal(entries(), entriesBefore);
+      await ready; await change();
+      const settled = entry().map(value => [value.entry_id, value.status]);
+      release(); await pending;
+      const added = f.history().filter(record => !before.has(record.judgment_id));
+      assert.equal(added.length, 1); assert.equal(added[0]!.scene_provenance?.subject_revision, readRevision, "the history names the version the model read");
+      assert.deepEqual(entry().map(value => [value.entry_id, value.status]), settled);
+      assert.ok(settled.every(([, status]) => status !== "open" && status !== "in_progress"), "the change itself handled the entry");
     };
     // Renaming the rule moves its binding revision, and the platform's own scene recheck still refuses that (a platform-side discard,
     // handed to the C line); Feed itself no longer throws the answer away.

@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { objectSchema, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutCharacters, cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { ActionError, bindActionHandler, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterials, instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
@@ -48,7 +48,14 @@ export interface FeedInformationPlanPorts {
   readonly model: PluginModelClient | undefined;
   /** Inbox's entries of this project, read through its public action as the caller. */
   inboxEntries(caller: ActionExecutionContext): Promise<readonly AttentionEntryRecord[]>;
+  /** The action directory's `check`, as the caller: would the target take this input (its own schema, its reach), without running it. */
+  checkTarget?(reference: ActionReference, input: unknown): Promise<void>;
 }
+
+/** The action a `draft_pages` proposal is run through when the person confirms it; the proposal is checked against its own input. */
+export const FEED_PLAN_DRAFT_TARGET: ActionReference = { capability_id: "inbox.pages.generate", version: 1 };
+/** A stand-in for the request id the page makes when it runs the proposal; only the rest of the input is being checked. */
+const DRAFT_CHECK_REQUEST_ID = "feed-information-plan-check";
 
 /** What the plan reads of this project: its sources, its most recent items, Inbox's entries, and an item's title by id. */
 export interface FeedInformationPlanState {
@@ -124,6 +131,17 @@ export function createFeedInformationPlanHandler(feed: FeedApplication, projectI
     const reply = await model.complete(instructed(FEED_INFORMATION_PLAN, feedInformationPlanData(context, prompt)), { output: "json", signal: caller.signal });
     await caller.beforeEffect();
     reply.validateResult();
-    return checkedFeedInformationPlan(reply.value, context);
+    const plan = checkedFeedInformationPlan(reply.value, context);
+    // A writing proposal is offered to run only if Inbox's generation would take it as it is (a title or requirements longer than that
+    // action allows, say); otherwise what the model said is still shown, with nothing to run directly. Its limits are Inbox's, not copied.
+    if (plan.action?.kind === "draft_pages" && ports.checkTarget) {
+      const { kind: _kind, ...draft } = plan.action;
+      try { await ports.checkTarget(FEED_PLAN_DRAFT_TARGET, { request_id: DRAFT_CHECK_REQUEST_ID, ...draft }); }
+      catch (error) {
+        if (!(error instanceof ActionError)) throw error;
+        return checkedFeedInformationPlan({ ...(reply.value as object), action: { kind: "not_runnable" } }, context);
+      }
+    }
+    return plan;
   }, { availability: () => ports.model?.availability() ?? { available: false, code: "actions.connection_required", reason: uiText.text("feed.information-plan.connect-text-model") } });
 }

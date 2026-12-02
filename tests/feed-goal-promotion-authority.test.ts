@@ -180,7 +180,7 @@ test("promotion uses the caller's own grants: a client allowed only the promotio
   } finally { await f.done(); }
 });
 
-test("an item edited while Goals worked is still linked to the Goal just made; one ignored meanwhile is not", async () => {
+test("an item edited or ignored while Goals worked is still linked to the Goal just made, and a restored one is not promoted twice", async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-work-feed-promotion-changed-"));
   const databasePath = join(home, "project.db");
   seedBoard(databasePath, PROJECT);
@@ -206,11 +206,17 @@ test("an item edited while Goals worked is still linked to the Goal just made; o
     assert.equal((await edited.result).goal_id, "goal-" + saved.item_id);
     assert.deepEqual(edited.calls, ["create", "confirm"]);
     assert.deepEqual([feed.getItem(PROJECT, saved.item_id).linked_goal_id, feed.getItem(PROJECT, saved.item_id).disposition], ["goal-" + saved.item_id, "promoted"]);
-    // An item the person ignored meanwhile comes back only through restore, so it is not linked.
+    // An item the person ignored meanwhile is linked to the Goal already made (the promotion was asked first), and stays ignored, the later
+    // act; restored, it is promoted again to that same Goal rather than to a second one.
     const ignored = ingest("ignored");
-    const refused = await promoteWhile(ignored, () => feed.setDisposition(PROJECT, ignored.item_id, "archived"));
-    await assert.rejects(refused.result, (error: unknown) => error instanceof ActionError && error.code === "feed.invalid_transition");
-    assert.deepEqual([feed.getItem(PROJECT, ignored.item_id).linked_goal_id, feed.getItem(PROJECT, ignored.item_id).disposition], [null, "archived"]);
+    const linked = await promoteWhile(ignored, () => feed.setDisposition(PROJECT, ignored.item_id, "archived"));
+    assert.equal((await linked.result).goal_id, "goal-" + ignored.item_id);
+    assert.deepEqual([feed.getItem(PROJECT, ignored.item_id).linked_goal_id, feed.getItem(PROJECT, ignored.item_id).disposition], ["goal-" + ignored.item_id, "archived"]);
+    feed.restoreToFeed(PROJECT, ignored.item_id);
+    const again = await promoteFeedItemToGoal({ feed, hydrateItem: (row: typeof ignored) => row, transaction: <T>(operation: () => T) => store.db.transaction(operation).immediate(),
+      beforeEffect: async () => {}, by_person: true, goals: { active: async goalId => ({ goal_id: goalId }), create: async () => assert.fail("no second Goal"), confirmInput: async () => {} } },
+      { projectId: PROJECT, routePrefix: "", itemId: ignored.item_id });
+    assert.deepEqual([again.goal_id, again.created], ["goal-" + ignored.item_id, false]);
   } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
 });
 

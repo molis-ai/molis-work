@@ -61,7 +61,7 @@ for (const width of [1440, 1024, 390]) test(`RISK-04 RISK-05 RISK-06 risk page $
   await evaluate(`(() => { const select = document.querySelector('select[data-rk-filter=impact]'); select.value = ''; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
   await waitFor("document.querySelectorAll('[data-risk-row]').length === 2");
   await noOverflow();
-  // RISK-09: the overview names links generically; only the record's 关联 Goal (offered when Goals opens goals) names a Goal.
+  // RISK-09: the overview names links generically, whatever kind they are.
   assert.doesNotMatch(await evaluate<string>("document.querySelector('[data-risk-body]').innerText"), /Goal/);
   await screenshot("overview");
 
@@ -115,6 +115,21 @@ for (const width of [1440, 1024, 390]) test(`RISK-04 RISK-05 RISK-06 risk page $
   await click('form[data-rk-form=note] button[type=submit]');
   await waitFor("document.querySelector('.rk-log')?.textContent.includes('已联系备选供应商')");
   await waitFor("document.querySelector('[data-rk-act=pop][data-rk-value=review], .rk-review, .rk-sec .mw-alert')");
+  // RISK-09: 关联内容 searches the project's content, not Goals only, and links what the person picks: here the other risk.
+  // The search index catches up with the second risk on its own; the query is typed again until it is found (each typing waits
+  // out the picker's 200 ms pause), and a refused search shows its error instead of a choice, so it never passes.
+  await click('[data-rk-act=pop][data-rk-value=link]');
+  await waitFor("document.querySelector('#rk-link-query')");
+  await waitFor(`(() => {
+    if ([...document.querySelectorAll('[data-rk-found] .rk-found__item')].some(item => item.textContent.includes('测试环境不稳'))) return true;
+    const input = document.querySelector('#rk-link-query');
+    if (input && Date.now() - (globalThis.linkTyped ?? 0) > 400) { globalThis.linkTyped = Date.now(); input.value = '测试环境'; input.dispatchEvent(new Event('input', { bubbles: true })); }
+    return false;
+  })()`, 30_000);
+  assert.ok(!(await evaluate<boolean>(`[...document.querySelectorAll('[data-rk-found] .rk-found__item')].some(item => item.dataset.rkValue === ${JSON.stringify(`risk\n${riskId}`)})`)), "a risk is not offered to itself");
+  await evaluate("[...document.querySelectorAll('[data-rk-found] .rk-found__item')].find(item => item.textContent.includes('测试环境不稳')).setAttribute('data-test-pick', '')");
+  await click('[data-test-pick]');
+  await waitFor("document.querySelector('.rk-link [data-rk-link-slot][data-kind=risk]')");
   await noOverflow();
   await screenshot("detail");
   await click('[data-rk-act="back"]');

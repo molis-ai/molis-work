@@ -42,7 +42,7 @@ export const riskManifest: PluginManifest = {
   databases: { project: RISK_PROJECT_DATABASE },
   sync: riskSync,
   // A risk's review is a Schedule task (review.ts); called as the risk action's caller.
-  capabilities: { provides: [], consumes: [...Object.values(SCHEDULE_TASKS).map(reference => reference.capability_id), "search.references"] },
+  capabilities: { provides: [], consumes: [...Object.values(SCHEDULE_TASKS).map(reference => reference.capability_id), "search.query", "search.references"] },
   artifacts: { produces: [], consumes: [] },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "risk" },
     help: {

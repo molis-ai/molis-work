@@ -41,7 +41,12 @@ async function fixture(t: test.TestContext) {
     async readMaterial(id, current) { await current.validate_permissions?.(["inbox:read"]); assert.equal(id, entry.entry_id);
       await beforeRead();
       if (!authorized) throw new ActionError("actions.source_unavailable", "来源已断开");
+      // As Inbox's own reader: a handled entry is not offered as material.
+      if (entry.status !== "open" && entry.status !== "in_progress") throw new ActionError("actions.subject_unavailable", "事项已不在待处理列表中");
       return { ...structuredClone(material), captured_at: String(++clock) }; },
+    async recheckSource(id, current) { await current.validate_permissions?.(["inbox:read"]); assert.equal(id, entry.entry_id);
+      await beforeRead();
+      if (!authorized) throw new ActionError("actions.source_unavailable", "来源已断开"); },
   });
   // Inbox's generation reads the material again through Feed's `feed.items.material`, a required action: Feed only has to be there,
   // the material itself comes from `readMaterial` above.
@@ -94,6 +99,19 @@ test("a material edited while the request is being prepared keeps the paid docum
   const pending = f.execute(offer);
   await entered.promise;
   Object.assign(f.material, { body: "Changed while credentials were prepared" });
+  release.resolve(); await pending;
+  assert.equal(f.dispatches(), 1); assert.equal(f.store.list().length, 1);
+  assert.equal(f.store.generations()[0]!.status, "completed");
+});
+
+test("an entry handled while the request is being prepared keeps the paid document: only the source and the call are checked again", async t => {
+  const f = await fixture(t), entered = deferred(), release = deferred();
+  t.after(() => release.resolve());
+  f.beforeRequest(async guard => { entered.resolve(); await release.promise; await guard!(); });
+  const offer = (await f.prepare()).offers.find(value => value.offer_id === "inbox.pages")!;
+  const pending = f.execute(offer);
+  await entered.promise;
+  f.entry.status = "done"; f.entry.revision = 2;
   release.resolve(); await pending;
   assert.equal(f.dispatches(), 1); assert.equal(f.store.list().length, 1);
   assert.equal(f.store.generations()[0]!.status, "completed");

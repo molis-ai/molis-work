@@ -87,7 +87,7 @@
         "other": "{count} sources"
       }
     },
-    "feed.sources.source-deleted-history-kept": "Source deleted and no longer pulled. Existing messages and run history are kept; add the same source again to bring it back.",
+    "feed.sources.source-deleted-history-kept": "Source deleted and no longer pulled. Existing messages and run history are kept; adding the same source again brings them back, and its schedule and account need setting again.",
     "feed.sources.delete-source-together-its-local-messages-materials-inbox": "Delete this source along with its local messages, materials, Inbox references, and run history? Molis Work can’t undo this.",
     "feed.sources.directory-feeds": "Directory feeds",
     "feed.sources.latest-updates-all-sources": "Latest updates from all sources",

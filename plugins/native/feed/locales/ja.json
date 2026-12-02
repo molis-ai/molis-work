@@ -85,7 +85,7 @@
         "other": "{count} 件のソース"
       }
     },
-    "feed.sources.source-deleted-history-kept": "ソースを削除し、取得を停止しました。既存のメッセージと実行履歴は残ります。同じソースを再度追加すると元に戻せます。",
+    "feed.sources.source-deleted-history-kept": "ソースを削除し、取得を停止しました。既存のメッセージと実行履歴は残ります。同じソースを再度追加すると戻りますが、定期取得とアカウントは設定し直してください。",
     "feed.sources.delete-source-together-its-local-messages-materials-inbox": "このソースと、ローカルのメッセージ・資料・Inboxへの参照・実行履歴をまとめて削除しますか？削除するとMolis Workから復元できません。",
     "feed.sources.directory-feeds": "ディレクトリ購読",
     "feed.sources.latest-updates-all-sources": "すべてのソースの最新情報",

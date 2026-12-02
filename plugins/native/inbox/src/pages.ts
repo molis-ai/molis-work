@@ -11,6 +11,8 @@ interface InboxPagesPorts {
   generate(input: Pick<InboxPagesGeneration, "request_id" | "request_hash" | "inputs" | "title" | "instructions">, caller: ActionCallContext): Promise<{ document: InboxPagesDocument; replayed: boolean }>;
   generateReference?(caller: ActionCallContext): Promise<ActionReference>;
   readMaterial(entryId: string, caller: ActionCallContext): InboxPagesInputSnapshot | Promise<InboxPagesInputSnapshot>;
+  /** Before the document is kept: the material's source is still there and still allowed; the entry's state and version are not asked. */
+  recheckSource(entryId: string, caller: ActionCallContext): Promise<void>;
 }
 
 /** The identity of a request: the entries and what was asked, not the version of their material (the generation records that). */
@@ -41,15 +43,15 @@ export function createInboxPagesHandlers(ports: InboxPagesPorts) {
       if (existing && existing.request_hash !== request_hash) throw inboxErrors.invalid("材料或要求已改变，请重新生成");
       if (existing?.status === "completed" && existing.document_id) return { document: await ports.readDocument(existing.document_id, caller),
         replayed: true, request_id: input.request_id, entry_ids: entryIds };
-      const currentMaterials = () => Promise.all(entryIds.map(id => ports.readMaterial(id, caller)));
-      const inputs = existing ? [...existing.inputs] : await currentMaterials();
-      // Before the model is asked and again before the document is saved: the call, and each material's source, are still allowed (C-09);
-      // a source disconnected meanwhile refuses. A material edited meanwhile does not: the document is kept, and the generation records the
-      // version it was made from (spec slimming §5.4, the paid result is not thrown away; §5.8, no version check on one machine).
+      const inputs = existing ? [...existing.inputs] : await Promise.all(entryIds.map(id => ports.readMaterial(id, caller)));
+      // Before the model is asked and again before the document is saved, only what C-09 asks: the call is still allowed (not cancelled,
+      // revoked or turned off) and each material's source is still there and allowed; a source disconnected meanwhile refuses. An entry
+      // handled, or a material edited, meanwhile does not: the paid document is kept, and the generation records the version it was made
+      // from (spec slimming §5.4; §5.8, no version check on one machine).
       const guarded: ActionCallContext = { ...caller, validate_authority: async reference => {
         await caller.beforeEffect();
         await caller.validate_authority?.(reference);
-        await currentMaterials();
+        await Promise.all(entryIds.map(id => ports.recheckSource(id, caller)));
         await caller.beforeEffect();
       } };
       if (ports.generateReference) await guarded.validate_authority!(await ports.generateReference(caller));

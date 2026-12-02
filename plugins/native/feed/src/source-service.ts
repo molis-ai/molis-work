@@ -262,12 +262,16 @@ export class FeedSourceService {
 
   /**
    * Adding a deleted source again brings it back (spec slimming §5.2: no permanent tombstone): the same id, so the messages and runs kept
-   * when it was deleted are its own again; the deletion mark is cleared and the source is active and enabled.
+   * when it was deleted are its own again; the deletion mark is cleared and the source is active and enabled. What deleting it turned off
+   * stays off (its schedule is manual, an account source has no account), and the person sets it again. When its local history was deleted
+   * with it, it starts pulling from the beginning, so the messages deleted are pulled again rather than skipped by the old position.
    */
   private revive(stored: FeedSourceRecord): { source: FeedSourceRecord; registered: boolean } {
-    const { _molis_work_lifecycle: _deleted, ...config } = stored.config;
-    const source = this.feed.sources.upsert({ ...stored, config, status: "active", enabled: true, updated_at: this.now().toISOString() });
-    this.ports.appendEvent(this.projectId, source.source_id, "feed_source.registered", "已重新添加删除过的来源，保留的历史接着用");
+    const { _molis_work_lifecycle: deleted, ...config } = stored.config;
+    const fresh = (deleted as { history_decision?: unknown } | undefined)?.history_decision === "delete_local_history";
+    const source = this.feed.sources.upsert({ ...stored, config, status: "active", enabled: true, updated_at: this.now().toISOString(),
+      ...(fresh ? { cursor: {}, last_sync_at: null, last_outcome: null } : {}) });
+    this.ports.appendEvent(this.projectId, source.source_id, "feed_source.registered", fresh ? "已重新添加删除过的来源，从头拉取" : "已重新添加删除过的来源，保留的历史接着用");
     return { source, registered: true };
   }
 

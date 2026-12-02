@@ -61,10 +61,10 @@ export const riskActions = {
     "command", object({ risk_id: id, status, note: text }, ["risk_id", "status"]),
     object({ risk, review_left: object({ task_id: nullableSchema(id) }) }, ["risk"]), { concurrent: true, result: true }),
   addLink: define<{ links: RiskLink[] }>()("links.add", 1, "给风险关联内容",
-    "把一个对象（Goal、Coding 会话、Feed 消息、成果……，任何有对象读取器的种类）关联到风险；先用它主人的读取器核对它在、调用者读得到，已关联的不重复。",
+    "把一项内容（Goal、Coding 会话、Feed 消息、成果……，任何有读取器的种类）关联到风险；先用它主人的读取器核对它在、调用者读得到，已关联的不重复。",
     "command", object({ risk_id: id, subject }), object({ links: array(link) }), { concurrent: true }),
   removeLink: define<{ links: RiskLink[] }>()("links.remove", 1, "取消风险的关联",
-    "去掉风险关联的一个对象；本来就没关联的不报错。", "command", object({ risk_id: id, subject }), object({ links: array(link) }), { concurrent: true }),
+    "去掉风险关联的一项内容；本来就没关联的不报错。", "command", object({ risk_id: id, subject }), object({ links: array(link) }), { concurrent: true }),
   addNote: define<{ event: RiskEvent }>()("notes.add", 1, "记一笔风险进展",
     "在风险的进展时间线上记一笔人写的话，原话保存。", "command", object({ risk_id: id, text }), object({ event })),
 };

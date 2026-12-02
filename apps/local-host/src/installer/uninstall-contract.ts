@@ -1,10 +1,9 @@
 import type { ProjectRecord } from "@molis-ai/molis-work-contracts/modules/projects";
-import type { StorageOwner } from "@molis-ai/molis-work-storage";
+import type { HomeStoreRegistry, StorageOwner } from "@molis-ai/molis-work-storage";
 import type { RuntimeIntegrationService } from "./runtime-integration.js";
 import type { RuntimeIntegrationPlan } from "./runtime-integration-contract.js";
 import type { MolisWorkWebServiceManager } from "./web-service.js";
 import type { MolisWorkLocalHost } from "../project-host.js";
-import type { HomeSnapshotStoreRegistry } from "../home-store-snapshot.js";
 import type { MolisWorkWebServicePlan } from "./web-service-contract.js";
 export const UNINSTALL_OWNER = "molis-work-uninstall-v1";
 
@@ -47,7 +46,7 @@ export interface MolisWorkUninstallServiceOptions {
 }
 
 export interface PreparedUninstallPlan {
-  purgeRegistry?: HomeSnapshotStoreRegistry;
+  purgeRegistry?: HomeStoreRegistry;
   publicPlan: MolisWorkUninstallPlan;
   snapshotHash: string;
   runtimePlans: RuntimeIntegrationPlan[];

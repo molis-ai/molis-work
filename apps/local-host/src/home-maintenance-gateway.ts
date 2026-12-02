@@ -3,8 +3,7 @@ import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorFromResponse, actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { actionGatewayHomeId } from "./action-gateway.js";
-import { createHomeSnapshot, createOnlineHomeSnapshot } from "./home-snapshot.js";
-import type { HomeSnapshotResult } from "./home-snapshot-contract.js";
+import { createHomeSnapshot, createOnlineHomeSnapshot, type HomeSnapshotResult } from "./home-backup.js";
 import { readHostEndpoint } from "./host-endpoint.js";
 import { probeMcpResident, probeMcpResidentReport } from "./mcp-resident-health.js";
 import { resolveConfiguredHome } from "./product-home.js";
@@ -154,7 +153,7 @@ export async function requestResidentHomeSnapshot(options: {
     !result || result.status !== "created"
     || typeof result.home_directory !== "string"
     || typeof result.snapshot_directory !== "string"
-    || typeof result.stores !== "number"
+    || typeof result.files !== "number"
     || typeof result.databases !== "number"
   ) {
     throw new ActionError("actions.delivery_unknown", "未收到完整的在线快照回执，请先检查目标目录再决定是否重试");

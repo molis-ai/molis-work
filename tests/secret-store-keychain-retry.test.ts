@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { createFileSecretStore, createLazyFileSecretStore, openBaselineHomeSqlite, openExistingHomePayload, sealExistingHomePayload, resetSecretStoreCache, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { createFileSecretStore, createLazyFileSecretStore, openBaselineHomeSqlite, resetSecretStoreCache, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { CONNECTORS_BASELINE } from "@molis-ai/molis-work-app-local-host";
 import { withFunctionsService, withFunctionsServiceAsync } from "../apps/local-host/dist/judgment-rules-host.js";
 import { functionsActions } from "@molis-ai/molis-work-module-judgment-rules";
@@ -86,7 +86,7 @@ for (const [reason, behavior] of [
     }, behavior));
 }
 
-test("S-12 RAC-104-B2b-01: an empty Keychain vault keeps its original backend for normal reopening and read-only owner payloads",
+test("S-12 RAC-104-B2b-01: an empty Keychain vault keeps its original backend for normal reopening",
   { skip: process.platform !== "darwin" }, () => withKeychainFixture(({ home, root, allow }) => {
     allow();
     runWithMolisWorkHome(home, () => createFileSecretStore().delete("fixture"));
@@ -95,9 +95,6 @@ test("S-12 RAC-104-B2b-01: an empty Keychain vault keeps its original backend fo
     process.env.MOLIS_WORK_SECRET_BACKEND = "file";
     resetSecretStoreCache();
     assert.equal(runWithMolisWorkHome(home, () => createFileSecretStore().backend().kind), "keychain+aes-gcm");
-    const sealed = sealExistingHomePayload(home, "original-owner", "private owner contents");
-    assert.equal(openExistingHomePayload(home, "original-owner", sealed), "private owner contents");
-    assert.equal(sealed.backend, "keychain+aes-gcm");
     assert.deepEqual(readFileSync(file), before); assert.equal(existsSync(join(home, "security", "secrets.key")), false);
     // The only PATH directory now has no security executable: neither a system lookup nor a replacement key is possible.
     rmSync(join(root, "bin", "security")); resetSecretStoreCache();
@@ -105,7 +102,6 @@ test("S-12 RAC-104-B2b-01: an empty Keychain vault keeps its original backend fo
     process.env.MOLIS_WORK_ENCRYPTION_KEY = Buffer.alloc(32, 31).toString("base64");
     assert.throws(() => runWithMolisWorkHome(home, createFileSecretStore), /Keychain/u);
     assert.throws(() => runWithMolisWorkHome(home, createFileSecretStore), /original Keychain item.*HOME-DATA\.md/u);
-    assert.throws(() => openExistingHomePayload(home, "original-owner", sealed), { code: "storage.secrets_snapshot.key_unavailable" });
     assert.deepEqual(readFileSync(file), before); assert.equal(existsSync(join(home, "security", "secrets.key")), false);
   }, "exit 36"));
 

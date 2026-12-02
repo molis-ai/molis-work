@@ -19,6 +19,8 @@ import { prepareIsolatedTestEnv } from "./ci-linux-probe/run.mjs";
 //                           scripts/run-tests/shard.mjs; CI spreads one list over n jobs: the same list in each job gives each
 //                           file to exactly one of them)
 //   --skip-macos-only       exclude files explicitly requiring macOS; platform guards select cases inside mixed files.
+//   --with-macos-only       add every tests/ file declaring `// @requires-platform darwin` to the files given (or run only those
+//                           when none are given), so the macOS job runs each such file without a hand-kept list.
 //   --exclude-gate-meta     leave out CI/gate/health/runner self-tests (scripts/run-tests/strata.mjs) before --shard picks.
 //   --exclude-visual-audit  leave out the full-screen VUX crawl tests (scripts/run-tests/strata.mjs) before --shard picks.
 // Any other `--` option is handed to `node --test` (e.g. `--test-name-pattern=…`).
@@ -26,7 +28,7 @@ import { prepareIsolatedTestEnv } from "./ci-linux-probe/run.mjs";
 // MOLIS_WORK_HOME and secret store (this script again, with that one file), several at once (scripts/run-tests/pool.mjs).
 // All local batches share the machine slot with builds and health checks.
 // --gate-rules <JSON> runs the selected CI self-tests. An empty string requests the complete gate suite.
-const USAGE = "usage: run-tests.mjs [--jobs <n>] [--browser-jobs <n>] [--timeout-seconds <n>] [--verbose] [--retries <n>] [--bail] [--shard <k>/<n>] [--skip-macos-only] [--gate-rules <JSON>] [--gate-rule-group <source|health|budgets>] [--exclude-gate-meta] [--exclude-visual-audit] [node --test options] [files…]";
+const USAGE = "usage: run-tests.mjs [--jobs <n>] [--browser-jobs <n>] [--timeout-seconds <n>] [--verbose] [--retries <n>] [--bail] [--shard <k>/<n>] [--skip-macos-only] [--with-macos-only] [--gate-rules <JSON>] [--gate-rule-group <source|health|budgets>] [--exclude-gate-meta] [--exclude-visual-audit] [node --test options] [files…]";
 const die = (message) => { console.error(`run-tests: ${message}\n${USAGE}`); process.exit(2); };
 const whole = (name, value, least) => {
   const number = Number(value);
@@ -44,6 +46,7 @@ const options = {
   bail: false,
   shard: undefined,
   skipMacosOnly: false,
+  withMacosOnly: false,
   excludeGateMeta: false,
   gateRules: undefined,
   gateRuleGroup: undefined,
@@ -63,6 +66,7 @@ for (let index = 0; index < args.length; index++) {
   else if (name === "--verbose") options.verbose = true;
   else if (name === "--retries") options.retries = whole(name, value(), 0);
   else if (name === "--skip-macos-only") options.skipMacosOnly = true;
+  else if (name === "--with-macos-only") options.withMacosOnly = true;
   else if (name === "--exclude-gate-meta") options.excludeGateMeta = true;
   else if (name === "--gate-rules") options.gateRules = value() ?? die("--gate-rules needs a selection");
   else if (name === "--gate-rule-group") {
@@ -82,6 +86,19 @@ for (let index = 0; index < args.length; index++) {
 }
 if (options.gateRules !== undefined && targets.length) die("--gate-rules takes its files from the gate suite");
 if (options.gateRuleGroup !== undefined && options.gateRules === undefined) die("--gate-rule-group requires --gate-rules");
+if (options.withMacosOnly && (options.skipMacosOnly || options.gateRules !== undefined)) die("--with-macos-only takes neither --skip-macos-only nor --gate-rules");
+if (options.withMacosOnly) {
+  const { isMacOnlyTest } = await import("./ci-linux-probe/select.mjs");
+  const given = new Set(targets.map(file => resolve(file)));
+  const declared = (await readdir("tests")).filter(name => /\.test\.(ts|mjs)$/.test(name)).sort().map(name => `tests/${name}`)
+    .filter(file => !given.has(resolve(file)) && isMacOnlyTest(process.cwd(), file));
+  console.log(`run-tests: added ${declared.length} macOS-only files to ${targets.length} given`);
+  targets.push(...declared);
+  if (!targets.length) {
+    console.log("run-tests: 0 of 0 files passed (no applicable files)");
+    process.exit(0);
+  }
+}
 const label = targets.length ? targets.join(", ").slice(0, 90) : (options.gateRules === undefined ? "all tests" : "gate self-tests");
 await acquireSlot("test", { label });
 if (!targets.length) {

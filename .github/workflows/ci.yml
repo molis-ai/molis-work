@@ -842,9 +842,9 @@ jobs:
             pnpm test:security --shard ${{ matrix.shard }}/${{ strategy.job-total }} --retries 1
           fi
 
-  # macOS-only security invariants (Seatbelt sandbox and native macOS input tests, P0-10 / F-TEST-01):
-  # runs all `@requires-platform darwin` and darwin-skipped security-invariant files (`test:security:macos`) on macos-latest
-  # so darwin-only invariants in the CI column actually execute instead of reporting 0-execution green on Linux.
+  # macOS-only tests (Seatbelt sandbox and native macOS input tests, P0-10 / F-TEST-01): runs the darwin-skipped security-invariant
+  # files (`test:security:macos`) and every file declaring `// @requires-platform darwin` on macos-latest, so darwin-only tests
+  # actually execute instead of reporting 0-execution green on Linux, where the full suite leaves them out (user 2026-12-02).
   security-invariants-macos:
     name: Security invariants (macOS)
     needs: [test-selection, queue-check]
@@ -898,7 +898,9 @@ jobs:
       - name: Security invariants (macOS)
         env:
           NODE_COMPILE_CACHE: ${{ runner.temp }}/security-macos-node-cache
-        run: pnpm test:security:macos --retries 1
+        # The hand-kept list (the security-invariant files the gate checks) plus every file declaring `// @requires-platform darwin`,
+        # found by that first line: the full suite leaves those out on Linux, so this is where they run (user 2026-12-02).
+        run: pnpm test:security:macos --with-macos-only --retries 1
 
   # Decision #14 (specs/archive/repository-anti-corruption), step 2 of W2-16: the user-flow part of the product suite runs in CI. The files are
   # listed in tests/ci-product-subset.txt (fast files that passed on Linux in the probe above, the main flow of each product area, the

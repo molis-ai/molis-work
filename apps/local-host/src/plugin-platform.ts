@@ -59,6 +59,7 @@ import type { ProjectLibrary } from "./plugin-project-library.js";
 import { assertOwnerFilesEntries, homeOwnerFilesEntries } from "./plugin-owner-files-entries.js";
 import type { PluginDependencyCheck } from "./plugin-actions-client.js";
 import { hostReservedRuleKeys } from "./scene-rule-admission.js";
+import { PLATFORM_TEXT_PREFIXES } from "./ui-text-provider.js";
 import { assertSurfacePresentation } from "./surface-installation.js";
 import { projectedPermissionDeclarations } from "./installed-permission-projection.js";
 import { builtinPluginByManifestId } from "./plugin-registry.js";
@@ -275,7 +276,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
     deleteInstallationData: options.deleteInstallationData, capturePrivateData: options.capturePrivateData, restorePrivateData: options.restorePrivateData,
   });
   const runtime: PluginRuntime = new PluginRuntime(records, executor,
-    { inProcess: options.inProcess, declarationOwners: declarationOwnersFor(options.home?.directory ?? null, { db: installDb, scope: homeInstalls ? { kind: "home" } : { kind: "project", project_id: options.project_id } }, (pluginId: string): PluginManifest | undefined => supervisor.manifest(pluginId)), scope: "project", hostIds: HOST_PLUGIN_IDS, releaseIds: releasePackagesFor(bundledDirectoryFor(options.home?.directory), () => options.home ? localPublisherKeyId(options.home.directory) : null), ...consents ? { consents } : {}, reservedRuleKeys: hostReservedRuleKeys, permissionDeclarations: projectedPermissionDeclarations,
+    { inProcess: options.inProcess, declarationOwners: declarationOwnersFor(options.home?.directory ?? null, { db: installDb, scope: homeInstalls ? { kind: "home" } : { kind: "project", project_id: options.project_id } }, (pluginId: string): PluginManifest | undefined => supervisor.manifest(pluginId)), scope: "project", hostIds: HOST_PLUGIN_IDS, releaseIds: releasePackagesFor(bundledDirectoryFor(options.home?.directory), () => options.home ? localPublisherKeyId(options.home.directory) : null), ...consents ? { consents } : {}, reservedRuleKeys: hostReservedRuleKeys, reservedTextPrefixes: () => PLATFORM_TEXT_PREFIXES, permissionDeclarations: projectedPermissionDeclarations,
       assertPresentation: (manifest, rollback) => assertSurfacePresentation(manifest, { db: installDb, home: options.home?.directory, projectId: options.project_id, registry: options.actions.registry }, runtime, rollback),
       actions: { ...options.actions,
         register: (definition, contribution, record, registration) => registerInstalledActions(definition, contribution, record, registration, options.actions) } });

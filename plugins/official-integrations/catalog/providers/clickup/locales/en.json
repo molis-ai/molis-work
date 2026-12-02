@@ -1,7 +1,6 @@
 {
   "format_version": 1,
   "owner": "53f66fd0-d205-4d48-9d95-e6cfb0c90d21",
-  "text_prefix": "clickup",
   "locale": "en",
   "messages": {
     "clickup.connection.auth-help": "Create an API token in ClickUp Settings › Apps. Send it in the Authorization header without the Bearer prefix.",

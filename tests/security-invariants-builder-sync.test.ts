@@ -1,7 +1,7 @@
 import { studioImageInstallation } from './fixtures/builder-workflow-design.js';
 import { installHostUiText, runBackgroundWork, verifySyncPluginDistribution } from '@molis-ai/molis-work-app-local-host';
 import { effectsFromContract, sandboxPluginManifest } from '@molis-ai/molis-work-plugin-sdk';
-import { textKeyPrefix } from '@molis-ai/molis-work-plugin-sdk/ui';
+import { contractTextOwner } from '@molis-ai/molis-work-plugin-sdk/ui';
 import { signPluginPackage } from '@molis-ai/molis-work-plugin-runtime';
 import { assertContract } from '@molis-ai/molis-work-plugin-sandbox';
 import { newPublisher, payloadOf } from './fixtures/sandbox-package.js';
@@ -183,7 +183,7 @@ test('S-119 PCSYNC-01/14 design schemas, component bindings, observations and hi
  const f=fixture(t);f.create();const op=f.replicas[0]!.next()!,before=f.storage[0]!.get(KEY);
  const copy=()=>structuredClone(op.value) as {content:{builds:AgentBuild[]}};
  const validate=(value: ReturnType<typeof copy>)=>validatePrivateValueReplication(value,f.definitions[1]!,{spaceId:f.space.spaceId,projectId,title:'Builder owner',authorize(){}},op.key);
- const word=(row:AgentBuild,slot:string)=>({key:`${textKeyPrefix(row.design!.contract.pluginId)}.ui.${slot}`});
+ const word=(row:AgentBuild,slot:string)=>({key:`${contractTextOwner(row.design!.contract).prefix}.ui.${slot}`});
  const withProposal=copy(), proposed=withProposal.content.builds[0]!;
  proposed.candidates=[normalizeProposal(proposal('quick','Short title'),0,proposed.design!.contract.pluginId,[])];
  assert.doesNotThrow(()=>validate(withProposal),'a plain proposal is valid without a language pack');

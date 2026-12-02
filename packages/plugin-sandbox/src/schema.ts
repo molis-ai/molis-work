@@ -1,4 +1,4 @@
-import { sandboxHelpDeclarationProblems, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { contractTextOwner, sandboxHelpDeclarationProblems, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assertActionInput, compileActionSchema } from '@molis-ai/molis-work-kernel';
 import { sandboxActionProtocolAction, sandboxReadProtocolAction } from '@molis-ai/molis-work-plugin-sdk/presentation';
 import { assertSandboxJson, assertSandboxMatches, assertSandboxSchema, sandboxBackgroundProblems, sandboxLocaleProblems, sandboxStartProblems, sandboxStateMachineProblems, type SandboxSchemaFailure } from '@molis-ai/molis-work-plugin-sdk';
@@ -133,7 +133,8 @@ export function checkSandboxContract(contract: unknown, proposal = false, snapsh
   if (declarationProblems.length) throw new SandboxError('sandbox.invalid_contract', declarationProblems.join('; '));
   for (const entity of c.entities) { if (!id(entity.id)) throw new SandboxError('sandbox.invalid_contract', 'Invalid entity id'); assertSchema(entity.schema); }
   if (!unique(c.entities.map(e => e.id)) || !unique(c.pages.map(p => p.id)) || !unique(c.acceptance.map(a => a.id))) throw new SandboxError('sandbox.invalid_contract', 'Duplicate structural ids');
-  const validTitle = (ref: unknown) => typeof ref === "string" || tryOwnedTextRef(ref, c.pluginId) !== null;
+  const owner = contractTextOwner(c);
+  const validTitle = (ref: unknown) => typeof ref === "string" || tryOwnedTextRef(ref, owner) !== null;
   const operationExists = (value: string) => c.operations.some(o => o.id === value);
   for (const page of c.pages) {
     if (!id(page.id) || !validTitle(page.title) || !Array.isArray(page.regions) || !unique(page.regions.map(r => r.id))) throw new SandboxError('sandbox.invalid_contract', 'Invalid page');

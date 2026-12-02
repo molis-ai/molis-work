@@ -41,8 +41,8 @@ export interface PluginLocalesDeclaration {
   readonly default: string;
   readonly available: readonly string[];
   /**
-   * The first segment of the plugin's keys (`notes` for `notes.page.title`); every language file of the plugin writes the same `text_prefix`.
-   * Left out, the keys start with the `plugin_uuid` itself (batch 113 W1-c, user 2026-12-01).
+   * The first segment of the plugin's keys (`notes` for `notes.page.title`), declared here only: language files do not repeat it, and every
+   * reader takes it from the Manifest through `pluginTextOwner`. Left out, the keys start with the `plugin_uuid` itself (batch 113 W1-c/W1-c2).
    */
   readonly text_prefix?: string;
 }

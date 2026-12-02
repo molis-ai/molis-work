@@ -9,7 +9,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { resolveManifestText } from "@molis-ai/molis-work-plugin-runtime";
-import { localeMessageArguments, textKeyPrefix } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { localeMessageArguments, providerTextOwner, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
 import { manifestWordResolver, registeredBuiltinText, workbenchPlatformText } from "./ui-text-provider.js";
 import { localizeWebErrorMessage, readWorkbenchText } from "./ui-error-words.js";
@@ -72,14 +72,15 @@ export function resolveActionLibraryWords(
       readers.set(identity, reader);
     }
     const reader = readers.get(identity) ?? null;
-    const owner = kind === "system" ? "workbench" : plugin_id ?? provider_id;
+    // The reader is read from the plugin's Manifest; without one, the Plugin Runtime's stamp on the provider says whose words these are.
+    const owner = kind === "system" ? WORKBENCH_TEXT_OWNER : reader?.textOwner ?? providerTextOwner(view.provider);
     const resolve = manifestWordResolver(reader, locale);
     if (view.action.title_text !== undefined) {
       titles.set(view, resolveManifestText(owner, view.action.title, view.action.title_text, resolve));
     } else if (useLibraryKeyTitles && reader) {
       const scope = kind === "system" ? provider_id.replaceAll(".", "-") + "--" : "";
       // The approved display entries are keyed to their exact capability versions.
-      const key = `${textKeyPrefix(reader.owner)}.capability-library.${scope}${view.capability_id.replaceAll(".", "-")}-v${view.version}.title`;
+      const key = `${reader.textOwner.prefix}.capability-library.${scope}${view.capability_id.replaceAll(".", "-")}-v${view.version}.title`;
       const selected = locale ? reader.pack(locale) : null;
       const message = selected?.messages[key] ?? reader.pack(reader.default)?.messages[key];
       if (typeof message === "string" && localeMessageArguments(message).length === 0) titles.set(view, message);

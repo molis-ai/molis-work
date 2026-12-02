@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES, type WebLocale } from "@molis-ai/molis-work-app-workbench";
 import { inspectLocaleSet } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiProjectedLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pageTextForPacks, pageTextReaderScriptForPacks, pageTextScriptForPacks, shippedPagePack, withPagePacks } from "./page-text-packs.js";
 
 const builtins = new Map([...BUILTIN_PLUGIN_CATALOG, ...HOST_FRAMED_SURFACES].map(entry => [entry.project_plugin_id, entry.manifest]));
@@ -13,7 +13,7 @@ const SUPPORTED_LOCALES: readonly string[] = (
 ).languages.map(entry => entry.tag);
 
 /** The actual built-in locale file; nothing projects a word from an unrelated owner's dictionary. */
-export function pagePack(owner: string, locale: string): UiLocalePack {
+export function pagePack(owner: string, locale: string): UiProjectedLocalePack {
   const pack = shippedPagePack(owner, locale);
   assert.equal(pack.owner, owner === "workbench" ? owner : pluginIdOf(owner));
   return pack;

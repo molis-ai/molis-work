@@ -1,7 +1,6 @@
 {
   "format_version": 1,
   "owner": "1af96624-4c5a-46a1-a53e-e5e5c6fdb973",
-  "text_prefix": "issues",
   "locale": "en",
   "messages": {
     "issues.capture.abandon-text": "What you wrote and the screenshots won’t be saved.",

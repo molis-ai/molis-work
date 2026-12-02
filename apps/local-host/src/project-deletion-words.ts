@@ -1,7 +1,7 @@
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { projectDirectoryWords, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
-import { say, t, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pluginTextOwner, say, t, tryOwnedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { directoryWordResolver } from "./ui-text-provider.js";
 import type { ProjectDeletedOwner } from "./project-deleted-hooks.js";
 
@@ -11,13 +11,13 @@ type Label = string | TextRef;
 export function ownerLabel(owner: Pick<ProjectDeletedOwner, "label" | "readLabel">): string {
   if (owner.readLabel) return owner.readLabel();
   if (typeof owner.label === "string" || owner.label === null) return owner.label ?? "";
-  const ref = tryOwnedTextRef(owner.label, "workbench");
+  const ref = tryOwnedTextRef(owner.label, WORKBENCH_TEXT_OWNER);
   return ref ? say.text(ref) : "";
 }
 
 function pluginLabel(label: Label, manifest: PluginManifest, reader: PluginTextReader | null): string {
   if (typeof label === "string") return label;
-  const ref = tryOwnedTextRef(label, manifest.plugin_uuid);
+  const ref = tryOwnedTextRef(label, pluginTextOwner(manifest));
   if (ref && "literal" in ref) return ref.literal;
   const fallback = t.text("workbench.project-deletion.data");
   return ref && "key" in ref ? directoryWordResolver(reader)(ref, fallback) : fallback;

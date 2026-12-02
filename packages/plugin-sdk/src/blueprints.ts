@@ -7,6 +7,7 @@ import { inspectRoleTemplate, inspectText as textProblems, type RoleTemplateInsp
 import { isPluginUuid } from "./plugin-uuid.js";
 import { assertJson, isJsonObject } from "./sandbox-schema.js";
 import { childPath } from "./ui/file-reader.js";
+import type { TextOwner } from "./ui/text-owner.js";
 
 const purposeFields = ["audience", "work", "inputs", "outputs", "first_result"] as const;
 const translatedRoleFields = ["title", "materials", "outputs", "instructions"] as const;
@@ -28,7 +29,7 @@ export const blueprintFilePath = (locale?: string): string => locale === undefin
 export function inspectBlueprintLocales(
   defaultBlueprint: unknown,
   others: readonly { locale: string; blueprint: unknown }[],
-  options: { owner: string },
+  options: { owner: TextOwner },
 ): readonly PluginDeclarationProblem[] {
   const packageOptions = { source: "package", owner: options.owner } as const;
   const translatable = new Set<string>();
@@ -46,7 +47,7 @@ export function inspectBlueprintLocales(
 }
 
 function inspect(value: unknown, options: RoleTemplateInspectionOptions, translatable?: Set<string>): PluginDeclarationProblem[] {
-  if (options.source === "package" && !isPluginUuid(options.owner)) {
+  if (options.source === "package" && !isPluginUuid(options.owner.owner)) {
     return [{ path: "$", reason: "场景包校验需要调用方提供插件 ID" }];
   }
   const problems: PluginDeclarationProblem[] = [];

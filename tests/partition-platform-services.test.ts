@@ -505,10 +505,10 @@ test("UPP-34 parsePluginManifest validates databases.partition SQL safety, overv
   assert.doesNotThrow(() => parsePluginManifest(base({ overview_projection: { kinds: ["task"], title_text: { key: "common.control.confirm" } } })), "common key accepted");
 
   // directoryPackProblems enforces default-locale presence for overview_projection.title_text.
-  const missingKey = directoryPackProblems(parsed, { format_version: 1, owner: TODO_PLUGIN, text_prefix: "sample-todo", locale: "zh", messages: {} }, "locales/zh.json");
+  const missingKey = directoryPackProblems(parsed, { format_version: 1, owner: TODO_PLUGIN, locale: "zh", messages: {} }, "locales/zh.json");
   assert.equal(missingKey.length, 1);
   assert.equal(missingKey[0]!.key, "sample-todo.overview.title");
-  assert.deepEqual(directoryPackProblems(parsed, { format_version: 1, owner: TODO_PLUGIN, text_prefix: "sample-todo", locale: "zh", messages: { "sample-todo.overview.title": "待办" } }, "locales/zh.json"), []);
+  assert.deepEqual(directoryPackProblems(parsed, { format_version: 1, owner: TODO_PLUGIN, locale: "zh", messages: { "sample-todo.overview.title": "待办" } }, "locales/zh.json"), []);
 
   // Invalid overview_projection.title_text rejected uniformly.
   assert.throws(() => parsePluginManifest(base({ ui: { contributions: [] }, overview_projection: { kinds: ["task"], title_text: { key: "sample-todo.overview.title" } } })), /ui\.locales/u);

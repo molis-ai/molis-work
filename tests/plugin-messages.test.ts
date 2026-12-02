@@ -1,15 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { createTextReader, inspectLocaleSet, parseLocalePack, refuseSharedTextPrefix, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createTextReader, inspectLocaleSet, parseLocalePack, platformTextOwner, pluginTextOwner, refuseSharedTextPrefix, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pagePack } from "./fixtures/page-text.js";
 
 const OWNER = "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9";
 const TITLE = "notes.panel.title";
 const COUNT = "notes.panel.count";
-const pack = (locale: string, messages: unknown, owner = OWNER) => ({ format_version: 1, owner, ...(owner === OWNER ? { text_prefix: "notes" } : {}), locale, messages });
-const read = (locale: string, messages: unknown, owner?: string) => parseLocalePack(JSON.stringify(pack(locale, messages, owner)));
+// Its Manifest declares `text_prefix: "notes"`; whose file it is comes from there, never from the file (batch 113 W1-c2).
+const WORDS = pluginTextOwner({ plugin_uuid: OWNER, ui: { locales: { default: "zh", available: ["zh", "en"], text_prefix: "notes" } } });
+const pack = (locale: string, messages: unknown, owner = OWNER) => ({ format_version: 1, owner, locale, messages });
+const read = (locale: string, messages: unknown, owner?: string) =>
+  parseLocalePack(JSON.stringify(pack(locale, messages, owner)), { owner: owner === undefined ? WORDS : platformTextOwner(owner) });
 const checked = (locale: string, messages: unknown): UiLocalePack => {
   const result = read(locale, messages);
   assert.ok(result.ok, JSON.stringify(result));
@@ -57,8 +60,8 @@ test("RAC-752 plugin text validation checks both languages and refuses a second 
   assert.deepEqual(inspectLocaleSet([zh, en], { default: "zh" }), []);
   const wrong = checked("en", { [TITLE]: "Notes", [COUNT]: "{total} notes" });
   assert.ok(inspectLocaleSet([zh, wrong], { default: "zh" }).some(problem => problem.blocking && problem.key === COUNT));
-  assert.throws(() => refuseSharedTextPrefix(OWNER, "com.other.notes"), /notes/u);
-  assert.doesNotThrow(() => refuseSharedTextPrefix(OWNER, OWNER));
+  assert.throws(() => refuseSharedTextPrefix(OWNER, platformTextOwner("com.other.notes")), /notes/u);
+  assert.doesNotThrow(() => refuseSharedTextPrefix(OWNER, WORDS));
 });
 
 test("RAC-753 RAC-754 a reader answers only from the authorized owner’s supplied packs", () => {

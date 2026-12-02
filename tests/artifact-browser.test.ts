@@ -370,7 +370,7 @@ test("FSS-35 FSS-38 the Artifact version list uses the active producer release o
     }));
     const definition: PluginDefinition = { manifest, async start() { return { kind: "app", actions: [{ ...preview, handle: () => ({ kind: "text", text: "Original" }) }] }; } };
     const fixture = { definition, localePacks: () => pluginLocaleReader(manifest, path => path === "locales/en.json"
-      ? JSON.stringify({ format_version: 1, owner: id, text_prefix: "producer", locale: "en", messages: { [word]: title } }) : null) };
+      ? JSON.stringify({ format_version: 1, owner: id, locale: "en", messages: { [word]: title } }) : null) };
     const home = await serveHomeRuntime(t, { pluginFixtures: { project: [fixture] } });
     const project = await home.project(name), prefix = `/projects/${project.project_id}`;
     assert.equal((await home.request(prefix + "/")).status, 200);

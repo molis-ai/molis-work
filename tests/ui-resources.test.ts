@@ -7,7 +7,8 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { BASELINE_REGISTRY, INTER_VARIABLE_ASSET_PATH, interVariableFontFilePath, NOTO_SANS_SC_500_ASSET_PATH, NOTO_SANS_SC_600_ASSET_PATH, NOTO_SANS_SC_ASSET_PATH, notoSansSc500FontFilePath, notoSansSc600FontFilePath, notoSansScFontFilePath } from "@molis-ai/molis-work-design-system";
-import { inspectLocaleSet, parseLocalePack, parseUiLanguageCatalog } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { inspectLocaleSet, parseUiLanguageCatalog } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { parseShippedLanguageFile } from "./fixtures/shipped-language-file.js";
 
 // The one table of what ships with the product (specs/font-and-skin-system/a-section-contract.md §1.3, §3.6). What a row says of a file, and that nothing ships without a row.
 
@@ -94,7 +95,7 @@ test("FSS-58 a language directory's files parse, are the row's owner's, and agre
     function readPacks(directory: string, files: readonly string[]) {
       const packs = files.map(name => {
         const file = path.join(directory, name);
-        const parsed = parseLocalePack(readFileSync(file, "utf8"), { file });
+        const parsed = parseShippedLanguageFile(file);
         assert.ok(parsed.ok, `${file}: ${JSON.stringify(parsed.ok ? null : parsed.problems)}`);
         assert.equal(parsed.value.owner, row.owner, `${file}: the owner is the row's`);
         assert.equal(`${parsed.value.locale}.json`, name, `${file}: the file is named for its language`);

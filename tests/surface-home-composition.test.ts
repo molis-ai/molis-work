@@ -7,8 +7,8 @@ import { definePresentationOverviewAction, definePresentationValuesAction, type 
 import { SURFACE_HOME_ORDER_LIMIT, type SurfaceDescription, type SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { readSurfaceValues, startSurfaceRead, SurfaceCompositionService, type SurfaceComposePorts, type SurfaceHomePlugin, type SurfaceHomePorts, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
-import { declareTextPrefix } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const project = "project-a";
 const person = { actor_id: "local-person", project_id: project, audience: "user" } as const;
@@ -25,9 +25,7 @@ const card = (result: SurfaceDescription, owner: SurfacePlugin) => result.groups
 
 function installation(name: string, order: number, options: Partial<SurfacePlugin> = {}): SurfacePlugin & { home: SurfaceHomePlugin } {
   const scope = options.scope ?? "project";
-  // Each fixture plugin's Manifest keys its words by its name (`ui.locales.text_prefix`), recorded when it loads.
-  declareTextPrefix(ownerId(name), name);
-  return { plugin_id: ownerId(name), install_id: name + "-" + scope, state: "running", slots: [], revision: "release-r1", ...options,
+  return { plugin_id: ownerId(name), text_owner: pluginTextOwner({ plugin_uuid: ownerId(name), ui: { locales: { text_prefix: name } } }), install_id: name + "-" + scope, state: "running", slots: [], revision: "release-r1", ...options,
     scope, home: options.home ?? { order, installation_generation: "generation-1", version: "1.0.0", manifest_digest: "digest-" + name, stage_view_id: "stage" } };
 }
 
@@ -342,6 +340,21 @@ test("SCS-08 SCS-11 SSC-18 automatic overview rejects cost, external actions, mo
     assert.equal(card(result, unsafe).state, "unreadable");
     assert.equal(card(result, unsafe).plugin_card?.summary, undefined);
     assert.equal(card(result, safe).state, "ok");
+  }
+});
+
+// Batch 113 W1-c2: a card's words are bound here, by the service, with the plugin's TextOwner from the Host (`tryOwnedTextRef`); the
+// composed value is checked afterwards only as a read-back of that binding. A plugin answering with a key of another plugin's prefix, with
+// or without its own name as the owner, is refused at this binding and its card shows no summary.
+test("W1-c2 an overview summary keyed with another plugin's prefix is refused where the service binds the card's words", async () => {
+  const alpha = installation("alpha", 0), beta = installation("beta", 1);
+  for (const summary of [{ key: "beta.home.summary" }, { owner: alpha.plugin_id, key: "beta.home.summary" }]) {
+    const h = harness([alpha, beta], [overview("alpha", alpha), overview("beta", beta)], {}, { overview: async view =>
+      view.capability_id === "alpha.overview" ? { summary, subjects: [], start: [] } : { summary: { key: "beta.home.summary" }, subjects: [], start: [] } });
+    const result = await h.compose();
+    assert.equal(card(result, alpha).state, "unreadable", JSON.stringify(summary));
+    assert.equal(card(result, alpha).plugin_card?.summary, undefined);
+    assert.deepEqual(card(result, beta).plugin_card?.summary, { owner: beta.plugin_id, key: "beta.home.summary" });
   }
 });
 

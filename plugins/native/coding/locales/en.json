@@ -1,7 +1,6 @@
 {
   "format_version": 1,
   "owner": "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
-  "text_prefix": "coding",
   "locale": "en",
   "messages": {
     "coding.actions.gone": "The original capability, version or authorization isn’t available; the reference is kept, so remove it or restore its source.",

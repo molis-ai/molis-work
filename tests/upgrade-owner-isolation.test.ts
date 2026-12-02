@@ -9,13 +9,13 @@ import { describePluginTablesRefusal, describeUnavailable, diagnosticId, homeUpg
 import { BUILTIN_PLUGIN_CATALOG, hostSettingsSectionLabel, renderOwnerUnavailableCard, type OwnerUnavailableReason } from "@molis-ai/molis-work-app-workbench";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { sqliteVersionRefusal } from "@molis-ai/molis-work-storage";
-import { installTextForTest, parseLocalePack } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { WORKBENCH_TEXT_OWNER, installTextForTest, parseLocalePack } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 /** The workbench's own words, for the tests that draw or name a part outside a page. */
 function withWorkbenchText(t: { after(fn: () => void): void }) {
   const file = new URL("../apps/workbench/resources/locales/zh.json", import.meta.url);
-  const pack = parseLocalePack(readFileSync(file, "utf8"), { file: file.pathname });
+  const pack = parseLocalePack(readFileSync(file, "utf8"), { file: file.pathname, owner: WORKBENCH_TEXT_OWNER });
   assert.ok(pack.ok);
   t.after(installTextForTest({ locale: "zh", packs: [pack.value] }));
 }

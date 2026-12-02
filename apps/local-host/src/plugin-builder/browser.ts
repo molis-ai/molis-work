@@ -1,4 +1,4 @@
-import { tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { contractTextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -136,7 +136,7 @@ async function executeStep(browser: BuilderBrowser, step: BrowserAcceptance['ste
   const root = component(step.componentId);
   if (step.action === 'expectWord') {
     const word = build.nodes.find(node => node.id === step.componentId)?.props[step.word];
-    const ref = tryOwnedTextRef(typeof word === 'string' ? { literal: word } : word, build.design!.contract.pluginId);
+    const ref = tryOwnedTextRef(typeof word === 'string' ? { literal: word } : word, contractTextOwner(build.design!.contract));
     if (!ref) throw new Error('验收的界面文字没有可用引用');
     const selectors = { title: '[data-pc-title]', description: '[data-pc-description]', submitLabel: '[type=submit]', emptyText: '[data-slot=empty] p', requiredText: '[data-pc-feedback]' };
     const label = `(${root})?.querySelector(${literal(selectors[step.word])})`;

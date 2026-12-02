@@ -1,7 +1,6 @@
 {
   "format_version": 1,
   "owner": "e66a8469-ade7-492c-9402-57ab9c204a1a",
-  "text_prefix": "bitbucket",
   "locale": "en",
   "messages": {
     "bitbucket.connection.auth-help": "Bitbucket app passwords have been retired. For an API token, enter the Atlassian email and API token separated by a colon. You can paste an OAuth user access token directly.",

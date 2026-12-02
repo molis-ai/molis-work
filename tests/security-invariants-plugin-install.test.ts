@@ -3,10 +3,11 @@ import { packageMethod, signedAgentPackage } from "./fixtures/sandbox-package.js
 import { homeAgentDefinitions, readSandboxPackage } from "@molis-ai/molis-work-app-local-host";
 type PluginInstallPreviewResult = Awaited<ReturnType<PluginInstallService["preview"]>>;
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { chmod, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -16,13 +17,19 @@ import { localPackageSignAction, type LocalPackageSignResult } from "@molis-ai/m
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { ActionService, assertActionInput, compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { contentPackageDraft, skillFromFolder } from "@molis-ai/molis-work-plugin-sdk";
-import { textKeyPrefix, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pluginTextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pluginTextOwnerOfPrefix } from "@molis-ai/molis-work-ui-host";
+import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { MemoryPluginConsentLedger, SqlitePluginRuntimeRepository, pluginPackageSigningBytes, signPluginPackage, type PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { DEMO_PROJECT_ID, HomeConsentLedger, HOST_PLUGIN_IDS, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, SandboxPackageStore, molisWorkHostProjectReference,
-  pluginConsentProvider, pluginInstallActions, pluginInstallProvider, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+  pluginConsentProvider, pluginInstallActions, pluginInstallProvider, runLocalPluginDevelopment, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { homeSqlitePath } from "@molis-ai/molis-work-storage";
+import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { PACKAGE_PLUGIN_ID, newPublisher, packageFiles, payloadOf, signedPackage, type PackageFiles } from "./fixtures/sandbox-package.js";
 import { SECOND_PLUGIN_ID } from "./fixtures/home-sandbox.js";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
+
+const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
 // S-84 (ac-trust T2): a plugin is installed from a signed package only through one path the person walks, and the Host checks the package
 // before it writes anything. Unsigned, altered, wrongly signed, from a revoked publisher, or not in the sandbox package format: refused at
@@ -545,7 +552,7 @@ test("S-reserved-host-prefix a signed package whose text_prefix is one of the pl
       const locales = { default: "en", available: ["en"], text_prefix: prefix };
       const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as Record<string, unknown>;
       files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify({ ...contract, ui: { locales } });
-      files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: pluginId, text_prefix: prefix, locale: "en", messages: { [`${prefix}.page.title`]: "Notes" } });
+      files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: pluginId, locale: "en", messages: { [`${prefix}.page.title`]: "Notes" } });
       manifest.ui = { ...manifest.ui, locales };
     }, { pluginId });
     const results: Record<string, string> = {};
@@ -568,20 +575,22 @@ const keyedPackage = (publisher: ReturnType<typeof newPublisher>, prefix: string
   const locales = { default: "en", available: ["en"], text_prefix: prefix };
   const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as Record<string, unknown>;
   files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify({ ...contract, ui: { locales } });
-  files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: pluginId, text_prefix: prefix, locale: "en", messages: { [`${prefix}.page.title`]: "Notes" } });
+  files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: pluginId, locale: "en", messages: { [`${prefix}.page.title`]: "Notes" } });
   manifest.ui = { ...manifest.ui, locales };
 }, { pluginId });
 
 test("S-84 S-reserved-host-prefix previewing a package that claims a Host plugin's UUID with another text_prefix is refused, and that plugin's prefix and words are unchanged", async () => {
   const h = await harness(undefined, true);
   try {
-    const todo = "e09bb1cc-e709-492a-a1f8-b27ed89514c8", before = textKeyPrefix(todo);
-    assert.notEqual(before, todo, "the Host's Todo plugin has a prefix of its own");
+    // Whose words a key names is read from the Manifest in hand (batch 113 W1-c2): the Host keys Todo's words by Todo's own Manifest, and a
+    // preview has no table to write a prefix into.
+    const todo = todoManifest.plugin_uuid, before = pluginTextOwner(todoManifest);
+    assert.notEqual(before.prefix, todo, "the Host's Todo plugin has a prefix of its own");
     const result = await h.service.preview({ bundle: keyedPackage(newPublisher(), "taken-over", todo) }, who).then(() => "previewed", (error: unknown) => error instanceof ActionError ? error.code : String(error));
     assert.equal(result, "plugin.id_namespace_conflict");
-    assert.equal(textKeyPrefix(todo), before, "reading the refused package did not rename the Host plugin's words");
-    assert.deepEqual(tryOwnedTextRef({ key: `${before}.page.title` }, todo), { key: `${before}.page.title`, owner: todo }, "its words are still its own");
-    assert.equal(tryOwnedTextRef({ key: "taken-over.page.title" }, todo), null, "the package's prefix never became the Host plugin's");
+    assert.equal(pluginTextOwnerOfPrefix("taken-over"), null, "reading the refused package indexed none of its words");
+    assert.deepEqual(tryOwnedTextRef({ key: `${before.prefix}.page.title` }, pluginTextOwner(todoManifest)), { key: `${before.prefix}.page.title`, owner: todo }, "its words are still its own");
+    assert.equal(tryOwnedTextRef({ key: "taken-over.page.title" }, pluginTextOwner(todoManifest)), null, "the package's prefix never became the Host plugin's");
     h.nothingWritten();
   } finally { await h.done(); }
 });
@@ -590,10 +599,14 @@ test("S-84 previewing another publisher's package that claims an installed plugi
   const h = await harness(undefined, true);
   try {
     assert.equal(await confirmIn(h.service)(keyedPackage(newPublisher(), "notes", PACKAGE_PLUGIN_ID)), "installed");
-    const before = textKeyPrefix(PACKAGE_PLUGIN_ID);
+    const record = h.projectRecords[0]!;
+    const installedWords = () => pluginTextOwner(new SandboxPackageStore(h.home).load(PACKAGE_PLUGIN_ID, record.publisher_signature, record.version).packaged!.manifest);
+    const before = installedWords();
+    assert.equal(before.prefix, "notes");
     await h.service.preview({ bundle: keyedPackage(newPublisher(), "borrowed", PACKAGE_PLUGIN_ID) }, who).catch(() => undefined);
-    assert.equal(textKeyPrefix(PACKAGE_PLUGIN_ID), before, "a preview names no one's words");
-    assert.equal(tryOwnedTextRef({ key: "borrowed.page.title" }, PACKAGE_PLUGIN_ID), null, "the other package's prefix never became the installed plugin's");
+    assert.deepEqual(installedWords(), before, "a preview names no one's words");
+    assert.equal(pluginTextOwnerOfPrefix("borrowed"), null, "the other package's prefix is indexed for no one");
+    assert.equal(tryOwnedTextRef({ key: "borrowed.page.title" }, installedWords()), null, "the other package's prefix never became the installed plugin's");
   } finally { await h.done(); }
 });
 
@@ -783,4 +796,33 @@ test("Q-cf2-04 preview refuses ReDoS OAuth regex patterns before evaluating defa
     assert.ok(Date.now() - startedAt < 500, "ReDoS pattern is rejected linearly without blocking the event loop");
     h.nothingWritten();
   } finally { await h.done(); }
+});
+
+// Batch 113 W1-c2 S-reserved-host-prefix: plugin dev installs straight into the Runtime, past the signed preview, so the Runtime itself
+// refuses a platform text_prefix; a development plugin learns here what its real install would refuse, and nothing is kept.
+test("W1-c2 S-reserved-host-prefix a development plugin whose text_prefix is the platform's is refused and stores nothing", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "molis-work-plugin-dev-platform-prefix-"));
+  try {
+    const sample = join(directory, "sample");
+    mkdirSync(join(sample, "locales"), { recursive: true });
+    for (const file of ["index.mjs", "package.json"]) cpSync(join(REPO_ROOT, "examples/plugin-sample", file), join(sample, file));
+    const rekey = (text: string) => text.replaceAll('"notes.', '"workbench.');
+    for (const locale of ["en", "ja", "zh"]) {
+      writeFileSync(join(sample, `locales/${locale}.json`), rekey(readFileSync(join(REPO_ROOT, `examples/plugin-sample/locales/${locale}.json`), "utf8")));
+    }
+    const manifest = JSON.parse(rekey(readFileSync(join(REPO_ROOT, "examples/plugin-sample/manifest.json"), "utf8"))) as {
+      permissions: Array<{ permission: string }>; ui: { locales: { text_prefix: string } } };
+    manifest.ui.locales.text_prefix = "workbench";
+    writeFileSync(join(sample, "manifest.json"), JSON.stringify(manifest));
+    mkdirSync(join(sample, "node_modules/@molis-ai"), { recursive: true });
+    symlinkSync(join(REPO_ROOT, "packages/plugin-sdk"), join(sample, "node_modules/@molis-ai/molis-work-plugin-sdk"), "dir");
+    const state = join(directory, "state");
+    await assert.rejects(runLocalPluginDevelopment({ directory: sample, state_directory: state,
+      grants: manifest.permissions.map(value => value.permission), allow_unsigned_development: true }), { code: "plugin.id_namespace_conflict" });
+    const database = homeSqlitePath(join(state, "home"), "plugin-runtime");
+    if (existsSync(database)) {
+      const db = openTestSqlite(database);
+      try { assert.deepEqual(new SqlitePluginRuntimeRepository(db).list(), [], "no installation is kept"); } finally { db.close(); }
+    }
+  } finally { rmSync(directory, { recursive: true, force: true }); }
 });

@@ -1,7 +1,6 @@
 {
   "format_version": 1,
   "owner": "53f66fd0-d205-4d48-9d95-e6cfb0c90d21",
-  "text_prefix": "clickup",
   "locale": "ja",
   "messages": {
     "clickup.connection.auth-help": "ClickUp の「Settings › Apps」で作成した API token を入力してください。Authorization ヘッダーに Bearer なしで送信されます。",

@@ -5,7 +5,7 @@ import { PRESENTATION_LIMITS } from "@molis-ai/molis-work-contracts/platform/pre
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AgentDelegationActionChoice, AgentDelegationCandidate, AgentDelegationOperationScope, AgentDelegationScope } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { canonicalJsonText, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
-import { tryOwnedTextRef, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { providerTextOwner, type TextOwner, tryOwnedTextRef, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { actionDigest } from "@molis-ai/molis-work-service-agent-host";
 import type { DirectoryWordResolver } from "@molis-ai/molis-work-ui-host";
 import type { MolisWorkLocalHost } from "../project-host.js";
@@ -96,9 +96,9 @@ function objectBinding(view: ActionView, choice: Extract<AgentDelegationActionCh
   return { scope: { kind: "action-objects", ...identity, operations }, operations: display, word };
 }
 
-function scopeWords(owner: string, resolve: DirectoryWordResolver): ScopeWord {
+function scopeWords(owner: TextOwner | null, resolve: DirectoryWordResolver): ScopeWord {
   return value => {
-    const ref = value && tryOwnedTextRef(value, owner);
+    const ref = value && owner && tryOwnedTextRef(value, owner);
     if (!ref || !("key" in ref)) return undefined;
     const title = resolve(ref, ref.fallback ?? UI_TEXT_UNAVAILABLE), actual = title.trim();
     return actual && actual !== UI_TEXT_UNAVAILABLE ? title : undefined;
@@ -170,7 +170,7 @@ export async function resolveAssistantDelegationChoices(host: MolisWorkLocalHost
     let binding: Binding | string;
     if (choice.kind === "objects") {
       const source = await provider.text();
-      const word = scopeWords(provider.pluginId, directoryWordResolver(source?.reader ?? null, caller.locale));
+      const word = scopeWords(providerTextOwner(view.provider), directoryWordResolver(source?.reader ?? null, caller.locale));
       binding = objectBinding(view, choice, targets, identity, word);
     }
     else if (view.action.delegation !== undefined) binding = "请使用这项操作声明的范围";

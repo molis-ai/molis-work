@@ -112,7 +112,7 @@ test("FSS-52 with ui.locales, text_prefix is required and has to be able to star
   const raw = (locales: Record<string, unknown>) => declarationManifest({ ui: { contributions: [], locales } });
   // Condition 4 of the batch 113 H ruling: a Manifest that declares languages names the first segment of its keys.
   assert.equal(manifestProblems(raw({ default: "zh", available: ["zh"] })),
-    "ui.locales.text_prefix 没写：声明了语言文件就要写键的第一段，例如 notes（键写成 notes.page.title），每个语言文件也写同一个 text_prefix");
+    "ui.locales.text_prefix 没写：声明了语言文件就要写键的第一段，例如 notes（键写成 notes.page.title）");
   assert.equal(manifestProblems(withLocales({ ...LOCALES, text_prefix: "common" })), "ui.locales.text_prefix 不能是 common，它留给通用词");
   for (const text_prefix of ["", "-x", "Notes", "notes.page", "a_b", "x".repeat(300), 7]) {
     assert.match(manifestProblems(withLocales({ ...LOCALES, text_prefix })), /^ui\.locales\.text_prefix 要以小写字母或数字开头/u, JSON.stringify(text_prefix));

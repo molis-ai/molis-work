@@ -516,7 +516,7 @@ test("MCP falls back to real legacy SSE only when HTTP transport is unsupported"
     const result = await host.callMcpConnectionTool(temp, connected.connectionId, "echo", { message: "sse-result" });
     assert.deepEqual(result.content, [{ type: "text", text: "sse-result" }]);
     assert.ok(remote.stats().authorizationHeaders.every(header => header === "Bearer sse-bearer-secret"));
-  } finally { await remote.close(); rmSync(temp, { recursive: true, force: true }); }
+  } finally { await host.closeMcpConnections(temp); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
 });
 
 test("MCP failure never registers a connection or exposes server error text", async () => {
@@ -621,7 +621,7 @@ test("MCP explicit new authorization cannot replace an existing account binding"
     await assert.rejects(host.startMcpConnection(temp, { serviceId: "github", displayName: "Replacement", token: "other-account-token", connectionId: original.connectionId, origin: callbackOrigin }), /新建连接/u);
     assert.equal(connectorProtocolSecrets(temp, original.connectionId).get("access"), "original-account-token");
     await host.inspectMcpConnection(temp, original.connectionId);
-  } finally { await remote.close(); rmSync(temp, { recursive: true, force: true }); }
+  } finally { await host.closeMcpConnections(temp); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
 });
 
 // The Host starts the Feishu/Lark child through `stdioTransport` here: the same parameters the real transport gets, with
@@ -985,18 +985,17 @@ for (const configuration of [{ authentication: "none", transport: "http" }, { au
   test(`ASC-05 custom MCP ${configuration.transport}/${configuration.authentication} discovers and calls without a preset`, async () => {
     const temp = home(), remote = await fixture({ oauth: configuration.authentication === "oauth", sse: configuration.transport === "sse",
       ...(configuration.authentication === "bearer" ? { token: "fixture-custom-bearer" } : {}) });
-    const host = createConnectorMcpHost();
+    const host = createConnectorMcpHost(), restarted = createConnectorMcpHost();
     try {
       const started = await host.startMcpConnection(temp, { serviceId: "mcp-bearer", displayName: "Company knowledge", endpoint: remote.endpoint, origin: callbackOrigin,
         ...configuration, ...(configuration.authentication === "bearer" ? { token: "fixture-custom-bearer" } : {}) });
       const connected = started.authorizationUrl ? await host.completeMcpAuthorization(temp, { state: remote.authorize(started.authorizationUrl), code: "valid-code", origin: callbackOrigin }) : started;
       assert.equal(connected.tools?.[0]?.name, "echo");
-      const restarted = createConnectorMcpHost();
       const answer = await restarted.callMcpConnectionTool(temp, started.connectionId, "echo", { message: "custom-result" });
       assert.deepEqual(answer.content, [{ type: "text", text: "custom-result" }]);
       assert.equal(remote.stats().callCount, 1);
       await assert.rejects(restarted.resolveMcpConnectionToken(temp, started.connectionId, remote.endpoint + "?other=1"), /完整服务地址/);
-    } finally { await remote.close(); rmSync(temp, { recursive: true, force: true }); }
+    } finally { await restarted.closeMcpConnections(temp); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
   });
 }
 
@@ -1341,11 +1340,10 @@ test("RAC2884 RAC2886 Sentry's scheme and a declared SSE transport remain unavai
     const remote = await fixture(mode === "sentry"
       ? { publicOrigin: "https://mcp.sentry.dev", token: "fixture-sentry-token", tokenScheme: "Sentry-Bearer" }
       : { publicOrigin: "https://declared-sse.example.test", sse: true });
-    const destinations = routeDeclaredMcp(t, remote);
+    const destinations = routeDeclaredMcp(t, remote), host = createConnectorMcpHost();
     try {
       const registry = await homeIntegrationRegistry(temp), serviceId = mode === "sentry" ? "sentry" : "declared-sse";
       if (mode === "sse") await registry.enable(declaredMcpPlugin(serviceId, { kind: "mcp", endpoint: remote.endpoint, auth: "none" }));
-      const host = createConnectorMcpHost();
       if (mode === "sse") {
         await assert.rejects(host.startMcpConnection(temp, { serviceId, displayName: "None cannot take a token", token: "fixture-not-used", origin: callbackOrigin }),
           { code: "connector.mcp.configuration", message: /不使用 Bearer/ });
@@ -1361,7 +1359,7 @@ test("RAC2884 RAC2886 Sentry's scheme and a declared SSE transport remain unavai
       await assert.rejects(ports.resolveMcpConnection(connected.connectionId, remote.endpoint), /原生传输/);
       await assert.rejects(ports.resolveMcpCredential("connector-mcp:" + connected.connectionId), /原生传输/);
       assert.equal(destinations.length, before);
-    } finally { restore(); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
+    } finally { await host.closeMcpConnections(temp); restore(); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
   });
 });
 

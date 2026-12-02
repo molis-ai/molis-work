@@ -2,6 +2,7 @@ import { arraySchema as array, createActionDefinition, nullableSchema, objectSch
 import { ActionError, ACTION_SUBJECT_SCHEMA, bindActionHandler, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema,
   type ActionReference, type ActionSubject, type ActionSubjectContext, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { searchActions, type SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
 import { riskErrors } from "./error.js";
 import { RISK_KIND } from "./identity.js";
 import { type RiskEvent, type RiskLink, type RiskRecord, type RiskRow } from "./model.js";
@@ -27,6 +28,10 @@ const row = object({ ...riskFields, links: array(ACTION_SUBJECT_SCHEMA) });
 const link = object({ subject: ACTION_SUBJECT_SCHEMA, added_by: id, added_at: timestamp });
 const event = object({ event_id: id, kind: { enum: ["created", "updated", "status", "note", "linked", "unlinked"] }, detail: { type: "object" }, actor_id: id, at: timestamp });
 const changed = object({ risk });
+const candidate = object({ kind: reference, id: reference, label: text, plugin_title: text, snippet: text });
+/** The project's search, run as the caller (`actions:delegate`) so it reaches every source the person can read. */
+const SEARCH_QUERY: ActionReference = { capability_id: searchActions.query.capability_id, version: searchActions.query.version };
+const FOUND_LIMIT = 8;
 
 /** `define<Output>()(…)`: the input type comes from the schema, so no handler below writes an input type of its own. */
 const define = <O>() => <const S extends ActionSchema>(name: string, version: number, title: string, description: string, operation: "query" | "command",
@@ -67,14 +72,20 @@ export const riskActions = {
     "去掉风险关联的一项内容；本来就没关联的不报错。", "command", object({ risk_id: id, subject }), object({ links: array(link) }), { concurrent: true }),
   addNote: define<{ event: RiskEvent }>()("notes.add", 1, "记一笔风险进展",
     "在风险的进展时间线上记一笔人写的话，原话保存。", "command", object({ risk_id: id, text }), object({ event })),
+  findLinks: define<{ candidates: RiskLinkCandidate[] }>()("links.find", 1, "查找可关联的内容",
+    "按关键词查本项目里调用者读得到的内容，供关联或按关联筛选时挑选；给 kinds 时只查这几种内容。最多返回 8 项。",
+    "query", object({ query: id, kinds: { ...array(reference), maxItems: 8 } }, ["query"]), object({ candidates: array(candidate) })),
 };
+
+/** One thing the link pickers offer: what search found, said the same way for both searches. */
+export interface RiskLinkCandidate { kind: string; id: string; label: string; plugin_title: string; snippet: string }
 
 /** What the actions need of the plugin's start: its store for reads and for one transaction per write, and the readers of other kinds. */
 export interface RiskActionPorts {
   read<T>(run: (store: RiskStore) => T): T;
   write<T>(caller: ActionExecutionContext, run: (store: RiskStore, transaction: PluginDatabaseTransaction) => T): Promise<T>;
   readSubject(subject: ActionSubject, caller: ActionCallContext): Promise<ActionSubjectContext>;
-  /** Schedule's actions as the caller, for a risk's reviews (review.ts). */
+  /** Another plugin's or a platform service's action as the caller: Schedule's for a risk's reviews (review.ts), search for the link pickers. */
   schedule<Output>(reference: ActionReference, input: unknown): Promise<Output>;
   now(): string;
 }
@@ -120,6 +131,11 @@ export function createRiskActionHandlers(ports: RiskActionPorts): ActionHandlerB
       return { links: store.links(risk_id, tx) };
     })),
     bindActionHandler(riskActions.addNote, ({ risk_id, text: note }, caller) => write(caller, (store, tx) => ({ event: store.addNote(tx, risk_id, note, caller.actor_id, ports.now()) }))),
+    // The pickers search as the person: a page's own call of search only sees the sources this plugin consumes, the person sees all.
+    bindActionHandler(riskActions.findLinks, async ({ query, kinds }) => {
+      const { hits } = await ports.schedule<SearchQueryResponse>(SEARCH_QUERY, { query, scope: "project", limit: FOUND_LIMIT, ...(kinds?.length ? { kinds } : {}) });
+      return { candidates: hits.map(hit => ({ kind: hit.subject.kind, id: hit.subject.id, label: hit.title, plugin_title: hit.plugin_title, snippet: hit.snippet })) };
+    }),
     ...createRiskReviewHandlers(ports),
   ];
 }

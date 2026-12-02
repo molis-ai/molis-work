@@ -172,6 +172,8 @@
     "risk.actions.links-remove.description": "取消风险与某项内容的关联；本来就没有关联时也不会报错。",
     "risk.actions.notes-add.title": "记一笔风险进展",
     "risk.actions.notes-add.description": "在风险的进展时间线上追加一条记录，原样保存你写的话。",
+    "risk.actions.links-find.title": "查找可关联的内容",
+    "risk.actions.links-find.description": "按关键词查本项目里你读得到的内容，供关联或按关联筛选时挑选；给出内容种类时只查这几种。最多返回 8 项。",
     "risk.actions.review-get.title": "查看风险复查",
     "risk.actions.review-get.description": "查看这条风险在 Schedule 里的复查安排、开关状态、上次结果，以及它能否读取风险内容。",
     "risk.actions.review-schedule.title": "安排或改期风险复查",

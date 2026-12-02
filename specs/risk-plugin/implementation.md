@@ -53,7 +53,7 @@
 
 - `status`: `open` | `mitigating` | `accepted` | `closed`（打开、缓解中、已接受、已关闭）。状态环：open → `answer`（要处理），mitigating → `running`，accepted → `paused`（搁置），closed → `done`，以 15 的状态环取值为准；有等人采纳的复查建议时呈现带 `needs_decision`。
 - `impact`、`likelihood`: `high` | `medium` | `low`。
-- 关联内容：`{ kind, id }`（`ActionSubject`），不限个数；任何有读取器的种类（Goal、Coding 会话、Feed 消息、成果…）。页面的选择框用项目搜索（`search.query`，范围为本项目），关联时 `risk.links.add` 再经主人的读取器核对一次（第 113 批 W2-G3）。
+- 关联内容：`{ kind, id }`（`ActionSubject`），不限个数；任何有读取器的种类（Goal、Coding 会话、Feed 消息、成果…）。页面的选择框调 Risk 自己的 `risk.links.find@1`，由它按本人身份（`actions:delegate`）跑项目搜索（`search.query`，范围为本项目；按关联筛选时带上种类）——页面直接以插件身份调搜索只看得到 Risk 声明消费的来源，什么也搜不到；关联时 `risk.links.add` 再经主人的读取器核对一次（第 113 批 W2-G3）。
 
 库（`databases.project`，store `risk`，第 1 版；复查不在这里，见 §4.5）：
 

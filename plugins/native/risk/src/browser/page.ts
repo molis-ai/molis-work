@@ -21,8 +21,7 @@ const VERSIONS: Readonly<Record<string, number>> = {
   "risk.review.schedule": 1,
   "risk.review.enabled": 1,
   "risk.review.cancel": 1,
-  "search.query": 1,
-  "search.references": 1,
+  "risk.links.find": 1,
 };
 
 export const failureOf = (error: unknown) => error as Partial<UiRequestFailure> & { details?: Record<string, unknown> };

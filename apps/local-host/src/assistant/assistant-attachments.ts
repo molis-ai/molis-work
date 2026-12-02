@@ -83,7 +83,10 @@ export class AssistantMaterialAccess {
     const letGo = async () => {
       if (!(this.store.referencesAttachment?.(attached.ref.subject.id) ?? false)) await attachments.forget?.([attached.ref]).catch(() => undefined);
     };
-    const read = await attachments.read(attached.ref, { as: "text", signal: control.signal }).catch(async error => { await letGo(); throw assistantErrors.invalid(said(error)); });
+    const read = await attachments.read(attached.ref, { as: "text", signal: control.signal }).catch(async error => {
+      await letGo();
+      throw assistantErrors.invalid(said(error));
+    });
     const whole = read.text ?? "";
     if (!whole.trim()) {
       await letGo();
@@ -106,7 +109,8 @@ export class AssistantMaterialAccess {
     let total = 0;
     const resolved: Array<AssistantMaterial & { truncated?: true }> = [];
     for (const item of materials) {
-      let text = item.text, truncated = false;
+      let text = item.text;
+      let truncated = false;
       if (item.file_attachment) {
         const ref = item.file_attachment;
         const key = JSON.stringify([ref.subject.id, ref.pin]);

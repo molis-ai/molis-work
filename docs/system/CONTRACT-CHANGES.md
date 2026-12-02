@@ -470,7 +470,7 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **快照：** `pnpm api:update` 重生 `contracts/platform/permissions.txt`，新增 `credential-paths.txt`。
 - **2026-12-02 第 113 批 B 线（LH4C）：`AgentStartExecution.handing?()`，宿主受理的那一刻**：`packages/contracts/src/services/agent-host-start.ts` 加一个可选同步回调。agent-host 在宿主自己的检查（模型、看图、角色、会话、`beforeStart`／`assertBeforeStart`）全过、把这一轮交给运行时（`runtime.startAgentRun`）之前同步调用一次；`AgentStartAuthority.handing` 原样传进去。没调到即宿主明确没受理；调到之后运行时自己抛的一律仍算结果未知。
   - **对调用方：** 助理只认这一个事实决定发送请求释放还是留作待核对（中断不重放不放宽），删掉原先的 `agent.model_not_configured` 特例；没配模型仍在回调之前被拒，照样释放。别的调用方不传就不变。
-  - **快照：** `pnpm api:update` 重生 `contracts/services/agent-host-start.txt`（或所在快照）。
+  - **快照：** `pnpm api:update` 重生 `tooling/gates/api/contracts/services/agent-host.txt`。
 - **2026-12-01 第 113 批 A 线：助理没有主对话，删 `AssistantWork.main` 与 `AssistantSendInput.main`**（用户 2026-12-01 裁定，[瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) §5.9 第 31 条；现行规则见[事项线 §17](../../specs/work-line/spec.md)）：`packages/contracts/src/services/assistant.ts` 原位删两个可选字段 `main?: true`。
   - **对调用方：** 发送时不带 `work_id` 就开一段新对话，不再落到「这个范围的主对话」；带了 `main` 的请求，这个字段按未声明字段丢掉。读工作时不再有 `main`。
   - **宿主：** `mainWorkOf`、`mainSendInput`、`assistant-main` 角色与提示词、汇报口 `reportsTo` 删去；没有对话来源的任务办完后，`AssistantReportRounds` 在项目里新开一段对话起只读汇报的一轮（S-task-report-read-only）。

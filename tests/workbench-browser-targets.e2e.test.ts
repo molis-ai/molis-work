@@ -175,6 +175,8 @@ test("W2-18-BROWSER-GRANT-01: a real Host rejection of the site save does not ap
       init={...init,headers:{...init.headers,'x-molis-work-page-session':'fixture-invalid-proof'}};
     } return send(input,init);}; })()`);
   await armResponse(browser, "denied-grant", "/api/browser/sites", "POST");
+  // What the side says before the press (the step's own alert, "the Assistant asks you to confirm …"); the refusal must replace it.
+  const before = await browser.evaluate<string>("document.querySelector('[data-browser-live]').textContent");
   await browser.click("[data-browser-action=approve-site]"); await waitHeld(browser, "denied-grant");
   // Every line the side says from here on, to show what came in which order if the last one is not the refusal.
   await browser.evaluate(`(() => { const live = document.querySelector('[data-browser-live]'); window.__said = [];
@@ -185,6 +187,7 @@ test("W2-18-BROWSER-GRANT-01: a real Host rejection of the site save does not ap
   await browser.waitFor("document.querySelector('[data-browser-action=approve-site]')?.ariaDisabled !== 'true'");
   assert.equal(await browser.evaluate("document.querySelector('[data-browser-live]').getAttribute('role')"), "alert",
     JSON.stringify(await browser.evaluate("window.__said")));
+  assert.notEqual(await browser.evaluate("document.querySelector('[data-browser-live]').textContent"), before, JSON.stringify(await browser.evaluate("window.__said")));
   assert.equal(queue.receipt("save-rejected")?.status, "pending");
   assert.equal(await browser.evaluate("window.__auditRequests.filter(row=>row.path.endsWith('/api/agent/reviews/decide')).length"), 0);
   assert.deepEqual((await (await fetch(browser.origin + "/api/browser/sites")).json()).sites, []);
@@ -276,11 +279,15 @@ test("BL-side-browser-alert-overwritten: a refused site save stays announced as 
   await until(() => slow.answer, value => value !== undefined, "the slow page's request reached the site");
   await browser.waitFor("!document.querySelector('[data-browser-action=stop]').hidden", 15_000);
   await armResponse(browser, "refused", "/api/browser/sites", "POST");
+  // The step's own card is already said as an alert ("the Assistant asks you to confirm …"); the refusal must replace it.
+  const before = await browser.evaluate<string>("document.querySelector('[data-browser-live]').textContent");
   await browser.click("[data-browser-action=approve-site]"); await waitHeld(browser, "refused");
   await releaseResponse(browser, "refused");
-  await browser.waitFor("document.querySelector('[data-browser-live]').getAttribute('role')==='alert'", 15_000);
+  // The refused save is answered once the step's choices can be pressed again: the decision's `finally`, after its failure was said.
+  await browser.waitFor("document.querySelector('[data-browser-action=approve-site]')?.ariaDisabled !== 'true'", 15_000);
+  assert.equal(await browser.evaluate("document.querySelector('[data-browser-live]').getAttribute('role')"), "alert");
   const refusal = await browser.evaluate<string>("document.querySelector('[data-browser-live]').textContent");
-  assert.ok(refusal, "the refusal is said");
+  assert.ok(refusal && refusal !== before, `the refusal replaced the card's line: ${JSON.stringify({ before, refusal })}`);
   slow.answer!();
   // The render that shows the loaded page's title is the one that would say it was opened.
   await browser.waitFor("document.querySelector('[data-browser-action=stop]').hidden && document.querySelector('[data-browser-view]').getAttribute('aria-label').includes('Slow page')", 15_000);

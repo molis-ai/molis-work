@@ -217,6 +217,10 @@ test("an item edited or ignored while Goals worked is still linked to the Goal j
       beforeEffect: async () => {}, by_person: true, goals: { active: async goalId => ({ goal_id: goalId }), create: async () => assert.fail("no second Goal"), confirmInput: async () => {} } },
       { projectId: PROJECT, routePrefix: "", itemId: ignored.item_id });
     assert.deepEqual([again.goal_id, again.created], ["goal-" + ignored.item_id, false]);
+    // Recording a Goal on an item without promoting it is only for the item ignored meanwhile: one still in the Feed is refused and unchanged.
+    const open = ingest("open"), before = feed.getItem(PROJECT, open.item_id);
+    assert.throws(() => feed.attachGoal(PROJECT, open.item_id, "goal-other"), { code: "feed.invalid_transition" });
+    assert.deepEqual(feed.getItem(PROJECT, open.item_id), before);
   } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
 });
 

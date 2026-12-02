@@ -50,7 +50,7 @@ for (const width of [1440, 1024, 390]) test(`RISK-04 RISK-05 RISK-06 risk page $
   await screenshot("record");
   await click('[data-rk-act="back"]');
   await waitFor("document.querySelectorAll('[data-risk-row]').length === 1");
-  await record("测试环境不稳", "联调时环境偶尔断开", "low", "medium");
+  await record("供应商测试环境不稳", "联调时环境偶尔断开", "low", "medium");
   await click('[data-rk-act="back"]');
   await waitFor("document.querySelectorAll('[data-risk-row]').length === 2");
 
@@ -116,14 +116,15 @@ for (const width of [1440, 1024, 390]) test(`RISK-04 RISK-05 RISK-06 risk page $
   await waitFor("document.querySelector('.rk-log')?.textContent.includes('已联系备选供应商')");
   await waitFor("document.querySelector('[data-rk-act=pop][data-rk-value=review], .rk-review, .rk-sec .mw-alert')");
   // RISK-09: 关联内容 searches the project's content, not Goals only, and links what the person picks: here the other risk.
-  // The search index catches up with the second risk on its own; the query is typed again until it is found (each typing waits
-  // out the picker's 200 ms pause), and a refused search shows its error instead of a choice, so it never passes.
+  // Both risks' titles hold 供应商, so the search finds the open one too and the picker must leave it out. The search index catches up
+  // with the second risk on its own; the query is typed again until it is found (each typing waits out the picker's 200 ms pause), and a
+  // refused search shows its error instead of a choice, so it never passes.
   await click('[data-rk-act=pop][data-rk-value=link]');
   await waitFor("document.querySelector('#rk-link-query')");
   await waitFor(`(() => {
     if ([...document.querySelectorAll('[data-rk-found] .rk-found__item')].some(item => item.textContent.includes('测试环境不稳'))) return true;
     const input = document.querySelector('#rk-link-query');
-    if (input && Date.now() - (globalThis.linkTyped ?? 0) > 400) { globalThis.linkTyped = Date.now(); input.value = '测试环境'; input.dispatchEvent(new Event('input', { bubbles: true })); }
+    if (input && Date.now() - (globalThis.linkTyped ?? 0) > 400) { globalThis.linkTyped = Date.now(); input.value = '供应商'; input.dispatchEvent(new Event('input', { bubbles: true })); }
     return false;
   })()`, 30_000);
   assert.ok(!(await evaluate<boolean>(`[...document.querySelectorAll('[data-rk-found] .rk-found__item')].some(item => item.dataset.rkValue === ${JSON.stringify(`risk\n${riskId}`)})`)), "a risk is not offered to itself");

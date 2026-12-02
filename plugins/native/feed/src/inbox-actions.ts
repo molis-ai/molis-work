@@ -89,7 +89,9 @@ export function createFeedInboxHandlers(feed: FeedApplication, board: string, po
     bind(feedInboxActions.material, async ({ item_id }, caller) => {
       caller.signal?.throwIfAborted();
       const original = feed.getFeedItem(board, item_id);
-      if (isIgnored(original) || !original.source_id) throw new ActionError("actions.subject_unavailable", "原材料已归档或移除");
+      // The source is answered for before the item: whoever rechecks a source before keeping a paid result (C-09) learns that it is gone
+      // or no longer allowed even when the item was ignored meanwhile. Only then is an ignored item, or one with no body, not available.
+      if (!original.source_id) throw new ActionError("actions.subject_unavailable", "原材料已归档或移除");
       const source = feed.sources.get(board, original.source_id);
       const authorization = await ports.authorize(source);
       if (!authorization.authorized) throw new ActionError("actions.source_unavailable", authorization.reason ?? "原材料来源已不可用");

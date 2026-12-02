@@ -22,6 +22,16 @@ export function inboxPagesRequestHash(input: InboxPagesInput): string {
 }
 
 /** Inbox owns material selection; Pages owns generation, persistence and recovery. */
+/**
+ * The source recheck before a paid document is kept (C-09), over Feed's `feed.items.material`: Feed answers for the item's source first
+ * (gone, disconnected, no longer allowed), and those refusals stand. Its "not available" after that is about the item (ignored, or no
+ * body left), not the source, and does not throw the document away.
+ */
+export async function recheckFeedSource(readMaterial: (itemId: string) => Promise<unknown>, itemId: string): Promise<void> {
+  try { await readMaterial(itemId); }
+  catch (error) { if (!(error instanceof ActionError && error.code === "actions.subject_unavailable")) throw error; }
+}
+
 export function createInboxPagesHandlers(ports: InboxPagesPorts) {
   return {
     preparePages: async (input: SubjectOffersInput, caller: ActionCallContext): Promise<InboxPagesInput | null> => {

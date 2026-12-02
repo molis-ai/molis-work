@@ -9,7 +9,7 @@ import { createInboxActionHandlers, readInboxStageSubjects, type InboxActionEntr
 import { createInboxContentHandlers, inboxOrigin, type InboxContentPorts, type InboxBriefs, type InboxItemBrief } from "./content-actions.js";
 import { createInboxPresentationHandlers } from "./presentation.js";
 import { inboxManifest } from "./manifest.js";
-import { createInboxPagesHandlers } from "./pages.js";
+import { createInboxPagesHandlers, recheckFeedSource } from "./pages.js";
 import { createInboxRouteHandlers } from "./route-handlers.js";
 import { InboxSceneBindings } from "./scene-bindings.js";
 import { createInboxSceneRuntime, type InboxFeedContent } from "./scene-runtime.js";
@@ -150,10 +150,7 @@ export function createInboxPlugin(): PluginDefinition {
       recheckSource: async (entryId, caller) => {
         await caller.validate_permissions?.(["inbox:read"]);
         caller.signal?.throwIfAborted();
-        // Feed answers for its source (gone, disconnected, no longer allowed). Its "not available" for the item itself (ignored, or no body
-        // left) is about the item, not the source, and does not throw the paid document away.
-        try { await ask(FEED.material, { item_id: entryOf(entryId).subject_id }); }
-        catch (error) { if (!(error instanceof ActionError && error.code === "actions.subject_unavailable")) throw error; }
+        await recheckFeedSource(item_id => ask(FEED.material, { item_id }), entryOf(entryId).subject_id);
         caller.signal?.throwIfAborted();
       },
     });

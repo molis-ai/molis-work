@@ -8,17 +8,34 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PagesInputSnapshot } from "@molis-ai/molis-work-plugin-pages/contract";
 import { createInboxActionHandlers, inboxActions, INBOX_ACTIONS, INBOX_ACTION_PERMISSIONS, type InboxActionEntry, type InboxPagesInput } from "@molis-ai/molis-work-plugin-inbox";
-import { createInboxPagesHandlers, inboxPagesRequestHash } from "@molis-ai/molis-work-plugin-inbox";
+import { createInboxPagesHandlers, inboxPagesRequestHash, recheckFeedSource } from "@molis-ai/molis-work-plugin-inbox";
 import { createPagesActionHandlers, ownPagesStores, pagesActions, preparePagesImport, PAGES_ACTIONS } from "@molis-ai/molis-work-plugin-pages";
-import { feedInboxActions } from "@molis-ai/molis-work-plugin-feed";
+import { createFeedInboxHandlers, feedInboxActions } from "@molis-ai/molis-work-plugin-feed";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { createLocalFeedApplication } from "./fixtures/feed-library.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { createHomeOfferHandlers, homeOfferActions, type HomeActionOffers, type HomeOfferExecutionInput } from "../apps/local-host/dist/home-offer-actions.js";
 
-const inboxId = "41df8c2c-f1c7-4cd6-8f20-e59848760bc1", pagesId = "94020ba8-1177-4976-a21a-f2ee58b702e2";
+const inboxId = "41df8c2c-f1c7-4cd6-8f20-e59848760bc1", pagesId = "94020ba8-1177-4976-a21a-f2ee58b702e2", feedId = "04e96c4f-993a-405f-8b01-d65d1b47ef51";
+type Feed = ReturnType<typeof createLocalFeedApplication>;
+
+/** A real Feed over a seeded project library, with one item from one source, for the recheck to go through Feed's own material action. */
+async function realFeed(t: test.TestContext, home: string) {
+  const path = join(home, "feed.sqlite"); seedDemoBoard(path);
+  const library = new LocalProjectDatabase(path); t.after(() => library.close());
+  const feed: Feed = createLocalFeedApplication(library.db), now = new Date().toISOString();
+  const source = feed.sources.upsert({ project_id: DEMO_PROJECT_ID, source_id: "src-pages", kind: "workflow", definition_id: null, sync_kind: "manual",
+    name: "Reading list", description: "", status: "active", enabled: true, origin: "molis_work", config: {}, schedule: { mode: "manual" },
+    credential_ref: null, account_label: null, last_sync_at: null, last_outcome: null, last_error_code: null, imported_at: now, updated_at: now,
+    item_count: 0, cursor: null } as never);
+  const item = feed.ingestItem({ source, externalId: "pages-1", title: "原观察", summary: "s", occurredAt: now, attention: false } as never).item;
+  return { feed, item_id: item.item_id };
+}
 function deferred() { let resolve = () => {}; const promise = new Promise<void>(done => { resolve = done; }); return { promise, resolve }; }
-async function fixture(t: test.TestContext) {
+async function fixture(t: test.TestContext, options: { feed?: boolean } = {}) {
   const home = await mkdtemp(join(tmpdir(), "inbox-prepared-pages-")), store = openPagesStore(home, "project");
   t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
+  const real = options.feed ? await realFeed(t, home) : undefined;
   const actions = new ActionService();
   let authorized = true, permitted = true, dispatches = 0, clock = 0;
   const entry: InboxActionEntry = { entry_id: "entry", project_id: "board", subject_type: "feed_item", subject_id: "item",
@@ -27,7 +44,7 @@ async function fixture(t: test.TestContext) {
     url: "https://example.com/observation", source_label: "来源", captured_at: "initial", provenance: [{ scope: "summary" }] };
   let beforeRequest = async (guard?: () => Promise<void>) => { await guard?.(); };
   let beforeRead = async () => {};
-  const caller: ActionCallContext = { actor_id: "owner", project_id: "project", audience: "user", permissions: [...INBOX_ACTION_PERMISSIONS, "home:read"],
+  const caller: ActionCallContext = { actor_id: "owner", project_id: "project", audience: "user", permissions: [...INBOX_ACTION_PERMISSIONS, "home:read", ...real ? ["feed:read"] : []],
     validate_permissions() { if (!permitted) throw new ActionError("actions.forbidden", "权限已撤销"); } };
   actions.registerProvider({ provider: { provider_id: pagesId, kind: "plugin", title: "Pages", project_id: "project" }, definitions: PAGES_ACTIONS,
     handlers: createPagesActionHandlers({ prepareImport: async (files, caller) => preparePagesImport(await readMaterialUploads(files.map(file => ({ file_name: file.name, data_base64: file.data })), { signal: caller.signal })),
@@ -46,12 +63,18 @@ async function fixture(t: test.TestContext) {
       return { ...structuredClone(material), captured_at: String(++clock) }; },
     async recheckSource(id, current) { await current.validate_permissions?.(["inbox:read"]); assert.equal(id, entry.entry_id);
       await beforeRead();
+      // With a real Feed, the recheck is Inbox's own, through Feed's own material action; otherwise only the source's answer is played.
+      if (real) return await recheckFeedSource(item_id => actions.invoke(current, { ...feedInboxActions.material, provider_id: feedId }, { item_id }), real.item_id);
       if (!authorized) throw new ActionError("actions.source_unavailable", "来源已断开"); },
   });
-  // Inbox's generation reads the material again through Feed's `feed.items.material`, a required action: Feed only has to be there,
-  // the material itself comes from `readMaterial` above.
-  actions.registerProvider({ provider: { provider_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", kind: "plugin", title: "Feed", project_id: "project" }, definitions: [feedInboxActions.material],
-    handlers: [{ ...feedInboxActions.material, handle: () => { throw new Error("unused"); } }] });
+  // Inbox's generation reads the material again through Feed's `feed.items.material`, a required action. Without a real Feed, Feed only has
+  // to be there: the material itself comes from `readMaterial` above.
+  const material_handler = real
+    ? createFeedInboxHandlers(real.feed, DEMO_PROJECT_ID, { hydrate: found => ({ ...found, body: "the body" }), authorize: async () => authorized ? { authorized: true } : { authorized: false, reason: "连接已断开" } })
+      .filter(handler => handler.capability_id === feedInboxActions.material.capability_id)
+    : [{ ...feedInboxActions.material, handle: () => { throw new Error("unused"); } }];
+  actions.registerProvider({ provider: { provider_id: feedId, kind: "plugin", title: "Feed", project_id: "project" }, definitions: [feedInboxActions.material],
+    handlers: material_handler as never });
   const withdrawInbox = actions.registerProvider({ provider: { provider_id: inboxId, kind: "plugin", title: "Inbox", project_id: "project" }, definitions: INBOX_ACTIONS,
     handlers: createInboxActionHandlers({ ...pages, listEntries: () => [entry], setStatus: () => { throw new Error("unused"); } }) });
   actions.registerProvider({ provider: { provider_id: "home", kind: "system", title: "Home", project_id: "project" }, definitions: Object.values(homeOfferActions), handlers: createHomeOfferHandlers(actions) });
@@ -59,7 +82,7 @@ async function fixture(t: test.TestContext) {
   const prepare = async () => await actions.invoke(caller, homeOfferActions.offers, request) as HomeActionOffers;
   const execute = (offer: HomeActionOffers["offers"][number]) => actions.invoke(caller, homeOfferActions.execute,
     { ...request, offer: Object.fromEntries(Object.entries(offer).filter(([key]) => key !== "availability")) } as unknown as HomeOfferExecutionInput);
-  return { actions, store, caller, entry, material, prepare, execute, withdrawInbox,
+  return { actions, store, caller, entry, material, prepare, execute, withdrawInbox, feed: real,
     dispatches: () => dispatches, setAuthorized(value: boolean) { authorized = value; }, revoke() { permitted = false; },
     beforeRequest(callback: typeof beforeRequest) { beforeRequest = callback; },
     beforeRead(callback: typeof beforeRead) { beforeRead = callback; } };
@@ -112,6 +135,35 @@ test("an entry handled while the request is being prepared keeps the paid docume
   const pending = f.execute(offer);
   await entered.promise;
   f.entry.status = "done"; f.entry.revision = 2;
+  release.resolve(); await pending;
+  assert.equal(f.dispatches(), 1); assert.equal(f.store.list().length, 1);
+  assert.equal(f.store.generations()[0]!.status, "completed");
+});
+
+// The recheck before the document is kept goes through Feed's own material action: Feed answers for the source before the item, so an item
+// ignored meanwhile does not hide a source disconnected meanwhile (C-09), and an entry handled while the source still holds keeps the document.
+test("C-09: an item ignored and its source disconnected while the request is prepared is refused by the real recheck, and nothing is written", async t => {
+  const f = await fixture(t, { feed: true }), entered = deferred(), release = deferred();
+  t.after(() => release.resolve());
+  f.beforeRequest(async guard => { entered.resolve(); await release.promise; await guard!(); });
+  const offer = (await f.prepare()).offers.find(value => value.offer_id === "inbox.pages")!;
+  const pending = f.execute(offer), rejected = assert.rejects(pending, { code: "actions.source_unavailable" });
+  await entered.promise;
+  f.feed!.feed.setDisposition(DEMO_PROJECT_ID, f.feed!.item_id, "archived"); f.setAuthorized(false);
+  release.resolve(); await rejected;
+  assert.equal(f.dispatches(), 0); assert.equal(f.store.list().length, 0);
+  assert.equal(f.store.generations()[0]!.status, "running", "a refused call writes no bookkeeping either");
+});
+
+test("an entry handled while the request is prepared keeps the document through the real recheck, its source still allowed", async t => {
+  const f = await fixture(t, { feed: true }), entered = deferred(), release = deferred();
+  t.after(() => release.resolve());
+  f.beforeRequest(async guard => { entered.resolve(); await release.promise; await guard!(); });
+  const offer = (await f.prepare()).offers.find(value => value.offer_id === "inbox.pages")!;
+  const pending = f.execute(offer);
+  await entered.promise;
+  f.entry.status = "done"; f.entry.revision = 2;
+  f.feed!.feed.setDisposition(DEMO_PROJECT_ID, f.feed!.item_id, "archived");
   release.resolve(); await pending;
   assert.equal(f.dispatches(), 1); assert.equal(f.store.list().length, 1);
   assert.equal(f.store.generations()[0]!.status, "completed");

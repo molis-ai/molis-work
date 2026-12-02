@@ -24,7 +24,7 @@
 | 10 | 升级与数据 | 新库第 1 版；以后改结构升版本带升级段。Goals 已有顾虑升级后 `cited_subjects` 为空，Schedule 已有任务升级后是每天任务、无对象，照常可用；两边的金样存每个旧版本。 |
 | 11 | 成果与过程项 | 风险是插件自己的活对象，不是固定版本的成果，不进成果库；不声明 `artifacts.produces`。 |
 | 12 | 页面、外壳与文字 | 插件只出舞台（总览与整页详情，`navigator` 视图）和一个侧栏视图（单条风险）；不出自己的整页、不开新标签。不新增 DOM 事件（用已登记的 `molis:side-open`、`molis-work:select-item`）。文字用 `risk.*` 稳定键，Manifest `ui.locales` 声明 `locales/zh.json`、`locales/en.json`；状态、影响等存英文枚举，不存译文；交给 Schedule 的任务说明只放人写的「要看什么」和对象引用，不放风险插件拼的句子。颜色、字体只用语义变量。新增页面资源（插件客户端）用户 2026-11-13 已同意，合入前按实测写许可。 |
-| 13 | 错误 | `defineErrorCodes("risk", …)`：`invalid`、`not_found`、`conflict`、`closed`、`review_unavailable`；Schedule 新增的码用它自己的前缀。主人表 `tooling/gates/error-owners.json` 加 `plugins/native/risk/`。 |
+| 13 | 错误 | `defineErrorCodes("risk", …)`：`invalid`、`not_found`、`closed`、`review_unavailable`；Schedule 新增的码用它自己的前缀。主人表 `tooling/gates/error-owners.json` 加 `plugins/native/risk/`。 |
 | 14 | 冲突面 | 枢纽：`apps/workbench/src/builtin-plugins.ts` 与宿主生成登记（脚本生成）、根与两个应用的 `package.json`（生成器写）、`pnpm-lock.yaml`、`docs/SSOT-MATRIX.md`、`docs/system/PACKAGE-BOUNDARIES.md`、`.github/CODEOWNERS`、`tooling/gates/actions/`、`tooling/gates/api/`、`tooling/gates/schemas/stores.tsv`、`tests/fixtures/golden-homes/`。别的轨道的文件：Goals 包、Schedule 包、工作台 `plugin-catalog.ts` 与 `scripts/client/tab-workspace*.ts`、`plugin-frame/parent.ts`、`packages/design-system/src/styles/primitives.ts`、`specs/context-program`（§21.6 规则）。当前在途 PR（#2051、#2047、#2045 等）不碰这些。 |
 | 15 | 全局最优 | 见 §3。 |
 

@@ -45,12 +45,12 @@ const editable = { title: text, statement: text, impact: level, likelihood: leve
 
 export const riskActions = {
   list: define<{ risks: RiskRow[]; owners: string[]; next_cursor: string | null }>()("list", 1, "风险列表",
-    `读当前项目的风险，默认只列未关闭的（status: open 含缓解中与已接受），可按标题、描述或处置里的关键词（keyword）、影响、负责人、关联的某个对象（linked：kind 与 id，如一个 Goal）、没关联任何对象（unlinked: true）或有关联（unlinked: false）筛；owners 是本项目可选的负责人。每页默认 ${RISK_PAGE.default} 条、最多 ${RISK_PAGE.max} 条，next_cursor 取下一页。`,
+    `读当前项目的风险，默认只列未关闭的（status: open 含缓解中与已接受），可按标题、描述或处置里的关键词（keyword）、影响、负责人、关联的某项内容（linked：kind 与 id，如一个 Goal）、没关联任何内容（unlinked: true）或有关联（unlinked: false）筛；owners 是本项目可选的负责人。每页默认 ${RISK_PAGE.default} 条、最多 ${RISK_PAGE.max} 条，next_cursor 取下一页。`,
     "query", listInput, object({ risks: array(row), owners: array(text), next_cursor: nullableSchema(text) })),
   get: define<{ risk: RiskRecord; links: RiskLink[]; events: RiskEvent[] }>()("get", 1, "读取风险",
-    "读一条风险的内容、关联对象和进展时间线（新的在前）。", "query", object({ risk_id: id }), object({ risk, links: array(link), events: array(event) })),
+    "读一条风险的内容、关联内容和进展时间线（新的在前）。", "query", object({ risk_id: id }), object({ risk, links: array(link), events: array(event) })),
   create: define<{ risk: RiskRecord }>()("create", 1, "记一条风险",
-    `在当前项目记一条风险：标题、描述、影响与可能性（high／medium／low），可带应对、负责人（自由文字）和关联对象（每一个先经它主人的读取器核对在、调用者读得到）。新风险是「打开」状态。`,
+    `在当前项目记一条风险：标题、描述、影响与可能性（high／medium／low），可带应对、负责人（自由文字）和关联内容（每一项先经它主人的读取器核对在、调用者读得到）。新风险是「打开」状态。`,
     "command", object({ ...editable, links: array(subject) }, ["title", "statement", "impact", "likelihood"]), changed,
     { concurrent: true, result: true }),
   update: define<{ risk: RiskRecord }>()("update", 1, "修改风险",

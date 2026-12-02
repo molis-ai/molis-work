@@ -127,6 +127,10 @@ test("RAC-515: the material is the item's body once the source is still usable, 
     const ignored = ingest(feed, "d2");
     feed.setDisposition(DEMO_PROJECT_ID, ignored.item_id, "archived");
     await assert.rejects(handlers(feed).material(ignored.item_id), { code: "actions.subject_unavailable" });
+    // The source is answered for first: an ignored item whose source is gone says so, so a recheck before a paid result is kept (C-09) is not
+    // told only that the item is unavailable.
+    await assert.rejects(handlers(feed, { authorize: async () => ({ authorized: false, reason: "连接已断开" }) }).material(ignored.item_id),
+      { code: "actions.source_unavailable" });
   });
 });
 

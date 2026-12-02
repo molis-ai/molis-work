@@ -20,5 +20,5 @@ export { inboxContentActions, createInboxContentHandlers } from "./content-actio
 export type { InboxBriefs, InboxItemBrief } from "./content-actions.js";
 
 export { inboxErrors } from "./errors.js";
-export { createInboxPagesHandlers, inboxPagesRequestHash } from "./pages.js";
+export { createInboxPagesHandlers, inboxPagesRequestHash, recheckFeedSource } from "./pages.js";
 export * from "./scene-options.js";

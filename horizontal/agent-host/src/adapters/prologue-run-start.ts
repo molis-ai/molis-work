@@ -158,8 +158,11 @@ export async function startPrologueRun(context: RunStartContext, request: AgentS
     requireSynchronous(execution?.assertBeforeStart?.(), "最终授权检查必须同步完成");
   } catch (error) { images.release(); throw error; }
   const memoryBinding = new RunMemoryBinding(role.memory, execution?.beforeDispatch);
-  const started = await runtime.startAgentRun({ ...startInput(request, memoryBinding.role(role), model, mode, { text_materials: textMaterials, image_materials: images.materials },
-    { frozen, started_at: at }, held), ...(original ? { original_input: original } : {}) }).catch(error => { memoryBinding.close(); images.release(); throw error; });
+  const input = { ...startInput(request, memoryBinding.role(role), model, mode, { text_materials: textMaterials, image_materials: images.materials },
+    { frozen, started_at: at }, held), ...(original ? { original_input: original } : {}) };
+  // Every refusal of the Host's own is behind us: from here the runtime has the round, and anything it throws leaves the outcome unknown.
+  execution?.handing?.();
+  const started = await runtime.startAgentRun(input).catch(error => { memoryBinding.close(); images.release(); throw error; });
 
   if (started.instructions) frozen.instructions = structuredClone(started.instructions);
   if (started.code_intelligence) frozen.code_intelligence = structuredClone(started.code_intelligence);

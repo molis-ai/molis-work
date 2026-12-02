@@ -281,8 +281,10 @@ export class AssistantDispatch {
     if (!work.session_id) {
       const session = await host.createSession(RUNTIME, { project_id: ownerOf(work), plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID,
         actor_id: this.actorId, title: work.title, workspace: "business", role_id: role }, authority);
-      assertStartCurrent();
+      // The session exists once created (the runtime keeps no way to take one back): it is the work's before anything is checked
+      // again, so a send refused while it was being made leaves a session the next send uses, not one nobody holds.
       work = this.store.update(this.actorId, work.work_id, null, { session_id: session.session_id });
+      assertStartCurrent();
       // Action ownership includes the newly created session, also on the very first round.
       base = await roundAuthority(); authority = startAuthority();
     }
@@ -363,7 +365,7 @@ export class AssistantDispatch {
       }
       handle = await this.link.delegations.startPlaced(work, adapter, inputEffect, async placed => {
         work = placed; assertSendCurrent(stillCurrent);
-        dispatchHanded = true; intent?.handed?.();
+        dispatchHanded = true;
         const delegation = !intent?.report_only && host.workDelegations?.(RUNTIME) ? assistantWorkPermission(work) : undefined;
         const allowHistory = (since = 0) => {
           const grants = assistantOverviewGrants(this.store);
@@ -380,7 +382,9 @@ export class AssistantDispatch {
           requireSynchronous(scopeCheck?.());
           if (!allowHistory(since)) throw assistantErrors.scope("这项工作的总览读取许可已改变");
         } };
-        const started = await host.start(RUNTIME, roundStartInput(work, { history, actor_id: this.actorId, session: sessionRef(work), role_id: role, task: text, text_materials: textMaterials, materials, tokens_left: left, original_input, continued_from: intent?.continued_from, resume_answer: intent?.resume_answer, ...(intent?.report_only ? { report_only: true as const } : {}) }), delegation ? { ...authority, delegation } : authority);
+        const started = await host.start(RUNTIME, roundStartInput(work, { history, actor_id: this.actorId, session: sessionRef(work), role_id: role, task: text, text_materials: textMaterials, materials, tokens_left: left, original_input, continued_from: intent?.continued_from, resume_answer: intent?.resume_answer, ...(intent?.report_only ? { report_only: true as const } : {}) }),
+          // The request counts as possibly taken in only once the Host hands the round to the runtime: a refusal before that is a known no.
+          { ...authority, ...(delegation ? { delegation } : {}), handing: () => intent?.handed?.() });
         handoff.accepted(); return started;
       });
     } catch (error) {

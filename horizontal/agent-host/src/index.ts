@@ -179,6 +179,8 @@ export interface AgentStartAuthority {
   disposeDispatch?(): void;
   /** Persistent owner fence, synchronous with an approval save or SDK answer. */
   assertBeforeDispatch?(): void;
+  /** Told the moment the round is handed to the runtime, after every check of the Host's own (`AgentStartExecution.handing`). */
+  handing?(): void;
   /** Stable work identity resolved by the protected work owner. The request carries no such authority. */
   delegation?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartExecution["delegation"];
   /** The original activation, used only after the runtime verified the session and selected role. */
@@ -555,7 +557,7 @@ export class AgentHost implements AgentHostApi {
         ...(compaction ? { compaction } : {}), ...(endingReview ? { ending_review: { prompt: endingReview } } : {}),
         host_tools: hostTools,
       },
-    }, { beforeStart, assertBeforeStart, beforeDispatch, assertBeforeDispatch, disposeDispatch,
+    }, { beforeStart, assertBeforeStart, beforeDispatch, assertBeforeDispatch, disposeDispatch, ...(authority.handing ? { handing: authority.handing } : {}),
       ...(workspace === "business" && subagents?.length ? { subagentGateway: subagentExecution(authority, runtimeId,
         { role_id: role.role_id, role_version: role.version, execution, host_tools: hostTools, character }, request).subagentGateway } : {}),
       ...(delegation ? { delegation: structuredClone(delegation) } : {}),

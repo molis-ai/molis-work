@@ -518,7 +518,6 @@ tests/anysearch-single-owner.test.ts
 
 # Security refusals only the full suite ran (user 12-02): fast, non-browser files that assert a C-xx / S-xx refusal itself and that no
 # blocking job named; the PR that added them says which refusal each one keeps.
-tests/action-plugin-audience.test.ts
 tests/goal-progress-plugin-identity.test.ts
 tests/project-directories.test.ts
 tests/secret-store-missing-key.test.ts

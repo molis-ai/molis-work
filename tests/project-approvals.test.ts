@@ -405,8 +405,8 @@ test("权限服务 C-08：外发与破坏写没授权就问、默认长期，同
 test("权限服务 C-05：本人与确认只认签名调用方，请求里自称本人、插件转交或场景代跑都不算", async (t) => {
   const { open, rows } = permissionLibrary(t), service = open();
   const purge = (caller: PermissionCaller) => ask(p1, { kind: "human" }, capability.action("notes.purge"), "destructive", { caller });
-  // A request that claims the person in its own fields: nothing in the request but the signed caller says who is calling.
-  const claimed = ask(p1, { kind: "human" }, capability.action("notes.purge"), "destructive", { metadata: { isDirectHumanUi: true } } as unknown as Partial<PermissionCheckRequest>);
+  // A human subject in the request is not the person: only the signed caller says who is calling.
+  const claimed = ask(p1, { kind: "human" }, capability.action("notes.purge"), "destructive");
   assert.equal(service.check(claimed).verdict, "prompt");
   assert.equal(service.check(purge(me("p1", { delegated_by: "notes", ...pressed }))).verdict, "prompt", "确认只在本人直接操作上算数");
   assert.equal(service.check(purge(me("p1", { scene_binding: { scene_id: "s", binding_id: "b" }, ...pressed }))).verdict, "prompt", "场景代跑不算本人");

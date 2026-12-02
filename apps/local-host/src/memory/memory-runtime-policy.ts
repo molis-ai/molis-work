@@ -74,7 +74,9 @@ function scoped(caller: AgentMemoryCaller, target: Place, state: State) {
     if (target.scope !== "character") return false;
     const recorded = state.owner.owners(caller.project_id).find(row => row.scope === "character" && row.owner === target.owner);
     if (state.deletion) return !!recorded || state.owner.candidateOwners(caller.project_id).some(row => row.scope === "character" && row.owner === target.owner);
-    if (caller.person === true) return !!recorded;
+    // The person's own Character space in this project is theirs before its first entry is recorded: one question per
+    // operation asks even when that space is still empty.
+    if (caller.person === true) return !!recorded || !!caller.character_id && target.owner === characterOwner(caller.project_id, caller.character_id);
     return !!caller.character_id && (!recorded || recorded.subject === caller.character_id)
       && target.owner === characterOwner(caller.project_id, caller.character_id);
 }

@@ -148,7 +148,7 @@ test("an existing missing-snapshot ledger revision offers only confirmed text ad
   let seedRuntime: Awaited<ReturnType<typeof createRuntime>> | undefined;
   const initial = { memory_id: "boundary", version: 1, text: "边界夹具的旧文字" };
   try {
-    seedHost = createNodeHost({ storageRoot: join(env.home, "agent-runtime"), exclusiveOwner: true, memoryStorageFormat: "indexed-v1" });
+    seedHost = createNodeHost({ storageRoot: join(env.home, "agent-runtime") });
     seedRuntime = await createRuntime({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, host: seedHost });
     const nowMs = Date.now(), scopeKey = `owner.project-${project.project_id}`;
     await seedRuntime.store.commit({ kind: "memories", id: `${scopeKey}.${initial.memory_id}.v1`, expectedVersion: 0,

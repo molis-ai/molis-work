@@ -57,8 +57,6 @@ import { worksOnBoard } from "../tool-catalog.js";
  * handed back with its controls.
  */
 
-/** Turns a round started without a budget may take: the SDK's own default, unchanged. */
-const ROUND_DEFAULT_TURNS = 8;
 /** One model call's wait for its answer to start, and between its parts, when the round has no time budget. */
 const MODEL_CALL_TIMEOUT_MS = 180_000;
 
@@ -224,7 +222,8 @@ async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: S
     const snapshot = runtime.mcp.snapshotOf(conn.ref);
     const at = snapshot.tools.findIndex(tool => tool.name === selected.tool);
     const adopted = runtime.adoptMcpTools(conn.ref);
-    if (at < 0 || !adopted[at]) throw new Error("MCP 工具已变化，请重新选择");
+    // The tool is chosen by name: only a tool the service no longer offers is refused (no shape or version pinning).
+    if (at < 0 || !adopted[at]) throw agentErrors.capability_unavailable("服务里已没有这个 MCP 工具，请重新选择");
     mcpTools.push(adopted[at]!);
   }
   mcpTools.sort(compareCodeUnits);
@@ -453,9 +452,9 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
       ...cache,
     },
     agent: {
-      // A round started without a budget keeps the turns it always had; only subagents use the raised default.
+      // A round started without a turn budget takes the SDK's own default.
       budget: {
-        maxTurns: input.provenance.frozen.budget?.max_turns ?? ROUND_DEFAULT_TURNS,
+        ...(input.provenance.frozen.budget?.max_turns === undefined ? {} : { maxTurns: input.provenance.frozen.budget.max_turns }),
         ...(input.provenance.frozen.budget?.max_total_tokens === undefined ? {} : { maxTokens: input.provenance.frozen.budget.max_total_tokens }),
         ...(input.provenance.frozen.budget?.max_duration_ms === undefined ? {} : { maxWallClockMs: input.provenance.frozen.budget.max_duration_ms }),
       },

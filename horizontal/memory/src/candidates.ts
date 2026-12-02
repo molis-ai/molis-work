@@ -70,7 +70,8 @@ export class MemoryCandidates {
     caller = this.ports.operations.caller(caller.person && caller.project_id === null ? { ...caller, project_id: record.project_id } : caller);
     const where = { scope: record.scope, owner: record.owner, candidate_id: record.candidate_id, ...this.ports.operations.candidate(caller, record, state) };
     await this.ports.backend.withCaller(caller).candidates.close(where);
-    const next: MemoryCandidateRecord = { ...record, state, version: record.version + 1 };
+    // A replay closes the same original version, so it records the same next one.
+    const next: MemoryCandidateRecord = { ...record, state, version: where.expected_version + 1 };
     this.ports.ledger.saveCandidate(next);
     return next;
   }

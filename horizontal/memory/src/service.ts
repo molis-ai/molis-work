@@ -490,7 +490,10 @@ export class MemoryService {
     const asCandidate = async (why: string, basis: MemoryBasis | null = input.basis): Promise<MemoryWriteResult> => {
       if (!formationKind) return refused("正式扩展类别不能自动形成候选");
       if (basis === null) return refused("原记忆依据未知，不能替它生成新的候选依据");
-      const waiting = input.candidate_id ? (await this.candidateFacts.records(caller, input.scope, where.owner)).find(item => item.candidate_id === input.candidate_id) : undefined;
+      // Only a suggestion the SDK still holds waiting can be kept waiting; one decided meanwhile is no longer the original hold.
+      const live = new Map<string, MemoryBackendCandidate>();
+      const waiting = input.candidate_id ? (await this.candidateFacts.records(caller, input.scope, where.owner, live))
+        .find(item => item.candidate_id === input.candidate_id && live.has(item.candidate_id)) : undefined;
       await this.ports.beforeEffect?.();
       if (input.candidate_id || this.operations.find(caller, "candidate-hold")) {
         const held = this.operations.holdCandidate(caller, waiting, input, why);
@@ -689,8 +692,10 @@ export class MemoryService {
       for (const record of await this.candidateFacts.records(holder, where.scope, where.owner, canonical)) {
         if (record.state !== "pending") continue;
         if (filter.work_id && record.work?.work_id !== filter.work_id) continue;
-        if (candidateExpired(canonical.get(record.candidate_id)!, this.now().getTime())) continue;
-        targets.push({ scope: where.scope, owner: where.owner, project: where.project ?? null, entry: canonical.get(record.candidate_id)! });
+        // Waiting in the ledger but no longer in the SDK: its decision is not listed as one still to make.
+        const live = canonical.get(record.candidate_id);
+        if (!live || candidateExpired(live, this.now().getTime())) continue;
+        targets.push({ scope: where.scope, owner: where.owner, project: where.project ?? null, entry: live });
         out.push(candidateView(record));
       }
     }
@@ -721,7 +726,8 @@ export class MemoryService {
       candidate_access: { purpose: "proposal-check", operation_id: caller.operation_id!, scope: input.scope === "personal" ? "user" : input.scope, owner: where.owner } };
     const canonical = new Map<string, MemoryBackendCandidate>();
     let earlier = await this.candidateFacts.records(candidateCaller, input.scope, where.owner, canonical);
-    earlier = earlier.filter(note => note.state !== "pending" || !candidateExpired(canonical.get(note.candidate_id)!, this.now().getTime()));
+    // One table: only a suggestion still waiting in the SDK has a canonical candidate; a settled one is the ledger's alone.
+    earlier = earlier.filter(note => { const live = canonical.get(note.candidate_id); return !live || !candidateExpired(live, this.now().getTime()); });
     const work = caller.work ?? null;
     if (options.sources && !this.sourceAllowed(caller.actor_id, input.scope, where.owner, options.sources)) throw memoryErrors.forbidden("这份来源已遗忘，不能重新形成候选");
     const prior = options.combines ? (await this.ports.backend.withCaller(candidateCaller).candidates.list(input.scope, where.owner)).find(item => item.candidate_id === options.combines) : undefined;
@@ -732,7 +738,10 @@ export class MemoryService {
     if (options.combines && !combines && !this.operations.find(caller, "propose")) throw memoryErrors.conflict("合并来源需要当前候选与另一份独立原件");
     const formal = await this.scopeCommands.located(caller, input.scope, where.owner);
     const prefs = this.scopeCommands.prefsAt(caller.actor_id, where);
-    earlier = earlier.filter(note => caller.person || callerClassAllowed(prefs, caller, input.scope, canonical.get(note.candidate_id)!.meta, "form"));
+    // A settled suggestion's class: the memory it became, else the kind the ledger kept (its SDK tombstone carries no readable body).
+    const kept = new Map(formal.map(located => [located.entry.memory_id, located.entry.meta]));
+    earlier = earlier.filter(note => caller.person || callerClassAllowed(prefs, caller, input.scope,
+      canonical.get(note.candidate_id)?.meta ?? (note.memory_id ? kept.get(note.memory_id) : undefined) ?? { kind: note.kind, classification: null }, "form"));
     // Source accumulation creates a new candidate; it never edits the old candidate's immutable source identities.
     if (!this.operations.find(caller, "propose") && earlier.some(item => !(combines && item.candidate_id === options.combines) && item.state !== "expired" && (sameText(item.text, text)
       || (item.state === "pending" && work !== null && item.work?.work_id === work.work_id && similarity(item.text, text) >= 0.6))))

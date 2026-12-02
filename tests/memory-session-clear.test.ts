@@ -162,7 +162,7 @@ test(`accepted fixed Session clear after public SDK purge validates the real ${o
   const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
   const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk")), { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
   const { createHash } = await import("node:crypto");
-  const inspector = createNodeHost({ storageRoot: join(f.home, "agent-runtime"), exclusiveOwner: true, memoryStorageFormat: "indexed-v1" }), indexKind = `molis-agent-index-${createHash("sha256").update("io.molis.work").digest("hex").slice(0, 24)}`;
+  const inspector = createNodeHost({ storageRoot: join(f.home, "agent-runtime") }), indexKind = `molis-agent-index-${createHash("sha256").update("io.molis.work").digest("hex").slice(0, 24)}`;
   const indexTarget = { kind: indexKind, id: started.body.run.ref.session_id };
   const originalIndex = await inspector.storage.get(indexTarget); assert.ok(originalIndex);
   const originalIndexBytes: Uint8Array = (await inspector.storage.readSecure(indexTarget)).slice();
@@ -220,7 +220,7 @@ test(`accepted fixed Session clear after public SDK purge validates the real ${o
   } finally {
     await close();
     if (ownerFault !== "original") {
-      const verifier = await createRuntime({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, host: createNodeHost({ storageRoot: join(f.home, "agent-runtime"), exclusiveOwner: true, memoryStorageFormat: "indexed-v1" }) });
+      const verifier = await createRuntime({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, host: createNodeHost({ storageRoot: join(f.home, "agent-runtime") }) });
       try { assert.ok(memoryRecord); const row = await verifier.store.get({ kind: "memories", id: memoryRecord.id }); assert.equal(row.version, memoryRecord.version);
         assert.deepEqual(await verifier.store.readSecure({ kind: "memories", id: memoryRecord.id }), memoryBytes); }
       finally { await verifier.shutdown(); }

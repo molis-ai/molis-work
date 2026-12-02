@@ -8,6 +8,7 @@ import type { AgentMcpSourceRef, AgentMcpLibrary, AgentMcpServerInput, AgentMcpS
 import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ReviewDecisionControl } from "../review-decisions.js";
+import { agentErrors } from "../errors.js";
 import type { DispatchControl } from "./prologue-node-kit.js";
 import type { HeldMcpTool, McpTransport } from "./prologue-mcp-dispatch.js";
 
@@ -289,7 +290,7 @@ async function validateMcpTools(state: McpState, owner: AgentSkillOwner, selecte
     const refreshed = findConnection(runtime, mcpConnectionId(ref));
     if (!refreshed || refreshed.health !== "connected") throw new Error("MCP 连接已改变，请重新连接");
     const tool = runtime.mcp.snapshotOf(refreshed.ref).tools.find(tool => tool.name === ref.tool);
-    if (!tool) throw new Error("服务里已没有这个 MCP 工具，请重新选择");
+    if (!tool) throw agentErrors.capability_unavailable("服务里已没有这个 MCP 工具，请重新选择");
     resolved.push({ server: saved.id, tool: tool.name, configuration_version: version, server_label: saved.label });
   }
   return resolved;

@@ -34,7 +34,8 @@ test("MEM-20 candidate decisions retain the observed candidate version and repla
   const again = await env.service.discard(caller("discard-once"), candidate.candidate_id, acceptedVersion);
   assert.equal(first.candidate.state, "discarded");
   assert.equal(again.candidate.version, first.candidate.version);
-  assert.equal((await env.raw.candidates.list("personal", "memory-owner"))[0]!.version, acceptedVersion + 1);
+  assert.equal(first.candidate.version, acceptedVersion + 1);
+  assert.deepEqual(await env.raw.candidates.list("personal", "memory-owner"), [], "one table: a declined suggestion is a tombstone with no body");
 });
 
 async function fixture(t: TestContext, character?: { project_id: string; owner: string; additionalOwners?: string[] }, plugin?: string, formedKinds = false) {
@@ -100,8 +101,14 @@ async function fixture(t: TestContext, character?: { project_id: string; owner: 
       const bound = bind(who);
       return { ...bound, write: async input => { const result = await bound.write(input); await afterWrite?.(); return result; },
         update: async input => { await beforeUpdate?.(); const result = await bound.update(input); await afterUpdate?.(); return result; },
-        remove: async input => { removeCalls++; await bound.remove(input); afterRemove?.(); },
-        candidates: { ...bound.candidates, list: async (...args) => { const result = await bound.candidates.list(...args); await afterCandidateList?.(); return result; }, close: async input => { await bound.candidates.close(input); await afterCandidatePurge?.(); } } };
+        // One table: a waiting suggestion is purged by the same permanent removal as a memory, under its own id.
+        remove: async input => {
+          const suggestion = ledger!.candidates(who.actor_id).some(note => note.candidate_id === input.memory_id && note.state === "pending");
+          if (!suggestion) removeCalls++;
+          await bound.remove(input); afterRemove?.();
+          if (suggestion) await afterCandidatePurge?.();
+        },
+        candidates: { ...bound.candidates, list: async (...args) => { const result = await bound.candidates.list(...args); await afterCandidateList?.(); return result; } } };
     };
     // SDK grants and App ledger authority are separate boundaries, governed by the same current test grant.
     const service = new MemoryService({ backend, ledger, timeZone: "Asia/Shanghai", beforeEffect: async () => {
@@ -434,7 +441,7 @@ test("accepted-create replay cannot relabel a later edit as the original accepte
   try {
     const proposal = await env.service.propose(caller("suggest"), { scope: "personal", text: "Prefer release summaries", kind: "preference", basis: "explicit", why: "The person asked", from: "extraction" });
     const accepted = await env.service.accept(caller("accept"), proposal.candidate_id, { expected_version: proposal.version });
-    await env.service.change(caller("later-edit"), { action: "update", memory_id: accepted.memory!.memory_id, expected_version: 1, text: "Prefer detailed release summaries" });
+    await env.service.change(caller("later-edit"), { action: "update", memory_id: accepted.memory!.memory_id, expected_version: accepted.memory!.version, text: "Prefer detailed release summaries" });
     const before = env.ledger.revisions(accepted.memory!.memory_id);
     await env.service.accept(caller("accept"), proposal.candidate_id, { expected_version: proposal.version }).catch(error => {
       assert.match(String((error as { code?: string }).code), /CONFLICT|conflict/);

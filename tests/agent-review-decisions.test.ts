@@ -191,23 +191,25 @@ for (const ended of ["closed", "no-waiter"] as const) test(`BL-360: a revoked la
 
 // The SDK's pendings wait until answered unless the App gives a finite TTL: then no deadline arrives at all. Such a
 // pending is put in front of the person with no expiry, does not expire with time, and is approved through the bridge.
-test("APR-13 a pending without a deadline is shown with no expiry, stays open as time passes, and can be approved", async () => {
-  let now = new Date("2026-12-02T00:00:00.000Z"), answers = 0;
-  const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store, now: () => now });
-  const pending = { ref: { kind: "pending" as const, id: "pending", revision: 1 }, kind: "effect-approval", state: "open" as const,
-    origin: { session: "s", run: "r" }, why: "Review" };
-  const reference = { owner: { kind: "agent-review" as const, project_id: "p", plugin_id: "plugin", install_id: "original" }, id: "prologue:pending", version: "proposal-1" };
-  const approval = { beforeEffect: async () => {}, assertCurrent() {} };
-  const document = { kind: "text-edit" as const, target_path: "a", exists: true, before_text: "before", after_text: "after" };
-  const bridge = new PrologueApprovalBridge({ queue, pendings: { reference: async () => reference, approvalAuthority: async () => approval, read: async () => pending, document: async () => document,
-    canAnswer: () => true, answer: async () => { answers++; return { authorized: true }; } }, now: () => now });
-  try {
-    const review = bridge.mirror({ pending, owner: { project_id: "p", plugin_id: "plugin" }, run: { session_id: "s", run_id: "r" }, kind: "text-edit", document, reference, approval });
-    assert.equal(review.expires_at, null);
-    now = new Date("2027-12-02T00:00:00.000Z");
-    assert.equal(queue.receipt(review.review_id)?.status, "pending", "a year later it still waits for the person");
-    assert.equal((await queue.decisions(review.review_id)).approve.available, true);
-    await queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "person" });
-    assert.equal(answers, 1); assert.equal(queue.receipt(review.review_id)?.status, "approved");
-  } finally { queue.close(); }
+test("APR-13 a pending without a deadline is shown with no expiry, stays open as time passes, and can be approved or rejected", async () => {
+  for (const [decision, status] of [["approve", "approved"], ["reject", "rejected"]] as const) {
+    let now = new Date("2026-12-02T00:00:00.000Z"), answers = 0;
+    const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store, now: () => now });
+    const pending = { ref: { kind: "pending" as const, id: "pending", revision: 1 }, kind: "effect-approval", state: "open" as const,
+      origin: { session: "s", run: "r" }, why: "Review" };
+    const reference = { owner: { kind: "agent-review" as const, project_id: "p", plugin_id: "plugin", install_id: "original" }, id: "prologue:pending", version: "proposal-1" };
+    const approval = { beforeEffect: async () => {}, assertCurrent() {} };
+    const document = { kind: "text-edit" as const, target_path: "a", exists: true, before_text: "before", after_text: "after" };
+    const bridge = new PrologueApprovalBridge({ queue, pendings: { reference: async () => reference, approvalAuthority: async () => approval, read: async () => pending, document: async () => document,
+      canAnswer: () => true, answer: async () => { answers++; return { authorized: true }; } }, now: () => now });
+    try {
+      const review = bridge.mirror({ pending, owner: { project_id: "p", plugin_id: "plugin" }, run: { session_id: "s", run_id: "r" }, kind: "text-edit", document, reference, approval });
+      assert.equal(review.expires_at, null);
+      now = new Date("2027-12-02T00:00:00.000Z");
+      assert.equal(queue.receipt(review.review_id)?.status, "pending", "a year later it still waits for the person");
+      assert.equal((await queue.decisions(review.review_id))[decision].available, true);
+      await queue.respond({ review_id: review.review_id, version: review.reference.version, decision, actor_id: "person" });
+      assert.equal(answers, 1, decision); assert.equal(queue.receipt(review.review_id)?.status, status);
+    } finally { queue.close(); }
+  }
 });

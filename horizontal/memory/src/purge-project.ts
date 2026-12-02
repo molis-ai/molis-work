@@ -55,7 +55,10 @@ export async function purgeProjectMemories(ports: { backend: MemoryBackendPort |
     const scopeCaller = operations.child(caller, `project-delete:${target.scope}:${target.owner}`);
     try {
       const plan = backend ? await scopePlanFor(backend.withCaller(scopeCaller), ledger, caller, target) : undefined;
-      const decision = await forgetting.prepareProjectScope(scopeCaller, target, plan?.preview.items ?? [], plan?.candidates ?? []);
+      // One table: the SDK scope preview also lists suggestions still waiting; those are accepted as candidates, not memories.
+      const waiting = new Set(plan?.candidates.map(one => one.candidate_id));
+      const decision = await forgetting.prepareProjectScope(scopeCaller, target,
+        (plan?.preview.items ?? []).filter(one => !waiting.has(one.memory_id)), plan?.candidates ?? []);
       accepted.set(scopeCaller.operation_id!, decision?.memories ?? []);
     } catch (error) { forgetting.failed(scopeCaller, error); }
   }

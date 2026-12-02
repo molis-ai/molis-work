@@ -132,6 +132,8 @@ for (const decision of ["approve", "reject", "stop", "bridge-failure", "escape",
       if (Date.now() > deadline) throw new Error("Timed out: " + JSON.stringify({ view, reviews: queue.list("b"), childCalls }));
       for (const review of queue.list("b", "pending")) if (!decided.has(review.review_id)) {
         decided.add(review.review_id);
+        // APR-13: a child's write or command waits for the person with no expiry; the child is not stopped meanwhile (the Run completes below).
+        if (review.kind !== "tool-operation") assert.equal(review.expires_at, null);
         assert.equal(await readFile(join(parent, "sample.txt"), "utf8"), "PARENT\n");
         assert.equal(await readFile(join(childPath, "sample.txt"), "utf8"), "CHILD ORIGINAL\n", "approval is required before writing");
         if (review.kind === "tool-operation") {

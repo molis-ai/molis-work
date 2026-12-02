@@ -69,7 +69,8 @@ for (const mode of ["clear", "purge"] as const) test(`${mode}: completed project
   assert.deepEqual(setup.ledger().revisions(second.memory_id), []);
   const raw = env.backend.withCaller(who);
   assert.deepEqual((await raw.list("project", project)).map(item => item.memory_id), later ? [later.memory_id] : []);
-  assert.deepEqual(await raw.list("character", owner), []);
+  // After a purge the Character owner is no longer recorded; the person reads their own Character space as that Character.
+  assert.deepEqual(await env.backend.withCaller({ ...who, character }).list("character", owner), []);
   assert.deepEqual((await env.backend.withCaller({ ...who, project_id: "project-kept" }).list("project", "project-kept")).map(item => item.memory_id), [kept.memory_id]);
   if (mode === "purge") assert.deepEqual(setup.ledger().owners(project), []);
   // Replay once more after successful reconciliation: no resurrection or newly selected targets.

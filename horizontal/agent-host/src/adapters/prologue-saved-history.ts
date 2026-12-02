@@ -7,7 +7,7 @@ export interface SavedHistoryOwner {project_id:string;plugin_id:string;actor_id:
 export interface PrologueSavedHistoryPort {read(sessionId:string,owner:SavedHistoryOwner,authorize:()=>void):Promise<string>}
 /** Canonical SDK integrity validation is shared by source, SQL validation and passive display. */
 export function readSavedAgentHistory(json:string):SessionExport {
- if(typeof json!=='string'||Buffer.byteLength(json)>100000000)throw agentErrors.history_invalid('会话历史内容无效');
+ if(typeof json!=='string')throw agentErrors.history_invalid('会话历史内容无效');
  try {const input:unknown=JSON.parse(json),value=readExport(input),ids=new Set<string>();
   for(const run of value.runs){if(typeof run.runId!=='string'||!run.runId||run.runId.length>500||ids.has(run.runId))throw agentErrors.history_invalid('会话历史引用无效');ids.add(run.runId);
    if(run.events.some(event=>!event||typeof event.type!=='string'))throw agentErrors.history_invalid('会话历史事件无效');}

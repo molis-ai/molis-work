@@ -148,7 +148,7 @@ export class MemoryForgetting {
     const backend = this.ports.backend?.withCaller(caller), previous = this.accepted(caller);
     const selection = (candidates: readonly MemoryBackendCandidate[]): Fixed => exact ? { ...exact, memories } : this.related(caller, where,
       entireScope ? this.projectMemories(caller, where, memories) : memories, candidates, entireScope);
-    let fixed: Fixed;
+    let fixed: Fixed, retried = false;
     if (previous) {
       if (previous.selection_mode !== (exact?.selection_mode ?? "related") || previous.scope !== where.scope || previous.owner !== where.owner
         || exact && !isDeepStrictEqual({ selection_mode: previous.selection_mode, memories: previous.memories, candidates: previous.candidates, source_event_ids: previous.source_event_ids }, selection([])) || (entireScope
@@ -157,7 +157,7 @@ export class MemoryForgetting {
         throw memoryErrors.conflict("同一个遗忘操作号不能改变原固定选择", { operation_id: caller.operation_id, forgetting: "conflict" });
       fixed = { selection_mode: previous.selection_mode, memories: previous.memories, candidates: previous.candidates, source_event_ids: previous.source_event_ids };
     } else {
-      const earlier = this.ports.operations.find(caller, "forget-selection");
+      const earlier = this.ports.operations.find(caller, "forget-selection"); retried = !!earlier;
       if (earlier && !earlier.forgetting) throw memoryErrors.conflict("原遗忘操作缺少完整固定选择，不能重新选择");
       fixed = earlier?.forgetting ?? selection(backend ? await backend.candidates.list(where.scope, where.owner) : []);
       if (fixed.selection_mode !== (exact?.selection_mode ?? "related") || exact && !isDeepStrictEqual(fixed, selection([])))
@@ -187,6 +187,15 @@ export class MemoryForgetting {
         throw memoryErrors.conflict("项目候选在固定预览后已变化，没有接受新的删除选择");
       if (!isDeepStrictEqual(selection(currentCandidates), fixed))
         throw memoryErrors.conflict("遗忘决定接受前关联候选或来源已变化，请用新操作确认当前选择");
+      // One table: a suggestion decided elsewhere leaves the waiting list instead of showing a newer version. A retry may not
+      // fall back to the note's old version for a suggestion the App still has as waiting, unless this operation tombstoned it.
+      if (retried) {
+        const waiting = new Map(currentCandidates.map(one => [one.candidate_id, one.version]));
+        const notes = new Map(this.ports.ledger.candidates(caller.actor_id).map(one => [one.candidate_id, one]));
+        if (fixed.candidates.some(one => notes.get(one.candidate_id)?.state === "pending" && waiting.get(one.candidate_id) !== one.version
+          && !this.ports.operations.find(caller, `tombstone:${one.candidate_id}`)))
+          throw memoryErrors.conflict("遗忘决定接受前关联候选或来源已变化，请用新操作确认当前选择");
+      }
     }
     caller.signal?.throwIfAborted();
     unchanged?.();

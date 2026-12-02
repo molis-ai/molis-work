@@ -146,13 +146,12 @@ for (const damage of ["missing", "corrupt"] as const) test(`an inaccessible but 
     const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
     // The indexed store opens only under the App's declared format and its exclusive owner, as production does (prologue-node.ts).
     const owner = acquireStorageOwner(join(env.home, "agent-runtime"));
-    const runtime = await createRuntime({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, host: createNodeHost({ storageRoot: join(env.home, "agent-runtime"),
-      memoryStorageFormat: "indexed-v1", exclusiveOwner: true }) });
+    const runtime = await createRuntime({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, host: createNodeHost({ storageRoot: join(env.home, "agent-runtime") }) });
     try {
-      const records = (await runtime.store.list({ kind: "memory-candidates" })).records; assert.equal(records.length, 1);
+      const records = (await runtime.store.list({ kind: "memories" })).records; assert.equal(records.length, 1);
       const record = records[0]!;
-      const body = JSON.parse(new TextDecoder().decode(await runtime.store.readSecure({ kind: "memory-candidates", id: record.id })));
-      await runtime.store.commit({ kind: "memory-candidates", id: record.id, expectedVersion: record.version,
+      const body = JSON.parse(new TextDecoder().decode(await runtime.store.readSecure({ kind: "memories", id: record.id })));
+      await runtime.store.commit({ kind: "memories", id: record.id, expectedVersion: record.version,
         metadata: record.metadata, secureBody: new TextEncoder().encode(JSON.stringify({ ...body, version: -1 })) });
     } finally { await runtime.shutdown(); owner.release(); }
     memory = await env.open();
@@ -188,7 +187,8 @@ test("read off removes formal extraction context but allows new candidates and l
   assert.equal(result.formation.extraction.calls, 1); assert.equal(result.learned[0]?.outcome, "candidate");
   assert.deepEqual(observed[0]!.context?.existing, []);
   assert.ok(!observed[0]!.slots.some(slot => slot.replacement?.memory_id === existing.memory_id));
-  assert.deepEqual(await env.raw({ ...worker("read-off-task"), purpose: "task" }).list("project", "project-a"), []);
+  // One question per operation: a task read of a space whose classes are all read-off is refused as a whole.
+  await assert.rejects(env.raw({ ...worker("read-off-task"), purpose: "task" }).list("project", "project-a"), { code: "MEMORY_SCOPE_DENIED" });
   assert.equal((await env.raw(person).list("project", "project-a")).length, 1);
   const nextText = "以后交付先核对检查结果";
   const next = await service.learnFromWork(worker("read-off-next"), { said: [nextText], sources: [sources.add("read-off-next-source", nextText)] });

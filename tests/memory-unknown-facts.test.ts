@@ -24,7 +24,7 @@ async function historical(f: Awaited<ReturnType<typeof memoryServiceHome>>) {
   let host: ReturnType<typeof createNodeHost> | undefined;
   let runtime: Awaited<ReturnType<typeof createRuntime>> | undefined;
   try {
-    host = createNodeHost({ storageRoot: join(f.home, "agent-runtime"), exclusiveOwner: true, memoryStorageFormat: "indexed-v1" });
+    host = createNodeHost({ storageRoot: join(f.home, "agent-runtime") });
     runtime = await createRuntime({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, host });
     await runtime.store.commit({ kind: "memories", id: "owner.project-project-a.historical.v1", expectedVersion: 0,
       metadata: { scope: "owner.project-project-a", rowId: "historical", version: 1, state: "active", shape: 1 },

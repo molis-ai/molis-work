@@ -22,8 +22,10 @@ test(`A4-M core: ${selection_mode} keeps its own candidate association semantics
   const kept = await service.accept(caller("accept"), suggested.candidate_id);
   assert.ok(kept.memory);
   const note = f.ledger().candidates(LOCAL_PERSON_ACTOR_ID).find(one => one.candidate_id === suggested.candidate_id)!;
-  const candidate = (await f.raw().candidates.list(where.scope, where.owner)).find(one => one.candidate_id === suggested.candidate_id)!;
-  assert.equal(candidate.meta.classification?.lifecycle, "long-term");
+  // One table: accepting turns the suggestion itself into the memory; only the App's management note keeps the association.
+  assert.equal(kept.memory.memory_id, suggested.candidate_id);
+  assert.equal((await f.raw().candidates.list(where.scope, where.owner)).some(one => one.candidate_id === suggested.candidate_id), false);
+  const candidate = { candidate_id: note.candidate_id, version: note.version };
   assert.equal(note.memory_id, kept.memory.memory_id);
   const session = await f.adapter().createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
     install_id: "coding", workspace: "none", role_id: "coding", title: "Only the formal memory moves to Session" });
@@ -31,7 +33,7 @@ test(`A4-M core: ${selection_mode} keeps its own candidate association semantics
   const raw = f.raw(who), original = (await raw.list(where.scope, where.owner)).find(one => one.memory_id === kept.memory!.memory_id)!;
   const formal = await raw.setMeta({ ...where, memory_id: original.memory_id, expected_version: original.version, operation_id: "classify-formal",
     meta: { ...original.meta, classification: { scenes: ["coding"], lifecycle: "session" }, session_ref: { kind: "session", id: session.session_id, revision: 1 } } });
-  assert.equal((await f.raw().candidates.list(where.scope, where.owner)).find(one => one.candidate_id === candidate.candidate_id)!.meta.classification?.lifecycle, "long-term");
+  assert.equal((await f.raw().candidates.list(where.scope, where.owner)).some(one => one.candidate_id === candidate.candidate_id), false);
   assert.ok(f.ledger().revisions(formal.memory_id).length);
   const use = { memory_id: formal.memory_id, receipt_id: "observed-before-forgetting", at: new Date().toISOString(), consumer: "coding" as const,
     title: "Original dispatch", work_id: null, state: "response-observed" as const };
@@ -72,7 +74,7 @@ test(`A4-M core: ${selection_mode} keeps its own candidate association semantics
     } finally { persisted.close(); }
     assert.ok(f.ledger().changesOf(formal.memory_id).every(one => one.text === "" && one.reason === null && !one.undoable));
     assert.throws(() => f.ledger().addRevision(formal.memory_id, { ...f.ledger().revisions(formal.memory_id)[0]!, version: 99 }), { code: "memory.conflict" });
-    assert.deepEqual((await f.raw().candidates.list(where.scope, where.owner)).find(one => one.candidate_id === candidate.candidate_id), candidate);
+    assert.equal((await f.raw().candidates.list(where.scope, where.owner)).some(one => one.candidate_id === candidate.candidate_id), false);
     assert.deepEqual(f.ledger().candidates(LOCAL_PERSON_ACTOR_ID).find(one => one.candidate_id === candidate.candidate_id), note);
     assert.equal((await service.candidates(caller("management-after-exact"))).some(one => one.candidate_id === candidate.candidate_id), false,
       "accepted candidate history stays retained without becoming a pending suggestion again");
@@ -175,7 +177,11 @@ test("MEM-40: accepted pending cleanup hides formal and candidate bodies from pu
     why: "候选仍在等待本人决定", from: "gate", supersedes: saved.memory!.memory_id });
   let attempted = 0;
   const deleting = new MemoryService({ ledger: f.ledger(), backend: observeMemoryBackend(f.raw(), bound => ({ ...bound,
-    candidates: { ...bound.candidates, purge: async () => { attempted++; throw new Error("physical cleanup interrupted before SDK effect"); } },
+    // One table: a waiting suggestion is cleaned like an entry, tombstone first; fail there, before any SDK effect.
+    tombstone: async input => {
+      if (input.memory_id !== candidate.candidate_id) return bound.tombstone(input);
+      attempted++; throw new Error("physical cleanup interrupted before SDK effect");
+    },
   })) });
   const request = { action: "remove" as const, memory_id: saved.memory!.memory_id, expected_version: saved.memory!.version };
   await assert.rejects(deleting.change(caller("forget"), request), error => {

@@ -777,7 +777,9 @@ test("what is kept as theirs is the message as they wrote it, not the model's ve
 });
 
 // W1-18-MEMORY-CANDIDATE-01: a query cannot manufacture a current SDK candidate from the ledger's old note.
-test("a missing SDK candidate is refused unchanged, before and after restart", async t => {
+// One table: the SDK shows a suggestion only while it waits, and a removed one reads the same as one settled elsewhere;
+// the note is never listed as a decision still to make, and reading repairs nothing.
+test("a missing SDK candidate is not listed and nothing is repaired, before and after restart", async t => {
   const env = await memoryHome(t); let memory = await env.open();
   const offered = await memory.offer(assistant(), { scope: "personal", text: "回答用短句", kind: "preference", basis: "inferred", why: "fixture inference", from: "extraction" });
   const notes = env.ledger().candidates("web-user"), note = notes.find(one => one.candidate_id === offered.candidate!.candidate_id)!;
@@ -785,12 +787,12 @@ test("a missing SDK candidate is refused unchanged, before and after restart", a
   await purgeCandidate(env.raw(), { scope: note.scope, owner: note.owner, candidate_id: note.candidate_id, expected_version: current.version, operation_id: "remove-sdk-candidate" });
   const unchanged = env.ledger().candidates("web-user");
   for (let read = 0; read < 2; read++) {
-    await assert.rejects(memory.candidates(person()), /原记录不可读/);
+    assert.equal((await memory.candidates(person())).some(one => one.candidate_id === note.candidate_id), false);
     assert.deepEqual(env.ledger().candidates("web-user"), unchanged);
     assert.deepEqual(await env.raw().candidates.list(note.scope, note.owner), []);
   }
   await env.close(); memory = await env.open();
-  await assert.rejects(memory.candidates(person()), /原记录不可读/);
+  assert.equal((await memory.candidates(person())).some(one => one.candidate_id === note.candidate_id), false);
   assert.deepEqual(env.ledger().candidates("web-user"), unchanged);
   assert.deepEqual(await env.raw().candidates.list(note.scope, note.owner), []);
 });
@@ -892,7 +894,7 @@ test("MEM-21 accepting a suggestion closes exact duplicates and can finish after
   const twin = env.ledger().candidates(LOCAL_PERSON_ACTOR_ID).find(note => note.candidate_id === second.candidate_id)!;
   assert.deepEqual([twin.state, twin.version], ["discarded", second.version + 1]);
   const listed = (await reopened.list(person(), { scope: "project" })).items;
-  assert.deepEqual(listed.map(item => [item.text, item.version]), [["发布前先跑全量回归", 1]]);
+  assert.deepEqual(listed.map(item => [item.text, item.version]), [["发布前先跑全量回归", first.version + 1]], "one table: the accepted suggestion, one version on");
   assert.equal(accepted.memory!.version, listed[0]!.version);
 });
 

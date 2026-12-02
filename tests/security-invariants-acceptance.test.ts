@@ -9,7 +9,7 @@ import type { BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/s
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { ACCEPTANCE_DECIDE_PERMISSION, ACCEPTANCE_PROVIDER_ID, ACCEPTANCE_READ_PERMISSION, ACCEPTANCE_REPORT_PERMISSION, acceptanceActions, acceptanceRequestId, type AcceptanceReadResult, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
-import { projectApprovalRules, projectReviewDecisions } from "@molis-ai/molis-work-service-project-approvals";
+import { projectApprovalRules, projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { backgroundPlugin, backgroundRig } from "./fixtures/home-background-plugin.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";

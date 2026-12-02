@@ -2,7 +2,7 @@ import { findSubjectReader, type ActionCallContext, type ActionClient } from "@m
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { acceptanceErrors, type AcceptanceSubject } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { openAcceptance, type AcceptanceService } from "@molis-ai/molis-work-module-acceptance";
-import { projectReviewDecisions } from "@molis-ai/molis-work-service-project-approvals";
+import { projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";
 import type { MolisWorkLocalHost, MolisWorkProjectRuntime } from "./project-host.js";
 
 /**

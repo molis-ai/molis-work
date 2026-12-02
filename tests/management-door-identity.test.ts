@@ -12,7 +12,7 @@ import { goalsActions, type GoalTreeProposalDecisionResult } from "@molis-ai/mol
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { TrustedReviewCommand } from "@molis-ai/molis-work-contracts/services/project-approvals";
-import { projectReviewDecisions } from "@molis-ai/molis-work-service-project-approvals";
+import { projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";
 /** The retired development entry as an old caller still holding the literal would pass it: no action behind it. */
 const retiredDevelopment = { capability_id: "io.molis.work.local-host.plugin.development", version: 1, operation: "command" } as ActionDefinition<unknown, unknown>;
 import { managementGoals } from "./goal-management-caller.js";

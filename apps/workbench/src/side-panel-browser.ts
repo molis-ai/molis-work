@@ -136,7 +136,7 @@ export const SIDE_BROWSER_SCRIPT = String.raw`(() => {
   const control=$('[data-browser-control]'),live=$('[data-browser-live]'),marker=$('[data-browser-marker]'),fileInput=$('[data-browser-file]');
   const esc=(value)=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
   const ctx=canvas.getContext('2d');
-  let socket=null,ready=false,state=null,shown=false,panelOpen=false,retry=0,retryTimer=null,pending=null,drawing=false,selection='',announced='',queuedAddress='',attached=false,lastMode='person',lastWork=null,reviewTimer=null,reviewing=null,reviewMode=null,reviewRow=null,polled=false;
+  let socket=null,ready=false,state=null,shown=false,panelOpen=false,retry=0,retryTimer=null,pending=null,drawing=false,selection='',announced='',held=false,queuedAddress='',attached=false,lastMode='person',lastWork=null,reviewTimer=null,reviewing=null,reviewMode=null,reviewRow=null,polled=false;
   const routePrefix=document.body.dataset.routePrefix||('/projects/'+encodeURIComponent(projectId));
   const approval=$('[data-browser-approval]'),sitesBox=$('[data-browser-sites]');
   const deciding=new Set();
@@ -174,7 +174,13 @@ export const SIDE_BROWSER_SCRIPT = String.raw`(() => {
     }
     drawing=false;
   };
-  const say=(text,urgent)=>{if(!text||text===announced)return;announced=text;live.setAttribute('role',urgent?'alert':'status');live.textContent=text;};
+  // An alert stays until the next alert or the person's own next click or key: a polite line that comes meanwhile
+  // (the page finishing, the Assistant's step) is dropped, not queued; the next render says it again if still true.
+  const say=(text,urgent)=>{const role=urgent?'alert':'status';if(!text||(held&&!urgent)||(text===announced&&live.getAttribute('role')===role))return;announced=text;held=!!urgent;live.setAttribute('role',role);live.textContent=text;};
+  // Capture phase, so the click that triggers a refusal frees the old alert before the new one is said. These live
+  // as long as root, like the panel's other listeners: the script runs once per document and root is never replaced.
+  root.addEventListener('pointerdown',()=>{held=false;},true);
+  root.addEventListener('keydown',event=>{if(!['Shift','Control','Alt','Meta'].includes(event.key))held=false;},true);
   const tool=(name)=>$('[data-browser-action="'+name+'"]');
   const browserButton=(action,label,kind='secondary',scope)=>'<button class="mw-btn mw-btn--'+kind+' mw-btn--sm" type="button" data-browser-action="'+action+'"'+(scope===undefined?'':' data-scope="'+esc(scope)+'"')+'>'+esc(label)+'</button>';
   const render=()=>{

@@ -1,0 +1,356 @@
+import { randomUUID } from "node:crypto";
+import { constants } from "node:fs";
+import { copyFile, type FileHandle, lstat, mkdir, mkdtemp, open, readdir, readFile, readlink, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { build, type Message, type Plugin } from "esbuild";
+import { studioErrors } from "./errors.js";
+
+// Building a draft (specs/slimming-and-unified-permissions/spec.md §5.5, pillar one). Input and output are plain data, so the
+// Studio's action and the Agent's build tool call the same function. One refusal only, the C-03 floor (row S-studio-build-contained):
+// any file, link or import that leaves the draft's real directory. C-10 holds because nothing the draft declares is ever run (see
+// packageNotes). Nothing else is checked here: quality and style are the Agent's soft standards.
+//
+// The draft stays writable while it builds (the Agent's tools and anything it started keep running), so the build never reads the
+// draft twice: it first copies it, without following any link, into a directory only the Host owns, and checks and bundles that copy.
+// The result is put together in a directory next to `out` and replaces `out` whole, so `out` only ever holds one build's files and the
+// `build-result.json` that describes them; a cancelled build leaves `out` as it was.
+
+export interface StudioBuildInput {
+  /** The draft's directory, worked out by the Host from the draft's id; never taken from a caller's input. */
+  root: string;
+  /** Where the built files go; outside the draft. */
+  out: string;
+  /** Cancelling the call: checked between steps. */
+  signal?: AbortSignal;
+  /** The calling action's `beforeEffect()`: awaited last, right before the result replaces `out`; a cancelled or revoked call throws here and
+   * `out` stays as it was (an action that waits on the build declares `scheduling: "concurrent"`). */
+  beforeEffect?: () => void | Promise<void>;
+}
+
+/** Stable reasons a build message gives; callers and tests branch on these, never on the words. */
+export type StudioBuildCode =
+  | "compile" | "entry_missing" | "manifest_missing" | "import_outside_draft" | "import_outside_platform" | "platform_import_unresolved"
+  | "package_scripts_not_run" | "package_json_invalid" | "tsconfig_ignored" | "path_escape" | "draft_changed" | "draft_unreadable";
+
+/** `file` is relative to the draft (or `<platform package>/…` for a platform package's file); no message carries an absolute path. */
+export interface StudioBuildMessage { code: StudioBuildCode; file?: string; line?: number; text: string }
+
+export interface StudioBuildResult {
+  ok: boolean;
+  /** Paths relative to `out`. */
+  outputs: string[];
+  errors: StudioBuildMessage[];
+  /** Shown as they are (K-23); never a reason to refuse. */
+  warnings: StudioBuildMessage[];
+}
+
+/** Entry points a standard plugin has; the client one is optional. */
+const ENTRIES = [["src/index.ts", "index.js"], ["src/client.ts", "client.js"]] as const;
+/** The two platform packages every plugin may import; they resolve from the Studio's own installation, not the draft. */
+const PLATFORM_PACKAGES = ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-contracts"];
+/** Not copied: a repository's history is no part of a plugin and is never bundled. */
+const NOT_COPIED = new Set([".git"]);
+const studioDirectory = dirname(fileURLToPath(import.meta.url));
+
+function inside(root: string, path: string): boolean {
+  const rel = relative(root, path);
+  return rel === "" || (!isAbsolute(rel) && rel !== ".." && !rel.startsWith(".." + sep));
+}
+
+/**
+ * The import rule (C-03), on real paths: a draft's file may reach the draft only (platform packages come in by name, which `containment`
+ * resolves from the Studio's own installation); a platform package's file may reach the platform packages only. Returns the refusal, if any.
+ */
+export function importRefusal(rule: { draft: string; platforms: readonly string[]; importer: string; target: string }): StudioBuildCode | undefined {
+  if (rule.platforms.some(directory => inside(directory, rule.importer))) {
+    return rule.platforms.some(directory => inside(directory, rule.target)) ? undefined : "import_outside_platform";
+  }
+  return inside(rule.draft, rule.target) ? undefined : "import_outside_draft";
+}
+
+/**
+ * How a directory's entries are reached while it is copied. Linux pins each directory by an open descriptor and reaches its entries through
+ * `/proc/self/fd/<n>/`, so no component above an entry can be swapped for a link mid-copy; Darwin has no such path but refuses an open
+ * when any component is a link (`O_NOFOLLOW_ANY`, which may not be combined with `O_NOFOLLOW`). Both check each directory's identity
+ * again after its entries are copied.
+ */
+const PINNED_DIRECTORIES = process.platform === "linux";
+const NOFOLLOW = process.platform === "darwin" ? 0x20000000 : constants.O_NOFOLLOW;
+const READ_FLAGS = constants.O_RDONLY | constants.O_NONBLOCK | NOFOLLOW;
+const DIRECTORY_FLAGS = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
+
+interface SnapshotScope { draft: string; aliases: readonly string[]; signal?: AbortSignal }
+/** A subdirectory as its parent's listing saw it: the parent's directory to open it through, and the identity the listing showed. */
+interface ListedDirectory { through: string; ino: number; dev: number }
+
+/**
+ * Copies the draft into `target` without following links (C-03). Regular files are read through a descriptor opened with no-follow
+ * and must be the same single-link file the listing showed; directories are recreated; a link is kept only when its target stays in
+ * the draft, and is rewritten as a plain relative path (leading `..` only, from a real directory), so in the copy no link can lead
+ * out whatever the links it passes through. FIFOs, sockets and device files are refused before they are opened.
+ * `rel` is the directory's path inside the draft; every refusal names it that way, never by an absolute path.
+ *
+ * On Linux each directory is pinned by a descriptor and its entries are reached through `/proc/self/fd/<n>/`. A subdirectory is opened
+ * through its parent's pinned descriptor, never by its path from the draft: `O_NOFOLLOW` covers only the last segment, so opening
+ * `<draft>/a/b` would still follow `a` if it had been swapped for a link to somewhere outside. Through the parent's descriptor the only
+ * segment left is the subdirectory's own name — a link there is refused (`ELOOP`) — and what opens must be the very directory the
+ * parent's listing showed (same inode and device), or it is refused. So every directory read is reached from the draft's real root by
+ * a chain of pinned descriptors, and no swap along the path can lead out. On darwin files are opened with `O_NOFOLLOW_ANY` (any link
+ * on the path is refused), and each directory is checked against its parent's listing before and after it is read.
+ */
+async function snapshot(scope: SnapshotScope, rel: string, target: string, listed?: ListedDirectory): Promise<void> {
+  scope.signal?.throwIfAborted();
+  const escape = (path: string, text: string) => studioErrors.build_path_escape(text, { path: path || "." });
+  const swapped = () => escape(rel, "草稿目录在构建时被换掉了");
+  const logical = join(scope.draft, rel);
+  const sameAsListed = (stat: { ino: number; dev: number; isDirectory(): boolean }) =>
+    stat.isDirectory() && (!listed || (stat.ino === listed.ino && stat.dev === listed.dev));
+  let pinned: FileHandle | undefined;
+  if (PINNED_DIRECTORIES) {
+    pinned = await open(listed ? join(listed.through, basename(rel)) : scope.draft, DIRECTORY_FLAGS).catch((error: NodeJS.ErrnoException) => {
+      throw error.code === "ELOOP" || error.code === "ENOTDIR" ? swapped() : error;
+    });
+  }
+  try {
+    const through = pinned ? `/proc/self/fd/${pinned.fd}` : logical;
+    if (!sameAsListed(pinned ? await pinned.stat() : await lstat(logical))) throw swapped();
+    await mkdir(target, { recursive: true, mode: 0o700 });
+    for (const name of await readdir(through)) {
+      if (NOT_COPIED.has(name)) continue;
+      const path = join(through, name), inDraft = join(rel, name), copy = join(target, name);
+      const stat = await lstat(path);
+      if (stat.isSymbolicLink()) {
+        // EINVAL: it stopped being a link between the listing and this read.
+        const link = await readlink(path).catch((error: NodeJS.ErrnoException) => {
+          throw error.code === "EINVAL" ? escape(inDraft, "草稿里的文件在构建时被换掉了") : error;
+        });
+        const base = isAbsolute(link) ? scope.aliases.find(alias => inside(alias, link)) : undefined;
+        const pointed = isAbsolute(link) ? (base === undefined ? undefined : join(scope.draft, relative(base, link))) : resolve(logical, link);
+        if (pointed === undefined || !inside(scope.draft, pointed)) throw escape(inDraft, "草稿里的链接指向草稿目录之外");
+        await symlink(relative(logical, pointed) || ".", copy);
+      } else if (stat.isDirectory()) {
+        await snapshot(scope, inDraft, copy, { through, ino: stat.ino, dev: stat.dev });
+      } else if (stat.isFile()) {
+        const handle = await open(path, READ_FLAGS).catch((error: NodeJS.ErrnoException) => {
+          throw error.code === "ELOOP" ? escape(inDraft, "草稿里的文件在构建时被换成了链接") : error;
+        });
+        try {
+          const opened = await handle.stat();
+          if (!opened.isFile() || opened.ino !== stat.ino || opened.dev !== stat.dev) throw escape(inDraft, "草稿里的文件在构建时被换掉了");
+          if (opened.nlink > 1) throw escape(inDraft, "草稿里的文件是硬链接（例如 pnpm 装的依赖）；硬链接可能指向草稿之外的内容");
+          await writeFile(copy, await handle.readFile(), { mode: 0o600 });
+        } finally { await handle.close(); }
+      } else throw escape(inDraft, "草稿里不能有管道、套接字或设备文件");
+    }
+    // Read by its path (darwin), the directory must still be the one listed. A pinned one cannot change under its descriptor.
+    if (!pinned && !sameAsListed(await lstat(logical))) throw swapped();
+  } catch (error) {
+    // A cancelled or revoked build ends with the caller's own reason, whatever the copy was doing when it stopped.
+    if (scope.signal?.aborted) throw scope.signal.reason;
+    throw withoutPath(error, rel);
+  } finally {
+    await pinned?.close();
+  }
+}
+
+/** A system error from reading the draft (it changed or became unreadable mid-copy) becomes the Studio's own, named inside the draft. */
+function withoutPath(error: unknown, rel: string): unknown {
+  if (error instanceof ActionError) return error;
+  const code = (error as NodeJS.ErrnoException | null)?.code;
+  return code === "ENOENT" || code === "ENOTDIR"
+    ? studioErrors.build_draft_changed("草稿在构建时被改动了，请再构建一次", { path: rel || "." })
+    : studioErrors.build_draft_unreadable("草稿里有读不了的文件", { path: rel || ".", ...(code ? { errno: code } : {}) });
+}
+
+/**
+ * C-10: nothing in a draft's package.json is ever run — the build only bundles with esbuild and never calls npm, and the built
+ * output carries no package.json, so no later step can run what it declares either. Declared `scripts` are therefore only
+ * pointed out, never refused (a refusal here would add no safety: decision 70's three questions, ③).
+ */
+async function packageNotes(root: string): Promise<StudioBuildMessage[]> {
+  const text = await readFile(join(root, "package.json"), "utf8").catch(() => null);
+  if (text === null) return [];
+  let parsed: unknown;
+  try { parsed = JSON.parse(text); } catch { return [{ code: "package_json_invalid", file: "package.json", text: "package.json 不是合法的 JSON，构建没有用到它" }]; }
+  const scripts = (parsed as { scripts?: unknown } | null)?.scripts;
+  if (scripts === undefined) return [];
+  const keys = scripts && typeof scripts === "object" ? Object.keys(scripts) : [];
+  // One note per script, so no list is joined into a sentence.
+  return (keys.length ? keys : [undefined]).map(key => ({ code: "package_scripts_not_run" as const, file: "package.json",
+    text: (key === undefined ? "scripts" : `scripts.${key}`) + " 不会被执行，安装包里也不带 package.json" }));
+}
+
+/** The real directories of the platform packages, found from the Studio's own installation: their files may import each other. */
+let platformRoots: Promise<{ name: string; root: string }[]> | undefined;
+function platformPackageRoots(): Promise<{ name: string; root: string }[]> {
+  platformRoots ??= Promise.all(PLATFORM_PACKAGES.map(async name => {
+    let directory = dirname(fileURLToPath(import.meta.resolve(name, `file://${studioDirectory}/`)));
+    for (;;) {
+      const found = await readFile(join(directory, "package.json"), "utf8").then(text => (JSON.parse(text) as { name?: string }).name === name, () => false);
+      if (found) return { name, root: await realpath(directory) };
+      const parent = dirname(directory);
+      if (parent === directory) throw new Error(`找不到平台包 ${name} 的目录`);
+      directory = parent;
+    }
+  }));
+  // A failure is not kept: the next build looks again.
+  return platformRoots.catch(error => {
+    platformRoots = undefined;
+    throw error;
+  });
+}
+
+const refused = (code: StudioBuildCode, text: string) => ({ errors: [{ text, detail: { code } }] });
+
+/** Second C-03 line: whatever esbuild resolves must pass `importRefusal`. Nothing else is read. */
+function containment(root: string): Plugin {
+  return { name: "studio-containment", setup(builder) {
+    builder.onResolve({ filter: /.*/ }, async args => {
+      if (args.kind === "entry-point" || args.pluginData === "contained") return undefined;
+      const platform = PLATFORM_PACKAGES.find(name => args.path === name || args.path.startsWith(name + "/"));
+      if (platform) {
+        try { return { path: fileURLToPath(import.meta.resolve(args.path, `file://${studioDirectory}/`)) }; }
+        catch { return refused("platform_import_unresolved", `平台包里没有这个入口：${args.path}`); }
+      }
+      if (args.path.startsWith("node:")) return { path: args.path, external: true };
+      // A relative or absolute path out of the copy names a file the copy does not have; say why rather than "could not resolve".
+      if ((args.path.startsWith(".") || isAbsolute(args.path)) && inside(root, args.importer) && !inside(root, resolve(args.resolveDir, args.path))) {
+        return refused("import_outside_draft", `import 指向草稿目录之外：${args.path}`);
+      }
+      const resolved = await builder.resolve(args.path, { kind: args.kind, resolveDir: args.resolveDir, pluginData: "contained" });
+      if (resolved.errors.length) return undefined;
+      // A builtin without the `node:` prefix (`fs`): esbuild marks it external on the node entry; it is not a file anywhere.
+      if (resolved.external) return resolved;
+      const real = await realpath(resolved.path).catch(() => resolved.path);
+      const code = importRefusal({ draft: root, platforms: (await platformPackageRoots()).map(item => item.root), importer: args.importer, target: real });
+      if (code) return refused(code, code === "import_outside_platform" ? `平台包里的 import 指向平台包之外：${args.path}` : `import 指向草稿目录之外：${args.path}`);
+      return resolved;
+    });
+  } };
+}
+
+/**
+ * esbuild reads `tsconfig.json` on its own, outside any plugin: the ones in every parent directory and whatever `extends` names, even
+ * from `tsconfigRaw`. So the draft's own tsconfig.json is ignored and every draft compiles with this fixed setting.
+ */
+const TSCONFIG = "{}";
+
+/** Where `out` really is, checked before anything is created: neither it nor the draft may hold the other, links included. */
+async function outputPath(draft: string, requested: string): Promise<string> {
+  const target = resolve(requested);
+  const clash = () => studioErrors.build_path_escape("构建输出目录不能和草稿目录互相包含");
+  let existing = dirname(target);
+  while (!(await lstat(existing).catch(() => null))) existing = dirname(existing);
+  const planned = join(await realpath(existing), relative(existing, target));
+  if (inside(draft, planned) || inside(planned, draft)) throw clash();
+  await mkdir(dirname(target), { recursive: true });
+  const out = join(await realpath(dirname(target)), basename(target));
+  if (inside(draft, out) || inside(out, draft)) throw clash();
+  return out;
+}
+
+/** Replaces `out` with the finished `stage` directory: one rename puts it in place, the previous build is removed after. */
+async function replaceOutput(out: string, stage: string): Promise<void> {
+  const previous = `${out}.previous-${randomUUID()}`;
+  await rename(out, previous).catch((error: NodeJS.ErrnoException) => { if (error.code !== "ENOENT") throw error; });
+  await rename(stage, out);
+  await rm(previous, { recursive: true, force: true });
+}
+
+export async function buildDraft(input: StudioBuildInput): Promise<StudioBuildResult> {
+  const { signal } = input;
+  signal?.throwIfAborted();
+  const draft = await realpath(input.root);
+  const out = await outputPath(draft, input.out);
+  const stage = await mkdtemp(join(dirname(out), `.${basename(out)}.build-`));
+  // The copy's parents are the Host's own temporary directories, so the package.json files esbuild reads up the tree are never the
+  // person's; the copy's own package.json is the draft's and only feeds esbuild's resolution, which `containment` keeps in the copy.
+  const workspace = await realpath(await mkdtemp(join(tmpdir(), "molis-work-studio-build-")));
+  const root = join(workspace, "draft");
+  const platforms = await platformPackageRoots();
+  const local = localPaths([[root, ""], [draft, ""], [resolve(input.root), ""], ...platforms.map(item => [item.root, item.name] as [string, string])]);
+  try {
+    let result: StudioBuildResult, failure: unknown;
+    try {
+      await snapshot({ draft, aliases: [...new Set([draft, resolve(input.root)])], signal }, "", root);
+      result = await bundle(root, stage, platforms, signal);
+    } catch (error) {
+      if (signal?.aborted) throw signal.reason;
+      if (!(error instanceof ActionError)) throw error;
+      failure = error;
+      const path = (error.details as { path?: unknown } | undefined)?.path;
+      const code: StudioBuildCode = error.code === "plugin_builder.build_draft_changed" ? "draft_changed"
+        : error.code === "plugin_builder.build_draft_unreadable" ? "draft_unreadable" : "path_escape";
+      result = { ok: false, outputs: [], errors: [{ code, ...(typeof path === "string" ? { file: path } : {}), text: error.message }], warnings: [] };
+    }
+    for (const list of [result.errors, result.warnings]) for (const item of list) item.text = local(item.text);
+    await writeFile(join(stage, "build-result.json"), JSON.stringify(result, null, 2));
+    // The last point a cancelled or revoked call stops at: past it the build replaces `out`.
+    signal?.throwIfAborted();
+    await input.beforeEffect?.();
+    await replaceOutput(out, stage);
+    if (failure) throw failure;
+    return result;
+  } finally {
+    await rm(workspace, { recursive: true, force: true });
+    await rm(stage, { recursive: true, force: true });
+  }
+}
+
+/** Rewrites the build's own absolute paths in a message: the copy and the draft become draft-relative, a platform package its name. */
+function localPaths(pairs: readonly [string, string][]): (text: string) => string {
+  const ordered = [...pairs].sort((a, b) => b[0].length - a[0].length);
+  return text => ordered.reduce((current, [path, name]) =>
+    current.split(path + sep).join(name ? name + "/" : "").split(path).join(name || "."), text);
+}
+
+async function bundle(root: string, out: string, platforms: readonly { name: string; root: string }[], signal?: AbortSignal): Promise<StudioBuildResult> {
+  const notes = await packageNotes(root);
+  const ignored: StudioBuildMessage[] = (await lstat(join(root, "tsconfig.json")).catch(() => null))
+    ? [{ code: "tsconfig_ignored", file: "tsconfig.json", text: "构建不读 tsconfig.json，按平台的固定设置编译" }] : [];
+  const result: StudioBuildResult = { ok: true, outputs: [], errors: [], warnings: [...notes, ...ignored] };
+  // esbuild names files relative to the copy; a platform package's file comes out as `../…`, named here by its package instead.
+  const fileOf = (file: string): string | undefined => {
+    const absolute = resolve(root, file);
+    if (inside(root, absolute)) return relative(root, absolute);
+    const owner = platforms.find(item => inside(item.root, absolute));
+    return owner ? `${owner.name}/${relative(owner.root, absolute)}` : undefined;
+  };
+  const message = (m: Pick<Message, "text" | "location" | "detail">): StudioBuildMessage => {
+    const file = m.location ? fileOf(m.location.file) : undefined;
+    const code = (m.detail as { code?: StudioBuildCode } | undefined)?.code ?? "compile";
+    return { code, text: m.text, ...(file !== undefined ? { file, line: m.location!.line } : {}) };
+  };
+  for (const [entry, output] of ENTRIES) {
+    signal?.throwIfAborted();
+    if (!(await lstat(join(root, entry)).catch(() => null))) {
+      if (entry === "src/index.ts") result.errors.push({ code: "entry_missing", file: entry, text: "缺少插件入口" });
+      continue;
+    }
+    const built = await build({ entryPoints: [join(root, entry)], absWorkingDir: root, outfile: join(out, output), bundle: true, format: "esm",
+      platform: entry === "src/index.ts" ? "node" : "browser", target: entry === "src/index.ts" ? "node24" : "es2022", write: true,
+      logLevel: "silent", tsconfigRaw: TSCONFIG, plugins: [containment(root)] }).catch((error: { errors?: Message[]; warnings?: Message[] }) => {
+      result.errors.push(...(error.errors ?? [{ text: "构建没能完成", location: null, detail: undefined }]).map(message));
+      result.warnings.push(...(error.warnings ?? []).map(message));
+      return null;
+    });
+    if (built) {
+      result.outputs.push(output);
+      result.warnings.push(...built.warnings.map(message));
+    }
+  }
+  for (const file of ["manifest.json", ...(await readdir(join(root, "locales")).catch(() => [] as string[])).filter(name => name.endsWith(".json")).map(name => "locales/" + name)]) {
+    if (!(await lstat(join(root, file)).catch(() => null))) {
+      if (file === "manifest.json") result.errors.push({ code: "manifest_missing", file, text: "缺少 manifest.json" });
+      continue;
+    }
+    await mkdir(dirname(join(out, file)), { recursive: true });
+    await copyFile(join(root, file), join(out, file));
+    result.outputs.push(file);
+  }
+  result.ok = result.errors.length === 0;
+  return result;
+}

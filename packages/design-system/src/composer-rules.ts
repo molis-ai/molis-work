@@ -33,7 +33,7 @@ export const COMPOSER_SWEEP_LIMIT = 500;
 export const COMPOSER_DRAFT_PREFIX = "mw.composer.draft:";
 
 export interface ComposerDraftPlace {
-  /** The project, or `home` outside one (a Home plugin, the Assistant's main conversation). */
+  /** The project, or `home` outside one (a Home plugin, an Assistant conversation outside a project). */
   readonly project: string;
   /** The installation: the page context gives it, never the plugin. */
   readonly install: string;

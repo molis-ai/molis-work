@@ -87,7 +87,9 @@ export const ASSISTANT_NOTICES_PART = String.raw`  /* ─── What deserves th
         }
         await switchTo(notice.work_id); setPanel(true); void settleNotice({ work_id: notice.work_id }, "seen");
       });
-      if ((notice.kind === "reminder" || notice.kind === "directory-read") && !notice.open || notice.kind === "connection" && !settingsPathOf(notice)) go.hidden = true;
+      // Nothing to open: no conversation, no object and no settings page (a reminder, a report told only by notice whose task has no page).
+      if ((notice.kind === "reminder" || notice.kind === "directory-read") && !notice.open || notice.kind === "connection" && !settingsPathOf(notice)
+        || !notice.work_id && !notice.open && !settingsPathOf(notice)) go.hidden = true;
       const done = el("button", "mw-btn mw-btn--ghost", globalThis.t.text("workbench.assistant-notice.dismiss")); done.type = "button";
       done.dataset.noticeId = notice.notice_id; done.dataset.noticeAction = "dismiss";
       done.setAttribute("aria-label", globalThis.t.text("workbench.assistant-notice.dismiss-named", { title: notice.work_title }));

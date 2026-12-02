@@ -114,7 +114,7 @@
   - 文稿、数据表、Coding 会话、讨论、成果、待办……；
   - 包括装进事项的对象；由插件对象变成的事项，还有那个对象原有的关联（Goal 资料装着 Goals 时才有；来自、复制自）和来源插件声明的自家关联（§5）；
   - 每项可以在主区或分屏里打开。
-- **助理的范围。** 每件事项有自己的一条助理主对话，不选事项时是项目的那一条（2026-11-17 定，要改助理的工作合同，走合同流程）。助理对话默认带上这件事项和它的相关对象作上下文，输入框里第二行有一枚小片写着「在：发布 v2」，点上面的 × 这句话就对整个项目说；已经在跑的助理任务不换范围（[统一输入](../unified-input-voice/spec.md)的发送对象规则照旧）。
+- **助理的范围。** 在一件事项下开的对话记在这件事项下（`work_item_id`），不选事项时记在项目下（2026-11-17 定；2026-12-01 起没有主对话，见[事项线 §17](../work-line/spec.md)）。助理对话默认带上这件事项和它的相关对象作上下文，输入框里第二行有一枚小片写着「在：发布 v2」，点上面的 × 这句话就对整个项目说；已经在跑的助理任务不换范围（[统一输入](../unified-input-voice/spec.md)的发送对象规则照旧）。
 - **等你与通知。** 左上角那一格和列表里显示每件事项等你的数量；窗口右下角的卡叠只叠当前事项里等你的，最后一张写「别的事项还有 N 件」，点它打开左上角的面板，别的事项等你的不藏起来。
 - **项目讨论。** 讨论里可以把一段对话关联到某件事项；切到这件事项时，「这件事的东西」里能看到它。
 
@@ -225,7 +225,7 @@
 13. **MLN-13** 放进、移动、切换、移出都经系统动作完成；页面、助理和 MCP 调同一组动作，未授权的调用被拒并留诊断行。
 14. **MLN-14** 一个装上的第三方插件声明事项来源后，与内置插件一样出现在「设为事项」和「建成 xx」里，宿主没有按插件名的分支。
 15. **MLN-15** 打开或查看另一件事项的资料，不改当前事项；只有用户切换或确认助理建议才改。
-16. **MLN-16** 当前事项在助理输入框里可见（第二行一枚「在：事项名」的小片），点 × 一键去掉，这句话改为对整个项目说；切换事项不改已在跑的助理任务的范围；每件事项的助理主对话各是各的，切走再切回对话还在（2026-11-17 改写法并补主对话）。
+16. **MLN-16** 当前事项在助理输入框里可见（第二行一枚「在：事项名」的小片），点 × 一键去掉，这句话改为对整个项目说；切换事项不改已在跑的助理任务的范围；每件事项下的对话各是各的，切走再切回，上次在前面的那段对话还在（2026-11-17 改写法；2026-12-01 起没有主对话）。
 17. **MLN-17** 左上角那一格和列表显示每件事项等你的数量；卡叠只叠当前事项等你的，别的事项有等你的时，卡叠最后一张写出件数并能打开列表，不被隐藏（2026-11-17 改，原为「等你面板先列当前事项的」）。
 18. **MLN-18** 放进、移动、切换、完成写进工作记录，只记操作者、事项引用和操作，不记正文。
 19. **MLN-19** 手机宽度下左上角那一格只写事项名，面板变成底部弹层，触控目标不小于 44px（2026-11-17 改，原为切换器在线头）。
@@ -242,7 +242,7 @@
 
 | # | 结论 |
 | --- | --- |
-| 1 事实主人 | 37-1：项目选哪个首页、生成页面定义/版本/文件摘要与每版获准动作归新平台服务 `horizontal/home`（`system.home`）；页面读写业务事实一律经公开动作归原主人。37-2：事项容器/排列/当前事项/装进关联归 `horizontal/mainline`（已有）；按事项的工作台 UI 状态（页签、分屏、右侧视图、停靠卡、焦点）归工作台本机状态（在 PFG-22 同一份结构上加按事项一层）；每件事项的助理主对话归助理服务（`work_item_id` 标归属）。无第二主人。 |
+| 1 事实主人 | 37-1：项目选哪个首页、生成页面定义/版本/文件摘要与每版获准动作归新平台服务 `horizontal/home`（`system.home`）；页面读写业务事实一律经公开动作归原主人。37-2：事项容器/排列/当前事项/装进关联归 `horizontal/mainline`（已有）；按事项的工作台 UI 状态（页签、分屏、右侧视图、停靠卡、焦点）归工作台本机状态（在 PFG-22 同一份结构上加按事项一层）；每件事项下的助理对话归助理服务（`work_item_id` 标归属）。无第二主人。 |
 | 2 插件同等待遇 | 37-1：生成页面不是插件，不进插件目录与市场；调用任何内置或第三方插件动作都走同一页面网关与 `plugin` 受众核对。37-2：事项来源由插件 Manifest 呈现声明的 `item` 驱动，Goals、Coding 与第三方插件走同一套 `mainline.read@1` 与动作目录；没装 Goals 的项目所有主线与切换功能照常，并用无 Goals 夹具验证。 |
 | 3 能力注册 | 37-1：`system.home` 注册 `packages/contracts/src/services/home.ts` 既定的 8 个动作（`home.read@1`、`home.pages.drafts.save@1`、`home.pages.preview@1`、`home.pages.adopt@1`、`home.pages.restore@1`、`home.select@1`、`home.pages.diff@1`、`home.pages.files.read@1`），页面/助理/工作流共用同一份，无 MCP 工具；可信身份从调用上下文来。37-2：全部事项操作经已注册的 `system.mainline` 公开动作（`mainline.*@1`、`mainline.line.read@1` 等），工作台只经 `person-action-http` 代理调用，不绕过动作目录。 |
 | 4 合同 | 37-1：复用第 20 批已落地的 `contracts/services/home.ts`（将 `servicesHomeContract.maturity` 升为 `"partial"`，无破坏性形状变化），并在 `contracts/platform/actions.ts` 为 `ActionCallContext` / `ActionExecutionContext` 增加运行态可选只读字段 `home_page` / `parent_action`。37-2：按[合同设计稿](assistant-main-contract-design.md)在 `contracts/services/assistant.ts` 为 `AssistantWork` 与 `AssistantSendInput` 新增可选 `work_item_id?: string`，阶段一原地扩充并刷新快照，同 PR 改完所有消费者。 |
@@ -256,7 +256,7 @@
 | 12 页面、外壳与文字 | 37-1 挂在 36A「项目的第一页」正文位（Work Brief 开头在上，删旧细栏「看基础首页」）；37-2 接左上角「项目 › 事项」与 36A 底栏第十三版，不新开全局左栏、不自造第二套基础控件；新增 3 件组件板标本（对照采用条、检查摘要、改动对照）先上 `/__ui/catalog`；全部文字走 `workbench.*` 稳定键与中英双语词典，颜色/字号/曲线全走语义变量，文案过 `audit-ui-copy` 与 `translations` 门禁。 |
 | 13 错误 | `horizontal/home` 新增错误码使用 `defineErrorCodes("home", …)`，登记进 `tooling/gates/error-owners.json`，不新增 `Error` 子类。 |
 | 14 冲突面 | 新建 `horizontal/home`（C3 独占）；改 `apps/local-host/src/plugin-page-authority.ts`、`plugin-page-actions.ts`、`project-database-schema.ts`、`mainline-http.ts`、`assistant/`、`apps/workbench/src/`、`packages/design-system/`、`packages/contracts/src/services/assistant.ts`。已核 `#1743`：当前在途 `batch/44b` 不占 `horizontal/home`、`services/assistant` 与 `top-corner`/第一页正文位；`111` 落地个人空间置顶时与本批切换器对齐。 |
-| 15 全局最优 | **插件**：任何声明 `item` 的内置/第三方插件自动接入事项与「这件事的东西」；任何插件公开动作均可被生成页面按批准调用。**平台**：首页服务独立 `horizontal/home`，页面网关复用 `plugin-page-authority` 扩展主体类型而非另起一套沙箱网关。**助理**：助理可调用 `home.pages.drafts.save@1` 写草稿、调用 `mainline.*@1` 管事项，并按 `work_item_id` 隔离每事项主对话。**各类平台能力**：复用 `surfaces.compose@1`、呈现声明、`placement` 关联、`observation` 记录与 `design-system` 组件板。**后续开发**：第 45 批直接消费 `system.home` 完成场景引导生成首页闭环，第 `91A`（`91-3`）直接在 `37-2` 的每事项主对话上接 SSE 流，第 `111` 批在左上角切换器左列直接承接个人空间置顶。 |
+| 15 全局最优 | **插件**：任何声明 `item` 的内置/第三方插件自动接入事项与「这件事的东西」；任何插件公开动作均可被生成页面按批准调用。**平台**：首页服务独立 `horizontal/home`，页面网关复用 `plugin-page-authority` 扩展主体类型而非另起一套沙箱网关。**助理**：助理可调用 `home.pages.drafts.save@1` 写草稿、调用 `mainline.*@1` 管事项，并按 `work_item_id` 把对话记在各自事项下。**各类平台能力**：复用 `surfaces.compose@1`、呈现声明、`placement` 关联、`observation` 记录与 `design-system` 组件板。**后续开发**：第 45 批直接消费 `system.home` 完成场景引导生成首页闭环，第 `91A`（`91-3`）直接在 `37-2` 的每事项主对话上接 SSE 流，第 `111` 批在左上角切换器左列直接承接个人空间置顶。 |
 
 ### 11.2 平台能力检查（开发流程 §4.1）
 

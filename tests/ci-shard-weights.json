@@ -184,7 +184,7 @@
  "tests/assistant-knowledge-switch.test.ts": 20,
  "tests/assistant-late-view.e2e.test.ts": 13,
  "tests/assistant-line.test.ts": 6,
- "tests/assistant-main-conversation.test.ts": 9,
+ "tests/assistant-conversations.test.ts": 9,
  "tests/assistant-material.test.ts": 6,
  "tests/assistant-memory-availability.e2e.test.ts": 19,
  "tests/assistant-memory-error-model.test.ts": 12,

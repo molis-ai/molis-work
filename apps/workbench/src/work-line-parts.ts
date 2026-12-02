@@ -208,15 +208,6 @@ export function renderStackCard(card: StackCardView): string {
 }
 
 /**
- * The stack's card for the Assistant's main conversation while it waits for the person's confirmation (第九节「等你的有哪几种」;
- * user decision 2026-11-21, scheme A): an amber dot, 助理在等你确认, what it asks in one line, and 打开 ›, which opens that
- * conversation. The answer is given there, where the confirmation card is: the stack offers none.
- */
-export function renderStackMain(card: { readonly ask: string; readonly more: number }): string {
-  return stackNote({ id: "main", title: uiText.text("workbench.work-line.assistant-waits-confirm"), ask: card.ask, more: card.more, open: "data-work-stack-main" });
-}
-
-/**
  * The stack's last card of this place: the objects that want a look and are not already a card of the stack (第九节「等你的有哪几种」,
  * the bell's objects; user 2026-11-17 第 19 条). One card for all of them, with how many, and 打开 ›, which opens their list —
  * each object's own short form on a card comes with the owners' declarations (53-2).
@@ -237,7 +228,7 @@ export function renderStackOtherItems(card: { readonly n: number; readonly more:
   });
 }
 
-function stackNote(card: { readonly id: "main" | "look" | "other-items"; readonly title: string; readonly ask: string; readonly more: number; readonly open: string; readonly openLabel?: string }): string {
+function stackNote(card: { readonly id: "look" | "other-items"; readonly title: string; readonly ask: string; readonly more: number; readonly open: string; readonly openLabel?: string }): string {
   const said = plainLine(card.ask);
   const more = card.more > 0
     ? `<button type="button" class="work-stack-more" data-work-stack-next>${uiText("workbench.work-line.your-turn-more", { n: card.more })}${icon("chevron-right")}</button>`
@@ -394,7 +385,7 @@ export function renderReplyPlaced(placed: { readonly task: string; readonly wher
 }
 
 /**
- * In the main conversation, where a task done for an event on the line waits on the person (WLN-06; user decision 2026-11-15):
+ * In the conversation in front (not one about an event, nor a reply into a thread), where a task done for an event on the line waits on the person (WLN-06; user decision 2026-11-15):
  * the platform writes this row itself, with no model, at once — one per task and decision — with 「去处理」, which opens the
  * event's tab. Once the task no longer waits it folds into a line that says so, with nothing to press.
  */
@@ -434,7 +425,7 @@ export function renderEventCard(card: { readonly id: string; readonly facts: str
 
 /**
  * 信息 with no event in front (specs/work-line §2「这件事的信息」, last sentence): how the place stands — how many wait for the
- * person, are under way, come next and are done — and the tasks handed out from the main conversation, which belong to no event.
+ * person, are under way, come next and are done — and the tasks handed out from conversations of no event, which belong to no event.
  * A count that names a list opens that list; 该你 is the card stack beside it and is not a key.
  */
 export function renderPlaceCard(card: { readonly waiting: number; readonly counts: Readonly<Record<WorkListId, number>>; readonly tasks: string }): string {

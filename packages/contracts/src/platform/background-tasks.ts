@@ -78,7 +78,7 @@ export interface BackgroundTask {
   /**
    * A task no conversation started (a plugin's own, a schedule's, an outside Agent's through MCP) that the scope's Assistant should
    * report on once it ends (specs/work-line contract-design §9; user decision 2026-11-15): when the table shows it ended — a done
-   * or failed state — the Assistant runs one round in that scope's main conversation that only reports and advises. That round
+   * or failed state — the Assistant opens a conversation there and runs one round in it that only reports and advises (there is no main conversation, user decision 2026-12-01). That round
    * has no authority to carry the task on: it may read, but it starts no task and runs no command. A row that leaves the table
    * without having been shown ended is not reported, so a provider keeps an ended row a short while for it to be seen (and lists it
    * in an ended state: the panel shows it among what just came back; the Home's list of unfinished work leaves out one that ended

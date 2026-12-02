@@ -145,16 +145,14 @@ export const ASSISTANT_COMPOSER_PART = String.raw`  /* Starting points for what 
     const about = eventOf();
     if (about && !work?.reply_target) return { open, icon: "sparkles", label: about.title, reset: () => { void switchTo(null); input.focus(); }, resetLabel: readText("workbench.assistant-dock.start-new-work-instead") };
     if (!work) return { open, icon: "sparkles", label: place + (nextExec !== "assistant" && executorOffer(nextExec) ? executorOffer(nextExec).title : nextChar ? nextChar.title : readText("workbench.common.assistant")),
-      ...(nextChar && !fresh ? { reset: () => { void talkTo(null); }, resetLabel: readText("workbench.assistant-dock.start-new-work-instead") } : {}) };
+    };
     const where = work.scope?.project_id !== project?.id ? scopeLabel(work.scope, work.scope_title) : "";
     // With a page in front that takes words, say plainly that this Send goes to the Assistant, not to that page.
     const to = globalThis.molisBarReceivers?.front() ? readText("workbench.common.assistant") + " · " : "";
-    // The main conversation is named by who it is with (助理, or the Character); 另起一件 is in the conversation's own menu, so its tag has no cross.
-    if (work.main && !work.reply_target) return { open, icon: "sparkles", label: (where ? where + " · " : "") + (work.character?.title || readText("workbench.common.assistant")) };
     return { open, icon: "sparkles", label: to + (work.reply_target ? readText("workbench.assistant-composer.original-comment-title", { title: work.reply_target.title }) : (where ? where + " · " : "") + work.title),
       // Words carried from this work into a new one are no longer this work's draft: they would come back on returning to it.
       // The cross starts a separate new work (its label says so).
-      reset: () => { const from = curId, carried = String(input.value || ""); void Promise.resolve(startFresh()).then(() => {
+      reset: () => { const from = curId, carried = String(input.value || ""); void Promise.resolve(startNew()).then(() => {
         if (from && carried.trim() && String(input.value || "") === carried) void draftFor(from).write("").catch(() => undefined); }); input.focus(); }, resetLabel: readText("workbench.assistant-dock.start-new-work-instead") };
   };
   /* The choices that are the next Send's, in the bar only once they differ from the default and while the side pane, where they
@@ -388,9 +386,9 @@ export const ASSISTANT_COMPOSER_PART = String.raw`  /* Starting points for what 
       nextChar = savedItemEditor()?.recipient;
       talkDraft = roleKey(nextChar?.ref);
       itemScopeDismissed = false;
-      fresh = false;
+      // The conversation last in front for this item comes back; with none, a new conversation (no main one to fall back to).
       const remembered = store.get(scoped("current"));
-      const target = remembered && works.some((work) => work.work_id === remembered) ? remembered : mainId();
+      const target = remembered && works.some((work) => work.work_id === remembered) ? remembered : null;
       void showWork(target);
     }
     paintItemPill();
@@ -520,14 +518,14 @@ export const ASSISTANT_COMPOSER_PART = String.raw`  /* Starting points for what 
     const onPage = Boolean(named) && boundPage === page, mark = named ? pageGlyph(named.icon) : null, spark = glyphOf(sendToGlyphs.sparkles);
     if (line) {
       const leave = () => { if (page) declined = page; };
-      const here = getWork(), now = !onPage && !curEvent && !fresh && (!here || here.main), to = now ? chosenCharacter() : null;
-      const spoken = mains().filter((work) => work.character).map((work) => work.character);
-      const offered = (characterChoices() || []).filter((one) => one.available && !spoken.some((had) => roleKey(had.ref) === roleKey(one.ref))).map(asChosen);
+      // Who carries the conversation in front from its next round, or the new one the next Send starts (WLN-40).
+      const now = !onPage && !curEvent, to = now ? chosenCharacter() : null;
+      const offered = (characterChoices() || []).filter((one) => one.available).map(asChosen);
       const talk = (ref) => () => { leave(); void talkTo(ref).then(syncComposer); };
       sendTo.replaceChildren(
         ...(named ? [sendToGroup(readText("workbench.assistant-composer.this-page"), [sendToItem(mark, named.label, named.detail || "", onPage, () => { declined = null; syncComposer(); })])] : []),
-        sendToGroup(readText("workbench.work-line.now"), [sendToItem(spark, readText("workbench.common.assistant"), readText("workbench.assistant-tabs.main-conversation"), now && !to, talk(null)),
-          ...[...spoken, ...offered].map((one) => sendToItem(whoMark(one.title), one.title, "", Boolean(now && to && roleKey(to.ref) === roleKey(one.ref)), talk(one)))]),
+        sendToGroup(readText("workbench.work-line.now"), [sendToItem(spark, readText("workbench.common.assistant"), "", now && !to, talk(null)),
+          ...offered.map((one) => sendToItem(whoMark(one.title), one.title, "", Boolean(now && to && roleKey(to.ref) === roleKey(one.ref)), talk(one)))]),
         ...(line.length ? [sendToGroup(readText("workbench.work-line.events-on-line"), line.map((event) => sendToItem(glyphOf(event.mark), event.title, "",
           !onPage && (curEvent ? curEvent === eventKey(event.subject) : event.subject.kind === WORK_KIND && event.subject.id === curId), () => { leave(); void openEvent(event); syncComposer(); })))] : []),
         ...(named?.others?.length ? [sendToGroup(readText("workbench.assistant-composer.other-sessions"), named.others.map((one) => sendToItem(mark, one.label, one.detail || "", false, () => named.choose?.(one.id))))] : []));

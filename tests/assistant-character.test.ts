@@ -58,17 +58,17 @@ function roleCatalog(project: unknown, editor: MemberState): CharacterRoleCatalo
 }
 
 /** Characters' two answers to the Host: the current version of a choice (a turned-off one is refused), and a fixed version (gone once removed). */
-function roleAuthority(state: () => MemberState) {
+function roleAuthority(state: () => MemberState, tools: () => string[] | null = () => null) {
   return {
     resolveCharacter: (choice: CharacterTaskSelection) => {
       if (choice.kind === "personal" && choice.character_id === "editor") return structuredClone(ORIGINAL);
-      if (choice.kind === "project" && choice.member_id === "m-editor" && state() === "active") return structuredClone(EDITOR);
+      if (choice.kind === "project" && choice.member_id === "m-editor" && state() === "active") return { ...structuredClone(EDITOR), host_tools: tools() };
       throw new Error("所选角色已停用或不在本项目里");
     },
     characterVersion: (version: AgentFrozenCharacter["version"]) => {
       if (version.kind === "personal") return structuredClone(ORIGINAL);
       if (state() === "removed") throw new Error("角色已移出");
-      return structuredClone(EDITOR);
+      return { ...structuredClone(EDITOR), host_tools: tools() };
     },
   };
 }
@@ -87,12 +87,12 @@ async function fixture(t: import("node:test").TestContext) {
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only" });
   host.register(adapter);
-  let editor: MemberState = "active";
+  let editor: MemberState = "active", editorTools: string[] | null = null;
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
-    authority: async work => ({ ...assistantAuthority(local, work, () => new Set()), ...roleAuthority(() => editor) }),
+    authority: async work => ({ ...assistantAuthority(local, work, () => new Set()), ...roleAuthority(() => editor, () => editorTools) }),
     characters: async scope => roleCatalog(scope, editor), projectTitle: async () => "项目", timeZone: "Asia/Shanghai" }, "web-user");
-  return { service, store, db, requests, project, set: (state: MemberState) => { editor = state; }, async close() { service.continuations.close(); db.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); } };
+  return { service, store, db, requests, project, set: (state: MemberState) => { editor = state; }, tools: (tools: string[] | null) => { editorTools = tools; }, async close() { service.continuations.close(); db.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); } };
 }
 
 test("B36F-02 a persisted artifact selection refuses sending and keeps the draft until the person chooses again", { timeout: 60_000 }, async t => {
@@ -250,7 +250,7 @@ test("with no role chosen, the Assistant hands a part to a professional role by 
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-test("WLN-40 PWA-158: said to a Character, the words go to its own main conversation; a task it hands to the background is done by it and comes back to it; the Assistant's main conversation is another work", { timeout: 90_000 }, async t => {
+test("WLN-40 PWA-158: said to a Character, a new conversation is carried by it; a task it hands to the background is done by it and comes back to it; changing who carries a conversation keeps it the same conversation", { timeout: 90_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-character-main-"));
   const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
   const project = { project_id: "project", storage_key: "memory:project" };
@@ -276,8 +276,8 @@ test("WLN-40 PWA-158: said to a Character, the words go to its own main conversa
     projectTitle: async () => "项目" }, "web-user");
   const editor = editorRef;
   try {
-    const sent = await service.send({ text: "帮我改改周报开头", main: true, character: editor, request_id: "req-character-main-1" }, { project_ref: project });
-    assert.deepEqual([sent.work.main, sent.work.character?.title], [true, "严格的编辑"]);
+    const sent = await service.send({ text: "帮我改改周报开头", character: editor, request_id: "req-character-main-1" }, { project_ref: project });
+    assert.deepEqual([sent.work.character?.title, sent.work.title], ["严格的编辑", "帮我改改周报开头"], "named by its first words, like any conversation");
     const done = await until(async () => { const view = await service.read(sent.work.work_id); return view.work.state === "completed" && view.delegated?.[0]?.state === "completed" ? view : undefined; }, "the Character's conversation and its task");
     // The task names no role: it is done by the one the person is talking to, and the board of that conversation has it.
     const child = await service.read(done.delegated![0]!.work_id);
@@ -285,13 +285,42 @@ test("WLN-40 PWA-158: said to a Character, the words go to its own main conversa
     assert.deepEqual(child.rounds[0]!.character, { ...editorChoice, version: EDITOR_VERSION }, "the task's round says who carried it");
     assert.ok(JSON.stringify(childRequests[0]).includes("每次回答先列出三处可改进的地方"), "the Character's instructions reach the task's model");
     assert.equal(child.work.delegated_by?.work_id, sent.work.work_id, "it reports back to the Character's conversation");
-    // The Assistant's main conversation of the same project is its own work, with its own draft and nothing of the Character's.
-    const own = await service.send({ text: "今天有什么要办", main: true, request_id: "req-character-main-2" }, { project_ref: project });
+    // Said with no conversation named: a new one, with nothing of the Character's (there is no standing conversation to find).
+    const own = await service.send({ text: "今天有什么要办", request_id: "req-character-main-2" }, { project_ref: project });
     assert.notEqual(own.work.work_id, sent.work.work_id);
     assert.equal(own.work.character, undefined);
     assert.equal((await service.read(own.work.work_id)).delegated?.length ?? 0, 0, "the Character's task is not on the Assistant's board");
-    // Said again to the Character: the same standing conversation.
-    const again = await service.send({ text: "再短一点", main: true, character: editor, request_id: "req-character-main-3" }, { project_ref: project });
-    assert.equal(again.work.work_id, sent.work.work_id);
+    // Handed back to the Assistant in the same conversation (user decision 2026-12-01): still that conversation, carried by the Assistant from this round.
+    const again = await service.send({ text: "再短一点", work_id: sent.work.work_id, character: null, request_id: "req-character-main-3" }, { project_ref: project });
+    assert.deepEqual([again.work.work_id, again.work.character], [sent.work.work_id, undefined]);
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
+});
+
+test("a Character that leaves out the tools a delegated part needs still runs its round, handing nothing out (a project default with no tools)", { timeout: 60_000 }, async t => {
+  const f = await fixture(t);
+  try {
+    // The project member keeps no built-in tools: the Assistant's delegated part (business tools) does not fit under it.
+    f.tools([]);
+    const sent = await f.service.send({ text: "看看这份稿子的结构", request_id: "narrow-character", character: editorRef }, { project_ref: f.project });
+    const view = await until(async () => { const read = await f.service.read(sent.work.work_id); return read.work.state === "completed" && read.rounds.length === 1 ? read : undefined; }, "the round");
+    assert.equal(view.rounds[0]?.character?.title, "严格的编辑");
+    const tools = (f.requests.at(-1)?.tools ?? []).map((tool: { name: string }) => tool.name);
+    assert.equal(tools.includes("dispatch-subagent"), false, "nothing to hand out");
+    assert.doesNotMatch(JSON.stringify(f.requests.at(-1)?.system ?? ""), /可分派的固定子角色/, "no child role is listed");
+  } finally { await f.close(); }
+});
+
+test("a Character that keeps the tools to hand work out but leaves out one a delegated part needs is not offered them: no child, no dispatch", { timeout: 60_000 }, async t => {
+  const f = await fixture(t);
+  try {
+    // It keeps asking the person and the three hand-out tools, but not the rest the delegated part works with.
+    f.tools(["ask-user", "dispatch-subagent", "await-subagents", "steer-subagent"]);
+    const sent = await f.service.send({ text: "看看这份稿子的结构", request_id: "half-narrow-character", character: editorRef }, { project_ref: f.project });
+    const view = await until(async () => { const read = await f.service.read(sent.work.work_id); return read.work.state === "completed" && read.rounds.length === 1 ? read : undefined; }, "the round");
+    assert.equal(view.rounds[0]?.character?.title, "严格的编辑");
+    const tools = (f.requests.at(-1)?.tools ?? []).map((tool: { name: string }) => tool.name);
+    assert.ok(tools.includes("ask-user"), "what the Character keeps and the round can use is offered");
+    assert.deepEqual(["dispatch-subagent", "await-subagents", "steer-subagent"].filter(tool => tools.includes(tool)), [], "nothing to hand out, so nothing to hand out with");
+    assert.doesNotMatch(JSON.stringify(f.requests.at(-1)?.system ?? ""), /可分派的固定子角色/, "no child role is listed");
+  } finally { await f.close(); }
 });

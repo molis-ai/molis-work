@@ -1,6 +1,6 @@
 import { agentErrors } from "./errors.js";
 import { directoryInputOnly, type RunDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
-import { assertChildRoleTools } from "./child-role-tools.js";
+import { assertChildRoleTools, childRoleToolsFit } from "./child-role-tools.js";
 import { isAgentTool } from "./tool-catalog.js";
 import type { UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
 import { requireSynchronous, type ActionReference, type ActionSkillRound, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -430,7 +430,11 @@ function childWorkspacesOf(adapter: AgentRuntimeAdapter, role: AgentRoleDeclarat
   });
 }
 
-/** The child roles a parent role may dispatch, each frozen with no tool its parent does not hold (unless it writes in its own directory). */
+/**
+ * The child roles a parent role may dispatch, each frozen with no tool its parent does not hold (unless it writes in its own directory),
+ * and the round's tools to match: a round that hands no child out (a Character left out what every child needs) is not offered the
+ * tools that hand work out either. Both come from this one judgment; the adapters only repeat it as a check.
+ */
 export function frozenSubagents(adapter: AgentRuntimeAdapter, role: AgentRoleDeclaration, execution: AgentRoleExecution, request: AgentStartRequest,
   authority: PromptAuthority, hostTools: readonly string[], worktrees: readonly AgentHostWorktree[] = []) {
   const childWorkspaces = childWorkspacesOf(adapter, role, execution, request, authority.manifest, worktrees);
@@ -438,20 +442,27 @@ export function frozenSubagents(adapter: AgentRuntimeAdapter, role: AgentRoleDec
   const declaration = authority.manifest.subagents;
   if (declaration?.parent_role_ids.includes(role.role_id)) {
     if (!adapter.subagents || adapter.descriptor.capabilities.subagents === "unsupported") throw agentErrors.capability_unavailable("当前运行时尚未接通子任务");
-    subagents = declaration.roles.filter(child => !child.parent_role_ids || child.parent_role_ids.includes(role.role_id)).map(child => {
+    const declared = declaration.roles.filter(child => !child.parent_role_ids || child.parent_role_ids.includes(role.role_id));
+    subagents = declared.flatMap(child => {
       const tools = child.host_tools ?? [];
       const childExecution = child.execution ?? "read-only";
-      assertChildRoleTools(childExecution, tools, Boolean(childWorkspaces), hostTools, role.workspace === "business");
+      const business = role.workspace === "business", ownWorkspace = Boolean(childWorkspaces);
+      // A Character only narrows what its round may do: a child that needs a tool the Character left out is not handed out this
+      // round, and the round still runs. A child the role's own declaration cannot hold is the Plugin's mistake, and refused.
+      if (!childRoleToolsFit(childExecution, tools, ownWorkspace, hostTools, business) && childRoleToolsFit(childExecution, tools, ownWorkspace, role.host_tools ?? [], business)) return [];
+      assertChildRoleTools(childExecution, tools, ownWorkspace, hostTools, business);
       if (role.workspace === "business" && execution === "read-only" && childExecution !== "read-only") throw agentErrors.role_execution_exceeded("只读父角色不能派出业务操作子角色");
       if (EXECUTION_CAPABILITIES[childExecution].some(capability => adapter.descriptor.capabilities[capability] === "unsupported")) throw agentErrors.capability_unavailable("运行时不能执行声明的子角色操作");
       const prompt = authority.prompts?.find(prompt => prompt.prompt_id === child.role_id && prompt.version === child.version);
       if (!prompt) throw agentErrors.role_not_declared("子角色缺少声明版本的正文");
-      return { role_id: child.role_id, version: child.version, name: child.name, execution: childExecution, host_tools: [...tools],
-        prompts: composeRolePrompts({ ...child, prompts: [...(role.prompts ?? []).filter(id => authority.prompts?.some(p => p.prompt_id === id && p.layer === "base")), child.role_id] }, authority) };
+      return [{ role_id: child.role_id, version: child.version, name: child.name, execution: childExecution, host_tools: [...tools],
+        prompts: composeRolePrompts({ ...child, prompts: [...(role.prompts ?? []).filter(id => authority.prompts?.some(p => p.prompt_id === id && p.layer === "base")), child.role_id] }, authority) }];
     });
-    if (!subagents.length) throw agentErrors.role_not_declared("没有可分派的子角色");
-  } else if (hostTools.some(tool => ["dispatch-subagent", "await-subagents", "steer-subagent"].includes(tool))) throw agentErrors.role_not_declared("没有声明子角色的执行方式不能分派子任务");
-  return { subagents, childWorkspaces };
+    if (!declared.length) throw agentErrors.role_not_declared("没有可分派的子角色");
+    // Every child left out by the Character: this round hands nothing out, so it holds no tool to hand work out with.
+    if (!subagents.length) return { subagents: undefined, childWorkspaces, hostTools: hostTools.filter(tool => !(BUSINESS_SUBAGENT_HOST_TOOLS as readonly string[]).includes(tool)) };
+  } else if (hostTools.some(tool => (BUSINESS_SUBAGENT_HOST_TOOLS as readonly string[]).includes(tool))) throw agentErrors.role_not_declared("没有声明子角色的执行方式不能分派子任务");
+  return { subagents, childWorkspaces, hostTools: [...hostTools] };
 }
 
 /** What the Host froze for the round, which the runtime's frozen record must repeat exactly. */

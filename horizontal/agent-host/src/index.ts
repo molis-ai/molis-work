@@ -489,9 +489,9 @@ export class AgentHost implements AgentHostApi {
     checkStartSession(session, request, runtimeId, workspace);
     const delegation = authority.delegation ?? (workspace === "required" && authority.sessionInstallation && this.workDelegations(runtimeId)
       ? sessionDelegation(session.owner, session.session, role.role_id, authority.sessionInstallation.generation) : undefined);
-    const { character, hostTools } = selectStartCharacter(role, request, authority, session.latest_run?.frozen.character);
+    const { character, hostTools: characterTools } = selectStartCharacter(role, request, authority, session.latest_run?.frozen.character);
     const { validateCharacter, assertBeforeStart, beforeStart, beforeDispatch, assertBeforeDispatch } = startGuards(authority, character, request);
-    if (request.execution_plan && STEP_TOOLS.some(tool => !hostTools.includes(tool))) {
+    if (request.execution_plan && STEP_TOOLS.some(tool => !characterTools.includes(tool))) {
       throw agentErrors.role_execution_exceeded("当前角色未开放计划回报工具，请调整角色或取消角色选择后执行计划");
     }
     // A round without a plan of its own keeps the board tools its role grants: it reads the project's board, and reads and
@@ -502,11 +502,11 @@ export class AgentHost implements AgentHostApi {
     // The round's Skills, in one catalog read (§3.4); who reads them is the round's consumer, set by its role's workspace (§2.3).
     const skillConsumer = workspace === "required" ? authority.skillCatalog?.workspaceConsumer ?? "agent" : "agent";
     const skills = await freezeRoundSkills({ selected: request.skills ?? [], manifest: authority.manifest, own: authority.skills ?? [],
-      locale: authority.reply_language?.locale, source: authority.skill_source, catalog: authority.skillCatalog, consumer: skillConsumer, hostTools,
+      locale: authority.reply_language?.locale, source: authority.skill_source, catalog: authority.skillCatalog, consumer: skillConsumer, hostTools: characterTools,
       unsupported: adapter.descriptor.capabilities.skills === "unsupported" });
     const actionRefs = parseExactActionReferences(request.action_tools ?? []);
     if (request.action_gateway && actionRefs.length) throw agentErrors.capability_unavailable("能力网关与逐项能力不能同时使用");
-    assertMaySuggest(hostTools, execution);
+    assertMaySuggest(characterTools, execution);
     const memory = authority.memory ? await authority.memory(request.task, character ? { character: { character_id: character.character_id, title: character.title } } : {}).catch(() => null) : null;
     // What the round's own tool calls to `system.skills` read as: the frozen consumer and named list (§2.3). Only the Host's calls carry it,
     // and only where the composition asks for `system.skills`; a tool call into any other plugin's action never does (§2.6, S-skill-delegation).
@@ -516,9 +516,9 @@ export class AgentHost implements AgentHostApi {
     const source = { adapter, runtimeId, authority, session: session.session, validateCharacter, execution, skillRound, memory };
     const actions = await frozenActions(source, actionRefs, character);
     const gateway = request.action_gateway ? await frozenGateway(source, workspace) : undefined;
-    const { mcp, sources } = await frozenMcp(request, execution, character, hostTools, () => this.mcpLibrary(runtimeId, authority));
+    const { mcp, sources } = await frozenMcp(request, execution, character, characterTools, () => this.mcpLibrary(runtimeId, authority));
     const { compaction, endingReview } = frozenSidePrompts(adapter, promptAuthority);
-    const { subagents, childWorkspaces } = frozenSubagents(adapter, role, execution, request, promptAuthority, hostTools, worktrees);
+    const { subagents, childWorkspaces, hostTools } = frozenSubagents(adapter, role, execution, request, promptAuthority, characterTools, worktrees);
     const directories = runDirectoriesOf(authority, place);
     const characterSkillIds = request.character_skill_ids === undefined ? undefined : [...request.character_skill_ids];
     if (characterSkillIds && !character?.import_snapshot && characterSkillIds.length) throw new Error("请先选择包含导入 Skills 的 Character");

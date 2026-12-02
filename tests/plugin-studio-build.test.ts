@@ -152,6 +152,19 @@ test("a cancelled or revoked build leaves the output as it was", async () => {
     await assert.rejects(buildDraft({ root: d.root, out: d.out, beforeEffect: () => { throw revoked; } }), error => error === revoked);
     assert.equal(readFileSync(join(d.out, "build-result.json"), "utf8"), before);
     assert.deepEqual(readdirSync(d.base).filter(name => name.includes(".build-")), []);
+    // Stopped at any point — while copying, bundling or just before the swap — the call ends with the caller's own reason, never a
+    // build error in its place, and the output stays the earlier build.
+    for (let i = 0; i < 40; i++) writeFileSync(join(d.root, `src/extra-${i}.ts`), "export {};\n");
+    for (let ticks = 0; ticks < 30; ticks++) {
+      const stopping = new AbortController(), reason = new Error(`stopped after ${ticks}`);
+      const call = buildDraft({ root: d.root, out: d.out, signal: stopping.signal });
+      for (let tick = 0; tick < ticks; tick++) await new Promise(done => setImmediate(done));
+      stopping.abort(reason);
+      const settled = await call.then(() => undefined, (error: unknown) => error);
+      if (settled === undefined) break;
+      assert.equal(settled, reason);
+      assert.equal(readFileSync(join(d.out, "build-result.json"), "utf8"), before);
+    }
   } finally { d.done(); }
 });
 

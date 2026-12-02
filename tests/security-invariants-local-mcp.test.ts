@@ -120,6 +120,21 @@ test("S-36 ASC-14: local launch rejects relative executables and loader environm
   }
 });
 
+// C-06 (specs/slimming-and-unified-permissions/spec.md §1.3): a local launch is the one door where a person's setup names a program and
+// its arguments, and it starts with no shell (`shell: false`): every argument reaches the program as it was written, and none of a
+// shell's separators, pipes, substitutions, redirections or globs is read. Asserted on the child's own argv and on the files a shell
+// would have left behind.
+test("C-06 S-36 a local launch hands its arguments to the program as they are: no shell reads `;`, `|`, `&&`, `$( )`, backticks, `>` or `*`", async t => {
+  const home = await openTestHome(t), plan = input(home.home);
+  writeFileSync(join(home.home, "argv.mjs"), "import {writeFileSync} from 'node:fs';writeFileSync('child-argv',JSON.stringify(process.argv.slice(2)));await import('./local.mjs');\n");
+  const hostile = ["; touch semicolon", "| touch piped", "&& touch chained", "$(touch substituted)", "`touch backticked`", "> redirected", "*"];
+  const result = await connectLocalMcp(home.home, { ...plan, launch: { ...plan.launch, args: ["argv.mjs", ...hostile] } }, { beforeDispatch() {} });
+  assert.equal(result.status, "connected");
+  assert.deepEqual(JSON.parse(readFileSync(join(home.home, "child-argv"), "utf8")), hostile, "each argument arrived as one literal string");
+  for (const left of ["semicolon", "piped", "chained", "substituted", "backticked", "redirected"])
+    assert.equal(existsSync(join(home.home, left)), false, `${left}: no shell ran the text`);
+});
+
 test("RAC-1351 credential-looking names that are not loader families still launch and are discovered", async t => {
   const home = await openTestHome(t), plan = input(home.home);
   const accepted = { ...plan, launch: { ...plan.launch, environment_names: ["SERVICE_KEY", "NPM_TOKEN", "PHOTO_API_KEY"] },

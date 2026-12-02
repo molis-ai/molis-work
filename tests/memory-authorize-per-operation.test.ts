@@ -9,6 +9,7 @@ import { memoryRuntimePolicy, prologueMemoryBackend, type MemoryRuntimePolicyOwn
 import { MemoryService } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-storage";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { observeMemoryBackend } from "./fixtures/memory-service-home.js";
 
 // BL-1072 end to end on the vendored SDK, one question per memory operation: the runtime policy is asked once for a whole
 // recall or list, with the space it reads and the entries it names (none for a recall), never per entry. Its answer is
@@ -44,19 +45,22 @@ async function fixture(t: TestContext) {
   };
   adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, memory,
     modelConfiguration: async () => { assert.fail("recall and lists must not call a model"); } });
-  service = new MemoryService({ ledger, backend: prologueMemoryBackend(async () => adapter!.memory!) });
+  // When set, the Service's next tombstone fails once: the forgetting stays accepted with its cleanup unfinished.
+  let failTombstone = false;
+  service = new MemoryService({ ledger, backend: observeMemoryBackend(prologueMemoryBackend(async () => adapter!.memory!), bound => ({ ...bound,
+    async tombstone(input) { if (failTombstone) { failTombstone = false; throw new Error("storage unavailable"); } return bound.tombstone(input); } })) });
   const bound = adapter.memory!.withCaller(person);
   const written: Awaited<ReturnType<typeof bound.write>>[] = [];
   for (let at = 0; at < 6; at++) written.push(await bound.write({ scope: "project", owner: "a", operation_id: `amber-${at}`, text: `amber convention ${at}`, origin: "person",
     meta: { kind: "convention", source: "manual", classification: { scenes: ["common"], lifecycle: "long-term" } } }));
   const accept = (entry: (typeof written)[number], operation_id: string) => ledger.forgetting.accept({ selection_mode: "related", scope: "project", owner: "a",
     operation_id, actor_id: LOCAL_PERSON_ACTOR_ID, memories: [{ memory_id: entry.memory_id, version: entry.version }], candidates: [], source_event_ids: [] });
-  // The person's own removal; reusing the operation of an accepted forgetting finishes that forgetting's cleanup.
+  // The person's own removal: it accepts the forgetting, then tombstones and removes; a retry under the same operation finishes it.
   const remove = (entry: (typeof written)[number], operation_id: string) =>
     service.change({ ...person, operation_id }, { memory_id: entry.memory_id, action: "remove", expected_version: entry.version });
   const ids = (except: number) => written.filter((_, at) => at !== except).map(entry => entry.memory_id).sort();
   return { bound, written, asked, accept, remove, ids, reset: () => { asked.length = 0; },
-    afterAnswer: (change: () => void) => { afterAnswer = change; }, setAlive: (value: boolean) => { alive = value; } };
+    afterAnswer: (change: () => void) => { afterAnswer = change; }, failNextTombstone: () => { failTombstone = true; }, setAlive: (value: boolean) => { alive = value; } };
 }
 const recalled = async (f: Awaited<ReturnType<typeof fixture>>) =>
   (await f.bound.recall({ scope: "project", owner: "a", text: "amber" })).map(hit => hit.entry.memory_id).sort();
@@ -72,7 +76,8 @@ test("MEM-38 BL-1072 a recall asks the policy once, for its space and naming not
 
 test("MEM-38 BL-1072 a forgetting accepted but not yet tombstoned closes the space's recalls until its cleanup lands", async t => {
   const f = await fixture(t);
-  f.accept(f.written[4]!, "forget-fifth");
+  f.failNextTombstone();
+  await assert.rejects(f.remove(f.written[4]!, "forget-fifth"), "accepted, then the tombstone failed: the cleanup is unfinished");
   await assert.rejects(f.bound.recall({ scope: "project", owner: "a", text: "amber" }), { code: "MEMORY_SCOPE_DENIED" },
     "the forgotten entry is still stored: a recall naming nothing could meet it");
   await f.remove(f.written[4]!, "forget-fifth");
@@ -81,11 +86,9 @@ test("MEM-38 BL-1072 a forgetting accepted but not yet tombstoned closes the spa
 
 test("MEM-38 BL-1072 a forgetting accepted after the policy has answered fails the recheck before return: no old text is delivered", async t => {
   const f = await fixture(t);
-  f.afterAnswer(() => f.accept(f.written[1]!, "forget-after-answer"));
+  f.reset(); f.afterAnswer(() => f.accept(f.written[1]!, "forget-after-answer"));
   await assert.rejects(f.bound.recall({ scope: "project", owner: "a", text: "amber" }));
   assert.equal(f.asked.length, 1, "refused by the recheck of that one answer, not by asking again entry by entry");
-  await f.remove(f.written[1]!, "forget-after-answer");
-  assert.deepEqual(await recalled(f), f.ids(1));
 });
 
 test("MEM-38 BL-1072 the person's list is one question per page and still shows an entry whose forgetting is pending", async t => {

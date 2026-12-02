@@ -62,7 +62,6 @@ export function createNodeRuntime(options: PrologueNodeAdapterOptions, host: Nod
     // Which boards a conversation's round may read or write: the conversation boards' rule, answered by the Host (prologue-conversation-board.ts).
     boardAccess,
     // Who a conversation's AI may write to outside its session tree: the Host's one criterion (prologue-messages.ts).
-    // @ts-expect-error -- the option arrives with the swap's final Prologue package; this line then compiles as is.
     sessionsReach,
     // What a step may wait on outside the runtime: the Host's checkers, each look checked again against the round (prologue-checkers.ts).
     conditionCheckers,

@@ -152,7 +152,9 @@ function bySpace(caller: AgentMemoryCaller, places: readonly Place[], state: Sta
   const each = [...spaces.values()].map(within => ({ scopes: within.map(place => ({ scope: place.scope, owner: place.owner })),
     own: spaceRestrictions(caller, prefsAt(caller, within[0]!, state), within[0]!) }));
   if (each.every(({ own }) => own === "none")) return "none";
-  return each.flatMap(({ scopes, own }) => own === "none" ? [{ scopes, read: "none" as const }] : own.map(restriction => ({ ...restriction, scopes })));
+  const all = each.flatMap(({ scopes, own }) => own === "none" ? [{ scopes, read: "none" as const }] : own.map(restriction => ({ ...restriction, scopes })));
+  // A live row and the Run's frozen one often say the same thing: each restriction once.
+  return all.filter((one, at) => all.findIndex(other => isDeepStrictEqual(other, one)) === at);
 }
 
 /** SDK authority sees only trusted caller bindings and current owner facts, never model-supplied permissions. */
@@ -205,12 +207,16 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
       if (managing) return { allowed: true };
       if (operation === "delete") return deny;
     }
-    // A Session's reads follow its frozen recipe; only the person's own management of that Session goes without one.
-    if (caller.session_id && !caller.class_restrictions && !(managing && caller.memory_session?.session.session_id === caller.session_id
+    // A Session's reads and a Run's own changes follow its frozen recipe; the person's own changes, and their management of
+    // that Session, go without one.
+    if (caller.session_id && !caller.class_restrictions && (operation === "read" || !managing) && !(managing && caller.memory_session?.session.session_id === caller.session_id
       && caller.memory_session.current_scene === caller.current_scene)) return deny;
     const forms = (value: MemoryPrefs) => formationAllowed(state.owner.prefsFor("personal", null), value);
     const candidate = caller.candidate_access;
-    if (operation === "manage-read" && candidate) {
+    // A formation receipt answers only for its one suggestion; its other reads (the memory a replacement settles into) go as the
+    // caller itself, under the ordinary read rule below.
+    if (operation === "manage-read" && candidate && (candidate.purpose !== "formation-receipt"
+      || request.refs?.length === 1 && request.refs[0]!.id === candidate.candidate_id)) {
       // The memory service's own look at one suggestion it formed or is about to propose, while forming is allowed.
       const place = request.scopes[0]!;
       const matching = caller.purpose === "management" && (caller.source_use === "learning" || caller.source_use === "explicit")

@@ -3,7 +3,7 @@ import { candidateView, fromSdkMemoryMeta, memoryView, memoryPageView, toSdkMemo
 import { randomUUID } from "node:crypto";
 import type { PrologueEffects } from "./prologue-effects.js";
 import { agentErrors } from "../errors.js";
-import { redactText, screenInbound, isPrologueError, type ExactRef, type Runtime, type MemoryCallerContext } from "@prologue/sdk";
+import { redactText, screenInbound, createPrologueError, isPrologueError, type ExactRef, type Runtime, type MemoryCallerContext } from "@prologue/sdk";
 import type { AgentMemoryCaller, AgentMemoryFormationContext, AgentMemoryMutation, AgentMemoryChange, AgentMemoryExecutionControl, AgentMemoryCapability, AgentMemoryEntry } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 /**
@@ -139,6 +139,9 @@ function candidatesCapability(
       const found = await bound.candidates.get(ref("memory", input.candidate_id));
       input.signal?.throwIfAborted();
       if (found && (found.scope !== input.scope || found.owner !== input.owner)) throw agentErrors.capability_unavailable("候选不属于指定范围");
+      // The Authority's question names the suggestion, not its version: the receipt's version is held to here.
+      const receipt = caller?.candidate_access?.purpose === "formation-receipt" ? caller.candidate_access : undefined;
+      if (found && receipt && found.version !== receipt.version) throw createPrologueError("MEMORY_SCOPE_DENIED", "A formation receipt reads only the version it names.");
       return found && visibleTo(readableNamespaces(caller))(found) ? candidateView(found) : undefined;
     }),
     accept: input => call(async bound => memoryView(await bound.candidates.accept(await candidate(bound, input), mutation(input), {
@@ -157,11 +160,12 @@ function candidatesCapability(
 export function createPrologueMemory(runtime: Runtime, effects: Pick<PrologueEffects, "memory" | "observeMemoryWrites">, binding: PrologueMemoryBinding): {
   capability: AgentMemoryCapability;
 } {
+  const withoutReceipt = ({ candidate_access: _receipt, ...caller }: AgentMemoryCaller): AgentMemoryCaller => caller;
   const facade = (caller?: AgentMemoryCaller, control?: AgentMemoryExecutionControl): AgentMemoryCapability => {
-    const call = <T>(work: (bound: Bound) => Promise<T>, formation?: AgentMemoryFormationContext, validateContext?: () => Promise<void>): Promise<T> => {
-      if (!caller) return Promise.reject(agentErrors.capability_unavailable("记忆调用缺少可信身份绑定"));
-      return binding.run(caller, () => {
-        const operation = () => work(runtime.bindMemory(binding.context(caller)));
+    const call = <T>(work: (bound: Bound) => Promise<T>, formation?: AgentMemoryFormationContext, validateContext?: () => Promise<void>, who = caller): Promise<T> => {
+      if (!who) return Promise.reject(agentErrors.capability_unavailable("记忆调用缺少可信身份绑定"));
+      return binding.run(who, () => {
+        const operation = () => work(runtime.bindMemory(binding.context(who)));
         return effects.memory(control, operation);
       }, formation, validateContext);
     };
@@ -176,7 +180,10 @@ export function createPrologueMemory(runtime: Runtime, effects: Pick<PrologueEff
       }),
       ...sessionPurgeCapability(call),
       ...historyAndPortabilityCapability(call, caller?.run_explicit),
-      list: (scope, owner) => call(async bound => (await bound.memory.list({ scope, owner, ...(caller?.run_explicit ? { readMode: "explicit" as const } : {}) })).filter(visible).map(memoryView)),
+      // A formation receipt is for reading its one suggestion; a listing goes as the caller itself, under its own read switches.
+      list: (scope, owner) => caller?.candidate_access
+        ? facade(Object.freeze(withoutReceipt(caller)), control).list(scope, owner)
+        : call(async bound => (await bound.memory.list({ scope, owner, ...(caller?.run_explicit ? { readMode: "explicit" as const } : {}) })).filter(visible).map(memoryView)),
       page: input => call(async bound => {
         const { scan_limit, ...query } = input;
         const page = await bound.memory.page({ ...query, ...(scan_limit === undefined ? {} : { scanLimit: scan_limit }) });
@@ -191,7 +198,9 @@ export function createPrologueMemory(runtime: Runtime, effects: Pick<PrologueEff
         throw error;
       }),
       setMeta: input => call(async bound => memoryView(await bound.memory.setMeta(await formal(bound, input), toSdkMemoryMeta(input.meta), mutation(input)))),
-      disable: input => call(async bound => memoryView(await bound.memory.disable(await formal(bound, input, caller?.run_explicit), input.reason, mutation(input)))),
+      // Only this owner code knows the save switches the memory off; the Authority's question names no body (AgentMemoryCaller.change).
+      disable: input => call(async bound => memoryView(await bound.memory.disable(await formal(bound, input, caller?.run_explicit), input.reason, mutation(input))),
+        undefined, undefined, caller && Object.freeze({ ...caller, change: "disable" as const })),
       resume: input => call(async bound => memoryView(await bound.memory.resume(await formal(bound, input), mutation(input)))),
       previewMutation: input => call(async bound => {
         const proposed = input.mutation;

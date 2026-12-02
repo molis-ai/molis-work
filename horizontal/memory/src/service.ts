@@ -567,13 +567,17 @@ export class MemoryService {
     const promoting = requiresPromotion ? input.candidate_id! : undefined;
     const condition = promoting ? this.operations.condition(caller, `promote:${promoting}`, { kind: "promote", scope: input.scope, owner: where.owner,
       candidate_id: promoting, expected_version: input.candidate_version ?? candidate?.version ?? 0 }) : undefined;
-    const entry = promoting
+    // One table, one step: a suggestion gone under this operation's own promotion is already this memory; only its record is missing.
+    const entry = promoting && !candidate ? await this.promotedEarlier(caller, input.scope, where.owner, promoting, condition!.expected_version)
+      : promoting
       ? await this.ports.backend.withCaller(caller).candidates.promote({ scope: input.scope, owner: where.owner, candidate_id: promoting,
         ...condition!,
         policy: policy.policy, version: policy.version, origin, meta: toEntryMeta(facts, candidate?.meta) })
       : await this.ports.backend.withCaller(caller).write({ scope: input.scope, owner: where.owner, text, origin, tags: [input.source, input.kind], meta: toEntryMeta(facts, input.retainedMeta ?? input.classificationMeta),
         operation_id: creation.operation_id, ...(caller.signal ? { signal: caller.signal } : {}) });
-    if (entry.version !== 1 && !creation.result) throw memoryErrors.conflict("原创建已被后继版本覆盖，不能把当前正文当作初始历史；请核对原操作");
+    // One table: a promoted suggestion is the same record one version on; a new memory starts at version 1.
+    if (entry.version !== (condition ? condition.expected_version + 1 : 1) && !creation.result)
+      throw memoryErrors.conflict("原创建已被后继版本覆盖，不能把当前正文当作初始历史；请核对原操作");
     const meta = fromEntryMeta({ ...entry, scope: input.scope, owner: where.owner });
     if (!meta) throw memoryErrors.conflict("提交后的记忆事实不可确认，请使用原操作对账");
     if (condition) {
@@ -825,7 +829,8 @@ export class MemoryService {
     } else {
       const entry = await backend.candidates.accept({ scope: record.scope, owner: record.owner, candidate_id: candidateId,
         expected_version: decision.expected_version!, operation_id: decision.operation_id, ...(caller.signal ? { signal: caller.signal } : {}), text, origin, meta: toEntryMeta(facts, candidate?.meta) });
-      if (entry.version !== 1) throw memoryErrors.conflict("候选接受后的正式记忆已有后继版本，不能把当前正文补作原接受历史");
+      // One table: the accepted suggestion is the same record, one version on from the version the person accepted.
+      if (entry.version !== decision.expected_version! + 1) throw memoryErrors.conflict("候选接受后的正式记忆已有后继版本，不能把当前正文补作原接受历史");
       revision = { version: entry.version, change: "created", by: "person", at };
       located = { scope: record.scope, owner: record.owner, project: record.project_id, entry, meta: fromEntryMeta({ ...entry, scope: record.scope, owner: record.owner })! };
       change = "accepted";
@@ -1159,6 +1164,13 @@ export class MemoryService {
     const existing = (await this.ports.backend.withCaller(caller).candidates.list(where.scope, where.owner)).find(item => item.candidate_id === candidateId);
     if (!existing && !(candidateId && this.operations.find(caller, `${step}:${candidateId}`))) throw memoryErrors.not_found("没有这条建议的当前原件");
     return existing;
+  }
+
+  private async promotedEarlier(caller: MemoryCaller, scope: MemoryScope, owner: string, memoryId: string, expectedVersion: number): Promise<MemoryBackendEntry> {
+    const entry = (await this.ports.backend.withCaller(caller).list(scope, owner)).find(item => item.memory_id === memoryId);
+    if (!entry || entry.version !== expectedVersion + 1 || entry.meta.approved_by?.by !== "policy")
+      throw memoryErrors.conflict("原自动晋升的结果已变化，不能补记旧记录；请核对原操作");
+    return entry;
   }
 
   /** Both the formal replacement and candidate association use the SDK's single conditional decision. */

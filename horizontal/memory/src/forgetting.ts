@@ -43,9 +43,10 @@ export class MemoryForgetting {
     return {
       hidden: (where: Place, kind: "memory" | "memory-candidate", id: string): boolean => facts.decisions.some(one => one.scope === where.scope && one.owner === where.owner
         && (kind === "memory" ? one.memories.some(item => item.memory_id === id) : one.candidates.some(item => item.candidate_id === id))),
+      // Reads return formal memories only (a waiting suggestion is read by name, under the write gate's \`hidden\`), so only
+      // a decision's memories can still be met by a read until they are tombstoned or removed.
       pending: (where: Place, id?: string): boolean => facts.decisions.some(one => one.scope === where.scope && one.owner === where.owner
-        && [...one.memories.map(item => item.memory_id), ...one.candidates.map(item => item.candidate_id)]
-          .some(entry => (id === undefined || entry === id) && !this.settled(one, entry))),
+        && one.memories.some(item => (id === undefined || item.memory_id === id) && !this.settled(one, item.memory_id))),
       assertCurrent: (): void => {
         if (!isDeepStrictEqual(facts, this.ports.ledger.forgetting.read()))
           throw memoryErrors.conflict("同步读取期间遗忘事实已变化，没有交付旧正文");
@@ -209,14 +210,19 @@ export class MemoryForgetting {
     // Ledger markers are projections. Retrying uses the accepted event identities even if source links were already cleared.
     this.ports.promotions.retainSuppression(caller.actor_id, where.scope, where.owner, decision.source_event_ids);
     if (entireScope || !cleanup) return decision;
+    // One table: only a suggestion still waiting has a body. An accepted or promoted one is that memory under the same id (the
+    // memory's own removal deletes it), and one settled into another memory or closed is a tombstone with no body.
+    const waiting = new Set((await backend!.candidates.list(where.scope, where.owner)).map(one => one.candidate_id));
     for (const selected of this.ports.operations.candidatePurges(caller, where, decision.candidates, [])) {
-      // One table: a suggestion is deleted for good by the same permanent removal as a memory, under its own id.
+      // A suggestion is deleted for good by the same permanent removal as a memory, under its own id; a retry finishes what it began.
       const { candidate_id, ...condition } = selected;
-      const removal = await this.ports.operations.tombstoneFirst(caller, where, candidate_id, condition,
-        at => backend!.tombstone({ ...where, memory_id: candidate_id, ...at }));
-      await backend!.remove({ ...where, ...removal, memory_id: candidate_id });
-      await this.ports.beforeEffect?.();
-      caller.signal?.throwIfAborted();
+      if (waiting.has(candidate_id) || this.ports.operations.find(caller, `tombstone:${candidate_id}`)) {
+        const removal = await this.ports.operations.tombstoneFirst(caller, where, candidate_id, condition,
+          at => backend!.tombstone({ ...where, memory_id: candidate_id, ...at }));
+        await backend!.remove({ ...where, ...removal, memory_id: candidate_id });
+        await this.ports.beforeEffect?.();
+        caller.signal?.throwIfAborted();
+      }
       this.ports.ledger.dropCandidate(selected.candidate_id);
     }
     } catch (error) { this.failed(caller, error, true); }

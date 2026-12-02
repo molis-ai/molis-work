@@ -63,7 +63,7 @@ const ask = (options: MemoryOptions, caller: AgentMemoryCaller, operation: Asked
     context: { consumer: caller.consumer, currentScene: caller.current_scene!, purpose: caller.purpose! }, scopes,
     ...(ids ? { refs: ids.map(id => ({ kind: "memory" as const, id, revision: 1 })) } : {}) } as Asked);
 
-test("WARM-APP-01 production policy accepts the SDK's frozen operation question with ordinary prototypes", async t => {
+test("WARM-APP-01 production policy accepts the SDK's frozen operation question", async t => {
   let reading = false, batches = 0;
   const deepFrozen = (value: unknown): void => {
     if (value === null || typeof value !== "object") return;
@@ -76,8 +76,6 @@ test("WARM-APP-01 production policy accepts the SDK's frozen operation question 
     assert.equal(Object.getPrototypeOf(request), Object.prototype);
     assert.equal(Object.getPrototypeOf(request.context), Object.prototype);
     for (const place of request.scopes) assert.equal(Object.getPrototypeOf(place), Object.prototype);
-    if (request.context.sessionRef) assert.equal(Object.getPrototypeOf(request.context.sessionRef), Object.prototype);
-    if (request.context.facts) assert.equal(Object.getPrototypeOf(request.context.facts), Object.prototype);
     assert.equal(Reflect.set(request.scopes[0]!, "owner", "different-project"), false);
     await Promise.resolve(); return true;
   });
@@ -110,7 +108,7 @@ test("WARM-APP-01 frozen input retains current preference revocation after the a
   await f.save("read-revoked");
   assert.equal((await f.bound(task).list("project", "a")).length, 1);
   revoke = true;
-  assert.deepEqual(await f.bound(task).list("project", "a"), []);
+  await assert.rejects(f.bound(task).list("project", "a"), { code: "MEMORY_SCOPE_DENIED" }, "revoked while the App answered: the whole read is refused");
   assert.equal((await f.bound().list("project", "a")).length, 1, "personal management remains independently authorized");
   revoke = false; f.service.savePrefs({ ...person, consumer: "ui" }, "project", "reviewed");
   assert.equal((await f.bound(task).list("project", "a")).length, 1);
@@ -223,7 +221,7 @@ test("the trusted scene, plugin kinds and namespace intersect without granting a
   await f.bound(person).write({ scope: "user", owner: LOCAL_PERSON_ACTOR_ID, text: "Convention personal habit", origin: "person", operation_id: "personal-convention", meta: { ...meta, kind: "convention" } });
   assert.deepEqual((await f.bound(coding).recall({ scope: "user", owner: LOCAL_PERSON_ACTOR_ID, text: "Convention" })).map(hit => hit.entry.text), ["Convention personal habit"],
     "the plugin reads the person's conventions, so the missing personal fact is its kind being held back, not the scope");
-  assert.deepEqual(await f.bound(coding).list("project", "b"), []);
+  await assert.rejects(f.bound(coding).list("project", "b"), { code: "MEMORY_SCOPE_DENIED" });
   await assert.rejects(f.bound(coding).write({ scope: "project", owner: "b", text: "Cross-project", origin: "person", meta, operation_id: "foreign-project" }));
   f.service.savePrefs({ ...person, consumer: "ui" }, "project", { plugins: { "4195638c-0ef3-4d89-9f95-e97baad5e8c8": { allowed: false, kinds: ["convention"] } } });
   await assert.rejects(f.bound(coding).recall({ scope: "project", owner: "a", text: "Convention" }), { code: "MEMORY_SCOPE_DENIED" });
@@ -240,7 +238,7 @@ test("revoking current preferences during project admission prevents the formal 
 
 test("missing owners, deleted projects and unknown actors cannot reuse management grants", async t => {
   const f = await fixture(t); await f.save("before-deletion"); f.projects.delete("a");
-  assert.deepEqual(await f.bound().list("project", "a"), []);
+  await assert.rejects(f.bound().list("project", "a"), { code: "MEMORY_SCOPE_DENIED" });
   await assert.rejects(f.save("deleted"));
   await assert.rejects(f.bound({ ...person, actor_id: "other" }).write({ scope: "user", owner: "other", text: "Foreign", origin: "person", operation_id: "foreign", meta }));
   f.projects.add("a"); f.unregister(); await assert.rejects(f.save("missing-owner"));
@@ -252,11 +250,11 @@ test("only recorded character membership authorizes a task; background sessions 
   f.ledger.noteOwner({ scope: "character", owner, project_id: "a", title: "Reviewer", subject: id });
   await f.bound().write({ scope: "character", owner, text: "Review in small steps", origin: "person", operation_id: "character", meta });
   assert.equal((await f.bound({ ...task, character_id: id }).list("character", owner)).length, 1);
-  assert.deepEqual(await f.bound({ ...task, character_id: "other" }).list("character", owner), []);
+  await assert.rejects(f.bound({ ...task, character_id: "other" }).list("character", owner), { code: "MEMORY_SCOPE_DENIED" });
   const session = await f.adapter.createSession({ actor_id: person.actor_id, project_id: "a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "coding", workspace: "none", role_id: "coding", title: "Code" });
   const view = await f.adapter.readSession(session), restored = await f.options.callerForSession(view.owner, session.session_id);
   assert.equal(restored?.current_scene, "coding"); assert.equal(restored?.character_id, undefined);
-  assert.deepEqual(await f.bound(restored!).list("character", owner), []);
+  await assert.rejects(f.bound(restored!).list("character", owner), { code: "MEMORY_SCOPE_DENIED" });
   f.projects.delete("a"); assert.equal(await f.options.callerForSession(view.owner, session.session_id), undefined);
 });
 
@@ -424,17 +422,17 @@ test("source use alone grants neither candidate context nor unrelated reads when
   f.service.savePrefs({ ...person, consumer: "ui" }, "project", { task_recall: false });
   const learner: AgentMemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "a", consumer: "assistant",
     current_scene: "common", purpose: "management", source_use: "learning" };
-  assert.deepEqual(await f.bound(learner).candidates.list("project", "a"), [], "read∩form tightening: source use is not a general candidate body grant");
-  assert.deepEqual(await f.bound(learner).list("project", "a"), [], "the candidate grant is not formal memory access");
+  await assert.rejects(f.bound(learner).candidates.list("project", "a"), { code: "MEMORY_SCOPE_DENIED" }, "read∩form tightening: source use is not a general candidate body grant");
+  await assert.rejects(f.bound(learner).list("project", "a"), { code: "MEMORY_SCOPE_DENIED" }, "the candidate grant is not formal memory access");
   await assert.rejects(f.bound({ ...learner, purpose: "task" }).candidates.list("project", "a"), { code: "MEMORY_SCOPE_DENIED" },
     "a task caller cannot turn a candidate query into management");
   for (const other of [{ ...learner, source_use: undefined }, { ...learner, source_use: "explicit" as const }, { ...learner, project_id: "b" }]) {
-    assert.deepEqual(await f.bound(other).candidates.list("project", "a"), []);
+    await assert.rejects(f.bound(other).candidates.list("project", "a"), { code: "MEMORY_SCOPE_DENIED" });
   }
   for (const override of [{ form: false }, { learn_from_work: false }, { enabled: false },
     { consumers: { ...defaultPrefs("project", "reviewed").consumers, assistant: false } }]) {
     f.service.savePrefs({ ...person, consumer: "ui" }, "project", { ...defaultPrefs("project", "reviewed"), task_recall: false, ...override });
-    assert.deepEqual(await f.bound(learner).candidates.list("project", "a"), []);
+    await assert.rejects(f.bound(learner).candidates.list("project", "a"), { code: "MEMORY_SCOPE_DENIED" });
   }
   f.service.savePrefs({ ...person, consumer: "ui" }, "project", "reviewed"); await f.reopen();
   assert.equal((await f.bound().candidates.list("project", "a"))[0]?.version, candidate.version);
@@ -454,13 +452,14 @@ test("candidate receipt reads bind exact scope, owner, id and version without gr
     purpose: "management", source_use: "learning" };
   const lookup = { scope: "project" as const, owner: "a", candidate_id: first.candidate_id };
   for (const source_use of ["learning", "explicit"] as const) {
-    assert.deepEqual(await f.bound({ ...caller, source_use }).candidates.list("project", "a"), []);
+    await assert.rejects(f.bound({ ...caller, source_use }).candidates.list("project", "a"), { code: "MEMORY_SCOPE_DENIED" });
     await assert.rejects(f.bound({ ...caller, source_use }).candidates.get(lookup), { code: "MEMORY_SCOPE_DENIED" });
   }
   const receipt: NonNullable<AgentMemoryCaller["candidate_access"]> = { purpose: "formation-receipt", ...lookup, version: first.version };
   const bound = f.bound({ ...caller, candidate_access: receipt });
   assert.equal((await bound.candidates.get(lookup))?.candidate_id, first.candidate_id);
-  assert.deepEqual(await bound.candidates.list("project", "a"), [], "a receipt is for exact get, never a listing grant");
+  await assert.rejects(bound.candidates.list("project", "a"), { code: "MEMORY_SCOPE_DENIED" },
+    "a receipt is for exact get, never a listing grant: a listing goes as the caller, whose reads are closed here");
   await assert.rejects(bound.candidates.get({ ...lookup, candidate_id: second.candidate_id }), { code: "MEMORY_SCOPE_DENIED" });
   for (const candidate_access of [{ ...receipt, version: first.version + 1 }, { ...receipt, owner: "b" }, { ...receipt, scope: "user" as const }])
     await assert.rejects(f.bound({ ...caller, candidate_access }).candidates.get(lookup), { code: "MEMORY_SCOPE_DENIED" });

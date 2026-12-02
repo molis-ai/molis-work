@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
+import { sessionsReach } from "@molis-ai/molis-work-service-agent-host/testing";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 const response = (text: string, tool?: { name: string; input: unknown }) => {
@@ -55,9 +56,10 @@ test("sessions of one project write to each other: a request reaches a running r
       return response("C 等着。");
     }
     if (who === "X") {
-      // Writing to itself, and to a session of another project, is refused.
+      // Writing to itself, to a session of another project and to another person's session of this project is refused.
       if (turn === 1) return response("", { name: "session-send", input: { to: ids.X, kind: "notice", body: "自言自语", idempotencyKey: "x-self" } });
       if (turn === 2) return response("", { name: "session-send", input: { to: ids.other, kind: "notice", body: "隔壁项目", idempotencyKey: "x-other" } });
+      if (turn === 3) return response("", { name: "session-send", input: { to: ids.stranger, kind: "notice", body: "别人的会话", idempotencyKey: "x-stranger" } });
       return response("X 结束。");
     }
     return response("B 接着做完了。");
@@ -80,7 +82,8 @@ test("sessions of one project write to each other: a request reaches a running r
     const sessionC = await adapter.createSession({ ...owner, directory, title: "默认值" });
     const sessionX = await adapter.createSession({ ...owner, directory, title: "自言自语" });
     const other = await adapter.createSession({ ...owner, project_id: "another", directory, title: "隔壁" });
-    Object.assign(ids, { A: sessionA.session_id, B: sessionB.session_id, C: sessionC.session_id, X: sessionX.session_id, other: other.session_id });
+    const stranger = await adapter.createSession({ ...owner, actor_id: "someone-else", directory, title: "别人的" });
+    Object.assign(ids, { A: sessionA.session_id, B: sessionB.session_id, C: sessionC.session_id, X: sessionX.session_id, other: other.session_id, stranger: stranger.session_id });
     const a = await host.start("prologue", { ...owner, session: sessionA, directory, role_id: "builder", task: "A_TASK 给 formatLabel 加 options 参数", session_title: "改接口" } as never, authority);
     await until("A is running", () => seen.A.length === 1);
     // B asks A and stops to wait; A's round is running, so the request is handed to it at once.
@@ -122,11 +125,14 @@ test("sessions of one project write to each other: a request reaches a running r
     releaseA2(); await ended(adapter, a2.ref);
     assert.match(seen.A2[1]!, /顺便看一下 label 的默认值/);
     await until("C's request is settled", async () => (await adapter.messages!.read("b", sessionC.session_id))[0]!.state === "completed");
-    // Refused sends: to itself, and across projects.
+    // Refused sends: to itself, across projects and to another person's session; the App's reach judgement says no.
     const x = await host.start("prologue", { ...owner, session: sessionX, directory, role_id: "builder", task: "X_TASK 发信", session_title: "自言自语" } as never, authority);
     await ended(adapter, x.ref);
-    assert.match(seen.X[1]!, /收信的必须是项目里另一个会话/);
-    assert.match(seen.X[2]!, /只能发给同一个项目里的另一个会话/);
+    assert.match(seen.X[1]!, /收信的必须是另一个会话/);
+    assert.match(seen.X[2]!, /the app does not let this session write to it/);
+    assert.match(seen.X[3]!, /the app does not let this session write to it/);
+    assert.equal((await adapter.messages!.read("another")).length, 0, "nothing was recorded for the other project");
+    assert.equal((await adapter.messages!.read("b", stranger.session_id)).length, 0, "nor for the other person's session");
     // A restart keeps every message and its state; B's next round is handed the answer.
     await adapter.close();
     ({ adapter, host } = await open());
@@ -140,4 +146,22 @@ test("sessions of one project write to each other: a request reaches a running r
     // The person withdraws an open message; a finished one cannot be withdrawn.
     await assert.rejects(adapter.messages!.cancel("b", mail[0]!.message_id), /已经结束/);
   } finally { releaseA(); releaseA2(); await adapter.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+// C-11, the user's 12-02 decision: outside its own session tree a conversation's AI writes only to another main conversation
+// of the same project, plugin, installation and person. A subtask is written to, and writes, only within its tree.
+test("C-11 sessionsReach: a same-project main conversation receives; another project, person, plugin or installation, a subtask, itself or an unloaded one do not", () => {
+  const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
+  const sessions: Record<string, { owner: typeof owner; parent_run?: { session_id: string; run_id: string } }> = {
+    a: { owner }, b: { owner },
+    project: { owner: { ...owner, project_id: "another" } }, person: { owner: { ...owner, actor_id: "someone-else" } },
+    plugin: { owner: { ...owner, plugin_id: "other-plugin" } }, install: { owner: { ...owner, install_id: "other-install" } },
+    child: { owner, parent_run: { session_id: "a", run_id: "run-1" } },
+  };
+  const reach = sessionsReach({ peek: id => sessions[id] ? { ref: { kind: "session", id, revision: 1 }, title: id, ...sessions[id] } as never : undefined });
+  const ref = (id: string) => ({ kind: "session" as const, id, revision: 1 as const });
+  assert.equal(reach(ref("a"), ref("b")), true, "same project, plugin, installation and person: the main conversations reach each other");
+  assert.equal(reach(ref("b"), ref("a")), true);
+  for (const to of ["project", "person", "plugin", "install", "child", "a", "unloaded"]) assert.equal(reach(ref("a"), ref(to)), false, `a → ${to}`);
+  assert.equal(reach(ref("child"), ref("b")), false, "a subtask writes only within its own tree");
 });

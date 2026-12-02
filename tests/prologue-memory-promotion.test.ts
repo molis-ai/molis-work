@@ -50,11 +50,13 @@ async function fixture(t: TestContext) {
 
 test("promotion bridges canonical sources, original identity and complete metadata into the App's decision", async t => {
   const f = await fixture(t), candidate = await f.propose("create"), entry = await f.promote(candidate);
-  assert.equal(entry.version, 1); assert.equal(entry.meta.approved_by?.by, "policy");
+  // One table: the promoted suggestion is the same record, one version on.
+  assert.equal(entry.memory_id, candidate.candidate_id); assert.equal(entry.version, candidate.version + 1); assert.equal(entry.meta.approved_by?.by, "policy");
   assert.deepEqual(f.seen.decide[0]?.sources, [source]); assert.deepEqual(f.seen.decide[0]?.proposed, candidate);
   assert.deepEqual(f.seen.decide[0]?.desired, { kind: "create", change: { text: candidate.text, origin: candidate.origin, meta: { ...meta, approved_by: { by: "policy", policy: "molis.learning", version: 3 } } } });
   assert.deepEqual(f.seen.callers, [caller]);
-  await f.reopen(); assert.equal((await f.bound().list("project", "project-a"))[0]?.memory_id, entry.memory_id);
+  // The entry sits in the "assistant" namespace, which this caller (no plugin of its own) does not read; the person reads every namespace.
+  await f.reopen(); assert.equal((await f.adapter.memory!.withCaller({ ...caller, person: true }).list("project", "project-a"))[0]?.memory_id, entry.memory_id);
 });
 
 test("replacement is decided on the actual target and returns the SDK current version without changing identity", async t => {
@@ -102,7 +104,7 @@ test("the Runtime keeps the installed policy methods instead of observing later 
   const f = await fixture(t), candidate = await f.propose("frozen");
   f.memory.promotion!.decide = async () => "hold" as const;
   const entry = await f.promote(candidate);
-  assert.equal(entry.version, 1); assert.equal(f.seen.decide.length, 1);
+  assert.equal(entry.version, candidate.version + 1); assert.equal(f.seen.decide.length, 1);
 });
 
 test("revoking the original invocation after candidate reservation prevents the formal commit", async t => {

@@ -166,6 +166,15 @@ export class MemoryLearning {
         const lookup = { scope: slot.scope, owner: slot.owner, candidate_id: item.candidate.candidate_id, ...(caller.signal ? { signal: caller.signal } : {}) };
         const entry = await receiptBackend.candidates.get(lookup);
         const saved = this.ports.ledger.candidates(caller.actor_id).find(note => note.candidate_id === lookup.candidate_id);
+        const formed = this.ports.operations.child(receiptCaller, `formed:${lookup.candidate_id}`);
+        if (!entry && saved?.state === "pending" && !saved.memory_id && this.ports.operations.find(formed, `promote:${saved.candidate_id}`)) {
+          // One table, one step: this learning's own promotion already turned the suggestion into the memory and its record did
+          // not complete. The original operation finishes that record; nothing is promoted again.
+          const result = await this.ports.offer(formed, { scope: slot.scope, text: saved.text, kind: saved.kind, applies: saved.applies, basis: saved.basis,
+            why: saved.why, evidence: [], from: "extraction", supersedes: saved.supersedes, candidate_id: saved.candidate_id, candidate_version: saved.version });
+          learned.push({ text: saved.text, outcome: result.outcome, reason: result.reason, candidate_id: saved.candidate_id, memory_id: result.memory?.memory_id ?? null });
+          continue;
+        }
         if (!entry && saved) {
           // A replay after the decision: the SDK no longer lists it as a suggestion, the ledger says what happened.
           learned.push({ text: saved.text, outcome: saved.memory_id ? "duplicate" : "skipped", reason: "这份候选已有决定",
@@ -203,7 +212,7 @@ export class MemoryLearning {
         }
         const evidence: MemoryEvidenceInput[] = (entry.sources ?? []).map(source => ({ kind: "said", ref: { kind: "memory-source", id: source.event_id, revision: source.version },
           at: new Date(source.occurred_at_ms).toISOString() }));
-        const result = await this.ports.offer(this.ports.operations.child(receiptCaller, `formed:${entry.candidate_id}`), {
+        const result = await this.ports.offer(formed, {
           scope: slot.scope, text: entry.text, kind: record.kind, applies: record.applies, basis: record.basis, why: record.why,
           evidence, from: "extraction", supersedes: record.supersedes, candidate_id: entry.candidate_id, candidate_version: record.version });
         learned.push({ text: entry.text, outcome: result.outcome, reason: result.reason, candidate_id: entry.candidate_id, memory_id: result.memory?.memory_id ?? null });

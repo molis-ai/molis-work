@@ -119,7 +119,7 @@ test("MEM-09 a committed promotion whose record failed retries the original oper
   const retried = await env.learn("retry-operation", originals);
   assert.equal(retried[0]!.memory_id, committed.memory_id);
   const entries = await env.raw(person).list("project", "project-a");
-  assert.deepEqual(entries.map(item => [item.memory_id, item.version]), [[committed.memory_id, 1]]);
+  assert.deepEqual(entries.map(item => [item.memory_id, item.version]), [[committed.memory_id, committed.version]], "the retry wrote nothing more");
   assert.equal((await env.memory().changes(person)).filter(item => item.kind === "auto_kept").length, 1);
   assert.equal((await env.memory().history(person, committed.memory_id)).revisions.length, 1);
 });
@@ -222,7 +222,7 @@ test("MEM-09 replacement keeps prior source identities for permanent forgetting 
   assert.equal(changed[0]!.outcome, "replaced");
   const [entry] = await env.raw(person).list("project", "project-a");
   assert.equal(entry!.memory_id, memoryId);
-  assert.equal(entry!.version, 2);
+  assert.equal(entry!.version, 3, "one table: suggested at 1, promoted at 2, replaced at 3");
   const change = (await env.memory().changes(person)).find(item => item.kind === "auto_replaced")!;
   assert.equal(change.undoable, true);
   await env.reopen();
@@ -244,7 +244,7 @@ test("MEM-09 a UUID learning operation keeps a bounded journal receipt and repla
   assert.ok(change && change.change_id.length <= 200, "the actual SDK receipt must fit its public contract");
   await env.reopen();
   assert.equal((await env.learn(operation, originals))[0]!.memory_id, result!.memory_id);
-  assert.deepEqual((await env.raw(person).list("project", "project-a")).map(entry => [entry.memory_id, entry.version]), [[result!.memory_id, 1]]);
+  assert.deepEqual((await env.raw(person).list("project", "project-a")).map(entry => [entry.memory_id, entry.version]), [[result!.memory_id, 2]], "one table: suggested at 1, promoted once at 2");
   assert.deepEqual((await env.memory().changes(person)).map(item => item.change_id), [change.change_id]);
   assert.equal((await env.memory().history(person, result!.memory_id!)).revisions.length, 1);
 });

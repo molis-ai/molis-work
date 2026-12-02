@@ -136,13 +136,15 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
       ...(memory.facts ? { facts: structuredClone(memory.facts) } : {}),
       ...(frame.attempt.frozen.character ? { character_id: frame.attempt.frozen.character.character_id } : {}) };
   };
+  /** The SDK hands the context back frozen, its nested parts on its own prototypes: what matters is the same data. */
+  const same = (a: unknown, b: unknown) => isDeepStrictEqual(structuredClone(a), structuredClone(b));
   const boundCaller = (requested: MemoryCallerContext) => {
     const caller = calls.getStore()?.caller;
-    return caller && isDeepStrictEqual(context(caller), requested) ? caller : undefined;
+    return caller && same(context(caller), requested) ? caller : undefined;
   };
   const runFor = (requested: MemoryCallerContext) => {
     const frame = runs.getStore();
-    return requested.purpose === "task" && frame && isDeepStrictEqual(frame.ref, requested.sessionRef) ? frame : undefined;
+    return requested.purpose === "task" && frame && same(frame.ref, requested.sessionRef) ? frame : undefined;
   };
   const callerFor = async (requested: MemoryCallerContext): Promise<AgentMemoryCaller | undefined> => {
     assertSources();
@@ -151,7 +153,7 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
     const frame = runFor(requested);
     if (!options || !frame) return undefined;
     const caller = runCaller(await options.callerForSession(frame.owner, frame.ref.id), frame);
-    return caller && isDeepStrictEqual(caller, frame.caller) && isDeepStrictEqual(context(caller), requested) ? caller : undefined;
+    return caller && isDeepStrictEqual(caller, frame.caller) && same(context(caller), requested) ? caller : undefined;
   };
   const sourceRequest = (request: Parameters<MemorySourcePort["resolve"]>[0] | Parameters<MemorySourcePort["check"]>[0]): AgentMemorySourceRequest => ({
     app_id: request.appId, target: { scope: request.target.scope as AgentMemorySourceRequest["target"]["scope"], owner: request.target.owner,
@@ -213,7 +215,7 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
           // A Session deletion is the person's own management of that Session: its bound caller names it, and the index says whose it is.
           const named = request.purgeSelection.sessionRef;
           if (!caller.person || !caller.memory_session || caller.consumer !== "ui" || caller.purpose !== "management"
-            || !isDeepStrictEqual(named, { kind: "session", id: caller.memory_session.session.session_id, revision: 1 })) return denied;
+            || !same(named, { kind: "session", id: caller.memory_session.session.session_id, revision: 1 })) return denied;
           const saved = await index.read(named.id);
           if (!saved?.owner || saved.owner.actor_id !== caller.actor_id) return denied;
           session = { owner: saved.owner };
@@ -225,7 +227,7 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
         const stillCurrent = () => {
           sourceEffects.assertCurrent();
           const now = boundCaller(requested) ?? runFor(requested)?.caller;
-          if (!now || !isDeepStrictEqual(context(now), requested)) return false;
+          if (!now || !same(context(now), requested)) return false;
           const holds = decision.current?.() ?? true;
           requireSynchronous(holds, "记忆最终授权检查必须同步完成");
           return holds;

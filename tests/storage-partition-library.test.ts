@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { checkedOwnerFilesBase, createLibraryPool, ensureOwnerFilesBase, ensureStorageSpace, homeDatabaseBaseline, ownerFilesBase, removeOwnerFiles, stageOwnerFiles, openHomeDatabase, openPartitionLibrary, partitionLibraryFile, readDatabaseSpace, registerHomeTables,
+import { checkedOwnerFilesBase, createLibraryPool, ensureOwnerFilesBase, ensurePlatformOwnerFilesBase, ensureStorageSpace, homeDatabaseBaseline, ownerFilesBase, removeOwnerFiles, stageOwnerFiles, openHomeDatabase, openPartitionLibrary, partitionLibraryFile, readDatabaseSpace, registerHomeTables,
   releaseHeldHomeSqlite, withHomeDatabase } from "@molis-ai/molis-work-storage";
 
 const UUID = "0b9d6c1e-5f1a-4c77-9a0e-3c1f2d4e5a60";
@@ -351,6 +351,15 @@ test("SLIM-05 C-03 an owner's files are <root>/plugin-files/<owner>/, made owner
   removeOwnerFiles(partitionRoot, "linked");
   assert.equal(existsSync(join(partitionRoot, "plugin-files", "linked")), false, "a link is unlinked");
   assert.equal(readFileSync(join(outside, "plugin-files", "victim", "kept.txt"), "utf8"), "not yours", "never what it points at");
+});
+
+test("SLIM-05 a platform package's owner name in an installation's form is refused before its folder is made", t => {
+  // Installations own `plugin-install-<32 hex>` folders (`installIdentity`); a platform package's constant never takes that form.
+  const partitionRoot = realpathSync(scratch(t).partitionRoot), installation = "plugin-install-" + "0123456789abcdef".repeat(2);
+  assert.throws(() => ensurePlatformOwnerFilesBase(partitionRoot, installation), { code: "actions.input_invalid" });
+  assert.equal(existsSync(join(partitionRoot, "plugin-files", installation)), false, "nothing is made");
+  assert.equal(ensurePlatformOwnerFilesBase(partitionRoot, "plugin-studio"), join(partitionRoot, "plugin-files", "plugin-studio"));
+  assert.equal(ensureOwnerFilesBase(partitionRoot, installation), join(partitionRoot, "plugin-files", installation), "an installation still opens its own");
 });
 
 test("SLIM-05 staging an owner's files holds them out of reach until restore puts them back or close lets them go", t => {

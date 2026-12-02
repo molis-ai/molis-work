@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { lstatSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { ensureOwnerFilesBase, withHomeDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
+import { ensurePlatformOwnerFilesBase, withHomeDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
 import { buildDraft, type StudioBuildResult } from "./build.js";
 import { studioErrors } from "./errors.js";
 
@@ -56,7 +56,7 @@ export class StudioDrafts {
   /** The draft's folder and its build folder. The id is checked to be a UUID before it becomes a path segment (C-03). */
   folders(buildUuid: string): { draft: string; build: string } {
     if (!BUILD_UUID.test(buildUuid)) throw studioErrors.draft_missing("没有这份草稿", { build_uuid: buildUuid });
-    const base = ensureOwnerFilesBase(this.partitionRoot(), PLUGIN_STUDIO_OWNER);
+    const base = ensurePlatformOwnerFilesBase(this.partitionRoot(), PLUGIN_STUDIO_OWNER);
     const folders = { draft: join(base, "drafts", buildUuid), build: join(base, "builds", buildUuid) };
     // The owner folder is checked by storage; nothing below it may be a link either, or a write or delete could follow it out.
     for (const path of [join(base, "drafts"), join(base, "builds"), folders.draft, folders.build]) {

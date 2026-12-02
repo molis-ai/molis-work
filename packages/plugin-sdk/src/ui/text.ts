@@ -165,13 +165,29 @@ export interface TextForTest {
   readonly owners?: readonly TextOwner[];
 }
 
+/**
+ * A pack read from a file carries no prefix, so one left out of `owners` is keyed by its owner's own name. A key that does not start with that
+ * name would never be found, and `t` would show the unavailable text: say instead that the owner is missing, and what to pass.
+ */
+function refuseUnnamedPack(pack: UiLocalePack, owner: TextOwner): void {
+  const stray = Object.keys(pack.messages).find((key) => {
+    const first = key.split(".")[0];
+    return first !== owner.prefix && !(first === SHARED_OWNER && owner.owner === PLATFORM_TEXT_OWNER);
+  });
+  if (stray !== undefined) {
+    throw new TypeError(`installTextForTest needs owners for the words of ${pack.owner.slice(0, 80)}: its key ${stray.slice(0, 80)} does not start with ${owner.prefix.slice(0, 80)}; pass owners: [pluginTextOwner(manifest)] for a plugin's own Manifest`);
+  }
+}
+
 /** For an author's tests and the two-package sample: words and a language in hand. Returns how to take them back. */
 export function installTextForTest(input: TextForTest): () => void {
   const given = new Set((input.owners ?? []).map(({ owner }) => owner));
   const named = new Map<string, TextOwner>();
   for (const pack of input.packs) {
     if (given.has(pack.owner) || named.has(pack.owner)) continue;
-    named.set(pack.owner, "prefix" in pack ? projectedTextOwner(pack) : platformTextOwner(pack.owner));
+    const owner = "prefix" in pack ? projectedTextOwner(pack) : platformTextOwner(pack.owner);
+    if (!("prefix" in pack)) refuseUnnamedPack(pack, owner);
+    named.set(pack.owner, owner);
   }
   return installUiText(packsProvider({ ...input, noContext: "throw", prefixes: textOwnerIndex([...(input.owners ?? []), ...named.values()]).prefixes }));
 }

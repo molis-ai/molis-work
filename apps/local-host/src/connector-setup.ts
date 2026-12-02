@@ -6,7 +6,7 @@ import { listConnectorSettingsCards } from "./connector-directory.js";
 import { CUSTOM_MCP_SERVICE, mcpEndpointFor, mcpServerFor } from "./connector-mcp-endpoint.js";
 import { homeIntegrationRegistry } from "./builtin-integrations.js";
 
-const errors = defineErrorCodes("connector.setup", { unsupported: "unavailable", invalid: "invalid", changed: "conflict" });
+const errors = defineErrorCodes("connector.setup", { unsupported: "unavailable", invalid: "invalid" });
 const id = { type: "string", pattern: "^[a-z0-9-]{1,100}$" };
 
 export const connectorSetupAction: ActionDefinition = {
@@ -15,9 +15,9 @@ export const connectorSetupAction: ActionDefinition = {
     scope: "home", audiences: ["user", "agent", "mcp"], subject_kinds: ["connector"], kind: "operation", effect: "write", permissions: ["connectors:management:write"],
     input_schema: { type: "object", properties: {
       service_id: { ...id, description: `取 connectors.methods.read 返回的 connector_id，不填显示名或自拟标识。通用 HTTP/SSE MCP 地址使用 ${CUSTOM_MCP_SERVICE}；传空对象给 methods.read 可列出全部方式。` }, method: { type: "string", enum: ["token", "oauth", "mcp", "cli"] }, display_name: { type: "string", minLength: 1, maxLength: 100 },
-      connection_id: { ...id, description: "仅重新授权时填写查询得到的已有连接 id。新建时省略，由系统生成，不填写服务 id 或自拟 id。" }, expected_revision: { type: ["string", "null"], minLength: 1, description: "新连接填 null；重新授权填读取到的原连接修订" }, endpoint: { type: "string", maxLength: 4096 },
+      connection_id: { ...id, description: "仅重新授权时填写查询得到的已有连接 id。新建时省略，由系统生成，不填写服务 id 或自拟 id。" }, endpoint: { type: "string", maxLength: 4096 },
       authentication: { type: "string", enum: ["none", "bearer", "oauth"] }, transport: { type: "string", enum: ["http", "sse"] },
-    }, required: ["service_id", "method", "display_name", "expected_revision"] },
+    }, required: ["service_id", "method", "display_name"] },
     output_schema: { type: "object", properties: { authorization_id: { type: "string", format: "uuid" }, status: { type: "string" },
       setup: { type: "object" }, url: { type: "string" }, possible_duplicates: { type: "array", items: { type: "object" } }, created: { type: "boolean" } },
       required: ["authorization_id", "status", "setup", "url", "possible_duplicates", "created"] },
@@ -26,8 +26,7 @@ export const connectorSetupAction: ActionDefinition = {
   },
 };
 
-type ConnectorSetupInput = Omit<ConnectorSetupPlan, "expected_revision"> & { expected_revision: string | null };
-async function selectedPlan(home: string, input: ConnectorSetupInput): Promise<ConnectorSetupPlan> {
+async function selectedPlan(home: string, input: ConnectorSetupPlan): Promise<ConnectorSetupPlan> {
   const service = (await listConnectorSettingsCards(home)).find(row => row.connector_id === input.service_id);
   const method = service?.method_options?.find(row => row.kind === input.method);
   if (!method || !["in_app", "paste"].includes(method.support)) throw errors.unsupported(`所选服务标识或方式没有可执行接入处理器。请向 connectors.methods.read 传入 {}，从完整目录读取 connector_id；通用 HTTP/SSE MCP 地址使用 service_id: ${CUSTOM_MCP_SERVICE}、method: mcp，不需另行登记服务。`);
@@ -42,18 +41,17 @@ async function selectedPlan(home: string, input: ConnectorSetupInput): Promise<C
   }
   if (input.connection_id) {
     const previous = withConnectorConnections(home, store => store.require(input.connection_id!, input.service_id), "required");
-    if (previous.updated_at !== input.expected_revision) throw errors.changed("原连接已变化，请读取当前修订后重新准备");
     if (previous.auth_method !== input.method || !["token", "oauth"].includes(input.method)) throw errors.invalid("请使用原连接的接入方式；无法验证原账号的 MCP 新授权应单独准备");
-  } else if (input.expected_revision) throw errors.invalid("修订必须对应一条已有连接");
+  }
   return { service_id: input.service_id, method: input.method, display_name: input.display_name.trim(),
-    ...(input.connection_id ? { connection_id: input.connection_id, expected_revision: input.expected_revision! } : {}),
+    ...(input.connection_id ? { connection_id: input.connection_id } : {}),
     ...(input.method === "mcp" ? { endpoint,
       ...(input.authentication ? { authentication: input.authentication } : {}), transport: input.transport ?? "http" } : {}) };
 }
 
 export function connectorSetupHandler(home: string): ActionHandlerBinding {
   return { capability_id: connectorSetupAction.capability_id, version: connectorSetupAction.version, handle: async (caller, input) => {
-    const plan = await selectedPlan(home, input as ConnectorSetupInput);
+    const plan = await selectedPlan(home, input as ConnectorSetupPlan);
     await caller.beforeEffect();
     const request = prepareConnectorAuthorization(home, plan, { actor_id: caller.actor_id, project_id: caller.project_id,
       ...(caller.runtime_session_id ? { runtime_session_id: caller.runtime_session_id } : {}) });

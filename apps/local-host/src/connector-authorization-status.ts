@@ -18,7 +18,6 @@ export interface ConnectorSetupPlan {
   method: "token" | "oauth" | "mcp" | "cli";
   display_name: string;
   connection_id?: string;
-  expected_revision?: string;
   endpoint?: string;
   authentication?: "none" | "bearer" | "oauth";
   transport?: "http" | "sse" | "stdio";

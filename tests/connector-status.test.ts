@@ -209,14 +209,13 @@ test("ASC-10 ASC-13 ASC-32: project MCP reports live state, caller scope and rea
   const management = `/api/settings/connectors/connections/${saved.id}`;
   const preview = await home.web.post<{ tools: unknown[] }>(management + "/preview", {});
   assert.equal(preview.tools.length, 1); assert.equal(calls, 3, "a preview never calls the service tool");
-  await home.web.post(management + "/manage", { expected_revision: "1", action: "disable" });
+  await home.web.post(management + "/manage", { action: "disable" });
   assert.equal((await status()).configuration.enabled, false); assert.equal((await status()).connectivity.state, "disconnected");
   assert.equal((await status()).last_call?.current_revision, false);
-  await assert.rejects(home.web.post(management + "/manage", { expected_revision: "1", action: "enable" }), { status: 409 });
-  await home.web.post(management + "/manage", { expected_revision: "2", action: "enable" });
+  await home.web.post(management + "/manage", { action: "enable" });
   assert.equal((await status()).connectivity.state, "connected"); assert.equal(calls, 3);
   assert.equal(withConnectorConnections(home.home, store => store.list().length), 0, "project configuration is never copied to the Home connection table");
-  await home.web.post(management + "/manage", { expected_revision: "3", action: "remove" });
+  await home.web.post(management + "/manage", { action: "remove" });
   assert.deepEqual(await library.list(owner), []);
 });
 

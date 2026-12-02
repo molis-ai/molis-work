@@ -305,7 +305,7 @@ const changes = ["disabled", "another plugin", "method changed"] as const;
 async function parkHeld(t: Parameters<typeof openTestHome>[0]) {
   const home = await openTestHome(t);
   const client = home.host.homeActionClient();
-  const prepared = await client.invoke(caller, connectorSetupAction, { service_id: "asana", method: "oauth", display_name: "Held account", expected_revision: null }) as { authorization_id: string };
+  const prepared = await client.invoke(caller, connectorSetupAction, { service_id: "asana", method: "oauth", display_name: "Held account" }) as { authorization_id: string };
   const registry = await homeIntegrationRegistry(home.home);
   const owner = registry.oauthOwner("asana")!;
   let tokens = 0;

@@ -1,4 +1,4 @@
-import { ACCEPTANCE_EVIDENCE_MAX, acceptanceActions, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
+import { acceptanceActions, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentDelegatedAcceptance, AgentDelivery, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
@@ -87,7 +87,7 @@ export function deliveryOf(ports: DeliveryPorts, work: StoredWork): AgentDeliver
       ...(before.round ? { touches: [...touched] } : {}), ...(latest ? { made_in: { run_id: latest.ref.run_id } } : {}) });
     const view = await port.invoke(acceptanceActions.report, { subject, reports: checks.map(check => {
       const evidence = [...(check.artifacts ?? []).map(one => ({ kind: "artifact_version" as const, artifact_id: one.artifact_id, version: one.version })),
-        ...(latest ? (check.command_call_ids ?? []).map(call_id => ({ kind: "command_receipt" as const, run_id: latest.ref.run_id, call_id })) : [])].slice(0, ACCEPTANCE_EVIDENCE_MAX);
+        ...(latest ? (check.command_call_ids ?? []).map(call_id => ({ kind: "command_receipt" as const, run_id: latest.ref.run_id, call_id })) : [])];
       return { requirement_id: check.requirement_id, verdict: check.verdict, kind: check.hands_on ? "hands_on" as const : "engineering" as const, checked: { version }, method: check.method, observed: check.observed,
         ...(evidence.length ? { evidence } : {}) };
     }) });

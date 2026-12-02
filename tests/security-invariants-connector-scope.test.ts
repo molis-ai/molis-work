@@ -42,8 +42,7 @@ async function continuations(home: TestHome, prepare: (client: Client, caller: A
 test("S-37 a prepared local launch continues only for the person, project and session that prepared it", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t), actions = home.host.homeActionClient();
   writeFileSync(join(home.home, "tool.mjs"), MCP_FIXTURE);
-  const { fromHome, refused } = await continuations(home, (client, caller) => client.invoke(caller, connectorLocalActions.prepare, { display_name: "My local tool", expected_revision: null,
-    source: { kind: "executable", executable: realpathSync(process.execPath) }, args: ["tool.mjs"], cwd: realpathSync(home.home), environment_names: [] }));
+  const { fromHome, refused } = await continuations(home, (client, caller) => client.invoke(caller, connectorLocalActions.prepare, { display_name: "My local tool", source: { kind: "executable", executable: realpathSync(process.execPath) }, args: ["tool.mjs"], cwd: realpathSync(home.home), environment_names: [] }));
   for (const { who, client, caller, request } of refused)
     await assert.rejects(client.invoke(caller, connectorLocalActions.execute, request), { code: "connector.setup.foreign_request" }, who);
   assert.deepEqual(withConnectorConnections(home.home, store => store.list()), [], "a refused continuation launches and saves nothing");
@@ -66,7 +65,7 @@ test("S-37 a prepared credential-free MCP connects only for the person, project 
   const home = await openTestHome(t), actions = home.host.homeActionClient();
   // Nothing listens here: a continuation that got past the initiator check would fail on connecting, not with foreign_request.
   const { fromHome, refused } = await continuations(home, (client, caller) => client.invoke(caller, connectorSetupAction, { service_id: "mcp-bearer", method: "mcp",
-    display_name: "Prepared MCP", expected_revision: null, endpoint: "http://127.0.0.1:9/mcp", authentication: "none", transport: "http" }));
+    display_name: "Prepared MCP", endpoint: "http://127.0.0.1:9/mcp", authentication: "none", transport: "http" }));
   for (const { who, client, caller, request } of refused)
     await assert.rejects(client.invoke(caller, connectorSetupExecuteAction, request), { code: "connector.setup.foreign_request" }, who);
   assert.deepEqual(withConnectorConnections(home.home, store => store.list()), [], "a refused continuation saves nothing");
@@ -83,7 +82,7 @@ test("S-37 a prepared credential-free MCP connects only for the person, project 
 test("S-37 a prepared request is read only for the person, project and session that prepared it", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t), actions = home.host.homeActionClient();
   const { fromHome, refused } = await continuations(home, (client, caller) => client.invoke(caller, connectorSetupAction, { service_id: "mcp-bearer", method: "mcp",
-    display_name: "Prepared MCP", expected_revision: null, endpoint: "http://127.0.0.1:9/mcp", authentication: "none", transport: "http" }));
+    display_name: "Prepared MCP", endpoint: "http://127.0.0.1:9/mcp", authentication: "none", transport: "http" }));
   for (const { who, client, caller, request } of refused)
     await assert.rejects(client.invoke(caller, connectorManagementActions.authorization, request), { code: "connector.setup.foreign_request" }, who);
   const read = await actions.invoke(preparer, connectorManagementActions.authorization, fromHome) as { status: string; setup?: unknown };
@@ -128,7 +127,7 @@ test("ASC-69 connectors.setup.prepare declares its pending connection at a requi
 test("ASC-69 S-37 a presented pending connection is read and cancelled only by the session that prepared it", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t), actions = home.host.homeActionClient();
   const output = await actions.invoke(preparer, connectorSetupAction, { service_id: "mcp-bearer", method: "mcp", display_name: "Prepared MCP",
-    expected_revision: null, endpoint: "http://127.0.0.1:9/mcp", authentication: "none", transport: "http" }) as Request;
+    endpoint: "http://127.0.0.1:9/mcp", authentication: "none", transport: "http" }) as Request;
   const presented = presentActionResult(connectorSetupAction.action.result_view, output)?.pending_connection;
   assert.deepEqual(presented, { authorization_id: output.authorization_id }, "the result presents the prepared authorization");
   const request = { authorization_id: presented?.authorization_id ?? "" }, elsewhere = { ...preparer, runtime_session_id: "another-session" };
@@ -148,7 +147,7 @@ test("ASC-69 S-37 a presented pending connection is read and cancelled only by t
 test("ASC-69 S-37 the Assistant's connection card reads and cancels only the request its own work's session prepared", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t), actions = home.host.homeActionClient();
   const assistant = { ...preparer, actor_id: LOCAL_PERSON_ACTOR_ID, runtime_session_id: "assistant-session" };
-  const prepared = await actions.invoke(assistant, connectorSetupAction, { service_id: "github", method: "token", display_name: "Work account", expected_revision: null }) as Request;
+  const prepared = await actions.invoke(assistant, connectorSetupAction, { service_id: "github", method: "token", display_name: "Work account" }) as Request;
   const card = { status: "done", presentation: { summary: "接入方案已准备", pending_connection: { authorization_id: prepared.authorization_id } } } as AssistantCard;
   const work = (session: string) => ({ project_ref: undefined, session_id: session }) as CardWork;
   const cardView = (session: string, card: AssistantCard, step: "read" | "cancel") =>
@@ -175,7 +174,7 @@ test("ASC-69 S-37 the Assistant's connection card reads and cancels only the req
 test("S-37 a refused cancellation is refused before the call's effect boundary", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t), actions = home.host.homeActionClient();
   const prepared = await actions.invoke(preparer, connectorSetupAction, { service_id: "mcp-bearer", method: "mcp", display_name: "Prepared MCP",
-    expected_revision: null, endpoint: "http://127.0.0.1:9/mcp", authentication: "none", transport: "http" }) as Request;
+    endpoint: "http://127.0.0.1:9/mcp", authentication: "none", transport: "http" }) as Request;
   const request = { authorization_id: prepared.authorization_id };
   // Dispatching a call asks the caller's validate_authority once before any handler runs, so a control's beforeEffect is reached once for
   // every call, refused or not. That dispatch count is the baseline: a read handler has no effect boundary of its own, so reading the
@@ -219,7 +218,7 @@ test("S-37 a request started by the page has no action reader or canceller but s
 // on cancel, so neither reveals whether the request exists.
 test("S-37 an unknown or someone else's request is refused the same way on read and cancel", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t), actions = home.host.homeActionClient();
-  const prepared = await actions.invoke(preparer, connectorSetupAction, { service_id: "github", method: "token", display_name: "Work account", expected_revision: null }) as Request;
+  const prepared = await actions.invoke(preparer, connectorSetupAction, { service_id: "github", method: "token", display_name: "Work account" }) as Request;
   const otherSession = { ...preparer, runtime_session_id: "another-session" };
   const answer = async (run: () => Promise<unknown>) => { try { await run(); } catch (error) { return error as { code?: string; message?: string }; } assert.fail("a request of another session was reached"); };
   const refusal = async (step: typeof connectorManagementActions.authorization, id: string) => (await answer(() => actions.invoke(otherSession, step, { authorization_id: id })))!;
@@ -239,7 +238,7 @@ test("S-37 an unknown or someone else's request is refused the same way on read 
 // everyone else is refused whatever the expiry.
 test("S-37 an expired request stays expired for its preparer and is refused to everyone else", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t), actions = home.host.homeActionClient();
-  const prepared = await actions.invoke(preparer, connectorSetupAction, { service_id: "github", method: "token", display_name: "Work account", expected_revision: null }) as Request;
+  const prepared = await actions.invoke(preparer, connectorSetupAction, { service_id: "github", method: "token", display_name: "Work account" }) as Request;
   const request = { authorization_id: prepared.authorization_id };
   const now = Date.now(); t.mock.method(Date, "now", () => now + 25 * 60 * 60_000);
   assert.equal((await actions.invoke(preparer, connectorManagementActions.authorization, request) as { status: string }).status, "expired",
@@ -262,14 +261,14 @@ test("S-36 project MCP management sees and changes only the caller's own project
     ((await client.invoke(caller, connectorManagementActions.list, {})) as { connections: Array<{ connection_id: string }> }).connections.map(row => row.connection_id).filter(id => id === own.id || id === foreign.id).sort();
   const inProject = { ...preparer, project_id: mine.project_id }, client = home.host.actionClient(mine.reference);
   assert.deepEqual(await ids(client, inProject), [own.id], "a project caller's list holds only its own project's MCP");
-  for (const [step, input] of [[connectorManagementActions.control, { connection_id: foreign.id, expected_revision: "1", action: "disable" }],
-    [connectorManagementActions.remove, { connection_id: foreign.id, expected_revision: "1" }], [connectorManagementActions.check, { connection_id: foreign.id }]] as const)
+  for (const [step, input] of [[connectorManagementActions.control, { connection_id: foreign.id, action: "disable" }],
+    [connectorManagementActions.remove, { connection_id: foreign.id }], [connectorManagementActions.check, { connection_id: foreign.id }]] as const)
     await assert.rejects(client.invoke(inProject, step, input), { code: "connector.project_mcp.unknown" });
   assert.deepEqual((await library.list(foreign.owner)).map(server => [server.id, server.enabled, server.version]), [[foreign.id, true, 1]], "another project's connection is untouched");
-  await client.invoke(inProject, connectorManagementActions.control, { connection_id: own.id, expected_revision: "1", action: "disable" });
+  await client.invoke(inProject, connectorManagementActions.control, { connection_id: own.id, action: "disable" });
   assert.equal((await library.list(own.owner))[0]!.enabled, false, "the caller's own project connection is still managed");
   const homeClient = home.host.homeActionClient();
   assert.deepEqual(await ids(homeClient, preparer), [own.id, foreign.id].sort(), "Home management sees every project's MCP");
-  await homeClient.invoke(preparer, connectorManagementActions.control, { connection_id: foreign.id, expected_revision: "1", action: "disable" });
+  await homeClient.invoke(preparer, connectorManagementActions.control, { connection_id: foreign.id, action: "disable" });
   assert.equal((await library.list(foreign.owner))[0]!.enabled, false, "and changes any of them");
 });

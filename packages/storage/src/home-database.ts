@@ -208,7 +208,14 @@ export function openHomeDatabase(home: string, tables: HomeTables): LibraryLease
   if (!statSync(home, { throwIfNoEntry: false })?.isDirectory()) {
     throw new ActionError("actions.forbidden", "Home 不存在，不能打开 home.db", { kind: "forbidden" });
   }
-  const lease = poolOf(home).acquire("home");
+  const pool = poolOf(home);
+  let lease = pool.acquire("home");
+  if (!lease.connection.writer.isOpen) {
+    // A transaction that could neither commit nor roll back closed the writer (`abandon`): home.db is opened again.
+    lease.release();
+    pool.close("home");
+    lease = pool.acquire("home");
+  }
   if (lease.connection.writer.isTransaction) {
     // Every owner shares this writer: a borrow taken while a transaction is open would put its writes into that transaction, and the
     // transaction's rollback would take them away. A borrow only starts with the writer outside any transaction.
@@ -262,15 +269,33 @@ export function homeTransaction<T>(db: PartitionLibrary["writer"], work: () => H
   try {
     result = work();
   } catch (error) {
-    if (db.isTransaction) db.exec("ROLLBACK");
+    abandon(db);
     throw error;
   }
   if (isThenable(result)) {
-    if (db.isTransaction) db.exec("ROLLBACK");
+    abandon(db);
     throw notSynchronous(owner, "在 home.db 的事务里", result);
   }
-  db.exec("COMMIT");
+  try {
+    db.exec("COMMIT");
+  } catch (error) {
+    // A COMMIT that fails (a disk full, an I/O error, a deferred constraint) can leave the transaction open on the shared writer, and every
+    // later borrow is refused while it is: the work is undone instead, and the error is the caller's.
+    abandon(db);
+    throw error;
+  }
   return result as T;
+}
+
+/**
+ * Undoes a transaction that will not commit, so the shared writer is never left in one. When the rollback itself fails, the writer is closed:
+ * SQLite discards a closed connection's open transaction, and the next borrow finds the writer closed and opens home.db again
+ * (`openHomeDatabase`). Keeping it open would refuse every borrow of home.db for as long as anyone kept borrowing it.
+ */
+function abandon(db: PartitionLibrary["writer"]): void {
+  if (!db.isTransaction) return;
+  try { db.exec("ROLLBACK"); } catch { /* closed below */ }
+  if (db.isTransaction) db.close();
 }
 
 /** A borrow that is one transaction: `withHomeDatabase` and `homeTransaction` together. */

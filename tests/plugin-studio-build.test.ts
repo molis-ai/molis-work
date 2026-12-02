@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
-import { buildDraft, PLUGIN_STUDIO_HOME_TABLES, pluginStudioActionProvider, StudioDrafts } from "@molis-ai/molis-work-plugin-studio";
+import { buildDraft, PLUGIN_STUDIO_HOME_TABLES, pluginStudioActionProvider, StudioDrafts, type StudioDraft } from "@molis-ai/molis-work-plugin-studio";
 
 // The Host registers these at load (apps/local-host/src/home-stores.ts); this file opens bare Homes, so it registers them itself.
 registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
@@ -134,7 +134,8 @@ test("drafts are the person's: rows in home.db, files under the Studio's owner f
     assert.deepEqual(provider.definitions.map(definition => [definition.capability_id, definition.action.scope]), [
       ["plugin_builder.drafts.create", "home"], ["plugin_builder.drafts.list", "home"], ["plugin_builder.drafts.get", "home"],
       ["plugin_builder.drafts.delete", "home"], ["plugin_builder.build", "home"]]);
-    const call = async (index: number, input: unknown) => provider.handlers[index]!.handle({} as never, input) as Promise<any>;
+    type Answer = { draft: StudioDraft; drafts: StudioDraft[]; removed: boolean; errors: unknown[] };
+    const call = (index: number, input: unknown) => provider.handlers[index]!.handle({} as never, input) as Promise<Answer>;
     const { draft } = await call(0, { title: "Counter" });
     const owner = join(partition, "plugin-files", "plugin-studio");
     assert.equal(existsSync(join(home, "home", "home.db")), true);

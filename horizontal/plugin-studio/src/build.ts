@@ -119,7 +119,10 @@ export async function buildDraft(input: StudioBuildInput): Promise<StudioBuildRe
   const message = (m: { text: string; location: { file: string; line: number } | null }): StudioBuildMessage =>
     ({ text: m.text, ...(m.location ? { file: m.location.file, line: m.location.line } : {}) });
   for (const [entry, output] of ENTRIES) {
-    if (!(await lstat(join(root, entry)).catch(() => null))) { if (entry === "src/index.ts") result.errors.push({ file: entry, text: "缺少插件入口" }); continue; }
+    if (!(await lstat(join(root, entry)).catch(() => null))) {
+      if (entry === "src/index.ts") result.errors.push({ file: entry, text: "缺少插件入口" });
+      continue;
+    }
     const built = await build({ entryPoints: [join(root, entry)], absWorkingDir: root, outfile: join(out, output), bundle: true, format: "esm",
       platform: entry === "src/index.ts" ? "node" : "browser", target: entry === "src/index.ts" ? "node24" : "es2022", write: true,
       logLevel: "silent", plugins: [containment(root)] }).catch((error: { errors?: Parameters<typeof message>[0][]; warnings?: Parameters<typeof message>[0][] }) => {
@@ -127,10 +130,16 @@ export async function buildDraft(input: StudioBuildInput): Promise<StudioBuildRe
       result.warnings.push(...(error.warnings ?? []).map(message));
       return null;
     });
-    if (built) { result.outputs.push(output); result.warnings.push(...built.warnings.map(message)); }
+    if (built) {
+      result.outputs.push(output);
+      result.warnings.push(...built.warnings.map(message));
+    }
   }
   for (const file of ["manifest.json", ...(await readdir(join(root, "locales")).catch(() => [] as string[])).filter(name => name.endsWith(".json")).map(name => "locales/" + name)]) {
-    if (!(await lstat(join(root, file)).catch(() => null))) { if (file === "manifest.json") result.errors.push({ file, text: "缺少 manifest.json" }); continue; }
+    if (!(await lstat(join(root, file)).catch(() => null))) {
+      if (file === "manifest.json") result.errors.push({ file, text: "缺少 manifest.json" });
+      continue;
+    }
     await mkdir(dirname(join(out, file)), { recursive: true });
     await copyFile(join(root, file), join(out, file));
     result.outputs.push(file);

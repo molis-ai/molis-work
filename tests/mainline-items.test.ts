@@ -4,10 +4,10 @@ import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, bindActionClient, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MAINLINE_ARRANGE_PERMISSION, MAINLINE_LIMITS, MAINLINE_PLACE_PERMISSION, MAINLINE_READ_PERMISSION, WORK_ITEM_KIND, mainlineActions, mainlineItemActions, type Mainline, type MainlineResult,
   type WorkLineEvent } from "@molis-ai/molis-work-contracts/services/mainline";
-import { MainlineStore, openMainlineDatabase } from "@molis-ai/molis-work-service-mainline";
+import { MAINLINE_HOME_TABLES, MainlineStore } from "@molis-ai/molis-work-service-mainline";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { observationKeys, readRecords, snapshotText } from "@molis-ai/molis-work-service-observation";
-import { createLazyFileSecretStore } from "@molis-ai/molis-work-storage";
+import { createLazyFileSecretStore, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { backgroundPlugin, type BackgroundPlugin } from "./fixtures/home-background-plugin.js";
 import { mainlineRig, notesPlugin } from "./fixtures/mainline-items-plugin.js";
 
@@ -226,8 +226,7 @@ test("MLC-07 the store keeps names, references and the arrangement only: no obje
   const light = (await me.invoke(mainlineItemActions.create, { name: "我自己起的名字" })).item;
   await me.invoke(mainlineItemActions.holdsBind, { subject: N1, target: { kind: WORK_ITEM_KIND, id: light.item_id } });
   await me.invoke(mainlineActions.line, { ...WINDOW, item: item.item_id });
-  const db = openMainlineDatabase(home);
-  try {
+  withHomeDatabase(home, MAINLINE_HOME_TABLES, ({ writer: db }) => {
     const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'mainline_%' ORDER BY name").all() as Array<{ name: string }>).map(row => row.name);
     assert.deepEqual(tables, ["mainline_arrangements", "mainline_holds", "mainline_items"]);
     const columns = tables.flatMap(table => (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map(column => column.name));
@@ -235,7 +234,7 @@ test("MLC-07 the store keeps names, references and the arrangement only: no obje
     const dump = JSON.stringify(tables.map(table => db.prepare(`SELECT * FROM ${table}`).all()));
     assert.ok(dump.includes("我自己起的名字") && dump.includes("\"n1\""), "a light item's name and the references are there");
     for (const words of ["只在插件里的标题", "正文", "review", "2027-03-09", "m1"]) assert.ok(!dump.includes(words), `nothing of the object: ${words}`);
-  } finally { db.close(); }
+  });
 });
 
 test("MLC-08 another person's item, another project's item and an object the caller cannot read are refused, each with a diagnostic row", { timeout: 60_000 }, async t => {
@@ -335,11 +334,10 @@ test("B36F-06 S-mainline-own-line: failed or unauthorized task placement retains
   const { item: from } = await me.invoke(mainlineItemActions.create, { name: "原事项" });
   const { item: full } = await me.invoke(mainlineItemActions.create, { name: "已满" });
   await me.invoke(mainlineActions.place, { task: T1, item: { kind: "item", item_id: from.item_id } });
-  const db = openMainlineDatabase(home);
-  try {
+  withHomeDatabase(home, MAINLINE_HOME_TABLES, ({ writer: db }) => {
     const store = new MainlineStore(db, LOCAL_PERSON_ACTOR_ID, projectId);
     for (let i = 0; i < MAINLINE_LIMITS.held; i++) store.hold(full.item_id, { kind: "note", id: `fixture-${i}` });
-  } finally { db.close(); }
+  });
 
   await assert.rejects(me.invoke(mainlineActions.place, { task: T1, item: { kind: "item", item_id: full.item_id } }), code("mainline.limit"));
   // MR21-04: an event and a full item together are refused before the task's owner records the event.

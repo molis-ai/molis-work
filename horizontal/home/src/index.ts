@@ -1,10 +1,8 @@
 export {
-  HOME_PAGES_BASELINE,
-  HOME_PAGES_HOME_STORE,
+  HOME_PAGES_HOME_TABLES,
   HomePagesStore,
   actionKey,
   canonicalActions,
-  openHomePagesDatabase,
   purgeHomePagesProject,
   sha256Utf8,
   type StoredVersionDetail,

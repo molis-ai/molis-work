@@ -1,10 +1,10 @@
 import { resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
 import { ActionError, bindActionHandler, type ActionCallContext, type ActionClient, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
-import { heldHomeSqlite } from "@molis-ai/molis-work-storage";
+import { withHomeDatabase } from "@molis-ai/molis-work-storage";
 import type { ProjectPluginHost } from "./project-plugin-ports.js";
 import { scopeInstallations } from "./scope-installations.js";
 import { MAINLINE_PROVIDER_ID, mainlineActions, mainlineItemActions } from "@molis-ai/molis-work-contracts/services/mainline";
-import { MainlineStore, completeItem, convertItem, createItem, decideBackgroundTask, editGroups, holdsBind, holdsCandidates, holdsCreate, holdsList, holdsRelease, moveItem, MAINLINE_BASELINE, MAINLINE_HOME_STORE,
+import { MainlineStore, completeItem, convertItem, createItem, decideBackgroundTask, editGroups, holdsBind, holdsCandidates, holdsCreate, holdsList, holdsRelease, moveItem, MAINLINE_HOME_TABLES,
   openObject, placeTask, readBackgroundTasks, readContents, readItemTasks, readItemSubject, readMainline, readWaiting, readWorkLine, workLineContains, removeItem, renameItem, runBackgroundTaskCommand, switchItem,
   type ItemDeclaration, type MainlineItemPorts, type TaskReviewPorts } from "@molis-ai/molis-work-service-mainline";
 
@@ -32,10 +32,11 @@ export function mainlineHost(homeDirectory: string, plugins: ProjectPluginHost):
 /** The person's own store in the caller's project: the owner and the project come from the call, never from its input. */
 export function mainlineItemPorts(host: MainlineHostPorts): MainlineItemPorts {
   return {
-    open: caller => {
-      if (!caller.project_id) throw new ActionError("actions.project_required", "主线在项目里读写");
-      // The Home's one held connection: borrowed for the call, never closed by it.
-      return new MainlineStore(heldHomeSqlite(host.homeDirectory, MAINLINE_HOME_STORE.path, MAINLINE_BASELINE), caller.actor_id, caller.project_id);
+    withStore: (caller, work) => {
+      const projectId = caller.project_id;
+      if (!projectId) throw new ActionError("actions.project_required", "主线在项目里读写");
+      // `home.db`'s shared connection, lent for the call and given back once the work settles.
+      return withHomeDatabase(host.homeDirectory, MAINLINE_HOME_TABLES, library => work(new MainlineStore(library.writer, caller.actor_id, projectId)));
     },
     declarations: caller => host.declarations(caller),
   };

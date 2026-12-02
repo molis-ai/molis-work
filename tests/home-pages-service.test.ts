@@ -32,16 +32,17 @@ import {
 } from "@molis-ai/molis-work-contracts/services/home";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import {
-  HOME_PAGES_BASELINE,
-  HOME_PAGES_HOME_STORE,
+  HOME_PAGES_HOME_TABLES,
   HomePagesStore,
   homePageActionHandlers,
   inspectHomePageDesign,
-  openHomePagesDatabase,
   purgeHomePagesProject,
   type HomePagesPorts,
 } from "@molis-ai/molis-work-service-home";
-import { heldHomeSqlite, openBaselineHomeSqlite } from "@molis-ai/molis-work-storage";
+import { openHomeDatabase, registerHomeTables, releaseHeldHomeSqlite, withHomeDatabase } from "@molis-ai/molis-work-storage";
+
+// A bare Home in these tests has no Host to register the tables; the Host lists them in apps/local-host/src/home-stores.ts.
+registerHomeTables(HOME_PAGES_HOME_TABLES);
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 const QUERY_ACTION: ExactActionReference = {
@@ -384,7 +385,7 @@ test("SPC-10 ONB-25 ONB-26 ONB-27 WBR-26: home page lifecycle — draft save, bl
   const overLimitBody = (await overLimit.json()) as { code?: string };
   assert.equal(overLimitBody.code, "home.page_limit");
 
-  // 10. Deleting project clears its rows in home-pages.db while preserving other project — and the personal space every Home has
+  // 10. Deleting project clears its rows in home.db while preserving other project — and the personal space every Home has
   // (batch 106): it chose a page of its own, both choices read back from a fresh connection to the file, and only the project's go.
   const personalDraft = (await (await post(PERSONAL_SPACE_PROJECT_ID, "/api/home-pages/drafts/save", { draft: sampleDraft("个人空间首页") })).json()) as { version: HomePageVersion };
   const personalBefore = (await (await post(PERSONAL_SPACE_PROJECT_ID, "/api/home-pages/read", {})).json()) as HomePageOverview;
@@ -393,13 +394,13 @@ test("SPC-10 ONB-25 ONB-26 ONB-27 WBR-26: home page lifecycle — draft save, bl
   assert.equal(personalAdopt.status, 200, await personalAdopt.clone().text());
   const personalChoice = { kind: "page", page_id: personalDraft.version.page_id, version: 1 };
   const projectChoice = ((await (await post(project.project_id, "/api/home-pages/read", {})).json()) as HomePageOverview).selection;
-  const reread = (projectId: string) => { const db = openHomePagesDatabase(f.home); try { return new HomePagesStore(db, projectId).readOverview(); } finally { db.close(); } };
+  const reread = (projectId: string) => withHomeDatabase(f.home, HOME_PAGES_HOME_TABLES, ({ writer }) => new HomePagesStore(writer, projectId).readOverview());
   assert.deepEqual(reread(PERSONAL_SPACE_PROJECT_ID).selection, personalChoice, "the personal space's choice is on disk");
   assert.deepEqual(reread(project.project_id).selection, projectChoice, "and the project's, kept apart");
   const hooks = projectDeletedHooksFor(f.home);
   const owner = hooks.owners().find(item => item.id === "home-pages");
   assert.ok(owner, "home-pages is registered in project-deleted-owners");
-  purgeHomePagesProject(heldHomeSqlite(f.home, HOME_PAGES_HOME_STORE.path, HOME_PAGES_BASELINE), project.project_id);
+  withHomeDatabase(f.home, HOME_PAGES_HOME_TABLES, ({ writer }) => purgeHomePagesProject(writer, project.project_id));
   const afterClear = (await (await post(project.project_id, "/api/home-pages/read", {})).json()) as HomePageOverview;
   assert.deepEqual(afterClear.versions, []);
   const otherStill = (await (await post(other.project_id, "/api/home-pages/read", {})).json()) as HomePageOverview;
@@ -443,14 +444,11 @@ test("S-home-page-files SPC-11 ONB-28: tampered stored file bytes are refused by
   }, { [HOME_PAGE_SESSION_HEADER]: liveSessionId });
   assert.equal(filesViaGateway.status, 403);
 
-  // Tamper stored blob content directly in home-pages.db (same sha256 primary key, altered content!).
-  const db = openBaselineHomeSqlite(f.home, HOME_PAGES_HOME_STORE.path, HOME_PAGES_BASELINE);
-  try {
+  // Tamper stored blob content directly in home.db (same sha256 primary key, altered content!).
+  withHomeDatabase(f.home, HOME_PAGES_HOME_TABLES, ({ writer }) => {
     const jsFile = v1.files.find(file => file.path === "app.js")!;
-    db.prepare("UPDATE home_page_blobs SET content = ? WHERE sha256 = ?").run("alert('tampered!');", jsFile.sha256);
-  } finally {
-    db.close();
-  }
+    writer.prepare("UPDATE home_page_blobs SET content = ? WHERE sha256 = ?").run("alert('tampered!');", jsFile.sha256);
+  });
 
   // Every read/preview/adopt/restore/session path MUST reject with home.page_file_mismatch!
   for (const [path, body] of [
@@ -631,8 +629,9 @@ test("S-home-page-authority SPC-11 ONB-25 ONB-26: preview is query-only, live ex
   // 3. In-flight command aborts at beforeEffect() when home selection changes (revocation mid-flight)!
   const dir = mkdtempSync(join(tmpdir(), "home-page-inflight-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const db = openHomePagesDatabase(dir);
-  t.after(() => db.close());
+  const lease = openHomeDatabase(dir, HOME_PAGES_HOME_TABLES);
+  t.after(() => { lease.release(); releaseHeldHomeSqlite(dir); });
+  const db = lease.connection.writer;
 
   const entered = deferred(), release = deferred();
   let writes = 0;
@@ -658,7 +657,7 @@ test("S-home-page-authority SPC-11 ONB-25 ONB-26: preview is query-only, live ex
   const actions = new ActionService();
   const registry = new HomePageSessionRegistry();
   const ports: HomePagesPorts = {
-    open: projectId => new HomePagesStore(db, projectId),
+    withStore: (projectId, work) => work(new HomePagesStore(db, projectId)),
     discover: async caller => actions.discover({ ...caller, audience: "plugin" }),
     openPreviewSession: (caller, version) => ({ page_session_id: registry.openPreview(caller.project_id!, caller.actor_id, version).page_session_id }),
     onSelectionChanged: projectId => registry.revokeLiveProject(projectId),
@@ -720,13 +719,14 @@ test("S-home-page-authority SPC-11 ONB-25 ONB-26: preview is query-only, live ex
 test("S-home-page-approval SPC-11 ONB-27: adopt and restore refuse agents, plugins, MCP, framed pages, and nested calls from another action handler (e.g. blueprints.adoption.apply/revert/remove)", { timeout: 120_000 }, async t => {
   const dir = mkdtempSync(join(tmpdir(), "home-page-approval-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const db = openHomePagesDatabase(dir);
-  t.after(() => db.close());
+  const lease = openHomeDatabase(dir, HOME_PAGES_HOME_TABLES);
+  t.after(() => { lease.release(); releaseHeldHomeSqlite(dir); });
+  const db = lease.connection.writer;
 
   const actions = new ActionService();
   const registry = new HomePageSessionRegistry();
   const ports: HomePagesPorts = {
-    open: projectId => new HomePagesStore(db, projectId),
+    withStore: (projectId, work) => work(new HomePagesStore(db, projectId)),
     discover: async caller => actions.discover({ ...caller, audience: "plugin" }),
     openPreviewSession: (caller, version) => ({ page_session_id: registry.openPreview(caller.project_id!, caller.actor_id, version).page_session_id }),
     onSelectionChanged: projectId => registry.revokeLiveProject(projectId),
@@ -865,8 +865,7 @@ test("UPP-06 #home-pages-owner: real project deletion preserves personal space h
   const post = (partitionId: string, path: string, body: unknown) =>
     f.request(`/projects/${partitionId}${path}`, { method: "POST", body });
   const reread = (partitionId: string) => {
-    const db = openHomePagesDatabase(f.home);
-    try { return new HomePagesStore(db, partitionId).readOverview(); } finally { db.close(); }
+    return withHomeDatabase(f.home, HOME_PAGES_HOME_TABLES, ({ writer }) => new HomePagesStore(writer, partitionId).readOverview());
   };
 
   // 1. Save + adopt distinct home pages in both `personal` and `projectA`.

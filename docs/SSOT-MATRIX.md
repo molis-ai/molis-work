@@ -235,7 +235,7 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 
 | 责任 | Owner | 唯一事实源 |
 | --- | --- | --- |
-| 本人在项目里的事项、分组、顺序、当前事项、装进的引用 | `horizontal/mainline` | `mainline/mainline.db`；引用对象仍由其主人读取 |
+| 本人在项目里的事项、分组、顺序、当前事项、装进的引用 | `horizontal/mainline` | `home/home.db` 的 `mainline_*` 表（`MAINLINE_HOME_TABLES`）；引用对象仍由其主人读取 |
 | 事项线怎样读：按类型发现项目里的事件登记方、逐个现问，事件在哪一翼、排第几、线上显示什么状态 | `horizontal/mainline` | `mainline.line.read@1` 现读事件和状态；事项本身的容器与排列存在主线库 |
 | 一件工作的各项要求、每次交付的版本、逐项核对的结果与层级（含复查档）、用户本人的认可与退回（平台能力，Goals 与助理后台任务均消费） | `modules/acceptance` | 项目库内的五张认可表，与可信决定同库同事务，除对象表外只追加；每项此刻的状态由 `acceptance.read@1` 从记录现算，不另存；对象归它的插件，证据正文归成果库与 Agent Host，这里只存引用 |
 | 任务为哪个事件办 | 任务的主人（用 `defineTaskServesAction` 写的部分，`placement_relation` 关联 `serves`） | 主人自己的记录。带 `to` 时 `mainline.place@1` 只按声明找到主人并让它记下，自己不记；带 `item` 时主线库写自己的装进关系 |

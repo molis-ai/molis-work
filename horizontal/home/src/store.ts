@@ -25,16 +25,16 @@ import {
   type HomeSelectionState,
 } from "@molis-ai/molis-work-contracts/services/home";
 import { canonicalJsonText, compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
-import { openBaselineHomeSqlite, type HomeStoreDeclaration, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import type { HomeTables } from "@molis-ai/molis-work-storage";
 
-// Dedicated Home-level SQLite store for generated home pages (user decision 2026-11-23, Batch 37):
-// partitioned strictly by `project_id` on every table; purged atomically on project deletion.
+// Generated home pages' tables in `home.db` (113-4 ②; user decision 2026-11-23, Batch 37): partitioned strictly by `project_id` on every
+// table; purged atomically on project deletion.
 
-/** Current baseline schema for `home-pages/home-pages.db` (v1). */
-export const HOME_PAGES_BASELINE: SqliteBaseline = {
-  version: 1,
+/** The home pages' tables in `home.db`: registered by the Host's list, opened only through `withHomeDatabase`. No version. */
+export const HOME_PAGES_HOME_TABLES: HomeTables = {
+  owner: "horizontal/home",
   schema: `
-CREATE TABLE home_selections (
+CREATE TABLE IF NOT EXISTS home_selections (
   project_id TEXT NOT NULL PRIMARY KEY,
   kind TEXT NOT NULL CHECK (kind IN ('basic', 'page')),
   page_id TEXT,
@@ -44,7 +44,7 @@ CREATE TABLE home_selections (
   CHECK ((kind = 'basic' AND page_id IS NULL AND version IS NULL)
       OR (kind = 'page' AND page_id IS NOT NULL AND version IS NOT NULL))
 );
-CREATE TABLE home_page_versions (
+CREATE TABLE IF NOT EXISTS home_page_versions (
   project_id TEXT NOT NULL,
   page_id TEXT NOT NULL,
   version INTEGER NOT NULL,
@@ -58,14 +58,14 @@ CREATE TABLE home_page_versions (
   created_at TEXT NOT NULL,
   PRIMARY KEY (project_id, page_id, version)
 );
-CREATE TABLE home_page_blobs (
+CREATE TABLE IF NOT EXISTS home_page_blobs (
   project_id TEXT NOT NULL,
   sha256 TEXT NOT NULL,
   bytes INTEGER NOT NULL,
   content TEXT NOT NULL,
   PRIMARY KEY (project_id, sha256)
 );
-CREATE TABLE home_page_approvals (
+CREATE TABLE IF NOT EXISTS home_page_approvals (
   project_id TEXT NOT NULL,
   page_id TEXT NOT NULL,
   version INTEGER NOT NULL,
@@ -74,7 +74,7 @@ CREATE TABLE home_page_approvals (
   actor_id TEXT NOT NULL,
   PRIMARY KEY (project_id, page_id, version)
 );
-CREATE TABLE home_page_receipts (
+CREATE TABLE IF NOT EXISTS home_page_receipts (
   project_id TEXT NOT NULL,
   actor_id TEXT NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('draft_adopt', 'approval', 'select')),
@@ -85,7 +85,7 @@ CREATE TABLE home_page_receipts (
   created_at TEXT NOT NULL,
   PRIMARY KEY (project_id, actor_id, kind, operation, request_id)
 );
-CREATE TABLE home_page_pruned (
+CREATE TABLE IF NOT EXISTS home_page_pruned (
   project_id TEXT NOT NULL,
   page_id TEXT NOT NULL,
   version INTEGER NOT NULL,
@@ -94,16 +94,6 @@ CREATE TABLE home_page_pruned (
 );
 `,
 };
-
-/** Store registration in `homeStoreRegistry`: `home-pages/home-pages.db`. */
-export const HOME_PAGES_HOME_STORE = {
-  path: "home-pages",
-  library: { baseline: HOME_PAGES_BASELINE },
-} as const satisfies HomeStoreDeclaration;
-
-export function openHomePagesDatabase(homeDirectory: string): DatabaseSync {
-  return openBaselineHomeSqlite(homeDirectory, HOME_PAGES_HOME_STORE.path, HOME_PAGES_BASELINE);
-}
 
 /** Removes every generated homepage, version, blob, approval and receipt belonging to `projectId`. Runs inside caller transaction. */
 export function purgeHomePagesProject(db: DatabaseSync, projectId: string): void {

@@ -57,7 +57,7 @@ async function world(t: TestContext, script: (hold: () => PromiseWithResolvers<v
   const session = await adapter.createSession({ ...owner, directory, title: "Work" });
   const part = await adapter.createSession({ ...owner, directory, title: "Part" });
   const works = () => adapter.collaboration!.boards!;
-  const { board_id } = await works().open({ key: "jobs", session_id: session.session_id, title: "Work" });
+  const { board_id } = await works().open({ session_id: session.session_id, title: "Work" });
   const read = () => works().read(board_id);
   const step = async (id: string) => (await read()).find(node => node.node_id === id);
   const follow = (key = "k1", job_id = "job-1", deadline_ms = 3_600_000) => works().follow({ board_id, key, job_id, title: "Jobs · Start research", deadline_ms, every: { first_ms: 1000, max_ms: 1000 },

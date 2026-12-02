@@ -81,7 +81,7 @@ test("RT-1/2 the Node adapter releases each round once, including a terminal eve
     const lifecycle = watchRoundLifecycle(deps as never, input as never, at as never);
     assert.equal(lifecycle.isSettled(), false);
     emit();
-    await attachStartedRound(deps as never, input as never, { title: "fixture" } as never, at as never);
+    await attachStartedRound(deps as never, input as never, at as never);
     assert.equal(state.liveSessions.get("holder"), projectDirectory ? "round" : undefined);
     // What the round covers goes on its conversation's scope; a failed save leaves the round running (a courtesy to the other conversations).
     assert.equal(begun, registration === "registered" || registration === "handoff-fails", registration);

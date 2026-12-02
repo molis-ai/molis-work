@@ -54,9 +54,9 @@ test("a wait that is over goes on to the next round with how things stand and th
   assert.equal((woke as Record<string, unknown>).actor_id, undefined);
   assert.match(String((woke as Record<string, unknown>).task), /后台命令 构建结束已经有了结果[\s\S]*请接着完成原来的任务：修复登录/);
   assert.match(String((wakeBodyOf(view({ state: "waiting" }), {}, true) as Record<string, unknown>).task), /你决定不再等后台命令 构建结束/);
-  // A round the person queued behind another goes on as they sent it, taking over its project work item.
-  const app = wakeBodyOf(view({ by: "app" }, {}), {}, false, { body: { task: "下一件" }, work_id: "work-1" });
-  assert.deepEqual(app, { task: "下一件", queued_wait_id: "work-1" });
+  // A round the person queued behind another goes on as they sent it, taking over its queued wait.
+  const app = wakeBodyOf(view({ by: "app" }, {}), {}, false, { body: { task: "下一件" } });
+  assert.deepEqual(app, { task: "下一件", queued_wait_id: "w1" });
 });
 
 test("a wait that did not succeed, or needs checking after a restart, is held for the person; the page shows what it waits for", () => {

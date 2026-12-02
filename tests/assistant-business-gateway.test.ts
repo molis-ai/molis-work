@@ -1405,7 +1405,7 @@ test("a capability that cannot run now is found with its owner's reason, after t
     availability: { available: false, code: "actions.connection_required", reason: "请先在设置里配置文字模型" } } as ActionView;
   const ran: unknown[] = [];
   const { executors } = prologueActionGateway({ client: { discover: async () => [waiting, usable], invoke: async (...call: unknown[]) => { ran.push(call); return {}; } }, operate: true } as never);
-  const found = JSON.parse(await executors["find-capabilities"]!({ args: { query: "Notes" } } as never));
+  const found = JSON.parse(await executors["find-capabilities"]!({ args: { query: "Notes" } } as never) as string);
   assert.deepEqual(found.capabilities.map((row: { capability_id: string }) => row.capability_id), ["fixture.notes.write", "fixture.notes.draft"], "the usable one first");
   assert.deepEqual(found.capabilities[1], { capability_id: "fixture.notes.draft", version: 1, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", provider: "Notes", title: "Draft a note",
     available: false, reason: "请先在设置里配置文字模型" }, "no tool to use and no input schema for one that cannot run");
@@ -1760,18 +1760,18 @@ test("PEQ-01: the project layer of a project work is the project's guidance, rea
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-// The runtime may start a `safe-read` tool before the model has finished speaking and folds old read output into
+// The runtime may start a `read` tool before the model has finished speaking and folds old read output into
 // "call it again" (specs/prologue-adoption §2 items 4–5): only calls that change nothing may say they read.
 test("PA-22: gateway tools say they read only when they change nothing; the Host-governed writers run without a new prompt", () => {
   const client = { discover: async () => [], invoke: async () => ({}), offer: async () => ({ offer_id: "o" }),
     delegate: { start: async () => ({}), status: async () => [], follow_up: async () => ({}), stop: async () => ({}) },
     memory: { remember: async () => ({}), list: async () => [], forget: async () => ({ forgotten: true }), propose: async () => ({}) } };
   const { pack } = prologueActionGateway({ client, operate: true } as never);
-  const kinds = Object.fromEntries(pack.tools.map(tool => [tool.registration.name, tool.registration.effectKind]));
-  assert.deepEqual(Object.entries(kinds).filter(([, kind]) => kind === "safe-read").map(([name]) => name).sort(),
+  const kinds = Object.fromEntries(pack.tools!.map(tool => [tool.registration.name, tool.registration.effectKind]));
+  assert.deepEqual(Object.entries(kinds).filter(([, kind]) => kind === "read").map(([name]) => name).sort(),
     ["check-delegated-work", "find-capabilities", "list-memories", "read-capability"]);
   for (const name of ["suggest-action", "delegate-work", "follow-up-delegated-work", "stop-delegated-work", "remember", "forget-memory", "suggest-memory",
-    "report-delivery", "change-capability", "change-reversible"]) assert.equal(kinds[name], "mutate-external", name);
+    "report-delivery", "change-capability", "change-reversible"]) assert.equal(kinds[name], "external_send", name);
   assert.deepEqual([...HOST_GOVERNED_TOOLS].sort(), ["delegate-work", "follow-up-delegated-work", "forget-memory", "remember", "report-delivery", "stop-delegated-work", "suggest-action", "suggest-memory"]);
 });
 
@@ -1914,7 +1914,7 @@ test("RAC-61/62: an unreadable work keeps its job waiting, storage recovery fini
     const session = await f.adapter.createSession({ project_id: f.project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "web-user", title: "Work" });
     const work = f.store.create({ actor_id: "web-user", title: "Work", scope: { kind: "project", project_id: f.project.project_id }, project_ref: f.project, origin: null });
     const works = f.adapter.collaboration!.boards!;
-    const { board_id } = await works.open({ key: "storage-recovery", session_id: session.session_id, title: "Work" });
+    const { board_id } = await works.open({ session_id: session.session_id, title: "Work" });
     f.store.update("web-user", work.work_id, null, { board_id, session_id: session.session_id });
     const key = `${work.work_id}.0123456789abcdef`, node_id = `job.${key}`;
     let attempts = 0;
@@ -1949,7 +1949,7 @@ test("RAC-61/62: an unreadable work keeps its job waiting, storage recovery fini
 test("capability inputs keep their declared shape, refusals explain bad input, and the card leaves out only bookkeeping", async () => {
   const { pack, declare, parameterBranches } = prologueActionGateway({ client: { discover: async () => [], offer: async () => ({ offer_id: "o" }) }, operate: true } as never);
   for (const name of ["read-capability", "change-capability", "change-reversible", "suggest-action"]) {
-    const registered = pack.tools.find(one => one.registration.name === name)!.registration.parameters as { properties: { input: { type?: unknown } } };
+    const registered = pack.tools!.find(one => one.registration.name === name)!.registration.parameters as { properties: { input: { type?: unknown } } };
     assert.deepEqual(registered.properties.input.type, ["object", "array", "string", "number", "boolean", "null"], `${name} supports the action's declared JSON type`);
   }
   // An empty tuple can omit input. A nonempty tuple keeps its own branch and its argument values.

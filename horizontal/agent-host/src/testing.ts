@@ -5,4 +5,5 @@ export { createSessionMessages } from "./adapters/prologue-messages.js";
 export { attachStartedRound, watchRoundLifecycle } from "./adapters/prologue-run.js";
 export { endedOnPromise, watchRoundFacts } from "./adapters/prologue-stop-guard.js";
 export { createPrologueConditionCheckers } from "./adapters/prologue-checkers.js";
+export { createWorkGraphs } from "./adapters/prologue-work-graphs.js";
 export { waitForRunChange } from "./run-wait.js";

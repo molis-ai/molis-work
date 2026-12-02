@@ -89,7 +89,7 @@ for (const graph of ["project", "work"] as const) test(`PA-23: after a yield on 
     const directory = { canonical_path: world.root, realpath_verified: true };
     const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [world.root] };
     const session = await adapter.createSession({ ...owner, directory, title: "P3a yield" });
-    if (graph === "work") await adapter.collaboration!.boards!.open({ key: "continuation-work", session_id: session.session_id, title: "Work waiting for its child" });
+    if (graph === "work") await adapter.collaboration!.boards!.open({ session_id: session.session_id, title: "Work waiting for its child" });
     const first = await host.start("prologue", { ...owner, directory, session, role_id: "coordinator", task: "Ask one child to read README, then wait for it." }, authority);
     const ended = await terminal(adapter, first.ref, world.queue);
     assert.deepEqual(world.errors, []);

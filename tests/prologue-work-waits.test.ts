@@ -40,7 +40,7 @@ async function world(t: TestContext, script: (hold: () => PromiseWithResolvers<v
   const session = await adapter.createSession({ ...owner, directory, title: "Work" });
   const part = await adapter.createSession({ ...owner, directory, title: "Part" });
   const works = adapter.collaboration!.boards!;
-  const { board_id } = await works.open({ key: "one-continuation", session_id: session.session_id, title: "Work" });
+  const { board_id } = await works.open({ session_id: session.session_id, title: "Work" });
   const read = () => works.read(board_id);
   const rootStep = async () => (await read()).find(node => node.node_id === "work")!;
   const start = (task: string) => host.start("prologue", { ...owner, directory, session, role_id: "builder", task }, authority);
@@ -219,7 +219,7 @@ test("RT-2 restart reconciles the last settled round of a part for every termina
           assert.equal(input.nodeId, part.id); assert.equal(input.scope.generation, 2); reports.push(input.to); part.state = input.to;
         } },
     };
-    const graphs = createWorkGraphs(runtime as never, { read: async () => ({ work_graph: "board" }) } as never);
+    const graphs = createWorkGraphs(runtime as never, {} as never, { owner: () => ({ kind: "conversation", session: "s" }) } as never);
     await graphs.reconcile(); await graphs.reconcile();
     assert.deepEqual([part.state, root.state, reports, graphs.failures()], [state, "running", type === "text-delta" ? [] : [state], []], type);
   }

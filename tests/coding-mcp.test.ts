@@ -29,7 +29,7 @@ test("MCP real stdio handshake, version selection, revocation and persisted conf
     await assert.rejects(library.validateSources(other,[source]));
     await assert.rejects(library.validateSources(owner,[{...source,configuration_version:99}]),/版本/);
     await assert.rejects(library.validate(other,connected.tools));
-    await assert.rejects(library.validate(owner,[{...connected.tools[0]!,version:'old-shape'}]),/形状版本/);
+    await assert.rejects(library.validate(owner,[{...connected.tools[0]!,tool:'gone'}]),/已没有这个 MCP 工具/);
     await assert.rejects(library.save(owner,{...input,id:saved.id,expected_version:0}),/配置已变化/);
     await library.control(owner,saved.id,'disconnect');await assert.rejects(library.validate(owner,connected.tools),/断开/);await assert.rejects(library.validateSources(owner,[source]),/断开/);
     await writeFile(join(root,'server.mjs'),MCP_FIXTURE.replace("note:{type:'string'}","note:{type:'string'},category:{type:'string'}"));

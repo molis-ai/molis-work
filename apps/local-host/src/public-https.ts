@@ -265,15 +265,23 @@ async function openPinned(hop: Hop, way: Way): Promise<IncomingMessage> {
   // No wait between the final current check and constructing the actual request. DNS is pinned to the addresses checked above.
   return await Promise.race([new Promise<IncomingMessage>((done, fail) => {
     let revoked: { error: unknown } | undefined, answered = false;
+    // Answered on the next tick, as the system resolver always does: an answer handed back while the connection is still being made lets
+    // a connection that fails at once fail before anyone listens to it, which would end the process. The tick hands back only the
+    // addresses checked above, and the call is rechecked inside it, right before they are handed back: a cancel or a revocation that
+    // lands between the request and the tick still stops it.
     const lookup = (_hostname: string, lookupOptions: { all?: boolean } | undefined, callback: (error: Error | null, address: string | LookupAddress[], family?: number) => void) => {
-      try {
-        way.stop.throwIfAborted();
-        way.current();
-        if (lookupOptions?.all) callback(null, addresses); else callback(null, addresses[0]!.address, addresses[0]!.family);
-      } catch (error) {
-        revoked = { error };
-        callback(Object.assign(new Error('原调用已取消或授权已失效'), { code: 'INVOCATION_REVOKED' }), []);
-      }
+      process.nextTick(() => {
+        try {
+          way.stop.throwIfAborted();
+          way.current();
+        } catch (error) {
+          revoked = { error };
+          callback(Object.assign(new Error('原调用已取消或授权已失效'), { code: 'INVOCATION_REVOKED' }), []);
+          return;
+        }
+        if (lookupOptions?.all) callback(null, addresses);
+        else callback(null, addresses[0]!.address, addresses[0]!.family);
+      });
     };
     // Waiting for an answer ends with the call or the time limit; the answer itself is bounded by the door.
     const unanswered = () => { if (!answered) outgoing?.destroy(); };

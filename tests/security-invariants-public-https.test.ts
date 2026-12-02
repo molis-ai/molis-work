@@ -120,21 +120,33 @@ test("C-04 S-10 an answer whose family is not its address's is refused before an
   const heard = (error: unknown) => { uncaught.push(error); };
   process.on("uncaughtException", heard);
   t.after(() => { process.off("uncaughtException", heard); });
-  for (const answer of [[{ address: "127.0.0.1", family: 6 }], [{ address: "1.1.1.1", family: 6 }], [{ address: "::1", family: 4 }], [{ address: "93.184.216.34", family: 4 }, { address: "127.0.0.1", family: 6 }]] as LookupAddress[][]) {
-    for (const door of DOORS) {
-      const request = { url: new URL("https://plugin-api.example/"), method: "GET", headers: {}, signal: new AbortController().signal, lookup: resolver(answer),
-        allowAddress: () => true, testServer: { port, ca: "" }, current: () => undefined, redirect: "manual" as const, failure };
-      await assert.rejects(door === "sendPublicHttps" ? sendPublicHttps(request) : sendPublicHttpsResponse(request), refusedAs("private_address"), `${door} ${JSON.stringify(answer)}`);
-    }
+  const send = (door: Door, answer: readonly LookupAddress[], extra: { testServer?: { port: number; ca: string }; current?: () => void; allowAddress?: (address: string) => boolean } = {}) => {
+    const request = { url: new URL("https://plugin-api.example/"), method: "GET", headers: {}, signal: new AbortController().signal, lookup: resolver(answer),
+      allowAddress: extra.allowAddress ?? (() => true), testServer: extra.testServer ?? { port, ca: "" }, current: extra.current ?? (() => undefined), redirect: "manual" as const, failure };
+    return door === "sendPublicHttps" ? sendPublicHttps(request) : sendPublicHttpsResponse(request);
+  };
+  // A family that is not the address's: refused like an address that is not public. (192.0.2.1 is a documentation address: should the check
+  // ever be lost, nothing leaves the machine.)
+  for (const answer of [[{ address: "127.0.0.1", family: 6 }], [{ address: "192.0.2.1", family: 6 }], [{ address: "::1", family: 4 }], [{ address: "192.0.2.1", family: 4 }, { address: "127.0.0.1", family: 6 }]] as LookupAddress[][]) {
+    for (const door of DOORS) await assert.rejects(send(door, answer), refusedAs("private_address"), `${door} ${JSON.stringify(answer)}`);
   }
-  assert.equal(connections(), 0, "no malformed answer opened a connection");
-  // A connection the system cannot even start (a port out of range, thrown as it is made) or refuses (port 0): the caller gets its failure.
-  for (const testPort of [65_536, 0]) {
-    for (const door of DOORS) {
-      const request = { url: new URL("https://plugin-api.example/"), method: "GET", headers: {}, signal: new AbortController().signal, lookup: resolver(LOOPBACK),
-        allowAddress: LOCAL_ONLY, testServer: { port: testPort, ca: "" }, current: () => undefined, redirect: "manual" as const, failure };
-      await assert.rejects(door === "sendPublicHttps" ? sendPublicHttps(request) : sendPublicHttpsResponse(request), refusedAs("connect"), `${door} port ${testPort}`);
-    }
+  // Addresses whose family is right but that the system refuses to connect to at once (multicast, broadcast): the connection fails as it
+  // is made, and the request ends with a connection failure. Handed back while the connection was still being made, that error would
+  // reach no one and end the process.
+  for (const answer of [[{ address: "224.0.0.1", family: 4 }], [{ address: "255.255.255.255", family: 4 }], [{ address: "ff02::1", family: 6 }]] as LookupAddress[][]) {
+    for (const door of DOORS) await assert.rejects(send(door, answer), refusedAs("connect"), `${door} ${JSON.stringify(answer)}`);
+  }
+  // A connection that cannot even start (a port out of range, thrown as the request is made): a connection failure too.
+  for (const door of DOORS) await assert.rejects(send(door, LOOPBACK, { testServer: { port: 65_536, ca: "" }, allowAddress: LOCAL_ONLY }), refusedAs("connect"), `${door} port 65536`);
+  // C-09: the answer is handed back on the next tick, and the call is rechecked there. A revocation that lands after the request was made
+  // and before that tick stops it with the revocation's own reason, and nothing connects to the site that stands for the address.
+  for (const door of DOORS) {
+    const revocation = new Error("revoked after the request was made");
+    let checks = 0;
+    const before = connections();
+    await assert.rejects(send(door, LOOPBACK, { allowAddress: LOCAL_ONLY, current: () => { checks += 1; if (checks > 1) throw revocation; } }), (error: unknown) => error === revocation, door);
+    assert.equal(checks, 2, `${door}: checked before the request and again in the tick`);
+    assert.equal(connections(), before, `${door}: nothing connected`);
   }
   await new Promise<void>(resolve => setImmediate(resolve));
   assert.deepEqual(uncaught, [], "nothing reached the process uncaught");

@@ -200,7 +200,7 @@ Linux 先构建一次，`gates` 和 `gate-rules` 并行使用同一次构建的�
 | `hybridPlugins` | 已由 Plugin Runtime 启动、宿主却还有同名文件或手工 `registerProvider(<插件>…Provider(…))` 的插件（门禁 `tests/builtin-plugin-assembly-gate.test.ts` 的 `HYBRID_RUNTIME_PLUGINS` 现为空），报告里标出 | 混合装配既不是 Runtime 形状也不是构建期形状，名单看不出来。Goals 已随第 44 批复核与第 44B 批清零宿主私路并离开名单；Shelf 已收归纯平台模块 `modules/shelf`，Coding、Git 已收拢，Characters 并进了宿主和 `modules/characters`，不再是 Runtime 插件 |
 | `pluginOutsideMentions` | 每个内置插件的包名在它自己的包之外出现在多少个源码或配置文件里（import、`package.json` 依赖、工作区清单） | 加一个插件除了它自己的包还要改几处。新插件的额度是 0（W5-02 PR-C，统筹 10-23 定）：生成器写的两份文件不算，两个应用与根的 `package.json` 只在插件依赖正好等于生成文件 import 的那一组（根是两份的并集）时不算 |
 
-安装生命周期和发布类型这条链沿用 `apps/local-host/src/installed-plugin-host.ts` 作为创作台类型接缝：由它 `export type` 转出 `AgentBuilderPorts`、`AgentRelease`，`installed-plugin-lifecycle.ts`、`installed-plugin-version.ts`、`installed-release.ts` 再以 `import type` 取得所需类型，不增加运行时依赖。这一约定只限定上述类型链；其他创作台调用方和私路的后续处理见[特权清单](../../specs/archive/repository-anti-corruption/privileges.md)。不得为压低 `pluginOutsideMentions` 数字，借该接缝加入新的运行时依赖。
+已装沙箱包运行时（`installed-*.ts`）读的旧发行物形状（`AgentRelease`）及几样常量暂放在 `apps/local-host/src/installed-release-shape.ts`（`113-5` 波 2 删旧创作台时原样搬入，不再从创作台包取）；这个文件随 X 线单扩展进程（`113-5` ②，波 3）连同 `installed-*` 运行时一起删，`model.generate` 的定义除外（搬到平台模型能力提供方），期间不许新增引用。
 
 这些数字**看不到**的（没有类型检查器和跨文件数据流，靠评审；每个模块的文件头写得更细）：
 

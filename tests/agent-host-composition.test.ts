@@ -369,8 +369,6 @@ test("装配缺服务时按主人给出带码的错误，调用方分得出缺�
   const localHost = new MolisWorkLocalHost();
   const composition = composeAgentHost({ localHost, workspaceFor: () => null });
   try {
-    await assert.rejects(composition.createBuilderAgent(undefined as never),
-      (error: Error & { code?: string; kind?: string }) => error.code === "host.builder_unavailable" && error.kind === "unavailable");
     await assert.rejects(composition.refreshExternalMcp({ project_id: "project-a" } as never),
       (error: Error & { code?: string; kind?: string }) => error.code === "host.project_connection_unavailable" && error.kind === "unavailable");
   } finally {

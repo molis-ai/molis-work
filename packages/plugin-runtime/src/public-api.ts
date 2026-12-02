@@ -1,5 +1,5 @@
 /** Public entry exports; Runtime lifecycle implementation remains in index.ts. */
-export { SqlitePluginPrivateStorage, PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, privateValueReplicaOwner, validatePrivateValueReplication, installPrivateValueReplicationJournal } from "./private-storage.js";
+export { SqlitePluginPrivateStorage, PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL } from "./private-storage.js";
 export type { PluginPrivateStorageDatabase } from "./private-storage.js";
 export { SqlitePluginRuntimeRepository, readPluginRuntimeRecords, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL } from "./repository.js";
 export { consentStands } from "./trust-rules.js";

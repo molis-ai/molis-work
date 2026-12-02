@@ -239,7 +239,7 @@ SDK 提供 `defineOperation` / `createStateLedger` 模板：状态事件 + 当�
 | [capabilities.md](../../skills/molis-plugin-dev/capabilities.md) | 迁移仍是写动作；状态机不是权限 |
 | [placement.md](../../skills/molis-plugin-dev/placement.md)、[continuity.md](../../skills/molis-plugin-dev/continuity.md) | 跨模块移动/发布读 owner 的状态，不复制 |
 
-约束：插件创作台挂载同一批章节（[skill.ts](../../apps/local-host/src/plugin-builder/skill.ts) 的 `CHAPTERS`），改 Skill 章节或创作台提示词（[agent-prompts.ts](../../horizontal/plugin-studio/src/agent-prompts.ts)）要跑 `pnpm studio:replay` 与隔离 Home 的 `pnpm studio:replay smoke`；`skills/` 被安装类测试拷贝比较，Skill 改动要在同批改完、先 `pnpm build` 再跑全量。
+约束：插件创作台读同一批 Skill 章节（旧 `skill.ts`、`agent-prompts.ts` 与回放已随 113-5 波 2 删除）；`skills/` 被安装类测试拷贝比较，Skill 改动要在同批改完、先 `pnpm build` 再跑全量。
 
 ### 6.2 平台手册
 

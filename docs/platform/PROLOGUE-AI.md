@@ -34,7 +34,7 @@
 | --- | --- | --- |
 | 一次有界的文字/结构化/图片/判断调用，没有工具 | 宿主用 `hostTextGeneration` 获取文字、结构、进度与执行回执（`apps/local-host/src/host-complete-text.ts`）。Runtime 插件用 `context.services.model`（第 4 节），构建期插件由 Host 注入端口（见本表下方）。图片和 TypeSafe 判断使用 `resolvePrologueInference(home)` 的 `generateImages` 与 `evaluateTypeSafe` | 灵光对话、Pages 写作助手与生成、Form/Dataset 的 AI 拟题拟列、Images、判断函数 |
 | 有工具、工作区、审查的多轮工作 | Manifest `agent` 块声明角色，经 Host 能力 `agent.session.create` / `agent.run.start` / `agent.run.wait` / `agent.run.control`；宿主自己的调用方在进程内直接 `AgentHost.start` | Coding（经 `agent.run.*`）、个人助理（`apps/local-host/src/assistant/assistant-agent.ts` 的角色）、Schedule 到点任务（`plugins/native/schedule/src/runtime-wakeups.ts` 经 Runtime 的 `services.agents.run`）。Coding 或助理向 `modules/characters` 的宿主提供方取角色稳定引用。Agent 宿主在一轮开始时固定当时的版本 |
-| 需要专门编排边界的新 Agent | 在 `horizontal/agent-host/src/adapters/` 为该场景新建适配器，仍用同一 Home Runtime | 插件创作台代码 Agent（`adapters/plugin-builder.ts`） |
+| 需要专门编排边界的新 Agent | 在 `horizontal/agent-host/src/adapters/` 为该场景新建适配器，仍用同一 Home Runtime | 目前没有（旧创作台的代码 Agent 适配器已随 `113-5` 删除） |
 
 宿主自己运行的 Runtime 插件调模型用 `context.services.model`（第 4 节「Runtime 插件」），不再写宿主绑定文件；构建期插件（第 44B 批起已没有，`tests/builtin-plugin-assembly-gate.test.ts` 的 `APPROVED_BUILD_TIME_EXCEPTIONS` 为空；词义见 `docs/system/GLOSSARY.md`）的宿主绑定文件，W5-11 的 A 半已收完（2026-10-26 核）：宿主里按插件写的拿模型绑定已没有（最后一处 `alchemist-prologue.ts` 随旧炼金术士在第 44B 批删除）；`typesafe-prologue.ts` 是判断服务的 TypeSafe 推理适配，不是文本模型调用，`services.model` 不适用，随判断规则模块留着。选哪条入口：插件自己一轮后台 Agent 用 `services.agents.run`；页面、工作流或 MCP 触发宿主的 Agent 用 `agent.run.*` 动作；宿主自己的调用方在进程内直接 `AgentHost.start`。
 
@@ -194,7 +194,6 @@ node scripts/run-tests.mjs tests/action-before-effect.test.ts tests/agent-budget
 
 - [`action-before-effect.test.ts`](../../tests/action-before-effect.test.ts)：真实动作注册 → 延迟模型端口 → 撤权/替换/取消 → SQLite 状态保持 → 正常恢复。适合复制 Native 单次调用的宿主装配；模型是端口替身。
 - [`agent-budget-prologue.test.ts`](../../tests/agent-budget-prologue.test.ts)：真实 Prologue Runtime → 固定角色与预算 → 工具调用/最终消息 → 停止原因与用量约束。只在测试的独立 Home 创建 Runtime；HTTP 是受控替身，不访问外部模型。
-- [`agent-built-plugins-agent.test.ts`](../../tests/agent-built-plugins-agent.test.ts)：创作台阶段的 Skill 正文及版本真正进入 Prologue 的模型请求，包括 [生成插件 AI 章](../../skills/molis-plugin-dev/generated-ai.md)。
 
 这些示例证明工程调用和恢复边界，不代表真实供应商或生成质量已验收。产品接入复用常驻 Host 的 Runtime，不能把测试里新建 adapter 的做法复制到每次按钮调用。
 
@@ -281,7 +280,6 @@ AI 要人补信息、确认一步或挑一个对象，有四条共用的路，�
   | Cognia | 180 秒 | `plugins/native/cognia/src/plugin.ts` |
   | 项目上手 | 180 秒 | `apps/local-host/src/context-onboarding-service.ts` |
   | Agent 轮次的每次模型调用 | 默认 180 秒；预算里的 `max_duration_ms` 优先 | `horizontal/agent-host/src/adapters/prologue-run.ts`（`MODEL_CALL_TIMEOUT_MS`） |
-  | 创作台的角色 | designer 600 秒、coder 300 秒 | `horizontal/agent-host/src/adapters/plugin-builder.ts`（`MODEL_CALL_LIMIT_MS`） |
 - **恢复**：Agent 会话用 `agent.session.recovery` / `agent.session.recover`；长任务靠持久记录与幂等键（`request_id`），重试不重复调用模型、不重复写入。
 
 ## 9. 常见错误（都真实发生过）

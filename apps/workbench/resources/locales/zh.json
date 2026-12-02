@@ -4649,7 +4649,6 @@
     "workbench.project-deletion.memory": "这个项目及其角色的记忆",
     "workbench.project-deletion.partition": "{name} 在这个项目里的数据",
     "workbench.project-deletion.separator": "；",
-    "workbench.project-deletion.studio": "插件创作台的构建、发布包和已保存的密钥",
     "workbench.project-directories-section.add": "添加",
     "workbench.project-directories-section.add-folder": "添加文件夹",
     "workbench.project-directories-section.another-device-s-default-output-folder": "另一台设备的默认输出目录",

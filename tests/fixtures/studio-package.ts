@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { SANDBOX_PACKAGE_FILES, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { AgentRelease } from "@molis-ai/molis-work-plugin-studio";
-import { sandboxPluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import type { AgentRelease } from "@molis-ai/molis-work-app-local-host";
+import { effectsFromContract, sandboxPluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { signPluginPackage, verifyPluginPackageSignature } from "@molis-ai/molis-work-plugin-runtime";
 import { HomeConsentLedger, readKeptPackage, SandboxPackageStore } from "@molis-ai/molis-work-app-local-host";
 import { pluginComponentChoices, type PluginComponentPlan } from "@molis-ai/molis-work-design-system";
@@ -14,6 +15,17 @@ import { newPublisher, payloadOf } from "./sandbox-package.js";
 
 export type StudioPublisher = ReturnType<typeof newPublisher>;
 type Published = Pick<AgentRelease, "pluginId" | "version" | "bundlePath" | "design" | "nodes" | "prompts"> & Partial<AgentRelease>;
+
+/**
+ * The Manifest a release installs with, as the old studio's `generatedPluginManifest` made it (its design's own words aside): the runtime
+ * tests that build a sandboxed definition straight from a release use it.
+ */
+export function releaseManifest(release: Pick<AgentRelease, "pluginId" | "version" | "buildId" | "design">): PluginManifest {
+  return sandboxPluginManifest({ pluginId: release.pluginId, version: release.version + ".0.0", name: release.design.title, icon: release.design.icon,
+    connections: release.design.connections, publisher: { publisher_id: "molis-studio", signature: "agent-built:" + release.buildId },
+    presentation: !!release.design.presentation, effects: effectsFromContract(release.design.contract), contract: release.design.contract,
+    actionIdentity: { buildId: release.buildId, version: release.version } });
+}
 
 /** The person's pin of a publisher, as confirming its first package leaves it. */
 export function pinStudioPublisher(home: string, publisher: StudioPublisher, label = "这台电脑"): void {

@@ -23,7 +23,6 @@ import { MEMORY_LEDGER_STORE, TEXT_SEARCH_STORE, clearKnowledgeProject, hasStora
 import type { ProjectDeletedOwner } from "./project-deleted-hooks.js";
 import { ProjectDeletedDeferred } from "./project-deleted-deferred.js";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
-import { pluginBuilderProjectOwner } from "./plugin-builder/project-data.js";
 import { namedProjectDataLabel, projectDataLabel } from "./project-deletion-words.js";
 import { registeredBuiltinText } from "./ui-text-provider.js";
 import { purgeAssistantProject } from "./assistant/assistant-project-purge.js";
@@ -170,7 +169,6 @@ function ownerOf(home: string, id: string, data: ProjectDataDeclaration) {
 export function homeProjectOwners(home: string): ProjectDeletedOwner[] {
   return [
     ...declaredProjectOwners(home),
-    pluginBuilderProjectOwner(home),
     // The running Assistant closes original work permissions; another process leaves that step pending.
     { id: "assistant", label: { key: "workbench.project-deletion.assistant" }, clear: async projectId => { await purgeAssistantProject(home, projectId); } },
     // The work items of the project's mainline (specs/work-mainline §6): containers and references only; what they held stays with its owners.

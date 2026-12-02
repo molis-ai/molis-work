@@ -98,7 +98,7 @@
 | ---: | --- |
 | 156 | [apps/local-host/src/acceptance-actions.ts](../../apps/local-host/src/acceptance-actions.ts) |
 | 15 | [plugins/native/coding/src/browser/main/click-round.ts](../../plugins/native/coding/src/browser/main/click-round.ts) |
-| 8 | [horizontal/plugin-studio/src/agent-state.ts](../../horizontal/plugin-studio/src/agent-state.ts) |
+| 8 | `horizontal/plugin-studio/src/agent-state.ts`（已删） |
 | 7 | [apps/local-host/src/builtin-integrations.ts](../../apps/local-host/src/builtin-integrations.ts) |
 | 6 | [plugins/native/workflows/src/browser/flow.ts](../../plugins/native/workflows/src/browser/flow.ts) |
 | 5 | [apps/local-host/src/cli-home.ts](../../apps/local-host/src/cli-home.ts) |
@@ -116,7 +116,7 @@
 | 2 | [modules/shelf/src/surface/browser/edit.ts](../../modules/shelf/src/surface/browser/edit.ts) |
 | 2 | [modules/shelf/src/surface/index.ts](../../modules/shelf/src/surface/index.ts) |
 | 2 | [packages/kernel/src/action-service.ts](../../packages/kernel/src/action-service.ts) |
-| 2 | [packages/plugin-runtime/src/private-replication-journal.ts](../../packages/plugin-runtime/src/private-replication-journal.ts) |
+| 2 | `packages/plugin-runtime/src/private-replication-journal.ts`（已删） |
 | 2 | [packages/plugin-sdk/src/sandbox-actions.ts](../../packages/plugin-sdk/src/sandbox-actions.ts) |
 
 ### AC-13 后的图
@@ -156,7 +156,7 @@ AC-20 移除置物架登记与公开出口的回边。AC-21 后实际扫描 4,43
 | --- | --- |
 | 156 · [本机宿主装配](../../apps/local-host/src/acceptance-actions.ts) | 该组有 69 个文件在其他工作树另有修改。项目引用的构造和 Home／项目宿主的装配交织。等第 109 批分区装配落定后，先复量只移出项目引用构造的实际效果，再分别验证打开、撤权及关停。 |
 | 3 · [插件数据库条目](../../apps/local-host/src/plugin-database-entries.ts) | 插件声明、分区库文件和项目行的校验相互引用。第 109 批也在修改这条装配链。合入后沿有效声明、签名包及未声明文件的拒绝路径复核。 |
-| 4 · [创作台同步合同](../../horizontal/plugin-studio/src/sync-contract-fields.ts) | 同步字段和数据形状共同校验记录。其他工作树正在修改同步形状；在其新基线上分清字段级检查和整条记录拒绝的责任。 |
+| 4 · 创作台同步合同（已删） | 同步字段和数据形状共同校验记录。其他工作树正在修改同步形状；在其新基线上分清字段级检查和整条记录拒绝的责任。 |
 | 2 · [SDK 沙箱动作](../../packages/plugin-sdk/src/sandbox-actions.ts) | 动作从清单取得权限，清单根据动作重建签名声明。沙箱文件在并行改动中。复核需要用同一个签名包同时验证声明重建与调用权限。 |
 | 7 · [集成登记与账号](../../apps/local-host/src/builtin-integrations.ts) | 静态 Manifest 声明、每个 Home 的运行登记、当前账号凭据和刷新共享这条加载链。后续方案须分别决定静态声明与运行端口的装配位置，验证重复启动共用一次加载、失败重试和撤权后停止；这涉及账号与宿主边界，留待架构决定。 |
 | 15 · [Coding 任务面板](../../plugins/native/coding/src/browser/main/click-round.ts) | 面板的选择、执行命令和刷新互相触发。下一次改变任务板状态时先确定谁写当前选择，再按真实点击和刷新检查。 |

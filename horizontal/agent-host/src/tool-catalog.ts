@@ -23,8 +23,6 @@ export interface AgentToolEntry {
 /** The Agent runtime the runtime tools come from: the vendored SDK (vendor/prologue-sdk), as the AI kit names their source. */
 export const AGENT_RUNTIME = { package: "@prologue/sdk", version: "0.1.0-rc.4" } as const;
 
-/** The capability-checking tool of the plugin creation desk's code role (adapters/plugin-builder.ts). */
-export const PLUGIN_CHECKS_TOOL = "plugin-checks";
 
 const runtime = (name: string, writes: boolean, description: string, more: { runtime_name?: string; unasked?: true; origin?: KitToolOrigin } = {}): AgentToolEntry =>
   ({ name, origin: more.origin ?? "runtime", runtime_name: more.runtime_name ?? name, writes, description, ...(more.unasked ? { unasked: true } : {}) });
@@ -79,7 +77,6 @@ export const AGENT_TOOLS: readonly AgentToolEntry[] = [
   host(MEMORY_TOOLS.list, "gateway", false, "List the person's memories."),
   host(MEMORY_TOOLS.forget, "gateway", true, "Forget one of the person's memories."),
   host(MEMORY_TOOLS.propose, "gateway", false, "Suggest a memory for the person to keep."),
-  host(PLUGIN_CHECKS_TOOL, "builder", false, "Run the Host's checks on the plugin being built."),
 ];
 
 /** SDK tools the Host does not offer as a role's tool, each with why. */

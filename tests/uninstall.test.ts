@@ -1,4 +1,3 @@
-import { readyPublication } from './fixtures/studio-publishing.js';
 import { createLazyFileSecretStore, homeSqlitePath, MEMORY_LEDGER_STORE } from '@molis-ai/molis-work-storage';
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -13,7 +12,7 @@ import { installMolisWorkHome } from "@molis-ai/molis-work-app-local-host";
 import { RuntimeIntegrationService } from "@molis-ai/molis-work-app-local-host";
 
 import { createDesktopUninstallService as createLocalUninstallService } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkWebServiceManager } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkWebServiceManager, studioPublisherIdentity } from "@molis-ai/molis-work-app-local-host";
 
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -86,8 +85,7 @@ test("IMETA-04 safe uninstall preview is read-only and confirmation preserves ev
     const outputFiles = [item.userProject.project_id, item.demo.project_id].map(projectId => join(item.home, "outputs", projectId, "report.md"));
     for (const file of outputFiles) { await mkdir(dirname(file), { recursive: true }); await writeFile(file, "the person's file\n"); }
     // CLEAN-1: ordinary app uninstall preserves the publisher that two projects can share.
-    const publishing = readyPublication(item.home, item.userProject.project_id);
-    await publishing.publish(); await publishing.workflow.close();
+    await studioPublisherIdentity(item.home, { beforeEffect: async () => {}, assertCurrent: () => {} });
     const publisherFile = join(item.home, "config", "plugin-publisher.json"), publisherBefore = await readFile(publisherFile, "utf8");
     const publisherRef = (JSON.parse(publisherBefore) as { secret_ref: string }).secret_ref;
     const plan = await item.service.prepare();

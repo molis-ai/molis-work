@@ -1,6 +1,5 @@
-import { readyPublication } from './fixtures/studio-publishing.js';
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -11,7 +10,6 @@ import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createMolisWorkLocalHost, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
 import { IMAGES_DATABASE } from "@molis-ai/molis-work-plugin-images";
-import { createFileSecretStore, peekSealedEntry, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 
 type Catalog = Awaited<ReturnType<typeof openMolisWorkProjectCatalog>>;
 type Host = ReturnType<typeof createMolisWorkLocalHost>;
@@ -31,41 +29,6 @@ async function withHost<T>(run: (env: { home: string; catalog: Catalog; host: Ho
 }
 const deletion = (id: string) => ({ project_id: id, actor_id: "test-user", delete_confirmed: true, idempotency_key: `delete-${id}` });
 
-test("deleting a project removes its Plugin Studio builds and releases and leaves the secrets of an installation other partitions run (batch 109-3, S-87)", async () => {
-  await withHost(async ({ home, catalog }) => {
-    const project = await catalog.createProject({ display_name: "创作项目", actor_id: "test-user" });
-    const other = await catalog.createProject({ display_name: "留下的项目", actor_id: "test-user" });
-    for (const id of [project.project_id, other.project_id]) {
-      mkdirSync(join(home, "plugin-builder", id, "releases", "build-1", "v1"), { recursive: true });
-      writeFileSync(join(home, "plugin-builder", id, "releases", "build-1", "v1", "plugin.mjs"), "export default {};");
-    }
-    // An installation's secrets are kept at the Home level by its install id (`installed-plugin-secrets.ts`), whichever partition the person saved them from.
-    const value = "plugin-secret:install-shared:token", index = "plugin-secret-index:install-shared";
-    runWithMolisWorkHome(home, () => {
-      const store = createFileSecretStore();
-      store.put(value, "sk-installation"); store.put(index, JSON.stringify({ token: "X-Api-Key" }));
-    });
-
-    // CLEAN-1: the real publisher's identity belongs to Home, not the deleted project's network-secret namespace.
-    const publishing = readyPublication(home, project.project_id);
-    await publishing.publish(); await publishing.workflow.close();
-    const identityFile = join(home, "config", "plugin-publisher.json"), identity = readFileSync(identityFile);
-    const ref = (JSON.parse(identity.toString('utf8')) as { secret_ref: string }).secret_ref;
-    const result = await catalog.deleteProject(deletion(project.project_id));
-
-    assert.ok(identity.equals(readFileSync(identityFile)), "deleting the author project preserves the Home publisher identity");
-    runWithMolisWorkHome(home, () => { assert.ok(peekSealedEntry(ref), "the Home signing key stays sealed"); });
-    assert.equal(result.deletion.cleanup_state, "complete");
-    assert.equal(result.deletion.owner_steps.find(step => step.owner_id === "plugin-builder")?.state, "complete");
-    assert.equal(existsSync(join(home, "plugin-builder", project.project_id)), false, "builds and releases are gone");
-    assert.equal(existsSync(join(home, "plugin-builder", other.project_id, "releases", "build-1", "v1", "plugin.mjs")), true);
-    runWithMolisWorkHome(home, () => {
-      assert.equal(createFileSecretStore().get(value), "sk-installation", "deleting a partition leaves the installation's secret for its other partitions");
-      assert.equal(createFileSecretStore().get(index), JSON.stringify({ token: "X-Api-Key" }), "and the names it saved");
-    });
-  });
-});
-
 test("a running Host's owners clear what only they can: pictures being made, the search index, the runtime", async () => {
   await withHost(async ({ home, catalog, host }) => {
     const project = await catalog.createProject({ display_name: "图片项目", actor_id: "test-user" });
@@ -81,7 +44,7 @@ test("a running Host's owners clear what only they can: pictures being made, the
     images.close();
 
     const owners = projectDeletedHooksFor(home).owners().map(owner => owner.id);
-    for (const id of ["project-runtime", "images", "search", "plugin-builder"]) assert.ok(owners.includes(id), `${id} is registered`);
+    for (const id of ["project-runtime", "images", "search"]) assert.ok(owners.includes(id), `${id} is registered`);
     for (const id of ["assistant", "memory"]) assert.ok(owners.includes(id), `${id} is registered`);
     assert.ok(owners.indexOf("assistant") < owners.indexOf("memory"), "the Assistant's works stop before the memories they could still add to go");
 

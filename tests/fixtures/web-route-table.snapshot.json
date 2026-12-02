@@ -355,21 +355,6 @@
     "type": "application/json",
     "error": "这个文件来源已经不在了（插件可能已停用）"
   },
-  "GET <project>/api/plugin-builder/studio": {
-    "status": 404,
-    "type": "application/json",
-    "error": "未声明的创作台操作"
-  },
-  "GET <project>/api/plugin-builder/studio/no-such": {
-    "status": 404,
-    "type": "application/json",
-    "error": "未声明的创作台操作"
-  },
-  "GET <project>/plugin-builder/studio/preview/00000000-0000-4000-8000-000000000000 (page)": {
-    "status": 302,
-    "type": "",
-    "location": "/projects/<project>/?openPlugin=plugin-builder"
-  },
   "GET <project>/api/plugins/runtime/updates": {
     "status": 200,
     "type": "application/json",

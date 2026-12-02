@@ -8,6 +8,8 @@
 
 - 负责：插件创作台的宿主界面申报与舞台。它是平台能力，不是插件（第 47 批 47-1 C，用户 2026-11-22）：不在插件目录、设置、市场与项目成员里；地址与编号仍是 `plugin-builder`。
 - 不负责：模型凭据、运行时所有权、任意代码执行。生成的代码只在扩展进程与 `srcdoc` iframe 里执行（`C-10`），绝不在宿主进程里执行。
+- 不变量：
+  - 生成的插件代码只在扩展进程与 `srcdoc` iframe 里执行，从不进宿主进程（`C-10`）；本包不持有模型凭据。
 - 公开入口：`@molis-ai/molis-work-plugin-studio`（`src/index.ts`，经 `dist` 导出）与 `@molis-ai/molis-work-plugin-studio/surface`。
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`。不导入另一个插件、App、Horizontal Service 或 Module 的实现（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 界面文字：`plugin-builder.*` 键在自己的 [中文](locales/zh.json)、[英文](locales/en.json)、[日文](locales/ja.json) 词包里。

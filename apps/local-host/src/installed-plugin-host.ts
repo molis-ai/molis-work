@@ -15,9 +15,7 @@ import { createCallConnectionsPort } from './connector-plugin-requests.js';
 import { sandboxedIntegrationDefinition } from './sandbox-integration.js';
 import { ActionService } from '@molis-ai/molis-work-kernel';
 import { openProjectVersionStores } from './project-version-stores.js';
-import type { AgentRelease, PluginPrompt } from '@molis-ai/molis-work-plugin-studio';
-// The Host's coupling to the plugin builder stays in this file: the lifecycle module takes these types from here.
-export type { AgentBuilderPorts, AgentRelease, AgentBuild } from '@molis-ai/molis-work-plugin-studio';
+import { studioStorage, type AgentRelease, type PluginPrompt } from './installed-release-shape.js';
 import { projectPluginPlatformExtension, projectPluginSchemaInspector } from "./project-plugin-databases.js";
 import { stageProjectDatabaseDiscard, SqlitePluginPrivateStorage } from '@molis-ai/molis-work-plugin-runtime';
 import { SandboxError, type SandboxServices } from '@molis-ai/molis-work-plugin-sandbox';
@@ -27,7 +25,6 @@ import { ensureProjectPlugins, projectPlatformActions } from './project-plugins.
 import { existingPartitionPluginHost } from './partition-plugin-host.js';
 import { closePlugin, supervisedInstall } from './plugin-platform-close.js';
 import { configuredModelChoices } from './configured-models.js';
-import { studioStorage } from './plugin-builder/storage.js';
 import { installedVersion, type InstalledPackageControl, type InstalledRelease } from './installed-release.js';
 import { SandboxPackageStore } from './sandbox-package-store.js';
 import { isSkillPackReplacement } from './package-upgrade.js';
@@ -46,8 +43,6 @@ import { forgetTaskGrantSubjects } from './task-grant-subjects.js';
 import { RecoveryErrors } from './installed-recovery-errors.js';
 import { hostLog } from './host-log.js';
 import type { PluginUninstallTarget } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
-
-export const INSTALLED_MODEL_KEY = 'plugin-builder:agent-studio:model';
 
 export interface InstalledPluginHostOptions {
   store: LocalProjectDatabase;
@@ -228,7 +223,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
       if (!record || record.install_id !== caller.plugin_install_id || record.state !== 'running' || !installed?.packaged) throw new SandboxError('plugin.capability_denied', '模型调用的安装执行身份已失效');
       return { kind: 'installed', registration: pluginAgentRegistration(definition(installed, approvedFor(pluginId) ?? installed.permissions))! };
     },
-    selection: () => { const raw = storage.get(INSTALLED_MODEL_KEY); return raw ? JSON.parse(raw) : configuredModelChoices(homeDirectory)[0] ?? null; } });
+    selection: () => configuredModelChoices(homeDirectory)[0] ?? null });
   const disposePlatform = registerPlatformCapabilities(actions, { generate });
   const recoveryErrors = new RecoveryErrors();
   // An integration package offers sources, no actions: its instance here joins the installation's sources in the Home's registry while it runs.

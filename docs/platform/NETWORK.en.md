@@ -20,7 +20,7 @@ Commands you run in the terminal panel, commands the host runs after you approve
 | 5 | Plugins made in the plugin studio | The sites the plugin declared and you approved | The plugin's own requests |
 | 7 | (no longer used) the former Alchemist market pulse | — | Removed with the old Alchemist; the number is kept and not reused |
 | 8 | On this machine | Loopback addresses | Never leaves your computer |
-| 9 | Plugin studio build check | `registry.npmjs.org` | **Dependency package names and versions** |
+| 9 | (no longer used) the former plugin studio build check | — | Removed with the old studio in 113-5; the number is kept and not reused |
 | 10 | Public DNS fallback for host names | `dns.google`, `dns.alidns.com` | **Site names** (only where a proxy hands out placeholder addresses) |
 | 11 | (No longer used) On-device transcription model download | — | Removed with on-device transcription in batch 112; the number is not reused |
 | 12 | Side-panel browser | The pages you or the assistant open | Ordinary browser visits |
@@ -29,15 +29,14 @@ Commands you run in the terminal panel, commands the host runs after you approve
 | 15 | Central account login & session management (Auth V2) | Your environment's configured Auth service origin (HTTPS in test/production, e.g. `https://auth.test.molis.ai`; numeric loopback in local dev) | Sign-in/verification/OAuth callback exchange, session read/refresh, logout revocation, profile/tenant/entitlement queries (tokens stay inside the Host, never exposed to plugins or the browser) |
 | 16 | Personal cloud sync (Cloudflare Worker / R2) | Only when a sync origin (`MOLIS_WORK_SYNC_ORIGIN`, e.g. `https://work.test.molis.ai`) is explicitly configured and you sign in and opt this device in | Incremental changes for collections you explicitly select, SHA-256-verified private attachment chunks (within the shared 100 MB account quota), and quota/retained-history/trash queries; carries only your Auth access token, never model keys or third-party connection credentials |
 
-Only classes 9 and 10 send a **name** (a package name, a site name) to a third party that has nothing to do with the feature itself, and what they send contains none of your content. These three cases are described below.
+Only class 10 sends a **name** (a site name) to a third party that has nothing to do with the feature itself, and what it sends contains none of your content. These two cases are described below.
 
-## The three cases that tell a third party a name
+## The two cases that tell a third party a name
 
-1. **Plugin studio build check (class 9).** If a generated plugin declares runtime dependencies, the "packaging" step of the build check sends the dependencies' **package names and versions** to the npm registry (`registry.npmjs.org`) to download them. With no declared dependencies nothing goes online. The studio says this in its interface.
-2. **Proxy placeholder addresses (class 10, 10a).** If your computer runs proxy software that answers every host name lookup with a placeholder address first (`198.18.0.0` through `198.19.255.255`), Molis Work sends the **site name** it needs to reach to Google (`dns.google`) and Alibaba Cloud (`dns.alidns.com`) public DNS services to ask for the real address. The site names concerned are the model, image and judgement services you configured, and AnySearch (`api.anysearch.com`, used by the Feed web search). This only happens when a proxy environment variable is set (one of `https_proxy`, `HTTPS_PROXY`, `all_proxy`, `ALL_PROXY`) and the system answer is a placeholder address; an ordinary network never does it.
-3. **Jelly page import behind placeholder addresses (class 10, 10b).** When every address the system returns is a placeholder (the proxy variables are not consulted), Jelly sends the **site name of the page being read** to Google's public DNS service. This is closer to "which sites you read", so it is listed on its own.
+1. **Proxy placeholder addresses (class 10, 10a).** If your computer runs proxy software that answers every host name lookup with a placeholder address first (`198.18.0.0` through `198.19.255.255`), Molis Work sends the **site name** it needs to reach to Google (`dns.google`) and Alibaba Cloud (`dns.alidns.com`) public DNS services to ask for the real address. The site names concerned are the model, image and judgement services you configured, and AnySearch (`api.anysearch.com`, used by the Feed web search). This only happens when a proxy environment variable is set (one of `https_proxy`, `HTTPS_PROXY`, `all_proxy`, `ALL_PROXY`) and the system answer is a placeholder address; an ordinary network never does it.
+2. **Jelly page import behind placeholder addresses (class 10, 10b).** When every address the system returns is a placeholder (the proxy variables are not consulted), Jelly sends the **site name of the page being read** to Google's public DNS service. This is closer to "which sites you read", so it is listed on its own.
 
-All three exist so that the product still works in unusual environments. Only a name is sent, never credentials or content, and the proxy software can already see those names.
+Both exist so that the product still works in unusual environments. Only a name is sent, never credentials or content, and the proxy software can already see those names.
 
 ## Class by class
 
@@ -91,12 +90,9 @@ Class 7 was the Alchemist market pulse, removed with the old Alchemist in batch 
 
 Molis Work's own components talk over loopback (`127.0.0.1`): the action gateway, the installer's health check of the local service, and the debugging ports of the side-panel browser and the studio preview browser. It never leaves your computer.
 
-### 9. Plugin studio build check
+### 9. (No longer used)
 
-- **When:** the studio's build check, in the "packaging" step, goes online **only when the generated project declares runtime dependencies**.
-- **Where to:** `https://registry.npmjs.org`, package metadata and archives (archive addresses must be same-origin).
-- **What is sent:** only package names and versions (the request path).
-- **Limits:** exact versions or `^x.y.z` / `~x.y.z` only; 20 seconds; redirects are not followed; metadata and archive up to 8 MiB each; at most 64 packages, depth 12; the SHA-512 integrity must match; no package script runs and archives are unpacked in a sandbox with networking denied.
+Class 9 was the old plugin studio's build check downloading dependencies from npm, removed with the old studio in 113-5; the number is kept and not given to another class. The new studio bundles on this machine and does not go online to build.
 
 ### 10. Public DNS fallback for host names
 

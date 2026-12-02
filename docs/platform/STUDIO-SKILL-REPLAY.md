@@ -36,7 +36,7 @@ pnpm studio:replay --corpus <文件或目录> [--min-pass 0.8]   # 回放自己�
 - `propose`：解析 JSON → 问题或 2–3 个方案 → `normalizeProposal` → 标识唯一、动作在动作目录内；
 - `detail`、`revise`：解析 JSON → `expandDesign` → `validateAgentDesign` → 检查 `rework`。
 
-方案、澄清和返工的业务判定由[创作台答卷函数](../../horizontal/plugin-studio/src/agent-design-answers.ts)提供，宿主与回放共用；展开和校验仍分别调用 `expandDesign` 与 `validateAgentDesign`。回放标记在哪一步拒绝，宿主还使用本次发布历史处理状态机版本、按当前语言冻结界面文案。已有的真实工作流对照保留，独立检查结果和实际回给设计者的话。
+方案、澄清和返工的业务判定由旧创作台答卷函数提供（已随 113-5 波 2 删除），宿主与回放共用；展开和校验仍分别调用 `expandDesign` 与 `validateAgentDesign`。回放标记在哪一步拒绝，宿主还使用本次发布历史处理状态机版本、按当前语言冻结界面文案。已有的真实工作流对照保留，独立检查结果和实际回给设计者的话。
 
 报告的主数字是「一次接受率」：每个任务的第一份答卷（`attempt` 为 0）里，宿主不用退回就接受的比例，按来源（`recorded` 模型真实写的、`synthetic` 为检验某条规则手写的）和阶段分开。修复轮的答卷单独计。
 

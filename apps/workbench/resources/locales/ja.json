@@ -4519,7 +4519,6 @@
     "workbench.project-deletion.memory": "このプロジェクトとロールのメモリ",
     "workbench.project-deletion.partition": "このプロジェクトにおける{name}のデータ",
     "workbench.project-deletion.separator": "、",
-    "workbench.project-deletion.studio": "プラグインスタジオのビルド・リリースパッケージ・保存済みシークレット",
     "workbench.project-directories-section.add": "追加",
     "workbench.project-directories-section.add-folder": "フォルダを追加",
     "workbench.project-directories-section.another-device-s-default-output-folder": "別のデバイスの既定の出力フォルダ",

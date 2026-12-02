@@ -5029,7 +5029,6 @@
     "workbench.project-deletion.memory": "Memories of this project and of its characters",
     "workbench.project-deletion.partition": "Data of {name} in this project",
     "workbench.project-deletion.separator": "; ",
-    "workbench.project-deletion.studio": "Plugin Studio builds, release packages and saved secrets",
     "workbench.project-directories-section.add": "Add",
     "workbench.project-directories-section.add-folder": "Add folder",
     "workbench.project-directories-section.another-device-s-default-output-folder": "another device’s default output folder",

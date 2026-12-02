@@ -74,7 +74,6 @@ const LOW_LEVEL_MODEL_CALL_ALLOWLIST: Readonly<Record<string, string>> = {
   "horizontal/agent-host/src/adapters/prologue-effects.ts": "Prologue 副作用钩子底层包装器，仅转发底层 startRun 调用",
   "horizontal/agent-host/src/adapters/prologue-compaction.ts": "Prologue 上下文整理底层适配器，执行经 AgentHost 登记解析的整理提示词",
   "horizontal/agent-host/src/adapters/ending-review.ts": "Prologue 收尾核对底层适配器，执行经 AgentHost 登记解析的收尾核对提示词",
-  "horizontal/agent-host/src/adapters/plugin-builder.ts": "插件创作台底层运行时适配器，执行经 agent-surface.ts 调用 AgentDefinitions.effective 解析的角色提示词",
 };
 
 /** Modules that only build a TypeSafe provider factory and hand it to callers audited in `TYPESAFE_CALLERS`. */
@@ -88,7 +87,6 @@ const TYPESAFE_FACTORIES = new Set([
  */
 const TYPESAFE_CALLERS: Readonly<Record<string, string>> = {
   "apps/local-host/src/judgment-rules-host.ts": "判断规则的题面是用户自己写的规则正文（数据），不是固定文字",
-  "apps/local-host/src/plugin-builder-surface.ts": "创作台挑零件的两句说明（选能力、选组件）登记在创作台名下，由工作流经 instruction 端口取用户改过的文字后交给它，这里只转发",
 };
 
 /** Resolve an owner from its declaration, including a plugin's single Manifest constant. */
@@ -183,13 +181,11 @@ test("RAC-194 a Plugin's instructions reach the register through its own definit
     assert.equal(prompt.owner_id, definition.manifest.plugin_uuid, `${key(prompt)} is carried by the definition of another plugin`);
     declared.add(key(prompt));
   }
-  // The Host lists its own modules' and Plugin Builder's (the platform's, PG-051 Q2).
-  const HOST_OWNERS = new Set(["0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca"]);
-  assert.deepEqual(BUILTIN_INSTRUCTIONS.filter(prompt => !prompt.owner_id.startsWith("system:") && !HOST_OWNERS.has(prompt.owner_id)).map(key), [],
+  // The Host lists only its own modules' instructions.
+  assert.deepEqual(BUILTIN_INSTRUCTIONS.filter(prompt => !prompt.owner_id.startsWith("system:")).map(key), [],
     "a plugin's instructions are carried by its definition (`PluginDefinition.instructions`), not named in the Host list");
   assert.deepEqual(BUILTIN_INSTRUCTIONS.filter(prompt => declared.has(key(prompt))).map(key), [], "not in both");
   assert.ok(declared.size >= 12, `only ${declared.size} definition instructions found, check the scan`);
-  for (const id of ["choose.capability", "choose.component"]) assert.ok(keys.includes(`0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca/${id}`), `${id} is the platform's, in the Host list`);
 });
 
 // One installation is shared by every partition it runs in (batch 109-3): an upgrade or uninstall, from whichever project, applies to every
@@ -686,20 +682,6 @@ test("per-call-site AST gate rejects sibling rogue calls, comment-only mentions,
   assert.match(pluginCompleteResult.unregistered[0]!, /roguePluginCall -> \.complete/);
 });
 
-test("Plugin Builder's designer and code Agents are registered as the prompts they run, not its unused manifest set", () => {
-  const known = registered();
-  for (const name of ["designer", "experience", "ui", "review", "implement", "revise", "repair", "acceptance"]) assert.ok(known.has(`0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca/builder-${name}`), name);
-  const designer = builtinRegistrations().find(owner => owner.owner_id === "0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca")!.prompts.find(prompt => prompt.prompt_id === "builder-designer")!;
-  assert.ok(designer.version >= 4, "FSS-74: the translated designer ships as one current version");
-  assert.match(designer.body_by_locale?.en ?? "", /design/iu);
-  const roles = builtinRegistrations().find(owner => owner.owner_id === "0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca")!.roles;
-  assert.deepEqual(roles.map(role => [role.role_id, role.prompt_ids.length]), [["designer", 4], ["coder", 4]], "两个 Agent 作为 Character 列出");
-  assert.deepEqual(roles.find(role => role.role_id === "designer")!.prompt_ids, ["builder-designer", "builder-experience", "builder-ui", "builder-review"]);
-  for (const legacy of ["builder-base", "builder-design", "builder-behavior"]) assert.ok(!known.has(`0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca/${legacy}`), legacy);
-  const workflow = read("horizontal/plugin-studio/src/agent-workflow.ts");
-  assert.doesNotMatch(workflow, /BUILDER_PROMPTS\.(designer|experience|ui|review|implement|revise|repair|acceptance)/, "工作流要经 this.prompt() 取得登记后的文字");
-});
-
 test("a runtime file that asks the judgment service through the TypeSafe provider factory says where its questions come from", () => {
   const callers = RUNTIME_SOURCES.filter(path => /createPrologueTypeSafeProvider\(/.test(read(path)) && !TYPESAFE_FACTORIES.has(path)).sort();
   assert.deepEqual(callers, Object.keys(TYPESAFE_CALLERS).sort(), "a file that builds a TypeSafe provider is listed in TYPESAFE_CALLERS with its reason, and a file that no longer does is taken off it");
@@ -716,8 +698,6 @@ const WORDING_HISTORY: Readonly<Record<string, ReadonlyArray<readonly [number, s
   "system:contextual/contextual.next": [[1, "96f7580dc4cc2f98"], [2, "dec965681829cd19"], [3, "867279908f6bcf58"]],
   "system:contextual/contextual.surface": [[1, "7df658138dab2107"], [2, "30758305968dc65c"]],
   "system:contextual/contextual.draft": [[1, "4b887167a46f0e24"], [2, "52a31e1969853577"], [3, "a07c38c223004a8f"]],
-  "0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca/choose.capability": [[1, "9d814fb0b2f16a3b"], [2, "a838a63b669ae189"]],
-  "0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca/choose.component": [[1, "30528fb1319325ba"], [2, "6ddc67034cf55f92"]],
   // N31: the current wording starts at 1. Earlier evaluations remain in specs/prologue-adoption §6.0e.
   "4195638c-0ef3-4d89-9f95-e97baad5e8c8/coding-background": [[1, "1c6292f9e8eeaba8"], [2, "feacb285e133e257"]],
 };
@@ -756,18 +736,8 @@ test("a registered judgment wording's version moves with its default text", () =
   assert.equal(agentBodyIn(regionalPrompt, "fr-FR"), "中文正文");
   const everyWording = [...bodies.entries()]
     .filter(([key, prompt]) => key.startsWith("system:contextual/")
-      || key.startsWith("0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca/choose.")
       || key.startsWith("4195638c-0ef3-4d89-9f95-e97baad5e8c8/coding-background")
       || prompt.override_policy === "protected")
     .map(([key]) => key);
   assert.deepEqual(everyWording.sort(), Object.keys(WORDING_HISTORY).sort(), "a new judgment or protected wording starts its own history");
-});
-
-test("Plugin Builder's two questions to the judgment service are registered where the person can edit them, and the workflow asks for them instead of carrying the words", () => {
-  const known = registered();
-  for (const id of ["choose.capability", "choose.component"]) assert.ok(known.has(`0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca/${id}`), id);
-  const workflow = read("horizontal/plugin-studio/src/agent-workflow.ts");
-  assert.doesNotMatch(workflow, /只从合法候选中选最适合这项功能的一个能力|结合整页布局与相邻部件，从合法候选中选择组件/, "工作流要经 instruction 端口取得登记后的文字，不再写死这两句");
-  assert.match(workflow, /instructionText\(this\.ports, BUILDER_CHOOSE_CAPABILITY\)/);
-  assert.match(workflow, /instructionText\(this\.ports, BUILDER_CHOOSE_COMPONENT\)/);
 });

@@ -4,7 +4,7 @@ import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/serv
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { isFrozenRegisteredManifest, pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { installedVersion, sameInstalledRelease, type InstalledRelease } from "./installed-release.js";
-import { FRAME_QUERY } from "./plugin-builder-surface.js";
+import { FRAME_QUERY } from "./installed-release-shape.js";
 
 type Release = Omit<SurfaceInstallationRef, "scope">;
 

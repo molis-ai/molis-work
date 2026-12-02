@@ -11,7 +11,6 @@ import { PRODUCT_VERSION } from "../product-version.js";
 import type { ProjectPluginHost } from "../project-plugin-ports.js";
 import { kitPluginSource, kitPluginWords, scopeInstallations } from "../scope-installations.js";
 import { PROMPT_USES_KEPT, type AgentDefinitions } from "./agent-definitions.js";
-import { BUILTIN_INLINE_AGENT_ROLES } from "./builtin-instructions.js";
 import { promptOverrideActions, promptOverrideHandlers } from "./prompt-overrides.js";
 import { builtinRegistrations } from "./builtin-agents.js";
 import { homeAgentDefinitions } from "./builtin-registrations.js";
@@ -100,14 +99,13 @@ export function projectAgentDefinitionEntries(home: string, definitions: AgentDe
     entries.push(...ownerEntries(definitions, owner, { pack: `plugin:${record.install_id}`, source: kitPluginSource(record, manifest, context, kitPluginWords(row, locale).name), scope,
       available: record.state === "running", tools: manifestTools(manifest?.agent) }, counts, say, locale));
   }
-  const inline = new Map(BUILTIN_INLINE_AGENT_ROLES.map(row => [`${row.owner_id}\0${row.role.role_id}`, row.host_tools]));
   const registered = new Map(definitions.registrations().map(owner => [owner.owner_id, owner]));
   for (const { owner_id } of builtinRegistrations()) {
     const owner = registered.get(owner_id);
     if (!owner) continue;
     const title = owner.source.title;
     entries.push(...ownerEntries(definitions, owner, { pack: "system:builtin", source: { kind: "system", module: owner_id, title }, scope: "home", available: true,
-      tools: role => owner_id === ASSISTANT_PLUGIN_ID ? manifestTools(ASSISTANT_AGENT)(role) : [...inline.get(`${owner_id}\0${role.role_id}`) ?? []] }, counts, say, locale));
+      tools: role => owner_id === ASSISTANT_PLUGIN_ID ? manifestTools(ASSISTANT_AGENT)(role) : [] }, counts, say, locale));
   }
   return { entries };
 }

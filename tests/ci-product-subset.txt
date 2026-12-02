@@ -59,9 +59,6 @@ tests/workspace-project-actions.test.ts
 # agent
 tests/agent-action-tools-prologue.test.ts
 tests/agent-budget-prologue.test.ts
-tests/agent-built-plugins-agent.test.ts
-tests/agent-built-plugins-authoring.test.ts
-tests/agent-built-plugins-capabilities.test.ts
 tests/agent-built-plugins-workbench.test.ts
 tests/agent-definitions.test.ts
 tests/agent-host-wiring.test.ts
@@ -268,7 +265,6 @@ tests/pages-surface-naming.test.ts
 tests/plugin-action-route.test.ts
 tests/plugin-artifact-client.test.ts
 tests/plugin-authoring.test.ts
-tests/plugin-builder-model-json.test.ts
 tests/plugin-capability-availability.test.ts
 tests/plugin-catalog-companions.test.ts
 tests/plugin-composition.test.ts

@@ -3,10 +3,11 @@ import test from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentRelease } from "@molis-ai/molis-work-plugin-studio";
 import type { PluginDefinition, PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { sandboxPluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { promptVersions, readPluginPrompts, releaseInstructions, resolvePluginPrompt } from "../apps/local-host/src/installed-plugin-prompts.js";
+import { promptVersions, releaseInstructions, resolvePluginPrompt } from "../apps/local-host/src/installed-plugin-prompts.js";
+
+type AgentRelease = Parameters<typeof promptVersions>[0];
 import { homeAgentDefinitions, pluginAgentRegistration, registerPluginAgentDefinitions, updatePluginAgentDefinitions, withPendingPluginEnable } from "../apps/local-host/src/plugin-instructions.js";
 
 // A plugin the studio made is installed from its signed package (PG-083), so its prompts reach the Home's register the way every
@@ -22,32 +23,6 @@ function generatedRegistration(value: AgentRelease, releases: readonly AgentRele
 }
 const registerGeneratedPrompts = (home: string, registration: ReturnType<typeof generatedRegistration>, scope?: string) => homeAgentDefinitions(home).register(registration, scope);
 const unregisterGeneratedPrompts = (home: string, pluginId: string, scope?: string) => homeAgentDefinitions(home).unregister(pluginId, scope);
-
-const OPERATION = `
-export const prompts = [
-  { id: 'summary', title: '要点提炼', purpose: '把笔记提炼成三条要点', body: '只输出三条中文要点。' },
-  { id: 'hint', title: '启发提问', purpose: '给出一个启发式问题', body: \`只输出一个问题，不超过 50 字。\` },
-] as const;
-export default async function run(input: { text: string }, sdk: any) {
-  const { text } = await sdk.capability.call('model.generate', { prompt: 'summary', input: input.text }) as { text: string };
-  return text.trim();
-}`;
-
-test("a generated plugin's prompts are read from its source, and every model call must name one of them", () => {
-  const read = readPluginPrompts(new Map([["src/operations/0.ts", OPERATION]]));
-  assert.deepEqual(read.problems, []);
-  assert.deepEqual(read.prompts.map(prompt => [prompt.id, prompt.title, prompt.body]), [["summary", "要点提炼", "只输出三条中文要点。"], ["hint", "启发提问", "只输出一个问题，不超过 50 字。"]]);
-  assert.deepEqual(read.calls.map(call => call.prompt), ["summary"]);
-
-  const problems = (source: string) => readPluginPrompts(new Map([["src/operations/0.ts", OPERATION], ["src/operations/1.ts", source]])).problems.join("\n");
-  assert.match(problems(`await sdk.capability.call('model.generate', { instructions: '总结', input: x });`), /still sends instructions/);
-  assert.match(problems(`await sdk.capability.call('model.generate', { prompt: 'other', input: x });`), /which no export const prompts declares/);
-  assert.match(problems(`const id = 'summary'; await sdk.capability.call('model.generate', { prompt: id, input: x });`), /string literal id/);
-  assert.match(problems(`const request = { prompt: 'summary', input: x }; await sdk.capability.call('model.generate', request);`), /object literal/);
-  assert.match(problems(`export const prompts = [{ id: 'summary', title: 't', purpose: 'p', body: 'b' }];`), /already declared/);
-  assert.match(problems(`export const prompts = [{ id: 'Bad Id', title: 't', purpose: 'p', body: 'b' }];`), /lowercase/);
-  assert.match(problems(`const body = 'x'; export const prompts = [{ id: 'made', title: 't', purpose: 'p', body }];`), /string literals/);
-});
 
 function release(version: number, prompts: AgentRelease["prompts"]): AgentRelease {
   return { buildId: "b1", pluginId: "b1", version, nodes: [], manifest: { version: 1, pluginId: "b1", revision: "r", effects: {} },
@@ -74,18 +49,14 @@ test("installing registers a generated plugin's prompts; the person's edit runs,
     assert.equal(view.source.kind === "plugin" && view.source.publisher_signature, SIGNATURE, "it is listed as its publisher's, like any installed package");
 
     const installed = { kind: "installed" as const, registration: generatedRegistration(v1, [v1], "enabled", "1.0.0") };
-    const preview = { kind: "preview" as const, prompts: [{ id: "summary", title: "要点提炼", purpose: "p", body: "BUILD" }] };
     assert.deepEqual(resolvePluginPrompt(home, v1.pluginId, "summary", installed), { body: "只输出三条中文要点。", version: "summary@1" });
-    assert.deepEqual(resolvePluginPrompt(home, v1.pluginId, "summary", preview), { body: "BUILD", version: "summary@build" });
     registry.save("b1/summary", "只输出两条要点。", null, "person");
     assert.deepEqual(resolvePluginPrompt(home, v1.pluginId, "summary", installed), { body: "只输出两条要点。", version: "summary@1+user.1" });
-    assert.deepEqual(resolvePluginPrompt(home, v1.pluginId, "summary", preview), { body: "BUILD", version: "summary@build" }, "authoring must test its new text even while an edited older release is installed");
+    assert.throws(() => resolvePluginPrompt(home, v1.pluginId, "missing", installed), /没有声明的模型要求/);
     assert.equal(registry.uses.list("b1/summary")[0]?.caller, "plugin:b1");
 
-    // Uninstalled: nothing registered, the trial runs the build's declaration; the edit is kept for a reinstall.
+    // Uninstalled: nothing registered; the edit is kept for a reinstall.
     unregisterGeneratedPrompts(home, v1.pluginId);
-    assert.deepEqual(resolvePluginPrompt(home, v1.pluginId, "summary", preview), { body: "BUILD", version: "summary@build" });
-    assert.throws(() => resolvePluginPrompt(home, v1.pluginId, "missing", preview), /没有声明的模型要求/);
     registerGeneratedPrompts(home, generatedRegistration(v1, [v1], "disabled", "1.0.0"));
     const again = registry.prompt("b1/summary");
     assert.equal(again.effective, "user");

@@ -491,6 +491,11 @@ export function forgetPluginBindings(db: DatabaseSync, scopeId: string, pluginId
   return forgetBindings(db, { where: "scope_id = ? AND plugin_id = ?", parameters: [scopeId, pluginId] }, onBindingChange);
 }
 
+/** Whether a scope holds any binding of the plugin's slots; reads only. */
+export function hasPluginBindings(db: DatabaseSync, scopeId: string, pluginId: string): boolean {
+  return db.prepare("SELECT 1 FROM connector_bindings WHERE scope_id = ? AND plugin_id = ? LIMIT 1").get(scopeId, pluginId) !== undefined;
+}
+
 /** Keep only slot references for an installation rollback. A connection removed in the meantime stays removed. */
 export function snapshotPluginBindings(db: DatabaseSync, scopeId: string, pluginId: string) {
   const rows = db.prepare("SELECT slot_id, connection_id, updated_at FROM connector_bindings WHERE scope_id = ? AND plugin_id = ?").all(scopeId, pluginId);

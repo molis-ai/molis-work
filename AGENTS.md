@@ -87,7 +87,7 @@ Molis Work：本地优先的 **Agent OS**、**人机与团队协作工作台**�
 - **原生与脚本检查：** 改 Rust（`apps/desktop`、`server/src/sync`、`apps/sync-worker`）、Swift 或 `.sh`/`.py` 时，跑 `node scripts/gates/native-checks.mjs <rust|swift|shell|python>`（对应 CI 的 `native-checks` 与 `shell-checks`）。
 - spec 的验收标准逐条带编号，证明它的测试在名字或注释里写出编号（`specs/README.md`「验收编号」）。
 - 不为变绿而跳过、放宽或删除断言；先分清产品回归、预期变化、测试缺陷、环境与时序。偶发失败写进 `tests/quarantine.json`（带 owner 与到期日），不从 `tests/ci-product-subset.txt` 删行（规则见 `docs/system/PACKAGE-BOUNDARIES.md`「产品子集作业」）。
-- 插件创作台的旧 380 条回放门禁（`pnpm studio:replay`）随 `113-5` 波 2 删除旧 DSL 退役，改由 Isolated Test Sandbox 冒烟测试接替（仅在旧 DSL 尚未删除前、改动旧创作台章节或 `agent-prompts.ts` 时按需执行）；提示词默认正文改动不再要求手工升 `version` 或维护 `content-versions`（`113-2` 退役版本脚本、`127-1` 改由正文哈希自动检测，见决定 74）。
+- 插件创作台的旧 380 条回放门禁（`studio:replay`）已随 `113-5` 波 2 删除旧 DSL 退役，改由 Isolated Test Sandbox 冒烟测试接替；提示词默认正文改动不再要求手工升 `version` 或维护 `content-versions`（`113-2` 退役版本脚本、`127-1` 改由正文哈希自动检测，见决定 74）。
 - 测试截图默认写进已忽略的 `.impeccable/qa/review/`；常规评审截图使用 `shouldSaveReviewScreenshots()`（`MOLIS_WORK_SAVE_SCREENSHOTS=1` 按需开启），仅失败诊断和像素断言测试无条件截屏；入库的评审图只许刷新已有的（`docs/system/REPOSITORY-HYGIENE.md`）。
 - **测试卫生防膨胀与「三不写」铁律：** 修 bug 或加断言优先并入对应功能/owner 测试文件，不按单次修复或单次收口新开一次性小文件；浏览器测试同夹具场景复用单个 Chrome 实例，不用超过 500ms 的硬编码 `sleep` 替代真实 DOM/事件就绪条件；不把抓图脚本写进 `*.test.ts`。坚持测试**「三不写」**：① 不写锁死任意数值、字面风格/文案细节或内部私有实现的脆弱测试；② 不写服务于非安全机械限流、人工冷却或伪严谨拦截的测试；③ 不写用源码字符串正则或机械计数充数的测试（如收口清单 / spec 文案正则检查）。真安全测试聚焦断言 `C-01..C-12` 的真实拒绝语义本身。
 - 推送前先 `git fetch origin main`，再 `pnpm secrets:check`。

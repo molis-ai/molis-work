@@ -13,6 +13,10 @@ export interface LocalPackageSignResult {
 
 export declare const PLUGIN_INSTALL_WRITE = "plugin-install:write";
 
+export declare const PLUGIN_RETAINED_KINDS: readonly ["home_library", "owner_files", "network_credential", "installation_binding", "task_grant", "declared_rule", "model_choice"];
+
+export declare const PLUGIN_RETAINED_REASONS: readonly ["ownership_unverified", "other_holder", "inventory_unavailable"];
+
 export interface PluginConsentGrant {
     readonly kind: PluginConsentKind;
     readonly subject: string;
@@ -97,9 +101,9 @@ export interface PluginRetainedItem {
     readonly label?: string;
 }
 
-export type PluginRetainedKind = "home_library" | "owner_files" | "network_credential" | "installation_binding" | "task_grant" | "declared_rule";
+export type PluginRetainedKind = (typeof PLUGIN_RETAINED_KINDS)[number];
 
-export type PluginRetainedReason = "ownership_unverified" | "other_holder" | "inventory_unavailable";
+export type PluginRetainedReason = (typeof PLUGIN_RETAINED_REASONS)[number];
 
 export type PluginTrust = {
     readonly level: "host";

@@ -89,20 +89,6 @@ export type BuiltinSyncBinding = ({
         spaceId: string;
         authorize(): void;
     }) => SyncContentCodec;
-    readonly scope: 'project-private-values';
-    readonly kind: string;
-    readonly namespace: string;
-    owner(options: {
-        home?: string;
-        authorize?(): void;
-        verifyDistribution?: PluginDistributionVerifier;
-        assertIdle?(projectId: string, itemId: string): void;
-    }): PrivateValueReplicationOwner;
-} | {
-    readonly content?: (context: {
-        spaceId: string;
-        authorize(): void;
-    }) => SyncContentCodec;
     readonly scope: 'project-library';
     readonly kind: string;
     open(home: string, projectId: string): {
@@ -147,13 +133,6 @@ export interface PluginBoardSpecimenPorts {
     formatDate(value: string): string;
     readonly sample: "zh" | "en" | "mixed";
 }
-
-export type PluginDistributionVerifier = (release: {
-    pluginId: string;
-    version: number;
-    runtimeScope: 'project';
-    publisherKeyId: string;
-}, signedPackage: unknown, files: ReadonlyMap<string, Uint8Array>) => void;
 
 export type PluginFrameStyleFeature = "coding-basics" | "coding-companions" | "composer" | "context-toolbar" | "detail-reading" | "input-receipts" | "interaction" | "keep-edits" | "presentation-form" | "settings-document" | "source-ladder";
 

@@ -70,7 +70,6 @@ import type { HostCompleteText } from "./host-complete-text.js";
 import { SystemFunctionsActions } from "./judgment-rules-actions.js";
 import { seedSceneRules, type FunctionsHostOptions } from "./judgment-rules-host.js";
 import { admitProviderRules } from "./scene-rule-admission.js";
-import { agentStudioOpen, releaseAgentStudio } from "./plugin-builder/agent-surface.js";
 import { backgroundWorkUnderWay, hostOverviewSource } from "./home-overview.js";
 import { currentInstalledPluginHost, installedPluginsStarting, releaseInstalledPlugins } from "./installed-plugin-host.js";
 import { prepareProjectActionDirectory, projectActionInstallationsIn, readyAgentHost, withPartitionPluginPorts, withPreparedProject } from "./project-plugin-ports.js";
@@ -678,8 +677,8 @@ export class MolisWorkLocalHost {
   async sleepIfIdle(reference: LocalHostProjectReference, idleMs: number): Promise<boolean> {
     const slept = await this.host.sleepIfIdle(reference.storage_key, idleMs, async () => {
       if (this.homePlugins?.hasProjectWork(reference.project_id)) return true;
-      const running = await this.host.withExistingRuntime(reference, runtime => agentStudioOpen(runtime.store, runtime.project_id)
-        || projectPluginsHaveWork(runtime.store, runtime.project_id) || installedPluginsStarting(runtime.store, runtime.project_id));
+      const running = await this.host.withExistingRuntime(reference, runtime =>
+        projectPluginsHaveWork(runtime.store, runtime.project_id) || installedPluginsStarting(runtime.store, runtime.project_id));
       if (running !== false) return true;
       // What the partition's plugins wrote into the overview as under way (a session waiting on a command, a generation), read without opening anything.
       const source = hostOverviewSource(this);
@@ -831,7 +830,7 @@ async function closeProjectRuntime(runtime: MolisWorkProjectRuntime, closed: () 
   const attempt = async (step: () => unknown) => { try { await step(); } catch (error) { failures.push(error); } };
   await attempt(stopSchedules);
   await attempt(stopHomeJobs);
-  for (const release of [releaseAgentStudio, releaseInstalledPlugins, releaseProjectPlugins]) await attempt(() => release(runtime.store, runtime.project_id));
+  for (const release of [releaseInstalledPlugins, releaseProjectPlugins]) await attempt(() => release(runtime.store, runtime.project_id));
   await attempt(() => runtime.store.close());
   await attempt(closed);
   if (failures.length === 1) throw failures[0];

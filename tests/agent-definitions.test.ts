@@ -493,14 +493,6 @@ test("agentRegistration propagates override_policy: protected on kind: agent pro
     assert.doesNotMatch(enValue, cjk, `English locale key must not contain CJK: ${key}=${enValue}`);
     assert.ok(workbenchJa[key], `missing Japanese locale key: ${key}`);
   }
-  const studioEn = readMessages("../horizontal/plugin-studio/locales/en.json");
-  const studioJa = readMessages("../horizontal/plugin-studio/locales/ja.json");
-  for (const key of ["plugin-builder.agent-prompt.mockup-generate.title", "plugin-builder.agent-prompt.mockup-generate.purpose"]) {
-    const enValue = studioEn[key];
-    assert.ok(enValue, `missing English locale key: ${key}`);
-    assert.doesNotMatch(enValue, cjk, `English locale key must not contain CJK: ${key}=${enValue}`);
-    assert.ok(studioJa[key], `missing Japanese locale key: ${key}`);
-  }
   const codingEn = readMessages("../plugins/native/coding/locales/en.json");
   const codingJa = readMessages("../plugins/native/coding/locales/ja.json");
   for (const key of ["coding.agent-prompt.coding-auto-skill-catalog.title", "coding.agent-prompt.coding-auto-skill-catalog.purpose"]) {

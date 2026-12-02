@@ -865,35 +865,6 @@ test("FSS-35 FSS-36 the real project deletion dialog retitles its data scope wit
   assert.equal(await readFile(file, "utf8"), "User output 原文");
 });
 
-test("FSS-36 the Studio retitles the same refused request through both language changes and keeps its draft", { timeout: 120_000 }, async t => {
-  const b = await openGoalBrowser(t, "seeded", undefined, null); if (!b?.projectId) return;
-  const prefix = "/projects/" + b.projectId;
-  const child = await pluginFrameBrowser(t, b, "plugin-builder");
-  let creates = 0;
-  b.server!.on("request", request => { if (request.method === "POST" && request.url?.endsWith("/api/plugin-builder/studio/builds")) creates += 1; });
-  await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=en&next=" + encodeURIComponent(prefix + "/?openPlugin=plugin-builder") }, b.sessionId));
-  await child.waitFor(`document.querySelector('[data-as-model-setup]')?.hidden===false`);
-  await child.evaluate(`window.studioDraft=document.querySelector('[data-as-input]');studioDraft.value="Original 草稿";
-    studioDraft.dispatchEvent(new Event("input",{bubbles:true}));studioDraft.form.requestSubmit();`);
-  const notice = `document.querySelector(".as-error p")`;
-  await child.waitFor(`${notice}?.textContent==="Choose the model used for building first"`);
-  await child.frameCommand("Runtime.evaluate", {
-    expression: `window.studioNotice=${notice};studioDraft.focus();studioDraft.setSelectionRange(1,6,"backward");`,
-    returnByValue: true,
-    userGesture: true,
-  });
-  const chooseLanguage = await chooseEnglishInSettings(t, b, "zh");
-  await child.waitFor(`${notice}?.textContent==="请先选择构建使用的模型"`);
-  const preserved = `[studioNotice===${notice},studioDraft===document.querySelector('[data-as-input]'),document.activeElement===studioDraft,
-    studioDraft.value,studioDraft.selectionStart,studioDraft.selectionEnd,studioDraft.selectionDirection]`;
-  assert.deepEqual(await child.evaluate(preserved), [true, true, true, "Original 草稿", 1, 6, "backward"]);
-  await chooseLanguage("en");
-  await child.waitFor(`${notice}?.textContent==="Choose the model used for building first"`);
-  assert.deepEqual(await child.evaluate(preserved), [true, true, true, "Original 草稿", 1, 6, "backward"]);
-  assert.equal(creates, 1, "neither switch resubmitted the original draft");
-  assert.deepEqual(await b.evaluate(`molisWorkRequest(${JSON.stringify(prefix + "/api/plugin-builder/studio/state")}).then(state=>state.builds)`), []);
-});
-
 test("FSS-35 a Pages editor retitles its controls in place without rewriting the document or moving selection", { timeout: 120_000 }, async t => {
   const b = await openGoalBrowser(t, "seeded", undefined, null); if (!b?.projectId) return;
   const projectId = b.projectId, title = "保留原文 · Draft", original = "复制代码 — 这句话属于用户。";
@@ -1251,19 +1222,10 @@ test("FSS-20 FSS-34 FSS-37 the catalog switches its existing document without sa
 
 test("FSS-20 FSS-38 FSS-74 a signed Studio installation switches its words in the same frame and keeps draft and record data", { timeout: 120_000, skip: process.platform !== "darwin" }, async t => {
   const problemsBefore = new Set(hostTextProblems());
-  const { mkdtemp, rm } = await import("node:fs/promises"), { tmpdir } = await import("node:os"), { join } = await import("node:path");
-  const { readyPublication } = await import("./fixtures/studio-publishing.js"), { studioBilingualLiteralNotes, literalStudioExcerpt } = await import("./fixtures/studio-bilingual.js");
-  const { readStudioDistribution } = await import("@molis-ai/molis-work-app-local-host");
+  const { bilingualNotesPackage, literalStudioExcerpt } = await import("./fixtures/studio-package.js"), { newPublisher } = await import("./fixtures/sandbox-package.js");
   const { sandboxPackageBuildId } = await import("@molis-ai/molis-work-plugin-sdk");
-  const author = await mkdtemp(join(tmpdir(), "molis-studio-browser-author-")), h = readyPublication(author, "author", "project", candidate => {
-    const design = studioBilingualLiteralNotes(candidate);
-    design.presentation = { version: 1, pages: [{ pageId: "home", layout: { layout: "stack", children: design.parts.map(part => ({ part: part.id })) } }],
-      parts: { notes: { detail: true } } };
-    return design;
-  });
-  t.after(async () => { await h.workflow.close(); await rm(author, { recursive: true, force: true }); });
-  const release = await h.publish(), bundle = await readStudioDistribution(h.root, release);
-  const plugin = release.pluginId, surface = "app-" + sandboxPackageBuildId(plugin, bundle.payload.manifest.publisher.signature);
+  const plugin = (await import("node:crypto")).randomUUID(), bundle = bilingualNotesPackage(newPublisher(), plugin);
+  const surface = "app-" + sandboxPackageBuildId(plugin, bundle.payload.manifest.publisher.signature);
   const b = await openGoalBrowser(t, "user", undefined, null); if (!b) return;
   const prefix = "/projects/" + b.projectId, source = prefix + "/plugins/" + plugin + "?frame=workbench", requests: string[] = [];
   // The stage's page also names the live installation it is bound to (`&installation=`); either form is one release opening.
@@ -1356,56 +1318,6 @@ test("FSS-20 FSS-38 FSS-74 a signed Studio installation switches its words in th
   const batch = `${prefix}/api/ui/locales?locale=en&page=${encodeURIComponent(opened)}`;
   await b.waitFor(`window.closedStudioGrant === true || (window.closedStudioGrant === undefined && (window.closedStudioGrant = false,molisWorkRequest(${JSON.stringify(batch)}, {control:true}).then(()=>window.closedStudioGrant=undefined,error=>window.closedStudioGrant=error.status===403),false))`);
 });
-
-test("FSS-20 FSS-74 the Studio canvas switches the current and previous design's own words in place", { timeout: 100_000 }, async t => {
-  const { mkdtemp, rm } = await import("node:fs/promises"), { tmpdir } = await import("node:os"), { join } = await import("node:path");
-  const { readyPublication } = await import("./fixtures/studio-publishing.js"), { studioBilingualNotes } = await import("./fixtures/studio-bilingual.js");
-  const author = await mkdtemp(join(tmpdir(), "molis-studio-history-author-")), h = readyPublication(author, "author", "project", studioBilingualNotes);
-  t.after(async () => { await h.workflow.close(); await rm(author, { recursive: true, force: true }); });
-  const { directory: _directory, ...build } = structuredClone(h.build);
-  const before = structuredClone(build.design!);
-  const heading = before.parts.find(part => part.id === "title")!.props.title!;
-  assert.ok(typeof heading !== "string" && "key" in heading);
-  const en = before.localePacks!.find(pack => pack.locale === "en")!;
-  Object.assign(en.messages, { [heading.key]: "Earlier reading notes" });
-  build.history.push({ design: before, nodes: build.nodes, connected: build.connected });
-  build.phase = "paused";
-  const b = await openGoalBrowser(t, "seeded", undefined, null); if (!b) return;
-  const prefix = "/projects/" + b.projectId + "/api/plugin-builder/studio";
-  await b.command("Page.addScriptToEvaluateOnNewDocument", { source: `{
-    const original = fetch.bind(window), prefix = ${JSON.stringify(prefix)}, build = ${JSON.stringify(build)};
-    window.fetch = async (input, options) => {
-      const url = new URL(input instanceof Request ? input.url : String(input), location.href);
-      if (url.origin !== location.origin || !url.pathname.startsWith(prefix)) return original(input, options);
-      const route = url.pathname.slice(prefix.length);
-      if (route === '/state') { const state = await (await original(input, options)).json(); return Response.json({...state,builds:[build]}); }
-      if (route === '/builds/' + build.id) return Response.json({build,versions:[]});
-      if (route === '/builds/' + build.id + '/events') return new Response(null,{status:204});
-      if (route === '/builds/' + build.id + '/call') return Response.json({value:[]});
-      return original(input, options);
-    };
-  }` }, b.sessionId);
-  const child = await pluginFrameBrowser(t, b, "plugin-builder");
-  await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=zh&next=" +
-    encodeURIComponent("/projects/" + b.projectId + "/?openPlugin=plugin-builder") }, b.sessionId));
-  await child.click(`[data-as-open="${build.id}"]`);
-  await child.waitFor("document.querySelector('[data-as-plugin] h1')?.textContent === '读书摘记'");
-  await child.evaluate(`(()=>{const root=window.studioCanvas=document.querySelector('[data-as-plugin]'),field=window.studioCanvasField=root.querySelector('[data-field=text]');
-    field.value='Canvas 草稿';field.dispatchEvent(new Event('input',{bubbles:true}));field.focus();field.setSelectionRange(1,5,'backward');})()`, undefined, "person");
-  await chooseEnglishInSettings(t, b);
-  await child.waitFor("studioCanvas.querySelector('h1')?.textContent === 'Reading notes'");
-  assert.deepEqual(await child.evaluate(`[studioCanvas===document.querySelector('[data-as-plugin]'),studioCanvasField===studioCanvas.querySelector('[data-field=text]'),
-    studioCanvasField.value,studioCanvasField.selectionStart,studioCanvasField.selectionEnd,studioCanvasField.selectionDirection,document.activeElement===studioCanvasField,
-    studioCanvasField.placeholder,studioCanvas.querySelector('[type=submit]').textContent,studioCanvas.querySelector('[data-pc-value=personal]').textContent]`),
-  [true,true,"Canvas 草稿",1,5,"backward",true,"Keep the quotation","Save excerpt","Personal"]);
-  await child.click("[data-as-compare]");
-  await child.waitFor("studioCanvas.querySelector('h1')?.textContent === 'Earlier reading notes'");
-  assert.equal(await child.evaluate("studioCanvas.inert"), true);
-  await child.click("[data-as-compare]");
-  await child.waitFor("studioCanvas.querySelector('h1')?.textContent === 'Reading notes'");
-  assert.deepEqual(await child.evaluate("[studioCanvas.inert,studioCanvasField.value]"), [false,"Canvas 草稿"]);
-});
-
 
 test("FSS-35 FSS-36 QEA-168 connection guides translate with the same OAuth form and keep a hidden settings draft", { timeout: 120_000 }, async t => {
   const b = await openGoalBrowser(t, "seeded", undefined, null); if (!b?.projectId) return;

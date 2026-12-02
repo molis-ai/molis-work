@@ -1,7 +1,6 @@
-import { isDeepStrictEqual } from "node:util";
 import { basename, dirname, join } from "node:path";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
-import { LocalCatalogMetadata, bindDatabaseSpace, describeSqliteSchema, LocalSqliteStorage, versionRefusalAfterSignal, type SqliteDatabase } from "@molis-ai/molis-work-storage";
+import { LocalCatalogMetadata, LocalSqliteStorage, versionRefusalAfterSignal, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { createProjectsSchema } from "@molis-ai/molis-work-module-projects";
 import { createRuntimeContextBindingTables, createRuntimeContextSetupRequestTable, createRuntimeContextSuggestionRejectionTable } from "@molis-ai/molis-work-module-private-work-context";
 import { createModelProviderTables } from "./model-provider-store.js";
@@ -111,19 +110,3 @@ export function assertCatalogMetadata(metadata:{owner:string|null;version:number
   assertCatalogOwner(metadata.owner,databasePath);assertCatalogVersion(metadata.version,databasePath);
 }
 
-export function inspectCurrentCatalogSnapshot(database: SqliteDatabase): Readonly<Record<string,string|number>> {
-    const current = new LocalSqliteStorage(":memory:");
-    try {
-      const space = readDatabaseSpace(database);
-      if (!space) throw catalogErrors.database_invalid("快照项目目录缺少空间归属");
-      bindDatabaseSpace(current.db, space);
-      createContextLedger(current.db, { initializeSchema: true, authorize: () => false });
-      initializeCatalog(current);
-      const expected = new LocalCatalogMetadata(current.db), actual = new LocalCatalogMetadata(database);
-      const triggers = (db: SqliteDatabase) => db.prepare("SELECT name, sql FROM sqlite_master WHERE type='trigger' ORDER BY name").all();
-      if (expected.owner() !== actual.owner() || expected.version() !== actual.version() || !isDeepStrictEqual(triggers(database), triggers(current.db))
-        || !isDeepStrictEqual(describeSqliteSchema(database), describeSqliteSchema(current.db)))
-        throw catalogErrors.database_invalid("快照项目目录不是完整的现行 owner 结构");
-      return { owner: actual.owner()!, schema_version: actual.version()! };
-    } finally { current.close(); }
-}

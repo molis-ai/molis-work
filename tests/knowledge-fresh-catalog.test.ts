@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
-import { inspectMolisWorkProjectCatalogSnapshot, withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
+import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, createHomeSnapshot, molisWorkHostProjectReference, resolveWebControlToken, restoreHomeSnapshot } from "@molis-ai/molis-work-app-local-host";
 import type { KnowledgeSearchResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import type { ArtifactImportResult } from "@molis-ai/molis-work-module-artifacts";
@@ -134,7 +134,7 @@ async function restoredHome(t: TestContext) {
 
   const snapshot = join(root, "snapshot");
   assert.equal((await createHomeSnapshot({ homeDirectory: home, destination: snapshot })).status, "created");
-  assert.equal((await restoreHomeSnapshot({ homeDirectory: home, source: snapshot, inspectCatalog: inspectMolisWorkProjectCatalogSnapshot })).status, "restored");
+  assert.equal((await restoreHomeSnapshot({ homeDirectory: home, source: snapshot })).status, "restored");
 
   // After: every source's first pass waits at the gate until the test lets it through.
   // `runSync` is one source's whole pass, the Search service's own; held here, the source has no complete pass in the index.

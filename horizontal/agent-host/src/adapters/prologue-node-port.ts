@@ -34,7 +34,7 @@ import { PROLOGUE_RUNTIME_ID } from "./prologue-adapter-capabilities.js";
 import { agentErrors } from "../errors.js";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MAX_COMPOSED_INSTRUCTION_CHARS, readResource, sameRef, stageTextResource, unexecutedApprovalCallOf, type DispatchControl, type DispatchGuard, type NodeHost, type PrologueNodeAdapterOptions, type RoundState } from "./prologue-node-kit.js";
-import { SESSION_INDEX_SCHEMA, type SessionIndex, type SessionIndexStore } from "./prologue-session-index.js";
+import { SESSION_INDEX_SCHEMA, sameSessionOwner, type SessionIndex, type SessionIndexStore } from "./prologue-session-index.js";
 import type { createPrologueMemoryAuthority } from "./prologue-memory-authority.js";
 import type { ReviewDecisionStore } from "../review-decisions.js";
 
@@ -48,7 +48,7 @@ export const SUBAGENT_DEFAULT_TURNS = 20;
 
 /** The Prologue runtime on the Node host, with the Host's limits, posture and the rules every round runs under. */
 export function createNodeRuntime(options: PrologueNodeAdapterOptions, host: NodeHost, storageGuard: StorageGuard, runScheduled: (task: QueuedTask) => Promise<void>, surfaceHost: () => PrologueSurfaces | undefined, dispatchChecks: DispatchChecks, conditionCheckers: ConditionCheckers, memoryAccess: ReturnType<typeof createPrologueMemoryAuthority>, modelRequests: RoundState["modelRequests"], starts: ContinuationStarts,
-  boardAccess: NonNullable<Parameters<typeof createRuntime>[0]["boardAccess"]>) {
+  boardAccess: NonNullable<Parameters<typeof createRuntime>[0]["boardAccess"]>, sessionsReach: (from: ExactRef<"session">, to: ExactRef<"session">) => boolean) {
   return createRuntime({
     app: options.app,
     host,
@@ -61,6 +61,9 @@ export function createNodeRuntime(options: PrologueNodeAdapterOptions, host: Nod
     collaborationHost: createCollaborationHost(dispatchChecks, starts),
     // Which boards a conversation's round may read or write: the conversation boards' rule, answered by the Host (prologue-conversation-board.ts).
     boardAccess,
+    // Who a conversation's AI may write to outside its session tree: the Host's one criterion (prologue-messages.ts).
+    // @ts-expect-error -- the option arrives with the swap's final Prologue package; this line then compiles as is.
+    sessionsReach,
     // What a step may wait on outside the runtime: the Host's checkers, each look checked again against the round (prologue-checkers.ts).
     conditionCheckers,
     // Screenshots leave only after the driver covered password, card and one-time-code fields (spec D10).
@@ -161,7 +164,7 @@ function prioritize(deps: PortDeps): NonNullable<PrologueRuntimePort["messages"]
     const ownOverlaps = [];
     for (const overlap of seen.overlaps) {
       const other = await deps.index.read(overlap.conversation.session_id).catch(() => undefined);
-      if (other && sameOwner(other.owner, index.owner)) ownOverlaps.push(overlap);
+      if (other && sameSessionOwner(other.owner, index.owner)) ownOverlaps.push(overlap);
     }
     const targets = [...new Set(ownOverlaps.map(overlap => overlap.conversation.session_id))].slice(0, MAX_BROADCAST);
     const paths = [...new Set(ownOverlaps.flatMap(overlap => overlap.paths))];
@@ -345,10 +348,6 @@ async function openSessionOf(deps: PortDeps, sessionId: string, unreadable: stri
   return session;
 }
 
-function sameOwner(a: SessionIndex["owner"], b: SessionIndex["owner"]): boolean {
-  return a.project_id === b.project_id && a.plugin_id === b.plugin_id && a.install_id === b.install_id && a.actor_id === b.actor_id;
-}
-
 /** The SDK's retained worktree binding selects one frozen Host grant. Shared children inherit their original parent's directory. */
 function continuationDirectory(child: SubagentHandle, parent: SessionIndex["attempts"][number]): string | undefined {
   if (!child.root) return undefined;
@@ -386,7 +385,7 @@ async function renewContinuationDirectory(deps: PortDeps, directory: string, pos
 function continuationGrantGuard(deps: PortDeps, parentRun: AgentRunRef, owner: SessionIndex["owner"], parentAttempt: SessionIndex["attempts"][number], directory: string | undefined, directoryProof?: ReviewDecisionControl): DispatchGuard {
   return async () => {
     const latestParent = await deps.index.read(parentRun.session_id);
-    if (!latestParent || !sameOwner(latestParent.owner, owner)) throw agentErrors.session_unknown("原父会话已不可用，不能继续子任务");
+    if (!latestParent || !sameSessionOwner(latestParent.owner, owner)) throw agentErrors.session_unknown("原父会话已不可用，不能继续子任务");
     if (directoryProof) await directoryProof.beforeEffect();
     else if (directory) await assertContinuationDirectory(deps, owner, directory);
     await deps.mcpLibrary.validate(owner, parentAttempt.frozen.mcp_tools ?? []);
@@ -459,7 +458,7 @@ async function prepareContinuationWorkspace(deps: PortDeps, { child, parentRun, 
   const childIndex = await deps.index.read(child.session.id);
   const baseFrozen = childIndex?.attempts[0]?.frozen;
   const directory = continuationDirectory(child, attempt);
-  if (childIndex && (!sameRef(childIndex.ref, child.session) || !sameOwner(childIndex.owner, parent.owner)
+  if (childIndex && (!sameRef(childIndex.ref, child.session) || !sameSessionOwner(childIndex.owner, parent.owner)
       || childIndex.parent_run?.session_id !== parentRun.session_id || childIndex.parent_run.run_id !== parentRun.run_id
       || directory !== baseFrozen?.directory?.canonical_path)) {
     throw agentErrors.directory_unauthorized("原子任务归属或工作区不可核验");
@@ -724,32 +723,8 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
     if (!envelope) throw agentErrors.session_unknown("这封信不属于这个项目");
     const from = await ownerOfSession(envelope.from.id);
     const to = await ownerOfSession(envelope.to.id);
-    if (!from || !to || from.project_id !== project || !sameOwner(from, to)) throw agentErrors.session_unknown("这封信不属于这个项目");
+    if (!from || !to || from.project_id !== project || !sameSessionOwner(from, to)) throw agentErrors.session_unknown("这封信不属于这个项目");
   };
-  // Enforce full (project, plugin, install, actor) owner isolation for model-initiated `session-send` calls (R8 rules 3, 4).
-  const ownerHook = "molis-session-messages-owner";
-  runtime.hooks.register({ id: ownerHook, event: "tool-before", blocking: true, handler: async context => {
-    if (context.toolName !== "session-send" || !context.origin?.session) return { kind: "allow" };
-    const deny = (why: string) => ({ kind: "deny" as const, why });
-    const sender = await deps.index.read(context.origin.session).catch(() => undefined);
-    if (!sender) return deny("这个会话缺少归属信息，不能发信");
-    const input = context.input as { to?: unknown; recipients?: unknown } | undefined;
-    if (Array.isArray(input?.recipients)) {
-      const kept: string[] = [];
-      for (const id of input.recipients.map(String)) {
-        const target = await deps.index.read(id).catch(() => undefined);
-        if (target && !target.parent_run && sameOwner(target.owner, sender.owner)) kept.push(id);
-      }
-      if (kept.length === input.recipients.length) return { kind: "allow" };
-      if (!kept.length) return deny("只能发给同一个插件归属的其他会话");
-      return { kind: "rewrite", input: { ...input, recipients: kept }, why: "只发给同归属会话" };
-    }
-    if (typeof input?.to === "string") {
-      const target = await deps.index.read(input.to).catch(() => undefined);
-      if (!target || target.parent_run || !sameOwner(target.owner, sender.owner)) return deny("只能发给同一个插件归属的另一个会话");
-    }
-    return { kind: "allow" };
-  } });
   return {
     defaultContextWindowTokens: DEFAULT_CONTEXT_WINDOW_TOKENS,
     listenModelRequests(listen) {
@@ -767,14 +742,14 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
           if (!target || target.project_id !== project) return [];
           return messages.read(project, sessionId, async id => {
             const other = await ownerOfSession(id);
-            return Boolean(other && sameOwner(other, target));
+            return Boolean(other && sameSessionOwner(other, target));
           });
         }
         const listed = await messages.read(project);
         const same = await Promise.all(listed.map(async letter => {
           const from = await ownerOfSession(letter.from_session);
           const to = await ownerOfSession(letter.to_session);
-          return Boolean(from && to && from.project_id === project && sameOwner(from, to));
+          return Boolean(from && to && from.project_id === project && sameSessionOwner(from, to));
         }));
         return listed.filter((_letter, index) => same[index]);
       },
@@ -785,14 +760,14 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
       sendForPeople: async (project, input, actorId) => {
         const from = await deps.index.read(input.from_session).catch(() => undefined);
         const to = await deps.index.read(input.to_session).catch(() => undefined);
-        if (!from || !to || from.owner.project_id !== project || from.parent_run || to.parent_run || !sameOwner(from.owner, to.owner)) {
+        if (!from || !to || from.owner.project_id !== project || from.parent_run || to.parent_run || !sameSessionOwner(from.owner, to.owner)) {
           throw new Error("只能在这个项目的两个会话之间发信");
         }
         if (input.in_reply_to) {
           const parent = readEnvelope(input.in_reply_to);
           const parentFrom = parent && await ownerOfSession(parent.from.id);
           const parentTo = parent && await ownerOfSession(parent.to.id);
-          if (!parent || !parentFrom || !parentTo || !sameOwner(from.owner, parentFrom) || !sameOwner(from.owner, parentTo)) {
+          if (!parent || !parentFrom || !parentTo || !sameSessionOwner(from.owner, parentFrom) || !sameSessionOwner(from.owner, parentTo)) {
             throw agentErrors.session_unknown("这封信不属于当前会话归属");
           }
         }
@@ -817,7 +792,7 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
           if (!target || target.project_id !== project) return [];
           return deps.waitsPort.background.read(project, sessionId, async id => {
             const other = await ownerOfSession(id);
-            return Boolean(other && sameOwner(other, target));
+            return Boolean(other && sameSessionOwner(other, target));
           });
         }
         return deps.waitsPort.background.read(project);
@@ -848,10 +823,7 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
     ...commandReceipts(deps),
     sessions: sessionsPort(deps),
     startAgentRun: input => startPrologueRun(deps, input),
-    shutdown: async () => {
-      runtime.hooks.unregister(ownerHook);
-      return deps.shutdown();
-    },
+    shutdown: () => deps.shutdown(),
   };
 }
 

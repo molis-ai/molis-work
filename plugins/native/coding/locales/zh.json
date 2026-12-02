@@ -488,7 +488,6 @@
     "coding.coop.mail.expired": "已过期",
     "coding.coop.mail.failed": "对方那一轮失败，未答复",
     "coding.coop.mail.from": "来自",
-    "coding.coop.mail.handoff": "交接",
     "coding.coop.mail.notice": "通知",
     "coding.coop.mail.queued": "等对方下一轮",
     "coding.coop.mail.received": "收到的{kind}",

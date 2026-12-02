@@ -31,7 +31,7 @@ const messageAttachments = { type: "array", items: { type: "object", required: [
 const messageOutput = { type: "object",
   required: ["message_id", "from_session", "to_session", "from_title", "to_title", "kind", "body", "state", "sent_at_ms"],
   properties: { message_id: { type: "string" }, from_session: { type: "string" }, to_session: { type: "string" }, from_title: { type: "string" }, to_title: { type: "string" },
-    kind: { enum: ["request", "notice", "reply", "handoff"] }, body: { type: "string" }, state: messageState, sent_at_ms: { type: "number" },
+    kind: { enum: ["request", "notice", "reply"] }, body: { type: "string" }, state: messageState, sent_at_ms: { type: "number" },
     in_reply_to: { type: "string" }, await_reply: { const: true }, audience: { const: "people" }, attachments: messageAttachments, hops: { type: "number" },
     history: { type: "array", items: { type: "object", required: ["event", "state", "at_ms"],
       properties: { event: { type: "string" }, state: messageState, at_ms: { type: "number" }, by: { type: "string" }, note: { type: "string" }, attachments: messageAttachments, late: { const: true } } } } } } as const;

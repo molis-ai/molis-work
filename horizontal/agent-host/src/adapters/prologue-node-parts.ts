@@ -71,12 +71,7 @@ export function createNodeCoordination(runtime: Runtime, index: SessionIndexStor
       const seen = await boards.project.read(project, { session_id: sessionId, directory: mine.directory, paths: mine.paths });
       return [...new Set(seen.overlaps.map(overlap => overlap.conversation.session_id))];
     },
-    async place(sessionId) {
-      const saved = await index.read(sessionId).catch(() => undefined);
-      if (!saved || saved.parent_run) return;
-      await runtime.sessions.open(saved.ref);
-      await boards.open(sessionId);
-    },
+    async load(sessionId) { await index.read(sessionId).catch(() => undefined); },
   });
   /** The project's waits and continuations, and background commands (the SDK hands a wait that is over to a live round). */
   const waitsPort = createPrologueWaits(runtime, {

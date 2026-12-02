@@ -52,7 +52,7 @@ export interface AgentSessionMessage {
   to_session: string;
   from_title: string;
   to_title: string;
-  kind: "request" | "notice" | "reply" | "handoff";
+  kind: "request" | "notice" | "reply";
   body: string;
   state: "queued" | "delivered" | "accepted" | "rejected" | "completed" | "expired" | "cancelled";
   sent_at_ms: number;

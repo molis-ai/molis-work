@@ -498,7 +498,6 @@
     "coding.coop.mail.expired": "期限切れ",
     "coding.coop.mail.failed": "相手のターンが失敗したため未返信",
     "coding.coop.mail.from": "差出元：",
-    "coding.coop.mail.handoff": "引き継ぎ",
     "coding.coop.mail.notice": "通知",
     "coding.coop.mail.queued": "相手の次のターン待ち",
     "coding.coop.mail.received": "受信した{kind}",

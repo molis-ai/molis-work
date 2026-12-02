@@ -39,6 +39,7 @@ import { createPrologueSurfaces, type PrologueSurfaces } from "./prologue-surfac
 import { resolveModelHostname } from "./node-model-dns.js";
 import { PrologueAgentAdapter } from "./prologue.js";
 import { agentErrors } from "../errors.js";
+import { sessionsReach } from "./prologue-messages.js";
 export { PrologueCredentialBridge, type PrologueCredentialHost } from "./prologue-credentials.js";
 export type { PrologueNodeAdapterOptions } from "./prologue-node-kit.js";
 export { SUBAGENT_DEFAULT_TURNS } from "./prologue-node-port.js";
@@ -191,7 +192,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
         if (attempt) (attempt.subagent_nodes ??= {})[childSessionId] = node;
       });
     },
-  }, checks.checkers, memoryAuthority, state.modelRequests, starts, (who, board, action) => boardRule?.(who, board, action) ?? false);
+  }, checks.checkers, memoryAuthority, state.modelRequests, starts, (who, board, action) => boardRule?.(who, board, action) ?? false, sessionsReach(index));
   starts.bind(runtime);
   let runtimeClosing: Promise<unknown> | undefined;
   const surfaceFailures = new Set<unknown>();

@@ -68,6 +68,11 @@ export interface SessionIndexStore {
   peek(id: string): Pick<SessionIndex, "ref" | "owner" | "title" | "parent_run"> | undefined;
 }
 
+/** Two sessions have one owner: the same project, plugin, installation and person. */
+export function sameSessionOwner(a: SessionIndex["owner"], b: SessionIndex["owner"]): boolean {
+  return a.project_id === b.project_id && a.plugin_id === b.plugin_id && a.install_id === b.install_id && a.actor_id === b.actor_id;
+}
+
 export function createSessionIndexStore(host: NodeHost, appId: string): SessionIndexStore {
   const indexKind = `molis-agent-index-${createHash("sha256").update(appId).digest("hex").slice(0, 24)}`;
   const indexes = new Map<string, { value: SessionIndex; version: number }>();

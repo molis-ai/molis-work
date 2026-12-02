@@ -500,7 +500,6 @@
     "coding.coop.mail.expired": "Expired",
     "coding.coop.mail.failed": "Their turn failed; no reply",
     "coding.coop.mail.from": "From ",
-    "coding.coop.mail.handoff": "handoff",
     "coding.coop.mail.notice": "notice",
     "coding.coop.mail.queued": "Waiting for their next turn",
     "coding.coop.mail.received": "Received {kind}",

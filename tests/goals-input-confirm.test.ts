@@ -14,6 +14,7 @@ import { addProjectInputFolder } from "./fixtures/project-directories-http.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { goalApplicationOf } from "./fixtures/goal-application.js";
 
+import { simulatedPrincipal } from "./fixtures/principals.js";
 /**
  * `goals.inputs.confirm` is how a plugin that owns a source (today Feed, when a person promotes an item) has Goals record that the
  * source was confirmed as an input of a Goal, as it was then. Goals writes its own receipt; the caller writes nothing of Goals'.
@@ -25,7 +26,7 @@ test("a confirmed source becomes the Goal's input receipt, once, under the calle
   let denied = false;
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, actionAvailability: (_caller, view) =>
     denied && view.capability_id === goalsActions.inputsConfirm.capability_id ? { available: false, code: "actions.plugin_disabled", reason: "Goals 已停用" } : { available: true } });
-  const caller: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", permissions: ["goals:read", "goals:write", "context-ledger:write"] };
+  const caller: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["goals:read", "goals:write", "context-ledger:write"] };
   const actions = host.actionClient(ref), bound = bindActionClient(actions, () => caller);
   const receipts = (goal_id: string) => host.withProject(ref, runtime => goalApplicationOf(runtime).goalInputs.list().filter(receipt => receipt.goal_id === goal_id));
   const digest = `sha256:${"a".repeat(64)}`;
@@ -63,7 +64,7 @@ test("a confirmed source becomes the Goal's input receipt, once, under the calle
     await assert.rejects(actions.invoke({ ...caller, project_id: "foreign" }, goalsActions.inputsConfirm, input), { code: "actions.scope_mismatch" });
     await assert.rejects(actions.invoke({ ...caller, permissions: ["goals:read"] }, goalsActions.inputsConfirm, input), { code: "actions.forbidden" });
     const runtime = await actions.invoke({ actor_id: "runtime:confirmer", audit_actor_id: "runtime:confirmer:session", runtime_session_id: "session", actor_kind: "runtime",
-      audience: "agent", project_id: project.project_id, permissions: ["goals:read", "goals:write", "context-ledger:write"] }, goalsActions.inputsConfirm,
+      audience: "agent", principal: { kind: "assistant" }, project_id: project.project_id, permissions: ["goals:read", "goals:write", "context-ledger:write"] }, goalsActions.inputsConfirm,
       { ...input, source: { kind: "feed_item", id: "item-3" } }) as { binding: { binding_id: string } };
     assert.equal((await receipts("INPUT-GOAL")).find(item => item.binding_id === runtime.binding.binding_id)?.created_by, "runtime:confirmer:session");
 
@@ -72,7 +73,7 @@ test("a confirmed source becomes the Goal's input receipt, once, under the calle
     const asRuntime = { actor_id: "runtime:confirmer", audit_actor_id: "runtime:confirmer:session", runtime_session_id: "session", actor_kind: "runtime" as const,
       project_id: project.project_id, permissions: ["goals:read", "goals:write", "context-ledger:write"] };
     const proposals = await Promise.all((["agent", "workflow", "mcp"] as const).map(async audience =>
-      (await actions.invoke({ ...asRuntime, audience }, goalsActions.inputsConfirm, { ...input, source: { kind: "feed_item", id: `item-by-${audience}` } }) as { binding: { binding_id: string; state: string } }).binding));
+      (await actions.invoke({ ...asRuntime, audience, principal: simulatedPrincipal(audience, asRuntime.actor_id) }, goalsActions.inputsConfirm, { ...input, source: { kind: "feed_item", id: `item-by-${audience}` } }) as { binding: { binding_id: string; state: string } }).binding));
     assert.deepEqual(proposals.map(binding => binding.state), ["proposed", "proposed", "proposed"]);
     assert.deepEqual((await receipts("INPUT-GOAL")).filter(item => item.source_ref.startsWith("feed-item:item-by-")).map(item => [item.state, item.created_by]),
       [["proposed", "runtime:confirmer:session"], ["proposed", "runtime:confirmer:session"], ["proposed", "runtime:confirmer:session"]]);
@@ -109,9 +110,9 @@ test("an input an Agent proposed waits for the person, who alone accepts it, and
   const project = await withCatalog({ homeDirectory: home }, c => c.createProject({ display_name: "Accept", actor_id: "user" }));
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
-  const person: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", permissions: ["goals:read", "goals:write", "context-ledger:write"] };
+  const person: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["goals:read", "goals:write", "context-ledger:write"] };
   const agent: ActionCallContext = { actor_id: "runtime:proposer", audit_actor_id: "runtime:proposer:session", runtime_session_id: "session", actor_kind: "runtime",
-    audience: "agent", project_id: project.project_id, permissions: ["goals:read", "goals:write", "context-ledger:write"] };
+    audience: "agent", principal: { kind: "assistant" }, project_id: project.project_id, permissions: ["goals:read", "goals:write", "context-ledger:write"] };
   const actions = host.actionClient(ref), asPerson = bindActionClient(actions, () => person);
   const receipts = (goal_id: string) => host.withProject(ref, runtime => goalApplicationOf(runtime).goalInputs.list().filter(receipt => receipt.goal_id === goal_id));
   const digest = `sha256:${"b".repeat(64)}`;
@@ -186,7 +187,7 @@ test("RAC-1888 a bound name and a confirmed name keep every character the schema
   const project = await withCatalog({ homeDirectory: home }, c => c.createProject({ display_name: "Names", actor_id: "user" }));
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
-  const person: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", permissions: ["goals:read", "goals:write", "context-ledger:write"] };
+  const person: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["goals:read", "goals:write", "context-ledger:write"] };
   const bound = bindActionClient(host.actionClient(ref), () => person);
   const stored = (binding_id: string) => host.withProject(ref, runtime => goalApplicationOf(runtime).goalInputs.list().find(item => item.binding_id === binding_id)?.input_name);
   try {
@@ -212,7 +213,7 @@ test("AC-T4-01 AC-T4-02 AC-T4-03 AC-T4-04 AC-T4-05 a Goal's source change is dec
   const project = await served.createProject("Follow original", ["goals"]);
   const goalId = "SOURCE-REVIEW";
   const permissions = ["goals:read", "goals:write", "goals:decide", "workspace:read"];
-  const person: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", permissions };
+  const person: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions };
   const host: MolisWorkLocalHost = served.host;
   const actions = host.actionClient(project.reference), user = bindActionClient(actions, () => person);
   const folder = await mkdtemp(join(tmpdir(), "goals-review-source-"));
@@ -243,7 +244,7 @@ test("AC-T4-01 AC-T4-02 AC-T4-03 AC-T4-04 AC-T4-05 a Goal's source change is dec
   t.after(issuePluginCaller(plugin, permissions));
   for (const audience of ["agent", "workflow", "mcp", "plugin"] as const) {
     const caller: ActionCallContext = audience === "plugin"
-      ? { ...person, audience, actor_kind: "user", host_plugin: plugin, plugin_install_id: plugin.install_id }
+      ? { ...person, audience, actor_kind: "user", principal: { kind: "plugin", plugin_uuid: plugin.plugin_id }, host_plugin: plugin, plugin_install_id: plugin.install_id }
       : { ...person, audience, actor_kind: "runtime" };
     const visible = await actions.discover(caller);
     assert.ok(!visible.some(row => row.capability_id === goalsActions.inputsReviewChange.capability_id), audience);

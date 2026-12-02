@@ -35,7 +35,7 @@ test("Images Web and the standard MCP launcher share live jobs through the resid
   // As in production the resident service writes its control token into the Home, where the MCP launcher finds it; its grants are saved the way a person saves them.
   const web = await serveTestHost(t, { home, host });
   const runtime = "images-concurrency";
-  const caller: ActionCallContext = { actor_id: `runtime:${runtime}`, project_id: project.project_id, audience: "mcp", permissions: [] };
+  const caller: ActionCallContext = { actor_id: `runtime:${runtime}`, project_id: project.project_id, audience: "mcp", principal: { kind: "mcp_client", client_id: `runtime:${runtime}` }, permissions: [] };
   const requests = new Map<string, ServerResponse>();
   const counts = new Map<string, number>();
   const aborted = new Set<string>();

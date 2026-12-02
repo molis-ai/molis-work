@@ -6,6 +6,7 @@ import { grantPartitionFixture } from "./fixtures/home-runtime.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
+import { simulatedPrincipal } from "./fixtures/principals.js";
 /**
  * S-73 (PG-028): a plugin's call to one of its own actions (`services.actions.invoke`) is made in the audience of the call it is part
  * of, so an Agent's, an MCP client's, a workflow's or another plugin's call does not become the person's by passing through the plugin's
@@ -64,7 +65,7 @@ async function setup(t: TestContext, probes: readonly Probe[]) {
   const dispose = served.host.actionRegistry().registerProvider({ provider: { provider_id: "self-call-targets", title: "Self call targets", kind: "system" }, definitions: [OPEN],
     handlers: [{ ...OPEN, handle: async (caller: ActionExecutionContext) => { targetRan.push(OPEN.capability_id); targetCallers.push(caller); return "done"; } }] });
   t.after(dispose);
-  const caller = (audience: ActionAudience): ActionCallContext => ({ actor_id: audience === "user" ? LOCAL_PERSON_ACTOR_ID : `runtime:${audience}`, audience, project_id: project.project_id,
+  const caller = (audience: ActionAudience): ActionCallContext => ({ actor_id: audience === "user" ? LOCAL_PERSON_ACTOR_ID : `runtime:${audience}`, audience, principal: simulatedPrincipal(audience), project_id: project.project_id,
     permissions: ["storage:private", "self_call:read"] });
   return { ...served, project, platform, client, targetRan, targetCallers, caller, run: (_probe: Probe, definition: ActionDefinition, audience: ActionAudience) => client.invoke(caller(audience), definition, {}) };
 }

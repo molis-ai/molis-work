@@ -29,7 +29,7 @@ test("Feed reads and warm Web projections use each owner's current authority, re
   const reference = molisWorkHostProjectReference({ databasePath, projectId });
   // Feed's actions declare the platform services they use, and a caller holds those too (4e-2f): its reads decrypt retained bodies
   // (`evidence:read`; the snapshot still leaves the body out unless asked for it), and a promotion settles the item's Inbox entries (`attention:write`).
-  const caller: ActionCallContext = { actor_id: "reader", audience: "user", project_id: reference.project_id,
+  const caller: ActionCallContext = { actor_id: "reader", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: reference.project_id,
     permissions: [...new Set(["goals:read", "feed:read", "inbox:read", "schedule:read", "schedule:write", "feed:write", "goals:write", "context-ledger:write", "evidence:read", "attention:write", ...feedQueryActions.stage.action.permissions])] };
   const actions = bindActionClient(host.actionClient(reference), () => caller);
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host });
@@ -131,7 +131,7 @@ for (const phase of ["dispatch", "response"] as const) {
         ? { available: false, code: "actions.plugin_disabled", reason: "Inbox 已停用" } : { available: true },
     });
     const reference = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
-    const caller: ActionCallContext = { actor_id: "planner", audience: "user", project_id: reference.project_id, permissions: ["feed:read", "inbox:read", "model:invoke"] };
+    const caller: ActionCallContext = { actor_id: "planner", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: reference.project_id, permissions: ["feed:read", "inbox:read", "model:invoke"] };
     const actions = bindActionClient(host.actionClient(reference), () => caller);
     try {
       const pending = actions.invoke(feedInformationPlanAction, { prompt: "整理一下当前材料" });
@@ -276,7 +276,7 @@ test("T405-FULL17-A/B Inbox SSR and fragment read their saved judgment metadata 
   await host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: home }, catalog => {
     for (const id of ["feed", "inbox"]) if (!catalog.listProjectPlugins(one.project_id).includes(id)) catalog.addProjectPlugin({ project_id: one.project_id, plugin_id: id, actor_id: "owner" });
   });
-  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: one.project_id,
+  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: one.project_id,
     permissions: [...INBOX_ACTION_PERMISSIONS, "metadata-fixture:judge", "evidence:read"] };
   const item = await host.withProject(one.reference, runtime => {
     const feed = createLocalFeedApplication(runtime.store.db), source = createLocalFeedSourceService(runtime.store.db, one.project_id)

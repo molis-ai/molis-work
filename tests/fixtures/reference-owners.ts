@@ -44,7 +44,7 @@ function owner(rows: Map<string, Doc>, kind: string, reader: typeof goalReader, 
 }
 
 export const person = (project_id: string, permissions = ["goals:read", "pages:read", "search:read"]): ActionCallContext =>
-  ({ actor_id: "web-user", project_id, audience: "user", permissions });
+  ({ actor_id: "web-user", project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions });
 
 export async function referenceOwners(t: import("node:test").TestContext) {
   const home = await mkdtemp(join(tmpdir(), "search-references-"));

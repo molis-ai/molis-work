@@ -453,7 +453,7 @@ test("BCC-10 S-plugin-read-original-caller a sandboxed read whose original calle
   const record = running.runtime.list().find(row => row.plugin_id === mine.id) ?? assert.fail("the probe is installed");
   const library = statements(mine);
   let revoked = false;
-  const caller: ActionExecutionContext = { actor_id: "mcp-client", project_id: DEMO_PROJECT_ID, audience: "mcp", permissions: [],
+  const caller: ActionExecutionContext = { actor_id: "mcp-client", project_id: DEMO_PROJECT_ID, audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp-client" }, permissions: [],
     assert_authority_current: () => { if (revoked) throw Object.assign(new Error("revoked"), { code: "mcp.action_revoked" }); },
     beforeEffect: async () => {} };
   const definition = { capability_id: "fixture.bcc10.read", version: 1, operation: "query" } as ActionDefinition;

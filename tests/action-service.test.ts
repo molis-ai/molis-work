@@ -12,7 +12,7 @@ import { KIT_MANAGE_LINK_SCHEMA } from "@molis-ai/molis-work-contracts/platform/
 import { memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { setInstallGrant } from "./fixtures/runtime-grants.js";
 
-const context: ActionCallContext = { actor_id: "alice", project_id: "project-one", audience: "user", permissions: ["notes:write"] };
+const context: ActionCallContext = { actor_id: "alice", project_id: "project-one", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:write"] };
 const provider = { provider_id: "system-judgments", title: "判断规则", kind: "system" as const };
 const textInput = { type: "object", properties: { text: { type: "string", minLength: 1 } }, required: ["text"] };
 const decisionOutput = { type: "object", properties: { follow_up: { type: "boolean" } }, required: ["follow_up"] };
@@ -204,6 +204,18 @@ test("registration fails atomically for unfulfilled handlers or invalid schemas"
   assert.throws(() => service.registerProvider({ provider, definitions: [unmarked], handlers: [{ ...unmarked, handle: () => ({ follow_up: true }) }] }),
     (e: ActionError) => e.code === "actions.definition_invalid" && /要写明 effect/u.test(e.message));
   assert.deepEqual(service.discover(context), []);
+});
+
+test("113 W1-e C-05 a call without the principal the Host signed is refused at dispatch, and the handler never runs", async () => {
+  const service = new ActionService();
+  let ran = 0;
+  service.registerProvider({ provider, definitions: [judgment], handlers: [{ ...judgment, handle: () => { ran++; return { follow_up: true }; } }] });
+  const unsigned = structuredClone(context);
+  Reflect.deleteProperty(unsigned, "principal");
+  await assert.rejects(service.invoke(unsigned, judgment, {}), (error: Error) => error instanceof TypeError && /principal/u.test(error.message));
+  assert.throws(() => service.invokeSync(unsigned, judgment, {}), (error: Error) => error instanceof TypeError && /principal/u.test(error.message));
+  assert.equal(ran, 0);
+  assert.deepEqual(await service.invoke(context, judgment, { text: "x" }), { follow_up: true }, "the same call with its principal runs");
 });
 
 test("reloading either provider during a judgment cannot deliver an old result into the replacement", async () => {

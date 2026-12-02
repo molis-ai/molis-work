@@ -51,7 +51,7 @@ async function fixture(t: TestContext) {
   const proof = /<meta name="molis-work-page-session" content="([^"]+)"/u.exec(await shell.text())?.[1];
   assert.ok(cookie && proof);
   const headers = { cookie, "x-molis-work-page-session": proof };
-  await f.host.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: created.project_id, permissions: [], audience: "user" }, created.reference);
+  await f.host.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: created.project_id, permissions: [], audience: "user", principal: { kind: "human", entry: "workbench" } }, created.reference);
   const read = async () => {
     const response = await f.request(prefix + route, { method: "POST", body: {}, authorized: false, headers });
     assert.equal(response.status, 200, await response.clone().text());
@@ -114,6 +114,6 @@ test("SCS-12 a home word grant is refused once forged, misused, replaced, releas
   assert.equal((await f.locales({ locale: "en", surface_text: newer })).status, 200, "releasing the old response leaves the newer one");
 
   await f.host.closeProject(f.created.reference);
-  await f.host.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.created.project_id, permissions: [], audience: "user" }, f.created.reference);
+  await f.host.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.created.project_id, permissions: [], audience: "user", principal: { kind: "human", entry: "workbench" } }, f.created.reference);
   assert.equal((await f.locales({ locale: "en", surface_text: newer })).status, 403, "the same release started again is another activation");
 });

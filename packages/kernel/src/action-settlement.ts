@@ -111,6 +111,9 @@ export function runActionHandler<R>(call: object, execution: ActionExecutionCont
 
 /** The caller's context as one call: a copy, so the caller's own object is untouched, carrying the number of its operation. */
 export function bindCall(context: ActionCallContext): CallContext {
+  // Every call carries the principal the Host signed (113 W1-e, C-05). One without it is the Host's own programming error on a path the types
+  // did not reach (JavaScript, a cast), not a caller to guess a principal for.
+  if (typeof (context as Partial<ActionCallContext>).principal?.kind !== "string") throw new TypeError("An action call must carry the principal the Host signed (ActionCallContext.principal)");
   return { ...context, call_id: context.call_id || currentCallId() || newCallId() };
 }
 

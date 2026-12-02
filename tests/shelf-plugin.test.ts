@@ -199,7 +199,7 @@ test("F-modules-server-16/17 artifact_source dedupes across empty project_path w
       writeCopy: (id, t, h) => store.writeCopy(id, t, h), readFile: id => store.readFile(id),
     });
     const admitFolderHandler = handlers.find(h => h.capability_id === shelfActions.admitFolder.capability_id)!;
-    const caller = { actor_id: "user", project_id: null, audience: "user" as const, permissions: [], beforeEffect: async () => {} };
+    const caller = { actor_id: "user", project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [], beforeEffect: async () => {} };
     await assert.rejects(
       admitFolderHandler.handle(caller, { name: "bad", entries: [{ relative: "a.txt", bytes_base64: "not-valid-base64!!" }] }),
       (error: unknown) => isShelfFailure(error) && error.code === "shelf.invalid",

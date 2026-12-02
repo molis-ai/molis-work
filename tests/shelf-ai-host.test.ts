@@ -57,7 +57,7 @@ async function fixture(run: (f: {
       // "text" is marked as not reading pictures: only that mark refuses an image; an unmarked model gets it with a note (decision 51 ③).
       models: [{ model_id: "text", enabled: true, vision: false }, { model_id: "vision", enabled: true, vision: true }] });
     const client = host.homeActionClient();
-    const caller = { actor_id: "owner", project_id: null, audience: "user" as const, permissions: SHELF_ACTION_PERMISSIONS };
+    const caller = { actor_id: "owner", project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: SHELF_ACTION_PERMISSIONS };
     const actions = bindActionClient(client, () => caller);
     async function setPreference(key: string, value: SandboxJson) {
       const settings = shelfManifest.settings_entries!;
@@ -153,7 +153,7 @@ test("original images require the selected vision model; folder and PDF contents
   const count = f.requests.length;
   await assert.rejects(f.actions.invoke(a.generate, { recipe: "summarize", item_id: folder.item_id }), { code: "actions.connection_required" });
   assert.equal(f.requests.length, count);
-  const directory = await f.host.homeActionClient().discover({ actor_id: "reader", project_id: null, audience: "mcp", permissions: SHELF_ACTION_PERMISSIONS });
+  const directory = await f.host.homeActionClient().discover({ actor_id: "reader", project_id: null, audience: "mcp", principal: { kind: "mcp_client", client_id: "reader" }, permissions: SHELF_ACTION_PERMISSIONS });
   assert.equal(directory.find(row => row.capability_id === a.generate.capability_id)?.availability.available, false);
   assert.equal(directory.find(row => row.capability_id === a.extract.capability_id)?.availability.available, true);
   assert.equal(f.requests.length, count, "discovery does not call the model");
@@ -163,9 +163,9 @@ test("discovery has separate model cost/permissions, AI cannot borrow local extr
   assert.equal(a.generate.action.execution?.cost, "metered"); assert.ok(a.generate.action.permissions.includes("model:invoke"));
   assert.equal(a.extract.action.execution?.cost, "none");
   assert.equal("runJob" in a, false, "the compatibility entry shelf.jobs.run is gone"); assert.equal(SHELF_ACTIONS.some(definition => definition.capability_id === "shelf.jobs.run"), false);
-  assert.equal((await f.host.homeActionClient().discover({ actor_id: "reader", project_id: null, audience: "mcp", permissions: SHELF_ACTION_PERMISSIONS })).some(row => row.capability_id === "shelf.jobs.run"), false);
+  assert.equal((await f.host.homeActionClient().discover({ actor_id: "reader", project_id: null, audience: "mcp", principal: { kind: "mcp_client", client_id: "reader" }, permissions: SHELF_ACTION_PERMISSIONS })).some(row => row.capability_id === "shelf.jobs.run"), false);
   const withoutModel = SHELF_ACTION_PERMISSIONS.filter(permission => permission !== "model:invoke");
-  const local = bindActionClient(f.host.homeActionClient(), () => ({ actor_id: "local", project_id: null, audience: "user", permissions: withoutModel }));
+  const local = bindActionClient(f.host.homeActionClient(), () => ({ actor_id: "local", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: withoutModel }));
   const item = (await local.invoke(a.admit, { filename: "sample.pdf", mime: "application/pdf", bytes_base64: createExtractablePdf("Local PDF").toString("base64") })).item;
   await assert.rejects(local.invoke(a.generate, { recipe: "summarize", item_id: item.item_id }), { code: "actions.forbidden" });
   assert.equal(f.requests.length, 0); assert.equal((await f.actions.invoke(a.snapshot, {})).running_jobs.length, 0);
@@ -227,7 +227,7 @@ for (const mode of ["cancel", "revoke"] as const) test(`Shelf ${mode} during a r
   const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), controller = new AbortController();
   let valid = true;
   f.answer(async () => { started.resolve(); await release.promise; return "Late model answer"; });
-  const caller = bindActionClient(f.host.homeActionClient(), () => ({ actor_id: "owner", project_id: null, audience: "user", permissions: SHELF_ACTION_PERMISSIONS,
+  const caller = bindActionClient(f.host.homeActionClient(), () => ({ actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SHELF_ACTION_PERMISSIONS,
     signal: controller.signal, validate_permissions: async () => { if (!valid) throw new Error("revoked"); } }));
   const item = (await f.actions.invoke(a.admit, { text: "Original", title: "fact"})).item;
   const pending = caller.invoke(a.generate, { recipe: "summarize", item_id: item.item_id });

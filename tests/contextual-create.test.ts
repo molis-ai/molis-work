@@ -28,7 +28,7 @@ test("W4-1 Q02/Q04/Q08: 记成待办 and 记下灵光 are creation entries, made
   const project = await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "Create", actor_id: "user" }));
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
-  const caller: ActionCallContext = { actor_id: "web-user", actor_kind: "user", project_id: project.project_id, audience: "user",
+  const caller: ActionCallContext = { actor_id: "web-user", actor_kind: "user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
     permissions: ["lingguang:read", "lingguang:write", "todo:read", "todo:write"] };
   const client = host.actionClient(ref);
   const actions = { discover: () => client.discover(caller), invoke: (reference: ActionReference, input: unknown) => client.invoke(caller, reference, input) };
@@ -159,7 +159,7 @@ async function openHost(permissions: string[]) {
   const project = await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "Create", actor_id: "user" }));
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
-  const caller: ActionCallContext = { actor_id: "web-user", actor_kind: "user", project_id: project.project_id, audience: "user", permissions };
+  const caller: ActionCallContext = { actor_id: "web-user", actor_kind: "user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions };
   const client = host.actionClient(ref);
   const actions = { discover: () => client.discover(caller), invoke: (reference: ActionReference, input: unknown) => client.invoke(caller, reference, input) };
   return { actions, invoke: <O>(capability_id: string, input: unknown, version = 1) => actions.invoke({ capability_id, version }, input) as Promise<O>,

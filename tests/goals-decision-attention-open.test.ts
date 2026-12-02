@@ -10,7 +10,7 @@ import { initializeBoard } from "./fixtures/goals-board.js";
 import { goalApplicationOf } from "./fixtures/goal-application.js";
 
 const PROJECT = "project";
-const caller: ActionCallContext = { actor_id: "web-user", project_id: PROJECT, audience: "user", permissions: ["inbox:read"] };
+const caller: ActionCallContext = { actor_id: "web-user", project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["inbox:read"] };
 
 test("PG094-08 Goals settles a decision reminder when it writes and catches up once when the project opens, not on each read", { timeout: 30_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "goals-decision-attention-open-"));

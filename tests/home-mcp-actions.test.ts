@@ -75,7 +75,7 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
     await sdk.connect(transport).catch(error => { throw new Error(String(error) + errors); });
     const name = molisWorkActionToolName(homeActions.evaluate);
     assert.equal((await sdk.listTools()).tools.some(tool => tool.name === name), false);
-    const directory = await host.inspectActions({ actor_id: clientId, project_id: project.project_id, audience: "mcp", permissions: [] }, reference);
+    const directory = await host.inspectActions({ actor_id: clientId, project_id: project.project_id, audience: "mcp", principal: { kind: "mcp_client", client_id: clientId }, permissions: [] }, reference);
     const required = [homeActions.evaluate.capability_id, homeActions.recommendations.capability_id, homeActions.readJudgment.capability_id,
       feedSubjectAction.capability_id, inboxSubjectAction.capability_id, inboxActions.list.capability_id, homeActions.offers.capability_id, inboxActions.offers.capability_id, inboxActions.setStatus.capability_id, "functions.published.system_pick_home_dock"];
     // Granting is the person's: the Host saves each grant only if the action is then usable, so a judgment goes after the rule it is bound to.
@@ -121,7 +121,7 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
     const navigation = { window, source: homeItem.source, event_id: homeItem.event_id, target: homeItem.open };
     assert.deepEqual(await call(homeActions.openEvent.capability_id, navigation), { target: homeItem.open });
     // QEA-93: the retired HTTP adapter has no caller; use the public Host client for the independent local person.
-    const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, permissions: LOCAL_OWNER_PERMISSIONS };
+    const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: LOCAL_OWNER_PERMISSIONS };
     const readPersonEvents = () => host.actionClient(reference).invoke(person, homeActions.events, window) as Promise<HomeEventsResult>;
     assert.deepEqual((await readPersonEvents()).events.find(event => event.id === homeItem.id), homeItem);
     const eventGrant = views(["inbox.events"]);

@@ -27,7 +27,7 @@ export function readsAndWrites(files: PackageFiles) {
 }
 
 export const mac = { skip: process.platform !== "darwin", timeout: 90_000 };
-export const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, permissions: [], project_id: DEMO_PROJECT_ID };
+export const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [], project_id: DEMO_PROJECT_ID };
 
 export function projectInstallation({ install_id, installation_generation, version, manifest_digest }: Omit<SurfaceInstallationRef, "scope">): SurfaceInstallationRef & { scope: "project" } {
   return { scope: "project", install_id, installation_generation, version, manifest_digest };

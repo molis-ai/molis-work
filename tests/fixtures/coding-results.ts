@@ -8,6 +8,7 @@ import { codingResultDocument } from "@molis-ai/molis-work-plugin-coding/contrac
 import { shelfRuntimeActionHandlers } from "@molis-ai/molis-work-module-shelf/surface";
 import type { ShelfStore } from "@molis-ai/molis-work-module-shelf";
 
+import { UNNAMED_TEST_PLUGIN } from "./principals.js";
 /** Fixed Coding results and a fake platform around them, for the tests of Coding's text action and of the copy Shelf makes of it (W5-01-CODING). */
 
 export const CODING_PLUGIN = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
@@ -127,7 +128,7 @@ export function startContext(pluginId: string, services: Partial<PluginHostServi
 }
 
 /** The caller of an action: the local owner in the project, as the plugin audience when a plugin asks. */
-export const callerFor = (over: Partial<ActionExecutionContext> = {}): ActionExecutionContext => ({ actor_id: OWNER, project_id: PROJECT_ID, audience: "plugin",
+export const callerFor = (over: Partial<ActionExecutionContext> = {}): ActionExecutionContext => ({ actor_id: OWNER, project_id: PROJECT_ID, audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN },
   permissions: ["artifact:read"], beforeEffect: async () => {}, ...over });
 
 export function handlerOf(handlers: readonly ActionHandlerBinding[], definition: Pick<ActionDefinition, "capability_id" | "version">): ActionHandlerBinding {

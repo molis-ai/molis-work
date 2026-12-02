@@ -12,6 +12,7 @@ import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/a
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { callAs, callerPlugin, issuedCaller, registerProbe, startProjectPlugins } from "./fixtures/plugin-callers.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { hostOwnCall } from "./fixtures/principals.js";
 
 /** Formal Goal writes keep caller identity; a plugin caller the Host did not issue is refused at the gateway. */
 test("W3-07-8-02 Goal progress refuses a plugin caller the Host did not issue and keeps formal receipts scoped to their actual actor", async () => {
@@ -19,7 +20,7 @@ test("W3-07-8-02 Goal progress refuses a plugin caller the Host did not issue an
   const project = await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "Identity", actor_id: "user" }));
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null }), goal_id = "IDENTITY-GOAL";
-  const caller = { actor_id: "web-user", actor_kind: "user" as const, audience: "user" as const, project_id: project.project_id, permissions: ["goals:read", "goals:write"] };
+  const caller = { actor_id: "web-user", actor_kind: "user" as const, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: project.project_id, permissions: ["goals:read", "goals:write"] };
   const person = bindActionClient(host.actionClient(ref), () => caller);
   try {
     await person.invoke(goalsActions.create, { goal_id, title: "实际身份", idempotency_key: "create" });
@@ -57,7 +58,7 @@ test("a plugin reaches an action as the plugin audience, so an action not offere
   const probe = registerProbe(host.actionRegistry(reference), "project");
   await startProjectPlugins(host, reference);
   let deletes = 0;
-  const remove = { capability_id: "fixture.items.delete", version: 1, operation: "command" as const, action: { title: "Delete", description: "Delete an item permanently", kind: "operation" as const, effect: "local_write" as const,
+  const remove = { capability_id: "fixture.items.delete", version: 1, operation: "command" as const, action: { title: "Delete", description: "Delete an item permanently", kind: "operation" as const, effect: "destructive" as const,
     scope: "project" as const, audiences: ["user" as const, "agent" as const], permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "object" } } };
   const offered = { ...remove, capability_id: "fixture.items.list", action: { ...remove.action, title: "List", kind: "query" as const, effect: "read" as const, audiences: ["user" as const, "plugin" as const] }, operation: "query" as const };
   host.actionRegistry(reference).registerProvider({ provider: { provider_id: "fixture", title: "Fixture", kind: "system" }, definitions: [remove, offered],
@@ -74,7 +75,7 @@ test("a plugin reaches an action as the plugin audience, so an action not offere
     "the action client settles the refusal once, by the action service, and never enters the handler");
   assert.equal(deletes, 0);
   assert.deepEqual(await host.actionClient(reference).invoke(callAs(issued, []), offered, {}), { items: [] }, "an action offered to plugins is still reachable");
-  assert.deepEqual(await settled(async () => assert.deepEqual(await host.client(reference).invoke(remove, {}), { ok: true })), [["Delete", true, undefined, undefined]],
-    "the Host's own project client calls as the person");
+  assert.deepEqual(await settled(async () => assert.deepEqual(await host.actionClient(reference).invoke(hostOwnCall(reference), remove, {}), { ok: true })), [["Delete", true, undefined, undefined]],
+    "the Host's own call (principal system) reaches the handler");
   assert.equal(deletes, 1);
 });

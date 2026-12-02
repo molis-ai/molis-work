@@ -5,7 +5,8 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 
-const caller = (audience: ActionCallContext["audience"]): ActionCallContext => ({ actor_id: "person", audience, project_id: "project", permissions: ["write"] });
+import { simulatedPrincipal } from "./fixtures/principals.js";
+const caller = (audience: ActionCallContext["audience"]): ActionCallContext => ({ actor_id: "person", audience, principal: simulatedPrincipal(audience, "person"), project_id: "project", permissions: ["write"] });
 function definition(field: string, shape: ActionSchema = { type: "integer", minimum: 0 }, options: { required?: boolean; capability?: string; operation?: "query" | "command" } = {}): ActionDefinition {
   const operation = options.operation ?? "command";
   return { capability_id: options.capability ?? `fixture.version.${field}`, version: 1, operation, action: {

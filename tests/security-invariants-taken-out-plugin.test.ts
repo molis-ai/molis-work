@@ -31,7 +31,7 @@ const view = (projectPluginId: string): Pick<ActionView, "provider"> => {
 };
 // Shelf is a platform part (44B): no catalog entry, the same id in every project.
 const SHELF_VIEW: Pick<ActionView, "provider"> = { provider: { provider_id: "system.shelf", plugin_id: "system.shelf", title: "shelf", kind: "plugin" } };
-const callerIn = (projectId: string | null): ActionCallContext => ({ actor_id: "web-user", project_id: projectId, audience: "user", permissions: [] });
+const callerIn = (projectId: string | null): ActionCallContext => ({ actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] });
 const projectPlugins = (projectId: string) => `/api/settings/projects/${encodeURIComponent(projectId)}/plugins`;
 const hide = async (home: TestHome, project: TestProject, plugin: string) => home.web.delete(projectPlugins(project.project_id), { plugin_id: plugin, expected_revision: await projectPluginRevision(home.web, project.project_id) });
 const unhide = async (home: TestHome, project: TestProject, plugin: string) => home.web.post(projectPlugins(project.project_id), { plugin_id: plugin, expected_revision: await projectPluginRevision(home.web, project.project_id) });

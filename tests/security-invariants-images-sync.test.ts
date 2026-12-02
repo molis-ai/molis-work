@@ -28,7 +28,7 @@ test('S-128 PCSYNC-IMG-READ-01/02 restored images are readable without a local s
  assert.deepEqual((await right.invoke(imagesActions.list,{})).jobs,[job]);
  const input={id:job.id,image_id:job.images[0]!.id};assert.equal((await right.invoke(imagesActions.image,input)).base64,IMAGE_PNG);
  assert.equal((await right.invoke(imagesActions.cancel,{id:job.id})).job.status,'succeeded','cancel on saved history must not require a service or restart execution');
- const reader=target.client('project',{audience:'mcp',permissions:['images:read']});assert.equal((await reader.invoke(imagesActions.get,{id:job.id})).job.id,job.id);
+ const reader=target.client('project',{audience:'mcp', principal: { kind: "mcp_client", client_id: "test-client" },permissions:['images:read']});assert.equal((await reader.invoke(imagesActions.get,{id:job.id})).job.id,job.id);
  await assert.rejects(target.client('other-project').invoke(imagesActions.get,{id:job.id}),{code:'images.not_found'});
  await assert.rejects(target.client('other-project').invoke(imagesActions.image,input),{code:'images.not_found'});
  await assert.rejects(target.client('project',{permissions:[]}).invoke(imagesActions.get,{id:job.id}),{code:'actions.forbidden'});

@@ -38,7 +38,7 @@ test("Goals actions keep the runtime author; the management caller and the first
     }
     return { available: true };
   } });
-  const caller: ActionCallContext = { actor_id: "runtime:actions", project_id: project.project_id, audience: "agent", permissions: ["goals:read", "goals:write"] };
+  const caller: ActionCallContext = { actor_id: "runtime:actions", project_id: project.project_id, audience: "agent", principal: { kind: "assistant" }, permissions: ["goals:read", "goals:write"] };
   const actions = host.actionClient(ref), typed = host.client(ref), management = managementGoals(actions, project.project_id);
   const bound = bindActionClient(actions, () => caller);
   try {
@@ -67,7 +67,7 @@ test("Goals actions keep the runtime author; the management caller and the first
     assert.equal(event.actor_id, caller.actor_id);
     assert.equal(event.actor_kind, "runtime");
     assert.equal((event.payload as { body: string }).body, note.body);
-    const legacy = await actions.invoke({ actor_id: "legacy-owner", actor_kind: null, audience: "agent", project_id: project.project_id, permissions: ["goals:read", "goals:write"] }, goalsActions.note, { ...note, body: "旧内部身份", idempotency_key: "legacy-note" });
+    const legacy = await actions.invoke({ actor_id: "legacy-owner", actor_kind: null, audience: "agent", principal: { kind: "assistant" }, project_id: project.project_id, permissions: ["goals:read", "goals:write"] }, goalsActions.note, { ...note, body: "旧内部身份", idempotency_key: "legacy-note" });
     const oldEvent = await host.withProject(ref, runtime => goalApplicationOf(runtime).goalEvents.readEvent(project.project_id, input.goal_id, legacy.event_id));
     assert.equal(oldEvent.actor_kind, null, "unclassified legacy identity must not be rewritten as a user decision");
     assert.equal(oldEvent.actor_id, "legacy-owner");
@@ -110,7 +110,7 @@ async function openGoalsMcp(t: TestContext) {
   const project = await withCatalog({ homeDirectory: home }, async c => { const created = await c.createProject({ display_name: "MCP Goals", actor_id: "user" }); c.addProjectPlugin({ project_id: created.project_id, plugin_id: "goals", actor_id: "user" }); return created; });
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
-  const caller: ActionCallContext = { actor_id: "runtime:goals-actions", project_id: project.project_id, audience: "mcp", permissions: [] };
+  const caller: ActionCallContext = { actor_id: "runtime:goals-actions", project_id: project.project_id, audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:goals-actions" }, permissions: [] };
   // A Runtime write through MCP is recorded under the Session the launcher declares.
   const sessionActor = `${caller.actor_id}:goals-actions-session`;
   // The Host's own web server: the access settings the grants go through, and the gateway the MCP launcher reaches.
@@ -300,7 +300,7 @@ test("official MCP launcher: guidance, live planning and user-owned configuratio
     assert.equal((await invokePlanning(projectGuidanceActions.read, {})).inactive_entries[0]?.revision, 3);
     assert.deepEqual((await invokePlanning(goalsActions.planningImpact, { changed_goal_ids: [input.goal_id] })).changed_goal_ids, [input.goal_id]);
     assert.deepEqual((await invokePlanning(goalsActions.planningGraph, {})).issues, []);
-    const user: ActionCallContext = { actor_id: "local-user", actor_kind: "user", audience: "user", project_id: project.project_id,
+    const user: ActionCallContext = { actor_id: "local-user", actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id,
       permissions: ["goals:read", "goals:write", "goals:decide"], user_action: { source: "management", conversation_ref: "test://configuration", message_ref: "test://save" } };
     const local = bindActionClient(host.actionClient(ref), () => user);
     await local.invoke(goalsActions.create, { title: "Relation target", goal_id: "RELATION-TARGET", idempotency_key: "relation-target" });

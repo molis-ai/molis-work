@@ -14,6 +14,7 @@ import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { backgroundPlugin, backgroundRig } from "./fixtures/home-background-plugin.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
 
+import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 /*
  * `system.acceptance` in a real Host (modules/acceptance; specs/proactive-assistant §7.3.1, specs/agent-approval APR-15, APR-16): the refusals
  * themselves and the protected trusted-decision entry. The project has no Goals in it; the object is a fixture plugin's or an Assistant work's.
@@ -23,9 +24,9 @@ const ALL = [ACCEPTANCE_READ_PERMISSION, ACCEPTANCE_REPORT_PERMISSION, ACCEPTANC
 /** The fixture plugin's task; `rig` fills in the provider the Host registered the plugin's actions under. */
 const SUBJECT = { provider_id: "", subject: { kind: "homebg_task", id: "j1" } };
 const code = (...expected: string[]) => (error: unknown) => error instanceof ActionError && expected.includes(error.code);
-const person = (projectId: string, change: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: projectId, permissions: [...ALL, "homebg:read"], ...change });
+const person = (projectId: string, change: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId, permissions: [...ALL, "homebg:read"], ...change });
 /** An Agent that can read the fixture plugin's tasks (`homebg:read`), so it may deliver and report on one (S-acceptance-subject-owner). */
-const agent = (projectId: string, change: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: "agent:fixture", audience: "agent", project_id: projectId, permissions: [...ALL, "homebg:read"], runtime_session_id: "session-1", ...change });
+const agent = (projectId: string, change: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: "agent:fixture", audience: "agent", principal: { kind: "assistant" }, project_id: projectId, permissions: [...ALL, "homebg:read"], runtime_session_id: "session-1", ...change });
 /** How the Host or the service turns a caller away before anything is written: not offered to that audience, no issued plugin identity, or not the person. */
 const REFUSED = code("actions.forbidden", "actions.audience_denied", "actions.not_found", "host.plugin_caller_invalid", "acceptance.scope");
 const REQUIREMENTS = [{ id: "r1", statement: "三档并排", requires_person: false }, { id: "r2", statement: "发布前给你看一眼", requires_person: true }];
@@ -50,7 +51,7 @@ test("S-acceptance-person-decides APR-15: only the person's own page call accept
 
   for (const [name, caller] of Object.entries({
     agent: agent(a.project_id), "the Assistant's own round": agent(a.project_id, { skill_round: { consumer: "assistant" } as ActionCallContext["skill_round"] }),
-    workflow: person(a.project_id, { audience: "workflow" }), mcp: person(a.project_id, { audience: "mcp" }), plugin: person(a.project_id, { audience: "plugin" }),
+    workflow: person(a.project_id, { audience: "workflow", principal: { kind: "workflow", workflow_id: "test-workflow" } }), mcp: person(a.project_id, { audience: "mcp", principal: { kind: "mcp_client", client_id: "test-client" } }), plugin: person(a.project_id, { audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN } }),
     "handed on by a plugin": person(a.project_id, { delegated_by: "bcc39075-2153-4938-be45-33b3797f1114", delegated_audience: "agent" }),
     "a plugin's caller": person(a.project_id, { calling_plugin_uuid: "bcc39075-2153-4938-be45-33b3797f1114" }),
     "person bypassing protected trusted-decision entry": person(a.project_id, { actor_kind: "user", user_action: { source: "web", conversation_ref: "forged", message_ref: "forged" } }),
@@ -106,7 +107,7 @@ test("S-acceptance-evidence-tier PWA-144: the tier of a check is the platform's 
   assert.deepEqual([r1.check?.tier, r1.verified, r1.satisfied, r1.person], ["self_reported", false, false, "pending"]);
   assert.ok(r1.gap && r1.gap !== "self_only", `a cited receipt that cannot be confirmed is a named gap (${r1.gap})`);
   // An outside client naming its own session is no platform session: the same report through MCP-shaped delegation backs nothing either.
-  const outside = await call(agent(a.project_id, { audience: "workflow", runtime_session_id: "session-1" }), acceptanceActions.report, { subject: SUBJECT, reports: [{ ...report, requirement_id: "r2" }] });
+  const outside = await call(agent(a.project_id, { audience: "workflow", principal: { kind: "workflow", workflow_id: "test-workflow" }, runtime_session_id: "session-1" }), acceptanceActions.report, { subject: SUBJECT, reports: [{ ...report, requirement_id: "r2" }] });
   assert.deepEqual([outside.requirements[1]!.check?.tier, outside.requirements[1]!.gap, outside.complete], ["self_reported", "evidence_missing", false]);
 });
 

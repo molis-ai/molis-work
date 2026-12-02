@@ -16,7 +16,7 @@ const command = (capability_id: string): ActionDefinition => ({ capability_id, v
   title: capability_id, description: "R7 fixture", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: [], subject_kinds: [],
   input_schema: { type: "object" } } });
 const OUTER = command("r7.outer"), TARGET = command("r7.target");
-const person: ActionCallContext = { actor_id: "person", audience: "user", project_id: "p", permissions: [] };
+const person: ActionCallContext = { actor_id: "person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "p", permissions: [] };
 const fromPage: ActionUserAction = { source: "web", conversation_ref: "web:p", message_ref: "web:request:1" };
 
 /** One provider with the outer action and its target; the outer action calls the target with whatever `nested` makes of its caller. */

@@ -13,7 +13,7 @@ import { shelfStoreProvider, openTestShelfStore } from "./shelf-direct-actions.j
 import { extractMaterial } from "../apps/local-host/src/material-extraction.js";
 import { materialImageTextAvailable } from "../apps/local-host/src/material-native.js";
 
-const caller: ActionCallContext = { actor_id: "owner", project_id: null, audience: "user", permissions: SHELF_ACTION_PERMISSIONS };
+const caller: ActionCallContext = { actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SHELF_ACTION_PERMISSIONS };
 const pdf = createExtractablePdf("Preserve the original PDF and this preview.");
 
 for (const stop of ["cancel", "revoke", "withdraw", "copy-change", "job-cancel"] as const) {

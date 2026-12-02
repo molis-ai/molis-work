@@ -315,7 +315,7 @@ esac
     try {
       const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID);
       const source = service.register({ kind: "research_library", repository: "fixture/research", research_source: "obs" }).source;
-      const owner: ActionCallContext = { actor_id: "owner", audience: "user", project_id: DEMO_PROJECT_ID, permissions: [...FEED_ACTION_PERMISSIONS] };
+      const owner: ActionCallContext = { actor_id: "owner", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: DEMO_PROJECT_ID, permissions: [...FEED_ACTION_PERMISSIONS] };
       const client = host.actionClient(molisWorkHostProjectReference({ databasePath: database, projectId: DEMO_PROJECT_ID }));
       const sync = (key: string) => client.invoke(owner, feedSourceActions.sync, { source_id: source.source_id, idempotency_key: key });
       const items = () => [...service.feed.reads.items(DEMO_PROJECT_ID, source.source_id)].map(item => service.feed.getFeedItem(DEMO_PROJECT_ID, item.item_id));

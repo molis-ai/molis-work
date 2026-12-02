@@ -52,7 +52,7 @@ test("Cognia is a partition plugin: no personal mark, project-scoped read-only a
   const home = await mkdtemp(join(tmpdir(), 'cognia-mcp-')), host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
   const reference = molisWorkHostProjectReference({ databasePath: join(home, 'project.sqlite'), projectId: 'a' });
-  const actions = bindActionClient(host.actionClient(reference), () => ({ actor_id: "mcp-test", project_id: "a", audience: "mcp", permissions: COGNIA_ACTION_PERMISSIONS }));
+  const actions = bindActionClient(host.actionClient(reference), () => ({ actor_id: "mcp-test", project_id: "a", audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp-test" }, permissions: COGNIA_ACTION_PERMISSIONS }));
   const { material } = await actions.invoke(cogniaActions.createMaterial, { title: 'Reference', body: 'Exact body' });
   const found = await actions.invoke(cogniaActions.search, { query: 'Exact' }); assert.equal(found.materials[0]!.id, material.id);
   assert.equal((await actions.invoke(cogniaActions.read, { id: material.id, revision: 1 })).material.body, 'Exact body');
@@ -65,7 +65,7 @@ test("Cognia action tools run in the project the MCP connection is bound to and 
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   // W2-10: one served Host owns this Home; MCP uses that Host's production action gateway and persisted grants.
   const served = await serveTestHost(t, { home, host }), project = await served.createProject("Knowledge", ["cognia"]);
-  const owner = bindActionClient(host.actionClient(project.reference), () => ({ actor_id: "owner", project_id: project.project_id, audience: "user", permissions: COGNIA_ACTION_PERMISSIONS }));
+  const owner = bindActionClient(host.actionClient(project.reference), () => ({ actor_id: "owner", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: COGNIA_ACTION_PERMISSIONS }));
   changeMcpClientCredential(home, "runtime:codex", "connect");
   const server = new MolisWorkServer("runtime", { databasePath: project.database_path, projectId: project.project_id, webBaseUrl: served.origin }, { homeDirectory: home, runtimeContext: { runtime_id: "codex", stable_work_context_id: "cognia-mcp-test", host_declares_stable: true }, webBaseUrl: served.origin }, host, served.origin);
   const name = molisWorkActionToolName(cogniaActions.search), readName = molisWorkActionToolName(cogniaActions.read);

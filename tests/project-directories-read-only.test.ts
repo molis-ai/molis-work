@@ -22,7 +22,7 @@ async function hostWith(t: test.TestContext, directoriesFor?: ConstructorParamet
   t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
   const reference = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "a" });
   await initializeBoard(host, reference, { actor_id: "owner", idempotency_key: "init" });
-  const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", permissions: ["projects:settings"] };
+  const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["projects:settings"] };
   return { client: host.actionClient(reference), caller };
 }
 

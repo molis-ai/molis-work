@@ -10,6 +10,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { TODO_DATABASE, TODO_ACTIONS as TODO_ALL_ACTIONS, TODO_ACTION_PERMISSIONS, createTodoActionHandlers, parseTodoQuickText, todoActions as actions, todoDue, todoManifest, todoSearchActions, type TodoListResult, ownTodoStores } from "@molis-ai/molis-work-plugin-todo";
 import { openTodoStore, partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 
+import { simulatedPrincipal } from "./fixtures/principals.js";
 const TODAY = "2026-09-28";
 
 /**
@@ -23,7 +24,7 @@ function partition(t: { after(fn: () => void): void }, home: string, project_id:
     definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)), today: () => TODAY, now }) });
   t.after(() => store.close());
   const as = (audience: ActionCallContext["audience"]) =>
-    bindActionClient(service, () => ({ actor_id: audience === "user" ? "web-user" : "assistant", project_id, audience, permissions: TODO_ACTION_PERMISSIONS }));
+    bindActionClient(service, () => ({ actor_id: audience === "user" ? "web-user" : "assistant", project_id, audience, principal: simulatedPrincipal(audience), permissions: TODO_ACTION_PERMISSIONS }));
   return { store, service, me: as("user"), agent: as("agent") };
 }
 
@@ -60,7 +61,7 @@ test("each partition keeps its own todos: a list holds only its own, another par
   assert.deepEqual(titles(await f.inA.invoke(actions.list, {})), ["A 项目的事"]);
   await assert.rejects(f.me.invoke(actions.get, { id: inA.id }), { code: "todo.not_found" });
   await assert.rejects(f.agent.invoke(actions.update, { id: inA.id, expected_revision: inA.revision, title: "越界修改" }), { code: "todo.not_found" });
-  const outside = bindActionClient(f.service, () => ({ actor_id: "web-user", project_id: null, audience: "user" as const, permissions: TODO_ACTION_PERMISSIONS }));
+  const outside = bindActionClient(f.service, () => ({ actor_id: "web-user", project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: TODO_ACTION_PERMISSIONS }));
   await assert.rejects(outside.invoke(actions.list, {}), { code: "actions.project_required" });
 });
 

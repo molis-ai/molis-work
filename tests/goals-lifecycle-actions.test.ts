@@ -37,7 +37,7 @@ for (const graph of [
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   t.after(async () => { await host.closeProject(ref); await host.close(); await rm(home, { recursive: true, force: true }); });
-  const caller: ActionCallContext = { actor_id: "runtime:restore", project_id: project.project_id, audience: "agent", permissions: ["goals:read", "goals:write"] };
+  const caller: ActionCallContext = { actor_id: "runtime:restore", project_id: project.project_id, audience: "agent", principal: { kind: "assistant" }, permissions: ["goals:read", "goals:write"] };
   const actions = bindActionClient(host.actionClient(ref), () => caller);
   for (const goal_id of ["A", "B", "C"]) await actions.invoke(goalsActions.create, { goal_id, title: goal_id, outcome: "Keep the graph valid", requirements: [], idempotency_key: "create-" + goal_id });
   const add = (from_goal_id: string, to_goal_id: string, type: typeof graph.types[number], key: string) => host.withProject(ref, r => goalApplicationOf(r).goals.commands.addRelation(project.project_id,
@@ -84,7 +84,7 @@ test("lifecycle actions preserve old receipts, active Goal, relations, history, 
   const denied = new Set<string>();
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, actionAvailability: (_caller, action) =>
     denied.has(action.capability_id) ? { available: false, code: "actions.plugin_disabled", reason: "Lifecycle disabled" } : { available: true } });
-  const caller: ActionCallContext = { actor_id: "runtime:lifecycle", project_id: project.project_id, audience: "agent", permissions: ["goals:read", "goals:write"] };
+  const caller: ActionCallContext = { actor_id: "runtime:lifecycle", project_id: project.project_id, audience: "agent", principal: { kind: "assistant" }, permissions: ["goals:read", "goals:write"] };
   const client = host.actionClient(ref), bound = bindActionClient(client, () => caller);
   const snapshot = () => host.withProject(ref, r => boardSnapshot(r.store, project.project_id));
   const active = { goal_id: "left", reason: "Continue this Goal", idempotency_key: "active-original" };
@@ -178,7 +178,7 @@ test("Web lifecycle routes obey live policy and the user's confirmation", async 
     denied.has(action.capability_id) ? { available: false, code: "actions.plugin_disabled", reason: "Lifecycle disabled" } : { available: true } });
   const token = "lifecycle-control-token-0123456789";
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: token });
-  const bound = bindActionClient(host.actionClient(ref), () => ({ actor_id: "user", audience: "user", project_id: project.project_id, permissions: ["goals:read", "goals:write"] }));
+  const bound = bindActionClient(host.actionClient(ref), () => ({ actor_id: "user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: ["goals:read", "goals:write"] }));
   try {
     await bound.invoke(goalsActions.create, { goal_id: "web-goal", title: "Web lifecycle", outcome: "Deliver the web work",
       requirements: [{ requirement_id: "delivered", statement: "The agreed result is available" }], idempotency_key: "create" });

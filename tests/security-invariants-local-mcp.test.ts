@@ -7,7 +7,7 @@ import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contra
 import { connectLocalMcp, connectorLocalActions, connectorManagementActions, connectorProtocolSecrets, withConnectorConnections, withConnectorProtocols, type ConnectorProtocolConfiguration } from "@molis-ai/molis-work-app-local-host";
 import { openTestHome } from "./fixtures/test-home.js";
 
-const caller: ActionCallContext = { actor_id: "local-mcp-person", audience: "agent", project_id: null,
+const caller: ActionCallContext = { actor_id: "local-mcp-person", audience: "agent", principal: { kind: "assistant" }, project_id: null,
   permissions: ["connectors:management:read", "connectors:management:write", "mcp:external"] };
 const source = `import {createInterface} from 'node:readline';
 import {appendFileSync,writeFileSync} from 'node:fs';

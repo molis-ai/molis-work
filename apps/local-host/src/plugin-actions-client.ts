@@ -166,7 +166,8 @@ export function pluginHostActions(context: PluginStartContext, manifest: PluginM
     return {
       actor_id: outer?.caller.actor_id ?? options.actor_id, project_id: projectId,
       ...(outer ? { actor_kind: outer.caller.actor_kind, audit_actor_id: outer.caller.audit_actor_id, runtime_session_id: outer.caller.runtime_session_id, runtime_memory: outer.caller.runtime_memory } : {}),
-      audience: outer?.caller.audience ?? "user", permissions: context.grants, query_only: pluginInvocationReadOnly(outer), signal: outer?.caller.signal, locale: activeLocale() ?? undefined,
+      // The principal follows the outer call like its audience (113 W1-e); with none, the plugin's own code made the call.
+      audience: outer?.caller.audience ?? "user", principal: outer?.caller.principal ?? { kind: "plugin", plugin_uuid: options.pluginCaller.plugin_id }, permissions: context.grants, query_only: pluginInvocationReadOnly(outer), signal: outer?.caller.signal, locale: activeLocale() ?? undefined,
       allowed_actions: [...(manifest.actions ?? []).map(action => ({ ...action, provider_id: ownProvider })), ...required],
       assert_memory_sources_current: outer?.caller.assert_memory_sources_current,
       validate_authority: assertAuthority, assert_authority_current: assertAuthority,
@@ -188,7 +189,7 @@ export function pluginHostActions(context: PluginStartContext, manifest: PluginM
       assertCapturedPluginActionCurrent(outer, context);
     };
     return {
-      actor_id: options.actor_id, actor_kind: "user", project_id: projectId, audience: "plugin", permissions: context.grants,
+      actor_id: options.actor_id, actor_kind: "user", project_id: projectId, audience: "plugin", principal: { kind: "plugin", plugin_uuid: options.pluginCaller.plugin_id }, permissions: context.grants,
       host_plugin: routedPluginCaller(options.pluginCaller, projectId), plugin_install_id: context.install_id, query_only: pluginInvocationReadOnly(outer), signal: outer?.caller.signal, locale: activeLocale() ?? undefined,
       // Mandatory dependencies remain limited to what this installation explicitly consumes.
       ...(consumed.has(definition.capability_id) ? { allowed_capability_ids: [...consumed] }
@@ -222,7 +223,9 @@ export function pluginHostActions(context: PluginStartContext, manifest: PluginM
   const ownActions = (scope: { project_id: string | null; client: ActionClient; original_file?: HostOfferedOriginalFile }, outer?: ReturnType<typeof currentPluginInvocation>) =>
     bindActionClient(scope.client, () => ({ ...actionCaller(scope.project_id, outer), ...offered(scope),
       ...(outer?.caller.audience === "plugin" && inPluginInstance(outer, context)
-        ? { host_plugin: routedPluginCaller(options.pluginCaller, scope.project_id), plugin_install_id: context.install_id } : {}) }));
+        // Carrying this plugin's issued caller, the call is this plugin's: its principal is this plugin (113 W1-e, checked with the caller).
+        ? { host_plugin: routedPluginCaller(options.pluginCaller, scope.project_id), plugin_install_id: context.install_id,
+          principal: { kind: "plugin" as const, plugin_uuid: options.pluginCaller.plugin_id } } : {}) }));
   const routedActions = (scope: ReturnType<typeof callScope>, definition: ActionDefinition,
     outer: ReturnType<typeof currentPluginInvocation>) => {
     if (!scope.caller) return bindActionClient(scope.client, () => ({ ...actionCaller(scope.project_id, outer),

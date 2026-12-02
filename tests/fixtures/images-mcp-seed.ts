@@ -10,7 +10,7 @@ if (!home || !projectId || !baseUrl) throw new Error("Missing fixture identity")
 const host = new MolisWorkLocalHost({ homeDirectory: home });
 try {
   const ref = molisWorkHostProjectReference({ databasePath: join(home, `${projectId}.sqlite`), projectId });
-  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user" as const, permissions: IMAGES_ACTION_PERMISSIONS };
+  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: IMAGES_ACTION_PERMISSIONS };
   const { connection } = await host.actionClient(ref).invoke(person, imagesActions.saveConnection,
     { name: "MCP provider", api_format: "openai-images", base_url: baseUrl, model: "fixture-image" }) as { connection: { id: string } };
   process.stdout.write(JSON.stringify(connection));

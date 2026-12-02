@@ -16,7 +16,7 @@ test("W5-01-PPT-STORE-01: one PPT declaration and one SQL port under the partiti
   const store = openPptStore(home, "a");
   t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
   const stores = ownPptStores(run => run(store));
-  const caller: ActionExecutionContext = { actor_id: "test", project_id: "a", audience: "user", permissions: [], beforeEffect: async () => {} };
+  const caller: ActionExecutionContext = { actor_id: "test", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} };
   const deck = await stores.write(caller, current => current.create({ title: "Store port" }));
   assert.equal(stores.read(current => current.get(deck.id)).title, "Store port");
   assert.deepEqual(stores.read(current => current.list()).map(item => item.id), [deck.id]);
@@ -48,7 +48,7 @@ test("W5-01-PPT-STORE-03: a refused beforeEffect does not enter the write", asyn
   t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
   const stores = ownPptStores(run => run(store));
   let entered = false;
-  const caller: ActionExecutionContext = { actor_id: "test", project_id: "a", audience: "user", permissions: [],
+  const caller: ActionExecutionContext = { actor_id: "test", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [],
     beforeEffect: async () => { throw new Error("refused"); } };
   await assert.rejects(stores.write(caller, () => { entered = true; return 0; }), /refused/u);
   assert.equal(entered, false);

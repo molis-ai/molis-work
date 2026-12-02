@@ -16,6 +16,7 @@ import { PluginHostEvents } from "@molis-ai/molis-work-plugin-runtime";
 import { LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { hostOwnCall } from "./fixtures/principals.js";
 
 type HostOptions = NonNullable<Parameters<typeof serveHomeRuntime>[1]>;
 type Fixture = "serveHomeRuntime" | "openTestHome";
@@ -106,7 +107,7 @@ for (const fixture of ["serveHomeRuntime", "openTestHome"] as const) {
     assert.equal(response.headers.get("x-molis-work-call-id"), null);
     const id = openingIds[0]; assert.ok(id);
     assert.deepEqual(f.host.callLog.find(id), [], "opening the output adds no fault row to this request");
-    const selected = outputOf(await f.host.client(project.reference).invoke(projectDirectoryActions.get, {}) as ProjectDirectories);
+    const selected = outputOf(await f.host.actionClient(project.reference).invoke(hostOwnCall(project.reference), projectDirectoryActions.get, {}) as ProjectDirectories);
     assert.equal(selected.canonical_path, workspace.canonical_path);
     const read = await f.host.actionClient(project.reference).invoke(person(["workspace:read"], project.project_id), workspaceReadActions.file,
       { workspace_id: added.workspace.workspace_id, path: ["note.txt"], kind: "text" }) as { outcome: string; text: string };

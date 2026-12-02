@@ -108,7 +108,7 @@ test("Q-modules-server-02 (A5): GET /im/api/session rate-limits anonymous issuan
   let entered!: () => void;
   const reached = new Promise<void>(resolve => { entered = resolve; });
   const continuity = new ContinuityService(storage.db, identity, events, ({ signal }) => ({
-    caller: { actor_id: "runtime:test", project_id: "p1", audience: "user", permissions: [], signal },
+    caller: { actor_id: "runtime:test", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], signal },
     client: {
       discover: async () => {
         entered();

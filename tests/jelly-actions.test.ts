@@ -15,7 +15,7 @@ function fixture(t: { after(fn: () => Promise<void>): void }) {
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   // Jelly works in a partition (batch 108): these calls are made in project "a".
   const reference = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "a" });
-  const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", permissions: JELLY_ACTION_PERMISSIONS };
+  const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: JELLY_ACTION_PERMISSIONS };
   const service = host.actionClient(reference), bound = bindActionClient(service, () => caller);
   t.after(async () => { await host.close(); rmSync(home, { recursive: true, force: true }); });
   const month = () => bound.invoke(a.calendar, { start: "2026-09-01", end: "2026-09-30" });

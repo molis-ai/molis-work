@@ -22,7 +22,7 @@ import { callerPlugin, issuedCaller, registerProbe, startPlugin, withReaderRole 
 // Shelf is a platform part (44B): its one Home instance is there from the Host's start, in every project, so it is not among these.
 const RUNTIME_PLUGINS = ["4195638c-0ef3-4d89-9f95-e97baad5e8c8", "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb"];
 
-const personCaller = (projectId: string): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience: "user", project_id: projectId,
+const personCaller = (projectId: string): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId,
   permissions: ["goals:read", "goals:write", "artifact:read", "files:read", "git:read"] });
 
 test("Goals is a Runtime plugin of the project: the default client starts it before a call, an unprepared one reaches none of its actions", async () => {
@@ -93,7 +93,7 @@ test("PEQ-01: a Run reads the project guidance through the platform's action, on
 
     await rounds.invoke(agentHostCapabilities.startRun, ["probe", request]);
     assert.match(captured[0]!.role!.prompts.find(prompt => prompt.prompt_id === "project-guidance")!.body, /保留源文件/, "the project layer is delivered");
-    assert.deepEqual(guidanceRows(settled), [{ capability_id: "projects.guidance.read", operation: "query", actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", ok: true, code: undefined }],
+    assert.deepEqual(guidanceRows(settled), [{ capability_id: "projects.guidance.read", operation: "query", actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, ok: true, code: undefined }],
       "one settlement, the platform's action as the person; no typed guidance capability");
 
     settled.length = 0; removed = true;

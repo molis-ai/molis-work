@@ -21,9 +21,9 @@ async function startDemoRuntime(databasePath: string, projectId: string, homeDir
   try {
     if (homeDirectory) host.configurePersonalPlanning(homeDirectory, withMolisWorkProjectCatalog);
     const ref = molisWorkHostProjectReference({ projectId, databasePath });
-    if (explicit) await host.actionClient(ref).invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "workflow",
+    if (explicit) await host.actionClient(ref).invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "workflow", principal: { kind: "workflow", workflow_id: LOCAL_PERSON_ACTOR_ID },
       permissions: feedManifest.permissions.map(item => item.permission) }, { ...feedManifest.demo_seed!, provider_id: feedManifest.plugin_uuid }, {});
-    else await host.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user", permissions: [] }, ref);
+    else await host.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, ref);
     await operation?.(host, ref);
   } finally { await host.close(); }
 }
@@ -259,7 +259,7 @@ test("D0041 D0078: restarting a demo never resurrects a deleted sample or re-ena
     finally { catalog.close(); }
     let pausedId = "";
     await startDemoRuntime(project.database_path, project.project_id, home, false, async (host, ref) => {
-      const client = host.actionClient(ref), caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, permissions: feedManifest.permissions.map(item => item.permission) };
+      const client = host.actionClient(ref), caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: feedManifest.permissions.map(item => item.permission) };
       const snapshot = await client.invoke(caller, { ...feedQueryActions.snapshot, provider_id: feedManifest.plugin_uuid }, {}) as FeedSnapshot;
       pausedId = snapshot.sources.find(source => source.kind === "rss")!.source_id;
       assert.ok(pausedId);

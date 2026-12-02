@@ -27,7 +27,7 @@ async function fixture(t: test.TestContext) {
     url: "https://example.com/observation", source_label: "来源", captured_at: "initial", provenance: [{ scope: "summary" }] };
   let beforeRequest = async (guard?: () => Promise<void>) => { await guard?.(); };
   let beforeRead = async () => {};
-  const caller: ActionCallContext = { actor_id: "owner", project_id: "project", audience: "user", permissions: [...INBOX_ACTION_PERMISSIONS, "home:read"],
+  const caller: ActionCallContext = { actor_id: "owner", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS, "home:read"],
     validate_permissions() { if (!permitted) throw new ActionError("actions.forbidden", "权限已撤销"); } };
   actions.registerProvider({ provider: { provider_id: pagesId, kind: "plugin", title: "Pages", project_id: "project" }, definitions: PAGES_ACTIONS,
     handlers: createPagesActionHandlers({ prepareImport: async (files, caller) => preparePagesImport(await readMaterialUploads(files.map(file => ({ file_name: file.name, data_base64: file.data })), { signal: caller.signal })),

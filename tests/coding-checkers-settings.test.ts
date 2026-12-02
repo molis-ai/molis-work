@@ -31,7 +31,7 @@ async function fixture(plugin?: CallerPlugin) {
     ...(plugin ? { pluginFixtures: { project: [plugin.definition] } } : {}) });
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
   const client = host.actionClient(reference);
-  const person: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", permissions: ["projects:settings"] };
+  const person: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["projects:settings"] };
   return {
     workspace, person,
     grant(rows: ProjectWorkspaceRef[]) { granted = rows; },

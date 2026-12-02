@@ -10,7 +10,7 @@ import { mainlineRig, notesPlugin } from "./fixtures/mainline-items-plugin.js";
 // start only that source's own action.
 
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
-const person = (projectId: string, change: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: projectId,
+const person = (projectId: string, change: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId,
   permissions: [MAINLINE_READ_PERMISSION, MAINLINE_ARRANGE_PERMISSION, "notes:read", "notes:write"], ...change });
 const WINDOW = { from: "2026-11-14T00:00:00.000Z", to: "2026-11-21T00:00:00.000Z", now: "2026-11-15T10:00:00.000Z" };
 
@@ -63,7 +63,7 @@ test("S-mainline-own-line an object the caller cannot read does not go into an i
   await assert.rejects(ungranted.invoke(mainlineItemActions.create, { create_as: { kind: "note", name: "新的" } }), code("mainline.source_unavailable"), "no grant, no 「建成」");
   assert.deepEqual(notes.state.creates, [], "the source was never asked to make anything");
   await assert.rejects(me.invoke(mainlineItemActions.holdsBind, { subject: { kind: "note", id: "missing" }, target: at }), code("mainline.subject_unreadable"));
-  await assert.rejects(as(a, { audience: "workflow" }).invoke(mainlineItemActions.create, { name: "x" }), code("actions.forbidden"));
+  await assert.rejects(as(a, { audience: "workflow", principal: { kind: "workflow", workflow_id: "test-workflow" } }).invoke(mainlineItemActions.create, { name: "x" }), code("actions.forbidden"));
   await assert.rejects(as(a, { permissions: [MAINLINE_READ_PERMISSION, "notes:read"] }).invoke(mainlineItemActions.create, { name: "x" }), code("actions.forbidden"), "reading is not arranging");
   assert.deepEqual(await me.invoke(mainlineItemActions.holdsList, { subject: { kind: "note", id: "n1" } }), { targets: [] });
   assert.deepEqual((await me.invoke(mainlineItemActions.read, {})).mainline, mainline, "nothing was written");

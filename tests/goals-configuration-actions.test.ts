@@ -27,7 +27,7 @@ async function fixture(plugin?: CallerPlugin) {
   const fixtures = plugin ? { pluginFixtures: { project: [plugin.definition] } } : {};
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, ...fixtures, actionAvailability: (_caller, view) =>
     denied.has(view.capability_id) ? { available: false, code: "actions.plugin_disabled", reason: "Configuration disabled" } : { available: true } });
-  const caller: ActionCallContext = { actor_id: "real-user", audit_actor_id: "not-the-user", actor_kind: "user", audience: "user",
+  const caller: ActionCallContext = { actor_id: "real-user", audit_actor_id: "not-the-user", actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" },
     project_id: project.project_id, permissions: ["goals:read", "goals:write", "goals:decide"],
     user_action: { source: "management", conversation_ref: "conversation://configuration", message_ref: "message://change" } };
   const client = host.actionClient(ref), actions = bindActionClient(client, () => caller);

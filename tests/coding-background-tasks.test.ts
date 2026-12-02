@@ -35,7 +35,7 @@ test("WLHR-01: Coding reports pending IDs for its bound Agent session; the workb
     await sessions.setRuntimeSession(noEffect, project_id, sessionId, runtimeSessionId, at);
     await sessions.setState(noEffect, project_id, sessionId, "waiting-approval", at);
   } finally { store.close(); }
-  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, project_id, permissions: ["artifact:read"] };
+  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id, permissions: ["artifact:read"] };
   const client: ActionClient = home.host.actionClient(project.reference);
   const view = (await client.discover(caller)).find(action => action.capability_id === "coding.background.tasks");
   assert.ok(view?.provider.plugin_id && view.provider.plugin_install_id);

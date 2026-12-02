@@ -40,7 +40,7 @@ export function openPersonSettings(home: string, options: { now?: () => Date } =
 }
 
 /** The caller fields checked before reading or writing an installation's person settings. */
-export type PersonSettingsCaller = Pick<ActionCallContext, "actor_id" | "audience" | "actor_kind" | "delegated_by" | "host_plugin" | "plugin_install_id" | "calling_plugin_uuid">;
+export type PersonSettingsCaller = Pick<ActionCallContext, "actor_id" | "audience" | "principal" | "actor_kind" | "delegated_by" | "host_plugin" | "plugin_install_id" | "calling_plugin_uuid">;
 
 /**
  * Whether this call may reach an installation's person settings: the person on this machine (a page or a management command, not a

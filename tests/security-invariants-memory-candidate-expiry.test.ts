@@ -43,7 +43,7 @@ test(`QEA-51/QEA-52 · read-only actions and abandoned Assistant reads never set
   const before = await read();
   assert.equal(before.canonical.length, 1); assert.equal(before.canonical[0]!.state, "pending");
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 15 * 86_400_000 });
-  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user" as const, permissions: [...MEMORY_PERMISSIONS] };
+  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] };
   const client = home.host.homeActionClient();
   assert.deepEqual(await client.invoke({ ...person, permissions: [MEMORY_READ_PERMISSION] }, memoryActions.candidates, { scope: "personal" }), { candidates: [] });
   assert.deepEqual(await read(), before, "a caller with only read permission causes no SDK or business ledger writes");

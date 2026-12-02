@@ -61,7 +61,7 @@ test("rejected reminder registration/cancellation and a real notification persis
   assert.equal(new PluginNotificationQueue(store.db).pending(f.project.project_id).length, 0, "the refused queue row rolled back with the reminder");
   assert.equal(createLocalFeedApplication(store.db).snapshot(f.project.project_id).sources.filter(source => source.source_id.startsWith("plugin-notifications:")).length, 0);
   store.db.exec("DROP TRIGGER refuse_delivery");
-  await f.client.invoke({ actor_id: "web-user", project_id: f.project.project_id, audience: "user", permissions: SCHEDULE_ACTION_PERMISSIONS }, scheduleActions.setJobEnabled, { job_id: record.jobId, enabled: true });
+  await f.client.invoke({ actor_id: "web-user", project_id: f.project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SCHEDULE_ACTION_PERMISSIONS }, scheduleActions.setJobEnabled, { job_id: record.jobId, enabled: true });
   assert.equal((await f.tick(at)).failed, 0); assert.equal((await f.inbox()).length, 1); assert.equal(getScheduleReminder(store.db, reminder.reminderId), null);
   await f.tick(at); assert.equal((await f.inbox()).length, 1);
 });

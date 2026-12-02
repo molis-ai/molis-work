@@ -17,7 +17,7 @@ import { testPluginUuid } from "./plugin-uuids.js";
 
 export const deferred = () => { let resolve!: () => void; return { promise: new Promise<void>(done => { resolve = done; }), resolve }; };
 export const person = (permissions: readonly string[], projectId: string | null = null): ActionCallContext =>
-  ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user", permissions });
+  ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions });
 
 async function within(name: string, operation: Promise<unknown>) {
   let timer: ReturnType<typeof setTimeout> | undefined;

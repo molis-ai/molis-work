@@ -27,7 +27,7 @@ test("BL-975 hand-in capture: a 🟢 across the title or summary limit is droppe
   const ref = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "a" });
   await initializeBoard(host, ref, { actor_id: "owner", idempotency_key: "init" });
   const permissions = [...new Set([...Object.values(feedContentActions).flatMap(definition => definition.action.permissions), ...FEED_ACTION_PERMISSIONS])];
-  const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", permissions };
+  const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions };
   const person = bindActionClient(host.actionClient(ref), () => caller);
   const stored = (id: string) => host.withProject(ref, runtime => createLocalFeedApplication(runtime.store.db).getFeedItem("a", id));
 

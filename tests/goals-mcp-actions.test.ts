@@ -50,7 +50,7 @@ test("Goals MCP action tools use client grants and the shared Host, and record t
     // The history MCP must replay is written through the action client. The typed door is the local person.
     const input = { goal_id: "HISTORICAL-GOAL", title: "迁移前目标", outcome: "保留回执", idempotency_key: "historical-create" };
     const sessionCaller = { actor_id: clientId, audit_actor_id: auditActor, actor_kind: "runtime" as const, runtime_session_id: session,
-      audience: "mcp" as const, project_id: project.project_id, permissions: ["goals:read", "goals:write"] };
+      audience: "mcp" as const, principal: { kind: "mcp_client" as const, client_id: clientId }, project_id: project.project_id, permissions: ["goals:read", "goals:write"] };
     const prior = bindActionClient(host.actionClient(ref), () => sessionCaller);
     const createdBefore = await prior.invoke(goalsActions.create, input);
     const noteInput = { goal_id: input.goal_id, body: "迁移前便笺", idempotency_key: "historical-note" };
@@ -139,7 +139,7 @@ test("Goals MCP action tools use client grants and the shared Host, and record t
     for (const field of ["actor_id", "audit_actor_id", "runtime_session_id", "database_path", "project_id"]) {
       assert.deepEqual(await call(aliases.note, { ...newInput, [field]: "forged" }), { ...note, replayed: true }, field);
     }
-    const caller = { actor_id: clientId, project_id: project.project_id, audience: "mcp" as const, permissions: [] };
+    const caller = { actor_id: clientId, project_id: project.project_id, audience: "mcp" as const, principal: { kind: "mcp_client" as const, client_id: clientId }, permissions: [] };
     const started = new Promise<void>(resolve => { entered = resolve; });
     gate = new Promise<void>(resolve => { release = resolve; });
     pending = sdk.callTool({ name: aliases.note, arguments: { ...newInput, idempotency_key: "revoked-in-flight" } });

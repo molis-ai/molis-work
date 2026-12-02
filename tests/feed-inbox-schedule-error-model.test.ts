@@ -23,6 +23,7 @@ import * as feedPlugin from "@molis-ai/molis-work-plugin-feed";
 import * as inboxPlugin from "@molis-ai/molis-work-plugin-inbox";
 import * as schedulePlugin from "@molis-ai/molis-work-plugin-schedule";
 
+import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 // specs/archive/repository-anti-corruption W3-02-E: Feed, Inbox and Schedule lose their route-error mappers and their error classes. Their failures are
 // ActionErrors whose codes the owners declare (`defineErrorCodes`); the Host's edge answers every one through the SDK, so the status comes from the
 // failure's kind and the same platform code gets the same status at all three plugins.
@@ -320,9 +321,9 @@ const SCHEDULE_PROJECT = "schedule-error-project";
 const SCHEDULE_PLUGIN = "a";
 const CLOCK = Date.parse("2026-10-12T00:00:00Z");
 const userContext = (overrides: Partial<ActionExecutionContext> = {}): ActionExecutionContext =>
-  ({ actor_id: "owner", project_id: SCHEDULE_PROJECT, audience: "user", permissions: [], beforeEffect: async () => {}, ...overrides });
+  ({ actor_id: "owner", project_id: SCHEDULE_PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {}, ...overrides });
 const pluginContext = (overrides: Partial<ActionExecutionContext> = {}): ActionExecutionContext =>
-  userContext({ actor_id: `plugin:${SCHEDULE_PLUGIN}`, audience: "plugin", plugin_install_id: "install-1", ...overrides });
+  userContext({ actor_id: `plugin:${SCHEDULE_PLUGIN}`, audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, plugin_install_id: "install-1", ...overrides });
 const notUsed = (): never => { throw new Error("this port is not used by the test"); };
 const schedulePorts = (overrides: Partial<schedulePlugin.ScheduleActionPorts>): schedulePlugin.ScheduleActionPorts => ({
   listJobs: notUsed, setEnabled: notUsed, recoverReminder: notUsed, listTasks: notUsed, getTask: notUsed, createTask: notUsed, updateTask: notUsed, archiveTask: notUsed, setTaskEnabled: notUsed, openTask: notUsed,

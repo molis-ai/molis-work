@@ -64,7 +64,7 @@ test("Coding state propagates workspace permission and availability failures", a
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   host.configurePersonalPlanning(home, async (_options, operation) => operation(catalog as MolisWorkProjectCatalog));
   const ref = molisWorkHostProjectReference({ databasePath: copy, projectId: DEMO_PROJECT_ID });
-  const base = { actor_id: "web-user", project_id: DEMO_PROJECT_ID, audience: "user" as const, permissions: [] };
+  const base = { actor_id: "web-user", project_id: DEMO_PROJECT_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
   try {
     const state = (await host.inspectActions(base, ref)).find(view => view.capability_id === "coding.state" && view.version === 1);
     assert.ok(state);

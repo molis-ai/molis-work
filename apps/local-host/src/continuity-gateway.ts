@@ -17,7 +17,7 @@ export function gatewayFactory(options: { url: string; homeDirectory: string; al
   const allowedActions = options.allowedActions ?? hostContinuityActions();
   return ({ projectId, memberId, validate, signal }) => {
     const clientId = memberClientId(memberId);
-    return { client: new LocalActionGatewayClient({ ...options, clientId, projectId }), caller: { actor_id: clientId, project_id: projectId, audience: "mcp",
+    return { client: new LocalActionGatewayClient({ ...options, clientId, projectId }), caller: { actor_id: clientId, project_id: projectId, audience: "mcp", principal: { kind: "mcp_client", client_id: clientId },
       permissions: [], allowed_actions: allowedActions, validate_authority: validate, signal } };
   };
 }

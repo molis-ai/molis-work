@@ -19,7 +19,7 @@ async function setup(t: test.TestContext, completeText: HostCompleteText | null 
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText });
   const release: Array<() => void> = [];
   t.after(async () => { release.forEach(done => done()); await host.close(); await rm(home, { recursive: true, force: true }); });
-  const caller = { actor_id: "owner", project_id: reference.project_id, audience: "user" as const,
+  const caller = { actor_id: "owner", project_id: reference.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const },
     permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...FORM_ACTION_PERMISSIONS, ...PAGES_ACTION_PERMISSIONS, "external:write"] };
   const actions = bindActionClient(host.actionClient(reference), () => caller);
   const originalRegistry = LocalHost.prototype.actionRegistry;

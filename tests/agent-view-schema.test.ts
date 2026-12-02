@@ -15,7 +15,7 @@ import { callerPlugin, startPlugin, withReaderRole } from "./fixtures/plugin-cal
 // schema does not list (the runtime's own record) still passes.
 
 const provider = { provider_id: "fe35184e-25e4-431f-b521-881725439ead", title: "Fixture", kind: "system" as const };
-const caller: ActionCallContext = { actor_id: "alice", project_id: "project-one", audience: "user", permissions: [] };
+const caller: ActionCallContext = { actor_id: "alice", project_id: "project-one", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
 /** The view's own contract, offered to the test's user caller instead of a plugin. */
 const forUser = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, audiences: ["user"] } });
 const readRun = forUser(agentHostCapabilities.readRun), readSession = forUser(agentHostCapabilities.readSession);

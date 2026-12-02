@@ -45,7 +45,7 @@ export async function knowledgeWorkspace(t: import("node:test").TestContext) {
   const cards = openKnowledgeCards({ homeDirectory: root });
   t.after(async () => { cards.close(); await host.close(); await rm(root, { recursive: true, force: true }); });
   const knowledge = new KnowledgeService({ search: async () => ({ status: "complete", hits: [] }) as never, cards });
-  const agent = (permissions = ["workspace:read"], project_id = "a"): ActionCallContext => ({ actor_id: "agent:assistant", project_id, audience: "agent", permissions });
+  const agent = (permissions = ["workspace:read"], project_id = "a"): ActionCallContext => ({ actor_id: "agent:assistant", project_id, audience: "agent", principal: { kind: "assistant" }, permissions });
   /** The caller in its own project, through that project's client. */
   const access = (caller: ActionCallContext) => ({ client: host.actionClient(reference(caller.project_id ?? "a")), caller });
   return { knowledge, agent, access, outside };

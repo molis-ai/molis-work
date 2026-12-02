@@ -20,8 +20,9 @@ import { openPptStore } from "./fixtures/plugin-home-stores.js";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LocalHost, MolisWorkLocalHost, molisWorkHostProjectReference, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
 
+import { hostOwnCall } from "./fixtures/principals.js";
 const permissions = [...FORM_ACTION_PERMISSIONS, ...DATASET_ACTION_PERMISSIONS, ...LINGGUANG_ACTION_PERMISSIONS, ...PAGES_ACTION_PERMISSIONS, ...COGNIA_ACTION_PERMISSIONS, ...PPT_ACTION_PERMISSIONS];
-const caller: ActionCallContext = { actor_id: "owner", audience: "user", project_id: "a", permissions };
+const caller: ActionCallContext = { actor_id: "owner", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "a", permissions };
 const gate = () => Promise.withResolvers<void>();
 const waitForModel = (entered: Promise<void>, pending: Promise<unknown>) => Promise.race([
   entered,
@@ -82,7 +83,7 @@ test("typed Action handlers retain the Host Runtime and share the same live effe
   const reference = { project_id: "a", storage_key: "memory:effect" };
   host.registerAction(definition, async (runtime, _, invocation) => { entered.resolve(); await release.promise; await invocation.beforeEffect(); return ++runtime.writes; });
   try {
-    const pending = host.client(reference).invoke(definition, {}), rejected = assert.rejects(pending, errorCode("fixture.disabled"));
+    const pending = host.actionClient(reference).invoke(hostOwnCall(reference), definition, {}), rejected = assert.rejects(pending, errorCode("fixture.disabled"));
     await entered.promise; enabled = false; release.resolve(); await rejected;
     await host.withRuntime(reference, runtime => assert.equal(runtime.writes, 0));
     enabled = true;

@@ -22,7 +22,7 @@ const REPOSITORY = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CONSUMED = new Set(
   [...codingManifest.artifacts.produces, ...(codingManifest.process_items?.produces ?? [])].filter(type => type.copy_out === true).map(({ artifact_type_id }) => artifact_type_id),
 );
-const owner = callerFor({ audience: "user" });
+const owner = callerFor({ audience: "user", principal: { kind: "human", entry: "workbench" } });
 const source = (reference: typeof REPORT_REFERENCE, content_hash: string) => ({ project_id: PROJECT_ID, project_path: PROJECT_PATH, reference, producer_plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", content_hash });
 
 async function preview(platform: ReturnType<typeof fakePlatform>, reference: typeof REPORT_REFERENCE) {

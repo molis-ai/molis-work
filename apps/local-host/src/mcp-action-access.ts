@@ -3,7 +3,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { McpAccessEntry } from "@molis-ai/molis-work-app-workbench";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { readMcpToolPreference, type McpActionGrant, type McpToolPreference } from "./mcp-settings-store.js";
-import { actionClientAudience, openByDefault, resolveMcpActionContext } from "./mcp-action-grants.js";
+import { actionClientAudience, actionClientPrincipal, openByDefault, resolveMcpActionContext } from "./mcp-action-grants.js";
 import { isTaskGrantSubject } from "./task-grant-subjects.js";
 import { projectActionLocaleReaders, resolveActionLibraryWords } from "./web-capabilities.js";
 
@@ -69,7 +69,7 @@ export async function mcpAccessPageModel(options: {
   if (missing && !missingProjects.includes(projectId)) missingProjects.push(projectId);
   const record = project ? await options.withCatalog({ homeDirectory: home }, catalog => catalog.getProject(project.project_id)) : undefined;
   const reference = record ? { project_id: record.project_id, storage_key: record.database_path } : undefined;
-  const access = clientId ? await readMcpActionAccess(home, host, { actor_id: clientId, project_id: projectId, audience: actionClientAudience(clientId), permissions: [] }, reference, missing, preference) : null;
+  const access = clientId ? await readMcpActionAccess(home, host, { actor_id: clientId, project_id: projectId, audience: actionClientAudience(clientId), principal: actionClientPrincipal(clientId), permissions: [] }, reference, missing, preference) : null;
   return { client_id: clientId, project_id: projectId, clients, entries: access?.entries ?? [],
     query: url.searchParams.get("q") ?? "", filter: url.searchParams.get("filter") ?? "", unavailable_projects: missingProjects,
     ...(missing ? { scope_error: "所选项目已不存在。原授权记录仍保留，可在此撤销。" } : {}),

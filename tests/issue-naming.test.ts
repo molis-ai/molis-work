@@ -11,7 +11,7 @@ import type { InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/m
 import type { PluginModelAvailability, PluginModelClient, PluginModelRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
-const caller: ActionExecutionContext = { actor_id: "owner", project_id: null, audience: "user", permissions: ["issues:read", "issues:write", "model:invoke"], beforeEffect: async () => {} };
+const caller: ActionExecutionContext = { actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["issues:read", "issues:write", "model:invoke"], beforeEffect: async () => {} };
 installHostUiText();
 const issueText = <T>(locale: "zh" | "en" | "ja", run: () => T): T => {
   const reader = registeredBuiltinText(issuesManifest);
@@ -62,7 +62,7 @@ test("ISSUE-50 one bounded model call names a page draft and saves it once: the 
   assert.equal(result.status, "saved"); const saved = (result as { issue: Issue }).issue;
   assert.deepEqual([saved.id, saved.title, saved.type, saved.description, saved.entered_via, saved.submitter_id], [draft_id, "Goals 里点保存没有反应", "bug", "  点保存没反应\n", "assistant", "owner"]);
   assert.deepEqual(store.read(draft_id).images, shots, "the screenshots are the person's, byte for byte and in order");
-  assert.deepEqual(saved.context.caller, { actor_id: "owner", audience: "user" }); assert.deepEqual(saved.context.page, { ...page, provenance: "client_reported" });
+  assert.deepEqual(saved.context.caller, { actor_id: "owner", audience: "user", principal: { kind: "human", entry: "workbench" } }); assert.deepEqual(saved.context.page, { ...page, provenance: "client_reported" });
   // The answer is checked once more inside the write, after the last beforeEffect and before anything is stored.
   assert.deepEqual(order.slice(-2), ["beforeEffect", "validate:0"]); assert.equal(count(), 1);
   // Issue's own registered instruction, the words as fenced data, and a bounded JSON call.

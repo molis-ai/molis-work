@@ -81,7 +81,9 @@ export function createRuntimeJudgmentTriggers(options: RuntimeJudgmentTriggerOpt
   const directory = () => services.directory;
   return {
     captureJudgment: createFeedCaptureTrigger({ scenes: sceneClientOf(services.scenes), projectId,
-      context: () => ({ actor_id: "feed", project_id: projectId, audience: "workflow", permissions: [] }),
+      // `sceneClientOf` drops this caller (the plugin's own running action is the caller); the scene client's parameter is the Host's
+      // (113 W1-e: removing it reaches past Feed, so it is left to the P3 wiring).
+      context: () => ({ actor_id: "feed", project_id: projectId, audience: "workflow", principal: { kind: "system" }, permissions: [] }),
       stage: async (itemId, run) => staging.run(await hydrate(feed().getItem(projectId, itemId)), run) }),
     homeJudgment: feedHomeJudgmentTrigger({ projectId, directory }),
     inboxJudgment: feedInboxJudgmentTrigger({ projectId, directory }),

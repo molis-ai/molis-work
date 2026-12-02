@@ -44,7 +44,7 @@ const withInstalls = <T>(home: string, use: (rows: SqlitePluginRuntimeRepository
   const { db } = openHomePluginStore(home);
   try { return use(new SqlitePluginRuntimeRepository(db), db); } finally { db.close(); }
 };
-const caller = { actor_id: 'owner', audience: 'user' as const, permissions: [], project_id: DEMO_PROJECT_ID };
+const caller = { actor_id: 'owner', audience: 'user' as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [], project_id: DEMO_PROJECT_ID };
 // 47-1 B: the Host opens a project's installed plugins itself, on the project's one platform (`installedPluginsOf`, reached from the prepared
 // action entry); a prepared read alone opens nothing. A test asks the Host to open them first, so the owner it then holds is the Host's own,
 // never one opened beside it with the test's wiring (whose catalog reads would wait on that same opening).
@@ -427,7 +427,7 @@ async function hostWithProject(home: string, fixture: Awaited<ReturnType<typeof 
     actions: { registry: host.actionRegistry(fixture.ref), client: { ...host.actionClient(fixture.ref), ...host.syncActionClient(fixture.ref) }, project_id: projectId } }));
   const generated = async () => (await host.actionClient(fixture.ref).discover(here)).filter(view => view.capability_id.startsWith('generated.')).length;
   // The person's own door in the project (`plugins.installed.disable` / `enable`): what keeps 「停用」 across a restart (batch 109-3).
-  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: 'user' as const, project_id: projectId, permissions: PLUGIN_INSTALL_PERMISSIONS,
+  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: 'user' as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: projectId, permissions: PLUGIN_INSTALL_PERMISSIONS,
     user_action: { source: 'management' as const, conversation_ref: 'installed:switch', message_ref: 'installed:switch' } };
   const switchOff = () => host.actionClient(fixture.ref).invoke(person, pluginControlActions.disable, { plugin_id: fixture.release.pluginId });
   const switchOn = async () => {
@@ -956,7 +956,7 @@ async function signedInstallFixture() {
   const databasePath = join(home, 'project.sqlite'); seedDemoBoard(databasePath);
   const reference = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
   const ledger = new HomeConsentLedger(home), packages = new SandboxPackageStore(home);
-  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: 'user' as const, project_id: DEMO_PROJECT_ID, permissions: PLUGIN_INSTALL_PERMISSIONS,
+  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: 'user' as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: DEMO_PROJECT_ID, permissions: PLUGIN_INSTALL_PERMISSIONS,
     user_action: { source: 'management' as const, conversation_ref: 't2-first:install', message_ref: 't2-first:confirm' } };
   const confirm = async (bundle: PluginPackageBundle) => {
     const client = host.actionClient(reference);

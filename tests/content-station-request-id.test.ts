@@ -38,7 +38,7 @@ async function fixture(t: test.TestContext) {
   t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
   const ref = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "a" });
   await initializeBoard(host, ref, { actor_id: "owner", idempotency_key: "init" });
-  const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", permissions: PERMISSIONS };
+  const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PERMISSIONS };
   const client = host.actionClient(ref);
   const as = (audience: ActionAudience) => bindActionClient(client, () => ({ ...caller, audience }));
   const feed = <T>(run: (feed: ReturnType<typeof createLocalFeedApplication>) => T) => host.withProject(ref, runtime => run(createLocalFeedApplication(runtime.store.db)));
@@ -86,7 +86,7 @@ test("W4-6-01 every station refuses the old input shape and a missing or out-of-
       await assert.rejects(workflow.invoke(actions.receive, { ...payload, request_id: "r".repeat(161) }), invalid);
       // Who delivered is the call's own: a deliverer or an audience named in the input is dropped (W1-b), and the resend is the same delivery.
       const delivered = await workflow.invoke(actions.receive, { ...payload, request_id: "workflow:run:1" });
-      for (const extra of [{ added_by: "workflow" }, { audience: "workflow" }])
+      for (const extra of [{ added_by: "workflow" }, { audience: "workflow", principal: { kind: "workflow", workflow_id: "test-workflow" } }])
         assert.deepEqual(await workflow.invoke(actions.receive, { ...payload, request_id: "workflow:run:1", ...extra } as never), delivered, JSON.stringify(extra));
       const longest = await workflow.invoke(actions.receive, { ...payload, request_id: "r".repeat(160) });
       assert.equal(longest.subject.kind, actions.receive.action.subject_kinds[0], plugin);

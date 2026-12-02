@@ -70,7 +70,7 @@ async function listenDispatcher(
   home: string,
 ): Promise<{ origin: string; close(): Promise<void> }> {
   const host = new MolisWorkLocalHost({ homeDirectory: home, functions: { env: {} } });
-  const actions = bindActionClient(host.homeActionClient(), () => ({ actor_id: "test", project_id: null, audience: "user", permissions: ["functions:manage", "functions:invoke"] }));
+  const actions = bindActionClient(host.homeActionClient(), () => ({ actor_id: "test", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["functions:manage", "functions:invoke"] }));
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
     void handleFunctionsHttp(request, response, url, home, { actions }).then((handled) => {
@@ -484,7 +484,7 @@ test("绑定项目的 MCP promote 走 Host Artifact 口", async t => {
       // Batch 107 (做法 A): Pages is no longer a personal plugin, so a new project carries it only once it is added.
       const project = await served.createProject("MCP Promote", ["pages"]);
       const databasePath = project.database_path;
-      const caller = { actor_id: "runtime:codex", project_id: project.project_id, audience: "mcp" as const, permissions: [] };
+      const caller = { actor_id: "runtime:codex", project_id: project.project_id, audience: "mcp" as const, principal: { kind: "mcp_client" as const, client_id: "runtime:codex" }, permissions: [] };
       const createName = molisWorkActionToolName(pagesActions.create), readName = molisWorkActionToolName(pagesActions.get), promoteName = molisWorkActionToolName(pagesActions.promote);
       await served.grant(caller.actor_id, project.project_id, [pagesActions.create, pagesActions.get, pagesActions.promote]);
       const server = new MolisWorkServer("runtime", {

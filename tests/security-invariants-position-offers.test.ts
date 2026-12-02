@@ -109,7 +109,7 @@ test("S-protected-position-commands IUI-07 IUI-10 IUI-13: discussion confirms on
   const initial = await read<SurfaceHomeDisplay>(await post(request));
   assert.equal(initial.groups[0]?.items[0]?.form, "card");
   const actions = bindActionClient(f.host.actionClient(project.reference), () =>
-    ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", permissions: [], project_id: project.project_id }));
+    ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], project_id: project.project_id }));
   await actions.invoke(surfaceCompositionActions.correct, { slot: { kind: "discussion" }, correction: "form", form: "chip",
     subject: { kind: "feed_item", id: item.item_id }, expected_revision: initial.corrections_revision });
   const held = () => prepare(post, item.item_id, request);
@@ -227,7 +227,7 @@ test("AC-18 S-protected-position-commands IUI-07 IUI-08 IUI-10 IUI-13: a discuss
   const row = list.display.rows.find(row => row.subject.id === subject.id);
   assert.equal(item?.form, "card");
   assert.ok(row && "revision" in row.read);
-  const declared = f.host.inspectActionMetadata({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: project.project_id, permissions: [] }, project.reference)
+  const declared = f.host.inspectActionMetadata({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: [] }, project.reference)
     .filter(view => view.action.workflow_content?.role === "receive" || view.action.subject_kinds.includes("pages_document") && view.capability_id.includes("subject"))
     .map(view => ({ id: view.capability_id, provider: view.provider, scope: view.action.scope, kinds: view.action.subject_kinds, permissions: view.action.permissions }));
   assert.ok(item?.actions.some(action => action.ref === "place") && item.actions.some(action => action.ref === "hand_off"), JSON.stringify({ item, declared }));
@@ -263,13 +263,13 @@ test("AC-18 S-protected-position-commands IUI-07 IUI-08 IUI-10 IUI-13: a discuss
   assert.match(linked.title, /A real linked project/u);
   assert.deepEqual(JSON.parse(linked.result.key), ["used_in", "goal", subject.id, target.project_id]);
   assert.ok(edits().edges.some(edge => edge.key === linked.result.key && edge.type === "placement.used_in"));
-  const source = await f.host.actionClient(project.reference).invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: project.project_id, permissions: ["placement:read"] },
+  const source = await f.host.actionClient(project.reference).invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: ["placement:read"] },
     placementActions.locate, { object: { ...subject, project_id: project.project_id } });
   assert.deepEqual(source, { object: { ...subject, project_id: project.project_id }, moved: false });
 
   const all = await prepare("hand_off");
   assert.ok(all.choices.some(choice => choice.label === "Pages") && all.choices.length > 1, "the default project keeps multiple real stations");
-  const dataset = f.host.inspectActionMetadata({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: project.project_id, permissions: [] }, project.reference)
+  const dataset = f.host.inspectActionMetadata({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: [] }, project.reference)
     .find(view => view.capability_id === "dataset.content.receive");
   assert.ok(dataset);
   const extraStation = (id: string) => {

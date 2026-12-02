@@ -22,8 +22,8 @@ import { pluginDocuments } from "./fixtures/plugin-documents.js";
 // Since batch 108 Issues runs in each partition it is added to (specs/unified-partition-plugins §4.2): its records are that partition's.
 // Since 109-3 the Home's own plugin runtime runs only the platform's parts (Shelf), and a Host takes no Home fixture: its lifecycle is checked
 // on that runtime itself.
-const homeUser: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", permissions: [] };
-const user = (projectId: string): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user", permissions: ["issues:read", "issues:write"] });
+const homeUser: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
+const user = (projectId: string): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["issues:read", "issues:write"] });
 const space = (home: string, projectId: string) => ({ project_id: projectId, reference: molisWorkHostProjectReference({ databasePath: join(home, `${projectId}.sqlite`), projectId }) });
 const input = { title: "跨入口记录", type: "bug", description: "  点击后没有反馈\n再次点击才出现。\n" };
 

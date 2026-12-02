@@ -151,7 +151,7 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
       if (readShown && key && !(await readShown()).includes(key)) throw new ActionError("actions.plugin_disabled", "此项目未启用该插件");
     };
     await assertScope();
-    if (project) await localHost.inspectActions({actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, permissions: [], audience: "user"}, project);
+    if (project) await localHost.inspectActions({actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, permissions: [], audience: "user", principal: { kind: "human", entry: "workbench" }}, project);
     const registered = entry?.workbench.pageRequests && project ? {
       manifest: entry.manifest, install_id: null, project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID,
       requestAllowed: registeredPageRoutes(entry.workbench.pageRequests), registeredText: registeredBuiltinText(entry.manifest) ?? undefined,

@@ -8,7 +8,7 @@ const action: ActionDefinition = { capability_id: "probe.accept", version: 1, op
   title: "Accept", description: "Capture accepted authority", kind: "operation", effect: "local_write", scope: "home", audiences: ["user"], permissions: [], subject_kinds: [],
   input_schema: { type: "object" }, output_schema: { type: "null" }, scheduling: "concurrent",
 } };
-const caller: ActionCallContext = { actor_id: "owner", audience: "user", project_id: null, permissions: [] };
+const caller: ActionCallContext = { actor_id: "owner", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: [] };
 
 test("S-18 RAC-50 RAC-51 accepted authority outlives its transport, while the original handler expires and revocation still refuses", async () => {
   const service = new ActionService(), abort = new AbortController();

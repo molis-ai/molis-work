@@ -41,7 +41,7 @@ function fixture(t: TestContext, projectId = DEMO_PROJECT_ID) {
     const report = await platform.start([{ definition, trust: { level: "host" } }]); assert.deepEqual(report.failed, []);
     const installation = () => platform.runtime.list().find(record => record.plugin_id === id)!;
     return { id, platform, definition, installation, get client() { return context!.services!.installations; }, borrow: (client: PluginInstallationClient) => { borrowed = client; },
-      read: () => actions.client.invoke({ actor_id: "tester", project_id: projectId, audience: "user", permissions: [] }, read, {}) as Promise<PluginInstallationView[]> };
+      read: () => actions.client.invoke({ actor_id: "tester", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, read, {}) as Promise<PluginInstallationView[]> };
   };
   return { start };
 }

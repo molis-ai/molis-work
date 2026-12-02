@@ -35,7 +35,7 @@ test("W3-02-G1-05 Inbox refuses a Goal decision handover without changing the at
     project_id: "board", title: "Inbox", kind: "plugin" }, definitions,
     handlers: handlers.filter(handler => definitions.some(definition => definition.capability_id === handler.capability_id)) });
   try {
-    await assert.rejects(service.invoke({ actor_id: "owner", project_id: "board", audience: "user", permissions: [...inboxContentActions.read.action.permissions] },
+    await assert.rejects(service.invoke({ actor_id: "owner", project_id: "board", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...inboxContentActions.read.action.permissions] },
       inboxContentActions.read, { item_id: entry.entry_id }), { code: "actions.input_invalid", message: "这条 Inbox 事项没有可以交接的正文" });
     assert.deepEqual(effects, []);
     assert.deepEqual(entry, before);
@@ -92,7 +92,7 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   const withCatalog = host.configurePersonalPlanning(homeDirectory, host.ensureWebCatalog(homeDirectory, openMolisWorkProjectCatalog).withCatalog);
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
   const actions = host.actionClient(reference);
-  const caller: ActionCallContext = { actor_id: "test-owner", project_id: project.project_id, audience: "user", permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
+  const caller: ActionCallContext = { actor_id: "test-owner", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
   const server = createMolisWorkWebServer({ homeDirectory, controlToken: TOKEN, localHost: host });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();

@@ -18,7 +18,7 @@ test("the Assistant's directory: every action has its own title and a descriptio
   const found = new Map<string, { title: string; description: string }>();
   try {
     for (const [project, reference] of [["a", ref], [null, undefined]] as const) {
-      for (const view of await host.inspectActions({ actor_id: "web-user", project_id: project, audience: "agent", permissions: [] }, reference)) {
+      for (const view of await host.inspectActions({ actor_id: "web-user", project_id: project, audience: "agent", principal: { kind: "assistant" }, permissions: [] }, reference)) {
         found.set(`${view.capability_id}@${view.version}`, { title: view.action.title, description: view.action.description ?? "" });
       }
     }

@@ -19,7 +19,7 @@ test("Feed sources are managed through registered actions; the Feed page route f
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   seedDemoBoard(dbPath, PROJECT);
   const reference = molisWorkHostProjectReference({ databasePath: dbPath, projectId: PROJECT });
-  const caller: ActionCallContext = { actor_id: "web-user", project_id: PROJECT, audience: "user", permissions: NATIVE_CONTENT_PERMISSIONS };
+  const caller: ActionCallContext = { actor_id: "web-user", project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: NATIVE_CONTENT_PERMISSIONS };
   const client = host.actionClient(reference);
   const actions = bindActionClient(client, () => caller);
   try {

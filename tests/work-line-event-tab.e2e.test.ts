@@ -45,7 +45,7 @@ test("WLHR-02 WLHR-03: the real event card shows each Agent proposal and records
   await evaluate(press(event));
   await waitFor(`document.querySelector(${JSON.stringify(card)})?.getClientRects().length`, 15_000);
   const reference = molisWorkHostProjectReference({ projectId, databasePath });
-  const directory = await localHost.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: projectId, permissions: ["homebg:read"] }, reference);
+  const directory = await localHost.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId, permissions: ["homebg:read"] }, reference);
   const provider = directory.find(action => action.capability_id === "homebg.tasks")?.provider;
   assert.ok(provider?.plugin_id && provider.plugin_install_id);
   const agents = localHost.ensureAgentService(homeDirectory, () => { throw new Error("The web composition owns the Agent service"); });

@@ -18,7 +18,7 @@ test("SYS-15-F1 the personal Shelf runs in Home Runtime; clipboard, settings and
   const previous = process.env.MOLIS_WORK_LOCAL_TOOLS;
   process.env.MOLIS_WORK_LOCAL_TOOLS = "off";
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
-  const user: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", permissions: SHELF_ACTION_PERMISSIONS };
+  const user: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SHELF_ACTION_PERMISSIONS };
   const client = host.homeActionClient(), bound = bindActionClient(client, () => user);
   try {
     const directory = (await client.discover(user)).filter(row => row.provider.plugin_id === "system.shelf" && row.action.scope === "home");
@@ -64,7 +64,7 @@ test("SYS-15-F1 the personal Shelf runs in Home Runtime; clipboard, settings and
 
     // External clients see the shared actions only, and only with the permissions their grant carries.
     const mcp = createActionMcpPorts({ service: client, serverInfo: { name: "shelf", version: "1" },
-      context: () => ({ actor_id: "runtime:reader", project_id: null, audience: "mcp", permissions: ["shelf:read"] }) });
+      context: () => ({ actor_id: "runtime:reader", project_id: null, audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:reader" }, permissions: ["shelf:read"] }) });
     const tools = await handleMcpMessage({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }, mcp) as { result: { tools: { name: string }[] } };
     const names = tools.result.tools.map(tool => tool.name).filter(name => name.startsWith("shelf."));
     // Materials are searchable and readable by the shared subject protocol as far as they are readable; the clipboard source is not listed at all.
@@ -72,7 +72,7 @@ test("SYS-15-F1 the personal Shelf runs in Home Runtime; clipboard, settings and
     const read = await handleMcpMessage({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "shelf.items.read__v1", arguments: { item_id: item.item_id } } }, mcp) as { result: { structuredContent: { text: string } } };
     assert.equal(read.result.structuredContent.text, "会议纪要：周五前定稿");
     const writer = createActionMcpPorts({ service: client, serverInfo: { name: "shelf", version: "1" },
-      context: () => ({ actor_id: "runtime:writer", project_id: null, audience: "mcp", permissions: SHELF_ACTION_PERMISSIONS }) });
+      context: () => ({ actor_id: "runtime:writer", project_id: null, audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:writer" }, permissions: SHELF_ACTION_PERMISSIONS }) });
     const writerTools = await handleMcpMessage({ jsonrpc: "2.0", id: 3, method: "tools/list", params: {} }, writer) as { result: { tools: { name: string }[] } };
     assert.ok(writerTools.result.tools.some(tool => tool.name === "shelf.items.edit__v1"));
     assert.ok(!writerTools.result.tools.some(tool => tool.name === "shelf.items.edit__v2"));
@@ -91,7 +91,7 @@ test("SYS-15-F1 the personal Shelf runs in Home Runtime; clipboard, settings and
     const database = join(home, "project.sqlite");
     seedDemoBoard(database);
     const project = molisWorkHostProjectReference({ databasePath: database, projectId: DEMO_PROJECT_ID });
-    const owner: ActionCallContext = { actor_id: "web-user", project_id: DEMO_PROJECT_ID, audience: "user", permissions: [...SHELF_ACTION_PERMISSIONS, "artifact:read", "artifacts:read", "artifacts:write", "storage:private", "actions:invoke"] };
+    const owner: ActionCallContext = { actor_id: "web-user", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...SHELF_ACTION_PERMISSIONS, "artifact:read", "artifacts:read", "artifacts:write", "storage:private", "actions:invoke"] };
     const scoped = (await host.actionClient(project).discover(owner)).filter(row => row.provider.plugin_id === "system.shelf" && row.action.scope === "project");
     assert.ok(scoped.every(row => row.provider.plugin_install_id), "a real Runtime installation");
     const homeInstall = (await host.homePlugins!.ready()).runtime.list().find(row => row.plugin_id === "system.shelf")!;
@@ -114,7 +114,7 @@ test("the demo puts Shelf's sample back through shelf.sample.seed; a Shelf that 
   const previous = process.env.MOLIS_WORK_LOCAL_TOOLS;
   process.env.MOLIS_WORK_LOCAL_TOOLS = "off";
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
-  const user: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", permissions: SHELF_ACTION_PERMISSIONS };
+  const user: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SHELF_ACTION_PERMISSIONS };
   const bound = bindActionClient(host.homeActionClient(), () => user);
   const names = async () => (await bound.invoke(a.snapshot, {})).materials.map(item => item.name);
   try {

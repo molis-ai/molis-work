@@ -3,7 +3,7 @@ import test from "node:test";
 import { ActionService, forgetInDirectoryPass, inDirectoryPass, rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { ActionError, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 
-const context: ActionCallContext = { actor_id: "alice", project_id: "project-one", audience: "user", permissions: [] };
+const context: ActionCallContext = { actor_id: "alice", project_id: "project-one", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
 const provider = { provider_id: "notes", title: "笔记", kind: "system" as const, project_id: "project-one" };
 const action = (n: number): ActionDefinition => ({
   capability_id: `notes.read-${n}`, version: 1, operation: "query",

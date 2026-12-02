@@ -12,6 +12,7 @@ import type { SandboxEffects, SandboxIdentity, SandboxJson, SandboxOperationCont
 import { createPluginMaterialsClient, runInPluginAction, type PluginMaterialsPort } from "@molis-ai/molis-work-plugin-runtime";
 import { assertContract, DEFAULT_SANDBOX_LIMITS, SandboxBroker, sandboxServicesFor } from "@molis-ai/molis-work-plugin-sandbox";
 
+import { simulatedPrincipal } from "./fixtures/principals.js";
 // S-65 for `services.materials`, the two reads that reach outside the sandbox's own bytes (PG-017 P2d): a page on this machine (`fetch_local`) and the
 // file the person handed the Host's entry (`original`). The sandbox gets no socket, no address and no path: the plugin names an address as data and the
 // Host decides and fetches (its loopback rule, its own ports, every redirect), and only extracted text comes back; the plugin names a file by its own
@@ -80,7 +81,7 @@ async function rig(t: TestContext, options: { install?: string; home?: string; p
   const action: ActionDefinition = { capability_id: "example.sbx.local", version: 1, operation: "command", action: {
     title: "read", description: "probe", scope: "project", kind: "operation", effect: "local_write", subject_kinds: [], audiences: ["user", "agent", "workflow", "mcp", "plugin"],
     permissions: ["materials:fetch_local", "materials:original"], scheduling: "concurrent", input_schema: { type: "object" } } };
-  const caller = () => ({ permissions: ["materials:fetch_local", "materials:original"], audience: state.audience, signal: state.abort.signal, beforeEffect: async () => {},
+  const caller = () => ({ permissions: ["materials:fetch_local", "materials:original"], audience: state.audience, principal: simulatedPrincipal(state.audience), signal: state.abort.signal, beforeEffect: async () => {},
     ...(state.offered ? { original_file: { path: state.offered, install_id: state.offeredFor } } : {}) }) as ActionExecutionContext;
   async function call(op: SandboxOperationContract, method: SandboxSdkMethod, args: SandboxJson[], settings: { grants?: SandboxEffects; guard?: () => Promise<void>; where?: "action" | "outside" } = {}): Promise<Outcome> {
     const broker = new SandboxBroker({ ...IDENTITY, installationId: install }, settings.grants ?? BOTH, sandboxServicesFor({ storage, materials: client }), DEFAULT_SANDBOX_LIMITS);

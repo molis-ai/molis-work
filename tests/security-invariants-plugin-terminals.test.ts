@@ -147,7 +147,7 @@ test("S-work-terminals platform work-terminal actions refuse non-person, delegat
 
   const basePerson: ActionCallContext = {
     actor_id: LOCAL_PERSON_ACTOR_ID,
-    audience: "user",
+    audience: "user", principal: { kind: "human", entry: "workbench" },
     project_id: project.project_id,
     permissions: [],
   };

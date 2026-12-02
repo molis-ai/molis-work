@@ -126,7 +126,7 @@ test("RAC-2687 old layout and UI caches reset once; a real browser restart resto
   await seedDemoGoals(project.database_path, project.project_id);
   const feedReads = new Set([feedSourceActions.register.capability_id, feedQueryActions.snapshot.capability_id]);
   const actions = bindActionClient(served.host.actionClient(project.reference), () => ({
-    actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user",
+    actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
     permissions: ["goals:read", ...feedManifest.actions.filter(action => feedReads.has(action.capability_id)).flatMap(action => action.action.permissions)],
   }));
   const { source } = await actions.invoke(feedSourceActions.register, { kind: "web_query", name: "固定观察来源", query: "PR2 fixed source" });

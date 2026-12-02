@@ -115,7 +115,7 @@ function appearanceClient(home: string, actor: string) {
     readFailed: noop, writeFailed: noop, writeSucceeded: noop }, listenerFailed: noop });
   const dispatcher = new ActionService();
   const close = dispatcher.registerProvider(owner.provider());
-  const client = bindActionClient(dispatcher, () => ({ actor_id: actor, audience: 'user' as const, project_id: null,
+  const client = bindActionClient(dispatcher, () => ({ actor_id: actor, audience: 'user' as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: null,
     permissions: [APPEARANCE_READ_PERMISSION, APPEARANCE_WRITE_PERMISSION] }));
   return { client, close() { close(); owner.close(); } };
 }

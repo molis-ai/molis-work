@@ -8,6 +8,7 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-a
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { reply } from "./fixtures/fixture-replies.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 // specs/prologue-adoption §6.0n: one step has one continuation. The Host changes only the waits it armed on a work's root,
 // and hands nothing out while the root waits on one its round armed; a round's own wait is refused while the Host's is open.
@@ -29,7 +30,7 @@ async function world(t: TestContext, script: (hold: () => PromiseWithResolvers<v
     return (answers[bodies.length - 1] ?? (() => reply(undefined, "好的。")))(body);
   });
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work-waits", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work-waits", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   t.after(async () => { for (const go of held) go(); await adapter.close(); await rm(root, { recursive: true, force: true }); });

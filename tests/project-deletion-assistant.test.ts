@@ -11,6 +11,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { installHostUiText, ASSISTANT_STORE_NAME, AssistantService, AssistantStore, LocalHost, assistantAttachments, assistantAuthority, purgeAssistantProject } from "@molis-ai/molis-work-app-local-host";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 const ACTOR = "local-person";
 
@@ -108,7 +109,7 @@ test("a running Assistant cancels the timed rounds the runtime queued for a dele
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-purge-live-"));
   t.mock.method(globalThis, "fetch", async () => reply("好的。"));
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "system.assistant-purge-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-purge-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME);

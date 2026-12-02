@@ -12,6 +12,7 @@ import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { installHostUiText, AssistantService, AssistantStore, LocalHost, assistantAuthority } from "@molis-ai/molis-work-app-local-host";
 import { reply } from "./fixture-replies.js";
+import { sameProjectBoards } from "./board-permission.js";
 
 const [home, database] = process.argv.slice(2);
 if (!home || !database || !process.send) throw new Error("Expected a Home, a database and IPC");
@@ -36,7 +37,7 @@ globalThis.fetch = async (_url: unknown, init?: RequestInit) => {
 
 const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
 const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-const adapter = await createPrologueNodeAdapter({ app: { appId: "08cc60c4-83a1-4a7e-86f1-3f8418845fc1", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "08cc60c4-83a1-4a7e-86f1-3f8418845fc1", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
   modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
 host.register(adapter);
 const store = new AssistantStore(new DatabaseSync(database));

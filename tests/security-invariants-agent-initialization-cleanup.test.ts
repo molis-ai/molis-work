@@ -9,6 +9,7 @@ import { composeAgentHost, MolisWorkLocalHost } from "@molis-ai/molis-work-app-l
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { storageOwnerProcesses, storageOwnerResources } from "./fixtures/home-storage-owner.js";
 import { currentMemoryOptions } from "./fixtures/current-memory.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 const app = { appId: "io.molis.work", appVersion: "0.0.0" };
 const noModel = async (): Promise<never> => { throw new Error("Cleanup tests must not call a model"); };
@@ -21,7 +22,7 @@ test(`MEM-40-I2: ${phase} indexed close failure retains the same Node resource a
   const owner = f.resources.acquire(f.root), peer = await f.peers.start(f.root);
   const caller = { actor_id: "indexed-cleanup-person", project_id: null, consumer: "ui", current_scene: "coding", purpose: "management" as const, person: true };
   const memory = currentMemoryOptions({ appId: app.appId, scopesFor: () => [{ scope: "user", owner: caller.actor_id }] });
-  const options = { app, storageRoot: f.root, storageOwner: owner, modelConfiguration: noModel, memory };
+  const options = { boardPermission: sameProjectBoards, app, storageRoot: f.root, storageOwner: owner, modelConfiguration: noModel, memory };
   adapter = await createPrologueNodeAdapter(options);
   await adapter.memory!.withCaller(caller).write({ scope: "user", owner: caller.actor_id, text: "Keep the same native connection owned",
     origin: "person", operation_id: "native-close-seed" });
@@ -100,7 +101,7 @@ test("RAC-105-A-11: failed initialization keeps a retryable handle, returns only
   const f = home(t, async () => { fault.state.cleanupFailures = 0; await initialization?.close(); await normal?.close(); });
   const owner = f.resources.acquire(f.root), peer = await f.peers.start(f.root);
   const inode = statSync(join(f.root, ".molis-runtime-owner.db")).ino;
-  initialization = createPrologueNodeAdapter({ app, storageRoot: f.root, storageOwner: owner, modelConfiguration: noModel,
+  initialization = createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app, storageRoot: f.root, storageOwner: owner, modelConfiguration: noModel,
     subscribeMcpConnections: fault.subscribeMcpConnections, reviewQueue: fault.install(new AgentReviewQueue()) });
   await assert.rejects(initialization, fault.initialError);
   assert.equal(fault.state.subscriptions, 1);
@@ -114,7 +115,7 @@ test("RAC-105-A-11: failed initialization keeps a retryable handle, returns only
   assert.equal(fault.state.unsubscribes, 2, "the failed real MCP unsubscribe was retried");
   assert.equal(fault.state.detached, 1, "completed cleanup was not repeated");
   assert.deepEqual(await peer.request("acquire"), { code: "storage.owner.busy" }, "returning the borrow leaves its parent live");
-  normal = await createPrologueNodeAdapter({ app, storageRoot: f.root, storageOwner: owner, modelConfiguration: noModel });
+  normal = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app, storageRoot: f.root, storageOwner: owner, modelConfiguration: noModel });
   await normal.close(); owner.release();
   const acquired = await peer.request("acquire");
   assert.equal(acquired.state, "held"); assert.equal(acquired.inode, inode); await peer.stop();
@@ -126,7 +127,7 @@ test("RAC-105-A-11: repeated initialization cleanup failure retains an independe
   let initialization: ReturnType<typeof createPrologueNodeAdapter> | undefined, normal: Awaited<ReturnType<typeof createPrologueNodeAdapter>> | undefined;
   const f = home(t, async () => { fault.state.cleanupFailures = 0; await initialization?.close(); await normal?.close(); });
   const peer = await f.peers.start(f.root);
-  initialization = createPrologueNodeAdapter({ app, storageRoot: f.root, modelConfiguration: noModel,
+  initialization = createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app, storageRoot: f.root, modelConfiguration: noModel,
     subscribeMcpConnections: fault.subscribeMcpConnections, reviewQueue: fault.install(new AgentReviewQueue()) });
   await assert.rejects(initialization, fault.initialError);
   const inode = statSync(join(f.root, ".molis-runtime-owner.db")).ino;
@@ -134,12 +135,12 @@ test("RAC-105-A-11: repeated initialization cleanup failure retains an independe
   assert.equal(fault.state.unsubscribes, 2); assert.equal(fault.state.detached, 1);
   assert.throws(() => acquireStorageOwner(f.root), { code: "storage.owner.busy" });
   assert.deepEqual(await peer.request("acquire"), { code: "storage.owner.busy" });
-  await assert.rejects(createPrologueNodeAdapter({ app, storageRoot: f.root, modelConfiguration: noModel }), { code: "agent.storage_busy" });
+  await assert.rejects(createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app, storageRoot: f.root, modelConfiguration: noModel }), { code: "agent.storage_busy" });
   const recovered = initialization.close(); assert.equal(initialization.close(), recovered); await recovered;
   assert.equal(fault.state.unsubscribes, 3); assert.equal(fault.state.detached, 1);
   const acquired = await peer.request("acquire");
   assert.equal(acquired.state, "held"); assert.equal(acquired.inode, inode); await peer.stop();
-  normal = await createPrologueNodeAdapter({ app, storageRoot: f.root, modelConfiguration: noModel });
+  normal = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app, storageRoot: f.root, modelConfiguration: noModel });
   await normal.close(); const next = f.resources.acquire(f.root); next.release();
 });
 
@@ -149,7 +150,7 @@ test("RAC-105-A-11: normal close retry does not repeat a successful MCP unsubscr
   const f = home(t, async () => { PrologueAgentAdapter.prototype.close = original; await adapter?.close(); });
   PrologueAgentAdapter.prototype.close = async function () { await original.call(this); if (++attempts === 1) throw failure; };
   const owner = f.resources.acquire(f.root), peer = await f.peers.start(f.root);
-  adapter = await createPrologueNodeAdapter({ app, storageRoot: f.root, storageOwner: owner, modelConfiguration: noModel,
+  adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app, storageRoot: f.root, storageOwner: owner, modelConfiguration: noModel,
     subscribeMcpConnections: () => () => { unsubscribes++; } });
   await assert.rejects(adapter.close(), error => error === failure);
   assert.equal(unsubscribes, 1);
@@ -166,7 +167,7 @@ test("RAC-105-A-12: Host close retries rejected initialization before releasing 
   const f = home(t, async () => { fault.state.cleanupFailures = 0; await host?.close(); });
   host = new MolisWorkLocalHost({ completeText: null });
   const service = host.ensureAgentService(f.directory, owner => composeAgentHost({ localHost: host!, homeDirectory: f.directory, workspaceFor: () => null,
-    prologue: { storageRoot: f.root, storageOwner: owner, modelConfiguration: noModel, subscribeMcpConnections: fault.subscribeMcpConnections } }));
+    prologue: { boardPermission: sameProjectBoards, storageRoot: f.root, storageOwner: owner, modelConfiguration: noModel, subscribeMcpConnections: fault.subscribeMcpConnections } }));
   fault.install(service.agentHost.reviews);
   const ready = service.ready; assert.equal(service.ready, ready);
   await assert.rejects(ready, fault.initialError);
@@ -182,7 +183,7 @@ test("RAC-105-A-12: Host close retries rejected initialization before releasing 
   assert.equal(acquired.state, "held"); assert.equal(acquired.inode, inode); await peer.stop();
   host = new MolisWorkLocalHost({ completeText: null });
   const next = host.ensureAgentService(f.directory, owner => composeAgentHost({ localHost: host!, homeDirectory: f.directory, workspaceFor: () => null,
-    prologue: { storageRoot: f.root, storageOwner: owner, modelConfiguration: noModel } }));
+    prologue: { boardPermission: sameProjectBoards, storageRoot: f.root, storageOwner: owner, modelConfiguration: noModel } }));
   await next.ready; await host.close();
   const owner = f.resources.acquire(f.root); owner.release();
 });
@@ -194,7 +195,7 @@ test("RAC-105-A-12: an explicit Host ready retry cleans the old instance before 
   const owner = f.resources.acquire(f.root), peer = await f.peers.start(f.root);
   host = new MolisWorkLocalHost({ completeText: null });
   service = composeAgentHost({ localHost: host, homeDirectory: f.directory, workspaceFor: () => null,
-    prologue: { storageRoot: f.root, storageOwner: owner, modelConfiguration: noModel, subscribeMcpConnections: fault.subscribeMcpConnections } });
+    prologue: { boardPermission: sameProjectBoards, storageRoot: f.root, storageOwner: owner, modelConfiguration: noModel, subscribeMcpConnections: fault.subscribeMcpConnections } });
   fault.install(service.agentHost.reviews);
   await assert.rejects(service.ready, fault.initialError);
   assert.throws(() => owner.release(), { code: "storage.owner.borrowed" });
@@ -216,7 +217,7 @@ test("RAC-105-A-12: close during initialization waits for that instance and neve
   const owner = f.resources.acquire(f.root), peer = await f.peers.start(f.root);
   host = new MolisWorkLocalHost({ completeText: null });
   service = composeAgentHost({ localHost: host, homeDirectory: f.directory, workspaceFor: () => null,
-    prologue: { storageRoot: f.root, storageOwner: owner, modelConfiguration: noModel, subscribeMcpConnections: () => {
+    prologue: { boardPermission: sameProjectBoards, storageRoot: f.root, storageOwner: owner, modelConfiguration: noModel, subscribeMcpConnections: () => {
       subscriptions++; disposal = service!.dispose(); return () => { unsubscribes++; };
     } } });
   const ready = service.ready; assert.equal(service.ready, ready);

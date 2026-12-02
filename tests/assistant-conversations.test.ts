@@ -10,6 +10,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assistantUnderWay } from "@molis-ai/molis-work-contracts/services/assistant";
 import { reply } from "./fixtures/fixture-replies.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 installHostUiText();
 
@@ -26,7 +27,7 @@ async function fixture(t: TestContext, line: Array<{ kind: string; id: string }>
   const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
   t.mock.method(globalThis, "fetch", answeringEndingReviews(text => reply(undefined, text), async () => reply(undefined, "好的。")));
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.conversations", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work.conversations", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => modelSet ? { protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" } : null, resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));

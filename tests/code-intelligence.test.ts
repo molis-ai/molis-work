@@ -9,6 +9,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { AgentHost, AgentReviewQueue, BUILTIN_LANGUAGE_SERVERS, createCodeIntelligence, createPrologueNodeAdapter, languageServersFrom } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const fake = join(here, "fixtures/fake-lsp-server.mjs");
@@ -292,7 +293,7 @@ test("A4-1 Coding 全部 7 个主角色开放 find-symbol，目录模式子角�
   });
 
   const queue = new AgentReviewQueue();
-  const adapter = await createPrologueNodeAdapter({
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,
     app: { appId: "69f9c557-42a5-442c-861b-475bf17058bc", appVersion: "1.0.0" },
     storageRoot: join(runtimeDir, "sdk"),
     reviewQueue: queue,

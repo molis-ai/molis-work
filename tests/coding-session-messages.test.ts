@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 const response = (text: string, tool?: { name: string; input: unknown }) => {
   const events: string[] = [], emit = (type: string, value: any) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
@@ -65,7 +66,7 @@ test("sessions of one project write to each other: a request reaches a running r
   const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
   const open = async () => {
     const queue = new AgentReviewQueue();
-    const adapter = await createPrologueNodeAdapter({ app: { appId: "23d25576-9035-456c-a50f-e468f453d1ad", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+    const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "23d25576-9035-456c-a50f-e468f453d1ad", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
       modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
     const host = new AgentHost({ reviews: queue }); host.register(adapter);
     return { adapter, host };

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { hostQuestionTypes, hostReferenceKinds } from "@molis-ai/molis-work-app-local-host";
 import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 // A question the runtime refuses twice ends the round before a third model call (withInteractionRepairLimit). The Host stopped
 // it, not the person, so the round says why, while it is live and after the Host reopens.
@@ -14,7 +15,7 @@ import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-m
 const MALFORMED = { why: "选一个 YAML 解析库", questions: [{ id: "yaml-lib", type: "text", prompt: "用哪个库" }] };
 const owner = { project_id: "repair-limit", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
 const role = { role_id: "helper", version: 1, workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
-const adapterIn = (home: string) => createPrologueNodeAdapter({ app: { appId: "5a7801ff-aa81-4dab-b500-e67ac7548f3e", appVersion: "1.0.0" },
+const adapterIn = (home: string) => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "5a7801ff-aa81-4dab-b500-e67ac7548f3e", appVersion: "1.0.0" },
   storageRoot: join(home, "sdk"), questionTypes: hostQuestionTypes(), referenceKinds: hostReferenceKinds(), reviewQueue: new AgentReviewQueue(),
   modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
   resolveCredential: () => "fixture-only",
@@ -94,7 +95,7 @@ test("101-2: round terminal cleanup runs exactly once whether zero or multiple o
     released.push(runId);
     return origRelease(runId);
   });
-  const adapter = await createPrologueNodeAdapter({
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,
     app: { appId: "56c7825a-efd4-4620-86e3-769e75e5ba4e", appVersion: "1.0.0" },
     storageRoot: join(home, "sdk"),
     questionTypes: hostQuestionTypes(),

@@ -11,6 +11,7 @@ import type { AgentPendingQuestion, AgentQuestion } from "@molis-ai/molis-work-c
 import { questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
 import { interactionFields, interactionReferences } from "@molis-ai/molis-work-design-system";
 import { chinesePagePacks, installPageClientText, pageTextForPacks } from "./fixtures/page-text-packs.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 // specs/ai-interaction-experience T2 (AC-28): a reference question names kinds; the person finds objects by name and picks.
 
@@ -87,7 +88,7 @@ async function rounds(t: TestContext, referenceKindsFor: ReferenceKindsFor | und
     bodies.push(body);
     return reply(body, bodies.length - 1);
   });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "acf86db1-6739-4b65-a50c-49e0d4293f0f", appVersion: "1.0.0" },
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "acf86db1-6739-4b65-a50c-49e0d4293f0f", appVersion: "1.0.0" },
     storageRoot: join(home, "sdk"), questionTypes: hostQuestionTypes(), referenceKinds: hostReferenceKinds(), reviewQueue: new AgentReviewQueue(),
     ...(referenceKindsFor ? { referenceKindsFor } : {}),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
@@ -159,7 +160,7 @@ async function dispatchQuestionChild(t: TestContext, manifest: typeof codingAgen
     return parent === 2 && ref ? cogniaScriptedResponse({ name: "await-subagents", input: { refs: [ref], mode: "all", timeoutMs: 0 } }) : cogniaModelResponse("好");
   });
   const queue = new AgentReviewQueue();
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "b6914130-3f8b-4706-b9a5-ca25ca759cb4", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "b6914130-3f8b-4706-b9a5-ca25ca759cb4", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     questionTypes: hostQuestionTypes(), referenceKinds: hostReferenceKinds(), referenceKindsFor: async () => [external("x_note", "笔记")],
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   t.after(() => adapter.close());

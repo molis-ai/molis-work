@@ -6,6 +6,7 @@ import { createRequire } from "node:module";
 import test from "node:test";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
 const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
@@ -94,7 +95,7 @@ for (const decision of ["approve", "reject", "stop", "bridge-failure", "escape",
       return original(input);
     });
   }
-  const make = () => createPrologueNodeAdapter({ app: { appId: "81c82c0f-475f-4080-950c-cbd8409867bb", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+  const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "81c82c0f-475f-4080-950c-cbd8409867bb", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   let adapter = await make();
   try {
@@ -247,7 +248,7 @@ test("production writers role runs two isolated children concurrently with indep
   });
   let parentLooked = "";
   let queue = new AgentReviewQueue();
-  const make = () => createPrologueNodeAdapter({ app: { appId: "7a5498c9-42f2-4226-8e40-671f179c9e42", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+  const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "7a5498c9-42f2-4226-8e40-671f179c9e42", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   let adapter = await make();
   try {

@@ -10,6 +10,7 @@ import { MemoryService, defaultPrefs, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, t
 import { acquireStorageOwner, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-storage";
 import { memoryRuntimePolicy, prologueMemoryBackend, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
 import { observeMemoryBackend } from "./fixtures/memory-service-home.ts";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 const PLUGIN = "36c0caec-8f06-4e7a-b6a8-e3842d06334e", OTHER = "f64208a8-629a-4b23-84e8-8ac6d9331bfc";
 const START = Date.parse("2026-10-23T08:00:00Z"), EXPIRES = "2026-11-22T08:00:00.000Z";
@@ -34,7 +35,7 @@ async function fixture(t: TestContext) {
     projectExists: async id => id === "project-a", deletingProject: () => undefined };
   let models = 0, writes = 0, updates = 0, proposals = 0, promotions = 0, settlements = 0;
   let beforeUpdate: ((request: Parameters<MemoryBackendPort["update"]>[0]) => Promise<void>) | undefined;
-  const open = () => createPrologueNodeAdapter({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
+  const open = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
     memory: { ...memoryRuntimePolicy(() => owner),
       promotion: { policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION, decide: (caller, request) => service.promotion.decide(caller, request) } }, modelConfiguration: async () => { models++; throw new Error("Plugin saves do not use a model"); } });
   let adapter = await open();

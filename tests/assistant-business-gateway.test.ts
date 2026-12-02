@@ -33,6 +33,7 @@ import { HOST_GOVERNED_TOOLS, capabilityInput, gatewayProblem, prologueActionGat
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 import { endingReviewAnswer, reviewAnswer } from "./fixtures/ending-review.js";
 import { roundParts } from "./fixtures/round-parts.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 async function until<T>(read: () => T | Promise<T>, what = "state"): Promise<NonNullable<T>> {
   for (let i = 0; i < 400; i++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 20)); }
@@ -74,7 +75,7 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
     return next(body, init);
   });
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => options.model === false ? null : ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
     // The background jobs the works follow are looked at with the work's authority, as the Host wires it (agent-work-authority.ts).
     resolveCredential: () => "fixture-only", checks: { workAuthority: at => service.jobs.authority(at) } });
@@ -111,7 +112,7 @@ test("APR-07/12: a real business review restores its saved person source without
     assert.deepEqual(receipt.source, { kind: "person", actor_id: "web-user" });
     assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0);
     await f.adapter.close(); f.queue.close();
-    restored = await createPrologueNodeAdapter({ app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(f.home, "sdk"), reviewQueue: history });
+    restored = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(f.home, "sdk"), reviewQueue: history });
     await history.refresh("project");
     const saved = history.get(pending.review_id), decision = history.receipt(pending.review_id);
     assert.deepEqual(saved?.reference, original.reference); assert.deepEqual(saved?.document, original.document);
@@ -297,7 +298,7 @@ for (const decision of ["approve", "reject"] as const) test(`APR-07/12: ordinary
     await new Promise(resolve => setTimeout(resolve, 20)); assert.equal(closed, false, "the accepted decision retains its original owner and storage");
     release.resolve(); const receipt = await answering; await closing;
     assert.deepEqual(receipt.source, { kind: "person", actor_id: "person" }); assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0);
-    restored = await createPrologueNodeAdapter({ app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(f.home, "sdk"), reviewQueue: history });
+    restored = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(f.home, "sdk"), reviewQueue: history });
     await history.refresh("project");
     assert.equal(history.receipt(review.review_id)?.status, decision === "approve" ? "approved" : "rejected");
     assert.deepEqual(history.receipt(review.review_id)?.source, { kind: "person", actor_id: "person" });
@@ -779,7 +780,7 @@ test("APR-08/11: an owner reply after adapter shutdown cannot write through its 
     await entered.promise;
     await f.service.control(sent.work.work_id, { kind: "stop" });
     await f.adapter.close();
-    next = await createPrologueNodeAdapter({ app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(f.home, "sdk"), reviewQueue: history });
+    next = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(f.home, "sdk"), reviewQueue: history });
     returnReceipt.resolve();
     await until(() => f.store.unsettled("web-user", sent.work.work_id).some(change => change.state === "completed") || undefined, "the old action owner's reply");
     await history.refresh(f.project.project_id);

@@ -16,6 +16,7 @@ import { todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { openTestHome } from "./fixtures/test-home.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { cogniaScriptedResponse as respond } from "./fixtures/cognia-model-response.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 test("ASC-18: rejecting controls on an idle work changes neither its stored choice nor its setup requests", async () => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
@@ -144,7 +145,7 @@ test("ASC-34: late Send acceptance preserves a delegated work stopped directly b
 test("ASC-36: explicit keep-connections stops and withdraws business before retaining setups; default stop cancels", async t => {
   const home = await mkdtemp(join(tmpdir(), "assistant-control-keep-"));
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.keep-control", appVersion: "1.0.0" }, storageRoot: home, reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.keep-control", appVersion: "1.0.0" }, storageRoot: home, reviewQueue: queue,
     modelConfiguration: async () => null, resolveCredential: () => null });
   host.register(adapter);
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db), events: string[] = [];
@@ -175,7 +176,7 @@ test("ASC-36: explicit keep-connections stops and withdraws business before reta
 test("ASC-18 ASC-25: closing the Assistant withdraws its continuation starter and does not serve it again on later store changes", async t => {
   const directory = await mkdtemp(join(tmpdir(), "assistant-watcher-close-"));
   const host = new AgentHost({ reviews: new AgentReviewQueue() });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.wait-close", appVersion: "1.0.0" }, storageRoot: directory,
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.wait-close", appVersion: "1.0.0" }, storageRoot: directory,
     modelConfiguration: async () => null, resolveCredential: () => null });
   host.register(adapter);
   // The starter the Home serves to the runtime, as the runtime holds it.
@@ -205,7 +206,7 @@ test("ASC-18 ASC-25: closing the Assistant withdraws its continuation starter an
 for (const change of ["close", "latest-input"] as const) test(`ASC-18 ASC-34: a terminal status read finishing after ${change} cannot overwrite the work`, { timeout: 10_000 }, async t => {
   const directory = await mkdtemp(join(tmpdir(), "assistant-late-status-"));
   const host = new AgentHost({ reviews: new AgentReviewQueue() });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.late-status", appVersion: "1.0.0" }, storageRoot: directory,
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.late-status", appVersion: "1.0.0" }, storageRoot: directory,
     modelConfiguration: async () => null, resolveCredential: () => null });
   host.register(adapter);
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
@@ -384,7 +385,7 @@ for (const removal of ["project", "title"] as const) test(`B2R-02 the next model
     return reply(url, init);
   });
   const queue = new AgentReviewQueue(), agents = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "8d922f02-391b-4e91-9785-06a8bd58815c", appVersion: "1.0.0" },
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "8d922f02-391b-4e91-9785-06a8bd58815c", appVersion: "1.0.0" },
     storageRoot: join(home.home, "test-model"), reviewQueue: queue, modelConfiguration: async () => ({
       protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture" });
   agents.register(adapter);

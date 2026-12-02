@@ -4,6 +4,7 @@ import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AgentReviewQueue, createPrologueNodeAdapter } from '@molis-ai/molis-work-service-agent-host';
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 const until = async <T>(read: () => T | Promise<T>, what: string): Promise<NonNullable<T>> => {
   for (let i=0;i<200;i++) { const result=await read(); if(result)return result as NonNullable<T>; await new Promise(r=>setTimeout(r,25)); }
@@ -31,7 +32,7 @@ test('AC-11: packed SDK: stop withdraws waiting reviews and never surfaces one a
     return new Response(events.join(''),{headers:{'content-type':'text/event-stream'}});
   });
   const queue=new AgentReviewQueue();
-  const adapter=await createPrologueNodeAdapter({app:{appId:'molis.stop-review.test',appVersion:'1.0.0'},storageRoot:join(root,'sdk'),reviewQueue:queue,
+  const adapter=await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,app:{appId:'molis.stop-review.test',appVersion:'1.0.0'},storageRoot:join(root,'sdk'),reviewQueue:queue,
     modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:'https://1.1.1.1/v1/messages',model:'fixture',credential_ref:'test'}),resolveCredential:()=> 'test-only'});
   try{
     const owner={project_id:'board',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'installed',actor_id:'user'},directory={canonical_path:project,realpath_verified:true};

@@ -12,6 +12,7 @@ import type { ModelProviderRecord } from "@molis-ai/molis-work-contracts/modules
 import { ModelProviderStore, createModelProviderTables } from "@molis-ai/molis-work-app-local-host";
 import { AgentReviewQueue, createPrologueNodeAdapter, prologueModelConfiguration } from "@molis-ai/molis-work-service-agent-host";
 import { renderModelSettingsDocument as drawModelSettingsDocument, type ModelSettingsPrimitives } from "@molis-ai/molis-work-app-workbench";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 /**
  * 思考档是用户对每个供应商的选择：多花用量和时间，所以没选过就是关着，关着时请求里一个字段都没有；
@@ -78,7 +79,7 @@ test("packed SDK: 开着时请求带上思考档、这一轮记下它；关着�
     return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
   });
   let thinking: "adaptive" | undefined = "adaptive";
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "molis.thinking.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: new AgentReviewQueue(),
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "molis.thinking.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: new AgentReviewQueue(),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "test", ...(thinking ? { thinking } : {}) }),
     resolveCredential: () => "test-only" });
   try {
@@ -122,7 +123,7 @@ test("packed SDK: 回答被输出上限截断时接着写，几段连成一条�
     emit("content_block_stop", { index: 1 });emit("message_delta", { delta: { stop_reason: reply.stop, stop_sequence: null }, usage: { output_tokens: 4 } });emit("message_stop", {});
     return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
   });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "molis.continue.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: new AgentReviewQueue(),
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "molis.continue.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: new AgentReviewQueue(),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "test", thinking: "adaptive" as const }),
     resolveCredential: () => "test-only" });
   try {

@@ -16,6 +16,7 @@ import { createExternalMcpDirectory } from "../apps/local-host/dist/external-mcp
 import { EXTERNAL_MCP_PERMISSION, isMcpToolCapability, mcpInputContract } from "../apps/local-host/dist/mcp-tool-actions.js";
 import { MCP_FIXTURE } from "./fixtures/mcp-notes-server.js";
 import { serveTestHost } from "./fixtures/test-home.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 test("ASC-01 ASC-02 ASC-32: a connected external MCP tool is one directory action: local user, workflow step and granted MCP client all run it through the runtime's gate", { timeout: 120_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "external-mcp-actions-"));
@@ -25,7 +26,7 @@ test("ASC-01 ASC-02 ASC-32: a connected external MCP tool is one directory actio
   const project = await served.createProject("外部 MCP", ["feed", "workflows"]);
   await writeFile(join(home, "server.mjs"), MCP_FIXTURE);
   let directoryAllowed = true;
-  const openAdapter = () => createPrologueNodeAdapter({ app: { appId: "io.molis.external-mcp-test", appVersion: "1.0.0" }, reviewQueue: new AgentReviewQueue(),
+  const openAdapter = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.external-mcp-test", appVersion: "1.0.0" }, reviewQueue: new AgentReviewQueue(),
     storageRoot: join(home, "runtime"), modelConfiguration: async () => null, resolveCredential: () => null,
     checks: { directoryAuthorized: async (id, directory) => directoryAllowed && id === project.project_id && directory === home } });
   let adapter = await openAdapter();

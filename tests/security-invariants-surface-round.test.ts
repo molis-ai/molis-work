@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 import { AgentReviewQueue, PrologueApprovalBridge, createPrologueNodeAdapter, createPrologueSurfaces, type ProloguePending, type ReviewDecisionControl } from "@molis-ai/molis-work-service-agent-host";
 import type { HostSurfaceContext, HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 const deferred = () => { let resolve!: () => void; const promise = new Promise<void>(done => { resolve = done; }); return { promise, resolve }; };
 const session = (id: string) => ({ ref: { kind: "session" as const, id, revision: 1 } });
@@ -211,7 +212,7 @@ test("APR-11: actual Adapter credential failure after attach releases that Surfa
   const root = await mkdtemp(join(tmpdir(), "molis-surface-start-")), page = driver();
   let fail = true, modelCalls = 0;
   t.mock.method(globalThis, "fetch", async () => { modelCalls += 1; return cogniaScriptedResponse(undefined, "Finished."); });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "d2beca80-79bd-47a8-b416-6fa24cf32cbe", appVersion: "1.0.0" }, storageRoot: root, reviewQueue: new AgentReviewQueue(),
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "d2beca80-79bd-47a8-b416-6fa24cf32cbe", appVersion: "1.0.0" }, storageRoot: root, reviewQueue: new AgentReviewQueue(),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
     resolveCredential() { if (fail) throw new Error("credential temporarily unreadable"); return "test-only"; },
     surfaces: { driverFor: () => page.surface, siteDecisions: () => [] },
@@ -256,7 +257,7 @@ async function sdkFixture(t: TestContext, surface: HostSurfaceDriver, script: (b
     const body: unknown = JSON.parse(typeof raw === "string" ? raw : new TextDecoder().decode(raw));
     assert.ok(record(body)); return script(body, calls++);
   });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "d6abc687-0054-4e64-bfc7-f2a49e4659b7", appVersion: "1.0.0" }, storageRoot: root, reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "d6abc687-0054-4e64-bfc7-f2a49e4659b7", appVersion: "1.0.0" }, storageRoot: root, reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only", surfaces: { driverFor: () => surface.kind === "browser" ? surface : null,
       ...(surface.kind === "desktop" ? { desktop: () => surface } : {}), siteDecisions: () => [] },
@@ -528,7 +529,7 @@ test("APR-11: a failed Surface close still drains the actual SDK and retains own
   assert.ok("diagnostics" in f.adapter && typeof f.adapter.diagnostics === "function");
   assert.equal(f.adapter.diagnostics().state, "stopped", "Surface failure cannot skip the SDK final drain");
   assert.equal(page.releases.length, 2); assert.equal(page.releases[0], page.releases[1]); assert.deepEqual(page.inputs, []);
-  const reopen = () => createPrologueNodeAdapter({ app: { appId: "d6abc687-0054-4e64-bfc7-f2a49e4659b7", appVersion: "1.0.0" }, storageRoot: f.root,
+  const reopen = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "d6abc687-0054-4e64-bfc7-f2a49e4659b7", appVersion: "1.0.0" }, storageRoot: f.root,
     modelConfiguration: async () => { throw new Error("Closing must not request a model"); } });
   const busy = reopen(); await assert.rejects(busy, { code: "agent.storage_busy" }); await busy.close();
   await f.adapter.close(); assert.equal(page.releases.length, 2, "completed driver cleanup must not repeat");

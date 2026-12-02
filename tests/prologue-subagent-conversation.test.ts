@@ -12,6 +12,7 @@ import { BUSINESS_HOST_TOOLS, BUSINESS_SUBAGENT_HOST_TOOLS, type AgentManifest, 
 import type { AgentSubagentCommand, AgentSubagentControl, AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 interface Wire { system?: unknown; tools?: Array<{ name: string }>; messages: Array<{ role: string; content: string | Array<{ type: string; text?: string }> }> }
 const userTexts = (body: Wire) => body.messages.filter(one => one.role === "user").map(one => typeof one.content === "string" ? one.content : one.content.map(part => part.text ?? "").join(""));
@@ -37,7 +38,7 @@ async function fixture(script: (body: Wire) => Response | Promise<Response>, che
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
   let queue = new AgentReviewQueue();
-  const make = () => createPrologueNodeAdapter({ app: { appId: "447ce6ba-36b1-4820-9f7b-4935d04de356", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue, questionTypes: ["choice", "number", "reference"],
+  const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "447ce6ba-36b1-4820-9f7b-4935d04de356", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue, questionTypes: ["choice", "number", "reference"],
     ...(checks === undefined ? {} : { checks }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/messages`, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   let adapter = await make(), host = new AgentHost({ reviews: queue }); host.register(adapter);

@@ -12,6 +12,7 @@ import { MemoryService, defaultPrefs, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION } 
 import { acquireStorageOwner, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-storage";
 import { memoryRuntimePolicy, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 type Request = { messages: Array<{ content: string | Array<{ type: string; content?: string; text?: string }> }>; tools?: Array<{ name: string }> };
 for (const change of ["unchanged", "remove", "class-off"] as const) test(`C1 actual App projection hides never-admitted A while valid B dispatches after ${change}`, { timeout: 20_000 }, async t => {
@@ -39,7 +40,7 @@ for (const change of ["unchanged", "remove", "class-off"] as const) test(`C1 act
   const address = server.address(); assert.ok(address && typeof address !== "string");
   let adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>> | undefined;
   t.after(async () => { releaseB.resolve(); alive = false; await adapter?.close(); ledger.close(); storageOwner.release(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); await rm(home, { recursive: true, force: true }); });
-  adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
+  adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
     memory: { ...policy, promotion: { policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION, decide: (caller, request) => service.promotion.decide(caller, request) }, async authorize(trusted, requests) {
       const reads = requests.filter(one => one.action === "read" && one.readMode === "explicit");
       if (expanding && reads.length === 2 && reads.some(one => one.target.ref.id === aId) && reads.some(one => one.target.ref.id === bId)) recalledBoth = true;

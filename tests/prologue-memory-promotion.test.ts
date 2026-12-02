@@ -6,6 +6,7 @@ import test, { type TestContext } from "node:test";
 import { createPrologueNodeAdapter, type PrologueMemoryOptions } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentMemoryCaller, AgentMemoryMeta, AgentMemoryPromotion, AgentMemoryPromotionApplied, AgentMemoryPromotionPendingError,
   AgentMemoryPromotionPreparation, AgentMemoryPromotionReceipt, AgentMemoryPromotionRequest, AgentMemorySourceSnapshot } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 const caller: AgentMemoryCaller = { actor_id: "person-a", project_id: "project-a", consumer: "assistant", current_scene: "assistant", purpose: "management", facts: { plugins: ["assistant"] } };
 const meta: AgentMemoryMeta = { kind: "preference", source: "extraction", basis: "explicit", classification: { scenes: ["assistant"], lifecycle: "lasting" },
@@ -39,7 +40,7 @@ async function fixture(t: TestContext) {
     authorizeRecall: async () => ({ allowed: false }), authorizeManagement: async () => ({ allowed: false }), callerForSession: async () => undefined,
   };
   t.mock.method(globalThis, "fetch", async () => { network++; throw new Error("No model belongs to the promotion bridge"); });
-  const open = () => createPrologueNodeAdapter({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: root, memory,
+  const open = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: root, memory,
     modelConfiguration: async () => { throw new Error("No model needed"); } });
   let adapter = await open();
   t.after(async () => { await adapter.close(); rmSync(root, { recursive: true, force: true }); assert.equal(network, 0); });

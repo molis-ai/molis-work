@@ -15,6 +15,7 @@ import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { memoryHostFor, registerMemoryHost } from "../apps/local-host/dist/memory/memory-host.js";
 import { LOCAL_OWNER_PERMISSIONS } from "../apps/local-host/dist/local-owner-permissions.js";
 import { assistantAuthority, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 function freshMemoryOwner(home: string) {
   const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
@@ -49,7 +50,7 @@ test("the production learning Host queues original identities only, and respects
   t.mock.method(globalThis, "fetch", async () => cogniaModelResponse("完成。"));
   const storageOwner = freshMemoryOwner(home);
   let adapter!: Awaited<ReturnType<typeof createPrologueNodeAdapter>>;
-  adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
+  adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
     memory: { ...currentMemory(localHost), sources: memorySources(home, () => {
       const current = memoryHostFor(localHost);
       return current && { adapter, policy: current.policy,
@@ -217,7 +218,7 @@ for (const phase of ["startup", "screen", "list", "sdk-commit"] as const) for (c
     // registration under test gets a Host without a Home of its own: only the controlled SDK adapter below provides memory.
     const storageOwner = freshMemoryOwner(home);
     const localHost = new MolisWorkLocalHost({ completeText: null });
-    const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
+    const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
       memory: currentMemory(localHost),
       modelConfiguration: async () => { throw new Error("no model in memory regression"); }, resolveCredential: () => { throw new Error("no credentials in memory regression"); } });
     const agentHost = new AgentHost(); agentHost.register(adapter);
@@ -265,7 +266,7 @@ for (const stop of ["cancel", "revoke"] as const)
     const root = await mkdtemp(join(tmpdir(), "memory-cleanup-effect-")), home = join(root, "controlled");
     const storageOwner = freshMemoryOwner(home);
     const localHost = new MolisWorkLocalHost({ completeText: null });
-    const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
+    const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
       memory: currentMemory(localHost), modelConfiguration: async () => { throw new Error("no model in cleanup regression"); },
       resolveCredential: () => { throw new Error("no credentials in cleanup regression"); } });
     const agentHost = new AgentHost(); agentHost.register(adapter);
@@ -322,7 +323,7 @@ for (const stop of ["cancel", "revoke"] as const)
     const root = await mkdtemp(join(tmpdir(), "memory-duplicate-effect-")), home = join(root, "controlled");
     const storageOwner = freshMemoryOwner(home);
     const localHost = new MolisWorkLocalHost({ completeText: null });
-    const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
+    const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
       memory: currentMemory(localHost), modelConfiguration: async () => { throw new Error("no model in duplicate regression"); },
       resolveCredential: () => { throw new Error("no credentials in duplicate regression"); } });
     const agentHost = new AgentHost(); agentHost.register(adapter);

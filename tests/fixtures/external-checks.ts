@@ -7,6 +7,7 @@ import { LocalHost } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, type ActionDefinition, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 import { readyWithin } from "./continuation-ready.js";
+import { sameProjectBoards } from "./board-permission.js";
 
 /**
  * A Coding builder round on the real Node adapter that registers a step's wait on something outside (specs/prologue-adoption
@@ -151,7 +152,7 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
     reviewed.push({ kind: document.kind, approved, what: document.kind === "text-edit" ? document.target_path : document.kind === "command" ? [document.command, ...document.args].join(" ") : document.tool });
     queueMicrotask(() => void queue.respond({ review_id: request.review_id, version: request.reference.version, decision: approved ? "approve" : "reject", actor_id: "user" }).catch(() => undefined));
   });
-  const open = () => createPrologueNodeAdapter({ app: { appId: "2c342280-e644-4e4d-b4bb-45dd2c676308", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+  const open = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "2c342280-e644-4e4d-b4bb-45dd2c676308", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => live ? { protocol: "anthropic-compatible", endpoint: live.endpoint, model: live.model, credential_ref: "live:minimax" }
       : { protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" },
     resolveCredential: () => live ? live.key() : "test-only", checks: { directoryAuthorized: async (projectId, directory) => switches.directoryAuthorized && projectId === "p" && directory === root,

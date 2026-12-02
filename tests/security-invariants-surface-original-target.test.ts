@@ -10,6 +10,7 @@ import { isHostSurfaceRefusal, type HostSurfaceDriver, type HostSurfaceExpectedT
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { desktopState, surfaceContext, surfaceTarget } from "./fixtures/surface-target.js";
 import { browserTransport, focusResponse, helperTransport } from "./fixtures/surface-transport.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 function latch() {
   let release!: () => void;
@@ -301,7 +302,7 @@ async function realRun(t: TestContext, surface: HostSurfaceDriver, actions: read
       default: return cogniaScriptedResponse();
     }
   });
-  const adapter = await createPrologueNodeAdapter({
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,
     app: { appId: "7a87e44a-d54b-4c78-bdfc-b7f8604afdcc", appVersion: "1.0.0" }, storageRoot: root, reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only", surfaces: { driverFor: () => surface.kind === "browser" ? surface : null,

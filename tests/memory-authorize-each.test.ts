@@ -8,6 +8,7 @@ import { createPrologueNodeAdapter, type PrologueNodeAdapterOptions } from "@mol
 import { memoryRuntimePolicy, prologueMemoryBackend, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
 import { MemoryService } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-storage";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 // BL-1072 end to end on the vendored SDK: the runtime policy's authorizeEach reaches the SDK through the agent-host bridge, a
 // recall page is decided in one Authority call, a refused entry drops alone, and the visible set is the one the per-entry path
@@ -47,7 +48,7 @@ async function fixture(t: TestContext, options: { each: boolean }) {
     } } : {}),
     promotion: { policy: "memory.write-gate", version: 1, decide: (caller, request) => service.promotion.decide(caller, request) },
   };
-  adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, memory,
+  adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, memory,
     modelConfiguration: async () => { assert.fail("recall and lists must not call a model"); } });
   service = new MemoryService({ ledger, backend: prologueMemoryBackend(async () => adapter!.memory!) });
   const bound = adapter.memory!.withCaller(person);
@@ -158,7 +159,7 @@ test("SDK management scope and diagnostic permission are checked again before a 
       ,
     },
   };
-  adapter = await createPrologueNodeAdapter({
+  adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,
     app: { appId: "io.molis.work", appVersion: "1.0.0" },
     storageRoot: join(home, "agent-runtime"),
     storageOwner,

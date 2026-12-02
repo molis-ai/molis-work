@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 test("a round the runtime refuses while packing its context leaves the session usable, across a restart; the window and context use are recorded", { timeout: 30_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-start-refusal-"));
@@ -19,7 +20,7 @@ test("a round the runtime refuses while packing its context leaves the session u
     return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
   });
   let window: number | undefined = 200;
-  const make = () => createPrologueNodeAdapter({ app: { appId: "io.molis.refusal-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
+  const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.refusal-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture", ...(window ? { context_tokens: window } : {}) }),
     resolveCredential: () => "test-only" });
   let adapter = await make();
@@ -70,7 +71,7 @@ test("AC-07 AC-11 a round parked on its question at shutdown comes back with tha
   t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => (bodies.push(await new Request(input, init).text()), ++requests === 1)
     ? cogniaScriptedResponse({ name: "ask-user", input: { why: "确认安排", questions: [{ id: "when", prompt: "什么时候开会", options: [{ label: "今天" }, { label: "明天" }] }] } })
     : cogniaModelResponse("好的。"));
-  const make = () => createPrologueNodeAdapter({ app: { appId: "io.molis.parked-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), questionTypes: ["choice"], reviewQueue: new AgentReviewQueue(),
+  const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.parked-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), questionTypes: ["choice"], reviewQueue: new AgentReviewQueue(),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only" });
   let adapter = await make();
@@ -123,7 +124,7 @@ test("RCPT-363, 3e-0: a business role still gets no directory or command tool; a
   const root = await mkdtemp(join(tmpdir(), "molis-business-tools-"));
   let requests = 0;
   t.mock.method(globalThis, "fetch", async () => (requests++, cogniaModelResponse("好的。")));
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.business-tools-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: new AgentReviewQueue(),
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.business-tools-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: new AgentReviewQueue(),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only" });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });

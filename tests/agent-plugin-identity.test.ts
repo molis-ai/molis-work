@@ -15,6 +15,7 @@ import { agentHostCapabilities as agent, type AgentRunView } from "@molis-ai/mol
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { PENDING, within } from "./fixtures/stopped-calls.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 const rejected = { code: "agent.session_unknown" };
 async function terminal(adapter: any, ref: any): Promise<AgentRunView> {
@@ -40,7 +41,7 @@ test("real Plugin executor binds unknown Agent declarations and rejects forged o
   t.mock.method(globalThis, "fetch", async () => { modelCalls++; return cogniaModelResponse("Original owner result"); });
   const composition = composeAgentHost({ localHost: { registerAction: local.registerAction.bind(local), client: local.client.bind(local) } as any,
     workspaceFor: () => ({ workspace_id: "workspace", canonical_path: home, realpath_verified: true }),
-    prologue: { storageRoot: join(home, "runtime"), modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" } });
+    prologue: { boardPermission: sameProjectBoards, storageRoot: join(home, "runtime"), modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" } });
   const contexts: PluginStartContext[] = [], definitions: PluginDefinition[] = [];
   let stopWait: Promise<void> | undefined, stopEntered = () => {};
   const make = (plugin_id: string) => {

@@ -17,6 +17,7 @@ import { assistantAuthority } from "@molis-ai/molis-work-app-local-host";
 import { roundParts } from "./fixtures/round-parts.js";
 import { pagePack } from "./fixtures/page-text.js";
 import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 // A card's outcome is a key with its raw values, read in the language the person reads.
 const chinese = createTextReader({ locale: "zh", packs: [pagePack("workbench", "zh")] }).text;
@@ -83,7 +84,7 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
     return (script[turn++] ?? (() => reply()))(body);
   });
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "ce847566-dd2c-40f8-b189-d6db8490b4cd", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "ce847566-dd2c-40f8-b189-d6db8490b4cd", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only" });
   host.register(adapter);

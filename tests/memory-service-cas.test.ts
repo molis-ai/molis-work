@@ -10,6 +10,7 @@ import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import type { MemoryExportPackage } from "@molis-ai/molis-work-contracts/services/memory";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { currentMemoryOptions } from "./fixtures/current-memory.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 const caller = (operation_id: string): MemoryCaller => ({ actor_id: "memory-owner", project_id: "project-a", consumer: "ui",
   current_scene: "coding", purpose: "management", person: true, operation_id });
@@ -99,7 +100,7 @@ async function fixture(t: TestContext, character?: { project_id: string; owner: 
     let adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>>;
     try {
       ledger = openMemoryLedger({ homeDirectory: home, storageOwner });
-      pending = createPrologueNodeAdapter({ app: { appId, appVersion: "0.0.0" }, storageRoot, storageOwner,
+      pending = createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId, appVersion: "0.0.0" }, storageRoot, storageOwner,
         reviewQueue: new AgentReviewQueue(), memory, modelConfiguration: async () => null as never, resolveCredential: () => null });
       adapter = await pending;
     } catch (failure) { await close(); throw failure; }

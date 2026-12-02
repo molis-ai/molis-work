@@ -4,6 +4,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentReviewQueue, createPrologueNodeAdapter, type PrologueModelConfiguration } from "@molis-ai/molis-work-service-agent-host";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 /**
  * The person's model controls on a round (specs/prologue-adoption §4.3): a reasoning effort goes out on every model call
@@ -39,7 +40,7 @@ async function fixture(t: import("node:test").TestContext, models: Record<string
     requests.push({ body, key: headers.get("x-api-key") ?? headers.get("authorization"), endpoint: url instanceof Request ? url.url : String(url) });
     return reply(body, requests.length);
   });
-  const open = () => createPrologueNodeAdapter({ app: { appId: "io.molis.model-controls-test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: new AgentReviewQueue(),
+  const open = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.model-controls-test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: new AgentReviewQueue(),
     modelConfiguration: async selection => models[selection?.model_id ?? "small"] ?? null,
     resolveCredential: ref => `secret-of-${ref}` });
   const adapter = await open();

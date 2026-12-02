@@ -4,6 +4,7 @@ import { mkdtemp, mkdir, writeFile, readFile, rm, access } from 'node:fs/promise
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AgentReviewQueue, createPrologueNodeAdapter } from '@molis-ai/molis-work-service-agent-host';
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 const until = async <T>(read: () => T | Promise<T>): Promise<NonNullable<T>> => {
   for (let i=0;i<200;i++) { const result=await read(); if(result)return result as NonNullable<T>; await new Promise(r=>setTimeout(r,25)); }
@@ -30,7 +31,7 @@ test('AC-11: packed SDK: rejected review feedback reaches the next model request
     return new Response(events.join(''),{headers:{'content-type':'text/event-stream'}});
   });
   let queue=new AgentReviewQueue();
-  const make=()=>createPrologueNodeAdapter({app:{appId:'molis.review-feedback.test',appVersion:'1.0.0'},storageRoot:join(root,'sdk'),reviewQueue:queue,
+  const make=()=>createPrologueNodeAdapter({ boardPermission: sameProjectBoards,app:{appId:'molis.review-feedback.test',appVersion:'1.0.0'},storageRoot:join(root,'sdk'),reviewQueue:queue,
     modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:'https://1.1.1.1/v1/messages',model:'fixture',credential_ref:'test'}),resolveCredential:()=> 'test-only'});
   let adapter=await make();
   try{
@@ -80,7 +81,7 @@ test('AC-11: packed SDK: a refused command carries its reason, naming the comman
     return new Response(events.join(''),{headers:{'content-type':'text/event-stream'}});
   });
   const queue=new AgentReviewQueue();
-  const adapter=await createPrologueNodeAdapter({app:{appId:'molis.review-command.test',appVersion:'1.0.0'},storageRoot:join(root,'sdk'),reviewQueue:queue,
+  const adapter=await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,app:{appId:'molis.review-command.test',appVersion:'1.0.0'},storageRoot:join(root,'sdk'),reviewQueue:queue,
     modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:'https://1.1.1.1/v1/messages',model:'fixture',credential_ref:'test'}),resolveCredential:()=> 'test-only'});
   try{
     const owner={project_id:'board',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'installed',actor_id:'user'},directory={canonical_path:project,realpath_verified:true};

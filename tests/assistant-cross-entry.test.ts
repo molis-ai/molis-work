@@ -15,6 +15,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 import { crossEntrySchedule as subject, isCrossEntryObject } from "./fixtures/cross-entry-subjects.js";
 import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 async function until<T>(read: () => Promise<T | undefined>, what: string): Promise<T> {
   const deadline = Date.now() + 20_000;
@@ -29,7 +30,7 @@ async function until<T>(read: () => Promise<T | undefined>, what: string): Promi
 test("W3-09-1-01 T1/T2 assistant: approved Schedule changes and owner refusals retain the original round's diagnostic number", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t), project = await home.createProject("Assistant cross entry", ["schedule"]);
   const queue = new AgentReviewQueue(), agent = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "02c544e8-8776-4387-ad86-0499e451bde4", appVersion: "1.0.0" }, storageRoot: join(home.home, "assistant-sdk"), reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "02c544e8-8776-4387-ad86-0499e451bde4", appVersion: "1.0.0" }, storageRoot: join(home.home, "assistant-sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   agent.register(adapter);
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
@@ -102,7 +103,7 @@ for (const failure of ["disabled", "invalid"] as const) test(`W3-09-2-01 assista
   const create = offered.find(view => view.capability_id === subject.create.capability_id); assert.ok(create);
   if (failure === "disabled") await home.web.delete(`/api/settings/projects/${encodeURIComponent(project.project_id)}/plugins`, { plugin_id: "schedule", expected_revision: await projectPluginRevision(home.web, project.project_id) });
   const queue = new AgentReviewQueue(), agent = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: `d8a16355-fdbf-4d3a-92f4-5fed89e74624${failure}`, appVersion: "1.0.0" }, storageRoot: join(home.home, "preflight-sdk"), reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: `d8a16355-fdbf-4d3a-92f4-5fed89e74624${failure}`, appVersion: "1.0.0" }, storageRoot: join(home.home, "preflight-sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   agent.register(adapter);
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);

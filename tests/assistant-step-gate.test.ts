@@ -8,6 +8,7 @@ import { createPrologueNodeAdapter, AgentHost, AgentReviewQueue } from "@molis-a
 import { AssistantService, AssistantStore, assistantBackgroundTasks, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_NEXT_STEP_REVIEW, ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentContinuationStarter } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 installHostUiText();
 
@@ -19,7 +20,7 @@ installHostUiText();
 async function rig(t: TestContext, name: string) {
   const directory = await mkdtemp(join(tmpdir(), `assistant-step-gate-${name}-`));
   const host = new AgentHost({ reviews: new AgentReviewQueue() });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: `io.molis.step-gate-${name}`, appVersion: "1.0.0" }, storageRoot: directory,
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: `io.molis.step-gate-${name}`, appVersion: "1.0.0" }, storageRoot: directory,
     modelConfiguration: async () => null, resolveCredential: () => null });
   host.register(adapter);
   let starter: AgentContinuationStarter | undefined, starts = 0;

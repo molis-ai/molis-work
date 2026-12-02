@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { WorkDelegationStore, actionDelegationMatches, createPrologueNodeAdapter, delegationScopesNarrow, workDelegationKey, type WorkDelegationStorage } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentActionDelegationScope, AgentDelegationState, AgentDelegationSubject, AgentDelegationTargetOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 const subject: AgentDelegationSubject = { kind: "work", actor_id: "person", project_id: "project",
   executor: { plugin_id: "executor", install_id: "install", installation_generation: "generation-1", role_id: "assistant" }, work: { owner_id: "work-owner", id: "work-1" } };
@@ -357,7 +358,7 @@ test("APR-11: a failed ending cannot attach its stop to a different unknown gran
 
 test("APR-11/ASC-51: real encrypted Node storage restores the current choice and an interrupted work ending", async t => {
   const storageRoot = await mkdtemp(join(tmpdir(), "delegation-node-"));
-  const options = { app: { appId: "molis.delegation.test", appVersion: "1.0.0" }, storageRoot, modelConfiguration: async () => null };
+  const options = { boardPermission: sameProjectBoards, app: { appId: "molis.delegation.test", appVersion: "1.0.0" }, storageRoot, modelConfiguration: async () => null };
   let adapter = await createPrologueNodeAdapter(options);
   t.after(async () => {
     await adapter.close();

@@ -6,6 +6,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 /**
  * The Home's execution service holds the runtime's storage owner lock for its whole life. A write claim the runtime's
@@ -25,7 +26,7 @@ test("a write claim left by a crashed owner does not lock a session's index afte
     return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
   });
   const storageRoot = join(root, "runtime");
-  const make = () => createPrologueNodeAdapter({ app: { appId: "io.molis.claims-test", appVersion: "1.0.0" }, storageRoot,
+  const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.claims-test", appVersion: "1.0.0" }, storageRoot,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only" });
   const directory = { canonical_path: root, realpath_verified: true };

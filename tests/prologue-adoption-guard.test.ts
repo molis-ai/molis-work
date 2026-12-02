@@ -9,6 +9,7 @@ import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-
 import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { endingReviewAnswer } from "./fixtures/ending-review.js";
 import { readyWithin } from "./fixtures/continuation-ready.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 // S-23 (PA-23), specs/prologue-adoption §4.6.10 (P3a): a yield is the SDK's — dispatch, the step waits on the child's step, the run
 // ends — and the step goes on only when the Host starts the session's next round, through the same start checks.
@@ -71,7 +72,7 @@ async function fixture(yieldIt: boolean, onFirst?: () => void) {
   const address = server.address();
   assert.ok(address && typeof address !== "string");
   const queue = new AgentReviewQueue();
-  const make = () => createPrologueNodeAdapter({ app: { appId: "io.molis.p3a-yield", appVersion: "1.0.0" },
+  const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.p3a-yield", appVersion: "1.0.0" },
     storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/messages`, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "synthetic" });

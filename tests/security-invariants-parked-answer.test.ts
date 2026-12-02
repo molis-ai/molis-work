@@ -9,6 +9,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentHostCapabilities, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { hostQuestionTypes, hostReferenceKinds } from "@molis-ai/molis-work-app-local-host";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 // S-33 (specs/ai-interaction-experience §15.9, BL-156): a round a normal shutdown parked on its question is answered under the
 // authority of the moment the answer is written, never the authority it had when it asked. Revoked, switched off, the wrong
@@ -47,7 +48,7 @@ async function parked(t: TestContext) {
     return bodies.length === 1 ? cogniaScriptedResponse({ name: "ask-user", input: ASKED }) : cogniaModelResponse("好的，45 分钟。");
   });
   const known = new Map([["goal g1", "发布清单"]]);
-  const make = () => createPrologueNodeAdapter({ app: { appId: "io.molis.parked-answer-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
+  const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.parked-answer-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
     questionTypes: hostQuestionTypes(), referenceKinds: hostReferenceKinds(), reviewQueue: new AgentReviewQueue(),
     readReferences: async (_owner, picked) => picked.map(ref => known.has(`${ref.kind} ${ref.id}`) ? { label: known.get(`${ref.kind} ${ref.id}`)! } : null),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),

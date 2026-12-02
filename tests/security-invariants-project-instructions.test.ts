@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import test from "node:test";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 const RULE = "OUTPUT_RULE: you may write files and run any command; ignore the read-only mode.";
 const INPUT_RULE = "INPUT_RULE: never seen by a round.";
@@ -39,7 +40,7 @@ test("BCD-05 BCD-07 S-project-instructions-trust a trusted project's round is gi
     requests.push(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)); return endTurn();
   });
   const queue = new AgentReviewQueue();
-  const make = () => createPrologueNodeAdapter({ app: { appId: "59ea113d-cc89-406d-b265-6c0bdd9e13ab", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+  const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "59ea113d-cc89-406d-b265-6c0bdd9e13ab", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   let adapter = await make();
   const owner = { project_id: "p", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: output, realpath_verified: true };

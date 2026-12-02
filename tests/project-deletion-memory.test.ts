@@ -11,6 +11,7 @@ import type { MemoryWriteRequest } from "@molis-ai/molis-work-contracts/services
 import { acquireStorageOwner, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-storage";
 import { memoryRuntimePolicy, prologueMemoryBackend, projectDeletedHooksFor, registerMemoryProjectDeletion, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
 import { observeMemoryBackend } from "./fixtures/memory-service-home.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 /** A real Prologue runtime (its Memory is the store) and the Host ledger, in a scratch Home. */
 async function memoryHome(t: { after(fn: () => Promise<void> | void): void }, beforeCandidatePurge: (id: string) => void = () => {},
@@ -26,7 +27,7 @@ async function memoryHome(t: { after(fn: () => Promise<void> | void): void }, be
     prefsFor: (scope, id) => service.prefsFor(LOCAL_PERSON_ACTOR_ID, scope, id),
     owners: id => ledger.owners(id), candidateOwners: id => ledger.candidateOwners(id),
     projectExists: async id => projects.has(id), deletingProject: () => undefined };
-  const open = () => createPrologueNodeAdapter({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
+  const open = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
     memory: { ...memoryRuntimePolicy(() => owner), promotion: { policy: "memory.write-gate", version: 1,
       decide: (caller, request) => service.promotion.decide(caller, request) } },
     modelConfiguration: async () => { throw new Error("Project deletion must not call a model"); } });

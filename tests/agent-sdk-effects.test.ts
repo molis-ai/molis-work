@@ -16,6 +16,7 @@ import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-m
 import { actionErrorBody, actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { memoryServiceHome } from "./fixtures/memory-service-home.js";
 import { callAs, callerPlugin, issuedCaller, registerProbe, startPlugin } from "./fixtures/plugin-callers.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 /** A call made for the plugin the Host issued `caller` to, with the original call's own fence: what the plugin's SDK presents. */
 const as = (caller: HostPluginCaller, fence: { signal?: AbortSignal; beforeEffect?: () => Promise<void>; current?: () => void } = {}): ActionCallContext =>
@@ -42,7 +43,7 @@ test("I6-02: a real Node questionnaire refusal preserves each problem and the pe
     assert.match(JSON.stringify(body.messages), /45/);
     return cogniaModelResponse("安排已确认。");
   });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "f5311a8f-1df7-4b28-a774-c262f905b89c", appVersion: "1.0.0" },
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "f5311a8f-1df7-4b28-a774-c262f905b89c", appVersion: "1.0.0" },
     storageRoot: join(home, "sdk"), questionTypes: ["choice", "number"], reviewQueue: new AgentReviewQueue(),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only",
@@ -118,7 +119,7 @@ test("an SDK effect queued by an invocation cannot lose its guard just because t
 test("plugin start revocation at SDK commit rejects only its invocation; accepted work survives disconnect and restart", { timeout: 30_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "agent-sdk-effects-")), appId = "0e2a7941-804c-47a1-9f49-7aa005602ef9", storageRoot = join(home, "runtime");
   const directory = { canonical_path: home, realpath_verified: true };
-  const make = () => createPrologueNodeAdapter({ app: { appId, appVersion: "1.0.0" }, storageRoot,
+  const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId, appVersion: "1.0.0" }, storageRoot,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   let adapter = await make(); const agentHost = new AgentHost(); agentHost.register(adapter);
   const local = new LocalHost<{ project_id: string }>({ runtimeFactory: { open: project => ({ project_id: project.project_id }), close: () => {} } });
@@ -184,7 +185,7 @@ test("plugin start revocation at SDK commit rejects only its invocation; accepte
 // W2-18-CODING-EFFECT-03: check both commits of actual SDK Session creation, including rejected half completion.
 for (const phase of ["sdk-session", "owner-index"] as const) test(`new Session revoked at ${phase} leaves no readable unpublished SDK Session or index`, async t => {
   const home = await mkdtemp(join(tmpdir(), "agent-session-effects-")), appId = "2102421e-3192-4db7-971f-42ca5b6ad332";
-  const adapter = await createPrologueNodeAdapter({ app: { appId, appVersion: "1.0.0" }, storageRoot: home });
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId, appVersion: "1.0.0" }, storageRoot: home });
   const inspector = createNodeHost({ storageRoot: home }), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); let current = true;
   t.after(async () => { release.resolve(); await adapter.close(); await rm(home, { recursive: true, force: true }); });
   const pending = adapter.withEffect({ beforeEffect: async () => {
@@ -236,7 +237,7 @@ for (const stage of ["configuration", "credential", "sdk-acceptance"] as const) 
     const home = await mkdtemp(join(tmpdir(), "switch-original-call-")); await writeFile(join(home, "note.txt"), "A real bounded read before finishing.");
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), network = Promise.withResolvers<void>(), response = Promise.withResolvers<void>();
     const models: string[] = []; let held = false, current = true, credentialReads = 0;
-    const adapter = await createPrologueNodeAdapter({ app: { appId: "ff39c6e5-cf16-40e3-8404-bb5dbaea8d06", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"),
+    const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "ff39c6e5-cf16-40e3-8404-bb5dbaea8d06", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"),
       modelConfiguration: async selection => {
         const name = selection?.model_id === "denied" ? "C" : selection?.model_id === "peer" ? "B" : "START";
         if (stage === "configuration" && name === "C" && !held) { held = true; entered.resolve(); await release.promise; }
@@ -304,7 +305,7 @@ for (const invalidation of ["plugin-stopped", "character-removed"] as const)
     const network = Promise.withResolvers<void>(), response = Promise.withResolvers<void>();
     const requests: Array<{ endpoint: string; model: string }> = [];
     let characterAvailable = true;
-    const adapter = await createPrologueNodeAdapter({ app: { appId: "9633f9ae-4f6f-40b1-964c-c2b4f3dcae9c", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"),
+    const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "9633f9ae-4f6f-40b1-964c-c2b4f3dcae9c", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"),
       modelConfiguration: async selection => selection?.model_id === "peer"
         ? { protocol: "anthropic-compatible", endpoint: "https://1.1.1.2/v1/messages", model: "B", credential_ref: "B" }
         : { protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "START", credential_ref: "START" },

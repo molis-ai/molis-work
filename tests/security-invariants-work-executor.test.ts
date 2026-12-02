@@ -13,6 +13,7 @@ import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { savedText } from "./fixtures/assistant-saved-text.js";
 import { EXECUTOR_MODES, roleDefinitions, roleOfCapability } from "./fixtures/work-executor-fake.js";
 import { grantPartitionFixture } from "./fixtures/home-runtime.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 // S-51 (specs/archive/repository-anti-corruption PG-036, C8-1): the Assistant calls a work's executor as the person at this computer, through
 // the same installation-grant checks the person's own page goes through, and a dispatch (a Send, a follow-up's round) binds the
@@ -72,7 +73,7 @@ test("S-51 a follow-up scheduled before its executor plugin is revoked, or the p
   const local = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { project: [executor.definition] } });
   t.mock.method(globalThis, "fetch", answeringEndingReviews(() => reply(), async () => reply()));
   const reviews = new AgentReviewQueue(), agents = new AgentHost({ reviews });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "1344c4be-2dad-45a9-ad4b-c4eef2a75704", appVersion: "1.0.0" },
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "1344c4be-2dad-45a9-ad4b-c4eef2a75704", appVersion: "1.0.0" },
     storageRoot: join(home, "sdk"), reviewQueue: reviews,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only" });

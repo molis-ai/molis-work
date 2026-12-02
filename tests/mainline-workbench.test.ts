@@ -15,6 +15,7 @@ import { startProjectPlugins } from "./fixtures/plugin-callers.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { reply } from "./fixtures/fixture-replies.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 installHostUiText();
 
@@ -54,7 +55,7 @@ async function assistantFixture(t: TestContext) {
     return reply(undefined, "收到，按当前事项推进。");
   }));
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,
     app: { appId: "3d9973fc-56dd-49eb-bfa9-ef3500834fd5", appVersion: "1.0.0" },
     storageRoot: join(home, "sdk"),
     reviewQueue: queue,

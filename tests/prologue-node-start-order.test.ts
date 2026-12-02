@@ -8,6 +8,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, languageServersFrom } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
 const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
@@ -18,7 +19,7 @@ test("W4-06-01: refusing overlapping child directories leaves no durable plan or
   await mkdir(parent);
   const app = { appId: "c4f281cc-b800-4cd1-a0c1-49f31f035569", appVersion: "1.0.0" };
   let credentialExchanges = 0;
-  const adapter = await createPrologueNodeAdapter({ app, storageRoot, reviewQueue: new AgentReviewQueue(),
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app, storageRoot, reviewQueue: new AgentReviewQueue(),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => { credentialExchanges++; return "test-only"; } });
   try {
     const host = new AgentHost(); host.register(adapter);
@@ -106,7 +107,7 @@ test("CORE-01 CORE-16: setup failure before startAgentRun cleans up code-intelli
   const fakeLsp = join(fileURLToPath(new URL(".", import.meta.url)), "fixtures/fake-format-lsp-server.mjs");
   const app = { appId: "8e54560e-cd49-40b3-b43e-599ffc9f28f1", appVersion: "1.0.0" };
   let credentialCalls = 0;
-  const adapter = await createPrologueNodeAdapter({
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,
     app,
     storageRoot,
     reviewQueue: new AgentReviewQueue(),

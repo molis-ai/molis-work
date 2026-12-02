@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 const response = (text: string, tool?: {name:string; input:unknown}) => {
   const events: string[] = [], emit=(type:string,value:any)=>events.push(`event: ${type}\ndata: ${JSON.stringify({type,...value})}\n\n`);
@@ -71,7 +72,7 @@ test('confirmed step graphs use scoped SDK reports, dependency/version guards an
     }
     throw new Error(stage);
   });
-  const make=()=>createPrologueNodeAdapter({app:{appId:'60b14a55-d147-43c6-bb07-01a4e6ae4aaf',appVersion:'1.0.0'},storageRoot:join(root,'runtime'),reviewQueue:new AgentReviewQueue(),
+  const make=()=>createPrologueNodeAdapter({ boardPermission: sameProjectBoards,app:{appId:'60b14a55-d147-43c6-bb07-01a4e6ae4aaf',appVersion:'1.0.0'},storageRoot:join(root,'runtime'),reviewQueue:new AgentReviewQueue(),
     modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:'https://1.1.1.1/v1/messages',model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'test-only'});
   let adapter=await make();
   const owner={project_id:'b',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'i',actor_id:'user'},directory={canonical_path:root,realpath_verified:true};

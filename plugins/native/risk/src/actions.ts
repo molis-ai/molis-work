@@ -60,7 +60,7 @@ export const riskActions = {
     "把风险改成打开、缓解中、已接受或已关闭，可附一句说明记进进展；关闭后这条风险的复查任务一并归档，没归档成的在 review_left 里返回（task_id 为 null 表示读不到它的复查）。",
     "command", object({ risk_id: id, status, note: text }, ["risk_id", "status"]),
     object({ risk, review_left: object({ task_id: nullableSchema(id) }) }, ["risk"]), { concurrent: true, result: true }),
-  addLink: define<{ links: RiskLink[] }>()("links.add", 1, "给风险关联对象",
+  addLink: define<{ links: RiskLink[] }>()("links.add", 1, "给风险关联内容",
     "把一个对象（Goal、Coding 会话、Feed 消息、成果……，任何有对象读取器的种类）关联到风险；先用它主人的读取器核对它在、调用者读得到，已关联的不重复。",
     "command", object({ risk_id: id, subject }), object({ links: array(link) }), { concurrent: true }),
   removeLink: define<{ links: RiskLink[] }>()("links.remove", 1, "取消风险的关联",
@@ -88,7 +88,7 @@ export function createRiskActionHandlers(ports: RiskActionPorts): ActionHandlerB
     catch (error) {
       if (error instanceof ActionError && (error.code === "actions.forbidden" || error.code === "actions.dependency_missing"
         || error.code === "actions.missing" || error.code.endsWith(".not_found")))
-        throw riskErrors.invalid("要关联的对象不存在或读不到", { subject: linked });
+        throw riskErrors.invalid("要关联的内容不存在或读不到", { subject: linked });
       throw error;
     }
   };

@@ -414,6 +414,11 @@ const pages: Record<string, Draw> = {
 // (`required`, -9), so the four settings-guidance / settings-guidance-embedded records in zh / en are 26 characters shorter. Putting just
 // those two attributes back into each drawn page reproduced main's recorded length and SHA-256; the other 48 records did not move.
 // Re-recorded with MOLIS_WORK_GOLDEN_RECORD=1 and re-verified with RECORD unset.
+// Batch 113 W1-c (#2444, plugins identified by UUID): independently built main e0d5188140 and the branch were both drawn with
+// MOLIS_WORK_GOLDEN_DUMP=1 and compared token by token. The 16 page-* draws differ in three kinds only: (1) each built-in plugin's
+// `io.molis.work.*` id in the page's JSON and data attributes is its Manifest UUID; (3) the Shelf receiver's locale entry carries
+// `text_prefix: "shelf"`; (4) the hashed `workbench.<lang>.*.js` bundle name. Nothing else, and no visible order, moved; the 36
+// fragment and settings records did not change. The 16 were recorded with MOLIS_WORK_GOLDEN_RECORD=1 and re-verified with RECORD unset.
 const RECORDED = new URL("golden.json", GOLDEN);
 interface Recorded { sha256: string; length: number }
 const recorded: Record<string, Recorded> = record ? {} : JSON.parse(readFileSync(RECORDED, "utf8"));

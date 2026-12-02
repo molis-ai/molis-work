@@ -206,13 +206,14 @@ function railEntry({ id, entry, view }: PlacedDirectoryView): RailEntry {
 
 function railFrom(registry: DirectoryRegistry): RailEntry[] {
   const placed = placedDirectoryViews(registry, "navigator");
-  const views = placed.map(({ view }) => ({ order: view.order, plugin_id: view.plugin_id }));
+  const orders = placed.map(({ view }) => view.order);
   const entries = placed.map(railEntry);
   // The platform's own pages take their declared place among the plugins' (one registration, platform-surfaces.ts).
-  for (const { id, provider_id, glyph, group, order } of PLATFORM_NAVIGATION) {
-    const at = views.findIndex(item => item.order > order || (item.order === order && item.plugin_id.localeCompare(provider_id) > 0));
+  for (const { id, glyph, group, order } of PLATFORM_NAVIGATION) {
+    // After the plugins' views of the same order: a page of the platform's never takes a place by comparing identities.
+    const at = orders.findIndex(item => item > order);
     const pos = at < 0 ? entries.length : at;
-    views.splice(pos, 0, { order, plugin_id: provider_id });
+    orders.splice(pos, 0, order);
     entries.splice(pos, 0, { id, surface: id, label: platformNavigationLabel(id), glyph, group, rail: null, chosen: false });
   }
 
@@ -331,9 +332,10 @@ export function sideEntries(enabled: readonly ProjectPluginId[], directory: Plug
 
 /** Settings pages for the enabled set, in Manifest order. */
 export function settingsEntries(enabled: readonly ProjectPluginId[], directory: PluginDirectory = builtinPluginDirectory()): UiPlacedView[] {
-  // The platform's own surfaces (Shelf, 44B) are in no plugin directory and in every project: their settings pages always count.
+  // The platform's own surfaces (Shelf, 44B) are in no plugin directory and in every project: their settings pages always count, after
+  // the plugins' (never placed among them by comparing identities).
   const surfaces = hostSurfaceDirectory().filter(surface => !directory.some(entry => entry.id === surface.id));
-  return registryFor([...directory, ...surfaces], enabled).slot("settings");
+  return [...registryFor(directory, enabled).slot("settings"), ...registryFor(surfaces, enabled).slot("settings")];
 }
 
 export function manifestFor(projectPluginId: ProjectPluginId): PluginManifest | undefined {

@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { chmodSync, mkdtempSync, realpathSync, renameSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { captureHostLog, collectRetained, homeAgentDefinitions, mayUseInstallationSlot, ProjectDeletionService, withConnectorConnections, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, collectRetained, directoryForHome, homeAgentDefinitions, mayUseInstallationSlot, ProjectDeletionService, withConnectorConnections, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
@@ -116,6 +116,32 @@ test("S-71 RAC-863 a Home that cannot be read all the way through keeps the bind
   assert.equal(w.bound(w.probe.id, slot, "account"), true, "the slot is kept: a binding left is an unused row, one taken from an installation in use is not");
   assert.deepEqual(retained, [{ kind: "installation_binding", reason: "inventory_unavailable" }], "B27-UN-02: and the person taking it off is told why");
   assert.ok(entries.some(entry => entry.area === "connections" && entry.event === "installation_holders_unreadable"), JSON.stringify(entries));
+});
+
+test("S-71 RAC-863 B27-UN-02 one uninstall reads who still has the installation once: what it kept for a table it could not read, a later read in the same uninstall does not take", { timeout: 120_000 }, async t => {
+  const w = await world(t, 1), id = await w.install(0);
+  const slot = pluginBindingScope({ install_id: id });
+  w.bind(w.probe.id, slot, "account");
+  // A folder the person let this installation read from the Home: a platform record that goes with the last place the installation is in.
+  const folder = join(w.home, "chosen"); mkdirSync(folder);
+  const directories = directoryForHome(w.home), connected = directories.connect({ plugin_id: w.probe.id, project_id: null, actor_id: LOCAL_PERSON_ACTOR_ID,
+    install_id: id, installation_generation: "g1", name: "Bindings", assertCurrent() {} });
+  t.after(() => connected.dispose());
+  const grant = await directories.select({ plugin_id: w.probe.id, project_id: null, actor_id: LOCAL_PERSON_ACTOR_ID }, async () => ({ status: "picked", path: folder }));
+  assert.ok(grant);
+  // The table cannot be read the first time anyone asks, and can be read again right after: every later read in the same uninstall would see
+  // the installation gone and take what the first decision kept.
+  const table = join(w.home, "plugin-runtime", "plugin-runtime.db"), seen: HostLogEntry[] = [];
+  let readable = false;
+  const mend = () => { if (!readable) { readable = true; chmodSync(table, 0o600); } };
+  const stopLog = captureHostLog(Object.assign(seen, { push(entry: HostLogEntry) { if (entry.event === "installation_holders_unreadable") mend(); return Array.prototype.push.call(seen, entry); } }));
+  chmodSync(table, 0o000);
+  let retained: unknown;
+  try { retained = await collectRetained(w.projects[0]!.project_id, id, async () => { await w.uninstall(0, id, false); }); } finally { stopLog(); mend(); }
+  assert.equal(w.bound(w.probe.id, slot, "account"), true, "the binding is kept, as the person was told");
+  assert.deepEqual(retained, [{ kind: "installation_binding", reason: "inventory_unavailable" }], "the person taking it off is told it was kept, and why");
+  assert.ok((await directories.list()).some(item => item.grant_id === grant.grant_id), "the data goes, but the Home-level folder grant is kept on the same answer");
+  assert.equal(seen.filter(entry => entry.event === "installation_holders_unreadable").length, 1, `one read for the whole uninstall: ${JSON.stringify(seen.map(entry => entry.event))}`);
 });
 
 test("S-71 RAC-864 deleting the projects an installation runs in leaves its slot while the Home has it installed; a binding no installation holds goes in the same pass", { timeout: 120_000 }, async t => {

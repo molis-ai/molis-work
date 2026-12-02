@@ -40,7 +40,6 @@ export const hostErrors = defineErrorCodes("host", {
   /** A part of a request path that is not valid percent-encoding: the caller's mistake, never a Host fault. */
   request_path_invalid: "invalid",
   /** A service this composition starts on first use was not supplied: the caller learns which piece is missing (BL-221). */
-  builder_unavailable: "unavailable",
   /** The project connection catalog was not composed; nothing can be refreshed through it (BL-221). */
   project_connection_unavailable: "unavailable",
   /** The project selection is committed; a related Runtime switch still needs reconciliation. */

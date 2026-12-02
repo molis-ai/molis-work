@@ -12,7 +12,7 @@ import { homeStores } from './home-stores.js';
 export function createPersonalPluginRegistrations(home:string,spaceId:string,userId:string,check:()=>void,withCatalog:LocalWebCatalogRunner,hasArtifact:AggregateReplicaContext['hasArtifact'],hasReference:AggregateReplicaContext['hasReference']):SyncRegistration[]{
   const space=ensureStorageSpace(home);if(space.kind!=='personal'||space.spaceId!==spaceId||space.ownerUserId!==userId)throw new Error('SYNC_PERSONAL_SPACE_REQUIRED');
   return builtinSyncBindings().flatMap<SyncRegistration>(({entry,collection,binding:sync,selection,dependencies})=>{
-    if(sync.scope==='project-database'||sync.scope==='project-library'||sync.scope==='project-sections'||sync.scope==='project-fixed-versions'||sync.scope==='project-private-values')return [];
+    if(sync.scope==='project-database'||sync.scope==='project-library'||sync.scope==='project-sections'||sync.scope==='project-fixed-versions')return [];
     if(sync.scope==='home-document'){
       let replica:ReturnType<typeof sync.open>|undefined;
       return {locate:sync.locate,selection,dependencies,title:collection.title,content:sync.content?.({spaceId,authorize:check}),async refresh(){check();},async prepare(){check();},

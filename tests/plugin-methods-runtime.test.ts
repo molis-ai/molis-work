@@ -146,14 +146,14 @@ test("W4-02-04 RAC-192 RAC-194 a built-in plugin's methods come with its running
       assert.ok(meetingNotes);
       assert.match(registeredBody(home, "94020ba8-1177-4976-a21a-f2ee58b702e2", pages.installId("94020ba8-1177-4976-a21a-f2ee58b702e2"), "meeting-notes", meetingNotes.version) ?? "", /待定问题/, "the current body its definition ships");
     } finally { pages.store.close(); }
-    // Plugin Builder's Agents and instructions are the platform's own (PG-051 Q2): a definition naming that owner does not start.
+    // The studio's identity is the platform's own (PG-051 Q2): a definition naming that owner does not start. (Its Agents and instructions
+    // went with the old studio in 113-5 K1, so there is no registration of its to compare.)
     const project = platformIn(home), shadow = probe({ pluginId: "0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca" });
     try {
       const refused = await project.platform.start([{ definition: shadow.definition }]);
       assert.deepEqual(refused.running, []);
       assert.deepEqual(refused.failed.map(entry => entry.plugin_id), ["0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca"]);
       assert.equal(shadow.started(), 0, "the plugin never started");
-      assert.equal(homeAgentDefinitions(home).prompts().find(view => view.owner_id === "0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca")?.source.kind, "system", "the platform's registration is untouched");
     } finally { project.store.close(); }
     // A method's body goes into another Agent's round: only a plugin the Host runs itself registers one, and a sandboxed package that carries methods
     // does not start until an install can show the person what it adds (S-60, PG-017 BL-493).

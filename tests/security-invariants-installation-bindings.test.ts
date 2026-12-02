@@ -141,7 +141,9 @@ test("S-71 RAC-863 B27-UN-02 one uninstall reads who still has the installation 
   assert.equal(w.bound(w.probe.id, slot, "account"), true, "the binding is kept, as the person was told");
   assert.deepEqual(retained, [{ kind: "installation_binding", reason: "inventory_unavailable" }], "the person taking it off is told it was kept, and why");
   assert.ok((await directories.list()).some(item => item.grant_id === grant.grant_id), "the data goes, but the Home-level folder grant is kept on the same answer");
-  assert.equal(seen.filter(entry => entry.event === "installation_holders_unreadable").length, 1, `one read for the whole uninstall: ${JSON.stringify(seen.map(entry => entry.event))}`);
+  // That the uninstall read once is shown by the two kept above (a later read would have found the table and taken them); this only says the
+  // unreadable table is logged once.
+  assert.equal(seen.filter(entry => entry.event === "installation_holders_unreadable").length, 1, `the unreadable table is logged once: ${JSON.stringify(seen.map(entry => entry.event))}`);
 });
 
 test("S-71 RAC-864 deleting the projects an installation runs in leaves its slot while the Home has it installed; a binding no installation holds goes in the same pass", { timeout: 120_000 }, async t => {

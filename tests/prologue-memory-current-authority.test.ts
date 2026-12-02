@@ -98,8 +98,9 @@ test("two concurrent callers with the same consumer and scene keep their distinc
   await entered.get("bob")!.promise; released.get("bob")!.resolve(); await b;
   assert.deepEqual((await f.bound(alice).list("project", "project-a")).map(entry => entry.text), [save.text]);
   assert.deepEqual((await f.bound(bob).list("project", "project-b")).map(entry => entry.text), ["Archive the project notes."]);
-  assert.deepEqual(await f.bound(alice).list("project", "project-b"), [], "list exposes only individually authorized entries");
-  assert.deepEqual(await f.bound(bob).list("project", "project-a"), []);
+  // One question per operation: a list of a project the caller holds no grant for is refused as a whole.
+  await assert.rejects(f.bound(alice).list("project", "project-b"), { code: "MEMORY_SCOPE_DENIED" }, "list exposes nothing of a foreign project");
+  await assert.rejects(f.bound(bob).list("project", "project-a"), { code: "MEMORY_SCOPE_DENIED" });
   const before = f.bytes();
   await assert.rejects(f.bound(alice).write({ ...save, owner: "project-b", operation_id: "alice-foreign-project" }));
   assert.deepEqual(f.bytes(), before);

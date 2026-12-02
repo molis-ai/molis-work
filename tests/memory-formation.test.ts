@@ -46,7 +46,8 @@ test("MEM-FORM independent full originals form once then use v3 promotion and or
   assert.equal(second.recording_error, undefined);
   assert.equal(second.learned[0]?.outcome, "written");
   const memoryId = second.learned[0]!.memory_id!;
-  assert.deepEqual((await env.raw(person).list("project", "project-a")).map(row => [row.memory_id, row.version]), [[memoryId, 1]]);
+  // One table: the promoted suggestion becomes the memory itself, one version on.
+  assert.deepEqual((await env.raw(person).list("project", "project-a")).map(row => [row.memory_id, row.version]), [[memoryId, 2]]);
   const pending = await env.memory.candidates(person, { scope: "project" });
   assert.equal(pending.length, 1, "the original single-source candidate remains a real manageable pending candidate");
   assert.equal(pending[0]!.candidate_id, first.learned[0]!.candidate_id);
@@ -54,7 +55,7 @@ test("MEM-FORM independent full originals form once then use v3 promotion and or
   const replay = await restarted.learnFromWork(caller("second-form"), { said: [text], sources: [secondSource] });
   assert.equal(replay.recording_error, undefined);
   assert.equal(replay.formation.items[0]?.outcome, "replayed");
-  assert.deepEqual((await env.raw(person).list("project", "project-a")).map(row => [row.memory_id, row.version]), [[memoryId, 1]]);
+  assert.deepEqual((await env.raw(person).list("project", "project-a")).map(row => [row.memory_id, row.version]), [[memoryId, 2]]);
   assert.equal((await restarted.changes(person)).filter(change => change.kind === "auto_kept").length, 1);
   const accepted = await restarted.accept({ ...person, operation_id: "accept-covered-original" }, pending[0]!.candidate_id, { expected_version: pending[0]!.version });
   assert.equal(accepted.memory!.memory_id, memoryId);
@@ -165,7 +166,8 @@ for (const changed of ["task-permission", "formal-version", "pending-version"] a
     assert.equal(result.formation.outcome, "failed");
     assert.equal(generate.mock.callCount(), 0, "the Service's fixed context must still be valid before actual model dispatch");
     assert.deepEqual(result.learned, []);
-    assert.equal((await env.raw(person).candidates.list("project", "project-a")).length, 1);
+    // One table: closing the waiting suggestion takes it off the waiting list; the ledger note stays as it was.
+    assert.equal((await env.raw(person).candidates.list("project", "project-a")).length, changed === "pending-version" ? 0 : 1);
     assert.equal(env.ledger().candidates(person.actor_id).length, 1);
   });
 }

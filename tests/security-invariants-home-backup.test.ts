@@ -3,6 +3,7 @@
 // a runtime caught mid-write, another build's storage), and that memories, candidates and grants are exactly as they were at the snapshot.
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createRequire } from "node:module";
 import { existsSync, linkSync, lstatSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
@@ -319,6 +320,14 @@ test("HB-14 C-02 C-09 a client connected or a tool installed after the snapshot 
 
 test("HB-12 C-12 a snapshot is one point in time for the runtime: its records are one SQLite library, backed up like every other; a leftover per-record folder is refused", { timeout: 90_000 }, async t => {
   const f = await initializedHome(t);
+  // The runtime opens its records library on its first write; one real write through the public SDK store gives it one.
+  const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
+  const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
+  const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
+  const owner = acquireStorageOwner(f.root), host = createNodeHost({ storageRoot: f.root });
+  const runtime = await createRuntime({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, host });
+  try { await runtime.store.commit({ kind: "hb-12", id: "one", expectedVersion: 0, metadata: {}, secureBody: new TextEncoder().encode("{}") }); }
+  finally { await runtime.shutdown(); await host.closeStorage(); owner.release(); }
   await createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot });
   const records = manifestOf(f.snapshot).entries.find(entry => entry.path === "agent-runtime/records.sqlite");
   assert.ok(records?.sqlite, "the runtime's records are taken by a SQLite backup (one point in time), not copied file by file");

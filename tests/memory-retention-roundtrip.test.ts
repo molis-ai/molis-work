@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { StatementSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
@@ -197,17 +197,12 @@ test("QEA-52 · a new upkeep pass closes the suggestion after an interrupted SDK
   const pending = await f.service.propose(caller("proposal"), proposal("只保留到本周的候选"));
   t.mock.timers.setTime(START + 15 * DAY);
   let recordWrites = 0;
-  const prepare = DatabaseSync.prototype.prepare;
-  const broken = t.mock.method(DatabaseSync.prototype, "prepare", function (this: DatabaseSync, sql: string) {
-    const statement = prepare.call(this, sql);
-    if (sql === "INSERT INTO records(kind,id,envelope) VALUES(?,?,?) ON CONFLICT(kind,id) DO UPDATE SET envelope=excluded.envelope") {
-      const run = statement.run;
-      t.mock.method(statement, "run", function (this: typeof statement, ...values: Parameters<typeof run>) {
-        if (++recordWrites === 1) throw new Error("fixture SDK write interrupted");
-        return run.apply(this, values);
-      });
-    }
-    return statement;
+  // The SDK prepares its statements when the store opens; interrupt the first actual record UPSERT run.
+  const run = StatementSync.prototype.run;
+  const broken = t.mock.method(StatementSync.prototype, "run", function (this: StatementSync, ...values: Parameters<typeof run>) {
+    if (this.sourceSQL === "INSERT INTO records(kind,id,envelope) VALUES(?,?,?) ON CONFLICT(kind,id) DO UPDATE SET envelope=excluded.envelope"
+      && ++recordWrites === 1) throw new Error("fixture SDK write interrupted");
+    return run.apply(this, values);
   });
   await assert.rejects(f.service.upkeep(caller("first-upkeep"), { projects: ["project-a"] }));
   broken.mock.restore();

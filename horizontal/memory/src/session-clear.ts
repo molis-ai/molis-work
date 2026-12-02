@@ -221,8 +221,8 @@ export class MemorySessionClear {
         if (!learned) await backend.purgeSessionTarget({ ...identity, selection: selectionFor(plan.binding, preview_id), ...signal });
         else {
           const condition = { scope, owner, operation_id, expected_version: version, ...signal };
-          if (target.kind === "memory") await ordinary.remove({ ...condition, memory_id: id });
-          else await ordinary.remove({ ...condition, memory_id: id });
+          // One table: a waiting suggestion is an entry too, removed the same way.
+          await ordinary.remove({ ...condition, memory_id: id });
         }
         await this.ports.beforeEffect?.(); caller.signal?.throwIfAborted();
         this.ports.ledger.transaction(() => {

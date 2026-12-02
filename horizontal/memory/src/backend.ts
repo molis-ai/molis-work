@@ -55,3 +55,12 @@ export interface MemoryCandidatePort {
   /** Gives up a pending suggestion (by a person or because it lapsed); retrying the same operation confirms it. */
   close(input: Candidate): Promise<void>;
 }
+
+/**
+ * A space whose read the App refuses as a whole (one question per operation: a caller that may not read it, or an accepted
+ * forgetting there still being cleaned up) contributes nothing to a read across several spaces. The refusal stands.
+ */
+export async function refusedAsNothing<T>(read: Promise<readonly T[]>): Promise<readonly T[]> {
+  try { return await read; }
+  catch (error) { if ((error as { code?: string }).code === "MEMORY_SCOPE_DENIED") return []; throw error; }
+}

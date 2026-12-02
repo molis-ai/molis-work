@@ -71,7 +71,8 @@ test("Session clear preserves accepted long-term candidate and candidate-only pl
   const preview = await service.sessionClear.preview(who); assert.equal(preview.memory_count, 1); assert.equal(preview.candidate_count, 0);
   assert.equal((await service.sessionClear.apply(who, preview.preview_id!)).complete, true);
   assert.deepEqual(f.ledger().candidates(LOCAL_PERSON_ACTOR_ID).find(one => one.candidate_id === candidate.candidate_id), note);
-  assert.ok((await f.raw().candidates.list(scoped.scope, scoped.owner)).some(one => one.candidate_id === candidate.candidate_id));
+  // One table: the accepted suggestion became the memory the clear removed; only its ledger note keeps the history.
+  assert.equal((await f.raw().candidates.list(scoped.scope, scoped.owner)).some(one => one.candidate_id === candidate.candidate_id), false);
   const only = await service.propose({ ...who, operation_id: "candidate-only" }, { scope: "personal", text: "Only selected Session candidate", kind: "preference", basis: "inferred", from: "gate", why: "Selected Session candidate explanation" },
     { classificationMeta: { classification: sessionClass, session_ref: { kind: "session", id: who.session_id!, revision: 1 } } });
   const next = await service.sessionClear.preview(who); assert.equal(next.memory_count, 0); assert.equal(next.candidate_count, 1);
@@ -275,7 +276,8 @@ test(`MEM-09 MEM-18 Session clear resumes a source-linked ${kind} after physical
   let attempted = 0;
   const interrupted = async () => { attempted++; throw new Error("physical removal interrupted after acceptance"); };
   const deleting = new MemoryService({ ledger: f.ledger(), sourceSession, backend: observeMemoryBackend(f.raw(), bound => ({ ...bound,
-    ...(kind === "memory" ? { remove: interrupted } : { candidates: { ...bound.candidates, purge: interrupted } }),
+    // One table: a waiting suggestion is removed like any entry.
+    remove: interrupted,
   })) });
   const partial = await deleting.sessionClear.apply(who, preview.preview_id);
   assert.equal(attempted, 1);

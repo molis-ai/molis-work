@@ -1,6 +1,6 @@
 import type { AgentMemoryFormationResult, AgentMemorySourceRef, AgentMemorySourceSnapshot } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MEMORY_KINDS, type MemoryEvidenceInput, type MemoryKind, type MemoryLedgerPort, type MemoryScope, type MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
-import type { MemoryBackendPort } from "./backend.js";
+import { refusedAsNothing, type MemoryBackendPort } from "./backend.js";
 import type { MemoryCaller, MemoryService } from "./service.js";
 import type { MemoryOperations } from "./operations.js";
 import type { MemoryScopeCommands } from "./scope-commands.js";
@@ -74,10 +74,10 @@ export class MemoryLearning {
       const prefs = this.ports.scopes.prefsAt(caller.actor_id, where);
       if (consumerAccess(prefs, caller.consumer, caller.plugin_id, "task").allowed
         && callerClassReadPossible(prefs, caller, where.scope, "task"))
-        snapshot.existing.push(...await this.ports.scopes.located({ ...caller, purpose: "task" }, where.scope, where.owner));
+        snapshot.existing.push(...await refusedAsNothing(this.ports.scopes.located({ ...caller, purpose: "task" }, where.scope, where.owner)));
       const canonical = consumerAccess(prefs, caller.consumer, caller.plugin_id, "task").allowed
         && callerClassReadPossible(prefs, caller, where.scope, "task")
-        ? await this.ports.backend.withCaller({ ...caller, purpose: "management", source_use: undefined }).candidates.list(where.scope, where.owner) : [];
+        ? await refusedAsNothing(this.ports.backend.withCaller({ ...caller, purpose: "management", source_use: undefined }).candidates.list(where.scope, where.owner)) : [];
       for (const note of this.ports.ledger.candidates(caller.actor_id).filter(item => item.scope === where.scope && item.owner === where.owner)) {
         const entry = canonical.find(item => item.candidate_id === note.candidate_id);
         if (entry && entry.version === note.version && formationPending(caller, entry)

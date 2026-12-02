@@ -77,7 +77,7 @@ import type { AgentMemoryCaller, AgentMemoryClassPolicy, AgentMemoryMeta, AgentM
 export { applies, characterOwner } from "./places.js";
 
 export type { MemoryBackendEntry, MemoryBackendPort, MemoryBackendCandidate, MemoryCandidatePort } from "./backend.js";
-import type { MemoryBackendEntry, MemoryBackendPort, MemoryBackendCandidate } from "./backend.js";
+import { refusedAsNothing, type MemoryBackendEntry, type MemoryBackendPort, type MemoryBackendCandidate } from "./backend.js";
 
 /** Who is asking, from the trusted Host context. Never read from input. */
 export interface MemoryCaller {
@@ -325,7 +325,7 @@ export class MemoryService {
     for (const where of scopes) {
       const access = consumerAccess(this.scopeCommands.prefsAt(caller.actor_id, where), caller.consumer, caller.plugin_id, options.readMode, where.scope);
       if (!access.allowed) { offScopes.push(where.scope === "personal" ? "个人记忆" : where.scope === "character" ? "角色记忆" : "项目记忆"); continue; }
-      for (const located of await this.scopeCommands.located(caller, where.scope, where.owner)) {
+      for (const located of await refusedAsNothing(this.scopeCommands.located(caller, where.scope, where.owner))) {
         const meta = located.meta;
         if (meta.state !== "active" || isExpired(meta, now) || !visibleTo(caller, meta)) continue;
         if (access.kinds && !access.kinds.some(kind => kind === meta.kind)) continue;
@@ -820,9 +820,12 @@ export class MemoryService {
     const at = decision.at;
     if (!target && record.formal_expires_at === undefined) throw memoryErrors.invalid("这条建议未记录正式期限，请明确分类与期限后重新决定");
     const formalExpiry = record.formal_expires_at === undefined ? target?.meta.expires_at ?? null : record.formal_expires_at;
+    // One table: a retried acceptance whose SDK commit landed finds the suggestion already turned into the memory (same id);
+    // its stored meta is what the original acceptance sent, so the replay sends the identical input.
+    const held = candidate?.meta ?? (original ? entries.find(one => one.entry.memory_id === candidateId)?.entry.meta : undefined);
     const facts = { kind: record.kind, source: "accepted" as MemorySource, basis: record.basis,
       evidence: [{ kind: "work" as const, text: record.why.slice(0, 200), ...(record.work ? { ref: { kind: "work", id: record.work.work_id } } : {}), at }],
-      applies: record.applies, expires_at: formalExpiry, approved_by: { by: "person" } as MemoryApproval, plugin_id: target?.meta.plugin_id ?? candidate?.meta.namespace ?? null };
+      applies: record.applies, expires_at: formalExpiry, approved_by: { by: "person" } as MemoryApproval, plugin_id: target?.meta.plugin_id ?? held?.namespace ?? null };
     let located: Located, change: MemoryChangeKind, revision: MemoryRevision;
     if (target) {
       const meta: MemoryMetaRecord = { ...target.meta, ...facts,
@@ -837,7 +840,7 @@ export class MemoryService {
       change = "replaced";
     } else {
       const entry = await backend.candidates.accept({ scope: record.scope, owner: record.owner, candidate_id: candidateId,
-        expected_version: decision.expected_version!, operation_id: decision.operation_id, ...(caller.signal ? { signal: caller.signal } : {}), text, origin, meta: toEntryMeta(facts, candidate?.meta) });
+        expected_version: decision.expected_version!, operation_id: decision.operation_id, ...(caller.signal ? { signal: caller.signal } : {}), text, origin, meta: toEntryMeta(facts, held) });
       // One table: the accepted suggestion is the same record, one version on from the version the person accepted.
       if (entry.version !== decision.expected_version! + 1) throw memoryErrors.conflict("候选接受后的正式记忆已有后继版本，不能把当前正文补作原接受历史");
       revision = { version: entry.version, change: "created", by: "person", at };

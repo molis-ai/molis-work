@@ -54,8 +54,7 @@ async function fixture(t: TestContext, character?: { project_id: string; owner: 
   let afterCandidatePurge: (() => Promise<void>) | undefined;
   let afterCandidateList: (() => Promise<void>) | undefined;
   let afterRemove: (() => void) | undefined;
-  const deniedReads: string[] = [];
-  let appDenials = 0, removeCalls = 0;
+  let appDenials = 0, removeCalls = 0, manageReadDenials = 0;
   let authorized = true;
   const memory = currentMemoryOptions({ appId, scopesFor: who => [{ scope: "user", owner: who.actor_id },
     ...(who.project_id ? [{ scope: "project" as const, owner: who.project_id }] : []),
@@ -79,7 +78,7 @@ async function fixture(t: TestContext, character?: { project_id: string; owner: 
   const authorize = memory.authorize;
   memory.authorize = async (who, request, session) => {
     const decision = await authorize(who, request, session);
-    if (!decision.allowed && request.operation === "manage-read") deniedReads.push(...(request.refs ?? []).map(ref => ref.id));
+    if (!decision.allowed && request.operation === "manage-read") manageReadDenials++;
     return decision;
   };
   const open = async () => {
@@ -120,7 +119,7 @@ async function fixture(t: TestContext, character?: { project_id: string; owner: 
   return { open, beforeUpdate: (hook?: () => Promise<void>) => { beforeUpdate = hook; }, beforeEffect: (hook?: () => Promise<void>) => { beforeEffect = hook; }, afterUpdate: (hook?: () => Promise<void>) => { afterUpdate = hook; }, denyDelete: (id?: string) => { denied = id; }, afterWrite: (hook?: () => Promise<void>) => { afterWrite = hook; },
     afterCandidatePurge: (hook?: () => Promise<void>) => { afterCandidatePurge = hook; }, afterCandidateList: (hook?: () => Promise<void>) => { afterCandidateList = hook; },
     afterRemove: (hook?: () => void) => { afterRemove = hook; }, authorize: (allowed: boolean) => { authorized = allowed; },
-    deniedReads: () => [...deniedReads], appDenials: () => appDenials, removeCalls: () => removeCalls };
+    manageReadDenials: () => manageReadDenials, appDenials: () => appDenials, removeCalls: () => removeCalls };
 }
 
 test("an SDK append survives ledger failure; the same original request repairs one history after restart without a body marker", async t => {
@@ -482,7 +481,7 @@ for (const kind of ["undo", "move"] as const) for (const originalTargetReceipt o
     }
     await env.close(); env = await setup.open();
     const sourceHistory = env.ledger.revisions(id), sourceUses = env.ledger.uses({ memory_id: id }), sourceChanges = env.ledger.changesOf(id);
-    const forget = t.mock.method(env.ledger, "forget"), readsBefore = setup.deniedReads().length, appDenialsBefore = setup.appDenials(), removalsBefore = setup.removeCalls();
+    const forget = t.mock.method(env.ledger, "forget"), readsBefore = setup.manageReadDenials(), appDenialsBefore = setup.appDenials(), removalsBefore = setup.removeCalls();
     if (kind === "move" && !originalTargetReceipt) {
       let writes = 0; setup.afterWrite(async () => { writes++; });
       const markers = env.ledger.listMarkers(who.actor_id, { prefix: `memory-operation:${who.operation_id}:`, limit: 100 });
@@ -500,8 +499,9 @@ for (const kind of ["undo", "move"] as const) for (const originalTargetReceipt o
       await assert.rejects(invoke(), acceptedPending(who));
       assert.ok(setup.appDenials() > appDenialsBefore, "the existing App beforeEffect actually refused cleanup");
     } else {
-      await assert.rejects(invoke(), { code: "memory.conflict" });
-      assert.ok(setup.deniedReads().slice(readsBefore).includes(target!.memory_id), "the original authorize callback rejected the target's manage-read request");
+      // One question per operation: the move's unnamed management read of the target's space is refused as a whole.
+      await assert.rejects(invoke(), { code: "MEMORY_SCOPE_DENIED" });
+      assert.ok(setup.manageReadDenials() > readsBefore, "the original authorize callback rejected the management read reaching the target");
     }
     assert.equal(setup.removeCalls(), removalsBefore); assert.equal(forget.mock.callCount(), 0);
     assert.deepEqual(env.ledger.forgetting.read().decisions, decisions);

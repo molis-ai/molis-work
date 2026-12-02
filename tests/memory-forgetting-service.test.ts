@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, StatementSync } from "node:sqlite";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MemoryService, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
@@ -250,20 +250,13 @@ test("MEM-40: the same owner observes an actual in-flight Memory write, settles 
   const saved = await service.write(caller("write"), { scope: "personal", text: "原来版本", kind: "preference" });
   const memory = f.memory().withCaller({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "ui", person: true,
     current_scene: "common", purpose: "management" });
-  const old = await memory.observeWrites(), prepare = DatabaseSync.prototype.prepare;
-  const database = fs.realpathSync(join(f.home, "agent-runtime", "records.sqlite"));
-  const atSelectedWrite = (effect: () => void) => t.mock.method(DatabaseSync.prototype, "prepare", function(this: DatabaseSync, sql: string) {
-    const statement = prepare.call(this, sql);
-    if (sql === "INSERT INTO records(kind,id,envelope) VALUES(?,?,?) ON CONFLICT(kind,id) DO UPDATE SET envelope=excluded.envelope"
-      && prepare.call(this, "PRAGMA database_list").all().find(row => row.name === "main")?.file === database) {
-      const run = statement.run;
-      t.mock.method(statement, "run", function(this: typeof statement, ...values: Parameters<typeof run>) {
-        if (values[0] === "io.molis.work~memories" && values[2] instanceof Uint8Array
-          && JSON.parse(Buffer.from(values[2]).toString("utf8")).metadata?.rowId === saved.memory!.memory_id) effect();
-        return run.apply(this, values);
-      });
-    }
-    return statement;
+  const old = await memory.observeWrites(), run = StatementSync.prototype.run;
+  // The SDK prepares its statements when the store opens; the probe sits on the selected row's actual UPSERT run.
+  const atSelectedWrite = (effect: () => void) => t.mock.method(StatementSync.prototype, "run", function(this: StatementSync, ...values: Parameters<typeof run>) {
+    if (this.sourceSQL === "INSERT INTO records(kind,id,envelope) VALUES(?,?,?) ON CONFLICT(kind,id) DO UPDATE SET envelope=excluded.envelope"
+      && values[0] === "io.molis.work~memories" && values[2] instanceof Uint8Array
+      && JSON.parse(Buffer.from(values[2]).toString("utf8")).metadata?.rowId === saved.memory!.memory_id) effect();
+    return run.apply(this, values);
   });
   let during: Promise<unknown> | undefined, visited = 0;
   const fault = atSelectedWrite(() => {

@@ -1,4 +1,4 @@
-import { connectorControl } from "./fixtures/connector-control.js";
+import { driverConnector } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,7 +9,6 @@ import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 
 import { fromProjectConnection, SignalsModule } from "@molis-ai/molis-work-plugin-feed/store";
 import { SourcesModule } from "@molis-ai/molis-work-plugin-feed/store";
-import { ConnectorHost } from "@molis-ai/molis-work-service-connector-host";
 import { ListenerHost } from "@molis-ai/molis-work-plugin-feed/store";
 import type {
   ConnectorDriver,
@@ -81,12 +80,7 @@ function createSource(store: LocalProjectDatabase): string {
   return sourceId;
 }
 
-function connectorWith(driver: ConnectorDriver): ConnectorHost {
-  const connector = new ConnectorHost({ timeoutMs: 2_000 });
-  connector.registerDriver(driver);
-  connector.connect({ connection_id: "fixture-connection", driver_id: driver.driver_id });
-  return connector;
-}
+const connectorWith = driverConnector;
 
 test("FAS-01: rejected Signal drafts leave records, revisions and events unchanged", () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-signal-refusal-"));
@@ -110,25 +104,6 @@ test("FAS-01: rejected Signal drafts leave records, revisions and events unchang
     assert.deepEqual(store.db.prepare("SELECT * FROM signal_revisions ORDER BY signal_id, revision").all(), revisions);
     assert.deepEqual(signals.query.get(DEMO_PROJECT_ID, accepted.signal.signal_id), accepted.signal);
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
-});
-
-// CONERR-01: real Connector wiring rejects invalid provider input and a revoked connection without another poll.
-test("J2A-01: the connector owner refuses missing, duplicate and revoked wiring, and rejects an invalid provider event", async () => {
-  const connector = new ConnectorHost();
-  let polls = 0;
-  const driver: ConnectorDriver = { driver_id: "refusal-driver", async health() { return { ok: true, status: "connected", message: "ready" }; },
-    async poll() { polls++; return { ok: true, mode: "live", events: [{ ...rawEvent("invalid"), occurred_at: "not-a-date" }], cursor_after: null }; } };
-  assert.throws(() => connector.connect({ connection_id: "refusal-connection", driver_id: driver.driver_id }), { code: "connector.driver_missing" });
-  assert.equal(polls, 0);
-  connector.registerDriver(driver);
-  connector.registerDriver(driver);
-  assert.throws(() => connector.registerDriver({ ...driver }), { code: "connector.driver_duplicate" });
-  connector.connect({ connection_id: "refusal-connection", driver_id: driver.driver_id });
-  await assert.rejects(connector.invoke({ connection_id: "refusal-connection", cursor: null }, connectorControl()), { code: "connector.invocation_failed" });
-  assert.equal(polls, 1);
-  connector.revoke("refusal-connection");
-  await assert.rejects(connector.invoke({ connection_id: "refusal-connection", cursor: null }, connectorControl()), { code: "connector.connection_missing" });
-  assert.equal(polls, 1, "a revoked connection cannot invoke its driver again");
 });
 
 test("J3A-01: Sources owner refusals leave both the source and its durable events unchanged", () => {

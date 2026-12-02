@@ -81,6 +81,8 @@ test("drafts are the person's: rows in home.db, files under the Studio's owner f
     assert.deepEqual(provider.definitions.map(definition => [definition.capability_id, definition.action.scope]), [
       ["plugin_builder.drafts.create", "home"], ["plugin_builder.drafts.list", "home"], ["plugin_builder.drafts.get", "home"],
       ["plugin_builder.drafts.delete", "home"], ["plugin_builder.build", "home"]]);
+    // Each action states its effect; deleting a draft cannot be undone, and only the person deletes until W1-d's effect classes ask before it.
+    assert.deepEqual(provider.definitions.map(definition => definition.action.effect), ["write", "read", "read", "irreversible", "write"]);
     // Only the person deletes a draft until effect declarations tell a destructive call apart (113-3 W1-d).
     assert.deepEqual(provider.definitions.find(definition => definition.capability_id === "plugin_builder.drafts.delete")?.action.audiences, ["user"]);
     type Answer = { draft: StudioDraft; drafts: StudioDraft[]; removed: boolean; errors: unknown[] };

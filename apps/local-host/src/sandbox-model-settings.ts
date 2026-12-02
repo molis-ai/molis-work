@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { OWNER_FILES_DIRECTORY } from "@molis-ai/molis-work-storage";
 import type { PluginDefinition, PluginModelClient, PluginModelConfigurationClient, PluginModelConfigurationInput, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createConsumerModelConfiguration, modelConfigurationInvalid, type ConsumerModelConfigurationDeclaration } from "./model-configuration.js";
 import type { PluginPlatformHome } from "./home-side.js";
@@ -8,7 +9,7 @@ import { sandboxProviderId } from "./sandbox-home-names.js";
 // package asks with `effects.modelSettings` and the Host derives the rest. The choice is kept where the installation's own files are, next to (not inside) the
 // folder the package's declared files live in, so the package cannot write it as a file: <Home>/plugin-files/<installation>/.model-settings/preference.json,
 // one per installation however many partitions run it, which an uninstall that keeps no data removes with the installation's Home folder
-// (`removeSandboxOwnerFiles`; for a package in a project once it is installed nowhere, `forgetSandboxHomeChoicesOf`). The Home upgrade process enumerates the existing choice files by installation.
+// (`removeInstallationFiles`; for a package in a project once it is installed nowhere, `forgetSandboxHomeChoicesOf`). The Home upgrade process enumerates the existing choice files by installation.
 // A package may only choose among the providers and
 // models the person enabled: it names no address, account or format, and the provider id the Host reserves for a consumer's own provider is never created.
 
@@ -17,7 +18,7 @@ const MODEL_READ = "model:read", MODEL_INVOKE = "model:invoke";
 export const SANDBOX_MODEL_SETTINGS_FOLDER = ".model-settings";
 
 export function sandboxModelDeclaration(installId: string): ConsumerModelConfigurationDeclaration {
-  return { preference: { store_name: join("plugin-files", installId, SANDBOX_MODEL_SETTINGS_FOLDER), file_name: "preference.json" },
+  return { preference: { store_name: join(OWNER_FILES_DIRECTORY, installId, SANDBOX_MODEL_SETTINGS_FOLDER), file_name: "preference.json" },
     reserved_provider_id: sandboxProviderId(installId) };
 }
 

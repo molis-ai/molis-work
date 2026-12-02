@@ -1,6 +1,6 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isDeepStrictEqual } from "node:util";
-import { ActionError, BACKGROUND_TASK_MAX_HELD_REVIEWS, BACKGROUND_TASKS_OUTPUT_TYPE, TASK_SERVES_RELATION, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, assertWorkEventWindow, resolveActionSubject, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionProvider, type ActionReference,
+import { ActionError, BACKGROUND_TASKS_OUTPUT_TYPE, TASK_SERVES_RELATION, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, assertWorkEventWindow, resolveActionSubject, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionProvider, type ActionReference,
   type ActionSubject, type ActionView, type BackgroundTask, type BackgroundTaskAnswer, type BackgroundTaskCollection, type BackgroundTaskCommand, type BackgroundTaskDecision, type BackgroundTaskPhrase, type OpenTarget, type RetainedActionAuthority, type TaskServesRole, type WorkEvent,
   type WorkEventCollection, type WorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 import { STATE_RING_FAMILIES, type ReviewOwner, type ReviewReference, type StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -97,7 +97,7 @@ export interface TaskReviewPorts {
 function heldReviewsOf(task: Record<string, unknown>): BackgroundTask["held_reviews"] {
   const held = task.held_reviews;
   if (task.waiting !== true || task.scope !== "project" || !record(held) || !text(held.session_id, 500)
-    || !Array.isArray(held.ids) || !held.ids.length || held.ids.length > BACKGROUND_TASK_MAX_HELD_REVIEWS
+    || !Array.isArray(held.ids) || !held.ids.length
     || !held.ids.every(id => text(id, 200))) return undefined;
   return { session_id: held.session_id, ids: [...new Set(held.ids)] };
 }

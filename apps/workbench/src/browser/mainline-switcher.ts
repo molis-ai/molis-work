@@ -135,7 +135,6 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
       first_entry: firstEntry,
       source: item?.source ?? null,
       other_waiting: otherItemsWaitingCount(current, id),
-      revision: current.mainline.revision,
       sources: current.sources,
       items: buildWorkItemSummaries(current),
       task_items: current.task_items,
@@ -280,13 +279,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
       const fresh = await refresh(true);
       if (fresh && onSuccess) onSuccess(fresh);
     } catch (error) {
-      const code = (error as { code?: string } | null)?.code;
-      if (code === "mainline.conflict") {
-        await refresh(true);
-        host.showToast(uiText.text("workbench.mainline.conflict-retry"), true);
-      } else {
-        host.showToast(error, true);
-      }
+      host.showToast(error, true);
     }
   };
 
@@ -294,13 +287,13 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
     if (!view) return;
     const item = view.mainline.items.find((entry) => entry.item_id === itemId);
     const title = itemDisplayTitle(view.resolved[itemId], item?.name);
-    void runMutation("/api/mainline/items/complete", { expected_revision: view.mainline.revision, item_id: itemId, completed }, (fresh) => {
+    void runMutation("/api/mainline/items/complete", { item_id: itemId, completed }, () => {
       const msg = uiText.text(completed ? "workbench.mainline.completed-toast" : "workbench.mainline.restored-toast", { name: title });
       const card = globals.molisPlacement?.card;
       if (completed && card) {
         card(msg, "", [{
           label: uiText.text("workbench.mainline.undo"),
-          run: () => { void runMutation("/api/mainline/items/complete", { expected_revision: fresh.mainline.revision, item_id: itemId, completed: false }); },
+          run: () => { void runMutation("/api/mainline/items/complete", { item_id: itemId, completed: false }); },
         }], "done");
       } else {
         host.showToast(msg);
@@ -379,7 +372,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
     }
     const remBtn = target.closest<HTMLElement>("[data-ml-remove]");
     if (remBtn?.dataset.mlRemove) {
-      void runMutation("/api/mainline/items/remove", { expected_revision: view.mainline.revision, item_id: remBtn.dataset.mlRemove }, () => {
+      void runMutation("/api/mainline/items/remove", { item_id: remBtn.dataset.mlRemove }, () => {
         host.showToast(uiText.text("workbench.mainline.removed-toast"));
       });
       return;
@@ -388,7 +381,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
     if (pinBtn?.dataset.mlPin && pinBtn.dataset.mlGroup) {
       const group = view.mainline.groups.find((g) => g.group_id === pinBtn.dataset.mlGroup);
       const idx = Math.max(0, group?.items.findIndex((entry) => entry.item_id === pinBtn.dataset.mlPin) ?? 0);
-      void runMutation("/api/mainline/items/move", { expected_revision: view.mainline.revision, item_id: pinBtn.dataset.mlPin, group_id: pinBtn.dataset.mlGroup, index: idx, pinned: pinBtn.dataset.mlPinned !== "true" });
+      void runMutation("/api/mainline/items/move", { item_id: pinBtn.dataset.mlPin, group_id: pinBtn.dataset.mlGroup, index: idx, pinned: pinBtn.dataset.mlPinned !== "true" });
       return;
     }
     const up = target.closest<HTMLElement>("[data-ml-up]");
@@ -400,7 +393,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
       const group = view.mainline.groups.find((g) => g.group_id === gid);
       const idx = group?.items.findIndex((entry) => entry.item_id === itemId) ?? -1;
       if (idx >= 0) {
-        void runMutation("/api/mainline/items/move", { expected_revision: view.mainline.revision, item_id: itemId, group_id: gid, index: up ? Math.max(0, idx - 1) : idx + 1 });
+        void runMutation("/api/mainline/items/move", { item_id: itemId, group_id: gid, index: up ? Math.max(0, idx - 1) : idx + 1 });
       }
     }
   };

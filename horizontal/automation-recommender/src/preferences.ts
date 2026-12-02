@@ -79,7 +79,6 @@ export async function changeAutomationPreference(home: string, subject: Subject,
   let next = empty;
   mutate(home, state => {
     const current = state.rows.find(candidate => equal(candidate, subject)) ?? empty;
-    if (current.revision !== input.expected_revision) throw new ActionError("actions.conflict", "建议偏好已变化，请重新查看", { details: { revision: current.revision } });
     const choices = current.choices.filter(choice => choice.id !== input.suggestion_id);
     if (input.choice !== "show") choices.push({ id: input.suggestion_id, title: title.slice(0, 200), choice: input.choice });
     next = { revision: randomUUID(), choices };

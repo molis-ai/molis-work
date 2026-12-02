@@ -845,8 +845,6 @@ export interface MainlineGroup {
 export type MainlineGroupDefault = "now" | "next" | "waiting";
 
 export type MainlineGroupEditRequest = {
-    expected_revision: string;
-} & ({
     op: "add";
     name: string;
     index?: number;
@@ -861,7 +859,7 @@ export type MainlineGroupEditRequest = {
     op: "move";
     group_id: string;
     index: number;
-});
+};
 
 export interface MainlineIssue {
     source: Required<ActionReference>;
@@ -870,13 +868,11 @@ export interface MainlineIssue {
 }
 
 export interface MainlineItemCompleteRequest {
-    expected_revision: string;
     item_id: string;
     completed: boolean;
 }
 
 export interface MainlineItemConvertRequest {
-    expected_revision: string;
     item_id: string;
     kind: string;
     request_id?: string;
@@ -894,7 +890,6 @@ export interface MainlineItemCreateRequest {
 }
 
 export interface MainlineItemMoveRequest {
-    expected_revision: string;
     item_id: string;
     group_id: string;
     index: number;
@@ -902,12 +897,10 @@ export interface MainlineItemMoveRequest {
 }
 
 export interface MainlineItemRemoveRequest {
-    expected_revision: string;
     item_id: string;
 }
 
 export interface MainlineItemRenameRequest {
-    expected_revision: string;
     item_id: string;
     name: string;
 }

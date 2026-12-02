@@ -53,7 +53,7 @@ import type { ProjectPluginSurfacePorts } from "./project-plugin-stages.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { handleProjectReviewHttp } from "./project-review-entry.js";
 import {
-  agentReviewsRoute, boardRoute, directoryGrantRoute, pluginPageRoute, directoryRoutes, homeDockRoute, installedPluginsRoute, pluginStudioRoute, projectAssistantRoutes, projectNotFoundRoute,
+  agentReviewsRoute, boardRoute, directoryGrantRoute, pluginPageRoute, directoryRoutes, homeDockRoute, installedPluginsRoute, projectAssistantRoutes, projectNotFoundRoute,
   projectProbeRoutes, projectRuntimeRoute, projectWriteCheckersRoute, runtimePluginsRoute, sideFilesRoute, sideViewRoute,
   workspaceMembershipRoute,
 } from "./web-project-platform-routes.js";
@@ -302,7 +302,6 @@ const PROJECT_RUNTIME_ROUTES: readonly WebRoute<ProjectRuntimeContext>[] = [
   projectRuntimeRoute,
   projectWriteCheckersRoute,
   installedPluginsRoute,
-  pluginStudioRoute,
   // The platform's own pages (成果库, 角色, 外部会话), from their one registration.
   ...PLATFORM_SURFACE_ROUTES,
   runtimePluginsRoute,

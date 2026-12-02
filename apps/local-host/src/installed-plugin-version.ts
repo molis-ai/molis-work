@@ -1,10 +1,9 @@
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { pluginManifestDigest } from '@molis-ai/molis-work-plugin-runtime';
-import { studioStorageInstallation } from './plugin-builder/storage.js';
 import { HOME_INSTALL_SCOPE, sameInstalledRelease, type InstalledPackageControl } from './installed-release.js';
 import { pluginErrors, type PluginInstanceRecord } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { SandboxEffects } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
-import type { AgentRelease } from './installed-plugin-host.js';
+import { studioStorageInstallation, type AgentRelease } from './installed-release-shape.js';
 import { APPROVED_KEY, finishInstalledPackage, type InstalledLifecycleContext } from './installed-plugin-lifecycle.js';
 import { withSurfaceRestoration } from './surface-installation.js';
 import { logInstalledUpgradeRefusal } from './home-unavailable-owners.js';

@@ -10,7 +10,8 @@ import { writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { partitionRoot } from '@molis-ai/molis-work-module-projects';
-import { AgentBuilderStore, type AgentRelease } from '@molis-ai/molis-work-plugin-studio';
+import type { AgentRelease } from '@molis-ai/molis-work-app-local-host';
+import { effectsFromContract } from '@molis-ai/molis-work-plugin-sdk';
 import { ActionService } from '@molis-ai/molis-work-kernel';
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionExecutionPolicy } from '@molis-ai/molis-work-contracts/platform/actions';
 import { PluginRuntime, SqlitePluginPrivateStorage, SqlitePluginRuntimeRepository } from '@molis-ai/molis-work-plugin-runtime';
@@ -25,8 +26,7 @@ import { projectInstallation } from './fixtures/signed-package-host.js';
 import { ensureInstalledPlugins, releaseInstalledPlugins } from '../apps/local-host/dist/installed-plugin-host.js';
 import { sandboxedPluginDefinition } from '../apps/local-host/dist/installed-plugin-sandbox-definition.js';
 import { exposedActionId } from '../apps/local-host/dist/installed-plugin-exposed-actions.js';
-import { studioStorage } from '../apps/local-host/dist/plugin-builder/storage.js';
-import { buildManifest } from '../apps/local-host/dist/plugin-builder/build-project.js';
+import { studioStorage } from '../apps/local-host/dist/installed-release-shape.js';
 import { scheduleServiceFor, withConnectorConnections } from '@molis-ai/molis-work-app-local-host';
 import { FEED_PLUGIN_ID } from '@molis-ai/molis-work-plugin-feed';
 import { SCHEDULE_OPERATION_WAKEUP, SCHEDULE_PLUGIN_ID } from '@molis-ai/molis-work-plugin-schedule';
@@ -124,13 +124,14 @@ async function releaseBoard(store: LocalProjectDatabase, projectId: string) {
   try { await releaseInstalledPlugins(store, projectId); } finally { await releaseProjectPlugins(store, projectId); }
 }
 
+/** The effects a fixture release's bundle is built with (the old studio's `buildManifest`, which these fixtures still need). */
+const buildManifest = (contract: SandboxPluginContract) => ({ version: 1 as const, pluginId: contract.pluginId, revision: contract.revision, effects: effectsFromContract(contract) });
+
 async function publishedFixture(home: string, name: string, lookup = false, secretRefs: string[] = [], neverInstalled = false, fixedPluginId?: string,
   at?: { databasePath: string; projectId: string }) {
   const databasePath = at?.databasePath ?? join(home, name + '.sqlite'), projectId = at?.projectId ?? DEMO_PROJECT_ID;
   if (!at) seedDemoBoard(databasePath);
-  const store = new LocalProjectDatabase(databasePath), storage = studioStorage(store.db, projectId), builder = new AgentBuilderStore(storage);
-  const draft = builder.create('An unfinished draft must not resume when an installed plugin runs');
-  const waiting = builder.update(draft.id, draft.revision, value => { value.active = { token: 'interrupted-draft', stage: 'design' }; value.phase = 'designing'; });
+  const store = new LocalProjectDatabase(databasePath), storage = studioStorage(store.db, projectId);
   const buildId = randomUUID(), pluginId = fixedPluginId ?? buildId;
   const contract: SandboxPluginContract = { version: 1, pluginId, revision: 'one', entities: [], pages: [], acceptance: [], operations: [
     { id: 'save', kind: 'command', input: { type: 'object', required: ['value'], properties: { value: { type: 'string' } } }, output: { type: 'string' }, effects: { storage: ['write'] }, errors: [], examples: [{ input: { value: 'value' }, output: 'value' }] },
@@ -172,7 +173,7 @@ async function publishedFixture(home: string, name: string, lookup = false, secr
     return installed;
   });
   store.close();
-  return { databasePath, projectId, catalogued: at !== undefined, release, raw, publisher, next, install, draft: waiting, ref: molisWorkHostProjectReference({ databasePath, projectId }) };
+  return { databasePath, projectId, catalogued: at !== undefined, release, raw, publisher, next, install, ref: molisWorkHostProjectReference({ databasePath, projectId }) };
 }
 
 /**
@@ -312,8 +313,6 @@ test(`QEA-81 SYS-15-S1 Host restores ${installation} installed actions and sched
       assert.deepEqual(await clock.tick(tickAt), { invoked: 1, failed: 0, skipped: 0 }, JSON.stringify(clock.list()));
       assert.equal(clock.get(own[0]!.job_id)?.last_wakeup?.status, 'ok');
       assert.deepEqual(clock.list().filter(job => job.enabled).map(job => [job.plugin_id, job.capability_id]), []);
-      const builder = new AgentBuilderStore(studioStorage(runtime.store.db, DEMO_PROJECT_ID));
-      assert.deepEqual(builder.get(fixture.draft.id), fixture.draft, 'restoring or executing an install does not resume the authoring Workflow');
       assert.equal(withInstalls(home, rows => rows.get(fixture.install.install_id)?.manifest_digest), fixture.install.manifest_digest, 'no same-version manifest rewrite');
     });
     assert.equal(await host.actionClient(ref).invoke(caller, action('read'), null), 'scheduled');

@@ -1,6 +1,6 @@
 import { ActionError, bindActionHandler, inputSchemaFor, type ActionDefinition, type ActionHandlerBinding, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_INSTALL_PROVIDER_ID } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { PLUGIN_INSTALL_WRITE, type PluginInstalledView, type PluginPublisherPin, type PluginUninstallResult, type PluginUninstallTarget, type ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import { PLUGIN_INSTALL_WRITE, PLUGIN_RETAINED_KINDS, PLUGIN_RETAINED_REASONS, type PluginInstalledView, type PluginPublisherPin, type PluginUninstallResult, type PluginUninstallTarget, type ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 export { PLUGIN_INSTALL_PROVIDER_ID };
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { SKILL_INSTALL_PREVIEW_SCHEMA, SKILL_SCENE_CHOICE_SCHEMA, skillAuthoringActions, skillDraftActions, skillImportActions, type SkillAuthoredFields } from "@molis-ai/molis-work-contracts/services/skills";
@@ -124,8 +124,7 @@ export const pluginInstallActions = {
 const controlOutput = { type: "object", required: ["plugin_id", "state"], properties: { plugin_id: text, state: text } };
 /** What an uninstall kept that it would otherwise have taken off, and why (BL-915); present only when something stayed behind. No path, reference or secret. */
 const retainedItem = { type: "object", required: ["kind", "reason"], properties: {
-  kind: { enum: ["home_library", "owner_files", "network_credential", "installation_binding", "task_grant", "declared_rule"] },
-  reason: { enum: ["ownership_unverified", "other_holder", "inventory_unavailable"] }, label: { type: "string", maxLength: 200 } } };
+  kind: { enum: [...PLUGIN_RETAINED_KINDS] }, reason: { enum: [...PLUGIN_RETAINED_REASONS] }, label: { type: "string", maxLength: 200 } } };
 const uninstallOutput = { ...controlOutput, properties: { ...controlOutput.properties, retained: { type: "array", minItems: 1, items: retainedItem } } };
 const controlInput = { plugin_id: { type: "string", minLength: 1, maxLength: 200 } } as const;
 type EnableInput = Pick<Extract<ProjectPackageControl, { action: "enable" }>, "plugin_id" | "expected_installation">;

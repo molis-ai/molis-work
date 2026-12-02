@@ -73,7 +73,7 @@ description: How to add or change an AI capability in Molis Work — anything th
    Coding 的提交说明/接续摘要用 `CODING_INSTRUCTIONS` 登记，短草稿只传 `prompt` id 与独立 `material`（请求里没有 `instructions` 字段），Host 只从原 invocation 取插件身份并解析用户覆盖。调用走 `agent.draft-text`（宿主的动作，只给持有 `model:invoke` 的插件，经 `services.actions.invoke` 调；人、Agent、工作流、MCP 都够不到，PG-035）→ `model-draft.ts` → 共享 inference，无临时 Runtime/目录；Cognia 经 Home Runtime 的 `services.model` 复用同一个 Host 推理服务。模型目录使用 `configuredModelChoices` 的元数据检查，不能为发现而调用会解密的 health。Host Capability 的可选 signal 经 Plugin SDK 传到 invocation，只能取消自身调用；`beforeEffect` 仍需在派出与业务提交前复查，异步检查结束后也要检查取消和时限。
    - **提示词要登记，用户能看能改**：指令写在插件的 `src/prompts.ts`，用 `defineInstructionPrompt({ owner_id, prompt_id, version, title, purpose, used_by, body })` 声明，从包入口导出 `<插件>_INSTRUCTIONS`；调用时传 `instructed(指令, 数据)`，端口类型写 `InstructedPrompt`／`ModelPromptInput`，不收裸字符串。指令只写要求，用户材料和本次参数放在数据里。
    - **判断服务（TypeSafe）写在代码里的固定题面同样登记**（不是“判断服务没有 Prompt”）。题面归谁，就走谁的那条路，两条都以 `tests/prompt-registration.test.ts` 为检查：
-     - 插件自己的题面（如创作台挑能力、挑组件，`horizontal/plugin-studio/src/choice-prompts.ts`）：在包里用 `defineInstructionPrompt` 声明，列进包导出的 `<插件>_INSTRUCTIONS`。插件创作台是平台能力（PG-051 Q2），它的题面由 Host 在 `BUILTIN_INSTRUCTIONS` 里登记；别的插件把指令放进自己定义的 `instructions`，运行时登记；工作流经端口取有效正文（创作台是 `AgentBuilderPorts.instruction`，没有端口就用默认文字）。
+     - 插件自己的题面：在包里用 `defineInstructionPrompt` 声明，列进包导出的 `<插件>_INSTRUCTIONS`；插件把指令放进自己定义的 `instructions`，运行时登记；工作流经端口取有效正文，没有端口就用默认文字。
      - Host 自己的题面（不属于任何插件，如选区推荐的 `CONTEXTUAL_NEXT`、`CONTEXTUAL_SURFACE`）：在 `apps/local-host/src/agent-definitions/system-prompts.ts` 声明（默认文字放在调用它的包里），再加进 `apps/local-host/src/agent-definitions/builtin-instructions.ts` 的 `BUILTIN_INSTRUCTIONS`；owner 是新的 `system:<模块>` 时，还要在同一文件的 `SYSTEM_INSTRUCTION_SOURCES` 登记显示名，否则设置里它显示成一个名叫 `system:<模块>` 的插件。调用时经 `registeredInstructionBody` 取有效正文；缓存的判断结果用 `registeredInstructionRevision`（只读，不记使用）判断题面有没有被改过。
      - （决定 74 衔接：中央版本表与内容版本门禁已随 `113-2` GA［`#2392`］退役，`127-1` 以自动计算的默认正文哈希取代提示词 `version` 与 `WORDING_HISTORY`；仅在 `127-1` 落地前改现役受锁题面时，才按 `tests/prompt-registration.test.ts` 同步指纹。）没登记就直接调 `evaluateTypeSafe` 的 Host 文件仍会被登记测试拦下。
      - Host 自己的 AI 写法总表见 `docs/system/EXTENSION-POINTS.md` 第 3.4 节；登记后用户改了怎样在下一次判断生效，见手册 `docs/platform/PROLOGUE-AI.md`“判断服务（Jev）的固定题面也登记”一段。用户自己写的判断规则（Functions）题面是用户的数据，不在此列。
@@ -126,9 +126,9 @@ Host 解析 MCP 账号时可交出可信的同步 `assertCurrent`（接入 `Unif
 - 仿 `tests/action-before-effect.test.ts` 覆盖「等模型时撤权 / 停用 / 取消」不写入且可恢复。
 - 模型替身放在生产接缝：`new MolisWorkLocalHost({ homeDirectory, completeText })` 或 `bindPrologueInference(home, client)`；不要 mock 全局 `fetch`。
 - 改了 `horizontal/agent-host`：跑 `tests/agent-*.test.ts` 与 `tests/prologue-*.test.ts`；动到真实 SDK 路径时用本机替身模型服务跑一次（见 `tests/agent-budget-prologue.test.ts`）。
-- 改了插件的 Agent 角色或 `services.agents.run` 的用法：跑 `tests/agent-built-plugins-agent.test.ts` 和该插件自己的 Agent 用例；平台回归用 `tests/security-invariants-plugin-agents.test.ts`。
+- 改了插件的 Agent 角色或 `services.agents.run` 的用法：跑该插件自己的 Agent 用例；平台回归用 `tests/security-invariants-plugin-agents.test.ts`。
 - 真实模型实测用用户配置的 MiniMax（anthropic-messages）；图片、TypeSafe 需要各自服务，做不到就写「未验证」。
-- 改了提示词或方法：先征得用户同意，在隔离 Home 里对同一批真实任务改前改后各跑几次，按手册 16.3 的格式记进 spec 或 PR；旧创作台 `pnpm studio:replay` 随 `113-5` 波 2 删旧 DSL 退役，改由 Isolated Test Sandbox 冒烟测试接替。
+- 改了提示词或方法：先征得用户同意，在隔离 Home 里对同一批真实任务改前改后各跑几次，按手册 16.3 的格式记进 spec 或 PR；旧创作台 `studio:replay` 已随 `113-5` 波 2 删旧 DSL 退役，改由 Isolated Test Sandbox 冒烟测试接替。
 - 界面有变：浏览器里把主路径点一遍（加载、成功、失败、取消、未配置模型）。
 - 交付时分清：源码审查、替身、真实 SDK、真实模型、产品实操、用户验收。
 

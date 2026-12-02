@@ -2,7 +2,7 @@
   "name": "@molis-ai/molis-work-plugin-studio",
   "version": "0.0.0",
   "private": true,
-  "description": "The plugin studio, a platform capability: Prologue-powered plugin design, live assembly and signed packages of the plugins it makes.",
+  "description": "The plugin studio, a platform capability: a Coding Agent that writes standard plugins from a conversation.",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",
   "engines": {
@@ -20,7 +20,6 @@
     }
   },
   "files": [
-    "prompts",
     "dist",
     "locales",
     "README.md"
@@ -32,8 +31,6 @@
   },
   "dependencies": {
     "@molis-ai/molis-work-contracts": "workspace:*",
-    "@molis-ai/molis-work-design-system": "workspace:*",
-    "@molis-ai/molis-work-plugin-sandbox": "workspace:*",
     "@molis-ai/molis-work-plugin-sdk": "workspace:*"
   }
 }

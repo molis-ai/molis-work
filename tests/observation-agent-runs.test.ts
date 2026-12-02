@@ -129,6 +129,8 @@ test("OCL-15: a recorder that fails never stops or changes the round it records,
 test("OCL-01 OCL-05 OCL-09: a subagent's start, end and every request it sent are recorded, joined to the round that dispatched it", { timeout: 60_000 }, async t => {
   const secrets = new Map<string, string>(), home = await mkdtemp(join(tmpdir(), "observation-subagent-"));
   const keys = observationKeys({ get: key => secrets.get(key) ?? null, createIfAbsent: (key, value) => { if (secrets.has(key)) return false; secrets.set(key, value); return true; } }, () => false);
+  // The layer's Home exists, as every Home does: a block is never made in a Home that is not there.
+  await mkdir(join(home, "layer"));
   const layer = new ObservationLayer({ home: join(home, "layer"), env: { platformVersion: "0.test", now: () => new Date(), projectClass: () => "user" }, keys: () => keys, flushDelayMs: 5 });
   const childBodies: string[] = [];
   let parentCalls = 0;

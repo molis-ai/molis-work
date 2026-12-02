@@ -4,7 +4,7 @@ import { chmod, link, lstat, readFile, rename, stat, symlink, unlink, writeFile 
 import { join } from "node:path";
 import test from "node:test";
 import * as localHost from "@molis-ai/molis-work-app-local-host";
-import { createLazyFileSecretStore, inspectSealedSecretsSnapshot, readExistingSecret } from "@molis-ai/molis-work-storage";
+import { createLazyFileSecretStore, readExistingSecret } from "@molis-ai/molis-work-storage";
 import { runtimeBackupFixture } from "./fixtures/runtime-config-backups.js";
 import { assertRefusedPromptly, fifoChildren } from "./fixtures/runtime-backup-fifo.js";
 
@@ -67,13 +67,13 @@ test("S-12 RAC-104: an existing empty Runtime configuration survives restart wit
   await writeFile(restored, recovered.contents, { mode: recovered.mode, flag: "wx" }); await chmod(restored, recovered.mode);
   assert.deepEqual(await readFile(restored), Buffer.alloc(0)); assert.equal((await stat(restored)).mode & 0o777, 0o640);
   assert.equal(readExistingSecret(f.home, "unrelated-owner"), f.secret);
-  assert.equal(inspectSealedSecretsSnapshot(f.home, await readFile(vault, "utf8")).entries, 2);
+  assert.equal(Object.keys(JSON.parse(await readFile(vault, "utf8")).entries).length, 2);
   const configured = await readFile(f.config, "utf8"), remove = await runtime.prepare("codex", "remove");
   const removed = await runtime.confirm({ runtime_id: "codex", plan_id: remove.plan_id, decision: "confirmed" });
   assert.equal(removed.status, "removed", removed.message);
   assert.deepEqual(await reader()(f.home, "codex", remove.plan_id), { contents: configured, mode: 0o640 });
   assert.equal(readExistingSecret(f.home, "unrelated-owner"), f.secret);
-  assert.equal(inspectSealedSecretsSnapshot(f.home, await readFile(vault, "utf8")).entries, 3);
+  assert.equal(Object.keys(JSON.parse(await readFile(vault, "utf8")).entries).length, 3);
   assert.deepEqual(await readFile(key), originalKey);
 });
 

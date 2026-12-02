@@ -46,7 +46,7 @@ for (const mode of ['cancelled', 'revoked', 'withdrawn'] as const) test(`install
       finally { finished.resolve(); }
     } }] });
   const effects = { capabilities: ['fixture.wait'], storage: ['read', 'write'] as Array<'read' | 'write'> };
-  const contract: SandboxPluginContract = { version: 1, pluginId: 'control', revision: 'one', entities: [], pages: [], acceptance: [], operations: [
+  const contract: SandboxPluginContract = { version: 1, pluginId: '90971ba5-9f20-4e30-a7a5-da981ea9e614', revision: 'one', entities: [], pages: [], acceptance: [], operations: [
     { id: 'save', kind: 'command', effect: 'local_write', input: { type: 'string' }, output: { type: 'string' }, effects, errors: [], examples: [{ input: 'text', output: 'text' }] },
   ] };
   const bundlePath = join(home, 'plugin.mjs');
@@ -103,7 +103,9 @@ for (const mode of ['cancelled', 'revoked', 'withdrawn'] as const) test(`install
   }
 });
 
-test('W3-07-8-02 PG-006 a real sandbox reaches the Goal actions through the production broker only as itself: an identity in its input is refused, and its progress is its own', { skip: process.platform !== 'darwin', timeout: 30_000 }, async () => {
+// An identity a plugin writes into its input is an undeclared field: the Action service drops it before any handler (#2413, W1-b),
+// so the call goes ahead as the plugin itself: the identity is always the caller's, never the input's.
+test('W3-07-8-02 PG-006 a real sandbox reaches the Goal actions through the production broker only as itself: an identity in its input never reaches a handler or a record, and its progress is its own', { skip: process.platform !== 'darwin', timeout: 30_000 }, async () => {
   const directory = await mkdtemp(join(tmpdir(), 'goal-sandbox-authority-')), databasePath = join(directory, 'project.db');
   await new MolisWorkLocalHost({ homeDirectory: directory, completeText: null }).close();
   seedBoard(databasePath);
@@ -121,32 +123,50 @@ test('W3-07-8-02 PG-006 a real sandbox reaches the Goal actions through the prod
     const goalEntries = (await catalog()).filter(entry => ids.includes(entry.id));
     assert.deepEqual(goalEntries.map(entry => entry.id).sort(), [...ids].sort(), 'all four actual contracts are present');
     for (const entry of goalEntries) assert.equal(entry.offered, true, `${entry.id} is offered like any other plugin action: Goals keeps no builtin list`);
-    const effects = { capabilities: [goalPluginActions.list.capability_id, ...ids] }, bundlePath = join(directory, 'plugin.mjs');
+    // A provider on the same dispatch path that keeps what its handler was given: the forged identity must not be in it.
+    const probe: ActionDefinition = { capability_id: 'fixture.input-probe', version: 1, operation: 'command', action: { title: '记下输入', description: '记下处理器收到的输入与调用者', kind: 'operation', effect: 'local_write',
+      scope: 'project', audiences: ['plugin'], permissions: [], subject_kinds: [], input_schema: { type: 'object', properties: { goal_id: { type: 'string' } }, required: ['goal_id'] } } };
+    const probed: Array<{ actor_id: string; input: unknown }> = [];
+    actions.registry.registerProvider({ provider: { provider_id: 'fixture-probe', title: 'Fixture', kind: 'system', project_id: DEMO_PROJECT_ID }, definitions: [probe],
+      handlers: [{ ...probe, handle: async (context, input) => { probed.push({ actor_id: context.actor_id, input }); return {}; } }] });
+    const forged = { plugin_id: '4195638c-0ef3-4d89-9f95-e97baad5e8c8', actor_id: 'person', install_id: 'builtin' };
+    const effects = { capabilities: [goalPluginActions.list.capability_id, ...ids, probe.capability_id] }, bundlePath = join(directory, 'plugin.mjs');
     await writeFile(bundlePath, `export const operations={run:async(input,sdk)=>{
-      const listed=await sdk.capability.call('goals.list',{limit:100});const denied=[];
+      const forged=${JSON.stringify(forged)};
+      const listed=await sdk.capability.call('goals.list',{limit:100});const calls=[];let forgedActor=null;
       for(const id of ${JSON.stringify(ids)}){let value={goal_id:input.goal_id};
         if(id==='goals.progress.record')value={...value,based_on_cursor:input.cursor,summary:'forged progress',idempotency_key:'forged'};
         if(id==='goals.progress.receipt')value={...value,idempotency_key:'forged'};
-        value.host_plugin={plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',actor_id:'person',install_id:'builtin'};
-        try{await sdk.capability.call(id,value);denied.push({id,code:'allowed'})}catch(error){denied.push({id,code:error.code})}}
-      const own=await sdk.capability.call('goals.progress.record',{goal_id:input.goal_id,based_on_cursor:input.cursor,summary:'own progress',idempotency_key:'own'});
-      return {listed:listed.goals.some(goal=>goal.goal_id===input.goal_id),denied,actor:own.progress_summary.actor_id};}};`);
-    const identity = { projectId: DEMO_PROJECT_ID, installationId: 'real-sandbox-install', pluginId: 'goal-scope', namespace: 'installed' as const };
+        value.host_plugin=forged;
+        try{const out=await sdk.capability.call(id,value);if(id==='goals.progress.record')forgedActor=out.progress_summary.actor_id;calls.push({id,code:'allowed'})}
+        catch(error){calls.push({id,code:error.code})}}
+      await sdk.capability.call('fixture.input-probe',{goal_id:input.goal_id,host_plugin:forged});
+      const latest=(await sdk.capability.call('goals.state.read',{goal_id:input.goal_id})).goal_event_cursor;
+      const own=await sdk.capability.call('goals.progress.record',{goal_id:input.goal_id,based_on_cursor:latest,summary:'own progress',idempotency_key:'own'});
+      return {listed:listed.goals.some(goal=>goal.goal_id===input.goal_id),calls,forgedActor,actor:own.progress_summary.actor_id};}};`);
+    const identity = { projectId: DEMO_PROJECT_ID, installationId: 'real-sandbox-install', pluginId: '6137c695-09d3-4efc-8ef2-ebd9ff7dbe92', namespace: 'installed' as const };
     const contract: SandboxPluginContract = { version: 1, pluginId: identity.pluginId, revision: 'one', entities: [], pages: [], acceptance: [],
       operations: [{ id: 'run', kind: 'command', effect: 'local_write', input: { type: 'object', properties: { goal_id: { type: 'string' }, cursor: { type: 'integer', minimum: 0 } }, required: ['goal_id', 'cursor'] },
-        output: { type: 'object', properties: { listed: { type: 'boolean' }, actor: { type: 'string' },
-          denied: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, code: { type: 'string' } }, required: ['id', 'code'] } } }, required: ['listed', 'denied', 'actor'] },
-        effects, errors: [], examples: [{ input: { goal_id, cursor: initial.cursor }, output: { listed: true, actor: 'plugin:' + identity.pluginId, denied: ids.map(id => ({ id, code: 'plugin.capability_refused' })) } }] }] };
+        output: { type: 'object', properties: { listed: { type: 'boolean' }, actor: { type: 'string' }, forgedActor: { type: 'string' },
+          calls: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, code: { type: 'string' } }, required: ['id', 'code'] } } }, required: ['listed', 'calls', 'actor'] },
+        effects, errors: [], examples: [{ input: { goal_id, cursor: initial.cursor }, output: { listed: true, actor: 'plugin:' + identity.pluginId, forgedActor: 'plugin:' + identity.pluginId, calls: ids.map(id => ({ id, code: 'allowed' })) } }] }] };
     // What the generated plugin declared to the Host, as the Host builds it from the release.
     const declared = sandboxedPluginDefinition({ buildId: 'goal-scope', pluginId: identity.pluginId, version: 1, bundlePath, design: { title: 'Goal scope', contract, parts: [], acceptance: [] }, nodes: [], prompts: [] } as never, effects, generatedPluginManifest({ buildId: 'goal-scope', pluginId: identity.pluginId, version: 1, bundlePath, design: { title: 'Goal scope', contract, parts: [], acceptance: [] }, nodes: [], prompts: [] } as never));
     runner = await createSandboxRunner({ bundlePath, identity, grants: effects, contract,
       services: { capability: catalogCapabilities({ actions, catalog, live: item => item.installationId === identity.installationId,
         declaration: item => item.pluginId === identity.pluginId ? { manifest: declared.manifest } : undefined, granted: () => effects.capabilities }) } });
     const result = await runner.call('run', { goal_id, cursor: initial.cursor });
-    assert.deepEqual(result, { listed: true, actor: 'plugin:' + identity.pluginId, denied: ids.map(id => ({ id, code: 'plugin.capability_refused' })) },
-      'a Host caller named in the input is refused by the contract, and what the plugin records is recorded as the plugin, never as the person or a builtin plugin');
-    const after = await host.withProject(ref, runtime => goalApplicationOf(runtime).goalEvents.readState(DEMO_PROJECT_ID, goal_id));
-    assert.equal(after.goal_event_cursor, initial.cursor + 1, 'only the plugin\'s own progress was recorded');
+    const self = 'plugin:' + identity.pluginId;
+    assert.deepEqual(result, { listed: true, actor: self, forgedActor: self, calls: ids.map(id => ({ id, code: 'allowed' })) },
+      'a call with a Host caller named in its input goes ahead as the plugin itself, and what it records is recorded as the plugin, never as the person or a builtin plugin');
+    assert.deepEqual(probed, [{ actor_id: self, input: { goal_id } }], 'the forged identity never reached the handler; the caller is the plugin');
+    const { after, history } = await host.withProject(ref, runtime => ({ after: goalApplicationOf(runtime).goalEvents.readState(DEMO_PROJECT_ID, goal_id),
+      history: goalApplicationOf(runtime).goalEvents.listEvents(DEMO_PROJECT_ID, goal_id) }));
+    assert.equal(after.goal_event_cursor, initial.cursor + 2, 'two progress events, the forged-input one and its own, both recorded as the plugin');
+    assert.equal(after.progress_summary?.actor_id, self, 'the latest progress is the plugin\'s own');
+    for (const forgedValue of [forged.plugin_id, forged.install_id]) {
+      assert.equal(JSON.stringify({ after, history }).includes(forgedValue), false, `neither the Goal nor its event history holds ${forgedValue}`);
+    }
   } finally { await runner?.stop(); await host.close(); await rm(directory, { recursive: true, force: true }); }
 });
 
@@ -190,7 +210,7 @@ test('PG006-01 PG006-02 PG006-03 PG006-04 PG006-05 S-15 a sandbox reaches a Goal
     const call = `async(input,sdk)=>{try{const out=await sdk.capability.call(input.id??${JSON.stringify(progress.capability_id)},input.id?{}:{goal_id:input.goal_id,based_on_cursor:input.cursor,summary:'progress '+input.key,idempotency_key:input.key});return {actor:out.progress_summary?.actor_id??''}}catch(error){return {refused:error.code,message:String(error.message)}}}`;
     const bundlePath = join(directory, 'plugin.mjs');
     await writeFile(bundlePath, `const call=${call};export const operations={record:call,undeclared:call,hidden:call};`);
-    const identity = { projectId: DEMO_PROJECT_ID, installationId: 'granted-install', pluginId: 'goal-grants', namespace: 'installed' as const };
+    const identity = { projectId: DEMO_PROJECT_ID, installationId: 'granted-install', pluginId: '341f9f8c-c2a6-422e-bf8a-236c7634b4b2', namespace: 'installed' as const };
     const operation = (id: string, effects: SandboxEffects) => ({ id, kind: 'command' as const, effect: 'local_write' as const, effects, errors: [],
       input: { type: 'object', properties: { goal_id: { type: 'string' }, cursor: { type: 'integer', minimum: 0 }, key: { type: 'string' }, id: { type: 'string' } }, required: ['goal_id', 'cursor', 'key'] },
       output: { type: 'object', properties: { actor: { type: 'string' }, refused: { type: 'string' }, message: { type: 'string' } }, required: [] },
@@ -268,7 +288,7 @@ for (const mode of ['cancelled', 'revoked'] as const) test(`PLIB-10 S-18 an inst
   const withdrawDependency = service.registerProvider({ provider: { provider_id: 'fixture', title: 'Fixture', kind: 'system', project_id: DEMO_PROJECT_ID }, definitions: [wait],
     handlers: [{ ...wait, handle: async (_context, input) => { entered.resolve(); await releaseGate.promise; return input; } }] });
   const effects = { capabilities: ['fixture.wait'], projectDatabase: ['read', 'write'] as Array<'read' | 'write'> };
-  const contract: SandboxPluginContract = { version: 1, pluginId: 'tables', revision: 'one', entities: [], pages: [], acceptance: [], operations: [
+  const contract: SandboxPluginContract = { version: 1, pluginId: '3c29d397-ca54-4e9b-8a22-c567cf1d96b9', revision: 'one', entities: [], pages: [], acceptance: [], operations: [
     { id: 'save', kind: 'command', effect: 'local_write', input: { type: 'string' }, output: { type: 'string' }, effects, errors: [], examples: [{ input: 'text', output: 'text' }] },
   ] };
   const bundlePath = join(home, 'plugin.mjs');

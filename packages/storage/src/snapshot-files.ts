@@ -3,12 +3,10 @@ import {
   closeSync,
   constants,
   fstatSync,
-  fsyncSync,
   lstatSync,
   openSync,
   readSync,
   realpathSync,
-  writeSync,
   type Stats,
 } from "node:fs";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -62,18 +60,13 @@ function unchanged(file: string, descriptor: number, before: Stats) {
 }
 
 /** File-header classification, not a raw database copy. Never call this on an ownership lock. */
-export function isSnapshotSqlite(file: string, standalone = false): boolean {
+export function isSnapshotSqlite(file: string): boolean {
   const { descriptor, before } = openFile(file);
   try {
-    if (standalone) for (const suffix of ["-wal", "-shm", "-journal"])
-      if (lstatSync(file + suffix, { throwIfNoEntry: false }))
-        throw new ActionError("actions.input_invalid", `归档库必须是独立文件: ${file}`, { kind: "invalid" });
-    const header = Buffer.alloc(standalone ? 20 : 16);
+    const header = Buffer.alloc(16);
     const count = readSync(descriptor, header, 0, header.length, 0);
     unchanged(file, descriptor, before);
-    if (standalone && (count !== 20 || header[18] !== 1 || header[19] !== 1))
-      throw new ActionError("actions.input_invalid", `归档库必须是独立 SQLite 文件: ${file}`, { kind: "invalid" });
-    return count >= 16 && header.subarray(0, 16).equals(Buffer.from("SQLite format 3\0"));
+    return count === 16 && header.equals(Buffer.from("SQLite format 3\0"));
   } finally {
     closeSync(descriptor);
   }
@@ -97,44 +90,6 @@ export function readSnapshotFile(file: string, maximumBytes: number): Buffer {
     unchanged(file, descriptor, before);
     return bytes;
   } finally {
-    closeSync(descriptor);
-  }
-}
-
-/** Stream one ordinary file into a private new payload. A caller deferring flush must sync the validated payload before publication. */
-export async function copySnapshotFile(file: string, destination: string, signal?: AbortSignal, flush = true): Promise<{ size: number; sha256: string; mode: number }> {
-  const { descriptor, before } = openFile(file);
-  let target: number | undefined;
-  try {
-    target = openSync(
-      destination,
-      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
-      0o600,
-    );
-    const hash = createHash("sha256"),
-      buffer = Buffer.alloc(Math.min(before.size || 1, 1024 * 1024));
-    let offset = 0;
-    while (offset < before.size) {
-      signal?.throwIfAborted();
-      const read = readSync(
-        descriptor,
-        buffer,
-        0,
-        Math.min(buffer.length, before.size - offset),
-        offset,
-      );
-      if (!read) throw changed(file);
-      hash.update(buffer.subarray(0, read));
-      let written = 0;
-      while (written < read) written += writeSync(target, buffer, written, read - written);
-      offset += read;
-      await new Promise<void>(resolve => setImmediate(resolve));
-    }
-    unchanged(file, descriptor, before);
-    if (flush) fsyncSync(target);
-    return { size: offset, sha256: hash.digest("hex"), mode: before.mode & 0o777 };
-  } finally {
-    if (target !== undefined) closeSync(target);
     closeSync(descriptor);
   }
 }

@@ -145,7 +145,7 @@ export function codingContinuation(input: ContinuationInput): { task: string; in
   const stallNote = run.phase === "completed" && said && !run.activity.some(entry => entry.name !== "reasoning")
     ? `\n\n上一轮你只说了「${clip(said, 120)}」就结束了，没有调用任何工具，所以什么都还没做。这一轮不要先宣布打算，直接调用工具开始（例如先 board-read）。` : "";
   const decided = boardNodes.some(node => (node.unknown_outcome || node.state !== "succeeded") && personNote(node)?.startsWith("用户决定"));
-  const planNote = input.plan_unfinished ? "\n\n这一轮沿用同一张任务图继续：先 board-read，从第一个没完成的步骤接着做，已完成的步骤不要重报。把剩下的步骤依次做完——只要还有可以开始的步骤，就不要结束这一轮；全部完成或遇到需要我决定的阻塞时，再说明做了什么。"
+  const planNote = input.plan_unfinished ? "\n\n这一轮沿用同一张任务图继续：先 board-read，从第一个没完成的步骤接着做，已完成的步骤不要重报。全部完成或遇到需要我决定的阻塞时，再说明做了什么。"
     + (decided ? "写着「用户决定」的步骤，我已经给出决定：按这个决定直接做，不要再把它报告为受阻或再问我。" : "") : "";
 
   // A planning round's answer is the proposal itself, so it must still end as the planner prompt asks, with no report after it.

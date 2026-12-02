@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { inspectMolisWorkProjectCatalogSnapshot, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import {
   createHomeSnapshot,
   describePluginTablesRefusal,
@@ -18,12 +18,14 @@ import {
   MolisWorkUninstallService,
   MolisWorkWebServiceManager,
   previewLocalProjectsCopy,
+  openPartitionPluginLibrary,
+  partitionPluginScope,
   ProjectDeletionService,
   restoreHomeSnapshot,
   RuntimeIntegrationService,
   type HomeSnapshotManifest,
 } from "@molis-ai/molis-work-app-local-host";
-import { restoreFixture } from "./fixtures/home-restore.js";
+import { openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
 import { homeBusinessTree } from "./fixtures/home-storage-files.js";
 import {
   createProjectsSchema,
@@ -101,26 +103,6 @@ test("UPP-02 S-personal-partition-reserved every record the catalog prepares ref
       PERSONAL_SPACE_PROJECT_ID, "Home initialization's own provisioning");
   } finally { db.close(); }
 }));
-
-// The personal space's main database is checked like a project's on restore: an archive that puts another partition's root at
-// `personal-space/molis-work.db` is refused, and the Home is left as it was (S-personal-partition-reserved).
-test("UPP-33 a restore refuses a personal space main database whose root is another partition, touching nothing", async t => {
-  const f = await restoreFixture(t);
-  await withMolisWorkProjectCatalog({ homeDirectory: f.home }, async () => {});
-  await createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot });
-  const manifestPath = join(f.snapshot, "manifest.json"), manifest: HomeSnapshotManifest = JSON.parse(readFileSync(manifestPath, "utf8"));
-  const entry = manifest.stores.flatMap(store => store.entries).find(candidate => candidate.path === "personal-space/molis-work.db");
-  assert.ok(entry?.kind === "file" && entry.sqlite, "the personal space's main database is in the snapshot");
-  const payload = join(f.snapshot, entry.payload_path), db = new DatabaseSync(payload);
-  try { db.exec("UPDATE project_root SET project_id = 'intruder'"); } finally { db.close(); }
-  const bytes = readFileSync(payload);
-  Object.assign(entry, { size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") });
-  writeFileSync(manifestPath, JSON.stringify(manifest));
-  const before = homeBusinessTree(f.home);
-  await assert.rejects(restoreHomeSnapshot({ homeDirectory: f.home, source: f.snapshot, inspectCatalog: inspectMolisWorkProjectCatalogSnapshot }),
-    { code: "host.home_restore.invalid" }, "refused as an invalid restore (the only change is the personal space's root)");
-  assert.deepEqual(homeBusinessTree(f.home), before);
-});
 
 // A write to a main database cut off by a crash leaves its rollback journal; the next normal start replays it. The personal space's main
 // database lives at personal-space/, so its partition is read from the layout (`partitionOfDatabasePath`), not from the directory name —
@@ -302,3 +284,92 @@ test("UPP-01 partition path patterns reject projects/personal/* and Home upgrade
   assert.equal(homeRefusal.reason, "upgrade_failed", "must match the Home unit, not the personal-space too_new unit");
   assert.equal(homeRefusal.diagnostic_id, diagnosticId("run-home-only", "plugin-libraries/6806b778-ba44-4fef-8cc6-3d3ce22dd51a#01690c78-ebe1-41ac-9a8d-5bed907695ab"));
 }));
+
+/** A genuinely initialized Home with project A, in its own area, the snapshot's destination beside it. */
+async function backupArea(t: TestContext) {
+  const area = await realpath(await mkdtemp(join(tmpdir(), "molis-upp-33-"))), home = join(area, "home");
+  t.after(() => rm(area, { recursive: true, force: true }));
+  mkdirSync(home, { mode: 0o700 });
+  await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
+  const projectA = await withMolisWorkProjectCatalog({ homeDirectory: home }, async catalog =>
+    (await catalog.createProject({ display_name: "项目 A", actor_id: LOCAL_PERSON_ACTOR_ID })).project_id);
+  return { area, home, snapshot: join(area, "snapshot"), projectA };
+}
+const NOTES = { store_name: "notes", version: 1, schema: "CREATE TABLE notes (id TEXT PRIMARY KEY, body TEXT NOT NULL);", read_permission: "notes:read", write_permission: "notes:write" };
+const writeNote = (home: string, partition: string, body: string) => {
+  const library = openPartitionPluginLibrary(partitionPluginScope(home, partition, "com.example.notes", "notes-install"), home, NOTES);
+  try { library.writer.prepare("INSERT INTO notes (id, body) VALUES ('n1', ?) ON CONFLICT (id) DO UPDATE SET body = excluded.body").run(body); } finally { library.close(); }
+};
+const readNote = (home: string, partition: string) => {
+  const library = openPartitionPluginLibrary(partitionPluginScope(home, partition, "com.example.notes", "notes-install"), home, NOTES);
+  try { return library.reader.prepare("SELECT body FROM notes WHERE id = 'n1'").get()?.body; } finally { library.close(); }
+};
+const digest = (file: string) => { const bytes = readFileSync(file); return { size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") }; };
+
+test("UPP-33 the personal space and each partition's own libraries are backed up and restored with the Home; later writes are replaced by what was captured", { timeout: 90_000 }, async t => {
+  const f = await backupArea(t);
+  writeNote(f.home, PERSONAL_SPACE_PROJECT_ID, "个人空间里记下的");
+  writeNote(f.home, f.projectA, "项目 A 里记下的");
+  const due = openDueRegistry(f.home);
+  try { due.register({ install_id: "notes-install", plugin_id: "com.example.notes", partition_id: PERSONAL_SPACE_PROJECT_ID }, { entry_key: "r", due_at: "2026-12-01T00:00:00.000Z" }); }
+  finally { due.close(); }
+  await createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot });
+  const paths = (JSON.parse(readFileSync(join(f.snapshot, "manifest.json"), "utf8")) as HomeSnapshotManifest).entries.map(entry => entry.path);
+  for (const path of ["personal-space/molis-work.db", "personal-space/libraries", `projects/${f.projectA}/molis-work.db`]) assert.ok(paths.includes(path), path);
+  writeNote(f.home, PERSONAL_SPACE_PROJECT_ID, "之后改的");
+  writeNote(f.home, f.projectA, "之后改的");
+  assert.equal((await restoreHomeSnapshot({ homeDirectory: f.home, source: f.snapshot })).status, "restored");
+  assert.equal(readNote(f.home, PERSONAL_SPACE_PROJECT_ID), "个人空间里记下的", "the personal space's own library comes back");
+  assert.equal(readNote(f.home, f.projectA), "项目 A 里记下的", "and project A's");
+  const restored = openDueRegistry(f.home);
+  try { assert.deepEqual(restored.entries().map(entry => [entry.partition_id, entry.entry_key]), [[PERSONAL_SPACE_PROJECT_ID, "r"]]); } finally { restored.close(); }
+});
+
+test("UPP-33 S-personal-partition-reserved a snapshot or restore refuses partitions out of place: projects/personal/*, a main library of another root, orphan libraries, a missing catalog", { timeout: 120_000 }, async t => {
+  const f = await backupArea(t);
+  writeNote(f.home, PERSONAL_SPACE_PROJECT_ID, "hello");
+  // 1. A snapshot is not written while the Home has anything under projects/personal/.
+  for (const [from, forged] of [["personal-space/molis-work.db", "projects/personal/molis-work.db"], ["personal-space/libraries/notes.db", "projects/personal/libraries/notes.db"]] as const) {
+    mkdirSync(join(f.home, forged, ".."), { recursive: true });
+    copyFileSync(join(f.home, from), join(f.home, forged));
+    try { await assert.rejects(createHomeSnapshot({ homeDirectory: f.home, destination: join(f.area, "bad") }), { code: "host.home_snapshot.invalid" }, forged); }
+    finally { rmSync(join(f.home, "projects", "personal"), { recursive: true, force: true }); }
+    assert.equal(existsSync(join(f.area, "bad")), false);
+  }
+  await createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot });
+  // 2. Archives changed afterwards are refused before the Home changes.
+  const attempt = async (name: string, change: (data: string, manifest: Omit<HomeSnapshotManifest, "entries"> & { entries: Record<string, unknown>[] }) => void) => {
+    const dir = join(f.area, `changed-${name}`);
+    cpSync(f.snapshot, dir, { recursive: true });
+    const manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
+    change(join(dir, "data"), manifest);
+    writeFileSync(join(dir, "manifest.json"), JSON.stringify(manifest));
+    const before = homeBusinessTree(f.home);
+    await assert.rejects(restoreHomeSnapshot({ homeDirectory: f.home, source: dir }), { code: "host.home_restore.invalid" }, name);
+    assert.deepEqual(homeBusinessTree(f.home), before, `${name} left the Home as it was`);
+  };
+  const entry = (manifest: { entries: Record<string, unknown>[] }, path: string) => manifest.entries.find(one => one.path === path)!;
+  const rewrite = (data: string, manifest: { entries: Record<string, unknown>[] }, path: string, sql: string) => {
+    const db = new DatabaseSync(join(data, path));
+    try { db.exec(sql); } finally { db.close(); }
+    Object.assign(entry(manifest, path), digest(join(data, path)));
+  };
+  const add = (data: string, manifest: { entries: Record<string, unknown>[] }, from: string, to: string) => {
+    for (const directory of ["projects/personal", ...to.includes("/libraries/") ? ["projects/personal/libraries"] : []]) {
+      mkdirSync(join(data, directory), { recursive: true });
+      if (!manifest.entries.some(one => one.path === directory)) manifest.entries.push({ path: directory, kind: "directory", mode: 0o700 });
+    }
+    if (from) copyFileSync(join(data, from), join(data, to)); else writeFileSync(join(data, to), "forged");
+    manifest.entries.push({ ...from ? entry(manifest, from) : { kind: "file", mode: 0o600 }, path: to, ...digest(join(data, to)) });
+  };
+  await attempt("personal-space-main-of-another-partition", (data, manifest) => rewrite(data, manifest, "personal-space/molis-work.db", "UPDATE project_root SET project_id = 'intruder'"));
+  await attempt("missing-catalog", (_data, manifest) => { manifest.entries = manifest.entries.filter(one => one.path !== "projects/catalog.db"); });
+  await attempt("orphan-personal-library", (data, manifest) => {
+    rewrite(data, manifest, "projects/catalog.db", "DELETE FROM projects WHERE project_id = 'personal'");
+    manifest.entries = manifest.entries.filter(one => one.path !== "personal-space/molis-work.db");
+  });
+  await attempt("forged-projects-personal-main", (data, manifest) => add(data, manifest, "personal-space/molis-work.db", "projects/personal/molis-work.db"));
+  await attempt("forged-projects-personal-library", (data, manifest) => add(data, manifest, "personal-space/libraries/notes.db", "projects/personal/libraries/notes.db"));
+  await attempt("forged-projects-personal-file", (data, manifest) => add(data, manifest, "", "projects/personal/note.txt"));
+  assert.equal((await restoreHomeSnapshot({ homeDirectory: f.home, source: f.snapshot })).status, "restored", "the snapshot as taken is restored");
+});

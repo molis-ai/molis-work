@@ -242,18 +242,8 @@ export interface PluginPartitionDeletionDeclaration {
   readonly order?: number;
 }
 
-/** A top-level relative subdirectory inside a Home store excluded from snapshots (rebuildable cache or machine-local locks). */
-export interface HomeStoreSnapshotExclusion {
-  readonly path: string;
-  readonly reason: string;
-  readonly restore?: "preserve" | "reset";
-}
-
 /** The library a Home-level instance is given (`services.database`): one file in the Home, `<home>/<store_name>/<store_name>.db`. */
-export interface HomePluginDatabaseDeclaration extends PluginDatabaseDeclaration {
-  /** Top-level transient/lock paths under this store omitted from Home snapshots. */
-  readonly snapshot_exclusions?: readonly HomeStoreSnapshotExclusion[];
-}
+export type HomePluginDatabaseDeclaration = PluginDatabaseDeclaration;
 
 /**
  * The plugin's own tables, one declaration per scope. `project`: tables in each project's library, which the platform makes from
@@ -294,8 +284,6 @@ export interface HomeStoreDeclaration {
    * The SQLite library this store is, at its owner's one baseline: `file` in the store's directory (default `<path>.db`).
    */
   readonly library?: { readonly baseline: HomeStoreBaseline; readonly file?: string };
-  /** Top-level transient/lock paths under this store omitted from Home snapshots. */
-  readonly snapshot_exclusions?: readonly HomeStoreSnapshotExclusion[];
 }
 
 /**

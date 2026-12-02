@@ -159,7 +159,7 @@ export const mainlineErrors = defineErrorCodes("mainline", {
   event_unreadable: "not_found",
   /** The owner's answer is not what the relation's parts return, or does not say what was asked of it. */
   owner_answer_invalid: "upstream",
-  /** The mainline was arranged elsewhere since it was read: the current one comes with the refusal. */
+  /** A conversion's object is already another work item (「这个对象已经是另一件事项」); the current mainline comes with the refusal. */
   conflict: "conflict",
   /** More than a mainline may hold (names, groups, open items, what one item holds). */
   limit: "too_large",
@@ -189,7 +189,7 @@ export interface MainlineGroup {
 }
 /** One person's mainline in one project, read from the context of the call. */
 export interface Mainline {
-  /** The arrangement's write credential: every arranging write gives the one it read, and one arranged elsewhere since is refused (`conflict`). */
+  /** Changes with every arranging write, so a reader can tell its copy is behind; writes do not check it (batch 113: last write wins). */
   revision: string;
   /** Every item the groups and `completed` name. */
   items: WorkItem[];
@@ -230,16 +230,16 @@ export interface MainlineItemCreateRequest {
 }
 export interface MainlineItemResult { mainline: Mainline; item: WorkItem }
 export interface MainlineResult { mainline: Mainline }
-export interface MainlineItemConvertRequest { expected_revision: string; item_id: string; kind: string; /** As `MainlineItemCreateRequest.request_id`. */ request_id?: string }
-export interface MainlineItemRenameRequest { expected_revision: string; item_id: string; name: string }
-export interface MainlineItemMoveRequest { expected_revision: string; item_id: string; group_id: string; index: number; pinned?: boolean }
-export interface MainlineItemCompleteRequest { expected_revision: string; item_id: string; completed: boolean }
-export interface MainlineItemRemoveRequest { expected_revision: string; item_id: string }
-export type MainlineGroupEditRequest = { expected_revision: string } & (
+export interface MainlineItemConvertRequest { item_id: string; kind: string; /** As `MainlineItemCreateRequest.request_id`. */ request_id?: string }
+export interface MainlineItemRenameRequest { item_id: string; name: string }
+export interface MainlineItemMoveRequest { item_id: string; group_id: string; index: number; pinned?: boolean }
+export interface MainlineItemCompleteRequest { item_id: string; completed: boolean }
+export interface MainlineItemRemoveRequest { item_id: string }
+export type MainlineGroupEditRequest =
   | { op: "add"; name: string; index?: number }
   | { op: "rename"; group_id: string; name: string }
   | { op: "delete"; group_id: string }
-  | { op: "move"; group_id: string; index: number });
+  | { op: "move"; group_id: string; index: number };
 export interface MainlineSwitchRequest { item_id: string | null }
 export interface MainlineContentsRequest { item_id: string }
 /** 「这件事的东西」: what was put in, and what the source's own relation names; references only. */
@@ -374,8 +374,8 @@ const SOURCES_SCHEMA = { type: "array", items: { type: "object", properties: { k
   required: ["kind", "owner", "create", "next"] } } as const;
 const MAINLINE_RESULT_SCHEMA = { type: "object", properties: { mainline: MAINLINE_SCHEMA }, required: ["mainline"] } as const;
 const ITEM_RESULT_SCHEMA = { type: "object", properties: { mainline: MAINLINE_SCHEMA, item: WORK_ITEM_SCHEMA }, required: ["mainline", "item"] } as const;
-const arranged = (properties: Record<string, unknown>, required: string[]) => ({ type: "object", properties: { expected_revision: revision, item_id: ITEM_ID_SCHEMA, ...properties },
-  required: ["expected_revision", "item_id", ...required] }) as const;
+const arranged = (properties: Record<string, unknown>, required: string[]) => ({ type: "object", properties: { item_id: ITEM_ID_SCHEMA, ...properties },
+  required: ["item_id", ...required] }) as const;
 
 const reads = { ...metadata, kind: "query" as const, effect: "read" as const, audiences: ["user" as const, "agent" as const, "workflow" as const, "mcp" as const], permissions: [MAINLINE_READ_PERMISSION] };
 /** The person, an Agent and MCP arrange the same way (MLN-13); a workflow only reads. */
@@ -383,9 +383,9 @@ const writes = { ...metadata, kind: "operation" as const, effect: "local_write" 
 const holds = { kinds: [], permissions: [MAINLINE_ARRANGE_PERMISSION] };
 
 /**
- * The work items of one person's mainline in one project (specs/work-mainline/contract-design.md §3), all on `system.mainline`. A write
- * that rearranges gives `expected_revision`; one that only adds (a new item, putting something in) and switching do not, so two windows
- * do not refuse each other. What waits on another owner (making or reading the source object) is checked again before it is written.
+ * The work items of one person's mainline in one project (specs/work-mainline/contract-design.md §3), all on `system.mainline`. Writes
+ * take what stands when they land, the last one winning (batch 113: no single-machine revision check). What waits on another owner
+ * (making or reading the source object) is checked again before it is written.
  */
 export const mainlineItemActions = {
   read: { capability_id: "mainline.read", version: 1, operation: "query", action: { ...reads,
@@ -401,28 +401,28 @@ export const mainlineItemActions = {
       request_id: id } } as const),
     output_schema: ITEM_RESULT_SCHEMA } } as ActionDefinition<MainlineItemCreateRequest, MainlineItemResult>,
   convert: { capability_id: "mainline.items.convert", version: 1, operation: "command", action: { ...writes,
-    title: "把事项变成对象", description: "在来源插件里新建指定类型（kind）的对象并绑定到这件轻量事项，写动作；原装入内容保持不变，事项名改由来源读取。须传最新 expected_revision（重试可传 request_id 幂等）；版本冲突、事项已绑定来源、事项不存在或来源不可用时拒绝。",
+    title: "把事项变成对象", description: "在来源插件里新建指定类型（kind）的对象并绑定到这件轻量事项，写动作；原装入内容保持不变，事项名改由来源读取。重试可传 request_id 幂等；事项已绑定来源、事项不存在或来源不可用时拒绝。",
     input_schema: inputSchemaFor<MainlineItemConvertRequest>()(arranged({ kind: id, request_id: id }, ["kind"]) as never), output_schema: ITEM_RESULT_SCHEMA } } as ActionDefinition<MainlineItemConvertRequest, MainlineItemResult>,
   rename: { capability_id: "mainline.items.rename", version: 1, operation: "command", action: { ...writes,
-    title: "给事项改名", description: "修改轻量事项的名称，写动作，仅改主线记录。须先读取主线并传最新 expected_revision；版本冲突、事项不存在，或该事项已绑定来源对象（名称归来源插件管理）时拒绝。",
+    title: "给事项改名", description: "修改轻量事项的名称，写动作，仅改主线记录。事项不存在，或该事项已绑定来源对象（名称归来源插件管理）时拒绝。",
     input_schema: inputSchemaFor<MainlineItemRenameRequest>()(arranged({ name: itemName }, ["name"]) as never), output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineItemRenameRequest, MainlineResult>,
   move: { capability_id: "mainline.items.move", version: 1, operation: "command", action: { ...writes,
-    title: "移动事项", description: "把一件未完成事项移到指定分组（group_id）的指定序号（index），并可设置是否置顶（pinned）；写动作，不改来源对象。须传最新 expected_revision；版本冲突、事项或分组不存在时拒绝。",
+    title: "移动事项", description: "把一件未完成事项移到指定分组（group_id）的指定序号（index），并可设置是否置顶（pinned）；写动作，不改来源对象。事项或分组不存在时拒绝。",
     input_schema: inputSchemaFor<MainlineItemMoveRequest>()(arranged({ group_id: ITEM_ID_SCHEMA, index: count, pinned: { type: "boolean" } }, ["group_id", "index"]) as never),
     output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineItemMoveRequest, MainlineResult>,
   complete: { capability_id: "mainline.items.complete", version: 1, operation: "command", action: { ...writes,
-    title: "收进已完成", description: "将一件事项标记为已完成并移入已完成区，或撤销完成放回原分组；写动作，仅调整主线编排，不改变来源对象或装入对象的状态。须传最新 expected_revision；版本冲突或事项不存在时拒绝。",
+    title: "收进已完成", description: "将一件事项标记为已完成并移入已完成区，或撤销完成放回原分组；写动作，仅调整主线编排，不改变来源对象或装入对象的状态。事项不存在时拒绝。",
     input_schema: inputSchemaFor<MainlineItemCompleteRequest>()(arranged({ completed: { type: "boolean" } }, ["completed"]) as never), output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineItemCompleteRequest, MainlineResult>,
   remove: { capability_id: "mainline.items.remove", version: 1, operation: "command", action: { ...writes, effect: "destructive",
-    title: "从主线移出事项", description: "从本人主线移除这件事项及其「装进事项」关联；写动作，只删主线条目与关联，不会删除来源对象或装入其中的任何对象。须传最新 expected_revision；版本冲突或事项不存在时拒绝。",
+    title: "从主线移出事项", description: "从本人主线移除这件事项及其「装进事项」关联；写动作，只删主线条目与关联，不会删除来源对象或装入其中的任何对象。事项不存在时拒绝。",
     input_schema: inputSchemaFor<MainlineItemRemoveRequest>()(arranged({}, []) as never), output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineItemRemoveRequest, MainlineResult>,
   groups: { capability_id: "mainline.groups.edit", version: 1, operation: "command", action: { ...writes,
-    title: "编辑分组", description: "新增、重命名、删除或移动主线分组（op）；写动作，删组时原组内事项会自动并入相邻分组且不丢失任何对象。须传最新 expected_revision；版本冲突、分组不存在、超出分组上限或删除最后一个分组时拒绝。",
-    input_schema: inputSchemaFor<MainlineGroupEditRequest>()({ type: "object", properties: { expected_revision: revision, op: { enum: ["add", "rename", "delete", "move"] },
-      group_id: ITEM_ID_SCHEMA, name: itemName, index: count }, required: ["expected_revision", "op"] } as never),
+    title: "编辑分组", description: "新增、重命名、删除或移动主线分组（op）；写动作，删组时原组内事项会自动并入相邻分组且不丢失任何对象。分组不存在、超出分组上限或删除最后一个分组时拒绝。",
+    input_schema: inputSchemaFor<MainlineGroupEditRequest>()({ type: "object", properties: { op: { enum: ["add", "rename", "delete", "move"] },
+      group_id: ITEM_ID_SCHEMA, name: itemName, index: count }, required: ["op"] } as never),
     output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineGroupEditRequest, MainlineResult>,
   switch: { capability_id: "mainline.switch", version: 1, operation: "command", action: { ...writes,
-    title: "切换当前事项", description: "切换本人在当前项目里的当前工作事项（传 item_id 选中，传 null 清空），并记入最近切换记录；写动作，不需 expected_revision、不改动对象内容。事项不存在或已收进已完成时拒绝。",
+    title: "切换当前事项", description: "切换本人在当前项目里的当前工作事项（传 item_id 选中，传 null 清空），并记入最近切换记录；写动作，不改动对象内容。事项不存在或已收进已完成时拒绝。",
     input_schema: inputSchemaFor<MainlineSwitchRequest>()({ type: "object", properties: { item_id: { anyOf: [{ type: "null" }, ITEM_ID_SCHEMA] } }, required: ["item_id"] } as const),
     output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineSwitchRequest, MainlineResult>,
   contents: { capability_id: "mainline.items.contents", version: 1, operation: "query", action: { ...reads,

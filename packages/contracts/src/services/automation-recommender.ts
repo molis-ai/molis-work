@@ -64,14 +64,12 @@ export interface AutomationReport {
 }
 export interface AutomationPreferenceInput {
   readonly save_token: string;
-  readonly expected_revision: string;
   readonly suggestion_id: string;
   readonly choice: AutomationPreferenceChoice | "show";
 }
 
 export const AUTOMATION_PROVIDER_ID = "system.automation-recommendations";
 const token = { type: "string", pattern: "^[0-9a-f-]{36}$" } as const;
-const revision = { type: "string", minLength: 1, maxLength: 80 } as const;
 const closed = (properties: Record<string, ActionSchema>): ActionSchema =>
   ({ type: "object", properties, required: Object.keys(properties) });
 
@@ -89,7 +87,7 @@ export const automationRecommendationActions = {
   scan: action<Record<string, never>, AutomationReport>("automation.recommendations.scan", 1,
     "查看项目自动化建议", "query", closed({})),
   preference: action<AutomationPreferenceInput, AutomationPreferences>("automation.recommendations.preferences.set", 1,
-    "保存项目建议偏好", "command", closed({ save_token: token, expected_revision: revision, suggestion_id: { type: "string", pattern: "^[a-f0-9]{64}$" },
+    "保存项目建议偏好", "command", closed({ save_token: token, suggestion_id: { type: "string", pattern: "^[a-f0-9]{64}$" },
       choice: { enum: ["ignored", "already-have", "hidden", "show"] } })),
   save: action<{ save_token: string }, AutomationSavedReport>("automation.recommendations.report.save", 1,
     "将项目建议保存为文稿", "command", closed({ save_token: token })),

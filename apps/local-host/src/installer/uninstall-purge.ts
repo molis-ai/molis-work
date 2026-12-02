@@ -1,8 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { assertStorageOwner, hasOnlyStorageOwnerFiles, type StorageOwner } from "@molis-ai/molis-work-storage";
+import { assertStorageOwner, hasOnlyStorageOwnerFiles, type HomeStoreRegistry, type StorageOwner } from "@molis-ai/molis-work-storage";
 import { agentRuntimeDirectory } from "../agent-runtime-paths.js";
-import type { HomeSnapshotStoreRegistry } from "../home-store-snapshot.js";
 import { installerErrors } from "./errors.js";
 import { pathFingerprint } from "./uninstall-files.js";
 
@@ -12,7 +11,7 @@ const ownerFiles = new Set([
 ]);
 
 /** Preview staleness only. Cross-store consistency comes from the actual Home owner, not these metadata checks. */
-export function purgePathFingerprint(home: string, target: string, registry: HomeSnapshotStoreRegistry): Promise<string | null> {
+export function purgePathFingerprint(home: string, target: string, registry: HomeStoreRegistry): Promise<string | null> {
   const store = registry.get(path.relative(home, target).split(path.sep).join("/"));
   if (!store) return pathFingerprint(target);
   return pathFingerprint(target, (name, info) => {
@@ -21,9 +20,8 @@ export function purgePathFingerprint(home: string, target: string, registry: Hom
     const sidecar = /^(.*)-(shm|wal)$/u.exec(name);
     if (!sidecar || sidecar[2] === "wal" && info.size !== 0) return false;
     const file = sidecar[1]!;
-    const libraryFile = store.library?.file ?? store.path + ".db";
-    const library = store.library && file === libraryFile;
-    return Boolean(store.snapshot.database?.(file)) || Boolean(library);
+    // An idle SQLite file's shared-memory index and empty write-ahead log come and go as it is opened; they say nothing about its contents.
+    return /\.(?:db|sqlite)$/u.test(file) || file === (store.library?.file ?? store.path + ".db");
   });
 }
 

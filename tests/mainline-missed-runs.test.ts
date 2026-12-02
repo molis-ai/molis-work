@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError, defineRunDecisionAction, defineRunsOverviewAction, type ActionExecutionContext, type ActionClient, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { decideBackgroundTask, readBackgroundTasks, runBackgroundTaskCommand } from "@molis-ai/molis-work-service-mainline";
-import { readFileSync } from "node:fs";
 import { createImagesActionHandlers, imagesActions, type ImageJob } from "@molis-ai/molis-work-plugin-images";
-import { installTextForTest, parseLocalePack } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { shippedPack } from "./fixtures/shipped-language-file.js";
 
 /*
  * The other two kinds of row in the table of background tasks (specs/work-line §6, WLN-39): what runs on its own and was missed, read
@@ -27,7 +27,7 @@ function clientOf(views: ActionView[], answer: (capability: string, input: unkno
 }
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
 /** The shell's words (the missed run's step, question and answers are said in the reader's language), with any plugin's own packs. */
-const packOf = (file: string) => { const pack = parseLocalePack(readFileSync(new URL(`../${file}`, import.meta.url), "utf8"), { file }); assert.ok(pack.ok); return pack.value; };
+const packOf = (file: string) => shippedPack(file);
 const withText = (t: { after(fn: () => void): void }, ...files: string[]) => t.after(installTextForTest({ locale: "zh", packs: ["apps/workbench/resources/locales/zh.json", ...files].map(packOf) }));
 
 test("WLN-39 what runs on its own and was missed is a task that waits on the person: read from the project's runs owners by type, in the task shape, with 「现在做一次」 and 「跳过」 as the owner's own decision action; what is ahead is not a task", async t => {

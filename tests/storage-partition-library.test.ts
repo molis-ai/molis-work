@@ -535,6 +535,31 @@ test("SLIM-05 C-12 113-4② a home.db transaction commits synchronous work, roll
   assert.equal(withHomeDatabase(home, tables, ({ writer }) => writer.isTransaction), false, "no transaction is left open on the shared writer");
 });
 
+test("SLIM-05 C-12 113-4② a COMMIT that fails is rolled back, so the shared writer is not left in a transaction and the next borrow goes ahead; when the rollback fails too, the writer is closed and home.db opens again", t => {
+  const { home } = scratch(t);
+  mkdirSync(home, { recursive: true });
+  t.after(() => releaseHeldHomeSqlite(home));
+  // A deferred foreign key is checked at COMMIT: an orphan row makes the COMMIT itself fail, as a full disk or an I/O error would.
+  const tables = { owner: "tests/home-commit-fails", schema: `CREATE TABLE IF NOT EXISTS slim05_commit_parent (id TEXT PRIMARY KEY);
+    CREATE TABLE IF NOT EXISTS slim05_commit_child (id TEXT PRIMARY KEY, parent TEXT REFERENCES slim05_commit_parent (id) DEFERRABLE INITIALLY DEFERRED)` };
+  registerHomeTables(tables);
+  const orphan = (db: DatabaseSync, id: string) => db.prepare("INSERT INTO slim05_commit_child VALUES (?, 'missing')").run(id);
+  const children = () => withHomeDatabase(home, tables, ({ reader }) => reader.prepare("SELECT id FROM slim05_commit_child ORDER BY id").all().map(row => row.id));
+  let shared: DatabaseSync | undefined;
+  assert.throws(() => withHomeTransaction(home, tables, db => { shared = db; orphan(db, "orphan"); }), /FOREIGN KEY/u);
+  assert.equal(shared?.isTransaction, false, "the failed COMMIT was rolled back on the shared writer");
+  assert.equal(withHomeTransaction(home, tables, db => { db.prepare("INSERT INTO slim05_commit_parent VALUES ('p')").run(); return "next"; }), "next",
+    "the next borrow and transaction go ahead");
+  assert.deepEqual(children(), [], "nothing of the failed transaction was kept");
+  // The rollback fails as well: the writer is closed, which discards its transaction, and the next borrow opens home.db again.
+  const stuck = shared!, exec = stuck.exec.bind(stuck);
+  stuck.exec = (sql: string) => { if (sql === "ROLLBACK") throw new Error("rollback failed"); return exec(sql); };
+  assert.throws(() => withHomeTransaction(home, tables, db => { orphan(db, "orphan-2"); }), /FOREIGN KEY/u, "the caller gets the COMMIT's error");
+  assert.equal(stuck.isOpen, false, "a writer stuck in a transaction is closed, not kept");
+  assert.equal(withHomeDatabase(home, tables, ({ writer }) => writer !== stuck && writer.isOpen && !writer.isTransaction), true, "the next borrow gets a fresh writer");
+  assert.deepEqual(children(), []);
+});
+
 test("SLIM-05 C-12 113-4② one owner's transaction on the shared writer gives no other owner a turn before it returns, so a rollback never takes another owner's write", async t => {
   const { home } = scratch(t);
   mkdirSync(home, { recursive: true });

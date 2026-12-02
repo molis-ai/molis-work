@@ -1,7 +1,6 @@
 {
   "format_version": 1,
   "owner": "4714ab28-e190-42f8-ac23-ce576136ddd7",
-  "text_prefix": "jira",
   "locale": "zh",
   "messages": {
     "jira.connection.auth-help": "Atlassian API token，格式 站点|邮箱|token。Cloud 站点不要带 https://。",

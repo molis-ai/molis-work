@@ -6,6 +6,7 @@ import { surfaceCompositionActions, type SurfaceDescription } from "@molis-ai/mo
 import { definePresentationValuesAction, type PresentationObject, type PresentationValues } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { SurfaceCompositionService, type SurfaceComposePorts, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
 import { openTestHome } from "./fixtures/test-home.js";
+import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const object = (kind: string): PresentationObject => ({ kind, fields: [{ key: "title", role: "title" }], forms: { row: { fields: ["title"] }, card: { fields: ["title"] } } });
 const pluginId = "b3aeb17c-7ece-4619-958f-9323bd6d1dec";
@@ -14,7 +15,7 @@ const view = (definition: ActionDefinition): ActionView => ({ ...definition, ava
   provider: { provider_id: pluginId, plugin_install_id: pluginId, plugin_id: pluginId, kind: "plugin", title: "Records", project_id: "project" } });
 const readers = Array.from({ length: 7 }, (_, index) => view(defineSubjectContextAction(`records.read${index}`, 1, note(index).kind, "Read", [])));
 const values = Array.from({ length: 7 }, (_, index) => view(definePresentationValuesAction(`records.values${index}`, 1, [note(index).kind], "Values", [])));
-const catalog: SurfacePlugin = { plugin_id: pluginId, install_id: pluginId, scope: "project", revision: "1", state: "running", slots: [],
+const catalog: SurfacePlugin = { plugin_id: pluginId, text_owner: pluginTextOwner({ plugin_uuid: pluginId }), install_id: pluginId, scope: "project", revision: "1", state: "running", slots: [],
   presentation: { objects: Array.from({ length: 7 }, (_, index) => object(note(index).kind)) } };
 const request = { slot: { kind: "discussion" }, subjects: Array.from({ length: 7 }, (_, index) => note(index)) } as const;
 

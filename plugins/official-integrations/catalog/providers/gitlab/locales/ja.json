@@ -1,7 +1,6 @@
 {
   "format_version": 1,
   "owner": "8ec73dcc-695e-4f2b-a589-a873223a5ecd",
-  "text_prefix": "gitlab",
   "locale": "ja",
   "messages": {
     "gitlab.connection.auth-help": "read_api または read_user 権限を持つ GitLab PAT を入力してください。既定のホストは gitlab.com です。",

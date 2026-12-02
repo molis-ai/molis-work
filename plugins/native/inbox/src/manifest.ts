@@ -6,7 +6,7 @@ import { INBOX_UI_CONTRIBUTION_ID } from "./ui.js";
 import { INBOX_ACTIONS, INBOX_ACTION_PERMISSIONS, inboxActions } from "./actions.js";
 import { INBOX_PROJECT_DATABASE } from "./database.js";
 
-import { INBOX_PLUGIN_ID } from "./identity.js";
+import { INBOX_PLUGIN_ID, INBOX_TEXT_PREFIX } from "./identity.js";
 import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT } from "./manifest-action-text.js";
 import { inboxPresentation, inboxPresentationActions } from "./presentation.js";
@@ -66,7 +66,7 @@ export const inboxManifest: PluginManifest = {
   databases: { project: INBOX_PROJECT_DATABASE },
   capabilities: { provides: [], consumes: ["feed.briefs.read", "feed.items.content"] },
   artifacts: { produces: [], consumes: [] },
-  ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "inbox" },
+  ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: INBOX_TEXT_PREFIX },
     help: {
       default_topic: "page",
       topics: [{

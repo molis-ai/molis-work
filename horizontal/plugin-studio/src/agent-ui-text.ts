@@ -1,6 +1,6 @@
 import type { SandboxDataOperation, SandboxSchema, SandboxVisibleText } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
 import { isRecord } from '@molis-ai/molis-work-plugin-sdk';
-import { inspectLocaleSet, parseLocalePack, textRefProblems } from '@molis-ai/molis-work-plugin-sdk/ui';
+import { contractTextOwner, inspectLocaleSet, parseLocalePack, pluginTextOwner, textRefProblems } from '@molis-ai/molis-work-plugin-sdk/ui';
 import { UI_FORMAT_VERSIONS, type PluginLocalesDeclaration, type TextRef, type UiLocalePack } from '@molis-ai/molis-work-contracts/platform/ui';
 import { PLUGIN_COMPONENT_PROP_KEYS, PLUGIN_COMPONENT_WORD_KEYS, type PluginComponentPlan, pluginFieldWords, pluginTemplateName, pluginTemplatePaths, pluginTemplateBindings, pluginMessageNames, pluginSchemaAt, pluginTextSlot, pluginTextSlotKey, sandboxUiTextRefs } from '@molis-ai/molis-work-design-system';
 import type { AgentDesign } from './agent-model.js';
@@ -103,7 +103,8 @@ export function freezeStudioUi(design: AgentDesign, supplied: unknown, languages
   const available = existing?.available ?? languages.available.map(row => row.tag), fallback = existing?.default ?? supplied.default;
   if (fallback !== supplied.default || !available.includes(fallback) || Object.keys(supplied.locales).length !== available.length || !available.every(tag => Object.hasOwn(supplied.locales!, tag)))
     throw new Error(`UI languages must be ${available.join(', ')} and use an allowed default${existing ? ` (${existing.default})` : ''}.`);
-  const owner = design.contract.pluginId, slots = studioSlots(design), expected = new Map(slots.map(slot => [slot.name, pluginTextSlotKey(owner, slot.name)]));
+  // A Studio plugin's keys start with its own UUID (its build id): the prefix its contract declares below.
+  const owner = pluginTextOwner({ plugin_uuid: design.contract.pluginId }), slots = studioSlots(design), expected = new Map(slots.map(slot => [slot.name, pluginTextSlotKey(owner, slot.name)]));
   if (new Set(expected.values()).size !== expected.size) throw new Error('Stable UI keys collide; rename one of the component or field ids.');
   const packs = available.map(locale => {
     const words = (supplied.locales as Record<string, unknown>)[locale];
@@ -118,14 +119,13 @@ export function freezeStudioUi(design: AgentDesign, supplied: unknown, languages
         throw new Error(`UI language ${locale}: ${slot.name} must use these parameters: ${slot.fields.map(pluginTemplateName).join(', ') || 'none'}.`);
       return [expected.get(slot.name)!, value];
     }));
-    const parsed = parseLocalePack(JSON.stringify({ format_version: UI_FORMAT_VERSIONS.locale, owner, text_prefix: owner, locale, messages }), { file: `locales/${locale}.json` });
+    const parsed = parseLocalePack(JSON.stringify({ format_version: UI_FORMAT_VERSIONS.locale, owner: owner.owner, locale, messages }), { owner, file: `locales/${locale}.json` });
     if (!parsed.ok) throw new Error(parsed.problems.map(problem => `${problem.file} ${problem.path}: ${problem.reason}`).join('\n'));
     return parsed.value;
   });
 
   for (const slot of slots) slot.use({ key: expected.get(slot.name)! });
-  // A Studio plugin's keys start with its own UUID (its build id), so its prefix is that UUID (batch 113 W1-c; the generator's choice is K's).
-  design.contract.ui = { locales: { default: fallback, available, text_prefix: owner } };
+  design.contract.ui = { locales: { default: fallback, available, text_prefix: owner.prefix } };
   design.localePacks = packs;
   // The Manifest's required name is the default spelling; it is not an independent source of translated UI.
   design.title = String(packs.find(pack => pack.locale === fallback)!.messages[expected.get(pluginTextSlot('plugin', 'name'))!]);
@@ -151,9 +151,10 @@ export function validateFrozenStudioWords(design: AgentDesign): void {
     return;
   }
   if (!declared || Object.keys(design.contract.ui!).length !== 1 || !Array.isArray(raw) || raw.length !== declared.available.length) throw new Error('The frozen Studio language files do not match the declaration.');
+  const owner = contractTextOwner(design.contract);
   const packs = raw.map(pack => {
-    const checked = parseLocalePack(JSON.stringify(pack));
-    if (!checked.ok || checked.value.owner !== design.contract.pluginId || !declared.available.includes(checked.value.locale)) throw new Error('Invalid frozen Studio locale file.');
+    const checked = parseLocalePack(JSON.stringify(pack), { owner });
+    if (!checked.ok || !declared.available.includes(checked.value.locale)) throw new Error('Invalid frozen Studio locale file.');
     return checked.value;
   });
   if (new Set(packs.map(pack => pack.locale)).size !== declared.available.length) throw new Error('Frozen Studio language files repeat a language.');
@@ -162,7 +163,7 @@ export function validateFrozenStudioWords(design: AgentDesign): void {
   const fallback = packs.find(pack => pack.locale === declared.default)!;
   const used = new Set<string>(), nameSlot = pluginTextSlot('plugin', 'name');
   for (const slot of studioSlots(design)) {
-    const { ref } = slot, key = pluginTextSlotKey(design.contract.pluginId, slot.name);
+    const { ref } = slot, key = pluginTextSlotKey(owner, slot.name);
     if (used.has(key) || slot.name !== nameSlot && (typeof ref === 'string' || !('key' in ref) || ref.key !== key || Object.keys(ref).length !== 1))
       throw new Error(`The frozen Studio key does not match its UI slot: ${slot.name}.`);
     used.add(key);

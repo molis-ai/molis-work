@@ -2,7 +2,7 @@ import { pluginErrors, type PluginManifest } from "@molis-ai/molis-work-contract
 import type { PluginConnectionLink, PluginConnectionWord } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { ConnectorMethodOption } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
-import { directoryPackProblems, localeMessageArguments, pluginLocaleReader, tryOwnedTextRef, UI_TEXT_UNAVAILABLE, type PluginLocaleRead } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { directoryPackProblems, localeMessageArguments, type PluginLocaleRead, pluginLocaleReader, pluginTextOwner, type TextOwner, tryOwnedTextRef, UI_TEXT_UNAVAILABLE, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { directoryWordResolver, workbenchPlatformText } from "./ui-text-provider.js";
 import { WORKBENCH_LANGUAGES } from "./web-locale.js";
@@ -31,7 +31,7 @@ export function builtinConnectorText(manifest: PluginManifest, source?: BuiltinC
 }
 
 /** Project the declaration's actual words while keeping every machine value, URL and setting in the source declaration. */
-export function connectorWords(owner: string, reader: PluginTextReader | null, current?: () => boolean): ConnectorWordReader {
+export function connectorWords(owner: TextOwner, reader: PluginTextReader | null, current?: () => boolean): ConnectorWordReader {
   const resolve = directoryWordResolver(reader);
   return word => {
     if (typeof word === "string") return word;
@@ -41,7 +41,7 @@ export function connectorWords(owner: string, reader: PluginTextReader | null, c
   };
 }
 
-export const platformConnectorWords = connectorWords("workbench", workbenchPlatformText);
+export const platformConnectorWords = connectorWords(WORKBENCH_TEXT_OWNER, workbenchPlatformText);
 export const connectorLinks = (links: readonly PluginConnectionLink[], word: ConnectorWordReader) => links.map(({ label, url }) => ({ label: word(label), url }));
 
 /** Built-ins add guide words alongside their actual declaration. Installed data has already passed the same file validator. */
@@ -58,7 +58,7 @@ export function assertConnectorText(manifest: PluginManifest, source?: Connector
     if (!manifest.connection_services?.some(item => item.service_id === service)) throw pluginErrors.declaration_invalid(`集成没有声明连接服务 ${service}`);
     for (const method of methods) for (const word of [method.note, method.connected_note, ...method.links.map(link => link.label)]) {
       if (word === undefined || typeof word === "string") continue;
-      const ref = tryOwnedTextRef(word, manifest.plugin_uuid);
+      const ref = tryOwnedTextRef(word, pluginTextOwner(manifest));
       if (ref && "literal" in ref) continue;
       const shared = ref?.key.startsWith("common.") ? workbenchPlatformText : null;
       const packs = shared ? common : (reader?.available ?? []).map(locale => reader?.pack(locale));

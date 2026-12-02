@@ -1,7 +1,7 @@
 import { ActionError, findSubjectReader, type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorKind, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { isPresentationOverviewReader } from "@molis-ai/molis-work-plugin-sdk/presentation";
-import { tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { providerTextOwner, tryOwnedTextRef, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { WORK_BRIEF_PLUGIN_ID } from "./identity.js";
 import { BRIEF_LIMITS, briefSubjectKey, type SourceRow } from "./model.js";
@@ -63,7 +63,7 @@ export function overviewReaders(views: readonly ActionView[]): Map<string, Actio
   return readers;
 }
 
-function overviewOf(value: unknown, owner: string): Pick<SourceRow, "summary" | "subjects"> | null {
+function overviewOf(value: unknown, owner: TextOwner): Pick<SourceRow, "summary" | "subjects"> | null {
   if (!isRecord(value) || !Array.isArray(value.subjects)) return null;
   const summary = tryOwnedTextRef(value.summary, owner);
   const subjects = value.subjects.flatMap((subject: unknown) => isRecord(subject) && typeof subject.kind === "string" && typeof subject.id === "string"
@@ -86,7 +86,8 @@ export async function readBriefSources(directory: BriefDirectory, views: readonl
     if (matches.length !== 1) return failed("unreadable");
     if (!view.availability.available) return failed(actionErrorKind(new ActionError(view.availability.code, view.availability.reason)) === "forbidden" ? "unauthorized" : "unreadable");
     try {
-      const overview = overviewOf(await directory.invoke(exact(view), {}), pluginId);
+      const words = providerTextOwner(view.provider);
+      const overview = words && overviewOf(await directory.invoke(exact(view), {}), words);
       if (!overview) return failed("unreadable");
       return { plugin_id: pluginId, name, read: overview.subjects.length || overview.summary ? "ok" : "none", read_at: at, ...overview, turn: "idle" };
     } catch (error) {

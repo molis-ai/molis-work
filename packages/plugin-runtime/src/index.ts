@@ -1,7 +1,6 @@
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { randomUUID } from "node:crypto";
 import { comparePluginVersions } from "@molis-ai/molis-work-plugin-sdk";
-import { declareTextPrefix } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 export { definitionOrigin, isFrozenRegisteredManifest, platformDefinition } from "./platform-definitions.js";
 import { lifecycleGuarded } from "./lifecycle-machine.js";
@@ -9,7 +8,7 @@ import { assertContributionMatchesManifest, offeredManifest } from "./contributi
 import { definitionOrigin, platformDefinition } from "./platform-definitions.js";
 import { pluginManifestDigest } from "./identity.js";
 import { UNINSTALL_PENDING, assertConsentCovers, uninstallRefusal, type UninstallOptions, abandonRefusal, assertMutable, assertPresentationAdmitted, followHostBuild, installationGrants, normalizeGrants, prepareInstallationData, recordToFollow, saveInstalled, assertDeclarationsFree, assertStartable, holdsInstalledEdition, versionChangeRecord, type DeclarationOwners, type PresentationAdmission } from "./install-rules.js";
-import { assertRuleKeysUnreserved, isHostTrust, type InProcessAdmission } from "./trust-rules.js";
+import { assertRuleKeysUnreserved, assertTextPrefixUnreserved, isHostTrust, type InProcessAdmission } from "./trust-rules.js";
 import { resolveActionProviderId, assertInstallIdentity, assertStartIdentity, isIdentityFailure, type ReleasePackages } from "./install-identity.js";
 import { InstallLocks } from "./install-locks.js";
 import { recordInstallConsents, type PluginConsentLedger } from "./consent-ledger.js";
@@ -28,6 +27,7 @@ import type { PluginContributionSource } from "./lifecycle.js";
 export * from "./public-api.js";
 /** A plugin's installation id in a Home, derived from its Manifest: the per-partition assembly gives each instance this id's files. */
 export { installIdentity } from "./runtime-rules.js";
+export { assertTextPrefixUnreserved } from "./trust-rules.js";
 export { keptDataRefusal, holdsInstalledEdition, UNINSTALL_PENDING, type DeclarationOwner, type DeclarationOwners, type UninstallOptions } from "./install-rules.js";
 
 import type { PluginConsentGrant, PluginTrust } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
@@ -81,7 +81,7 @@ export class PluginRuntime implements PluginRuntimeApi {
   constructor(
     repository: PluginRuntimeRepository = new MemoryPluginRuntimeRepository(),
     private readonly executor: PluginExecutor = new NativePluginExecutor(),
-    private readonly options: { now?: () => Date; hostStartedAt?: string; maxRecoveryAttempts?: number; declarationOwners?: DeclarationOwners; assertPresentation?: PresentationAdmission; reservedRuleKeys?(): ReadonlySet<string>;
+    private readonly options: { now?: () => Date; hostStartedAt?: string; maxRecoveryAttempts?: number; declarationOwners?: DeclarationOwners; assertPresentation?: PresentationAdmission; reservedRuleKeys?(): ReadonlySet<string>; reservedTextPrefixes?(): ReadonlySet<string>;
       /** Where consents are recorded (the Home's ledger). Without one a Runtime records none, so nothing it installs has any consent in effect. */
       consents?: PluginConsentLedger;
       /** Rows the Host projects onto a sandboxed definition it built from a verified release (BL-701): counted with its Manifest's in every grant ceiling, never in its digest. */
@@ -119,15 +119,14 @@ export class PluginRuntime implements PluginRuntimeApi {
     const current = this.definitions.get(key);
     if (current && definitionOrigin(current) !== definitionOrigin(definition)) throw pluginErrors.definition_conflict("同一 Plugin ID、Version 和签名不能注册两个实现");
     this.definitions.set(key, definition);
-    adoptTextPrefix(definition.manifest);
   }
 
   install(given: PluginInstallInput, stageDiscard?: (previous: PluginInstanceRecord) => void): PluginLifecycleReceipt {
     const input = { ...given, definition: platformDefinition(given.definition) }, trust =assertInstallIdentity(input, this.options.hostIds, this.options.scope, this.options.inProcess, this.options.releaseIds);
     assertRuleKeysUnreserved(input.definition.manifest, trust, this.options.reservedRuleKeys?.());
+    assertTextPrefixUnreserved(input.definition.manifest, trust, this.options.reservedTextPrefixes?.());
     const receipt = this.installRecord(input, trust, stageDiscard);
     recordInstallConsents(this.options.consents, receipt.install, trust, input.consents ?? [], this.now());
-    adoptTextPrefix(input.definition.manifest);
     return receipt;
   }
 
@@ -781,10 +780,3 @@ function grantCeiling(options: { permissionDeclarations?(definition: PluginDefin
   return projected?.length ? { ...definition.manifest, permissions: [...definition.manifest.permissions, ...projected] } : definition.manifest;
 }
 
-/**
- * A plugin taken in (registered, or installed after its identity checks) has its words keyed by its own prefix from here on. Reading a Manifest
- * records nothing (S-84), so a package refused at its identity checks never names another plugin's words.
- */
-function adoptTextPrefix(manifest: PluginManifest): void {
-  declareTextPrefix(manifest.plugin_uuid, manifest.ui?.locales?.text_prefix);
-}

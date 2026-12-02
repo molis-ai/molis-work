@@ -1,7 +1,6 @@
 {
   "format_version": 1,
   "owner": "095c4e7c-405d-4d84-a518-90b46a381532",
-  "text_prefix": "brave-search",
   "locale": "ja",
   "messages": {
     "brave-search.connection.auth-help": "Brave Search API ダッシュボードで API Key を作成してください（カード登録が必要で、毎月 5 ドル分の枠があります）。接続時にキー確認のため検索を 1 回実行し、1 クエリとしてカウントされます。",

@@ -1,7 +1,6 @@
 {
   "format_version": 1,
   "owner": "a949ff7a-c3fa-41f7-8ffa-064194742dc1",
-  "text_prefix": "onedrive",
   "locale": "en",
   "messages": {
     "onedrive.connection.auth-help": "Use a Microsoft Graph token with Files.Read.",

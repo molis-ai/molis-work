@@ -2,14 +2,14 @@ import { format as uiFormat, t as uiText } from "@molis-ai/molis-work-plugin-sdk
 import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { presentationOwnerHue, renderListColumns, renderPresentationForm } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { goalsPresentation } from "./presentation.js";
-import { GOALS_PLUGIN_ID } from "./identity.js";
+import { GOALS_PLUGIN_ID, GOALS_TEXT_PREFIX } from "./identity.js";
 import type { GoalCollectionModel } from "./collection-model.js";
 import type { GoalsTreeItem, GoalsTreeView, GoalsTreeUiPrimitives, GoalVisibleStatus } from "./tree-ui-model.js";
 import { sortGoalTreeItems as sortGoals } from "./tree-order.js";
 import { activeOutgoingDependsOn, findGoalTreeItem as findGoalView, goalWorkSatisfied, isBlockedWorkStatus, unsatisfiedOutgoingDependencies, goalTreeCreatorHue, goalTreeCreatorInitial, treeDependencySearchText, visibleGoalStatus } from "./tree-presentation.js";
 
 export const GOALS_TREE_UI_CONTRIBUTION_ID = "io.molis.work.native.goals.tree.v1";
-const treeObject = { ...goalsPresentation.objects[0], owner: GOALS_PLUGIN_ID };
+const treeObject = { ...goalsPresentation.objects[0], owner: GOALS_PLUGIN_ID, owner_prefix: GOALS_TEXT_PREFIX };
 const treeOwner = { name: "Goals", icon: "target", hue: presentationOwnerHue(GOALS_PLUGIN_ID) } as const;
 
 function createTreeRenderer(primitives: GoalsTreeUiPrimitives) {

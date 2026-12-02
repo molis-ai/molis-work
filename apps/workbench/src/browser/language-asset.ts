@@ -1,5 +1,5 @@
 import type { UiLanguageCatalog, UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
-import { parseLocalePack, parseUiLanguageCatalog, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { parseLocalePack, parseUiLanguageCatalog, t, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { workbenchLanguageAssetTag } from "../language-asset.js";
 
 interface Asset { readonly catalog: UiLanguageCatalog; readonly pack: UiLocalePack }
@@ -20,8 +20,8 @@ export function installLanguageAssets(install: (asset: Asset) => void) {
     const tag = workbenchLanguageAssetTag(source);
     if (!tag || !data?.pack || !data.catalog) return undefined;
     const checked = parseUiLanguageCatalog(JSON.stringify(data.catalog), source);
-    const pack = parseLocalePack(JSON.stringify(data.pack), { file: source });
-    if (!checked.ok || !pack.ok || pack.value.owner !== "workbench" || pack.value.locale !== tag || !checked.value.languages.some(row => row.tag === tag)) return undefined;
+    const pack = parseLocalePack(JSON.stringify(data.pack), { owner: WORKBENCH_TEXT_OWNER, file: source });
+    if (!checked.ok || !pack.ok || pack.value.locale !== tag || !checked.value.languages.some(row => row.tag === tag)) return undefined;
     return { catalog: checked.value, pack: pack.value };
   };
   globalThis.molisWorkLanguageAsset = data => {

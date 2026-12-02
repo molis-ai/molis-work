@@ -1,5 +1,6 @@
 import type { ActionDefinition, ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createActionDefinition, defineAction } from "@molis-ai/molis-work-plugin-sdk";
+import type { StudioBuildResult } from "./build.js";
 import { StudioDrafts, type StudioDraft } from "./drafts.js";
 
 // The Studio's capabilities, registered once in the action catalog (113 K2-a, the action chain): the Studio page, the Assistant, MCP and
@@ -15,6 +16,7 @@ const draft = {
   },
   required: ["build_uuid", "plugin_uuid", "title", "created_at", "updated_at"],
 } as const;
+const message = { type: "object", properties: { file: { type: "string" }, line: { type: "number" }, text: { type: "string" } }, required: ["text"] } as const;
 const buildUuid = { type: "object", properties: { build_uuid: { type: "string", minLength: 1 } }, required: ["build_uuid"] } as const;
 
 function define<Input, Output>(id: string, operation: ActionDefinition["operation"], title: string, description: string,
@@ -38,16 +40,23 @@ export const pluginStudioActions = {
   delete: define<{ build_uuid: string }, { removed: boolean }>("plugin_builder.drafts.delete", "command", "删除插件草稿",
     "删除本人的一份插件草稿；已经不在的草稿返回 removed: false。",
     buildUuid, { type: "object", properties: { removed: { type: "boolean" } }, required: ["removed"] }),
+  build: define<{ build_uuid: string }, StudioBuildResult>("plugin_builder.build", "command", "构建插件草稿",
+    "用 esbuild 把草稿打包到草稿旁边的构建目录，返回产物与错误、提示；草稿里声明的脚本从不执行。",
+    buildUuid, { type: "object", properties: {
+      ok: { type: "boolean" }, outputs: { type: "array", items: { type: "string" } },
+      errors: { type: "array", items: message }, warnings: { type: "array", items: message },
+    }, required: ["ok", "outputs", "errors", "warnings"] }),
 } as const;
 
 /** The Studio's provider for one Home. */
-export function pluginStudioActionProvider(home: string): ActionProviderRegistration {
-  const drafts = new StudioDrafts(home);
+export function pluginStudioActionProvider(home: string, personalPartitionRoot: () => string): ActionProviderRegistration {
+  const drafts = new StudioDrafts(home, personalPartitionRoot);
   const bound = [
-    defineAction(pluginStudioActions.create, (caller, input) => { caller.signal?.throwIfAborted(); return { draft: drafts.create(input.title) }; }),
+    defineAction(pluginStudioActions.create, async (caller, input) => { caller.signal?.throwIfAborted(); return { draft: await drafts.create(input.title) }; }),
     defineAction(pluginStudioActions.list, () => ({ drafts: drafts.list() })),
     defineAction(pluginStudioActions.get, (_caller, input) => ({ draft: drafts.get(input.build_uuid) })),
     defineAction(pluginStudioActions.delete, (caller, input) => { caller.signal?.throwIfAborted(); return drafts.remove(input.build_uuid); }),
+    defineAction(pluginStudioActions.build, (caller, input) => { caller.signal?.throwIfAborted(); return drafts.build(input.build_uuid); }),
   ];
   return {
     provider: { provider_id: PLUGIN_STUDIO_PROVIDER_ID, title: "插件创作台", kind: "system" },

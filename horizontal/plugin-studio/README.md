@@ -4,11 +4,11 @@
 
 本包现在有四样：
 - **宿主界面申报与舞台外壳**：`src/surface.ts` 的 `studioSurface`、`src/manifest.ts`、`src/workbench.ts` 与 `src/agent-studio-view.ts`（舞台，暂时只显示「正在重做」）。`src/agent-studio-styles.ts` 原样保留：其中 7 个动效（`as-arrive`、`as-click`、`as-pop`、`as-rise`、`as-shimmer`、`as-wired`、`as-wiring`）要沿用到新界面。
-- **草稿**（`src/drafts.ts`）：草稿属于本人、不属于项目；`plugin_uuid` 建稿即定。行只在 `home.db` 的 `plugin_studio_drafts` 表里（`PLUGIN_STUDIO_HOME_TABLES`，主人是本包），只经 `@molis-ai/molis-work-storage` 的 `withHomeDatabase` 读写，宿主在 `apps/local-host/src/home-stores.ts` 的 `HOME_DATABASE_TABLES` 里登记。草稿源码目录与 Agent 会话还没接（见下）。
-- **动作**（`src/actions.ts`）：`plugin_builder.drafts.{create,list,get,delete}@1`，提供者 `system.plugin-studio`，作用域 `home`；页面、助理、工作流与 MCP 共用这一份，宿主在 `apps/local-host/src/project-host.ts` 的平台提供者名单里登记一次。
+- **草稿**（`src/drafts.ts`）：草稿属于本人、不属于项目；`plugin_uuid` 建稿即定。行只在 `home.db` 的 `plugin_studio_drafts` 表里（`PLUGIN_STUDIO_HOME_TABLES`，主人是本包），只经 `@molis-ai/molis-work-storage` 的 `withHomeDatabase` 读写，宿主在 `apps/local-host/src/home-stores.ts` 的 `HOME_DATABASE_TABLES` 里登记。源码在个人分区里本包的主人文件下：`<个人分区根>/plugin-files/plugin-studio/drafts/<build_uuid>/`，构建产物在旁边的 `builds/<build_uuid>/`；路径只经 storage 的 `ensureOwnerFilesBase` 拼，个人分区根由宿主解析后传入（`ownerFilesRoot(home, "personal")`），草稿 ID 先核对是 UUID 再进路径（`C-03`）。删稿连同源码与构建一起删。
+- **动作**（`src/actions.ts`）：`plugin_builder.drafts.{create,list,get,delete}@1` 与 `plugin_builder.build@1`，提供者 `system.plugin-studio`，作用域 `home`；页面、助理、工作流与 MCP 共用这一份，宿主在 `apps/local-host/src/project-host.ts` 的平台提供者名单里登记一次。
 - **构建**（`src/build.ts`）：`buildDraft({ root, out })` 纯函数，用 esbuild 打 `src/index.ts`（node24）与可选的 `src/client.ts`（es2022），复制 `manifest.json` 与 `locales/*.json`。只守 `C-03`（草稿目录之外的文件、链接与 import 一律拒绝，硬链接拒绝，输出目录不能和草稿互相包含）；`C-10` 靠「从不执行」守住：不调 npm、安装包里不带 `package.json`，草稿声明的 `scripts` 只作为提示列出。
 
-还没做的（113 批 K 线定稿）：草稿源码目录（`<个人分区根>/plugin-files/plugin-studio/drafts/<build_uuid>/`）要等分区主人文件的路径原语下沉到 `packages/storage`，之后补 `plugin_builder.build@1` 动作；创作台 Agent 走 agent-host 标准起跑，本人建稿时在目录库登记草稿目录并 `setDirectoryAccess` 为可读写（K2-b），要等 P 线把运行目录改为「分区登记过的目录 + 统一权限服务」；页面与刷新走 `invalidate(target)` 单条 SSE（K2-c），要等 C 线合同与 X 线宿主。
+还没做的（113 批 K 线定稿）：创作台 Agent 走 agent-host 标准起跑，本人建稿时在目录库登记草稿目录并 `setDirectoryAccess` 为可读写（K2-b），要等 P 线把运行目录改为「分区登记过的目录 + 统一权限服务」；页面与刷新走 `invalidate(target)` 单条 SSE（K2-c），要等 C 线合同与 X 线宿主。
 
 ## 开发要求
 

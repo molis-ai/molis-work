@@ -178,7 +178,8 @@ test("CHO-08, CHO-09, CHO-10: context window scaling, proportional compaction th
       { call_id: "c4", name: "start-command", target: "pnpm dev", state: "completed", summary: "", at: null, output: "started pid 99" },
     ],
     step_board: {
-      project_id: "p1",
+      board_id: "b1",
+      plan: 1,
       version: 2,
       terminal: false,
       nodes: [
@@ -447,7 +448,8 @@ test("Audit hardening: activeLeafSteps, start-command exit digest, material cont
       { call_id: "sc-bg", name: "start-command", target: "pnpm preview", state: "completed", summary: "", at: null, output: "started pid 42" },
     ],
     step_board: {
-      project_id: "p1",
+      board_id: "b1",
+      plan: 1,
       version: 1,
       terminal: false,
       nodes,

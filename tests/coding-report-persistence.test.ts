@@ -133,7 +133,7 @@ const steerRun = (): AgentRunView => ({
     { turn_id: "answer", kind: "assistant", text: "改好了", at: null }],
   activity: [], command_outputs: [], usage: { tokens: { input: 0, output: 0 }, unavailable_reason: "未报告" }, awaiting_input: [],
   // Stage 3d-2: step reports naming supplements; one quotes the smuggled words.
-  step_board: { project_id: "plan", version: 3, terminal: true, nodes: [
+  step_board: { board_id: "plan", plan: 1, version: 3, terminal: true, nodes: [
     { id: "step-1", state: "succeeded", reports: [{ note: "建好 fixture", at_ms: 1 }] },
     { id: "step-2", state: "succeeded", reports: [{ note: "已改用新 fixture", at_ms: 2, inputs: [{ session_id: "sdk", input_id: "s1" }] }] },
     { id: "added", state: "failed", inserted: true, reports: [{ note: inject, at_ms: 3, inputs: [{ session_id: "sdk", input_id: "s1" }, { session_id: "sdk", input_id: "s2" }] }] },

@@ -30,7 +30,7 @@ const run = (): AgentRunView => ({
   usage: { tokens: { input: 1200, output: 300, cached_input: 800 }, coverage: { input: "reported", output: "reported", cached_input: "reported", cache_creation: "unknown", cost_usd: "unknown" },
     context: { tokens: 1200, coverage: "reported" } },
   awaiting_input: [{ pending_id: "p1", pending_revision: 0, kind: "clarification", prompt: "Which file?", options: [{ value: "a", label: "a.ts" }], allows_free_text: true }],
-  step_board: { project_id: "project-one", version: 3, terminal: false, nodes: [{ id: "n1", state: "running", title: "Read",
+  step_board: { board_id: "board-one", plan: 1, version: 3, terminal: false, nodes: [{ id: "n1", state: "running", title: "Read",
     reports: [{ note: "Started", at_ms: 1, by: { kind: "handover", label: "改派" } }], owner: { kind: "subtask", label: "子任务「Read」", title: "Read", subagent_id: "s1" } }] },
   memory_recalled: { method: "pinned", injected: [{ memory_id: "mem-1", version: 1 }], omitted: [], unavailable: [] },
   todo: [{ id: "td1", text: "Read a.ts", state: "in-progress" }],

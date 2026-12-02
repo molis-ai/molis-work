@@ -49,7 +49,7 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
       if (definition.capability_id === agent.startRun.capability_id) {
         starts.push(structuredClone(input[1]));const run=makeRun(`execute-${starts.length}`,input[1].role_id,"已收到");
         run.frozen.execution_plan=structuredClone(input[1].execution_plan);
-        if(input[1].execution_plan)run.step_board={project_id:`board-${starts.length}`,version:3,terminal:true,nodes:input[1].execution_plan.steps.map((step:any)=>({id:step.id,state:"succeeded",reports:[{note:"原步骤证据",at_ms:10}]}))};
+        if(input[1].execution_plan)run.step_board={board_id:`board-${starts.length}`,plan:1,version:3,terminal:true,nodes:input[1].execution_plan.steps.map((step:any)=>({id:step.id,state:"succeeded",reports:[{note:"原步骤证据",at_ms:10}]}))};
         run.frozen.text_materials=input[1].text_materials.map((material: any)=>({material_id:material.material_id,title:material.title,source_artifact_id:material.source_artifact_id,source_version:material.source_version}));runs.push(run);
         return {ref:run.ref,frozen:run.frozen} as Output;
       }

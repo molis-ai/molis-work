@@ -22,7 +22,7 @@ test("MCP real stdio handshake, version selection, revocation and persisted conf
     const saved=await library.save(owner,input);assert.equal(saved.version,1);assert.equal(saved.health,'disconnected');
     await assert.rejects(library.control(other,saved.id,'connect'),/当前项目/);
     await library.control(owner,saved.id,'connect');const connected=(await library.list(owner))[0]!;
-    assert.equal(connected.health,'connected');assert.equal(connected.tools.length,1);assert.ok(connected.tools[0]!.version);
+    assert.equal(connected.health,'connected');assert.equal(connected.tools.length,1);assert.ok(connected.tools[0]!.tool);
     await library.validate(owner,connected.tools);
     const source={server:saved.id,configuration_version:1};
     assert.equal((await library.validateSources(owner,[source]))[0]?.server_label,'Local MCP');
@@ -79,7 +79,7 @@ test("ASC-08 ASC-18: MCP HTTP credentials survive Host restart outside views; co
     // Same shape at a replacement endpoint is not the same selected capability.
     await library.save(owner,{...input,id:saved.id,expected_version:1,endpoint:endpoint+'-changed'});
     await library.control(owner,saved.id,'connect');
-    const second=(await library.list(owner))[0]!;assert.equal(second.tools[0]!.version,first.tools[0]!.version);assert.equal(second.tools[0]!.configuration_version,2);
+    const second=(await library.list(owner))[0]!;assert.equal(second.tools[0]!.tool,first.tools[0]!.tool);assert.equal(second.tools[0]!.configuration_version,2);
     await assert.rejects(library.validate(owner,first.tools),/配置版本/);await library.validate(owner,second.tools);
     assert.ok(!JSON.stringify(await library.list(owner)).includes(secret));
     await host.close();host=new MolisWorkLocalHost({homeDirectory:root,completeText:null});library=(await open())!;

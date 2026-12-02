@@ -56,7 +56,7 @@ async function fixture(t: TestContext, name: string, children: string[], options
   /** Runs before the parent's start is authorised (a sub-task's start is not held): a test holds a start here. */
   const hooks: { beforeAuthority?: () => Promise<void> } = {};
   // The work's root on its graph: what it waits for and what goes on after (specs/prologue-adoption §6.0n).
-  const nodes = () => adapter.collaboration!.works!.read(store.get("web-user", sent.work.work_id).board_id!);
+  const nodes = () => adapter.collaboration!.boards!.read(store.get("web-user", sent.work.work_id).board_id!);
   const root = async () => (await nodes()).find(node => node.node_id === "work")!;
   const open = (): AssistantService => {
     const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
@@ -272,7 +272,7 @@ test("W2-18-HANDBACK-RESTART-01: a part's round that ended just before the Host 
   const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
     authority: async work => assistantAuthority(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "web-user");
   t.after(async () => { service.continuations.close(); await adapter.close(); await local.close(); store.db.close(); });
-  const parent = store.get("web-user", said.parent!), graph = () => adapter.collaboration!.works!.read(parent.board_id!);
+  const parent = store.get("web-user", said.parent!), graph = () => adapter.collaboration!.boards!.read(parent.board_id!);
   const part = await until(async () => (await graph()).find(node => node.parent === "work" && node.state === "succeeded"), "the part's step ended after the restart");
   assert.ok(part.ended_at);
   assert.equal(store.rounds(parent.work_id).length, 1);

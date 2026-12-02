@@ -173,7 +173,8 @@ test("RAC-190 stored outputs include optional history and task fields without in
  * own project; a queued round names a session the plugin owns, and one it does not own is refused before the Runtime queues it.
  */
 const FOUR = [agent.readSessionStatuses, agent.readProjectBoard, agent.queueProjectRound, agent.releaseProjectRound];
-const work = (work_id: string, session_id = "s2") => ({ work_id, session_id, title: "二", task: "改 src/x.ts", state: "running" as const, directory: "/w", paths: ["src/x.ts"], updated_at_ms: 1 });
+const conversation = (session_id: string, wait_id?: string) => ({ session_id, title: "二", doing: "改 src/x.ts", state: wait_id ? "waiting-conversation" as const : "running" as const,
+  directory: "/w", paths: ["src/x.ts"], updated_at_ms: 1, ...(wait_id ? { waits_for: ["s9"], wait_id } : {}) });
 
 async function projectWorkSetup(t: TestContext) {
   const directory = await mkdtemp(join(tmpdir(), "agent-host-project-work-"));
@@ -193,9 +194,10 @@ async function projectWorkSetup(t: TestContext) {
     readSession: async (session: { session_id: string }) => ({ session_id: session.session_id, owner: ownerOf(session.session_id) }) as never,
     readSessionStatus: answer("status", args => { const { session_id } = args[0] as { session_id: string };
       return { owner: ownerOf(session_id), status: { session_id, latest_phase: "completed", recovery: false, checkpoint_busy: false } }; }),
-    // w1 is a round of s2, w3 of s3; both overlap a probe.
-    projectWork: { read: answer("read", () => ({ items: [work("w1"), work("w3", "s3")], overlaps: [{ work: work("w1"), paths: ["src/x.ts"] }, { work: work("w3", "s3"), paths: ["src/x.ts"] }] })),
-      queue: answer("queue", () => ({ ...work("w2"), state: "waiting", waits_for: ["w1"], wait_id: "wait-1" })), release: answer("release", () => undefined) },
+    // s2 waits as wait-2, s3 as wait-3; both overlap a probe.
+    projectBoard: { read: answer("read", () => ({ items: [conversation("s2", "wait-2"), conversation("s3", "wait-3")],
+      overlaps: [{ conversation: conversation("s2", "wait-2"), paths: ["src/x.ts"] }, { conversation: conversation("s3", "wait-3"), paths: ["src/x.ts"] }] })),
+      queue: answer("queue", () => ({ ...conversation("s1", "wait-1"), waits_for: ["s2"] })), release: answer("release", () => undefined) },
   } as AgentRuntimeAdapter);
   const store = new LocalProjectDatabase(join(directory, "plugins.sqlite"));
   const consumer = callerPlugin("project-work", "project", {}, FOUR.map(definition => definition.capability_id));
@@ -213,26 +215,26 @@ test("RAC-197 the project's work and the sessions' standing are plugin-only acti
   owner.current = mine;
   owner.of.s3 = { ...mine, plugin_id: bystander.id, install_id: bystander.context(PROJECT).install_id };
   const last = (name: string) => seen.filter(([entry]) => entry === name).at(-1)?.[1], count = (name: string) => seen.filter(([entry]) => entry === name).length;
-  // Giving up its own waiting work: the Runtime is told the project and who gave it up, both from the call.
-  await actions.invoke(agent.releaseProjectRound, [RUNTIME, "w1", "用户取消了等待"]);
-  assert.deepEqual(last("release"), [PROJECT, "w1", "web-user", "用户取消了等待"]);
-  // The project's work, as far as it is the caller's: the round of another plugin's session is left out, and so is its overlap.
+  // Giving up its own conversation's wait: the Runtime is told the project and who gave it up, both from the call.
+  await actions.invoke(agent.releaseProjectRound, [RUNTIME, "wait-2", "用户取消了等待"]);
+  assert.deepEqual(last("release"), [PROJECT, "wait-2", "web-user", "用户取消了等待"]);
+  // The project's board, as far as it is the caller's: another plugin's conversation is left out, and so is its overlap.
   const found = await actions.invoke(agent.readProjectBoard, [RUNTIME, { session_id: "s1", directory: "/w", text: "改 src/x.ts" }]);
-  assert.deepEqual([found.items.map(item => item.work_id), found.overlaps.map(overlap => overlap.work.work_id)], [["w1"], ["w1"]]);
+  assert.deepEqual([found.items.map(item => item.session_id), found.overlaps.map(overlap => overlap.conversation.session_id)], [["s2"], ["s2"]]);
   assert.equal(last("read")![0], PROJECT);
 
-  // Another plugin's work in the same project, or work that is not there: not found, and the Runtime is not asked to give it up.
+  // Another plugin's conversation's wait in the same project, or a wait that is not there: not found, and the Runtime is not asked to give it up.
   // Nor does a probe on another plugin's session read anything.
   const released = count("release"), reads = count("read");
-  await assert.rejects(actions.invoke(agent.releaseProjectRound, [RUNTIME, "w3", "清理"]), { code: "agent.session_unknown" });
-  await assert.rejects(actions.invoke(agent.releaseProjectRound, [RUNTIME, "w-none", "清理"]), { code: "agent.session_unknown" });
+  await assert.rejects(actions.invoke(agent.releaseProjectRound, [RUNTIME, "wait-3", "清理"]), { code: "agent.session_unknown" });
+  await assert.rejects(actions.invoke(agent.releaseProjectRound, [RUNTIME, "wait-none", "清理"]), { code: "agent.session_unknown" });
   await assert.rejects(actions.invoke(agent.readProjectBoard, [RUNTIME, { session_id: "s3", directory: "/w", text: "改 src/x.ts" }]), { code: "agent.session_unknown" });
-  assert.equal(count("read"), reads + 2, "only the two releases looked the work up");
+  assert.equal(count("read"), reads + 2, "only the two releases looked the waits up");
   assert.equal(count("release"), released);
 
   // Sessions that are not the caller's: another project's, and in this project another plugin's, installation's or person's. Their
   // standing comes back as an error of its own, a round is not queued on them, and their work is neither read nor given up.
-  const round = { session: { runtime_id: RUNTIME, session_id: "s1" }, directory: "/w", task: "等它做完再改", after: "w1" };
+  const round = { session: { runtime_id: RUNTIME, session_id: "s1" }, directory: "/w", task: "等它做完再改", after: "s2" };
   const notMine = "调用身份与插件或会话归属不一致";
   for (const [other, error] of [[{ ...mine, project_id: "project-b" }, "当前项目找不到这条会话"], [{ ...mine, plugin_id: bystander.id }, notMine],
     [{ ...mine, install_id: "another-install" }, notMine], [{ ...mine, actor_id: "someone-else" }, notMine]] as const) {
@@ -240,15 +242,15 @@ test("RAC-197 the project's work and the sessions' standing are plugin-only acti
     assert.deepEqual(await actions.invoke(agent.readSessionStatuses, [RUNTIME, ["s1"]]), [{ session_id: "s1", error }], JSON.stringify(other));
     await assert.rejects(actions.invoke(agent.queueProjectRound, [RUNTIME, round]), { code: "agent.session_unknown" }, JSON.stringify(other));
     assert.deepEqual(await actions.invoke(agent.readProjectBoard, [RUNTIME]), { items: [], overlaps: [] }, JSON.stringify(other));
-    await assert.rejects(actions.invoke(agent.releaseProjectRound, [RUNTIME, "w1", "清理"]), { code: "agent.session_unknown" }, JSON.stringify(other));
+    await assert.rejects(actions.invoke(agent.releaseProjectRound, [RUNTIME, "wait-2", "清理"]), { code: "agent.session_unknown" }, JSON.stringify(other));
   }
   assert.equal(count("queue"), 0, "the Runtime was not asked to queue a round on a session that is not the caller's");
-  assert.equal(count("release"), released, "nor to give up work that is not the caller's");
+  assert.equal(count("release"), released, "nor to give up a wait that is not the caller's");
 
   owner.current = mine;
   assert.deepEqual(await actions.invoke(agent.readSessionStatuses, [RUNTIME, ["s1"]]), [{ session_id: "s1", latest_phase: "completed", recovery: false, checkpoint_busy: false }]);
   const queued = await actions.invoke(agent.queueProjectRound, [RUNTIME, round]);
-  assert.deepEqual([queued.work_id, queued.wait_id], ["w2", "wait-1"]);
+  assert.deepEqual([queued.session_id, queued.waits_for, queued.wait_id], ["s1", ["s2"], "wait-1"]);
   assert.deepEqual(last("queue"), [PROJECT, round, "web-user"], "queued for the plugin's own actor, as the person asked");
 
   // Nothing but a consuming plugin calls them, and the schemas refuse what the handlers never see.
@@ -256,9 +258,9 @@ test("RAC-197 the project's work and the sessions' standing are plugin-only acti
   await assert.rejects(actions.invoke(agent.queueProjectRound, ["another-runtime", round]), { code: "agent.session_unknown" }, "the session is on the runtime the round is queued on");
   await assert.rejects(bystander.actions(PROJECT).invoke(agent.readProjectBoard, [RUNTIME]), { code: "actions.forbidden" });
   for (const audience of ["user", "agent", "workflow", "mcp"] as const)
-    await assert.rejects(localHost.actionClient(reference).invoke(person(audience), agent.releaseProjectRound, [RUNTIME, "w1", "x"]), { code: "actions.forbidden" }, audience);
+    await assert.rejects(localHost.actionClient(reference).invoke(person(audience), agent.releaseProjectRound, [RUNTIME, "wait-2", "x"]), { code: "actions.forbidden" }, audience);
   await assert.rejects(actions.invoke(agent.readSessionStatuses, [RUNTIME, [""]]), { code: "actions.input_invalid" });
-  await assert.rejects(actions.invoke(agent.releaseProjectRound, [RUNTIME, "w1"] as never), { code: "actions.input_invalid" });
+  await assert.rejects(actions.invoke(agent.releaseProjectRound, [RUNTIME, "wait-2"] as never), { code: "actions.input_invalid" });
   assert.equal(seen.length, before, "no refused call reached the Runtime");
   // An identity named in the round is dropped before the Runtime: it queues the declared round only.
   await actions.invoke(agent.queueProjectRound, [RUNTIME, { ...round, actor_id: "someone-else" } as never]);

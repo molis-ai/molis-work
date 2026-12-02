@@ -39,7 +39,7 @@ async function world(t: TestContext, script: (hold: () => PromiseWithResolvers<v
   const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
   const session = await adapter.createSession({ ...owner, directory, title: "Work" });
   const part = await adapter.createSession({ ...owner, directory, title: "Part" });
-  const works = adapter.collaboration!.works!;
+  const works = adapter.collaboration!.boards!;
   const { board_id } = await works.open({ key: "one-continuation", session_id: session.session_id, title: "Work" });
   const read = () => works.read(board_id);
   const rootStep = async () => (await read()).find(node => node.node_id === "work")!;

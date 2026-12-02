@@ -877,7 +877,7 @@ function jobActions(state: { value: string }) {
 
 /** The work's graph looks at its jobs every second here (the Assistant asks after 15 s, at most every 5 minutes). */
 function lookOften(f: Awaited<ReturnType<typeof fixture>>) {
-  const works = f.host.adapter("prologue").collaboration!.works!, follow = works.follow.bind(works);
+  const works = f.host.adapter("prologue").collaboration!.boards!, follow = works.follow.bind(works);
   works.follow = input => follow({ ...input, every: { first_ms: 1000, max_ms: 1000 } });
 }
 
@@ -901,7 +901,7 @@ test("W2-18-JOB-01: background work a round or a card starts is followed on the 
     // The work was new when the job started: its graph, opened for its first round, follows it all the same.
     let view = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.work.state === "completed" && v.jobs?.length ? v : undefined; }, "job followed");
     assert.deepEqual(view.jobs!.map(job => [job.title, job.job_id, job.state]), [["Research · Start research", "job-1", "running"]]);
-    const graph = await f.host.adapter("prologue").collaboration!.works!.read(f.store.get("web-user", sent.work.work_id).board_id!);
+    const graph = await f.host.adapter("prologue").collaboration!.boards!.read(f.store.get("web-user", sent.work.work_id).board_id!);
     assert.deepEqual(graph.filter(node => node.job).map(node => [node.parent, node.session_id, node.state]), [["work", undefined, "running"]], "one step under the root that no session holds");
     await until(() => jobs.looks() > 0, "the owner is asked");
     state.value = "completed";
@@ -943,7 +943,7 @@ test("W2-18-JOB-02: running a card whose action starts a background job follows 
     const ran = await f.service.offers.runCard(sent.work.work_id, withCard.cards[0]!.card_id, { revision: withCard.cards[0]!.revision });
     assert.deepEqual([ran.status, outcomeOf(ran), jobs.started()], ["running", "已开始，后台进行中", 1]);
     // One start, one followed job: the change's own report and the card name it at once, and it is the card's.
-    const graph = await f.host.adapter("prologue").collaboration!.works!.read(f.store.get("web-user", sent.work.work_id).board_id!);
+    const graph = await f.host.adapter("prologue").collaboration!.boards!.read(f.store.get("web-user", sent.work.work_id).board_id!);
     assert.equal(graph.filter(node => node.job).length, 1);
     assert.deepEqual((await f.service.read(sent.work.work_id)).jobs!.map(job => [job.job_id, job.card_id ?? null]), [["job-1", ran.card_id]]);
     state.value = "completed";
@@ -1913,7 +1913,7 @@ test("RAC-61/62: an unreadable work keeps its job waiting, storage recovery fini
     f.local.actionRegistry(f.project).registerProvider(jobs.provider);
     const session = await f.adapter.createSession({ project_id: f.project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "web-user", title: "Work" });
     const work = f.store.create({ actor_id: "web-user", title: "Work", scope: { kind: "project", project_id: f.project.project_id }, project_ref: f.project, origin: null });
-    const works = f.adapter.collaboration!.works!;
+    const works = f.adapter.collaboration!.boards!;
     const { board_id } = await works.open({ key: "storage-recovery", session_id: session.session_id, title: "Work" });
     f.store.update("web-user", work.work_id, null, { board_id, session_id: session.session_id });
     const key = `${work.work_id}.0123456789abcdef`, node_id = `job.${key}`;

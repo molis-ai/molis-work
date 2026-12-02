@@ -140,7 +140,7 @@ test("a later round continues the same unfinished graph, keeping a person's chan
     assert.equal(done.phase, "completed", JSON.stringify(done));
     assert.equal(done.frozen.continues_plan_of, first.ref.run_id, "the continuation is part of what the round was frozen with");
     assert.equal(boards.length, 1, "both rounds worked on one graph");
-    assert.equal(done.step_board!.project_id, stopped.step_board!.project_id);
+    assert.deepEqual([done.step_board!.board_id, done.step_board!.plan], [stopped.step_board!.board_id, stopped.step_board!.plan]);
     assert.deepEqual(done.step_board!.nodes.map(node => [node.id, node.state]), [["step-1", "succeeded"], ["user-1", "succeeded"], ["step-2", "succeeded"]]);
     assert.equal(done.step_board!.terminal, true);
     await assert.rejects(adapter.collaboration!.revise(first.ref, { kind: "skip", node: "step-2", reason: "x" }, done.step_board!.version, "user"), /新的计划轮/, "an earlier round's graph stays the record it was");

@@ -57,6 +57,7 @@ test("RT-1/2 the Node adapter releases each round once, including a terminal eve
     const listeners = new Set<(event: { type: string }) => void>();
     const run = { ref: runRef, subscribe(listener: (event: { type: string }) => void) { listeners.add(listener); return () => listeners.delete(listener); } };
     const emit = () => { for (const listener of listeners) listener({ type }); };
+    let begun = false;
     const releases: unknown[] = [], letter = { ref: { id: "question" }, state: "delivered", kind: "request", awaitReply: true };
     let letterEvent = "delivered", note = "";
     const runtime = { readClock: async () => ({ wallTimeMs: 1 }), hooks: { register() {} }, delivery: {
@@ -68,8 +69,7 @@ test("RT-1/2 the Node adapter releases each round once, including a terminal eve
     const deps = { state, options: {}, messages, index: { update: async () => {} }, surfaces: () => ({ releaseRun: () => releases.push("surface-run") }),
       stepBoards: { follow() {}, unfollow: () => releases.push("board") }, workGraphs: { ended: (_run: unknown, _session: unknown, event: string) => releases.push(["graph", event]) },
       waitsPort: { queueTakenOver: async () => { if (registration === "handoff-fails") throw new Error("handoff unavailable"); } },
-      projectWork: { begin: async () => { if (registration === "begin-fails") throw new Error("board unavailable"); return "job"; },
-        projectId: async () => "board", end: async (project: string, id: string, phase: string) => { releases.push([project, id, phase]); } } };
+      conversationBoards: { project: { begin: async () => { if (registration === "begin-fails") throw new Error("board unavailable"); begun = true; } } } };
     const guard = { reader: "person" as const, writing: true, business: true, task: "", materials: [], runs: new Map([["round", { held: new Set<"announce">(["announce"]), announcedAt: 0 }]]) };
     state.stopGuards.set("holder", guard);
     watchRoundFacts(state, run, true);
@@ -83,15 +83,15 @@ test("RT-1/2 the Node adapter releases each round once, including a terminal eve
     emit();
     await attachStartedRound(deps as never, input as never, { title: "fixture" } as never, at as never);
     assert.equal(state.liveSessions.get("holder"), projectDirectory ? "round" : undefined);
-    const workStarted = registration === "registered" || registration === "handoff-fails";
-    assert.equal(state.runWork.has("round"), workStarted, registration);
+    // What the round covers goes on its conversation's scope; a failed save leaves the round running (a courtesy to the other conversations).
+    assert.equal(begun, registration === "registered" || registration === "handoff-fails", registration);
     lifecycle.markReady(); emit(); lifecycle.dispose("cancelled");
     assert.equal(lifecycle.isSettled(), true);
     await new Promise<void>(resolve => setImmediate(resolve));
     assert.equal(listeners.size, 0, "CORE-11: lifecycle and round-facts subscriptions detach after terminal event");
-    assert.deepEqual(releases, ["lsp", "board", ["graph", type], ["surface", end], "surface-run", ...(workStarted ? [["project", "job", end]] : [])], type);
+    assert.deepEqual(releases, ["lsp", "board", ["graph", type], ["surface", end], "surface-run"], type);
     assert.equal(actionController.signal.aborted, true);
-    assert.deepEqual([state.liveSessions.size, state.runWork.size, state.activeRuns.size, state.runRefs.size, state.actionControllers.size], [0, 0, 0, 0, 0]);
+    assert.deepEqual([state.liveSessions.size, state.activeRuns.size, state.runRefs.size, state.actionControllers.size], [0, 0, 0, 0]);
     if (type === "completed") assert.equal(endedOnPromise(state, "round", "holder"), true, "the completed view consumes its final guard facts");
     assert.deepEqual([state.roundFacts.size, guard.runs.size], [0, 0]);
     assert.equal(letterEvent, projectDirectory ? letterEnd : "delivered", registration);

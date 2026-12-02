@@ -89,7 +89,7 @@ test("a work hands an independent part to a work of its own, waits for it, reads
 
     // WG-01: the work's own graph — its root held by its session, the part a step under it held by the part's session,
     // ended as the part's round ended; the part keeps only that step, and which work asked is read from the graph.
-    const works = host.adapter("prologue").collaboration!.works!, parentStored = store.get("web-user", sent.work.work_id), childStored = store.get("web-user", child.work.work_id);
+    const works = host.adapter("prologue").collaboration!.boards!, parentStored = store.get("web-user", sent.work.work_id), childStored = store.get("web-user", child.work.work_id);
     const graph = () => works.read(parentStored.board_id!);
     assert.deepEqual((await graph()).map(node => [node.node_id, node.parent ?? null, node.session_id, node.state]),
       [["work", null, parentStored.session_id, "running"], [childStored.delegated_by!.node_id, "work", childStored.session_id, "succeeded"]]);
@@ -287,7 +287,7 @@ test("the person takes a sub-task back: it stops, the board says so, no more fol
     assert.equal((await service.read(sent.work.work_id)).delegated![0]!.follow_ups, 0);
     // WG-03: on the graph the person ended what of the part was not done, as theirs; nothing was handed to the delegating
     // work's session, whose rounds still stand on its own root.
-    const stored = store.get("web-user", sent.work.work_id), nodes = await host.adapter("prologue").collaboration!.works!.read(stored.board_id!);
+    const stored = store.get("web-user", sent.work.work_id), nodes = await host.adapter("prologue").collaboration!.boards!.read(stored.board_id!);
     const step = nodes.find(node => node.node_id === store.get("web-user", childId).delegated_by!.node_id)!;
     assert.equal(step.state, "cancelled");
     assert.equal(step.ended_by_person?.note, "用户把这个子任务收回到这项工作：它已停下，已产出的保留。");
@@ -409,7 +409,7 @@ test("W2-18-A4-LIMITS-01 five sub-tasks still going leave no room for another on
   try {
     const sent = await f.service.send({ text: "分给子任务起草", request_id: "req-delegation-active" }, { project_ref: f.project });
     await until(async () => { const view = await f.service.read(sent.work.work_id); return view.work.state === "completed" && view.rounds.length === 2 && view.delegated?.[0]?.state === "completed" ? view : undefined; }, "child done, handed back");
-    const parent = f.store.get("web-user", sent.work.work_id), works = f.adapter.collaboration!.works!;
+    const parent = f.store.get("web-user", sent.work.work_id), works = f.adapter.collaboration!.boards!;
     // Five parts whose step has not ended (the finished one is not going).
     for (let index = 0; index < 5; index++) {
       const node_id = `p-going-${index}`;
@@ -440,7 +440,7 @@ test("W2-18-DELEGATION-PLACED-01: a round in a finished sub-task that does not s
     f.flags.model = false;
     await assert.rejects(inAssistantPage("zh", () => f.service.send({ work_id: childId, text: "再改一下", request_id: "req-placed-refused-child" }, { project_ref: f.project })), /模型/);
     f.flags.model = true;
-    const nodes = await f.adapter.collaboration!.works!.read(parent.board_id!);
+    const nodes = await f.adapter.collaboration!.boards!.read(parent.board_id!);
     assert.deepEqual(nodes.filter(node => node.node_id !== "work" && !["succeeded", "failed", "cancelled"].includes(node.state)).map(node => node.node_id), [], "no step of the part is left open");
     assert.equal(nodes.find(node => /\.r1$/.test(node.node_id))?.state, "cancelled", "the round's own step ended again");
     // Its place is free: the limit's three parts can be handed out, all held running.
@@ -463,7 +463,7 @@ test("W2-18-DELEGATION-PLACED-02: a round that does not start leaves alone the s
     const sent = await f.service.send({ text: "委托起草", request_id: "req-placed-shared" }, { project_ref: f.project });
     await until(async () => f.store.rounds(sent.work.work_id).length === 2 && (await f.service.read(sent.work.work_id)).work.state === "completed", "handed back");
     const parent = f.store.get("web-user", sent.work.work_id), childId = f.store.delegatedBy("web-user", parent)[0]!.work_id;
-    const steps = async () => (await f.adapter.collaboration!.works!.read(parent.board_id!)).filter(node => /\.r\d+$/.test(node.node_id));
+    const steps = async () => (await f.adapter.collaboration!.boards!.read(parent.board_id!)).filter(node => /\.r\d+$/.test(node.node_id));
     let first = true;
     f.flags.partBeforeStart = async () => { if (!first) return; first = false; stopped.resolve(); await failing.promise; throw new Error("这一轮临时出错"); };
     const a = f.service.send({ work_id: childId, text: "再改一下", request_id: "req-placed-shared-a" }, { project_ref: f.project });
@@ -494,7 +494,7 @@ test("a sub-task whose first round cannot start is not left behind: no idle orph
     }
     assert.deepEqual(f.store.delegatedBy("web-user", parent), [], "no orphan is left on the board");
     // WG-04: nor on the graph — a part that never started leaves no step that still has something to do.
-    const nodes = await f.adapter.collaboration!.works!.read(parent.board_id!);
+    const nodes = await f.adapter.collaboration!.boards!.read(parent.board_id!);
     assert.deepEqual(nodes.filter(node => node.node_id !== "work" && !["succeeded", "failed", "cancelled"].includes(node.state)), []);
     assert.deepEqual(f.store.list("web-user", { archived: true }).concat(f.store.list("web-user")).map(work => work.work_id), [parent.work_id], "nor anywhere else");
     f.flags.model = true;
@@ -507,7 +507,7 @@ test("a sub-task whose first round cannot start is not left behind: no idle orph
 
 /** A work's root on its own graph: what it waits for, and the continuation its next round takes up (§6.0n). */
 const rootOf = async (f: Awaited<ReturnType<typeof delegationFixture>>, workId: string) =>
-  (await f.adapter.collaboration!.works!.read(f.store.get("web-user", workId).board_id!)).find(node => node.node_id === "work")!;
+  (await f.adapter.collaboration!.boards!.read(f.store.get("web-user", workId).board_id!)).find(node => node.node_id === "work")!;
 
 for (const stage of ["authority", "before-start", "sdk-prepared-start"] as const) test(`W2-18-HANDBACK-CURRENT-01: archive during ${stage} prevents an automatic accepted run`, { timeout: 60_000 }, async t => {
   const childWaiting = Promise.withResolvers<void>(), finishChild = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();

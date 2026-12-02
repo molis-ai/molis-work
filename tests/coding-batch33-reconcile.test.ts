@@ -131,7 +131,7 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
     assert.match(probeText, /需核对（needs-reconciliation，命令结果未知待核对）/);
 
     const prematureAccept = await call(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${runId}/steps/step-1`, {
-      action: "accepted", project_id: initialBoard.project_id, board_version: initialBoard.version, expected_revision: 0,
+      action: "accepted", board_id: initialBoard.board_id, board_version: initialBoard.version, expected_revision: 0,
     });
     assert.equal(prematureAccept.status, 400, "accepting a step with unknown_outcome must be rejected");
 
@@ -181,7 +181,7 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
       assert.equal(reconciled.body.board.progress_summary?.completed_points, 3);
 
       const accepted = await call(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${runId}/steps/step-1`, {
-        action: "accepted", project_id: reconciled.body.board.project_id, board_version: reconciled.body.board.version, expected_revision: 0,
+        action: "accepted", board_id: reconciled.body.board.board_id, board_version: reconciled.body.board.version, expected_revision: 0,
       });
       assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
     }
@@ -415,7 +415,7 @@ test("BL-222, CHO-35: in-place rerun on non-succeeded step (chain.length === 1) 
   assert.equal(board2.terminal, true, "plan reaches terminal once in-place rerun succeeds cleanly");
 
   const accepted = await call(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${ended2.ref.run_id}/steps/step-1`, {
-    action: "accepted", project_id: board2.project_id, board_version: board2.version, expected_revision: 0,
+    action: "accepted", board_id: board2.board_id, board_version: board2.version, expected_revision: 0,
   });
   assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
 });
@@ -423,7 +423,8 @@ test("BL-222, CHO-35: in-place rerun on non-succeeded step (chain.length === 1) 
 test("BL-222 / F-horiz-runtime-02: applyRunEvent maps EFFECT_RECONCILE_REQUIRED command to unknown_outcome while TOOL_INTERRUPTED stays failed", () => {
   const at = "2026-11-26T00:00:01.000Z";
   const baseBoard = (): AgentStepBoard => ({
-    project_id: "project-reconcile",
+    board_id: "board-reconcile",
+    plan: 1,
     version: 3,
     terminal: true,
     progress_summary: {
@@ -530,7 +531,8 @@ test("F-TEST-08 / BL-222: real SDK tool throwing EFFECT_RECONCILE_REQUIRED flows
   const { createMemoryHost } = await import(requireSdk.resolve("@prologue/sdk/testing")) as ReconcileTestingModule;
   const at = "2026-11-26T00:00:01.000Z";
   const baseBoard = (): AgentStepBoard => ({
-    project_id: "project-reconcile-sdk",
+    board_id: "board-reconcile-sdk",
+    plan: 1,
     version: 4,
     terminal: true,
     progress_summary: {

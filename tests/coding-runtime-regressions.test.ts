@@ -168,11 +168,11 @@ test("a real inserted SDK step and its verdict are saved in a fixed report that 
   const board = (await fixture.adapter.read(execution)).step_board!;
   assert.deepEqual(board.nodes.map(node => [node.id, node.state]), [["step-1", "succeeded"], ["user-1", "succeeded"]]);
   const evaluation = `/sessions/A/runs/${execution.run_id}/steps/user-1`;
-  body(await fixture.call(evaluation, { action: "accepted", project_id: board.project_id, board_version: board.version, expected_revision: 0, notes: "Verified inserted evidence." }));
+  body(await fixture.call(evaluation, { action: "accepted", board_id: board.board_id, board_version: board.version, expected_revision: 0, notes: "Verified inserted evidence." }));
   const path = `/sessions/A/runs/${execution.run_id}/report`, saved = body<{ report: { body_markdown: string; steps: { board: typeof board } }; reference: ArtifactReference }>(await fixture.call(path, {}));
   assert.deepEqual(saved.report.steps.board, board); assert.match(saved.report.body_markdown, /Inserted test/); assert.match(saved.report.body_markdown, /New evidence is recorded/);
   assert.match(saved.report.body_markdown, /用户已通过此步骤/); assert.doesNotMatch(saved.report.body_markdown, /步骤回报与原计划不一致/);
-  body(await fixture.call(evaluation, { action: "needs-work", project_id: board.project_id, board_version: board.version, expected_revision: 1, notes: "A later opinion." }));
+  body(await fixture.call(evaluation, { action: "needs-work", board_id: board.board_id, board_version: board.version, expected_revision: 1, notes: "A later opinion." }));
   await fixture.reopenSdk(); assert.deepEqual(body(await fixture.call(path)), saved, "fixed report preserves its original graph, verdict, Markdown and version");
 });
 

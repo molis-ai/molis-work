@@ -7,7 +7,7 @@ import { REVIEW_EVIDENCE } from "./fixtures/review-evidence.js";
 import { openCharacters } from "@molis-ai/molis-work-module-characters";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { putInput, sendBrowser, waitWork } from "./fixtures/assistant-send-journey.js";
-import { CURRENT_WORK } from "./fixtures/assistant-current-work.js";
+import { CURRENT_WORK, OPEN_DETAILS } from "./fixtures/assistant-current-work.js";
 
 // The role drawer (apps/workbench/src/browser/characters/drawer.ts, plan C): an edit stays in this tab's session storage until it is
 // saved, keyed by the version it was typed over, so a version saved elsewhere is neither overwritten nor lets the edit go; the edit is
@@ -175,6 +175,8 @@ test("B36F-04 the task role picker uses the shared editor and sets defaults in p
   assert.equal(main.work.main, true);
   assert.equal(main.rounds[0]?.character, undefined);
   await click("[data-assistant-more]"); await click("[data-assistant-new]");
+  // 另起一件 has taken effect once the remembered current work is cleared; until then the picker still answers for Now, which skips the project default.
+  await waitFor(`!(${CURRENT_WORK})`);
   await click("[data-assistant-panel-close]");
 
   await putInput(b, "选角前已输入的草稿");
@@ -217,7 +219,9 @@ test("B36F-04 the task role picker uses the shared editor and sets defaults in p
   const work = await send(main.work.work_id, 1);
   assert.equal(work.rounds[0]?.character?.title, "本次新角色");
   // The work's own 谁来做 row is in the conversation's details (更多 › 详情, 36A-3).
-  await click("[data-assistant-more]"); await click("[data-info-details-open]");
+  // Opened in the page rather than by a pointer press on the menu row, so a menu that is still settling cannot take the press for the row above it (全部工作).
+  await evaluate(OPEN_DETAILS);
+  await waitFor("Boolean(document.querySelector('[data-info-details]')?.getClientRects().length)");
   await waitFor(`Boolean(document.querySelector("${side}")?.getClientRects().length)`);
   await evaluate(`document.querySelector("${side}").focus()`);
   await b.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", text: "\r", windowsVirtualKeyCode: 13 }, b.sessionId);

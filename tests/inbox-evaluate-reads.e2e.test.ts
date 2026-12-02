@@ -17,6 +17,18 @@ import { projectPluginRuntime } from "./fixtures/plugin-installations.js";
 // judgment and records when the notice and the 20 suggestions appear; the timings are printed, the order and the count are asserted.
 const SAMPLES = 5, ENTRIES = 20;
 const median = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]!;
+// QEA-201 needs a later automatic attention read while the batch is still running. Twenty fixed answers can finish inside one
+// 500 ms coalescing window on a fast machine, so in the last sample the rule holds at the middle entry until the page's first
+// automatic attention read (sent after the judgment POST) is answered, and at the next one until the page sends its next read.
+// Both are the page's own requests; the hold only keeps the batch open, and the gap between them is still the page's to keep.
+const HELD_SAMPLE = SAMPLES - 1, HELD_CALL = ENTRIES / 2;
+interface AttentionHold { posted: boolean; answered: boolean; reads: Set<string>; firstAnswered: Promise<void>; nextSent: Promise<void>; answer(): void; send(): void }
+const attentionHold = (): AttentionHold => {
+  const hold = { posted: false, answered: false, reads: new Set<string>() } as AttentionHold;
+  hold.firstAnswered = new Promise(resolve => { hold.answer = () => { hold.answered = true; resolve(); }; });
+  hold.nextSent = new Promise(resolve => { hold.send = resolve; });
+  return hold;
+};
 
 test("BFP-01 BL-131: updating 20 Inbox suggestions reads the page once and says so only after the suggestions are shown", { timeout: 240_000 }, async t => {
   // Its plugin is installed by hand into the project's Runtime, which runs it only as an object it was told of (S-75 ⑥).
@@ -26,7 +38,7 @@ test("BFP-01 BL-131: updating 20 Inbox suggestions reads the page once and says 
   const { evaluate, waitFor, click } = await pluginFrameBrowser(t, browser, "inbox");
   assert.ok(localHost); assert.ok(projectId);
   // QEA-90: a real request to this same Host must finish while the fixed-rule batch is still running.
-  let progress: { calls: number; healthAt: number; probe?: Promise<void>; error?: unknown } = { calls: 0, healthAt: 0 };
+  let progress: { calls: number; healthAt: number; probe?: Promise<void>; error?: unknown; hold?: AttentionHold } = { calls: 0, healthAt: 0 };
   const loopDelay = monitorEventLoopDelay({ resolution: 20 });
   t.after(() => loopDelay.disable());
   const reference = molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId });
@@ -43,8 +55,11 @@ test("BFP-01 BL-131: updating 20 Inbox suggestions reads the page once and says 
   const plugin = definePlugin({ manifest: { plugin_uuid: "fa2fc7f8-814d-4429-8ade-e0f7258b4f87", version: "1.0.0", name: "固定判断插件",
     kind: "app", publisher: { publisher_id: "example", signature: "bfp-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [{ permission: "fixture:bfp", reason: "运行固定判断" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [definition] },
-    async start() { return { kind: "app", actions: [{ ...definition, handle: () => {
-      if (++progress.calls === 1) progress.probe = fetch(`${origin}/health`).then(async response => {
+    async start() { return { kind: "app", actions: [{ ...definition, handle: async () => {
+      const call = ++progress.calls;
+      if (progress.hold && call === HELD_CALL) await progress.hold.firstAnswered;
+      if (progress.hold && call === HELD_CALL + 1) await progress.hold.nextSent;
+      if (call === 1) progress.probe = fetch(`${origin}/health`).then(async response => {
         assert.equal(response.status, 200); await response.text(); progress.healthAt = progress.calls;
       }).catch(error => { progress.error = error; });
       return { status: "ok", suggested_behavior_ids: ["inbox.verify"] };
@@ -66,17 +81,22 @@ test("BFP-01 BL-131: updating 20 Inbox suggestions reads the page once and says 
   const responses = new Map<string, { at: number; htmlBytes?: number }>();
   const offRequest = browser.on("Network.requestWillBeSent", (event, session) => {
     const sent = event as { requestId: string; timestamp: number; request: { url: string; method: string } };
-    if (session === sessionId) requests.push({ id: sent.requestId, url: sent.request.url, method: sent.request.method, at: sent.timestamp * 1000 });
+    if (session !== sessionId) return;
+    requests.push({ id: sent.requestId, url: sent.request.url, method: sent.request.method, at: sent.timestamp * 1000 });
+    const hold = progress.hold, path = new URL(sent.request.url).pathname;
+    if (hold && sent.request.method === "POST" && path.endsWith("/judgment/evaluate")) hold.posted = true;
+    if (hold?.posted && path === `/projects/${projectId}/api/attention`) { if (hold.answered) hold.send(); else hold.reads.add(sent.requestId); }
   });
   const offResponse = browser.on("Network.responseReceived", (event, session) => {
     const received = event as { requestId: string; timestamp: number; response: { mimeType: string; encodedDataLength: number } };
     if (session !== sessionId) return;
     const { mimeType, encodedDataLength } = received.response;
     responses.set(received.requestId, { at: received.timestamp * 1000, ...(mimeType === "text/html" && { htmlBytes: encodedDataLength }) });
+    if (progress.hold?.reads.has(received.requestId)) progress.hold.answer();
   });
   t.after(() => { offRequest(); offResponse(); });
 
-  const samples: { notice: number; shown: number; reads: number; suggestionsAtNotice: number }[] = [];
+  const samples: { notice: number; shown: number; reads: number; suggestionsAtNotice: number; held: boolean }[] = [];
   let passivePairs = 0;
   for (let sample = 0; sample < SAMPLES; sample++) {
     await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=inbox` }, sessionId));
@@ -89,7 +109,7 @@ test("BFP-01 BL-131: updating 20 Inbox suggestions reads the page once and says 
         if (!window.__bfp.notice && status?.textContent.includes('已更新')) { window.__bfp.notice = performance.now(); window.__bfp.at = count(); }
         if (!window.__bfp.shown && count() >= ${ENTRIES}) window.__bfp.shown = performance.now(); }).observe(document.body, { subtree: true, childList: true, characterData: true }); })()`);
     const before = requests.length;
-    progress = { calls: 0, healthAt: 0 }; loopDelay.reset(); loopDelay.enable();
+    progress = { calls: 0, healthAt: 0, ...(sample === HELD_SAMPLE && { hold: attentionHold() }) }; loopDelay.reset(); loopDelay.enable();
     const start = await evaluate<number>("performance.now()");
     await click(".inbox-next-config [data-inbox-evaluate]", 1, "center", 30_000);
     await waitFor(`window.__bfp.notice && window.__bfp.shown`, 30_000);
@@ -129,9 +149,11 @@ test("BFP-01 BL-131: updating 20 Inbox suggestions reads the page once and says 
     passivePairs += gaps.length;
     t.diagnostic(`QEA-201 sample ${sample + 1}: ${attention.length} attention reads, ${badgeReads} badge reads; gaps ${gaps.join(", ")} ms`);
     assert.ok(gaps.every(gap => gap >= 470), `automatic attention reads coalesce for 500 ms after each reply: ${gaps.join(", ")} ms`);
-    samples.push({ notice: result.notice - start, shown: result.shown - start, reads, suggestionsAtNotice: result.at });
+    samples.push({ notice: result.notice - start, shown: result.shown - start, reads, suggestionsAtNotice: result.at, held: sample === HELD_SAMPLE });
   }
-  const p50 = { notice: Math.round(median(samples.map(item => item.notice))), shown: Math.round(median(samples.map(item => item.shown))) };
+  // The held sample's timings include the hold, so the printed medians leave it out; its reads and order are asserted with the rest.
+  const timed = samples.filter(item => !item.held);
+  const p50 = { notice: Math.round(median(timed.map(item => item.notice))), shown: Math.round(median(timed.map(item => item.shown))) };
   assert.ok(passivePairs > 0, "the workload exercised a later automatic attention read in the same batch");
   t.diagnostic(`BFP inbox update samples ${JSON.stringify(samples.map(item => ({ ...item, notice: Math.round(item.notice), shown: Math.round(item.shown) })))} p50 ${JSON.stringify(p50)}`);
   for (const item of samples) {

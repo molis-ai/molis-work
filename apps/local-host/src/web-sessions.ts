@@ -8,6 +8,7 @@ import { controlTokenMatches } from "./web-control-token.js";
 export const WEB_PAGE_SESSION_HEADER = "x-molis-work-page-session";
 export const UI_LANGUAGE_PREVIEW_HEADER = "x-molis-work-ui-locale";
 const COOKIE_PREFIX = "molis-work-web-";
+/** How long a page session lives without being used. Each accepted HTTP request moves its end to now + TTL (the user's choice, 2026-12-02). */
 const TTL = 8 * 60 * 60 * 1000;
 
 interface Session {
@@ -17,7 +18,7 @@ interface Session {
   scope: string;
   expires: number;
   abort: AbortController;
-  timer: ReturnType<typeof setTimeout>;
+  timer?: ReturnType<typeof setTimeout>;
 }
 interface RequestSession { owner: WebSessions; session: Session | null; candidates: readonly Session[]; expected: string; statusRead: boolean }
 const requestSessions = new WeakMap<IncomingMessage, RequestSession>();
@@ -63,13 +64,22 @@ export class WebSessions {
   private remove(session: Session): void {
     this.sessions.delete(session.id); clearTimeout(session.timer); session.abort.abort();
   }
+  /** The timer is only a sweep: when it fires it reads the session's end, which use may have moved, and waits again or removes it. */
+  private expireAt(session: Session, delay: number): void {
+    session.timer = setTimeout(() => {
+      if (this.sessions.get(session.id) !== session) return;
+      const left = session.expires - this.now();
+      if (left > 0) this.expireAt(session, left); else this.remove(session);
+    }, delay);
+    session.timer.unref();
+  }
   private create(origin: string, control: string): Session {
     for (const session of this.sessions.values()) if (!this.valid(session)) this.remove(session);
     if (this.sessions.size >= 256) throw new Error("Web session capacity exceeded");
     const scope = webPageScope(control), id = randomBytes(32).toString("base64url");
     const session: Session = { id, origin, scope, proof: randomBytes(32).toString("base64url") + "." + scope,
-      expires: this.now() + this.ttl, abort: new AbortController(), timer: setTimeout(() => this.remove(session), this.ttl) };
-    session.timer.unref(); this.sessions.set(id, session); return session;
+      expires: this.now() + this.ttl, abort: new AbortController() };
+    this.expireAt(session, this.ttl); this.sessions.set(id, session); return session;
   }
   /** Issuance happens only for a trusted page navigation, never an API or socket request. */
   bind(request: IncomingMessage, expected: string, response?: ServerResponse): void {
@@ -99,7 +109,7 @@ export class WebSessions {
       if (session) this.remove(session);
       session = this.create(origin, expected);
       candidates.push(session);
-      response.appendHeader("Set-Cookie", this.cookieName(session) + "=" + session.id + "; Path=/; HttpOnly; SameSite=Strict; Max-Age=" + Math.floor(this.ttl / 1000));
+      response.appendHeader("Set-Cookie", this.cookieName(session) + "=" + session.id + "; Path=/; HttpOnly; SameSite=Strict");
     }
     requestSessions.set(request, { owner: this, session, candidates, expected, statusRead: request.method === "GET" && url.pathname === "/api/personal/status" });
     if (response && session && !url.pathname.startsWith("/api/personal/") && url.pathname !== "/account/callback") {
@@ -116,6 +126,10 @@ export class WebSessions {
   accepts(context: Pick<RequestSession, "session" | "expected">, proof: unknown, statusRead = false): boolean {
     const session = context.session;
     return !!session && this.valid(session) && (statusRead || session.scope === webPageScope(context.expected)) && controlTokenMatches(session.proof, proof);
+  }
+  /** Use moves a session's end to now + TTL: only a session still valid, of the current scope and of this proof, so nothing ended comes back. */
+  renew(context: Pick<RequestSession, "session" | "expected">, proof: unknown): void {
+    if (context.session && this.accepts(context, proof)) context.session.expires = this.now() + this.ttl;
   }
   revoke(request: IncomingMessage): void {
     const context = requestSessions.get(request);
@@ -180,6 +194,16 @@ export function shellPageRead(request: IncomingMessage, origin: string): boolean
     && request.headers["x-molis-plugin-page"] === undefined && request.headers["x-molis-context-page"] === undefined && request.headers["x-molis-home-page"] === undefined
     && (request.headers.origin === undefined || request.headers.origin === origin)
     && (request.headers["sec-fetch-site"] === undefined || request.headers["sec-fetch-site"] === "same-origin");
+}
+
+/**
+ * Called by the common HTTP guard once it lets a request through, never before: a request refused anywhere in the guard does not
+ * renew. The page's proof, when it sent one, must be its session's; a read that carries only the cookie (a navigation, an image) is
+ * the cookie's session.
+ */
+export function renewWebSession(request: IncomingMessage): void {
+  const context = requestSessions.get(request);
+  if (context?.session) context.owner.renew(context, request.headers[WEB_PAGE_SESSION_HEADER] ?? context.session.proof);
 }
 
 export function revokeWebSession(request: IncomingMessage): void { requestSessions.get(request)?.owner.revoke(request); }

@@ -3,32 +3,25 @@ import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 import { ActionError, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MAINLINE_LIMITS, WORK_ITEM_KIND, mainlineErrors, type Mainline, type MainlineGroup, type MainlineGroupDefault, type MainlineGroupEditRequest,
   type WorkItem } from "@molis-ai/molis-work-contracts/services/mainline";
-import { openBaselineHomeSqlite, type HomeStoreDeclaration, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import { homeTransaction, type HomeDatabaseResult, type HomeTables } from "@molis-ai/molis-work-storage";
 
 // The mainline's own store (specs/work-mainline/contract-design.md §6): each person's work items in each project, how they are
 // arranged and what each holds. Only names of light items, references and the arrangement are kept (MLN-12): never an object's title,
 // state or body. Every query names the owner and the project, so another person's or another project's rows are never read.
 
-/** The store's one current schema (repository-anti-corruption §4.1). */
-export const MAINLINE_BASELINE: SqliteBaseline = { version: 1, schema: `
-CREATE TABLE mainline_items (owner_actor_id TEXT NOT NULL, project_id TEXT NOT NULL, item_id TEXT NOT NULL,
+/** The mainline's tables in `home.db` (113-4 ②): registered by the Host's list, opened only through `withHomeDatabase`. No version. */
+export const MAINLINE_HOME_TABLES: HomeTables = { owner: "horizontal/mainline", schema: `
+CREATE TABLE IF NOT EXISTS mainline_items (owner_actor_id TEXT NOT NULL, project_id TEXT NOT NULL, item_id TEXT NOT NULL,
   name TEXT, source_kind TEXT, source_id TEXT, created_at TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1,
   PRIMARY KEY (owner_actor_id, project_id, item_id),
   CHECK ((name IS NULL) != (source_kind IS NULL)), CHECK ((source_kind IS NULL) = (source_id IS NULL)));
-CREATE UNIQUE INDEX mainline_items_source ON mainline_items (owner_actor_id, project_id, source_kind, source_id) WHERE source_kind IS NOT NULL;
-CREATE TABLE mainline_arrangements (owner_actor_id TEXT NOT NULL, project_id TEXT NOT NULL, revision TEXT NOT NULL, arrangement TEXT NOT NULL, updated_at TEXT NOT NULL,
+CREATE UNIQUE INDEX IF NOT EXISTS mainline_items_source ON mainline_items (owner_actor_id, project_id, source_kind, source_id) WHERE source_kind IS NOT NULL;
+CREATE TABLE IF NOT EXISTS mainline_arrangements (owner_actor_id TEXT NOT NULL, project_id TEXT NOT NULL, revision TEXT NOT NULL, arrangement TEXT NOT NULL, updated_at TEXT NOT NULL,
   PRIMARY KEY (owner_actor_id, project_id));
-CREATE TABLE mainline_holds (owner_actor_id TEXT NOT NULL, project_id TEXT NOT NULL, item_id TEXT NOT NULL, subject_kind TEXT NOT NULL, subject_id TEXT NOT NULL, added_at TEXT NOT NULL,
+CREATE TABLE IF NOT EXISTS mainline_holds (owner_actor_id TEXT NOT NULL, project_id TEXT NOT NULL, item_id TEXT NOT NULL, subject_kind TEXT NOT NULL, subject_id TEXT NOT NULL, added_at TEXT NOT NULL,
   PRIMARY KEY (owner_actor_id, project_id, item_id, subject_kind, subject_id));
-CREATE INDEX mainline_holds_subject ON mainline_holds (owner_actor_id, project_id, subject_kind, subject_id);
+CREATE INDEX IF NOT EXISTS mainline_holds_subject ON mainline_holds (owner_actor_id, project_id, subject_kind, subject_id);
 ` };
-
-/** This store in the Home's store registry (W4-11): `mainline/mainline.db`. */
-export const MAINLINE_HOME_STORE = { path: "mainline", library: { baseline: MAINLINE_BASELINE } } as const satisfies HomeStoreDeclaration;
-
-export function openMainlineDatabase(homeDirectory: string): DatabaseSync {
-  return openBaselineHomeSqlite(homeDirectory, MAINLINE_HOME_STORE.path, MAINLINE_BASELINE);
-}
 
 /** The project is deleted: its items, arrangements and what they hold go, whoever owns them. Inside the caller's transaction. */
 export function purgeMainlineProject(db: DatabaseSync, projectId: string): void {
@@ -123,14 +116,9 @@ export class MainlineStore {
 
   // ---- writing ----------------------------------------------------------------------------------------------------------------------
 
-  private transaction<T>(work: () => T): T {
-    this.db.exec("BEGIN IMMEDIATE");
-    try { const result = work(); this.db.exec("COMMIT"); return result; } catch (error) { this.db.exec("ROLLBACK"); throw error; }
-  }
-
   /** One write: the arrangement as it stands, changed and saved under a new revision; the last write wins (batch 113, no single-machine CAS). */
-  private write<T>(change: (arrangement: Arrangement) => T): T {
-    return this.transaction(() => {
+  private write<T>(change: (arrangement: Arrangement) => HomeDatabaseResult<T>): T {
+    return homeTransaction(this.db, () => {
       const { revision, arrangement } = this.arrangement();
       const result = change(arrangement);
       this.saveArrangement(revision, arrangement);
@@ -181,7 +169,7 @@ export class MainlineStore {
   }
 
   rename(itemId: string, name: string): void {
-    this.transaction(() => {
+    homeTransaction(this.db, () => {
       const { revision, arrangement } = this.arrangement();
       const item = this.item(itemId);
       if (!item) throw missing();
@@ -209,7 +197,7 @@ export class MainlineStore {
 
   /** Put away as done, or back where it came from (its group, else the first). */
   complete(itemId: string, completed: boolean): void {
-    this.transaction(() => {
+    homeTransaction(this.db, () => {
       const { revision, arrangement } = this.arrangement();
       const group = arrangement.groups.find(candidate => candidate.items.some(entry => entry.item_id === itemId));
       const done = arrangement.completed.findIndex(entry => entry.item_id === itemId);
@@ -283,7 +271,7 @@ export class MainlineStore {
 
   /** Put in; an object already in the item stays as it was. The arrangement is not touched, so its revision stays. */
   hold(itemId: string, subject: ActionSubject): void {
-    this.transaction(() => this.insertHold(itemId, subject));
+    homeTransaction(this.db, () => this.insertHold(itemId, subject));
   }
 
   /** Throws what putting `subject` into `itemId` would throw, without writing; true when it is already there. */
@@ -304,7 +292,7 @@ export class MainlineStore {
 
   /** Change the task's single placement in one transaction. A rejected destination leaves its existing holds intact. */
   placeOnly(itemId: string | null, subject: ActionSubject): ActionSubject[] {
-    return this.transaction(() => {
+    return homeTransaction(this.db, () => {
       if (itemId !== null) this.insertHold(itemId, subject);
       this.db.prepare("DELETE FROM mainline_holds WHERE owner_actor_id = ? AND project_id = ? AND subject_kind = ? AND subject_id = ? AND (? IS NULL OR item_id != ?)")
         .run(this.actorId, this.projectId, subject.kind, subject.id, itemId, itemId);
@@ -313,7 +301,7 @@ export class MainlineStore {
   }
 
   release(itemId: string, subject: ActionSubject): void {
-    this.transaction(() => {
+    homeTransaction(this.db, () => {
       if (!this.item(itemId)) throw missing();
       this.db.prepare("DELETE FROM mainline_holds WHERE owner_actor_id = ? AND project_id = ? AND subject_kind = ? AND subject_id = ? AND item_id = ?")
         .run(this.actorId, this.projectId, subject.kind, subject.id, itemId);

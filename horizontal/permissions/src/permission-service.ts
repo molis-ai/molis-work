@@ -8,7 +8,9 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey, type PluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { homeTransaction, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
 import { evaluatePermission, spaceSubjectKey, type GrantLookup, type GrantView, type PermissionHost } from "./permission-evaluate.js";
+import { PERMISSIONS_HOME_TABLES } from "./permission-schema.js";
 
 /** How the service reaches its library: `work` runs synchronously on the store's held connection. */
 export type PermissionDatabase = <T>(work: (db: DatabaseSync) => T) => T;
@@ -161,18 +163,7 @@ export function createPermissionService(options: PermissionServiceOptions): Unif
     if (opposite && (effect === "deny" || liftsDeny)) remove(db, opposite);
     return row;
   }
-  const transaction = <T>(db: DatabaseSync, work: () => T): T => {
-    db.exec("BEGIN IMMEDIATE");
-    try {
-      const result = work();
-      db.exec("COMMIT");
-      return result;
-    } catch (error) {
-      db.exec("ROLLBACK");
-      throw error;
-    }
-  };
-  const write = <T>(work: (db: DatabaseSync) => T): T => withDb(db => transaction(db, () => work(db)));
+  const write = <T>(work: (db: DatabaseSync) => HomeDatabaseResult<T>): T => withDb(db => homeTransaction<T>(db, () => work(db), PERMISSIONS_HOME_TABLES.owner));
 
   const lookup: GrantLookup = {
     find: (scopeKey, subjectKey, capability) => {

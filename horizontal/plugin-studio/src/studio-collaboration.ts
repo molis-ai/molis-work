@@ -1,6 +1,6 @@
 import { TEXT_REF_LIMITS, type TextRef } from '@molis-ai/molis-work-contracts/platform/ui';
 import { textArgs, tryOwnedTextRef } from '@molis-ai/molis-work-plugin-sdk/ui';
-import { BUILDER_PLUGIN_ID } from './manifest.js';
+import { BUILDER_PLUGIN_ID, BUILDER_TEXT_OWNER } from './manifest.js';
 import type { AgentBuild, AgentDesign } from './agent-model.js';
 
 export type StudioTextRef = Extract<TextRef, { key: string }>;
@@ -68,7 +68,7 @@ export function studioCapabilitySelection(operation: string, name: string, selec
 }
 
 function validReference(value: unknown, prefix: string, words: Words): boolean {
-  const ref = tryOwnedTextRef(value, BUILDER_PLUGIN_ID);
+  const ref = tryOwnedTextRef(value, BUILDER_TEXT_OWNER);
   if (!ref || !('key' in ref) || ref.owner !== BUILDER_PLUGIN_ID || ref.fallback !== undefined || !ref.key.startsWith(prefix)) return false;
   const key = ref.key.slice(prefix.length);
   if (!Object.hasOwn(words, key)) return false;

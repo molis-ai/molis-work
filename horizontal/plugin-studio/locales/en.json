@@ -1,7 +1,6 @@
 {
   "format_version": 1,
   "owner": "0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca",
-  "text_prefix": "plugin-builder",
   "locale": "en",
   "messages": {
     "plugin-builder.agent-studio.page-expired-refresh": "This page’s access expired. Refresh to continue — your message is safe.",

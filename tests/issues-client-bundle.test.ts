@@ -4,7 +4,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { ISSUES_CLIENT_FACTORY_SCRIPT, ISSUES_INSTRUCTIONS, issuesManifest, renderIssuesWorkbench } from "@molis-ai/molis-work-plugin-issues";
-import { inspectLocaleSet, installTextForTest, parseLocalePack } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pluginTextOwner, inspectLocaleSet, installTextForTest, parseLocalePack } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const SRC = "plugins/native/issues/src";
 const BROWSER = join(SRC, "browser");
@@ -48,14 +48,14 @@ test("RAC-138 every word the Issue page says has a stable key with both language
     }
   }
   const packs = ["zh", "en", "ja"].map(locale => {
-    const read = parseLocalePack(readFileSync(join(SRC, "..", "locales", locale + ".json"), "utf8"));
-    assert.ok(read.value, JSON.stringify(read.problems));
+    const read = parseLocalePack(readFileSync(join(SRC, "..", "locales", locale + ".json"), "utf8"), { owner: pluginTextOwner(issuesManifest) });
+    if (!read.ok) throw new Error(JSON.stringify(read.problems));
     return read.value;
   });
   assert.deepEqual(inspectLocaleSet(packs, { default: "zh" }), []);
   assert.deepEqual([...used].filter(key => !Object.hasOwn(packs[0]!.messages, key)), [], "every key the page asks for is defined");
   assert.deepEqual(Object.keys(packs[0]!.messages).filter(key => !used.has(key)), [], "every defined key is asked for");
-  const withdraw = installTextForTest({ packs, locale: "en" });
+  const withdraw = installTextForTest({ packs, locale: "en", owners: [pluginTextOwner(issuesManifest)] });
   try {
     const html = renderIssuesWorkbench();
     assert.match(html, /placeholder="What went wrong\?/u, "the server-drawn page reads its English words");

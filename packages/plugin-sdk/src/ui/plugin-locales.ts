@@ -2,6 +2,7 @@ import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiFileProblem, UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import { inspectLocaleSet, parseLocalePack, type LocaleSetProblem } from "./locale-pack.js";
 import { directoryPackProblems, type DirectoryWordManifest } from "./directory-words.js";
+import { pluginTextOwner, type TextOwner } from "./text-owner.js";
 
 // A plugin's language files, one set of rules whoever supplies the bytes (specs/font-and-skin-system/a-section-contract.md §6.2): a package's files, a project
 // directory in development. A plugin's code cannot read them itself: a built-in plugin is one module and a sandbox package only holds the files of its format, so
@@ -35,17 +36,15 @@ const fileProblem = ({ file, path, code, reason, fix, line, column }: UiFileProb
 });
 
 /** One language's file, with everything a single file can be wrong about: not there, not a language pack, or saying it is someone else's or another language's. */
-function readLocaleFile(manifest: PluginLocaleManifest, locale: string, read: PluginLocaleRead): { readonly pack: UiLocalePack | null; readonly problems: readonly LocaleSetProblem[] } {
+function readLocaleFile(manifest: PluginLocaleManifest, owner: TextOwner, locale: string, read: PluginLocaleRead): { readonly pack: UiLocalePack | null; readonly problems: readonly LocaleSetProblem[] } {
   const file = pluginLocaleFilePath(locale);
   const blocked = (code: string, reason: string, fix: string): LocaleSetProblem => ({ file, code, locale, key: null, reason, fix, blocking: true });
   const source = read(file);
   if (source === null) return { pack: null, problems: [blocked("ui.locale_file_missing", `Manifest 声明了 ${locale}，包里没有 ${file}`, `加上 ${file}，或从 ui.locales.available 去掉 ${locale}`)] };
-  const parsed = parseLocalePack(source, { file, contentPack: isContentPack(manifest) });
+  const parsed = parseLocalePack(source, { owner, file, contentPack: isContentPack(manifest) });
   if (!parsed.ok) return { pack: null, problems: parsed.problems.map((problem) => fileProblem(problem, locale)) };
   const problems = [
     ...(parsed.value.locale === locale ? [] : [blocked("ui.locale_file_mismatch", `文件名是 ${locale}，文件里写的 locale 是 ${parsed.value.locale}`, `把 locale 改成 ${locale}`)]),
-    ...(parsed.value.owner === manifest.plugin_uuid ? [] : [blocked("ui.locale_owner", `owner 是 ${parsed.value.owner}，Manifest 的 plugin_uuid 是 ${manifest.plugin_uuid}`, `把 owner 改成 ${manifest.plugin_uuid}`)]),
-    ...(parsed.value.text_prefix === manifest.ui?.locales?.text_prefix ? [] : [blocked("ui.locale_owner", `text_prefix 是 ${parsed.value.text_prefix ?? "（没写）"}，Manifest 的 ui.locales.text_prefix 是 ${manifest.ui?.locales?.text_prefix ?? "（没写）"}`, "两处写同一个，或者都不写")]),
     ...directoryPackProblems(manifest, parsed.value, file),
   ];
   return { pack: problems.length > 0 ? null : parsed.value, problems };
@@ -58,7 +57,8 @@ function readLocaleFile(manifest: PluginLocaleManifest, locale: string, read: Pl
 export function inspectPluginLocales(manifest: PluginLocaleManifest, read: PluginLocaleRead): readonly LocaleSetProblem[] {
   const declared = manifest.ui?.locales;
   if (declared === undefined) return [];
-  const files = declared.available.map((locale) => readLocaleFile(manifest, locale, read));
+  const owner = pluginTextOwner(manifest);
+  const files = declared.available.map((locale) => readLocaleFile(manifest, owner, locale, read));
   if (files.some(({ problems }) => problems.length > 0)) return files.flatMap(({ problems }) => problems);
   return inspectLocaleSet(files.flatMap(({ pack }) => pack ?? []), { default: declared.default, contentPack: isContentPack(manifest) });
 }
@@ -80,6 +80,8 @@ export function refuseLocaleProblems(problems: readonly LocaleSetProblem[]): voi
 export interface PluginLocaleReader {
   /** The owner of the words: the plugin_uuid, from the Manifest and never from a file. */
   readonly owner: string;
+  /** The owner with its key prefix (`pluginTextOwner(manifest)`): what a reader of these words binds and finds keys by. */
+  readonly textOwner: TextOwner;
   readonly default: string;
   readonly available: readonly string[];
   /** The language's pack, read and parsed the first time it is asked for. `null` when it is not declared or its file cannot be used: reading words never throws over a bad file. */
@@ -88,22 +90,28 @@ export interface PluginLocaleReader {
   problems(): readonly LocaleSetProblem[];
 }
 
-/** The same rules as `inspectPluginLocales`, one language at a time. A language another read answered stays in memory, a language nobody asks for costs nothing. */
-export function pluginLocaleReader(manifest: PluginLocaleManifest, read: PluginLocaleRead): PluginLocaleReader | null {
+/**
+ * The same rules as `inspectPluginLocales`, one language at a time. `platformOwner` is for a platform owner's own directory (`platformTextOwner`),
+ * which has no Manifest: its words are read by the same rules under its own name. A language another read answered stays in memory, a language
+ * nobody asks for costs nothing.
+ */
+export function pluginLocaleReader(manifest: PluginLocaleManifest, read: PluginLocaleRead, platformOwner?: TextOwner): PluginLocaleReader | null {
   const declared = manifest.ui?.locales;
   if (declared === undefined) return null;
-  // Reading a plugin's files records nothing: each file is checked against the Manifest's own text_prefix. Whoever takes the plugin in after its
-  // identity checks records the prefix (`declareTextPrefix`), so a package being previewed cannot rename another plugin's words (S-84).
+  // Each file is checked against the Manifest's own prefix (`pluginTextOwner`), which the reader carries: whoever reads these words finds the
+  // prefix here, not in a table, so a package being previewed cannot rename another plugin's words (S-84).
+  const owner = platformOwner ?? pluginTextOwner(manifest);
   const loaded = new Map<string, UiLocalePack | null>();
   const found: LocaleSetProblem[] = [];
   return {
-    owner: manifest.plugin_uuid,
+    owner: owner.owner,
+    textOwner: owner,
     default: declared.default,
     available: declared.available,
     pack(locale) {
       if (loaded.has(locale)) return loaded.get(locale)!;
       if (!declared.available.includes(locale)) return null;
-      const { pack, problems } = readLocaleFile(manifest, locale, read);
+      const { pack, problems } = readLocaleFile(manifest, owner, locale, read);
       found.push(...problems);
       loaded.set(locale, pack);
       return pack;

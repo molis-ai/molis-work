@@ -1,7 +1,6 @@
 {
   "format_version": 1,
   "owner": "cde054a0-2cc9-4921-aaf3-5bdcd928fb53",
-  "text_prefix": "linear",
   "locale": "en",
   "messages": {
     "linear.connection.auth-help": "Use a Linear Personal API key. The integration only reads the current viewer and recent issues.",

@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { definePresentationOverviewAction, definePresentationValuesAction, defineSearchEntriesAction } from "@molis-ai/molis-work-plugin-sdk";
 import { validatePresentationDeclaration } from "@molis-ai/molis-work-plugin-sdk/presentation";
-import { DECLARATION_PLUGIN_ID } from "./fixtures/declaration-manifest.js";
+import { DECLARATION_PLUGIN_ID, DECLARATION_UI } from "./fixtures/declaration-manifest.js";
 
 // SSC-06 (words): a word's key has to be under this plugin's own prefix, and the prefix comes from the Manifest's
-// `plugin_id`. A declaration that writes `label`/`note` while the Manifest carries no plugin_id cannot be checked, so it is
+// `ui.locales.text_prefix` (its `plugin_uuid` when it declares none). A declaration that writes `label`/`note` while the Manifest carries no plugin_id cannot be checked, so it is
 // refused with a problem naming where the word is (2026-11-09 audit: it used to pass silently).
 const search = defineSearchEntriesAction("notes.search.entries", 1, [{ kind: "note", title: "笔记", surface: "notes" }], "笔记", []);
 const values = definePresentationValuesAction("notes.presentation.values", 1, ["note"], "笔记的显示字段", []);
@@ -21,7 +21,7 @@ const presentation = {
 };
 
 test("SSC-06 (words): with its plugin_uuid the declaration is clean, and without one the words are refused rather than skipped", () => {
-  assert.deepEqual(validatePresentationDeclaration({ plugin_uuid: DECLARATION_PLUGIN_ID, actions, presentation }), []);
+  assert.deepEqual(validatePresentationDeclaration({ plugin_uuid: DECLARATION_PLUGIN_ID, ui: DECLARATION_UI, actions, presentation }), []);
   assert.deepEqual(validatePresentationDeclaration({ actions, presentation }), [
     "presentation.objects[0].fields[0].label：plugin_uuid 缺失，无法核对文字前缀",
     "presentation.overview.note：plugin_uuid 缺失，无法核对文字前缀",

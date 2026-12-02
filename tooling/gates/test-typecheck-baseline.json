@@ -392,7 +392,6 @@
     "tests/interaction-recovery.test.ts": 1,
     "tests/issue-naming.test.ts": 8,
     "tests/issue-page.e2e.test.ts": 1,
-    "tests/issues-client-bundle.test.ts": 3,
     "tests/keep-edits-parts.test.ts": 1,
     "tests/kit-catalog.test.ts": 2,
     "tests/knowledge-assistant-dispatch.test.ts": 13,

@@ -18,6 +18,7 @@ import type { LocalProjectDatabase } from "./project-database.js";
 import { projectPluginPlatform, runningProjectPluginState } from "./project-plugins.js";
 import { objectStageLocation, surfaceHomeDirectory, type SurfaceHomeCatalogReader } from "./surface-home-directory.js";
 import { surfaceSampleFor, retainSurfaceDirectory } from "./surface-read-sample.js";
+import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 interface SurfaceHostPorts {
   store: LocalProjectDatabase;
@@ -33,7 +34,8 @@ interface SurfaceHostPorts {
 const exact = (view: ActionView) => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
 
 function surfacePlugin(record: PluginInstanceRecord, scope: SurfacePlugin["scope"], manifest: PluginManifest | undefined, slots: readonly UiSlotDescriptor[]): SurfacePlugin {
-  return { plugin_id: record.plugin_id, install_id: record.install_id, scope,
+  // Without its Manifest in hand a plugin's words are bound by its UUID, the prefix of a plugin that declares no other (its declarations are not read either).
+  return { plugin_id: record.plugin_id, text_owner: pluginTextOwner(manifest ?? { plugin_uuid: record.plugin_id }), install_id: record.install_id, scope,
     revision: JSON.stringify([record.version, record.manifest_digest, record.installation_generation]),
     state: record.state, presentation: manifest?.presentation, slots };
 }

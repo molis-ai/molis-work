@@ -1,7 +1,6 @@
 {
   "format_version": 1,
   "owner": "db1dd390-e7b4-4453-8ee1-0bbc9270c548",
-  "text_prefix": "discord",
   "locale": "zh",
   "messages": {
     "discord.connection.auth-help": "Discord Bot Token。本机用 Bot 前缀调用；Bot 必须在要读的服务器里。",

@@ -419,6 +419,11 @@ const pages: Record<string, Draw> = {
 // `io.molis.work.*` id in the page's JSON and data attributes is its Manifest UUID; (3) the Shelf receiver's locale entry carries
 // `text_prefix: "shelf"`; (4) the hashed `workbench.<lang>.*.js` bundle name. Nothing else, and no visible order, moved; the 36
 // fragment and settings records did not change. The 16 were recorded with MOLIS_WORK_GOLDEN_RECORD=1 and re-verified with RECORD unset.
+// Batch 113 W1-c2 (TextOwner): W1-c's head and this branch were drawn with MOLIS_WORK_GOLDEN_DUMP=1 and compared token by token.
+// The 16 page-* draws differ in two places only: the Shelf receiver's locale entry no longer carries `text_prefix: "shelf"` and
+// instead carries the prefix the Host projects from the owner (`"prefix": "shelf"`, UiProjectedLocalePack), and the hashed
+// `workbench.<lang>.*.js` bundle name. The 36 fragment and settings records did not change. Recorded with
+// MOLIS_WORK_GOLDEN_RECORD=1 and re-verified with RECORD unset.
 const RECORDED = new URL("golden.json", GOLDEN);
 interface Recorded { sha256: string; length: number }
 const recorded: Record<string, Recorded> = record ? {} : JSON.parse(readFileSync(RECORDED, "utf8"));

@@ -84,7 +84,7 @@ test("FSS-53 SKC-03 content language files must match the signed package declara
   const manifest = contentManifest({ ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: "meeting-skills" } } });
   const entries = [file(CONTENT_PACKAGE_FILES.manifest, JSON.stringify(manifest)), file(BODY_PATH, BODY), file(TEMPLATE_PATH, TEMPLATE)];
   const pathOf = (locale: string) => "locales/" + locale + ".json";
-  const words = (locale: string, title: string, owner = String(manifest.plugin_uuid)) => JSON.stringify({ format_version: 1, owner, text_prefix: "meeting-skills", locale, messages: { "meeting-skills.title": title } });
+  const words = (locale: string, title: string, owner = String(manifest.plugin_uuid)) => JSON.stringify({ format_version: 1, owner, locale, messages: { "meeting-skills.title": title } });
   const zh = words("zh", "会议 <名称>"), en = words("en", "Don't invent R&D <names>");
   const files = [...entries, file(pathOf("zh"), zh), file(pathOf("en"), en)];
   const read = parseContentPackage(contentPackage(manifest, files));

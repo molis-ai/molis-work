@@ -2,7 +2,7 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { isDeliveredIntake, type PersonIntake } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OwnedTextRef, TextRef, UiViewDeclaration, UiViewIntakeEntries } from "@molis-ai/molis-work-contracts/platform/ui";
-import { tryOwnedTextRef, withTextPrefix } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pluginTextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
  * What the shell reads of one plugin that runs in the project (W5-06 余项 2, BL-388, BL-542): the declarations of its Manifest
@@ -68,19 +68,12 @@ function personIntakes(manifest: DirectoryWordSource): { readonly intake: Person
 }
 
 /**
- * Project only plain, selected words; a directory never carries a reference or a second language. A plugin listed before it is taken in
- * (a bundled package, a preview) has no recorded prefix yet, so its own keys are read by the prefix its Manifest declares, for this call only;
- * the words still come only from `resolve`, built from that plugin's own language files (S-84).
+ * Project only plain, selected words; a directory never carries a reference or a second language. A plugin is read the same way whether it is
+ * running, stopped or only listed (a bundled package, a preview): its own keys by its Manifest's prefix (`pluginTextOwner`), its words only from
+ * `resolve`, built from that plugin's own language files (S-84).
  */
 export function projectDirectoryWords(manifest: DirectoryWordSource, resolve?: DirectoryWordResolver): Pick<PluginDirectoryEntry, "name" | "summary" | "offers" | "ui" | "dependency_reasons"> {
-  return withTextPrefix(manifest.plugin_uuid, manifest.ui.locales?.text_prefix, () => directoryWords(manifest, resolve));
-}
-
-function directoryWords(manifest: DirectoryWordSource, resolve?: DirectoryWordResolver): Pick<PluginDirectoryEntry, "name" | "summary" | "offers" | "ui" | "dependency_reasons"> {
-  const copy = (original: string, ref?: TextRef): string => {
-    const word = tryOwnedTextRef(ref, manifest.plugin_uuid);
-    return word === null ? original : "literal" in word ? word.literal : resolve?.(word, original) ?? original;
-  };
+  const copy = pluginWordCopier(manifest, resolve);
   // A plugin's intakes are placed on its first navigator or island view: where the home and 「从目标新建…」 open it.
   const intakes = personIntakes(manifest), launch = (manifest.ui.views ?? []).find(view => view.slot === "navigator" || view.slot === "island");
   const blank = intakes.find(({ intake, station }) => station && intake.accepts?.length === 0), started = intakes.find(({ intake }) => intake.start);
@@ -95,6 +88,30 @@ function directoryWords(manifest: DirectoryWordSource, resolve?: DirectoryWordRe
   });
   // Only a reason the plugin worded for every language: its plain `reason` is one language and stays where it was written.
   const reasons = (manifest.dependencies ?? []).filter(dependency => dependency.reason_text).map(dependency => [dependency.plugin_uuid, copy(dependency.reason, dependency.reason_text)] as const);
-  return { name: copy(manifest.name, manifest.name_text), ...(manifest.summary === undefined ? {} : { summary: copy(manifest.summary, manifest.summary_text) }),
+  return { ...nameWords(manifest, copy),
     ...(offers.length ? { offers } : {}), ...(reasons.length ? { dependency_reasons: Object.fromEntries(reasons) } : {}), ui: { views } };
 }
+
+/** What `pluginNameWords` reads of a Manifest: its name, summary and declared words (`ui.locales`, whose `text_prefix` keys them). */
+export type PluginNameWordSource = Pick<PluginManifest, "plugin_uuid" | "name" | "name_text" | "summary" | "summary_text"> & { readonly ui: Pick<PluginManifest["ui"], "locales"> };
+
+/**
+ * A plugin's own name and summary in the current language, for a list that names a plugin without placing it (the AI kit, grants, a scene):
+ * read like `projectDirectoryWords`, by the prefix its Manifest declares, so its views are never read.
+ */
+export function pluginNameWords(manifest: PluginNameWordSource, resolve?: DirectoryWordResolver): { name: string; summary?: string } {
+  return nameWords(manifest, pluginWordCopier(manifest, resolve));
+}
+
+type WordCopier = (original: string, ref?: TextRef) => string;
+
+function pluginWordCopier(manifest: PluginNameWordSource, resolve?: DirectoryWordResolver): WordCopier {
+  const owner = pluginTextOwner(manifest);
+  return (original, ref) => {
+    const word = tryOwnedTextRef(ref, owner);
+    return word === null ? original : "literal" in word ? word.literal : resolve?.(word, original) ?? original;
+  };
+}
+
+const nameWords = (manifest: PluginNameWordSource, copy: WordCopier): { name: string; summary?: string } =>
+  ({ name: copy(manifest.name, manifest.name_text), ...(manifest.summary === undefined ? {} : { summary: copy(manifest.summary, manifest.summary_text) }) });

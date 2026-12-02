@@ -19,7 +19,7 @@ import { pluginPageRequest } from "./plugin-page-authority.js";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
 import { runningProjectPluginPlatforms } from "./project-plugins.js";
 import { readLocalWebBody, sendLocalWebJson as sendJson } from "./web-http.js";
-import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readRollbackHold, readRollbackPoint } from "./installer/home-rollback.js";
 import { openedAgentDefinitions } from "./agent-definitions/agent-definitions.js";
 import { agentDisplayModel } from "./agent-definitions/display-words.js";
@@ -160,7 +160,7 @@ async function discoverDynamicSettingsPlugins(
     const installation = installedStageIdentity(scope, record);
     const resolve = manifestWordResolver(localePacks, locale);
     const label = manifest.name_text !== undefined
-      ? resolveManifestText(manifest.plugin_uuid, manifest.name, manifest.name_text, resolve)
+      ? resolveManifestText(pluginTextOwner(manifest), manifest.name, manifest.name_text, resolve)
       : manifest.name;
     found.push({
       section_id: manifest.plugin_uuid + "~" + scope + "~" + record.install_id,

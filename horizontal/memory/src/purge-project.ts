@@ -107,7 +107,7 @@ async function purgeScope(backend: MemoryBackendPort, ledger: MemoryLedgerPort, 
   target: { scope: MemoryScope; owner: string }, forgotten: Set<string>, accepted: readonly { memory_id: string }[]): Promise<void> {
   const plan = await scopePlanFor(backend, ledger, caller, target);
   // A reserved candidate refuses purge until its original decision is explicitly reconciled by the current owner.
-  for (const candidate of plan.candidates) await backend.candidates.purge({ ...target, candidate_id: candidate.candidate_id,
+  for (const candidate of plan.candidates) await backend.remove({ ...target, memory_id: candidate.candidate_id,
     expected_version: candidate.version, operation_id: `${plan.preview.operation_id}:candidate:${candidate.candidate_id}`,
     ...(caller.signal ? { signal: caller.signal } : {}) });
   const result = await backend.clearScope({ ...target, preview: plan.preview, operation_id: plan.preview.operation_id,

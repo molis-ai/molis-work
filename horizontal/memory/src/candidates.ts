@@ -1,11 +1,12 @@
 import type { MemoryCandidateRecord, MemoryLedgerPort, MemoryScope } from "@molis-ai/molis-work-contracts/services/memory";
-import type { MemoryBackendCandidate, MemoryBackendPort } from "./backend.js";
+import type { MemoryBackendCandidate, MemoryBackendEntry, MemoryBackendPort } from "./backend.js";
 import type { MemoryCaller } from "./service.js";
 import type { MemoryOperations } from "./operations.js";
 import { belongsToMemorySession } from "./classification.js";
 import { learnedInSession, type MemorySourceSession } from "./session-links.js";
 import { candidateExpired } from "./policy.js";
-import { memoryErrors } from "./errors.js";
+
+const expiryOperation = (scope: MemoryScope, owner: string, candidate: string) => `candidate-expiry:${scope}:${owner}:${candidate}`;
 
 interface Ports {
   backend: MemoryBackendPort;
@@ -21,27 +22,46 @@ interface Ports {
 export class MemoryCandidates {
   constructor(private readonly ports: Ports) {}
 
-  /** Join the ledger's notes with the current candidate owner; reading never repairs missing facts. */
+  /**
+   * Join the ledger's notes with the SDK. The SDK holds a suggestion only while it waits: accepting turns that same record
+   * into the memory (same id), giving it up or letting it lapse leaves a bodiless tombstone. So a waiting suggestion comes
+   * from the SDK, and a settled one from the ledger, which recorded how it was settled. Reading never repairs missing facts.
+   */
   async records(caller: MemoryCaller, scope: MemoryScope, owner: string, canonical?: Map<string, MemoryBackendCandidate>,
     listed?: readonly MemoryBackendCandidate[]): Promise<MemoryCandidateRecord[]> {
-    const held = new Map((listed ?? await this.ports.backend.withCaller(caller).candidates.list(scope, owner)).map(item => [item.candidate_id, item]));
+    const backend = this.ports.backend.withCaller(caller);
+    const held = new Map((listed ?? await backend.candidates.list(scope, owner)).map(item => [item.candidate_id, item]));
+    let formal: Map<string, MemoryBackendEntry> | undefined;
     const out: MemoryCandidateRecord[] = [];
     for (const note of this.ports.ledger.candidates(caller.actor_id).filter(item => item.scope === scope && item.owner === owner)) {
       if (this.ports.isForgotten(scope, owner, note.candidate_id)) continue;
       let found = held.get(note.candidate_id);
-      if (!found && (!caller.person || caller.memory_session)) {
-        try { found = await this.ports.backend.withCaller(caller).candidates.get({ scope, owner, candidate_id: note.candidate_id, ...(caller.signal ? { signal: caller.signal } : {}) }); }
+      if (!found && note.state === "pending" && (!caller.person || caller.memory_session)) {
+        try { found = await backend.candidates.get({ scope, owner, candidate_id: note.candidate_id, ...(caller.signal ? { signal: caller.signal } : {}) }); }
         catch (error) {
           caller.signal?.throwIfAborted();
           if (error instanceof Error && "code" in error && error.code === "MEMORY_SCOPE_DENIED") continue;
           throw error;
         }
       }
-      if (!found) throw memoryErrors.not_found("记忆建议的原记录不可读；请核对存储后继续");
-      if (!belongsToMemorySession(caller, found.meta) && !learnedInSession(caller, found.meta, found.sources ?? [], this.ports.sourceSession)) continue;
-      canonical?.set(found.candidate_id, found);
-      const state: MemoryCandidateRecord["state"] = found.state === "promoted" ? "accepted" : found.state;
-      out.push({ ...note, version: found.version, state, memory_id: found.memory_id ?? note.memory_id });
+      if (found) {
+        if (!belongsToMemorySession(caller, found.meta) && !learnedInSession(caller, found.meta, found.sources ?? [], this.ports.sourceSession)) continue;
+        canonical?.set(found.candidate_id, found);
+        out.push({ ...note, version: found.version, state: "pending" });
+        continue;
+      }
+      // Settled: the ledger says how. A Session's own view lists only what still has content in that Session.
+      if (note.state !== "pending") { if (!caller.memory_session) out.push(note); continue; }
+      // The ledger still says waiting, but the SDK no longer does: the decision committed and its ledger write did not land.
+      formal ??= new Map((await backend.list(scope, owner)).map(entry => [entry.memory_id, entry]));
+      const kept = formal.get(note.candidate_id);
+      if (kept) {
+        if (!belongsToMemorySession(caller, kept.meta)) continue;
+        out.push({ ...note, version: kept.version, state: "accepted", memory_id: kept.memory_id });
+        continue;
+      }
+      // Given up or lapsed in the SDK: the original operation, retried, confirms it and records which it was.
+      if (!caller.memory_session) out.push(note);
     }
     return out;
   }
@@ -49,8 +69,8 @@ export class MemoryCandidates {
   async settle(caller: MemoryCaller, record: MemoryCandidateRecord, state: "discarded" | "expired"): Promise<MemoryCandidateRecord> {
     caller = this.ports.operations.caller(caller.person && caller.project_id === null ? { ...caller, project_id: record.project_id } : caller);
     const where = { scope: record.scope, owner: record.owner, candidate_id: record.candidate_id, ...this.ports.operations.candidate(caller, record, state) };
-    const settled = state === "discarded" ? await this.ports.backend.withCaller(caller).candidates.discard(where) : await this.ports.backend.withCaller(caller).candidates.expire(where);
-    const next: MemoryCandidateRecord = { ...record, state, version: settled.version };
+    await this.ports.backend.withCaller(caller).candidates.close(where);
+    const next: MemoryCandidateRecord = { ...record, state, version: record.version + 1 };
     this.ports.ledger.saveCandidate(next);
     return next;
   }
@@ -59,15 +79,15 @@ export class MemoryCandidates {
   async expire(caller: MemoryCaller, scope: MemoryScope, owner: string): Promise<void> {
     const canonical = new Map<string, MemoryBackendCandidate>();
     for (const record of await this.records(caller, scope, owner, canonical)) {
-      const pending = record.state === "pending" && candidateExpired(canonical.get(record.candidate_id)!, this.ports.now().getTime());
-      const repair = record.state === "expired" && this.ports.ledger.candidates(caller.actor_id)
-        .some(note => note.candidate_id === record.candidate_id && note.state === "pending");
-      if (!pending && !repair) continue;
+      const waiting = canonical.get(record.candidate_id);
+      // Without its SDK record a ledger-waiting suggestion was closed already; only the expiry pass's own close is resumed here.
+      const due = record.state === "pending" && (waiting ? candidateExpired(waiting, this.ports.now().getTime())
+        : this.ports.operations.find({ ...caller, operation_id: expiryOperation(scope, owner, record.candidate_id) }, "step:expire") !== undefined);
+      if (!due) continue;
       await this.ports.beforeEffect?.();
       caller.signal?.throwIfAborted();
       if (this.ports.isForgotten(scope, owner, record.candidate_id)) continue;
-      if (repair) { this.ports.ledger.saveCandidate(record); continue; }
-      const operation = this.ports.operations.child({ ...caller, operation_id: `candidate-expiry:${scope}:${owner}:${record.candidate_id}` }, "expire");
+      const operation = this.ports.operations.child({ ...caller, operation_id: expiryOperation(scope, owner, record.candidate_id) }, "expire");
       await this.settle(operation, record, "expired");
     }
   }

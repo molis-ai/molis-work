@@ -16,6 +16,7 @@ export function prologueMemoryBackend(source: () => Promise<AgentMemoryCapabilit
       ...(caller.candidate_access ? { candidate_access: structuredClone(caller.candidate_access) } : {}),
       ...(caller.class_restrictions ? { class_restrictions: structuredClone(caller.class_restrictions) } : {}),
       ...(caller.character ? { character_id: caller.character.id } : {}),
+      ...(caller.change ? { change: caller.change } : {}),
       current_scene: caller.current_scene ?? (caller.plugin_id ? pluginMemoryScene(caller.plugin_id, undefined, caller.project_id) : caller.consumer === "assistant" ? "assistant" : "common"), purpose: caller.purpose ?? "management" });
     if (!control) return memory;
     if (!memory.withExecution) throw memoryErrors.off("当前运行时不能保留记忆调用的执行控制");
@@ -76,10 +77,7 @@ export function prologueMemoryBackend(source: () => Promise<AgentMemoryCapabilit
       accept: async input => view(await (await store()).candidates.accept({ ...input, scope: prologueScope(input.scope) })),
       promote: async input => view(await (await store()).candidates.promote({ ...input, scope: prologueScope(input.scope) })),
       settleInto: async input => view(await (await store()).candidates.settleInto({ ...input, scope: prologueScope(input.scope) })),
-      discard: async input => candidateView(await (await store()).candidates.discard({ ...input, scope: prologueScope(input.scope) })),
-      expire: async input => candidateView(await (await store()).candidates.expire({ ...input, scope: prologueScope(input.scope) })),
-      reconcileDecision: async input => (await store()).candidates.reconcileDecision({ ...input, scope: prologueScope(input.scope) }),
-      purge: async input => (await store()).candidates.purge({ ...input, scope: prologueScope(input.scope) }),
+      close: async input => (await store()).candidates.close({ ...input, scope: prologueScope(input.scope) }),
     },
   };
 }

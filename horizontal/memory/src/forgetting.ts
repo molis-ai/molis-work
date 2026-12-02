@@ -60,7 +60,7 @@ export class MemoryForgetting {
     for (const candidate_id of new Set([...sdk.keys(), ...projected.keys()])) {
       const entry = sdk.get(candidate_id), note = projected.get(candidate_id);
       const refs = [...entry?.sources ?? [], ...note?.source_refs ?? []];
-      if (!entireScope && !(entry?.memory_id && ids.has(entry.memory_id) || note?.memory_id && ids.has(note.memory_id)
+      if (!entireScope && !(ids.has(candidate_id) || note?.memory_id && ids.has(note.memory_id)
         || note?.supersedes && ids.has(note.supersedes) || refs.some(one => sources.has(one.event_id)))) continue;
       selected.push({ candidate_id, version: entry?.version ?? note!.version });
       associated.push(...refs.map(one => one.event_id));
@@ -196,7 +196,9 @@ export class MemoryForgetting {
     this.ports.promotions.retainSuppression(caller.actor_id, where.scope, where.owner, decision.source_event_ids);
     if (entireScope || !cleanup) return decision;
     for (const selected of this.ports.operations.candidatePurges(caller, where, decision.candidates, [])) {
-      await backend!.candidates.purge({ ...where, ...selected });
+      // One table: a suggestion is deleted for good by the same permanent removal as a memory, under its own id.
+      const { candidate_id, ...condition } = selected;
+      await backend!.remove({ ...where, ...condition, memory_id: candidate_id });
       await this.ports.beforeEffect?.();
       caller.signal?.throwIfAborted();
       this.ports.ledger.dropCandidate(selected.candidate_id);

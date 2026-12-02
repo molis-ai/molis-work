@@ -165,23 +165,29 @@ export class MemoryLearning {
         const receiptBackend = this.ports.backend.withCaller(receiptCaller);
         const lookup = { scope: slot.scope, owner: slot.owner, candidate_id: item.candidate.candidate_id, ...(caller.signal ? { signal: caller.signal } : {}) };
         const entry = await receiptBackend.candidates.get(lookup);
+        const saved = this.ports.ledger.candidates(caller.actor_id).find(note => note.candidate_id === lookup.candidate_id);
+        if (!entry && saved) {
+          // A replay after the decision: the SDK no longer lists it as a suggestion, the ledger says what happened.
+          learned.push({ text: saved.text, outcome: saved.memory_id ? "duplicate" : "skipped", reason: "这份候选已有决定",
+            candidate_id: saved.candidate_id, memory_id: saved.memory_id ?? null });
+          continue;
+        }
         if (entry?.sources?.some(source => !sources.refs.some(ref => ref.event_id === source.event_id && ref.version === source.version)))
           throw memoryErrors.conflict("形成回执含本次实际来源之外的引用");
         if (!entry || entry.version !== item.candidate.version) throw memoryErrors.conflict("形成候选已改变，不能登记另一版本");
         if (this.ports.beforeEffect) {
           await this.ports.beforeEffect();
           const current = await receiptBackend.candidates.get(lookup);
-          if (!current || current.version !== entry.version || current.state !== entry.state)
+          if (!current || current.version !== entry.version)
             throw memoryErrors.conflict("来源核验期间候选已改变，不能登记旧版本");
         }
         caller.signal?.throwIfAborted();
         if (!this.places(caller).some(place => place.scope === slot.scope && place.owner === slot.owner)
           || !callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, { ...slot, project: caller.project_id }), caller, slot.scope, entry.meta, "form")) throw memoryErrors.off("登记期间记忆形成已关闭");
-        const saved = this.ports.ledger.candidates(caller.actor_id).find(note => note.candidate_id === entry.candidate_id);
-        if (saved && saved.version !== entry.version && entry.state === "pending") throw memoryErrors.conflict("原候选版本已改变，不能追随新版本晋升");
+        if (saved && saved.version !== entry.version) throw memoryErrors.conflict("原候选版本已改变，不能追随新版本晋升");
         const record = saved ?? formedRecord(caller, slot, entry, snapshot, sources, input.said);
         // Another work already suggested the same thing and it is still waiting: unless this one adds an independent original (repeated), one suggestion is enough.
-        const twin = !saved && entry.state === "pending" && record.basis !== "repeated" ? this.ports.ledger.candidates(caller.actor_id).find(note => note.scope === slot.scope && note.owner === slot.owner
+        const twin = !saved && record.basis !== "repeated" ? this.ports.ledger.candidates(caller.actor_id).find(note => note.scope === slot.scope && note.owner === slot.owner
           && note.state === "pending" && note.kind === record.kind && sameText(note.text, entry.text) && Date.parse(note.created_at) > Date.now() - CANDIDATE_TTL_MS
           && !this.ports.isForgotten(note.scope, note.owner, "memory-candidate", note.candidate_id)) : undefined;
         if (twin) {
@@ -190,11 +196,6 @@ export class MemoryLearning {
           continue;
         }
         if (!saved) this.ports.ledger.saveCandidate(record);
-        if (entry.state !== "pending") {
-          learned.push({ text: entry.text, outcome: entry.memory_id ? "duplicate" : "skipped", reason: "这份候选已有决定",
-            candidate_id: entry.candidate_id, memory_id: entry.memory_id ?? null });
-          continue;
-        }
         // Preserve every confirmed candidate even when the same extraction later stopped; do not add a new write after cancellation/unknown.
         if (formation.outcome !== "completed" || record.basis !== "repeated") {
           learned.push({ text: entry.text, outcome: "candidate", reason: record.hold_reason ?? "等你认可", candidate_id: entry.candidate_id, memory_id: null });

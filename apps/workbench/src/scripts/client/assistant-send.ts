@@ -18,7 +18,6 @@ export const ASSISTANT_SEND_CLIENT_SCRIPT = String.raw`
   };
   const sendTarget = () => curId || JSON.stringify([project?.id, nextScope, nextExec, nextMode, nextChar, curEvent, activeWorkItem()?.id || null]);
   const retainSent = (work) => {
-    nameMain(work);
     const index = works.findIndex(row => row.work_id === work.work_id);
     const cached = works[index];
     if (cached && (cached.draft_revision > work.draft_revision || writing.has(work.work_id))) work = { ...work, draft: cached.draft, draft_revision: cached.draft_revision };
@@ -35,14 +34,17 @@ export const ASSISTANT_SEND_CLIENT_SCRIPT = String.raw`
     materials: named.map((skill, index) => ({ material_id: "redo-skill-" + index, kind: "method", title: readText("workbench.assistant-composer.method-title", { name: skill.name }), explicit: true, method: { kind: "skill", ref: skill.ref } })) }).then(reload).then(poll, showError);
   async function acceptSent(res, intent) {
       forgetIntent(intent);
+      if (landed?.work_id === res.work.work_id) landed = null;
       const visible = sendTarget() === intent.target && host.route("/api/assistant/send") === intent.route;
       retainSent(res.work); takeMaterials(intent, visible);
       if (visible && !intent.projectOnce) {
-        if (!intent.work) { handedOver = true; askedIn = res.work.work_id; } fresh = false; curId = res.work.work_id; remember();
+        if (!intent.work) { handedOver = true; askedIn = res.work.work_id; } curId = res.work.work_id; remember();
         if (pendingChar === intent.character) pendingChar = undefined;
         if (nextChar === intent.character) nextChar = undefined;
         await reload();
       }
+      // A new conversation receipted after the person moved to another item is still that item's: it is what comes back there (MLN-16).
+      if (!visible && !intent.work && !intent.projectOnce && intent.current) store.set(intent.current, res.work.work_id);
       const carrier = res.work.executor?.kind === "plugin" ? executorOffer(res.work.executor.plugin_id) : null;
       if (carrier) window.dispatchEvent(new CustomEvent("molis:assistant-effect", { detail: { work_id: res.work.work_id, capability_id: carrier.capability_ids["run.start"], session_id: res.work.executor.session_id } }));
       // A supplement's fate is its receipt line in the thread, and words kept for the next turn the composer's status line.
@@ -64,10 +66,14 @@ export const ASSISTANT_SEND_CLIENT_SCRIPT = String.raw`
     return result.state === "sent" && !consumed ? "not-sent" : result.state;
   }
   // After refresh only the old key survived, not its attachment snapshot. Reading it never consumes the current draft.
+  let landed = null;
   async function recoverSend(kept, unsentKey) {
     const check = async () => {
       const result = await api("", "GET", undefined, kept.route.replace(/\/send$/, "/requests/" + encodeURIComponent(kept.id)));
       if (result.state === "sent") recoveredWork(result.result.work);
+      // A lost Send that started a conversation did land there: what is sent next from the same place goes on in it (B10-R3). The
+      // request key is the page's own; the Host's record of it names the conversation, so nothing is guessed from the words.
+      if (result.state === "sent" && !kept.work) landed = { place: kept.target, work_id: result.result.work.work_id };
       if (result.state === "sent") forgetIntent({ body: { request_id: kept.id }, unsentKey });
       return result.state;
     };
@@ -90,7 +96,8 @@ export const ASSISTANT_SEND_CLIENT_SCRIPT = String.raw`
     if (character !== undefined && allowsCharacter()) body.character = character ? character.ref : null;
     if (extra.projectOnce && project) {
       body.scope = { kind: "project", project_id: project.id };
-      body.main = true;
+    } else if (!curId && landed?.place === target && works.some(work => work.work_id === landed.work_id)) {
+      body.work_id = landed.work_id;
     } else if (curId) {
       body.work_id = curId;
       body.draft_revision = getWork()?.draft_revision;
@@ -104,8 +111,6 @@ export const ASSISTANT_SEND_CLIENT_SCRIPT = String.raw`
       if (session) body.executor_session_id = session; else if (nextMode) body.mode = nextMode;
     } else {
       body.scope = nextScope === "project" && project ? { kind: "project", project_id: project.id } : { kind: "personal" };
-      // Said with no work in front: the main conversation with this counterpart (specs/work-line §3.2), unless ＋ began a separate work.
-      if (startsMain() && !extra.named) body.main = true;
       if (body.scope.kind === "project" && activeWorkItem()) body.work_item_id = activeWorkItem().id;
     }
     // Said in an event's tab with no conversation yet: a new work in this project, done for that event (WLN-12).
@@ -113,7 +118,7 @@ export const ASSISTANT_SEND_CLIENT_SCRIPT = String.raw`
     if (!again && !extra.named) again = pending.find(one => one.target === target && one.route === route && contentOf(one.body) === contentOf(body));
     if (again) recovering = false;
     const intent = again?.body.text === text ? again
-      : { body, unsentKey, projectOnce: extra.projectOnce, work: curId, target, route, character, files: files.slice(), selection: sel, removed: [...removed], joined: [...joined] };
+      : { body, unsentKey, current: scoped("current"), projectOnce: extra.projectOnce, work: curId, target, route, character, files: files.slice(), selection: sel, removed: [...removed], joined: [...joined] };
     if (recovering) {
       if (await recoverSend(kept, unsentKey)) return { consumed: false };
       // The person may have changed receivers during the lookup; this click must not send to that new receiver.
@@ -122,7 +127,7 @@ export const ASSISTANT_SEND_CLIENT_SCRIPT = String.raw`
     const consumed = intent.target === target && intent.route === route;
     const here = () => sendTarget() === intent.target && host.route("/api/assistant/send") === intent.route;
     // The work a new work's Send made is where the words are now: the composer moves to it without writing them anywhere else.
-    const chooseSent = (work) => { if (!intent.work) { handedOver = true; askedIn = work.work_id; } fresh = false; curId = work.work_id; remember(); };
+    const chooseSent = (work) => { if (!intent.work) { handedOver = true; askedIn = work.work_id; } curId = work.work_id; remember(); };
     // A refused draft save has not submitted anything and must not discard an older uncertain request key.
     if (extra.before) { const revision = await extra.before; if (!again && !extra.projectOnce && typeof revision === "number") intent.body.draft_revision = revision; }
     problem = null; setPanel(true); scrollOwner()?.toLatest();

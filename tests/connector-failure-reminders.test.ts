@@ -96,7 +96,8 @@ test("ASC-58 a service that keeps failing is told once, after three failures at 
   await r.send("/503");
   const [notice, ...more] = r.notices();
   assert.equal(more.length, 0);
-  assert.deepEqual([notice!.kind, notice!.work_id, notice!.work_title, notice!.settings_path], ["connection", "", "Work GitHub", "/settings/connectors?connector=github"]);
+  assert.deepEqual([notice!.kind, notice!.work_id, notice!.work_title, notice!.settings_path], ["connection", undefined, "Work GitHub", "/settings/connectors?connector=github"]);
+  assert.equal("work_id" in notice!, false, "a connection notice is about no conversation");
   assert.ok("key" in notice!.text);
   assert.equal(notice!.text.key, "workbench.assistant-connection.unavailable");
   assert.deepEqual(notice!.text.args, [{ name: "name", kind: "text", text: "Work GitHub" }]);

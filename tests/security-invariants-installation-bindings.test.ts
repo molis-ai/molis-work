@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { captureHostLog, collectRetained, directoryForHome, forgetSandboxHomeChoicesOf, homeAgentDefinitions, mayUseInstallationSlot, ProjectDeletionService, sandboxImageNamespace, sandboxModelDeclaration, withConnectorConnections, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
@@ -59,7 +59,9 @@ async function world(t: TestContext, projectCount: number) {
   const attempt = (index: number) => open(index).platform.runtime.install({ trust: { level: "unsigned" }, definition: probe.withoutFiles(), deployment: "local", grants: probe.permissions });
   /** The Runtime's records of the plugin in one project: what a refused install left there. */
   const records = (index: number) => open(index).platform.runtime.list().filter(record => record.plugin_id === probe.id);
-  return { home, projects, probe, other, install, attempt, uninstall, bind, bound, account, records, closeProject, connection };
+  /** Installs the package to run in the sandbox, without starting it: its models (image slots and model choice) are the Home's, per installation. */
+  const sandboxed = (index: number) => open(index).platform.runtime.install({ trust: { level: "unsigned" }, definition: { ...probe.withoutFiles(), execution: "sandbox" }, deployment: "local", grants: probe.permissions }).install;
+  return { home, projects, probe, sandboxed, other, install, attempt, uninstall, bind, bound, account, records, closeProject, connection };
 }
 
 /**
@@ -288,4 +290,43 @@ test("S-71 B27-UN-02 the models chosen for a package that an uninstall keeps bec
   try { unsure = await uninstall(unknown, null); } finally { stopLog(); chmodSync(join(home, "plugin-files"), 0o700); }
   assert.deepEqual(unsure, [{ kind: "model_choice", reason: "inventory_unavailable" }]);
   assert.ok(entries.some(entry => entry.event === "model_choice_unreadable"), `the check that could not tell is logged: ${JSON.stringify(entries.map(entry => entry.event))}`);
+});
+
+// User 2026-12-02 chose that what an uninstall kept because the Home could not be read goes before the plugin is installed again. The Home has one
+// row per installation (batch 109-3), so a reinstall anywhere is that row's: its cleanup (`keptDataDiscarded`) takes both, and one that cannot is
+// refused rather than starting with them. An uninstall in one project is that row's too, so no other project still has it installed when they go.
+test("S-60 S-91 B27-UN-02 the models an uninstall kept because the Home could not be read go before the package is installed again, anywhere; a reinstall that cannot take them is refused and leaves both; an uninstall is the Home's one row, so no project still has it when they go", { timeout: 240_000 }, async t => {
+  const w = await world(t, 3), first = w.sandboxed(0), id = first.install_id, here = w.projects[0]!.project_id;
+  assert.equal(first.execution, "sandbox");
+  const choice = () => { const { store_name, file_name } = sandboxModelDeclaration(id).preference; return join(w.home, store_name, file_name); };
+  const choose = () => { w.bind(sandboxImageNamespace(id), "home", "image"); mkdirSync(dirname(choice()), { recursive: true }); writeFileSync(choice(), "{}"); };
+  const kept = () => [w.bound(sandboxImageNamespace(id), "home", "image"), existsSync(choice())];
+  // Each running platform keeps its own connection, so the projects are opened before the Home's install table is made unreadable.
+  w.records(1); w.records(2);
+  const table = join(w.home, "plugin-runtime", "plugin-runtime.db");
+  const unreadable = async <T>(run: () => Promise<T> | T): Promise<T> => { chmodSync(table, 0o000); try { return await run(); } finally { chmodSync(table, 0o600); } };
+
+  choose();
+  assert.deepEqual(await collectRetained(here, id, async () => { await unreadable(() => w.uninstall(0, id, false)); }), [{ kind: "model_choice", reason: "inventory_unavailable" }],
+    "the Home could not be read: the models chosen for it stay, and the person taking it off is told");
+  assert.deepEqual(kept(), [true, true]);
+
+  // A reinstall whose cleanup cannot finish is refused: it never starts with the models chosen for the earlier installation.
+  const files = join(dirname(w.projects[1]!.database_path), "plugin-files");
+  mkdirSync(join(files, id), { recursive: true }); writeFileSync(join(files, id, "left.json"), "{}");
+  chmodSync(files, 0o500);
+  try { assert.throws(() => w.sandboxed(1), { code: "plugin.executor_failed", message: /清理失败/u }, "the cleanup could not finish: the reinstall is refused"); }
+  finally { chmodSync(files, 0o700); }
+  assert.deepEqual(kept(), [true, true], "the refused reinstall took neither and left both for the retry");
+  assert.deepEqual(w.records(1).map(row => row.state), ["uninstalled"], "the refused reinstall left the uninstalled row as it was");
+
+  assert.equal(w.sandboxed(1).install_id, id, "installed again in another project: the Home's one row");
+  assert.deepEqual(kept(), [false, false], "the new installation starts with no image slot and no model choice of the old one's");
+
+  // The premise: adding it to a second project is the same row, and an uninstall in either is that row's. When the models go, no project has it.
+  assert.equal(w.sandboxed(2).install_id, id);
+  choose();
+  await w.uninstall(1, id, false);
+  assert.deepEqual([w.records(1), w.records(2)].map(rows => rows.map(row => row.state)), [["uninstalled"], ["uninstalled"]], "the other project no longer has it either");
+  assert.deepEqual(kept(), [false, false], "read: they went with the uninstall");
 });

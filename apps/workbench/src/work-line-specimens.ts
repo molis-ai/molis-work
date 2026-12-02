@@ -3,7 +3,7 @@ import { assistantComposerLabels } from "./assistant-composer-labels.js";
 import type { WebLocale } from "./i18n.js";
 import {
   renderCardOwn, renderEventCard, renderEventPage, renderInfoLists, renderInfoTabs, renderLineEvent, renderLineUnreadable, renderListEarlier, renderListGroup, renderOwnerMark, renderPlaceCard, renderReplyCarried, renderReplyPlaced,
-  renderReplyReturned, renderReplyWaiting, renderStackCard, renderStackEmpty, renderStackLook, renderStackMain, renderTaskCard, renderTaskDecision, renderTaskRow, renderTaskSteps, renderWorkLine,
+  renderReplyReturned, renderReplyWaiting, renderStackCard, renderStackEmpty, renderStackLook, renderTaskCard, renderTaskDecision, renderTaskRow, renderTaskSteps, renderWorkLine,
   type LineEventState, type LineEventView, type LineOwnerView, type TaskRowView,
 } from "./work-line-parts.js";
 
@@ -71,14 +71,12 @@ function composer(to: { readonly name: string; readonly character?: boolean }): 
 const assistant = () => ({ name: uiText.text("workbench.assistant-dock.assistant") });
 
 /** The foot as the page draws it before its script runs (specs/screen-polish §4「底栏第十三版」), with the counts and the stack a read would give it. */
-function line(kind: "ok" | "wait" | "main" | "empty"): string {
+function line(kind: "ok" | "wait" | "empty"): string {
   const e = events(), counted = (html: string, n: readonly [number, number, number]) => WORK_LIST_IDS.reduce((out, id, at) => out.replace(new RegExp(`(data-work-list="${id}")( data-zero)?([^>]*aria-label="[^"0-9]*)0([^>]*>.*?<span data-n>)0`), `$1$3${n[at]}$4${n[at]}`), html);
   const foot = renderWorkLine({ slot: composer(assistant()) });
   if (kind === "empty") return foot;
   const filled = counted(foot, [3, 2, 4]);
   if (kind === "wait") return filled.replace(renderStackEmpty(), renderStackCard({ id: e.talk.id, title: e.talk.title, owner: e.talk.owner, more: 2, ask: e.talk.note || e.talk.stateLabel }));
-  // The Assistant's main conversation waits for a confirmation: its card in the stack and the amber dot on the expand key.
-  if (kind === "main") return filled.replace(renderStackEmpty(), renderStackMain({ ask: say("main-ask"), more: 1 })).replace("data-work-expand-dot hidden", "data-work-expand-dot data-waits");
   return filled;
 }
 const WORK_LIST_IDS = ["done", "now", "next"] as const;
@@ -91,7 +89,7 @@ function round(user: string, reply: string): string {
 const p = (key: string) => `<p>${escapeHtml(say(key))}</p>`;
 const button = (variant: "primary" | "secondary", key: string, attrs: Record<string, string> = {}) => renderButton({ variant, size: "sm", label: say(key), attrs });
 
-/** The rounds of a main conversation: work placed in each of the five ways, a task handing back, one that needs the person, one that failed. */
+/** The rounds of a conversation: work placed in each of the five ways, a task handing back, one that needs the person, one that failed. */
 function replies(all = true): string {
   const e = events();
   const placed = round(say("user-ask"), p("assistant-ack")
@@ -177,7 +175,7 @@ function taskCard(): string {
   const e = events();
   return renderTaskCard({
     id: "t-fix", title: e.fix.title, owner: OWNER.workshop, ring: "running", state: say("in-progress-step-3"), who: say("coding-in-sandbox"),
-    serves: uiText.text("workbench.work-line.placed-new-event", { name: e.fix.title }), returnsTo: say("assistant-main-conversation"),
+    serves: uiText.text("workbench.work-line.placed-new-event", { name: e.fix.title }), returnsTo: e.talk.title,
     steps: [{ name: say("read-code-reproduce"), at: "done" }, { name: say("change-styles"), at: "done" }, { name: say("run-tests"), at: "current" }, { name: say("hand-back-result"), at: "todo" }],
     actions: renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.work-line.stop") }) + button("secondary", "add-note") + renderButton({ variant: "ghost", size: "sm", icon: "external", label: say("open-in-plugin", { plugin: OWNER.workshop.name }) }),
   });
@@ -188,12 +186,12 @@ function taskCard(): string {
  * about and its three keys, then what was said — and the information column: its tabs, then what is known about the thing in
  * front or one of the three lists. `takes`: a page takes the words itself, so the column says so instead of repeating them.
  */
-function dialog(kind: "main" | "list" | "event" | "takes" | "offline"): string {
+function dialog(kind: "new" | "list" | "event" | "takes" | "offline"): string {
   const e = events(), onEvent = kind === "event", list = kind === "list" || kind === "offline" ? "now" : "";
   const key = (glyph: Parameters<typeof icon>[0], label: string) => `<button class="dock-window-action" type="button" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">${icon(glyph)}</button>`;
   const dock = (name: string) => uiText.text(`workbench.assistant-dock.${name}`);
-  const head = `<header class="assistant-head"><span class="assistant-head-mark" aria-hidden="true">${onEvent ? renderOwnerMark(e.quote.owner) : icon("sparkles")}</span><h2 class="assistant-head-title">${escapeHtml(onEvent ? e.quote.title : assistant().name)}</h2>`
-    + `<span class="assistant-head-note">${escapeHtml(onEvent ? OWNER.checklist.name : uiText.text("workbench.assistant-head.main-in", { place: nav("website-revamp") }))}</span>`
+  const head = `<header class="assistant-head"><span class="assistant-head-mark" aria-hidden="true">${onEvent ? renderOwnerMark(e.quote.owner) : icon("sparkles")}</span><h2 class="assistant-head-title">${escapeHtml(onEvent ? e.quote.title : uiText.text("workbench.assistant-tabs.new-work"))}</h2>`
+    + `<span class="assistant-head-note">${escapeHtml(onEvent ? OWNER.checklist.name : nav("website-revamp"))}</span>`
     + `<span class="assistant-head-actions">${key("maximize", dock("maximize"))}${key("more", dock("more"))}${key("chevron-down", dock("minimize"))}</span></header>`;
   const takes = `<p class="assistant-page-takes"><span>${escapeHtml(dock("page-takes-words"))}</span>${renderButton({ variant: "secondary", size: "sm", label: dock("ask-assistant-instead") })}</p>`;
   const thread = `<div class="assistant-thread" role="log">${onEvent ? round(say("user-on-event"), p("assistant-on-event")) : replies(false)}</div>`;
@@ -203,9 +201,9 @@ function dialog(kind: "main" | "list" | "event" | "takes" | "offline"): string {
   const lists = list ? renderInfoLists().replace(" hidden>", ">").replace("data-work-lists-title></strong>", `data-work-lists-title>${escapeHtml(uiText.text(`workbench.work-line.list-${list}`))}</strong>`)
     .replace("data-work-lists-sources></div>", `data-work-lists-sources>${kind === "offline" ? renderLineUnreadable("Feed") : ""}</div>`)
     .replace("data-work-lists-body></div>", `data-work-lists-body><div class="work-list" data-work-list-rows="${list}">${listRows(list, kind === "offline")}</div></div>`) : "";
-  // With no event in front (the main conversation) 信息 says how the place stands; with one, what is known about it.
+  // With no event in front (a new conversation) 信息 says how the place stands; with one, what is known about it.
   const place = `<div class="work-card work-place-card">${renderPlaceCard({ waiting: 2, counts: { done: 3, now: 2, next: 3 }, tasks: renderTaskRow(tasks().notes) })}</div>`;
-  const info = `<div class="info-pane">${kind === "main" ? place : `<div class="assistant-event-card">${onEvent ? eventCard() : liveCard()}</div>`}</div>`;
+  const info = `<div class="info-pane">${kind === "new" ? place : `<div class="assistant-event-card">${onEvent ? eventCard() : liveCard()}</div>`}</div>`;
   return `<div class="mw-wls__stage"><section class="assistant-panel" data-layout="split" data-side="open" aria-label="${uiText("workbench.assistant-dock.assistant")}"><div class="assistant-body">`
     + `<div class="assistant-main"${kind === "takes" ? " data-page-takes" : ""}>${head}${kind === "takes" ? takes : ""}${thread}</div>`
     + `<aside class="assistant-side" data-info="${list || "info"}" aria-label="${escapeHtml(dock("information"))}">${tabs}${info}${lists}</aside></div></section></div>`;
@@ -221,7 +219,7 @@ export function renderWorkLineSpecimens(specimen: Specimen): string {
   const stack = specimen("wl-stack", "2", say("stack"), say("stack-note"),
     `<div class="mw-wls__panels"><div class="work-stack">${renderStackCard({ id: e.quote.id, title: e.quote.title, owner: e.quote.owner, more: 0, ask: say("which-vendor"), decision: { id: "d-quote", task: "t-quote", answers: ["approve", "reject"], busy: false } })}</div>`
     + `<div class="work-stack">${renderStackCard({ id: e.talk.id, title: e.talk.title, owner: e.talk.owner, more: 2, ask: e.talk.note || e.talk.stateLabel })}</div>`
-    + `<div class="work-stack">${renderStackMain({ ask: say("main-ask"), more: 0 })}</div><div class="work-stack">${renderStackLook({ n: 3, more: 0 })}</div><div class="work-stack">${renderStackEmpty()}</div></div>`);
+    + `<div class="work-stack">${renderStackLook({ n: 3, more: 0 })}</div><div class="work-stack">${renderStackEmpty()}</div></div>`);
   const lists = specimen("wl-lists", "3", say("info-lists"), say("info-lists-note"),
     `<div class="mw-wls__panels">${WORK_LIST_IDS.map(id => `<div class="mw-wls__column"><section class="work-lists"><header class="work-lists-head"><strong>${escapeHtml(uiText.text(`workbench.work-line.list-${id}`))}</strong></header><div class="work-lists-body"><div class="work-list">${listRows(id)}</div></div></section></div>`).join("")}</div>`);
   const task = specimen("wl-task-panel", "4", say("task-panel"), say("task-panel-note"), `<div class="mw-wls__panels">${taskCard()}</div>`);
@@ -231,9 +229,9 @@ export function renderWorkLineSpecimens(specimen: Specimen): string {
   const page = specimen("wl-event-page", "7", say("event-page"), say("event-page-note"), `<div class="mw-wls__page"><div class="work-event-page-slot">${eventPage()}</div></div>`);
   const hand = specimen("wl-hand", "8", say("hand"), say("hand-note"), `<div class="mw-wls__slot"><div class="mw-wls__hand">${handStrip()}${composer(assistant())}</div></div>`);
   const whole = specimen("wl-line", "", say("whole-line"), say("whole-line-note"),
-    `${state("ok")}${line("ok")}${state("something-needs-you")}${line("wait")}${state("main-waits")}${line("main")}${state("nothing-on-line-yet")}${line("empty")}`);
+    `${state("ok")}${line("ok")}${state("something-needs-you")}${line("wait")}${state("nothing-on-line-yet")}${line("empty")}`);
   const dialogs = specimen("wl-dialog", "", say("dialog-composed"), say("dialog-composed-note"),
-    `${state("conversation-main")}${dialog("main")}${state("conversation-list")}${dialog("list")}${state("conversation-event")}${dialog("event")}${state("conversation-page-takes")}${dialog("takes")}${state("disconnected")}${dialog("offline")}`);
+    `${state("conversation-new")}${dialog("new")}${state("conversation-list")}${dialog("list")}${state("conversation-event")}${dialog("event")}${state("conversation-page-takes")}${dialog("takes")}${state("disconnected")}${dialog("offline")}`);
   return capsule + stack + lists + task + reply + card + page + hand + whole + dialogs;
 }
 

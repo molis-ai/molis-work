@@ -184,6 +184,7 @@ test("APR-13: Enter, Space and typing keys press on a focused button or the page
   }
   assert.deepEqual(keyDowns(f), [["Enter", "Enter", 13, "\r", 0], [" ", "Space", 32, " ", 0], ["k", "KeyK", 75, "k", 0]]);
   for (const [keys, focus] of [[["Enter"], focusResponse({ sensitive: true })], [["Space"], focusResponse({ hidden: true, editable: false })],
+    [["k"], focusResponse({ sensitive: true, editable: false })],
     [["x"], { result: { deepSerializedValue: { type: "null" } } }]] as const) {
     const barrier = f.holdNext("Runtime.evaluate", focusRead), refused = assert.rejects(performSurface(f.surface, { what: "key", keys }, original.control), /密码类|无法核对/u);
     await barrier.reached; barrier.release(focus); await refused;
@@ -216,7 +217,8 @@ test("LH4D: one key parser reads punctuation, Insert, the plus key and Shift cas
   const paste = f.holdNext("Runtime.evaluate", focusRead), refused = assert.rejects(performSurface(f.surface, { what: "key", keys: ["Shift+Insert"] }, original.control), /密码类/u);
   await paste.reached; paste.release(focusResponse({ sensitive: true })); await refused;
   const sent = keyDowns(f).length;
-  for (const [keys, message] of [[["Ctrl+"], /认不出按键/u], [["+a"], /认不出按键/u], [["a+b"], /一次只能按一个键/u], [["Hyper"], /认不出按键/u], [[""], /认不出按键/u]] as const) {
+  for (const [keys, message] of [[["Ctrl+"], /认不出按键/u], [["+a"], /认不出按键/u], [["a+b"], /一次只能按一个键/u], [["Hyper"], /认不出按键/u], [[""], /认不出按键/u],
+    [["constructor"], /认不出按键/u], [["__proto__"], /认不出按键/u], [["Control+toString"], /认不出按键/u]] as const) {
     await assert.rejects(performSurface(f.surface, { what: "key", keys: [...keys] }, original.control), message, keys.join(" "));
   }
   assert.equal(keyDowns(f).length, sent);

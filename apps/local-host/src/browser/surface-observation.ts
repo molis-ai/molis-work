@@ -29,8 +29,9 @@ export async function withSurfaceField<T>(session: BrowserSurfaceSession, use: (
 
 /**
  * The focused text field, or null when focus is verifiably on no place that takes typing: the page itself, or an ordinary
- * element such as a button or link (an SPA that has just re-rendered often leaves focus there). A frame, or an element whose
- * shadow root is closed, may hide a field behind it and is refused like before.
+ * element such as a button or link (an SPA that has just re-rendered often leaves focus there). The page body goes through the
+ * same native check as any element. Refused like before: a frame, an element with a shadow root the page cannot see into
+ * (the body included), a non-field that says it is a text box, and any element marked as a password, card or one-time code.
  */
 export async function withSurfaceFocus<T>(session: BrowserSurfaceSession, use: (field: SurfaceField | null) => T | Promise<T>): Promise<T> {
   const frame = await session.send("Page.getFrameTree") as { frameTree?: { frame?: { id?: string } } }; session.assertCurrent();
@@ -41,12 +42,13 @@ export async function withSurfaceFocus<T>(session: BrowserSurfaceSession, use: (
   const focus = await session.send("Runtime.evaluate", { contextId: world.executionContextId,
     serializationOptions: { serialization: "deep", maxDepth: 2, additionalParameters: { maxNodeDepth: 0, includeShadowTree: "all" } },
     expression: `(() => { let el = document.activeElement; while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
-      if (!el || el === document.body || el === document.documentElement) return [null, '', false, false];
+      if (!el) return [null, '', false, false];
       if (['iframe', 'frame', 'object', 'embed'].includes(el.localName)) return null;
-      if (!['input', 'textarea'].includes(el.localName) && !el.isContentEditable) return [el, '', false, false];
-      const label = String(el.getAttribute('aria-label') || (el.labels && el.labels[0] && el.labels[0].innerText) || el.getAttribute('placeholder') || el.getAttribute('name') || '').replace(/\\s+/g, ' ').trim().slice(0, 40);
       const sensitive = el.type === 'password' || /cc-|one-time-code/i.test(el.getAttribute('autocomplete') || '');
-      return [el, label, sensitive, true]; })()` }) as {
+      const editable = ['input', 'textarea'].includes(el.localName) || el.isContentEditable;
+      if (!editable && ['textbox', 'searchbox', 'combobox'].includes(String(el.getAttribute('role') || '').toLowerCase())) return null;
+      const label = editable ? String(el.getAttribute('aria-label') || (el.labels && el.labels[0] && el.labels[0].innerText) || el.getAttribute('placeholder') || el.getAttribute('name') || '').replace(/\\s+/g, ' ').trim().slice(0, 40) : '';
+      return [el, label, sensitive, editable]; })()` }) as {
         result?: { objectId?: string; deepSerializedValue?: { type?: string; value?: readonly { type?: string; value?: unknown }[] } };
         exceptionDetails?: unknown;
       };
@@ -60,12 +62,13 @@ export async function withSurfaceFocus<T>(session: BrowserSurfaceSession, use: (
     }
     const [element, label, sensitive, editable] = result.value;
     if (typeof label?.value !== "string" || typeof sensitive?.value !== "boolean" || typeof editable?.value !== "boolean") throw browserErrors.load_failed("无法核对原输入框");
-    if (element?.type === "null" && !editable.value) return await use(null);
+    if (element?.type === "null") return await use(null);
     const node = element?.value;
     if (element?.type !== "node" || !node || typeof node !== "object" || !("shadowRoot" in node)
       || node.shadowRoot !== null && (!("localName" in node) || node.localName !== "input" && node.localName !== "textarea")
       || !("backendNodeId" in node) || typeof node.backendNodeId !== "number" || !Number.isSafeInteger(node.backendNodeId) || node.backendNodeId <= 0) throw browserErrors.load_failed("无法核对原输入框");
-    if (!editable.value) return await use(null);
+    // The page itself or an ordinary element: nothing typed lands in a field. A sensitive one is still a field to refuse.
+    if (!editable.value && !sensitive.value) return await use(null);
     return await use({ label: label.value, sensitive: sensitive.value, focus: String(node.backendNodeId) });
   } finally {
     // Queue cleanup after use, which may already have sent input. The original session owns the object.

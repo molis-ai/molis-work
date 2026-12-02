@@ -10,23 +10,23 @@ export interface KeyChord { readonly stroke: KeyStroke; readonly modifiers: numb
 /** CDP `Input.dispatchKeyEvent` modifier bits. */
 export const KEY_MODIFIER = { alt: 1, control: 2, meta: 4, shift: 8 } as const;
 
-const MODIFIERS: Record<string, { readonly bit: number; readonly stroke: KeyStroke }> = (() => {
+const MODIFIERS: ReadonlyMap<string, { readonly bit: number; readonly stroke: KeyStroke }> = (() => {
   const alt = { bit: KEY_MODIFIER.alt, stroke: { key: "Alt", code: "AltLeft", keyCode: 18 } };
   const control = { bit: KEY_MODIFIER.control, stroke: { key: "Control", code: "ControlLeft", keyCode: 17 } };
   const meta = { bit: KEY_MODIFIER.meta, stroke: { key: "Meta", code: "MetaLeft", keyCode: 91 } };
   const shift = { bit: KEY_MODIFIER.shift, stroke: { key: "Shift", code: "ShiftLeft", keyCode: 16 } };
-  return { alt, option: alt, control, ctrl: control, meta, cmd: meta, command: meta, shift };
+  return new Map(Object.entries({ alt, option: alt, control, ctrl: control, meta, cmd: meta, command: meta, shift }));
 })();
 
-const NAMED: Record<string, KeyStroke> = (() => {
+const NAMED: ReadonlyMap<string, KeyStroke> = (() => {
   const named = (key: string, keyCode: number, text?: string, code = key): KeyStroke => ({ key, code, keyCode, ...(text === undefined ? {} : { text }) });
   const escape = named("Escape", 27), del = named("Delete", 46);
-  return {
+  return new Map(Object.entries({
     enter: named("Enter", 13, "\r"), tab: named("Tab", 9), escape, esc: escape, backspace: named("Backspace", 8), delete: del,
     insert: named("Insert", 45), space: named(" ", 32, " ", "Space"), home: named("Home", 36), end: named("End", 35),
     pageup: named("PageUp", 33), pagedown: named("PageDown", 34), arrowup: named("ArrowUp", 38), arrowdown: named("ArrowDown", 40),
     arrowleft: named("ArrowLeft", 37), arrowright: named("ArrowRight", 39),
-  };
+  }));
 })();
 
 /** Each printable key once: its code, virtual key code, and the character it gives without and with Shift. */
@@ -70,7 +70,7 @@ function partsOf(entry: string): string[] {
 
 function strokeOf(name: string, modifiers: number): { stroke: KeyStroke; modifiers: number } {
   const lower = name.toLowerCase();
-  const known = NAMED[lower] ?? MODIFIERS[lower]?.stroke;
+  const known = NAMED.get(lower) ?? MODIFIERS.get(lower)?.stroke;
   if (known) return { stroke: known, modifiers };
   const printable = [...name].length === 1 ? PRINTABLE.get(name) : undefined;
   if (printable) {
@@ -92,7 +92,7 @@ export function parseKeyChord(entries: readonly string[]): KeyChord {
   let held = 0;
   const main: string[] = [];
   for (const part of parts) {
-    const modifier = MODIFIERS[part.toLowerCase()];
+    const modifier = MODIFIERS.get(part.toLowerCase());
     if (modifier) held |= modifier.bit; else main.push(part);
   }
   if (main.length > 1) throw browserErrors.load_failed("一次只能按一个键（可以加 Ctrl、Shift 等修饰键）；按顺序按几个键请分几次做。");

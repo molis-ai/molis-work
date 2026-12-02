@@ -39,7 +39,7 @@ test("a reminder that fell due in a partition is told once, where to open it, un
   assert.equal(service.notices.notices("goals")[0]!.held, undefined);
 
   // Settling a reminder settles only it: it belongs to no work.
-  assert.equal(service.notices.settleNotices({ work_id: "" }, "seen"), 0);
+  assert.equal("work_id" in notices[0]!, false, "a reminder is about no conversation");
   assert.equal(service.notices.settleNotices({ notice_id: notices[0]!.notice_id }, "seen"), 1);
 
   // The same item at a new time is a new reminder; one reached while the Host was off says it was missed and opens in the personal space.

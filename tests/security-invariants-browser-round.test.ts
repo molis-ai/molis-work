@@ -172,6 +172,64 @@ test("APR-13: browser text, printable keys and paste refuse a sensitive focus at
   await absent.reached; absent.release({ result: { value: "null" } }); await rejected; assert.deepEqual(f.inputs(), []);
 });
 
+const keyDowns = (f: Awaited<ReturnType<typeof fixture>>) => f.inputs().filter(frame => frame.method === "Input.dispatchKeyEvent" && frame.params.type !== "keyUp")
+  .map(frame => [frame.params.key, frame.params.code, frame.params.windowsVirtualKeyCode, frame.params.text ?? null, frame.params.modifiers]);
+const focusRead = (frame: { params: Record<string, unknown> }) => Boolean(frame.params.serializationOptions);
+
+test("APR-13: Enter, Space and typing keys press on a focused button or the page itself (BM-1145, BM-1146); a password field, a frame or a closed shadow host still refuses", { timeout: 20_000 }, async t => {
+  const f = await fixture(t), original = context();
+  for (const [keys, focus] of [[["Enter"], focusResponse({ editable: false })], [["Space"], focusResponse({ page: true })], [["k"], focusResponse({ page: true })]] as const) {
+    const barrier = f.holdNext("Runtime.evaluate", focusRead), done = performSurface(f.surface, { what: "key", keys }, original.control);
+    await barrier.reached; barrier.release(focus); await done;
+  }
+  assert.deepEqual(keyDowns(f), [["Enter", "Enter", 13, "\r", 0], [" ", "Space", 32, " ", 0], ["k", "KeyK", 75, "k", 0]]);
+  for (const [keys, focus] of [[["Enter"], focusResponse({ sensitive: true })], [["Space"], focusResponse({ hidden: true, editable: false })],
+    [["x"], { result: { deepSerializedValue: { type: "null" } } }]] as const) {
+    const barrier = f.holdNext("Runtime.evaluate", focusRead), refused = assert.rejects(performSurface(f.surface, { what: "key", keys }, original.control), /密码类|无法核对/u);
+    await barrier.reached; barrier.release(focus); await refused;
+  }
+  assert.equal(keyDowns(f).length, 3);
+  // Text still needs a field to go into.
+  const page = f.holdNext("Runtime.evaluate", focusRead), text = assert.rejects(performSurface(f.surface, { what: "text", text: "nowhere" }, original.control), /无法核对/u);
+  await page.reached; page.release(focusResponse({ page: true })); await text;
+  assert.equal(f.inputs().filter(frame => frame.method === "Input.insertText").length, 0);
+});
+
+test("LH4D: one key parser reads punctuation, Insert, the plus key and Shift case, and refuses what is not one key", { timeout: 30_000 }, async t => {
+  const f = await fixture(t), original = context();
+  const cases: readonly [readonly string[], readonly unknown[]][] = [
+    [["-"], ["-", "Minus", 189, "-", 0]], [["="], ["=", "Equal", 187, "=", 0]], [[","], [",", "Comma", 188, ",", 0]],
+    [["."], [".", "Period", 190, ".", 0]], [["/"], ["/", "Slash", 191, "/", 0]], [[";"], [";", "Semicolon", 186, ";", 0]],
+    [["'"], ["'", "Quote", 222, "'", 0]], [["["], ["[", "BracketLeft", 219, "[", 0]], [["]"], ["]", "BracketRight", 221, "]", 0]],
+    [["\\"], ["\\", "Backslash", 220, "\\", 0]], [["`"], ["`", "Backquote", 192, "`", 0]],
+    [["Insert"], ["Insert", "Insert", 45, null, 0]], [["+"], ["+", "Equal", 187, "+", 8]], [["Ctrl++"], ["+", "Equal", 187, null, 10]],
+    [["Control", "+"], ["+", "Equal", 187, null, 10]], [["Shift+a"], ["A", "KeyA", 65, "A", 8]], [["A"], ["a", "KeyA", 65, "a", 0]],
+    [["shift", "A"], ["A", "KeyA", 65, "A", 8]], [["!"], ["!", "Digit1", 49, "!", 8]], [["Shift+/"], ["?", "Slash", 191, "?", 8]],
+    [["Shift+1"], ["!", "Digit1", 49, "!", 8]], [["f5"], ["F5", "F5", 116, null, 0]], [["Control+Shift+Z"], ["Z", "KeyZ", 90, null, 10]],
+  ];
+  for (const [keys, expected] of cases) {
+    const before = keyDowns(f).length;
+    await performSurface(f.surface, { what: "key", keys: [...keys] }, original.control);
+    assert.deepEqual(keyDowns(f).slice(before), [expected], keys.join(" "));
+  }
+  // Shift+Insert pastes, so it meets the same field check as Control+V.
+  const paste = f.holdNext("Runtime.evaluate", focusRead), refused = assert.rejects(performSurface(f.surface, { what: "key", keys: ["Shift+Insert"] }, original.control), /密码类/u);
+  await paste.reached; paste.release(focusResponse({ sensitive: true })); await refused;
+  const sent = keyDowns(f).length;
+  for (const [keys, message] of [[["Ctrl+"], /认不出按键/u], [["+a"], /认不出按键/u], [["a+b"], /一次只能按一个键/u], [["Hyper"], /认不出按键/u], [[""], /认不出按键/u]] as const) {
+    await assert.rejects(performSurface(f.surface, { what: "key", keys: [...keys] }, original.control), message, keys.join(" "));
+  }
+  assert.equal(keyDowns(f).length, sent);
+});
+
+test("LH4D: a wait ends as soon as its round is cancelled", { timeout: 15_000 }, async t => {
+  const f = await fixture(t), original = context(), started = Date.now();
+  const waited = assert.rejects(performSurface(f.surface, { what: "wait", ms: 10_000 }, original.control), error => error === original.denial);
+  for (let n = 0; f.page.snapshot().control.activity?.summary.startsWith("等待") !== true && n < 1000; n++) await setImmediate();
+  original.revoke(); await waited;
+  assert.ok(Date.now() - started < 2_000, `waited ${Date.now() - started} ms`);
+});
+
 test("APR-11: a same-URL document replacement invalidates an original field and identity", { timeout: 15_000 }, async t => {
   const f = await fixture(t), original = context(), identity = await f.surface.identity(original.control);
   const barrier = f.holdNext("Runtime.evaluate"), rejected = assert.rejects(performSurface(f.surface, { what: "text", text: "old document only" }, original.control), /文档/u);

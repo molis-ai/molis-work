@@ -17,8 +17,22 @@ export async function surfacePoint(session: BrowserSurfaceSession, x: number, y:
   return value;
 }
 
+type SurfaceField = { label: string; sensitive: boolean; focus?: string };
+
 /** A single isolated-world read with Chrome's DOM serialization includes even a closed shadow root on the returned node. */
-export async function withSurfaceField<T>(session: BrowserSurfaceSession, use: (field: { label: string; sensitive: boolean; focus?: string }) => T | Promise<T>): Promise<T> {
+export async function withSurfaceField<T>(session: BrowserSurfaceSession, use: (field: SurfaceField) => T | Promise<T>): Promise<T> {
+  return withSurfaceFocus(session, field => {
+    if (!field) throw browserErrors.load_failed("无法核对原输入框");
+    return use(field);
+  });
+}
+
+/**
+ * The focused text field, or null when focus is verifiably on no place that takes typing: the page itself, or an ordinary
+ * element such as a button or link (an SPA that has just re-rendered often leaves focus there). A frame, or an element whose
+ * shadow root is closed, may hide a field behind it and is refused like before.
+ */
+export async function withSurfaceFocus<T>(session: BrowserSurfaceSession, use: (field: SurfaceField | null) => T | Promise<T>): Promise<T> {
   const frame = await session.send("Page.getFrameTree") as { frameTree?: { frame?: { id?: string } } }; session.assertCurrent();
   const frameId = frame.frameTree?.frame?.id;
   if (!frameId) throw browserErrors.load_failed("无法核对原输入框");
@@ -26,12 +40,13 @@ export async function withSurfaceField<T>(session: BrowserSurfaceSession, use: (
   if (!Number.isInteger(world.executionContextId)) throw browserErrors.load_failed("无法核对原输入框");
   const focus = await session.send("Runtime.evaluate", { contextId: world.executionContextId,
     serializationOptions: { serialization: "deep", maxDepth: 2, additionalParameters: { maxNodeDepth: 0, includeShadowTree: "all" } },
-    expression: `(() => { let el = document.activeElement; while (el && el.shadowRoot) el = el.shadowRoot.activeElement;
-      if (!el || el === document.body || el.localName === 'iframe' || el.localName === 'frame') return null;
-      if (!['input', 'textarea'].includes(el.localName) && !el.isContentEditable) return null;
+    expression: `(() => { let el = document.activeElement; while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
+      if (!el || el === document.body || el === document.documentElement) return [null, '', false, false];
+      if (['iframe', 'frame', 'object', 'embed'].includes(el.localName)) return null;
+      if (!['input', 'textarea'].includes(el.localName) && !el.isContentEditable) return [el, '', false, false];
       const label = String(el.getAttribute('aria-label') || (el.labels && el.labels[0] && el.labels[0].innerText) || el.getAttribute('placeholder') || el.getAttribute('name') || '').replace(/\\s+/g, ' ').trim().slice(0, 40);
       const sensitive = el.type === 'password' || /cc-|one-time-code/i.test(el.getAttribute('autocomplete') || '');
-      return [el, label, sensitive]; })()` }) as {
+      return [el, label, sensitive, true]; })()` }) as {
         result?: { objectId?: string; deepSerializedValue?: { type?: string; value?: readonly { type?: string; value?: unknown }[] } };
         exceptionDetails?: unknown;
       };
@@ -40,15 +55,17 @@ export async function withSurfaceField<T>(session: BrowserSurfaceSession, use: (
     session.assertCurrent();
     if (focus.exceptionDetails) throw browserErrors.load_failed("无法读取原输入框");
     const result = focus.result?.deepSerializedValue;
-    if (result?.type !== "array" || !Array.isArray(result.value) || result.value.length !== 3) {
+    if (result?.type !== "array" || !Array.isArray(result.value) || result.value.length !== 4) {
       throw browserErrors.load_failed("无法核对原输入框");
     }
-    const [element, label, sensitive] = result.value;
+    const [element, label, sensitive, editable] = result.value;
+    if (typeof label?.value !== "string" || typeof sensitive?.value !== "boolean" || typeof editable?.value !== "boolean") throw browserErrors.load_failed("无法核对原输入框");
+    if (element?.type === "null" && !editable.value) return await use(null);
     const node = element?.value;
     if (element?.type !== "node" || !node || typeof node !== "object" || !("shadowRoot" in node)
       || node.shadowRoot !== null && (!("localName" in node) || node.localName !== "input" && node.localName !== "textarea")
-      || !("backendNodeId" in node) || typeof node.backendNodeId !== "number" || !Number.isSafeInteger(node.backendNodeId) || node.backendNodeId <= 0
-      || typeof label?.value !== "string" || typeof sensitive?.value !== "boolean") throw browserErrors.load_failed("无法核对原输入框");
+      || !("backendNodeId" in node) || typeof node.backendNodeId !== "number" || !Number.isSafeInteger(node.backendNodeId) || node.backendNodeId <= 0) throw browserErrors.load_failed("无法核对原输入框");
+    if (!editable.value) return await use(null);
     return await use({ label: label.value, sensitive: sensitive.value, focus: String(node.backendNodeId) });
   } finally {
     // Queue cleanup after use, which may already have sent input. The original session owns the object.

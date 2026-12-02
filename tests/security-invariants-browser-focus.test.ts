@@ -58,6 +58,18 @@ test("APR-13: production browser focus reads the open shadow chain and refuses u
   await surface.perform({ what: "text", text: "permitted text" }, context, original);
   assert.equal(await page.evaluate("document.getElementById('plain').value"), "permitted text");
 
+  await t.test("BM-1145 BM-1146 LH4D: real Chrome gets Enter on a focused button, keys on a re-rendered page, punctuation and Shift case", async () => {
+    await page.evaluate(`(() => { document.body.innerHTML = '<button id=go>Go</button>'; window.keysSeen = []; window.clicked = 0;
+      document.getElementById('go').onclick = () => { window.clicked++; document.body.innerHTML = '<p>re-rendered</p>'; };
+      document.addEventListener('keydown', event => window.keysSeen.push([event.key, event.code, event.shiftKey, event.ctrlKey].join('|')), true);
+      document.getElementById('go').focus(); })()`);
+    await surface.perform({ what: "key", keys: ["Enter"] }, context, original);
+    assert.equal(await page.evaluate("window.clicked"), 1);
+    assert.equal(await page.evaluate("document.activeElement === document.body"), true);
+    for (const keys of [["k"], ["/"], ["Shift+a"], ["Ctrl++"], ["Space"]]) await surface.perform({ what: "key", keys }, context, original);
+    assert.deepEqual(await page.evaluate("window.keysSeen"), ["Enter|Enter|false|false", "k|KeyK|false|false", "/|Slash|false|false", "A|KeyA|true|false", "+|Equal|true|true", " |Space|false|false"]);
+  });
+
   await t.test("APR-11/13: an editable host keeps its label and loses input when it gains an opaque shadow field", async () => {
     await page.evaluate("document.body.innerHTML = '<div id=editor contenteditable aria-label=Editor></div>'; document.getElementById('editor').focus()");
     const editor = await surface.focusedField!(context, original);

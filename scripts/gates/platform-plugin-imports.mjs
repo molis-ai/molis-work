@@ -107,7 +107,7 @@ export function checkPlatformNoPluginPackageImports(repositoryRoot, packages, ov
       if (match) return nativePluginByPath.get(`plugins/native/${match[1]}`) ?? `plugins/native/${match[1]}`;
     }
     // An absolute path (POSIX, a drive letter or a file: URL) into a checkout's plugins/native/<name> is the same import by another spelling.
-    const absolute = specifier.replace(/\\/gu, "/");
+    const absolute = specifier.replace(/[\\/]+/gu, "/"); // source text writes a Windows separator as a doubled backslash
     if (/^(?:\/|file:|[A-Za-z]:\/)/u.test(absolute)) {
       const match = /\/plugins\/native\/([^/]+)(?:\/|$)/u.exec(absolute);
       if (match) return nativePluginByPath.get(`plugins/native/${match[1]}`) ?? `plugins/native/${match[1]}`;

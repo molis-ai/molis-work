@@ -4,18 +4,18 @@ import type { BackgroundTaskRow, BackgroundTasksReadResult } from "@molis-ai/mol
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { createHash } from "node:crypto";
-import { isTerminalAgentPhase, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { assistantErrors } from "./assistant-errors.js";
-import { mainWorkOf } from "./assistant-line-actions.js";
 import { assistantWords } from "./assistant-saved-text.js";
+import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 
 /**
  * Tasks no conversation started report to the scope's Assistant once they end (specs/work-line contract-design §9; user decision
  * 2026-11-15): a provider marks such a row `reports_to: "assistant"`. When a project's table shows it ended — done or failed — the
- * Assistant runs one round in that project's main conversation that only reports and advises. Nothing here is polled: the table is
- * read again only where something changed (the project's journal, its plugins' libraries), and a round that could not start yet
- * (the main conversation was busy) is looked at again when the Assistant's own store changes.
+ * system opens a new conversation in that project for the person, and the Assistant runs one round in it that only reports and
+ * advises (user decision 2026-12-01, specs/slimming-and-unified-permissions §5.9 item 31: there is no main conversation). Nothing
+ * here is polled: the table is read again only where something changed (the project's journal, its plugins' libraries), and a
+ * round that could not start yet is looked at again when the Assistant's own store changes.
  */
 
 /** The states a report is for: what ended well, and what ended without being done. */
@@ -31,15 +31,12 @@ export interface TaskReport { project_id: string; tasks: readonly EndedTask[] }
 interface ReportPorts {
   /** The project's table, read as the person (the same read the task panel makes). */
   table(projectId: string): Promise<BackgroundTasksReadResult>;
-  /** Whether the project has a main conversation to report to: a project without one is not read (nothing could be told). */
-  reportsTo(projectId: string): boolean;
   /** Which project changed (`null`: the Assistant's own store). */
   changes(listener: (projectId: string | null) => void): () => void;
   /**
    * Report the ended tasks one read found in a project, together: `reported` (one round started), `noticed` (permanent
-   * refusal prevented starting a round, so the person was told once of each by notice), `later` (the main conversation
-   * is busy: all of them wait for its next pause), `none` (nothing to report to, or each reported before — once only
-   * per task, across restarts).
+   * refusal prevented starting a round, so the person was told once of each by notice), `later` (the round could not
+   * start yet: all of them wait for the next change), `none` (each reported before — once only per task, across restarts).
    */
   report(report: TaskReport): Promise<"reported" | "noticed" | "later" | "none">;
   /** Optional minimum spacing between reads of one project's table (defaults to LOOK_MS). */
@@ -178,10 +175,6 @@ export class AssistantTaskReports {
   }
 
   async #lookAt(projectId: string): Promise<void> {
-    if (!this.ports.reportsTo(projectId)) {
-      this.#pending.delete(projectId);
-      return;
-    }
     const table = await this.ports.table(projectId);
     // What ended in one read goes in one report (bounded per batch): the same end of the same task is reported once,
     // by this process, then by the notice the report raises for it (across restarts).
@@ -215,12 +208,10 @@ export class AssistantTaskReports {
 }
 
 interface ReportRoundPorts {
-  store: Pick<AssistantStore, "list" | "noticeReceipts" | "raiseNotice">;
+  store: Pick<AssistantStore, "noticeReceipts" | "raiseNotice" | "unstartedFrom" | "update">;
   actorId: string;
-  /** The main conversation's session: a round going, or a recovery, means it is busy. */
-  session(work: StoredWork): Promise<{ recovery?: unknown; latest_run: { phase: AgentRunView["phase"] } | null }>;
-  /** Where the conversation's own continuation stands: an eligible one is its next round's, a report never takes it. */
-  continuation(work: StoredWork): Promise<string | undefined>;
+  /** A new conversation the system opens for the person in the project, titled by what ended. */
+  open(project: LocalHostProjectReference, title: string): Promise<StoredWork>;
   /** Start the round that only reports, as the Host (`report_only`). */
   start(work: StoredWork, text: string): Promise<unknown>;
   /** The jobs this person's works in the project follow: a row about one is that conversation's news. Read once per report. */
@@ -229,46 +220,36 @@ interface ReportRoundPorts {
 
 /**
  * Tasks no conversation started have ended and report to the Assistant (`reports_to: "assistant"`): the person is told once of each (a
- * notice per task, kept across restarts by its key), and the project's main conversation with the Assistant gets one round that only
- * reports and advises (`reportOnlyAuthority`, the read-only report role), for all that one read of the project found ended. A busy
- * main conversation has them all wait for its next pause. A project without a main conversation is not read at all, and an end from
- * before the main conversation existed is not told to it.
+ * notice per task, kept across restarts by its key, opening the report), and the system opens one new conversation in the project
+ * whose one round only reports and advises (`reportOnlyAuthority`, the read-only report role), for all that one read of the project
+ * found ended. A job some conversation started and follows is that conversation's news, not reported here.
  */
 export class AssistantReportRounds {
   constructor(private readonly ports: ReportRoundPorts) {}
 
-  #main(projectId: string): StoredWork | undefined {
-    const main = mainWorkOf(this.ports.store, this.ports.actorId, { kind: "project", project_id: projectId }, null);
-    return main && !main.archived ? main : undefined;
-  }
-
-  /** Whether a project has a main conversation a report could go to. */
-  reportsTo(projectId: string): boolean { return this.#main(projectId) !== undefined; }
-
-  async report(report: TaskReport): Promise<"reported" | "noticed" | "later" | "none"> {
-    const main = this.#main(report.project_id);
-    if (!main) return "none";
+  async report(report: TaskReport, project: LocalHostProjectReference): Promise<"reported" | "noticed" | "later" | "none"> {
     const keyOf = ({ row, end }: EndedTask) => `task-report-${createHash("sha256").update(JSON.stringify([report.project_id, row.id, end, row.updated_at])).digest("base64url").slice(0, 32)}`;
-    const unseen = report.tasks.flatMap(task => Date.parse(task.row.updated_at) < Date.parse(main.created_at) ? [] : [{ ...task, key: keyOf(task) }])
+    const unseen = report.tasks.map(task => ({ ...task, key: keyOf(task) }))
       .filter(task => !this.ports.store.noticeReceipts.has(this.ports.actorId, task.key));
     if (!unseen.length) return "none";
-    // Busy first: while the main conversation answers, a project looked at again does not read who follows what each time.
-    if (main.session_id) {
-      const session = await this.ports.session(main);
-      if (session.recovery || (session.latest_run && !isTerminalAgentPhase(session.latest_run.phase))) return "later";
-      if (await this.ports.continuation(main) === "eligible") return "later";
-    }
     // A job a conversation started and follows returns to it (assistant-jobs.ts): its provider may not know who started it.
     const followed = await this.ports.followed(report.project_id);
     const news = unseen.filter(task => !followed.has(task.row.subject.id)).slice(0, REPORT_BATCH_LIMIT);
     if (!news.length) return "none";
+    // The conversation is the report's own, titled by what this batch reports. Like any conversation whose first round did not start,
+    // one opened for an earlier try (busy, refused, or the Host stopped before it began) stays as it was and the next try goes on in
+    // it, under what it reports now: nothing is deleted, and at most one such conversation waits in a project.
+    const title = clipReportField(news[0]!.row.title, 120);
+    const waiting = this.ports.store.unstartedFrom(this.ports.actorId, REPORT_SURFACE, report.project_id);
+    const work = !waiting ? await this.ports.open(project, title)
+      : waiting.title === title ? waiting : this.ports.store.update(this.ports.actorId, waiting.work_id, null, { title }, false);
     let startedRound = false;
     try {
-      await this.ports.start(main, reportWords(news));
+      await this.ports.start(work, reportWords(news));
       startedRound = true;
     } catch (error) {
       const code = String((error as { code?: unknown } | undefined)?.code ?? "");
-      // A round began in between: the report waits for it.
+      // The round could not start yet: the report waits for the next change.
       if (BUSY_REPORT_CODES.has(code)) return "later";
       // Permanent refusals (no model, budget, unavailable character/executor) cannot start a round: still tell the person once.
       // Any other error is transient: propagate so neither noticeReceipts nor #told silently swallows the report.
@@ -277,14 +258,18 @@ export class AssistantReportRounds {
     for (const { row, end, key } of news) {
       this.ports.store.raiseNotice(this.ports.actorId, {
         kind: end === "failed" ? "failed" : "completed",
-        work_id: main.work_id,
-        work_title: main.title,
+        // Reported: the notice opens the conversation. Told by notice only: there is no conversation; it opens the task's own place.
+        ...(startedRound ? { work_id: work.work_id, work_title: work.title }
+          : { work_title: row.title, ...(row.open?.id ? { open: { surface: row.open.surface, id: row.open.id, title: row.open.title, project_id: report.project_id } } : {}) }),
         text: assistantWords(`workbench.assistant-notice.task-report-${end}`, { title: row.title, from: row.origin.title }),
       }, key);
     }
     return startedRound ? "reported" : "noticed";
   }
 }
+
+/** Where a conversation the system opened for a report comes from (its `origin`): how one left unstarted by a stop is found again. */
+export const REPORT_SURFACE = "assistant-report";
 
 function clipReportField(value: string, max: number): string {
   const chars = [...value];
@@ -297,10 +282,10 @@ function reportWords(tasks: readonly EndedTask[]): string {
     `「${clipReportField(row.title, 200)}」${end === "failed" ? "没有办成" : "已经办完"}${row.step ? `：${clipReportField(row.step.text, 300)}` : ""}`;
   if (tasks.length === 1) {
     const task = tasks[0]!;
-    return `（Molis 转告）后台任务${ended(task)}。这项任务由「${clipReportField(task.row.origin.title, 100)}」发起，不是从这段对话派出的。请用一两句话向用户汇报结果，需要时给出建议；这一轮只汇报，不接着做、不派新任务、不做任何改动。`;
+    return `（Molis 转告）后台任务${ended(task)}。这项任务由「${clipReportField(task.row.origin.title, 100)}」发起，没有对话在跟进它，所以系统为你新开了这段对话来汇报。请用一两句话向用户汇报结果，需要时给出建议；这一轮只汇报，不接着做、不派新任务、不做任何改动。`;
   }
   const lines = tasks.map(task => `- ${ended(task)}（由「${clipReportField(task.row.origin.title, 100)}」发起）`).join("\n");
-  return `（Molis 转告）这个项目有 ${tasks.length} 项后台任务同时结束了：\n${lines}\n这些任务都不是从这段对话派出的。请在一次回复里向用户逐项简要汇报结果，需要时给出建议；这一轮只汇报，不接着做、不派新任务、不做任何改动。`;
+  return `（Molis 转告）这个项目有 ${tasks.length} 项后台任务同时结束了：\n${lines}\n没有对话在跟进这些任务，所以系统为你新开了这段对话来汇报。请在一次回复里向用户逐项简要汇报结果，需要时给出建议；这一轮只汇报，不接着做、不派新任务、不做任何改动。`;
 }
 
 /**

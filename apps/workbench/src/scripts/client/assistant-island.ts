@@ -74,10 +74,7 @@ export const ASSISTANT_ISLAND_FACTORY_SCRIPT = String.raw`(host) => {
 ${ASSISTANT_CHOOSERS_PART}
 ${ASSISTANT_BROWSER_HANDBACK_PART}
 
-  // A main conversation is named here, in the reader's language, by who it is with: its stored title is not shown.
-  const nameMain=(work)=>{if(work&&work.main)work.title=work.character?work.character.title:globalThis.t.text("workbench.assistant-tabs.main-conversation");return work;};
-  const named=(res)=>{if(res&&res.work)nameMain(res.work);if(res&&Array.isArray(res.works))res.works.forEach(nameMain);return res;};
-  const api=(path,method,body,route=host.route("/api/assistant"+path))=>molisWorkRequest(route,{method:method||"GET",body,fallback:readText("workbench.assistant-island.assistant-could-not-finish-right-now")}).then(named);
+  const api=(path,method,body,route=host.route("/api/assistant"+path))=>molisWorkRequest(route,{method:method||"GET",body,fallback:readText("workbench.assistant-island.assistant-could-not-finish-right-now")});
   loadExecutors();
   const el = ${ASSISTANT_ELEMENT_SCRIPT}, receipts = (${ASSISTANT_RECEIPTS_FACTORY_SCRIPT})({ readText, shared: host.receipts, chip: compose.querySelector("[data-assistant-answer]"), api, work: () => curId, reload: () => reload(),
     pact: (content, badge) => paintBlock(blocks.agreements, readText("workbench.assistant-island.what-ai-noted-agreed"), "list", content, badge) });
@@ -104,7 +101,6 @@ ${ASSISTANT_PERMISSIONS_PART}
   keyless?.addEventListener?.("change", () => paintAim());
   const remember = () => store.set(scoped("current"), curId);
 
-  let fresh = false; // 另起一件 starts a separate work instead of the main conversation (mains() and the rest: assistant-head.ts).
   // Events opened here, and the one the conversation is about (specs/work-line §4.4; the rest is in assistant-head.ts).
   const WORK_KIND = "assistant_work", MAX_EVENTS = 6;
   let eventTabs = [], curEvent = null;
@@ -112,11 +108,11 @@ ${ASSISTANT_PERMISSIONS_PART}
   const newDraftKey = () => scoped(curEvent ? "event-draft:" + curEvent : talkDraft ? "talk-draft:" + talkDraft : "new-draft");
 ${ASSISTANT_LAYOUT_PART}
 
-  const switchTo = async (id) => { const to = id || (fresh ? null : mainId()); if (to !== curId || curEvent) await showWork(to); else if (!id) drawHead(); };
+  // No work in front is a new conversation: the next Send starts one (there is no main conversation to fall back to).
+  const switchTo = async (id) => { const to = id || null; if (to !== curId || curEvent) await showWork(to); else if (!id) drawHead(); };
   // \`about\`: the event the conversation is about. A work that is the conversation about an opened event is shown as that event's.
   const showWork = async (id, about = null) => {
     if (id && !about) about = eventTabs.find((one) => aboutEvent(one.subject)?.work_id === id)?.key || null;
-    if (id) fresh = false; else if (!fresh && !about) id = mainId();
     curEvent = about; curId = id; remember(); problem = null; view = null; pendingChar = undefined;
     follower.stop();
     if (!spacious()) drawerOpen = false;
@@ -384,8 +380,6 @@ ${ASSISTANT_HEAD_PART}
     if (signature !== conversationRevision) { conversationRevision = signature; void conversationObjects.update(); }
     else void conversationObjects.update(false);
   };
-  // A main conversation here that waits for the person (a confirmation, a question) while it is not what they are looking at.
-  const waitingMain = () => mains().find((work) => (work.state === "waiting-input" || work.state === "waiting-review") && !(panel && !panel.hidden && !curEvent && curId === work.work_id)) || null;
   // A reply that came while the conversation was closed is said once, by a dot on the key that opens it (§4「底栏第十三版」第 3 条).
   // (\`work\` is the work in front once its conversation is read: what it already held when first read is not news — unless
   // the person's own Send made that work, \`askedIn\`: its answer may be there by the first read, and it is the news.)
@@ -502,7 +496,7 @@ ${ASSISTANT_HEAD_PART}
     const focused = document.activeElement && workNav.contains(document.activeElement) ? document.activeElement.dataset.workId || "new" : null;
     workNav.replaceChildren();
     const fresh = el("button", "assistant-works-item assistant-works-new", readText("workbench.assistant-island.new-work-2")); fresh.type = "button"; fresh.dataset.workId = "new";
-    fresh.addEventListener("click", () => { setWorks(false); startFresh(); input.focus(); });
+    fresh.addEventListener("click", () => { setWorks(false); startNew(); input.focus(); });
     workNav.append(fresh);
     if (!works.length) workNav.append(el("p", "assistant-muted", readText("workbench.assistant-island.no-work-yet-send-message-start-first-one")));
     // Grouped the way the person looks for them: what waits on them, what is running, then the rest by recency.
@@ -560,14 +554,9 @@ ${ASSISTANT_HEAD_PART}
       // A work began, ended or came to wait: the line and the task panel paint from the page's one attention read, asked again now.
       if (was && was !== states(works)) document.dispatchEvent(new CustomEvent("molis-work:attention-refresh"));
       if (curId && !works.some((work) => work.work_id === curId)) { curId = null; remember(); view = null; }
-      // With no work in front the main conversation is: shown as soon as the list says there is one.
       // An event in front takes the conversation about it once there is one (said elsewhere), unless words are being written here.
       const about = !curId && curEvent && !String(input.value || "").trim() ? aboutEvent(eventOf().subject) : null;
       if (about) { curId = about.work_id; remember(); queueMicrotask(() => { if (curId === about.work_id && !view) reload().then(poll); }); }
-      // Not while words written before it existed wait here, or a Send of them is unconfirmed (its first Send is what opened it): they
-      // stay with what they were written for until sent or checked, and the reply then brings the main conversation in front.
-      const held = String(input.value || "").trim() || store.get(newDraftKey()) || store.get(scoped("unsent") + ":new");
-      if (!curId && !fresh && !curEvent && !held) { const main = mainId(); if (main) { curId = main; remember(); queueMicrotask(() => { if (curId === main && !view) reload().then(poll); }); } }
       paintList(); paintAim(); paintSum(); drawHead();
     } catch { /* the list stays as it was; the next refresh retries */ }
   };
@@ -585,7 +574,7 @@ ${ASSISTANT_HEAD_PART}
   };
   // A work is followed while it, its last round (stopped, the work answers before the round has ended) or a sub-task it handed out is live.
   const followed = (seen) => isLive(seen.work.state) || /^(starting|running|compacting)$/.test(seen.rounds?.at(-1)?.phase || "") || (seen.delegated || []).some((child) => !child.taken_back && isLive(child.state)) || (seen.sdk_subtasks?.children || []).some(child => child.state === "running");
-  const follower = (${ASSISTANT_FOLLOW_FACTORY_SCRIPT})({ route: host.route, headers: host.headers, followed, current: () => curId, show: (next) => { view = named(next); render(); },
+  const follower = (${ASSISTANT_FOLLOW_FACTORY_SCRIPT})({ route: host.route, headers: host.headers, followed, current: () => curId, show: (next) => { view = next; render(); },
     onMissing: (id) => { if (curId === id) { curId = null; remember(); view = null; render(); } } });
   const poll = () => { if (curId && view && view.work.work_id === curId && followed(view)) follower.follow(curId); else follower.stop(); };
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { reload().then(poll); loadWorks(); } });
@@ -642,7 +631,7 @@ ${ASSISTANT_PAGE_MESSAGES_PART}
     await control(btnEl.dataset.assistantControl, btnEl.hasAttribute("data-keep-connections") ? { keep_connections: true } : {});
     btnEl.disabled = false;
   }));
-  newButton?.addEventListener("click", () => { startFresh(); input.focus(); });
+  newButton?.addEventListener("click", () => { startNew(); input.focus(); });
   worksToggle?.addEventListener("click", () => setWorks(workNav.hidden));
   workNav?.addEventListener("keydown", (event) => {
     if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setWorks(false); worksToggle?.focus(); return; }
@@ -722,13 +711,9 @@ ${ASSISTANT_PAGE_MESSAGES_PART}
     dialog: (open) => setPanel(open),
     /** What is known about this event went to the side panel: the conversation goes back to now and closes (WLN-14). */
     parked: (subject) => { if (subject.kind === WORK_KIND) { if (curId === subject.id) void switchTo(null); } else closeEvent(eventKey(subject)); setPanel(false); },
-    /** A main conversation of this place waits for the person's confirmation and is not the one in front: what it asks, in one line. */
-    mainWaiting: () => { const main = waitingMain(); return main ? { ask: view && view.work.work_id === main.work_id ? nowLine(main) || stateLabel(main.state) : stateLabel(main.state) } : null; },
     /** The objects that want a look (the page's attention read), and their list opened over the key that asked. */
     attention: () => attentionSubjects,
     openAttention: (from, only) => { lookOnly = new Set((only || []).map(one => one.kind + ":" + one.id)); setNotices(true, "objects", from); },
-    /** That conversation, opened and in front. */
-    openMain: () => { const main = waitingMain() || mains()[0]; askAssistant(); setPanel(true); fresh = false; return switchTo(main ? main.work_id : null); },
     /** The steps given to sub-agents that this page knows of: the works another work handed out, and the sub-agents of the work in front. */
     subtasks: () => {
       const sdk = view && view.work.work_id === curId && view.sdk_subtasks && view.sdk_subtasks.children || [];
@@ -739,8 +724,8 @@ ${ASSISTANT_PAGE_MESSAGES_PART}
           step: globalThis.t.text("workbench.subtask-conversation.phase." + (child.state === "cancelled" ? "stopped" : child.state)) })));
     },
     openSubtask: (key) => { try { const [work, run, child] = JSON.parse(key); if (typeof work === "string") void openSubtask(work, run, child); } catch { /* not a key of this page */ } },
-    /** Back to now (Esc on the line): the main conversation in front, the caret in the input. */
-    toNow: (quiet) => { fresh = false; void switchTo(null).then(() => { if (!quiet) input.focus(); }); },
+    /** Back to now (Esc on the line): no conversation in front (the next words start one), the caret in the input. */
+    toNow: (quiet) => { void switchTo(null).then(() => { if (!quiet) input.focus(); }); },
     /** Where a new work goes, as the page changes what it is about: a project, or null for the person's own space. */
     setProject: (next) => {
       const chosen = next?.id ? next : null;

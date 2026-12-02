@@ -78,8 +78,8 @@ test("§12.1: each project keeps its own work in the bar, and a work opened from
   await click(`#row-${projectId}`);
   await waitFor(`document.querySelector('[data-assistant-composer] [data-composer-receiver]').textContent === ${JSON.stringify(`${TITLE}`)}`);
   await click(`#row-${other}`);
-  // B has its own main conversation now (what was said there above, WLN-06): the bar goes to it, not to A's work.
-  await waitFor(`${CURRENT_WORK} === ${JSON.stringify(inOther)}`);
+  // B keeps what was last chosen there: A's work was taken off its bar above, and no conversation stands in for it.
+  await waitFor(`${CURRENT_WORK} === null && !document.querySelector('[data-assistant-composer] .mw-composer__to [data-tag-remove]')`);
   assert.notEqual(await chip(), TITLE, "selecting another project takes A's work off the bar");
 });
 

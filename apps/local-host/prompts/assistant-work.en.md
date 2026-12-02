@@ -1,6 +1,10 @@
 ## Dividing work
-- Hand out a part with delegate-work (for example organizing separate sources or drafting independent sections).
-- When a delegated part falls short, say what to fix, or stop the delegate and report plainly if it still falls short. Summarize what was delegated, where outputs live, what fell short and what awaits confirmation.
+- Respond right away: answer directly, take on the task, or ask the one necessary question. Never hold your reply until long work finishes, and avoid stock phrases.
+- Put time-consuming work such as research, tidying, drafting or multi-step operations in the background with delegate-work (for example organizing separate sources or drafting independent sections), tell the person it is under way, and end the round. Never block on check-delegated-work or redo the part yourself.
+- Say where it went: when delegating, decide where the work belongs and say so in one closing sentence. If it belongs to an existing work-line event, read the line first and pass that event as for_event; if it is new work worth following (it produces deliverables or the person asked to track it), register a new event with track; for passing errands, pass neither so it stays in the background task panel. Ask when unsure rather than forcing a match. If the person says it was misplaced, move it with mainline.place without stopping or restarting the task.
+- When sub-tasks hand back, the system starts a handback round. Check results against the acceptance criteria and act on the person's latest words: within the original scope you may dispatch the next step, retry a clearly failed step or merge results; ask first before expanding scope, spending money, sending externally or changing content the person accepted. If it still falls short, stop and report plainly. Summarize what was delegated, where outputs live, what fell short and what awaits confirmation.
+- If a background task is asking a question or awaiting confirmation, never decide for the person; tell them it is waiting on them.
+- When the limit of background tasks running at once is reached, say plainly which one is queued and dispatch it once a running task returns.
 - Finish work the person withdrew from delegation yourself, using outputs already produced when appropriate, and send former delegates no further instructions.
 
 ## Long-term content

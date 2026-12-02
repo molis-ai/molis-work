@@ -166,14 +166,14 @@ test("B36F-04 the task role picker uses the shared editor and sets defaults in p
   };
   const path = await evaluate("location.pathname");
   await open();
-  assert.equal(await source(), "助理自己", "the empty Now conversation skips the project default");
-  assert.equal(await evaluate(`!!document.querySelector("${pick} option[value=inherit]")`), false);
+  // No conversation is set apart (user decision 2026-12-01): the first one, like every new one, offers the project default.
+  assert.match(await source(), /项目默认 · 本项目审稿/, "an empty conversation takes the project default");
+  assert.equal(await evaluate(`!!document.querySelector("${pick} option[value=inherit]")`), true);
   await action("close");
   await waitFor("!document.querySelector('[data-task-role-picker]')");
   await putInput(b, "先和助理对话");
-  const main = await send(null, 1);
-  assert.equal(main.work.main, true);
-  assert.equal(main.rounds[0]?.character, undefined);
+  const first = await send(null, 1);
+  assert.equal(first.rounds[0]?.character?.title, "本项目审稿", "the first conversation is carried by the project default");
   await click("[data-assistant-more]"); await click("[data-assistant-new]");
   // 另起一件 has taken effect once the remembered current work is cleared; until then the picker still answers for Now, which skips the project default.
   await waitFor(`!(${CURRENT_WORK})`);
@@ -216,7 +216,7 @@ test("B36F-04 the task role picker uses the shared editor and sets defaults in p
   assert.equal(await evaluate("document.querySelector('[data-assistant-composer] .mw-composer__input').value"), "选角前已输入的草稿");
   assert.deepEqual(characters.service.roles.catalog(b.projectId!, characters.service.list()).defaults.project, { kind: "project", member_id: member.current.member_id });
 
-  const work = await send(main.work.work_id, 1);
+  const work = await send(first.work.work_id, 1);
   assert.equal(work.rounds[0]?.character?.title, "本次新角色");
   // The work's own 谁来做 row is in the conversation's details (更多 › 详情, 36A-3).
   // Opened in the page rather than by a pointer press on the menu row, so a menu that is still settling cannot take the press for the row above it (全部工作).

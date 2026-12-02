@@ -73,10 +73,7 @@ export function registerHomeTables(tables: HomeTables): void {
   generation += 1;
 }
 
-/**
- * The structure `home.db` should have: every registered owner's statements. A backup or restore compares a `home.db` with it (every table
- * there must be registered and have this shape; a registered table not there yet is made on the next open). There is no version.
- */
+/** The statements `home.db` is made with: every registered owner's, in order. There is no version. */
 export function homeDatabaseBaseline(): SqliteBaseline {
   return { version: 0, schema: registered.map(tables => `${tables.schema};`).join("\n") };
 }
@@ -87,19 +84,31 @@ const applied = new WeakMap<PartitionLibrary, number>();
 const IDLE_MS = 30_000;
 
 /**
+ * The first registered table a `home.db` holds in another structure than its registration (columns, CHECKs, foreign keys, indexes), with
+ * its owner; `undefined` when every registered table there matches. The one comparison for `home.db`: an open, a backup and a restore all
+ * use it. A registered table not there yet is no mismatch (an open makes it), and a table nobody registers is left as it is: nobody reads
+ * it, so there is nothing to refuse it for (an owner that drops a table leaves it on disk).
+ */
+export function homeDatabaseMismatch(db: SqliteBaselineDatabase): { readonly table: string; readonly owner: string } | undefined {
+  const found = shapesOf(db);
+  for (const [table, { owner, shape }] of tableShapes) {
+    const there = found.get(table);
+    if (there !== undefined && there !== shape) return { table, owner };
+  }
+  return undefined;
+}
+
+/**
  * Makes the registered tables that are missing, then compares every registered table already there with its registration. There is no
  * version and no upgrade (113-4 ②, zero migration): a table an owner has since given another statement stays as it was on disk, so it is
- * refused here, naming the table and its owner, instead of being read and written in its old shape. Tables nobody registers are left to
- * the backup and restore check.
+ * refused here, naming the table and its owner, instead of being read and written in its old shape.
  */
 function applyRegistered(db: SqliteBaselineDatabase): void {
   db.exec(homeDatabaseBaseline().schema);
-  const found = shapesOf(db);
-  for (const [name, { owner, shape }] of tableShapes) {
-    if (found.get(name) === shape) continue;
-    throw storageErrors.schema_structure_mismatch(`home.db 里的 ${name} 与 ${owner} 现在登记的建表语句结构不同；home.db 没有版本、不迁移，不会就地修改。请移走这个 Home 的 home/home.db 让它重建。`,
-      { path: `${HOME_DATABASE_STORE}/${HOME_DATABASE_STORE}.db`, table: name, owner });
-  }
+  const mismatch = homeDatabaseMismatch(db);
+  if (mismatch === undefined) return;
+  throw storageErrors.schema_structure_mismatch(`home.db 里的 ${mismatch.table} 与 ${mismatch.owner} 现在登记的建表语句结构不同；home.db 没有版本、不迁移，不会就地修改。请移走这个 Home 的 home/home.db 让它重建。`,
+    { path: `${HOME_DATABASE_STORE}/${HOME_DATABASE_STORE}.db`, ...mismatch });
 }
 
 function refreshRegistered(library: PartitionLibrary): void {

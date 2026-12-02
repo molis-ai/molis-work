@@ -44,7 +44,7 @@ export { reservedHomeName, sandboxImageNamespace, sandboxProviderId } from "./sa
 export { exposeInstalledPlugin, exposedActionId, exposedOperationCosts, exposedOperationPolicies, type ExposedOperationPolicy } from "./installed-plugin-exposed-actions.js";
 export { sandboxedPluginDefinition } from "./installed-plugin-sandbox-definition.js";
 // The old studio release shape the installed package runtime still reads; only test fixtures make such packages (installed-release-shape.ts).
-export type { AgentDesign, AgentRelease, PluginPrompt } from "./installed-release-shape.js";
+export type { AgentRelease } from "./installed-release-shape.js";
 export { studioPublisherIdentity } from "./installed-plugin-publisher.js";
 export { createPluginPlatform } from "./plugin-platform.js";
 export { nativePluginReleaseArtifact } from "./native-plugin-release-artifact.js";

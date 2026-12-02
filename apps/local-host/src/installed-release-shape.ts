@@ -13,11 +13,14 @@ import { BUILDER_PLUGIN_ID, builderManifest } from "@molis-ai/molis-work-plugin-
 /**
  * The shape of the old plugin studio's releases (the JSON-DSL studio removed in 113-5 K1), kept here only because the installed sandbox
  * package runtime (`installed-*.ts`, `sandbox-package*.ts`) still reads signed packages in this shape. Apart from test fixtures, nothing can
- * produce such a package any more. It goes away with the X line's single extension process (113-5 ②, wave 3), which deletes
- * `packages/plugin-sandbox/` and the `installed-*.ts` runtime whole; no other code may start referring to it (coordinator 2026-12-02).
+ * produce such a package any more. Except for the `model.generate` definition, all of it is deleted with `installed-*` in wave 3 (the X
+ * line's single extension process, 113-5 ②), and no other code may start referring to it. The `model.generate` definition (input and
+ * output, consent wording, execution, stand-in) is the one platform capability plugins call models through and is still needed inside
+ * ExtensionHost after wave 3: the X line moves it into the platform model capability provider, into that action's own definition, and
+ * keeps no separate table (`STUDIO_CAPABILITIES` does not stay) (coordinator and direction review 2026-12-02).
  * Moved unchanged, and only what the runtime still uses: the release types; the private-storage namespace it keeps approvals in (the
  * studio's `plugin-builder/storage.ts`); the `model.generate` capability it registers for installed plugins, with its stand-in (the
- * studio's `agent-capabilities.ts`); `inDesignOrder` and `FRAME_QUERY`, which its page reads. No other function, check or renderer came.
+ * studio's `agent-capabilities.ts`); `inDesignOrder` and the frame query (`FRAME_QUERY`, `FRAME_PARAM`, `FRAME_VALUE`), which its page reads. No other function, check or renderer came.
  */
 
 /** One browser acceptance case a release carried; the package runtime keeps them as declared. */
@@ -88,8 +91,9 @@ export function studioStorage(db: ConstructorParameters<typeof SqlitePluginPriva
   return new SqlitePluginPrivateStorage(db).forPlugin(context, builderManifest);
 }
 
-/** The query a builder frame document is asked for with; without it the page is a direct visit and opens the workbench. */
-export const FRAME_QUERY='frame=workbench';
+/** The query a builder frame document is asked for with; without it the page is a direct visit and opens the workbench. Writers and readers use these. */
+export const FRAME_PARAM = 'frame', FRAME_VALUE = 'workbench';
+export const FRAME_QUERY = FRAME_PARAM + '=' + FRAME_VALUE;
 
 /** Nodes follow the design's part order however they were placed: parts kept from the previous design are placed before new ones. */
 export function inDesignOrder<T extends { id: string }>(design: { parts: readonly { id: string }[] } | null | undefined, nodes: readonly T[]): T[] {

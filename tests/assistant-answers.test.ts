@@ -389,7 +389,7 @@ test("CORE-02 AssistantService.control deferred stop settles remaining child del
     control: async () => {},
     collaboration: {
       read: async () => [],
-      works: {
+      boards: {
         hold: async () => {},
         read: async () => [],
         onReady: () => () => {},

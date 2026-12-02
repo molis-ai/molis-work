@@ -39,6 +39,8 @@ export { installedLibrarySnapshots } from "./installed-plugin-libraries.js";
 export { pluginImageGenerationFor } from "./plugin-image-generation-service.js";
 export { pluginModelFor } from "./plugin-model-service.js";
 export { forgetSandboxImageBindings, sandboxImageGenerationFor } from "./sandbox-image-generation.js";
+// Only for tests (the installation-bindings invariants); goes with installed-* in wave 3.
+export { forgetSandboxHomeChoicesOf } from "./plugin-installation-cleanup.js";
 export { sandboxModelDeclaration, withSandboxModelSettings } from "./sandbox-model-settings.js";
 export { reservedHomeName, sandboxImageNamespace, sandboxProviderId } from "./sandbox-home-names.js";
 export { exposeInstalledPlugin, exposedActionId, exposedOperationCosts, exposedOperationPolicies, type ExposedOperationPolicy } from "./installed-plugin-exposed-actions.js";

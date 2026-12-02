@@ -97,7 +97,7 @@ export interface PluginRetainedItem {
     readonly label?: string;
 }
 
-export type PluginRetainedKind = "home_library" | "owner_files" | "network_credential" | "installation_binding" | "task_grant" | "declared_rule";
+export type PluginRetainedKind = "home_library" | "owner_files" | "network_credential" | "installation_binding" | "task_grant" | "declared_rule" | "model_choice";
 
 export type PluginRetainedReason = "ownership_unverified" | "other_holder" | "inventory_unavailable";
 

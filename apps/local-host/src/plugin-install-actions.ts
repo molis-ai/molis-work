@@ -124,7 +124,7 @@ export const pluginInstallActions = {
 const controlOutput = { type: "object", required: ["plugin_id", "state"], properties: { plugin_id: text, state: text } };
 /** What an uninstall kept that it would otherwise have taken off, and why (BL-915); present only when something stayed behind. No path, reference or secret. */
 const retainedItem = { type: "object", required: ["kind", "reason"], properties: {
-  kind: { enum: ["home_library", "owner_files", "network_credential", "installation_binding", "task_grant", "declared_rule"] },
+  kind: { enum: ["home_library", "owner_files", "network_credential", "installation_binding", "task_grant", "declared_rule", "model_choice"] },
   reason: { enum: ["ownership_unverified", "other_holder", "inventory_unavailable"] }, label: { type: "string", maxLength: 200 } } };
 const uninstallOutput = { ...controlOutput, properties: { ...controlOutput.properties, retained: { type: "array", minItems: 1, items: retainedItem } } };
 const controlInput = { plugin_id: { type: "string", minLength: 1, maxLength: 200 } } as const;

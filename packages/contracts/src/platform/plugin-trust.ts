@@ -172,8 +172,11 @@ export interface PluginUninstallTarget {
   readonly manifest_digest: string;
 }
 
-/** What an uninstall kept that it would otherwise have taken off (BL-915): the plugin's own Home library, its files, its bindings or declared rules. */
-export type PluginRetainedKind = "home_library" | "owner_files" | "network_credential" | "installation_binding" | "task_grant" | "declared_rule";
+/**
+ * What an uninstall kept that it would otherwise have taken off (BL-915): the plugin's own Home library, its files, its bindings, declared rules,
+ * or the models chosen for it (its image slots and its own model choice, kept when the Home could not be read; user 2026-12-02).
+ */
+export type PluginRetainedKind = "home_library" | "owner_files" | "network_credential" | "installation_binding" | "task_grant" | "declared_rule" | "model_choice";
 /** Why it was kept: what owns it could not be proven, something else still holds it, or the Home could not be read all the way through to tell. */
 export type PluginRetainedReason = "ownership_unverified" | "other_holder" | "inventory_unavailable";
 

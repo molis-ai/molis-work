@@ -94,11 +94,37 @@ export class StudioDrafts {
     return row(found);
   }
 
-  /** Builds the draft beside itself (`buildDraft`, which refuses only C-03 escapes and swaps the new build in whole after `beforeEffect`). */
+  /**
+   * Builds the draft beside itself (`buildDraft`, which refuses only C-03 escapes and swaps the new build in whole after `beforeEffect`).
+   * The build runs beside other calls, so the person may delete the draft while it builds: its row is checked once more right before the
+   * swap, and a build whose draft is gone is not swapped in. A delete that lands between that check and the swap is caught after it,
+   * and the build it left is removed, so no `builds/<build_uuid>/` outlives its draft.
+   */
   async build(buildUuid: string, call: Pick<StudioBuildInput, "signal" | "beforeEffect"> = {}): Promise<StudioBuildResult> {
     const { build_uuid } = this.get(buildUuid);
     const folders = this.folders(build_uuid);
-    return buildDraft({ root: folders.draft, out: folders.build, ...call });
+    const deleted = () => studioErrors.draft_missing("这份草稿在构建时被删除了", { build_uuid });
+    const orphaned = async () => {
+      if (this.exists(build_uuid)) return false;
+      await rm(folders.build, { recursive: true, force: true });
+      return true;
+    };
+    let result: StudioBuildResult;
+    try {
+      result = await buildDraft({ root: folders.draft, out: folders.build, signal: call.signal, beforeEffect: async () => {
+        await call.beforeEffect?.();
+        if (!this.exists(build_uuid)) throw deleted();
+      } });
+    } catch (error) {
+      await orphaned();
+      throw error;
+    }
+    if (await orphaned()) throw deleted();
+    return result;
+  }
+
+  private exists(buildUuid: string): boolean {
+    return withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, db => db.reader.prepare("SELECT 1 FROM plugin_studio_drafts WHERE build_uuid = ?").get(buildUuid)) !== undefined;
   }
 
   /** Removes the draft, its files and its build; one already gone is not an error (the person's intent is met). */

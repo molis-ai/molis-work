@@ -111,6 +111,22 @@ test("drafts are the person's: rows in home.db, files under the Studio's owner f
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
+test("a draft deleted while it builds gets no build: nothing is swapped in under builds/", async () => {
+  const home = mkdtempSync(join(tmpdir(), "molis-work-studio-home-"));
+  const partition = join(realpathSync(home), "personal-space");
+  try {
+    const drafts = new StudioDrafts(home, () => partition);
+    const { build_uuid } = await drafts.create("Counter");
+    const built = join(partition, "plugin-files", "plugin-studio", "builds", build_uuid);
+    assert.equal((await drafts.build(build_uuid)).ok, true);
+    // The person deletes the draft while its build runs; the build reaches its last step after the delete.
+    await assert.rejects(drafts.build(build_uuid, { beforeEffect: async () => { await drafts.remove(build_uuid); } }),
+      (error: { code?: string }) => error.code === "plugin_builder.draft_missing");
+    assert.equal(existsSync(built), false);
+    assert.deepEqual(readdirSync(join(built, "..")).filter(name => name.includes(build_uuid)), []);
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
 test("a build replaces the output whole: a failed rebuild leaves nothing installable from the build before", async () => {
   const d = draft({ ...MINIMAL, "locales/zh.json": "{}" });
   const files = () => readdirSync(d.out, { recursive: true }).map(String).sort();

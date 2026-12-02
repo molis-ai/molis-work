@@ -366,6 +366,7 @@ test("SLIM-05 staging an owner's files holds them out of reach until restore put
   again.close();
   assert.equal(existsSync(base), false);
   assert.deepEqual(readdirSync(join(partitionRoot, "plugin-files")), [], "close leaves nothing behind");
+});
 
 test("SLIM-05 113-4② home.db opens only for tables registered by the Host's list, as they were registered", t => {
   const { home } = scratch(t);

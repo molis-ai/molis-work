@@ -46,7 +46,7 @@ test("SPC-C06: the caller selects the text mode and package owner for every refe
     assertProblem({ ...draftRole, [field]: { key: "weekly.role.editor" } }, `$.${field}`, /不收键/u);
     assertProblem({ ...packageRole, [field]: { key: "notes.role.editor" } }, `$.${field}`, /本包的文字前缀/u, pack);
   }
-  assertProblem(packageRole, "$", /插件 ID/u, { source: "package", owner: platformTextOwner("weekly") });
+  assertProblem(packageRole, "$", /插件 UUID/u, { source: "package", owner: platformTextOwner("weekly") });
   assertProblem({ ...packageRole, title: { key: "weekly.role.editor", owner: pack.owner.owner } }, "$.title", /不能写 owner/u, pack);
 });
 
@@ -100,9 +100,9 @@ test("SPC-C06: action tools reuse exact parser rules and refuse extra fields", (
 });
 
 test("SPC-C06: Skill references use package and token rules across packs, and collaborators are locally unique IDs", () => {
-  const skills = Array.from({ length: 129 }, (_, index) => ({ ...skill, pack: `8ef17da7-fb38-4e2a-8c1f-cf6da1bca3e2${index}` }));
+  const skills = Array.from({ length: 129 }, (_, index) => ({ ...skill, pack: `8ef17da7-fb38-4e2a-8c1f-${index.toString(16).padStart(12, "0")}` }));
   assert.deepEqual(inspectRoleTemplate({ ...draftRole, skills, works_with: ["writer", "not-looked-up-here"] }, draft), []);
-  assertProblem({ ...draftRole, skills: [{ ...skill, pack: "notes" }] }, "$.skills[0].pack", /插件 ID/u);
+  assertProblem({ ...draftRole, skills: [{ ...skill, pack: "notes" }] }, "$.skills[0].pack", /插件 UUID/u);
   assertProblem({ ...draftRole, skills: [{ ...skill, skill_id: "Draft_Summary" }] }, "$.skills[0].skill_id", /Skill 标识/u);
   assertProblem({ ...draftRole, skills: [{ ...skill, version: 1 }] }, "$.skills[0].version", /不认识字段/u);
   assertProblem({ ...draftRole, works_with: [" "] }, "$.works_with[0]", /非空/u);

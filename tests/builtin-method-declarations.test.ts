@@ -43,7 +43,8 @@ test("builtin-methods: a method with business tools is the Assistant's, never Co
 
 test("builtin-methods: every method's words the catalog shows have an English entry", () => {
   for (const manifest of PLUGINS) {
-    const owner = manifest.plugin_uuid.split(".").at(-1)!;
+    // Its words are keyed by the prefix its Manifest declares, which is also the folder its language files are in.
+    const owner = manifest.ui.locales!.text_prefix!;
     assertPageWords(owner, (manifest.methods ?? []).flatMap(method =>
       (["name", "description", "when_to_use", "when_not_to_use"] as const).filter(field => method[field])
         .map(field => `${owner}.skill.${method.skill_id}.${field.replaceAll("_", "-")}`)));

@@ -58,6 +58,7 @@ export function validateSettingsDeclaration(manifest: {
   readonly settings_entries?: unknown;
   readonly actions?: unknown;
   readonly plugin_uuid?: unknown;
+  readonly ui?: unknown;
 }): readonly PluginDeclarationProblem[] {
   const declaration = manifest.settings_entries;
   if (declaration === undefined) return [];

@@ -91,10 +91,16 @@ export class UiViewRegistry<Manifest extends UiViewRegistryManifest = UiViewRegi
         });
       }
     }
+    // Views of one `order`: one plugin's keep their view ids' order (copies of one plugin keep the order they came in); different plugins'
+    // are told apart by what they declare, the view's title, then the plugin's name and the view's id. A plugin's identity is a UUID,
+    // which says nothing a person reads, so it only settles two plugins alike in every one of those.
     this.#views = views.sort((left, right) =>
       left.order - right.order
-      || left.plugin_id.localeCompare(right.plugin_id)
-      || left.view_id.localeCompare(right.view_id));
+      || (left.plugin_id === right.plugin_id ? compareText(left.view_id, right.view_id)
+        : compareText(left.title, right.title)
+          || compareText(left.plugin_title, right.plugin_title)
+          || compareText(left.view_id, right.view_id)
+          || compareText(left.plugin_id, right.plugin_id)));
   }
 
   /** Views for one region, already in the order the shell should render them. */
@@ -115,4 +121,9 @@ export class UiViewRegistry<Manifest extends UiViewRegistryManifest = UiViewRegi
     const found = this.#views.find((item) => item.plugin_id === pluginId && item.view_id === viewId);
     return found ? detachedView(found) : null;
   }
+}
+
+/** The same order on every machine: by UTF-16 code units, never by the runtime's locale. */
+function compareText(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
 }

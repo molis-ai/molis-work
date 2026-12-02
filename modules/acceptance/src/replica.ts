@@ -1,4 +1,3 @@
-import { ACCEPTANCE_EVIDENCE_MAX } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { canonicalJsonText, createSyncConflictState, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { createSqliteReplica, namespacedReplicaDatabase, type ReplicaDatabase } from "@molis-ai/molis-work-storage";
@@ -92,7 +91,7 @@ function validateRow(table: Table, row: Row): void {
       || !(row.reporter_session === null || nonEmptyText(row.reporter_session))
       || !nonEmptyText(row.actor_id) || !nonEmptyText(row.reported_at)) throw invalid();
     const evidence = parseJson(row.evidence_json);
-    if (!Array.isArray(evidence) || evidence.length > ACCEPTANCE_EVIDENCE_MAX) throw invalid();
+    if (!Array.isArray(evidence)) throw invalid();
     const kinds = evidence.map(validateEvidenceRef);
     if (row.tier !== "self_reported") {
       if (row.gap !== null || !nonEmptyText(row.reporter_session) || kinds.length === 0) throw invalid();
@@ -105,7 +104,6 @@ function validateRow(table: Table, row: Row): void {
     || !positiveInt(row.requirement_version) || !positiveInt(row.stands_round) || !nonEmptyText(row.version)
     || typeof row.decision !== "string" || !DECISIONS.has(row.decision)
     || !(row.note === null || typeof row.note === "string")
-    || (row.decision === "returned" && !nonEmptyText(row.note))
     || !nonEmptyText(row.origin) || !nonEmptyText(row.origin_ref) || !nonEmptyText(row.actor_id) || !nonEmptyText(row.decided_at)) throw invalid();
 }
 

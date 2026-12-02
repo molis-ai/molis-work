@@ -45,13 +45,15 @@ const platform = ["zh", "en"].map(locale => {
   if (!pack.ok) throw new Error(`Invalid workbench words: ${JSON.stringify(pack.problems)}`);
   return pack.value;
 });
+// The owner's words, from its Manifest: keyed `notes.*` (`ui.locales.text_prefix`).
+const ownerText = ui.pluginTextOwner({ plugin_uuid: owner, ui: { locales: { text_prefix: "notes" } } });
 const packs: UiLocalePack[] = [
   { owner, locale: "de", format_version: 1, messages: ownerWords },
   { owner, locale: "en", format_version: 1, messages: ownerWords },
   ...platform,
 ];
 const textScope = (context: TestContext) =>
-  context.after(ui.installTextForTest({ packs, locale: "zh" }));
+  context.after(ui.installTextForTest({ packs, owners: [ownerText], locale: "zh" }));
 const current: PresentationValueItem = { subject, revision: "private-revision-id", state: "ok", values };
 const display = { ownerDisplay: plugin, locale: "en", read: current } as const;
 
@@ -64,7 +66,7 @@ test("SSC-14: the real composition row and a direct owner values read use the sa
   const service = new SurfaceCompositionService();
   const result = await service.compose({ slot: { kind: "plugin-slot", plugin_id: owner, slot_id: "results" }, subjects: [subject] }, {
     caller: { actor_id: "local", project_id: "test", audience: "user" },
-    catalog: () => [{ plugin_id: owner, text_owner: ui.pluginTextOwner({ plugin_uuid: owner, ui: { locales: { text_prefix: "notes" } } }), install_id: "notes-install", revision: "1", state: "running", scope: "project",
+    catalog: () => [{ plugin_id: owner, text_owner: ownerText, install_id: "notes-install", revision: "1", state: "running", scope: "project",
       slots: [{ slot_id: "results", accepts: [], accepts_forms: ["row"], max: 1 }], presentation: { objects: [object] } }],
     discover: () => ({
       views: [view(defineSubjectContextAction("notes.read", 1, subject.kind, "Read", [])), view(definePresentationValuesAction("notes.values", 1, [subject.kind], "Values", []))],

@@ -14,7 +14,7 @@ const caller: ActionCallContext = { actor_id: "intent-user", runtime_session_id:
   permissions: ["connectors:management:read", "connectors:management:write"] };
 type State = { status: string; connection_id: string; intent_revision?: string; commit_held?: boolean; completion_ready?: boolean };
 const prepare = (server: IntentServer, service = "model-api", method = "token", owner = caller) => server.host.homeActionClient().invoke(owner, connectorSetupAction,
-  { service_id: service, method, display_name: "Intent account", expected_revision: null }) as Promise<{ authorization_id: string }>;
+  { service_id: service, method, display_name: "Intent account" }) as Promise<{ authorization_id: string }>;
 const read = (server: IntentServer, id: string, owner = caller) => server.host.homeActionClient().invoke(owner, connectorManagementActions.authorization, { authorization_id: id }) as Promise<State>;
 const decide = (server: IntentServer, id: string, revision: string, decision = "retain", owner = caller) => server.host.homeActionClient().invoke(owner, connectorSetupIntentAction,
   { authorization_id: id, intent_revision: revision, decision }) as Promise<State>;
@@ -76,7 +76,7 @@ test("S-37 ASC-34: a held replacement cannot overwrite a connection changed else
   const home = await openTestHome(t);
   const original = withConnectorConnections(home.home, store => store.createToken({ serviceId: "model-api", displayName: "Original", token: "fixture-original-secret" }));
   const prepared = await home.host.homeActionClient().invoke(caller, connectorSetupAction, { service_id: "model-api", method: "token", display_name: "Replacement",
-    connection_id: original.connection_id, expected_revision: original.updated_at }) as { authorization_id: string };
+    connection_id: original.connection_id }) as { authorization_id: string };
   hold(home.home, "retained-account");
   const response = await fetch(home.origin + `/api/settings/connectors/connections/${original.connection_id}`, { method: "PATCH",
     headers: { origin: home.origin, "content-type": "application/json", "x-molis-work-control-token": home.controlToken, "x-molis-work-idempotency-key": crypto.randomUUID() },
@@ -155,7 +155,7 @@ test("S-37 ASC-34: malformed held credentials are rejected before any completion
   }
   const original = withConnectorConnections(home.home, store => store.createToken({ serviceId: "model-api", displayName: "Original", token: "fixture-original-secret" }));
   const request = await home.host.homeActionClient().invoke(caller, connectorSetupAction, { service_id: "model-api", method: "token", display_name: "Replacement",
-    connection_id: original.connection_id, expected_revision: original.updated_at }) as { authorization_id: string };
+    connection_id: original.connection_id }) as { authorization_id: string };
   hold(home.home, "invalid-replacement");
   const response = await fetch(home.origin + `/api/settings/connectors/connections/${original.connection_id}`, { method: "PATCH",
     headers: { origin: home.origin, "content-type": "application/json", "x-molis-work-control-token": home.controlToken, "x-molis-work-idempotency-key": crypto.randomUUID() },

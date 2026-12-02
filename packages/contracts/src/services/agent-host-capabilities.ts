@@ -94,7 +94,7 @@ const shape = <R extends readonly string[], P extends Record<string, unknown>>(r
 const list = <I>(items: I) => ({ type: "array", items }) as const;
 const coverage = { enum: ["unknown", "reported", "estimated", "partial", "partial-estimated"] } as const;
 const turnOutput = shape(["turn_id", "kind", "text", "at"], { turn_id: string, kind: { enum: ["user", "assistant", "system", "notice"] }, text: string, at: { type: ["string", "null"] }, sequence: number,
-  steer: shape(["id", "state"], { id: string, state: { enum: ["received", "applied", "read", "unread", "withdrawn"] }, key: string, about: string, model_claim: object, questions: objects }) });
+  steer: shape(["id", "state"], { id: string, state: { enum: ["received", "applied", "read", "unread", "withdrawn"] }, key: string, about: string, questions: objects }) });
 const activityOutput = shape(["call_id", "name", "target", "state", "summary", "at"], { call_id: string, name: string, target: string, state: { enum: ["started", "completed", "failed", "unknown"] },
   summary: string, output: string, output_truncated: { type: "boolean" }, output_hidden_lines: number, at: { type: ["string", "null"] }, sequence: number });
 const usageOutput = shape(["tokens"], { tokens: shape(["input", "output"], { input: number, output: number, cached_input: number, cache_creation: number, reasoning: number }),

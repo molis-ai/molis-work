@@ -706,7 +706,7 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
     return true;
   },
   // Facts about supplements: applyRunEvent projects them into the receipts; the stream itself has nothing to show.
-  ...Object.fromEntries(["steer-applied", "steer-read", "steer-withdrawn", "inputs-acknowledged"].map(type => [type, () => false])),
+  ...Object.fromEntries(["steer-applied", "steer-read", "steer-withdrawn"].map(type => [type, () => false])),
 };
 
 const POST_TERMINAL_EVENTS: ReadonlySet<string> = new Set(["run-recovered", "usage", "usage-recorded", "compaction-usage-recorded", "memory-context"]);

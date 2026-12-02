@@ -200,8 +200,6 @@ test("existing owners: mixed Assistant save keeps candidate/confirmation/unavail
     // Batch 42: the Assistant may open a Skill draft (`skills.drafts.create`), which nothing uses until the person adopts it
     // (S-skill-authoring); no capability that writes an installed Skill or method is offered to it.
     assert.ok(!catalog.capabilities.some(item => item.capability_id !== "skills.drafts.create" && /skill.*(create|update)|method.*(create|update)/i.test(item.capability_id)), "the Assistant can open a Skill draft but write no installed Skill or method");
-    let declinedInput = "";
-    const declinedNote = "遵守拒绝：这条项目长期说明未保存，不改用其它存储绕过；继续查询方法能力。";
     const mixed = await f.assistant(original, [
       () => ({ name: "find-capabilities", input: { query: "Goals 长期说明" } }),
       () => guidanceCall("projects.guidance.read", {}),
@@ -209,20 +207,8 @@ test("existing owners: mixed Assistant save keeps candidate/confirmation/unavail
       request => { assert.equal(toolField(request.messages, "memory_id"), ""); assert.equal(typeof toolField(request.messages, "candidate_id"), "string"); return guidanceCall("projects.guidance.add", input, true); },
       request => {
         assert.equal(toolField(request.messages, "created"), undefined, "rejected confirmation has no save receipt");
-        assert.ok(request.tools?.some(tool => tool.name === "acknowledge-inputs"), "the current request offers the public input receipt tool");
-        const notices = request.messages.flatMap((message, index) => {
-          if (!("role" in message) || message.role !== "user" || typeof message.content !== "string") return [];
-          const above = request.messages[index - 1];
-          if (!above || !("role" in above) || above.role !== "user" || typeof above.content !== "string"
-            || !above.content.includes("用户拒绝了这次修改") || !above.content.includes(projectGuidanceActions.add.action.title)) return [];
-          const id = message.content.match(/^\[input id\] The input just above has the id (steer-[0-9a-z]+-[0-9a-z]+)\. Use it to refer to that input in acknowledge-inputs\.$/)?.[1];
-          return id ? [id] : [];
-        });
-        assert.equal(notices.length, 1, "one actual Context input-id record is paired with this Goals refusal, not an old tool result");
-        declinedInput = notices[0]!;
-        return { name: "acknowledge-inputs", input: { items: [{ input: declinedInput, treatment: "apply-now", kind: "constraint", impacts: ["constraint"], note: declinedNote }] } };
+        return { name: "find-capabilities", input: { query: "Skill" } };
       },
-      () => ({ name: "find-capabilities", input: { query: "Skill" } }),
       request => {
         assert.equal(typeof toolField(request.messages, "found"), "number", "the Skill query really returned a directory result");
         const capabilities = toolField(request.messages, "capabilities");
@@ -231,11 +217,9 @@ test("existing owners: mixed Assistant save keeps candidate/confirmation/unavail
         return "偏好待你认可；项目规则未保存（你拒绝了确认）；方法未保存（没有创作能力）；今天的要求只留本次会话。";
       },
     ], { decisions: ["reject"] });
-    const refusal = mixed.view.rounds[0]!.turns.find(turn => turn.steer?.id === declinedInput)?.steer;
-    assert.ok(refusal, "the completed Work retains the exact refusal input seen in the model Context");
-    assert.equal(refusal.id, declinedInput); assert.equal(refusal.source, "host"); assert.equal(refusal.state, "read");
-    assert.deepEqual([refusal.model_claim?.treatment, refusal.model_claim?.kind, refusal.model_claim?.impacts, refusal.model_claim?.note],
-      ["apply-now", "constraint", ["constraint"], declinedNote], "the public acknowledgement is bound to the same refusal identity");
+    const refusal = mixed.view.rounds[0]!.turns.find(turn => turn.steer?.source === "host" && turn.text.includes("用户拒绝了这次修改"))?.steer;
+    assert.ok(refusal, "the completed Work retains the refusal input the model read");
+    assert.equal(refusal.state, "read");
     assert.match(JSON.stringify(mixed.view.rounds), /偏好待你认可/);
     assert.deepEqual((await manager.invoke(projectGuidanceActions.read, {})).entries, []);
     assert.deepEqual((await manager.invoke(memoryActions.list, {})).items, []);

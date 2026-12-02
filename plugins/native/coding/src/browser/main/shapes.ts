@@ -69,7 +69,7 @@ export interface TurnView {
   readonly text: string;
   readonly html?: string;
   readonly sequence?: number;
-  readonly steer?: { readonly id: string; readonly key?: string; readonly model_claim?: { readonly treatment?: string } };
+  readonly steer?: { readonly id: string; readonly key?: string };
 }
 
 /** One tool call of a round. */

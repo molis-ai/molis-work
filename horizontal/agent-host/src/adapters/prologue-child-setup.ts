@@ -14,9 +14,9 @@ import { TASKBOARD_PROMPT } from "../taskboard-prompt.js";
 type ChildRole = NonNullable<PrologueStartInput["subagents"]>[number];
 
 /** What a parent that hands its children their own directories may hold: reading, dispatching, asking the person, the board,
- * the project's sessions and saying how it handles a supplement (receipts 3e-0b); no tool that writes or runs anything.
+ * and the project's sessions; no tool that writes or runs anything.
  * The names are read from the Agent Host's one tool set (`AGENT_TOOLS`), so this can never name a tool the set no longer has. */
-const WORKSPACE_PARENT_TOOL_NAMES: readonly string[] = ["read-file", "list", "search", "find-symbol", "context-remaining", "dispatch-subagent", "await-subagents", "steer-subagent", "ask-user", "acknowledge-inputs", "board-read", "board-report", "session-send"];
+const WORKSPACE_PARENT_TOOL_NAMES: readonly string[] = ["read-file", "list", "search", "find-symbol", "context-remaining", "dispatch-subagent", "await-subagents", "steer-subagent", "ask-user", "board-read", "board-report", "session-send"];
 const WORKSPACE_PARENT_TOOLS: readonly string[] = WORKSPACE_PARENT_TOOL_NAMES.map(name => {
   const entry = AGENT_TOOLS.find(tool => tool.name === name);
   if (!entry) throw new Error(`workspace parent tool ${name} is not in AGENT_TOOLS`);

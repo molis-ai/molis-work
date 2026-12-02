@@ -117,9 +117,9 @@ test("AC-07 AC-11 a round parked on its question at shutdown comes back with tha
   assert.match(bodies[heard]!, /明天/, "and gets the answer");
 });
 
-// specs/ai-input-receipts 3e-0: business roles now also name acknowledge-inputs. That adds no reach: a business role naming
-// a tool that touches a directory or runs a command is still refused before any run exists, and the model is never asked.
-test("RCPT-363, 3e-0: a business role still gets no directory or command tool; acknowledge-inputs alone starts", { timeout: 30_000 }, async t => {
+// A business role naming a tool that touches a directory or runs a command is refused before any run exists, and the model
+// is never asked; one naming only business tools starts.
+test("RCPT-363, 3e-0: a business role still gets no directory or command tool; a business tool alone starts", { timeout: 30_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-business-tools-"));
   let requests = 0;
   t.mock.method(globalThis, "fetch", async () => (requests++, cogniaModelResponse("好的。")));
@@ -132,9 +132,9 @@ test("RCPT-363, 3e-0: a business role still gets no directory or command tool; a
   const start = (host_tools: string[]) => adapter.start({ ...owner, session, workspace: "business", role_id: "helper", task: "安排会议",
     role: { role_id: "helper", version: 1, workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools } });
   for (const tool of ["read-file", "list", "search", "write", "edit-file", "run-command"]) {
-    await assert.rejects(start(["acknowledge-inputs", tool]), (error: { code?: string }) => error.code === "agent.capability_unavailable", `RCPT-363 ${tool} is refused`);
+    await assert.rejects(start(["ask-user", tool]), (error: { code?: string }) => error.code === "agent.capability_unavailable", `RCPT-363 ${tool} is refused`);
   }
   assert.equal(requests, 0, "RCPT-363 refused before the model is asked");
-  const started = await start(["acknowledge-inputs"]);
+  const started = await start(["ask-user"]);
   assert.ok(started.ref.run_id, "RCPT-363 the business set itself starts");
 });

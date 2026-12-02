@@ -20,7 +20,7 @@ function ended(): Response {
   return new Response(frames.map(frame => `event: ${frame.type}\ndata: ${JSON.stringify(frame)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });
 }
 
-test("RCPT-365, 3e-0b: the writers parent still cannot hold a tool that writes or runs; with acknowledge-inputs it starts", { timeout: 60_000 }, async t => {
+test("RCPT-365, 3e-0b: the writers parent still cannot hold a tool that writes or runs; with its own tools it starts", { timeout: 60_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-workspace-parent-"));
   const parent = join(root, "parent"), child = join(root, "a");
   for (const directory of [parent, child]) await mkdir(directory);
@@ -49,12 +49,11 @@ test("RCPT-365, 3e-0b: the writers parent still cannot hold a tool that writes o
   }
   assert.equal(calls, 0, "RCPT-365 refused before any model call");
 
-  assert.ok(codingAgentManifest.roles.find(one => one.role_id === "writers")!.host_tools!.includes("acknowledge-inputs"), "the writers role lists it");
   const handle = await host.start("prologue", await request(), authority(codingAgentManifest));
   for (const deadline = Date.now() + 30_000; !["completed", "failed", "cancelled", "stopped"].includes((await adapter.read(handle.ref)).phase);) {
     assert.ok(Date.now() < deadline, "the round ends"); await new Promise(resolve => setTimeout(resolve, 25));
   }
   const view = await adapter.read(handle.ref);
   assert.equal(view.phase, "completed", JSON.stringify({ stop: view.stop_reason, error: (view as { error?: unknown }).error }));
-  assert.ok(offered.includes("acknowledge-inputs"), `RCPT-365 the writers round is offered it: ${offered}`);
+  assert.ok(offered.includes("ask-user") && !offered.some(name => name === "write" || name === "run-command"), `RCPT-365 the writers round is offered its own tools only: ${offered}`);
 });

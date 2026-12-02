@@ -55,13 +55,11 @@ export const codingAgentManifest: AgentManifest = {
   // 2026-09-28 decision to continue an ending that only announces covers Coding too.
   ending_review: { prompt_id: "coding-ending-review" },
   skills: codingSkills.map(({ body: _body, body_by_locale: _localizedBodies, ...declaration }) => declaration),
-  // acknowledge-inputs: every role the person talks to may say how it handles a supplement; the runtime keeps that as the AI's
-  // claim on its own input ledger and shows the round each supplement's id only when it lists the tool (receipts 3e-0b).
   roles: [
     {
       role_id: CODING_PLANNER_ROLE, version: 2, name: "规划者", execution: "read-only",
       prompts: ["coding-base", "coding-planner"],
-      host_tools: ["context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "acknowledge-inputs", "read-file", "list", "search", "find-symbol"],
+      host_tools: ["context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "read-file", "list", "search", "find-symbol"],
     },
     {
       role_id: CODING_READER_ROLE,
@@ -70,7 +68,7 @@ export const codingAgentManifest: AgentManifest = {
       execution: "read-only",
       prompts: ["coding-base", "coding-reader"],
       // find-symbol: the official coding pack's symbol lookup, answered by the Host's language servers when the person configured one.
-      host_tools: ["context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "acknowledge-inputs", "read-file", "list", "search", "find-symbol"],
+      host_tools: ["context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "read-file", "list", "search", "find-symbol"],
     },
     {
       role_id: CODING_REVIEWER_ROLE,
@@ -80,7 +78,7 @@ export const codingAgentManifest: AgentManifest = {
       // read-only: a reviewer that could edit would be fixing, not reviewing.
       execution: "read-only",
       prompts: ["coding-base", "coding-reviewer"],
-      host_tools: ["context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "acknowledge-inputs", "read-file", "list", "search", "find-symbol"],
+      host_tools: ["context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "read-file", "list", "search", "find-symbol"],
     },
     {
       role_id: CODING_COORDINATOR_ROLE,
@@ -93,7 +91,7 @@ export const codingAgentManifest: AgentManifest = {
       // Background commands: started and stopped under review like any command; reading and waiting on them are reads.
       // board-read / board-report: held so its children can report the steps handed to them (a child never holds a tool its parent lacks).
       // find-symbol: the official coding pack's symbol lookup, for inspecting the main workspace before dispatching.
-      host_tools: ["suggest-action", "context-remaining", "find-tools", "ask-user", "acknowledge-inputs", "read-file", "list", "search", "find-symbol", "run-command", "start-command", "command-output", "command-stop", "await-commands", "dispatch-subagent", "await-subagents", "steer-subagent", "board-read", "board-report", "session-send"],
+      host_tools: ["suggest-action", "context-remaining", "find-tools", "ask-user", "read-file", "list", "search", "find-symbol", "run-command", "start-command", "command-output", "command-stop", "await-commands", "dispatch-subagent", "await-subagents", "steer-subagent", "board-read", "board-report", "session-send"],
     },
     {
       role_id: CODING_WRITERS_ROLE,
@@ -104,7 +102,7 @@ export const codingAgentManifest: AgentManifest = {
       execution: "read-only",
       subagent_workspaces: "required",
       prompts: ["coding-base", "coding-writers"],
-      host_tools: ["context-remaining", "ask-user", "acknowledge-inputs", "read-file", "list", "search", "find-symbol", "dispatch-subagent", "await-subagents", "steer-subagent", "board-read", "board-report", "session-send"],
+      host_tools: ["context-remaining", "ask-user", "read-file", "list", "search", "find-symbol", "dispatch-subagent", "await-subagents", "steer-subagent", "board-read", "board-report", "session-send"],
     },
     {
       role_id: CODING_BUILDER_ROLE,
@@ -115,7 +113,7 @@ export const codingAgentManifest: AgentManifest = {
       execution: "workspace-write",
       prompts: ["coding-base", "coding-builder", "coding-background"],
       // board-wait: the step waits on something outside (a result file, a read-only query's state) with the round over; a wait is a read.
-      host_tools: ["suggest-action", "context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "acknowledge-inputs", "read-file", "list", "search", "find-symbol", "write", "edit-file", "run-command", "start-command", "command-output", "command-stop", "await-commands", "board-read", "board-report", "board-wait", "session-send"],
+      host_tools: ["suggest-action", "context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "read-file", "list", "search", "find-symbol", "write", "edit-file", "run-command", "start-command", "command-output", "command-stop", "await-commands", "board-read", "board-report", "board-wait", "session-send"],
     },
     {
       role_id: CODING_WRITER_ROLE,
@@ -124,7 +122,7 @@ export const codingAgentManifest: AgentManifest = {
       // File-only work does not request command permission.
       execution: "text-edit",
       prompts: ["coding-base", "coding-writer"],
-      host_tools: ["context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "acknowledge-inputs", "read-file", "list", "search", "find-symbol", "write", "edit-file", "session-send"],
+      host_tools: ["context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "read-file", "list", "search", "find-symbol", "write", "edit-file", "session-send"],
     },
   ],
   prompts: [

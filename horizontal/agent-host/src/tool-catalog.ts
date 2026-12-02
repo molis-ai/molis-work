@@ -40,7 +40,6 @@ const BUSINESS: Record<(typeof BUSINESS_HOST_TOOLS)[number], { writes: boolean; 
   "find-tools": { writes: false, description: "Look up the full schema of a tool offered by name only." },
   "context-remaining": { writes: false, description: "See how much context room this round has left." },
   "board-wait": { writes: false, description: "Say what this round's step waits for, and end the run.", unasked: true, board: true },
-  "acknowledge-inputs": { writes: false, description: "Say how this round handles the person's supplements." },
 };
 
 const SUBAGENT: Record<string, { writes: boolean; description: string } & Marks> = {

@@ -159,43 +159,12 @@ export type AgentInputOriginal = { state: "withdrawn"; ref: AgentInputRef }
   | { state: "queued"; ref: AgentInputRef; input: AgentQueuedInput }
   | { state: "run"; ref: AgentInputRef; run: AgentRunRef; text: string; receipt: AgentTurnSteer };
 
-/** How the model says it will treat an input it read (closed set, the runtime's S3 vocabulary). */
-export type AgentInputTreatment = "apply-now" | "later-step" | "new-task" | "needs-clarification" | "not-adopted" | "answered" | "noted" | "merged";
-/** What kind of input the model takes it to be. */
-export type AgentInputKind = "supplement" | "correction" | "constraint" | "request" | "question";
-/** What the model says the input changes; declared, not observed. */
-export type AgentInputImpact = "objective" | "scope" | "priority" | "approach" | "acceptance" | "outputs" | "constraint";
-/**
- * What a statement points at: another input, an app reference, a node of a board, an item of the round's list, a question. These are
- * the Prologue runtime's own target words (S4 `acknowledge-inputs`, `specs/ai-input-receipts/handoff-records.md`), passed on as given:
- * `todo` is an item of this round's to-do list, not the Todo plugin (batch 44 contract-design §3).
- */
-export type AgentInputTarget = { kind: "input" | "app-ref" | "todo" | "pending"; id: string } | { kind: "board-node"; board: string; id: string };
-
-/**
- * The model's own latest statement about an input it read (specs/ai-input-receipts §3.4, SDK S3). It is a claim: the
- * runtime checked only that it names inputs the round read and valid targets; nothing was done because of it, it does not
- * move the receipt's state, and it is not what the Host observed. Pages show it as what the AI says.
- */
-export interface AgentInputModelClaim {
-  treatment: AgentInputTreatment;
-  kind?: AgentInputKind;
-  targets: AgentInputTarget[];
-  impacts: AgentInputImpact[];
-  note?: string;
-  /** The model call whose reply made the statement, and the tool call that carried it. */
-  call_id?: string;
-  tool_call_id?: string;
-  /** How many statements the model made about it; the latest stands. */
-  revisions: number;
-}
-
 /** A question the round asked about an input. `unresolved`: the round ended with no settlement on its ledger. */
 export interface AgentInputQuestion { pending_id: string; state: "open" | "settled" | "expired" | "cancelled" | "unresolved" }
 
 /**
  * A supplement's receipt on its turn, projected by the runtime's own `projectInputReceipts` from the round's ledger.
- * `state` is what happened to it; `model_claim` is only what the model says about it.
+ * `state` is what happened to it.
  */
 export interface AgentTurnSteer {
   id: string;
@@ -210,7 +179,6 @@ export interface AgentTurnSteer {
   key?: string;
   /** The earlier input it is about (`AgentInputSend.about`), as the ledger keeps it. */
   about?: string;
-  model_claim?: AgentInputModelClaim;
   /** Questions asked about it, in the order asked. */
   questions?: AgentInputQuestion[];
 }

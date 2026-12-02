@@ -195,7 +195,7 @@ const ACTIVITY_VERBS: Readonly<Record<string, string>> = { ...TOOL_ACTIVITY_VERB
 /** Activity in the person's terms: what was looked up, read or changed — not the tool log. */
 export function presentActivity(activity: readonly AgentToolActivity[], titles: CapabilityTitles | undefined, ended = false): AssistantActivity[] {
   return activity.flatMap(item => {
-    if (item.name === "reasoning" || item.name === "context-remaining" || item.name === "acknowledge-inputs" || item.name === "board-wait") return [];
+    if (item.name === "reasoning" || item.name === "context-remaining" || item.name === "board-wait") return [];
     // Sub-task traffic and task-board steps are not the assistant's own steps: the panel gets their words with the
     // subagent / board surface (43-1), not as raw tool names.
     if (item.name === "dispatch-subagent" || item.name === "await-subagents" || item.name === "steer-subagent"

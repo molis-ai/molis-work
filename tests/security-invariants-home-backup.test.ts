@@ -426,10 +426,13 @@ test("HB-17 113-4② item 9: every Home block goes back with the snapshot, compa
     const db = new DatabaseSync(file);
     try { db.exec(change); } finally { db.close(); }
     const changed = readFileSync(file);
+    const version = (() => { const db = new DatabaseSync(file, { readOnly: true }); try { return Number(db.prepare("PRAGMA user_version").get()!.user_version); } finally { db.close(); } })();
     rewriteManifest(f.snapshot, manifest => {
       const entry = manifest.entries.find(one => one.path === path)!;
       entry.size = changed.length;
       entry.sha256 = sha256(changed);
+      // The manifest records the version the file was written with, as the build that made the snapshot did.
+      if (entry.user_version !== undefined) entry.user_version = version;
     });
   };
   changeSnapshot("ALTER TABLE hb17_block_rows ADD COLUMN hb17_extra TEXT");

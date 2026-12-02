@@ -9,17 +9,17 @@
   "source": {
     "repository": "git+https://github.com/molis-ai/molis-prologue.git",
     "path": "packages/sdk",
-    "commit": "ece9bfce4892aa9627fabce6c7a164cf74e5ed12",
+    "commit": "c6a51f748dd3f0471829779ab68aee242546ba71",
     "dirty": false,
     "dirtyPaths": [],
     "patches": [],
-    "note": "Official main commit ece9bfce (Prologue PR #231, tree 890ecabcae0cf5f32e5a665ca53cb5f4a7a84431), 85 first-parent commits after the previous package source 8c80bab3 (PR #147-#231). Batch 113-7 upstream slices #147-#218 (Decision 70 relaxations of agent loop, tools, workspace, resources, orchestration and Host contract 3.0; error code / export sweep #199), the two pre-swap slices #219 (role-less subtasks inherit the parent's memory read) and #220 (subtask continuation lands on its original step), the task-board rework #221-#224, #226, #228, #229 (T1-T6), #225 (RR-11), #227 (hitsHardSensitive export), #230 (docs only), and #231 (memory recipe namespace filter, BoardRunStamp with addedIn / revisedIn / madeIn). Version stays 0.1.0-rc.4. No vendor patch."
+    "note": "Official main commit c6a51f74 (Prologue PR #234, tree 6d3dd401da04eb1e62b6b809f91cc4d028d2d736), 88 first-parent commits after the previous package source 8c80bab3 (PR #147-#234). Batch 113-7 upstream slices #147-#218 (Decision 70 relaxations of agent loop, tools, workspace, resources, orchestration and Host contract 3.0; error code / export sweep #199), the two pre-swap slices #219 (role-less subtasks inherit the parent's memory read) and #220 (subtask continuation lands on its original step), the task-board rework #221-#224, #226, #228, #229 (T1-T6), #225 (RR-11), #227 (hitsHardSensitive export), #230 (docs only), #231 (memory recipe namespace filter, BoardRunStamp with addedIn / revisedIn / madeIn), #232 (read restrictions scoped per space), #233 (MCP tool snapshots pass through annotations hints; rediscovery keeps trustReadOnlyHint) and #234 (App reachability judgement sessionsReach). Version stays 0.1.0-rc.4. No vendor patch."
   },
   "artifact": {
     "file": "prologue-sdk-0.1.0-rc.4.tgz",
-    "bytes": 1733314,
-    "sha256": "0c952ac0b6f03fffc2bad1db370629e1c09ab99f65d1288be2ba6d8bd0711529",
-    "integrity": "sha512-Kfh4BM5U5m2dhMRsJaLgxoMaFElfsZcSMtkAvK1IFCb9AYoONafQ6dLqqlCkOZce/pd1Am73pmhWzm2BAoBRrw=="
+    "bytes": 1735181,
+    "sha256": "902eaa50a4640a47ac218a2ed0a169eba68db37c1d14c1da1840da8dd7a3068b",
+    "integrity": "sha512-NnpGUZ76gw/mXUuGWMZaIMuBIpiYrEHI+xMdrhS/QwM8a4ZpolBZKPqfx1HyDelDNriT5ZyZGzidH0/eNR0kGA=="
   },
   "build": {
     "node": "24.15.0",
@@ -27,11 +27,11 @@
     "platform": "darwin",
     "architecture": "arm64",
     "steps": [
-      "Extract two independent clean archives from official main commit ece9bfce4892aa9627fabce6c7a164cf74e5ed12 (Prologue PR #231) via git archive.",
+      "Extract two independent clean archives from official main commit c6a51f748dd3f0471829779ab68aee242546ba71 (Prologue PR #234) via git archive.",
       "Run pnpm install --frozen-lockfile --offline --ignore-scripts, pnpm build, and pnpm -C packages/sdk pack in both clean archives using Node 24.15.0 and pnpm 11.9.0.",
       "Confirm both produced prologue-sdk-0.1.0-rc.4.tgz tarballs are byte-identical via cmp -s and record exact bytes, SHA-256, and SHA-512 integrity."
     ],
     "packedOn": "2026-12-02",
-    "note": "Packed with Work's locked toolchain (Node 24.15.0, pnpm 11.9.0); bytes, SHA-256 and integrity equal the upstream R line's independent double pack. Upstream GitHub Actions Quality run 46890303444 on ece9bfce completed with success; PR head quality:ts passed locally (366 files / 6,010 tests, zero type errors)."
+    "note": "Packed with Work's locked toolchain (Node 24.15.0, pnpm 11.9.0); bytes, SHA-256 and integrity equal the upstream R line's independent double pack. Upstream GitHub Actions Quality run 46924448169 on c6a51f74 completed with success."
   }
 }

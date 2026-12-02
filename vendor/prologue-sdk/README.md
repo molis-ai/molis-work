@@ -1,12 +1,23 @@
 # Prologue SDK 构建来源
 
-## 当前包：official main ece9bfce（2026-12-02，第 113 批换包：113-7 上游各刀、任务板重构、记忆配方范围单与任务板修改盖章）
+## 当前包：official main c6a51f74（2026-12-02，第 113 批换包：113-7 上游各刀、任务板重构、记忆配方范围单、读限制按空间圈、MCP annotations 与可达判定）
 
-运行包为 `prologue-sdk-0.1.0-rc.4.tgz`，**1,733,314 字节**，SHA-256 `0c952ac0b6f03fffc2bad1db370629e1c09ab99f65d1288be2ba6d8bd0711529`。来自上游 `molis-ai/molis-prologue` 官方 main 提交 `ece9bfce4892aa9627fabce6c7a164cf74e5ed12`（[Prologue #231](https://github.com/molis-ai/molis-prologue/pull/231)，树 `890ecabcae0cf5f32e5a665ca53cb5f4a7a84431`），无 vendor 补丁。上游版本号没升，文件名沿用 `0.1.0-rc.4`，`horizontal/agent-host/package.json` 的 `file:` 路径不变，只更新 `pnpm-lock.yaml` 里的 integrity。
+运行包为 `prologue-sdk-0.1.0-rc.4.tgz`，**1,735,181 字节**，SHA-256 `902eaa50a4640a47ac218a2ed0a169eba68db37c1d14c1da1840da8dd7a3068b`。来自上游 `molis-ai/molis-prologue` 官方 main 提交 `c6a51f748dd3f0471829779ab68aee242546ba71`（[Prologue #234](https://github.com/molis-ai/molis-prologue/pull/234)，树 `6d3dd401da04eb1e62b6b809f91cc4d028d2d736`），无 vendor 补丁。上游版本号没升，文件名沿用 `0.1.0-rc.4`，`horizontal/agent-host/package.json` 的 `file:` 路径不变，只更新 `pnpm-lock.yaml` 里的 integrity。
 
-本包含上一份来源 `8c80bab3` 之后 main 上的 85 个首父提交（#147–#231）：113-7 上游各刀（#147–#218：按决定 70 放宽 Agent 循环、工具、工作区、资源与编排，Host 合同 3.0，错误码与导出清扫 #199）；换包前补做的 [#219](https://github.com/molis-ai/molis-prologue/pull/219)（不带角色的子任务继承父亲的记忆读）与 [#220](https://github.com/molis-ai/molis-prologue/pull/220)（子任务续跑落在原来那一步）；任务板重构 T1–T6（#221–#224、#226、#228、#229）；#225（RR-11）；#227（`hitsHardSensitive`）；#230（纯文档）；[#231](https://github.com/molis-ai/molis-prologue/pull/231)（记忆配方 namespace 范围单 `AgentStartInput.memory.filter`，任务板修改由引擎盖章 `BoardRunStamp` / `addedIn` / `revisedIn` / `madeIn`；`madeIn` 是公开输入，Work 接线不传模型或插件给的值）。
+本包含上一份来源 `8c80bab3` 之后 main 上的 88 个首父提交（#147–#234）：
+- 113-7 上游各刀（#147–#218）：按决定 70 放宽 Agent 循环、工具、工作区、资源与编排，Host 合同 3.0，错误码与导出清扫 #199。
+- 换包前补做的两刀：[#219](https://github.com/molis-ai/molis-prologue/pull/219)（不带角色的子任务继承父亲的记忆读）、[#220](https://github.com/molis-ai/molis-prologue/pull/220)（子任务续跑落在原来那一步）。
+- 任务板重构 T1–T6（#221–#224、#226、#228、#229）；#225（RR-11）；#227（`hitsHardSensitive`）；#230（纯文档）。
+- [#231](https://github.com/molis-ai/molis-prologue/pull/231)：记忆配方 namespace 范围单 `AgentStartInput.memory.filter`；任务板修改由引擎盖章（`BoardRunStamp` / `addedIn` / `revisedIn` / `madeIn`）。`madeIn` 是公开输入，Work 接线不传模型或插件给的值。
+- [#232](https://github.com/molis-ai/molis-prologue/pull/232)：读限制可按空间圈（`scopes`）。
+- [#233](https://github.com/molis-ai/molis-prologue/pull/233)：MCP 工具快照原样转出对方的 annotations 三个提示，重新发现补上 `trustReadOnlyHint`。
+- [#234](https://github.com/molis-ai/molis-prologue/pull/234)：App 的可达判定 `sessionsReach`。
 
-两份独立官方 `git archive` 用 Work 锁定的 Node 24.15.0 与 pnpm 11.9.0 离线构建打包，经 `cmp -s` 核验逐字节一致，字节数、SHA-256 与 integrity 和上游 R 线独立两遍打包的值相同。[上游 Quality 运行 46890303444](https://github.com/molis-ai/molis-prologue/actions/runs/46890303444) 在 `ece9bfce` 上成功。现核查 164 个 Prologue 提交，上一份同名 `0.1.0-rc.4`（`8c80bab3`）包可按 `patch-history.json` 的 Git blob 找回。
+核验：
+- 两份独立官方 `git archive` 用 Work 锁定的 Node 24.15.0 与 pnpm 11.9.0 离线构建打包，`cmp -s` 逐字节一致。
+- 字节数、SHA-256 与 integrity 和上游 R 线独立两遍打包的值相同。
+- [上游 Quality 运行 46924448169](https://github.com/molis-ai/molis-prologue/actions/runs/46924448169) 在 `c6a51f74` 上成功。
+- 现核查 167 个 Prologue 提交。上一份同名 `0.1.0-rc.4`（`8c80bab3`）包可按 `patch-history.json` 的 Git blob 找回。
 
 ## 上一份：official main 8c80bab3（2026-11-27，0.1.0-rc.4 网络/会话回收、流截断、缓存语义与子任务分叉加固）
 

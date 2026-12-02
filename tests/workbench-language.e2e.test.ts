@@ -1220,6 +1220,105 @@ test("FSS-20 FSS-34 FSS-37 the catalog switches its existing document without sa
   assert.deepEqual([...new Set(hostTextProblems().filter(problem => !problemsBefore.has(problem)).map(problem => problem.key ?? problem.code))], [], "the real catalog rendered its words from the exact packs");
 });
 
+test("FSS-20 FSS-38 FSS-74 a signed Studio installation switches its words in the same frame and keeps draft and record data", { timeout: 120_000, skip: process.platform !== "darwin" }, async t => {
+  const problemsBefore = new Set(hostTextProblems());
+  const { bilingualNotesPackage, literalStudioExcerpt } = await import("./fixtures/studio-package.js"), { newPublisher } = await import("./fixtures/sandbox-package.js");
+  const { sandboxPackageBuildId } = await import("@molis-ai/molis-work-plugin-sdk");
+  const plugin = (await import("node:crypto")).randomUUID(), bundle = bilingualNotesPackage(newPublisher(), plugin);
+  const surface = "app-" + sandboxPackageBuildId(plugin, bundle.payload.manifest.publisher.signature);
+  const b = await openGoalBrowser(t, "user", undefined, null); if (!b) return;
+  const prefix = "/projects/" + b.projectId, source = prefix + "/plugins/" + plugin + "?frame=workbench", requests: string[] = [];
+  // The stage's page also names the live installation it is bound to (`&installation=`); either form is one release opening.
+  b.server!.on("request", request => { if (request.headers.accept === "application/json" && (request.url === source || request.url?.startsWith(source + "&installation="))) requests.push(source); });
+  const child = await pluginFrameBrowser(t, b, surface);
+  await b.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] }, b.sessionId);
+  const navigate = (path: string) => b.navigate(() => b.command("Page.navigate", { url: b.origin + path }, b.sessionId));
+  await navigate("/locale?lang=zh&next=" + encodeURIComponent(prefix + "/"));
+  await b.waitFor("typeof molisWorkRequest === 'function'");
+  await b.evaluate(`(async()=>{const bundle=${JSON.stringify(bundle)};
+    const pending=await molisWorkRequest(${JSON.stringify(prefix + "/api/plugin-trust/install/preview")},{body:{bundle}});
+    await molisWorkRequest(${JSON.stringify(prefix + "/api/plugin-trust/install/confirm")},{body:{preview_id:pending.preview_id,consent:true,pin_label:"Isolated Studio publisher"}});
+  })()`);
+  const noProof = await b.evaluate<number>(`fetch(${JSON.stringify(source)}, {headers:{accept:"application/json"}}).then(response=>response.status)`);
+  assert.ok(noProof >= 400, "a credentialless projection cannot mint a page grant");
+  requests.length = 0;
+  await navigate(prefix + "/?openSurface=" + encodeURIComponent(surface));
+  const frame = `iframe[data-plugin-frame=${JSON.stringify(surface)}]`;
+  await b.waitFor(`!!document.querySelector(${JSON.stringify(frame)})`, 15000);
+  await child.waitFor("globalThis.__molisPluginReady === true");
+  assert.deepEqual(await child.evaluate(`[document.querySelector("h1").textContent,document.querySelector(".pc-region").getAttribute("aria-label"),
+    document.querySelector('[data-pc-description]').textContent, document.querySelector('[data-field=text]').closest('label').querySelector('.mw-field__label').textContent,
+    document.querySelector('[data-field=text]').placeholder,document.querySelector('[type=submit]').textContent,document.querySelector('[data-pc-value=personal]').textContent]`),
+  ["读书摘记", literalStudioExcerpt, literalStudioExcerpt, "摘录正文", "保留引文", "保存摘记", "个人"]);
+  await child.evaluate(`(() => { const field=document.querySelector('[data-field=text]');field.value='保存摘记';field.dispatchEvent(new Event('input',{bubbles:true}));
+    document.querySelector('[data-pc-value=personal]').click();field.form.requestSubmit(); })()`);
+  await child.waitFor("document.querySelector('[data-record-id]')?.innerText.includes('保存摘记')");
+  await child.click("[data-record-id] [data-pc-select]");
+  await child.waitFor("document.querySelector('[data-detail-open] .pc-detail-meta span')?.textContent === '可见范围 · 个人'");
+  await child.evaluate(`(() => {const field=window.savedStudioField=document.querySelector('[data-field=text]');window.savedStudioBody=document.body;
+    window.savedStudioDetail=document.querySelector('[data-detail-open] .pc-detail-pane');window.savedStudioDetailWord=savedStudioDetail.querySelector('.pc-detail-meta span');
+    window.savedStudioExcerpt=document.querySelector('[data-pc-description]');
+    field.value='unfinished 摘录';field.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('[data-pc-value=team]').click();
+    field.focus();field.setSelectionRange(1,6,'backward');})()`, undefined, "person");
+  const opened = await b.evaluate<string>(`document.querySelector(${JSON.stringify(frame)}).parentElement.dataset.pluginPage`);
+  assert.ok(opened);
+  const tab = `.tab-item[data-tab-kind=plugin][data-plugin=${JSON.stringify(surface)}]`;
+  await b.waitFor(`document.querySelector(${JSON.stringify(tab)})?.querySelector('.tab-item-name')?.textContent === '读书摘记'`);
+  assert.deepEqual(await b.evaluate(`[window.originalInstalledTitle = document.querySelector(${JSON.stringify(tab)}), window.originalMarketTitle = document.querySelector('[data-market-plugin=todo] h2'),
+    JSON.parse(document.querySelector('#workbench-plugin-titles').textContent)[${JSON.stringify(surface)}], originalMarketTitle.textContent].slice(2)`), ["读书摘记", "待办"]);
+  // The project home is composed when it is shown, so this window holds none of it; SCS-12 FSS-34 (surface-home-workbench) switches the shown home's owners' words.
+  const selectLanguage = await chooseEnglishInSettings(t, b);
+  await child.waitFor("document.documentElement.lang === 'en' && document.querySelector('h1').textContent === 'Reading notes'");
+  assert.deepEqual(await child.evaluate(`[savedStudioBody===document.body,savedStudioField===document.querySelector('[data-field=text]'),document.activeElement===savedStudioField,
+    savedStudioField.value,savedStudioField.selectionStart,savedStudioField.selectionEnd,savedStudioField.selectionDirection,document.querySelector('[data-field=access]').value,
+    document.querySelector(".pc-region").getAttribute("aria-label"),savedStudioExcerpt===document.querySelector('[data-pc-description]'),savedStudioExcerpt.textContent,
+    savedStudioField.closest('label').querySelector('.mw-field__label').textContent,savedStudioField.placeholder,document.querySelector('[type=submit]').textContent,
+    document.querySelector('[data-pc-value=personal]').textContent,document.querySelector('[data-record-id]').innerText.includes('保存摘记')]`),
+  [true, true, true, "unfinished 摘录", 1, 6, "backward", "team", literalStudioExcerpt, true, literalStudioExcerpt, "Excerpt text", "Keep the quotation", "Save excerpt", "Personal", true]);
+  assert.deepEqual(await child.evaluate(`[savedStudioDetail===document.querySelector('[data-detail-open] .pc-detail-pane'),
+    savedStudioDetailWord===savedStudioDetail.querySelector('.pc-detail-meta span'),savedStudioDetailWord.textContent,savedStudioDetail.querySelector('h2').textContent]`),
+  [true, true, "Visibility · Personal", "保存摘记"]);
+  assert.deepEqual(await b.evaluate(`[originalInstalledTitle===document.querySelector(${JSON.stringify(tab)}),
+    originalInstalledTitle.querySelector('.tab-item-name').textContent, originalMarketTitle===document.querySelector('[data-market-plugin=todo] h2'),
+    originalMarketTitle.textContent, originalMarketTitle.nextElementSibling.textContent, JSON.parse(document.querySelector('#workbench-plugin-titles').textContent)[${JSON.stringify(surface)}]]`),
+  [true, "Reading notes", true, "Todo", "Write down what needs doing, what’s for today, and who you’re waiting on.", "Reading notes"]);
+  // Switching the workbench to ja: this signed plugin only declares zh/en, so it falls back gracefully to its default (zh) while the shell switches to ja.
+  await selectLanguage("ja");
+  await b.waitFor("document.documentElement.lang === 'ja' && document.querySelector('[data-market-plugin=todo] h2')?.textContent === 'ToDo'");
+  await child.waitFor("document.querySelector('h1')?.textContent === '读书摘记'");
+  assert.deepEqual(await child.evaluate(`[savedStudioBody===document.body,savedStudioField===document.querySelector('[data-field=text]'),
+    savedStudioField.value,savedStudioField.selectionStart,savedStudioField.selectionEnd,savedStudioField.selectionDirection,document.querySelector('[type=submit]').textContent]`),
+  [true, true, "unfinished 摘录", 1, 6, "backward", "保存摘记"]);
+  await selectLanguage("en");
+  await child.waitFor("document.documentElement.lang === 'en' && document.querySelector('h1').textContent === 'Reading notes'");
+  assert.deepEqual([...new Set(hostTextProblems().filter(problem => !problemsBefore.has(problem)).map(problem => problem.key ?? problem.code))], [], "a viewless Home half and the installed release used their actual owners");
+  assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(frame)}).title`), "Reading notes");
+  assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(frame)}).parentElement.dataset.pluginPage`), opened);
+  assert.deepEqual(requests, [source], "language preparation did not mint or re-open a release");
+  const beforeLook = await child.evaluate<string[]>("['--page','--font'].map(name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim())");
+  const { randomUUID } = await import("node:crypto");
+  const selectLook = (expected_revision: number, font: { policy: "follow-skin" } | { policy: "pinned"; scheme: { id: string; revision: number } }) => b.evaluate(
+    `molisWorkRequest('/api/ui/appearance',${JSON.stringify({ body: { request_id: randomUUID(), expected_revision,
+      choice: { kind: "selection", selection: { skin: { id: "folio", revision: 1 }, font, mono: null } } } })})`);
+  await selectLook(0, { policy: "follow-skin" });
+  await child.waitFor("document.documentElement.dataset.uiSkin === 'folio@1' && /Nunito Variable/u.test(getComputedStyle(document.documentElement).getPropertyValue('--font'))");
+  const folioLook = await child.evaluate<string[]>("['--page','--font'].map(name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim())");
+  assert.equal(folioLook[0], "#f4ede2"); assert.notDeepEqual(folioLook, beforeLook);
+  await selectLook(1, { policy: "pinned", scheme: { id: "system-sans", revision: 1 } });
+  await child.waitFor("document.documentElement.dataset.uiFont === 'system-sans@1' && /system-ui/u.test(getComputedStyle(document.documentElement).getPropertyValue('--font'))");
+  const finalLook = await child.evaluate<string[]>("['--page','--font'].map(name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim())");
+  assert.equal(finalLook[0], folioLook[0]); assert.notEqual(finalLook[1], folioLook[1]);
+  assert.deepEqual(await child.evaluate("[savedStudioBody===document.body, savedStudioField.value,savedStudioField.selectionStart,savedStudioField.selectionEnd,document.querySelector('[data-record-id]').innerText.includes('保存摘记')]"),
+    [true, "unfinished 摘录", 1, 6, true]);
+  assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(frame)}).parentElement.dataset.pluginPage`), opened);
+  const wrongProject = `/api/ui/locales?locale=en&page=${encodeURIComponent(opened)}`;
+  const refused = await b.evaluate<number>(`molisWorkRequest(${JSON.stringify(wrongProject)}, {control:true}).then(()=>200,error=>error.status)`);
+  assert.equal(refused, 403, "a project grant cannot be read from the Home route");
+  await b.evaluate(`document.querySelector(${JSON.stringify(frame)}).parentElement.remove()`);
+  const batch = `${prefix}/api/ui/locales?locale=en&page=${encodeURIComponent(opened)}`;
+  await b.waitFor(`window.closedStudioGrant === true || (window.closedStudioGrant === undefined && (window.closedStudioGrant = false,molisWorkRequest(${JSON.stringify(batch)}, {control:true}).then(()=>window.closedStudioGrant=undefined,error=>window.closedStudioGrant=error.status===403),false))`);
+});
+
 test("FSS-35 FSS-36 QEA-168 connection guides translate with the same OAuth form and keep a hidden settings draft", { timeout: 120_000 }, async t => {
   const b = await openGoalBrowser(t, "seeded", undefined, null); if (!b?.projectId) return;
   const { command, sessionId, origin, waitFor, evaluate } = b;

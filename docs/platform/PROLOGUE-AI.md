@@ -408,7 +408,7 @@ prompt 和执行机制「好」，是看得见的：
 
 **输出合同。** 机器要读的，prompt 写清形状，代码负责校验：Coding 规划者的提示词写明「1–20 步，正文总量小于 12,000 字符」，`plugins/native/coding/src/plans.ts` 照样检查，超了就拒绝并说明原因。能用 SDK 的 `structured` 就用；只要 JSON 解码时用 `decodePrologueJsonOutput`，再由业务主人校验含义（第 8 节）。给人看的回复按任务表达，不规定固定标题、固定条数或每次都要的状态段落。Agent 回复里夹着给代码读的一行时（Schedule 每轮回复的第一行 `IMPORTANT: yes|no`），这一行的格式写在这一轮任务的末尾，什么时候写 yes 只写在角色里：只写在角色里时，MiniMax 常常照内容判断对了却把这一行写成 no（`specs/ai-development-handbook/spec.md` §9.5 B5）。
 
-**示例。** 给几条有代表性、彼此不同的示例，说明哪些地方可以变；示例是帮模型理解质量的，不是唯一答案。示例要能被检查：创作台设计者提示词里的完整示例在每次回放时被取出来过宿主检查（`docs/platform/STUDIO-SKILL-REPLAY.md` 2.2），改坏它回放就红。
+**示例。** 给几条有代表性、彼此不同的示例，说明哪些地方可以变；示例是帮模型理解质量的，不是唯一答案。
 
 **长度与语气。** 长度由必要的信息决定，不定字数，也不追求越短越好。不要求模型展示内部推理：让它用可核对的结论、依据、产物和执行结果说明工作（`coding-base` 最后一句「用户看到的是结论与必要证据，不是内部推理」）。
 
@@ -434,7 +434,7 @@ prompt 和执行机制「好」，是看得见的：
 
 这只是写法示意，没有评测过，不能直接替换现有正文。真要改，归项目上手的主人，按第 16 节做前后对比。
 
-**改了提示词之后。** （注：按[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70)／[决定 74](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-74)，中央版本表与内容版本门禁已随 `113-2` GA（`#2392`）退役，`113-5` 波 2 退役 `pnpm studio:replay` 改由 Isolated Test Sandbox 冒烟接替，`127-1` 以自动计算的默认正文哈希取代提示词 `version` 与 `WORDING_HISTORY`；下文为现役代码过渡说明。）默认正文的含义变了就升 `version`：用户改过这段的，设置里会看到「默认已更新」（`InstructionPrompt.version` 的注释；判断依据是登记处的 `default_updated`）。Agent 提示词在 Manifest 的 `prompts` 声明和正文两处都写版本，两处一起升。判断题面（`system:contextual/*` 与创作台的 `choose.*`）、`io.molis.work.coding/coding-background` 以及所有声明 `override_policy: "protected"` 的受保护提示词，还要在 `tests/prompt-registration.test.ts` 的 `WORDING_HISTORY` 加一行（SHA-256 指纹锁）；其余普通可编辑提示词没有这张表。改创作台挂载的 Skill 章节或 `agent-prompts.ts` 在旧 DSL 退役前跑 `pnpm studio:replay`；其余用第 16 节的真实模型小评测。
+**改了提示词之后。** （注：按[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70)／[决定 74](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-74)，中央版本表与内容版本门禁已随 `113-2` GA（`#2392`）退役，`113-5` 波 2 退役 `studio:replay` 改由 Isolated Test Sandbox 冒烟接替，`127-1` 以自动计算的默认正文哈希取代提示词 `version` 与 `WORDING_HISTORY`；下文为现役代码过渡说明。）默认正文的含义变了就升 `version`：用户改过这段的，设置里会看到「默认已更新」（`InstructionPrompt.version` 的注释；判断依据是登记处的 `default_updated`）。Agent 提示词在 Manifest 的 `prompts` 声明和正文两处都写版本，两处一起升。判断题面（`system:contextual/*` 与创作台的 `choose.*`）、`io.molis.work.coding/coding-background` 以及所有声明 `override_policy: "protected"` 的受保护提示词，还要在 `tests/prompt-registration.test.ts` 的 `WORDING_HISTORY` 加一行（SHA-256 指纹锁）；其余普通可编辑提示词没有这张表。改完用第 16 节的真实模型小评测。
 
 **改了角色拿到的工具之后。** 角色实际拿到的工具集变了就升角色的 `version`，经共用常量（现在是 `BUSINESS_HOST_TOOLS`）变的也算（统筹 2026-10-19 裁定）：改常量的同一个改动里，展开它的每个角色都升一版，PR 里写出哪些角色多了或少了什么。冻结记录（第 16.4 节）里有角色版本也有 `host_tools`，版本不动而工具变了，按版本比前后两轮就以为角色没变，要逐项比工具列表才看得出来。`BUSINESS_HOST_TOOLS` 先后加过 `board-wait`（#661，业务角色从此能登记等外面的结果，只认 App 登记的只读检查器）和 `acknowledge-inputs`（#713），两次都没升角色版本，按这条补升。
 
@@ -585,7 +585,6 @@ Molis 里叫 Skill（方法）的东西有几种，先分清写的是哪一种�
 | 材料筛查 | 出机前去掉形似密钥的文字，报告像指令的文字 | `prologue-screening.ts` 的 `screenModelMaterial` | 文字仍是数据；说明写进回执 | 不是唯一防线 | 确定性：`tests/security-invariants-injection.test.ts` |
 | 材料的不可信声明 | 单次推理把材料交给模型时，声明写在代码里，不在用户可改的指令里 | `packages/contracts/src/platform/model-prompts.ts` 的 `fencedMaterials`：固定的一行声明，加随机围栏里的一行 JSON（项目上手、Cognia、Todo 整理、灵光对话 `lingguang.conversation`、Pages、Shelf、PPT、Form、Dataset、Workflows 与 `model-draft` 等均已接入）；Runtime 插件经 `services.materials` 读到的文件，也由插件用它放进 `instructed(自己的指令, 数据)` 的数据里再交给 `services.model` | 用户怎么改指令，声明都在；指令里不再重复这句 | 起草（`draft-data.ts` 的 `声明`）与 Jev 题面暂保留各自的固定代码声明，其余主要单次推理消费者均已迁入 `fencedMaterials` | 确定性：`tests/security-invariants-injection.test.ts`（S-13 的项目上手、Cognia、Todo 整理三条，以及材料服务读到的文件经 Runtime 插件自己的指令交给模型、用户改掉指令里的提醒后声明照样在的一条） |
 | 回复语言 | 一轮用哪种语言回复，不靠模型猜（N 语种可扩展，当前支持 `zh` / `en` / `ja`） | `apps/local-host/src/reply-language.ts` 的 `replyLanguagePrompt` 读取 `apps/local-host/prompts/reply-language/{zh,en,ja}.md`；只有宿主放进 `AgentStartAuthority.reply_language`，`composeRolePrompts` 接在各层之后 | **例外：和上一行一样是代码附带的固定语言指令，不登记、不进「设置 › 提示词」。** 业务与插件 Prompt 不写死「用中文回复」也不写二元 `zh`/`en` 分支，统一遵循本轮冻结注入的 `reply-language`（日语用温和克制的 `です・ます` 敬体），用户当轮明说要其他语言时听用户的。版本记进这一轮的 `frozen.prompts`（`prompt.reply-language`） | 覆盖个人助理、Coding、创作台及上下文/引导/技能草拟等面向用户的产品功能 Prompt；后台/续聊读同一 Home 最近使用的语言 | 确定性：`tests/reply-language.test.ts`、`tests/security-invariants-ui-locale-memory.test.ts` |
-| 创作台的 Skill 与回放 | 生成插件的做法怎样教给 Agent、怎样验证 | `apps/local-host/src/plugin-builder/skill.ts` 的 `CHAPTERS`、`horizontal/plugin-studio/src/agent-prompts.ts`；`pnpm studio:replay` | 离线回放加隔离 Home 冒烟的两步法 | 回放不证明文字对模型的影响 | 回放：380 份真实答卷（`docs/platform/STUDIO-SKILL-REPLAY.md`） |
 | 生成插件的 `prompts` | 作者写业务意图，平台负责模型 | `skills/molis-plugin-dev/generated-ai.md`；宿主 `apps/local-host/src/installed-plugin-model.ts` | 声明 prompts、按 id 调用、会变的内容放 `input` | 只承诺一次文字生成 | 确定性：`tests/generated-plugin-prompts.test.ts`、`tests/plugin-model-generation.test.ts` |
 | Runtime 插件的 `services.model` | 宿主自己运行的插件调模型 | 第 4 节 | 只收自己登记的指令 | 见第 4 节「Runtime 插件：`services.model`」 | 确定性：`tests/plugin-model-service.test.ts` |
 
@@ -651,7 +650,6 @@ Molis 里叫 Skill（方法）的东西有几种，先分清写的是哪一种�
 | 源码核对 | 读当前代码 | 机制存在、路径接对 | 运行结果 |
 | 确定性测试 | `node scripts/run-tests.mjs <文件…>`，替身放在生产接缝（第 10 节） | 合同、拒绝、取消、恢复、版本 | AI 能理解场景 |
 | 真实 SDK | 真实 Prologue 加本机替身模型服务（`tests/agent-budget-prologue.test.ts`） | 运行时、工具循环、预算 | 模型表现 |
-| 离线回放 | `pnpm studio:replay` | 固定的真实答卷过现在的检查 | 文字改动对下一次答卷的影响 |
 | 真实模型小评测 | 隔离 Home，用户配置的模型，同一批任务改前改后各跑几次 | 这批任务上表现的变化 | 别的任务、别的模型；一次成功不等于稳定 |
 | 产品实操 | 在界面里走主路径 | 用户路径走得通 | 用户满意 |
 | 用户验收 | 用户本人 | 用户接受 | — |
@@ -663,7 +661,7 @@ Molis 里叫 Skill（方法）的东西有几种，先分清写的是哪一种�
 - 从这个功能的真实用户任务出发，覆盖：有代表性的任务、不同而合理的说法、资料不足、用户纠正、工具不可用、中断后恢复。
 - 留一部分改动时没看过的变化（换说法、换材料、换顺序），看是否仍能理解和适应。只在设计用的样例上变好，不算变好；某个样例失败，也不自动证明需要加限制。
 - 数量跟风险走，不定死；会写入或外发的，多跑失败与恢复。
-- 敏感材料不进仓库和示例。要用真实 Home 的数据，先得用户同意，再从拷贝里只读取用、逐条审过（创作台语料的做法，`docs/platform/STUDIO-SKILL-REPLAY.md` 2.2）。
+- 敏感材料不进仓库和示例。要用真实 Home 的数据，先得用户同意，再从拷贝里只读取用、逐条审过。
 
 ### 16.3 前后对比：怎样做，怎样记
 
@@ -686,7 +684,7 @@ Molis 里叫 Skill（方法）的东西有几种，先分清写的是哪一种�
 结论与未验证：<只在这批任务上成立；没跑的情形>
 ```
 
-现成的完整实例是创作台的回放与冒烟（`docs/platform/STUDIO-SKILL-REPLAY.md` 第 1 节与第 4 节：先离线回放，再在隔离 Home 里改前改后各跑 2–3 次冒烟、附两份报告）。按本格式写的第一份真实模型前后对比是项目上手的两段指令（需求书 §9.5）。
+按本格式写的第一份真实模型前后对比是项目上手的两段指令（需求书 §9.5）。
 
 **模型能力造成的坏效果，不按症状打补丁**（用户 2026-10-16）。开发和评测现在用的 MiniMax 能力较弱，评测里会有与设计无关的失败。坏效果来自模型自身的能力时，不头疼医头、脚疼医脚：不在提示词里为某一次的说法加一条禁令，也不在代码里为某一种失败加正则、特例分支或场景开关。这类补丁治不了能力，只会让指令和代码越来越脏——换个说法又漏掉，换个更强的模型又成了多余的限制。`horizontal/agent-host/src/adapters/announce-guard.ts` 里注明「Seen from MiniMax-M3」的措辞清单就是这样来的；D1②（用户 2026-10-16 定）把它们换成了收尾核对：一轮可写的工作没有任何成功的改动时，宿主把这一轮的事实交给模型核对一次结尾（见第 14 节「收尾核对」），不再按说法列清单。判断时：
 

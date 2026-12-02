@@ -5,9 +5,9 @@ import { effectsFromContract, sandboxPluginManifest } from "@molis-ai/molis-work
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { signPluginPackage, verifyPluginPackageSignature } from "@molis-ai/molis-work-plugin-runtime";
 import { HomeConsentLedger, readKeptPackage, SandboxPackageStore } from "@molis-ai/molis-work-app-local-host";
-import { pluginComponentChoices, type PluginComponentPlan } from "@molis-ai/molis-work-design-system";
-import type { SandboxPluginContract } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
-import { newPublisher, payloadOf } from "./sandbox-package.js";
+import { pluginComponentChoices, pluginTextSlot, pluginTextSlotKey, type PluginComponentPlan } from "@molis-ai/molis-work-design-system";
+import type { SandboxDataOperation, SandboxPluginContract } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
+import { newPublisher, packageFiles, payloadOf } from "./sandbox-package.js";
 
 // A plugin the studio made is installed from its signed package like any other (PG-083). These fixtures stand where the studio's
 // publication stands in production: they sign a release's files as one publisher, and leave the package and the person's pin of that
@@ -61,3 +61,48 @@ export function packagedStudioRelease(home: string, release: Published, publishe
   packages.save(bundle, readKeptPackage(verifyPluginPackageSignature(bundle).bundle.payload));
   return packages.load(release.pluginId, publisher.identity, release.version + ".0.0");
 }
+
+export const literalStudioExcerpt = "  原文 {{reference}} <保留>  ";
+
+/**
+ * A signed package of reading notes in two languages, as a studio-made plugin ships its own words: every word the page draws is a key in its
+ * `locales/<tag>.json` under its own UUID prefix, except the page and region titles and the heading's description, which keep the person's
+ * literal text. The collection opens a record detail; records carry a visibility the form chooses.
+ */
+export function bilingualNotesPackage(publisher: StudioPublisher, pluginId: string): PluginPackageBundle {
+  const { files } = packageFiles(publisher.identity, undefined, { pluginId });
+  const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
+  const { parts } = JSON.parse(files[SANDBOX_PACKAGE_FILES.interface]!) as { parts: PluginComponentPlan[] };
+  const key = (...slot: string[]) => ({ key: pluginTextSlotKey(pluginId, pluginTextSlot(...slot)) });
+  const [list, add] = contract.operations as SandboxDataOperation[], access = { type: "string" as const, enum: ["personal", "team"] };
+  add!.effects.storage = ["write", "read"];
+  add!.input.properties!.text!.description = "摘录，保留引文";
+  add!.input.properties!.access = { ...access, description: "可见范围" };
+  list!.output.items!.properties!.access = access;
+  const page = contract.pages[0]!;
+  page.title = page.regions[0]!.title = { literal: literalStudioExcerpt };
+  const part = (id: string) => parts.find(row => row.id === id)!;
+  part("title").props = { title: key("part", "title", "title"), description: { literal: literalStudioExcerpt } };
+  part("editor").props.submitLabel = key("part", "editor", "submitLabel");
+  part("editor").submit!.input.access = { source: "form", field: "access" };
+  part("notes").props.columns = [{ field: "access", label: key("column", "notes", "access", "label"),
+    values: { personal: key("column", "notes", "access", "value", "personal"), team: key("column", "notes", "access", "value", "team") } }];
+  contract.ui = { locales: { default: "zh", available: ["zh", "en"], text_prefix: pluginId } };
+  const words = {
+    zh: { "plugin/name": "读书摘记", "part/title/title": "读书摘记", "part/editor/submitLabel": "保存摘记", "field/notes.add/text/label": "摘录正文",
+      "field/notes.add/text/hint": "保留引文", "field/notes.add/access/label": "可见范围", "column/notes/access/label": "可见范围",
+      "column/notes/access/value/personal": "个人", "column/notes/access/value/team": "小组" },
+    en: { "plugin/name": "Reading notes", "part/title/title": "Reading notes", "part/editor/submitLabel": "Save excerpt", "field/notes.add/text/label": "Excerpt text",
+      "field/notes.add/text/hint": "Keep the quotation", "field/notes.add/access/label": "Visibility", "column/notes/access/label": "Visibility",
+      "column/notes/access/value/personal": "Personal", "column/notes/access/value/team": "Team" },
+  };
+  const locales = Object.fromEntries(Object.entries(words).map(([locale, slots]) => ["locales/" + locale + ".json", JSON.stringify({ format_version: 1, owner: pluginId,
+    text_prefix: pluginId, locale, messages: Object.fromEntries(Object.entries(slots).map(([slot, text]) => [key(...slot.split("/")).key, text])) })]));
+  const nodes = parts.map(row => ({ ...row, kind: pluginComponentChoices(row, contract)[0]!.kind }));
+  const presentation = { version: 1, pages: [{ pageId: "home", layout: { layout: "stack", children: parts.map(row => ({ part: row.id })) } }], parts: { notes: { detail: true } } };
+  const manifest = sandboxPluginManifest({ pluginId, name: words.zh["plugin/name"], version: "1.0.0", publisher: { publisher_id: "molis-studio", signature: publisher.identity },
+    presentation: true, contract, textDeclarations: { plugin_uuid: pluginId, name_text: key("plugin", "name") } });
+  return signPluginPackage({ payload: payloadOf(manifest, { ...files, ...locales, [SANDBOX_PACKAGE_FILES.contract]: JSON.stringify(contract),
+    [SANDBOX_PACKAGE_FILES.interface]: JSON.stringify({ parts, nodes, presentation }) }), signature: null, publisher_key: null }, publisher.signer);
+}
+

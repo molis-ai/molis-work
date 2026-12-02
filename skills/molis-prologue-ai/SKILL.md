@@ -128,7 +128,7 @@ Host 解析 MCP 账号时可交出可信的同步 `assertCurrent`（接入 `Unif
 - 改了 `horizontal/agent-host`：跑 `tests/agent-*.test.ts` 与 `tests/prologue-*.test.ts`；动到真实 SDK 路径时用本机替身模型服务跑一次（见 `tests/agent-budget-prologue.test.ts`）。
 - 改了插件的 Agent 角色或 `services.agents.run` 的用法：跑该插件自己的 Agent 用例；平台回归用 `tests/security-invariants-plugin-agents.test.ts`。
 - 真实模型实测用用户配置的 MiniMax（anthropic-messages）；图片、TypeSafe 需要各自服务，做不到就写「未验证」。
-- 改了提示词或方法：先征得用户同意，在隔离 Home 里对同一批真实任务改前改后各跑几次，按手册 16.3 的格式记进 spec 或 PR；旧创作台 `pnpm studio:replay` 随 `113-5` 波 2 删旧 DSL 退役，改由 Isolated Test Sandbox 冒烟测试接替。
+- 改了提示词或方法：先征得用户同意，在隔离 Home 里对同一批真实任务改前改后各跑几次，按手册 16.3 的格式记进 spec 或 PR；旧创作台 `studio:replay` 已随 `113-5` 波 2 删旧 DSL 退役，改由 Isolated Test Sandbox 冒烟测试接替。
 - 界面有变：浏览器里把主路径点一遍（加载、成功、失败、取消、未配置模型）。
 - 交付时分清：源码审查、替身、真实 SDK、真实模型、产品实操、用户验收。
 

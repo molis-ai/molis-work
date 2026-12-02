@@ -17,7 +17,7 @@ import { BUILDER_PLUGIN_ID, builderManifest } from "@molis-ai/molis-work-plugin-
  * line's single extension process, 113-5 ②), and no other code may start referring to it. The `model.generate` definition (input and
  * output, consent wording, execution, stand-in) is the one platform capability plugins call models through and is still needed inside
  * ExtensionHost after wave 3: the X line moves it into the platform model capability provider, into that action's own definition, and
- * keeps no separate table (`STUDIO_CAPABILITIES` does not stay) (coordinator and direction review 2026-12-02).
+ * keeps no separate table (`STUDIO_CAPABILITIES` does not stay) (batch 113 review, 2026-12-02).
  * Moved unchanged, and only what the runtime still uses: the release types; the private-storage namespace it keeps approvals in (the
  * studio's `plugin-builder/storage.ts`); the `model.generate` capability it registers for installed plugins, with its stand-in (the
  * studio's `agent-capabilities.ts`); `inDesignOrder` and the frame query (`FRAME_QUERY`, `FRAME_PARAM`, `FRAME_VALUE`), which its page reads. No other function, check or renderer came.

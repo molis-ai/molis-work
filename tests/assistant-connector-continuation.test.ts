@@ -8,7 +8,7 @@ import { connectorAssistantModel, toolField, untilSetup } from "./fixtures/conne
 
 const read = (server: TestHostServer, id: string) => server.web.get<AssistantWorkView>(`/api/assistant/works/${id}`);
 const authorizationState = (server: TestHostServer, id: string) => server.web.get<{ commit_held?: boolean }>(`/api/settings/connectors/authorizations/${id}`);
-const setup = { service_id: "model-api", method: "token", display_name: "Work service", expected_revision: null };
+const setup = { service_id: "model-api", method: "token", display_name: "Work service" };
 const query = (id: string) => ({ name: "read-capability", input: { capability_id: "connectors.authorization.read", version: 1, provider_id: "system.connectors", input: { authorization_id: id } } });
 
 for (const restart of [false, true]) test(`ASC-09 ASC-18 ASC-25 ASC-33: the Assistant resumes its own setup once without an open page${restart ? " after Host restart" : ""}`, { timeout: 70_000 }, async t => {

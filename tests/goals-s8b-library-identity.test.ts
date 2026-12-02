@@ -46,7 +46,7 @@ const identity = (databasePath: string) => ({
   roots: rows(databasePath, "SELECT project_id FROM project_root").map(row => row.project_id),
   // Goals' board is the library's one row (batch 109-1: `id = 1`, no project column; the partition is the root row's).
   boards: rows(databasePath, "SELECT id FROM boards").map(row => row.id),
-  created: rows(databasePath, "SELECT actor_id FROM events WHERE type = 'io.molis.work.goals:board.created'").map(row => row.actor_id),
+  created: rows(databasePath, "SELECT actor_id FROM events WHERE type = '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891:board.created'").map(row => row.actor_id),
 });
 
 /** The project opened by a Host of its own, as a page or a tool opens it; `initialize` is Goals' board action, as the management door calls it. */
@@ -95,7 +95,7 @@ test("PG094-10 RAC-262 44B a bare library stays without a root or board, and no 
 
 test("PG094-10 RAC-263 when Goals' tables are refused the library check still passes and opening makes no board", async t => {
   const { home, projectId, databasePath } = await newProject(await scratch(t));
-  exec(databasePath, "UPDATE plugin_project_databases SET version = 2 WHERE plugin_id = 'io.molis.work.goals'");
+  exec(databasePath, "UPDATE plugin_project_databases SET version = 2 WHERE plugin_id = '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891'");
   validateManagedProject(databasePath, projectId);
   await openProject(home, projectId, databasePath);
   assert.deepEqual(identity(databasePath), { roots: [projectId], boards: [], created: [] }, "a refused Goals is left as the platform found it");

@@ -27,7 +27,7 @@ async function owners(t: TestContext, completion?: Completion) {
   const pages = openPagesStore(home, project), forms = openFormStore(home, project), datasets = openDatasetStore(home, project), ppt = openPptStore(home, project);
   t.after(async () => { pages.close(); forms.close(); datasets.close(); ppt.close(); await rm(home, { recursive: true, force: true }); });
   const modelAvailability = () => completion ? { available: true as const } : { available: false as const, code: "actions.connection_required", reason: "No test model" };
-  const provider = (manifest: Pick<typeof pagesManifest, "plugin_id" | "name">) => ({ provider_id: manifest.plugin_id, title: manifest.name, kind: "plugin" as const, project_id: project });
+  const provider = (manifest: Pick<typeof pagesManifest, "plugin_uuid" | "name">) => ({ provider_id: manifest.plugin_uuid, title: manifest.name, kind: "plugin" as const, project_id: project });
   service.registerProvider({ provider: provider(pagesManifest), definitions: pagesManifest.actions!, handlers: [
     ...createPagesActionHandlers({ ...ownPagesStores(run => run(pages)), modelAvailability, ...(completion ? { complete: async (prompt, options) => ({ text: await completion(prompt, options), validateResult: () => {} }) } : {}), prepareImport: async () => { throw new Error("Import is not used by this fixture"); } }),
     ...createPagesContentHandlers(bindActionClient(service, () => caller)),
@@ -191,12 +191,12 @@ test("W2-18-COGNIA-EFFECT-01: only the originating grant is revoked during real 
   const vault = join(home, "vault"); await mkdir(vault);
   await writeFile(join(vault, "vault.md"), "# Fixed evidence\nActual bytes read before the barrier.");
   const runtime = await serveHomeRuntime(t), space = await runtime.personal(["cognia"]);
-  assert.equal((await runtime.request(`/projects/${space.project_id}/api/plugins/${cogniaManifest.plugin_id}/library`)).status, 200, "the personal space's Cognia is running");
+  assert.equal((await runtime.request(`/projects/${space.project_id}/api/plugins/${cogniaManifest.plugin_uuid}/library`)).status, 200, "the personal space's Cognia is running");
   const reader = person(["cognia:read", "cognia:write", "directory:read"], space.project_id);
-  const grant = await directoryForHome(runtime.home).select({plugin_id: cogniaManifest.plugin_id, project_id: space.project_id, actor_id: reader.actor_id}, async () => ({status: "picked", path: vault}));
+  const grant = await directoryForHome(runtime.home).select({plugin_id: cogniaManifest.plugin_uuid, project_id: space.project_id, actor_id: reader.actor_id}, async () => ({status: "picked", path: vault}));
   assert.ok(grant);
   let scans = 0;
-  service.registerProvider({ provider: { provider_id: cogniaManifest.plugin_id, title: "Cognia", kind: "plugin", project_id: "personal" }, definitions: cogniaManifest.actions!, handlers: createCogniaActionHandlers({
+  service.registerProvider({ provider: { provider_id: cogniaManifest.plugin_uuid, title: "Cognia", kind: "plugin", project_id: "personal" }, definitions: cogniaManifest.actions!, handlers: createCogniaActionHandlers({
     ...ownCogniaStores(run => run(store)), model: () => ({}), ai: () => ({}), actions: bindActionClient(service, () => caller),
     scan: async (grantId, path, signal) => { scans++; const scanned = await runtime.host.actionClient(space.reference).invoke({...reader, signal}, cogniaActions.scan, {grant_id: grantId, path}); entered.resolve(); await release.promise; return scanned; },
   }) });

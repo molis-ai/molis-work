@@ -40,8 +40,8 @@ test("packed SDK avoids repeated compaction of protected prompts across real Nod
   let adapter = await make();
   try {
     const directory = { canonical_path: root, realpath_verified: true };
-    const session = await adapter.createSession({ title: "Growth", project_id: "test", plugin_id: "io.molis.work.coding", install_id: "test", actor_id: "test", directory });
-    const handle = await adapter.start({ plugin_id: "io.molis.work.coding", session, directory, role_id: "reader", task: "Read sample.txt six times, preserve all observations, then finish.",
+    const session = await adapter.createSession({ title: "Growth", project_id: "test", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "test", actor_id: "test", directory });
+    const handle = await adapter.start({ plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", session, directory, role_id: "reader", task: "Read sample.txt six times, preserve all observations, then finish.",
       role: { role_id: "reader", version: 1, execution: "read-only", host_tools: ["read-file"],
         compaction: { above_tokens: 1000, prompt: { prompt_id: "compact", version: 1, layer: "base", body: "SELECT_ONLY: return original excerpt coordinates as JSON." } },
         prompts: [{ prompt_id: "base", version: 1, layer: "base", body: "Preserve this role instruction. ".repeat(500) }] } });
@@ -227,8 +227,8 @@ test("Node file observations include the tail of ordinary source files beyond 20
     modelConfiguration:async()=>({protocol:"anthropic-compatible",endpoint:"https://1.1.1.1/v1/messages",model:"fixture",credential_ref:"fixture"}),resolveCredential:()=>"test-only"});
   try {
     const directory={canonical_path:root,realpath_verified:true};
-    const session=await adapter.createSession({title:"Read source tail",project_id:"test",plugin_id:"io.molis.work.coding",install_id:"test",actor_id:"test",directory});
-    const handle=await adapter.start({plugin_id:"io.molis.work.coding",session,directory,role_id:"reader",task:"Read layout.ts then finish.",
+    const session=await adapter.createSession({title:"Read source tail",project_id:"test",plugin_id:"4195638c-0ef3-4d89-9f95-e97baad5e8c8",install_id:"test",actor_id:"test",directory});
+    const handle=await adapter.start({plugin_id:"4195638c-0ef3-4d89-9f95-e97baad5e8c8",session,directory,role_id:"reader",task:"Read layout.ts then finish.",
       role:{role_id:"reader",version:1,execution:"read-only",host_tools:["read-file"],prompts:[]}});
     let view=await adapter.read(handle.ref);const deadline=Date.now()+20_000;
     while(!["completed","failed","stopped","cancelled"].includes(view.phase)){
@@ -272,11 +272,11 @@ test("a round whose early compaction fails goes on while its history still fits 
     calls++;
     return calls <= files.length ? sseResponse("", { name: "read", input: { path: files[calls - 1] } }) : sseResponse("读完了，每个文件 200 行。");
   });
-  const owner = { project_id: "b", plugin_id: "io.molis.work.coding", install_id: "i", actor_id: "user" };
+  const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
   const directory = { canonical_path: root, realpath_verified: true };
   const queue = new AgentReviewQueue();
   const adapter = await createPrologueNodeAdapter({
-    app: { appId: "io.molis.work.compaction-continue-test", appVersion: "1.0.0" },
+    app: { appId: "a5ddd131-676a-4250-bf3e-82cc3556e2f4", appVersion: "1.0.0" },
     storageRoot: join(root, "runtime"),
     reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),

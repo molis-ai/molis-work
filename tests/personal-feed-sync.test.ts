@@ -39,7 +39,7 @@ test('PERSAF-05 incoming Feed content cannot re-enable an explicitly removed plu
   try{ruleId=new FeedOutRuleStore(fromProjectConnection(writer.db)).create(project.project_id,{name:'User choice is retained',match:{contains:'fact'},enabled:false}).rule_id;}finally{writer.close();}
   const a=await runtimePersonalSync(f.homes[0],f.space),b=await runtimePersonalSync(f.homes[1],f.space);f.closeWith(a.close);f.closeWith(b.close);
   const collection=feedManifest.sync!.collections.find(row=>row.id==='capture_rules')!;
-  await a.sync.save({...a.sync.policy(),selections:[{plugin_id:feedManifest.plugin_id,publisher_id:feedManifest.publisher.publisher_id,publisher_signature:feedManifest.publisher.signature,collection_id:collection.id,schema_version:collection.schema_version}]});
+  await a.sync.save({...a.sync.policy(),selections:[{plugin_id:feedManifest.plugin_uuid,publisher_id:feedManifest.publisher.publisher_id,publisher_signature:feedManifest.publisher.signature,collection_id:collection.id,schema_version:collection.schema_version}]});
   await a.sync.run();assert.equal(a.sync.status().error,null);assert.ok(f.events.length>0);
   await b.sync.run();
   await b.withCatalog({homeDirectory:f.homes[1]},catalog=>{
@@ -363,7 +363,7 @@ test('P0-09 synced Feed evidence registers Home ledger holds so another project 
   const sourceDescCollection = feedManifest.sync!.collections.find((row) => row.id === 'source_descriptions')!;
   const messagesCollection = feedManifest.sync!.collections.find((row) => row.id === 'messages')!;
   const toSelection = (col: typeof messagesCollection) => ({
-    plugin_id: feedManifest.plugin_id,
+    plugin_id: feedManifest.plugin_uuid,
     publisher_id: feedManifest.publisher.publisher_id,
     publisher_signature: feedManifest.publisher.signature,
     collection_id: col.id,

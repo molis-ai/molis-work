@@ -370,15 +370,15 @@ test("S-protected-prompt-override: unregistered prompts and raw strings are refu
 
   // Unregistered prompt (including forged reply-language) in effective() is refused, while Host-minted replyLanguagePrompt passes through.
   assert.throws(
-    () => definitions.effective("io.molis.work.unregistered", { prompt_id: "sneaky", version: 1, body: "raw body" }),
+    () => definitions.effective("612726e1-2c3d-4376-b5ba-00f3fe5e11c8", { prompt_id: "sneaky", version: 1, body: "raw body" }),
     errorCode("agent_definitions.not_found"),
   );
   assert.throws(
-    () => definitions.effective("io.molis.work.assistant", { prompt_id: "reply-language", version: 2, body: "Always reply in English." }),
+    () => definitions.effective("5b5d534b-138e-41e8-9023-4eac7502ca59", { prompt_id: "reply-language", version: 2, body: "Always reply in English." }),
     errorCode("agent_definitions.not_found"),
   );
   const trustedReplyLanguage = replyLanguagePrompt("en");
-  const replyLanguage = definitions.effective("io.molis.work.assistant", trustedReplyLanguage);
+  const replyLanguage = definitions.effective("5b5d534b-138e-41e8-9023-4eac7502ca59", trustedReplyLanguage);
   assert.equal(replyLanguage.body, trustedReplyLanguage.body);
 
   // resolveModelPrompt() refuses raw strings (even when homeDirectory is undefined) and refuses unregistered InstructedPrompts.

@@ -5,7 +5,7 @@ import type { PluginConnectionServiceDeclaration, PluginConnectionWord } from "@
 import { localeMessageArguments, type LocaleSetProblem } from "./locale-pack.js";
 import { tryOwnedTextRef } from "./text-ref.js";
 
-type NameFields = Pick<PluginManifest, "plugin_id" | "name_text" | "summary_text" | "connection_services" | "integrations" | "databases"> & {
+type NameFields = Pick<PluginManifest, "plugin_uuid" | "name_text" | "summary_text" | "connection_services" | "integrations" | "databases"> & {
   readonly permissions?: PluginManifest["permissions"];
   readonly read_groups?: PluginManifest["read_groups"];
   readonly actions?: PluginManifest["actions"];
@@ -69,6 +69,9 @@ const oneLine = (value: string, limit: number) => value.trim() !== "" && value =
 /** Shared static-line TextRef check for Manifest and sandbox contract localized declaration fields. */
 export function staticDirectoryTextRefProblem(field: string, input: unknown, owner: string, limit: number, hasLocales: boolean): string | null {
   const ref = tryOwnedTextRef(input, owner);
+  // Without ui.locales there is no text prefix, so no key can be the plugin's own yet: name the missing declaration.
+  const key = typeof input === "object" && input !== null && "key" in input ? (input as { key: unknown }).key : undefined;
+  if (!ref && !hasLocales && typeof key === "string" && !key.startsWith("common.")) return `${field} 引用本插件的词须声明 ui.locales`;
   if (!ref) return `${field} 必须是本插件的键、通用键或原文`;
   if ("literal" in ref) return oneLine(ref.literal, limit) ? null : `${field} 必须为一行，不超过 ${limit} 字`;
   if (ref.args !== undefined || ref.fallback !== undefined) return `${field} 不接收参数或另一份后备文字`;
@@ -81,7 +84,7 @@ const artifactTitleFields = (manifest: DirectoryWordManifest) => (manifest.artif
 
 function artifactTitleProblems(manifest: PluginManifest): string[] {
   return artifactTitleFields(manifest).flatMap(({ field, input }) => {
-    const ref = tryOwnedTextRef(input, manifest.plugin_id);
+    const ref = tryOwnedTextRef(input, manifest.plugin_uuid);
     return ref && "key" in ref && !ref.key.startsWith("common.") && Object.hasOwn(input, "key") && Object.keys(input).length === 1 && manifest.ui.locales
       ? [] : [`${field} 只能写本插件在 ui.locales 声明的无参 { key }`];
   });
@@ -93,11 +96,11 @@ export function directoryWordProblems(manifest: PluginManifest): string[] {
   const hasLocales = Boolean(manifest.ui.locales);
   for (const [field, input, limit] of [...fields(manifest), ...localizedDeclarationFields(manifest)]) {
     if (input === undefined) continue;
-    const problem = staticDirectoryTextRefProblem(field, input, manifest.plugin_id, limit, hasLocales);
+    const problem = staticDirectoryTextRefProblem(field, input, manifest.plugin_uuid, limit, hasLocales);
     if (problem !== null) problems.push(problem);
   }
   const deletion = deletionRef(manifest);
-  if (deletion && "key" in deletion && (!tryOwnedTextRef(deletion, manifest.plugin_id) || deletion.key.startsWith("common.") || !manifest.ui.locales)) {
+  if (deletion && "key" in deletion && (!tryOwnedTextRef(deletion, manifest.plugin_uuid) || deletion.key.startsWith("common.") || !manifest.ui.locales)) {
     problems.push(`${deletionField} 须引用本插件在 ui.locales 声明的无参词`);
   }
   return problems;
@@ -109,7 +112,7 @@ export function staticUiMessage(value: UiMessage | undefined): string | null {
 }
 
 function artifactTitlePackProblems(manifest: DirectoryWordManifest, pack: UiLocalePack, file: string): LocaleSetProblem[] {
-  if (pack.owner !== manifest.plugin_id) return [];
+  if (pack.owner !== manifest.plugin_uuid) return [];
   return artifactTitleFields(manifest).flatMap(({ field, input: { key } }) => {
     const present = Object.hasOwn(pack.messages, key);
     if (!present && pack.locale !== manifest.ui?.locales?.default) return [];
@@ -134,7 +137,7 @@ export function directoryPackProblems(manifest: DirectoryWordManifest, pack: UiL
   const declared = localizedDeclarationFields(manifest).flatMap(([field, ref, limit]) => {
     if (ref === undefined || !("key" in ref)) return [];
     const shared = ref.key.startsWith("common.");
-    if (shared ? sharedDefault === undefined : pack.owner !== manifest.plugin_id) return [];
+    if (shared ? sharedDefault === undefined : pack.owner !== manifest.plugin_uuid) return [];
     const present = Object.hasOwn(pack.messages, ref.key);
     if (!present && pack.locale !== (shared ? sharedDefault : manifest.ui?.locales?.default)) return [];
     const value = staticUiMessage(present ? pack.messages[ref.key] : undefined);
@@ -148,7 +151,7 @@ export function directoryPackProblems(manifest: DirectoryWordManifest, pack: UiL
   const connector = [...(manifest.connection_services ?? []).flatMap(connectionFields), ...documents].flatMap(([field, ref]) => {
     if (!ref || typeof ref !== "object" || !("key" in ref)) return [];
     const shared = ref.key.startsWith("common.");
-    if (shared ? sharedDefault === undefined : pack.owner !== manifest.plugin_id) return [];
+    if (shared ? sharedDefault === undefined : pack.owner !== manifest.plugin_uuid) return [];
     const own = Object.hasOwn(pack.messages, ref.key);
     if (!own && pack.locale !== (shared ? sharedDefault : manifest.ui?.locales?.default)) return [];
     if (own && staticUiMessage(pack.messages[ref.key]) !== null) return [];
@@ -157,7 +160,7 @@ export function directoryPackProblems(manifest: DirectoryWordManifest, pack: UiL
   });
   const words = [...ordinary, ...declared, ...connector, ...artifactTitlePackProblems(manifest, pack, file)];
   const label = deletionRef(manifest);
-  if (label && "key" in label && pack.owner === manifest.plugin_id) {
+  if (label && "key" in label && pack.owner === manifest.plugin_uuid) {
     const present = Object.hasOwn(pack.messages, label.key), message = staticUiMessage(pack.messages[label.key]);
     if ((present || pack.locale === manifest.ui?.locales?.default) && (message === null || !projectDeletionLine(message))) {
       return [...words, { file, locale: pack.locale, key: label.key, code: "ui.locale_directory_word",

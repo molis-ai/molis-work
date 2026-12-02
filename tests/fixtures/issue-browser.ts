@@ -19,7 +19,7 @@ const SHOWN_ISSUE_FRAME = '[data-side-panel]:not([hidden]) [data-side-body="plug
  * Issues runs in each partition since batch 108; the chord and the Home's tab open the personal space's (R14). Its routes and its own page
  * are the personal space's.
  */
-export const ISSUES_API = `/projects/${PERSONAL_SPACE_PROJECT_ID}/api/plugins/io.molis.work.issues`;
+export const ISSUES_API = `/projects/${PERSONAL_SPACE_PROJECT_ID}/api/plugins/1af96624-4c5a-46a1-a53e-e5e5c6fdb973`;
 export const ISSUES_PAGE = `/projects/${PERSONAL_SPACE_PROJECT_ID}/?openPlugin=issues`;
 
 /** The person has Issues in their personal space: the platform does not add it there on its own (V6). */

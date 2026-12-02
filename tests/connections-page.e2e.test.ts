@@ -186,7 +186,7 @@ test("ASC-74 ASC-77: a switch with places it could not check or plugins that fai
   usages.set(WORK, { usages: [], issues: ["Feed 暂时没回答"] });
   await page.click(`[data-connection-switch="${WORK}"]`);
   await page.click(`${row(WORK)} [data-connection-switch-go]`);
-  answer(await next(), { results: [{ provider_id: "system.connectors", switched: ["slot:1", "assistant:1"], refused: [] }], failed: [{ provider_id: "plugin.feed", code: "connector.switch.target_unavailable" }] });
+  answer(await next(), { results: [{ provider_id: "system.connectors", switched: ["slot:1", "assistant:1"], refused: [] }], failed: [{ provider_id: "921e6bc3-a4f0-45fd-b5bf-a3933c62761f", code: "connector.switch.target_unavailable" }] });
   const result = `document.querySelector('${row(WORK)} [data-connection-result]')`;
   await page.wait(`${result}?.textContent.includes('没能全部查到或换到')`);
   const said = await text(page, result);

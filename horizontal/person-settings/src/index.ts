@@ -40,7 +40,7 @@ export function openPersonSettings(home: string, options: { now?: () => Date } =
 }
 
 /** The caller fields checked before reading or writing an installation's person settings. */
-export type PersonSettingsCaller = Pick<ActionCallContext, "actor_id" | "audience" | "actor_kind" | "delegated_by" | "host_plugin" | "plugin_install_id" | "calling_plugin_id">;
+export type PersonSettingsCaller = Pick<ActionCallContext, "actor_id" | "audience" | "actor_kind" | "delegated_by" | "host_plugin" | "plugin_install_id" | "calling_plugin_uuid">;
 
 /**
  * Whether this call may reach an installation's person settings: the person on this machine (a page or a management command, not a
@@ -50,9 +50,9 @@ export type PersonSettingsCaller = Pick<ActionCallContext, "actor_id" | "audienc
  */
 export function assertPersonSettingsCaller(caller: PersonSettingsCaller, installId: string): void {
   const person = caller.actor_id === LOCAL_PERSON_ACTOR_ID && caller.audience === "user" && caller.actor_kind !== "runtime"
-    && caller.delegated_by === undefined && !caller.host_plugin && !caller.calling_plugin_id;
+    && caller.delegated_by === undefined && !caller.host_plugin && !caller.calling_plugin_uuid;
   const ownBackground = caller.actor_id === LOCAL_PERSON_ACTOR_ID && caller.audience === "plugin" && caller.actor_kind !== "user"
-    && caller.plugin_install_id === installId && caller.delegated_by === undefined && !caller.host_plugin && !caller.calling_plugin_id;
+    && caller.plugin_install_id === installId && caller.delegated_by === undefined && !caller.host_plugin && !caller.calling_plugin_uuid;
   if (!person && !ownBackground) throw new ActionError("actions.forbidden", "本人的设置只给本人和这个插件自己的后台工作");
 }
 

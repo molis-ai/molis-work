@@ -44,7 +44,7 @@ test("S-49 WLHR-01 WLHR-02: only the page gets the original proposal and only th
   const cases = [
     ["owned", owner, session],
     ["other-project", { ...owner, project_id: other.project_id }, session],
-    ["other-plugin", { ...owner, plugin_id: "com.example.other" }, session],
+    ["other-plugin", { ...owner, plugin_id: "ec816a07-64a6-4a90-a5d1-0df59fc85458" }, session],
     ["other-install", { ...owner, install_id: "uninstalled" }, session],
     ["other-session", owner, "other-agent-session"],
     ["cancelled", owner, session],

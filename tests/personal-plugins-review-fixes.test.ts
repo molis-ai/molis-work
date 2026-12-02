@@ -204,7 +204,7 @@ test("个人插件 Manifest 声明 storage:private，Pages 另有 artifact:write
     lingguangManifest,
   ]) {
     parsePluginManifest(manifest);
-    assert.ok(manifest.permissions.some((item) => item.permission === "storage:private"), manifest.plugin_id);
+    assert.ok(manifest.permissions.some((item) => item.permission === "storage:private"), manifest.plugin_uuid);
   }
   assert.ok(pagesManifest.permissions.some((item) => item.permission === "artifact:write"));
 });
@@ -247,7 +247,7 @@ test("客户端使用当前插件路径", () => {
 });
 
 // BFTC-01: FI-2 seeds a rule when its scene registers, after the Host opens the Home; both seeding tests use the same contract input.
-const seedHomeDock = (home: string) => seedSceneRules(home, { provider_id: "test.declarer", title: "测试", kind: "system" }, [HOME_DOCK], { env: {}, credential: () => null });
+const seedHomeDock = (home: string) => seedSceneRules(home, { provider_id: "27b2633f-0945-489b-a4b0-8f49094c4183", title: "测试", kind: "system" }, [HOME_DOCK], { env: {}, credential: () => null });
 
 test("Functions 只在 /api/functions；旧前缀 /api/plugins/functions 不再进它的 handler（W6-01，RAC-1020）", async () => {
   await withHome(async (home) => {
@@ -260,7 +260,7 @@ test("Functions 只在 /api/functions；旧前缀 /api/plugins/functions 不再�
       assert.equal(own.status, 200);
       const body = await own.json() as { functions: Array<{ function_key: string }> };
       assert.ok(body.functions.some((row) => row.function_key === SYSTEM_HOME_DOCK_FUNCTION_KEY));
-      for (const old of ["/api/plugins/functions", "/api/plugins/io.molis.work.functions", "/api/plugins/functions/some-id"]) {
+      for (const old of ["/api/plugins/functions", "/api/plugins/77a6f516-f288-4adf-b49b-7014afa7aa99", "/api/plugins/functions/some-id"]) {
         const refused = await fetch(`${dispatcher.origin}${old}`);
         assert.equal(refused.status, 404, `${old} is no spelling of /api/functions any more`);
         assert.equal((await refused.text()).includes("function_key"), false, `${old} lists no functions`);
@@ -452,8 +452,8 @@ test("Workbench 静态装配和实际 Runtime 贡献覆盖 catalog 的页面", a
       for (const entry of shipped) {
         if (packed.has(entry.project_plugin_id)) continue;
         assert.equal(entry.manifest.kind, "app", `${entry.project_plugin_id} 缺少静态装配`);
-        assert.equal(platform.supervisor.state(entry.manifest.plugin_id)?.status, "running", entry.project_plugin_id);
-        const contribution = platform.supervisor.contribution(entry.manifest.plugin_id);
+        assert.equal(platform.supervisor.state(entry.manifest.plugin_uuid)?.status, "running", entry.project_plugin_id);
+        const contribution = platform.supervisor.contribution(entry.manifest.plugin_uuid);
         assert.equal(contribution?.kind, "app");
         if (contribution?.kind !== "app") throw new Error(`${entry.project_plugin_id} 未返回 app 贡献`);
         for (const view of entry.manifest.ui.views ?? []) {

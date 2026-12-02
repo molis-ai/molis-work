@@ -5,7 +5,7 @@ import { COGNIA_PLUGIN_ID, COGNIA_ACTION_PERMISSIONS, cogniaActions as actions }
 import { openCogniaStore } from "./fixtures/plugin-home-stores.js";
 import { deferred, partitionInstallation, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 
-const root = "/api/plugins/io.molis.work.cognia/library";
+const root = "/api/plugins/1057ecf4-58a6-4c70-9d49-8f55c16483f6/library";
 
 // Since batch 108 each partition keeps its own Cognia library (specs/unified-partition-plugins §4.2): what one project imports, another does not reach.
 test("RAC-37 RAC-40 RAC-41: a 32 MB batch previews, cancels and commits through one partition's library; another project does not reach it", { timeout: 60_000 }, async t => {

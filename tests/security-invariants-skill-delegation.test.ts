@@ -18,7 +18,7 @@ import { newPublisher } from "./fixtures/sandbox-package.js";
 // (the page's own installation's Skills) or the Host's own call to an executor's `run.start`. Every refusal here is the refusal itself:
 // the reason, no round, no use recorded. Real HTTP, catalog, Agent Host and Coding; only the model's reply is fixed.
 
-const CODING = "io.molis.work.coding";
+const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 const roles = Object.fromEntries(codingManifest.actions!.flatMap(row => {
   const role = workExecutorRoleOf(row.action);
   return role ? [[role, row]] : [];

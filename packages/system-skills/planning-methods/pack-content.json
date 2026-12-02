@@ -1,5 +1,5 @@
 {
-  "plugin_id": "io.molis.work.content.planning-methods",
+  "plugin_uuid": "475194e3-663f-4855-87af-a64ff4b4b3d0",
   "version": "1.0.0",
   "name": "规划与拆解",
   "summary": "把目标拆成可独立交付、可验收的结果，理清依赖和完成证据；按工作类型、领域、行业和附加约束各有方法。",
@@ -12,6 +12,7 @@
   },
   "locales": {
     "default": "zh",
+    "text_prefix": "planning-methods",
     "available": [
       "zh",
       "en",

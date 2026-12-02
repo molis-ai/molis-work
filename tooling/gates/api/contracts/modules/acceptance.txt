@@ -4,8 +4,6 @@
 
 export declare const ACCEPTANCE_DECIDE_PERMISSION = "acceptance:decide";
 
-export declare const ACCEPTANCE_EVIDENCE_MAX = 8;
-
 export declare const ACCEPTANCE_PROVIDER_ID = "system.acceptance";
 
 export declare const ACCEPTANCE_READ_MAX = 32;
@@ -43,7 +41,7 @@ export interface AcceptanceDecideRequest {
     returns: Array<{
         id: string;
         version: number;
-        note: string;
+        note?: string;
     }>;
 }
 
@@ -211,7 +209,6 @@ export declare const acceptanceErrors: import("platform/action-errors").ErrorCod
     readonly requirements_fixed: "forbidden";
     readonly version_unknown: "conflict";
     readonly selection_changed: "conflict";
-    readonly note_required: "invalid";
 }>;
 
 export declare function acceptanceRequestId(subject: AcceptanceSubject): string;

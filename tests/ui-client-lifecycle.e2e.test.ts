@@ -135,18 +135,18 @@ test("Images uses Host lifetime: hidden views stop polling, reopening refreshes,
   const body = withPageText("zh", ["images"], () => imagesUiContribution.render({ contribution_id: imagesUiContribution.descriptor.contribution_id, surface: "workbench", model: { primitives: { escape: escapeHtml, text: pageText("zh", "images") } } }));
   const server = createServer((request, response) => {
     response.setHeader("content-type", request.url === "/" ? "text/html" : "application/json");
-    if (request.url === "/api/plugins/io.molis.work.images/jobs") {
+    if (request.url === "/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94/jobs") {
       reads++;
       if (block) { pending = response; response.on("close", () => { aborted++; }); return; }
       response.end(JSON.stringify({ jobs: [job] })); return;
     }
-    if (request.url === "/api/plugins/io.molis.work.images/connections") { response.end(JSON.stringify({ connections: [], auth_connections: [] })); return; }
+    if (request.url === "/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94/connections") { response.end(JSON.stringify({ connections: [], auth_connections: [] })); return; }
     response.end(`<!doctype html><section id="parent" hidden>${body}</section><script>
       ${pageTextScript("zh", "images")}
       ${UI_REQUEST_CLIENT_SCRIPT}
       window.molisWorkControlHeaders = () => ({});
       window.mount = (${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})();
-      window.boot = () => (${IMAGES_CLIENT_FACTORY_SCRIPT})({ mountPluginClient: mount, translate: globalThis.t.text, route: x => x, pluginRoute: path => '/api/plugins/io.molis.work.images' + path, pluginId: 'io.molis.work.images', projectId: () => 'project', loadMedia: (image, path) => { image.src = path; }, confirm: async () => true });
+      window.boot = () => (${IMAGES_CLIENT_FACTORY_SCRIPT})({ mountPluginClient: mount, translate: globalThis.t.text, route: x => x, pluginRoute: path => '/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94' + path, pluginId: '9be7b865-e8f0-45b5-9a69-56d79237ad94', projectId: () => 'project', loadMedia: (image, path) => { image.src = path; }, confirm: async () => true });
       window.root = document.querySelector('[data-images=workbench]'); root.hidden = false; boot();
     </script>`);
   });

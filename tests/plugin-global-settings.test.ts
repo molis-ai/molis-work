@@ -257,7 +257,7 @@ test("settings catalog lists registered settings-pages and ignores Feed, Inbox, 
   assert.deepEqual(listed.map((item) => item.section_id), ["shelf", "example"]);
   // The plugins a page shows are the Host's to work out (W5-02 B1); a new project shows its personal plugins.
   const live = listPluginSettingsNavItems([]);
-  assert.equal(findPluginSettingsNavItem("coding-settings")?.plugin_id, "io.molis.work.coding");
+  assert.equal(findPluginSettingsNavItem("coding-settings")?.plugin_id, "4195638c-0ef3-4d89-9f95-e97baad5e8c8");
   assert.equal(findPluginSettingsNavItem("unregistered-settings"), null);
   assert.ok(listPluginSettingsNavItems(["coding"]).some(item => item.section_id === "coding-settings"));
   // The judgment service connection lives under Capabilities → Connections, not a plugin settings page.

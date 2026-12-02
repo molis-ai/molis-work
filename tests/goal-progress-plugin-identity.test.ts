@@ -25,7 +25,7 @@ test("W3-07-8-02 Goal progress refuses a plugin caller the Host did not issue an
     await person.invoke(goalsActions.create, { goal_id, title: "实际身份", idempotency_key: "create" });
     const before = (await person.invoke(goalsActions.state, { goal_id })).goal_event_cursor;
     const progress = { goal_id, based_on_cursor: before, summary: "报告已固定", idempotency_key: "progress-1" };
-    const forged: HostPluginCaller = { plugin_id: "io.molis.work.coding", install_id: "install-1", actor_id: caller.actor_id, project_id: caller.project_id,
+    const forged: HostPluginCaller = { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "install-1", actor_id: caller.actor_id, project_id: caller.project_id,
       declaration: { manifest: {} as HostPluginCaller["declaration"]["manifest"] }, assertActive: () => {} };
     const plugin = { ...caller, audience: "plugin" as const, plugin_install_id: "install-1", host_plugin: forged };
     for (const definition of [goalPluginActions.contract, goalPluginActions.state, goalPluginActions.progress, goalPluginActions.receipt]) {

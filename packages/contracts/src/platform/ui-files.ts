@@ -213,6 +213,11 @@ export interface UiLocalePack {
   readonly format_version: typeof UI_FORMAT_VERSIONS.locale;
   /** The file's own statement, only compared with the owner from the trusted catalog and used for import and export. It grants no identity. */
   readonly owner: string;
+  /**
+   * The first segment of the owner's keys when it is not the owner's last dot segment: a plugin owner is its `plugin_uuid`, and one that wants
+   * short keys (`notes.page.title`) writes the prefix here and in its Manifest's `ui.locales.text_prefix` (batch 113 W1-c, user 2026-12-01).
+   */
+  readonly text_prefix?: string;
   /** `LOCALE_TAG`. */
   readonly locale: string;
   /** Left out means `ltr`. */

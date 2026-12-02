@@ -39,7 +39,7 @@ test('operation recovery is a public authorized Host/HTTP action; plugin callers
   await assert.rejects(f.client.invoke({ ...caller, validate_authority() { throw new Error('revoked'); } }, scheduleActions.recoverOperation, input), /revoked/);
   let changes = 0;
   const routes = new SchedulePluginRouteTable(createScheduleRouteHandlers({ actions: bound, changed() { changes++; } }));
-  const response = await routes.handle({ method: 'POST', pathname: `/api/plugins/io.molis.work.schedule/operations/${id}/recover`, query: new URLSearchParams(), body: input });
+  const response = await routes.handle({ method: 'POST', pathname: `/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/operations/${id}/recover`, query: new URLSearchParams(), body: input });
   assert.equal(response?.status, 200); assert.equal(changes, 1);
   assert.equal((response?.body as { operation: ScheduledOperationView }).operation.state, 'completed');
   await assert.rejects(bound.invoke(scheduleActions.recoverOperation, input), /已变更/);

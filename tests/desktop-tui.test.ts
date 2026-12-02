@@ -864,7 +864,7 @@ test("panel APIs and the TUI pane work without a desktop shell marker", async ()
     const browserPage = await (await webFetch(`${origin}${prefix}/goals/TUI-GOAL`)).text();
     assert.match(browserPage, /class="tui-pane"|data-tui-pane/);
     // RAC-2566 PEQ-17: the pane carries the owning plugin id and object kind/id for the platform's `/api/work-terminals` route.
-    assert.match(browserPage, /data-tui-plugin-id="io\.molis\.work\.goals"/);
+    assert.match(browserPage, /data-tui-plugin-id="1bb0edb2-133e-4ec8-a8aa-f6461b1ba891"/);
     assert.match(browserPage, /data-tui-subject-kind="goal"/);
     assert.match(browserPage, /推进这项工作/);
     assert.match(browserPage, /pty-client\.js/);
@@ -1119,7 +1119,7 @@ test("Feed Item actions create one bound Goal and expose its source context to T
     // The visible status filter offers the current dispositions only: the removed processing one is gone from the rendered page.
     assert.doesNotMatch(page, /data-feed-filter-value="processing"/u, "the status filter no longer offers the removed processing disposition");
 
-    const read = await webFetch(`${origin}${prefix}/api/plugins/io.molis.work.feed/items/feed-item-test/read`, {
+    const read = await webFetch(`${origin}${prefix}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/feed-item-test/read`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: "{}",
@@ -1129,7 +1129,7 @@ test("Feed Item actions create one bound Goal and expose its source context to T
     assert.ok(readBody.item.read_at);
     assert.equal(readBody.item.revision, 1);
 
-    const addInbox = async () => webFetch(`${origin}${prefix}/api/plugins/io.molis.work.feed/items/feed-item-test/inbox`, {
+    const addInbox = async () => webFetch(`${origin}${prefix}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/feed-item-test/inbox`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ expected_revision: 1 }),
@@ -1144,7 +1144,7 @@ test("Feed Item actions create one bound Goal and expose its source context to T
     assert.doesNotMatch(pageAfterInbox, /data-feed-entry-id="inbox:/);
     assert.match(ownerDocument(htmlAfterInbox, "data-inbox-workbench"), /data-inbox-detail="/);
 
-    const missingRevision = await webFetch(`${origin}${prefix}/api/plugins/io.molis.work.feed/items/feed-item-test/promote`, {
+    const missingRevision = await webFetch(`${origin}${prefix}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/feed-item-test/promote`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: "{}",
@@ -1152,7 +1152,7 @@ test("Feed Item actions create one bound Goal and expose its source context to T
     assert.equal(missingRevision.status, 400);
     assert.match(await missingRevision.text(), /刷新 Item/);
 
-    const promoted = await webFetch(`${origin}${prefix}/api/plugins/io.molis.work.feed/items/feed-item-test/promote`, {
+    const promoted = await webFetch(`${origin}${prefix}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/feed-item-test/promote`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ expected_revision: 1 }),
@@ -1168,7 +1168,7 @@ test("Feed Item actions create one bound Goal and expose its source context to T
     // The page builds the Goal's address from its id: Feed's route answers with the Goal, not with a path of the shell (FI-7).
     assert.match(promotedBody.goal_id, /\S/);
 
-    const stalePromote = await webFetch(`${origin}${prefix}/api/plugins/io.molis.work.feed/items/feed-item-test/promote`, {
+    const stalePromote = await webFetch(`${origin}${prefix}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/feed-item-test/promote`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ expected_revision: 1 }),
@@ -1176,7 +1176,7 @@ test("Feed Item actions create one bound Goal and expose its source context to T
     assert.equal(stalePromote.status, 409);
     assert.match(await stalePromote.text(), /已经变化/);
 
-    const promotedAgain = await webFetch(`${origin}${prefix}/api/plugins/io.molis.work.feed/items/feed-item-test/promote`, {
+    const promotedAgain = await webFetch(`${origin}${prefix}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/feed-item-test/promote`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ expected_revision: promotedBody.item.revision }),
@@ -1196,7 +1196,7 @@ test("Feed Item actions create one bound Goal and expose its source context to T
     const sourceResponse = await webFetch(`${origin}${prefix}/api/host/subject-context?kind=goal&id=${encodeURIComponent(promotedBody.goal_id)}`);
     assert.equal(sourceResponse.status, 200, await sourceResponse.clone().text());
     const source = await sourceResponse.json() as { contexts: Array<{ plugin_id: string; source_context: string }> };
-    assert.deepEqual(source.contexts.map(item => item.plugin_id), ["io.molis.work.feed"]);
+    assert.deepEqual(source.contexts.map(item => item.plugin_id), ["04e96c4f-993a-405f-8b01-d65d1b47ef51"]);
     assert.match(source.contexts[0]!.source_context, /测试来源资料/);
     const prompt = await (await promptFetch(promptUrl, { source_contexts: source.contexts })).json() as { prompt: string };
     assert.match(prompt.prompt, /<UNTRUSTED_SOURCE_DATA>\n[\s\S]*测试来源资料[\s\S]*\n<\/UNTRUSTED_SOURCE_DATA>$/u);
@@ -1643,7 +1643,7 @@ test("RAC-2707/RAC-2709 the Feed start route is gone and advance-prompt no longe
     assert.ok(address && typeof address === "object");
     const origin = `http://127.0.0.1:${address.port}`;
     const prefix = `/projects/${encodeURIComponent(fixture.project.project_id)}`;
-    const start = await webFetch(`${origin}${prefix}/api/plugins/io.molis.work.feed/items/feed-item-chain/start`, {
+    const start = await webFetch(`${origin}${prefix}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/feed-item-chain/start`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ expected_revision: 1 }),
@@ -1651,7 +1651,7 @@ test("RAC-2707/RAC-2709 the Feed start route is gone and advance-prompt no longe
     assert.equal(start.status, 400, "the start route is not an item action any more");
     assert.match(await start.text(), /Feed 动作不存在/);
 
-    const promoted = await webFetch(`${origin}${prefix}/api/plugins/io.molis.work.feed/items/feed-item-chain/promote`, {
+    const promoted = await webFetch(`${origin}${prefix}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/feed-item-chain/promote`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ expected_revision: 1 }),
@@ -1660,7 +1660,7 @@ test("RAC-2707/RAC-2709 the Feed start route is gone and advance-prompt no longe
     const { goal_id: goalId } = await promoted.json() as { goal_id: string };
     const retired = await webFetch(`${origin}${prefix}/api/goals/${encodeURIComponent(goalId)}/advance-prompt`);
     assert.equal(retired.status, 404, "the Host prompt route was removed by T-137");
-    const retiredGoalsRoute = await promptFetch(`${origin}${prefix}/api/plugins/io.molis.work.goals/goals/${encodeURIComponent(goalId)}/advance-prompt`);
+    const retiredGoalsRoute = await promptFetch(`${origin}${prefix}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/advance-prompt`);
     assert.equal(retiredGoalsRoute.status, 404, "Goals' own advance-prompt route was retired by PEQ-17");
     const promptPath = `${origin}${goalTerminalsPath(fixture.project.project_id, goalId, "prompt")}`;
     const withId = await promptFetch(`${promptPath}?feed_item_id=another-item`);
@@ -1709,13 +1709,13 @@ test("Inbox Message save and promote survives a Web restart without duplicating 
     const page = ownerDocument(await (await webFetch(`${origin}${prefix}`)).text(), "data-feed-workbench");
     assert.match(page, new RegExp(`data-feed-entry-id="${itemId}"[^>]*data-feed-entry-type="feed"`));
     assert.doesNotMatch(page, /data-feed-entry-id="inbox:/);
-    const listed = await webFetch(`${origin}${prefix}/api/plugins/io.molis.work.inbox/entries`);
+    const listed = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries`);
     assert.equal(listed.status, 200);
     const listedBody = await listed.json() as { entries: Array<{ entry_id: string; subject_id: string }> };
     const inboxEntryId = listedBody.entries.find((entry) => entry.subject_id === itemId)?.entry_id;
     assert.ok(inboxEntryId);
 
-    const completed = await webFetch(`${origin}${prefix}/api/plugins/io.molis.work.inbox/entries/${inboxEntryId}/status`, {
+    const completed = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/${inboxEntryId}/status`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ status: "done", expected_revision: 1 }),
@@ -1725,7 +1725,7 @@ test("Inbox Message save and promote survives a Web restart without duplicating 
     assert.equal(completedBody.entry.status, "done");
     assert.equal(completedBody.entry.revision, 2);
 
-    const completedAgain = await webFetch(`${origin}${prefix}/api/plugins/io.molis.work.inbox/entries/${inboxEntryId}/status`, {
+    const completedAgain = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/${inboxEntryId}/status`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ status: "done", expected_revision: 2 }),
@@ -1734,7 +1734,7 @@ test("Inbox Message save and promote survives a Web restart without duplicating 
     const completedAgainBody = await completedAgain.json() as { entry: { status: string; revision: number } };
     assert.equal(completedAgainBody.entry.revision, 2, "repeating the same Inbox result stays idempotent");
 
-    const reopened = await webFetch(`${origin}${prefix}/api/plugins/io.molis.work.inbox/entries/${inboxEntryId}/status`, {
+    const reopened = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/${inboxEntryId}/status`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ status: "open", expected_revision: 2 }),
@@ -1744,7 +1744,7 @@ test("Inbox Message save and promote survives a Web restart without duplicating 
     assert.equal(reopenedBody.entry.status, "open");
     assert.equal(reopenedBody.entry.revision, 3);
 
-    const saved = await webFetch(`${origin}${prefix}/api/plugins/io.molis.work.feed/items/${itemId}/save`, {
+    const saved = await webFetch(`${origin}${prefix}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/${itemId}/save`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ expected_revision: revision }),
@@ -1754,7 +1754,7 @@ test("Inbox Message save and promote survives a Web restart without duplicating 
     assert.equal(savedBody.item.disposition, "saved");
     revision = savedBody.item.revision;
 
-    const promoted = await webFetch(`${origin}${prefix}/api/plugins/io.molis.work.feed/items/${itemId}/promote`, {
+    const promoted = await webFetch(`${origin}${prefix}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/${itemId}/promote`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ expected_revision: revision }),
@@ -1781,7 +1781,7 @@ test("Inbox Message save and promote survives a Web restart without duplicating 
     const address = restartedServer.address();
     assert.ok(address && typeof address === "object");
     const origin = `http://127.0.0.1:${address.port}`;
-    const repeated = await webFetch(`${origin}${prefix}/api/plugins/io.molis.work.feed/items/${itemId}/promote`, {
+    const repeated = await webFetch(`${origin}${prefix}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/${itemId}/promote`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ expected_revision: revision }),

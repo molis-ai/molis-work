@@ -60,8 +60,8 @@ test("S-automation-adoption SCAF-01: only the person's current Host card can tur
   await assert.rejects(client.invoke(agent, adoptRef, input), { code: "actions.forbidden" }, "an Agent cannot call it");
   assert.deepEqual(await skills(), ["off", "off"]);
   // A plugin acting for the person or a delegated call (refused before the provider when the Host did not vouch for it), another actor: refused.
-  await refused({ ...person, host_plugin: { plugin_id: "io.molis.work.todo", install_id: "builtin:io.molis.work.todo", actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id } } as ActionCallContext, input, "*", "a plugin's call");
-  await refused({ ...person, delegated_by: "io.molis.work.todo" }, input, "*", "a delegated call");
+  await refused({ ...person, host_plugin: { plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", install_id: "builtin:e09bb1cc-e709-492a-a1f8-b27ed89514c8", actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id } } as ActionCallContext, input, "*", "a plugin's call");
+  await refused({ ...person, delegated_by: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" }, input, "*", "a delegated call");
   await refused({ ...person, actor_id: "someone-else" }, input, "actions.forbidden", "another actor");
   await refused(person, input, "actions.forbidden", "a person action without the original card decision");
   await assert.rejects(run(other, input), /请在建议所属的项目里本人确认操作/u);

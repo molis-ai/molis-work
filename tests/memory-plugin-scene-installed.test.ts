@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { forgetInstalledMemoryScene, memoryRuntimePolicy, pluginInstallActions, memorySceneChoices, memorySceneTaxonomy, pluginMemoryScene, rememberInstalledMemoryScene, sceneAfterRestart, skillConsumerOf, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 
-const THIRD_PARTY = "com.example.peq09.coder";
+const THIRD_PARTY = "90610723-36d9-4d3d-8623-a3c0f603a1e0";
 const owner = (): MemoryRuntimePolicyOwner => ({
   alive: () => true, projectExists: async () => true, deletingProject: () => undefined,
   forgettingPhase: () => { throw new Error("not read by callerForSession"); },
@@ -70,7 +70,7 @@ test("BL-b44-coding-scene-enum memory scenes are what plugins declare, listed wh
   const previewOutput = pluginInstallActions.preview.action.output_schema as { properties: Record<string, unknown> };
   assert.deepEqual(previewOutput.properties.memory_scene_after_restart, { const: true });
 
-  const plugin = "com.example.b44.later";
+  const plugin = "75f87359-07aa-43c6-9ff9-fdaea1f6618e";
   t.after(() => forgetInstalledMemoryScene("p-one", plugin));
   const policy = memoryRuntimePolicy(owner, undefined, memorySceneTaxonomy(home));
   const session = () => policy.callerForSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "p-one", plugin_id: plugin, install_id: "inst-1" }, "s-1");
@@ -79,6 +79,6 @@ test("BL-b44-coding-scene-enum memory scenes are what plugins declare, listed wh
   rememberInstalledMemoryScene("p-one", plugin, "notes");
   assert.equal((await session())?.current_scene, "notes");
 
-  assert.equal(skillConsumerOf("io.molis.work.coding"), "coding", "a plugin's workspace rounds read Skills for its scene");
-  assert.equal(skillConsumerOf("com.example.none"), "agent", "a plugin without a scene reads plugin-work Skills");
+  assert.equal(skillConsumerOf("4195638c-0ef3-4d89-9f95-e97baad5e8c8"), "coding", "a plugin's workspace rounds read Skills for its scene");
+  assert.equal(skillConsumerOf("aabbc78b-e3fb-468e-9c10-b9e81ae7a13a"), "agent", "a plugin without a scene reads plugin-work Skills");
 });

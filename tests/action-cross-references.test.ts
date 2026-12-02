@@ -1,4 +1,4 @@
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 // W3-05-1: the cross-reference checks on a group of action declarations (`inspectActionCrossReferences`, plugin SDK). A declaration
 // that points at another action (undo, background job, fragment and subject options) or into its own output (the result object)
 // is held to what it points at: the target is in the same registration, is the kind of action the pointer needs, is in the same
@@ -306,9 +306,9 @@ test("a Manifest whose references do not hold is not a Manifest: parsing it name
 
 test("the Plugin Runtime does not install a plugin whose Manifest has a reference that does not hold", () => {
   const definition = (...actions: Part[]) => ({ manifest: declarationManifest({ actions }) as never, start: async () => ({ kind: "app" as const, actions: [] }) });
-  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS });
   assert.doesNotThrow(() => runtime.install({ trust: { level: "unsigned" }, definition: definition(add(), remove()), deployment: "local", grants: [] }));
-  assert.throws(() => new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS }).install({ trust: { level: "unsigned" }, definition: definition(add()), deployment: "local", grants: [] }),
+  assert.throws(() => new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS }).install({ trust: { level: "unsigned" }, definition: definition(add()), deployment: "local", grants: [] }),
     (error: unknown) => (error instanceof ActionError && error.kind === "invalid") && error.code === "plugin.declaration_invalid" && /撤销命令 notes\.remove@1 不在同一提供方的声明里/.test(error.message));
 });
 
@@ -316,7 +316,7 @@ test("the Plugin Runtime does not install a plugin whose Manifest has a referenc
 
 test("every bundled Manifest's references hold, and the sweep sees each kind of reference", () => {
   const manifests = BUILTIN_PLUGIN_CATALOG.map(entry => entry.manifest);
-  const failures = manifests.flatMap(manifest => inspectActionCrossReferences(manifest.actions).map(problem => `${manifest.plugin_id}: ${problem}`));
+  const failures = manifests.flatMap(manifest => inspectActionCrossReferences(manifest.actions).map(problem => `${manifest.plugin_uuid}: ${problem}`));
   assert.deepEqual(failures, []);
   // The sweep means something only while the bundled set exercises each kind of reference the rules check.
   const actions = manifests.flatMap(manifest => (manifest.actions ?? []).map(definition => definition.action));

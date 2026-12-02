@@ -248,7 +248,7 @@ export function checkMigratedIntegrationOwnership(repositoryRoot) {
 
   const listenerPath = "plugins/native/feed/src/store/listener.ts";
   const listener = fs.readFileSync(path.join(repositoryRoot, listenerPath), "utf8");
-  if (/io\.molis\.work\.integration\.|\b(?:github|gmail|youtube)\b/iu.test(listener)) {
+  if (/io\.molis\.work\.integration\.|\b(?:github|gmail|youtube)\b|[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/iu.test(listener)) {
     errors.push(`${listenerPath}: Listener Host must remain Provider-neutral`);
   }
 
@@ -262,7 +262,7 @@ export function checkMigratedIntegrationOwnership(repositoryRoot) {
     const manifest = readJson(manifestPath);
     if (
       manifest.kind !== "integration"
-      || typeof manifest.plugin_id !== "string" || !manifest.plugin_id
+      || typeof manifest.plugin_uuid !== "string" || !manifest.plugin_uuid
       || !Array.isArray(manifest.entrypoints)
       || manifest.entrypoints.length === 0
     ) {
@@ -273,7 +273,7 @@ export function checkMigratedIntegrationOwnership(repositoryRoot) {
       errors.push(`plugins/official-integrations/${name}/package.json: install package must include manifest.json`);
     }
     const entrypoint = fs.readFileSync(path.join(pluginRoot, "src/index.ts"), "utf8");
-    if (typeof manifest.plugin_id === "string" && !hasInText(entrypoint, JSON.stringify(manifest.plugin_id))) {
+    if (typeof manifest.plugin_uuid === "string" && !hasInText(entrypoint, JSON.stringify(manifest.plugin_uuid))) {
       errors.push(`plugins/official-integrations/${name}: source Manifest differs from manifest.json identity`);
     }
   }
@@ -1613,7 +1613,7 @@ function proposalPageMountProblems(stageSource, pageSource) {
   const shared = stageFactory.length === 1 ? value(stageFactory[0].body, "sharedStageModel") : undefined;
   if (!shared || !ts.isArrowFunction(shared) || !ts.isBlock(shared.body)
     || text(shared.parameters[0]?.name) !== "projectPluginId"
-    || text(value(shared.body, "pluginId")) !== "BUILTIN_PLUGIN_CATALOG.find(entry=>entry.project_plugin_id===projectPluginId)?.manifest.plugin_id??projectPluginId") {
+    || text(value(shared.body, "pluginId")) !== "BUILTIN_PLUGIN_CATALOG.find(entry=>entry.project_plugin_id===projectPluginId)?.manifest.plugin_uuid??projectPluginId") {
     problems.push("sharedStageModel must take its pluginId from this projectPluginId's Manifest");
   } else {
     const result = returned(shared.body), model = result && ts.isSatisfiesExpression(result) ? unwrapped(result.expression) : result;

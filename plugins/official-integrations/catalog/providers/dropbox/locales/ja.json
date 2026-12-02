@@ -1,6 +1,7 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.dropbox",
+  "owner": "2f165fab-7877-43f1-8028-2516e71e3bff",
+  "text_prefix": "dropbox",
   "locale": "ja",
   "messages": {
     "dropbox.connection.auth-help": "Dropbox アプリで発行したアクセストークンを入力してください。ルートフォルダの一覧を読み取り専用で取得します。",

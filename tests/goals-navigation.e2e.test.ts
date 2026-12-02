@@ -118,7 +118,7 @@ test("browsing does not set a current Goal; archive actions recover, persist on 
   await waitFor("document.querySelector('[data-goal-view=" + JSON.stringify("CORE") + "]')");
   await click('.goal-more > summary');
   await waitFor("document.querySelector('[data-goal-archive=" + JSON.stringify("true") + "]')");
-  await command("Network.setBlockedURLs", { urls: [origin + prefix + "/api/plugins/io.molis.work.goals/goals/CORE/archive"] }, sessionId);
+  await command("Network.setBlockedURLs", { urls: [origin + prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/CORE/archive"] }, sessionId);
   await click('[data-goal-archive="true"]');
   await waitFor("!document.querySelector('[data-goal-archive]').disabled && document.querySelector('[data-toast]').textContent.length > 0");
   assert.equal(boardSnapshot(store, DEMO_PROJECT_ID).goals.find(g => g.goal_id === "CORE")!.archived_at, null);
@@ -173,7 +173,7 @@ test("Sources mutation and Feed reload preserve utility state while fresh Goal l
   await feed.waitFor("document.querySelector('[data-feed-sources-dialog]').hidden");
   assert.equal(await evaluate("document.body.dataset.desktopSurface"), "feed");
   assert.equal(await evaluate("location.pathname"), prefix + "/goals/V1");
-  const response = await fetch(origin + prefix + "/api/plugins/io.molis.work.feed/snapshot");
+  const response = await fetch(origin + prefix + "/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/snapshot");
   assert.equal(response.status, 200);
   const snapshot = await response.json();
   assert.ok(snapshot.sources.some((source: { definition_id: string }) => source.definition_id === sourceDefinition));

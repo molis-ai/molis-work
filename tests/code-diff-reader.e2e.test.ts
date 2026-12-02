@@ -22,7 +22,7 @@ function bigWrite() {
     : n === 10_019 ? ["const line10020 = 0;"] : [line]);
   const view = compareRunChangeSet({ content: { scope: "run-frozen", run_id: "run-big", applied: true, coverage: "text-reviews", origin: { session_id: "s", runtime_session_id: "r", workspace_id: "w", workspace_name: "w" }, files: [{ path: "big.ts", kind: "modified", added_lines: 3, removed_lines: 2, diff: "",
     review: { review_id: "review-big", before_text: before.join("\n") + "\n", after_text: after.join("\n") + "\n", decision: "approved", execution: "applied" } }] },
-  source_plugin_id: "io.molis.work.coding", content_version: 1 }, undefined, 0);
+  source_plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", content_version: 1 }, undefined, 0);
   const html = (mode: "unified" | "split") => renderDiff({ labels: DIFF_LABELS, view: { ...view, mode }, primitives, line_feedback: true, fold_context: 3, sides: false });
   return { html, patch: unifiedPatch(view.rows, { path: "big.ts" }) };
 }
@@ -128,7 +128,7 @@ const content = { scope: "run-frozen", run_id: "run-del", applied: true, coverag
   { path: "platform/deployment/environments/development/templates/previous-release/config/legacy-settings.json", kind: "deleted", added_lines: 0, removed_lines: 2, diff: "", review: { review_id: "integration", before_text: "{\n}\n", after_text: "", decision: "approved", execution: "applied" } }] } as const;
 
 function draw(index: number) {
-  const view = compareRunChangeSet({ content: structuredClone(content) as never, source_plugin_id: "io.molis.work.coding", content_version: 1 }, undefined, index);
+  const view = compareRunChangeSet({ content: structuredClone(content) as never, source_plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", content_version: 1 }, undefined, index);
   return { html: renderDiff({ labels: DIFF_LABELS, view: { ...view, mode: "unified" }, primitives, line_feedback: true, fold_context: 3, sides: false }),
     patch: unifiedPatch(view.rows, { path: content.files[index]!.path, removed: content.files[index]!.kind === "deleted" }) };
 }

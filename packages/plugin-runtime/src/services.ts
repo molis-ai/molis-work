@@ -51,7 +51,7 @@ export interface PluginWiringServicesInput {
 
 export function createPluginInputsClient(input: PluginWiringServicesInput): PluginInputsClient {
   const { manifest, graph } = input;
-  const pluginId = manifest.plugin_id;
+  const pluginId = manifest.plugin_uuid;
   const declared = (manifest.ports?.inputs ?? []).map((port) => port.port);
   return {
     status(): PluginInputStatus {
@@ -83,7 +83,7 @@ export function createPluginInputsClient(input: PluginWiringServicesInput): Plug
 
 export function createPluginOutputsClient(input: PluginWiringServicesInput, assertActive: () => void): PluginOutputsClient {
   const { manifest, graph, artifacts } = input;
-  const pluginId = manifest.plugin_id;
+  const pluginId = manifest.plugin_uuid;
   const outputs = manifest.ports?.outputs ?? [];
   return {
     publish(request: PluginOutputPublishInput) {

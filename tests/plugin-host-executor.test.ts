@@ -1,5 +1,5 @@
 import { openPluginTestDatabase } from "./fixtures/plugin-test-database.js";
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import assert from "node:assert/strict";
@@ -46,10 +46,10 @@ test("W3-07-6-02: an unknown Runtime plugin cannot revive the removed developer 
     project_id: DEMO_PROJECT_ID, actor_id: "user", dependencyCheck: reference => port.availability(reference, { consumer: "plugin" }),
     artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), ui: new UiHost(),
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
-  }), { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+  }), { hostIds: ISOLATED_HOST_IDS });
   const base = githubFixture();
   const definition: PluginDefinition = { ...base,
-    manifest: { ...base.manifest, plugin_id: "com.example.protected-adapter",
+    manifest: { ...base.manifest, plugin_uuid: "cafb89b9-7b5f-42e8-81ee-15821225cec7",
       capabilities: { ...base.manifest.capabilities, consumes: [protectedEntry.capability_id] } },
     async start(context) {
       const sdk = context.services!.actions!;
@@ -83,15 +83,15 @@ test("Host gives a real Plugin private storage, Artifact exchange and revocable 
   const artifacts = new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), processItems = new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) });
   const ui = new UiHost();
   const runtime = new PluginRuntime(undefined, new PluginHostExecutor({ actions: pluginActions(store, DEMO_PROJECT_ID), project_id: DEMO_PROJECT_ID, actor_id: "author",
-    artifacts, processItems, ui, privateStorageFor: (context, manifest) => privateOwner.forPlugin(context, manifest) }), { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: pluginActions(store, DEMO_PROJECT_ID) });
+    artifacts, processItems, ui, privateStorageFor: (context, manifest) => privateOwner.forPlugin(context, manifest) }), { hostIds: ISOLATED_HOST_IDS, actions: pluginActions(store, DEMO_PROJECT_ID) });
   let failStart = false;
   let failStop = false;
   const contexts: PluginStartContext[] = [];
   const base = githubFixture();
-  const id = "com.example.hosted";
+  const id = "6ef7a3d7-6aa5-48e2-96c0-8a8b628e8d22";
   // The 成果 type the plugin pins is named and has a preview of its own (specs/artifact-positioning A1/A7).
   const preview = artifactPreview(id);
-  const definition: PluginDefinition = { manifest: { ...base.manifest, plugin_id: id,
+  const definition: PluginDefinition = { manifest: { ...base.manifest, plugin_uuid: id,
     permissions: [...base.manifest.permissions, ...["storage:private", "artifact:write", "artifact:read", "ui:register"]
       .map(permission => ({ permission, reason: "Hosted sample" }))],
     actions: [...(base.manifest.actions ?? []), preview.definition],
@@ -182,7 +182,7 @@ test("compatible Host execution and crash recovery use the implementation versio
   const contexts: PluginStartContext[] = [];
   let failStart = false;
   const base = githubFixture();
-  const preview = artifactPreview(base.manifest.plugin_id);
+  const preview = artifactPreview(base.manifest.plugin_uuid);
   const make = (version: string): PluginDefinition => ({
     ...base,
     manifest: { ...base.manifest, version,
@@ -209,12 +209,12 @@ test("compatible Host execution and crash recovery use the implementation versio
     },
   });
   try {
-    const first = new PluginRuntime(repository, executor(), { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: pluginActions(store, DEMO_PROJECT_ID) });
+    const first = new PluginRuntime(repository, executor(), { hostIds: ISOLATED_HOST_IDS, actions: pluginActions(store, DEMO_PROJECT_ID) });
     const old = make("1.0.0");
     const installed = first.install({ trust: { level: "unsigned" }, definition: old, deployment: "local", grants: old.manifest.permissions.map(p => p.permission) }).install;
     await first.start(installed.install_id);
     await first.stop(installed.install_id);
-    const runtime = new PluginRuntime(repository, executor(), { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: pluginActions(store, DEMO_PROJECT_ID) });
+    const runtime = new PluginRuntime(repository, executor(), { hostIds: ISOLATED_HOST_IDS, actions: pluginActions(store, DEMO_PROJECT_ID) });
     const next = make("2.0.0");
     runtime.install({ trust: { level: "unsigned" }, definition: next, deployment: "local", grants: installed.grants });
     await runtime.start(installed.install_id);
@@ -271,8 +271,8 @@ test("MEM-V0-C2 current owner invocation discovers its plugin-only command, reta
   const executor = new PluginHostExecutor({ actions, project_id: DEMO_PROJECT_ID, actor_id: "author", record: id => runtime.list().find(record => record.install_id === id) ?? null,
     artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event) }),
     processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event) }), ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set() {}, delete: () => false }) });
-  runtime = new PluginRuntime(undefined, executor, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions });
-  const definition: PluginDefinition = { manifest: { ...base.manifest, plugin_id: "com.example.memory-owner", kind: "app", integrations: undefined, connection_services: undefined, permissions: [],
+  runtime = new PluginRuntime(undefined, executor, { hostIds: ISOLATED_HOST_IDS, actions });
+  const definition: PluginDefinition = { manifest: { ...base.manifest, plugin_uuid: "11e94673-d827-4382-ad93-f9ded98d0f97", kind: "app", integrations: undefined, connection_services: undefined, permissions: [],
     actions: [ownerAction], capabilities: { provides: [], consumes: [child.capability_id] } }, async start(context) {
     const { bindOwnerPluginAction } = await import("@molis-ai/molis-work-plugin-sdk");
     return { kind: "app", actions: [bindOwnerPluginAction(context, ownerAction, async (_input, beforeWrite) => {
@@ -283,7 +283,7 @@ test("MEM-V0-C2 current owner invocation discovers its plugin-only command, reta
     })] };
   } };
   const installed = runtime.install({ trust: { level: "unsigned" }, definition, deployment: "local", grants: [] }).install;
-  const expected = { actor_id: "author", project_id: DEMO_PROJECT_ID, plugin_id: definition.manifest.plugin_id, install_id: installed.install_id, installation_generation: installed.installation_generation };
+  const expected = { actor_id: "author", project_id: DEMO_PROJECT_ID, plugin_id: definition.manifest.plugin_uuid, install_id: installed.install_id, installation_generation: installed.installation_generation };
   const reference = { capability_id: ownerAction.capability_id, version: 1, provider_id: installed.install_id };
   const control = { beforeEffect: async () => {}, assert_memory_sources_current: () => { if (!sourceCurrent) throw new ActionError("actions.forbidden", "source no longer current"); } };
   try {

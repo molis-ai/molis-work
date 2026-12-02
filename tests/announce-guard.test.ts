@@ -7,14 +7,14 @@ test("a reply that writes a tool call out as text is recognised; talking about c
   assert.equal(writesToolCallAsText("下面两个按钮：\n\n[suggest-action]\ntitle: 新建「Q4 复盘草稿」文档\ncapability_id: pages.create\nversion: 1\n[/suggest-action]"), true);
   assert.equal(writesToolCallAsText("<change-capability>{\"input\": {}}</change-capability>"), true);
   assert.equal(writesToolCallAsText("我准备这样调用：{\"capability_id\": \"todo.items.create\", \"input\": {}}"), true);
-  assert.equal(writesToolCallAsText("provider_id: io.molis.work.pages"), true);
+  assert.equal(writesToolCallAsText("provider_id: 94020ba8-1177-4976-a21a-f2ee58b702e2"), true);
   assert.equal(writesToolCallAsText("已记到待办：准备季度复盘，截止 10/05。可以在工作面板撤销。"), false);
   assert.equal(writesToolCallAsText("我可以用 Pages 的“新建文档”帮你建一篇，要我建吗？"), false);
   assert.equal(writesToolCallAsText("需要先在设置里打开“建议操作”（suggest-action）这项能力。"), false);
 });
 
 test("only identifiers the Host handed the model count as internal: no pattern guesses what looks like one (D1②, ADH-17)", () => {
-  const given = ["pages.create", "todo.items.create", "x", "io.molis.work.pages", "due_date", "3f2a9c1e-7b4d-4e2a-9f10-2c3d4e5f6a7b", "actions.outcome_unknown"];
+  const given = ["pages.create", "todo.items.create", "x", "94020ba8-1177-4976-a21a-f2ee58b702e2", "due_date", "3f2a9c1e-7b4d-4e2a-9f10-2c3d4e5f6a7b", "actions.outcome_unknown"];
   assert.deepEqual(mentionsInternalIds("用 pages.create 建好了「Q4 复盘」。", given), ["pages.create"]);
   assert.deepEqual(mentionsInternalIds("我调用了 change-capability，已新建待办。", given), ["change-capability"]);
   assert.deepEqual(mentionsInternalIds("文档 ID 是 3f2a9c1e-7b4d-4e2a-9f10-2c3d4e5f6a7b。", given), ["3f2a9c1e-7b4d-4e2a-9f10-2c3d4e5f6a7b"]);
@@ -29,7 +29,7 @@ test("only identifiers the Host handed the model count as internal: no pattern g
     "pages.create.v2 是另一回事", "见 docs/ask-user-guide.md。", "版本 1.2.3-beta 已发布。"]) {
     assert.deepEqual(mentionsInternalIds(text, given), [], text);
   }
-  assert.deepEqual(mentionsInternalIds("io.molis.work.pages 里已经新建。", given, "在 io.molis.work.pages 里建一篇"), []);
+  assert.deepEqual(mentionsInternalIds("94020ba8-1177-4976-a21a-f2ee58b702e2 里已经新建。", given, "在 94020ba8-1177-4976-a21a-f2ee58b702e2 里建一篇"), []);
   assert.match(internalIdsHeld(["pages.create"]), /pages\.create/);
 });
 
@@ -51,11 +51,11 @@ test("a round's facts come from its events: each call and how it ended, and the 
   noteRoundEvent(facts, { type: "text-delta", text: "我先查一下。" });
   noteRoundEvent(facts, { type: "tool-call", call: { id: "a", name: "find-capabilities", input: {} } });
   noteRoundEvent(facts, { type: "tool-result", callId: "a", name: "find-capabilities", outcome: "returned",
-    text: JSON.stringify({ capabilities: [{ capability_id: "todo.items.create", provider_id: "io.molis.work.todo", title: "新建待办", input: { properties: { due_date: {}, title: {} } } }] }) });
+    text: JSON.stringify({ capabilities: [{ capability_id: "todo.items.create", provider_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", title: "新建待办", input: { properties: { due_date: {}, title: {} } } }] }) });
   noteRoundEvent(facts, { type: "tool-call", call: { id: "b", name: "change-capability", input: {} } });
   noteRoundEvent(facts, { type: "tool-result", callId: "b", name: "change-capability", outcome: "failed", errorCode: "actions.review_rejected", text: "rejected" });
   assert.deepEqual(facts.calls.map(call => [call.tool, call.ended]), [["find-capabilities", "returned"], ["change-capability", "failed"]]);
-  for (const id of ["todo.items.create", "io.molis.work.todo", "due_date", "capability_id", "actions.review_rejected"]) assert.ok(facts.ids.has(id), id);
+  for (const id of ["todo.items.create", "e09bb1cc-e709-492a-a1f8-b27ed89514c8", "due_date", "capability_id", "actions.review_rejected"]) assert.ok(facts.ids.has(id), id);
   assert.ok(!facts.ids.has("新建待办") && !facts.ids.has("title"), "titles and plain words are not identifiers");
   assert.equal(facts.said, "我先查一下。");
   // Reads and a refused change did nothing; a returned Host-governed record (a card, a sub-task, a memory proposal) did.

@@ -77,7 +77,7 @@ test("relation actions preserve original receipts, direction, history, graph rul
       const created = event === "relation.deactivated" ? await actions.invoke(goalsActions.relationAdd, { ...fixedInput, idempotency_key: "for-remove" }) : null;
       const stable = await snapshot();
       await host.withProject(ref, r => r.store.db.exec(`CREATE TRIGGER reject_configuration BEFORE INSERT ON events
-        WHEN NEW.type = 'io.molis.work.goals:${event}' BEGIN SELECT RAISE(ABORT, 'injected configuration failure'); END`));
+        WHEN NEW.type = '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891:${event}' BEGIN SELECT RAISE(ABORT, 'injected configuration failure'); END`));
       const execute = () => created
         ? actions.invoke(goalsActions.relationDeactivate, { relation_id: created.relation_id, reason: "Remove", idempotency_key: fixedInput.idempotency_key })
         : actions.invoke(goalsActions.relationAdd, fixedInput);
@@ -182,22 +182,22 @@ test("Web relations and rules use live action policy for writes and selected pag
     };
     const relation = { target_goal_id: "child", direction: "incoming", type: "extends", reason: "Keep this exact direction", actor_id: "forged" };
     const before = await snapshot();
-    assert.equal((await write("/api/plugins/io.molis.work.goals/goals/parent/relations", relation, "web-add", false)).status, 403);
+    assert.equal((await write("/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/parent/relations", relation, "web-add", false)).status, 403);
     denied.add(goalsActions.relationAdd.capability_id);
-    const blocked = await write("/api/plugins/io.molis.work.goals/goals/parent/relations", relation, "web-add");
+    const blocked = await write("/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/parent/relations", relation, "web-add");
     assert.equal(blocked.status, 403); assert.match(await blocked.text(), /Configuration disabled/);
     assert.deepEqual(await snapshot(), before);
     denied.clear();
-    const added = await write("/api/plugins/io.molis.work.goals/goals/parent/relations", relation, "web-add"); assert.equal(added.status, 200, await added.clone().text());
+    const added = await write("/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/parent/relations", relation, "web-add"); assert.equal(added.status, 200, await added.clone().text());
     const { relation_id } = await added.json() as { relation_id: string };
-    assert.equal((await (await write("/api/plugins/io.molis.work.goals/goals/parent/relations", relation, "web-add")).json() as { replayed: boolean }).replayed, true);
+    assert.equal((await (await write("/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/parent/relations", relation, "web-add")).json() as { replayed: boolean }).replayed, true);
     const row = (await actions.invoke(goalsActions.relations, { goal_id: "parent" })).relations.find(r => r.relation_id === relation_id)!;
     assert.equal(row.from_goal_id, "child"); assert.equal(row.to_goal_id, "parent"); assert.equal(row.created_by, "web-user");
     denied.add(goalsActions.relationDeactivate.capability_id);
-    assert.equal((await write(`/api/plugins/io.molis.work.goals/relations/${relation_id}/deactivate`, { reason: "Remove" }, "web-remove")).status, 403);
+    assert.equal((await write(`/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/relations/${relation_id}/deactivate`, { reason: "Remove" }, "web-remove")).status, 403);
     assert.equal((await actions.invoke(goalsActions.relations, {})).relations.find(r => r.relation_id === relation_id)?.state, "active");
     denied.clear();
-    assert.equal((await write(`/api/plugins/io.molis.work.goals/relations/${relation_id}/deactivate`, { reason: "Remove" }, "web-remove")).status, 200);
+    assert.equal((await write(`/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/relations/${relation_id}/deactivate`, { reason: "Remove" }, "web-remove")).status, 200);
     const rulePath = "/api/settings/authorizations/project-rules?project=" + encodeURIComponent(project.project_id);
     const readRules = () => fetch(origin + rulePath, { headers: { "x-molis-work-control-token": token } });
     const rules = await (await readRules()).json() as ProjectApprovalRulePage;

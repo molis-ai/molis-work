@@ -10,6 +10,7 @@ import { CODING_OPEN } from "./fixtures/coding-composer.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { waitForHomeRow } from "./fixtures/home-rows.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 
 
 test("The project button holds settings and the account, and opens settings in the stage", { timeout: 45_000 }, async t => {
@@ -129,7 +130,7 @@ test("WBR-24: Home opens the exact original Inbox item, Feed source, and a newly
   const openRow = async (selector: string, owner: string) => {
     await b.waitFor(visible(homeSources), 15_000);
     if (!await b.evaluate<boolean>(visible(selector)) && await b.evaluate<boolean>(visible(more))) await b.click(more);
-    await waitForHomeRow(b, selector, "io.molis.work." + owner); await b.click(selector);
+    await waitForHomeRow(b, selector, builtinPluginUuid(owner)); await b.click(selector);
     // A row's name opens the object: through its peek when the owner declares one, whose own "open" goes on to the owner's page.
     await b.waitFor(`${visible(peekOpen)} || !${visible(homeSources)}`, 15_000);
     if (await b.evaluate<boolean>(visible(peekOpen))) await b.click(peekOpen);
@@ -192,7 +193,7 @@ test("WBR-21 QHR-01 QEA-164: a real background Home refresh keeps the current ro
   }
   const project = (id: string) => "/projects/" + id;
   const go = (id: string) => b.navigate(() => b.command("Page.navigate", { url: b.origin + project(id) + "/" }, b.sessionId));
-  const add = (id: string, title: string) => b.web.post<{ goal: { goal_id: string } }>(project(id) + "/api/plugins/io.molis.work.goals/goals",
+  const add = (id: string, title: string) => b.web.post<{ goal: { goal_id: string } }>(project(id) + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals",
     { title, idempotency_key: title });
   const goal = (id: string) => homeRow("goal", id) + ' .mw-presentation__row-title';
   await go(first.project_id);

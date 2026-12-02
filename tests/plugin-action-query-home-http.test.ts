@@ -11,7 +11,7 @@ import { grantPartitionFixture } from "./fixtures/home-runtime.js";
 for (const mode of ["allowed", "source-missing", "pages-removed", "controlled owner unavailable", "removed", "disabled"] as const) test(`AQD-04 Home plugin on a real project HTTP path: ${mode}`, async t => {
   // No Home runtime runs an ordinary plugin since batch 109-3: the probe is a Host fixture plugin that runs in the project's partition.
   const probe = queryProbe(`queryhome-${mode.replaceAll(" ", "-")}`, "project", mode !== "source-missing");
-  const pluginId = probe.definition.manifest.plugin_id;
+  const pluginId = probe.definition.manifest.plugin_uuid;
   const s = await openTestHome(t, { host: { pluginFixtures: { project: [probe.definition] }, ...mode === "controlled owner unavailable" ? { actionAvailability: (_caller: unknown, action: { capability_id: string }) =>
     action.capability_id === pagesContentActions.read.capability_id
       ? { available: false as const, code: "actions.plugin_disabled", reason: "Controlled owner unavailable" } : { available: true as const } } : {} } }), project = await s.createProject("Home project query", ["pages"]), client = s.host.actionClient(project.reference);

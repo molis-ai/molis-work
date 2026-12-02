@@ -10,12 +10,13 @@ import { ASSISTANT_STORE_BASELINE, AssistantService, AssistantStore } from "@mol
 import { EXECUTOR_MODES, roleOfCapability, roleViews } from "./fixtures/work-executor-fake.js";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 // S-62 (specs/archive/repository-anti-corruption PG-036, C8-3): the Assistant takes a plugin as the executor of a work only by the
 // work-executor protocol and the plugin's id. A look-alike is not an executor; a plugin that is gone, unavailable or short of a role is
 // refused and no other one takes its place; and nothing in the Assistant names a plugin.
 
-const PLUGIN = "io.molis.work.fixture-agent", KIND = "fixture_session", PROJECT = { project_id: "project", storage_key: "memory:project" };
+const PLUGIN = "6cf4632e-98e7-4733-8503-c8effcdc63f2", KIND = "fixture_session", PROJECT = { project_id: "project", storage_key: "memory:project" };
 
 /** A directory of executor providers; every call that reaches a role is counted by the plugin it reached. */
 function directory(rows: Array<{ plugin: string; views: ActionView[] }>) {
@@ -42,16 +43,16 @@ const send = (text = "做点什么") => ({ executor: choose, scope: { kind: "pro
 
 test("RAC-440 S-62 a look-alike is not an executor: a provider short of a role, with the roles open to agents only, without a plugin id or without a session kind is not offered", async () => {
   const whole = roleViews(PLUGIN, "样例 Agent", KIND);
-  const short = roleViews("io.molis.work.short", "缺一个角色", "short_session", "run.control");
-  const agentsOnly = roleViews("io.molis.work.agents", "只给 Agent", "agent_session").map((view): ActionView => ({ ...view, action: { ...view.action, audiences: ["agent"] } }));
-  const anonymous = roleViews("io.molis.work.anonymous", "没有插件标识", "anonymous_session").map((view): ActionView => ({ ...view, provider: { provider_id: view.provider.provider_id, kind: "plugin", title: view.provider.title } }));
-  const kindless = roleViews("io.molis.work.kindless", "没有会话类型", "kindless_session").map((view): ActionView => ({ ...view, action: { ...view.action, subject_kinds: [] } }));
-  const { service, caller, reached } = directory([{ plugin: PLUGIN, views: whole }, { plugin: "io.molis.work.short", views: short }, { plugin: "io.molis.work.agents", views: agentsOnly },
-    { plugin: "io.molis.work.anonymous", views: anonymous }, { plugin: "io.molis.work.kindless", views: kindless }]);
+  const short = roleViews("f8308449-6616-479b-b089-5b0f2ae81788", "缺一个角色", "short_session", "run.control");
+  const agentsOnly = roleViews("309a5b26-f6dd-48e8-a3a9-932c2f5da3d1", "只给 Agent", "agent_session").map((view): ActionView => ({ ...view, action: { ...view.action, audiences: ["agent"] } }));
+  const anonymous = roleViews("14b65c0b-d534-4997-aa19-00facddb47c1", "没有插件标识", "anonymous_session").map((view): ActionView => ({ ...view, provider: { provider_id: view.provider.provider_id, kind: "plugin", title: view.provider.title } }));
+  const kindless = roleViews("19c58189-7f08-4ebe-87db-57bf7d3c9e0a", "没有会话类型", "kindless_session").map((view): ActionView => ({ ...view, action: { ...view.action, subject_kinds: [] } }));
+  const { service, caller, reached } = directory([{ plugin: PLUGIN, views: whole }, { plugin: "f8308449-6616-479b-b089-5b0f2ae81788", views: short }, { plugin: "309a5b26-f6dd-48e8-a3a9-932c2f5da3d1", views: agentsOnly },
+    { plugin: "14b65c0b-d534-4997-aa19-00facddb47c1", views: anonymous }, { plugin: "19c58189-7f08-4ebe-87db-57bf7d3c9e0a", views: kindless }]);
   assert.deepEqual((await service.dispatcher.executors(caller)).map(offer => offer.plugin_id), [PLUGIN]);
   for (const name of ["short", "agents", "anonymous", "kindless"]) {
-    await assert.rejects(inAssistantPage("zh", () => service.send({ ...send(), executor: { kind: "plugin", plugin_id: `io.molis.work.${name}` } }, caller)), (error: unknown) => (error as { code?: string }).code === "assistant.executor_unavailable", name);
-    assert.equal(reached.get(`io.molis.work.${name}`), undefined, `${name}: none of its actions was called`);
+    await assert.rejects(inAssistantPage("zh", () => service.send({ ...send(), executor: { kind: "plugin", plugin_id: testPluginUuid(`io.molis.work.${name}`) } }, caller)), (error: unknown) => (error as { code?: string }).code === "assistant.executor_unavailable", name);
+    assert.equal(reached.get(testPluginUuid(`io.molis.work.${name}`)), undefined, `${name}: none of its actions was called`);
   }
 });
 
@@ -68,8 +69,8 @@ test("RAC-441 S-62 an executor whose actions are unavailable is shown with its r
 });
 
 test("RAC-442 S-62 a work whose executor is gone is refused and no other provider takes its place: no round is recorded and nobody else is called", async () => {
-  const mine = roleViews(PLUGIN, "样例 Agent", KIND), other = roleViews("io.molis.work.other-agent", "另一个 Agent", "other_session");
-  const { service, store, caller, reached } = directory([{ plugin: PLUGIN, views: mine }, { plugin: "io.molis.work.other-agent", views: other }]);
+  const mine = roleViews(PLUGIN, "样例 Agent", KIND), other = roleViews("c0c7cd8d-ea6f-453f-b561-fbb99b8e0628", "另一个 Agent", "other_session");
+  const { service, store, caller, reached } = directory([{ plugin: PLUGIN, views: mine }, { plugin: "c0c7cd8d-ea6f-453f-b561-fbb99b8e0628", views: other }]);
   const first = await service.send(send(), caller);
   const rounds = store.rounds(first.work.work_id).length, objects = store.relations.forWork({ work_id: first.work.work_id, project_id: "project" }).length;
   mine.length = 0;
@@ -77,7 +78,7 @@ test("RAC-442 S-62 a work whose executor is gone is refused and no other provide
     () => service.dispatcher.handover(first.work.work_id, { to: { kind: "assistant" } }).then(() => service.dispatcher.handover(first.work.work_id, { to: choose }))]) {
     await assert.rejects(inAssistantPage("zh", attempt), (error: unknown) => (error as { code?: string }).code === "assistant.executor_unavailable");
   }
-  assert.equal(reached.get("io.molis.work.other-agent"), undefined, "the other provider was never called");
+  assert.equal(reached.get("c0c7cd8d-ea6f-453f-b561-fbb99b8e0628"), undefined, "the other provider was never called");
   assert.equal(store.rounds(first.work.work_id).length, rounds, "no round was recorded for the refused ones");
   assert.equal(store.relations.forWork({ work_id: first.work.work_id, project_id: "project" }).length, objects, "no object was linked either");
 });
@@ -88,7 +89,7 @@ test("RAC-443 S-62 the Assistant names no plugin: assistant-coding.ts is gone an
   const found: string[] = [];
   for (const name of readdirSync(dir).filter(file => file.endsWith(".ts"))) {
     const text = readFileSync(join(dir, name), "utf8");
-    for (const pattern of [/["'`]coding["'`]/, /\bcoding\.(state|sessions|runs|executor)/, /io\.molis\.work\.coding/, /CodingUnavailable|coding_unavailable|coding_session_id/]) {
+    for (const pattern of [/["'`]coding["'`]/, /\bcoding\.(state|sessions|runs|executor)/, /4195638c-0ef3-4d89-9f95-e97baad5e8c8/, /CodingUnavailable|coding_unavailable|coding_session_id/]) {
       if (pattern.test(text)) found.push(`${name}: ${pattern}`);
     }
   }

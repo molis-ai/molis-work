@@ -29,9 +29,9 @@ test("background startup shares its instance with later UI execution adapters an
   const caller = { actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user" as const, permissions: ["artifact:read"] };
   try {
     const [first, concurrent] = await Promise.all([ensureProjectPlugins(ports), ensureProjectPlugins(ports)]);
-    assert.equal(first, concurrent); assert.equal(first.platform?.supervisor.state("io.molis.work.coding")?.status, "running", first.error); assert.ok(first.platform);
+    assert.equal(first, concurrent); assert.equal(first.platform?.supervisor.state("4195638c-0ef3-4d89-9f95-e97baad5e8c8")?.status, "running", first.error); assert.ok(first.platform);
     assert.equal(capabilityCalls, 0, "discovery must not read business capabilities");
-    const invokeState = () => first.platform!.router().dispatch({ method: "GET", pathname: "/api/plugins/io.molis.work.coding/state", actor_id: ports.actorId });
+    const invokeState = () => first.platform!.router().dispatch({ method: "GET", pathname: "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/state", actor_id: ports.actorId });
     // Before the Agent service is attached: the first call, to its runtime directory, is the one that fails, as an action nobody provides.
     // Coding has no `ready` gate of its own to answer first any more, and the Agent actions initialize themselves when called.
     const refused = await invokeState();

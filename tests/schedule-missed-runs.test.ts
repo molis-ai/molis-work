@@ -13,7 +13,7 @@ import { wakeupInstallation } from "./fixtures/scheduler-owner.js";
 
 const at = "2026-11-11T09:00:00.000Z", DAY = 86_400_000, MINUTE = 60_000;
 const projectId = "p";
-const identity = { projectId, pluginId: "io.molis.work.test.reminders", installationId: "installed" };
+const identity = { projectId, pluginId: "3b766745-78ad-46fd-9389-7dbb99d6416f", installationId: "installed" };
 
 /**
  * Schedule's real reminders, tasks and missed-run record over one in-memory library and the real Scheduler, with the wakeups doing
@@ -198,7 +198,7 @@ test("BL-missed-runs-never-expire the computer off across the seventh day: the f
 test("BL-missed-runs-never-expire on the seventh day a one-time operation is ended only while it is still set for the time it missed and on", async t => {
   const h = harness(t), due = at, later = new Date(Date.parse(at) + 10 * DAY).toISOString();
   const operation = (id: string, when: string, state: "enabled" | "paused") => {
-    saveScheduledOperation(h.db, { id, projectId, pluginId: "io.molis.work.test.ops", installationId: "installed", installationGeneration: "first", pluginTitle: "测试",
+    saveScheduledOperation(h.db, { id, projectId, pluginId: "0a426dc1-9fec-464d-9b47-9304d80c96ab", installationId: "installed", installationGeneration: "first", pluginTitle: "测试",
       operationId: "tidy", operationTitle: "整理", input: {}, inbox: false, link: "/o", jobId: `job-${id}`, jobOwner: SCHEDULE_PLUGIN_ID, repeat: "none", at: when, state, detail: null });
     h.db.prepare("INSERT INTO schedule_missed_runs (run_id, kind, ref, title, due_at, missed_at) VALUES (?, 'operation', ?, ?, ?, ?)")
       .run(`operation:${id}:${due}`, id, id, due, new Date(Date.parse(due) + 3_600_000).toISOString());

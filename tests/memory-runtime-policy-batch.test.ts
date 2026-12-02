@@ -82,12 +82,12 @@ test("MEM-38 BL-1072 a batch that needs no forgetting check reads no forgetting 
 });
 
 // BL-1072 authorizeEach: one call answers each read request; element i must be what `authorize([request i])` answers.
-const plugin: AgentMemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "a", consumer: "plugin", plugin_id: "plugin.x", current_scene: "common", purpose: "task" };
+const plugin: AgentMemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "a", consumer: "plugin", plugin_id: "8a3dd169-5d9b-48eb-a00a-b71478742edd", current_scene: "common", purpose: "task" };
 function mixed(): Request[] {
   const base = read("m-plain");
   return [base, read("m-forgotten"), manage("m-forgotten"), manage("m-plain"),
     { ...read("m-other-project"), target: { ...base.target, owner: "b", ref: { kind: "memory", id: "m-other-project", revision: 1 } } } as Request,
-    { ...read("m-own-namespace"), target: { ...base.target, namespace: "plugin.x", ref: { kind: "memory", id: "m-own-namespace", revision: 1 } } } as Request,
+    { ...read("m-own-namespace"), target: { ...base.target, namespace: "8a3dd169-5d9b-48eb-a00a-b71478742edd", ref: { kind: "memory", id: "m-own-namespace", revision: 1 } } } as Request,
     { ...read("m-other-namespace"), target: { ...base.target, namespace: "plugin.y", ref: { kind: "memory", id: "m-other-namespace", revision: 1 } } } as Request,
     { ...read("m-task"), readMode: "task" } as Request, { ...read("m-resident"), readMode: "resident" } as Request,
     { ...read("m-assistant"), target: { ...base.target, ref: { kind: "memory", id: "m-assistant", revision: 1 }, classification: { ...base.target.classification!, scenes: ["assistant"] } } } as Request,

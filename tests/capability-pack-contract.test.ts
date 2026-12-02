@@ -28,14 +28,14 @@ const reference = (definition: ActionDefinition) => ({ capability_id: definition
 function serving(definitions: ActionDefinition[], answer: () => unknown) {
   const service = new ActionService();
   const calls: unknown[] = [];
-  service.registerProvider({ provider: { provider_id: "io.molis.work.notes", title: "笔记", kind: "system" }, definitions,
+  service.registerProvider({ provider: { provider_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", title: "笔记", kind: "system" }, definitions,
     handlers: definitions.map(definition => ({ capability_id: definition.capability_id, version: definition.version,
       handle: (_caller: ActionCallContext, input: unknown) => { calls.push(input); return answer(); } })) });
   return { service, calls };
 }
 
 const ref: SkillRef = {
-  source: { kind: "plugin", plugin_id: "io.molis.work.meeting-skills", plugin_version: "1.0.0", publisher_signature: "ed25519:sha256:abc" },
+  source: { kind: "plugin", plugin_id: "b45c6ecd-d01c-48c9-aca9-56ddef7c3945", plugin_version: "1.0.0", publisher_signature: "ed25519:sha256:abc" },
   skill_id: "meeting-notes", version: 2, install_id: "inst-1", installation_generation: "gen-1",
 };
 const catalogEntry: SkillCatalogEntry = {
@@ -44,16 +44,16 @@ const catalogEntry: SkillCatalogEntry = {
   pack: { plugin_id: ref.source.plugin_id, title: "会议技能", version: "1.0.0", publisher_label: "示例", trust: "pinned", scope: "project" },
   state: "manual", settings_revision: 1, enabled: { at: "2026-11-09T00:00:00.000Z", by: "user:someone", scope: "project" }, availability: { available: true },
 };
-const PACK_SOURCE = { kind: "plugin", plugin_id: "io.molis.work.meeting-skills", title: "会议技能", version: "1.0.0", install_id: "inst-1", publisher_label: "示例", trust: "pinned" } as const;
+const PACK_SOURCE = { kind: "plugin", plugin_id: "b45c6ecd-d01c-48c9-aca9-56ddef7c3945", title: "会议技能", version: "1.0.0", install_id: "inst-1", publisher_label: "示例", trust: "pinned" } as const;
 const common = { name: "会议纪要", description: "把一次会议整理成纪要", version: { label: "第 1 版" }, declares: { tools: [], permissions: [], connector_categories: [] },
   scope: "project", where: ["会议"], availability: { available: true }, usage: { kind: "none" }, export: "reference" } as const;
 const entries: KitReportedEntry[] = [
   { ...common, entry_id: "skill", kind: "skill", skill: catalogEntry, export: "package",
     usage: { kind: "recent", count: 3, last_at: "2026-11-09T00:00:00.000Z", kept: { rows_per_key: 200 } } },
-  { ...common, entry_id: "prompt", kind: "prompt", ref: { owner_id: "io.molis.work.notes", prompt_id: "summarize" },
-    prompt: { use: "instruction", edited: true, roles: [{ kind: "plugin", owner_id: "io.molis.work.notes", role_id: "writer" }, { kind: "assistant" }] },
+  { ...common, entry_id: "prompt", kind: "prompt", ref: { owner_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", prompt_id: "summarize" },
+    prompt: { use: "instruction", edited: true, roles: [{ kind: "plugin", owner_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", role_id: "writer" }, { kind: "assistant" }] },
     version: { label: "第 2 版", change: { kind: "default_updated", base_version: 1, default_version: 2 } } },
-  { ...common, entry_id: "writer", kind: "role", ref: { kind: "plugin", owner_id: "io.molis.work.notes", role_id: "writer" },
+  { ...common, entry_id: "writer", kind: "role", ref: { kind: "plugin", owner_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", role_id: "writer" },
     role: { subagent: false, execution: "read-only", host_tools: ["ask-user"] }, manage: { href: "/settings/roles", label: "角色" } },
   { ...common, entry_id: "mine", kind: "role", ref: { kind: "personal", character_id: "c1" }, role: { subagent: false, host_tools: [] } },
   { ...common, entry_id: "member", kind: "role", ref: { kind: "project", member_id: "m1" }, role: { subagent: true, host_tools: [] } },
@@ -141,16 +141,16 @@ test("CPK-09: kit.catalog.list is the person's alone, reads only, and gathers co
 
 test("CPK-03 CPK-14: a pack has no switch; its state is one of five, read from what it holds", async () => {
   const list = kitCatalogActions.list as ActionDefinition;
-  const gathered: KitEntry = { ...(entries[1] as Extract<KitReportedEntry, { kind: "prompt" }>), key: "io.molis.work.notes/prompt",
-    source: { kind: "plugin", plugin_id: "io.molis.work.notes", title: "笔记", version: "0.1.0", install_id: "inst-1", publisher_label: "Molis", trust: "host" },
-    reporter: { provider_id: "io.molis.work.notes", title: "笔记" }, pack: "plugin:inst-1" };
+  const gathered: KitEntry = { ...(entries[1] as Extract<KitReportedEntry, { kind: "prompt" }>), key: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c/prompt",
+    source: { kind: "plugin", plugin_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", title: "笔记", version: "0.1.0", install_id: "inst-1", publisher_label: "Molis", trust: "host" },
+    reporter: { provider_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", title: "笔记" }, pack: "plugin:inst-1" };
   const pack: KitPack = { pack_id: "plugin:inst-1", kind: "plugin", name: "笔记", description: "", source: gathered.source as KitPack["source"], state: { kind: "active" },
-    roles: [{ role: "io.molis.work.notes/writer", prompts: [gathered.key] }], skills: [], mcp: [], tools: [], export: { package: false, prompt_overrides: true, references: true } };
+    roles: [{ role: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c/writer", prompts: [gathered.key] }], skills: [], mcp: [], tools: [], export: { package: false, prompt_overrides: true, references: true } };
   let answer: unknown;
   const { service } = serving([list], () => answer);
   const states = [{ kind: "uninstalled" }, { kind: "disabled" }, { kind: "unknown", issues: [0] }, { kind: "attention", items: [{ entry: gathered.key, reason: "connection_missing" }] }, { kind: "active" }];
   for (const state of states) {
-    answer = { packs: [{ ...pack, state }], entries: [gathered], issues: [{ provider_id: "io.molis.work.mail", title: "邮件", message: "超时" }] };
+    answer = { packs: [{ ...pack, state }], entries: [gathered], issues: [{ provider_id: "2842c721-7008-4965-be0d-c046d600aea7", title: "邮件", message: "超时" }] };
     await service.invoke(person, reference(list), {});
   }
   // The gatherer builds each pack from what it holds and writes no switch; the answer it hands back is not closed (W1-b), so a field it
@@ -208,7 +208,7 @@ test("SKC-06 CPK-09: a work executor's run.start takes Skills as exact reference
 });
 
 test("CPK-13: an instruction prompt may name the role it works for; only the id's form is checked where it is defined", () => {
-  const base = { owner_id: "io.molis.work.notes", prompt_id: "summarize", version: 1, title: "总结", purpose: "总结笔记", used_by: ["笔记"], body: "请总结。" };
+  const base = { owner_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", prompt_id: "summarize", version: 1, title: "总结", purpose: "总结笔记", used_by: ["笔记"], body: "请总结。" };
   assert.equal(defineInstructionPrompt(base).role_id, undefined);
   assert.equal(defineInstructionPrompt({ ...base, role_id: "writer" }).role_id, "writer");
   for (const role_id of ["", "Writer", "writer role", "-writer", "writer.v2"]) assert.throws(() => defineInstructionPrompt({ ...base, role_id }), /声明不完整/u, JSON.stringify(role_id));

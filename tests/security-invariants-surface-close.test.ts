@@ -23,7 +23,7 @@ for (const phase of ["prepare", "cancel", "cancel-unresolved"] as const) test(`A
     readSecure(input: { kind: string; id: string }): Promise<Uint8Array>;
   } } } = await import(requireSdk.resolve("@prologue/sdk/node"));
   const store = sdk.createNodeHost({ storageRoot: root }).storage;
-  const kind = "io.molis.work.surface-unknown-close~effects", before = await store.list({ kind });
+  const kind = "f74ab205-51dd-457b-8f85-a18c35bc2b39~effects", before = await store.list({ kind });
   const records: Array<{ id: string; state: string }> = [];
   for (const row of before.records) {
     const bytes = await store.readSecure({ kind, id: row.id });
@@ -33,7 +33,7 @@ for (const phase of ["prepare", "cancel", "cancel-unresolved"] as const) test(`A
     } finally { bytes.fill(0); }
   }
   assert.equal(records.length, 1); assert.equal(records[0]!.state, phase === "prepare" ? "awaiting-approval" : "cancelled", "cleanup cannot erase the original record or infer the result of a lost reply");
-  const reopened = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.surface-unknown-close", appVersion: "1.0.0" }, storageRoot: root,
+  const reopened = await createPrologueNodeAdapter({ app: { appId: "f74ab205-51dd-457b-8f85-a18c35bc2b39", appVersion: "1.0.0" }, storageRoot: root,
     modelConfiguration: async () => { throw new Error("Recovery must not dispatch a model"); } });
   await reopened.close();
   const after = await store.list({ kind });

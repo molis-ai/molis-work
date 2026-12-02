@@ -45,10 +45,10 @@ test("W3-09-AUTH-03 a real published function cannot consume Home Dock after its
   });
   let bindingId: string | undefined;
   const dispose = home.host.actionRegistry(project.reference).registerProvider({ provider: {
-    provider_id: "fixture.home-authority", title: "Real scene caller", kind: "system", project_id: project.project_id,
+    provider_id: "a8d18c48-31da-4c87-bb71-fadc57cda2e8", title: "Real scene caller", kind: "system", project_id: project.project_id,
   }, definitions: [call], handlers: [{ ...call, handle: caller => {
     assert.ok(bindingId);
-    const origin = retainActionAuthority(caller, { ...call, provider_id: "fixture.home-authority" }, caller.beforeEffect);
+    const origin = retainActionAuthority(caller, { ...call, provider_id: "a8d18c48-31da-4c87-bb71-fadc57cda2e8" }, caller.beforeEffect);
     return home.host.sceneClient(project.reference).runScene({ ...origin, validate_permissions: async permissions => {
       await origin.validate_permissions?.(permissions);
       if (returned && permissions.includes("home:read")) scenePermissionsChecked = true;

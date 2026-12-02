@@ -55,7 +55,7 @@ export interface Shipped {
  * installation is the Home's, and its running state is that instance's. Taken out of a project, the instance there stops and the
  * installation stays as it was installed.
  */
-export const partitioned = (pluginId: string) => !!BUILTIN_PLUGIN_CATALOG.find(item => item.manifest.plugin_id === pluginId)?.manifest.databases?.partition;
+export const partitioned = (pluginId: string) => !!BUILTIN_PLUGIN_CATALOG.find(item => item.manifest.plugin_uuid === pluginId)?.manifest.databases?.partition;
 
 /** What the person's own list shows of a thing: its title. */
 export const titlesOf = (items: ReadonlyArray<{ title: string }>) => items.map(item => item.title);
@@ -85,7 +85,7 @@ export async function answer(request: Promise<unknown>): Promise<number | string
 
 /** The actions the build declares for the plugin, as the person's directory in a project names them; a scene declaration brings its three configuration actions too. */
 export function declared(pluginId: string): string[] {
-  const entry = BUILTIN_PLUGIN_CATALOG.find(item => item.manifest.plugin_id === pluginId);
+  const entry = BUILTIN_PLUGIN_CATALOG.find(item => item.manifest.plugin_uuid === pluginId);
   assert.ok(entry, pluginId);
   const actions = (entry.manifest.actions ?? []).filter(action => action.action.audiences.includes("user")).map(action => `${action.capability_id}@${action.version}`);
   const scenes = (entry.manifest.action_scenes ?? []).flatMap(scene => Object.values(sceneConfigurationActions(scene)).map(action => `${action.capability_id}@${action.version}`));
@@ -125,7 +125,7 @@ export function viewOf(served: Served, project: TestProject, plugin: Pick<Shippe
 /** The walk of one shipped plugin from a new project to its uninstall and a restart after it. */
 export async function walk(plugin: Shipped, host: Partial<HostOptions> = {}) {
   const home = await mkdtemp(join(tmpdir(), `shipped-lifecycle-${plugin.key}-`));
-  const build = BUILTIN_PLUGIN_CATALOG.find(item => item.manifest.plugin_id === plugin.plugin_id)!.manifest.version;
+  const build = BUILTIN_PLUGIN_CATALOG.find(item => item.manifest.plugin_uuid === plugin.plugin_id)!.manifest.version;
   const revoked = plugin.revoke ?? "storage:private", kept = plugin.kept ?? ["first"];
   let served = await serve(home, host);
   let walkFailure: { error: unknown } | undefined;

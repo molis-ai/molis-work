@@ -1,4 +1,4 @@
-export const PPT_PLUGIN_ID = "io.molis.work.ppt";
+export const PPT_PLUGIN_ID = "a1be8c16-c50b-45ea-9235-3bc9a4df9e89";
 export const PPT_PROJECT_PLUGIN_ID = "ppt";
 /** The one kind name of a 演示稿 everywhere it is named: its actions, search, placement, the side panel and its 成果 origin. */
 export const PPT_SUBJECT_KIND = "presentation";

@@ -1,7 +1,7 @@
 // @requires-platform darwin
 import assert from "node:assert/strict";
 import test from "node:test";
-import { SKILL_AUTHORED_PLUGIN_IDS, type SkillCatalogEntry, type SkillDraft, type SkillDraftAdoptResult, type SkillTrial } from "@molis-ai/molis-work-contracts/services/skills";
+import { SKILL_AUTHORED_PLUGIN_UUIDS, type SkillCatalogEntry, type SkillDraft, type SkillDraftAdoptResult, type SkillTrial } from "@molis-ai/molis-work-contracts/services/skills";
 import { homeSqlitePath, openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { mac } from "./fixtures/signed-package-host.js";
@@ -35,7 +35,7 @@ for (const scope of ["home", "project"] as const) for (const upgrade of [false, 
     const mine = async () => {
       const result = await post<{ skills: SkillCatalogEntry[] }>("skills/list", {});
       assert.equal(result.status, 200, JSON.stringify(result.body));
-      return result.body.skills.filter(skill => skill.pack.plugin_id === SKILL_AUTHORED_PLUGIN_IDS[scope]);
+      return result.body.skills.filter(skill => skill.pack.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS[scope]);
     };
     let target: { kind: "new" } | { kind: "own"; skill_id: string } = { kind: "new" };
     if (upgrade) {

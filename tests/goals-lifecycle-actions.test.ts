@@ -63,7 +63,7 @@ for (const graph of [
   assert.deepEqual(await state(), before);
   await host.withProject(ref, r => goalApplicationOf(r).goals.commands.deactivateRelation(project.project_id, { relation_id: currentEdge.relation_id, reason: "Remove the conflicting current edge" }, { actor_id: caller.actor_id, idempotency_key: "correct-B-C" }));
   const corrected = await state();
-  await host.withProject(ref, r => r.store.db.exec("CREATE TRIGGER reject_restore BEFORE INSERT ON events WHEN NEW.type = 'io.molis.work.goals:goal.restored_from_trash' BEGIN SELECT RAISE(ABORT, 'injected restore append failure'); END"));
+  await host.withProject(ref, r => r.store.db.exec("CREATE TRIGGER reject_restore BEFORE INSERT ON events WHEN NEW.type = '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891:goal.restored_from_trash' BEGIN SELECT RAISE(ABORT, 'injected restore append failure'); END"));
   await assert.rejects(actions.invoke(goalsActions.trash, restore), /injected restore append failure/);
   assert.deepEqual(await state(), corrected, "an owner event failure rolls back both restored edges and the Goal");
   await host.withProject(ref, r => r.store.db.exec("DROP TRIGGER reject_restore"));
@@ -110,7 +110,7 @@ test("lifecycle actions preserve old receipts, active Goal, relations, history, 
 
     // Fail after the owner has changed placement, relations and the current Goal pointer.
     await host.withProject(ref, r => r.store.db.exec(`CREATE TRIGGER reject_trash BEFORE INSERT ON events
-      WHEN NEW.type = 'io.molis.work.goals:goal.trashed' BEGIN SELECT RAISE(ABORT, 'injected trash append failure'); END`));
+      WHEN NEW.type = '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891:goal.trashed' BEGIN SELECT RAISE(ABORT, 'injected trash append failure'); END`));
     await assert.rejects(bound.invoke(goalsActions.trash, trash), /injected trash append failure/);
     assert.deepEqual(await snapshot(), before);
     assert.equal(await host.withProject(ref, r => (r.store.db.prepare("SELECT COUNT(*) AS n FROM goal_trash_records WHERE goal_id = 'left'").get() as { n: number }).n), 0);
@@ -184,7 +184,7 @@ test("Web lifecycle routes obey live policy and the user's confirmation", async 
       requirements: [{ requirement_id: "delivered", statement: "The agreed result is available" }], idempotency_key: "create" });
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     const address = server.address(); assert.ok(address && typeof address === "object");
-    const origin = `http://127.0.0.1:${address.port}`, base = `${origin}/projects/${project.project_id}/api/plugins/io.molis.work.goals/goals/web-goal`;
+    const origin = `http://127.0.0.1:${address.port}`, base = `${origin}/projects/${project.project_id}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/web-goal`;
     const request = (path: string, body: unknown, authorized = true) => fetch(base + path, { method: "POST",
       headers: { origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID(), ...(authorized ? { "x-molis-work-control-token": token } : {}) }, body: JSON.stringify(body) });
     assert.equal((await request("/active", { reason: "Current" }, false)).status, 403);

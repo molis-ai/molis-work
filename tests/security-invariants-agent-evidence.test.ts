@@ -14,7 +14,7 @@ import { callerPlugin, startPlugin } from "./fixtures/plugin-callers.js";
  * report can cite them. It answers only about the session the Host bound the calling round to, with facts and no output, and runs nothing.
  */
 
-const RUNTIME = "fixture-evidence", PROJECT = "project-a", OWNER_PLUGIN = "io.molis.work.coding";
+const RUNTIME = "fixture-evidence", PROJECT = "project-a", OWNER_PLUGIN = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 type Activity = { call_id: string; name: string; state: string; sequence?: number };
 interface Round { command_outputs: Array<{ call_id: string }>; activity: Activity[]; turn_changes?: Array<{ sequence: number }> }
 const RECEIPTS: Record<string, { exit_code: number | null; timed_out?: boolean; cancelled?: boolean; stop_reason?: string } | "unreadable"> = {

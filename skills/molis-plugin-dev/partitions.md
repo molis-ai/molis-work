@@ -70,7 +70,7 @@ await services.database.transaction(caller.beforeEffect, tx => {
 ## 依赖与随启用
 
 - `market.category`：插件在市场和插件选择器里归哪一类，八类之一：`write`、`plan`、`data`、`media`、`knowledge`、`develop`、`inform`、`automate`。
-- `dependencies`：同一分区里你依赖的其他插件（最多 16 条），每条写 `plugin_id` 和给人看的 `reason`（直白一句话，说没有它会怎样）。
+- `dependencies`：同一分区里你依赖的其他插件（最多 16 条），每条写对方的 `plugin_uuid` 和给人看的 `reason`（直白一句话，说没有它会怎样）。
   - `enable_with: true`：本人在一个分区启用你时，平台一并启用它，所有插件同一条规则，代替以前写死的「伴生插件」；
   - `optional: true`：没有它你也能用，平台只提示、不强制。
 - 不能依赖自己，不能写同一个插件两次。依赖只说明关系，不给你调用它的捷径：跨插件仍只走公开动作与合同。

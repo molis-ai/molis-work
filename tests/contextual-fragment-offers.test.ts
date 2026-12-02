@@ -58,7 +58,7 @@ test("Goals fragment offers: prepared inputs run through the real actions and do
     const parent = "GOAL-RETENTION";
     await bound.invoke(goalsActions.create, { goal_id: parent, title: "提升新用户留存", idempotency_key: "create-parent" });
     const directory = await client.discover(caller);
-    const focus: SurfaceFocus = { context_id: "c1", plugin_id: "io.molis.work.pages", activity: "selecting", granularity: "range",
+    const focus: SurfaceFocus = { context_id: "c1", plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", activity: "selecting", granularity: "range",
       object: { kind: "pages_document", id: "doc-1", version: 3, title: "留存计划" }, belongs_to: { plugin_id: GOALS_PLUGIN_ID, kind: "goal", id: parent, title: "提升新用户留存" },
       targets: [{ kind: "text_range", role: "paragraph", text: "下周三前完成新手引导改版，周五发给二十个老用户试用并收集反馈。" }] };
     const candidates = fragmentCandidates(directory, focus);

@@ -94,7 +94,7 @@ export function registerPluginAgentDefinitions(home: PluginPlatformHome | null |
   // A disabled project package stays invisible until its own installation generation finishes enabling.
   const pendingGeneration = pendingEnable.getStore();
   const hold: Hold = pendingGeneration && projectRecord?.installation_generation === pendingGeneration ? { pendingGeneration } : {};
-  const { plugin_id: owner, version } = definition.manifest;
+  const { plugin_uuid: owner, version } = definition.manifest;
   const registration = pluginAgentRegistration(definition);
   hostOwners ??= new Set(builtinRegistrations().map(row => row.owner_id));
   if (hostOwners.has(owner)) {
@@ -130,7 +130,7 @@ export const homeAgentDefinitions = (homeDirectory: string) => agentDefinitionsF
 
 /** The one complete projection used by the executor and installed lifecycle callbacks. */
 export function pluginAgentRegistration(definition: PluginDefinition, source: AgentDefinitionSource = pluginDefinitionSource(definition)): AgentDefinitionRegistration | null {
-  const { plugin_id: owner, agent } = definition.manifest;
+  const { plugin_uuid: owner, agent } = definition.manifest;
   const instructions = definition.instructions ?? [], bodies = definition.methods ?? [];
   if (!agent && !instructions.length && !bodies.length) return null;
   for (const item of instructions) if (item.owner_id !== owner) throw new Error(`插件 ${owner} 不能登记别人的指令`);
@@ -152,14 +152,14 @@ export function pluginAgentRegistration(definition: PluginDefinition, source: Ag
 
 /** Provenance comes from the verified definition, never from body text or a consumer's request. */
 function pluginDefinitionSource(definition: PluginDefinition): AgentDefinitionSource {
-  const { plugin_id, version, name, publisher } = definition.manifest;
+  const { plugin_uuid: plugin_id, version, name, publisher } = definition.manifest;
   return { kind: "plugin", plugin_id, plugin_version: version, title: name, state: "enabled",
     ...(definition.execution === "sandbox" && publisher.signature.startsWith("ed25519:sha256:") ? { publisher_signature: publisher.signature } : {}) };
 }
 
 /** A lifecycle refresh confirms this version without acquiring a hold. Other projects keep their running versions, even during rollback. */
 export function updatePluginAgentDefinitions(home: PluginPlatformHome, definition: PluginDefinition, installId: string, state: "enabled" | "disabled", generation?: string): void {
-  const { plugin_id: owner, version } = definition.manifest;
+  const { plugin_uuid: owner, version } = definition.manifest;
   const installation = holders.get(installationKey(home, installId));
   if (installation) {
     const row = installation.versions.get(version);
@@ -193,7 +193,7 @@ export function declaredOnlyHolds(home: PluginPlatformHome | null | undefined) {
   const release = (pluginId: string) => { const hold = held.get(pluginId); held.delete(pluginId); hold?.release(); };
   return {
     set(definition: PluginDefinition, installId: string, state: "enabled" | "disabled"): void {
-      const { plugin_id: pluginId, version, kind } = definition.manifest, holds = state === "enabled" && kind === "content";
+      const { plugin_uuid: pluginId, version, kind } = definition.manifest, holds = state === "enabled" && kind === "content";
       const current = held.get(pluginId);
       if (holds && current?.version === version && current.installId === installId) return;
       // A new version is held before the earlier one is let go, so the Skills are not left not running in between.

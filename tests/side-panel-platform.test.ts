@@ -28,6 +28,7 @@ import { browserAddress, safeFilename } from "../apps/local-host/dist/browser/br
 import { renderSidePanel, renderSideStrip } from "../apps/workbench/dist/side-panel.js";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { withPageText } from "./fixtures/page-text.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 /*
  * The side panel as a platform capability (specs/archive/side-panel §3.3, D11, D13): the file source protocol, the `side`
@@ -72,16 +73,16 @@ test("file entries page by kind and id with a revision over every entry; preview
 
 test("PAS-08: the side slot places a plugin's tab only while the plugin is enabled, and the panel renders it as a frame", () => {
   assert.equal(UI_VIEW_SLOTS.includes("side"), true);
-  const manifest = { plugin_id: "com.example.side", version: "1.0.0", name: "侧栏样例", kind: "native",
+  const manifest = { plugin_uuid: "38417993-d5e0-48b1-94d0-d25b01854d52", version: "1.0.0", name: "侧栏样例", kind: "native",
     publisher: { publisher_id: "example", signature: "example-side" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
-    ui: { contributions: ["com.example.side.notes"], views: [{ view_id: "notes", slot: "side", context_binding: "focused-object", title: "随手记", icon: "note" }] } } as const;
+    ui: { contributions: ["38417993-d5e0-48b1-94d0-d25b01854d52.notes"], views: [{ view_id: "notes", slot: "side", context_binding: "focused-object", title: "随手记", icon: "note" }] } } as const;
   assert.deepEqual(new UiViewRegistry([{ manifest: manifest as never, enabled: true }]).slot("side").map(view => view.view_id), ["notes"]);
   assert.deepEqual(new UiViewRegistry([{ manifest: manifest as never, enabled: false }]).slot("side"), [], "a disabled plugin leaves no tab behind");
   assert.equal(new UiViewRegistry([{ manifest: manifest as never, enabled: true }]).slot("side")[0]!.context_binding, "focused-object");
   assert.throws(() => parsePluginManifest({ ...manifest, ui: { ...manifest.ui, views: [{ ...manifest.ui.views[0], slot: "stage" }] } }), /context_binding/);
   const primitives = { readText: t.text, escapeHtml: (value: unknown) => String(value), icon: (name: string) => `<svg data-icon="${name}"></svg>` };
-  const tabs = [{ key: "example/notes", title: "随手记", icon: "note", src: "/projects/p1/side/example/notes", contextOwner: manifest.plugin_id, contextSurface: "example" }] as const;
+  const tabs = [{ key: "example/notes", title: "随手记", icon: "note", src: "/projects/p1/side/example/notes", contextOwner: manifest.plugin_uuid, contextSurface: "example" }] as const;
   // The tabs sit at the right end of the title bar (07-S1), the views they show in the panel; the two share ids.
   const { strip, html, withoutTasks } = withPageText("zh", [], () => ({
     strip: renderSideStrip(primitives, tabs, { tasks: true }),
@@ -89,7 +90,7 @@ test("PAS-08: the side slot places a plugin's tab only while the plugin is enabl
     withoutTasks: renderSideStrip(primitives, tabs),
   }));
   assert.match(strip, /data-side-tab="plugin:example\/notes"/u);
-  assert.match(strip, /data-side-context-owner="com\.example\.side" data-side-context-surface="example" hidden/u);
+  assert.match(strip, /data-side-context-owner="38417993-d5e0-48b1-94d0-d25b01854d52" data-side-context-surface="example" hidden/u);
   assert.match(html, /data-side-body="plugin:example\/notes" data-side-src="\/projects\/p1\/side\/example\/notes"/u);
   assert.match(strip, /data-side-tab="files"[\s\S]*data-side-tab="browser"[\s\S]*data-side-tab="computer"[\s\S]*data-side-tab="discussion"[\s\S]*data-side-tab="tasks"/u, "the panel's own tabs in side-shelf §3.2's order, the background tasks after them");
   assert.match(html, /data-side-body="files"[\s\S]*data-side-body="browser"[\s\S]*data-side-body="computer"[\s\S]*data-side-body="discussion"[\s\S]*data-side-body="tasks"/u);
@@ -118,7 +119,7 @@ test("real Host: the file tab lists and previews plugin files through the action
   // A plugin nobody told the Host about but a test fixture (batch 109-3: fixtures run in each partition): its declarations alone put its files in the panel.
   const entries = defineFileEntriesAction("newcomer.files.entries", 1, [{ kind: "newcomer-file", title: "新插件文件", surface: "newcomer" }], "新插件文件", ["newcomer:read"]);
   const content = defineFileContentAction("newcomer.files.content", 1, [{ kind: "newcomer-file", title: "新插件文件", surface: "newcomer" }], "新插件文件", ["newcomer:read"]);
-  const plugin = definePlugin({ manifest: { plugin_id: "com.example.newcomer-files", version: "1.0.0", name: "新插件",
+  const plugin = definePlugin({ manifest: { plugin_uuid: "b59617e6-ba5e-4a4e-a07e-440406988be4", version: "1.0.0", name: "新插件",
     kind: "app", publisher: { publisher_id: "example", signature: "example-newcomer" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "newcomer:read", reason: "读取文件" }], actions: [entries, content], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
     async start() { return { kind: "app", actions: [
@@ -147,8 +148,8 @@ test("real Host: the file tab lists and previews plugin files through the action
     assert.equal(preview.body.via, "content", "Pages previews its own Markdown");
     assert.match(preview.body.content.data, /^# 周报草稿\n[\s\S]*- 完成侧栏/u);
 
-    const { platform } = await grantPartitionFixture(host, { project_id: a.project_id, reference: ref }, plugin.manifest.plugin_id);
-    const installId = platform.supervisor.state(plugin.manifest.plugin_id)!.install_id!;
+    const { platform } = await grantPartitionFixture(host, { project_id: a.project_id, reference: ref }, plugin.manifest.plugin_uuid);
+    const installId = platform.supervisor.state(plugin.manifest.plugin_uuid)!.install_id!;
     const joined = ((await get("/api/side/files/sources")).body.sources as typeof sources).find(source => source.kinds.some(kind => kind.kind === "newcomer-file"));
     assert.ok(joined, "declared and running: listed");
     const newcomerFiles = (await get(`/api/side/files/entries?source=${encodeURIComponent(joined.id)}`)).body.page.entries as typeof listed;
@@ -208,7 +209,7 @@ test("BSH-13 one request answers every source's first page: a failing source doe
   const fixtures = (["good", "broken", "unset"] as const).map(name => {
     const sourceKinds = [{ kind: `${name}-file`, title: name, surface: name }];
     const entries = defineFileEntriesAction(`${name}.files.entries`, 1, sourceKinds, `${name} 来源`, [`${name}:read`]);
-    const plugin = definePlugin({ manifest: { plugin_id: `com.example.${name}-files`, version: "1.0.0", name,
+    const plugin = definePlugin({ manifest: { plugin_uuid: testPluginUuid(`com.example.${name}-files`), version: "1.0.0", name,
       kind: "app", publisher: { publisher_id: "example", signature: `example-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [{ permission: `${name}:read`, reason: "读取文件" }], actions: [entries], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
       async start() { return { kind: "app", actions: [{ ...entries, ...bindFileEntriesHandler(entries, () => {
@@ -231,7 +232,7 @@ test("BSH-13 one request answers every source's first page: a failing source doe
     type Listed = { id: string; kinds: Array<{ kind: string }>; state?: string; page?: Page; error?: string; reason?: string };
     const get = async <Body>(path: string) => { const response = await fetch(`${origin}/projects/${a.project_id}${path}`); return { status: response.status, body: await response.json() as Body }; };
     // The partition's plugins start, the three sources with them.
-    await grantPartitionFixture(host, { project_id: a.project_id, reference: ref }, "com.example.good-files");
+    await grantPartitionFixture(host, { project_id: a.project_id, reference: ref }, "51894b77-23f8-4386-af28-5d86b56573db");
 
     const answer = await get<{ sources: Listed[] }>("/api/side/files/sources?first_pages=1");
     assert.equal(answer.status, 200, JSON.stringify(answer.body));
@@ -260,7 +261,7 @@ test("BSH-13 one request answers every source's first page: a failing source doe
 
 test("a Plugin names the websites it uses in the side panel browser as exact origins, and the author's check prints them", async () => {
   const manifest = (permissions: unknown[]) => ({
-    plugin_id: "com.example.sites", version: "1.0.0", name: "Sites", kind: "integration",
+    plugin_uuid: "3223823a-d9a3-4681-9881-fc80ac2a775c", version: "1.0.0", name: "Sites", kind: "integration",
     publisher: { publisher_id: "local-developer", signature: "local-development-identity" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions, capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
   });

@@ -1,4 +1,5 @@
 import { sandboxPackageBuildId } from '@molis-ai/molis-work-plugin-sdk';
+import { declareTextPrefix } from '@molis-ai/molis-work-plugin-sdk/ui';
 /**
  * Where the Host keeps the signed packages it installed (the Home's `plugin-packages/`): the package exactly as it was verified and a
  * sandbox plugin's code beside it, written once and read-only. A package is read back with the same checks it was installed with, so
@@ -31,12 +32,12 @@ export const sandboxEditionKey = (pluginId: string, keyId: string, version: stri
 export function packagedRelease(pkg: KeptPackage, directory: string, publishedAt: string): InstalledRelease {
   const { manifest } = pkg;
   const contract: SandboxPluginContract = isContentPackage(pkg)
-    ? { version: 1, pluginId: manifest.plugin_id, revision: pluginManifestDigest(manifest), operations: [], entities: [], pages: [], acceptance: [] } : pkg.contract;
+    ? { version: 1, pluginId: manifest.plugin_uuid, revision: pluginManifestDigest(manifest), operations: [], entities: [], pages: [], acceptance: [] } : pkg.contract;
   const app: Pick<SandboxPackage, 'parts' | 'nodes' | 'prompts' | 'presentation' | 'ui'> = isContentPackage(pkg) || isIntegrationPackage(pkg) ? { parts: [], nodes: [], prompts: [] } : pkg;
   const blueprint = isContentPackage(pkg) ? pkg.blueprint : undefined;
   return {
     // Names this plugin under this publisher: its actions are registered as `generated.<first 8>.<operation>`, so two plugins of one publisher must differ.
-    buildId: sandboxPackageBuildId(manifest.plugin_id, manifest.publisher.signature), pluginId: manifest.plugin_id, version: 1,
+    buildId: sandboxPackageBuildId(manifest.plugin_uuid, manifest.publisher.signature), pluginId: manifest.plugin_uuid, version: 1,
     design: { id: contract.revision, title: manifest.name, description: '', rationale: '', journey: [], contract, parts: app.parts, acceptance: [],
       ...(app.presentation ? { presentation: app.presentation } : {}), ...(app.ui ? { ui: app.ui } : {}) },
     nodes: app.nodes, manifest: { version: 1, pluginId: contract.pluginId, revision: contract.revision, effects: pkg.permissions },
@@ -59,7 +60,7 @@ export class SandboxPackageStore {
    * except a Skill pack's replacing the installed one (`replaceSkillPack`, user decision 2026-11-28: only the latest stays), which takes its place.
    */
   save(bundle: PluginPackageBundle, pkg: KeptPackage, replaceSkillPack = false): string {
-    const { manifest } = pkg, directory = this.directory(manifest.plugin_id, manifest.publisher.signature, manifest.version);
+    const { manifest } = pkg, directory = this.directory(manifest.plugin_uuid, manifest.publisher.signature, manifest.version);
     const text = JSON.stringify(bundle);
     const bundlePath = join(directory, BUNDLE_FILE);
     if (lstatSync(bundlePath, { throwIfNoEntry: false })) {
@@ -79,12 +80,12 @@ export class SandboxPackageStore {
 
   /** Where this package is kept under its plugin, publisher and version, whether or not it is there yet. */
   keptDirectory(pkg: KeptPackage): string {
-    return this.directory(pkg.manifest.plugin_id, pkg.manifest.publisher.signature, pkg.manifest.version);
+    return this.directory(pkg.manifest.plugin_uuid, pkg.manifest.publisher.signature, pkg.manifest.version);
   }
 
   /** Whether another package than this one is kept under its plugin, publisher and version. */
   keepsOther(bundle: PluginPackageBundle, pkg: KeptPackage): boolean {
-    const { manifest } = pkg, bundlePath = join(this.directory(manifest.plugin_id, manifest.publisher.signature, manifest.version), BUNDLE_FILE);
+    const { manifest } = pkg, bundlePath = join(this.directory(manifest.plugin_uuid, manifest.publisher.signature, manifest.version), BUNDLE_FILE);
     return !!lstatSync(bundlePath, { throwIfNoEntry: false }) && readSnapshotFile(bundlePath, 64 * 1024 * 1024).toString('utf8') !== JSON.stringify(bundle);
   }
 
@@ -104,9 +105,9 @@ export class SandboxPackageStore {
       const path = join(root, name, BUNDLE_FILE);
       try {
         if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) continue;
-        const manifest = (JSON.parse(readSnapshotFile(path, 64 * 1024 * 1024).toString('utf8')) as { payload?: { manifest?: { plugin_id?: unknown; publisher?: { signature?: unknown }; runtime?: { scope?: unknown } } } }).payload?.manifest;
+        const manifest = (JSON.parse(readSnapshotFile(path, 64 * 1024 * 1024).toString('utf8')) as { payload?: { manifest?: { plugin_uuid?: unknown; publisher?: { signature?: unknown }; runtime?: { scope?: unknown } } } }).payload?.manifest;
         // Another publisher's plugin under the same id is another plugin, with its own range (BL-586).
-        if (manifest?.plugin_id === pluginId && manifest.publisher?.signature === keyId) {
+        if (manifest?.plugin_uuid === pluginId && manifest.publisher?.signature === keyId) {
           return manifest.runtime?.scope === 'home' ? 'home' : 'project';
         }
       } catch { /* not a package directory */ }
@@ -128,7 +129,7 @@ export class SandboxPackageStore {
       try {
         if (!lstatSync(path, { throwIfNoEntry: false })) continue;
         const { payload } = JSON.parse(readSnapshotFile(path, 64 * 1024 * 1024).toString('utf8')) as PluginPackageBundle;
-        if (payload.manifest.plugin_id !== pluginId || payload.manifest.publisher.signature !== keyId) continue;
+        if (payload.manifest.plugin_uuid !== pluginId || payload.manifest.publisher.signature !== keyId) continue;
         versions.push({ version: payload.manifest.version, saved_at: statSync(path).mtime.toISOString() });
       } catch { /* not a package directory this build can read: display data, not a refusal */ }
     }
@@ -146,7 +147,7 @@ export class SandboxPackageStore {
       const path = join(dir, BUNDLE_FILE);
       if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) continue;
       const { payload } = JSON.parse(readSnapshotFile(path, 64 * 1024 * 1024).toString('utf8')) as PluginPackageBundle;
-      if (payload.manifest.plugin_id !== pluginId || payload.manifest.publisher.signature !== keyId) continue;
+      if (payload.manifest.plugin_uuid !== pluginId || payload.manifest.publisher.signature !== keyId) continue;
       releases.push(this.load(pluginId, keyId, payload.manifest.version).packaged!);
     }
     return releases;
@@ -167,7 +168,7 @@ export class SandboxPackageStore {
       const path = join(dir, BUNDLE_FILE);
       if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) continue;
       const { payload } = JSON.parse(readSnapshotFile(path, 64 * 1024 * 1024).toString('utf8')) as PluginPackageBundle;
-      if (payload.manifest.plugin_id !== pluginId) continue;
+      if (payload.manifest.plugin_uuid !== pluginId) continue;
       const keyId = payload.manifest.publisher.signature;
       releases.push(this.load(pluginId, keyId, payload.manifest.version).packaged!);
     }
@@ -187,7 +188,7 @@ export class SandboxPackageStore {
     if (!lstatSync(path,{throwIfNoEntry:false})) return undefined;
     const {bundle,key_id} = verifyPluginPackageSignature(JSON.parse(readSnapshotFile(path,64 * 1024 * 1024).toString("utf8")));
     const {manifest} = readKeptPackage(bundle.payload);
-    if (key_id !== keyId || manifest.plugin_id !== pluginId || sandboxEditionKey(pluginId, keyId, manifest.version) !== edition)
+    if (key_id !== keyId || manifest.plugin_uuid !== pluginId || sandboxEditionKey(pluginId, keyId, manifest.version) !== edition)
       throw pluginErrors.signer_mismatch("留存发行包的身份与安装记录不符");
     return manifest;
   }
@@ -210,7 +211,7 @@ export class SandboxPackageStore {
   private envelope(value: unknown, pluginId: string, keyId: string, version: string) {
     const { bundle, key_id } = verifyPluginPackageSignature(value);
     const { manifest } = bundle.payload;
-    if (key_id !== keyId || manifest.plugin_id !== pluginId || manifest.version !== version)
+    if (key_id !== keyId || manifest.plugin_uuid !== pluginId || manifest.version !== version)
       throw pluginErrors.signer_mismatch('签名包与安装记录不符');
     return { bundle, pkg: readKeptPackage(bundle.payload) };
   }
@@ -266,6 +267,8 @@ export class SandboxPackageStore {
 
   load(pluginId: string, keyId: string, version: string): InstalledRelease {
     const { pkg, directory } = this.read(pluginId, keyId, version);
+    // An installed package passed its identity checks when it was installed: its words are keyed by its prefix (reading a package records nothing).
+    declareTextPrefix(pkg.manifest.plugin_uuid, pkg.manifest.ui?.locales?.text_prefix);
     return packagedRelease(pkg, directory, statSync(join(directory, BUNDLE_FILE)).mtime.toISOString());
   }
 

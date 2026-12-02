@@ -1,4 +1,4 @@
-export const FORM_PLUGIN_ID = "io.molis.work.form";
+export const FORM_PLUGIN_ID = "320281a5-951e-4d88-8059-982a0578e75e";
 export const FORM_PROJECT_PLUGIN_ID = "form";
 export const FORM_ARTIFACT_TYPE_ID = "io.molis.work.form.questionnaire";
 export const FORM_ARTIFACT_SCHEMA_VERSION = 1;

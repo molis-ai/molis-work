@@ -39,11 +39,11 @@ test('PTR-02 local trial login creates a personal project, saves full text and a
   const created=await json('/api/settings/projects',{display_name:'个人首用验证',user_confirmed:true}),id=created.project.project_id,prefix='/projects/'+id;
   await json('/api/settings/projects/'+id+'/plugins',{plugin_id:'pages',expected_revision:await projectPluginRevision({get:path=>json(path)},id)});
   const text='完整正文🌲\r\n'+('离线保存与重启\n'.repeat(7000));
-  const page=(await json(prefix+'/api/plugins/io.molis.work.pages/pages',{title:'首用文档',markdown:text})).document;assert.ok(page.id);
+  const page=(await json(prefix+'/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages',{title:'首用文档',markdown:text})).document;assert.ok(page.id);
   const attachment=Buffer.from(Array.from({length:300007},(_,i)=>(i*29)%256));
   const itemsPath=prefix+'/api/platform/shelf/items';
   const item=(await json(itemsPath,{filename:'完整附件.bin',mime:'application/octet-stream',bytes_base64:attachment.toString('base64')})).item;assert.ok(item.item_id);
-  const saved=(await json(prefix+'/api/plugins/io.molis.work.pages/pages/'+page.id)).document;assert.ok(JSON.stringify(saved.body).includes('完整正文🌲'));assert.equal(JSON.stringify(saved.body).split('离线保存与重启').length-1,7000);
+  const saved=(await json(prefix+'/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/'+page.id)).document;assert.ok(JSON.stringify(saved.body).includes('完整正文🌲'));assert.equal(JSON.stringify(saved.body).split('离线保存与重启').length-1,7000);
   const attachmentPath=itemsPath+'/'+encodeURIComponent(item.item_id)+'/file';
   const readAttachment=async()=>{const response=await request(attachmentPath);assert.equal(response.status,200);return Buffer.from(await response.arrayBuffer());};
   assert.deepEqual(await readAttachment(),attachment);
@@ -69,9 +69,9 @@ test('PTR-02 local trial login creates a personal project, saves full text and a
   assert.deepEqual(await readAttachment(),attachment,'offline restart preserves the complete existing attachment without a second workspace selection');
   assert.equal((await json('/api/spaces')).current.kind,'personal');
   assert.ok((await json('/api/settings/projects')).projects.some((p:{project_id:string})=>p.project_id===id));
-  assert.deepEqual((await json(prefix+'/api/plugins/io.molis.work.pages/pages/'+page.id)).document.body,saved.body);
+  assert.deepEqual((await json(prefix+'/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/'+page.id)).document.body,saved.body);
   assert.deepEqual(await readAttachment(),attachment);
-  const edited=(await json(prefix+'/api/plugins/io.molis.work.pages/pages/'+page.id,{markdown:'离线后继续编辑',expected_version:saved.version})).document;
+  const edited=(await json(prefix+'/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/'+page.id,{markdown:'离线后继续编辑',expected_version:saved.version})).document;
   assert.match(JSON.stringify(edited.body),/离线后继续编辑/);
   const sync=await json('/api/sync');assert.equal(sync.available,false,'no mock identity is represented as actual cloud synchronization');
  }finally{

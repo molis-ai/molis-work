@@ -97,7 +97,7 @@ test("AC-05: when「新会话」reuses the session shown, or making one fails, t
   const { click, evaluate, waitFor, box, type, current, closed, owner } = opened;
   const open = { task: false, intent: false, model: false };
   const someOpen = async () => { const { task, intent, model } = await closed(); return { task, intent, model }; };
-  const made = () => evaluate<number>("posts.filter(one=>one.path.endsWith('/api/plugins/io.molis.work.coding/sessions')).length");
+  const made = () => evaluate<number>("posts.filter(one=>one.path.endsWith('/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions')).length");
   const settled = async () => { await owner.waitFor(CODING_OPEN); await waitFor(`[...document.querySelectorAll('${coding} [data-coding-new]')].every(button=>!button.disabled)`); };
   await click(`${coding} [data-coding-new]`);
   await settled();

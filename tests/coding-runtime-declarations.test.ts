@@ -63,14 +63,14 @@ async function environment(runtimes: AgentRuntimeDescriptor[], catalog?: Charact
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
   const request = async (id: string, suffix: string, method = "GET", body?: unknown) => {
-    const result = await fetch(`http://127.0.0.1:${address.port}/api/plugins/io.molis.work.coding/${id ? `sessions/${id}` : "state"}${suffix}`, {
+    const result = await fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/${id ? `sessions/${id}` : "state"}${suffix}`, {
       method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) });
     return { status: result.status, body: await result.json() };
   };
   return { project, request, starts, created: () => created, pick: (runtimeId: string | null) => { picked = runtimeId; },
-    post: (path: string, body: unknown) => fetch(`http://127.0.0.1:${address.port}/api/plugins/io.molis.work.coding${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
+    post: (path: string, body: unknown) => fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
       .then(async result => ({ status: result.status, body: await result.json() })),
-    newSession: () => fetch(`http://127.0.0.1:${address.port}/api/plugins/io.molis.work.coding/sessions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: "新会话" }) })
+    newSession: () => fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: "新会话" }) })
       .then(async result => ({ status: result.status, body: await result.json() })), ref: { kind: "project", member_id: member.current.member_id },
     start: (id: string, character: unknown) => request(id, "/runs", "POST", { task: "做点什么", intent: "discuss", workspace_id: "work", provider_id: "p", model_id: "m", character }),
     close: async () => { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); personal.close(); store.close(); rmSync(home, { recursive: true, force: true }); } };

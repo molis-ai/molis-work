@@ -202,15 +202,15 @@ test('PSD-02 the studio finds the image generator by role: Images today, any pro
     { 'services.list': actions.connections.capability_id, generate: actions.start.capability_id, 'generations.get': actions.get.capability_id, 'image.read': actions.image.capability_id });
   assert.deepEqual(found.permissions.sort(), [...new Set([actions.connections, actions.start, actions.get, actions.image].flatMap(definition => definition.action.permissions))].sort());
   const roleViews = IMAGE_GENERATION_ROLES.map(role => found.roles[role]);
-  const elsewhere = roleViews.map(view => ({ ...view, provider: { ...view.provider, provider_id: 'com.example.pictures' } }));
-  assert.equal(imageGeneratorOf(elsewhere)?.roles.generate.provider.provider_id, 'com.example.pictures', 'a third-party provider declaring the four roles is found the same way');
+  const elsewhere = roleViews.map(view => ({ ...view, provider: { ...view.provider, provider_id: '3609cf54-918d-4f7e-8e44-a06c8f52e083' } }));
+  assert.equal(imageGeneratorOf(elsewhere)?.roles.generate.provider.provider_id, '3609cf54-918d-4f7e-8e44-a06c8f52e083', 'a third-party provider declaring the four roles is found the same way');
   assert.equal(imageGeneratorOf(elsewhere.filter(view => view.capability_id !== actions.image.capability_id)), undefined, 'three roles are not a generator');
   // Unavailable providers are skipped in favor of the next available provider declaring all four roles.
   const unavailableFirst = roleViews.map(view => ({
     ...view,
-    provider: { ...view.provider, provider_id: 'com.example.disabled' },
+    provider: { ...view.provider, provider_id: '76be0389-5476-47ba-87b5-285d1519cf3b' },
     availability: { available: false as const, code: 'actions.unavailable', reason: 'disabled' },
   }));
-  assert.equal(imageGeneratorOf([...unavailableFirst, ...elsewhere])?.roles.generate.provider.provider_id, 'com.example.pictures', 'unavailable providers are skipped');
+  assert.equal(imageGeneratorOf([...unavailableFirst, ...elsewhere])?.roles.generate.provider.provider_id, '3609cf54-918d-4f7e-8e44-a06c8f52e083', 'unavailable providers are skipped');
   assert.equal(imageGeneratorOf(unavailableFirst), undefined, 'no available provider returns undefined');
 });

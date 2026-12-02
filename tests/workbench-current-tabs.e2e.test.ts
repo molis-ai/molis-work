@@ -208,7 +208,7 @@ test("RAC-2687 old layout and UI caches reset once; a real browser restart resto
     await page.wait(`(()=>{const state=JSON.parse(localStorage.getItem(${JSON.stringify(key)})),pane=state.panes.find(p=>p.id===state.focusedPaneId);return pane.viewPlugin==='feed' && pane.tabs.find(tab=>tab.kind==='plugin' && tab.plugin==='feed')?.view===${JSON.stringify(source.source_id)};})()`);
     await page.click('[data-layout-open]');
     await page.click('[data-layout-split="right"]');
-    const feedPanes = "document.querySelectorAll('[data-tab-pane]').length===2 && document.querySelectorAll('iframe.tab-content-frame').length===0 && [...document.querySelectorAll('[data-tab-pane]')].every(p=>p.querySelector('[data-plugin-owner=\"io.molis.work.feed\"][data-plugin-surface=workbench][data-plugin-slot=\"workbench.main\"]:not([hidden]) iframe[data-plugin-frame=feed]'))";
+    const feedPanes = "document.querySelectorAll('[data-tab-pane]').length===2 && document.querySelectorAll('iframe.tab-content-frame').length===0 && [...document.querySelectorAll('[data-tab-pane]')].every(p=>p.querySelector('[data-plugin-owner=\"04e96c4f-993a-405f-8b01-d65d1b47ef51\"][data-plugin-surface=workbench][data-plugin-slot=\"workbench.main\"]:not([hidden]) iframe[data-plugin-frame=feed]'))";
     await page.wait(feedPanes, { timeoutMs: 30_000 });
     const saved = await page.evaluate<string>(`localStorage.getItem(${JSON.stringify(key)})`);
     const state = JSON.parse(saved) as { panes: Array<{ id: string; activeTabId: string; tabs: Array<{ id: string; plugin: string; kind: string; view?: string }> }> };

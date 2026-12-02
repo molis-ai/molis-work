@@ -51,8 +51,8 @@ test("ISSUE-06 ISSUE-18 a record opens read-only; edits save or cancel; a confli
   const v = await issueView(t, b, "issue-page");
   t.after(async () => { if (t.error) await v.shot("failure"); });
   await v.viewport(1440, 940); await v.go("/projects/personal/?openPlugin=issues"); await v.until("$('[data-issues=workbench]')?.dataset.ready === 'true'");
-  const first = await v.api<Issue>("/projects/personal/api/plugins/io.molis.work.issues/create", create("切换项目后记录应保留", "bug", "切换项目，原来的记录还在。"));
-  await v.api("/projects/personal/api/plugins/io.molis.work.issues/create", create("列表需要按类型筛选", "feature", "希望列表可以只看 Bug。"));
+  const first = await v.api<Issue>("/projects/personal/api/plugins/1af96624-4c5a-46a1-a53e-e5e5c6fdb973/create", create("切换项目后记录应保留", "bug", "切换项目，原来的记录还在。"));
+  await v.api("/projects/personal/api/plugins/1af96624-4c5a-46a1-a53e-e5e5c6fdb973/create", create("列表需要按类型筛选", "feature", "希望列表可以只看 Bug。"));
   await v.go("/projects/personal/?openPlugin=issues"); await v.until("d.querySelectorAll('.issues-row').length === 2");
   assert.match(await v.ask<string>("$('.issues-row').textContent"), /列表需要按类型筛选功能需求 · 刚刚/, "newest first, with its type and age");
   await v.shot("list-light-1440");
@@ -79,7 +79,7 @@ test("ISSUE-06 ISSUE-18 a record opens read-only; edits save or cancel; a confli
   await v.press("[data-issue-back]"); await v.until("$('[data-issue-dialog]').open");
   await v.press("[data-issue-dialog] [value=cancel]"); await v.until("!$('[data-issue-dialog]').open && !$('[data-issue-editor]').hidden");
   // Someone else saves first: their title stays, this person's words go on top, nothing is written until saved again.
-  await v.api("/projects/personal/api/plugins/io.molis.work.issues/update", { id: first.id, expected_version: 2, title: "别处改过的标题" });
+  await v.api("/projects/personal/api/plugins/1af96624-4c5a-46a1-a53e-e5e5c6fdb973/update", { id: first.id, expected_version: 2, title: "别处改过的标题" });
   await v.press("[data-issue-save]");
   await v.until("$('[data-issue-flag]').textContent.includes('已合并你的修改')");
   assert.deepEqual(await v.ask("({ title: $('[data-issue-editor] [name=title]').value, text: $('[data-issue-editor] [name=description]').value })"),
@@ -173,7 +173,7 @@ test("ISSUE-10 ISSUE-43 dropped screenshots preview, save and reopen; a late imp
   assert.equal(await v.ask("$('[data-issue-preview] img').src"), pngUrl);
   await v.escape(); await v.press("[data-issue-back]");
 
-  const saved = await v.api<Issue>("/projects/personal/api/plugins/io.molis.work.issues/create", create("已有记录", "bug", "原文"));
+  const saved = await v.api<Issue>("/projects/personal/api/plugins/1af96624-4c5a-46a1-a53e-e5e5c6fdb973/create", create("已有记录", "bug", "原文"));
   await v.go("/projects/personal/?openPlugin=issues"); await v.press(`[data-issue-id="${saved.id}"]`); await v.press("[data-issue-edit]");
   await v.frame.evaluate("const decode = createImageBitmap; window.createImageBitmap = file => new Promise(resolve => { window.issueFinish = () => decode(file).then(resolve); })");
   await v.frame.frameCommand("Page.setInterceptFileChooserDialog", { enabled: true });
@@ -197,7 +197,7 @@ test("ISSUE-06 hidden and removed Issue views stop refreshing; one remount keeps
   await waitFor("document.querySelector('[data-issue-list]').textContent.includes('还没有记录')");
   await evaluate(`window.issueChecks = { reads: 0, root: document.querySelector('[data-issues=workbench]') };
     const originalFetch = window.fetch.bind(window);
-    window.fetch = (...args) => { if (String(args[0]).includes('/api/plugins/io.molis.work.issues/list')) window.issueChecks.reads++; return originalFetch(...args); };
+    window.fetch = (...args) => { if (String(args[0]).includes('/api/plugins/1af96624-4c5a-46a1-a53e-e5e5c6fdb973/list')) window.issueChecks.reads++; return originalFetch(...args); };
     window.issueChecks.parent = window.issueChecks.root.parentElement;
     window.issueChecks.refresh = () => dispatchEvent(new CustomEvent('molis:assistant-effect', { detail: { capability_id: 'issues.create' } }));`);
   const nextFrame = "await new Promise(resolve => requestAnimationFrame(resolve));";
@@ -210,7 +210,7 @@ test("ISSUE-06 hidden and removed Issue views stop refreshing; one remount keeps
   await evaluate(`issueChecks.parent.append(issueChecks.root);
     const mount = (${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})();
     const host = { root: issueChecks.root, mountPluginClient: mount, translate: text => text, route: path => path,
-      pluginId: 'io.molis.work.issues', pluginRoute: path => '/projects/personal/api/plugins/io.molis.work.issues' + path, readRefusal: () => '' };
+      pluginId: '1af96624-4c5a-46a1-a53e-e5e5c6fdb973', pluginRoute: path => '/projects/personal/api/plugins/1af96624-4c5a-46a1-a53e-e5e5c6fdb973' + path, readRefusal: () => '' };
     globalThis.molisWorkbenchPluginFactories.issues(host);globalThis.molisWorkbenchPluginFactories.issues(host);`);
   await waitFor("issueChecks.reads === 1");
   assert.equal(await evaluate(`(async()=>{issueChecks.reads=0;issueChecks.refresh();${nextFrame}return issueChecks.reads;})()`), 1,

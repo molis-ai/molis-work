@@ -70,7 +70,7 @@ export async function scheduleRuntimeWakeup(services: PluginHostServices, runtim
       // The round's answer, or the sentence that it did not run and why, is written; the open pages are told once this wakeup
       // ends, after the round is reported (createSchedulePlugin, 96-2).
       await services.actions?.invoke(observationActions.report, { facts: [{
-        fact: "io.molis.work.schedule.task_turn", stage: delivered ? "completed" : "executed", outcome: delivered ? "succeeded" : "failed",
+        fact: "4bf2ba62-9fbf-4992-afb8-a439d8224336.task_turn", stage: delivered ? "completed" : "executed", outcome: delivered ? "succeeded" : "failed",
         occurred_at: turn.created_at, work: { work_ref: turn.turn_id }, subjects: [{ kind: "schedule_task", id: turn.task_id }],
         conditions: { plugin: { id: SCHEDULE_PLUGIN_ID, version: scheduleManifest.version } },
       }] });

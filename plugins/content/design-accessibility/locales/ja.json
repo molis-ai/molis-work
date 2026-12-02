@@ -1,6 +1,7 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.content.design-accessibility",
+  "owner": "ab5074d0-0b24-4126-88f0-451866f53709",
+  "text_prefix": "design-accessibility",
   "locale": "ja",
   "messages": {
     "design-accessibility.directory.name": "デザインとアクセシビリティ",

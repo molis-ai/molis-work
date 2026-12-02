@@ -1,6 +1,7 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.zoom",
+  "owner": "86b6be7a-3a16-4fa8-8acb-534015d67351",
+  "text_prefix": "zoom",
   "locale": "zh",
   "messages": {
     "zoom.connection.auth-help": "Zoom OAuth 用户访问令牌，identity 打 /v2/users/me。Server-to-Server 账号令牌没有 /users/me，会 live 失败；请改用用户上下文令牌。",

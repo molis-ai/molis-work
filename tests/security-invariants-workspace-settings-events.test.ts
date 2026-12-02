@@ -16,7 +16,7 @@ import { fakeProjectSettings, pluginActions } from "./fixtures/plugin-actions.js
 import { deferred } from "./fixtures/home-runtime.js";
 
 const TOKEN = "molis-work-workspace-settings-events-0123456789";
-const GIT = "io.molis.work.git";
+const GIT = "920e5488-c8d1-41dc-a336-5bcfd3581a69";
 
 // BL-521, S-54: the project's folder settings (a folder added as an input, repaired or removed, the output set: `projects.directories.*`,
 // specs/shared-sources-and-surfaces §3) are announced as
@@ -284,10 +284,10 @@ async function openingRouteFixture(t: TestContext, output: () => unknown,
   });
   const { platform } = await ensureProjectPlugins(ports);
   assert.ok(platform);
-  assert.equal(platform.supervisor.state("io.molis.work.coding")?.status, "running");
+  assert.equal(platform.supervisor.state("4195638c-0ef3-4d89-9f95-e97baad5e8c8")?.status, "running");
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address === "object");
-  const request = () => fetch(`http://127.0.0.1:${address.port}/api/plugins/io.molis.work.coding/view-revision`);
+  const request = () => fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/view-revision`);
   const opened = () => heard.filter(item => item.host === platform.hostEvents && item.cause === "project-opened")
     .map(({ workspace_id, cause, queued }) => ({ workspace_id, cause, queued }));
   return { platform, ports, request, opened, heard, finished: () => finished };

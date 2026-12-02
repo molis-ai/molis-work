@@ -16,7 +16,7 @@ import { startProjectPlugins } from "./plugin-callers.js";
  * stands for a third-party plugin that answers badly: its output schema accepts any object, and the Host checks the rest.
  */
 
-export const BACKGROUND_PLUGIN_ID = "com.example.homebg";
+export const BACKGROUND_PLUGIN_ID = "d6a9630e-b15b-440e-8f2c-80cfec391ccf";
 const READ = "homebg:read";
 
 /**
@@ -52,7 +52,7 @@ export function backgroundPlugin(answer: (projectId: string) => unknown, { reade
     scope: "project" as const, effect: "write" as const, audiences: ["agent" as const], permissions: [READ], subject_kinds: [],
     input_schema: { type: "object" as const }, output_schema: { type: "object" as const } } };
   const relation = (["list", "bind", "release", "create"] as const).map(role => defineTaskServesAction(role, `homebg.serves.${role}`, 1, ["homebg_task"], `示例任务的去处（${role}）`, [READ]));
-  const definition: PluginDefinition = { manifest: { plugin_id: BACKGROUND_PLUGIN_ID, version: "1.0.0", name: "homebg", kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: BACKGROUND_PLUGIN_ID, version: "1.0.0", name: "homebg", kind: "app",
     publisher: { publisher_id: "example", signature: "home-background" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: READ, reason: "读自己的后台任务" },
       ...(relay ? [{ permission: ACCEPTANCE_REPORT_PERMISSION, reason: "把要求交给平台" }] : [])],

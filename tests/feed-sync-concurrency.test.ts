@@ -31,7 +31,7 @@ for (const change of ["paused", "edited", "revoked", "cancelled"] as const) test
       } } satisfies typeof client;
     };
     const sources = () => createLocalFeedSourceService(runtime.db, reference.project_id, factory);
-    host.actionRegistry(reference).registerProvider({ provider: { provider_id: feedManifest.plugin_id, plugin_id: feedManifest.plugin_id,
+    host.actionRegistry(reference).registerProvider({ provider: { provider_id: feedManifest.plugin_uuid, plugin_id: feedManifest.plugin_uuid,
       title: "Feed", kind: "plugin", project_id: reference.project_id }, definitions: Object.values(feedSourceActions),
       handlers: createFeedSourceHandlers(reference.project_id, { feed: () => sources().feed, sources, connectorSync: () => createLocalFeedConnectorSync(runtime.db, reference.project_id, home) }) });
     const actions = bindActionClient(host.actionClient(reference), () => caller);

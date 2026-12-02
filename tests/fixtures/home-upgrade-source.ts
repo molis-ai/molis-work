@@ -3,7 +3,7 @@ import { SANDBOX_INTEGRATION_CONTRACT, SANDBOX_INTEGRATION_OPERATIONS, type Sand
 import { signPluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 import { newPublisher, payloadOf } from "./sandbox-package.js";
 
-const PLUGIN_ID = "com.example.feedprobe";
+const PLUGIN_ID = "bcb63822-a68c-486f-8808-80a875a7d22f";
 const ORIGINS = ["https://api.example-feed.com"];
 const CODE = `globalThis.__feedprobeLoaded = true;
 export const operations = {
@@ -15,7 +15,7 @@ export const operations = {
 export function integrationPackage(publisher = newPublisher(), options: { pluginId?: string; serviceId?: string; integrationId?: string; version?: string; origins?: string[]; title?: string; code?: string } = {}): PluginPackageBundle {
   const pluginId = options.pluginId ?? PLUGIN_ID, serviceId = options.serviceId ?? "example-feed";
   const manifest: PluginManifest = {
-    plugin_id: pluginId, version: options.version ?? "1.0.0", name: "Feed probe", ...(options.version ? { upgrade_compatibility: { compatible_from_versions: ["1.0.0"] } } : {}), kind: "integration",
+    plugin_uuid: pluginId, version: options.version ?? "1.0.0", name: "Feed probe", ...(options.version ? { upgrade_compatibility: { compatible_from_versions: ["1.0.0"] } } : {}), kind: "integration",
     publisher: { publisher_id: "example", signature: publisher.identity },
     entrypoints: [{ deployment: "local", entrypoint: "./plugin.mjs" }],
     permissions: [{ permission: "storage:private", reason: "保存这个插件自己的数据" }],

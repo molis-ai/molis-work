@@ -21,7 +21,7 @@ test("UIV-13 K5: Todo's todos are a source in the composer's ＋, and a Todo tur
   await waitFor("document.querySelector('[data-assistant-composer] .mw-composer__input')", 20_000);
   const post = (path: string, body: unknown) => evaluate<number>(`fetch(${JSON.stringify(path)}, { method: 'POST', headers: molisWorkControlHeaders(),
     body: ${JSON.stringify(JSON.stringify(body))} }).then((r) => r.status)`);
-  const todos = `/projects/${projectId}/api/plugins/io.molis.work.todo/items`;
+  const todos = `/projects/${projectId}/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items`;
   assert.equal(await post(todos, { title: "整理季度复盘材料" }), 200);
   assert.equal(await post(todos, { title: "订周五的会议室" }), 200);
 

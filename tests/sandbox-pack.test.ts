@@ -139,7 +139,7 @@ test("RAC-2620 a package's stage view may name its icon, and the Host's rebuilt 
   assert.deepEqual(
     JSON.parse(JSON.stringify(read.manifest)),
     JSON.parse(JSON.stringify(sandboxPluginManifest({
-      pluginId: manifest.plugin_id,
+      pluginId: manifest.plugin_uuid,
       version: manifest.version,
       name: manifest.name,
       publisher: manifest.publisher,

@@ -77,7 +77,7 @@ test("RAC-807 the Inbox is the unassigned entries and the owned ones whose owner
 /** A type in the owner's own words (batch 44 C8): the kind of object it refers to and the reason it gives. */
 const declaredSubject = (type: string) => ({ type, object_kind: type === "goal_decision" ? "goal" : "source", reasons: [{ id: type }] });
 const manifestOf = (pluginId: string, attention: { subjects: readonly string[]; waiting?: readonly string[] }): PluginManifest =>
-  ({ ...goalsManifest, plugin_id: pluginId, attention: { ...attention, subjects: attention.subjects.map(declaredSubject) } }) as PluginManifest;
+  ({ ...goalsManifest, plugin_uuid: pluginId, attention: { ...attention, subjects: attention.subjects.map(declaredSubject) } }) as PluginManifest;
 
 // RAC-808 runs against the Inbox as it runs: the Inbox plugin started by the Plugin Runtime, reading the platform's projection
 // (`services.attention.listWaiting`/`getWaiting`) of the installations recorded in the project. Each read asks the installations again, so an
@@ -98,7 +98,7 @@ async function runtimeInbox(t: TestContext) {
     } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
   });
   const started = await running.start([{ definition: createInboxPlugin(), trust: { level: "host" as const } }]);
-  assert.deepEqual([...started.running], [inboxManifest.plugin_id], JSON.stringify(started));
+  assert.deepEqual([...started.running], [inboxManifest.plugin_uuid], JSON.stringify(started));
   const attention = new AttentionModule(store.db, { exists: () => true }, { eventSink: () => undefined });
   const entry = (subject_type: AttentionSubjectType, subject_id: string, owner_plugin_id?: string) => attention.commands.create({
     project_id: PROJECT, subject_type, subject_id, reason: subject_type === "feed_item" ? "manual" : subject_type, ...(owner_plugin_id ? { owner_plugin_id } : {}) }).entry;
@@ -117,8 +117,8 @@ test("RAC-808 the Runtime Inbox follows the Manifests of the running installatio
   const inbox = await runtimeInbox(t);
   const unassigned = inbox.entry("feed_item", "item-1");
   const goalsRow = inbox.entry("goal_decision", "goal-1", GOALS_PLUGIN_ID);
-  const otherRow = inbox.entry("goal_decision", "goal-1", "io.molis.work.other");
-  const quietRow = inbox.entry("goal_decision", "goal-1", "io.molis.work.quiet");
+  const otherRow = inbox.entry("goal_decision", "goal-1", "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb");
+  const quietRow = inbox.entry("goal_decision", "goal-1", "892f2ca9-bc9d-45ba-aad9-4f27b206e77e");
   const hidden = async (row: { entry_id: string }) => {
     const before = inbox.attention.query.get(PROJECT, row.entry_id);
     await assert.rejects(inbox.setStatus(inbox.caller(), row.entry_id, "done"), { code: "inbox.entry_not_found" });
@@ -130,8 +130,8 @@ test("RAC-808 the Runtime Inbox follows the Manifests of the running installatio
   inbox.install(goalsManifest);
   assert.deepEqual(await inbox.listed(), idsOf([unassigned, goalsRow]), "the owner's own declaration opens its own row");
   // Plugins that declare the same kind without `waiting` stay their own: Goals' declaration is Goals', and a quiet plugin has none.
-  inbox.install(manifestOf("io.molis.work.quiet", { subjects: ["goal_decision"] }));
-  inbox.install(manifestOf("io.molis.work.other", { subjects: ["goal_decision", "source_fault"], waiting: ["source_fault"] }));
+  inbox.install(manifestOf("892f2ca9-bc9d-45ba-aad9-4f27b206e77e", { subjects: ["goal_decision"] }));
+  inbox.install(manifestOf("0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb", { subjects: ["goal_decision", "source_fault"], waiting: ["source_fault"] }));
   assert.deepEqual(await inbox.listed(), idsOf([unassigned, goalsRow]));
   for (const row of [otherRow, quietRow]) await hidden(row);
 
@@ -140,14 +140,14 @@ test("RAC-808 the Runtime Inbox follows the Manifests of the running installatio
   assert.deepEqual(await inbox.listed(), idsOf([unassigned]));
   await hidden(goalsRow);
   // An installation whose build is not in the release archive declares nothing the platform can trust, nor one whose archived build is another.
-  const unarchived = manifestOf("io.molis.work.unarchived", { subjects: ["goal_decision"], waiting: ["goal_decision"] });
+  const unarchived = manifestOf("98290e2c-48c6-48da-84b0-c136587762b9", { subjects: ["goal_decision"], waiting: ["goal_decision"] });
   recordInstallation(inbox.store.db, unarchived, "running", { archived: false });
-  const stranger = inbox.entry("goal_decision", "goal-1", unarchived.plugin_id);
-  const swapped = manifestOf("io.molis.work.swapped", { subjects: ["goal_decision"] });
+  const stranger = inbox.entry("goal_decision", "goal-1", unarchived.plugin_uuid);
+  const swapped = manifestOf("86d00d91-0c31-4598-85c7-49d682ab45be", { subjects: ["goal_decision"] });
   inbox.install(swapped);
   new SqlitePluginRuntimeReleaseArtifactRepository(installDatabaseFor(inbox.store.db)).save(createPluginRuntimeReleaseArtifact(
     { ...swapped, name: "Another build", attention: { subjects: [declaredSubject("goal_decision")], waiting: ["goal_decision"] } } as PluginManifest, "export default {};"));
-  const swappedRow = inbox.entry("goal_decision", "goal-1", swapped.plugin_id);
+  const swappedRow = inbox.entry("goal_decision", "goal-1", swapped.plugin_uuid);
   assert.deepEqual(await inbox.listed(), idsOf([unassigned]));
   for (const row of [stranger, swappedRow]) await hidden(row);
 });
@@ -273,7 +273,7 @@ test("P0-08 local Attention writes and personal sync replication share one valid
         subject_type: "feed_item",
         subject_id: "item-notify",
         reason: "source_rule",
-        detail: { plugin: "io.molis.work.demo", installation: "inst-1" },
+        detail: { plugin: "b91f1efd-9c0d-48ad-9a6e-c778f6d9d472", installation: "inst-1" },
       },
       {
         subject_type: "feed_item",
@@ -292,7 +292,7 @@ test("P0-08 local Attention writes and personal sync replication share one valid
     for (const item of cases) {
       const created = data.attention.commands.create({
         project_id: PROJECT,
-        owner_plugin_id: "io.molis.work.feed",
+        owner_plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51",
         subject_type: item.subject_type,
         subject_id: item.subject_id,
         reason: item.reason,

@@ -106,7 +106,7 @@ test('S-116 PCSYNC-01/14 malformed Coding owner content cannot create a project,
  const f=await fixture(t);(await f.create(0));(await f.plan(0));(await f.stores[0]!.inputs.write(noEffect,'session',0,{draft:'Complete saved input'}));const event={...f.replicas[0]!.next()!,revision:1};
  const previous=process.env.MOLIS_WORK_SYNC_ORIGIN;process.env.MOLIS_WORK_SYNC_ORIGIN='https://sync.example.test';
  t.after(()=>{if(previous===undefined)delete process.env.MOLIS_WORK_SYNC_ORIGIN;else process.env.MOLIS_WORK_SYNC_ORIGIN=previous;});
- const collection=codingManifest.sync!.collections[0]!,selection={plugin_id:codingManifest.plugin_id,publisher_id:codingManifest.publisher.publisher_id,publisher_signature:codingManifest.publisher.signature,collection_id:collection.id,schema_version:collection.schema_version};
+ const collection=codingManifest.sync!.collections[0]!,selection={plugin_id:codingManifest.plugin_uuid,publisher_id:codingManifest.publisher.publisher_id,publisher_signature:codingManifest.publisher.signature,collection_id:collection.id,schema_version:collection.schema_version};
  let incoming:unknown=null;
  t.mock.method(globalThis,'fetch',async(input:URL|string)=>{const url=new URL(String(input));
   if(url.pathname==='/v1/round')return syncRoundResponse({spaceId:f.space.spaceId,revision:1,selections:[selection]},(incoming as {revision:number}|null)?.revision??0);
@@ -146,9 +146,9 @@ test('S-116 PCSYNC-06 late revocation rolls back imported rows and high-water ma
 
 // PCSYNC-22/23: real SDK event ledgers, not fabricated session-view metadata.
 test('canonical saved SDK conversations round-trip through the Coding owner with no target execution binding', {timeout:45000},async t=>{
- const f=await fixture(t),p=f.project.project_id,identity={project_id:p,plugin_id:codingManifest.plugin_id,install_id:'source-coding',actor_id:'web-user'};
+ const f=await fixture(t),p=f.project.project_id,identity={project_id:p,plugin_id:codingManifest.plugin_uuid,install_id:'source-coding',actor_id:'web-user'};
  let calls=0;t.mock.method(globalThis,'fetch',async()=>cogniaModelResponse('Actual SDK reply '+(++calls)+' — 完整中文结尾'));
- const adapter=await createPrologueNodeAdapter({app:{appId:'io.molis.work.saved-history-test',appVersion:'1.0.0'},storageRoot:join(f.root,'sdk'),modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:'https://1.1.1.1/v1/messages',model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'fixture-only'});
+ const adapter=await createPrologueNodeAdapter({app:{appId:'c1b98244-07c4-4ccb-b3df-d7eeb39157b5',appVersion:'1.0.0'},storageRoot:join(f.root,'sdk'),modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:'https://1.1.1.1/v1/messages',model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'fixture-only'});
  t.after(()=>adapter.close());const runtime=await adapter.createSession({...identity,workspace:'business',title:'Portable conversation'});
  (await f.stores[0]!.create(noEffect,{project_id:p,session_id:'conversation',title:'Portable conversation',runtime_id:'prologue',at:'2026-10-19T00:00:00Z'}));
  (await f.stores[0]!.setRuntimeSession(noEffect,p,'conversation',runtime.session_id,'2026-10-19T00:00:00Z'));

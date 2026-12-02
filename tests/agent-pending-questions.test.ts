@@ -39,7 +39,7 @@ function runtimeDouble() {
 
 function startRequest(): AgentStartRequest {
   return {
-    plugin_id: "io.molis.work.coding",
+    plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
     session: { session_id: "session-1", runtime_id: "prologue" },
     task: "看看这段代码",
     role_id: "reader",

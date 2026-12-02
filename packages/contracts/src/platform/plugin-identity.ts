@@ -32,3 +32,8 @@ export function pluginLibraryPath(uuid: PluginUuid): `libraries/${string}.db` {
  * plugins, so no UUID can collide with it, and no package of any kind installs under it (S-reserved-host-prefix).
  */
 export const PLATFORM_ID_PREFIX = "system.";
+
+/** A plugin's UUID or a platform part's own id (`system.shelf`): what may stand in a provider's route, `/api/plugins/<id>/…`. */
+export function isPluginOrPlatformId(value: unknown): value is string {
+  return isPluginUuid(value) || (typeof value === "string" && /^system\.[a-z][a-z0-9-]*$/u.test(value));
+}

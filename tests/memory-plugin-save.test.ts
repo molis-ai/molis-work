@@ -11,7 +11,7 @@ import { acquireStorageOwner, initializeMemoryForgetting, openMemoryLedger } fro
 import { memoryRuntimePolicy, prologueMemoryBackend, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
 import { observeMemoryBackend } from "./fixtures/memory-service-home.ts";
 
-const PLUGIN = "io.example.notes", OTHER = "io.example.other";
+const PLUGIN = "36c0caec-8f06-4e7a-b6a8-e3842d06334e", OTHER = "f64208a8-629a-4b23-84e8-8ac6d9331bfc";
 const START = Date.parse("2026-10-23T08:00:00Z"), EXPIRES = "2026-11-22T08:00:00.000Z";
 const person = (operation_id: string): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a",
   consumer: "ui", person: true, current_scene: "common", purpose: "management", operation_id });

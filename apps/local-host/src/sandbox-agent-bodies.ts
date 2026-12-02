@@ -22,7 +22,7 @@ export function readSandboxAgentBodies(manifest: SandboxPackageManifest, files: 
     try { body = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); }
     catch { throw pluginErrors.declaration_invalid('正文资源不是有效 UTF-8'); }
     if (!body.trim() || body.length > 8000) throw pluginErrors.declaration_invalid('正文必须非空且不超过 8000 字');
-    const ids = sandboxRoleIdentity(manifest.plugin_id, entry.name);
+    const ids = sandboxRoleIdentity(manifest.plugin_uuid, entry.name);
     result.push({ kind: 'role', entry_id: ids.entry_id, prompt_id: ids.prompt_id, name: entry.name, purpose: entry.purpose, body });
   }
   const methods = manifest.methods ?? [], skills = readPackagedSkills(methods, files);

@@ -10,7 +10,7 @@ import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 
-const CODING_PREFIX = "/api/plugins/io.molis.work.coding";
+const CODING_PREFIX = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 
 const placeIn = (system: string) => ({
   board: system.match(/本轮确认计划在项目任务图 (\S+) 上/)![1]!,
@@ -240,7 +240,7 @@ test("BL-182 (R2-M1): subagent retry preserves parent's frozen resolved model ev
 
   parentDispatched = false;
   const directDir = { canonical_path: warmView.frozen.directory!.canonical_path, realpath_verified: true as const };
-  const owner = { project_id: project.project_id, plugin_id: "io.molis.work.coding", install_id: "i", actor_id: "web-user" };
+  const owner = { project_id: project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "web-user" };
   const directSession = await adapter.createSession({ ...owner, directory: directDir, title: "direct-r2-m1" });
   const directRun = await service.agentHost.start(
     "prologue",

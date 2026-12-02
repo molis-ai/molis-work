@@ -40,7 +40,7 @@ export async function handlePageLocales({ request, response, url, serverOptions 
         const identity = reader ?? manifest;
         let existing = owners.get(identity);
         if (!existing) {
-          existing = { owner: manifest.plugin_id, pages: [], embedded: [], packs: reader ? projectTextPacks(reader, locale, manifest.ui.locales?.available.includes(locale) === true) : [] };
+          existing = { owner: manifest.plugin_uuid, pages: [], embedded: [], packs: reader ? projectTextPacks(reader, locale, manifest.ui.locales?.available.includes(locale) === true) : [] };
           owners.set(identity, existing);
         }
         (embedded ? existing.embedded : existing.pages).push(id);
@@ -50,7 +50,7 @@ export async function handlePageLocales({ request, response, url, serverOptions 
         if (!reader) throw new ActionError("actions.unavailable", readErrorWord("common.error.unavailable"));
         const packs = projectTextPacks(reader, locale, manifest.ui.locales?.available.includes(locale) === true)
           .map(pack => ({ ...pack, messages: Object.fromEntries(Object.entries(pack.messages).filter(([key]) => keys.has(key))) }));
-        return { ref: id, owner: manifest.plugin_id, packs };
+        return { ref: id, owner: manifest.plugin_uuid, packs };
       });
       sendLocalWebJson(response, 200, { language: frameUiLanguage(webLanguage(locale)!), shared: projectTextPacks(common, locale, true, true), owners: [...owners.values()],
         ...(texts.length ? { texts: surface } : {}) });

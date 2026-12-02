@@ -69,7 +69,7 @@ type StartInstance = (ports: ProjectPluginPorts, scope: import("./partition-plug
 const SWEEP_MS = 60_000;
 
 const hosts = new Map<string, PartitionPluginHost>();
-const PARTITION_BUILT_INS: readonly string[] = PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => entry.project_runtime && assembledPerPartition(entry.manifest)).map(entry => entry.manifest.plugin_id);
+const PARTITION_BUILT_INS: readonly string[] = PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => entry.project_runtime && assembledPerPartition(entry.manifest)).map(entry => entry.manifest.plugin_uuid);
 /** The host whose instances run on a project's store, so closing that store stops them. */
 const storeHosts = new WeakMap<LocalProjectDatabase, PartitionPluginHost>();
 
@@ -190,7 +190,7 @@ export function homeRestored(home: string): void {
 }
 
 /** The provider its instance in a partition registers: a plugin that ships with the Host under its plugin_id, any other under its installation. */
-const providerOf = (entry: PluginPlatformEntry) => entry.trust && isHostTrust(entry.trust) ? entry.definition.manifest.plugin_id : installIdentity(entry.definition.manifest);
+const providerOf = (entry: PluginPlatformEntry) => entry.trust && isHostTrust(entry.trust) ? entry.definition.manifest.plugin_uuid : installIdentity(entry.definition.manifest);
 
 export class PartitionPluginHost {
   readonly assembly: PartitionPluginAssembly<PartitionPluginInstance>;
@@ -229,14 +229,14 @@ export class PartitionPluginHost {
 
   /** The plugins this Host runs per partition, as the project's start reads them (scope and trust already applied). */
   declare(entries: readonly PluginPlatformEntry[]): void {
-    for (const entry of entries) this.entries.set(entry.definition.manifest.plugin_id, entry);
+    for (const entry of entries) this.entries.set(entry.definition.manifest.plugin_uuid, entry);
   }
 
   /** The members a partition's main-library group instance may run (built-in main-library and library-less plugins, the Host's fixtures). */
   declareGroup(entries: readonly PluginPlatformEntry[]): void {
     for (const entry of entries) {
       if (assembledPerPartition(entry.definition.manifest)) throw new Error("分区独立库插件不进分区主库组");
-      this.groupEntries.set(entry.definition.manifest.plugin_id, entry);
+      this.groupEntries.set(entry.definition.manifest.plugin_uuid, entry);
     }
   }
 
@@ -345,13 +345,13 @@ export class PartitionPluginHost {
     }
     const candidates = new Map<string, OverviewInstallation>();
     const offer = (entryInstallId: string, manifest: PluginManifest) => {
-      if (candidates.has(manifest.plugin_id) || !manifest.overview_projection?.kinds.length) return;
+      if (candidates.has(manifest.plugin_uuid) || !manifest.overview_projection?.kinds.length) return;
       if (installId !== undefined && entryInstallId !== installId) return;
       if (reachable !== undefined) {
-        const builtin = builtinPluginByManifestId(manifest.plugin_id);
+        const builtin = builtinPluginByManifestId(manifest.plugin_uuid);
         if (builtin && !pluginReachable(builtin, reachable)) return;
       }
-      candidates.set(manifest.plugin_id, { install_id: entryInstallId, manifest });
+      candidates.set(manifest.plugin_uuid, { install_id: entryInstallId, manifest });
     };
     for (const entry of PLATFORM_PLUGIN_REGISTRATIONS) offer(installIdentity(entry.manifest), entry.manifest);
     for (const entry of this.entries.values()) offer(installIdentity(entry.definition.manifest), entry.definition.manifest);

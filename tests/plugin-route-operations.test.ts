@@ -1,5 +1,5 @@
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
@@ -22,7 +22,7 @@ import { installRecordsOf } from "./fixtures/plugin-installations.js";
  * as the plugin, before and after the code moved out of the Coding surface into the project's entry (`project-plugin-http.ts`).
  */
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
-const CODING = "io.molis.work.coding";
+const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 
 /** A project with Coding enabled whose install failed to start, behind the product's web server. */
 async function withCrashedCoding(run: (api: {
@@ -54,7 +54,7 @@ async function withCrashedCoding(run: (api: {
     const failing = { ...current, async start(): Promise<never> { throw new Error("fixture startup failure"); },
       manifest: { ...current.manifest, version: "1.30.0", upgrade_compatibility: undefined } };
     // The seeded older Coding declares a presentation; this bare runtime has no Host catalog to check it against, and the test is about recovery.
-    const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, maxRecoveryAttempts: 1, assertPresentation: () => undefined });
+    const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, maxRecoveryAttempts: 1, assertPresentation: () => undefined });
     const installed = runtime.install({ trust: { level: "host" }, definition: failing, deployment: "local", grants: failing.manifest.permissions.map(p => p.permission) }).install;
     await assert.rejects(runtime.start(installed.install_id), /Plugin entrypoint 启动失败/);
     await run({ base: `/projects/${projectId}`, request, repository, installId: installed.install_id });
@@ -100,7 +100,7 @@ test("a plugin that is not running answers 503 with its own reason, a retry need
     // Only what a running plugin declared is dispatched; everything else falls through to the next handler.
     assert.equal((await request(route("view-revision"), "POST", {})).status, 404);
     assert.equal((await request(route("not-declared"))).status, 404);
-    assert.equal((await request(`${base}/api/plugins/io.molis.work.not-installed/restart`, "POST", {})).status, 404);
+    assert.equal((await request(`${base}/api/plugins/9a903d36-2794-4606-886d-299f0c0e6422/restart`, "POST", {})).status, 404);
   });
 });
 
@@ -124,7 +124,7 @@ test("the shared route operations know no plugin: they are the only place that r
   const shared = await readFile(path.join(repoRoot, "apps/local-host/src/plugin-route-operations.ts"), "utf8");
   assert.match(shared, /export async function dispatchRuntimePluginRoute\(/);
   // One implementation for the project's instance and the Home-level one: neither a plugin id nor a plugin package is written in it.
-  assert.doesNotMatch(shared, /io\.molis\.work\./);
+  assert.doesNotMatch(shared, /[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/);
   assert.doesNotMatch(shared, /@molis-ai\/molis-work-plugin-(?!(?:runtime|sdk)\b)/);
   assert.doesNotMatch(shared, /@molis-ai\/molis-work-module-/);
   const entry = await readFile(path.join(repoRoot, "apps/local-host/src/project-plugin-http.ts"), "utf8");
@@ -137,7 +137,7 @@ test("the shared route operations know no plugin: they are the only place that r
 test("PG037-01: the project's plugin entry names no plugin and takes no step of any plugin from its caller (route operations)", async () => {
   const entry = await readFile(path.join(repoRoot, "apps/local-host/src/project-plugin-http.ts"), "utf8");
   assert.match(entry, /export async function handleProjectPluginHttp\(/);
-  assert.doesNotMatch(entry, /io\.molis\.work\./, "no plugin id is written in the entry");
+  assert.doesNotMatch(entry, /[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/, "no plugin id is written in the entry");
   assert.doesNotMatch(entry, /@molis-ai\/molis-work-plugin-(?!(?:runtime|sdk)\b)/);
   assert.doesNotMatch(entry, /@molis-ai\/molis-work-module-/);
   assert.doesNotMatch(entry, /coding-surface|_PLUGIN_ID\b|hooks/, "no plugin-specific step is written in the entry or handed to it");

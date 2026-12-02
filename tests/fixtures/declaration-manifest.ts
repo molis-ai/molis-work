@@ -1,7 +1,11 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { declareTextPrefix } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-export const DECLARATION_PLUGIN_ID = "com.example.declaration-rules";
+export const DECLARATION_PLUGIN_ID = "b442d637-76e3-4d7f-b123-87f99b193c4b";
+/** Its words are keyed `declaration-rules.*`, as a Manifest with `ui.locales.text_prefix: "declaration-rules"` would declare. */
+export const DECLARATION_TEXT_PREFIX = "declaration-rules";
+declareTextPrefix(DECLARATION_PLUGIN_ID, DECLARATION_TEXT_PREFIX);
 
 /**
  * The smallest Manifest that parses, with `parts` laid over it field by field (a part replaces the field it names,
@@ -10,7 +14,7 @@ export const DECLARATION_PLUGIN_ID = "com.example.declaration-rules";
  */
 export function declarationManifest(parts: Readonly<Record<string, unknown>> = {}): Record<string, unknown> {
   return {
-    plugin_id: DECLARATION_PLUGIN_ID,
+    plugin_uuid: DECLARATION_PLUGIN_ID,
     version: "1.0.0",
     name: "Declaration rules",
     kind: "native",

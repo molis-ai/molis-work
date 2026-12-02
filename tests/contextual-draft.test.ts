@@ -217,7 +217,7 @@ test("W1-07/S-13: material is screened before it reaches a model, sent as data a
 
 // ---- the glue: the directory, prepare, no writes ---------------------------------------------------------------
 const provider = (id: string, title: string) => ({ provider_id: id, title, plugin_id: id }) as ActionView["provider"];
-const todo = provider("io.molis.work.todo", "Todo"), pages = provider("io.molis.work.pages", "Pages");
+const todo = provider("e09bb1cc-e709-492a-a1f8-b27ed89514c8", "Todo"), pages = provider("94020ba8-1177-4976-a21a-f2ee58b702e2", "Pages");
 const view = (p: ActionView["provider"], capability_id: string, action: Partial<ActionView["action"]> = {}, operation: ActionView["operation"] = "command", available = true): ActionView => ({
   capability_id, version: 1, provider_id: p.provider_id, operation, provider: p,
   availability: available ? { available: true } : { available: false, code: "actions.disabled", reason: `${p.title} 已停用` },
@@ -239,7 +239,7 @@ function directory(options: { todoAvailable?: boolean } = {}): ActionView[] {
 }
 const hand = (over: Partial<SurfaceFocus> = {}): SurfaceFocus => ({ context_id: "ctx-1", plugin_id: "shelf", activity: "selecting", granularity: "block",
   object: { kind: "shelf_item", id: "i1", title: "访谈" }, targets: [{ kind: "block", role: "paragraph", text: PASSAGE }], place: "side", ...over });
-const landing = (): SurfaceLanding => ({ pane_id: "main", plugin_id: "io.molis.work.pages", object: { kind: "pages_document", id: "d1", title: "计划" }, position: "cursor", version: 7,
+const landing = (): SurfaceLanding => ({ pane_id: "main", plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", object: { kind: "pages_document", id: "d1", title: "计划" }, position: "cursor", version: 7,
   targets: [{ kind: "text_range", text: "", anchor: 42, head: 42 }] });
 const keyOf = (views: ActionView[], offer: string, focus = hand(), at?: SurfaceLanding) => contextualCandidates(views, focus, at).find(item => item.offer_id === offer && item.origin)!.key;
 
@@ -280,7 +280,7 @@ test("Q03: a sentence written on the plugin's own page is drafted for the entry 
   const draft = await draftRequest({ request_id: "r4", action: { capability_id: "todo.items.create", version: 1 }, intake_id: "todo", said: "周五前把方案发给 Lee" }, views,
     { actions, ports: ports(fake(() => ({ title: "把方案发给 Lee", due_date: "2026-10-16" })).generate), signal: live });
   assert.deepEqual([draft.key, draft.basis, draft.input, draft.kept, draft.said], [undefined, "model", { title: "把方案发给 Lee", due_date: "2026-10-16", request_id: "r4" }, "周五前把方案发给 Lee", undefined]);
-  assert.equal(draft.action.provider_id, "io.molis.work.todo");
+  assert.equal(draft.action.provider_id, "e09bb1cc-e709-492a-a1f8-b27ed89514c8");
   assert.deepEqual(invoked, [], "a sentence has no passage to prepare from, and nothing is created");
 });
 

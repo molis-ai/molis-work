@@ -14,7 +14,7 @@ import { feedInboxActions } from "@molis-ai/molis-work-plugin-feed";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { createHomeOfferHandlers, homeOfferActions, type HomeActionOffers, type HomeOfferExecutionInput } from "../apps/local-host/dist/home-offer-actions.js";
 
-const inboxId = "io.molis.work.inbox", pagesId = "io.molis.work.pages";
+const inboxId = "41df8c2c-f1c7-4cd6-8f20-e59848760bc1", pagesId = "94020ba8-1177-4976-a21a-f2ee58b702e2";
 function deferred() { let resolve = () => {}; const promise = new Promise<void>(done => { resolve = done; }); return { promise, resolve }; }
 async function fixture(t: test.TestContext) {
   const home = await mkdtemp(join(tmpdir(), "inbox-prepared-pages-")), store = openPagesStore(home, "project");
@@ -45,7 +45,7 @@ async function fixture(t: test.TestContext) {
   });
   // Inbox's generation reads the material again through Feed's `feed.items.material`, a required action: Feed only has to be there,
   // the material itself comes from `readMaterial` above.
-  actions.registerProvider({ provider: { provider_id: "io.molis.work.feed", kind: "plugin", title: "Feed", project_id: "project" }, definitions: [feedInboxActions.material],
+  actions.registerProvider({ provider: { provider_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", kind: "plugin", title: "Feed", project_id: "project" }, definitions: [feedInboxActions.material],
     handlers: [{ ...feedInboxActions.material, handle: () => { throw new Error("unused"); } }] });
   const withdrawInbox = actions.registerProvider({ provider: { provider_id: inboxId, kind: "plugin", title: "Inbox", project_id: "project" }, definitions: INBOX_ACTIONS,
     handlers: createInboxActionHandlers({ ...pages, listEntries: () => [entry], setStatus: () => { throw new Error("unused"); } }) });

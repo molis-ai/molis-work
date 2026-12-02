@@ -8,7 +8,7 @@ import { pluginErrors, type PluginDefinition } from "@molis-ai/molis-work-contra
 export function givenService<Given>(definition: PluginDefinition, declared: unknown, given: Given | undefined, service: string): Given | undefined {
   if (declared === undefined) return undefined;
   if (given === undefined) {
-    throw pluginErrors.declaration_invalid(`插件 ${definition.manifest.plugin_id} 的 Manifest 声明了${service}，但宿主没有把它给这个插件：不在宿主启动名单上的插件现在还没有${service}`);
+    throw pluginErrors.declaration_invalid(`插件 ${definition.manifest.plugin_uuid} 的 Manifest 声明了${service}，但宿主没有把它给这个插件：不在宿主启动名单上的插件现在还没有${service}`);
   }
   return given;
 }
@@ -23,7 +23,7 @@ const HOME_ONLY = [
  */
 export function assertHomeOnlyDeclarations(projectEntries: readonly { definition: PluginDefinition }[]): void {
   for (const { definition } of projectEntries) {
-    const id = definition.manifest.plugin_id;
+    const id = definition.manifest.plugin_uuid;
     // A per-partition instance is given its own files in its partition (batch 108, §4.2③); this
     // machine's tools stay the Host's own code's alone, whatever scope it runs in.
     if (definition.manifest.databases?.partition) {

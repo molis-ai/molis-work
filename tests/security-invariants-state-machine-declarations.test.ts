@@ -11,7 +11,7 @@ import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { defineStateMachine } from "@molis-ai/molis-work-plugin-sdk/state-machine";
 import { runPluginCli } from "@molis-ai/molis-work-plugin-cli";
 
-const pluginId = "io.molis.work.state-probe";
+const pluginId = "d548d403-af8d-4d35-94f1-9d1c167eac35";
 const data = {
   machine_id: pluginId + ".item", version: 1,
   states: { idle: "idle", active: "running", closed: "done" },
@@ -22,7 +22,7 @@ const transitions = {
   finish: { from: ["active"], to: "closed", trigger: { capability_id: "state-probe.finish", version: 1 } },
 } as const;
 const manifest: PluginManifest = {
-  plugin_id: pluginId, name: "State probe", version: "1.0.0", kind: "app",
+  plugin_uuid: pluginId, name: "State probe", version: "1.0.0", kind: "app",
   publisher: { publisher_id: "state-probe", signature: "fixture" },
   entrypoints: [{ deployment: "local", entrypoint: "./must-not-run.mjs" }],
   permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
@@ -76,11 +76,11 @@ test("SMP-03 SMP-05 SMP-15 definitions check edges and permit a trigger referenc
   assert.throws(() => defineStateMachine({ ...data, machine_id: "no-dots", transitions }), { code: "state_machines.declaration_invalid" });
 });
 
-test("SMP-04 makes and validates the template for long plugin ids with a numeric segment", async t => {
+test("SMP-04 makes and validates the template for a plugin UUID whose first segment starts with a digit", async t => {
   const dir = await mkdtemp(join(tmpdir(), "molis-state-template-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const path = join(dir, "plugin");
-  const id = "io.molis.work." + "2state.".repeat(22) + "notes";
+  const id = "2f7c4e19-8d3a-4b6e-9c21-5a0d7e3b8f64";
   const messages: string[] = [];
   const output = { stdout: (line: string) => messages.push(line), stderr: (line: string) => messages.push(line) };
   assert.equal(await runPluginCli(["create", path, id, "example", "signed-label"], output), 0, messages.join("\n"));

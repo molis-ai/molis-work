@@ -6,7 +6,7 @@ export declare const PAGES_ARTIFACT_SCHEMA_VERSION = 1;
 
 export declare const PAGES_ARTIFACT_TYPE_ID = "io.molis.work.pages.document";
 
-export declare const PAGES_PLUGIN_ID = "io.molis.work.pages";
+export declare const PAGES_PLUGIN_ID = "94020ba8-1177-4976-a21a-f2ee58b702e2";
 
 export declare const PAGES_PROJECT_PLUGIN_ID = "pages";
 

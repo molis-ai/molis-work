@@ -60,7 +60,7 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
   const request = async (suffix = "", method = "GET", body?: unknown, id = "app") => {
-    const result = await fetch(`http://127.0.0.1:${address.port}/api/plugins/io.molis.work.coding/sessions/${id}${suffix}`, { method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) });
+    const result = await fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/${id}${suffix}`, { method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) });
     return { status: result.status, body: await result.json() };
   };
   const start = (extra = {}) => request("/runs", "POST", { task: "伪造替代任务", intent: "execute", workspace_id: "work", provider_id: "p", model_id: "m", plan_revision: 1, ...extra });
@@ -110,7 +110,7 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     for (const [revision, schema_version] of [[900, 2], [901, 1]] as const) {
       const reference = { artifact_id: `coding-plan:app:${revision}`, version: 1 };
       processItems.commands.registerVersion({ project_id: DEMO_PROJECT_ID, ...reference, schema_version,
-        artifact_type_id: "coding.plan.v1", actor_id: "web-user", producer: { plugin_id: "io.molis.work.coding", plugin_version: "0.3.0", binding_signature: "official-coding-binding" },
+        artifact_type_id: "coding.plan.v1", actor_id: "web-user", producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", plugin_version: "0.3.0", binding_signature: "official-coding-binding" },
         content: { kind: "inline", payload: { ...localFixed, revision, confirmed: reference } } });
       const refused=await request(`/plan?revision=${revision}`);
       assert.equal(refused.status,400,JSON.stringify(refused.body));

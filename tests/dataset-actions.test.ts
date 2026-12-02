@@ -184,7 +184,7 @@ test("F-plugins-rest-w2-08: Dataset CSV import route accepts valid 1-2 MB CSV pa
   assert.ok((importRoute?.max_body_bytes ?? 0) >= 4_000_000, "dataset.import max_body_bytes covers 2M-char CSV JSON bodies");
   const { createProject, web } = await openTestHome(t, { host: { completeText: null }, catalogPolicy: true });
   const project = await createProject("Dataset large import", ["dataset"]);
-  const base = `/projects/${encodeURIComponent(project.project_id)}/api/plugins/io.molis.work.dataset/datasets`;
+  const base = `/projects/${encodeURIComponent(project.project_id)}/api/plugins/2c190cf4-acdf-4090-b805-ddfbc6327da3/datasets`;
   const created = await web.post<{ dataset: { id: string; version: number } }>(base, { title: "大表" });
   const filler = "a".repeat(1_000);
   const csv = "col\n" + Array.from({ length: 1_400 }, () => filler).join("\n");

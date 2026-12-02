@@ -149,7 +149,7 @@ export class AdoptionStore {
     });
   }
 
-  start(scope: Scope, preview: SavedPreview, selected: string[], request: string, now: number): string {
+  start(scope: Scope, preview: SavedPreview, selected: string[], request: string): string {
     const choice = JSON.stringify([...selected].sort());
     return this.transaction(db => {
       const current = db.prepare(`SELECT origin_project, adoption_id, apply_request, selection_json FROM adoptions WHERE preview_id=? AND ${visible}`)
@@ -159,7 +159,6 @@ export class AdoptionStore {
         if (current.apply_request !== request || current.selection_json !== choice) throw conflict("此预览已按另一组选择采用");
         return current.adoption_id;
       }
-      if (Date.parse(preview.expires_at) <= now) throw blueprintsErrors.preview_expired("预览已过期，请重新查看");
       if (db.prepare("SELECT 1 FROM adoptions WHERE actor_id=? AND origin_project IS ? AND origin_detached=0 AND apply_request=?").get(scope.actor_id, current.origin_project, request))
         throw conflict("这次请求已用于其他预览");
       const adoptionId = randomUUID();

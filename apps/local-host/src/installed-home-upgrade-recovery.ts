@@ -2,7 +2,7 @@ import { lstatSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { pluginErrors, type PluginDatabaseVersionSwitch, type PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginManifestDigest, SqlitePluginRuntimeRepository, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
-import { PLUGIN_ID } from "@molis-ai/molis-work-plugin-sdk";
+import { isPluginUuid } from "@molis-ai/molis-work-plugin-sdk";
 import {
   assertStorageOwner, atomicWriteFileSync, discardUnarmedInstalledUpgradeSnapshot, discardUpgradeSnapshot, homeSqlitePath, readDatabaseSpace, readSnapshotFile,
   readStorageSpace, recoverSqliteRollbackJournals, restoreUpgradeSnapshot, syncPath, upgradeFailedRefusal, verifyUpgradeSnapshot,
@@ -53,7 +53,7 @@ function readPending(home: string): PendingUpgrade | undefined {
     || pending.from.manifest_digest === pending.to.manifest_digest || !identity || Object.keys(identity).length !== 4
     || typeof identity.install_id !== "string" || !/^plugin-install-[a-f0-9]{32}$/u.test(identity.install_id)
     || typeof identity.installation_generation !== "string" || !UUID.test(identity.installation_generation)
-    || typeof identity.plugin_id !== "string" || !PLUGIN_ID.test(identity.plugin_id)
+    || !isPluginUuid(identity.plugin_id)
     || typeof identity.publisher_signature !== "string" || !/^ed25519:sha256:[0-9a-f]{64}$/u.test(identity.publisher_signature)) throw refused();
   return { schema_version: VERSION, home_identity: pending.home_identity, run_id: pending.run_id, snapshot_sha256: pending.snapshot_sha256,
     install: identity, from: pending.from, to: pending.to };

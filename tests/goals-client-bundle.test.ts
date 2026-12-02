@@ -16,7 +16,7 @@ test("PCL-09 the Goals page client is typed browser code bundled by esbuild, ask
     assert.doesNotMatch(source, /(^|[^.\w])fetch\(/u, `${file} calls fetch directly`);
     assert.doesNotMatch(source, /:\s*any\b|as any\b|as unknown as|catch\s*(\([^)]*\))?\s*\{\s*\}/u, `${file} has an untyped escape or an empty catch`);
     assert.doesNotMatch(source, /window\.(confirm|alert|prompt)\(/u, `${file} opens a browser dialog`);
-    assert.doesNotMatch(source, /["'`]io\.molis\.work\.|["'`]\/api\/plugins\/|molisWorkControlHeaders|console\./u, `${file} writes a plugin id, the plugin route prefix or a console call`);
+    assert.doesNotMatch(source, /["'`][0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|["'`]\/api\/plugins\/|molisWorkControlHeaders|console\./u, `${file} writes a plugin id, the plugin route prefix or a console call`);
   }
   const pkg = JSON.parse(readFileSync(join(DIR, "package.json"), "utf8")) as { scripts: Record<string, string> };
   assert.match(pkg.scripts.build, /tsc -p tsconfig\.browser\.json/u, "the build type-checks the browser code");

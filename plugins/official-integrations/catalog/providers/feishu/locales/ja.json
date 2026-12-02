@@ -1,6 +1,7 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.feishu",
+  "owner": "072ad8de-ad8e-47cc-aed1-c498d7817487",
+  "text_prefix": "feishu",
   "locale": "ja",
   "messages": {
     "feishu.connection.auth-help": "組織のカスタムアプリ認証情報を app_id:app_secret 形式で入力してください。本文の取り込みにはドキュメントの読み取り権限とアプリへの共有が必要です。Wiki リンクには Wiki 読み取り権限、Feed のチャット取得には im 権限も必要です。",

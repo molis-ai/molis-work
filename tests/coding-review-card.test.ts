@@ -152,7 +152,7 @@ test("A4-1 Coding index → 审查卡：真实 writer 轮次调用 coding.find-s
   process.env.FAKE_LSP_LOG = join(root, "server.log");
   const queue = new AgentReviewQueue();
   const adapter = await createPrologueNodeAdapter({
-    app: { appId: "io.molis.work.coding-index-review", appVersion: "1.0.0" },
+    app: { appId: "d0ff4523-071e-4232-b580-ce8e6734c57d", appVersion: "1.0.0" },
     storageRoot: join(runtimeDir, "sdk"),
     reviewQueue: queue,
     codeIntelligence: {
@@ -164,7 +164,7 @@ test("A4-1 Coding index → 审查卡：真实 writer 轮次调用 coding.find-s
   try {
     const host = new AgentHost({ reviews: queue });
     host.register(adapter);
-    const owner = { project_id: "proj-card", plugin_id: "io.molis.work.coding", install_id: "inst-card", actor_id: "user" };
+    const owner = { project_id: "proj-card", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "inst-card", actor_id: "user" };
     const directory = { canonical_path: root, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: "Index to review card" });
     const handle = await host.start("prologue", { ...owner, session, directory, role_id: "writer", task: "Find greet and update it." }, {
@@ -300,7 +300,7 @@ test("K-1 BL-302 PA-27 PA-29 子任务写后检查 → 子 SessionIndex → 审�
   });
 
   const queue = new AgentReviewQueue();
-  const owner = { project_id: "board", plugin_id: "io.molis.work.coding", install_id: "installed", actor_id: "user" };
+  const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "user" };
   const nodeChecker = { checker_id: "node-check", display_name: "Node 语法", executable: "node", args: ["--check", "{file}"], applies_to: [".js", ".mjs"] };
   const adapter = await createPrologueNodeAdapter({
     app: { appId: "molis.subagent.after-write.test", appVersion: "1.0.0" },

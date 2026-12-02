@@ -157,10 +157,10 @@ export interface DeclaredPageRouteMatch extends PageRouteMatch {
 }
 
 /** The first plugin whose declared page routes answer `pathname`, with its match. One matcher for every plugin; no plugin is named. */
-export function matchDeclaredPageRoute(manifests: Iterable<Pick<PluginManifest, "plugin_id" | "ui">>, pathname: string, query: { get(name: string): string | null }): DeclaredPageRouteMatch | null {
+export function matchDeclaredPageRoute(manifests: Iterable<Pick<PluginManifest, "plugin_uuid" | "ui">>, pathname: string, query: { get(name: string): string | null }): DeclaredPageRouteMatch | null {
   for (const manifest of manifests) {
     const match = matchPageRoute(manifest.ui.page_routes ?? [], pathname, query);
-    if (match) return { plugin_id: manifest.plugin_id, ...match };
+    if (match) return { plugin_id: manifest.plugin_uuid, ...match };
   }
   return null;
 }

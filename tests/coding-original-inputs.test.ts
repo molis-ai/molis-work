@@ -15,7 +15,7 @@ import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-m
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pageTextScript } from "./fixtures/page-text.js";
 
-const coding = "/api/plugins/io.molis.work.coding";
+const coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 type Environment = Awaited<ReturnType<typeof codingProductHost>>;
 async function session(f: Environment): Promise<string> {
   const result = await f.call<{ session: { session_id: string } }>(f.project.project_id, coding + "/sessions", {});
@@ -229,7 +229,7 @@ test("a plugin start DTO cannot claim person without the protected Host authorit
     modelConfiguration: async () => { models++; throw new Error("not reached"); } });
   try {
     const host = new AgentHost(); host.register(adapter);
-    const owner = { project_id: "project", plugin_id: "io.molis.work.coding", install_id: "installation", actor_id: "person" };
+    const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installation", actor_id: "person" };
     const directory = { canonical_path: root, realpath_verified: true }, session = await adapter.createSession({ ...owner, directory, title: "Original authority" });
     const original = { input_id: randomUUID(), text: "原话", written_by: "person" as const, occurred_at: new Date().toISOString() };
     const request = { ...owner, session, directory, role_id: "discuss", task: "原话及宿主补充", original_input: original };

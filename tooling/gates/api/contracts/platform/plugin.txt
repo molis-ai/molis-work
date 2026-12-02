@@ -426,7 +426,7 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
     readonly user_action?: ActionUserAction;
     readonly project_id: string | null;
     readonly audience: ActionAudience;
-    readonly calling_plugin_id?: string;
+    readonly calling_plugin_uuid?: string;
     readonly calling_install_id?: string;
     readonly acting_for?: {
         readonly provider_id: string;
@@ -3134,8 +3134,6 @@ export declare const HOST_EVENT_SOURCE = "host";
 
 export declare const HOST_EVENT_TYPES: readonly HostEventType[];
 
-export declare const HOST_PLUGIN_ID_PREFIX = "io.molis.work.";
-
 export declare const HOST_REVIEW_SETTLED_EVENT = "host.review.settled";
 
 export declare const HOST_WORKSPACE_CHANGED_EVENT = "host.workspace.changed";
@@ -3147,7 +3145,9 @@ export interface HomePageSubject {
     readonly version: number;
 }
 
-export type HomePluginDatabaseDeclaration = PluginDatabaseDeclaration;
+export interface HomePluginDatabaseDeclaration extends PluginDatabaseDeclaration {
+    readonly snapshot_exclusions?: readonly HomeStoreSnapshotExclusion[];
+}
 
 export interface HomeStoreBaseline {
     readonly version: number;
@@ -3169,6 +3169,13 @@ export interface HomeStoreDeclaration {
         readonly baseline: HomeStoreBaseline;
         readonly file?: string;
     };
+    readonly snapshot_exclusions?: readonly HomeStoreSnapshotExclusion[];
+}
+
+export interface HomeStoreSnapshotExclusion {
+    readonly path: string;
+    readonly reason: string;
+    readonly restore?: "preserve" | "reset";
 }
 
 export interface HostAgentContinuationReadyPayload {
@@ -3901,8 +3908,6 @@ export declare const PLUGIN_DEPENDENCY_LIMIT = 16;
 
 export declare const PLUGIN_EVENT_PAYLOAD_MAX_BYTES = 16384;
 
-export declare const PLUGIN_ID_PATTERN = "^[a-z][a-z0-9-]*(?:\\.[a-z0-9][a-z0-9-]*)+$";
-
 export declare const PLUGIN_INSTALL_PROVIDER_ID = "plugin-install";
 
 export declare const PLUGIN_JUDGMENTS_READ_PERMISSION = "judgments:read";
@@ -4468,7 +4473,7 @@ export interface PluginDefinition {
 }
 
 export interface PluginDependencyDeclaration {
-    readonly plugin_id: string;
+    readonly plugin_uuid: string;
     readonly enable_with?: true;
     readonly optional?: true;
     readonly reason: string;
@@ -5101,6 +5106,7 @@ export interface PluginLocalToolsDeclaration {
 export interface PluginLocalesDeclaration {
     readonly default: string;
     readonly available: readonly string[];
+    readonly text_prefix?: string;
 }
 
 export interface PluginManifest {
@@ -5109,7 +5115,7 @@ export interface PluginManifest {
         version: number;
     };
     sync?: import("@molis-ai/molis-work-contracts/platform/plugin-sync").PluginSyncDeclaration;
-    plugin_id: string;
+    plugin_uuid: PluginUuid;
     version: string;
     name: string;
     name_text?: TextRef;
@@ -9276,7 +9282,7 @@ export declare const pluginDataActions: {
     }, PluginDataExportResult>;
 };
 
-export declare function pluginDataSectionsFromManifest(manifest: Pick<PluginManifest, "plugin_id" | "name" | "databases" | "sync" | "owner_files" | "runtime">): PluginDataSectionDeclaration[];
+export declare function pluginDataSectionsFromManifest(manifest: Pick<PluginManifest, "plugin_uuid" | "name" | "databases" | "sync" | "owner_files" | "runtime">): PluginDataSectionDeclaration[];
 
 export declare const pluginErrors: import("platform/action-errors").ErrorCodeRaisers<{
     readonly capability_denied: "invalid";

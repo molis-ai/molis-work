@@ -10,7 +10,7 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { GIT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-git";
-import { registration as git } from "@molis-ai/molis-work-plugin-git/registration";
+import { registration as feed } from "@molis-ai/molis-work-plugin-feed/registration";
 import { HOST_BUILD_TRUST } from "@molis-ai/molis-work-plugin-runtime";
 import { createSchedulePlugin, SCHEDULE_PLUGIN_ID } from "@molis-ai/molis-work-plugin-schedule";
 import { registration as schedule } from "@molis-ai/molis-work-plugin-schedule/registration";
@@ -184,24 +184,24 @@ test("SPC-C08 a real failure of the explicitly awaited stop remains resumable af
 
 test("SPC-C08 a first enable rechecks membership after an earlier plugin awaits startup", async t => {
   const entered = deferred(), release = deferred();
-  let scheduleStarts = 0, pauseGit = false;
+  let scheduleStarts = 0, pauseFeed = false;
   beforeStart(t, schedule, () => { scheduleStarts++; });
-  beforeStart(t, git, async () => {
-    if (pauseGit) { entered.resolve(); await release.promise; }
+  beforeStart(t, feed, async () => {
+    if (pauseFeed) { entered.resolve(); await release.promise; }
   });
   const f = await projectRefreshFixture(t, "Reverse a first enable");
   const installId = f.installId(SCHEDULE_PLUGIN_ID);
   await f.setMember("schedule", false);
-  await f.setMember("git", false);
+  await f.setMember("feed", false);
   assert.deepEqual(await f.refresh(), []);
   assert.equal(f.platform.runtime.get(installId).state, "disabled");
   const startsBefore = scheduleStarts;
 
-  pauseGit = true;
+  pauseFeed = true;
   await f.setMember("schedule", true);
-  await f.setMember("git", true);
+  await f.setMember("feed", true);
   const round = f.refresh();
-  await Promise.race([entered.promise, round.then(() => assert.fail("Git never reached its start hook"))]);
+  await Promise.race([entered.promise, round.then(() => assert.fail("Feed never reached its start hook"))]);
   const { saved, events } = await f.setMember("schedule", false)
     .then(async () => ({ saved: await f.membership(), events: f.events() }))
     .finally(release.resolve);
@@ -218,15 +218,15 @@ test("SPC-C08 a first enable rechecks membership after an earlier plugin awaits 
 for (const changed of ["membership reversed", "uninstalled", "reinstalled"] as const) {
   test(`SPC-C08 an incomplete enable does not start a plugin after ${changed}`, async t => {
     let starts = 0, failStart = false;
-    let pauseGit = false;
+    let pauseFeed = false;
     const entered = deferred(), release = deferred();
     beforeStart(t, schedule, () => { starts++; if (failStart) throw new Error("test Schedule start failure"); });
-    if (changed === "membership reversed") beforeStart(t, git, async () => {
-      if (pauseGit) { entered.resolve(); await release.promise; }
+    if (changed === "membership reversed") beforeStart(t, feed, async () => {
+      if (pauseFeed) { entered.resolve(); await release.promise; }
     });
     const f = await projectRefreshFixture(t, changed);
     const installId = f.installId(SCHEDULE_PLUGIN_ID);
-    if (changed === "membership reversed") await f.setMember("git", false);
+    if (changed === "membership reversed") await f.setMember("feed", false);
     await f.setMember("schedule", false);
     assert.deepEqual(await f.refresh(), []);
     failStart = true;
@@ -237,9 +237,9 @@ for (const changed of ["membership reversed", "uninstalled", "reinstalled"] as c
 
     const prior = f.platform.runtime.get(installId);
     if (changed === "membership reversed") {
-      // The round initially reads Schedule as enabled, then awaits Git before reaching Schedule's retry.
-      pauseGit = true;
-      await f.setMember("git", true);
+      // The round initially reads Schedule as enabled, then awaits Feed (switched first: plugins switch in id order) before reaching Schedule's retry.
+      pauseFeed = true;
+      await f.setMember("feed", true);
       const round = f.refresh();
       await Promise.race([entered.promise, round.then(() => assert.fail("the first switch never reached its start hook"))]);
       try { await f.setMember("schedule", false); }

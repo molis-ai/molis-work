@@ -47,11 +47,11 @@ export class IntegrationDeclarations {
   assertFree(manifest: PluginManifest): void {
     for (const id of manifest.source_presentations ?? []) {
       const holder = this.presentations.get(id);
-      if (holder && holder.plugin_id !== manifest.plugin_id) throw conflict("来源展示", id, holder.plugin_id);
+      if (holder && holder.plugin_id !== manifest.plugin_uuid) throw conflict("来源展示", id, holder.plugin_id);
     }
     for (const service of manifest.connection_services ?? []) {
       const holder = this.services.get(service.service_id);
-      if (holder && holder.owner !== manifest.plugin_id) throw conflict("连接服务", service.service_id, holder.owner);
+      if (holder && holder.owner !== manifest.plugin_uuid) throw conflict("连接服务", service.service_id, holder.owner);
     }
     // T-302 二审登记 (T-330): a document import is known by its document_source, which the Home's `documentImports` reads as a table.
     // Two plugins writing one source would silently replace the first (an artifact document import would read with the later plugin's
@@ -59,35 +59,35 @@ export class IntegrationDeclarations {
     const documentSources = new Map<string, string>();
     for (const integration of manifest.integrations ?? []) {
       const holder = this.integrations.get(integration.integration_id);
-      if (holder && holder.plugin_id !== manifest.plugin_id) throw conflict("集成", integration.integration_id, holder.plugin_id);
+      if (holder && holder.plugin_id !== manifest.plugin_uuid) throw conflict("集成", integration.integration_id, holder.plugin_id);
       if (integration.kind !== "document_import" || integration.document_source === undefined) continue;
       const declared = documentSources.get(integration.document_source);
       if (declared) throw pluginErrors.integration_declaration_conflict(
         `文档来源 ${integration.document_source} 在同一个 Manifest 里声明了两次（${declared} 与 ${integration.integration_id}）`);
       documentSources.set(integration.document_source, integration.integration_id);
       const owner = [...this.integrations.values()].find(entry => entry.declaration.kind === "document_import"
-        && entry.declaration.document_source === integration.document_source && entry.plugin_id !== manifest.plugin_id);
+        && entry.declaration.document_source === integration.document_source && entry.plugin_id !== manifest.plugin_uuid);
       if (owner) throw conflict("文档来源", integration.document_source, owner.plugin_id);
     }
   }
 
   declare(manifest: PluginManifest, source?: ConnectorTextSource): void {
-    if (this.declared.has(manifest.plugin_id)) return;
+    if (this.declared.has(manifest.plugin_uuid)) return;
     this.assertFree(manifest);
     const services = manifest.connection_services ?? [];
     const integrations = manifest.integrations ?? [];
     const presentations = manifest.source_presentations ?? [];
     const held = { services: services.map(item => item.service_id), integrations: integrations.map(item => item.integration_id), presentations };
-    const current = () => this.declared.get(manifest.plugin_id) === held && source?.current?.() !== false;
-    const word = connectorWords(manifest.plugin_id, source?.reader ?? null, current);
-    this.names.set(manifest.plugin_id, () => manifest.name_text === undefined || !current() ? manifest.name : word(manifest.name_text));
+    const current = () => this.declared.get(manifest.plugin_uuid) === held && source?.current?.() !== false;
+    const word = connectorWords(manifest.plugin_uuid, source?.reader ?? null, current);
+    this.names.set(manifest.plugin_uuid, () => manifest.name_text === undefined || !current() ? manifest.name : word(manifest.name_text));
     for (const declaration of services) {
       const guides = source?.guides?.[declaration.service_id] ?? [];
-      this.services.set(declaration.service_id, { declaration, owner: manifest.plugin_id, word, guides });
+      this.services.set(declaration.service_id, { declaration, owner: manifest.plugin_uuid, word, guides });
     }
-    for (const declaration of integrations) this.integrations.set(declaration.integration_id, { declaration, plugin_id: manifest.plugin_id });
-    for (const id of presentations) this.presentations.set(id, { plugin_id: manifest.plugin_id });
-    this.declared.set(manifest.plugin_id, held);
+    for (const declaration of integrations) this.integrations.set(declaration.integration_id, { declaration, plugin_id: manifest.plugin_uuid });
+    for (const id of presentations) this.presentations.set(id, { plugin_id: manifest.plugin_uuid });
+    this.declared.set(manifest.plugin_uuid, held);
   }
 
   /** The ids this plugin held are free again. */

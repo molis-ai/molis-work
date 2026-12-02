@@ -20,7 +20,7 @@
 import { defineStateMachine } from "@molis-ai/molis-work-plugin-sdk/state-machine";
 
 const collection = defineStateMachine({
-  machine_id: "io.molis.work.forms.collection",
+  machine_id: "320281a5-951e-4d88-8059-982a0578e75e.collection", // <自己的 plugin_uuid>.<本地名>
   version: 1,
   initial: "draft",
   terminal: ["closed"],

@@ -155,7 +155,7 @@ export function decideJob({ job, list, affected, failure, weights = {} }) {
 export function outputLines(decisions) {
   const lines = [];
   for (const job of ["security", "product"]) lines.push(`${job}_mode=${decisions[job].mode}`, `${job}_shards=${JSON.stringify(decisions[job].shards)}`);
-  for (const job of ["native", "documentation", "gate_rules", "shell", "studio_replay", "account_login"]) if (decisions[job]) lines.push(`${job}_mode=${decisions[job].mode}`);
+  for (const job of ["native", "documentation", "gate_rules", "shell", "account_login"]) if (decisions[job]) lines.push(`${job}_mode=${decisions[job].mode}`);
   if (decisions.gate_rules) lines.push(`gate_rule_files=${decisions.gate_rules.mode === "some" ? JSON.stringify(decisions.gate_rules.files) : ""}`);
   lines.push(`security_files=${decisions.security.mode === "some" ? decisions.security.files.join(" ") : ""}`);
   lines.push(`product_only=${decisions.product.mode === "some" ? `^(?:${decisions.product.files.map(escape).join("|")})$` : ""}`);
@@ -164,7 +164,7 @@ export function outputLines(decisions) {
 
 function summary(decisions, base) {
   const out = [`## CI test selection`, "", `Compared with \`${base}\`. On a pull request \`some\` runs selected files, \`whole\` runs the complete list, and only successful \`none\` skips it. Only an ordinary-document-only merge group skips the security, product and account-login jobs; other merge groups run them whole.`, ""];
-  const titles = { security: "Security invariants", product: "Product subset", native: "Rust and Swift checks", documentation: "Documentation scope", gate_rules: "Gate-rule tests", shell: "Shell and Python checks", studio_replay: "Studio Skill replay rules", account_login: "P1 login contract and regression" };
+  const titles = { security: "Security invariants", product: "Product subset", native: "Rust and Swift checks", documentation: "Documentation scope", gate_rules: "Gate-rule tests", shell: "Shell and Python checks", account_login: "P1 login contract and regression" };
   for (const [job, decision] of Object.entries(decisions)) {
     out.push(`### ${titles[job]}: ${decision.mode}${decision.mode === "none" ? " (skipped)" : !decision.shards ? "" : `, ${decision.shards.length} runner${decision.shards.length === 1 ? "" : "s"}`}`, "");
     for (const reason of decision.reasons) out.push(`- ${reason}`);

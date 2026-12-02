@@ -83,6 +83,8 @@ const READ_FLAGS = constants.O_RDONLY | constants.O_NONBLOCK | NOFOLLOW;
 const DIRECTORY_FLAGS = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
 
 interface SnapshotScope { draft: string; aliases: readonly string[]; signal?: AbortSignal }
+/** A subdirectory as its parent's listing saw it: the parent's directory to open it through, and the identity the listing showed. */
+interface ListedDirectory { through: string; ino: number; dev: number }
 
 /**
  * Copies the draft into `target` without following links (C-03). Regular files are read through a descriptor opened with no-follow
@@ -90,21 +92,31 @@ interface SnapshotScope { draft: string; aliases: readonly string[]; signal?: Ab
  * the draft, and is rewritten as a plain relative path (leading `..` only, from a real directory), so in the copy no link can lead
  * out whatever the links it passes through. FIFOs, sockets and device files are refused before they are opened.
  * `rel` is the directory's path inside the draft; every refusal names it that way, never by an absolute path.
+ *
+ * On Linux each directory is pinned by a descriptor and its entries are reached through `/proc/self/fd/<n>/`. A subdirectory is opened
+ * through its parent's pinned descriptor, never by its path from the draft: `O_NOFOLLOW` covers only the last segment, so opening
+ * `<draft>/a/b` would still follow `a` if it had been swapped for a link to somewhere outside. Through the parent's descriptor the only
+ * segment left is the subdirectory's own name — a link there is refused (`ELOOP`) — and what opens must be the very directory the
+ * parent's listing showed (same inode and device), or it is refused. So every directory read is reached from the draft's real root by
+ * a chain of pinned descriptors, and no swap along the path can lead out. On darwin files are opened with `O_NOFOLLOW_ANY` (any link
+ * on the path is refused), and each directory is checked against its parent's listing before and after it is read.
  */
-async function snapshot(scope: SnapshotScope, rel: string, target: string): Promise<void> {
+async function snapshot(scope: SnapshotScope, rel: string, target: string, listed?: ListedDirectory): Promise<void> {
   scope.signal?.throwIfAborted();
   const escape = (path: string, text: string) => studioErrors.build_path_escape(text, { path: path || "." });
+  const swapped = () => escape(rel, "草稿目录在构建时被换掉了");
   const logical = join(scope.draft, rel);
+  const sameAsListed = (stat: { ino: number; dev: number; isDirectory(): boolean }) =>
+    stat.isDirectory() && (!listed || (stat.ino === listed.ino && stat.dev === listed.dev));
   let pinned: FileHandle | undefined;
   if (PINNED_DIRECTORIES) {
-    pinned = await open(logical, DIRECTORY_FLAGS).catch((error: NodeJS.ErrnoException) => {
-      throw error.code === "ELOOP" || error.code === "ENOTDIR" ? escape(rel, "草稿目录在构建时被换掉了") : error;
+    pinned = await open(listed ? join(listed.through, basename(rel)) : scope.draft, DIRECTORY_FLAGS).catch((error: NodeJS.ErrnoException) => {
+      throw error.code === "ELOOP" || error.code === "ENOTDIR" ? swapped() : error;
     });
   }
   try {
     const through = pinned ? `/proc/self/fd/${pinned.fd}` : logical;
-    const before = pinned ? await pinned.stat() : await lstat(logical);
-    if (!before.isDirectory()) throw escape(rel, "草稿目录在构建时被换掉了");
+    if (!sameAsListed(pinned ? await pinned.stat() : await lstat(logical))) throw swapped();
     await mkdir(target, { recursive: true, mode: 0o700 });
     for (const name of await readdir(through)) {
       if (NOT_COPIED.has(name)) continue;
@@ -120,7 +132,7 @@ async function snapshot(scope: SnapshotScope, rel: string, target: string): Prom
         if (pointed === undefined || !inside(scope.draft, pointed)) throw escape(inDraft, "草稿里的链接指向草稿目录之外");
         await symlink(relative(logical, pointed) || ".", copy);
       } else if (stat.isDirectory()) {
-        await snapshot(scope, inDraft, copy);
+        await snapshot(scope, inDraft, copy, { through, ino: stat.ino, dev: stat.dev });
       } else if (stat.isFile()) {
         const handle = await open(path, READ_FLAGS).catch((error: NodeJS.ErrnoException) => {
           throw error.code === "ELOOP" ? escape(inDraft, "草稿里的文件在构建时被换成了链接") : error;
@@ -133,16 +145,20 @@ async function snapshot(scope: SnapshotScope, rel: string, target: string): Prom
         } finally { await handle.close(); }
       } else throw escape(inDraft, "草稿里不能有管道、套接字或设备文件");
     }
-    const after = pinned ? await pinned.stat() : await lstat(logical);
-    if (!after.isDirectory() || after.ino !== before.ino || after.dev !== before.dev) throw escape(rel, "草稿目录在构建时被换掉了");
+    // Read by its path (darwin), the directory must still be the one listed. A pinned one cannot change under its descriptor.
+    if (!pinned && !sameAsListed(await lstat(logical))) throw swapped();
   } catch (error) {
+    // A cancelled or revoked build ends with the caller's own reason, whatever the copy was doing when it stopped.
+    if (scope.signal?.aborted) throw scope.signal.reason;
     throw withoutPath(error, rel);
-  } finally { await pinned?.close(); }
+  } finally {
+    await pinned?.close();
+  }
 }
 
 /** A system error from reading the draft (it changed or became unreadable mid-copy) becomes the Studio's own, named inside the draft. */
 function withoutPath(error: unknown, rel: string): unknown {
-  if (error instanceof ActionError || (error as { name?: string } | null)?.name === "AbortError") return error;
+  if (error instanceof ActionError) return error;
   const code = (error as NodeJS.ErrnoException | null)?.code;
   return code === "ENOENT" || code === "ENOTDIR"
     ? studioErrors.build_draft_changed("草稿在构建时被改动了，请再构建一次", { path: rel || "." })
@@ -262,7 +278,8 @@ export async function buildDraft(input: StudioBuildInput): Promise<StudioBuildRe
       await snapshot({ draft, aliases: [...new Set([draft, resolve(input.root)])], signal }, "", root);
       result = await bundle(root, stage, platforms, signal);
     } catch (error) {
-      if (signal?.aborted || !(error instanceof ActionError)) throw error;
+      if (signal?.aborted) throw signal.reason;
+      if (!(error instanceof ActionError)) throw error;
       failure = error;
       const path = (error.details as { path?: unknown } | undefined)?.path;
       const code: StudioBuildCode = error.code === "plugin_builder.build_draft_changed" ? "draft_changed"

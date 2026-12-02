@@ -119,6 +119,49 @@ test("C-03: the build reads a copy taken without following links, so a file swap
   } finally { running = false; await swapping; d.done(); }
 });
 
+test("C-03: a directory on the path swapped for an outside link mid-build never leads the copy outside", async () => {
+  // Linux pins each directory and opens a subdirectory through its parent's descriptor; darwin refuses a link anywhere on a file's path.
+  // `src/a` flips between the draft's own directory and a link to a look-alike tree outside, while the copy walks down a/b/c/d. Had a
+  // subdirectory been opened by its path from the draft, a swap of `a` after `a` was listed would carry the copy into the outside tree.
+  const nested = "a/b/c/d";
+  const files: Record<string, string> = { ...MINIMAL, "src/index.ts": `import { s } from './${nested}/value.js';\nexport const v = s;\n` };
+  for (let depth = 1; depth <= 4; depth++) {
+    const dir = nested.split("/").slice(0, depth).join("/");
+    for (let i = 0; i < 8; i++) files[`src/${dir}/f${i}.ts`] = "export {};\n";
+  }
+  files[`src/${nested}/value.ts`] = "export const s = 'inside';\n";
+  const d = draft(files);
+  for (const [path, content] of Object.entries(files)) {
+    if (!path.startsWith("src/a/")) continue;
+    mkdirSync(join(d.base, "outside", path.slice("src/".length), ".."), { recursive: true });
+    writeFileSync(join(d.base, "outside", path.slice("src/".length)), content.replace("inside", "SECRET"));
+  }
+  const live = join(d.root, "src/a"), held = join(d.base, "held-a");
+  let running = true;
+  const swap = async () => {
+    for (let flip = 1; running; flip++) {
+      if (flip % 2) {
+        renameSync(live, held);
+        symlinkSync(join(d.base, "outside/a"), live);
+      } else {
+        rmSync(live);
+        renameSync(held, live);
+      }
+      await new Promise(done => setImmediate(done));
+    }
+    if (existsSync(held)) { rmSync(live); renameSync(held, live); }
+  };
+  const swapping = swap();
+  try {
+    for (let round = 0; round < 60; round++) {
+      const out = join(d.base, `out-${round}`);
+      await buildDraft({ root: d.root, out }).catch((error: { code?: string }) =>
+        assert.match(error.code ?? "", /^plugin_builder\.build_(path_escape|draft_changed)$/));
+      if (existsSync(join(out, "index.js"))) assert.equal(readFileSync(join(out, "index.js"), "utf8").includes("SECRET"), false);
+    }
+  } finally { running = false; await swapping; d.done(); }
+});
+
 test("C-03: a FIFO or a socket in the draft is refused before it is opened", async () => {
   const fifo = draft(MINIMAL);
   execFileSync("mkfifo", [join(fifo.root, "src/pipe")]);

@@ -389,6 +389,16 @@ export class ChromeHarness {
     return new ChromePage(this, sessionId, target);
   }
 
+  /**
+   * Creates a browser context: cookies, HTTP cache, localStorage and IndexedDB of its own, as a fresh profile would have,
+   * so several tests can share one Chrome without seeing each other's state. Chrome disposes it by itself if this
+   * connection drops; `ChromeContext.close()` disposes it on purpose.
+   */
+  async context(): Promise<ChromeContext> {
+    const { browserContextId } = await this.command<{ browserContextId: string }>("Target.createBrowserContext", { disposeOnDetach: true });
+    return new ChromeContext(this, browserContextId);
+  }
+
   /** Drops pending work, waits for an owned Chrome to exit normally, then releases this connection. */
   close(): Promise<void> {
     if (this.closeTask) return this.closeTask;
@@ -424,6 +434,9 @@ export class ChromeHarness {
     else entry.resolve(message.result);
   }
 
+  /** Whether this connection has ended or is being closed; commands sent now are refused. */
+  get ended(): boolean { return this.closed || this.closing; }
+
   /** A connection that ends without `close()` (Chrome crashed) fails what is waiting at once instead of at its timeout. */
   private connectionClosed(): void {
     this.closed = true;
@@ -432,5 +445,32 @@ export class ChromeHarness {
     for (const entry of this.pending.values()) { clearTimeout(entry.timer); entry.reject(error); }
     for (const waiter of [...this.waiters]) waiter.reject(error);
     this.pending.clear();
+  }
+}
+
+/** One browser context of a `ChromeHarness` (see `ChromeHarness.context()`). Pages opened here share only this context's state. */
+export class ChromeContext {
+  private closeTask?: Promise<void>;
+
+  constructor(private readonly browser: ChromeHarness, readonly browserContextId: string) {}
+
+  /** Creates a target in this context without attaching to it, and returns its id. */
+  async createTarget(url = "about:blank"): Promise<string> {
+    return (await this.browser.command<{ targetId: string }>("Target.createTarget", { url, browserContextId: this.browserContextId })).targetId;
+  }
+
+  /** Opens a page in this context, or attaches to the target `targetId`. */
+  async page(targetId?: string): Promise<ChromePage> {
+    return this.browser.page(targetId ?? await this.createTarget());
+  }
+
+  /** Disposes the context and closes its pages. Closing again is harmless, and so is closing after the connection has ended. */
+  close(): Promise<void> {
+    this.closeTask ??= this.browser.ended ? Promise.resolve()
+      : this.browser.command("Target.disposeBrowserContext", { browserContextId: this.browserContextId }).then(() => undefined, (error: unknown) => {
+        // Chrome went away while disposing: it took the context with it.
+        if (!this.browser.ended) throw error;
+      });
+    return this.closeTask;
   }
 }

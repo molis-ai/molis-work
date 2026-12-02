@@ -837,7 +837,6 @@
     "tests/work-placement-restart.test.ts": 9,
     "tests/work-terminal-client.test.ts": 1,
     "tests/workbench-asset-cache.test.ts": 1,
-    "tests/workbench-browser-targets.e2e.test.ts": 3,
     "tests/workbench-current-tabs.e2e.test.ts": 1,
     "tests/workbench-entry-exports.test.ts": 1,
     "tests/workbench-frame-container.e2e.test.ts": 2,

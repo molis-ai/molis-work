@@ -1,4 +1,4 @@
-export { ChromeHarness } from "./cdp.js";
+export { ChromeContext, ChromeHarness } from "./cdp.js";
 export type { CdpListener, CdpParams, ChromeConnectOptions, ChromeStartOptions } from "./cdp.js";
 export { launchHeadlessChrome } from "./launch.js";
 export type { LaunchHeadlessChromeOptions, LaunchedChrome } from "./launch.js";

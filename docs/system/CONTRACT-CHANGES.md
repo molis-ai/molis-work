@@ -455,6 +455,19 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **留下的封闭合同：** 能力包上报（`platform/kit-report.ts`）。上报者的答复多一个字段就整份作废，这样正文、凭据、端点或路径到不了能力包页面（`S-kit-catalog`，`C-02`）。它在自己文件里写封闭，并且一直封到底：从别的合同借来的 schema（Skill 目录条目、动作引用、场景选择）在这里也按封闭核对，因为那些现在是开放的，留一个开着就能夹带正文或凭据。别处不跟。
   - **工作记录清理与释放留存仍然拒绝多出的字段**（`observation.cleanup.preview` / `observation.cleanup.apply` 的范围、`observation.holds.release` 的输入，`C-08`）：缩小范围的字段都可选、缺省就是「全部」，写错的字段若被丢掉，就会删掉或放掉比想要的更多的记录。它们在自己的合同里写封闭。
   - **快照：** API 快照随本窗口重生成。
+- **第 113 批合同小 PR：权限检查带上签名调用方、子代理不再是主体、凭据名单进合同**（[合同与身份设计](../../specs/slimming-and-unified-permissions/contract-identity-design.md)第 2.4 节、[总规范](../../specs/slimming-and-unified-permissions/spec.md)第 2.4 节；凭据名单对谁生效按用户 2026-12-01 裁定）：开发前阶段，原地改、不留兼容。
+  - **`platform/permissions`：**
+    - 新增 `PermissionCaller`（宿主签发的 `principal`，加上调用上下文里的 `project_id`、`delegated_by`、`scene_binding`、`user_action`、`call_id`）。`project_id` 是调用方所在的空间（个人空间为 `"personal"`，Home 级为 `null`），跨空间底线（`C-11`）只从这里取；不走动作的调用方（如对话板的规则口）由宿主从自己的记录填写，不从输入读（统筹 12-01）。`PermissionCheckRequest` 必带 `caller`，可带 `once_grant_id`；删去 `metadata.isDirectHumanUi`。
+    - `isDirectHuman` 改收 `PermissionCaller`：human 主体，且没有 `delegated_by`、没有 `scene_binding`，才算本人直接操作（`C-05`）。
+    - 删去 `subagent`（`CallPrincipal` 与 `PermissionSubject` 都删）：子代理按发起它的一方检查。`scheduled_task.taskId`、`workflow.workflowId` 改必填，主体键不再有所有任务或工作流共用的 `scheduled_task`、`workflow`（`C-11`）。
+    - `PermissionGrantInput` 改成判别联合：`lifespan: "once"` 必带 `call_id`，长期授权不能带。`system` 主体只能拿「仅本次」，由服务以 `actions.forbidden`（`details.floor` 为 `C-11`）拒长期的。
+    - `PermissionDecision` 的放行多一种 `via: "once"`。
+    - `UnifiedPermissionService` 加 `recordActionGrant(caller, input)`（本人的自然操作即授权；不是本人以 `actions.forbidden`、`details.floor` 为 `C-05` 拒）与 `revocationSignal(filter, done?)`（在途工作的撤权信号，`C-09`）。
+    - **写方法第一个参数都是签名调用方：** `recordGrant`、`recordActionGrant`、`copyGrantsFrom`、`setDirectoryAccess`、`setProjectTrustTier`、`patchToggle`、`revoke` 都先收 `caller: PermissionCaller`。`isDirectHuman(caller)` 为假时，在落库或撤销之前以 `actions.forbidden`（`details.floor` 为 `C-05`）拒。本人决定只经受保护入口到达，身份只从调用上下文来，不从输入读（统筹 12-01，属收紧）。逐个方法的拒绝测试随实现在 #2429。
+    - `mcp` 主体的 `serverId` 写明由宿主生成、只含字母数字与 `_`、`-`，所以 `mcp-tool:<serverId>:` 只指这一个服务的工具。
+  - **新子路径 `platform/credential-paths`：** `isCredentialPath(path)` 与 `CREDENTIAL_PATH_NAMES`，只回答「这个路径是不是凭据」，不带主体、不碰文件系统。名单与判法和 Prologue SDK 的 `hitsHardSensitive`（`packages/sdk/src/kernel/core/hard-sensitive.ts`）逐条一致，只有一份口径：同一个文件 AI 走 SDK 的文件工具和走 Work 动作得到同一个答案；要改先改 SDK。15 条：`.env`、`.p12`、`.pfx` 按结尾，`.pem` 按结尾且不是公开证书名、名字不含 `pub`，其余按整段（`.npmrc` `.netrc` `.git-credentials` `.pypirc` `.pgpass` `id_rsa` `id_ed25519` `id_ecdsa` `id_dsa` `.aws` `.ssh`）；`.env.example`/`.sample`/`.template` 除外。只看字面名：调用方传 `realpath` 之后的真实路径（与 `isPathInsideRoot` 同一份）。只对 AI、插件与外部工具生效，本人亲手选的照常可读；是否本人只按 `isDirectHuman(caller)`。
+  - **对调用方：** 仓内只有 `tests/plugin-identity-permissions-contract.test.ts` 用到这些类型。统一权限服务（#2429）合入并同步 main 后按本合同接线；`ActionCallContext.principal` 与宿主内部调用选项上的签发主体都归 W1-e，本 PR 不加（插件看得见的 `HostCapabilityCallOptions` 不带它）。不新增错误码。
+  - **快照：** `pnpm api:update` 重生 `contracts/platform/permissions.txt`，新增 `credential-paths.txt`。
 - **第 113 批 A2-e / A2-f / A2-h（A 线批二）：项目说明、验收与场景预览去非安全上限**（[瘦身与统一权限](../../specs/slimming-and-unified-permissions/spec.md) SUP-01、SUP-08、D-24）：
   - **`modules/project-guidance`：** 删 `PROJECT_GUIDANCE_ENTRY_MAX_CHARS`、`PROJECT_GUIDANCE_TOTAL_MAX_CHARS` 与错误码 `projects.guidance.entry_too_large`、`total_too_large`；`add`/`update` 的 `reason`、`confirmation_summary` 改选填，仍要 `user_confirmed`。
   - **`modules/acceptance`：** 删 `ACCEPTANCE_EVIDENCE_MAX` 与错误码 `acceptance.note_required`；`acceptance.reports.submit` 的 `evidence` 不限条数；`acceptance.decide` 的 `returns[].note` 改选填。

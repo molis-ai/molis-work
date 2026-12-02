@@ -1,12 +1,14 @@
 // Batch 113-3A (specs/slimming-and-unified-permissions/contract-identity-design §2): the identity, permission-key and principal helpers
-// every later step keys on. Behaviour only.
+// every later step keys on, the caller the permission service judges "the person acting directly" from, and the C-03 credential list.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { isPluginUuid, pluginLibraryPath, pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { isAssetUuid } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import {
-  capability, isDirectHuman, isReservedCapability, permissionScopeKey, permissionSubjectOf, subjectKeyOf, type CallPrincipal,
+  capability, isDirectHuman, isReservedCapability, permissionScopeKey, permissionSubjectOf, subjectKeyOf, type CallPrincipal, type PermissionCaller,
+  type PermissionCheckRequest, type PermissionGrantInput, type PermissionSubject, type UnifiedPermissionService,
 } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { CREDENTIAL_PATH_NAMES, isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { mintAssetUuid, mintPluginUuid, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 
 test("a minted plugin or asset UUID is accepted; names, uppercase and other spellings are not", () => {
@@ -26,8 +28,8 @@ test("scope and subject keys hold no run, session or install number", () => {
   assert.equal(permissionScopeKey({ kind: "partition", partitionId: "p1" }), "partition:p1");
   const plugin = mintPluginUuid();
   assert.equal(subjectKeyOf({ kind: "plugin", pluginUuid: plugin }), `plugin:${plugin}`);
-  assert.equal(subjectKeyOf({ kind: "subagent", parentRunId: "run-1" }), "subagent");
   assert.equal(subjectKeyOf({ kind: "scheduled_task", taskId: "t1" }), "scheduled_task:t1");
+  assert.equal(subjectKeyOf({ kind: "workflow", workflowId: "w1" }), "workflow:w1");
   assert.equal(subjectKeyOf({ kind: "mcp", serverId: "github" }), "mcp:github");
   assert.equal(subjectKeyOf({ kind: "mcp_client", clientId: "c1" }), "mcp_client:c1");
   assert.equal(subjectKeyOf({ kind: "browser", origin: "https://example.com" }), "browser:https://example.com");
@@ -35,14 +37,41 @@ test("scope and subject keys hold no run, session or install number", () => {
   assert.equal(subjectKeyOf({ kind: "system" }), "system:unbound");
 });
 
-test("only a person's own call is direct, and each principal checks as its subject", () => {
+test("C-11 no principal's subject falls on a key every task, workflow or subagent would share", () => {
   const plugin = mintPluginUuid();
   const principals: readonly CallPrincipal[] = [
-    { kind: "assistant" }, { kind: "subagent", parent_run_id: "r" }, { kind: "scheduled_task", task_id: "t" },
+    { kind: "human", entry: "desktop" }, { kind: "assistant" }, { kind: "scheduled_task", task_id: "t" }, { kind: "workflow", workflow_id: "w" },
+    { kind: "plugin", plugin_uuid: plugin }, { kind: "mcp_client", client_id: "c" }, { kind: "system" },
+  ];
+  for (const principal of principals) {
+    const key = subjectKeyOf(permissionSubjectOf(principal));
+    assert.ok(!["scheduled_task", "workflow", "subagent"].includes(key), `${principal.kind} → ${key}`);
+  }
+  // @ts-expect-error A subagent checks as whoever started it; it is no principal of its own.
+  const subagentPrincipal: CallPrincipal = { kind: "subagent", parent_run_id: "r" };
+  // @ts-expect-error Nor is it a permission subject.
+  const subagentSubject: PermissionSubject = { kind: "subagent" };
+  // @ts-expect-error A scheduled task always names itself.
+  const sharedTask: PermissionSubject = { kind: "scheduled_task" };
+  // @ts-expect-error So does a workflow.
+  const sharedWorkflow: PermissionSubject = { kind: "workflow" };
+  assert.ok([subagentPrincipal, subagentSubject, sharedTask, sharedWorkflow].length === 4);
+});
+
+test("C-05 only a person's own call is direct: not one a plugin handed in, not one a scene runs, and no other principal", () => {
+  const plugin = mintPluginUuid();
+  const human = { kind: "human", entry: "workbench" } as const;
+  const principals: readonly CallPrincipal[] = [
+    { kind: "assistant" }, { kind: "scheduled_task", task_id: "t" },
     { kind: "workflow", workflow_id: "w" }, { kind: "plugin", plugin_uuid: plugin }, { kind: "mcp_client", client_id: "c" }, { kind: "system" },
   ];
-  assert.equal(isDirectHuman({ kind: "human", entry: "workbench" }), true);
-  for (const principal of principals) assert.equal(isDirectHuman(principal), false, principal.kind);
+  const at = { project_id: "p1" } as const;
+  assert.equal(isDirectHuman({ principal: human, ...at }), true);
+  assert.equal(isDirectHuman({ principal: human, ...at, call_id: "call-1" }), true);
+  assert.equal(isDirectHuman({ principal: human, project_id: "personal" }), true, "the personal space is a space like any other here");
+  assert.equal(isDirectHuman({ principal: human, ...at, delegated_by: "notes" }), false, "handed in by a plugin");
+  assert.equal(isDirectHuman({ principal: human, ...at, scene_binding: { scene_id: "s", binding_id: "b" } }), false, "run by a scene");
+  for (const principal of principals) assert.equal(isDirectHuman({ principal, ...at }), false, principal.kind);
   assert.deepEqual(permissionSubjectOf({ kind: "human", entry: "cli" }), { kind: "human" });
   assert.equal(subjectKeyOf(permissionSubjectOf({ kind: "plugin", plugin_uuid: plugin })), `plugin:${plugin}`);
   assert.equal(subjectKeyOf(permissionSubjectOf({ kind: "workflow", workflow_id: "w" })), "workflow:w");
@@ -70,4 +99,82 @@ test("a Manifest keeps a well-formed local_access and refuses a malformed one", 
   for (const bad of [{ ...local_access, files: "yes" }, { files: true }, { ...local_access, shell: true }, "files"]) {
     assert.throws(() => parsePluginManifest({ ...manifest, local_access: bad }), /local_access/u);
   }
+});
+
+test("a check carries the signed caller, and a once grant names the call it lets through", () => {
+  const caller: PermissionCaller = { principal: { kind: "assistant" }, project_id: "p1", call_id: "call-1" };
+  const homeWide: PermissionCaller = { principal: { kind: "assistant" }, project_id: null };
+  // @ts-expect-error C-11 The caller's space is part of the signed caller: no caller is judged without it.
+  const nowhere: PermissionCaller = { principal: { kind: "assistant" } };
+  const request: PermissionCheckRequest = { scope: { kind: "home" }, subject: { kind: "assistant" }, capability: capability.localFiles, effect: "read", caller };
+  // @ts-expect-error The caller is required: no check is judged without the signed context.
+  const unsigned: PermissionCheckRequest = { scope: { kind: "home" }, subject: { kind: "assistant" }, capability: capability.localFiles, effect: "read" };
+  // @ts-expect-error The person's click is `isDirectHuman(caller)`, never a metadata flag.
+  const flagged: PermissionCheckRequest = { ...request, metadata: { isDirectHumanUi: true } };
+  const base = { scope: { kind: "home" }, subjectKey: "assistant", capability: capability.localFiles, origin: "explicit_grant" } as const;
+  const once: PermissionGrantInput = { ...base, lifespan: "once", call_id: "call-1" };
+  const lasting: PermissionGrantInput = { ...base, lifespan: "permanent" };
+  const lastingByDefault: PermissionGrantInput = { ...base };
+  // @ts-expect-error "Only this time" without the call it is for does not compile.
+  const onceWithoutCall: PermissionGrantInput = { ...base, lifespan: "once" };
+  // @ts-expect-error A lasting grant is not bound to one call.
+  const lastingWithCall: PermissionGrantInput = { ...base, call_id: "call-1" };
+  assert.equal([request, unsigned, flagged, once, lasting, lastingByDefault, onceWithoutCall, lastingWithCall, homeWide, nowhere].length, 10);
+});
+
+type PermissionWriter = "recordGrant" | "recordActionGrant" | "copyGrantsFrom" | "setDirectoryAccess" | "setProjectTrustTier" | "patchToggle" | "revoke";
+type WriterCaller<K extends PermissionWriter> = Parameters<NonNullable<UnifiedPermissionService[K]>>[0];
+type IsCaller<T> = [T] extends [PermissionCaller] ? ([PermissionCaller] extends [T] ? true : false) : false;
+
+test("C-05 every permission write takes the signed caller first, so the person's decisions arrive only with their own signed context", () => {
+  const writersTakeCaller: { readonly [K in PermissionWriter]: IsCaller<WriterCaller<K>> } = {
+    recordGrant: true, recordActionGrant: true, copyGrantsFrom: true, setDirectoryAccess: true, setProjectTrustTier: true, patchToggle: true, revoke: true,
+  };
+  assert.equal(Object.values(writersTakeCaller).every(Boolean), true);
+  const unsignedWrites = (service: UnifiedPermissionService) => {
+    // @ts-expect-error A revocation without the caller does not compile.
+    void service.revoke("grant-1");
+    // @ts-expect-error Nor does setting a folder read-write.
+    void service.setDirectoryAccess("partition-1", "dir-1", "read-write");
+    // @ts-expect-error Nor does a grant.
+    void service.recordGrant({ scope: { kind: "home" }, subjectKey: "assistant", capability: capability.localFiles, origin: "explicit_grant" });
+  };
+  assert.equal(typeof unsignedWrites, "function");
+});
+
+// The Prologue SDK's hard-sensitive list as molis-prologue main has it (packages/sdk/src/kernel/core/hard-sensitive.ts at f040fbf83).
+// The vendored rc.4 still carries the older list; when the package swap brings this version in, this copy gives way to
+// `import { HARD_SENSITIVE } from "@prologue/sdk"` and the assertions below stay as they are.
+const SDK_HARD_SENSITIVE = [
+  ".env", ".npmrc", ".netrc", ".git-credentials", ".pypirc", ".pgpass", "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa", ".pem", ".p12", ".pfx",
+  ".aws", ".ssh",
+] as const;
+
+test("C-03 T-04 the credential list is the SDK's hard-sensitive list, entry for entry, so an AI gets one answer through either path", () => {
+  assert.deepEqual([...CREDENTIAL_PATH_NAMES], [...SDK_HARD_SENSITIVE]);
+  // Each entry alone, and as a folder above a file, is a credential.
+  for (const entry of SDK_HARD_SENSITIVE) {
+    const name = entry === ".pem" || entry === ".p12" || entry === ".pfx" ? `key${entry}` : entry;
+    assert.equal(isCredentialPath(name), true, name);
+    assert.equal(isCredentialPath(`project/${name}/inner.txt`), true, `${name} as a folder`);
+  }
+});
+
+test("C-03 T-04 the credential list: any segment, any case, either separator; `.env` files and endings", () => {
+  for (const path of [
+    "/Users/someone/.ssh/config", "proj/.ssh/known_hosts", "/Users/someone/.aws/credentials",
+    "/keys/ID_ED25519", ".NPMRC", "/repo/.netrc",
+    "app/.env.production", "deploy/prod.env", "config.env/settings.json",
+    "client.P12", "a.pfx", "private.pem",
+    "C:\\Users\\a\\.ssh\\id_rsa", "./.ssh//id_ed25519", "  .env  ",
+  ]) assert.equal(isCredentialPath(path), true, path);
+});
+
+test("C-03 T-04 templates, public keys, public certificates and look-alike names are not credentials", () => {
+  for (const path of [
+    ".env.example", ".env.sample", "app/.env.template",
+    ".ssh-notes.md", "id_rsa.pub", "id_rsa_notes.md", "id_dsa_docs/readme.md",
+    "cert.pem", "ca.pem", "chain.pem", "fullchain.pem", "server-pub.pem",
+    "environment.ts", "src/env/config.ts", "docs/ssh.md", "src/credentials/form.ts", "",
+  ]) assert.equal(isCredentialPath(path), false, path);
 });

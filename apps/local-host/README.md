@@ -304,7 +304,7 @@ Catalog 的异步 `commit` 只接收同步 owner 提交体：沿用当前连接�
 
 固定项目身份的创建使用请求独有的暂存目录；提升后的数据库可由并发或重启后的请求校验采用，目录提交重读已登记身份，失败不删除其正式数据库。示例重置在新数据初始化和最终目录事务成功后才清理旧备份；此前失败恢复旧目录，插件启用与重置记录一起提交。备份清理失败保留已成功的正式目录。
 
-插件路由的 JSON 请求按 UTF-8 字节计数，没声明 `max_body_bytes` 的上限 12 MiB（`plugin-route-operations.ts` 的 `PLUGIN_ROUTE_DEFAULT_BODY_BYTES`，各项目的实例同一个值），以容纳受插件校验的图文输入；超限返回 413，错误 JSON 返回 400。其他调用 `readLocalWebBody` 的入口保留 256,000 字节上限。越界后停止累积请求内容，仍保留现有 Host、Origin、令牌和一次性键校验。验证见 `tests/issue-home-runtime.test.ts` 的跨入口图文用例。
+插件路由的 JSON 请求按 UTF-8 字节计数，没声明 `max_body_bytes` 的上限 12 MiB（`plugin-route-operations.ts` 的 `PLUGIN_ROUTE_DEFAULT_BODY_BYTES`，各项目的实例同一个值），以容纳受插件校验的图文输入；超限返回 413，错误 JSON 返回 400。插件路由经 `readLocalWebJson` 原样收下任何 JSON 值（数组、数字、`null` 都交给插件自己校验）；平台自己的入口经 `readLocalWebBody` 只收 JSON 对象，`null`、数组、数字或字符串在处理器读字段前按 `actions.input_invalid` 返回 400（见 `tests/native-plugin-body.test.ts`「W2-18-NATIVE-BODY-02」），并保留 256,000 字节上限。越界后停止累积请求内容，仍保留现有 Host、Origin、令牌和一次性键校验。验证见 `tests/issue-home-runtime.test.ts` 的跨入口图文用例。
 
 Work 助理的单轮材料接收最多 6 张图片、100000 字符文本，与 Issue 已有图文输入上限一致；图片仍由 Runtime 实际接收，并检查所选模型的视觉能力，不截断附件或用文字替代图片。
 

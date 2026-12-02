@@ -163,7 +163,6 @@ test("RAC-759 a frame's page starts with its plugin's sheet and the sheets of th
   assert.deepEqual([...coding.styles].sort(), ["coding", "git"], "Coding mounts the Git client, so its frame links its sheet");
   assert.ok(!clients.find((client) => client.id === "diff")!.styles.includes("diff"), "the Diff plugin's rules are all shared, so it has no sheet to link");
   assert.deepEqual([...clients.find((client) => client.id === "shelf")!.styles], ["shelf"], "Shelf's page loads Shelf's own sheet");
-  assert.deepEqual([...clients.find((client) => client.id === "plugin-builder")!.styles], ["plugin-builder"], "so does the studio");
   assert.equal(documentOf(renderPluginFrameSurface("<p>x</p>", "coding", "Coding")), `${link("coding")}${link("git")}<p>x</p>`);
   assert.equal(documentOf(renderPluginFrameSurface("<p>x</p>", "diff", "Diff")), "<p>x</p>", "a plugin with no sheet of its own adds nothing");
   assert.equal(documentOf(renderPluginFrameSurface("<p>x</p>", "feed", "Feed")), `${link("feed")}<p>x</p>`, "the Feed owner loads its own sheet");
@@ -194,9 +193,6 @@ test("RAC-760 the host serves a plugin's own sheet at its address, and nothing a
   const shelf = await serve(assets, "/assets/molis-work-plugins/shelf.css");
   assert.equal(shelf.status, 200);
   assert.match(shelf.body, /\.shelf-/, "Shelf's rules are served as its own sheet");
-  const studio = await serve(assets, "/assets/molis-work-plugins/plugin-builder.css");
-  assert.equal(studio.status, 200);
-  assert.match(studio.body, /\.as-shell/, "the studio's own rules are served as its own sheet");
   const feed = await serve(assets, "/assets/molis-work-plugins/feed.css");
   assert.equal(feed.status, 200);
   assert.match(feed.type, /^text\/css/);
@@ -249,19 +245,6 @@ test("RAC-763 Shelf's whole sheet is its own page asset, linked by its frame and
   };
   const page = renderMolisWorkSettings(view);
   assert.ok(page.indexOf('href="/assets/molis-work-settings.css"') < page.indexOf('href="/assets/molis-work-plugins/shelf.css"'), "linked after the settings sheet");
-});
-
-test("RAC-764 the studio declares its own class prefixes, and only rules that name them leave the shared sheet", () => {
-  const builder = packs.find((pack) => pack.project_plugin_id === "plugin-builder")!;
-  assert.deepEqual([...(builder.stylesheetPrefixes ?? [])], ["as-", "pb-"]);
-  const own = pluginOnDemandStylesheet("plugin-builder", packs)!;
-  assert.match(own, /\.as-shell\{/u);
-  assert.match(own, /\.as-canvas/u);
-  assert.match(own, /\.pb-surface/u, "the Studio stage carries its own surface rules");
-  assert.doesNotMatch(own, /as-preview-page/u, "the host draws the preview page, so its rules stay shared");
-  const shared = pluginWorkbenchStyles(packs);
-  assert.match(shared, /as-preview-page/u);
-  assert.match(shared, /\.pc-/, "the component vocabulary generated plugins draw stays in the shared sheet");
 });
 
 test("RAC-765 the diff view's classes belong to the host page, so the Diff plugin brings no sheet", () => {

@@ -7,7 +7,6 @@ import type { ConnectorConnectionRecord } from "@molis-ai/molis-work-contracts/s
 import type { ObservationOwnerSourceClass } from "@molis-ai/molis-work-contracts/services/observation";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { ConnectorHost } from "@molis-ai/molis-work-service-connector-host";
 import { homeSqlitePath, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import type { PluginConnectionTarget, PluginConnectorPort } from "@molis-ai/molis-work-plugin-runtime";
 import { lastConnectorCheck, withConnectorConnections } from "./connector-connection-store.js";
@@ -22,7 +21,8 @@ import { liveObservation } from "./observation-live.js";
 // to the plugin's `per_record` slot for that source, read here and nowhere else; the integration is the Home registry's. The credential
 // is the provider's, read by the provider; the plugin gets the events the provider returned and never a connection or a reference.
 
-export const connectorSourcePullErrors = defineErrorCodes("connector.source_pull", { integration_unavailable: "invalid", connection_changed: "conflict" });
+export const connectorSourcePullErrors = defineErrorCodes("connector.source_pull", { integration_unavailable: "invalid", connection_changed: "conflict",
+  provider_failed: "unavailable", provider_invalid: "invalid" });
 
 export interface ConnectorSourcePortOptions {
   readonly home: string;
@@ -73,16 +73,46 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions): 
           if (!now || markerOf(now) !== marker) throw connectorSourcePullErrors.connection_changed("账号连接已断开或改变，请重新确认来源账号后拉取");
         };
         const integration = await registry.bind(request.integration_id, "source", bindingOf(account, source_id, request.settings), run.retainProvider, target.project_id ?? undefined);
-        const connector = new ConnectorHost(), connection_id = `source:${source_id}`;
-        connector.registerDriver(integration.connector_driver);
-        connector.connect({ connection_id, driver_id: integration.connector_driver.driver_id });
+        // The provider's driver is called directly: the call's own signal ends it, and the Host adds no clock of its own. A cancelled pull
+        // answers at once even when a driver is slow to notice its signal; whatever it returns later goes nowhere.
+        const driver = integration.connector_driver, started_at = new Date().toISOString();
         await run.beforeEffect(); current();
-        const invoke = () => runWithMolisWorkHome(home, () => connector.invoke({ connection_id, cursor: request.cursor, intent: { ...request.intent } }, { signal, current, beforeEffect: async () => { current(); await run.beforeEffect(); current(); } }));
-        const receipt = source ? await withObservationSource(source, invoke) : await invoke();
+        // What the call's own checks refuse passes through as it is; anything else a driver throws is the provider's and may carry what it
+        // was sent (a token, a URL with credentials), so it leaves only as a fixed failure (C-02).
+        const ours = new WeakSet<object>();
+        const owned = <T>(step: () => T): T => {
+          try {
+            return step();
+          } catch (error) {
+            if (error && typeof error === "object") ours.add(error);
+            throw error;
+          }
+        };
+        const control = { signal, current: () => owned(current),
+          beforeEffect: async () => {
+            owned(current);
+            try {
+              await run.beforeEffect();
+            } catch (error) {
+              owned(() => { throw error; });
+            }
+            owned(current);
+          } };
+        const poll = () => runWithMolisWorkHome(home, () => untilAborted(driver.poll({ cursor: structuredClone(request.cursor), intent: { ...request.intent } }, control), signal));
+        let result: ConnectorPullReceipt["result"];
+        try { result = source ? await withObservationSource(source, poll) : await poll(); }
+        catch (error) {
+          if (signal.aborted) throw signal.reason;
+          if (error && typeof error === "object" && ours.has(error)) throw error;
+          hostLog.warn("connections", "source_pull_provider_failed", undefined, { driver_id: driver.driver_id });
+          throw connectorSourcePullErrors.provider_failed("来源没有取得可信结果，这次拉取没有采用");
+        }
         await run.beforeEffect(); current();
+        assertProviderEvents(result);
+        const receipt: ConnectorPullReceipt = { receipt_id: `connector-receipt-${randomUUID()}`, driver_id: driver.driver_id, started_at, completed_at: new Date().toISOString(),
+          result: structuredClone(result) };
         recordPull(home, target, account.connection_id, request.integration_id, source, receipt);
-        const { receipt_id, driver_id, started_at, completed_at, result } = receipt;
-        return { receipt_id, driver_id, started_at, completed_at, result };
+        return receipt;
       }, { scope_id: targetScope(target), plugin_id: target.plugin_id, slot_id: target.slot_id });
     },
     async adapt(target, integration_id, event) {
@@ -102,6 +132,30 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions): 
       return Object.fromEntries(service_ids.map(id => [id, { bound: bound.has(id), pullable: pullable.has(id), title: titles.get(id) ?? id }]));
     },
   };
+}
+
+/** A provider's events are plugin code's output: each must name itself and its times and carry an object, or the whole pull is not taken. */
+function assertProviderEvents(result: ConnectorPullReceipt["result"]): void {
+  if (!result || typeof result !== "object") throw connectorSourcePullErrors.provider_invalid("来源没有返回可用的结果，这次拉取没有采用");
+  if (!result.ok) return;
+  const text = (value: unknown) => typeof value === "string" && value.trim().length > 0;
+  const when = (value: unknown) => typeof value === "string" && Number.isFinite(Date.parse(value));
+  if (!Array.isArray(result.events) || !result.events.every(event => event && typeof event === "object" && text(event.raw_event_id) && text(event.provider_dedupe_id)
+    && when(event.occurred_at) && when(event.observed_at) && event.payload !== null && typeof event.payload === "object" && !Array.isArray(event.payload))) {
+    throw connectorSourcePullErrors.provider_invalid("来源返回的事件不符合约定，这次拉取没有采用");
+  }
+}
+
+/** The pending call, or the signal's reason as soon as it is aborted. */
+function untilAborted<T>(pending: Promise<T>, signal: AbortSignal): Promise<T> {
+  pending.catch(() => undefined);
+  if (signal.aborted) return Promise.reject(signal.reason);
+  let onAbort!: () => void;
+  const aborted = new Promise<never>((_resolve, reject) => {
+    onAbort = () => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  return Promise.race([pending, aborted]).finally(() => signal.removeEventListener("abort", onAbort));
 }
 
 /**

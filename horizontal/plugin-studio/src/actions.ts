@@ -1,4 +1,4 @@
-import type { ActionDefinition, ActionProviderRegistration, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionAudience, ActionDefinition, ActionProviderRegistration, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createActionDefinition, defineAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { StudioBuildResult } from "./build.js";
 import { StudioDrafts, type StudioDraft } from "./drafts.js";
@@ -19,11 +19,16 @@ const draft = {
 const message = { type: "object", properties: { file: { type: "string" }, line: { type: "number" }, text: { type: "string" } }, required: ["text"] } as const;
 const buildUuid = { type: "object", properties: { build_uuid: { type: "string", minLength: 1 } }, required: ["build_uuid"] } as const;
 
+const EVERY_CALLER: readonly ActionAudience[] = ["user", "agent", "workflow", "mcp"];
+/** Deleting a draft removes the person's work for good, and nothing yet tells an Agent's, workflow's or MCP's call to it apart from a
+ * reversible one (the effect declarations of batch 113-3 W1-d); until they do, only the person deletes. */
+const PERSON_ONLY: readonly ActionAudience[] = ["user"];
+
 /** A Home-wide action whose input type is read from its schema; only the output is written by hand. */
-const define = <Output>() => <const Input extends Record<string, unknown>>(id: string, operation: ActionDefinition["operation"], title: string,
+const define = <Output>(audiences = EVERY_CALLER) => <const Input extends Record<string, unknown>>(id: string, operation: ActionDefinition["operation"], title: string,
   description: string, input: Input, output: Record<string, unknown>): ActionDefinition<InferActionInput<Input>, Output> =>
   createActionDefinition<InferActionInput<Input>, Output>(id, operation, {
-    title, description, scope: "home", audiences: ["user", "agent", "workflow", "mcp"], permissions: [], subject_kinds: [],
+    title, description, scope: "home", audiences, permissions: [], subject_kinds: [],
     input_schema: input, output_schema: output,
   }, 1);
 
@@ -37,7 +42,7 @@ export const pluginStudioActions = {
     { type: "object", properties: {} }, { type: "object", properties: { drafts: { type: "array", items: draft } }, required: ["drafts"] }),
   get: define<{ draft: StudioDraft }>()("plugin_builder.drafts.get", "query", "读取插件草稿",
     "按草稿 ID 读取一份插件草稿。", buildUuid, { type: "object", properties: { draft }, required: ["draft"] }),
-  delete: define<{ removed: boolean }>()("plugin_builder.drafts.delete", "command", "删除插件草稿",
+  delete: define<{ removed: boolean }>(PERSON_ONLY)("plugin_builder.drafts.delete", "command", "删除插件草稿",
     "删除本人的一份插件草稿；已经不在的草稿返回 removed: false。",
     buildUuid, { type: "object", properties: { removed: { type: "boolean" } }, required: ["removed"] }),
   build: define<StudioBuildResult>()("plugin_builder.build", "command", "构建插件草稿",

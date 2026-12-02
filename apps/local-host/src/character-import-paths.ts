@@ -1,13 +1,19 @@
 import { realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { CHARACTER_IMPORT_RUNTIMES, characterErrors, type CharacterImportRuntimeId } from "@molis-ai/molis-work-contracts/modules/characters";
+import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { externalTool, type ExternalToolPath } from "@molis-ai/molis-work-contracts/platform/external-tools";
 
 export interface CharacterDiscoveryInput { runtime_id?: CharacterImportRuntimeId; config_root?: string; project_root?: string }
 
 export const inside = (root: string, value: string) => { const part = relative(root, value); return !part || (!isAbsolute(part) && part !== ".." && !part.startsWith(`..${sep}`)); };
-export const sensitive = (name: string) => /^(?:\.git|node_modules|outputs?|\.cache|__pycache__|\.pytest_cache|\.DS_Store|\.env(?:\..*)?|\.ssh|\.aws|\.gnupg|auth(?:\.(?!md$).*)?|credentials?(?:\.(?!md$).*)?|secrets?(?:\.(?!md$).*)?|tokens?(?:\.(?!md$).*)?|sessions?|history|logs?)$/i.test(name)
-  || /\.(?:pem|key|p12|pfx|sqlite|sqlite3|db|log)$/i.test(name);
+/**
+ * What a character scan never opens: the one credential list (C-03, contract `isCredentialPath`, the SDK's `hitsHardSensitive`), and besides it
+ * the folders and files that are never a character (build output, caches, sessions, logs, databases, other secrets stores).
+ */
+export const sensitive = (name: string) => isCredentialPath(name)
+  || /^(?:\.git|node_modules|outputs?|\.cache|__pycache__|\.pytest_cache|\.DS_Store|\.gnupg|auth(?:\.(?!md$).*)?|credentials?(?:\.(?!md$).*)?|secrets?(?:\.(?!md$).*)?|tokens?(?:\.(?!md$).*)?|sessions?|history|logs?)$/i.test(name)
+  || /\.(?:key|sqlite|sqlite3|db|log)$/i.test(name);
 export const directory = (path: string) => { try { return statSync(path).isDirectory(); } catch { return false; } };
 export function confirmedDirectory(path: string, label: string): string {
   if (typeof path !== "string" || !isAbsolute(path) || /[\0\r\n]/.test(path) || !directory(path)) throw characterErrors.invalid(`${label}必须是存在的绝对目录`);

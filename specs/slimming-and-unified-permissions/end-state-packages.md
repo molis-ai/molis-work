@@ -61,7 +61,7 @@
 
 | 包 | 终态唯一职责 | 事实主人 | 归哪条线 | 变化 |
 | --- | --- | --- | --- | --- |
-| `horizontal/project-approvals` | **唯一 `UnifiedPermissionService`**：`(scope, subjectKey, capability)` 长期授权单表、内存失效缓存、`check`/`recordGrant`/`onRevoked`；可信本人决定 | 全部授权记录（插件、目录、MCP、浏览器、桌面应用、跨空间、修改权）与本人决定 | P | 由「项目审批」升级为全仓唯一权限服务，吸收 22 套碎片；统筹已定在 P 线核心 PR 改名 `horizontal/permissions` |
+| `horizontal/permissions` | **唯一 `UnifiedPermissionService`**：`(scope, subjectKey, capability)` 长期授权单表、内存失效缓存、`check`/`recordGrant`/`onRevoked`；可信本人决定 | 全部授权记录（插件、目录、MCP、浏览器、桌面应用、跨空间、修改权）与本人决定 | P | 由「项目审批」升级为全仓唯一权限服务，吸收 22 套碎片；统筹已定在 P 线核心 PR 改名 `horizontal/permissions` |
 | `horizontal/agent-host` | 唯一模型链：唯一依赖 `@prologue/sdk` 的包；Agent 运行、审查队列；Prologue 权限 Port 的唯一薄适配器 | 运行锁、MCP 配置、写检查器 | R（换包）、P（权限适配器） | 删委托账本、精确参数记忆、审批 TTL 等适配文件；适配层压减 40%～50%；去 `OFFICIAL_CODING_PACK` 硬编码 |
 | `horizontal/connector-host` | 外部连接、凭据引用、调用回执的唯一实现 | 连接与回执 | N | 删空壳 `ConnectorHost` 类；建议把 `apps/local-host` 里收拢后的连接模块搬进来成为实包（N 线波 2 定）；去 35 家封闭名单 |
 | `horizontal/search` | 系统搜索：插件来源 + 可重建索引 | 可重建索引（`search.db`，吸收 `knowledge.db` 的 FTS5） | S（索引底座、分页与切片缓存）、N（来源与连接） | 去 `freshMs` 盲重列、32K 截断与 400 顶；两线同包，先 N 后 S（第 5 节） |

@@ -235,3 +235,30 @@ export function withHomeDatabase<T>(home: string, tables: HomeTables, work: (lib
   }
   return result;
 }
+
+/**
+ * One write transaction on the Home's shared `home.db` writer: `BEGIN IMMEDIATE`, the owner's work, then `COMMIT`, or `ROLLBACK` when the
+ * work throws. Every owner in the Home writes through the same connection, so a transaction must end before control goes back to the event
+ * loop, or another owner's statements would land inside it. The work is synchronous: the type refuses a function that returns a promise, and
+ * one that gets through anyway is rolled back and refused, never committed after an `await`.
+ */
+export function withHomeTransaction<T>(home: string, tables: HomeTables,
+  work: (db: PartitionLibrary["writer"]) => T extends PromiseLike<unknown> ? never : T): T {
+  return withHomeDatabase(home, tables, ({ writer }) => {
+    writer.exec("BEGIN IMMEDIATE");
+    let result: T;
+    try {
+      result = work(writer);
+    } catch (error) {
+      if (writer.isTransaction) writer.exec("ROLLBACK");
+      throw error;
+    }
+    if (typeof (result as { then?: unknown } | null)?.then === "function") {
+      writer.exec("ROLLBACK");
+      (result as PromiseLike<unknown>).then(undefined, () => undefined);
+      throw new ActionError("actions.definition_invalid", `${tables.owner} 在 home.db 的事务里返回了 Promise；共用写连接上的事务必须同步完成、不跨 await，已回滚`);
+    }
+    writer.exec("COMMIT");
+    return result;
+  });
+}

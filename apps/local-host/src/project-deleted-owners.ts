@@ -19,7 +19,7 @@ import { HOME_PAGES_HOME_TABLES, purgeHomePagesProject } from "@molis-ai/molis-w
 import { clearExternalSessionsProjectFile, sessionsProjectData } from "@molis-ai/molis-work-service-sessions";
 import { randomUUID } from "node:crypto";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { HOME_DATABASE_STORE, MEMORY_LEDGER_STORE, TEXT_SEARCH_STORE, clearKnowledgeProject, hasStorageBusinessFiles, homeSqlitePath, openMemoryLedger, withHomeDatabase, type HomeTables, type PartitionLibrary } from "@molis-ai/molis-work-storage";
+import { HOME_DATABASE_STORE, MEMORY_LEDGER_STORE, TEXT_SEARCH_STORE, clearKnowledgeProject, hasStorageBusinessFiles, homeSqlitePath, openMemoryLedger, withHomeTransaction, type HomeTables, type PartitionLibrary } from "@molis-ai/molis-work-storage";
 import type { ProjectDeletedOwner } from "./project-deleted-hooks.js";
 import { ProjectDeletedDeferred } from "./project-deleted-deferred.js";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
@@ -134,10 +134,7 @@ function declaredProjectOwners(home: string): ProjectDeletedOwner[] {
 /** Runs one owner's purge of the project in one `home.db` transaction; a Home that never made `home.db` has nothing to open. */
 function purgeInHomeDatabase(home: string, tables: HomeTables, purge: (db: PartitionLibrary["writer"]) => void): void {
   if (!existsSync(homeSqlitePath(home, HOME_DATABASE_STORE))) return;
-  withHomeDatabase(home, tables, ({ writer }) => {
-    writer.exec("BEGIN IMMEDIATE");
-    try { purge(writer); writer.exec("COMMIT"); } catch (error) { writer.exec("ROLLBACK"); throw error; }
-  });
+  withHomeTransaction(home, tables, purge);
 }
 
 /** Every person's work items in the project go. */

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { checkedOwnerFilesBase, createLibraryPool, ensureOwnerFilesBase, ensureStorageSpace, homeDatabaseBaseline, ownerFilesBase, removeOwnerFiles, stageOwnerFiles, openHomeDatabase, openPartitionLibrary, partitionLibraryFile, readDatabaseSpace, registerHomeTables,
-  releaseHeldHomeSqlite, withHomeDatabase } from "@molis-ai/molis-work-storage";
+  releaseHeldHomeSqlite, withHomeDatabase, withHomeTransaction } from "@molis-ai/molis-work-storage";
 
 const UUID = "0b9d6c1e-5f1a-4c77-9a0e-3c1f2d4e5a60";
 
@@ -371,6 +371,22 @@ test("SLIM-05 113-4② home.db is one WAL library per Home, gets tables register
   const missing = join(root, "gone");
   assert.throws(() => openHomeDatabase(missing, first), { code: "actions.forbidden" });
   assert.equal(existsSync(missing), false, "opening never makes a Home");
+});
+
+test("SLIM-05 113-4② a home.db transaction commits synchronous work, rolls back a throw, and refuses and rolls back work that returns a promise", t => {
+  // Every owner writes through the Home's one shared writer, so a transaction never spans an await (packages/storage/README.md).
+  const { home } = scratch(t);
+  mkdirSync(home, { recursive: true });
+  t.after(() => releaseHeldHomeSqlite(home));
+  const tables = { owner: "tests/home-transaction", schema: "CREATE TABLE IF NOT EXISTS slim05_tx (id TEXT PRIMARY KEY)" };
+  registerHomeTables(tables);
+  const ids = () => withHomeDatabase(home, tables, ({ reader }) => (reader.prepare("SELECT id FROM slim05_tx ORDER BY id").all() as { id: string }[]).map(row => row.id));
+  assert.equal(withHomeTransaction(home, tables, db => { db.prepare("INSERT INTO slim05_tx VALUES ('kept')").run(); return 1; }), 1);
+  assert.throws(() => withHomeTransaction(home, tables, db => { db.prepare("INSERT INTO slim05_tx VALUES ('thrown')").run(); throw new Error("refused"); }), /refused/);
+  // @ts-expect-error the transaction entry only takes synchronous work
+  assert.throws(() => withHomeTransaction(home, tables, async db => { db.prepare("INSERT INTO slim05_tx VALUES ('awaited')").run(); }), { code: "actions.definition_invalid" });
+  assert.deepEqual(ids(), ["kept"], "only the synchronous transaction's row is there");
+  assert.equal(withHomeDatabase(home, tables, ({ writer }) => writer.isTransaction), false, "no transaction is left open on the shared writer");
 });
 
 test("SLIM-05 C-03 an owner's files are <root>/plugin-files/<owner>/, made owner-only, and a link out of the root is refused before anything is made or removed", t => {

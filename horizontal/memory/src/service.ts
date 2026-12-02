@@ -235,10 +235,11 @@ export class MemoryService {
   isForgotten(scope: MemoryScope, owner: string, kind: "memory" | "memory-candidate", id: string): boolean {
     return this.forgetting.hidden({ scope, owner }, kind, id);
   }
-  /** One synchronous read for a batch of decisions; `assertCurrent` re-reads and refuses a change. Never hold it across a wait. */
+  /** One synchronous read for one operation's decision. Never hold it across a wait. */
   forgettingPhase(): MemoryForgettingPhase {
     const phase = this.forgetting.readPhase();
-    return { isForgotten: (scope, owner, kind, id) => phase.hidden({ scope, owner }, kind, id), assertCurrent: phase.assertCurrent };
+    return { isForgotten: (scope, owner, kind, id) => phase.hidden({ scope, owner }, kind, id),
+      cleanupPending: (scope, owner, id) => phase.pending({ scope, owner }, id) };
   }
   sourceAllowed(actor: string, scope: MemoryScope, owner: string, refs: readonly AgentMemorySourceRef[]): boolean {
     return this.promotions.sourceAllowed(actor, scope, owner, refs);

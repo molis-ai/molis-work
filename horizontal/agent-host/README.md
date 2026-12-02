@@ -2,7 +2,7 @@
 
 ## Memory 管理分页
 
-`AgentMemoryCapability.page` 直接委托当前 SDK 的 `MemoryStore.page`；沿原可信 caller 和执行控制，只转换 `scan_limit` 与字段命名，不先 list、不推算总数、不自行解释游标。SDK 的原条目版本、穷尽/停止事实、诊断授权及隐藏成本保持原样。该薄口使用当前 SDK107；没有集合读取优化或新缓存接口。条件改类继续复用现 `setMeta/update`，不建立第二写入口。专项见 `tests/memory-authorize-each.test.ts` 与 `tests/memory-classification-edit.test.ts`。
+`AgentMemoryCapability.page` 直接委托当前 SDK 的 `MemoryStore.page`；沿原可信 caller 和执行控制，只转换 `scan_limit` 与字段命名，不先 list、不推算总数、不自行解释游标。SDK 的原条目版本与穷尽/停止事实保持原样；整页只经一次记忆授权（每个操作问一次），授权的复核在返回前由 SDK 同步再问。没有集合读取优化或新缓存接口。条件改类继续复用现 `setMeta/update`，不建立第二写入口。专项见 `tests/memory-authorize-per-operation.test.ts` 与 `tests/memory-classification-edit.test.ts`。
 
 ## Memory 维护命令边界
 
@@ -245,6 +245,4 @@ Host-only disposeDispatch 与 L 的 SourceObservations 共用一份 activeRuns �
 
 现 Memory capability 可选提供 `previewSessionPurge` 与 `purgeSessionTarget`：只映射公开 SDK Session selection、完整 scope/owner/kind/id/version 和原 operation tuple，沿同一受控调用，不靠普通管理读授予 purge-inspection。inspection 同时核当前绑定、原持久 Session owner 与 App 固定计划；未装配明确不可用。Session lifecycle 的可选 `readOwner` 只读原 App index，不 create/open/restore/Run；正常管理仍走 read，仅全部独立决定已接受的固定清理继续可用此 owner 投影与当前业务/安装/本人/项目复核求交。缺失或坏 owner 不猜，需对账；SDK purge 的 void 返回只在确认成功时报告 completed，不据缺失推断 already-absent。
 
-Memory authority 桥仅转发 App 明确选择的 readInput: frozen；生产 memoryRuntimePolicy 采用它后，普通 list 的 owned read/manage-read 收深冻结且普通 prototype 的请求。默认调用方仍收独立 mutable 副本；Session/项目/角色及等待后的最终 current 全部保留，异常不退回可变输入重试。没有新的授权来源，SDK 仍只走公开入口。见现 Memory spec 的 WARM-APP-01。
-
-App 选择提供 `memory.authorizeEach` 时，桥在 SDK 的 Authority 上装同名可选方法（BL-1072）：只为读取（read/manage-read）而答，一次调用对每条请求各答一个是或否，第 i 条与单独 `authorize([第 i 条])` 的结论相同；空批答 `[]`，混入有副作用的动作、拿不到可信调用者或请求的调用者上下文不一致时全部答否（不抛错，SDK 只发同一上下文的读取，所以正常走不到）。App 一侧整批共用一次遗忘读取，批内遗忘事实变化时抛 `memory.conflict`，整次读取失败，不交付部分结论。获准条目仍由 SDK 合成一次同步 `assertCurrent` 复核。没有这个选项时 Authority 上没有该键，SDK 照旧逐条询问。
+Memory authority 桥对每个记忆操作只问 App 一次（`memory.authorize(caller, request, session?)`）：请求带操作、所触及的范围与所点名的条目，从不带条目的类别或正文。可信调用者从持久归属取，不从请求读。App 的答复可带只收窄的读取限制，由 SDK 逐条套用；答复的 `current()` 由桥包成 SDK 的 `revoked`，SDK 在该操作每次返回与提交前同步再问，复核时还核对调用者上下文未变。没有逐条答复、没有管理读与召回的另一条授权口。见 `tests/memory-authorize-per-operation.test.ts`（BL-1072、MEM-38）。

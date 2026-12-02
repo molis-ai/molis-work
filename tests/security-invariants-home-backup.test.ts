@@ -576,7 +576,9 @@ test("HB-08 a restore takes memories, candidates and grants back to the snapshot
       await s.client.invoke(memoryActions.change, { memory_id: memories.removed.memory_id, expected_version: memories.removed.version, action: "remove" });
       await s.client.invoke(memoryActions.change, { memory_id: memories.disabled.memory_id, expected_version: memories.disabled.version, action: "disable" });
       const raw = await s.raw(), candidate = (await raw.candidates.get({ ...user, candidate_id: candidateId }))!;
-      await raw.candidates.purge({ ...user, candidate_id: candidateId, expected_version: candidate.version, operation_id: randomUUID() });
+      // One table: a suggestion is cleared for good like a memory, a bodiless tombstone and then the removal of its id.
+      const tombstone = await raw.tombstone({ ...user, memory_id: candidateId, expected_version: candidate.version, operation_id: randomUUID() });
+      await raw.remove({ ...user, memory_id: candidateId, expected_version: tombstone.version, operation_id: randomUUID() });
       added = (await s.client.invoke(memoryActions.write, { scope: "personal", text: "备份之后才记下的周报习惯", kind: "convention" })).memory!;
     } finally { await s.close(); }
   }
@@ -598,7 +600,7 @@ test("HB-08 a restore takes memories, candidates and grants back to the snapshot
     assert.equal(state.get(memories.kept.memory_id), "active");
     assert.equal(state.has(added.memory_id), false, "a memory written after the snapshot is gone");
     const offered = await (await s.raw()).candidates.list("user", LOCAL_PERSON_ACTOR_ID);
-    assert.equal(offered.find(item => item.text === "备份之后清掉的周报候选")?.state, "pending", "a candidate cleared after the snapshot is offered again");
+    assert.ok(offered.some(item => item.text === "备份之后清掉的周报候选"), "a candidate cleared after the snapshot is pending again");
   } finally { await s.close(); }
   assert.ok(existsSync(restored.originals_directory), "the replaced contents stay until the person removes them");
 });

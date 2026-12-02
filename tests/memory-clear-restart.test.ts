@@ -87,11 +87,14 @@ test("project purge retains candidate conflict and retries its original version 
   const open = async () => {
     const service = await setup.open();
     const backend = observeMemoryBackend(prologueMemoryBackend(async () => setup.adapter().memory!), bound => ({ ...bound,
-      candidates: { ...bound.candidates, purge: async input => {
-        calls.push({ candidate: input.candidate_id, version: input.expected_version, operation: input.operation_id });
-        if (refuse) throw Object.assign(new Error("candidate decision is still reserved"), { code: "memory.conflict" });
-        return bound.candidates.purge(input);
-      } },
+      // One table: a held suggestion is removed for good by the same removal as a memory, under its own id.
+      remove: async input => {
+        if (input.operation_id.includes(":candidate:")) {
+          calls.push({ candidate: input.memory_id, version: input.expected_version, operation: input.operation_id });
+          if (refuse) throw Object.assign(new Error("candidate decision is still reserved"), { code: "memory.conflict" });
+        }
+        return bound.remove(input);
+      },
     }));
     return { service, backend };
   };

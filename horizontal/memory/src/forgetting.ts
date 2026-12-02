@@ -12,19 +12,23 @@ type Selection = readonly { memory_id: string; version: number }[];
 type Fixed = Pick<MemoryForgettingDecision, "selection_mode" | "memories" | "candidates" | "source_event_ids">;
 const compare = (left: string, right: string) => left < right ? -1 : left > right ? 1 : 0;
 
-/** One synchronous read of the forgetting facts for a batch of decisions. Never hold it across a wait. */
+/**
+ * One synchronous read of the forgetting facts for one memory operation's decision, however many entries it names.
+ * Never hold it across a wait: the decision's own recheck (the SDK's `revoked`) takes a new one.
+ */
 export interface MemoryForgettingPhase {
   isForgotten(scope: MemoryScope, owner: string, kind: "memory" | "memory-candidate", id: string): boolean;
   /**
-   * Re-reads and throws `memory.conflict` when the facts changed or became unreadable since the phase began; the whole
-   * batch is then refused. That is not a Prologue error: a list read fails as a whole instead of falling back to one
-   * entry at a time, and a recall reports failed. Either way nothing is delivered on the old facts.
+   * Whether a forgetting accepted in this space still has an entry neither tombstoned nor removed (with `id`: that entry):
+   * until then a read could still meet it. Once tombstoned or removed, no read returns it any more.
    */
-  assertCurrent(): void;
+  cleanupPending(scope: MemoryScope, owner: string, id?: string): boolean;
 }
 
 /** A person's fixed deletion is durable before cleanup; the original SDK operations still own physical removal. */
 export class MemoryForgetting {
+  /** Entries whose removal is recorded; the marker is never taken back, so this only grows. */
+  private readonly removed = new Set<string>();
   constructor(private readonly ports: { ledger: MemoryLedgerPort; backend: MemoryBackendPort | null; operations: MemoryOperations;
     promotions: Pick<MemoryPromotion, "linked" | "retainSuppression">; beforeEffect?(): void | Promise<void>; assertCurrent?(): void }) {}
 
@@ -39,11 +43,21 @@ export class MemoryForgetting {
     return {
       hidden: (where: Place, kind: "memory" | "memory-candidate", id: string): boolean => facts.decisions.some(one => one.scope === where.scope && one.owner === where.owner
         && (kind === "memory" ? one.memories.some(item => item.memory_id === id) : one.candidates.some(item => item.candidate_id === id))),
+      pending: (where: Place, id?: string): boolean => facts.decisions.some(one => one.scope === where.scope && one.owner === where.owner
+        && [...one.memories.map(item => item.memory_id), ...one.candidates.map(item => item.candidate_id)]
+          .some(entry => (id === undefined || entry === id) && !this.settled(one, entry))),
       assertCurrent: (): void => {
         if (!isDeepStrictEqual(facts, this.ports.ledger.forgetting.read()))
           throw memoryErrors.conflict("同步读取期间遗忘事实已变化，没有交付旧正文");
       },
     };
+  }
+
+  /** Removed for good, or tombstoned by the forgetting's own removal so that no unnamed read meets it any more. */
+  private settled(decision: MemoryForgettingDecision, id: string): boolean {
+    if (this.removed.has(id)) return true;
+    if (this.ports.ledger.marker("", `memory-forgotten:${id}`)) { this.removed.add(id); return true; }
+    return this.ports.operations.tombstoned(decision.actor_id, decision.operation_id, id);
   }
 
   private accepted(caller: MemoryCaller): MemoryForgettingDecision | undefined {

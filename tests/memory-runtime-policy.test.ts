@@ -7,6 +7,7 @@ import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-ho
 import type { AgentMemoryCaller, AgentMemoryMeta } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { MemoryClassRestriction } from "@molis-ai/molis-work-contracts/services/memory";
 import { MemoryService, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, characterOwner, defaultPrefs } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-storage";
 import { memoryRuntimePolicy, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
@@ -18,7 +19,8 @@ const task: AgentMemoryCaller & { consumer: "agent"; current_scene: string } = {
 const meta: AgentMemoryMeta = { kind: "convention", source: "manual", approved_by: { by: "person" }, classification: { scenes: ["common"], lifecycle: "long-term" } };
 type MemoryOptions = NonNullable<Parameters<typeof createPrologueNodeAdapter>[0]["memory"]>;
 
-async function fixture(t: TestContext, onAuthorize?: MemoryOptions["authorize"]) {
+type Asked = Parameters<MemoryOptions["authorize"]>[1];
+async function fixture(t: TestContext, onAuthorize?: (caller: AgentMemoryCaller, request: Asked) => Promise<boolean>) {
   const home = mkdtempSync(join(tmpdir(), "molis-memory-runtime-policy-"));
   const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
   initializeMemoryForgetting({ homeDirectory: home, storageOwner, assertCurrent() {} });
@@ -38,10 +40,8 @@ async function fixture(t: TestContext, onAuthorize?: MemoryOptions["authorize"])
     ,
   } } satisfies NonNullable<Parameters<typeof createPrologueNodeAdapter>[0]["memory"]>;
   if (onAuthorize) {
-    const authorize = options.authorize, authorizeEach = options.authorizeEach!;
-    options.authorize = async (caller, requests) => await onAuthorize(caller, requests) && authorize(caller, requests);
-    // Read pages reach the App through authorizeEach (BL-1072): the same awaited App authority, so the same hook.
-    options.authorizeEach = async (caller, requests) => await onAuthorize(caller, requests) ? authorizeEach(caller, requests) : requests.map(() => false);
+    const authorize = options.authorize;
+    options.authorize = async (caller, request, session) => await onAuthorize(caller, request) ? authorize(caller, request, session) : { allowed: false };
   }
   let network = 0;
   t.mock.method(globalThis, "fetch", async () => { network++; throw new Error("Memory policy must not send model requests"); });
@@ -57,27 +57,30 @@ async function fixture(t: TestContext, onAuthorize?: MemoryOptions["authorize"])
     projectCheck: (check: (id: string) => Promise<boolean>) => { projectCheck = check; } };
 }
 
-test("WARM-APP-01 production policy explicitly accepts frozen list input with ordinary Session and facts prototypes", async t => {
+/** One operation's question, as the SDK asks it: the scopes it touches and the entries it names. */
+const ask = (options: MemoryOptions, caller: AgentMemoryCaller, operation: Asked["operation"], scopes: Asked["scopes"], ids?: readonly string[]) =>
+  options.authorize(caller, { appId: "io.molis.work", action: operation === "read" || operation === "manage-read" ? "read" : "write", operation, origin: "app",
+    context: { consumer: caller.consumer, currentScene: caller.current_scene!, purpose: caller.purpose! }, scopes,
+    ...(ids ? { refs: ids.map(id => ({ kind: "memory" as const, id, revision: 1 })) } : {}) } as Asked);
+
+test("WARM-APP-01 production policy accepts the SDK's frozen operation question with ordinary prototypes", async t => {
   let reading = false, batches = 0;
   const deepFrozen = (value: unknown): void => {
     if (value === null || typeof value !== "object") return;
     assert.equal(Object.isFrozen(value), true);
     for (const child of Object.values(value)) deepFrozen(child);
   };
-  const f = await fixture(t, async (_caller, requests) => {
+  const f = await fixture(t, async (_caller, request) => {
     if (!reading) return true;
-    batches++; deepFrozen(requests);
-    for (const request of requests) {
-      assert.equal(Object.getPrototypeOf(request), Object.prototype);
-      assert.equal(Object.getPrototypeOf(request.context), Object.prototype);
-      assert.equal(Object.getPrototypeOf(request.target.classification), Object.prototype);
-      if (request.context.sessionRef) assert.equal(Object.getPrototypeOf(request.context.sessionRef), Object.prototype);
-      if (request.context.facts) assert.equal(Object.getPrototypeOf(request.context.facts), Object.prototype);
-      assert.equal(Reflect.set(request.target, "owner", "different-project"), false);
-    }
+    batches++; deepFrozen(request);
+    assert.equal(Object.getPrototypeOf(request), Object.prototype);
+    assert.equal(Object.getPrototypeOf(request.context), Object.prototype);
+    for (const place of request.scopes) assert.equal(Object.getPrototypeOf(place), Object.prototype);
+    if (request.context.sessionRef) assert.equal(Object.getPrototypeOf(request.context.sessionRef), Object.prototype);
+    if (request.context.facts) assert.equal(Object.getPrototypeOf(request.context.facts), Object.prototype);
+    assert.equal(Reflect.set(request.scopes[0]!, "owner", "different-project"), false);
     await Promise.resolve(); return true;
   });
-  assert.equal(f.options.readInput, "frozen");
   const plain = await f.save("plain");
   const session = await f.adapter.createSession({ actor_id: person.actor_id, project_id: "a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
     install_id: "coding", workspace: "none", role_id: "coding", title: "Frozen read context" });
@@ -95,9 +98,9 @@ test("WARM-APP-01 production policy explicitly accepts frozen list input with or
 
 test("WARM-APP-01 frozen input retains current preference revocation after the awaited App authority", async t => {
   let revoke = false, change: () => void = () => undefined;
-  const f = await fixture(t, async (_caller, requests) => {
-    if (revoke && requests.some(request => request.action === "read")) {
-      assert.equal(Object.isFrozen(requests), true);
+  const f = await fixture(t, async (_caller, request) => {
+    if (revoke && request.operation === "read") {
+      assert.equal(Object.isFrozen(request), true);
       await Promise.resolve();
       change();
     }
@@ -148,11 +151,10 @@ test("MEM-20 with form off the assistant still turns a memory off; turning it on
 
 test("MEM-20 with form off a retried disable passes again, before and after reopening, asking the Authority its first question", async t => {
   // Prologue #113: a replay carries the before state its operation recorded, so the form-off deactivation rule recognises it again.
-  type Asked = { target: unknown; before?: { disabled?: boolean } };
+  // The question names the operation, its scopes and the entry, never its body or state: the retry asks the same one.
   const asked: Asked[] = [];
-  const f = await fixture(t, async (caller, requests) => {
-    if (caller.consumer === "assistant") asked.push(...(requests as readonly (Asked & { action: string; target: { disabled?: boolean } })[])
-      .filter(request => request.action === "save" && request.before !== undefined && request.target.disabled));
+  const f = await fixture(t, async (caller, request) => {
+    if (caller.consumer === "assistant" && caller.change === "disable" && request.operation === "save") asked.push(request);
     return true;
   });
   const assistant: AgentMemoryCaller = { ...person, consumer: "assistant", person: false, purpose: "management" };
@@ -160,19 +162,19 @@ test("MEM-20 with form off a retried disable passes again, before and after reop
   const toDisable = await f.save("retry-disable");
   f.service.savePrefs({ ...person, consumer: "ui" }, "project", { form: false });
   const calls = [
-    { name: "disable", run: () => f.bound(assistant).disable({ ...at(toDisable), operation_id: "retry-off-disable", reason: "assistant" }), before: { disabled: false } },
+    { name: "disable", run: () => f.bound(assistant).disable({ ...at(toDisable), operation_id: "retry-off-disable", reason: "assistant" }) },
   ];
   for (const call of calls) {
     asked.length = 0;
     const first = await call.run();
     const original = asked.splice(0);
     assert.ok(original.length > 0, `${call.name}: the first call asked the Authority`);
-    assert.deepEqual({ disabled: original[0]!.before!.disabled === true }, call.before, `${call.name}: first before`);
+    assert.deepEqual(original[0]!.refs?.map(ref => ref.id), [toDisable.memory_id], `${call.name}: it names the entry it turns off`);
     const replayed = async (when: string) => {
       assert.deepEqual(await call.run(), first, `${call.name} ${when}: the retry returns the committed result`);
       const again = asked.splice(0);
       assert.ok(again.length > 0, `${call.name} ${when}: the retry asked the Authority`);
-      for (const request of again) assert.deepEqual({ target: request.target, before: request.before }, { target: original[0]!.target, before: original[0]!.before }, `${call.name} ${when}: same question`);
+      for (const request of again) assert.deepEqual([request.operation, request.scopes, request.refs], [original[0]!.operation, original[0]!.scopes, original[0]!.refs], `${call.name} ${when}: same question`);
     };
     await replayed("in the same runtime");
     await f.reopen();
@@ -184,9 +186,9 @@ test("mixed on/off scope queries remain admitted while canonical task reads use 
   const f = await fixture(t); await f.save("project");
   await f.bound().write({ scope: "user", owner: person.actor_id, text: "Private convention", origin: "person", operation_id: "personal", meta });
   f.service.savePrefs({ ...person, consumer: "ui" }, "personal", "off");
-  const query = await f.options.authorizeRecall(task, { appId: "io.molis.work", context: { consumer: "agent", currentScene: "common", purpose: "task" },
-    scopes: [{ scope: "user", owner: person.actor_id }, { scope: "project", owner: "a" }], readMode: "task", filter: {} });
-  assert.equal(query.allowed, true); assert.equal(query.storageCost, "redacted");
+  const query = await ask(f.options, task, "read", [{ scope: "user", owner: person.actor_id }, { scope: "project", owner: "a" }]);
+  assert.equal(query.allowed, true);
+  assert.deepEqual(query.restrictions, [{ scopes: [{ scope: "user", owner: person.actor_id }], read: "none" }], "the closed space is closed within the one recall, the open one is not");
   await assert.rejects(f.bound(task).recall({ scope: "user", owner: person.actor_id, text: "convention" }), { code: "MEMORY_SCOPE_DENIED" });
   assert.equal((await f.bound(task).recall({ scope: "project", owner: "a", text: "Convention" })).length, 1);
   f.service.savePrefs({ ...person, consumer: "ui" }, "project", "manual");
@@ -200,10 +202,8 @@ test("all-off scope queries refuse task and explicit admission while management 
   f.service.savePrefs({ ...person, consumer: "ui" }, "project", "off");
   for (const readMode of ["task", "explicit"] as const) {
     const caller = readMode === "task" ? task : person;
-    const query = await f.options.authorizeRecall(caller, { appId: "io.molis.work",
-      context: { consumer: caller.consumer, currentScene: caller.current_scene, purpose: caller.purpose },
-      scopes: [{ scope: "user", owner: person.actor_id }, { scope: "project", owner: "a" }], readMode, filter: {} });
-    assert.equal(query.allowed, false);
+    const query = await ask(f.options, caller, "read", [{ scope: "user", owner: person.actor_id }, { scope: "project", owner: "a" }]);
+    assert.equal(query.allowed, false, readMode);
   }
   await assert.rejects(f.bound(task).recall({ scope: "project", owner: "a", text: "Convention" }), { code: "MEMORY_SCOPE_DENIED" });
   assert.equal((await f.bound().list("project", "a")).length, 1);
@@ -263,16 +263,15 @@ test("only recorded character membership authorizes a task; background sessions 
 test("a trusted current Character can start with an empty scope without blocking other recall scopes", async t => {
   const f = await fixture(t), owner = characterOwner("a", "reviewer");
   const caller = { ...task, character_id: "reviewer" };
-  const request = { appId: "io.molis.work", context: { consumer: "agent", currentScene: "common", purpose: "task" as const },
-    scopes: [{ scope: "project" as const, owner: "a" }, { scope: "character" as const, owner }], readMode: "task" as const, filter: {} };
+  const scopes = [{ scope: "project" as const, owner: "a" }, { scope: "character" as const, owner }];
   assert.deepEqual(f.ledger.owners("a"), []);
-  assert.equal((await f.options.authorizeRecall(caller, request)).allowed, true);
+  assert.equal((await ask(f.options, caller, "read", scopes)).allowed, true);
   assert.deepEqual(await f.bound(caller).recall({ scope: "character", owner, text: "Review" }), []);
   for (const other of [{ ...caller, character_id: "different" }, { ...caller, character_id: undefined }, { ...caller, project_id: "b" }]) {
-    assert.equal((await f.options.authorizeRecall(other, request)).allowed, false);
+    assert.equal((await ask(f.options, other, "read", scopes)).allowed, false);
   }
   f.ledger.noteOwner({ scope: "character", owner, project_id: "a", title: "Conflicting owner", subject: "different" });
-  assert.equal((await f.options.authorizeRecall(caller, request)).allowed, false);
+  assert.equal((await ask(f.options, caller, "read", scopes)).allowed, false);
 });
 
 test("global personal candidate management binds each ledger-owned project without widening task callers", async t => {
@@ -304,23 +303,18 @@ test("QEA-52 · candidate-only character management grants only the person's can
   await assert.rejects(f.bound({ ...task, purpose: "management" }).candidates.get(target), { code: "MEMORY_SCOPE_DENIED" });
   await assert.rejects(f.bound().write({ scope: "character", owner, text: "不能借候选归属写正式记忆", origin: "person", operation_id: "formal-denied", meta }), { code: "MEMORY_SCOPE_DENIED" });
   await assert.rejects(f.bound().candidates.accept({ ...target, expected_version: 1, operation_id: "accept-denied" }), { code: "MEMORY_SCOPE_DENIED" });
-  const request = { appId: "io.molis.work", context: { consumer: "ui", currentScene: "common", purpose: "management" as const }, action: "delete" as const,
-    target: { scope: "character", owner, ref: { kind: "memory-candidate" as const, id: pending.candidate_id, revision: 1 }, version: 1, createdAtMs: 1, identityKnown: true } };
-  assert.equal(await f.options.authorize(person, [{ ...request, before: { ...request.target, owner: characterOwner("b", "reviewer") } }]), false,
-    "before and target each require their own actual project ownership");
-  const expired = await f.bound().candidates.expire({ ...target, expected_version: 1, operation_id: "expire-role" });
-  assert.equal(expired.state, "expired"); assert.equal(expired.version, 2);
+  assert.equal((await ask(f.options, person, "delete", [{ scope: "character", owner }, { scope: "character", owner: characterOwner("b", "reviewer") }], [pending.candidate_id])).allowed, false,
+    "every scope an operation touches requires its own actual project ownership");
+  await f.bound().candidates.close({ ...target, expected_version: 1, operation_id: "close-role" });
+  assert.equal(await f.bound().candidates.get(target), undefined, "the person gave the suggestion up");
 });
 
 test("an app or session scope cannot reuse a recorded character owner", async t => {
   const f = await fixture(t), owner = characterOwner("a", "reviewer");
   f.ledger.noteOwner({ scope: "character", owner, project_id: "a", title: "Reviewer", subject: "reviewer" });
   for (const scope of ["app", "session"] as const) {
-    assert.equal(await f.options.authorize(person, [{ appId: "io.molis.work", context: { consumer: "ui", currentScene: "common", purpose: "management" },
-      action: "manage-read", target: { scope, owner, ref: { kind: "memory", id: "scope-probe", revision: 1 }, version: 1,
-        createdAtMs: 1, identityKnown: true } }]), false);
-    assert.equal((await f.options.authorizeRecall(person, { appId: "io.molis.work", context: { consumer: "ui", currentScene: "common", purpose: "management" },
-      scopes: [{ scope, owner }], readMode: "explicit", filter: {} })).allowed, false);
+    assert.equal((await ask(f.options, person, "manage-read", [{ scope, owner }], ["scope-probe"])).allowed, false);
+    assert.equal((await ask(f.options, person, "read", [{ scope, owner }])).allowed, false);
   }
   assert.deepEqual(await f.bound().list("project", "a"), []);
 });
@@ -479,28 +473,24 @@ test("candidate receipt reads bind exact scope, owner, id and version without gr
   assert.equal((await f.bound().candidates.list("project", "a")).length, 2, "the person still manages both unchanged candidates");
 });
 
-test("C1 only trusted management memory preflight inherits explicit access; ordinary reads and candidate grants do not", async t => {
+test("C1 only a Run's own explicit memory call reads explicit-only classes by name; ordinary reads and deletes do not", async t => {
   const f = await fixture(t), entry = await f.save("explicit-management-target");
-  const row = { selector: { consumer: "assistant" as const, current_scene: "common" as const, kind: "convention" }, read: "explicit-only" as const, form: "inherit" as const };
+  const row: MemoryClassRestriction = { selector: { consumer: "assistant", current_scene: "common", kind: "convention" }, read: "explicit-only", form: "inherit" };
   f.service.savePrefs({ ...person, consumer: "ui" }, "project", { class_restrictions: [row] });
   const caller: AgentMemoryCaller = { actor_id: person.actor_id, project_id: "a", consumer: "assistant", current_scene: "common", purpose: "management", run_explicit: true,
     class_restrictions: { policy_version: 1, taxonomy_version: 1, personal: [], project: [row] } };
-  type Request = Parameters<typeof f.options.authorize>[1][number];
-  const request: Request = { appId: "io.molis.work", context: { consumer: "assistant", currentScene: "common", purpose: "management" }, action: "manage-read",
-    target: { scope: "project", owner: "a", ref: { kind: "memory", id: entry.memory_id, revision: 1 }, version: entry.version, createdAtMs: 1, identityKnown: true,
-      kind: "convention", source: "manual", classification: { scenes: ["common"], lifecycle: "long-term" }, approvedBy: { by: "person" } } };
-  assert.equal(await f.options.authorize(caller, [request]), true);
-  assert.equal(f.options.assertCurrent?.(caller, [request]), true);
-  for (const other of [{ ...caller, run_explicit: false }, { ...caller, purpose: "task" as const }])
-    assert.equal(await f.options.authorize(other, [request]), false);
-  for (const changed of [
-    { ...request, action: "read" as const }, { ...request, action: "delete" as const },
-    { ...request, readMode: "task" as const }, { ...request, readMode: "resident" as const },
-    { ...request, target: { ...request.target, ref: { kind: "memory-candidate" as const, id: "candidate", revision: 1 } } },
-    { ...request, target: { ...request.target, owner: "b" } },
-  ]) assert.equal(await f.options.authorize(caller, [changed]), false);
-  const off = { ...row, read: "off" as const };
-  assert.equal(await f.options.authorize({ ...caller, class_restrictions: { ...caller.class_restrictions!, project: [off] } }, [request]), false, "frozen off still wins");
+  const project = [{ scope: "project" as const, owner: "a" }], restriction = (read: "explicit" | "none") => [{ kinds: ["convention"], read, scopes: project }];
+  const named = await ask(f.options, caller, "manage-read", project, [entry.memory_id]);
+  assert.equal(named.allowed, true); assert.deepEqual(named.restrictions, restriction("explicit"));
+  assert.equal(named.current!(), true);
+  assert.deepEqual((await ask(f.options, { ...caller, run_explicit: false }, "manage-read", project, [entry.memory_id])).restrictions, restriction("none"),
+    "without the Run's explicit call the class is closed, named or not");
+  assert.equal((await ask(f.options, caller, "delete", project, [entry.memory_id])).allowed, false);
+  assert.equal((await ask(f.options, caller, "manage-read", [{ scope: "project", owner: "b" }], [entry.memory_id])).allowed, false);
+  const off: MemoryClassRestriction = { ...row, read: "off" };
+  assert.deepEqual((await ask(f.options, { ...caller, class_restrictions: { ...caller.class_restrictions!, project: [off] } }, "manage-read", project, [entry.memory_id])).restrictions,
+    [...restriction("explicit"), ...restriction("none")], "frozen off still wins");
   f.service.savePrefs({ ...person, consumer: "ui" }, "project", { class_restrictions: [off] });
-  assert.equal(await f.options.authorize(caller, [request]), false); assert.equal(f.options.assertCurrent?.(caller, [request]), false);
+  assert.equal(named.current!(), false, "closing the class after the answer stops the read before it returns");
+  assert.deepEqual((await ask(f.options, caller, "manage-read", project, [entry.memory_id])).restrictions, [...restriction("none"), ...restriction("explicit")]);
 });

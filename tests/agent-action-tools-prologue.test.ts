@@ -274,8 +274,8 @@ test("Agent tool declarations preserve provider deadlines within the Agent ceili
   const projected = prologueActionTools(actions, 60_000);
   const [checks, declared] = [projected.pack.tools!.filter(tool => tool.afterWriteCheck === true), projected.pack.tools!.filter(tool => tool.afterWriteCheck !== true)];
   assert.deepEqual(declared.map(tool => tool.registration.timeoutMs), [2_000, 60_000, 60_000]);
-  // The pack also carries exactly one after-write check, optional, a read, answered only where the round gives its executor (specs/prologue-adoption §6.0p.12).
-  assert.deepEqual(checks.map(tool => [tool.registration.name, tool.optional, tool.registration.effectKind]), [["molis-after-write-" + projected.scope, true, "safe-read"]]);
+  // The pack also carries exactly one after-write check, a read, answered only where the round gives its executor (specs/prologue-adoption §6.0p.12).
+  assert.deepEqual(checks.map(tool => [tool.registration.name, tool.registration.effectKind]), [["molis-after-write-" + projected.scope, "read"]]);
   // PA-22: a read only when both say so (specs/prologue-adoption §2 item 4): the runtime may start a read before the model has
   // finished speaking, so a query that declares a write, and any command, go through the change path.
   const writes: ActionDefinition = { ...definitions[0]!, capability_id: 'arbitrary.writes', action: { ...definitions[0]!.action, effect: 'write' } };
@@ -283,9 +283,9 @@ test("Agent tool declarations preserve provider deadlines within the Agent ceili
   service.registerProvider({ provider: { provider_id: 'fixture-effects', title: 'fixture', kind: 'system' }, definitions: [writes, command],
     handlers: [writes, command].map(definition => ({ ...definition, handle: () => ({}) })) });
   const kind = (id: string) => prologueActionTools({ ...actions, tools: service.discover(context).filter(view => view.capability_id === id) }, 60_000).pack.tools![0]!.registration.effectKind;
-  assert.equal(kind('arbitrary.tool0'), 'safe-read');
-  assert.equal(kind('arbitrary.writes'), 'mutate-external');
-  assert.equal(kind('arbitrary.command'), 'mutate-external');
+  assert.equal(kind('arbitrary.tool0'), 'read');
+  assert.equal(kind('arbitrary.writes'), 'external_send');
+  assert.equal(kind('arbitrary.command'), 'external_send');
 });
 
 test("a round's action pack id names one declaration: the suggest tool and each provider's title are in it", async () => {

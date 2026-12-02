@@ -105,7 +105,7 @@ test("MEM-V0-A4-L Runtime close during the public caller preparation cannot admi
   assert.equal(reopened.latest_run, null); assert.deepEqual(reopened.runs, []); assert.equal(network, 0); assert.equal(dispatchDisposed, 1);
 });
 
-test("MEM-V0-A4-L archive and restore retain Session memory bytes, expiry and paused/disabled state across restart", async t => {
+test("MEM-V0-A4-L archive and restore retain Session memory bytes, expiry and disabled state across restart", async t => {
   const home = await mkdtemp(join(tmpdir(), "lifecycle-memory-retention-")), app = { appId: "io.molis.lifecycle-retention", appVersion: "1.0.0" };
   const options = { boardPermission: sameProjectBoards, app, storageRoot: home, modelConfiguration: async () => { throw new Error("lifecycle must not resolve a model"); },
     memory: currentMemoryOptions({ appId: app.appId, scopesFor: caller => [{ scope: "user", owner: caller.actor_id }] }) };
@@ -115,11 +115,11 @@ test("MEM-V0-A4-L archive and restore retain Session memory bytes, expiry and pa
   const caller = { actor_id: "alice", session_id: session.session_id, consumer: "ui" as const, current_scene: "coding", purpose: "management" as const, person: true };
   const bound = () => adapter.memory!.withCaller(caller), location = { scope: "user" as const, owner: "alice" };
   const expiry = Date.now() + 1000;
-  for (const state of ["active", "paused", "disabled", "expired"] as const) {
+  for (const state of ["active", "disabled", "expired"] as const) {
     const saved = await bound().write({ ...location, text: `保留原正文 ${state}`, origin: "person", operation_id: `retain-${state}`, meta: {
       kind: "preference", classification: { scenes: ["coding"], lifecycle: "session" }, session_ref: { kind: "session", id: session.session_id, revision: 1 },
       expires_at_ms: state === "expired" ? expiry : Date.now() + 86_400_000 } });
-    if (state === "paused" || state === "disabled") await bound()[state === "paused" ? "pause" : "disable"]({ ...location,
+    if (state === "disabled") await bound().disable({ ...location,
       memory_id: saved.memory_id, expected_version: saved.version, operation_id: `state-${state}`, reason: `original ${state}` });
   }
   const before = await bound().list("user", "alice"), sorted = (items: typeof before) => items.toSorted((a, b) => a.memory_id.localeCompare(b.memory_id));
@@ -133,7 +133,7 @@ test("MEM-V0-A4-L archive and restore retain Session memory bytes, expiry and pa
   assert.deepEqual(sorted(await bound().list("user", "alice")), sorted(before));
   assert.equal((await bound().list("user", "alice")).find(one => one.text.endsWith("expired"))!.meta.expires_at_ms, expiry);
   const recalled = await bound().recall({ ...location, keywords: ["保留原正文"] });
-  assert.equal(recalled.some(one => /paused|disabled|expired/.test(one.text)), false);
+  assert.equal(recalled.some(one => /disabled|expired/.test(one.text)), false);
 });
 
 test("MEM-V0-A4-L Coding owner archives/restores without another model and its strict owner-only directory paginates", { timeout: 60_000 }, async t => {

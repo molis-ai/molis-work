@@ -139,3 +139,11 @@ export async function memoryServiceHome(t: Pick<TestContext, "after" | "mock">, 
 export function observeMemoryBackend(backend: MemoryBackendPort, observe: (bound: MemoryBackendPort) => MemoryBackendPort): MemoryBackendPort {
   return { ...observe(backend), withCaller: caller => observeMemoryBackend(backend.withCaller(caller), observe) };
 }
+
+/** One table: a suggestion is removed for good like a memory, by a bodiless tombstone and then the permanent removal of its id. */
+export async function purgeCandidate(bound: Pick<MemoryBackendPort, "tombstone" | "remove">,
+  input: { scope: Parameters<MemoryBackendPort["remove"]>[0]["scope"]; owner: string; candidate_id: string; expected_version: number; operation_id: string }): Promise<void> {
+  const { candidate_id, ...at } = input;
+  const tombstone = await bound.tombstone({ ...at, memory_id: candidate_id });
+  await bound.remove({ ...at, memory_id: candidate_id, expected_version: tombstone.version, operation_id: `${input.operation_id}:remove` });
+}

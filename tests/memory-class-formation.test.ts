@@ -8,7 +8,7 @@ import type { MemoryClassRestriction } from "@molis-ai/molis-work-contracts/serv
 import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { MemoryService, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
-import { memoryServiceHome, observeMemoryBackend, originalMemorySources } from "./fixtures/memory-service-home.js";
+import { memoryServiceHome, observeMemoryBackend, originalMemorySources, purgeCandidate } from "./fixtures/memory-service-home.js";
 
 const person: MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui", person: true };
 const worker = (operation_id: string): MemoryCaller => ({ ...person, person: false, consumer: "assistant", current_scene: "assistant", source_use: "learning", operation_id });
@@ -136,7 +136,7 @@ for (const damage of ["missing", "corrupt"] as const) test(`an inaccessible but 
     class_restrictions: recipe.class_restrictions };
   const notes = env.ledger().candidates(person.actor_id);
   if (damage === "missing") {
-    await env.raw(person).candidates.purge({ scope: "project", owner: "project-a", candidate_id: candidate.candidate_id,
+    await purgeCandidate(env.raw(person), { scope: "project", owner: "project-a", candidate_id: candidate.candidate_id,
       expected_version: candidate.version, operation_id: "purge-original" });
   } else {
     await env.close();

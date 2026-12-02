@@ -444,7 +444,7 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
   });
   assert.equal(altMem.status, 200, JSON.stringify(altMem.body));
 
-  // Verify authorizePurgeInspection refuses cross-plugin owner even when both share `memory_scene: "coding"`.
+  // Verify the Session deletion's authorization refuses a cross-plugin owner even when both share `memory_scene: "coding"`.
   const policyOwner: import("@molis-ai/molis-work-app-local-host").MemoryRuntimePolicyOwner = {
     alive: () => true,
     projectExists: async () => true,
@@ -464,17 +464,17 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
       target: { kind: "coding", id: sharedBusinessId, project_id: project, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" },
     },
   };
-  const purgeReq: Parameters<NonNullable<typeof runtimePolicy.authorizePurgeInspection>>[1] = {
-    appId: "io.molis.work",
-    purpose: "session-preview",
-    kind: "memory",
+  // A Session deletion is one delete operation naming the Session; the owner comes from the Session index, never the request.
+  const purgeReq = {
+    appId: "io.molis.work", action: "write", operation: "delete", origin: "app",
     context: { consumer: "ui", currentScene: "coding", purpose: "management", sessionRef: { kind: "session", id: codingRun.body.run.ref.session_id, revision: 1 } },
-    selection: { kind: "session", sessionRef: { kind: "session", id: codingRun.body.run.ref.session_id, revision: 1 }, operationId: "op-1" },
-  };
-  assert.equal(await runtimePolicy.authorizePurgeInspection!(codingCaller, purgeReq,
-    { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "coding-install" }), true);
-  assert.equal(await runtimePolicy.authorizePurgeInspection!(codingCaller, purgeReq,
-    { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project, plugin_id: ALT_CODER_PLUGIN_ID, install_id: altInstallId }), false,
+    scopes: [{ scope: "project", owner: project }],
+    purgeSelection: { kind: "session", sessionRef: { kind: "session", id: codingRun.body.run.ref.session_id, revision: 1 }, operationId: "op-1" },
+  } as Parameters<typeof runtimePolicy.authorize>[1];
+  assert.equal((await runtimePolicy.authorize(codingCaller, purgeReq, { owner:
+    { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "coding-install" } })).allowed, true);
+  assert.equal((await runtimePolicy.authorize(codingCaller, purgeReq, { owner:
+    { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project, plugin_id: ALT_CODER_PLUGIN_ID, install_id: altInstallId } })).allowed, false,
     "purge inspection cannot cross into another plugin declaring the same scene");
 
   // Clear Alt Coder session memories: Coding's session memory survives untouched.

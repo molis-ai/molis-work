@@ -355,7 +355,7 @@ for (const ending of ["cancelled", "expired"] as const) for (const stage of ["do
   try {
     const mirrored = bridge.mirrorPending({ pendingRef: pending.ref, owner: { project_id: "project", plugin_id: "plugin" }, run: { session_id: "session", run_id: "run" } });
     const refused = assert.rejects(mirrored, { code: "agent.pending_not_open" });
-    await entered.promise; if (ending === "cancelled") active = false; else time = pending.expiresAtWallMs;
+    await entered.promise; if (ending === "cancelled") active = false; else time = pending.expiresAtWallMs!;
     release.resolve(); await refused;
     assert.equal(queue.list("project").length, 0); assert.equal(saved, 0);
   } finally { release.resolve(); await bridge.close(); }

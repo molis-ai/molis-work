@@ -1053,7 +1053,7 @@
  "tests/media-zoom-board.e2e.test.ts": 22,
  "tests/memory-actions.test.ts": 15,
  "tests/memory-agent-runs.test.ts": 18,
- "tests/memory-authorize-each.test.ts": 6,
+ "tests/memory-authorize-per-operation.test.ts": 6,
  "tests/memory-class-commit-fence.test.ts": 6,
  "tests/memory-class-current-access.test.ts": 14,
  "tests/memory-class-formation.test.ts": 7,

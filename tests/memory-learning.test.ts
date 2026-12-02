@@ -9,7 +9,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contrac
 import { acquireStorageOwner, initializeMemoryForgetting, openHomeSqliteDatabase, openMemoryLedger } from "@molis-ai/molis-work-storage";
 import { ASSISTANT_STORE_NAME, AssistantStore, memoryRuntimePolicy, memorySources, memoryExtractor, prologueMemoryBackend, type HostTextGeneration } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { AgentMemoryCandidateEntry, AgentMemoryCapability, AgentMemoryExecutionControl, AgentMemoryFormationResult, AgentMemorySourceSnapshot, AgentRunRef, AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentMemoryCapability, AgentMemoryExecutionControl, AgentMemoryFormationResult, AgentMemorySourceSnapshot, AgentRunRef, AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { memoryServiceHome, originalMemorySources, scriptedMemoryExtraction } from "./fixtures/memory-service-home.js";
 import { formationSourceBinding, learnFromQueuedWork, learnFromWork } from "../apps/local-host/dist/memory/memory-learning.js";
 import { MEMORY_EXTRACT } from "../apps/local-host/dist/agent-definitions/system-prompts.js";
@@ -518,19 +518,20 @@ for (const revoke of ["archive", "project-owner"] as const) test(`MEM-FORM recei
 
 test("MEM-FORM receipt source check cannot register the old version after a real candidate decision", { timeout: 60_000 }, async t => {
   const fixture = await queuedLearning(t), first = await fixture.start(); await fixture.ended(first.ref);
-  let changed: AgentMemoryCandidateEntry | undefined;
+  let closed: string | undefined;
   fixture.duringReceiptSourceCheck(async () => {
     const bound = fixture.adapter.memory!.withCaller({ ...person, current_scene: "common", purpose: "management" });
     const [pending] = await bound.candidates.list("project", "project-q4"); assert.ok(pending);
-    changed = await bound.candidates.discard({ scope: "project", owner: "project-q4", candidate_id: pending.candidate_id,
+    await bound.candidates.close({ scope: "project", owner: "project-q4", candidate_id: pending.candidate_id,
       expected_version: pending.version, operation_id: "receipt-source-check-decision" });
+    closed = pending.candidate_id;
   });
   fixture.attach(); await fixture.enqueue(first.task);
   assert.equal((await fixture.settled(first.task.key)).state, "failed");
-  assert.ok(changed); assert.equal(changed.state, "discarded"); assert.equal(changed.version, 2);
+  assert.ok(closed);
   assert.deepEqual(fixture.notes(), [], "the old pending version is never saved over the current canonical decision");
-  const [canonical] = await fixture.adapter.memory!.withCaller({ ...person, current_scene: "common", purpose: "management" }).candidates.list("project", "project-q4");
-  assert.deepEqual([canonical?.candidate_id, canonical?.version, canonical?.state], [changed.candidate_id, 2, "discarded"]);
+  assert.deepEqual(await fixture.adapter.memory!.withCaller({ ...person, current_scene: "common", purpose: "management" }).candidates.list("project", "project-q4"), [],
+    "the person's decision stands: the suggestion is no longer pending");
 });
 
 test("MEM-SOURCE-02: old queued text is usable only with matching original identity and full text", { timeout: 60_000 }, async t => {
@@ -650,40 +651,31 @@ test("MEM-V0-A4-L repeated source binding preserves the first business owner's c
 });
 
 
-for (const stage of ["prepare", "record"] as const) test(`MEM-V0-A4-L canonical archive at actual promotion ${stage} authorization preserves only already committed SDK and SQL facts`, { timeout: 60_000 }, async t => {
-  const f = await queuedLearning(t); f.service.savePrefs(person, "project", { preset: "assisted" }); f.allEvidence();
+test("MEM-V0-A4-L canonical archive while an actual promotion waits after the App decided commits nothing new", { timeout: 60_000 }, async t => {
+  const f = await queuedLearning(t); f.service.savePrefs(person, "project", "assisted"); f.allEvidence();
   const first = await f.start(); await f.ended(first.ref); f.attach(); await f.enqueue(first.task);
   assert.equal((await f.settled(first.task.key)).state, "done");
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); t.after(() => release.resolve());
-  let decided = false, prepared = false, afterDecision = 0, blocked = false, callsToRecord = 0, operation = "", sourceCount = 0;
-  const promotion = f.service.promotion, decide = promotion.decide.bind(promotion), prepare = promotion.undo.prepare.bind(promotion.undo), record = promotion.undo.record.bind(promotion.undo);
-  t.mock.method(promotion, "decide", async (caller, request) => { const answer = await decide(caller, request); if (answer === "promote") { decided = true; operation = request.operation_id; sourceCount = request.sources.length; } return answer; });
-  t.mock.method(promotion.undo, "prepare", async (...args) => { await prepare(...args); prepared = true; });
-  t.mock.method(promotion.undo, "record", async (...args) => { callsToRecord++; return record(...args); });
+  let decided = false, blocked = false, sourceCount = 0;
+  const promotion = f.service.promotion, decide = promotion.decide.bind(promotion);
+  t.mock.method(promotion, "decide", (caller: Parameters<typeof decide>[0], request: Parameters<typeof decide>[1]) => {
+    const answer = decide(caller, request); if (answer === "promote") { decided = true; sourceCount = request.sources.length; } return answer; });
   f.duringEffect(async () => {
-    const formalCommitted = stage === "record" && prepared && (await f.adapter.memory!.withCaller({ actor_id: LOCAL_PERSON_ACTOR_ID,
-      project_id: "project-q4", consumer: "ui", person: true, current_scene: "assistant", purpose: "management" }).list("project", "project-q4")).length === 1;
-    const at = stage === "prepare" ? decided && !prepared && ++afterDecision === 2 : formalCommitted;
-    if (at && !blocked) { blocked = true; entered.resolve(); await release.promise; }
+    // The SDK commits a promotion in one step once the App decides; block at the next effect check, before that commit.
+    if (decided && !blocked) { blocked = true; entered.resolve(); await release.promise; }
   });
   const second = await f.start(); await f.ended(second.ref); await f.enqueue(second.task); await entered.promise;
   assert.equal(sourceCount, 2, "the original first Session really participates in the automatic promotion");
   assert.equal((await f.adapter.sessionLifecycle!.archive({ runtime_id: "prologue", session_id: first.ref.session_id })).state, "archived");
   assert.equal(f.originals.get(LOCAL_PERSON_ACTOR_ID, first.work.work_id).archived, false, "the source business bit has deliberately not caught up");
   release.resolve(); assert.equal((await f.settled(second.task.key)).state, "failed");
-  assert.equal(callsToRecord, 0); assert.equal(prepared, stage === "record");
   const read = () => f.adapter.memory!.withCaller({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-q4", consumer: "ui", person: true, current_scene: "assistant", purpose: "management" });
-  const formal = await read().list("project", "project-q4");
-  assert.equal(formal.length, stage === "record" ? 1 : 0);
-  assert.equal((await read().candidates.list("project", "project-q4")).length, 2, "both candidates predate the archive and remain canonical");
+  assert.deepEqual(await read().list("project", "project-q4"), [], "no formal memory from an archived original");
+  assert.equal((await read().candidates.list("project", "project-q4")).length, 2, "both candidates predate the archive and remain pending");
   assert.equal(f.notes().length, 2, "candidate notes also committed before automatic promotion");
   assert.deepEqual((await f.service.changes(person)), []);
-  const key = `memory-operation:${operation}:promotion-journal`, marker = f.marker(key);
-  assert.equal(marker === null, stage === "prepare");
-  if (stage === "record") assert.equal((marker!.body as { phase: string }).phase, "pending");
   await f.restart();
-  assert.deepEqual((await read().list("project", "project-q4")).map(entry => ({ id: entry.memory_id, version: entry.version })), formal.map(entry => ({ id: entry.memory_id, version: entry.version })));
-  assert.deepEqual(f.marker(key), marker); assert.deepEqual((await f.service.changes(person)), []);
+  assert.deepEqual(await read().list("project", "project-q4"), []); assert.deepEqual((await f.service.changes(person)), []);
 });
 
 test("MEM-FORM BL-1073 the model sees one ID per destination and kind; drafts naming it take the free slots in turn, one past them or one malformed is left out alone (113-6 §5.4), and an empty context is not sent", async t => {

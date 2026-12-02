@@ -267,7 +267,7 @@ test("MEM-35: the person accepts an existing failed-original candidate with auto
   assert.equal(checks, 2, "the current installation refusal is reached after the initial source lookup");
   f.installation(async () => true);
   const pending = (await f.adapter.memory!.withCaller(human).candidates.list("user", actor)).find(item => item.candidate_id === candidate.candidate_id)!;
-  assert.equal(pending.state, "pending"); assert.equal(pending.version, candidate.version); assert.deepEqual(pending.sources, canonical.sources);
+  assert.ok(pending, "still a pending suggestion"); assert.equal(pending.version, candidate.version); assert.deepEqual(pending.sources, canonical.sources);
   assert.deepEqual((await f.service.list(human, { scope: "personal" })).items, [], "a refused candidate decision creates no formal memory");
   const accepted = await f.service.accept({ ...human, operation_id: "accept-existing-failed-source" }, candidate.candidate_id,
     { expected_version: candidate.version });
@@ -276,9 +276,9 @@ test("MEM-35: the person accepts an existing failed-original candidate with auto
   await f.reopen();
   const items = (await f.service.list(human, { scope: "personal" })).items;
   assert.equal(items.length, 1); assert.equal(items[0]!.memory_id, accepted.memory.memory_id); assert.equal(items[0]!.text, text);
-  const reopened = (await f.adapter.memory!.withCaller(human).candidates.list("user", actor)).find(item => item.candidate_id === candidate.candidate_id)!;
-  assert.equal(reopened.state, "accepted"); assert.equal(reopened.memory_id, accepted.memory.memory_id);
-  assert.deepEqual(reopened.sources, canonical.sources);
+  assert.equal((await f.adapter.memory!.withCaller(human).candidates.list("user", actor)).some(item => item.candidate_id === candidate.candidate_id), false,
+    "accepted: the suggestion became the entry itself");
+  assert.equal(accepted.memory.memory_id, candidate.candidate_id, "one table: the same record, under the same id");
   for (const scope of ["personal", "project"] as const) {
     const prefs = f.service.prefs(human, scope).prefs;
     assert.equal(prefs.form, false); assert.equal(prefs.learn_from_work, false); assert.equal(prefs.consumers.agent, false); assert.equal(prefs.consumers.assistant, false);

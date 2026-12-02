@@ -55,7 +55,7 @@ test("Session clear requires every group accepted before physical purge and resu
   const partial = await base.sessionClear.apply(who, preview.preview_id!); fault.mock.restore();
   assert.equal(partial.complete, false); assert.equal(partial.items.some(one => one.cleanup === "complete"), false);
   assert.equal(f.ledger().forgetting.read().decisions.length, 1);
-  for (const scope of ["personal", "project"] as const) assert.equal((await f.raw(who).previewSessionPurge!({ kind: "memory", selection: {
+  for (const scope of ["personal", "project"] as const) assert.equal((await f.raw(who).previewSessionPurge!({ selection: {
     session_ref: { kind: "session", id: who.session_id!, revision: 1 }, operation_id: preview.preview_id! } })).items.filter(one => one.scope === scope).length, 1);
   const pending = base.listOperations(who, {}); assert.equal(pending.items.length, 1); assert.equal(pending.items[0]!.kind, "session-clear"); assert.equal(pending.items[0]!.forgetting, "unknown");
   await assert.rejects(base.sessionClear.apply({ ...who, memory_session: { ...who.memory_session!, target: { ...who.memory_session!.target, id: "different" } } }, preview.preview_id!), { code: "memory.forbidden" });
@@ -91,7 +91,7 @@ test("Session clear preserves accepted long-term candidate and candidate-only pl
     assert.equal((error as { details?: { forgetting?: string } }).details?.forgetting, "unknown"); return true;
   }); } finally { fault.mock.restore(); syncBuiltinESMExports(); }
   assert.equal(reached, true);
-  assert.equal((await f.raw(who).previewSessionPurge!({ kind: "memory-candidate", selection: {
+  assert.equal((await f.raw(who).previewSessionPurge!({ selection: {
     session_ref: { kind: "session", id: who.session_id!, revision: 1 }, operation_id: next.preview_id! } })).items.some(one => one.id === only.candidate_id), true);
   assert.equal((await service.sessionClear.apply(who, next.preview_id!)).complete, true);
   assert.equal(f.ledger().candidates(LOCAL_PERSON_ACTOR_ID).some(one => one.candidate_id === only.candidate_id), false);
@@ -129,7 +129,7 @@ test(`Session clear preserves ${failure} after acceptance and does not purge whi
   }); }
   finally { fault.mock.restore(); }
   assert.equal(f.ledger().forgetting.read().decisions.length, 1);
-  const rows = await f.raw(who).previewSessionPurge!({ kind: "memory", selection: { session_ref: { kind: "session", id: who.session_id!, revision: 1 }, operation_id: preview.preview_id! } });
+  const rows = await f.raw(who).previewSessionPurge!({ selection: { session_ref: { kind: "session", id: who.session_id!, revision: 1 }, operation_id: preview.preview_id! } });
   assert.ok(rows.items.some(one => one.id === saved.memory_id));
   await f.close(); const reopened = await f.open(); assert.equal((await reopened.sessionClear.apply(who, preview.preview_id!)).complete, true);
 });

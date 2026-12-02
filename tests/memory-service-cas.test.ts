@@ -27,7 +27,7 @@ test("MEM-20 candidate decisions retain the observed candidate version and repla
     basis: "inferred", why: "One bounded observation", from: "gate" });
   await assert.rejects(env.service.discard(caller("stale-discard"), candidate.candidate_id, candidate.version + 1), { code: "memory.conflict" });
   await assert.rejects(env.service.accept(caller("stale-accept"), candidate.candidate_id, { expected_version: candidate.version + 1 }));
-  assert.deepEqual((await env.raw.candidates.list("personal", "memory-owner")).map(item => [item.state, item.version]), [["pending", candidate.version]]);
+  assert.deepEqual((await env.raw.candidates.list("personal", "memory-owner")).map(item => item.version), [candidate.version], "still pending, unchanged");
   assert.deepEqual(await env.raw.list("personal", "memory-owner"), []);
   const acceptedVersion = candidate.version;
   const first = await env.service.discard(caller("discard-once"), candidate.candidate_id, acceptedVersion);
@@ -60,7 +60,7 @@ async function fixture(t: TestContext, character?: { project_id: string; owner: 
     ...(who.project_id ? [{ scope: "project" as const, owner: who.project_id }] : []),
     ...(character && who.project_id === character.project_id ? [character.owner, ...character.additionalOwners ?? []].map(owner => ({ scope: "character" as const, owner })) : [])],
     allowed: () => authorized,
-    beforeAuthorize: async (_who, requests) => requests.every(request => request.action !== "delete" || request.target.ref.id !== denied) });
+    beforeAuthorize: async (_who, request) => request.operation !== "delete" || !request.refs?.some(ref => ref.id === denied) });
   if (formedKinds) memory.policy = { ...memory.policy!, taxonomy: { ...memory.policy!.taxonomy,
     kinds: { ...memory.policy!.taxonomy.kinds, values: [...memory.policy!.taxonomy.kinds.values, { id: "fact", label: "Fact" }, { id: "experience", label: "Experience" }] } } };
   if (plugin) {
@@ -69,27 +69,17 @@ async function fixture(t: TestContext, character?: { project_id: string; owner: 
       && who.consumer === "plugin" && who.plugin_id === plugin && who.current_scene === "coding" && who.purpose === "management";
     const scope = (who: Parameters<typeof identity>[0], target: { scope: string; owner: string }) => target.scope === "user" && target.owner === who.actor_id
       || target.scope === "project" && target.owner === who.project_id;
-    memory.authorize = async (who, requests) => who.consumer !== "plugin" ? original.authorize!(who, requests) : identity(who)
-      && requests.every(request => request.appId === appId && scope(who, request.target) && request.target.namespace === plugin
-        && request.context.consumer === who.consumer && request.context.currentScene === who.current_scene && request.context.purpose === who.purpose
-        && (request.action !== "delete" || request.target.ref.id !== denied));
-    memory.authorizeManagement = async (who, request) => who.consumer !== "plugin" ? original.authorizeManagement!(who, request)
-      : { allowed: identity(who) && request.appId === appId && scope(who, request) && (request.filter.namespace === undefined || request.filter.namespace === plugin) };
-    memory.authorizeRecall = async (who, request) => who.consumer !== "plugin" ? original.authorizeRecall!(who, request)
-      : { allowed: identity(who) && request.appId === appId && request.scopes.every(target => scope(who, target)) && (request.filter.namespace === undefined || request.filter.namespace === plugin) };
-    // The person can manage the same explicitly allowed plugin namespace.
-    const authorize = memory.authorize;
-    memory.authorize = async (who, requests) => who.consumer === "ui" && requests.some(request => request.target.namespace === plugin)
-      ? authorized && who.actor_id === "memory-owner" && who.person === true && who.current_scene === "coding" && who.purpose === "management"
-        && requests.every(request => request.appId === appId && scope(who, request.target) && (request.target.namespace === undefined || request.target.namespace === plugin)
-          && (request.action !== "delete" || request.target.ref.id !== denied))
-      : authorize(who, requests);
+    // A plugin's own grant; which namespace it reads and writes is the SDK binding's (its bound view), never the request's.
+    memory.authorize = async (who, request) => who.consumer !== "plugin" ? original.authorize(who, request) : { allowed: identity(who)
+      && request.appId === appId && request.scopes.every(target => scope(who, target))
+      && request.context.consumer === who.consumer && request.context.currentScene === who.current_scene && request.context.purpose === who.purpose
+      && (request.operation !== "delete" || !request.refs?.some(ref => ref.id === denied)) };
   }
-  const authorize = memory.authorize!;
-  memory.authorize = async (who, requests) => {
-    const allowed = await authorize(who, requests);
-    if (allowed === false) for (const request of requests) if (request.action === "manage-read") deniedReads.push(request.target.ref.id);
-    return allowed;
+  const authorize = memory.authorize;
+  memory.authorize = async (who, request, session) => {
+    const decision = await authorize(who, request, session);
+    if (!decision.allowed && request.operation === "manage-read") deniedReads.push(...(request.refs ?? []).map(ref => ref.id));
+    return decision;
   };
   const open = async () => {
     const storageOwner = acquireStorageOwner(storageRoot);
@@ -111,7 +101,7 @@ async function fixture(t: TestContext, character?: { project_id: string; owner: 
       return { ...bound, write: async input => { const result = await bound.write(input); await afterWrite?.(); return result; },
         update: async input => { await beforeUpdate?.(); const result = await bound.update(input); await afterUpdate?.(); return result; },
         remove: async input => { removeCalls++; await bound.remove(input); afterRemove?.(); },
-        candidates: { ...bound.candidates, list: async (...args) => { const result = await bound.candidates.list(...args); await afterCandidateList?.(); return result; }, purge: async input => { await bound.candidates.purge(input); await afterCandidatePurge?.(); } } };
+        candidates: { ...bound.candidates, list: async (...args) => { const result = await bound.candidates.list(...args); await afterCandidateList?.(); return result; }, close: async input => { await bound.candidates.close(input); await afterCandidatePurge?.(); } } };
     };
     // SDK grants and App ledger authority are separate boundaries, governed by the same current test grant.
     const service = new MemoryService({ backend, ledger, timeZone: "Asia/Shanghai", beforeEffect: async () => {
@@ -177,13 +167,12 @@ test("accepting a correction uses candidate and target CAS together; a ledger fa
     basis: "explicit", why: "The person corrected the time", from: "extraction", supersedes: saved.memory!.memory_id });
   const who = caller("accept-a"), fail = t.mock.method(env.ledger, "addRevision", () => { throw new Error("ledger interrupted"); });
   await assert.rejects(env.service.accept(who, proposed.candidate_id, { expected_version: proposed.version }), /ledger interrupted/);
-  const actual = (await env.raw.candidates.list("personal", who.actor_id))[0]!;
-  assert.equal(actual.state, "accepted"); assert.equal(actual.version, proposed.version + 1);
+  assert.deepEqual(await env.raw.candidates.list("personal", who.actor_id), [], "the SDK accepted the suggestion before the ledger failed");
   assert.equal((await env.raw.list("personal", who.actor_id))[0]!.version, 2);
   fail.mock.restore(); await env.close(); env = await setup.open();
   try {
     const result = await env.service.accept(who, proposed.candidate_id, { expected_version: proposed.version });
-    assert.equal(result.memory!.version, 2); assert.equal(result.candidate.version, actual.version);
+    assert.equal(result.memory!.version, 2); assert.ok(result.candidate.version > proposed.version, "the retry reports the settled suggestion, not its old version");
     assert.deepEqual(env.ledger.revisions(saved.memory!.memory_id).map(row => row.version), [1, 2]);
     assert.equal((await env.raw.list("personal", who.actor_id)).length, 1);
   } finally { await env.close(); }
@@ -1011,7 +1000,7 @@ for (const kind of ["fact", "preference"] as const) test(`formed repeated ${kind
     assert.equal(retry.outcome, "candidate"); assert.equal(retry.reason, first.reason);
     assert.deepEqual(retry.candidate, first.candidate);
     assert.deepEqual(await env.raw.list("personal", "memory-owner"), []);
-    assert.deepEqual((await env.raw.candidates.list("personal", "memory-owner")).map(item => [item.candidate_id, item.version, item.state]), [[candidate.candidate_id, candidate.version, "pending"]]);
+    assert.deepEqual((await env.raw.candidates.list("personal", "memory-owner")).map(item => [item.candidate_id, item.version]), [[candidate.candidate_id, candidate.version]]);
     assert.deepEqual(env.ledger.marker(who.actor_id, key), mark);
     assert.equal(env.ledger.marker(who.actor_id, "memory-operation:repeat-offer:append"), null);
   } finally { await env.close(); }
@@ -1027,7 +1016,7 @@ for (const change of ["omit-id", "replace-id", "version", "decided", "scope", "r
       const input = { ...draft, candidate_id: candidate.candidate_id, candidate_version: candidate.version };
       assert.equal((await env.service.offer(who, input)).outcome, "candidate");
       const other = change === "replace-id" ? await env.service.propose(caller("other-hold"), { ...draft, text: "Use another release reviewer" }) : undefined;
-      if (change === "decided") await env.raw.candidates.discard({ scope: "project", owner: "project-a", candidate_id: candidate.candidate_id,
+      if (change === "decided") await env.raw.candidates.close({ scope: "project", owner: "project-a", candidate_id: candidate.candidate_id,
         expected_version: candidate.version, operation_id: "external-discard" });
       const notes = env.ledger.candidates(who.actor_id), key = "memory-operation:hold-guard:candidate-hold", mark = env.ledger.marker(who.actor_id, key);
       await env.close(); env = await setup.open();
@@ -1078,7 +1067,7 @@ test("a source forgotten while the SDK candidate list waits cannot settle its he
     assert.deepEqual(env.ledger.marker(who.actor_id, "memory-operation:source-held-offer:commit"), commit);
     assert.equal(env.ledger.marker(who.actor_id, "memory-operation:source-held-offer:candidate-hold"), null);
     assert.equal(env.ledger.marker(who.actor_id, "memory-operation:source-held-offer:append"), null);
-    assert.deepEqual((await env.raw.candidates.list("personal", "memory-owner")).map(item => [item.candidate_id, item.state, item.version]), [[candidate.candidate_id, "pending", candidate.version]]);
+    assert.deepEqual((await env.raw.candidates.list("personal", "memory-owner")).map(item => [item.candidate_id, item.version]), [[candidate.candidate_id, candidate.version]]);
     assert.deepEqual(await env.raw.list("personal", "memory-owner"), []);
   } finally { release(); setup.afterCandidateList(); await env.close(); }
 });

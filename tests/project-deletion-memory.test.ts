@@ -36,7 +36,13 @@ async function memoryHome(t: { after(fn: () => Promise<void> | void): void }, be
   const cleared: string[] = [], purgedCandidates: string[] = [];
   const backend = observeMemoryBackend(prologueMemoryBackend(async () => adapter.memory!), bound => ({ ...bound,
     previewScope: async (scope, owner) => { const preview = await bound.previewScope(scope, owner); await afterPreview?.(owner); return preview; },
-    candidates: { ...bound.candidates, purge: async input => { beforeCandidatePurge(input.candidate_id); await bound.candidates.purge(input); purgedCandidates.push(input.candidate_id); } },
+    // One table: a suggestion is removed for good by the same removal as a memory, under its own id.
+    remove: async input => {
+      const candidate = input.operation_id.includes(":candidate:");
+      if (candidate) beforeCandidatePurge(input.memory_id);
+      await bound.remove(input);
+      if (candidate) purgedCandidates.push(input.memory_id);
+    },
     clearScope: async input => {
       const result = await bound.clearScope(input);
       cleared.push(...result.items.filter(item => item.outcome === "completed").map(item => item.memory_id));

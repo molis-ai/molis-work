@@ -363,6 +363,11 @@ export class MemoryOperations {
     return { ...condition, expected_version: done.version };
   }
 
+  /** Whether the forgetting operation's own tombstone for this entry is committed (see `tombstoneFirst`). */
+  tombstoned(actorId: string, operationId: string, id: string): boolean {
+    return (this.ledger.marker(actorId, `${PREFIX}${operationId}:tombstone:${id}`)?.body as OperationMark | undefined)?.phase === "committed";
+  }
+
   committed(caller: MemoryCaller, mark: OperationMark, result: OperationMark["result"]): void {
     // Called in the same ledger transaction as the corresponding history/change projections.
     const current = this.ledger.marker(caller.actor_id, `${PREFIX}${mark.operation_id}`)?.body as OperationMark | undefined;

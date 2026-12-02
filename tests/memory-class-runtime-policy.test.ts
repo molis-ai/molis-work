@@ -7,17 +7,24 @@ import { defaultPrefs } from "@molis-ai/molis-work-service-memory";
 import { memoryRuntimePolicy } from "@molis-ai/molis-work-app-local-host";
 import { memoryServiceHome } from "./fixtures/memory-service-home.js";
 
-type Request = Parameters<ReturnType<typeof memoryRuntimePolicy>["authorize"]>[1][number];
+// The App is asked once per memory operation, with the scopes it touches and the entries it names, never their classes.
+// Read switches come back as restrictions the SDK applies to each entry; a class's forming switch is checked by the memory
+// service before it writes (memory-class-formation.test.ts, MEM-34), and a Run's own proposal is admitted here only where
+// no forming row for its consumer and scene is closed.
+type Policy = ReturnType<typeof memoryRuntimePolicy>;
+type Request = Parameters<Policy["authorize"]>[1];
+type Restriction = NonNullable<Awaited<ReturnType<Policy["authorize"]>>["restrictions"]>[number];
 const caller: AgentMemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "assistant", current_scene: "assistant", purpose: "task" };
 const person: AgentMemoryCaller = { ...caller, person: true, purpose: "management" };
+const scopes = [{ scope: "project" as const, owner: "project-a" }];
 const row = (read: MemoryClassRestriction["read"], form: MemoryClassRestriction["form"], kind?: MemoryClassRestriction["selector"]["kind"]): MemoryClassRestriction => ({
   selector: { consumer: "assistant", current_scene: "assistant", ...(kind ? { kind } : {}) }, read, form,
 });
-function request(action: Request["action"], kind = "convention"): Request {
-  return { appId: "io.molis.work", context: { consumer: "assistant", currentScene: "assistant", purpose: "task" }, action,
-    target: { ref: { kind: action === "propose" || action === "promote" ? "memory-candidate" : "memory", id: "one", revision: 1 },
-      version: 1, scope: "project", owner: "project-a", kind, classification: { scenes: ["common"], lifecycle: "long-term" },
-      createdAtMs: 1, identityKnown: true }, readMode: "task" };
+function request(operation: Request["operation"], options: { origin?: Request["origin"]; id?: string | null } = {}): Request {
+  const id = options.id === undefined ? "one" : options.id;
+  return { appId: "io.molis.work", action: operation === "read" || operation === "manage-read" ? "read" : operation === "accept" || operation === "promote" ? "approve" : "write",
+    operation, origin: options.origin ?? "app", context: { consumer: "assistant", currentScene: "assistant", purpose: "task" }, scopes,
+    ...(id ? { refs: [{ kind: "memory", id, revision: 1 }] } : {}) } as Request;
 }
 async function fixture(t: TestContext) {
   const home = await memoryServiceHome(t, { projects: ["project-a"] }), service = await home.open();
@@ -25,112 +32,114 @@ async function fixture(t: TestContext) {
   const policy = memoryRuntimePolicy(() => ({ alive: () => true,
     forgettingPhase: () => service.forgettingPhase(), prefsFor: () => prefs, owners: () => [], candidateOwners: () => [],
     projectExists: async id => id === "project-a", deletingProject: () => undefined }));
-  return { policy, prefs: () => prefs, set: (next: Partial<MemoryPrefs>) => { prefs = { ...prefs, ...next }; } };
+  const decide = (who: AgentMemoryCaller, one: Request) => policy.authorize(who, one);
+  return { policy, decide, allowed: async (who: AgentMemoryCaller, one: Request) => (await decide(who, one)).allowed,
+    prefs: () => prefs, set: (next: Partial<MemoryPrefs>) => { prefs = { ...prefs, ...next }; } };
 }
+const within = (restrictions: readonly Restriction[] | undefined) => (restrictions ?? []).map(one => ({ ...one, scopes: (one as { scopes?: unknown }).scopes }));
 
-// MEM-CLASS-01 / MEM-24: policy is applied to canonical entries, independently by action.
+// MEM-CLASS-01 / MEM-24: read and form switches act independently; the person's management stays.
 test("canonical read and form restrictions preserve personal management and original grants", async t => {
   const f = await fixture(t); assert.equal(f.policy.policy.version, 1);
   f.set({ class_restrictions: [row("off", "inherit")] });
-  assert.equal(await f.policy.authorize(caller, [request("read")]), false);
-  assert.equal(await f.policy.authorize(caller, [request("propose")]), true);
-  assert.equal(await f.policy.authorize(person, [request("manage-read")]), true);
-  assert.equal(await f.policy.authorize(person, [request("delete")]), true);
+  assert.equal(await f.allowed(caller, request("read")), false, "a row closing every class closes the space to that consumer");
+  assert.equal(await f.allowed(caller, request("propose", { origin: "model" })), true, "reading off does not stop forming");
+  assert.equal(await f.allowed(person, request("manage-read")), true);
+  assert.equal(await f.allowed(person, request("delete")), true);
   f.set({ class_restrictions: [row("inherit", "off")] });
-  assert.equal(await f.policy.authorize(caller, [request("read")]), true);
-  assert.equal(await f.policy.authorize(caller, [request("propose")]), false);
-  assert.equal(await f.policy.authorize(caller, [request("promote")]), false);
-  assert.equal(await f.policy.authorize(person, [request("save")]), true);
-  assert.equal(await f.policy.authorize(person, [request("accept")]), true);
+  assert.equal(await f.allowed(caller, request("read")), true);
+  assert.equal(await f.allowed(caller, request("propose", { origin: "model" })), false, "a Run's own proposal is refused where forming is closed");
+  assert.equal(await f.allowed(person, request("save")), true);
+  assert.equal(await f.allowed(person, request("accept")), true);
   f.set({ enabled: false });
-  assert.equal(await f.policy.authorize(person, [request("save")]), false);
-  assert.equal(await f.policy.authorize(person, [request("manage-read")]), true);
+  assert.equal(await f.allowed(person, request("save")), false);
+  assert.equal(await f.allowed(person, request("promote")), false);
+  assert.equal(await f.allowed(person, request("manage-read")), true);
 });
 
-// MEM-CLASS-01 / MEM-34: changing a restricted source class into an allowed destination is not an escape.
-test("automatic updates check both canonical before and target class", async t => {
-  const f = await fixture(t); f.set({ class_restrictions: [row("inherit", "off", "fact")] });
-  const update = { ...request("save", "convention"), before: request("read", "fact").target };
-  assert.equal(await f.policy.authorize(caller, [update]), false);
-  assert.equal(await f.policy.authorize(person, [update]), true);
-  assert.equal(await f.policy.authorize(caller, [{ ...request("save", "fact"), before: request("read").target }]), false);
+// MEM-CLASS-01: a row naming one class narrows reads of that class only, for the SDK to apply to each entry.
+test("a class row comes back as a restriction on that class within its space", async t => {
+  const f = await fixture(t);
+  f.set({ class_restrictions: [row("off", "inherit", "fact")] });
+  const decision = await f.decide(caller, request("read", { id: null }));
+  assert.equal(decision.allowed, true);
+  assert.deepEqual(within(decision.restrictions), [{ kinds: ["fact"], read: "none", scopes }]);
+  f.set({ class_restrictions: [row("explicit-only", "inherit", "fact")] });
+  assert.deepEqual(within((await f.decide(caller, request("read", { id: null }))).restrictions), [{ kinds: ["fact"], read: "none", scopes }],
+    "a Run's task reads cannot name: explicit-only is closed to them");
+  assert.deepEqual(within((await f.decide({ ...caller, run_explicit: true }, request("read", { id: null }))).restrictions), [{ kinds: ["fact"], read: "explicit", scopes }],
+    "a Run's own explicit memory call reads it by name");
 });
 
 // MEM-CLASS-02 / MEM-27: current restrictions and original Run restrictions are an intersection.
 test("current closure acts immediately and reopening does not relax the frozen Run", async t => {
-  const f = await fixture(t);
+  const f = await fixture(t), propose = request("propose", { origin: "model" });
   const frozen = { ...caller, session_id: "session-a", class_restrictions: { policy_version: 1 as const, taxonomy_version: 1 as const,
     personal: [], project: [row("off", "off")] } };
-  assert.equal(await f.policy.authorize(frozen, [request("read")]), false);
-  assert.equal(await f.policy.authorize(frozen, [request("propose")]), false);
+  assert.equal(await f.allowed(frozen, request("read")), false);
+  assert.equal(await f.allowed(frozen, propose), false);
   const openRun = { ...frozen, class_restrictions: { ...frozen.class_restrictions, project: [] } };
-  assert.equal(await f.policy.authorize(openRun, [request("read")]), true);
+  assert.equal(await f.allowed(openRun, request("read")), true);
+  const decision = await f.decide(openRun, request("read"));
   f.set({ class_restrictions: [row("off", "off")] });
-  assert.equal(await f.policy.authorize(openRun, [request("read")]), false);
-  assert.equal(await f.policy.authorize(openRun, [request("propose")]), false);
+  assert.equal(decision.current!(), false, "closing acts on an operation already answered, before it returns or commits");
+  assert.equal(await f.allowed(openRun, request("read")), false);
+  assert.equal(await f.allowed(openRun, propose), false);
   f.set({ class_restrictions: [] });
-  assert.equal(await f.policy.authorize(frozen, [request("read")]), false);
-  assert.equal(await f.policy.authorize(openRun, [request("read")]), true, "reopening may restore the original permission, never exceed it");
-  assert.equal(await f.policy.authorize(openRun, [request("propose")]), true);
-  assert.equal(await f.policy.authorize({ ...caller, session_id: "old-run" }, [request("read")]), false);
+  assert.equal(await f.allowed(frozen, request("read")), false);
+  assert.equal(await f.allowed(openRun, request("read")), true, "reopening may restore the original permission, never exceed it");
+  assert.equal(await f.allowed(openRun, propose), true);
+  assert.equal(await f.allowed({ ...caller, session_id: "old-run" }, request("read")), false, "a Run without its frozen recipe reads nothing");
 });
 
 // MEM-CLASS-01: pending formation context uses its own formation gate, not the formal read restriction.
-test("candidate context can form without formal reads and closed classes leave candidate context", async t => {
-  const f = await fixture(t), pending = { ...request("manage-read"), target: request("propose").target };
+test("candidate context can form without formal reads, and only the exact receipt is read", async t => {
+  const f = await fixture(t), pending = request("manage-read");
   const learning = { ...caller, purpose: "management" as const, source_use: "learning" as const,
-    candidate_access: { purpose: "formation-receipt" as const, scope: pending.target.scope, owner: pending.target.owner,
-      candidate_id: pending.target.ref.id, version: pending.target.version },
+    candidate_access: { purpose: "formation-receipt" as const, scope: "project" as const, owner: "project-a", candidate_id: "one", version: 1 },
     session_id: "original-run", class_restrictions: { policy_version: 1 as const, taxonomy_version: 1 as const,
       personal: [], project: [row("off", "inherit")] } };
   const explicit = { ...learning, source_use: "explicit" as const };
   f.set({ class_restrictions: [row("off", "inherit")] });
-  assert.equal(await f.policy.authorize({ ...learning, candidate_access: undefined }, [pending]), false,
+  assert.equal(await f.allowed({ ...learning, candidate_access: undefined }, pending), false,
     "source use alone cannot grant candidate reads outside the confirmed formation receipt");
-  assert.equal(await f.policy.authorize(learning, [pending]), true);
-  assert.equal(await f.policy.authorize(explicit, [pending]), true);
-  assert.equal(f.policy.assertCurrent!(explicit, [pending]), true);
-  assert.equal(await f.policy.authorize(explicit, [request("manage-read")]), false, "internal candidate access cannot read formal memories");
-  for (const action of ["accept", "delete"] as const)
-    assert.equal(await f.policy.authorize(explicit, [{ ...pending, action }]), false);
+  assert.equal(await f.allowed(learning, pending), true);
+  const decision = await f.decide(explicit, pending);
+  assert.equal(decision.allowed, true); assert.equal(decision.current!(), true);
+  assert.equal(await f.allowed(explicit, request("manage-read", { id: "formal" })), false, "the receipt reads its one suggestion, never another entry");
+  assert.equal(await f.allowed(explicit, request("manage-read", { id: null })), false, "nor a listing");
+  for (const operation of ["accept", "delete"] as const) assert.equal(await f.allowed(explicit, request(operation)), false);
   f.set({ learn_from_work: false });
-  assert.equal(await f.policy.authorize(learning, [pending]), false);
-  assert.equal(await f.policy.authorize(explicit, [pending]), true, "an explicit proposal does not require work learning");
+  assert.equal(await f.allowed(learning, pending), false);
+  assert.equal(await f.allowed(explicit, pending), true, "an explicit proposal does not require work learning");
+  assert.equal(decision.current!(), true);
   const missingSnapshot: AgentMemoryCaller = { ...explicit, class_restrictions: undefined };
-  assert.equal(await f.policy.authorize(missingSnapshot, [pending]), false);
-  assert.equal(f.policy.assertCurrent!(missingSnapshot, [pending]), false);
-  const closedRun = { ...explicit, class_restrictions: { ...explicit.class_restrictions, project: [row("inherit", "off")] } };
-  assert.equal(await f.policy.authorize(closedRun, [pending]), false, "reopening cannot relax the original Run");
-  for (const target of [{ ...pending.target, owner: "project-b" }, { ...pending.target, namespace: "other-plugin" }])
-    assert.equal(await f.policy.authorize(explicit, [{ ...pending, target }]), false);
+  assert.equal(await f.allowed(missingSnapshot, pending), false, "a Run's caller without its frozen recipe reads nothing, its receipt included");
+  for (const scope of [[{ scope: "project" as const, owner: "project-b" }], [{ scope: "user" as const, owner: LOCAL_PERSON_ACTOR_ID }]])
+    assert.equal(await f.allowed(explicit, { ...pending, scopes: scope }), false);
   f.set({ consumers: { ...f.prefs().consumers, assistant: false } });
-  assert.equal(await f.policy.authorize(explicit, [pending]), false);
-  f.set({ consumers: { ...f.prefs().consumers, assistant: true }, learn_from_work: true });
-  f.set({ class_restrictions: [row("inherit", "off")] });
-  assert.equal(await f.policy.authorize(learning, [pending]), false);
-  assert.equal(await f.policy.authorize(explicit, [pending]), false);
-  assert.equal(f.policy.assertCurrent!(explicit, [pending]), false);
+  assert.equal(await f.allowed(explicit, pending), false);
+  assert.equal(decision.current!(), false);
+  f.set({ consumers: { ...f.prefs().consumers, assistant: true }, learn_from_work: true, form: false });
+  assert.equal(await f.allowed(learning, pending), false);
+  assert.equal(await f.allowed(explicit, pending), false);
 });
 
-// MEM-CLASS-01: fully closed automatic recall is rejected before the SDK body scan.
-test("recall preflight checks combined restrictions without widening explicit intent", async t => {
-  const f = await fixture(t), query = { appId: "io.molis.work", context: request("read").context,
-    scopes: [{ scope: "project" as const, owner: "project-a" }], filter: {}, readMode: "task" as const };
+// MEM-CLASS-01: a fully closed recall is refused before the SDK scans; the person's explicit reads are not widened.
+test("a recall checks the combined restrictions without widening explicit intent", async t => {
+  const f = await fixture(t), recall = request("read", { id: null });
   f.set({ class_restrictions: [row("explicit-only", "inherit")] });
-  assert.equal((await f.policy.authorizeRecall(caller, query)).allowed, false);
-  assert.equal((await f.policy.authorizeRecall(caller, { ...query, readMode: "explicit" })).allowed, false);
-  assert.equal((await f.policy.authorizeRecall(person, { ...query, readMode: "explicit" })).allowed, true);
+  assert.equal(await f.allowed(caller, recall), false);
+  assert.equal(await f.allowed({ ...caller, run_explicit: true }, recall), true);
+  assert.deepEqual(within((await f.decide(person, recall)).restrictions), [{ read: "explicit", scopes }]);
   f.set({ class_restrictions: [row("off", "inherit")] });
-  assert.equal((await f.policy.authorizeRecall(person, { ...query, readMode: "explicit" })).allowed, false);
+  assert.equal(await f.allowed(person, recall), false);
 });
 
-// MEM-CLASS-01: only the original plugin-owned explicit save bypasses the new formation switch.
-test("plugin explicit saving preserves its namespace grant while proposals stay restricted", async t => {
+// MEM-CLASS-01: a plugin's own explicit save is not stopped by a closed forming row; a Run's proposal is.
+test("plugin explicit saving keeps its grant while a Run's proposals stay restricted", async t => {
   const f = await fixture(t), plugin = { ...caller, consumer: "plugin", current_scene: "common", plugin_id: "writer" };
   f.set({ class_restrictions: [{ selector: { consumer: "plugin", current_scene: "common" }, read: "off", form: "off" }] });
-  const original = request("save"), save: Request = { ...original, target: { ...original.target, namespace: "writer", source: "plugin",
-    approvedBy: { by: "policy", policy: "plugin:writer", version: 1 } } };
-  assert.equal(await f.policy.authorize(plugin, [save]), true);
-  assert.equal(await f.policy.authorize(plugin, [{ ...save, action: "propose" }]), false);
-  assert.equal(await f.policy.authorize(plugin, [{ ...save, target: { ...save.target, namespace: "other" } }]), false);
+  assert.equal(await f.allowed(plugin, request("save")), true);
+  assert.equal(await f.allowed(plugin, request("propose", { origin: "model" })), false);
 });

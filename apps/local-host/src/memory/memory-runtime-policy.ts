@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentMemoryCaller, AgentMemoryExtractor } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -111,13 +112,18 @@ function access(caller: AgentMemoryCaller, prefs: MemoryPrefs, place: Place, rea
   return { allowed: own.allowed && (!plugin || plugin.allowed), kinds: kinds.length ? KINDS.filter(kind => kinds.every(list => list.includes(kind))) : null };
 }
 
-/** One space's read switches, in the SDK's narrowing-only vocabulary; `none` when nothing in it may be read. */
+/**
+ * One space's read switches, in the SDK's narrowing-only vocabulary; `none` when nothing in it may be read. What is open
+ * only to explicit reads is open only to the person and to a Run's own explicit memory call; every other caller reads it
+ * as a task would, so it is closed to them.
+ */
 function spaceRestrictions(caller: AgentMemoryCaller, prefs: MemoryPrefs, place: Place): readonly Restriction[] | "none" {
-  const explicit = access(caller, prefs, place, "explicit");
+  const naming = caller.person === true || caller.run_explicit === true, byName = naming ? "explicit" as const : "none" as const;
+  const explicit = access(caller, prefs, place, naming ? "explicit" : "task");
   if (!explicit.allowed) return "none";
   const out: Restriction[] = [];
   // Task recall off: only what the person or the Run names is read.
-  if (!access(caller, prefs, place, "task").allowed) out.push({ read: "explicit" });
+  if (naming && !access(caller, prefs, place, "task").allowed) out.push({ read: "explicit" });
   if (explicit.kinds) {
     const closed = KINDS.filter(kind => !explicit.kinds!.includes(kind));
     if (closed.length) out.push({ kinds: closed, read: "none" });
@@ -129,9 +135,10 @@ function spaceRestrictions(caller: AgentMemoryCaller, prefs: MemoryPrefs, place:
     // A scene row narrows only the current scene and common ones (`memoryClassReadAllowed`).
     if (selector.scene !== undefined && selector.scene !== caller.current_scene && selector.scene !== "common") continue;
     out.push({ ...(selector.scene !== undefined ? { scenes: [selector.scene] } : {}), ...(selector.kind !== undefined ? { kinds: [selector.kind] } : {}),
-      ...(selector.lifecycle !== undefined ? { lifecycles: [selector.lifecycle] } : {}), read: row.read === "off" ? "none" : "explicit" });
+      ...(selector.lifecycle !== undefined ? { lifecycles: [selector.lifecycle] } : {}), read: row.read === "off" ? "none" : byName });
   }
-  return out;
+  // A row that closes every class closes the space: nothing is scanned for it.
+  return out.some(one => one.read === "none" && !one.kinds && !one.scenes && !one.lifecycles && !one.sources) ? "none" : out;
 }
 
 /**
@@ -181,11 +188,18 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
     if (request.purgeSelection) return { allowed: inspection(caller, request, state, session) };
     const operation = request.operation, managing = caller.person === true && caller.purpose === "management";
     if (!request.scopes.length || !request.scopes.every(place => scopedAccess(caller, place, operation, state))) return deny;
-    // A named entry accepted for forgetting cannot enter model use or a new change while its cleanup is pending; the person's
-    // management reads and the delete itself still reach it. Unnamed reads never see it: forgetting tombstones it first.
+    // An entry accepted for forgetting takes no new change, and no read may return it while its cleanup is pending; the
+    // person's management reads and the delete itself still reach it. Once it is tombstoned or removed, no read returns it,
+    // so a read naming it goes on for its other entries. A read naming nothing waits while any forgetting in its space
+    // still has an entry neither tombstoned nor removed.
     let phase: MemoryForgettingPhase | undefined;
-    if (operation !== "delete" && !(operation === "manage-read" && managing) && request.refs?.some(ref => request.scopes.some(place =>
-      (["memory", "memory-candidate"] as const).some(kind => (phase ??= state.owner.forgettingPhase()).isForgotten(scopeOf(place), place.owner, kind, ref.id))))) return deny;
+    const current = () => phase ??= state.owner.forgettingPhase();
+    if (operation !== "delete" && !(operation === "manage-read" && managing)) {
+      const reading = operation === "read" || operation === "manage-read";
+      if (request.refs?.some(ref => request.scopes.some(place => reading ? current().cleanupPending(scopeOf(place), place.owner, ref.id)
+        : (["memory", "memory-candidate"] as const).some(kind => current().isForgotten(scopeOf(place), place.owner, kind, ref.id))))) return deny;
+      if (reading && !request.refs?.length && request.scopes.some(place => current().cleanupPending(scopeOf(place), place.owner))) return deny;
+    }
     if (state.deletion) return { allowed: operation === "manage-read" || operation === "delete" };
     if (operation === "manage-read" || operation === "delete") {
       if (managing) return { allowed: true };
@@ -235,7 +249,12 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
       const state = await current(caller);
       const first = state ? judge(caller, request, state, session) : { allowed: false };
       if (!first.allowed) return { allowed: false };
-      return { ...first, current: () => { const now = currentFacts(caller); return !!now && judge(caller, request, now, session).allowed; } };
+      // Still current while the same facts give the same answer: a read whose restrictions changed since (a class closed)
+      // stops before it returns, and asking again gets the new ones.
+      return { ...first, current: () => {
+        const now = currentFacts(caller), again = now && judge(caller, request, now, session);
+        return !!again && again.allowed && isDeepStrictEqual(again.restrictions ?? [], first.restrictions ?? []);
+      } };
     },
     async callerForSession(owner, sessionId) {
       if (owner.actor_id !== LOCAL_PERSON_ACTOR_ID || !owner.project_id || !owner.plugin_id || !sessionId) return undefined;

@@ -159,7 +159,7 @@ for (const changed of ["task-permission", "formal-version", "pending-version"] a
     try {
       if (changed === "task-permission") service.savePrefs(person, "project", { task_recall: false });
       else if (changed === "formal-version") await service.change(person, { memory_id: formal.memory_id, expected_version: formal.version, action: "update", text: "本人改为由乙负责发布" });
-      else await env.raw(person).candidates.discard({ scope: "project", owner: "project-a", candidate_id: pending.candidate_id!, expected_version: 1, operation_id: "discard-context" });
+      else await env.raw(person).candidates.close({ scope: "project", owner: "project-a", candidate_id: pending.candidate_id!, expected_version: 1, operation_id: "discard-context" });
     } finally { release(); }
     const result = await running;
     assert.equal(result.formation.outcome, "failed");

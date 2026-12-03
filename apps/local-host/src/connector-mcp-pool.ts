@@ -45,9 +45,9 @@ export interface PooledMcpConnection {
 }
 
 /**
- * Who shares one server session: the project the call is made in (null outside any) and the principal making it. Principals are a person
- * (the person, their assistant and their own workflows), one plugin installation, a plugin handing in one original caller's call, or one
- * external MCP client (`mcpSessionOwner`). `plugin` is the plugin's UUID when a plugin made or handed in the call: what a revocation or an
+ * Who shares one server session: the project the call is made in (null outside any) and the principal making it, read from the call's
+ * signed `principal`: a person (the person, their assistant, their tasks and workflows), one plugin, a plugin handing in one original
+ * caller's call, or one external MCP client (`mcpSessionOwner`). `plugin` is the plugin's UUID when a plugin made or handed in the call: what a revocation or an
  * uninstall names; it is not part of the key (the principal already says it).
  */
 export interface McpSessionOwner { project: string | null; principal: string; plugin?: string }

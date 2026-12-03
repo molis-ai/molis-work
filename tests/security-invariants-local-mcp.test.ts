@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { callMcpConnectionTool, connectLocalMcp, connectorLocalActions, connectorManagementActions, connectorProtocolSecrets, mcpSessionOwner, withConnectorConnections, withConnectorProtocols, type ConnectorProtocolConfiguration, type McpSessionOwner } from "@molis-ai/molis-work-app-local-host";
-import type { PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { CallPrincipal, PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
 import { newPublisher } from "./fixtures/sandbox-package.js";
 import { signedContentPackage } from "./fixtures/content-package.js";
@@ -103,6 +103,14 @@ test("S-mcp-session-pool projects never share a pooled local MCP program, the pe
   assert.equal(await g.pidFor(home.host.actionClient(a.reference), inA), first, "calls in one project share its program");
   const other = await g.pidFor(home.host.actionClient(b.reference), inB);
   assert.equal(new Set([person, first, other]).size, 3, "another project, and the Home outside any project, each get a program of their own");
+  // Who shares is read from the signed principal only, never from the audience or actor id a call names.
+  const asClient = (client_id: string, actor_id = caller.actor_id) => {
+    const context: ActionCallContext = { ...caller, audience: "mcp", actor_id, principal: { kind: "mcp_client", client_id } };
+    return g.pidOf(mcpSessionOwner(context));
+  };
+  const client = await asClient("client-1");
+  assert.equal(await asClient("client-1", "another-actor"), client, "one principal keeps its program whatever actor id its calls name");
+  assert.equal(new Set([person, client, await asClient("client-2")]).size, 3, "two principals never share one, even under the same actor id");
   const programs = g.pids("pids.log");
   assert.ok([person, first, other].every(pid => programs.includes(pid)));
   assert.equal(g.pids("helpers.log").length, programs.length, "every program started one of its own");
@@ -135,15 +143,15 @@ test("S-mcp-session-pool uninstalling a plugin ends the MCP sessions of its own 
   await b.install(content);
   // A relayed call carries the relaying plugin's Manifest `plugin_uuid` as `delegated_by` (plugin-action-delegation.ts); the uninstall
   // closes by the installation record's `plugin_id`: the same value, or the relayed session would outlive the uninstall.
-  const relayedBy = content.payload.manifest.plugin_uuid, record = (await a.overview()).find(row => row.plugin_id === relayedBy)!;
-  const installId = record.install_id;
-  const at = (project_id: string, extra: Partial<ActionCallContext> = {}) => mcpSessionOwner({ project_id, audience: "agent", actor_id: "local-mcp-person", ...extra });
-  const own = (project_id: string) => at(project_id, { calling_install_id: installId, calling_plugin_uuid: relayedBy });
+  const relayedBy = content.payload.manifest.plugin_uuid;
+  assert.ok((await a.overview()).some(row => row.plugin_id === relayedBy), "the installation record carries the Manifest plugin_uuid");
+  const at = (project_id: string, extra: Partial<Pick<ActionCallContext, "principal" | "delegated_by">> = {}) => mcpSessionOwner({ project_id, principal: { kind: "assistant" }, ...extra });
+  const own = (project_id: string) => at(project_id, { principal: { kind: "plugin", plugin_uuid: relayedBy } });
   const closing = [await g.pidOf(own(a.project_id)), await g.pidOf(own(b.project_id)),
-    await g.pidOf(at(a.project_id, { delegated_by: relayedBy, delegated_audience: "agent" })), await g.pidOf(at(b.project_id, { delegated_by: relayedBy, delegated_audience: "mcp", audience: "mcp", actor_id: "client-1" }))];
+    await g.pidOf(at(a.project_id, { delegated_by: relayedBy })), await g.pidOf(at(b.project_id, { delegated_by: relayedBy, principal: { kind: "mcp_client", client_id: "client-1" } }))];
   const staying = [await g.pidOf(at(a.project_id)), await g.pidOf(at(b.project_id)),
-    await g.pidOf(at(a.project_id, { calling_install_id: "another-installation", calling_plugin_uuid: "5d1c2f8e-7a43-4b6e-9c0d-2e8f1a3b4c5d" })),
-    await g.pidOf(at(a.project_id, { delegated_by: "5d1c2f8e-7a43-4b6e-9c0d-2e8f1a3b4c5d", delegated_audience: "agent" }))];
+    await g.pidOf(at(a.project_id, { principal: { kind: "plugin", plugin_uuid: "5d1c2f8e-7a43-4b6e-9c0d-2e8f1a3b4c5d" } })),
+    await g.pidOf(at(a.project_id, { delegated_by: "5d1c2f8e-7a43-4b6e-9c0d-2e8f1a3b4c5d" }))];
   assert.equal(new Set([...closing, ...staying]).size, 8, "each plugin, each relay and the person have a session of their own in each project");
   const held = g.call(own(a.project_id), "hold");
   await waitFor(() => g.sent().includes("hold"));
@@ -163,12 +171,13 @@ test("S-mcp-session-pool revoking an MCP grant ends the sessions of the subject 
   const partition = (project: { project_id: string }) => ({ kind: "partition", partitionId: project.project_id }) as const;
   const revoked = async (scope: ReturnType<typeof partition> | { kind: "home" }, subjectKey: string, capability: string) =>
     service.revoke(me, (await service.recordGrant(me, { scope, subjectKey, capability, origin: "explicit_grant" })).grantId);
-  const at = (project_id: string, extra: Partial<ActionCallContext> = {}) => mcpSessionOwner({ project_id, audience: "agent", actor_id: "local-mcp-person", ...extra });
+  const at = (project_id: string, extra: Partial<Pick<ActionCallContext, "principal" | "delegated_by">> = {}) => mcpSessionOwner({ project_id, principal: { kind: "assistant" }, ...extra });
   const pluginUuid = "5d1c2f8e-7a43-4b6e-9c0d-2e8f1a3b4c5d";
-  const [personA, personB, clientA, pluginA] = [await g.pidOf(at(a.project_id)), await g.pidOf(at(b.project_id)),
-    await g.pidOf(at(a.project_id, { audience: "mcp", actor_id: "client-1" })),
-    await g.pidOf(at(a.project_id, { calling_install_id: "an-installation", calling_plugin_uuid: pluginUuid }))];
-  assert.equal(new Set([personA, personB, clientA, pluginA]).size, 4);
+  const client = (client_id: string): CallPrincipal => ({ kind: "mcp_client", client_id });
+  const [personA, personB, clientA, otherClientA, pluginA] = [await g.pidOf(at(a.project_id)), await g.pidOf(at(b.project_id)),
+    await g.pidOf(at(a.project_id, { principal: client("client-1") })), await g.pidOf(at(a.project_id, { principal: client("client-2") })),
+    await g.pidOf(at(a.project_id, { principal: { kind: "plugin", plugin_uuid: pluginUuid } }))];
+  assert.equal(new Set([personA, personB, clientA, otherClientA, pluginA]).size, 5, "different principals never share a program");
   await revoked(partition(a), "assistant", "dir:read:notes");
   await revoked({ kind: "home" }, `plugin:${pluginUuid}`, "network:example.com");
   assert.equal(g.running([personA, personB, clientA, pluginA]), true, "a revocation of something no MCP session uses ends none");
@@ -184,9 +193,9 @@ test("S-mcp-session-pool revoking an MCP grant ends the sessions of the subject 
   await g.ended([pluginA]);
   await revoked({ kind: "home" }, "mcp_client:client-1", "mcp:external");
   await g.ended([clientA]);
-  assert.equal(g.running([personB]), true);
+  assert.equal(g.running([personB, otherClientA]), true, "revoking one client's grant ends that principal's program, not another client's");
   g.disable();
-  await g.ended([personB]);
+  await g.ended([personB, otherClientA]);
 });
 
 test("ASC-15 ASC-17 ASC-19: a failed local update preserves the working configuration; stale revisions cannot start a replacement", async t => {

@@ -30,7 +30,7 @@ import { publicAddress, sendPublicHttpsResponse } from "./public-https.js";
 import { activeMcpOperation, resolveMcpServer, mcpOperationAuthority, mcpSourcePin, productMcpClientEligible, type McpSourcePin, type McpOperationAuthority, type StoredMcpConfiguration } from "./connector-mcp-configuration.js";
 import { businessMcpRequestId, localMcpConnectionState, openLocalMcpClient, trackMcpDispatch, watchMcpReplies, watchMcpStdioDispatch, type McpDispatch, type McpDispatchWatch } from "./connector-local-mcp.js";
 import { createMcpConnectionPool, mcpWithdrawalOf, type McpConnectionBinding, type McpIdleRelease, type McpSessionOwner, type McpSessionView, type OpenedMcpConnection, type PooledMcpConnection } from "./connector-mcp-pool.js";
-import type { PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { permissionSubjectOf, subjectKeyOf, type CallPrincipal, type PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
 
 export interface McpServerConfiguration {
   endpoint: string;
@@ -82,7 +82,7 @@ interface McpRequestOptions {
   /** The operation only reads: after the server says it ended the session, it may be sent again on a new one even if it was sent. */
   readOnly?: boolean;
 }
-/** The person, their assistant and their own workflows: one principal (`McpSessionOwner`). */
+/** The person's own principals (the person, their assistant, their tasks and workflows, the Host itself): one owner (`McpSessionOwner`). */
 export const MCP_PERSON_PRINCIPAL = "person";
 interface McpToolRequestOptions extends McpRequestOptions {
   expectedInputFingerprint?: string;
@@ -720,25 +720,29 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
 export const { startMcpConnection, completeMcpAuthorization, inspectMcpConnection, callMcpConnectionTool, readMcpConnectionResource, getMcpConnectionDescriptor, resolveMcpConnectionToken, withdrawMcpSessions } = createConnectorMcpHost();
 
 /**
- * Whose server session an action call shares (`McpSessionOwner`): its project, and as principal the plugin installation that made it, the
- * plugin that handed it in together with whom it handed in for (`delegated_by` and `delegated_audience`: an external MCP client relayed
- * through a plugin never shares the person's session through the same plugin), the external MCP client, or else the person (their assistant
- * and their own workflows with them).
+ * A call principal as a session owner: a plugin and an external MCP client by their permission subject key (`plugin:<uuid>`,
+ * `mcp_client:<id>`), every other kind is the person's own and shares the person's session (user decision 2026-12-03).
  */
-export function mcpSessionOwner(caller: Pick<ActionCallContext, "project_id" | "audience" | "actor_id" | "calling_install_id" | "calling_plugin_uuid" | "delegated_by" | "delegated_audience">): McpSessionOwner {
-  const direct = (audience: ActionCallContext["audience"] | undefined) => audience === "mcp" ? `mcp:${caller.actor_id}` : MCP_PERSON_PRINCIPAL;
-  if (caller.calling_install_id) return { project: caller.project_id, principal: `install:${caller.calling_install_id}`, ...(caller.calling_plugin_uuid && { plugin: caller.calling_plugin_uuid }) };
-  if (caller.delegated_by) return { project: caller.project_id, principal: `delegated:${caller.delegated_by}:${direct(caller.delegated_audience)}`, plugin: caller.delegated_by };
-  return { project: caller.project_id, principal: direct(caller.audience) };
+const ownerKeyOf = (principal: CallPrincipal) =>
+  principal.kind === "plugin" || principal.kind === "mcp_client" ? subjectKeyOf(permissionSubjectOf(principal)) : MCP_PERSON_PRINCIPAL;
+
+/**
+ * Whose server session an action call shares (`McpSessionOwner`): its project, and the Host-signed `principal` of the call context, the one
+ * source of who is calling (C-05; `audience` and `actor_id` are not read). A call a plugin handed in (`delegated_by`) carries its original
+ * caller's principal and keeps a session apart from that caller's direct one: an external MCP client relayed through a plugin never shares
+ * the person's session through the same plugin.
+ */
+export function mcpSessionOwner(caller: Pick<ActionCallContext, "project_id" | "principal" | "delegated_by">): McpSessionOwner {
+  const principal = ownerKeyOf(caller.principal);
+  if (caller.delegated_by) return { project: caller.project_id, principal: `delegated:${caller.delegated_by}:${principal}`, plugin: caller.delegated_by };
+  return { project: caller.project_id, principal, ...(caller.principal.kind === "plugin" && { plugin: caller.principal.plugin_uuid }) };
 }
 /**
- * An uninstalled or reinstalled installation's sessions close now (C-09), in every project: since batch 109 one installation is the Home's
- * and an uninstall from any project takes it off everywhere. Its own calls and the calls it relayed (`delegated:`) close; nobody else's.
+ * An uninstalled or reinstalled plugin's sessions close now (C-09), in every project: since batch 109 one installation is the Home's and an
+ * uninstall from any project takes it off everywhere. Its own calls and the calls it relayed (`delegated:`) close; nobody else's.
  */
-export function closeInstallationMcpSessions(home: string, record: { install_id: string; plugin_id: string }): Promise<void> {
-  const delegated = `delegated:${record.plugin_id}:`;
-  return withdrawMcpSessions(home, owner => owner.principal === `install:${record.install_id}` || owner.principal.startsWith(delegated),
-    new ActionError("actions.plugin_unavailable", "插件已卸载"));
+export function closeInstallationMcpSessions(home: string, record: { plugin_id: string }): Promise<void> {
+  return withdrawMcpSessions(home, owner => owner.plugin === record.plugin_id, new ActionError("actions.plugin_unavailable", "插件已卸载"));
 }
 /** A deleted project's sessions close now. */
 export const closeProjectMcpSessions = (home: string, projectId: string): Promise<void> =>
@@ -761,7 +765,7 @@ export function mcpSessionsRevokedBy(event: PermissionRevokedEvent): ((session: 
   const subject = event.subjectKey, named = (prefix: string) => subject.startsWith(prefix) ? subject.slice(prefix.length) : undefined;
   const plugin = named("plugin:"), client = named("mcp_client:"), server = named("mcp:");
   const whose = plugin !== undefined ? (session: McpSessionView) => session.plugin === plugin
-    : client !== undefined ? (session: McpSessionView) => session.principal === `mcp:${client}`
+    : client !== undefined ? (session: McpSessionView) => session.principal === subject
     : server !== undefined ? (session: McpSessionView) => session.id === server
     : (session: McpSessionView) => session.principal === MCP_PERSON_PRINCIPAL;
   return session => (project === undefined || session.project === project) && whose(session);

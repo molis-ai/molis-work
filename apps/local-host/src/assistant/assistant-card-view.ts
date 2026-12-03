@@ -56,7 +56,8 @@ function cardField(field: AssistantCard["fields"][number], question: string | un
  * The card drawn: what it does and to what, the fields the person may change while it can run, the rest as the exact
  * values that would run, and once it ran (or could not), how it stands, with its result's 「打开」 as the control the row's
  * outcome step presses (AC-06, `cardOutcomeSteps`). A stale card offers only a fresh preparation, where
- * its keeper can make one (`redo`; the Assistant can, a plugin's round card cannot).
+ * its keeper can make one (`redo`; the Assistant can, a plugin's round card cannot); one whose outcome was never confirmed offers only
+ * putting it away.
  */
 export function assistantCardHtml(card: AssistantCard, say: (text: string, values?: Record<string, string | number>) => string, zone?: string, redo = true): string {
   const open = card.status === "ready" || card.status === "needs-input" || card.status === "failed";
@@ -65,7 +66,10 @@ export function assistantCardHtml(card: AssistantCard, say: (text: string, value
   const shown = card.fields.filter(field => !editable.includes(field));
   const state = STATUS[card.status], outcome = card.outcome ? stored.text(card.outcome) : "";
   const result = card.status === "done" ? card.presentation : undefined;
-  const actions = open ? [{ id: "run", label: card.status === "failed" ? say("workbench.assistant-card-view.try-again") + say("common.punctuation.label-separator") + card.title : card.title, variant: "primary" as const }, { id: "dismiss", label: say("workbench.assistant-card-view.dismiss") }] : [];
+  const dismiss = { id: "dismiss", label: say("workbench.assistant-card-view.dismiss") };
+  // An unconfirmed outcome is never run again as it stands; once the person has checked at the owner's, they put the card away.
+  const actions = open ? [{ id: "run", label: card.status === "failed" ? say("workbench.assistant-card-view.try-again") + say("common.punctuation.label-separator") + card.title : card.title, variant: "primary" as const }, dismiss]
+    : card.status === "unknown" ? [dismiss] : [];
   const origin = card.from ? say("workbench.assistant-card-view.title-page", { title: card.from.title || card.from.surface })
     + (card.source_object?.title ? ` · ${say("workbench.assistant-card-view.selected-title", { title: card.source_object.title })}` : "") : "";
   // A result that left a connection to finish gets the platform's connection card under it (ASC-69); the page fills it from the

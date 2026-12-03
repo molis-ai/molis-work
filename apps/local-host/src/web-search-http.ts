@@ -27,9 +27,9 @@ export async function handleWebSearchSettingsHttp(request: IncomingMessage, resp
   try {
     const { assertCurrent } = authorizationSettingsControl(request, response, host, accountCurrent);
     assertCurrent();
-    const body: unknown = await readLocalWebBody(request, 1_024);
+    const body = await readLocalWebBody(request, 1_024);
     // The name is checked here: a name the action does not take would otherwise be dropped. The action checks the value.
-    if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).join() !== "source_id") { sendJson(response, 400, { error: "请求内容无效" }); return true; }
+    if (Object.keys(body).join() !== "source_id") { sendJson(response, 400, { error: "请求内容无效" }); return true; }
     const actions = bindLocalWebActions(host, undefined, LOCAL_OWNER_PERMISSIONS, { assertCurrent, signal: responseAbortSignal(response) });
     sendJson(response, 200, await actions.invoke(webSearchActions.set_default, body));
   } catch (error) { const failure = actionErrorResponse(error); sendJson(response, failure.status, failure.body); }

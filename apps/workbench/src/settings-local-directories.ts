@@ -38,8 +38,7 @@ globalThis.molisWorkBindLocalDirectorySettings = (container = document, context 
   const when = (value) => value ? globalThis.t.text("common.generated.formatted", { value: { kind: "date", at: value, style: "datetime-with-seconds" } }) : "";
   const BY = { person: globalThis.t.text("workbench.settings-local-directories.page"), agent: "Agent", workflow: globalThis.t.text("workbench.settings-local-directories.workflow"), mcp: globalThis.t.text("workbench.settings-local-directories.external-client-mcp"), background: globalThis.t.text("workbench.settings-local-directories.background-scheduled-task") };
   const failed = (failure) => { error.hidden = false; molisWorkRequest.show(error, failure); };
-  const revoke = async (path, label) => {
-    if (!confirm(label)) return;
+  const revoke = async (path) => {
     error.hidden = true;
     try { await molisWorkRequest("/api/host/directory-grants/" + path, { method: "DELETE" }); await load(); }
     catch (failure) { failed(failure); }
@@ -62,7 +61,7 @@ globalThis.molisWorkBindLocalDirectorySettings = (container = document, context 
     }
     const take = el("button", "mw-btn mw-btn--secondary mw-btn--sm", globalThis.t.text("workbench.settings-local-directories.withdraw")); take.type = "button";
     take.setAttribute("aria-label", globalThis.t.text("workbench.settings-local-directories.withdraw-named", { path: grant.root }));
-    take.addEventListener("click", () => revoke("grant/" + encodeURIComponent(grant.grant_id), globalThis.t.text("workbench.settings-local-directories.after-plugin-can-no-longer-read-folder-would")));
+    take.addEventListener("click", () => revoke("grant/" + encodeURIComponent(grant.grant_id)));
     item.append(take);
     return item;
   };
@@ -78,7 +77,7 @@ globalThis.molisWorkBindLocalDirectorySettings = (container = document, context 
       const group = part("plugin");
       group.dataset.pluginId = pluginId;
       group.querySelector("[data-local-directory-plugin-name]").textContent = owned[0].plugin_name;
-      group.querySelector("[data-local-directory-take-all]").addEventListener("click", () => revoke("plugin/" + encodeURIComponent(pluginId), globalThis.t.text("workbench.settings-local-directories.take-back-every-folder-permission-plugin-has")));
+      group.querySelector("[data-local-directory-take-all]").addEventListener("click", () => revoke("plugin/" + encodeURIComponent(pluginId)));
       group.querySelector(".mw-settings-section__rows").append(...owned.map(grantRow));
       return group;
     }));

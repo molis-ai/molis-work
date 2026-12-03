@@ -5,21 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import type { HostSurfaceAction, HostSurfaceRoundEnd } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
-import { ComputerDesk, ComputerRecords, ComputerSettings, desktopTaskComplete } from "@molis-ai/molis-work-app-local-host";
-
-test("a desktop task is finished only when a window title, a file, or the record shows it", () => {
-  const wanted = { windowTitle: "备忘录", file: "笔记.txt", record: "已保存" };
-  const said = desktopTaskComplete(wanted, { windowTitle: "未命名", files: [], record: ["模型说完成了"] }, true);
-  assert.equal(said.complete, false);
-  assert.match(said.reason, /模型说完成了/);
-
-  const titled = desktopTaskComplete({ windowTitle: "备忘录" }, { windowTitle: "备忘录" }, false);
-  assert.equal(titled.complete, true);
-  const filed = desktopTaskComplete({ file: "笔记.txt" }, { files: ["笔记.txt"] }, false);
-  assert.equal(filed.complete, true);
-  const recorded = desktopTaskComplete({ record: "已保存" }, { record: ["写入 笔记.txt：已保存"] }, true);
-  assert.equal(recorded.complete, true);
-});
+import { ComputerDesk, ComputerRecords, ComputerSettings } from "@molis-ai/molis-work-app-local-host";
 
 const presence = { locked: false, screensaver: false, displays_asleep: false, on_console: true, idle_seconds: 0 };
 const permissions = { accessibility: true, screen_recording: true, input_monitoring: true };
@@ -71,48 +57,23 @@ async function finishRound(goal: string, window: { title: string; document?: str
   }
 }
 
-test("a model run ending does not complete the desktop record unless the window, a file, or the record shows it", async () => {
-  const said = await finishRound("窗口：备忘录\n文件：笔记.txt\n记录：已保存", { title: "未命名" }, [{ what: "app", app: "com.apple.TextEdit" }]);
-  assert.equal(said?.outcome, "failed");
-  assert.match(said?.conclusion ?? "", /模型说完成了/);
-
-  const titled = await finishRound("窗口：备忘录", { title: "备忘录" }, [{ what: "app", app: "com.apple.TextEdit" }]);
-  assert.equal(titled?.outcome, "completed");
-
-  const filed = await finishRound("文件：笔记.txt", { title: "未命名" }, [
-    { what: "app", app: "com.apple.TextEdit" },
-    { what: "upload", from: ["笔记.txt"] },
-  ]);
-  assert.equal(filed?.outcome, "completed");
-
-  const recorded = await finishRound("记录：已保存", { title: "未命名" }, [
-    { what: "app", app: "com.apple.TextEdit" },
-    { what: "menu", path: ["文件", "已保存"] },
-  ]);
-  assert.equal(recorded?.outcome, "completed");
+// BM-1166: the record says how the run ended. A goal written as "窗口：/文件：/记录：" lines is the person's wording, not a
+// checklist the Host grades: a finished run is never turned into a failure because a line it names was not seen.
+test("BM-1166 a finished desktop round is recorded as completed, whatever its goal names", async () => {
+  for (const goal of ["窗口：备忘录\n文件：笔记.txt\n记录：已保存", "打开备忘录", ""]) {
+    const done = await finishRound(goal, { title: "未命名" }, [{ what: "app", app: "com.apple.TextEdit" }]);
+    assert.equal(done?.outcome, "completed", goal);
+    assert.equal(done?.goal, goal);
+  }
 });
 
-// ACL-09 judges a run that says it completed; a round that was stopped, or whose run failed, keeps that outcome (review F-16).
-test("a stopped round is recorded as stopped and a failed run as failed, not as the model claiming it was done", async () => {
-  const stopped = await finishRound("窗口：备忘录", { title: "未命名" }, [{ what: "app", app: "com.apple.TextEdit" }], "stopped");
+// ACL-09: a round that was stopped, or whose run failed, keeps that outcome (review F-16).
+test("a stopped round is recorded as stopped and a failed run as failed", async () => {
+  const stopped = await finishRound("窗口：备忘录", { title: "备忘录" }, [{ what: "app", app: "com.apple.TextEdit" }], "stopped");
   assert.equal(stopped?.outcome, "stopped");
-  assert.equal(stopped?.conclusion, "这一轮被停下了");
-  const failed = await finishRound("窗口：备忘录", { title: "未命名" }, [{ what: "app", app: "com.apple.TextEdit" }], "failed");
+  const failed = await finishRound("窗口：备忘录", { title: "备忘录" }, [{ what: "app", app: "com.apple.TextEdit" }], "failed");
   assert.equal(failed?.outcome, "failed");
-  assert.doesNotMatch(failed?.conclusion ?? "", /模型说完成了/);
-  // A stopped round whose facts happen to be there is still the person's stop, not a completion.
-  const stoppedThere = await finishRound("窗口：备忘录", { title: "备忘录" }, [{ what: "app", app: "com.apple.TextEdit" }], "stopped");
-  assert.equal(stoppedThere?.outcome, "stopped");
-});
-
-test("a goal that names no window, file or record is not completed, and says that instead of blaming the model", async () => {
-  const unlabeled = await finishRound("打开备忘录", { title: "备忘录" }, [{ what: "app", app: "com.apple.TextEdit" }]);
-  assert.equal(unlabeled?.outcome, "failed");
-  assert.match(unlabeled?.conclusion ?? "", /没有写要核对的窗口、文件或记录/);
-  assert.doesNotMatch(unlabeled?.conclusion ?? "", /模型说完成了/);
-  assert.equal(desktopTaskComplete({}, { windowTitle: "备忘录" }, true).complete, false);
-  // A Host that does not say how the run ended: the facts decide, and nothing is said about the model.
-  const unsaid = await finishRound("窗口：备忘录", { title: "未命名" }, [{ what: "app", app: "com.apple.TextEdit" }], null);
-  assert.equal(unsaid?.outcome, "failed");
-  assert.doesNotMatch(unsaid?.conclusion ?? "", /模型说完成了/);
+  // A Host that releases without saying how the run ended is not taken as a finished task.
+  const unsaid = await finishRound("窗口：备忘录", { title: "备忘录" }, [{ what: "app", app: "com.apple.TextEdit" }], null);
+  assert.equal(unsaid?.outcome, "stopped");
 });

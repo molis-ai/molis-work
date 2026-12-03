@@ -17,8 +17,8 @@ function fixtureCleanup(t: TestContext) {
 }
 
 // AC27: typing Chinese through an input method, the Enter that commits a candidate is the IME's, never a Send — not even with
-// the send modifier held (UIC-05: ⌘/Ctrl+Enter sends, a bare Enter is a new line).
-test("底栏：输入法组合中按 ⌘↵ 只确认候选、不发送；组合结束后 ⌘↵ 才发送", { timeout: 60_000 }, async t => {
+// the send modifier held (UIC-05, user 2026-12-03: Enter sends, Shift+Enter is a new line, ⌘/Ctrl+Enter sends too).
+test("底栏：输入法组合中按回车（含 ⌘↵）只确认候选、不发送；组合结束后回车才发送", { timeout: 60_000 }, async t => {
   const cleanup = fixtureCleanup(t);
   let homeDirectory: string | undefined;
   t.after(async () => {
@@ -58,11 +58,11 @@ test("底栏：输入法组合中按 ⌘↵ 只确认候选、不发送；组合
   assert.equal(await evaluate("document.querySelector('[data-assistant-composer] .mw-composer__input').value"), "测试", "the candidate is committed into the input");
   assert.equal(await works(), before, "committing a candidate sends nothing");
   assert.equal(await evaluate("document.querySelector('[data-assistant-panel]').hidden"), true, "no work opened");
-  // With the composition over, ⌘/Ctrl+Enter sends what was typed.
-  await command("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: 2 }, sessionId);
-  await command("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: 2 }, sessionId);
+  // With the composition over, a bare Enter sends what was typed.
+  await command("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: 0 }, sessionId);
+  await command("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: 0 }, sessionId);
   await waitFor(`!document.querySelector('[data-assistant-panel]').hidden`);
-  assert.equal(await works(), before + 1, "one ⌘/Ctrl+Enter after the composition sends once");
+  assert.equal(await works(), before + 1, "one Enter after the composition sends once");
 });
 
 

@@ -39,7 +39,7 @@ export interface MwComposerStatus {
 export interface MwComposerLabels {
   /** The text area's accessible name: "发给 助理 的话", "评论". */
   input: string;
-  /** The send button's name, and its tooltip with the key: "发送", "发送（⌘↵）". */
+  /** The send button's name, and its tooltip with the key: "发送", "发送（↵）". */
   send: string;
   sendTitle: string;
   /** The ＋ button: "添加文件与资料". */
@@ -84,7 +84,7 @@ export interface MwComposerLabels {
 /** The words of one delivery (`AgentSteerMode`, keyed by mode, never by its words): GLOSSARY's 补充, 打断并改向, 下一轮再做. */
 export interface MwComposerDeliveryWords {
   name: string;
-  /** The name with its key, if it has one ("补充（⌘↵）"). */
+  /** The name with its key, if it has one ("补充（↵）"). */
   title: string;
   /** What choosing it does, under its name in the ▾ menu. */
   description: string;

@@ -10,7 +10,7 @@ import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
 import { newPublisher } from "./fixtures/sandbox-package.js";
 import { signedContentPackage } from "./fixtures/content-package.js";
 
-const caller: ActionCallContext = { actor_id: "local-mcp-person", audience: "agent", project_id: null,
+const caller: ActionCallContext = { actor_id: "local-mcp-person", audience: "agent", principal: { kind: "assistant" }, project_id: null,
   permissions: ["connectors:management:read", "connectors:management:write", "mcp:external"] };
 const source = `import {createInterface} from 'node:readline';
 import {appendFileSync,writeFileSync} from 'node:fs';
@@ -97,7 +97,7 @@ test("S-mcp-session-pool projects never share a pooled local MCP program, the pe
   await home.host.homeActionClient().invoke(caller, connectorManagementActions.check, { connection_id: g.id });
   const [a, b] = [await home.createProject("Project A"), await home.createProject("Project B")];
   const person = await g.pidFor(home.host.homeActionClient(), caller);
-  assert.equal(await g.pidFor(home.host.homeActionClient(), { ...caller, audience: "user" }), person, "the person and their assistant share one program");
+  assert.equal(await g.pidFor(home.host.homeActionClient(), { ...caller, audience: "user", principal: { kind: "human", entry: "workbench" } }), person, "the person and their assistant share one program");
   const inA = { ...caller, project_id: a.project_id }, inB = { ...caller, project_id: b.project_id };
   const first = await g.pidFor(home.host.actionClient(a.reference), inA);
   assert.equal(await g.pidFor(home.host.actionClient(a.reference), inA), first, "calls in one project share its program");

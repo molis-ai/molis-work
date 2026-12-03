@@ -9,7 +9,7 @@ import { t as uiText, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { judgmentRecommendationKeys, subjectOfferChoices } from "@molis-ai/molis-work-kernel";
 import { readText, listJoin } from "./web-locale.js";
 import { readMcpActionAccess } from "./mcp-action-access.js";
-import { actionClientAudience, createMcpActionGrant, openByDefault, resolveMcpActionContext } from "./mcp-action-grants.js";
+import { actionClientAudience, actionClientPrincipal, createMcpActionGrant, openByDefault, resolveMcpActionContext } from "./mcp-action-grants.js";
 import { actionGrantKey, readMcpToolPreference, writeMcpActionGrants, type McpActionGrantExpected, type McpGrantIdentity, type McpToolPreference } from "./mcp-settings-store.js";
 import { isTaskGrantSubject } from "./task-grant-subjects.js";
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
@@ -53,7 +53,7 @@ export async function changeMcpActionAccess(home: string, host: MolisWorkLocalHo
   const expected = new Map(changes.map(row => [actionGrantKey(identity(caller, row)), row.expected]));
   if (expected.size !== changes.length) throw mcpErrors.grant_invalid("同一项授权只能选择一次");
   const save = async (grants: Parameters<typeof writeMcpActionGrants>[1], owner = control, read?: ReadonlyMap<string, McpActionGrantExpected>) => {
-    const written = await writeMcpActionGrants(home, grants, { by: { ...caller, actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience: "user" }, expected, control: owner, read });
+    const written = await writeMcpActionGrants(home, grants, { by: { ...caller, actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" } }, expected, control: owner, read });
     return written.action_grants.find(row => actionGrantKey(row) === key)!;
   };
   const previous = preference.action_grants.find(grant => actionGrantKey(grant) === key);
@@ -192,7 +192,7 @@ export async function handleMcpActionSettingsHttp(request: IncomingMessage, resp
     }
     // A task's grant subject is given only what `agent.task_grants.set` records for the categories the person turned on; here it is no client.
     if (isTaskGrantSubject(clientId)) throw mcpErrors.grant_invalid("任务能读的数据在任务里设置，不在对外接入里");
-    const caller: ActionCallContext = { actor_id: clientId, project_id: projectId, audience: actionClientAudience(clientId), permissions: [] };
+    const caller: ActionCallContext = { actor_id: clientId, project_id: projectId, audience: actionClientAudience(clientId), principal: actionClientPrincipal(clientId), permissions: [] };
     const preference = await readMcpToolPreference(homeDirectory);
     let scopeMissing = false;
     const project = () => projectId ? withCatalog({ homeDirectory }, catalog => {

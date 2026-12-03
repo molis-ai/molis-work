@@ -45,7 +45,7 @@ async function open(home: string) {
   const ledger = openMemoryLedger({ homeDirectory: home });
   const service = new MemoryService({ ledger, backend: prologueMemoryBackend(async () => agents.agentHost.adapter("prologue").memory!) });
   const actions = bindActionClient(host.homeActionClient(), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null,
-    audience: "user" as const, permissions: [...MEMORY_PERMISSIONS] }));
+    audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
   return { host, withCatalog, service, ledger, actions, adapter: agents.agentHost.adapter("prologue"), close: async () => { ledger.close(); await host.close(); } };
 }
 
@@ -215,7 +215,7 @@ for (const shape of ["missing-ledger", "wrong-version", "missing-prefs", "partia
     const unbound = new MolisWorkLocalHost({ completeText: null });
     try {
       assert.throws(() => ensureSystemAgentService(unbound, home), refused);
-      assert.equal((await unbound.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", permissions: [...MEMORY_PERMISSIONS] })).some(action => action.capability_id.startsWith("memory.")), false);
+      assert.equal((await unbound.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...MEMORY_PERMISSIONS] })).some(action => action.capability_id.startsWith("memory.")), false);
       const generate = hostTextGeneration({ homeDirectory: home, env: { MOLIS_WORK_TEXT_API_KEY: "test-only", MOLIS_WORK_TEXT_BASE_URL: "http://127.0.0.1:1/v1", MOLIS_WORK_TEXT_MODEL: "test-only" } });
       assert.ok(generate);
       await assert.rejects(generate("must not dispatch", { timeoutMs: 500 }), { code: "actions.service_unavailable", message: "AI 执行服务尚未就绪或已停止，请稍后重试；材料已保留" });
@@ -288,7 +288,7 @@ test("the public Host constructor accepts a Home alias and preserves one owner a
   assert.equal(ensureSystemAgentService(host, alias), agents);
   await agents.ready;
   const client = () => bindActionClient(host!.homeActionClient(), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null,
-    audience: "user" as const, permissions: [...MEMORY_PERMISSIONS] }));
+    audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
   const saved = await client().invoke(memoryActions.write, { scope: "personal", text: "Home 别名保持原记忆", kind: "convention" });
   await host.close(); host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   await ensureSystemAgentService(host, alias).ready;

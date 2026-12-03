@@ -87,7 +87,7 @@ async function harness(hooks: { installed?(): Promise<void>; committing?(): Prom
       return record && packages.load(pluginId, record.publisher_signature, record.version).packaged;
     } });
   actions.registerProvider(pluginInstallProvider(install, importer, home));
-  const control: ActionExecutionContext = { ...who, call_id: "skill-import-test", audience: "user", permissions: [...PLUGIN_INSTALL_PERMISSIONS, SKILLS_MANAGE_PERMISSION],
+  const control: ActionExecutionContext = { ...who, call_id: "skill-import-test", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...PLUGIN_INSTALL_PERMISSIONS, SKILLS_MANAGE_PERMISSION],
     user_action: { source: "web", conversation_ref: "test", message_ref: "confirm" }, beforeEffect: async () => undefined };
   const service = { preview: importer.preview.bind(importer), confirm: (input: Parameters<SkillImportService['confirm']>[0], person: typeof who) =>
     importer.confirm(input, person, { ...control, ...person }) };
@@ -436,7 +436,7 @@ test("SKC-10 S-skill-import cancelled or revoked imports cannot sign or commit a
       await writeSkill(h.skills, "notes", good("notes"));
       const preview = await h.service.preview({ source: { kind: "runtime", runtime_id: "claude-code" } }, who);
       const controller = new AbortController(); let revoked = false;
-      const context: ActionCallContext = { ...who, audience: "user", call_id: "cancel-import", permissions: [...PLUGIN_INSTALL_PERMISSIONS, SKILLS_MANAGE_PERMISSION],
+      const context: ActionCallContext = { ...who, audience: "user", principal: { kind: "human", entry: "workbench" }, call_id: "cancel-import", permissions: [...PLUGIN_INSTALL_PERMISSIONS, SKILLS_MANAGE_PERMISSION],
         signal: controller.signal,
         assert_authority_current: reference => {
           if (revoked && reference?.capability_id === confirming.capability_id && reference.provider_id === confirming.provider_id) {

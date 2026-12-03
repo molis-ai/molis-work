@@ -107,7 +107,7 @@ function partitionDoor(home: TestHome, projectId: string) {
   };
 }
 
-const callerIn = (projectId: string): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: projectId, permissions: [] });
+const callerIn = (projectId: string): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId, permissions: [] });
 
 /** A personal-space package whose publisher the person has taken back, with nothing read in between: the personal space's own list is the first to look. */
 async function revokedPersonalPackage(t: TestContext) {

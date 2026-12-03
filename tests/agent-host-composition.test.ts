@@ -27,6 +27,7 @@ import { promptLayerOf } from "@molis-ai/molis-work-contracts/platform/plugin-ag
 import { callerPlugin, startPlugin, withReaderRole } from "./fixtures/plugin-callers.js";
 import { gitHomeHost } from "./fixtures/git-home-host.js";
 
+import { hostOwnCall } from "./fixtures/principals.js";
 /** 产品装配真的构造了 Agent Host，插件经动作够得到它。 */
 
 /** A test-only Runtime that, like any Runtime without a Host approval bridge, can read but not write or run commands. */
@@ -229,7 +230,7 @@ test("装配不带任何默认 Runtime：命令行 Runtime 已删除，没给 Pr
     assert.deepEqual(composition.agentHost.descriptors(), [], "a Host registers only what its owner supplied");
     assert.deepEqual(await (await directoryReader({ localHost, reference, store }, "empty")).invoke(agentHostCapabilities.listRuntimes, []), []);
     // RAC-182: the runtime directory is offered to plugins only; the Host's own client is not one.
-    await assert.rejects(localHost.client(reference).invoke(agentHostCapabilities.listRuntimes, []), { code: "actions.forbidden" });
+    await assert.rejects(localHost.actionClient(reference).invoke(hostOwnCall(reference), agentHostCapabilities.listRuntimes, []), { code: "actions.forbidden" });
   } finally {
     await composition.dispose();
     store.close();
@@ -265,7 +266,7 @@ test("插件的角色从它自己的 Manifest 解析；只读的可用，会写�
     assert.equal(writer?.available, false, "Runtime 没接宿主审批，会写的角色就该不可用");
     assert.match(writer?.reason ?? "", /text-edit/);
     // RAC-195, RAC-182: a call no running plugin makes has no declaration to read roles from, and is refused as not a plugin's.
-    await assert.rejects(item.client.invoke(agentHostCapabilities.availableRoles, [READ_ONLY] as never), { code: "actions.forbidden" });
+    await assert.rejects(item.localHost.actionClient(item.reference).invoke(hostOwnCall(item.reference), agentHostCapabilities.availableRoles, [READ_ONLY] as never), { code: "actions.forbidden" });
   } finally {
     await close(item);
   }
@@ -386,7 +387,7 @@ test("BL-221 BL221-REFUSAL-01 BL221-REFUSAL-02 missing Runtime and inference rej
   let resolved = 0;
   try {
     await assert.rejects(localHost.actionClient(reference).invoke(
-      { actor_id: "web-user", project_id: reference.project_id, audience: "user", permissions: ["projects:settings"] },
+      { actor_id: "web-user", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["projects:settings"] },
       agentWriteCheckerActions.list, {}),
     (error: unknown) => {
       assert.ok(error instanceof ActionError);

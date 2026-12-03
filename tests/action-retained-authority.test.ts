@@ -8,7 +8,7 @@ const action: ActionDefinition = { capability_id: "fixture.deferred", version: 1
   title: "Deferred", description: "Retained registration", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
   input_schema: { type: "object" }, output_schema: { type: "null" }, execution: { cost: "none", timeout_ms: 1000 },
 } };
-const caller = { actor_id: "owner", audience: "user" as const, project_id: "a", permissions: [] };
+const caller = { actor_id: "owner", audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: "a", permissions: [] };
 
 test("PAS-10: retained background authority outlives the start handler but rejects replacement, cancellation and revocation", async () => {
   const service = new ActionService();let guard!: () => Promise<void>, execution!: ActionExecutionContext;

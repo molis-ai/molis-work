@@ -47,7 +47,7 @@ test("S-108 RAC-2941 a switch input names only the two connections and the usage
 });
 
 // The Host's half (§13.4): the aggregate and the two consumers it holds, through a real Home's action client.
-const user: ActionCallContext = { actor_id: "switch-person", audience: "user", project_id: null, permissions: ["connectors:management:read", "connectors:management:write"] };
+const user: ActionCallContext = { actor_id: "switch-person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: ["connectors:management:read", "connectors:management:write"] };
 type Report = { results: Array<{ capability_id: string; switched: string[]; refused: Array<{ usage_id: string; code: string }> }>; failed: Array<{ capability_id: string; code: string }> };
 const switchAll = (client: ActionClient, from: string, to: string, caller: ActionCallContext = user) => client.invoke(caller, connectorUsagesSwitchAction, { from_connection_id: from, to_connection_id: to }) as Promise<Report>;
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;

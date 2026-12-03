@@ -41,7 +41,7 @@ async function setup() {
   const handlers = createWorkflowsActionHandlers(PROJECT, ports);
   const call = async (definition: { capability_id: string }, input: unknown) => {
     const handler = handlers.find(item => item.capability_id === definition.capability_id)!;
-    return handler.handle({ actor_id: "agent-1", project_id: PROJECT, audience: "agent", permissions: ["workflows:read", "workflows:write", "model:invoke"], beforeEffect: async () => {} } as never, input) as Promise<any>;
+    return handler.handle({ actor_id: "agent-1", project_id: PROJECT, audience: "agent", principal: { kind: "assistant" }, permissions: ["workflows:read", "workflows:write", "model:invoke"], beforeEffect: async () => {} } as never, input) as Promise<any>;
   };
   return { home, store, state, call, close: async () => { store.close(); await rm(home, { recursive: true, force: true }); } };
 }

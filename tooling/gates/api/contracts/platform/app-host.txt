@@ -49,7 +49,6 @@ export interface LocalHostProjectClient {
         readonly consumer?: "plugin";
     }): import("@molis-ai/molis-work-contracts/platform/actions").ActionAvailability;
     withScope<Result>(operation: (client: LocalHostProjectClient) => Result | Promise<Result>): Promise<Result>;
-    invoke<Input, Output>(capability: import("@molis-ai/molis-work-contracts/platform/actions").ActionDefinition<Input, Output>, input: Input, options?: HostCapabilityCallOptions): Promise<Output>;
 }
 
 export interface LocalHostProjectReference {

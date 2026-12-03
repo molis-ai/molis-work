@@ -159,7 +159,7 @@ type Probe = ReturnType<typeof probe>;
 function caller() {
   let refusal: ActionError | undefined;
   const controller = new AbortController();
-  const context: ActionCallContext = { actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", permissions: [JW, JR], signal: controller.signal,
+  const context: ActionCallContext = { actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [JW, JR], signal: controller.signal,
     assert_authority_current: () => { controller.signal.throwIfAborted(); if (refusal) throw refusal; } };
   return { context, revoke: () => { refusal = new ActionError("actions.forbidden", "the caller was revoked"); }, cancel: () => controller.abort() };
 }

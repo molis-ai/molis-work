@@ -21,6 +21,7 @@ import { EvaluationService } from "@molis-ai/molis-work-service-evaluation";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
 
+import { simulatedPrincipal } from "./fixtures/principals.js";
 installHostUiText();
 
 const refused = (code: string) => (error: unknown) => error instanceof ActionError && error.code === code;
@@ -28,7 +29,7 @@ const refused = (code: string) => (error: unknown) => error instanceof ActionErr
 const person = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({
   actor_id: LOCAL_PERSON_ACTOR_ID,
   actor_kind: "user",
-  audience: "user",
+  audience: "user", principal: { kind: "human", entry: "workbench" },
   project_id: null,
   permissions: [],
   ...extra,
@@ -38,7 +39,14 @@ const pluginCaller = (pluginId: string): ActionCallContext =>
   person({
     actor_id: `plugin:${pluginId}`,
     actor_kind: "runtime",
-    audience: "plugin",
+    audience: "plugin", principal: { kind: "plugin", plugin_uuid: {
+      plugin_id: pluginId,
+      install_id: `${pluginId}-install`,
+      actor_id: `plugin:${pluginId}`,
+      project_id: null,
+      declaration: { manifest: {} as never },
+      assertActive: () => {},
+    }.plugin_id },
     host_plugin: {
       plugin_id: pluginId,
       install_id: `${pluginId}-install`,
@@ -130,7 +138,7 @@ function setupHarness(t: test.TestContext) {
 test("S-evaluation-isolation 1: evaluation actions refuse non-person and delegated callers", async (t) => {
   const { service } = setupHarness(t);
   for (const audience of ["agent", "mcp", "workflow", "plugin"] as const) {
-    const caller = person({ audience, actor_kind: "runtime", actor_id: `rt:${audience}` });
+    const caller = person({ audience, principal: simulatedPrincipal(audience), actor_kind: "runtime", actor_id: `rt:${audience}` });
     const visible = (await service.discover(caller)).filter((v) => v.provider.provider_id === EVALUATION_PROVIDER_ID);
     assert.deepEqual(visible, [], `${audience} must not discover evaluation actions`);
     await assert.rejects(

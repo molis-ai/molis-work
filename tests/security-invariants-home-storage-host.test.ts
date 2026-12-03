@@ -20,8 +20,13 @@ test("RAC-105-A-07: an idle Host owns its Home before Agent startup; an offline 
   t.after(async () => { for (const host of hosts) await host.close(); });
   const peers = storageOwnerProcesses(t), home = mkdtempSync(join(tmpdir(), "home-owner-host-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
+  // Starting the Host defers one timer (the search refresh after its providers register). Hold it, fire it before the
+  // snapshot and drain what it started, so the comparison sees only what the refused attempts could have written.
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const root = join(home, "agent-runtime"), first = new MolisWorkLocalHost({ homeDirectory: home, completeText: null }); hosts.push(first);
   ensureSystemAgentService(first, home, withMolisWorkProjectCatalog);
+  t.mock.timers.runAll(); t.mock.timers.reset();
+  await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(runtimeBusinessEntries(root), [], "a lazy Host creates no SDK storage/key beyond the owner lock and SQLite sidecars");
   const inode = statSync(join(root, ".molis-runtime-owner.db")).ino, peer = await peers.start(root), original = homeStorageTree(home);
   assert.throws(() => new MolisWorkLocalHost({ homeDirectory: home, completeText: null }), { code: "storage.owner.busy" });

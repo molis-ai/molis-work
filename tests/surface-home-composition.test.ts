@@ -11,7 +11,7 @@ import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const project = "project-a";
-const person = { actor_id: "local-person", project_id: project, audience: "user" } as const;
+const person = { actor_id: "local-person", project_id: project, audience: "user", principal: { kind: "human", entry: "workbench" } } as const;
 const request = { slot: { kind: "home" } } satisfies SurfaceRequest;
 const available = { available: true } as const;
 const denied = { available: false, code: "actions.forbidden", reason: "no permission" } as const;

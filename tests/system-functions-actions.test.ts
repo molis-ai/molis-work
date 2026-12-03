@@ -13,7 +13,7 @@ import type { JudgmentRuleRecord, JudgmentRulePrimitive, JudgmentRuleCriteria, T
 import { withFunctionsService, withFunctionsServiceAsync } from "../apps/local-host/dist/judgment-rules-host.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 
-const caller: ActionCallContext = { actor_id: "owner", project_id: null, audience: "user", permissions: ["functions:invoke"] };
+const caller: ActionCallContext = { actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["functions:invoke"] };
 const criteria: Record<JudgmentRulePrimitive, JudgmentRuleCriteria> = {
   choice: [{ key: "yes", description: "符合条件" }, { key: "no", description: "不符合" }],
   noul: { true_description: "符合", false_description: "不符合" }, score: ["低", "高"],

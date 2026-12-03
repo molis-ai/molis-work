@@ -8,5 +8,5 @@ export function pptTestPorts(store: PptStore, projectId: string, options: Partia
   service.registerProvider({ provider: { provider_id: pptManifest.plugin_uuid, title: "Ppt", kind: "plugin", project_id: projectId }, definitions: pptManifest.actions!,
     handlers: [...createPptActionHandlers({ ...stores, modelAvailability: () => options.complete ? { available: true } : { available: false, code: "actions.connection_required", reason: "请先配置文字模型" }, ...options }),
       ...createPptContentHandlers(stores)] });
-  return { projectId, actions: bindActionClient(service, () => ({ actor_id: "test", project_id: projectId, audience: "user", permissions: PPT_ACTION_PERMISSIONS })) };
+  return { projectId, actions: bindActionClient(service, () => ({ actor_id: "test", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PPT_ACTION_PERMISSIONS })) };
 }

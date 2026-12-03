@@ -117,7 +117,7 @@ test("an external MCP client searches through the same action with only what it 
     sdk = new Client({ name: "search-client", version: "1" });
     await sdk.connect(transport).catch(error => { throw new Error(String(error) + errors); });
     const clientId = "runtime:search-client";
-    const caller = { actor_id: clientId, project_id: project.project_id, audience: "mcp" as const, permissions: [] };
+    const caller = { actor_id: clientId, project_id: project.project_id, audience: "mcp" as const, principal: { kind: "mcp_client" as const, client_id: clientId }, permissions: [] };
     const views = await host.inspectActions(caller, reference);
     const view = (definition: ActionDefinition) => views.find(item => item.capability_id === definition.capability_id && item.version === definition.version)!;
     const searchTool = molisWorkActionToolName({ ...searchActions.query, provider_id: view(searchActions.query).provider.provider_id });

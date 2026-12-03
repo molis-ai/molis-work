@@ -14,7 +14,7 @@ import { openTestHome, type TestHome } from "./fixtures/test-home.js";
 interface RulePages { rules: AssistantRule[]; pages: Array<{ page_id: string; label: string }> }
 
 const quiet = (surfaces: string[], label = "在这里不提醒") => ({ kind: "quiet" as const, surfaces, except: [], label });
-const person: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", permissions: [] };
+const person: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
 
 async function setup(t: TestContext) {
   const home = await openTestHome(t);

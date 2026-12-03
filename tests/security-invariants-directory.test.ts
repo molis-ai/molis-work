@@ -370,7 +370,7 @@ test("F-hc2-07 S-83 directory read refuses a file larger than the 8 MiB limit be
 test("S-83 UPP-15 a per-partition plugin's folder grant is the person's: chosen in one space, read in another, kept when that space goes, refused to another person", async t => {
   const home = mkdtempSync(join(tmpdir(), "directory-person-level-")), host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin" }), directories = directoryForHome(home);
   t.after(async () => { await host.close(); rmSync(home, { recursive: true, force: true }); });
-  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "a", audience: "user", permissions: COGNIA_ACTION_PERMISSIONS };
+  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: COGNIA_ACTION_PERMISSIONS };
   const inA = bindActionClient(host.actionClient(molisWorkHostProjectReference({ databasePath: join(home, "a.sqlite"), projectId: "a" })), () => caller);
   const vault = join(home, "shared-vault"); mkdirSync(vault); writeFileSync(join(vault, "note.md"), "Shared evidence");
   await inA.invoke(cogniaActions.workspace, {}); // the person has Cognia open in a: its instance there asks for the folder

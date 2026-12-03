@@ -164,7 +164,7 @@ test("SSC-24 a file opened by its project reference before the default output di
   const f = await newProject(t);
   const host = new MolisWorkLocalHost({ completeText: null, ...f.ports });
   t.after(() => host.close());
-  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.projectId, audience: "user" as const, permissions: ["artifacts:read", "workspace:read"] };
+  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.projectId, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["artifacts:read", "workspace:read"] };
   await assert.rejects(host.actionClient(f.reference).invoke(person, { ...artifactsActions.projectReference, provider_id: ARTIFACTS_PROVIDER_ID }, { reference: "project://notes.md" }),
     { code: "host.project_reference_not_found" });
   assert.deepEqual([f.prepared, f.made()], [[`read ${f.output.workspace_id}`], false]);

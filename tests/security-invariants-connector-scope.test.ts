@@ -18,7 +18,7 @@ type TestHome = Awaited<ReturnType<typeof openTestHome>>;
 type Client = ReturnType<TestHome["host"]["homeActionClient"]>;
 type Request = { authorization_id: string };
 type CardWork = Parameters<typeof assistantConnectionCard>[2];
-const preparer: ActionCallContext = { actor_id: "connector-preparer", runtime_session_id: "preparing-session", audience: "agent", project_id: null,
+const preparer: ActionCallContext = { actor_id: "connector-preparer", runtime_session_id: "preparing-session", audience: "agent", principal: { kind: "assistant" }, project_id: null,
   permissions: ["connectors:management:read", "connectors:management:write", "mcp:external"] };
 
 /**

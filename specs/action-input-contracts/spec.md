@@ -879,7 +879,7 @@ S 片：再加每个约束一个拒绝用例，PR 列出留下的检查和理由
 
 | 编号 | 证明 |
 | --- | --- |
-| AIC-01 | 6 个动作缺 `expected_updated_at`：Agent、MCP 得 `actions.version_required`，页面得 `actions.input_invalid`；记录不变 |
+| AIC-01 | 6 个动作缺 `expected_updated_at`：按规则自己的 Schema，Agent、MCP、页面、工作流、插件页都得 `actions.input_invalid`（D-29，平台不再另核读取版本）；删除类动作不对工作流开放，工作流调用先被判为不可用；记录不变 |
 | AIC-02 | 传 `null`、空串：被拒，记录不变 |
 | AIC-03 | 传旧值：`functions.draft_stale`（HTTP 409），`details` 只有 `id`，记录不变 |
 | AIC-04 | 发布不带版本被拒；已发布的记录传发布的那一版：幂等返回；传更早的版本：`functions.published_immutable`，记录不变；过期的发布不先报「还没试跑」 |

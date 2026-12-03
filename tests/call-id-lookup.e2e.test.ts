@@ -11,7 +11,7 @@ test("a diagnostic id is looked up in the workbench's settings, in place, and co
   const browser = await openGoalBrowser(t, "seeded", undefined, null); if (!browser) return;
   const { origin, projectId, localHost, command, sessionId, evaluate, navigate, waitFor, click } = browser;
   assert.ok(localHost?.callLog, "the Host keeps a call log");
-  const refuse = (id: string, title: string) => localHost.callLog!.record({ actor_id: "web-user", project_id: projectId, audience: "user", permissions: [], call_id: id } as never,
+  const refuse = (id: string, title: string) => localHost.callLog!.record({ actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], call_id: id } as never,
     { capability_id: "test.fixture." + title, version: 1, provider_id: "system.fixture", operation: "command", title, provider_title: "测试服务" } as never,
     { ok: false, code: "test.disconnected", message: "x", refused: true } as never);
   refuse(FIRST, "保存设置");

@@ -129,7 +129,7 @@ test("BL-491 RAC-2627 a contract cannot ask for what the broker would never give
   assert.throws(() => assertContract(contract({ imageGeneration: ["generate"], networkDomains: [HOST] }, "query")), invalid);
 });
 
-const costCaller = { actor_id: "owner", project_id: "p", audience: "user" as const, permissions: [] };
+const costCaller = { actor_id: "owner", project_id: "p", audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
 const costRelease = (name: string, effects: Record<string, SandboxEffects>) => ({
   buildId: name,
   pluginId: name,

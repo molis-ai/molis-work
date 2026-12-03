@@ -30,7 +30,7 @@ test("BCD-18 Coding's onboarding take is the person's alone, takes only the proj
   t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); await rm(code, { recursive: true, force: true }); });
   host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
   const client = host.actionClient(molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }));
-  const owner: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", permissions: ["artifact:read", "artifact:write", "storage:private"] };
+  const owner: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private"] };
   const take = codingManifest.actions!.find(row => row.capability_id === "coding.onboarding.take")!;
   assert.deepEqual(take.action.audiences, ["user"]);
   const material = { ref: { subject: { kind: "artifact", id: artifactSubjectId({ artifact_id: "material-1", version: 1 }) }, pin: { mode: "fixed" as const, version: { artifact_id: "material-1", version: 1 } } }, title: "Material" };

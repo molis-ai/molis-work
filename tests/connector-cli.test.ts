@@ -51,7 +51,7 @@ test("ASC-03 ASC-04: official CLI fixed commands bind separate account identitie
     setIdentity(1, "New display name");
     const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
     try {
-      const records = await host.homeActionClient().invoke({ actor_id: "assistant:cli", audience: "agent", project_id: null, permissions: [CONNECTOR_RECORDS_READ] },
+      const records = await host.homeActionClient().invoke({ actor_id: "assistant:cli", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_RECORDS_READ] },
         connectorRecordActions.read, { connection_id: a.connection.connection_id }) as { result: { record_count: number; result: unknown[] } };
       assert.equal(records.result.record_count, 50, "ASC-30: report the full batch count before large record content");
       assert.equal(records.result.result.length, 50);
@@ -185,7 +185,7 @@ test("CLI login uses a real PTY and never returns echoed interactive credentials
 // knows. Through the public prepare action the refusal is the same one an unregistered service gets, not what the prototype answered.
 test("RAC-2415 a service id that names a prototype member is no CLI this Host knows", async t => {
   const f = await openTestHome(t), actions = f.host.homeActionClient();
-  const caller: ActionCallContext = { actor_id: "user-1", audience: "user", project_id: null, permissions: ["connectors:management:write"] };
+  const caller: ActionCallContext = { actor_id: "user-1", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: ["connectors:management:write"] };
   const refusal = async (service_id: string) => {
     const error = await actions.invoke(caller, connectorCliActions.prepare, { service_id, display_name: "Prototype", version: "1.2.3" })
       .then(() => null, (failure: unknown) => failure);

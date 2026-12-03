@@ -84,6 +84,7 @@ export async function runDemoPluginSeed(input: {
       actor_id: input.actorId,
       project_id: input.projectId,
       audience: "workflow",
+      principal: { kind: "system" },
       permissions: [...definition.action.permissions],
       validate_authority: input.assertCurrent,
       assert_authority_current: () => {

@@ -7,7 +7,7 @@ import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { actionGrantKey, type McpGrantIdentity, type McpToolPreference } from "./mcp-settings-store.js";
-import { actionClientAudience, openByDefault } from "./mcp-action-grants.js";
+import { actionClientAudience, actionClientPrincipal, openByDefault } from "./mcp-action-grants.js";
 import { readMcpActionAccess } from "./mcp-action-access.js";
 import { changeMcpActionAccess } from "./web-mcp-action-settings.js";
 import { parseTaskGrantSubject, taskGrantSubjectId } from "./task-grant-subjects.js";
@@ -24,7 +24,7 @@ export type AuthorizationProjects = ReadonlyMap<string, LocalHostProjectReferenc
 const actor = LOCAL_PERSON_ACTOR_ID;
 const source = { kind: "person", actor_id: actor } as const;
 const mcpCaller = (client: string, project: string | null): ActionCallContext =>
-  ({ actor_id: client, project_id: project, audience: actionClientAudience(client), permissions: [] });
+  ({ actor_id: client, project_id: project, audience: actionClientAudience(client), principal: actionClientPrincipal(client), permissions: [] });
 const controlFor = (caller: ActionExecutionContext) => ({ beforeEffect: caller.beforeEffect,
   assertCurrent: () => { caller.signal?.throwIfAborted(); caller.assert_authority_current?.(); } });
 const missing = () => new ActionError("actions.missing", "找不到这份原授权");
@@ -86,7 +86,7 @@ export async function defaultMcpAuthorizations(host: MolisWorkLocalHost, prefere
 export async function authorizationOwnerTitles(host: MolisWorkLocalHost, project?: LocalHostProjectReference,
   otherScopes?: { home: string; projects: ReadonlySet<string> }): Promise<ReadonlyMap<string, string>> {
   const names = new Map<string, string>();
-  for (const { provider } of host.inspectActionMetadata({ actor_id: actor, project_id: project?.project_id ?? null, audience: "user", permissions: [] }, project)) {
+  for (const { provider } of host.inspectActionMetadata({ actor_id: actor, project_id: project?.project_id ?? null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, project)) {
     for (const id of [provider.provider_id, provider.plugin_id, provider.plugin_install_id]) if (id && provider.title) names.set(id, provider.title);
   }
   for (const { manifest } of shippedParts()) {

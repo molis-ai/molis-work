@@ -28,7 +28,7 @@ export interface LocalMcpConfiguration extends ConnectorProtocolConfiguration {
 }
 const invalid = () => connectorErrors["connector.mcp.configuration"]("本地 MCP 的程序、参数、工作目录或环境变量无效，请重新准备接入");
 // The launch sets PATH itself (from runtime_path), and HOME and SHELL are the person's, so a declaration cannot name them. Variables a
-// runtime acts on at start-up are C-06's one block list (`isStartupCodeVariable`); a search path or setting (PYTHONPATH, NODE_PATH,
+// runtime acts on at start-up are C-06's one block list (`isStartupCodeVariable`); a search path or setting (NODE_PATH, CLASSPATH,
 // JAVA_HOME, NODE_EXTRA_CA_CERTS) is the declaring person's choice and passes.
 const platformEnvironment = new Set(["PATH", "HOME", "SHELL"]);
 

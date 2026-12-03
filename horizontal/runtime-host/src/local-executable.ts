@@ -8,8 +8,9 @@ import path from "node:path";
  *
  * 判据：不经程序自己要求、解释器或加载器一启动就会执行或加载指定代码的变量。
  *
- * So a search path or a setting (`PYTHONPATH`, `NODE_PATH`, `JAVA_HOME`, `CLASSPATH`, `NODE_EXTRA_CA_CERTS`, `PERL5LIB`, `RUBYLIB`) is not
- * on it: whoever declares one has already chosen the command that runs. A variable a program reads only when it decides to (`EDITOR`,
+ * So a search path or a setting a runtime only reads when the program asks (`NODE_PATH`, `JAVA_HOME`, `CLASSPATH`, `NODE_EXTRA_CA_CERTS`,
+ * `PERL5LIB`) is not on it: whoever declares one has already chosen the command that runs. A search path the interpreter itself imports
+ * from before the script (`PYTHONPATH`, `PYTHONHOME`, `PYTHONUSERBASE`, `RUBYLIB`) is. A variable a program reads only when it decides to (`EDITOR`,
  * `GIT_SSH_COMMAND`) is not on it either.
  */
 const STARTUP_CODE_PREFIXES = [
@@ -37,7 +38,11 @@ const STARTUP_CODE_NAMES = new Set([
   "MAVEN_ARGS", // arguments (goals included) `mvn` puts before its own
   "PERL5OPT", // `-M` modules before the script
   "RUBYOPT", // `-r` libraries before the script
+  "RUBYLIB", // RubyGems loads `rubygems/defaults/operating_system.rb` from it at every start
   "PYTHONSTARTUP", // run at an interactive start
+  "PYTHONPATH", // Python imports `sitecustomize` from it at every start
+  "PYTHONHOME", // the standard library (`encodings`, `site`) is imported from it at every start
+  "PYTHONUSERBASE", // `usercustomize` and `.pth` lines in its site-packages run at every start
   "DOTNET_STARTUP_HOOKS", // assemblies run before `Main`
   "CORECLR_ENABLE_PROFILING", // loads the profiler library `CORECLR_PROFILER_PATH` names
   "COR_ENABLE_PROFILING",

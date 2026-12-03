@@ -669,10 +669,10 @@ const TERMINAL_STARTUP_CODE = ["LD_PRELOAD", "LD_LIBRARY_PATH", "DYLD_INSERT_LIB
   "PYTHONSTARTUP", "DOTNET_STARTUP_HOOKS", "CORECLR_ENABLE_PROFILING", "COR_ENABLE_PROFILING", "PHPRC", "PHP_INI_SCAN_DIR", "NPM_CONFIG_SCRIPT_SHELL",
   "NPM_CONFIG_NODE_OPTIONS", "npm_config_node_options", "NPM_CONFIG_USERCONFIG", "npm_config_globalconfig", "NPM_CONFIG_PREFIX", "NPM_CONFIG_GIT",
   "NPM_CONFIG_NODE_GYP", "SHELLOPTS", "PS4", "BASH_FUNC_ls%%", "JAVA_OPTS", "GRADLE_OPTS", "MAVEN_OPTS", "MAVEN_DEBUG_OPTS", "MAVEN_ARGS",
-  "OPENSSL_CONF", "OPENSSL_MODULES", "OPENSSL_ENGINES"];
+  "OPENSSL_CONF", "OPENSSL_MODULES", "OPENSSL_ENGINES", "PYTHONPATH", "PYTHONHOME", "PYTHONUSERBASE", "RUBYLIB"];
 // Ordinary development variables a terminal used to lose by family (`CLAUDE*`, `CODEX_*`, `NPM_*`, `PNPM_*`, `NODE_*`, `VSCODE_*`, …): C-06 says
 // to stop dropping them.
-const TERMINAL_KEPT = ["CLAUDECODE", "CODEX_HOME", "PNPM_HOME", "NPM_TOKEN", "NODE_PATH", "NODE_EXTRA_CA_CERTS", "VSCODE_GIT_IPC_HANDLE", "CI", "RUST_LOG", "PYTHONPATH"];
+const TERMINAL_KEPT = ["CLAUDECODE", "CODEX_HOME", "PNPM_HOME", "NPM_TOKEN", "NODE_PATH", "NODE_EXTRA_CA_CERTS", "VSCODE_GIT_IPC_HANDLE", "CI", "RUST_LOG", "PIP_INDEX_URL"];
 
 test("C-06 S-103 a terminal drops every name on C-06's list from the login shell and from its caller, keeps ordinary development variables, drops an inherited *_SECRET and relative PATH entries", async t => {
   for (const name of TERMINAL_STARTUP_CODE) await t.test(name, () => {

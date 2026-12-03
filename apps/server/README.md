@@ -3,9 +3,9 @@
 Contract: `@molis-ai/molis-work-contracts/platform/app-host`  
 Migration: `goal-reorg-f2`
 
-本包组合公共 `@molis-ai/molis-work-server`、群聊 UI 与已有本机 Action Gateway。模型/Agent 不在此启动。资产恢复使用原 Catalog、LocalHost 公开项目数据库及 Artifacts API，管理动作授权使用原受保护的 Host endpoint。
+本包组合公共 `@molis-ai/molis-work-module-local-collab`、群聊 UI 与已有本机 Action Gateway。模型/Agent 不在此启动。资产恢复使用原 Catalog、LocalHost 公开项目数据库及 Artifacts API，管理动作授权使用原受保护的 Host endpoint。
 
-完整启动、首次授权、HTTPS 手机入口、资产恢复及验证说明见 [Server README](../../server/README.md)。
+完整启动、首次授权、HTTPS 手机入口、资产恢复及验证说明见 [Local collaboration](../../modules/local-collab/README.md)。
 
 `@molis-ai/molis-work-app-desktop` 依赖仅用于现有 `withMolisWorkProjectCatalog` adapter：它打开唯一 Catalog，调用不启动桌面窗口或原生桥；退役面板表不再创建。恢复不复制 Catalog、不另建成果存储，不初始化完整 Action provider。core 不依赖本包或 desktop，因此现有 local-host → core 的嵌入关系不会成环。
 
@@ -20,7 +20,7 @@ Migration: `goal-reorg-f2`
 - 负责：无桌面窗口的服务协议、命令参数与生命周期；通过 `runServer(args, ports)` 接收现有 CLI 组合的端口。
 - 不负责：第二个模型运行时、Goal 或 Artifact 事实、桌面窗口启动。
 - 公开入口：`@molis-ai/molis-work-app-server`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/platform/app-host`。
-- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-im-ui`、`@molis-ai/molis-work-server`。方向：apps → 组合根 → 公开合同（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
+- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-im-ui`、`@molis-ai/molis-work-module-local-collab`。方向：apps → 组合根 → 公开合同（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 不变量：
   - 恢复不复制 Catalog、不另建成果存储，也不初始化完整的动作提供方。
   - 本包不依赖 Host 或 desktop；本机授权、网关证明和成果恢复适配留在 Host，由产品 CLI 注入。

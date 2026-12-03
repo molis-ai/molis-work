@@ -3,12 +3,12 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createImDomain } from '../server/src/im/index.ts';
+import { createImDomain } from '../modules/local-collab/src/im/index.ts';
 import { renderImPage, IM_STYLES, IM_CLIENT_SCRIPT } from '@molis-ai/molis-work-im-ui';
 
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const sourceFlag = process.argv.indexOf('--server-source');
-const serverSource = sourceFlag < 0 ? join(repository, 'server/src') : resolve(process.argv[sourceFlag + 1]!);
+const serverSource = sourceFlag < 0 ? join(repository, 'modules/local-collab/src') : resolve(process.argv[sourceFlag + 1]!);
 const load = (name: string) => import(pathToFileURL(join(serverSource, name + '.ts')).href);
 const [{ openServerDatabase }, { Identity }, { ServerEvents }, { ContinuityService }, { startServer }] = await Promise.all([
   load('database'), load('identity'), load('events'), load('continuity/service'), load('http'),

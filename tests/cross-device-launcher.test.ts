@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { PAGES_SUBJECT_KIND, pagesManifest } from '@molis-ai/molis-work-plugin-pages';
 import { PAGES_ARTIFACT_TYPE_ID } from '@molis-ai/molis-work-plugin-pages/contract';
-import { openServerDatabase, Identity, ServerEvents, ContinuityService } from '@molis-ai/molis-work-server';
+import { openServerDatabase, Identity, ServerEvents, ContinuityService } from '@molis-ai/molis-work-module-local-collab';
 
 const launcher=new URL('../dist/cli/main.js',import.meta.url).pathname;
 function launch(args:string[],entry=launcher,nodeArgs:string[]=[]){
@@ -93,7 +93,7 @@ test('compiled standalone launcher starts headless, restores a real Catalog proj
 
 test('W2-18-CONTINUITY-QA-01 BL-1032: the documented QA command starts, restores its owner and reconciles a lost real receipt',{timeout:120000},async()=>{
   const directory=await mkdtemp(join(tmpdir(),'continuity-demo-'));
-  const entry=new URL('../server/tooling/continuity-demo.mts',import.meta.url).pathname;
+  const entry=new URL('../modules/local-collab/tooling/continuity-demo.mts',import.meta.url).pathname;
   let server:ReturnType<typeof launch>|undefined;
   try {
     server=launch([directory,'--port','0'],entry,['--import','tsx']);

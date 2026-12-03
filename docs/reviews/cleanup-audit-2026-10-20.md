@@ -99,7 +99,7 @@
 | `plugins/native/alchemist/src/studio/shared/contracts/job.ts` | 16 | **死文件**：两个 zod schema 与 `JobEventDto` 都没有引用 |
 | [`packages/plugin-sandbox/src/worker.ts`](../../packages/plugin-sandbox/src/worker.ts#L1) | — | 保留：由 [`runner.ts`](../../packages/plugin-sandbox/src/runner.ts#L71) 按路径复制进沙箱，不是 import 入口 |
 | `plugins/native/alchemist/vitest.config.ts` | — | 保留：CI 的 `pnpm --filter …alchemist test` 用它 |
-| [`server/tooling/continuity-demo.mts`](../../server/tooling/continuity-demo.mts#L1) | — | 保留：手工 QA 脚本，不属于产品入口 |
+| [`server/tooling/continuity-demo.mts`](../../modules/local-collab/tooling/continuity-demo.mts#L1) | — | 保留：手工 QA 脚本，不属于产品入口 |
 
 另有一个“只被测试走得到”的入口：[`apps/local-host/cloudflare/worker.ts`](../../apps/local-host/cloudflare/worker.ts#L1) 是单独的 Cloudflare Worker 部署入口（有自己的 `wrangler.jsonc`），不是死代码。
 

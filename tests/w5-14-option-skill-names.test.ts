@@ -23,7 +23,7 @@ const OPTION_IDS = {
   FEED_PROMOTE_OPTION_ID: "feed.promote", FEED_ARCHIVE_OPTION_ID: "feed.archive",
 } as const;
 const SKILL_TOOLS = ["find-capabilities", "read-capability", "change-capability", "suggest-action", "ask-user", "update-todo",
-  "find-tools", "context-remaining", "board-wait"];
+  "find-tools", "context-remaining", "board-open", "board-plan", "board-revise", "board-wait"];
 const OLD_NAMES = [...Object.keys(OPTION_IDS).map(name => name.replace(/_OPTION_ID$/u, "_BEHAVIOR_ID")), "JudgmentRuleAuthoringBehavior",
   "AgentMethodView", "AgentMethodRegistration", "METHOD_TOOLS", "inspectMethodDeclarations", "method_owner"];
 

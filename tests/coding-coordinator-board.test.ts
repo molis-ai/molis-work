@@ -125,8 +125,10 @@ test("PA-11 (slice): a coordinator's yielded child reports the step it was hande
     assert.match(opened, new RegExp(`board ${literal(mine)} at version \\d+; you hold look`), opened);
     assert.match(peerReport, new RegExp(`TASKBOARD_NOT_ASSIGNED: You hold \\\\"look\\\\" on board ${literal(mine)}; report on that board`), peerReport);
     assert.deepEqual((await adapter.read(peerRound.ref)).step_board, peerBefore, "the refused reports changed nothing on the other session's plan");
-    // The child reported its own step, and the wait on it is satisfied: what the decision is for.
-    await until("the continuation may go on", async () => (await adapter.collaboration!.read("b", session.session_id))[0]?.continuation?.state === "eligible");
+    // The child reported its own step, and the wait on it is satisfied: what the decision is for. The wait is satisfied by the
+    // report itself, so the child may not yet have asked the model again with the report's answer; both are awaited.
+    await until("the child read its report and the continuation may go on", async () => childReport !== ""
+      && (await adapter.collaboration!.read("b", session.session_id))[0]?.continuation?.state === "eligible");
     assert.equal(board, mine, "the child's step is on the coordinator's conversation board");
     assert.match(childReport, new RegExp(`board at version \\d+; ${literal(step)} is succeeded`), childReport);
     const ready = (await adapter.collaboration!.read("b", session.session_id))[0]!;

@@ -75,7 +75,7 @@ test("RT-1/2 the Node adapter releases each round once, including a terminal eve
     watchRoundFacts(state, run, true);
     const input = { session_id: "holder" };
     const at = { session, started: { run, control: { state: "running" } }, actionController, attemptIndex: 0, stepBoard: { ref: { id: "board" } },
-      projectDirectory, project: "project", hasActions: true, scopePaths: [],
+      projectDirectory, project: "project", hasActions: true, scopePaths: [], stopping: () => false,
       surface: { noteRun() {}, release: async (phase: string) => { releases.push(["surface", phase]); } },
       actionReviews: { releaseRun: () => true }, codeIntelligence: { close: async () => { releases.push("lsp"); } }, onAborted() {} };
     const lifecycle = watchRoundLifecycle(deps as never, input as never, at as never);
@@ -95,8 +95,9 @@ test("RT-1/2 the Node adapter releases each round once, including a terminal eve
     if (type === "completed") assert.equal(endedOnPromise(state, "round", "holder"), true, "the completed view consumes its final guard facts");
     assert.deepEqual([state.roundFacts.size, guard.runs.size], [0, 0]);
     assert.equal(letterEvent, projectDirectory ? letterEnd : "delivered", registration);
-    // The round held its conversation's project cell; it lets go of it once, so whoever queued behind can start.
-    assert.equal(cellReleases, projectDirectory ? 1 : 0, registration);
+    // The round held its conversation's project cell. One that finished lets go of it once, so whoever queued behind can start;
+    // one that was stopped leaves the cell as it was, so what it had in hand waits for the person's next step (S-18, C-09).
+    assert.equal(cellReleases, projectDirectory && (type === "completed" || type === "failed") ? 1 : 0, `${type} ${registration}`);
     if (projectDirectory && type === "failed") assert.equal(note, "mail.recipient_failed");
     if (projectDirectory && type === "tripped") assert.equal(note, "mail.recipient_tripped");
   }

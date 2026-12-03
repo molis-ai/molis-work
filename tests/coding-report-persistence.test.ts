@@ -186,7 +186,7 @@ test("RCPT-341–343: the report's 补充要求 keeps the ledger's fact, the AI'
     ]);
     assert.match(section, /步骤报告是 AI 自己的说法，Molis 没有核对/u, "RCPT-341 the AI's words are marked as its own");
     // RCPT-346 (3d-2): each step report naming a supplement is quoted under it as the AI's words, keyed as on the plan card.
-    assert.deepEqual(ownLines(section).filter(line => line.includes("步骤报告")), ["步骤报告提到它（S2，AI 的说法）", "步骤报告提到它（插入，AI 的说法）", "步骤报告提到它（插入，AI 的说法）"],
+    assert.deepEqual(ownLines(section).filter(line => line.startsWith("步骤报告提到它")), ["步骤报告提到它（S2，AI 的说法）", "步骤报告提到它（插入，AI 的说法）", "步骤报告提到它（插入，AI 的说法）"],
       "RCPT-346 two reports name 补充 1 and one names 补充 2; the report that names none is not listed");
     assert.match(section, /步骤报告提到它（S2，AI 的说法）\n`{3,}\n已改用新 fixture\n`{3,}/u, "RCPT-346 its words in a fenced quote");
     assert.doesNotMatch(section, /建好 fixture/u);

@@ -439,9 +439,11 @@ test("RCPT-366, 3d-4: a step a person holds is said as their own mark, never as 
 // The receipt is kept per surface, like the tray: the Assistant showing a round Coding runs, beside the Coding page.
 test("RCPT-348: one receipt per surface that draws it; a correction updates every copy, and link finds only its own surface's", async () => {
   const { ui, said } = receipts();
-  const mine = ui.line(here, supplement({ state: "read" }), { run_id: "run-1" })!, theirs = ui.line(beside, supplement({ state: "read" }), { run_id: "run-1" })!;
+  // A question asked about it still waits, so the tray has it open (the ledger's only open state for a read supplement).
+  const asked = supplement({ state: "read", questions: [{ pending_id: "pend-1", state: "open" }] });
+  const mine = ui.line(here, asked, { run_id: "run-1" })!, theirs = ui.line(beside, asked, { run_id: "run-1" })!;
   assert.notEqual(mine, theirs, "RCPT-348 two surfaces, two elements");
-  assert.equal(ui.line(here, supplement({ state: "read" }), { run_id: "run-1" }), mine, "each keeps its own across repaints");
+  assert.equal(ui.line(here, asked, { run_id: "run-1" }), mine, "each keeps its own across repaints");
   const fix = { turn_id: "t2", kind: "user", text: "不是这个意思，而是：只看登录", steer: { id: "steer-2", state: "received", about: "steer-1" } };
   ui.line(here, fix, { run_id: "run-1" }); ui.line(beside, fix, { run_id: "run-1" });
   for (const copy of [mine, theirs]) assert.equal(copy.all("mw-receipt__link")[0]?.text, "你改为「不是这个意思，而是：只看…」", "RCPT-348 the correction changes both copies of its original");

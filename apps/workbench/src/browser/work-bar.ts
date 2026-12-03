@@ -270,7 +270,7 @@ function installLists({ line, counts, column, tabs, lists, body, sources, headin
     if (id !== open) read.closeFloat();
     open = id;
     if (id !== "done") earlier = false;
-    column.dataset.info = open;
+    if (column.dataset.info !== open) column.dataset.info = open;
     lists.hidden = open === "info";
     if (open !== "info") {
       lists.setAttribute("aria-labelledby", `info-tab-${open}`);

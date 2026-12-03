@@ -1,5 +1,5 @@
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantMaterial, type AssistantMaterialText } from "@molis-ai/molis-work-contracts/services/assistant";
-import { CONVERSATION_ATTACHMENT_LIMITS, type ConversationAttachment, type MaterialUpload } from "@molis-ai/molis-work-contracts/services/materials";
+import { CONVERSATION_ATTACHMENT_LIMITS, type MaterialUpload } from "@molis-ai/molis-work-contracts/services/materials";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { randomUUID } from "node:crypto";
 import { assistantErrors } from "./assistant-errors.js";
@@ -11,6 +11,8 @@ import { forgetOwnedAttachments, keepConversationFile, type KeptAttachment, hold
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 const { material_text_chars: MAX_ATTACHMENT_TEXT, round_text_chars: MAX_MATERIAL_TEXT } = CONVERSATION_ATTACHMENT_LIMITS;
+const TOO_LONG = "材料正文合计过长，请只带需要的片段";
+const said = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/^[A-Z_]+:\s*/, "");
 
 /**
  * The Assistant's files, kept by the platform's material service like any plugin's (platform capability audit §6): the Assistant is a
@@ -77,32 +79,37 @@ export class AssistantMaterialAccess {
     if (!name || typeof input.data !== "string" || !input.data) throw assistantErrors.invalid("没有收到文件");
     const attachments = this.attachments;
     if (!attachments) throw assistantErrors.unsupported("当前环境不能保存附件");
-    const said = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/^[A-Z_]+:\s*/, "");
     const room = typeof input.room === "number" ? Math.max(0, input.room) : Infinity;
-    const tooLong = () => assistantErrors.limit("材料正文合计过长，请只带需要的片段");
-    let attached: ConversationAttachment;
-    let created: boolean;
+    const tooLong = () => assistantErrors.limit(TOO_LONG);
+    let kept: KeptAttachment;
     let refused = false;
     const admit = (text: string) => {
       if (cutHead(text, MAX_ATTACHMENT_TEXT).length <= room) return;
       refused = true;
       throw tooLong();
     };
-    try { ({ attachment: attached, created } = await attachments.attach({ file_name: name, data_base64: input.data }, { ...control, admit })); }
+    try { kept = await attachments.attach({ file_name: name, data_base64: input.data }, { ...control, admit }); }
     catch (error) {
       if (refused) throw tooLong();
       throw (error as { code?: string }).code === "material.attachment.unsupported" ? assistantErrors.unsupported(said(error)) : assistantErrors.invalid(said(error));
     }
+    try { return await this.useAttachment(name, kept, room, control.signal); }
+    finally { kept.keep(); }
+  }
+
+  /** A kept attachment as this Send's material; one this call kept but cannot use is let go. */
+  private async useAttachment(name: string, kept: KeptAttachment, room: number, signal?: AbortSignal): Promise<AssistantMaterial & { pages?: number; truncated?: boolean }> {
+    const attachments = this.attachments!, attached = kept.attachment;
     if (attached.kind === "image") {
       return { material_id: `image-${randomUUID()}`, kind: "image", title: name, explicit: true,
         image: { attachment: attached.ref, media_type: attached.media_type, byte_length: attached.byte_length } };
     }
     // A file this call kept but then cannot use (it cannot be read, or has no words) is let go again, unless a work already refers to
-    // it. The same bytes found kept (still on the strip, or named by a work) are someone's: not this call's to let go.
+    // it. The same bytes found kept, or found by another offer meanwhile (on the strip, or named by a work), are someone's: `letGo` leaves them.
     const letGo = async () => {
-      if (created && !(this.store.referencesAttachment?.(attached.ref.subject.id) ?? false)) await attachments.forget?.([attached.ref]).catch(() => undefined);
+      if (!(this.store.referencesAttachment?.(attached.ref.subject.id) ?? false)) await kept.letGo().catch(() => undefined);
     };
-    const read = await attachments.read(attached.ref, { as: "text", signal: control.signal }).catch(async error => {
+    const read = await attachments.read(attached.ref, { as: "text", signal }).catch(async error => {
       await letGo();
       throw assistantErrors.invalid(said(error));
     });
@@ -116,7 +123,7 @@ export class AssistantMaterialAccess {
     }
     const text = cutHead(whole, MAX_ATTACHMENT_TEXT), truncated = whole.length > MAX_ATTACHMENT_TEXT || attached.text?.truncated === true;
     // The same bytes kept before (on the strip already, or named by a work) were not read again: still someone's, refused as they are.
-    if (text.length > room) throw tooLong();
+    if (text.length > room) throw assistantErrors.limit(TOO_LONG);
     const pages = attached.text?.pages ?? undefined;
     const note = pages ? `${pages} 页${truncated ? "，只取了前面一部分" : ""}` : truncated ? "只取了前面一部分" : "";
     return { material_id: `file-${randomUUID()}`, kind: "file", title: name + (note ? `（${note}）` : ""),

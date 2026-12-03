@@ -163,6 +163,9 @@ test("BL-033: Tab and Shift+Tab walk through a confirmation card and a suggestio
   assert.ok(afterApprove.where === "composer" && afterApprove.visible && afterApprove.ring, `the confirmation leaves; focus goes back to the input: ${JSON.stringify(afterApprove)}`);
   for (let wait = 0; wait < 100 && (await thisWork()).work.state !== "completed"; wait++) await new Promise(resolve => setTimeout(resolve, 100));
   assert.deepEqual(await state(), { cards: [[SUGGESTED, "done"]], reviews: 0, todos: [SUGGESTED, CONFIRMED] }, "one Enter approved that write only");
+  // The work line hears of the completion after the API does: its card redraws the task's row (live → done, 停止 goes) and a row
+  // focused at that moment is replaced. Walk once the line has caught up, as a person's next Shift+Tab would.
+  await waitFor(`!document.querySelector('[data-assistant-panel] .work-task-row[data-state="live"]')`, 20_000);
   const back = await walk(true, stop => stop.where === "suggest" || stop.where === "thread");
   seen("Shift+Tab from the input back to the suggestion", back);
 });

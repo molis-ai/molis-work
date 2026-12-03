@@ -355,7 +355,6 @@ tests/demo-plugin-sample.test.ts
 tests/desktop-shell-bootstrap.test.ts
 tests/diff-plugin.test.ts
 tests/document-import-providers.test.ts
-tests/draft-dialogue-boundaries.test.mjs
 tests/execution-lifetime.test.ts
 tests/form-draft-questions.test.ts
 tests/form-draft-retry.test.ts

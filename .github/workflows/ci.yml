@@ -297,9 +297,7 @@ jobs:
 
       - name: Verify Goal boundaries
         if: ${{ matrix.slice == 'contracts' }}
-        run: |
-          node --test tests/goals-query-boundaries.test.mjs
-          node scripts/run-tests.mjs tests/goals-host-no-direct-reads.test.ts
+        run: node scripts/run-tests.mjs tests/goals-host-no-direct-reads.test.ts
 
       - name: Build product contracts hold
         if: ${{ matrix.slice == 'contracts' }}

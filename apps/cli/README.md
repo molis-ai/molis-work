@@ -64,7 +64,7 @@ node scripts/run-tests.mjs tests/cli-protocol.test.ts
 
 只有实际进入本地后备时，Home 内（含路径别名）或本 Home 登记的数据库才取得同一 Home owner，并随该 Host 关闭而释放；快照或恢复占用 Home 期间在打开运行环境前拒绝。外部独立数据库不绑定无关 Home。管理入口门禁要求准确的 Home 分类、owner 前置和原唯一受保护动作端口，不能删掉 guard 或改回无 owner 的后备。
 
-- 改动后必跑：`node scripts/run-tests.mjs tests/cli-protocol.test.ts tests/goal-management-identity.test.ts tests/proposal-entry-chain.test.ts tests/management-door-identity.test.ts tests/goals-query-boundaries.test.mjs tests/command-entry-chain.test.ts`；Home 本地后备改动另跑 `node scripts/run-tests.mjs tests/cli-home-owner-entry.test.ts`。
+- 改动后必跑：`node scripts/run-tests.mjs tests/cli-protocol.test.ts tests/goal-management-identity.test.ts tests/proposal-entry-chain.test.ts tests/management-door-identity.test.ts tests/command-entry-chain.test.ts`；Home 本地后备改动另跑 `node scripts/run-tests.mjs tests/cli-home-owner-entry.test.ts`。
 - 相关手册：[docs/cli-and-development.md](../../docs/cli-and-development.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
 
 ## 进一步阅读

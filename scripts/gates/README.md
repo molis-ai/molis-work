@@ -97,6 +97,18 @@ W4-08 给记忆、放置、搜索加同类规则时，可以在同一个模块�
 
 验证：`node scripts/run-tests.mjs tests/plugin-builtin-imports-boundary.test.mjs`（`pnpm boundary:test:built` 里跑，CI 的边界作业经它）。真实的树通过；三个插件里静态 `import`、`export … from`、动态 `import()`、`require`、`getBuiltinModule` 各违反一次都必须报；Git 的 `client.ts` 同样被拒；规则只在设定的目录生效（Coding 的 `fs`、别的插件的 `child_process`、`gitlab` 一类前缀相同的目录不报），注释与字符串不算；在临时树里核对走到了 `src` 以外的代码、跳过 `dist` 与依赖。
 
+## 插件包完整性（`plugin-package-integrity.mjs`，用户 12-01 决定 ②）
+
+原来边界脚本只对 github、gmail、rss 三个集成包写死检查 Manifest；用户 12-01 定改为对所有插件通用（门禁变严）。挂在 `pnpm boundary:check`（报错前缀 `[plugin-package-integrity]`），没有基线、没有例外名单，不点名任何插件。
+
+| 项 | 说明 |
+| --- | --- |
+| 查哪些包 | `plugins/`、`examples/` 下同时有 `manifest.json` 与 `package.json` 的目录（随包带 Manifest 的插件）。原生插件的 Manifest 写在 TS 里、由注册生成器核对，不在此列 |
+| 查什么 | `manifest.json` 能解析；`plugin_uuid` 是 UUID；`entrypoints` 非空；`package.json` 的 `files` 含 `manifest.json`；`src/index.ts` 若写了 `plugin_uuid: "…"` 字面值，须与 Manifest 一致 |
+| 怎么办 | 照报错补 Manifest 或 `files`；两处 UUID 以 Manifest 为准 |
+
+验证：`node scripts/run-tests.mjs tests/package-boundary-must-contain.test.mjs`（QEA-67：真实的树通过；临时目录里的样例插件通过；每一项各违反一次都必须报）。
+
 ## 错误模型（`error-scan.mjs`、`error-owners.mjs`、`error-metrics.mjs`，W3-02-B）
 
 四个按文件计数、只许减少的数（`errorSubclasses`、`errorCodeShape`、`errorStatusDecisions`、`errorCodeOwner`）和一张主人表（`tooling/gates/error-owners.json`，指标 `errorOwnerTable`）。口径、读不到的（已知限制）、表的规则和「表只许变严」的含义写在 [tooling/gates/README.md](../../tooling/gates/README.md) 的「错误模型」一节，实现在三个模块开头的注释里：`error-scan.mjs` 一次解析读出类、代码字面量和状态判断，`error-owners.mjs` 读表、认文件的主人、数不合主人名的码，`error-metrics.mjs` 把它们接成入口的指标。突变用例（每条规则在临时仓库里被违反一次）在 `tests/health-gates-errors.test.ts`，每个判断（读哪些名字、数字落在哪些位置、表怎样挑文件的主人、两张表比出什么算松）的小用例在 `tests/health-gates-error-pieces.test.ts`：后一个文件里的每条都对应过一次「把门禁里的这一处改坏，其余测试仍然全绿」（CI 里由 `tests/health-gates-*.test.ts` 的通配跑到）。

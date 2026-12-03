@@ -498,3 +498,10 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **其他公开形状：** `JudgmentRuleAuthoringOption.effect` 改为可选的 `EffectClass`，读不到目标动作时不给。工作台项目首页的动作描述在读不到动作时也不带 `effect`。`SandboxOperationFields` 加 `effect?: SandboxCommandEffect`，`SettingsActionsOptions.write` 必须写 `effect`。
   - **对调用方：** 插件作者给每个动作写上 `effect`：沙箱命令写 `local_write` 或 `destructive`，设置写动作同样只能是这两种之一。读效果的代码按五个值处理，判断要不要先问用 `isIrreversible`。回放语料 `generated-list` 的 v1/v2 补了命令效果，换了临时测试发布者重新签名。
   - **快照：** `pnpm api:update` 重生成 `contracts/platform/actions`、`plugin`、`permissions`、`plugin-sandbox`，`contracts/services/assistant`、`memory`，`contracts/modules/functions`，`plugin-sdk/index`、`ui`，以及 Goals 的 `contract`。
+- **第 113 批 B 线：操作卡认领后被取消或撤权不再永远转圈，键与 `RELATIVE_DAYS` 收紧**（`packages/plugin-sdk/src/action-cards.ts`；总规范 A-36）。
+  - **新增导出：** `actionCardStatus(card)`：存着 `running`、本进程已不在执行、又没有转交后台工作的卡读作 `unknown`，读不改存储。`actionCardRunInFlight(key)` 与 `trackActionCardRun(key, run)`：本进程在飞执行的唯一记录，Work Brief 的下一步也用它，删掉了自己那份。
+  - **`ActionCard` 新增可选字段：** `started_work?: true`，在 `ports.started` 返回真时与 `running` 一起写下。`actionCardView` 的 `status` 改为 `actionCardStatus` 的结果。
+  - **`dismissActionCard`：** 也收 `unknown` 的卡。这是本人核对后的一次新操作，不是在取消或撤权的路径上写（C-09 不变）。助理与 Coding 的卡在 `unknown` 时显示「忽略」。
+  - **收紧：** 本人改字段的键只收一段或两段，多于两段或任一段是 `__proto__`、`constructor`、`prototype` 时按 `invalid` 拒。删 `RELATIVE_DAYS` 及其 `common.action-card.prepared-another-day` 文案。卡按日期或时刻字段判过期的两条不变。
+  - **对调用方：** 原来点了以后被取消、撤权或进程重启而停在 `running` 的卡，现在读作 `unknown`，可以收起。`ActionCard` 加可选字段不影响已有保管方。
+  - **快照：** `plugins/plugin-sdk` 的 API 快照重生成。

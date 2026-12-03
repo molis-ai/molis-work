@@ -118,7 +118,6 @@
     "common.action-card.data-changed": "提案後にデータが変更されたため、このカードは実行されませんでした（{message}）。",
     "common.action-card.time-passed": "時刻（{time}）を過ぎたため未実行です。必要なら現在時刻でアシスタントに再作成を依頼してください。",
     "common.action-card.date-passed": "日付（{date}）を過ぎたため未実行です。必要なら今日の日付でアシスタントに再作成を依頼してください。",
-    "common.action-card.prepared-another-day": "{date}作成で未実行です。今使う場合はアシスタントに今日の内容で作り直してもらえます。",
     "common.action-card.target-deleted": "「{title}」は元の場所で削除されたため、この提案は実行されません。",
     "common.action-card.target-changed": "元の「{title}」が変更されたためこの提案は実行しません。必要なら最新内容で再作成を依頼してください。",
     "common.action-card.unavailable": "この機能は利用できなくなったか、アシスタントに対してオフになっています。",

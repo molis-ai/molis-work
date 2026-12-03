@@ -118,7 +118,6 @@
     "common.action-card.data-changed": "数据在建议之后变化了，这张卡没有执行（{message}）",
     "common.action-card.time-passed": "卡里的时间（{time}）已经过去，这张建议没有执行；需要时让助理按现在重新准备",
     "common.action-card.date-passed": "卡里的日期（{date}）已经过去，这张建议没有执行；需要时让助理按今天重新准备",
-    "common.action-card.prepared-another-day": "这条建议是 {date} 准备的，还没有执行；现在要用的话，可以让助理按今天重新准备。",
     "common.action-card.target-deleted": "「{title}」已在原处删除，这张建议不再执行",
     "common.action-card.target-changed": "你在原处改过「{title}」，这张建议基于改之前的内容，不再执行；需要时让助理按现在的内容重新准备",
     "common.action-card.unavailable": "这项能力已不可用或已对助理关闭",

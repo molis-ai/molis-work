@@ -427,8 +427,9 @@ test("IUI-07 IUI-08: the original offers execute Inbox done and dismiss through 
     assert.deepEqual([feed.getInboxEntry(projectId, entry.entry_id).status, feed.getInboxEntry(projectId, entry.entry_id).revision], [status, entry.revision + 1]);
   }
   await b.click('[data-plugin-strip] [data-plugin-id="inbox"]');
+  // The page shows the owner's new status; the row carries no revision any more (the owner's revision is asserted above).
   for (const { status, entry } of cases) {
-    await inbox.waitFor(`document.querySelector(${quoted('[data-inbox-row][data-inbox-entry-id="' + entry.entry_id + '"][data-inbox-status="' + status + '"]')})?.dataset.inboxEntryRevision === "${entry.revision + 1}"`);
+    await inbox.waitFor(`!!document.querySelector(${quoted('[data-inbox-row][data-inbox-entry-id="' + entry.entry_id + '"][data-inbox-status="' + status + '"]')})`);
   }
 });
 

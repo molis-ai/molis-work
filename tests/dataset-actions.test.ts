@@ -204,3 +204,19 @@ test("F-plugins-rest-w2-08: Dataset CSV import route accepts valid 1-2 MB CSV pa
   });
   assert.equal(imported.dataset.rows.length, 1_400);
 });
+
+test("B2-G5-M1: a CSV that fits the import but whose table would not fit its save is refused on the spot and the table is left as it was", async t => {
+  const { createProject, web } = await openTestHome(t, { host: { completeText: null }, catalogPolicy: true });
+  const project = await createProject("Dataset oversize import", ["dataset"]);
+  const base = `/projects/${encodeURIComponent(project.project_id)}/api/plugins/2c190cf4-acdf-4090-b805-ddfbc6327da3/datasets`;
+  const created = await web.post<{ dataset: { id: string; version: number } }>(base, { title: "大表", columns: [{ name: "原列" }], rows: [{ cells: {} }] });
+  const before = await web.get<{ dataset: { version: number; columns: unknown[]; rows: unknown[] } }>(`${base}/${encodeURIComponent(created.dataset.id)}`);
+  // A CSV of about 3.3 MB with short cells: well under the import's 8 MB body, but every saved row and cell carries an id, so the table it becomes (about 9.7 MB) is larger than 8 MB.
+  const cell = "x".repeat(10);
+  const csv = "a,b,c,d,e\n" + Array.from({ length: 60_000 }, () => [cell, cell, cell, cell, cell].join(",")).join("\n");
+  assert.ok(Buffer.byteLength(csv) > 3_000_000 && Buffer.byteLength(csv) < 4_000_000);
+  await assert.rejects(web.post(`${base}/${encodeURIComponent(created.dataset.id)}/import-csv`, { csv, expected_version: created.dataset.version }),
+    { status: 413, code: "dataset.too_large" });
+  const after = await web.get<{ dataset: { version: number; columns: unknown[]; rows: unknown[] } }>(`${base}/${encodeURIComponent(created.dataset.id)}`);
+  assert.deepEqual(after.dataset, before.dataset);
+});

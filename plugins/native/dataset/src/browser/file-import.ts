@@ -1,10 +1,10 @@
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { DATASET_TABLE_BODY_BYTES } from "../contract.js";
 import type { Dataset, DatasetPage, Failure } from "./types.js";
 
 const uiText = globalThis.t;
 
-/** The import route's `max_body_bytes` in the Manifest: a larger request is refused, so the page says so before the person confirms. */
-const MAX_IMPORT_BODY_BYTES = 8_000_000;
+/** The import route takes the table bound the Manifest declares: a larger request is refused, so the page says so before the person confirms. */
 const bodyBytes = (body: unknown) => new TextEncoder().encode(JSON.stringify(body)).byteLength;
 
 /**
@@ -22,7 +22,7 @@ export function installFileImport(page: DatasetPage): void {
     const current = () => seq === s.editorSeq && page.scope.alive;
     try {
       // JSON encoding only adds bytes, so a file already over the bound is refused before it is read into memory.
-      if (file.size > MAX_IMPORT_BODY_BYTES) throw new Error(uiText.text("dataset.import.too-large"));
+      if (file.size > DATASET_TABLE_BODY_BYTES) throw new Error(uiText.text("dataset.error.too-large"));
       if (!await page.ask(uiText.text("dataset.import.confirm"), uiText.text("dataset.import.action"))) return;
       if (!current()) return;
       const target = await page.save();
@@ -30,7 +30,7 @@ export function installFileImport(page: DatasetPage): void {
       const text = (await file.text()).replace(/^\uFEFF/, "");
       if (!current()) return;
       const body = { csv: text, expected_version: target.version };
-      if (bodyBytes(body) > MAX_IMPORT_BODY_BYTES) throw new Error(uiText.text("dataset.import.too-large"));
+      if (bodyBytes(body) > DATASET_TABLE_BODY_BYTES) throw new Error(uiText.text("dataset.error.too-large"));
       const payload = await page.request<{ dataset: Dataset }>("POST", `${page.api}/${encodeURIComponent(target.id)}/import-csv`, body);
       if (!current()) return;
       const filling = page.fillEditor(payload.dataset);

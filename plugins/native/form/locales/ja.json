@@ -95,6 +95,7 @@
     "form.import.rejected-detail": "{count} 件はインポートされませんでした：{items}",
     "form.import.rejected-item": "{name}（{reason}）",
     "form.import.skipped": "取り込み済みの {count} 件をスキップしました",
+    "form.import.too-large": "選んだ回答ファイルは合わせると大きすぎて、インポートできませんでした。何回かに分けて、少しずつインポートしてください。",
     "form.list.collecting": "収集中",
     "form.list.failed-hint": "少し待ってからもう一度お試しください",
     "form.list.failed-title": "一覧を読み込めませんでした",

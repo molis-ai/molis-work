@@ -5,6 +5,8 @@ import {
   DATASET_ARTIFACT_TYPE_ID,
   DATASET_PLUGIN_ID,
   DATASET_PROJECT_PLUGIN_ID,
+  DATASET_BODY_BYTES,
+  DATASET_TABLE_BODY_BYTES,
 } from "./contract.js";
 import { DATASET_UI_CONTRIBUTION_ID } from "./ui.js";
 import { datasetActions, datasetContentActions, DATASET_ACTION_PERMISSIONS } from "./actions.js";
@@ -13,17 +15,6 @@ import { ACTION_TEXT, PERMISSION_REASONS } from "./action-text.js";
 import { DATASET_DATABASE } from "./database.js";
 
 export { DATASET_PLUGIN_ID, DATASET_PROJECT_PLUGIN_ID };
-
-/**
- * The Host's HTTP body bounds for Dataset's project routes (B2 Q3: the 1 MB and 8 MB caps stay). Rows, columns and text have no bound
- * of their own; a request over these bytes is refused whole with the Host's too-large error, never cut. The routes that carry a whole
- * table (create and save) take the import's bound so most imported tables save as they are; a saved table is keyed JSON, so a file
- * of very narrow cells can grow past 8 MB after import and its save is then refused whole. The rest carry ids and a few words.
- * Chunked upload waits for the platform's binary primitive.
- */
-const DATASET_BODY_BYTES = 1_000_000;
-const DATASET_IMPORT_BODY_BYTES = 8_000_000;
-const DATASET_TABLE_BODY_BYTES = DATASET_IMPORT_BODY_BYTES;
 
 export const datasetManifest: PluginManifest = {
   plugin_uuid: DATASET_PLUGIN_ID,
@@ -52,7 +43,7 @@ export const datasetManifest: PluginManifest = {
     { route_id: "dataset.promote", method: "POST", path: "/datasets/:id/promote", max_body_bytes: DATASET_BODY_BYTES },
     { route_id: "dataset.generate", method: "POST", path: "/datasets/:id/generate-column", max_body_bytes: DATASET_BODY_BYTES },
     { route_id: "dataset.generate-ai", method: "POST", path: "/datasets/:id/generate-ai-column", max_body_bytes: DATASET_BODY_BYTES },
-    { route_id: "dataset.import", method: "POST", path: "/datasets/:id/import-csv", max_body_bytes: DATASET_IMPORT_BODY_BYTES },
+    { route_id: "dataset.import", method: "POST", path: "/datasets/:id/import-csv", max_body_bytes: DATASET_TABLE_BODY_BYTES },
     { route_id: "dataset.export", method: "GET", path: "/datasets/:id/export" },
     { route_id: "dataset.versions", method: "GET", path: "/datasets/:id/versions" },
     { route_id: "dataset.snapshot", method: "POST", path: "/datasets/:id/versions", max_body_bytes: DATASET_BODY_BYTES },

@@ -9,6 +9,7 @@ import type {
   DatasetSummary,
   DatasetVersionRecord,
 } from "./contract.js";
+import { DATASET_TABLE_BODY_BYTES, datasetSaveBodyBytes } from "./contract.js";
 import { datasetErrors } from "./error.js";
 import { DATASET_DATABASE } from "./database.js";
 export { DATASET_DATABASE };
@@ -245,7 +246,13 @@ export class DatasetStore {
   importCsv(id: string, csv: string, expectedVersion?: number): DatasetRecord {
     const parsed = parseCsv(csv);
     if (parsed.columns.length === 0) throw datasetErrors.invalid("CSV 至少要有表头");
-    return this.update(id, { columns: parsed.columns, rows: parsed.rows, expected_version: expectedVersion });
+    const current = this.get(id);
+    assertDatasetVersion(current, expectedVersion);
+    const columns = normalizeColumns(parsed.columns);
+    const rows = normalizeRows(parsed.rows, columns);
+    // Measured as the page will save it, against the save route's own bound: a table that could not be saved is not imported.
+    if (datasetSaveBodyBytes({ ...current, columns, rows }) > DATASET_TABLE_BODY_BYTES) throw datasetErrors.too_large("导入后的数据表超过保存上限");
+    return this.update(id, { columns, rows, expected_version: expectedVersion });
   }
 
   saveVersion(id: string, note?: string, expectedVersion?: number): DatasetVersionRecord {

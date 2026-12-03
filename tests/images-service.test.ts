@@ -120,8 +120,9 @@ test("B2 I1: changing the service's model while a sent request waits keeps the r
   assert.equal(done.status, "succeeded"); assert.equal(f.assets().length, 1);
 });
 
-for (const change of ["base_url", "delete"] as const) {
-  test(`B2 I1: a service ${change === "base_url" ? "whose address changes" : "that is deleted"} after start but before the vendor is asked stops the job and asks nothing`, async t => {
+const BEFORE_SEND = { base_url: "whose address changes", model: "whose model changes", api_format: "whose protocol changes", delete: "that is deleted" } as const;
+for (const change of ["base_url", "model", "api_format", "delete"] as const) {
+  test(`B2 I1: a service ${BEFORE_SEND[change]} after start but before the vendor is asked stops the job and asks nothing`, async t => {
     // The run is held after the job is recorded and before it asks the vendor; the person changes the service in between.
     const held = Promise.withResolvers<void>();
     const f = await imageRuntimeFixture(t, { context: context => {
@@ -130,8 +131,9 @@ for (const change of ["base_url", "delete"] as const) {
     } });
     const client = f.client(), { connection } = await f.connection();
     const { job } = await client.invoke(actions.start, { request_id: `changed-${change}`, connection_id: connection.id, prompt: "还没发出" });
-    if (change === "base_url") await f.client(null).invoke(actions.saveConnection, { ...f.input, id: connection.id, base_url: f.input.base_url.replace(/\/v1$/u, "/v2") });
-    else await f.client(null).invoke(actions.deleteConnection, { id: connection.id });
+    const edit = { base_url: { base_url: f.input.base_url.replace(/\/v1$/u, "/v2") }, model: { model: "another-model" }, api_format: { api_format: "gemini" as const } };
+    if (change === "delete") await f.client(null).invoke(actions.deleteConnection, { id: connection.id });
+    else await f.client(null).invoke(actions.saveConnection, { ...f.input, id: connection.id, ...edit[change] });
     held.resolve();
     const done = await imageTerminal(client, job.id);
     assert.equal(f.calls.length, 0, "the vendor was never asked");

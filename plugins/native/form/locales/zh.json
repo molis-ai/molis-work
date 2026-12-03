@@ -90,6 +90,7 @@
     "form.import.rejected-detail": "{count} 份没有导入：{items}",
     "form.import.rejected-item": "{name}（{reason}）",
     "form.import.skipped": "{count} 份已导入过，跳过",
+    "form.import.too-large": "这次选的答卷文件合起来太大，没能导入。可以分几次导入，每次少选几份。",
     "form.list.collecting": "正在收集",
     "form.list.failed-hint": "请稍后重试",
     "form.list.failed-title": "列表暂时读不到",

@@ -41,6 +41,7 @@
     "dataset.empty.hint": "まずテーブルを作成し、列と行を追加してください。CSV ファイルのインポートや貼り付けに対応しており、版を保存してロールバックすることもできます。",
     "dataset.empty.title": "データテーブルがまだありません",
     "dataset.error.conflict": "このテーブルは別の場所で更新されました。入力した内容はそのまま残っています。必要な部分をコピーしてから再読み込みしてください。",
+    "dataset.error.too-large": "この表は大きすぎて、今は保存できません。いくつかの表に分けてから、順にインポートしてください。",
     "dataset.error.no-project": "プロジェクトが指定されていません",
     "dataset.error.request": "データテーブルの処理を完了できませんでした。少し待ってからもう一度お試しください。",
     "dataset.export.csv-format": {
@@ -84,7 +85,6 @@
     "dataset.import.pasted": "貼り付けた内容をインポート",
     "dataset.import.placeholder": "氏名,点数",
     "dataset.import.summary": "CSV をインポート（現在のテーブルを上書き）",
-    "dataset.import.too-large": "一度に送るデータが大きすぎます。この CSV は 8 MB を超えています。いくつかのファイルに分けて、順にインポートしてください。",
     "dataset.list.empty-table": "空のテーブル",
     "dataset.list.failed-hint": "少し待ってからもう一度お試しください",
     "dataset.list.failed-title": "一覧を読み込めませんでした",

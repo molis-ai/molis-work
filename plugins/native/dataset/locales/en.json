@@ -41,6 +41,7 @@
     "dataset.empty.hint": "Create a table, then add columns and rows. You can import a CSV file or paste CSV, and save a version to roll back to.",
     "dataset.empty.title": "No tables yet",
     "dataset.error.conflict": "This table changed elsewhere. Your input is safe — copy what you need, then reload the table.",
+    "dataset.error.too-large": "This table is too large to save right now. Split it into a few smaller tables and import them one at a time.",
     "dataset.error.no-project": "Missing project",
     "dataset.error.request": "Couldn’t complete that dataset action. Please try again.",
     "dataset.export.csv-format": {
@@ -86,7 +87,6 @@
     "dataset.import.pasted": "Import pasted content",
     "dataset.import.placeholder": "Name,Score",
     "dataset.import.summary": "Import CSV (replaces the current table)",
-    "dataset.import.too-large": "That is too much data to send at once: this CSV is over 8 MB. Split it into a few files and import them one by one.",
     "dataset.list.empty-table": "Empty table",
     "dataset.list.failed-hint": "Try again in a moment",
     "dataset.list.failed-title": "Couldn’t load the list",

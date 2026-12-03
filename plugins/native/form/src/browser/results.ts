@@ -139,6 +139,9 @@ export const importAnswers = async (page: FormPage, input: HTMLInputElement) => 
     }
     showNote(page, parts.join(" · "), result.rejected.length > 0);
     await loadResults(page);
-  } catch (error) { showNote(page, (error as Error).message || uiText.text("form.import.failed"), true); }
-  finally { setBusy(page, false); input.value = ""; }
+  } catch (error) {
+    // The files are sent in one request, refused whole by the route's bound: say so and how to get them in, not the general wording.
+    const tooLarge = (error as { code?: unknown }).code === "actions.input_too_large";
+    showNote(page, tooLarge ? uiText.text("form.import.too-large") : (error as Error).message || uiText.text("form.import.failed"), true);
+  } finally { setBusy(page, false); input.value = ""; }
 };

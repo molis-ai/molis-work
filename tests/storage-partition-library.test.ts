@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { checkedOwnerFilesBase, createLibraryPool, ensureOwnerFilesBase, ensurePlatformOwnerFilesBase, ensureStorageSpace, homeDatabaseBaseline, ownerFilesBase, removeOwnerFiles, stageOwnerFiles, openHomeDatabase, openPartitionLibrary, partitionLibraryFile, readDatabaseSpace, registerHomeTables,
-  releaseHeldHomeSqlite, homeTransaction, withHomeDatabase, withHomeTransaction } from "@molis-ai/molis-work-storage";
+  releaseHeldHomeSqlite, homeTransaction, runLibraryTransaction, withHomeDatabase, withHomeTransaction, type LibraryTransactionHooks } from "@molis-ai/molis-work-storage";
 
 const UUID = "0b9d6c1e-5f1a-4c77-9a0e-3c1f2d4e5a60";
 
@@ -585,4 +585,43 @@ test("SLIM-05 113-4② a home.db table whose registered statement changed is ref
     assert.deepEqual((after.prepare("PRAGMA table_info(slim05_drift)").all() as Array<{ name: string }>).map(column => column.name), ["id"], "no column added: no migration");
     assert.deepEqual(after.prepare("SELECT id FROM slim05_drift").all().map(row => ({ ...row })), [{ id: "kept" }]);
   } finally { after.close(); }
+});
+
+test("113 item 20 S1 C-09 a library transaction runs its after-commit effects only once COMMIT succeeded, in order and once each when asked; a rollback or a rolled-back savepoint drops theirs, and its hooks are refused once it is over", () => {
+  const db = new DatabaseSync(":memory:");
+  notes(db);
+  const connection = { exec: (sql: string) => db.exec(sql), inTransaction: () => db.isTransaction };
+  const ran: string[] = [];
+  const effect = (name: string) => () => { ran.push(name); };
+  const shared = effect("shared");
+  let kept: LibraryTransactionHooks | undefined;
+  const value = runLibraryTransaction(connection, hooks => {
+    kept = hooks;
+    db.prepare("INSERT INTO notes VALUES ('a', 'kept')").run();
+    hooks.afterCommit(effect("first"));
+    hooks.afterCommit(shared, true);
+    hooks.afterCommit(shared, true);
+    hooks.savepoint(() => { db.prepare("INSERT INTO notes VALUES ('b', 'dropped')").run(); hooks.afterCommit(effect("in-dropped-savepoint")); return { keep: false, value: 0 }; });
+    assert.throws(() => hooks.savepoint(() => { db.prepare("INSERT INTO notes VALUES ('c', 'thrown')").run(); hooks.afterCommit(effect("in-thrown-savepoint")); throw new Error("refused"); }), /refused/);
+    hooks.savepoint(() => { hooks.afterCommit(effect("in-kept-savepoint")); return { keep: true, value: 0 }; });
+    assert.deepEqual(ran, [], "nothing runs before COMMIT");
+    return "done";
+  });
+  assert.equal(value, "done");
+  assert.deepEqual(ran, ["first", "shared", "in-kept-savepoint"], "after COMMIT, in the order registered, once for the deduplicated one");
+  assert.deepEqual(db.prepare("SELECT id FROM notes ORDER BY id").all().map(row => row.id), ["a"], "the rolled-back savepoints kept no rows");
+  assert.throws(() => kept!.afterCommit(effect("late")), { code: "actions.forbidden" }, "a hook used after the transaction is refused");
+  assert.throws(() => kept!.savepoint(() => ({ keep: true, value: 0 })), { code: "actions.forbidden" });
+
+  ran.length = 0;
+  assert.throws(() => runLibraryTransaction(connection, hooks => { db.prepare("INSERT INTO notes VALUES ('d', 'rolled back')").run(); hooks.afterCommit(effect("rolled-back")); throw new Error("boom"); }), /boom/);
+  // @ts-expect-error the body only takes synchronous work
+  assert.throws(() => runLibraryTransaction(connection, async hooks => { hooks.afterCommit(effect("awaited")); }), { code: "actions.async_required" });
+  // A check that no longer holds before COMMIT rolls the transaction back, effects and all (C-09: revoked mid-transaction, zero business writes).
+  assert.throws(() => runLibraryTransaction(connection, hooks => { db.prepare("INSERT INTO notes VALUES ('e', 'revoked')").run(); hooks.afterCommit(effect("revoked")); },
+    { check: () => { throw new Error("revoked"); } }), /revoked/);
+  assert.deepEqual(ran, [], "no effect of a rolled-back transaction ran");
+  assert.equal(db.isTransaction, false);
+  assert.deepEqual(db.prepare("SELECT id FROM notes ORDER BY id").all().map(row => row.id), ["a"]);
+  db.close();
 });

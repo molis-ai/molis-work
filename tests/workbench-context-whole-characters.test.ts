@@ -440,3 +440,68 @@ test("BL-976 the Assistant's page messages cut each title and the passage on a w
   }
   assert.equal((strip.files[0] as { text: string }).text, "字".repeat(ONE - 1), `the passage is cut before the pair at unit ${ONE}`);
 });
+
+// U-LIM: a card brings at most one Send's materials, each with words in it; past that the Host says so and places nothing.
+test("U-LIM a card with more passages than one Send carries, or an empty one, is refused and placed nowhere", async t => {
+  const place = await assistantHost(t);
+  const [body] = await page(CONTEXT_ACTIONS_FACTORY_SCRIPT, "full").cards([FIRST]);
+  const card = body!.card as { materials: Array<{ title: string; text: string }> };
+  const most = CONVERSATION_ATTACHMENT_LIMITS.round_materials;
+  const many = Array.from({ length: most + 1 }, (_, index) => ({ title: `第 ${index + 1} 段`, text: "一段话" }));
+  await assert.rejects(place({ ...body, card: { ...card, materials: many } }), (error: unknown) => (error as { code?: string }).code === "assistant.invalid" && new RegExp(`最多 ${most} 段`).test(String((error as Error).message)));
+  const { card: placed } = await place({ ...body, card: { ...card, materials: many.slice(0, most) } }) as PlacedCard;
+  assert.equal(placed.materials?.length, most, "exactly one Send's worth is placed");
+  await assert.rejects(place({ ...body, card: { ...card, materials: [{ title: "空", text: " \n\t " }] } }), (error: unknown) => (error as { code?: string }).code === "assistant.invalid" && /选中的内容是空的/.test(String((error as Error).message)));
+});
+
+/** The composer's upload as the workbench page serves it (assistant-attachments.ts, joined into the island), on a stub Host. */
+function composerUpload(host: (path: string, body: Record<string, unknown>) => unknown) {
+  const open = "const upload = (", close = ")({ readText, api });";
+  const from = ISLAND.indexOf(open), to = ISLAND.indexOf(close, from);
+  assert.ok(from > 0 && to > from, "the island still joins in the composer's upload");
+  const asked: Array<{ path: string; body: Record<string, unknown> }> = [];
+  let ids = 0;
+  class FileReader { result = ""; onload = () => {}; onerror = () => {}; error = null;
+    readAsDataURL(file: Blob) { void file.arrayBuffer().then(bytes => { this.result = "data:;base64," + Buffer.from(bytes).toString("base64"); this.onload(); }); } }
+  const factory = new Function("FileReader", "crypto", "globalThis", `return (${ISLAND.slice(from + open.length, to)});`)(FileReader, { randomUUID: () => `u${(ids += 1)}` }, { t: { text: pageText("zh") } });
+  const readText = (key: string, params?: Record<string, { number?: number }>) => key + (params?.count ? `:${params.count.number}` : "");
+  const api = async (path: string, _method: string, body: Record<string, unknown>) => { asked.push({ path, body }); return host(path, body); };
+  return { asked, upload: factory({ readText, api }) as { upload(file: File, beside?: unknown[]): Promise<{ state: string; reason?: string; ref?: string; title?: string }>; material(ref: string): { title: string; text: string } | null } };
+}
+
+test("U-LIM the composer says which of one Send's limits a file is past: how many, how many pictures, how much text", async () => {
+  const limits = CONVERSATION_ATTACHMENT_LIMITS;
+  const { upload } = composerUpload((_path, body) => ({ material: { material_id: `image-${String(body.name)}-${Math.random()}`, title: body.name, image: { attachment: {}, media_type: "image/png", byte_length: 4 } } }));
+  const text = (name: string, chars: number) => new File(["字".repeat(chars)], name, { type: "text/plain" });
+  const refs: string[] = [];
+  for (let index = 0; index < limits.round_materials; index += 1) refs.push((await upload.upload(text(`${index}.txt`, 1), refs.map(ref => ({ ref })))).ref!);
+  assert.deepEqual(await upload.upload(text("one-more.txt", 1), refs.map(ref => ({ ref }))), { state: "failed", reason: `workbench.assistant-attachments.most-materials-time:${limits.round_materials}` });
+  const pictures: string[] = [];
+  for (let index = 0; index < limits.round_images; index += 1) pictures.push((await upload.upload(new File([new Uint8Array(4)], `${index}.png`, { type: "image/png" }), pictures.map(ref => ({ ref })))).ref!);
+  assert.deepEqual(await upload.upload(new File([new Uint8Array(4)], "more.png", { type: "image/png" }), pictures.map(ref => ({ ref }))), { state: "failed", reason: `workbench.assistant-attachments.most-images-time:${limits.round_images}` });
+  const full: string[] = [];
+  for (let left = limits.round_text_chars; left > 0; left -= limits.material_text_chars) full.push((await upload.upload(text(`${left}.txt`, Math.min(left, limits.material_text_chars)), full.map(ref => ({ ref })))).ref!);
+  assert.deepEqual(await upload.upload(text("over.txt", 1), full.map(ref => ({ ref }))), { state: "failed", reason: `workbench.assistant-attachments.text-over-total-bring-only-part-need:${limits.round_text_chars}` });
+});
+
+test("U-LIM a text file read only in part brings its beginning and its title says so; a document past the Send's room is let go on the Host", async () => {
+  const limits = CONVERSATION_ATTACHMENT_LIMITS;
+  const { upload, asked } = composerUpload(path => { assert.equal(path, "/attachments"); throw Object.assign(new Error("材料正文合计过长"), { code: "assistant.limit" }); });
+  // Past four bytes a character, only the beginning is read: the `more` branch, even when that beginning is within one material's text.
+  const big = new File(["a".repeat(limits.material_text_chars * 4 + 1)], "big.txt", { type: "text/plain" });
+  const done = await upload.upload(big);
+  assert.equal(done.state, "attached");
+  const material = upload.material(done.ref!)!;
+  assert.equal(material.text.length, limits.material_text_chars);
+  assert.equal(material.title, pageText("zh")("workbench.brought-text.beginning-only", { title: "big.txt" }));
+  // The rule itself, as the island joins it in: a beginning given as only a beginning is marked even when it is short.
+  const rule = ISLAND.indexOf("bringText = "), ruleEnd = ISLAND.indexOf(";\n  const readBase64", rule);
+  assert.ok(rule > 0 && ruleEnd > rule, "the composer still joins in the brought-text rule");
+  const bringText = new Function("globalThis", `return ${ISLAND.slice(rule + "bringText = ".length, ruleEnd)};`)({ t: { text: pageText("zh") } }) as (title: string, text: string, max: number, more?: boolean) => { title: string; text: string };
+  assert.deepEqual(bringText("a.txt", "短", 100, true), { title: pageText("zh")("workbench.brought-text.beginning-only", { title: "a.txt" }), text: "短" });
+  assert.deepEqual(bringText("a.txt", "短", 100, false), { title: "a.txt", text: "短" });
+  // A PDF goes to the Host with the room left; the Host's refusal reads as the page's own over-total reason.
+  const pdf = await upload.upload(new File(["%PDF-1.4"], "brief.pdf", { type: "application/pdf" }), [{ ref: done.ref }]);
+  assert.equal(asked.at(-1)!.body.room, limits.round_text_chars - limits.material_text_chars);
+  assert.deepEqual(pdf, { state: "failed", reason: `workbench.assistant-attachments.text-over-total-bring-only-part-need:${limits.round_text_chars}` });
+});

@@ -117,7 +117,8 @@ function attachmentOf(row: AttachmentRow): ConversationAttachment {
   return { ref, title: row.title, kind: row.kind, media_type: row.media_type, byte_length: row.byte_length, ...(row.text_meta ? { text: JSON.parse(row.text_meta) as NonNullable<ConversationAttachment["text"]> } : {}) };
 }
 interface AttachmentRow { sha256: string; title: string; kind: "image" | "document"; media_type: string; byte_length: number; text: string | null; text_meta: string | null }
-type AttachmentWrite = ConversationAttachmentUploadRequest & { beforeEffect?: () => void | Promise<void> };
+/** `existing` hears when the bytes were already this owner's attachment: the caller then holds no attachment of its own to let go. */
+type AttachmentWrite = ConversationAttachmentUploadRequest & { beforeEffect?: () => void | Promise<void>; existing?: () => void };
 /** Host-owned views can download an original once the caller's saved reference has been checked. */
 export type AttachmentRead = Omit<ConversationAttachmentRequest, "as"> & { as: ConversationAttachmentRequest["as"] | "original" };
 export type AttachmentReadResult = ConversationAttachmentContent & { original?: Uint8Array };
@@ -159,7 +160,10 @@ async function publishAttachment(home: string, owner: AttachmentOwner,
   if (saved && await stillMatches(target, bytes, options.signal)) {
     await check();
     const current = ownedRow(home, owner, sha256);
-    if (current && existsSync(target)) return attachmentOf(current);
+    if (current && existsSync(target)) {
+      options.existing?.();
+      return attachmentOf(current);
+    }
   }
   const read = saved || image ? null : await documentText(name, bytes, options.signal);
   const row: AttachmentRow = saved ?? { sha256, title: name, kind: image ? "image" : "document", media_type: image ?? mediaTypeOf(name), byte_length: bytes.length,
@@ -174,7 +178,10 @@ async function publishAttachment(home: string, owner: AttachmentOwner,
       const known = ownedRow(home, owner, sha256, db);
       renameSync(temporary, target);
       try {
-        if (known) return attachmentOf(known);
+        if (known) {
+          options.existing?.();
+          return attachmentOf(known);
+        }
         db.prepare(`INSERT INTO attachments (plugin_id, install_id, project_id, sha256, title, kind, media_type, byte_length, text, text_meta, attached_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
           .run(...ownerKey(owner), sha256, row.title, row.kind, row.media_type, row.byte_length, row.text, row.text_meta, new Date().toISOString());

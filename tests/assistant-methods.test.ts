@@ -11,6 +11,7 @@ import { SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, skillCatalogActions, type Skill
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
+import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 import { AssistantService, AssistantStore, assistantAuthority, assistantServiceFor, homeAgentDefinitions, homeStores } from "@molis-ai/molis-work-app-local-host";
 import { registerPluginAgentDefinitions } from "../apps/local-host/dist/plugin-instructions.js";
 import { createPagesPlugin } from "@molis-ai/molis-work-plugin-pages";
@@ -504,6 +505,37 @@ test("P1 #4: 30-item cap prioritizes dynamic safety context over semi-static cat
     assert.equal(capturedMaterials.length, 30);
     assert.equal(capturedMaterials.filter(item => item.material_id.startsWith("undone.")).length, 29, "only 29 of the >29 undone chunks fit beside pinned situation");
     assert.ok(store.undos("web-user", workB.work_id).every(u => u.told !== true), "partially truncated undone safety context must not be marked told");
+
+    // Case C (U-LIM): a Send at its limits — `round_materials` texts, `round_text_chars` in all, some split in two — keeps every
+    // part of what it sent beside a flood of other context; the other context is what gives way, never a sent material in silence.
+    const workC = store.create({ actor_id: "web-user", scope: { kind: "personal" }, title: "满额材料测试", origin: null });
+    for (let idx = 0; idx < 300; idx++) {
+      store.saveUndo("web-user", {
+        undo_id: `undo-c-${idx}`, work_id: workC.work_id, title: `${longUndoTitle}-${idx}`, state: "undone",
+        created_at: "2026-11-24T00:00:00.000Z", undone_at: "2026-11-24T00:01:00.000Z",
+        reference: { capability_id: "demo.undo", version: 1, provider_id: "a017e66d-2e5b-4708-a2c6-c8fbd3599ff9" }, input: {},
+      });
+    }
+    const { round_materials: most } = CONVERSATION_ATTACHMENT_LIMITS;
+    const full = Array.from({ length: most }, (_, i) => ({ material_id: `c${i}`, kind: "text" as const, title: `材料 ${i}`, explicit: true, text: i < 5 ? "长".repeat(18_000) : `短 ${i}` }));
+    const sentC = await service.send({ work_id: workC.work_id, text: "继续处理", request_id: "overflow-sent-1", materials: full }, {});
+    await until(async () => (await service.read(sentC.work.work_id)).work.state === "completed", "case C");
+    assert.equal(capturedMaterials.length, 30);
+    const sentParts = capturedMaterials.filter(item => item.material_id.startsWith("material-"));
+    assert.equal(sentParts.length, 5 * 2 + (most - 5), "every part of every sent material reaches the round");
+    for (const material of full) assert.ok(sentParts.some(item => item.material_id === `material-${material.material_id}` || item.material_id.startsWith(`material-${material.material_id}.`)), `${material.material_id} is kept`);
+    assert.ok(capturedMaterials.some(item => item.material_id === "situation"), "situation stays pinned");
+    assert.ok(store.undos("web-user", workC.work_id).every(u => u.told !== true), "the undone context that gave way is not marked told");
+
+    // Case D (U-LIM): a text past one material's bound sent straight to the Send entry keeps the one rule every way in keeps:
+    // its beginning, and a title that says so.
+    const { material_text_chars: one } = CONVERSATION_ATTACHMENT_LIMITS;
+    const sentD = await service.send({ text: "看这一段", request_id: "overflow-one-1",
+      materials: [{ material_id: "d1", kind: "text", title: "长文", explicit: true, text: "长".repeat(one + 10) }] }, {});
+    await until(async () => (await service.read(sentD.work.work_id)).work.state === "completed", "case D");
+    const [kept] = store.rounds(sentD.work.work_id)[0]!.materials;
+    assert.equal(kept!.text!.length, one, "the text is cut to one material's bound");
+    assert.ok(kept!.title !== "长文" && kept!.title.includes("长文"), "its title says only the beginning came along");
   } finally {
     service.continuations.close(); await adapter.close(); await rm(home, { recursive: true, force: true });
   }

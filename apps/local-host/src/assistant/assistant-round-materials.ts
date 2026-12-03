@@ -293,7 +293,13 @@ export class AssistantRoundMaterials {
       // Under overflow, prioritize per-turn `dynamic` safety/user materials (`undone`, `unsettled`, `object`, `page`, `material-*`)
       // over `semiStatic` catalogs, while keeping the cold-to-hot assembly order (`semiStatic` -> `situation` -> `dynamic` -> `signed`).
       const budget = Math.max(0, 30 - signed.length - 1);
-      const keptDynamic = dynamic.slice(0, budget);
+      // What the person (or the work that handed this part out) sent with this Send goes first, so it is never the part left out.
+      // It always fits: a Send carries at most `round_materials`, and only text, files and handed-out texts are long — those at most
+      // `round_text_chars` together, so splitting at 18,000 (each block's header under 1,000 units) adds at most
+      // ⌊(100,000 + 20 × 1,000) / 18,000⌋ = 6 parts: 20 + 6 = 26 ≤ 29. A pick is read to 12,000 and a role goes in `signed` (one each).
+      const sent = new Set(dynamic.filter(item => item.material_id.startsWith("material-")).slice(0, budget));
+      const others = new Set(dynamic.filter(item => !sent.has(item)).slice(0, budget - sent.size));
+      const keptDynamic = dynamic.filter(item => sent.has(item) || others.has(item));
       const keptSemiStatic = semiStatic.slice(0, Math.max(0, budget - keptDynamic.length));
       const assembled = [...keptSemiStatic, situationMaterial, ...keptDynamic, ...signed];
       const keptSet = new Set(assembled);

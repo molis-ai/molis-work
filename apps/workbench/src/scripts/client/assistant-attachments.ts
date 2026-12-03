@@ -53,13 +53,14 @@ export const ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT = String.raw`({ readText, api 
   // A pasted picture comes without a name of its own.
   const named = (file) => file.name && file.name !== "image.png" ? file
     : new File([file], readText("workbench.assistant-composer.pasted-image") + "." + ((file.type.split("/")[1] || "png").replace("jpeg", "jpg")), { type: file.type });
-  const read = async (file) => {
+  const read = async (file, room) => {
     if (isImage(file)) {
       const { material } = await api("/attachments", "POST", { name: file.name, data: await readBase64(file) });
       return { material_id: material.material_id, kind: "image", title: material.title, image: material.image, explicit: true };
     }
     if (isDocument(file)) {
-      const { material } = await api("/attachments", "POST", { name: file.name, data: await readBase64(file) });
+      // The Host keeps a document only if its text fits what this Send has room for; one that does not is let go there, not kept.
+      const { material } = await api("/attachments", "POST", { name: file.name, data: await readBase64(file), room });
       return { material_id: material.material_id, kind: "file", title: material.title, text: material.text, explicit: true };
     }
     // Only as much is read as one file may bring: a character is at most four bytes.
@@ -82,7 +83,13 @@ export const ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT = String.raw`({ readText, api 
       // The count and the pictures are known before anything is read or kept; the text only after.
       const early = fits({ ...sum }, { kind: isImage(one) ? "image" : "file" });
       if (early) return { state: "failed", reason: early };
-      const material = await read(one), over = fits(sum, material);
+      let material;
+      try { material = await read(one, limits.round_text_chars - sum.text); }
+      catch (error) {
+        if (error && error.code === "assistant.limit") return { state: "failed", reason: readText("workbench.assistant-attachments.text-over-total-bring-only-part-need", { count: number(limits.round_text_chars) }) };
+        throw error;
+      }
+      const over = fits(sum, material);
       if (over) return { state: "failed", reason: over };
       held.set(material.material_id, material);
       return { state: "attached", ref: material.material_id, title: material.title };

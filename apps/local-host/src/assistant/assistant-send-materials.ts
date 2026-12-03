@@ -110,12 +110,14 @@ export function checkMaterials(value: unknown): AssistantMaterial[] {
         ...(item.source ? { source: { surface: cutHead(String(item.source.surface), 80), ...(item.source.plugin_id ? { plugin_id: cutHead(String(item.source.plugin_id), 120) } : {}), ...(item.source.title ? { title: cutHead(String(item.source.title), 200) } : {}) } } : {}),
         ...(typeof item.text === "string" ? { text: cutHead(item.text, 600) } : {}) };
     }
-    total += item.text?.length ?? 0;
+    // Text the page brings itself: the same one rule as every other way in, whichever page sent it, then counted as far as it goes.
+    const brought = item.text === undefined ? null : broughtText(cutHead(item.title, 200), item.text);
+    total += brought?.text.length ?? 0;
     if (total > MAX_MATERIAL_TEXT) throw assistantErrors.invalid("材料正文合计过长，请只带需要的片段");
-    return { material_id: cutHead(String(item.material_id || `m${index + 1}`), 80), kind: item.kind, title: cutHead(item.title, 200), explicit: item.explicit,
+    return { material_id: cutHead(String(item.material_id || `m${index + 1}`), 80), kind: item.kind, title: brought?.title ?? cutHead(item.title, 200), explicit: item.explicit,
       ...(item.source ? { source: { surface: cutHead(String(item.source.surface), 80), ...(item.source.plugin_id ? { plugin_id: cutHead(String(item.source.plugin_id), 120) } : {}), ...(item.source.title ? { title: cutHead(String(item.source.title), 200) } : {}) } } : {}),
       ...(item.object ? { object: { kind: String(item.object.kind).slice(0, 80), id: cutHead(String(item.object.id), 200), ...(item.object.version !== undefined ? { version: item.object.version } : {}), ...(item.object.title ? { title: cutHead(String(item.object.title), 200) } : {}) } } : {}),
-      ...(item.text !== undefined ? { text: item.text } : {}), ...(item.draft ? { draft: true } : {}) };
+      ...(brought ? { text: brought.text } : {}), ...(item.draft ? { draft: true } : {}) };
   });
 }
 

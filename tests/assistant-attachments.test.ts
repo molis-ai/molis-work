@@ -234,6 +234,18 @@ test("a picture the person brings is kept by the platform's attachments and show
     await assert.rejects(service.materialAccess.readAttachment({ name: "notes.txt", data: unreadable.toString("base64") }), (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid");
     failing.mock.restore();
     assert.equal(existsSync(unreadableBlob), false, "an attachment whose reading failed leaves no orphan blob on disk");
+    // U-LIM a document whose text is past what the Send still has room for is let go, not kept, and says why.
+    const tooMuch = Buffer.from("多".repeat(1_001), "utf8");
+    const tooMuchBlob = join(home, "conversation-attachments", "blobs", createHash("sha256").update(tooMuch).digest("hex"));
+    await assert.rejects(service.materialAccess.readAttachment({ name: "much.txt", data: tooMuch.toString("base64"), room: 1_000 }),
+      (error: unknown) => error instanceof ActionError && error.code === "assistant.limit");
+    assert.equal(existsSync(tooMuchBlob), false, "a document past the Send's text room leaves no orphan blob on disk");
+    const fitting = await service.materialAccess.readAttachment({ name: "much.txt", data: tooMuch.toString("base64"), room: 1_001 });
+    assert.equal(attachments.holds(fitting.file_attachment!), true, "one that fits is kept");
+    // The same file added again past the room is refused, but the copy already on the strip (the same bytes) is still kept.
+    await assert.rejects(service.materialAccess.readAttachment({ name: "much.txt", data: tooMuch.toString("base64"), room: 0 }),
+      (error: unknown) => error instanceof ActionError && error.code === "assistant.limit");
+    assert.equal(attachments.holds(fitting.file_attachment!), true, "refusing a second copy does not let go of the first");
     // LH4C-3 text cut to the bound when a Send reads it again says so, as when it was first read.
     const long = await service.materialAccess.readAttachment({ name: "long.txt", data: Buffer.from("长".repeat(60_001), "utf8").toString("base64") });
     assert.equal(long.truncated, true);

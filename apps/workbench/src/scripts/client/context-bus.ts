@@ -87,20 +87,10 @@ export const CONTEXT_BUS_SCRIPT = String.raw`  const bus = {
         if (seq === this.seq) bar.judgeFailed();
       } finally { if (this.judging === controller) this.judging = null; }
     },
-    watching: null,
-    // The toolbar goes when what it points at stops showing: taken out, hidden, folded, or laid out away (a class or a style,
-    // or a narrower window). Each of those is a change to the document or to the window, so it is checked then, not on a clock.
+    watching: 0,
     watch(on) {
-      if (!on) { this.watching?.(); this.watching = null; return; }
-      if (this.watching) return;
-      // Changes come in bursts (an animation's styles): the layout is read once per frame, not once per change.
-      let frame = 0;
-      const look = () => { frame = 0; if (this.source && this.source.element && !visible(this.source.element)) this.set(null, null, true); };
-      const check = () => { if (!frame) frame = requestAnimationFrame(look); };
-      const observer = new MutationObserver(check);
-      observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden", "class", "style", "open"] });
-      addEventListener("resize", check);
-      this.watching = () => { observer.disconnect(); removeEventListener("resize", check); if (frame) cancelAnimationFrame(frame); frame = 0; };
+      if (!on) { clearInterval(this.watching); this.watching = 0; return; }
+      if (!this.watching) this.watching = setInterval(() => { if (this.source && this.source.element && !visible(this.source.element)) this.set(null, null, true); }, 800);
     },
     signal(key, signal) {
       if (!this.focus || !this.source) return;

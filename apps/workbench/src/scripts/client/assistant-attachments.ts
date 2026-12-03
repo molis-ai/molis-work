@@ -8,11 +8,15 @@ import { BROUGHT_TEXT_SCRIPT } from "./brought-text.js";
  * or a Word file goes to the Host (`POST /api/assistant/attachments`), which keeps it as a conversation attachment of the
  * platform's material service: a picture is shown to the model in the round it is sent with, and a document is read once by the
  * platform's readers (a PDF's text or its scanned pages, Word). `refused` says why a file cannot go before anything is read
- * (other binary files would reach the model as noise; audio and video are not transcribed on this machine, batch 112).
+ * (other binary files would reach the model as noise; audio and video are not transcribed on this machine, batch 112; a spreadsheet
+ * or a slide deck is not read yet, and the row says to save it as PDF or CSV first). A picture over what a model takes in one image,
+ * or of a kind the model is not shown (HEIC and the like), is drawn again here at the same proportions, smaller, before it goes; only
+ * one that still does not fit says so. How many pictures one Send shows is not counted here: the model's runtime says when a round
+ * is more than it takes, and the person is told its reason (batch 113, BLIND-20).
  *
  * What one Send may carry is the contract's `CONVERSATION_ATTACHMENT_LIMITS`, the one copy the Host checks again: a text file
- * longer than one file's share brings its beginning and its title says so, and a file past the count, the pictures or the text
- * of one Send says so on its own row the moment it is attached (audit 17B §1), not when Send is pressed.
+ * longer than one file's share brings its beginning and its title says so, and a file past the count or the text of one Send
+ * says so on its own row the moment it is attached (audit 17B §1), not when Send is pressed.
  *
  * `take` turns what the composer hands over into the Host's materials (implementation-plan §3.3): an attachment is the material
  * read for it; a source's pick is an object reference its owner checks again (`source` shown only, as `capability`). It checks
@@ -26,22 +30,54 @@ export const ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT = String.raw`({ readText, api 
   const readBase64 = (file) => new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(",")[1] || ""); reader.onerror = () => reject(reader.error); reader.readAsDataURL(file); });
   const isImage = (file) => /^image\//.test(typeOf(file)) || /\.(png|jpe?g|gif|webp|heic|heif|bmp|tiff?|svg)$/i.test(file.name);
   const isDocument = (file) => typeOf(file) === "application/pdf" || /\.(pdf|docx)$/i.test(file.name);
+  const isOffice = (file) => /\.(xlsx?|xlsm|ods|numbers|pptx?|odp|key|docm?|odt|rtf|pages)$/i.test(file.name);
   const isText = (file) => /^text\//.test(file.type) || /\.(txt|md|markdown|csv|tsv|json|jsonl|ya?ml|xml|html?|css|js|mjs|ts|tsx|jsx|py|rb|go|rs|java|kt|swift|c|h|cpp|sql|sh|log|ini|toml)$/i.test(file.name);
   const refused = (file) => {
-    if (isImage(file)) {
-      if (!/^image\/(png|jpeg|gif|webp)$/.test(typeOf(file))) return readText("workbench.assistant-attachments.only-png-jpeg-gif-web-p-images-can");
-      if (file.size > limits.image_bytes) return readText("workbench.assistant-attachments.image-over-5-mb-compress-crop-part-need");
-      return "";
-    }
+    if (isImage(file)) return "";
     if (isDocument(file)) return file.size > limits.document_bytes ? readText("workbench.assistant-attachments.file-over-25-mb-bring-only-part-need") : "";
+    if (isOffice(file)) return readText("workbench.assistant-attachments.office-file-save-as-pdf-or-csv");
     return isText(file) ? "" : readText("workbench.assistant-attachments.only-text-documents-images-can-be-read");
+  };
+  const shown = (file) => /^image\/(png|jpeg|gif|webp)$/.test(typeOf(file)) && file.size <= limits.image_bytes;
+  // A canvas encodes what it can: a browser without WebP output hands back PNG, so JPEG is asked for then.
+  const encode = async (canvas, type) => {
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, type, 0.86));
+    if (blob && blob.type === type) return blob;
+    if (type === "image/jpeg") return null;
+    // A browser without WebP output falls back to JPEG, which has no transparency: a see-through picture goes onto white, not black.
+    const flat = document.createElement("canvas");
+    flat.width = canvas.width;
+    flat.height = canvas.height;
+    const paint = flat.getContext("2d");
+    paint.fillStyle = "white";
+    paint.fillRect(0, 0, flat.width, flat.height);
+    paint.drawImage(canvas, 0, 0);
+    return encode(flat, "image/jpeg");
+  };
+  // The picture drawn again at the same proportions, smaller each time until it fits, a few times at most; null when it cannot be.
+  const shrink = async (file) => {
+    let bitmap;
+    try { bitmap = await createImageBitmap(file); } catch { return null; }
+    try {
+      let scale = 1;
+      for (let attempt = 0; attempt < 6; attempt += 1) {
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+        canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        const blob = await encode(canvas, typeOf(file) === "image/jpeg" ? "image/jpeg" : "image/webp");
+        if (blob && blob.size <= limits.image_bytes) return new File([blob], file.name.replace(/\.[^.]+$/, "") + (blob.type === "image/webp" ? ".webp" : ".jpg"), { type: blob.type });
+        scale *= Math.min(0.9, Math.sqrt(limits.image_bytes / Math.max(blob ? blob.size : limits.image_bytes * 2, 1)) * 0.95);
+      }
+      return null;
+    } catch { return null; }
+    finally { bitmap.close(); }
   };
   // One Send's tally: a material that fits is counted, one past a limit says which and is not.
   const number = (count) => ({ kind: "number", number: count, style: "decimal" });
   const fits = (sum, material) => {
-    const next = { count: sum.count + 1, pictures: sum.pictures + (material.kind === "image" ? 1 : 0), text: sum.text + (material.kind === "image" || material.reference ? 0 : (material.text || "").length) };
+    const next = { count: sum.count + 1, text: sum.text + (material.kind === "image" || material.reference ? 0 : (material.text || "").length) };
     if (next.count > limits.round_materials) return readText("workbench.assistant-attachments.most-materials-time", { count: number(limits.round_materials) });
-    if (next.pictures > limits.round_images) return readText("workbench.assistant-attachments.most-images-time", { count: number(limits.round_images) });
     if (next.text > limits.round_text_chars) return readText("workbench.assistant-attachments.text-over-total-bring-only-part-need", { count: number(limits.round_text_chars) });
     Object.assign(sum, next);
     return "";
@@ -79,11 +115,17 @@ export const ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT = String.raw`({ readText, api 
     accept: ".txt,.md,.markdown,.csv,.tsv,.json,.log,.xml,.yaml,.yml,.html,.htm,.pdf,application/pdf,.docx,text/*,image/png,image/jpeg,image/gif,image/webp",
     /** One file onto the strip, beside what the strip already carries: a file past one Send's limits says so now. */
     async upload(file, beside = []) {
-      const one = named(file), why = refused(one);
+      let one = named(file);
+      const why = refused(one);
       if (why) return { state: "failed", reason: why };
-      const sum = { count: 0, pictures: 0, text: 0 };
+      if (isImage(one) && !shown(one)) {
+        const known = /^image\/(png|jpeg|gif|webp)$/.test(typeOf(one)), smaller = await shrink(one);
+        if (!smaller) return { state: "failed", reason: readText(known ? "workbench.assistant-attachments.image-still-over-5-mb" : "workbench.assistant-attachments.only-png-jpeg-gif-web-p-images-can") };
+        one = smaller;
+      }
+      const sum = { count: 0, text: 0 };
       beside.forEach((item) => { const material = materialOf(item); if (material) fits(sum, material); });
-      // The count and the pictures are known before anything is read or kept; the text only after.
+      // The count is known before anything is read or kept; the text only after.
       const early = fits({ ...sum }, { kind: isImage(one) ? "image" : "file" });
       if (early) return { state: "failed", reason: early };
       let material;
@@ -100,7 +142,7 @@ export const ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT = String.raw`({ readText, api 
     /** The material read for an attachment's ref, or null: what the side pane's 待发送 names it as (a picture, a file). */
     material: (ref) => held.get(ref) || null,
     take(list) {
-      const materials = [], over = [], positions = new Map(), sum = { count: 0, pictures: 0, text: 0 };
+      const materials = [], over = [], positions = new Map(), sum = { count: 0, text: 0 };
       list.forEach((item, index) => {
         const material = materialOf(item);
         if (!material) { over.push({ index, reason: readText("workbench.assistant-attachments.can-t-read-file") }); return; }

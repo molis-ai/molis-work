@@ -1167,19 +1167,14 @@
     "workbench.assistant-attachments.can-t-read-file": "读不了这个文件",
     "workbench.assistant-attachments.file-over-25-mb-bring-only-part-need": "文件超过 25 MB，请只带需要的部分",
     "workbench.assistant-attachments.file-too-large-bring-only-part-need": "文件太大，请只带需要的部分",
-    "workbench.assistant-attachments.image-over-5-mb-compress-crop-part-need": "图片超过 5 MB，请压缩或截取需要的部分",
-    "workbench.assistant-attachments.most-images-time": {
-      "plural_arg": "count",
-      "forms": {
-        "other": "一次最多带 {count} 张图片"
-      }
-    },
+    "workbench.assistant-attachments.image-still-over-5-mb": "这张图片压缩后仍超过 5 MB，可以截取需要的部分再试",
     "workbench.assistant-attachments.most-materials-time": {
       "plural_arg": "count",
       "forms": {
         "other": "一次最多带 {count} 份材料"
       }
     },
+    "workbench.assistant-attachments.office-file-save-as-pdf-or-csv": "暂时读不了这种文件，可以先另存为 PDF 或 CSV",
     "workbench.assistant-attachments.only-png-jpeg-gif-web-p-images-can": "只能带 PNG、JPEG、GIF 或 WebP 图片",
     "workbench.assistant-attachments.only-text-documents-images-can-be-read": "可以带文字、PDF、Word 和图片；音视频不转写",
     "workbench.assistant-attachments.text-over-total-bring-only-part-need": {
@@ -9291,6 +9286,7 @@
     "common.error.forbidden": "当前没有这项操作的权限，可以在设置里检查授权。",
     "common.error.not-found": "找不到这项内容，可能已被删除或移动。",
     "common.error.conflict": "这项内容刚刚有更新，刷新页面核对后再试一次。",
+    "common.error.images-over-runtime-limit": "这一轮带的图片超出了模型能收下的量，没有发出。可以少带几张或换小一点的图片再试。",
     "common.error.too-large": "提交的内容超过大小上限，精简后再试一次。",
     "common.error.rate-limited": "操作太频繁了，稍等一会儿再试即可。",
     "common.error.cancelled": "操作已取消，未完成的改动不会生效。",

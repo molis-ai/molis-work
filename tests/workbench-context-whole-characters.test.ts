@@ -469,16 +469,28 @@ function composerUpload(host: (path: string, body: Record<string, unknown>) => u
   return { asked, upload: factory({ readText, api }) as { upload(file: File, beside?: unknown[]): Promise<{ state: string; reason?: string; ref?: string; title?: string }>; material(ref: string): { title: string; text: string } | null } };
 }
 
-test("U-LIM the composer says which of one Send's limits a file is past: how many, how many pictures, how much text", async () => {
+test("U-LIM the composer says which of one Send's limits a file is past: how many and how much text, and counts no pictures (BLIND-20)", async () => {
   const limits = CONVERSATION_ATTACHMENT_LIMITS;
   const { upload } = composerUpload((_path, body) => ({ material: { material_id: `image-${String(body.name)}-${Math.random()}`, title: body.name, image: { attachment: {}, media_type: "image/png", byte_length: 4 } } }));
   const text = (name: string, chars: number) => new File(["字".repeat(chars)], name, { type: "text/plain" });
   const refs: string[] = [];
   for (let index = 0; index < limits.round_materials; index += 1) refs.push((await upload.upload(text(`${index}.txt`, 1), refs.map(ref => ({ ref })))).ref!);
   assert.deepEqual(await upload.upload(text("one-more.txt", 1), refs.map(ref => ({ ref }))), { state: "failed", reason: `workbench.assistant-attachments.most-materials-time:${limits.round_materials}` });
+  // Seven pictures and more go with one Send: how many a round takes is the model runtime's to say.
   const pictures: string[] = [];
-  for (let index = 0; index < limits.round_images; index += 1) pictures.push((await upload.upload(new File([new Uint8Array(4)], `${index}.png`, { type: "image/png" }), pictures.map(ref => ({ ref })))).ref!);
-  assert.deepEqual(await upload.upload(new File([new Uint8Array(4)], "more.png", { type: "image/png" }), pictures.map(ref => ({ ref }))), { state: "failed", reason: `workbench.assistant-attachments.most-images-time:${limits.round_images}` });
+  for (let index = 0; index < 8; index += 1) {
+    const added = await upload.upload(new File([new Uint8Array(4)], `${index}.png`, { type: "image/png" }), pictures.map(ref => ({ ref })));
+    assert.equal(added.state, "attached", `picture ${index + 1} goes`);
+    pictures.push(added.ref!);
+  }
+  // A spreadsheet or a deck is not read yet and says to save it as PDF or CSV; a picture over 5 MB that cannot be drawn smaller here
+  // (no canvas in this stub) says this one is too large, and one of a kind the model is not shown says which kinds go.
+  assert.deepEqual(await upload.upload(new File([new Uint8Array(4)], "plan.xlsx", { type: "" })), { state: "failed", reason: "workbench.assistant-attachments.office-file-save-as-pdf-or-csv" });
+  assert.deepEqual(await upload.upload(new File([new Uint8Array(4)], "deck.pptx", { type: "" })), { state: "failed", reason: "workbench.assistant-attachments.office-file-save-as-pdf-or-csv" });
+  assert.deepEqual(await upload.upload(new File([new Uint8Array(limits.image_bytes + 1)], "big.png", { type: "image/png" })), { state: "failed", reason: "workbench.assistant-attachments.image-still-over-5-mb" });
+  assert.deepEqual(await upload.upload(new File([new Uint8Array(4)], "photo.heic", { type: "" })), { state: "failed", reason: "workbench.assistant-attachments.only-png-jpeg-gif-web-p-images-can" });
+  // A picture the system names no type for is known by its name and goes.
+  assert.equal((await upload.upload(new File([new Uint8Array(4)], "shot.png", { type: "" }))).state, "attached");
   const full: string[] = [];
   for (let left = limits.round_text_chars; left > 0; left -= limits.material_text_chars) full.push((await upload.upload(text(`${left}.txt`, Math.min(left, limits.material_text_chars)), full.map(ref => ({ ref })))).ref!);
   assert.deepEqual(await upload.upload(text("over.txt", 1), full.map(ref => ({ ref }))), { state: "failed", reason: `workbench.assistant-attachments.text-over-total-bring-only-part-need:${limits.round_text_chars}` });

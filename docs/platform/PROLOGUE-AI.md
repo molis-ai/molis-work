@@ -217,7 +217,7 @@ node scripts/run-tests.mjs tests/action-before-effect.test.ts tests/agent-budget
 
 可信 Local Host 可以给 `hostTextGeneration` 传 `images: [{ root_path, relative_path, label? }]`。根目录及相对路径必须由 Host 从当前已授权材料中解析，不能从模型输出或插件 JSON 直接授权。只有模型设置里标了 `vision: false` 的模型拒绝带图；没标注的照发，并在说明里告诉模型看不到就直说、不要猜（决定 51③，`UNMARKED_IMAGES_NOTE`，Agent 起跑与单次补全同一口径）；环境变量配置的模型不推定具备视觉能力，也不自动换模型。配置、视觉声明和凭据在实际派出及返回时仍重新核对。
 
-Agent Host 的一轮只收图片引用（`image_materials` 的 `attachment: MaterialRef`），字节由调用方自己的对话附件读取器取回（平台对话附件服务，[S-conversation-attachments](../system/security-invariants/S-conversation-attachments.md)），重启后照样能发。按实际字节识别 PNG/JPEG/GIF/WebP，不把 OCR 文本冒充原图。单图最多 5 MiB，一轮最多 6 张（`RUN_IMAGES_MAX`），还受 Home 共享资源余量约束；超限拒绝整次派出。普通 `resources.stage().publishDurable()` 没有 Host 字节位置，不能用来伪造模型附件。附件不会向模型开放目录或文件工具。
+Agent Host 的一轮只收图片引用（`image_materials` 的 `attachment: MaterialRef`），字节由调用方自己的对话附件读取器取回（平台对话附件服务，[S-conversation-attachments](../system/security-invariants/S-conversation-attachments.md)），重启后照样能发。按实际字节识别 PNG/JPEG/GIF/WebP，不把 OCR 文本冒充原图。单图最多 5 MiB（页面先在本地等比压缩，压缩后仍超才如实说这一张太大）；Work 不设一轮张数或合计上限，只受 Prologue 自己的物理上限（每批 50 项、单项 32 MiB、合计 128 MiB）、Home 共享资源余量与模型本身的限制，同一张不能重复带。运行时不收时整次派出被拒，报 `agent.images_over_runtime_limit`：`details.reason` 原样留下运行时给的原因，界面按当前语言说明（第 113 批 BLIND-20）。普通 `resources.stage().publishDurable()` 没有 Host 字节位置，不能用来伪造模型附件。附件不会向模型开放目录或文件工具。
 
 读取前、异步等待后及网络派出前保留原授权检查，成功、失败、取消都撤销附件并销毁 Host 暂存字节，输入原件不变。取消可先释放调用方，关闭执行 owner 仍等待资源清理。任务材料如何选择、PDF/目录如何组织、结果何时写入仍归消费者；SDK 支持附件并不代表某个插件已完成迁移。真实协议和字节回归见 `tests/prologue-inference-images.test.ts`，模型视觉声明与变更见 `tests/host-configured-text.test.ts`。
 
@@ -326,7 +326,7 @@ Builder `images` 是宿主持有的 PNG 字节（最多 9 张、总共 12 MiB）
 
 UI 复查只使用隔离验收数据，不截整个工作台；只使用当前选定且声明 `vision: true` 的模型，缺失或失败时不宣称视觉通过。
 
-Work 助理的 Agent 图文材料路径当前最多 6 张图，与 Issue 图文草稿上限一致，入口和适配器均独立检查；直接 inference 的原图上限是 50 张。图片不静默截断，不支持视觉的模型拒绝这轮请求。
+Work 助理的 Agent 图文材料路径不设张数与合计上限（BLIND-20，用户 2026-12-03 定），只受上游的物理上限与模型本身的限制，上游拒收时给 `agent.images_over_runtime_limit`；直接 inference 的原图上限是 50 张。图片不静默截断，不支持视觉的模型拒绝这轮请求。
 
 
 AI通过共同动作服务修改已有对象时，schema声明了读取版本就带上读到的值；平台不再强制（D-29），schema写成可选的不带也能改，带了而对不上由事实主人按自己的规则拒绝。Kernel与助理preflight共用同一次schema校验（`assertActionInput`），错类型等schema错误为`actions.input_invalid`。

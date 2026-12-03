@@ -120,7 +120,9 @@ function startInput(request: AgentStartRequest, role: FrozenRole, model: Prologu
 
 /**
  * The round's pictures as the runtime holds them for this Run, from the bytes the Host read for the caller (`execution.images`).
- * A picture without its bytes refuses the round: it is never sent as a name alone. `release` lets every one go, once.
+ * A picture without its bytes refuses the round: it is never sent as a name alone. `release` lets every one go, once. Work sets no
+ * count or total of its own here (batch 113, BLIND-20): when the runtime will not take more, the round is refused with the runtime's
+ * own reason kept as it gave it, and the person is told in their language.
  */
 export async function takeImagesIn(runtime: PrologueRuntimePort, wanted: readonly AgentImageMaterial[], execution: AgentStartExecution | undefined) {
   const materials: Array<AgentImageMaterial & { resource: { id: string; revision: number } }> = [];
@@ -133,11 +135,20 @@ export async function takeImagesIn(runtime: PrologueRuntimePort, wanted: readonl
     for (const image of wanted) {
       const bytes = execution?.images?.find(one => one.material_id === image.material_id)?.bytes;
       if (!bytes || !runtime.images) throw agentErrors.capability_unavailable(`图片「${image.title}」没有读到，没有发给模型`);
-      const taken = await runtime.images.intake({ bytes, name: image.title });
+      const taken = await runtime.images.intake({ bytes, name: image.title }).catch((error: unknown) => {
+        if (!overRuntimeLimit(error)) throw error;
+        throw agentErrors.images_over_runtime_limit(`模型运行时没有收下这一轮的图片：${error.message}`, { reason: error.message, image: image.title },
+          { key: "common.error.images-over-runtime-limit" });
+      });
       materials.push({ ...image, resource: taken.resource });
     }
   } catch (error) { release(); throw error; }
   return { materials, release };
+}
+
+/** The runtime's refusal of what it would hold (how many, how large, how much in all), with the reason it gave. */
+function overRuntimeLimit(error: unknown): error is { code: "RESOURCE_LIMIT_EXCEEDED"; message: string } {
+  return typeof error === "object" && error !== null && (error as { code?: unknown }).code === "RESOURCE_LIMIT_EXCEEDED" && typeof (error as { message?: unknown }).message === "string";
 }
 
 /** Start one round of a session already checked as idle: the runtime runs it, and the store follows it from its first event. */

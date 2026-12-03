@@ -100,14 +100,15 @@ test("A3 B35-R4 what is not a picture the model can be shown, or is over 5 MB, i
   } finally { await f.close(); }
 });
 
-test("A3 a round's pictures are references the platform gave, at most six", async () => {
+test("A3 a round's pictures are references the platform gave, as many as the person brings (BLIND-20)", async () => {
   const f = await codingServer();
   try {
     const one = (id: string) => ({ material_id: id, title: id, media_type: "image/png", attachment: { subject: { kind: "conversation-attachment", id }, pin: { mode: "current", read_revision: "r" } } });
     const start = (images: unknown) => f.request("/runs", "POST", { task: "看图", intent: "edit", workspace_id: "work", provider_id: "p", model_id: "m", images });
-    assert.notEqual((await start(Array.from({ length: 7 }, (_, index) => one(String(index))))).status, 200, "seven pictures are too many for one round");
     assert.notEqual((await start([{ ...one("a"), attachment: { subject: { kind: "k", id: "i" }, pin: { mode: "fixed" } } }])).status, 200, "not a kept attachment's reference");
     assert.notEqual((await start([{ material_id: "a", title: "a", media_type: "image/png", data: PNG }])).status, 200, "bytes are not a reference");
     assert.equal(f.starts.length, 0, "no round started");
+    assert.equal((await start(Array.from({ length: 7 }, (_, index) => one(String(index))))).status, 200, "Work counts no pictures: seven go in one round");
+    assert.equal(f.starts.length, 1);
   } finally { await f.close(); }
 });

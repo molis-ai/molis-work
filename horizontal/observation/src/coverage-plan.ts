@@ -30,6 +30,9 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // Both signed-package install screens record the same plugins.install.confirm action exit, including an explicit discard of kept data.
   // Generated connection cards use the same connector binding and component-submit action exits; Studio icon selection belongs to the designer round.
   // Connector record binding, MCP configuration usage reports and connection list reads use this same action exit.
+  // Same-named actions of several providers (batch 113 W1-f) change no exit: an MCP tool renamed to carry its provider, an Assistant call
+  // by provider_id with no find before it, and the find's pages (`{ found, next_cursor }`) are recorded here and by the agent's tool fact;
+  // an `actions.provider_ambiguous` refusal is recorded as any refused call.
   // Jelly reads note dates for the month through jelly.note.days; the query and each undo use the same action exit.
   // The action exit also covers the work line's `mainline.line.contains` and `background.tasks.decide` and Coding's `agent.reviews.pending-ids` and `agent.write-checks.read`.
   // The Studio's drafts (`plugin_builder.drafts.create`, `.list`, `.get`, `.delete`, batch 113 K2-a) are catalog actions: this same exit records them.

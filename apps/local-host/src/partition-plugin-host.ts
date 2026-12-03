@@ -3,7 +3,7 @@ import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { PERSONAL_SPACE_DIRECTORY, ProjectsModule, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { installIdentity, isHostTrust, registerPluginOffHere, resolveActionProviderId, sandboxProviderId } from "@molis-ai/molis-work-plugin-runtime";
+import { installIdentity, isHostTrust, registerPluginOffHere, resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
 import { installedLocalePacks } from "./installed-action-registration.js";
 import { manifestWordResolver } from "./ui-text-provider.js";
 import type { PluginDueReminder, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -490,7 +490,7 @@ export class PartitionPluginHost {
       for (const state of platform.supervisor.states()) {
         const installId = state.install_id;
         if (state.status !== "running" || !installId || state.plugin_id === askedByPage
-          || ![state.plugin_id, installId, sandboxProviderId(state.plugin_id)].includes(providerId)) continue;
+          || ![state.plugin_id, installId].includes(providerId)) continue;
         let provider: string;
         try { provider = resolveActionProviderId(platform.runtime.get(installId)); } catch { continue; }
         if (provider === providerId) platform.invalidateView(state.plugin_id);

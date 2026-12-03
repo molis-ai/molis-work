@@ -8,7 +8,7 @@ import type {
   LocalHostProjectReference,
   LocalHostStatus,
 } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { ActionService, CapabilityRegistry, refuseCall, registeredActionMetadata, registeredOneActionMetadata, type CallReports, type RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
+import { ActionService, CapabilityRegistry, refuseCall, providerReplaced, referenceError, registeredActionMetadata, registeredOneActionMetadata, resolutionAvailability, resolveAction, type CallReports, type RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
 import type { ActionSelection } from "@molis-ai/molis-work-kernel";
 import { ActionError, requireSynchronous, type SyncActionClient, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionReference,
   type ActionProviderRegistration, type ActionView, type ActionSceneDefinition, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -120,7 +120,7 @@ export class LocalHost<Runtime> {
           : registration.availability?.(caller) ?? { available: true },
       });
       if (routing) {
-        for (const definition of registration.definitions) this.catalogProjectActions.add(this.capabilities.descriptor(definition)!);
+        for (const definition of registration.definitions) this.catalogProjectActions.add(this.capabilities.descriptor({ ...definition, provider_id: bound.provider_id })!);
       }
       const owner = entry?.actionDisposers ?? this.globalActionDisposers;
       const announce = (scenes?: readonly ActionSceneDefinition[]) => { try { this.options.actionProvidersChanged?.(bound, scenes); } catch { /* An observer never changes registration. */ } };
@@ -237,7 +237,9 @@ export class LocalHost<Runtime> {
         let context: ActionCallContext;
         try { context = contextFor(caller); }
         catch (error) { return refuseCall(this.reports, caller, capability, error); }
-        const descriptor = this.capabilities.descriptor(capability);
+        // Which line only; the dispatcher itself refuses a reference that names no single registration.
+        const resolution = resolveAction(this.capabilities, context, capability);
+        const descriptor = resolution.kind === "found" ? resolution.descriptor : undefined;
         return this.homeLine.run(() => this.actionService.invoke(context, capability, input), runsBesideLine(descriptor) ? "concurrent" : step ? "step" : "serial");
       },
     };
@@ -297,8 +299,9 @@ export class LocalHost<Runtime> {
           caller.signal?.throwIfAborted();
           this.assertRunning();
         } catch (error) { return refuseCall(this.reports, bound, capability, error); }
-        const descriptor = this.capabilities.descriptor(capability, bound.project_id);
-        if (!descriptor) return refuseCall(this.reports, bound, capability, new ActionError("actions.missing", "能力未注册或版本已失效"));
+        const resolution = resolveAction(this.capabilities, bound, capability);
+        if (resolution.kind !== "found") return refuseCall(this.reports, bound, capability, referenceError(this.capabilities, bound, capability, resolution));
+        const descriptor = resolution.descriptor;
         return this.line.enqueue(project, descriptor, () => {
           bound = { ...bound, ...callSignal(descriptor, () => this.line.currentScope()?.entry, bound.signal) };
           dispatched = true;
@@ -317,9 +320,16 @@ export class LocalHost<Runtime> {
       project,
       availability: (capability, options) => {
         if (this.state !== "running" || this.line.isClosing(project.storage_key)) return { available: false, code: "actions.host_closed", reason: "能力所在运行环境已关闭" };
-        const definition = this.capabilities.descriptor(capability, project.project_id);
-        if (!definition) return { available: false, code: "actions.dependency_missing", reason: `所需宿主能力未注册：${capability.capability_id}@${capability.version}` };
-        if (capability.provider_id && capability.provider_id !== (definition.action_provider?.provider_id ?? HOST_PROVIDER_ID)) return { available: false, code: "actions.provider_changed", reason: "所需能力的提供方已变化" };
+        const resolution = resolveAction(this.capabilities, { project_id: project.project_id }, capability);
+        if (resolution.kind !== "found") {
+          if (providerReplaced(this.capabilities, { project_id: project.project_id }, capability, resolution)) {
+            return { available: false, code: "actions.provider_changed", reason: "所需能力的提供方已变化" };
+          }
+          return resolution.kind === "refused" && resolution.code === "actions.missing"
+            ? { available: false, code: "actions.dependency_missing", reason: `所需宿主能力未注册：${capability.capability_id}@${capability.version}` }
+            : resolutionAvailability(resolution);
+        }
+        const definition = resolution.descriptor;
         return this.capabilities.availability(dependencyCaller(project.project_id, definition, options?.consumer), definition);
       },
       withScope: <Result>(operation: (client: LocalHostProjectClient) => Result | Promise<Result>) =>

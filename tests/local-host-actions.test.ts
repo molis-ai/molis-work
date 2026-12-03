@@ -428,14 +428,15 @@ test("the host's availability policy refuses before dispatch on every route into
   } finally { await host.close(); store.close(); await rm(directory, { recursive: true, force: true }); }
 });
 
-test("an id registered only for another project is refused as missing and described by the caller's reference alone", async () => {
+// Batch 113 W1-f: `resolveAction` keeps the cross-project refusal as `actions.scope_mismatch`; the row still says nothing of project b.
+test("an id registered only for another project is refused as out of scope and described by the caller's reference alone", async () => {
   const { rows, actionSettled } = settlements();
   const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} }, actionSettled });
   const secret = { ...counter, capability_id: "host.counter.secret", action: { ...counter.action, title: "只在项目 b 里看得见" } };
   host.actionRegistry(ref("b")).registerProvider({ provider: { provider_id: "b-only", title: "项目 b 的来源", kind: "plugin" }, definitions: [secret], handlers: [{ ...secret, handle: () => 1 }] });
   try {
-    await assert.rejects(host.actionClient(ref("a")).invoke(context("a"), secret, { amount: 1 }), { code: "actions.missing" });
-    assert.deepEqual(rows.map(row => [row.operation, row.title, row.provider_title, row.code, row.refused]), [["unknown", secret.capability_id, "", "actions.missing", true]]);
+    await assert.rejects(host.actionClient(ref("a")).invoke(context("a"), secret, { amount: 1 }), { code: "actions.scope_mismatch" });
+    assert.deepEqual(rows.map(row => [row.operation, row.title, row.provider_title, row.code, row.refused]), [["unknown", secret.capability_id, "", "actions.scope_mismatch", true]]);
     assert.doesNotMatch(JSON.stringify(rows), /项目 b/u);
   } finally { await host.close(); }
 });

@@ -20,13 +20,16 @@ import { BROUGHT_TEXT_SCRIPT } from "./brought-text.js";
  */
 export const ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT = String.raw`({ readText, api }) => {
   const held = new Map(), limits = ${JSON.stringify(CONVERSATION_ATTACHMENT_LIMITS)}, bringText = ${BROUGHT_TEXT_SCRIPT};
+  // A file the system names no type for (common for a dragged or synced file) is known by its name, as the Host knows it by its bytes.
+  const NAMED_TYPES = { __proto__: null, png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", pdf: "application/pdf" };
+  const typeOf = (file) => file.type || NAMED_TYPES[(/\.([a-z0-9]+)$/i.exec(file.name || "") || [])[1]?.toLowerCase()] || "";
   const readBase64 = (file) => new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(",")[1] || ""); reader.onerror = () => reject(reader.error); reader.readAsDataURL(file); });
-  const isImage = (file) => /^image\//.test(file.type) || /\.(png|jpe?g|gif|webp|heic|heif|bmp|tiff?|svg)$/i.test(file.name);
-  const isDocument = (file) => file.type === "application/pdf" || /\.(pdf|docx)$/i.test(file.name);
+  const isImage = (file) => /^image\//.test(typeOf(file)) || /\.(png|jpe?g|gif|webp|heic|heif|bmp|tiff?|svg)$/i.test(file.name);
+  const isDocument = (file) => typeOf(file) === "application/pdf" || /\.(pdf|docx)$/i.test(file.name);
   const isText = (file) => /^text\//.test(file.type) || /\.(txt|md|markdown|csv|tsv|json|jsonl|ya?ml|xml|html?|css|js|mjs|ts|tsx|jsx|py|rb|go|rs|java|kt|swift|c|h|cpp|sql|sh|log|ini|toml)$/i.test(file.name);
   const refused = (file) => {
     if (isImage(file)) {
-      if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) return readText("workbench.assistant-attachments.only-png-jpeg-gif-web-p-images-can");
+      if (!/^image\/(png|jpeg|gif|webp)$/.test(typeOf(file))) return readText("workbench.assistant-attachments.only-png-jpeg-gif-web-p-images-can");
       if (file.size > limits.image_bytes) return readText("workbench.assistant-attachments.image-over-5-mb-compress-crop-part-need");
       return "";
     }
@@ -52,7 +55,7 @@ export const ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT = String.raw`({ readText, api 
   const materialOf = (item) => item.kind === "material" ? pick(item) : held.get(item.ref) || null;
   // A pasted picture comes without a name of its own.
   const named = (file) => file.name && file.name !== "image.png" ? file
-    : new File([file], readText("workbench.assistant-composer.pasted-image") + "." + ((file.type.split("/")[1] || "png").replace("jpeg", "jpg")), { type: file.type });
+    : new File([file], readText("workbench.assistant-composer.pasted-image") + "." + ((typeOf(file).split("/")[1] || "png").replace("jpeg", "jpg")), { type: typeOf(file) });
   const read = async (file, room) => {
     if (isImage(file)) {
       const { material } = await api("/attachments", "POST", { name: file.name, data: await readBase64(file) });

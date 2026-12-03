@@ -207,7 +207,8 @@ test("PG049-STATUS-04 PG049-WRAP-01 real settings shows invalid identity and pri
   }));
   await click(oldRow + " button");
   await waitFor("!document.querySelector(" + JSON.stringify(oldRow) + ") && document.querySelector(" + JSON.stringify(currentRow) + ")");
-  await Promise.all(answers); assert.equal(confirmations, 1);
+  // Taking a folder back asks nothing first: the person can grant it again from the same page.
+  await Promise.all(answers); assert.equal(confirmations, 0);
   const after = await evaluate<{ grants: Array<{ grant_id: string; directory_status: string; read_count: number }> }>("molisWorkRequest('/api/host/directory-grants')");
   assert.deepEqual(after.grants.map(grant => [grant.grant_id, grant.directory_status, grant.read_count]), [[current.grant_id, "current", 0]]);
   assert.equal(JSON.parse(await localHost.actionClient(space.reference).invoke<string>(person(probe.permissions, projectId), probe.ask, {})).outcome, "denied");

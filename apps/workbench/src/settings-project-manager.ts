@@ -67,8 +67,7 @@ export function renderProjectSettings(settingsView: MolisWorkSettingsView, deskt
           </div>
         </header>
         <form class="inline-settings-form project-manager-create-form" data-project-create>
-          <label>${uiText("workbench.settings-project-manager.project-name")}<input name="display_name" required maxlength="160" placeholder="${uiText("workbench.settings-project-manager.example-new-product-launch")}"></label>
-          <label class="inline-confirm"><input type="checkbox" name="user_confirmed"><span>${uiText("workbench.settings-project-manager.confirm-creating-project")}</span></label>
+          <label>${uiText("workbench.settings-project-manager.project-name")}<input name="display_name" required placeholder="${uiText("workbench.settings-project-manager.example-new-product-launch")}"></label>
           <p class="settings-form-error" role="alert" hidden></p>
           <button class="mw-btn mw-btn--primary" type="submit">${uiText("workbench.settings-project-manager.create-open")}</button>
         </form>

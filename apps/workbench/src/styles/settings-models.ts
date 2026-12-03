@@ -43,6 +43,7 @@ export const MODEL_SETTINGS_STYLES = `
 .model-save-bar { padding-top:16px; border-top:1px solid var(--line); }
 .model-save-bar .connection-progress { flex-basis:100%; }
 .model-save-note { flex:1 1 220px; min-width:0; }
+.model-save-buttons { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; margin-left:auto; }
 .model-row { margin:12px 0; }
 .model-row-id { flex:1 1 140px; min-width:0; }
 .model-row-flag { display:inline-flex; align-items:center; gap:4px; color:var(--muted); font-size:12px; white-space:nowrap; cursor:pointer; }

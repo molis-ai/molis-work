@@ -26,6 +26,7 @@ export interface ActionCard {
     outcome?: OwnedTextRef;
     presentation?: ActionResultPresentation;
     request_id?: string;
+    started_work?: true;
     target?: {
         kind: string;
         id: string;
@@ -673,6 +674,10 @@ export type { WorkTerminalPanelRow } from "@molis-ai/molis-work-contracts/platfo
 export type { WorkTerminalPromptInput } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { WorkTerminalPromptView } from "@molis-ai/molis-work-contracts/platform/actions";
 
+export declare function actionCardRunInFlight(key: string): boolean;
+
+export declare function actionCardStatus(card: Pick<ActionCard, "status" | "request_id" | "started_work">): ActionCardStatus;
+
 export declare function actionCardView(card: ActionCard & {
     readonly run_id?: string | null;
     readonly from?: AssistantCard["from"];
@@ -1197,6 +1202,8 @@ export declare function syncSectionsTracking(definition: SyncSectionsDeclaration
 export declare function syncTupleLocation(surface: string, project: boolean, index?: number | undefined, itemTab?: boolean): (key: string) => string | null;
 
 export declare function textDiffRow(op: DiffOp): TextDiffRow;
+
+export declare function trackActionCardRun<T>(key: string, run: () => Promise<T>): Promise<T>;
 
 export declare function validateAdoptsDeclaration(manifest: {
     readonly adopts?: unknown;

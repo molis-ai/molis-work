@@ -8,8 +8,8 @@ import { GoalProjectApplication } from './fixtures/goal-application.js';
 import { runtimeGoalSync, goalWire } from './fixtures/runtime-goal-sync.js';
 import { createProjectChunkedContent } from '@molis-ai/molis-work-app-local-host';
 import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
-import { ensureStorageSpace, personalStorageSpace } from '@molis-ai/molis-work-storage';
-import type { SyncBlobReference, ProjectReplicaRows, ProjectReplicaRow } from '@molis-ai/molis-work-contracts/platform/sync-transport';
+import { ensureStorageSpace, personalStorageSpace, validateProjectReplicaRows } from '@molis-ai/molis-work-storage';
+import type { SyncBlobReference, ProjectReplicaDefinition, ProjectReplicaRows, ProjectReplicaRow } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 
 function fixture(t: TestContext) {
   const home = mkdtempSync(join(tmpdir(), 'molis-goal-content-'));
@@ -64,7 +64,7 @@ test('S-126 PCSYNC-06/12 Goal decode rejects damaged, reordered, relabelled and 
   assert.throws(() => f.codec.encode(f.key, f.value), /REVOKED/);
 });
 
-test('S-115 PCSYNC-01/14 a complete Goal owner unit is validated before creating any target project',async t=>{
+test('S-115 PCSYNC-01/14 Goal content cannot create a target project or owner, and a bad Goal owner unit is held and never applied',async t=>{
   const root=mkdtempSync(join(tmpdir(),'goal-prepare-owner-'));
   const homes=[join(root,'source'),join(root,'target')],space=personalStorageSpace('https://auth.example.test','work','alice');
   homes.forEach(home=>ensureStorageSpace(home,space));let active=true;
@@ -79,19 +79,18 @@ test('S-115 PCSYNC-01/14 a complete Goal owner unit is validated before creating
   assert.deepEqual(await catalogProjects(),[]);
   const next=source!.withReplica(replica=>replica.next());assert.ok(next);
   const event={...next,revision:1};
-  type Unit={facts:Record<string,ProjectReplicaRows>;journal:{events:ProjectReplicaRow[];receipts:ProjectReplicaRow[]}};
+  type Unit={project:{id:string};facts:Record<string,ProjectReplicaRows>;journal:{events:ProjectReplicaRow[];receipts:ProjectReplicaRow[]}};
   const original=goalWire(next.value) as Unit;assert.ok(original.journal.events.length>0);
+  // SLIM-08: a field this version does not know is ignored, so the refusals are a missing column, a cell of the wrong type and another project.
+  const goal=(wire:Unit)=>wire.facts.goals!.goals![0]! as Record<string,unknown>;
   const mutations:((wire:Unit)=>void)[]=[
-    wire=>{wire.facts.goals!.goals![0]!.project_id='foreign';},
-    wire=>{wire.facts.goals!.goals![0]!.undeclared='not an owner column';},
+    wire=>{delete goal(wire)[Object.keys(goal(wire))[0]!];},
+    wire=>{goal(wire)[Object.keys(goal(wire))[0]!]={not:'a cell'};},
+    wire=>{wire.project.id='foreign';},
     wire=>{wire.journal.events.push({...wire.journal.events[0]!});},
     wire=>{wire.journal.events[0]!.payload_json=JSON.stringify({event_cursor:'@event:missing'});},
     wire=>{wire.journal.events[0]!.type='unrelated.owner.event';},
   ];
-  for(const mutate of mutations){
-    const value=structuredClone(next.value);mutate(goalWire(value) as Unit);await assert.rejects(()=>target!.prepare({...event,value}));
-    assert.deepEqual(await runtimes[1]!.withCatalog({homeDirectory:homes[1]},catalog=>catalog.listProjects()),[],'bad content creates neither a project nor an empty business database');
-  }
   active=false;await assert.rejects(()=>target!.prepare(event),/REVOKED/);active=true;
   assert.deepEqual(await runtimes[1]!.withCatalog({homeDirectory:homes[1]},catalog=>catalog.listProjects()),[]);
   await assert.rejects(()=>target!.prepare(event),/SYNC_OWNER_NOT_INSTALLED/,'even valid Goal content cannot install a project owner');
@@ -109,4 +108,25 @@ test('S-115 PCSYNC-01/14 a complete Goal owner unit is validated before creating
   const received=await runtimes[1]!.withCatalog({homeDirectory:homes[1]},catalog=>catalog.listProjects());assert.equal(received.length,1);
   const restored=target!.withReplica(replica=>{assert.deepEqual(replica.conflicts(),[]);return replica.counts();});
   assert.deepEqual(restored,{pending:0,conflicts:0});
+  // SLIM-08 round trip through the journal section: a newer device's extra fields are dropped on read, applied or held.
+  const later=()=>{const value=structuredClone(next.value),wire=goalWire(value) as Unit&Record<string,unknown>;wire.added_later={from:'newer'};goal(wire).added_later='newer';wire.journal.events[0]!.added_later='newer';return value;};
+  target!.withReplica(replica=>replica.receive({...event,operationId:'later-apply',revision:11,value:later()}));
+  assert.deepEqual(target!.withReplica(replica=>replica.counts()),{pending:0,conflicts:0},'extra fields alone are not a refusal');
+  const targetDatabase=async()=>new LocalProjectDatabase((await catalogProjects())[0]!.database_path);
+  let local=await targetDatabase();try{new GoalProjectApplication(local).goalEvents.createIntent({project_id:project.project_id,goal_id:'local-goal',title:'Local Goal',actor_id:'runtime:fixture',actor_kind:'runtime',idempotency_key:'local-intent'});}finally{local.close();}
+  target!.withReplica(replica=>replica.receive({...event,operationId:'later-conflict',revision:12,value:later()}));
+  const held=target!.withReplica(replica=>{assert.equal(replica.conflicts().length,1);return replica.inspectConflict!(event.key);});
+  assert.ok(held);assert.doesNotMatch(JSON.stringify(held.remote),/added_later|newer/,'the held copy is the one this version read');
+  target!.withReplica(replica=>replica.resolve(event.key,'remote'));
+  assert.deepEqual(target!.withReplica(replica=>replica.counts()),{pending:0,conflicts:0});
+  local=await targetDatabase();try{assert.equal(new GoalProjectApplication(local).goalQueries.getGoal(project.project_id,'goal').title,'Portable Goal');}finally{local.close();}
+});
+
+test('SLIM-08 project replica rows keep the owner refusals and drop the columns and tables the receiver does not know', () => {
+  const definition: ProjectReplicaDefinition = { id: 'notes', assetKind: 'notes', tables: [{ name: 'notes', columns: ['id', 'project_id', 'body'], keys: ['id'] }], journalTypes: [], receiptOperations: [], sequenceFields: [], validate() {} };
+  const rows = validateProjectReplicaRows({ notes: [{ id: 'n1', project_id: 'p', body: 'x', added_later: 1 }], later_table: [] }, definition, 'p');
+  assert.deepEqual(rows, { notes: [{ id: 'n1', project_id: 'p', body: 'x' }] });
+  assert.throws(() => validateProjectReplicaRows({ notes: [{ id: 'n1', project_id: 'p' }] }, definition, 'p'), /replica_columns_invalid/);
+  assert.throws(() => validateProjectReplicaRows({ notes: [{ id: 'n1', project_id: 'p', body: {} }] }, definition, 'p'), /replica_value_invalid/);
+  assert.throws(() => validateProjectReplicaRows({}, definition, 'p'), /replica_tables_invalid/);
 });

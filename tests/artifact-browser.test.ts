@@ -15,7 +15,7 @@ import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { MolisWorkLocalHost, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { DEMO_PROJECT_ID, seedDemoBoard} from "@molis-ai/molis-work-app-local-host";
-import { seedDemoGoals } from "./fixtures/demo-seed.js";
+import { catalogFixtureBoard, openFixtureBoard, seedDemoGoals } from "./fixtures/demo-seed.js";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -39,13 +39,26 @@ function registration(overrides: Partial<RegisterArtifactVersionInput> = {}): Re
   return { ...pinnedArtifact(titleOf(input.content, "Original report")), ...input };
 }
 
-/** `seed: "board"` is the project with its board alone; the full sample also puts CORE's deliverable (two versions of one record) in the 成果库, as Goals' sample does. */
-async function fixture(t: test.TestContext, seed: "sample" | "board" = "sample") {
+/**
+ * `seed: "board"` is the project with its board alone; the full sample also puts CORE's deliverable (two versions of one record) in the 成果库, as Goals' sample does.
+ * `elsewhere`: a version registered in another project of the Home, made before the server holds the Home.
+ */
+async function fixture(t: test.TestContext, seed: "sample" | "board" = "sample", elsewhere?: RegisterArtifactVersionInput) {
   const directory = await mkdtemp(join(tmpdir(), "molis-work-artifact-browser-"));
-  const databasePath = join(directory, "fixture.db");
   await new MolisWorkLocalHost({ homeDirectory: directory, completeText: null }).close();
-  if (seed === "board") seedDemoBoard(databasePath); else await seedDemoGoals(databasePath);
-  const store = new LocalProjectDatabase(databasePath);
+  const databasePath = await catalogFixtureBoard(directory, seed === "board" ? path => seedDemoBoard(path) : seedDemoGoals);
+  if (elsewhere) {
+    const catalog = await openMolisWorkProjectCatalog({ homeDirectory: directory });
+    let other: Awaited<ReturnType<typeof catalog.createProject>>;
+    try { other = await catalog.createProject({ display_name: "Other project", actor_id: elsewhere.actor_id }); } finally { catalog.close(); }
+    const otherStore = openFixtureBoard(directory, other.database_path);
+    try {
+      installProducers(otherStore.db, { plugin_id: elsewhere.producer.plugin_id, artifact_types: [elsewhere.artifact_type_id] });
+      openProjectVersionStores(otherStore).artifacts.commands.registerVersion({ ...elsewhere, project_id: other.project_id });
+    }
+    finally { otherStore.close(); }
+  }
+  const store = openFixtureBoard(directory, databasePath);
   const coordinator = new GoalProjectApplication(store), library = openProjectVersionStores(store);
   // Installed in this project (S-81): the fixture's own writer, which also writes other owners' type ids to prove it gets no preview of theirs.
   installProducers(store.db, { plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4", artifact_types: ["io.example.report", "io.molis.work.goal.delivery", "io.molis.work.feed.capture", "io.molis.work.pages.document", "coding.report.v1"] },
@@ -152,12 +165,10 @@ test("Artifact HTTP links exact versions, exports opaque records and preserves e
 });
 
 test("Artifact HTTP keeps unknown and cross-project versions missing and rejects malformed exact references", async (t) => {
-  const { store, library, get, surface, direct } = await fixture(t);
+  // A version of another project of the Home, in that project's own library: a library holds one project's root (PG-021).
+  const { library, get, surface, direct } = await fixture(t, "sample", registration({ artifact_id: "other-only" }));
   const sampled = library.artifacts.query.listArtifacts(DEMO_PROJECT_ID).length;
   library.artifacts.commands.registerVersion(registration());
-  // A version of another project in the same file: the partition library has one Goals board (batch 109-1), so the other project is only a root row.
-  store.db.prepare("INSERT INTO project_root (project_id, created_at) VALUES (?, ?)").run("other-project", new Date().toISOString());
-  library.artifacts.commands.registerVersion(registration({ project_id: "other-project", artifact_id: "other-only" }));
   for (const path of [exactPath(2), "/artifacts/missing/versions/1", "/artifacts/other-only/versions/1"]) {
     // Opened directly, the workbench opens on that version and says it is missing there.
     const opened = await direct(path);

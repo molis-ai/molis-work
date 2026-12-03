@@ -114,6 +114,44 @@ test("C-04 S-10 sendPublicHttpsResponse refuses the same answers, and an address
   assert.equal(connections(), 0, "no refused request opened a connection");
 });
 
+test("C-04 S-10 an answer whose family is not its address's is refused before anything connects, and a connection that fails as it is made ends the request, not the process", async t => {
+  const { port, connections } = await site(t);
+  const uncaught: unknown[] = [];
+  const heard = (error: unknown) => { uncaught.push(error); };
+  process.on("uncaughtException", heard);
+  t.after(() => { process.off("uncaughtException", heard); });
+  const send = (door: Door, answer: readonly LookupAddress[], extra: { testServer?: { port: number; ca: string }; current?: () => void; allowAddress?: (address: string) => boolean } = {}) => {
+    const request = { url: new URL("https://plugin-api.example/"), method: "GET", headers: {}, signal: new AbortController().signal, lookup: resolver(answer),
+      allowAddress: extra.allowAddress ?? (() => true), testServer: extra.testServer ?? { port, ca: "" }, current: extra.current ?? (() => undefined), redirect: "manual" as const, failure };
+    return door === "sendPublicHttps" ? sendPublicHttps(request) : sendPublicHttpsResponse(request);
+  };
+  // A family that is not the address's: refused like an address that is not public. (192.0.2.1 is a documentation address: should the check
+  // ever be lost, nothing leaves the machine.)
+  for (const answer of [[{ address: "127.0.0.1", family: 6 }], [{ address: "192.0.2.1", family: 6 }], [{ address: "::1", family: 4 }], [{ address: "192.0.2.1", family: 4 }, { address: "127.0.0.1", family: 6 }]] as LookupAddress[][]) {
+    for (const door of DOORS) await assert.rejects(send(door, answer), refusedAs("private_address"), `${door} ${JSON.stringify(answer)}`);
+  }
+  // Addresses whose family is right but that the system refuses to connect to at once (multicast, broadcast): the connection fails as it
+  // is made, and the request ends with a connection failure. Handed back while the connection was still being made, that error would
+  // reach no one and end the process.
+  for (const answer of [[{ address: "224.0.0.1", family: 4 }], [{ address: "255.255.255.255", family: 4 }], [{ address: "ff02::1", family: 6 }]] as LookupAddress[][]) {
+    for (const door of DOORS) await assert.rejects(send(door, answer), refusedAs("connect"), `${door} ${JSON.stringify(answer)}`);
+  }
+  // A connection that cannot even start (a port out of range, thrown as the request is made): a connection failure too.
+  for (const door of DOORS) await assert.rejects(send(door, LOOPBACK, { testServer: { port: 65_536, ca: "" }, allowAddress: LOCAL_ONLY }), refusedAs("connect"), `${door} port 65536`);
+  // C-09: the answer is handed back on the next tick, and the call is rechecked there. A revocation that lands after the request was made
+  // and before that tick stops it with the revocation's own reason, and nothing connects to the site that stands for the address.
+  for (const door of DOORS) {
+    const revocation = new Error("revoked after the request was made");
+    let checks = 0;
+    const before = connections();
+    await assert.rejects(send(door, LOOPBACK, { allowAddress: LOCAL_ONLY, current: () => { checks += 1; if (checks > 1) throw revocation; } }), (error: unknown) => error === revocation, door);
+    assert.equal(checks, 2, `${door}: checked before the request and again in the tick`);
+    assert.equal(connections(), before, `${door}: nothing connected`);
+  }
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual(uncaught, [], "nothing reached the process uncaught");
+});
+
 test("C-04 S-10 the connection is pinned to the answer that was checked: the name is resolved once, and a second, private answer is never asked for", async t => {
   const { port, connections } = await site(t);
   // The first answer is the stand-in site (let through for this test only); any later one would be a private address.
@@ -169,7 +207,8 @@ interface Seen { host: string; method: string; path: string; headers: IncomingHt
 
 /**
  * A TLS site answering as a.example and b.example on 127.0.0.1. `/go?status=…&to=…` answers that redirect, `/loop` redirects to itself,
- * `/gzip` answers gzip, `/endless` a gzip stream of zeros that never ends, anything else answers 200. Every request it got is in `seen`,
+ * `/gzip` answers gzip, `/endless` a gzip stream of zeros that never ends, `/hang` never answers, `/reset` drops the connection once it
+ * has the request, anything else answers 200. Every request it got is in `seen`,
  * in order.
  */
 async function redirectingSite(t: TestContext): Promise<{ seen: Seen[]; testServer: { port: number; ca: Buffer } }> {
@@ -187,6 +226,8 @@ async function redirectingSite(t: TestContext): Promise<{ seen: Seen[]; testServ
       seen.push({ host: String(request.headers.host).replace(/:\d+$/u, ""), method: request.method!, path: url.pathname, headers: request.headers, body: Buffer.concat(chunks).toString("utf8") });
       if (url.pathname === "/go" && to) { response.writeHead(Number(url.searchParams.get("status") ?? 302), { location: to }); response.end(); return; }
       if (url.pathname === "/loop") { response.writeHead(302, { location: "/loop" }); response.end(); return; }
+      if (url.pathname === "/hang") return;
+      if (url.pathname === "/reset") { request.socket.destroy(); return; }
       if (url.pathname === "/gzip") { response.writeHead(200, { "content-type": "text/plain", "content-encoding": "gzip" }); response.end(gzipSync("landed, compressed")); return; }
       if (url.pathname === "/endless") {
         response.writeHead(200, { "content-encoding": "gzip" });
@@ -309,10 +350,41 @@ test("C-04 S-10 A-54 sendPublicHttps asks for the encodings it decodes, whatever
   const answer = await send("/gzip", { "Accept-Encoding": "identity" });
   assert.equal(answer.body, "landed, compressed");
   assert.equal(answer.headers["content-encoding"], undefined, "the text that comes back is decoded, and says so");
-  assert.equal(seen.at(-1)!.headers["accept-encoding"], "gzip, deflate, br", "the caller's accept-encoding is the door's");
+  assert.equal(seen.at(-1)!.headers["accept-encoding"], "gzip, br", "the caller's accept-encoding is the door's");
   // The answer never ends: only a door that counts the decoded bytes and stops at the bound refuses it as too large; one that kept reading
   // would end at the time limit instead.
   await assert.rejects(send("/endless", {}), (error: unknown) => error instanceof Refused && error.reason === "too_large" && /解压后太大（超过 1MB）/u.test(error.message));
+});
+
+test("C-04 C-09 S-10 a name that never resolves ends at the time limit or with the caller's cancel, on either door, and nothing is connected", async t => {
+  const { port, connections } = await site(t);
+  const stuck: PublicLookup = () => undefined;
+  const common = { url: new URL("https://stuck.example/"), method: "GET", headers: {}, lookup: stuck, testServer: { port, ca: "" }, current: () => undefined, redirect: "manual" as const, failure };
+  await assert.rejects(sendPublicHttpsResponse({ ...common, signal: new AbortController().signal, timeoutMs: 100 }), plainAs("timeout"));
+  for (const door of DOORS) {
+    const cancel = new AbortController(), reason = new Error("the caller cancelled");
+    const sent = door === "sendPublicHttps" ? sendPublicHttps({ ...common, signal: cancel.signal }) : sendPublicHttpsResponse({ ...common, signal: cancel.signal });
+    queueMicrotask(() => cancel.abort(reason));
+    await assert.rejects(sent, (error: unknown) => error === reason, door);
+  }
+  assert.equal(connections(), 0, "nothing was connected");
+});
+
+test("C-04 S-10 S-57 a write that reached the server and lost its answer fails with its outcome unknown: no answer by the time limit, or the connection dropped; a cancel keeps the caller's own reason", async t => {
+  const { seen, testServer } = await redirectingSite(t);
+  const write = (path: string, signal: AbortSignal) => ({ url: new URL(`https://a.example${path}`), method: "POST", headers: { "content-type": "application/json" }, body: "{}",
+    signal, lookup: names(), allowAddress: LOCAL_ONLY, testServer, current: () => undefined, redirect: "manual" as const, failure });
+  const before = seen.length;
+  await assert.rejects(sendPublicHttpsResponse({ ...write("/hang", new AbortController().signal), body: new TextEncoder().encode("{}"), timeoutMs: 300 }), unknownAs("timeout"), "no answer in time");
+  await assert.rejects(sendPublicHttps(write("/reset", new AbortController().signal)), unknownAs("connect"), "sendPublicHttps: connection dropped");
+  await assert.rejects(sendPublicHttpsResponse({ ...write("/reset", new AbortController().signal), body: new TextEncoder().encode("{}") }), unknownAs("connect"), "sendPublicHttpsResponse: connection dropped");
+  // The caller cancels while the server holds the request: its own reason comes back, as for a cancel before it was sent (C-09).
+  const cancel = new AbortController(), reason = new Error("the caller cancelled");
+  const sent = sendPublicHttps(write("/hang", cancel.signal));
+  while (seen.length === before + 3) await new Promise(resolve => setImmediate(resolve));
+  cancel.abort(reason);
+  await assert.rejects(sent, (error: unknown) => error === reason);
+  assert.deepEqual(seen.slice(before).map(entry => [entry.method, entry.path]), [["POST", "/hang"], ["POST", "/reset"], ["POST", "/reset"], ["POST", "/hang"]], "each was sent once");
 });
 
 test("C-04 S-10 a redirect that is not https to https, or has credentials or nothing usable in its address, is not followed: its 3xx comes back as it is", async t => {

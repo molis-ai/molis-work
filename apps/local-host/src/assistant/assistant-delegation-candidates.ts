@@ -5,9 +5,8 @@ import { PRESENTATION_LIMITS } from "@molis-ai/molis-work-contracts/platform/pre
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AgentDelegationActionChoice, AgentDelegationCandidate, AgentDelegationOperationScope, AgentDelegationScope } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { canonicalJsonText, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
-import { providerTextOwner, type TextOwner, tryOwnedTextRef, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { type ManifestTextResolver, providerTextOwner, type TextOwner, tryOwnedTextRef, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { actionDigest } from "@molis-ai/molis-work-service-agent-host";
-import type { DirectoryWordResolver } from "@molis-ai/molis-work-ui-host";
 import type { MolisWorkLocalHost } from "../project-host.js";
 import { directoryWordResolver } from "../ui-text-provider.js";
 import { assistantActionOwners } from "./assistant-action-delegation.js";
@@ -96,7 +95,7 @@ function objectBinding(view: ActionView, choice: Extract<AgentDelegationActionCh
   return { scope: { kind: "action-objects", ...identity, operations }, operations: display, word };
 }
 
-function scopeWords(owner: TextOwner | null, resolve: DirectoryWordResolver): ScopeWord {
+function scopeWords(owner: TextOwner | null, resolve: ManifestTextResolver): ScopeWord {
   return value => {
     const ref = value && owner && tryOwnedTextRef(value, owner);
     if (!ref || !("key" in ref)) return undefined;

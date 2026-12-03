@@ -104,7 +104,7 @@ Integration Manifest 用 `source_presentations` 声明纯展示；`definePolling
 插件画界面的部件由 SDK 公开，内置插件、创作台生成的插件和第三方插件用同一套（PG-055，2026-10-18「插件同等待遇」）；插件不再 import 私有的 design-system（边界规则 `plugin-private-ui-dependency`，只有创作台例外）。
 
 - `@molis-ai/molis-work-plugin-sdk/ui`：纯字符串部件，数据进、HTML 出，不碰 DOM、不依赖任何包。`icon(name)`（名字表是 `PluginIconName`，一份名单，design-system 的图标表按它逐个画）、`renderPluginStageShell`（插件整页舞台的外壳）、`renderButton`、`renderStateRing` 与 `renderStatusMark`、`renderCollapsible`（纯文本标题与已渲染的正文 HTML，可设 `open`、`className`、`attrs`）、`renderBadge`、`renderEmpty`、`renderAlert`、`renderToast`、输入类（`renderInput`、`renderField`、`renderCheckbox`、`renderSelect`、`renderSwitch` 等）、`renderCalendar` 与 `renderDatePicker`、目录与侧栏（`renderDirectoryPanel`、`renderDirectoryRow`、`renderSidebar` 等）、`processFold`（折叠样式文本）、`renderComposer`（统一输入的多行输入框首屏，`kind: "plain"` 或 `"ai"`，结构照组件板 `#composer`；外壳的样式规则随第 10 批 K2 已进宿主样式表，产品里画出来就是组件板的样子；`kind: "ai"` 还可传 `idleDelivery`（2026-11-09 合后审计修复）：空闲时也画分体按钮与 ▾ 菜单，给已有工作、开始过一轮、此刻不在运行时的「下一轮再做」排队用，不传时只在运行中出现分体按钮）。`icon()` 只写一行引用 `<use href="#icon-名">`，图形在宿主页面带的图标雪碧图里，所以 SDK 不带图形数据。
-- `/ui` 里还有界面文字与外观的工具（第 14 批，写法见 [文字与外观](../../skills/molis-plugin-dev/text-and-appearance.md)）：`t`、`say`、`format` 和 `dateArg`、`numberArg`；`TextRef` 的检查与绑主人（`textRefProblems`、`ownedTextRef`、`tryOwnedTextRef`）；语言文件的 `parseLocalePack`、`inspectLocaleSet`、`matchLocale`，给定语言包查词的 `createTextReader`，测试用的 `installTextForTest`；外观文件的解析与取值（`parseUiSpecFile`、`parseSkinFile`、`parseFontScheme`、`parseResourceRegistry`、`resolveSkin`、`resolveFontScheme`、`resolveUiEnvironment` 等）。开发入口 `molis-work plugin dev` 中，`--locale <语言>` 选画页面的语言，不在 `ui.locales.available` 里报 `actions.input_invalid` 并列出可选的，没写 `ui.locales` 却传 `--locale` 也报错并提示先写 `ui.locales`；`validate` 只缺译文的提示放进输出的 `locale_notes`。
+- `/ui` 里还有界面文字与外观的工具（第 14 批，写法见 [文字与外观](../../skills/molis-plugin-dev/text-and-appearance.md)）：`t`、`say`、`format` 和 `dateArg`、`numberArg`；`TextRef` 的检查与绑主人（`textRefProblems`、`ownedTextRef`、`tryOwnedTextRef`）；Manifest 里可选的多语言字段（`name_text`、`reason_text`、`title_text` 等）按当前语言取词的 `resolveManifestText`（平台与工作台外壳共用这一份，不另写）；语言文件的 `parseLocalePack`、`inspectLocaleSet`、`matchLocale`，给定语言包查词的 `createTextReader`，测试用的 `installTextForTest`；外观文件的解析与取值（`parseUiSpecFile`、`parseSkinFile`、`parseFontScheme`、`parseResourceRegistry`、`resolveSkin`、`resolveFontScheme`、`resolveUiEnvironment` 等）。开发入口 `molis-work plugin dev` 中，`--locale <语言>` 选画页面的语言，不在 `ui.locales.available` 里报 `actions.input_invalid` 并列出可选的，没写 `ui.locales` 却传 `--locale` 也报错并提示先写 `ui.locales`；`validate` 只缺译文的提示放进输出的 `locale_notes`。
 - `@molis-ai/molis-work-plugin-sdk/browser`：会被打进插件自己页面包的 DOM 工具，没有 import、不碰 Node。`placeFloating`、`placeOverlay`、`pinAt`（浮层放哪里）、`followScroll`、`scrollShouldFollow`（跟随滚动）。 页面用 `requiredQuery` 绑定缺失节点的诊断，`textCell` 显示带完整提示的单行文字。JSON 请求用 `pluginRequest` 委托页面的 `molisWorkRequest`。调用方按路由传项目参数、回退文案、拒绝说明、挂载作用域及单次取消信号。
 - `@molis-ai/molis-work-plugin-sdk/subtask-conversation`：子任务浮窗的公共控制器及读取、输入、控制端口类型；按需打进页面包，只依赖 SDK 自有模块和合同包。它单向复用 `/browser` 的内容过滤，原 `/browser` 继续保持叶子合同。
 - `@molis-ai/molis-work-plugin-sdk/page-globals`：宿主往每个插件页面注入的全局（`window.molisReflow`、`molisShowMore`、`molisMediaZoom`、统一输入 `molisComposer` 等）与页面端口（`InteractionClient`、`Reflow`、`ComposerOptions` 等）的类型。`molisComposer` 的客户端随第 10 批 K2 已装上。插件的浏览器文件用 `import type {} from "@molis-ai/molis-work-plugin-sdk/page-globals"` 纳入，运行时什么也不加载。
@@ -187,6 +187,15 @@ Home 判断与规则编辑器使用这些 key。选择项目后，首页规则�
 Home 判断前会读取原对象、准备其实际可用动作，并把当前选项传给规则；不存在可推荐动作时不调用模型。结果只接受当次准备的选项，保存前重查对象、动作参数、绑定和权限。建议显示时再次校验，停用、撤权或原输入变化后保留历史、撤回建议。规则编辑器保留失效映射并说明不可用，不会因编辑其他字段而清除引用。未声明的动态按钮可继续由用户手动执行，但不会进入规则候选目录。其他旧场景的作者目录仍在迁移，不能把首页接通视为全部工作流或场景已完成。
 
 完整例子见 [Inbox 动作](../../plugins/native/inbox/src/actions.ts)；未知插件正式注册、真实写入、失效拒绝及 MCP 共用执行测试见 [home-offer-actions.test.ts](../../tests/home-offer-actions.test.ts)，浏览器真实执行见 [home-offers.e2e.test.ts](../../tests/home-offers.e2e.test.ts)。
+
+## 同步接收：`readFields` / `readRow`
+
+从 SDK 根入口取。收到别的设备的同步副本时，按本版本认识的字段读（D-03，SLIM-08）：
+
+- `readFields(value, fields, invalid)`：`value` 须是对象（不论原型），点名的字段缺失或为 `undefined` 就交给 `invalid`，不认识的字段忽略。返回只含点名字段的新对象，不查类型、不做规整。
+- `readRow(value, columns, invalid, badCell?)`：一行 SQL；每格只能是文字、有限数字或 `null`，其他类型交给 `badCell`（缺省同 `invalid`）。
+- `invalid` / `badCell` 由主人给，错误码仍归主人。比较、保存和冲突副本都只用返回值，多出的字段不会落库。
+- 宽容只朝一个方向：缺字段的旧副本照样拒绝，不补默认值。挂起冲突时存的副本由主人的 `readReceived(key, value)` 给出。写法与已知代价见 [`skills/molis-plugin-dev/sync.md`](../../skills/molis-plugin-dev/sync.md)。
 
 ## 设置
 

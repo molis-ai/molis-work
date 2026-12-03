@@ -36,7 +36,7 @@ import { renderAppearanceSettingsDocument } from "../apps/workbench/dist/setting
 import { renderSettingsDirectorySection } from "../apps/workbench/dist/settings-directory.js";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { renderMolisWorkSettings } from "./workbench-renderer-fixture.js";
-import { openTestShelfStore } from "./shelf-direct-actions.js";
+import { openTestShelfStore, saveShelfSettings } from "./shelf-direct-actions.js";
 import { pageText } from "./fixtures/page-text.js";
 
 const shelfWords = registeredBuiltinText(shelfManifest);
@@ -294,38 +294,9 @@ test("Shelf settings page has the drop wheel and Molis appearance does not", () 
   const setup = on.slice(on.indexOf('data-shelf-settings-pane="setup"'), on.indexOf('data-shelf-settings-pane="actions"'));
   const machine = on.slice(on.indexOf('data-shelf-settings-pane="machine"'), on.indexOf('data-shelf-settings-pane="appearance"'));
   assert.match(setup, /data-shelf-permission="accessibility"/);
-  assert.doesNotMatch(setup, /data-shelf-engine|data-shelf-agent-line|shelf-runtime-list/);
-  assert.match(machine, /data-shelf-engine/);
-  assert.match(machine, /data-shelf-agent-line/);
-  const withAgents = renderShelfSettings({
-    settings: shelfSettings(),
-    primitives: shelfPrimitives,
-    runtime: {
-      runtime_key: "grok",
-      title: "Grok",
-      executable: "/usr/bin/grok",
-      kind: "tui",
-      isolation: "unknown",
-      isolation_fact: "未确认工作区限制，仍在副本目录跑",
-      can_run_job: true,
-      image_text: false,
-      installed: ["grok"],
-      catalog: [
-        { runtime_key: "grok", title: "Grok", executable: "/usr/bin/grok", kind: "tui", can_run_job: true, install_url: "https://example.com/grok" },
-        { runtime_key: "gemini", title: "Gemini", executable: "", kind: "tui", can_run_job: false, install_url: "https://example.com/gemini" },
-      ],
-    },
-  });
-  const setupWithAgents = withAgents.slice(withAgents.indexOf('data-shelf-settings-pane="setup"'), withAgents.indexOf('data-shelf-settings-pane="actions"'));
-  const machineWithAgents = withAgents.slice(withAgents.indexOf('data-shelf-settings-pane="machine"'), withAgents.indexOf('data-shelf-settings-pane="appearance"'));
-  assert.doesNotMatch(setupWithAgents, /Grok|安装说明|data-shelf-engine/);
-  // Automatic actions run through the shared Prologue model (a5228fe9, docs/modules/shelf.md 人工终端); a local terminal is
-  // only opened or sent to by hand, so the line names it and makes no claim about running jobs or their isolation.
-  assert.match(machineWithAgents, /data-shelf-agent-line>Grok</);
-  assert.doesNotMatch(machineWithAgents, /未确认工作区限制|仍在副本目录跑|动作不能跑/);
-  assert.match(machineWithAgents, /仅用于主动打开终端或发送到终端，自动动作使用上方 AI 模型/);
-  assert.match(machineWithAgents, /href="https:\/\/example.com\/grok"/);
-  assert.match(machineWithAgents, /href="https:\/\/example.com\/gemini"/);
+  // Shelf runs no terminal Agent: automatic actions use the selected AI model, so neither pane lists local tools.
+  assert.doesNotMatch(on, /data-shelf-engine|data-shelf-agent-line|shelf-runtime-list/);
+  assert.match(machine, /data-shelf-model/);
   assert.match(on, /⌃⌥D/);
   assert.match(on, /⌃⌥W/);
   assert.match(on, /⌃⌥A/);
@@ -529,9 +500,9 @@ test("Shelf drop-wheel preference persists through the store and HTTP settings p
   await new MolisWorkLocalHost({ homeDirectory, completeText: null }).close();
   const store = openTestShelfStore(homeDirectory);
   assert.equal(store.settings().drop_wheel_enabled, true);
-  assert.equal((await store.saveSettings({ drop_wheel_enabled: false })).drop_wheel_enabled, false);
+  assert.equal((await saveShelfSettings(store, { drop_wheel_enabled: false })).drop_wheel_enabled, false);
   assert.equal(openTestShelfStore(homeDirectory).settings().drop_wheel_enabled, false);
-  await store.saveSettings({ drop_wheel_enabled: true });
+  await saveShelfSettings(store, { drop_wheel_enabled: true });
 
   const token = "plugin-settings-http-token-012345678901";
   const server = createMolisWorkWebServer({ homeDirectory, controlToken: token });
@@ -566,18 +537,6 @@ test("Shelf drop-wheel preference persists through the store and HTTP settings p
 
   const read = await (await fetch(`${origin}/api/platform/shelf/settings`)).json() as { drop_wheel_enabled: boolean };
   assert.equal(read.drop_wheel_enabled, true);
-
-  const rejected = await fetch(`${origin}/api/platform/shelf/settings`, {
-    method: "POST",
-    headers: headers(),
-    body: JSON.stringify({ drop_wheel_enabled: false,
-      custom_runtimes: [{ id: "fixture", title: "Fixture CLI", executable: "/usr/bin/true", kind: "cli" }] }),
-  });
-  assert.equal(rejected.status, 400);
-  assert.match((await rejected.json() as {error: string}).error, /shelf.preferences.write/);
-  const afterward = openTestShelfStore(homeDirectory).settings();
-  assert.equal(afterward.drop_wheel_enabled, true);
-  assert.deepEqual(afterward.custom_runtimes, []);
 
   const postPref = async (operation: "read" | "write", body: unknown) => fetch(`${origin}/api/platform/shelf/preferences/${operation}`, {
     method: "POST", headers: headers(), body: JSON.stringify(body),
@@ -679,14 +638,14 @@ test("Shelf store keeps the wheel when only a hotkey is patched and repairs a ba
   const homeDirectory = await mkdtemp(join(tmpdir(), "molis-work-plugin-settings-hotkeys-"));
   try {
     const store = openTestShelfStore(homeDirectory);
-    await store.saveSettings({ drop_wheel_enabled: false });
-    const saved = await store.saveSettings({
+    await saveShelfSettings(store, { drop_wheel_enabled: false });
+    const saved = await saveShelfSettings(store, {
       hotkeys: { toggle: { key_code: 14, carbon_modifiers: 6144 } },
     });
     assert.equal(saved.drop_wheel_enabled, false);
     assert.equal(saved.hotkeys.toggle.key_code, 14);
     assert.equal(saved.hotkeys.capture.key_code, 13);
-    const repaired = await store.saveSettings({
+    const repaired = await saveShelfSettings(store, {
       hotkeys: { toggle: { key_code: 2, carbon_modifiers: 0 } },
     });
     assert.equal(repaired.hotkeys.toggle.key_code, 2);

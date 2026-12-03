@@ -293,7 +293,15 @@ export function feedSources(page: FeedPage) {
       });
       return true;
     }
-    const remove = target.closest<HTMLButtonElement>("[data-source-delete]"); if (remove) { await run(remove, async () => { const check = page.guard(); const yes = await host.confirm(uiText.text(remove.dataset.sourceDelete === "delete_local_history" ? "feed.sources.delete-source-together-its-local-messages-materials-inbox" : "feed.sources.delete-source-stop-pulling-existing-messages-run-history")); check(); if (!yes) return; await page.api("/sources/" + encodeURIComponent(remove.dataset.sourceId!), "DELETE", { history_decision: remove.dataset.sourceDelete }); await changed(); show("messages"); }); return true; }
+    const remove = target.closest<HTMLButtonElement>("[data-source-delete]"); if (remove) { await run(remove, async () => {
+      // Deleting the local history is real deletion and is confirmed once (C-08); keeping it is undone by adding the same source again, so it
+      // happens at once and says so (spec slimming §5.4: no extra confirmation for what can be undone).
+      const local = remove.dataset.sourceDelete === "delete_local_history";
+      if (local) { const check = page.guard(); const yes = await host.confirm(uiText.text("feed.sources.delete-source-together-its-local-messages-materials-inbox")); check(); if (!yes) return; }
+      await page.api("/sources/" + encodeURIComponent(remove.dataset.sourceId!), "DELETE", { history_decision: remove.dataset.sourceDelete });
+      await changed(); show("messages");
+      if (!local) host.showToast(uiText.text("feed.sources.source-deleted-history-kept"));
+    }); return true; }
     return false;
   };
   return { click, select, show };

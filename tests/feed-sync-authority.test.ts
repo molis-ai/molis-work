@@ -49,7 +49,7 @@ test("the platform's clock wakes Feed through its registered action, records ref
   const source = sources.register({ kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id }).source;
   sources.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 5 });
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); let enabled = true;
-  const host = new MolisWorkLocalHost({ homeDirectory: home, actionAvailability: (_, action) => !enabled && action.provider.plugin_id === "04e96c4f-993a-405f-8b01-d65d1b47ef51"
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", actionAvailability: (_, action) => !enabled && action.provider.plugin_id === "04e96c4f-993a-405f-8b01-d65d1b47ef51"
     ? { available: false, code: "actions.plugin_disabled", reason: "Disabled" } : { available: true } });
   t.mock.method(globalThis, "fetch", async () => { entered.resolve(); await release.promise; return new Response(rss, { headers: { "content-type": "application/rss+xml" } }); });
   try {
@@ -75,7 +75,7 @@ test("W3-01 C every wakeup of the platform's clock is an operation of its own, n
   const store = new LocalProjectDatabase(database), sources = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, undefined, () => new Date(Date.now() - 360_000));
   const source = sources.register({ kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id }).source;
   sources.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 5 });
-  const host = new MolisWorkLocalHost({ homeDirectory: home });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin" });
   t.mock.method(globalThis, "fetch", async () => new Response(rss, { headers: { "content-type": "application/rss+xml" } }));
   try {
     const clock = await feedClock(host, molisWorkHostProjectReference({ databasePath: database, projectId: DEMO_PROJECT_ID }));
@@ -103,7 +103,7 @@ test("BL-feed-precise-wakeup a Feed project idles to sleep with manual or far-fu
     fetches += 1;
     return new Response(rss, { headers: { "content-type": "application/rss+xml" } });
   });
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   let runRound: (() => Promise<void>) | undefined;
   const schedulers = startWebProjectSchedulers({
     localHost: host,
@@ -167,7 +167,7 @@ for (const mode of ["grant-revoked", "disabled", "paused", "reconfigured", "dele
     const home = await mkdtemp(join(tmpdir(), "feed-public-authority-"));
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), controller = new AbortController();
     let enabled = true, upstreamFails = mode === "revoked-provider-failure"||mode==='replica-restored-provider-failure', requests = 0;
-    const host = new MolisWorkLocalHost({ homeDirectory: home, actionAvailability: () => enabled ? { available: true }
+    const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", actionAvailability: () => enabled ? { available: true }
       : { available: false, code: "actions.plugin_disabled", reason: "Disabled" } });
     // Grants are made through the access settings of the served Home, before the test replaces global fetch for the upstream feed (the web client keeps its own).
     // The pull itself stays in process: it passes its own signal, and this test asserts what the server does when it fires.
@@ -239,7 +239,7 @@ for (const mode of ["disabled", "paused", "reconfigured"] as const) {
     const original = sources.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 5 });
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
     let enabled = true, requests = 0;
-    const host = new MolisWorkLocalHost({ homeDirectory: home, actionAvailability: () => enabled ? { available: true }
+    const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", actionAvailability: () => enabled ? { available: true }
       : { available: false, code: "actions.plugin_disabled", reason: "Disabled" } });
     const reference = molisWorkHostProjectReference({ databasePath: database, projectId: DEMO_PROJECT_ID });
     t.mock.method(globalThis, "fetch", async () => { requests++; entered.resolve(); await release.promise; return new Response(rss, { headers: { "content-type": "application/rss+xml" } }); });

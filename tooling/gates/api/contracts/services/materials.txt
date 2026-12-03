@@ -6,6 +6,9 @@ export declare const CONVERSATION_ATTACHMENT_IMAGE_TYPES: readonly ["image/png",
 
 export declare const CONVERSATION_ATTACHMENT_LIMITS: {
     readonly round_images: 6;
+    readonly round_materials: 20;
+    readonly round_text_chars: 100000;
+    readonly material_text_chars: 60000;
     readonly image_bytes: number;
     readonly document_bytes: number;
     readonly text_chars: 200000;

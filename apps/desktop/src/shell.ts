@@ -29,7 +29,6 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
       const init=detail!==undefined?{detail}:undefined;
       if(name==="molis:shelf-notice")window.dispatchEvent(new CustomEvent("molis:shelf-notice",init));
       else if(name==="molis:shelf-refresh")window.dispatchEvent(new CustomEvent("molis:shelf-refresh",init));
-      else if(name==="molis:shelf-send-tui")window.dispatchEvent(new CustomEvent("molis:shelf-send-tui",init));
     }
     if(typeof document==="undefined"||typeof document.querySelector!=="function")return;
     const frame=document.querySelector('[data-side-body^="plugin:shelf/"] > iframe[data-side-frame]');
@@ -61,7 +60,6 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
     if(partial===true){toast.setAttribute("data-mw-state","partial");toast.classList.remove("is-error");}
   };
   globalThis.molisWorkShelfRefresh=(detail)=>{relayShelfEvent("molis:shelf-refresh",detail);};
-  globalThis.molisWorkShelfSendTui=(detail)=>{relayShelfEvent("molis:shelf-send-tui",detail);};
   let lastHostReconnect=0;
   globalThis.molisWorkHostReconnected=()=>{
     const now=Date.now();

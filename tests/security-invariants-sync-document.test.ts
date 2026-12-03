@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { createSyncDocument, defineErrorCodes, parseSyncDocumentValue, type SyncDocumentStorage } from '@molis-ai/molis-work-plugin-sdk';
+import { createSyncDocument, defineErrorCodes, parseSyncDocumentValue, readFields, readRow, type SyncDocumentStorage } from '@molis-ai/molis-work-plugin-sdk';
 import { PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, SqlitePluginPrivateStorage } from '@molis-ai/molis-work-plugin-runtime';
 import type { PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 
@@ -206,6 +206,47 @@ test('S-137 SDK documents require explicit pure key authority and retain histori
  doc.update(data=>{data.items.frozen={project:'b',body:'moved B'};});hidden=true;const queued=raw;
  assert.throws(()=>doc.replica.next(),forbidden);assert.throws(()=>doc.replica.acknowledge(pending.key,pending.operationId,4),forbidden);assert.equal(raw,queued,'frozen payload scope governs retries and late receipts');
  failDuringKey=true;assert.throws(()=>doc.replica.recoveries!(),/ACCOUNT_STOPPED/);failDuringKey=false;active=true;unknownFailure=true;assert.throws(()=>doc.replica.recoveries!(),/OWNER_FAILED/);
+});
+
+// SLIM-08 (D-03): a receiver reads what it knows. A missing required field is refused, an unknown one is ignored and
+// never passed on, and each owner keeps its own refusal.
+class Refused extends Error {}
+const refuse = (): never => { throw new Refused(); };
+
+test('SLIM-08 readFields returns a fresh object with only the named fields and refuses a missing one', () => {
+  const value = { id: 'a', title: 'T', note: null, added_later: { nested: true } };
+  const read = readFields(value, ['id', 'title', 'note'], refuse);
+  assert.deepEqual(read, { id: 'a', title: 'T', note: null }); assert.notEqual(read, value);
+  const bare = Object.assign(Object.create(null) as Record<string, unknown>, { id: 'b', extra: 1 });
+  assert.deepEqual({ ...readFields(bare, ['id'], refuse) }, { id: 'b' });
+  assert.throws(() => readFields({ id: 'a' }, ['id', 'title'], refuse), Refused);
+  assert.throws(() => readFields({ id: 'a', title: undefined }, ['id', 'title'], refuse), Refused);
+  for (const other of [null, undefined, 'text', 1, ['id']]) assert.throws(() => readFields(other, ['id'], refuse), Refused);
+});
+
+test('SLIM-08 readRow takes only the declared columns and refuses a cell that is not text, a finite number or null', () => {
+  assert.deepEqual(readRow({ id: 'a', size: 2, note: null, extra: [1] }, ['id', 'size', 'note'], refuse), { id: 'a', size: 2, note: null });
+  for (const cell of [true, { a: 1 }, [1], Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 1n]) {
+    assert.throws(() => readRow({ id: 'a', size: cell }, ['id', 'size'], refuse), Refused);
+  }
+  assert.throws(() => readRow({ id: 'a' }, ['id', 'size'], refuse), Refused);
+});
+
+test('SLIM-08 a held conflict stores the copy this version reads, not the fields it does not know', () => {
+  type Rows = { items: { id: string; body: string }[] };
+  let text: string | null = null;
+  const doc = createSyncDocument<Rows>({ spaceId: 'personal:alice', authorizeKey() {}, authorize() {}, initial: () => ({ items: [] }),
+    storage: { read: () => text, compareAndSet(expected, value) { if (expected !== text) return false; text = value; return true; } },
+    validate: value => value as Rows, observe: data => new Map(data.items.map(row => [row.id, row.body])),
+    read: (data, key) => { const row = data.items.find(item => item.id === key); return row ? { body: row.body } : null; },
+    readReceived: (_key, value) => { const { body } = readFields(value, ['body'], refuse); return { body }; },
+    apply(data, key, value) { const { body } = readFields(value, ['body'], refuse); data.items = data.items.filter(row => row.id !== key); data.items.push({ id: key, body: String(body) }); },
+  });
+  doc.update(data => { data.items.push({ id: 'item', body: 'local' }); }); const operation = doc.replica.next()!;
+  doc.replica.receive({ ...operation, operationId: 'other:1', value: { body: 'remote', added_later: 'PRIVATE_NEWER_FIELD' }, revision: 2 });
+  assert.deepEqual(doc.replica.inspectConflict!('item')!.remote, { body: 'remote' });
+  doc.replica.resolve('item', 'remote', 2); assert.equal(doc.read().items[0]!.body, 'remote');
+  assert.doesNotMatch(String(text), /PRIVATE_NEWER_FIELD/);
 });
 
 test('a sync document reads a frozen upload past 100 MB: no byte cap of the SDK, the account quota is the service\'s to answer', () => {

@@ -160,7 +160,6 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
     else if (message.type === "shelf-event") {
       const init = message.detail !== null && message.detail !== undefined ? { detail: message.detail } : undefined;
       if (message.name === "molis:shelf-refresh") window.dispatchEvent(new CustomEvent("molis:shelf-refresh", init));
-      else if (message.name === "molis:shelf-send-tui") window.dispatchEvent(new CustomEvent("molis:shelf-send-tui", init));
       else if (message.name === "molis:shelf-notice") window.dispatchEvent(new CustomEvent("molis:shelf-notice", init));
     }
     else if (message.type === "toast-undo") {

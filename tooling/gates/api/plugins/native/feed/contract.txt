@@ -24,10 +24,11 @@ export interface FeedCommands {
         updated: boolean;
     };
     upsertMaterial(material: FeedMaterialRecord): FeedMaterialRecord;
-    setDisposition(projectId: string, itemId: string, disposition: FeedItemDisposition, expectedRevision?: number): FeedItemRecord;
-    restore(projectId: string, itemId: string, expectedRevision?: number): FeedItemRecord;
+    setDisposition(projectId: string, itemId: string, disposition: FeedItemDisposition): FeedItemRecord;
+    restore(projectId: string, itemId: string): FeedItemRecord;
     markRead(projectId: string, itemId: string): FeedItemRecord;
     linkGoal(projectId: string, itemId: string, goalId: string, disposition: "promoted"): FeedItemRecord;
+    attachGoal(projectId: string, itemId: string, goalId: string): FeedItemRecord;
     deleteBySource(projectId: string, sourceId: string): number;
 }
 
@@ -91,7 +92,6 @@ export interface FeedMaterialRecord {
     character_count: number | null;
     captured_at: string | null;
     provenance: Record<string, unknown>;
-    selected_for_context: boolean;
     imported_at: string;
     updated_at: string;
 }

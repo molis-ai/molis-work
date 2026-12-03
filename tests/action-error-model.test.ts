@@ -434,6 +434,9 @@ test("Host error, assistant-error, and assistant-stop keys resolve from single-s
     ["/overflow", 500, { error: "MODEL_CONTEXT_OVERFLOW: prompt too long", code: "actions.execution_failed" }, "common.error.model-context-overflow"],
     ["/expired", 403, { error: "Account session has expired", code: "account.login_required" }, "common.error.account-session-expired"],
     ["/busy", 503, { error: "SQLITE_BUSY: database is locked", code: "storage.owner.busy" }, "common.error.storage-busy"],
+    ["/reconcile", 500, { error: "EFFECT_RECONCILE_REQUIRED: The MODEL_TIMEOUT write timed out", code: "actions.execution_failed" }, "common.error.outcome-unknown"],
+    ["/protected", 500, { error: "ROOT_PATH_PROTECTED: That path is read-only on this authorized root.", code: "actions.execution_failed" }, "common.error.path-protected"],
+    ["/lease", 500, { error: "STORAGE_UNAVAILABLE: The lease store could not be written.", code: "actions.execution_failed" }, "common.error.storage-unavailable"],
   ];
   const server = await serveNativeHttp(async (_request, response, url) => {
     const locale = (url.searchParams.get("locale") ?? "zh") as "zh" | "en" | "ja";
@@ -478,6 +481,10 @@ test("classifyPrologueStopReason is the single canonical stop-category classifie
     ["已取消", "cancelled"],
     ["stopped", "stopped"],
     ["RUNTIME_INTERNAL_CRASH", "model-error"],
+    // Prologue #235: a write that timed out or an owner-gated tool that failed ends the run in reconcile-required.
+    ["EFFECT_RECONCILE_REQUIRED: The write timed out; its outcome is unknown.", "outcome-unknown"],
+    ["ROOT_PATH_PROTECTED: That path resolves to a credential file and is not reachable through the workspace.", "path-protected"],
+    ["STORAGE_UNAVAILABLE: The lease store could not be read.", "storage-unavailable"],
     ["ordinary domain message", null],
   ];
   for (const [reason, expected] of cases) {

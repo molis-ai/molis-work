@@ -110,6 +110,9 @@ const SIMPLE_STOP_KEYS = {
   "guardrail-error": "workbench.assistant-stop.guardrail-error",
   cancelled: "workbench.assistant-stop.cancelled",
   stopped: "workbench.assistant-stop.stopped",
+  "outcome-unknown": "workbench.assistant-stop.outcome-unknown",
+  "path-protected": "workbench.assistant-stop.path-protected",
+  "storage-unavailable": "workbench.assistant-stop.storage-unavailable",
   "model-error": "workbench.assistant-stop.model-error",
 } as const satisfies Readonly<Record<Exclude<PrologueStopCategory, "turn-limit" | "budget">, string>>;
 

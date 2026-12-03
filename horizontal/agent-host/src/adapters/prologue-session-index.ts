@@ -85,9 +85,9 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
         expectedVersion: indexes.get(value.ref.id)?.version ?? 0, metadata: { schema: SESSION_INDEX_SCHEMA }, secureBody: bytes });
       indexes.set(value.ref.id, { value: structuredClone(value), version: record.version });
     } catch (error) {
-      // The Runtime closed its storage under this write (the adapter is closing): nothing was written, and the caller hears
-      // the Host's own word for it rather than the SDK's.
-      if ((error as { code?: string }).code === "STORAGE_UNAVAILABLE") throw agentErrors.capability_unavailable("执行服务已关闭，会话记录没有写入");
+      // The local store did not take this write (it was closed under it, or could not complete it): nothing was written, and
+      // the caller hears the Host's own word for it rather than the SDK's.
+      if ((error as { code?: string }).code === "STORAGE_UNAVAILABLE") throw agentErrors.capability_unavailable("本机存储没有完成这次写入，会话记录没有写入");
       throw error;
     } finally { bytes.fill(0); }
   };

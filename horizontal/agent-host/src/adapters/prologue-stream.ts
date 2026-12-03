@@ -97,12 +97,19 @@ export type PrologueStopCategory =
   | "guardrail-error"
   | "cancelled"
   | "stopped"
+  | "outcome-unknown"
+  | "path-protected"
+  | "storage-unavailable"
   | "model-error";
 
 /** Classify a Prologue stop reason / error string into a stable stop category for localized UI presentation. */
 export function classifyPrologueStopReason(reason: string): PrologueStopCategory | null {
   const trimmed = reason.trim();
   if (!trimmed) return null;
+  // Checked first: a write whose outcome is unknown may carry a timeout's words, and must never read as "send continue".
+  if (/\bEFFECT_RECONCILE_REQUIRED\b|\breconcile-required\b/u.test(trimmed)) return "outcome-unknown";
+  if (/\bROOT_PATH_PROTECTED\b/u.test(trimmed)) return "path-protected";
+  if (/\bSTORAGE_UNAVAILABLE\b/u.test(trimmed)) return "storage-unavailable";
   if (/^MEMORY_SCOPE_DENIED(?:\b|:)/u.test(trimmed)) return "memory-permission";
   if (/too many tool turns|AGENT_BUDGET_EXCEEDED.*turn|maxTurns|of its \d+ turns/iu.test(trimmed)) return "turn-limit";
   if (/MODEL_CONTEXT_OVERFLOW|CONTEXT_BUDGET_EXCEEDED|context.?length.?exceeded|maximum context length|prompt is too long/iu.test(trimmed)) return "context-overflow";

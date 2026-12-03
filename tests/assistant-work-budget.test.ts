@@ -112,6 +112,14 @@ test("a cap the person puts on one work holds its rounds: what is left bounds th
     assert.match(jaOverflow, /入力上限/);
     assert.doesNotMatch(jaOverflow, /MODEL_CONTEXT_OVERFLOW|コンテキスト上限/);
     assert.doesNotMatch(stopText("MODEL_REFUSED: safety"), /MODEL_REFUSED/);
+    // A write whose outcome is unknown never invites "continue" (that could do it twice), even when its message quotes a timeout.
+    for (const language of ["zh", "en", "ja"] as const) {
+      const reconcile = inAssistantPage(language, () => stopInWords("EFFECT_RECONCILE_REQUIRED: The write timed out; its outcome is unknown."));
+      assert.doesNotMatch(reconcile, /EFFECT_RECONCILE_REQUIRED|timed out|「继续」|「続けて」|say “Continue”/u, language);
+      assert.notEqual(reconcile, inAssistantPage(language, () => stopInWords("MODEL_TIMEOUT: timed out")), language);
+    }
+    assert.doesNotMatch(stopText("ROOT_PATH_PROTECTED: That path resolves to a credential file."), /ROOT_PATH_PROTECTED|credential/);
+    assert.doesNotMatch(stopText("STORAGE_UNAVAILABLE: The lease store could not be read."), /STORAGE_UNAVAILABLE|lease/);
     assert.doesNotMatch(stopText("MODEL_OUTPUT_TRUNCATED"), /MODEL_OUTPUT_TRUNCATED/);
     assert.doesNotMatch(stopText("RUN_INTERRUPTED"), /RUN_INTERRUPTED/);
     assert.doesNotMatch(stopText("CONTEXT_COMPACTION_FAILED"), /CONTEXT_COMPACTION/);

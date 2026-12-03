@@ -151,6 +151,13 @@ export interface AgentCommandReviewDocument {
     after_write_check?: Pick<AgentWriteCheckNote, "checker_id" | "display_name" | "version">;
 }
 
+export interface AgentConversationEnded {
+    cancelled: Array<{
+        cell: string;
+        title: string;
+    }>;
+}
+
 export type AgentCreateSessionInput = {
     title: string;
 } & ({
@@ -562,7 +569,7 @@ export interface AgentHostApi {
 
 export type AgentHostCapabilityId = (typeof agentHostCapabilities)[keyof typeof agentHostCapabilities]["capability_id"];
 
-export type AgentHostErrorCode = "agent.runtime_unknown" | "agent.runtime_duplicate" | "agent.capability_unavailable" | "agent.role_not_declared" | "agent.role_not_frozen" | "agent.role_execution_exceeded" | "agent.directory_unauthorized" | "agent.model_not_configured" | "agent.session_unknown" | "agent.session_busy" | "agent.run_unknown" | "agent.review_unknown" | "agent.review_already_decided" | "agent.review_expired" | "agent.review_not_approved" | "agent.pending_unknown" | "agent.pending_not_open" | "agent.answer_invalid" | "agent.pinned_revision_mismatch" | "agent.subagent_key_invalid";
+export type AgentHostErrorCode = "agent.runtime_unknown" | "agent.runtime_duplicate" | "agent.capability_unavailable" | "agent.role_not_declared" | "agent.role_not_frozen" | "agent.role_execution_exceeded" | "agent.directory_unauthorized" | "agent.model_not_configured" | "agent.session_unknown" | "agent.session_busy" | "agent.run_unknown" | "agent.review_unknown" | "agent.review_already_decided" | "agent.review_expired" | "agent.review_not_approved" | "agent.pending_unknown" | "agent.pending_not_open" | "agent.answer_invalid" | "agent.pinned_revision_mismatch";
 
 export interface AgentImageMaterial {
     material_id: string;
@@ -733,6 +740,7 @@ export interface AgentMemoryCaller {
     };
     readonly class_restrictions?: AgentMemoryClassPolicy;
     readonly run_explicit?: boolean;
+    readonly change?: "disable";
     actor_id: string;
     character_id?: string;
     project_id: string | null;
@@ -792,10 +800,7 @@ export interface AgentMemoryCandidateCapability {
             version: number;
         };
     }): Promise<AgentMemoryEntry>;
-    discard(input: AgentCandidateLocation & AgentMemoryMutation): Promise<AgentMemoryCandidateEntry>;
-    expire(input: AgentCandidateLocation & AgentMemoryMutation): Promise<AgentMemoryCandidateEntry>;
-    reconcileDecision(input: AgentCandidateLocation & AgentMemoryMutation): Promise<AgentMemoryDecisionReceipt>;
-    purge(input: AgentCandidateLocation & AgentMemoryMutation): Promise<void>;
+    close(input: AgentCandidateLocation & AgentMemoryMutation): Promise<void>;
 }
 
 export interface AgentMemoryCandidateEntry {
@@ -813,15 +818,11 @@ export interface AgentMemoryCandidateEntry {
     origin: string;
     tags: string[];
     meta: AgentMemoryMeta;
-    state: "pending" | "accepted" | "promoted" | "discarded" | "expired" | "cancelled";
     created_at_ms: number;
-    settled_at_ms?: number;
-    memory_id?: string;
 }
 
 export interface AgentMemoryCapability {
     previewSessionPurge?(input: {
-        kind: "memory" | "memory-candidate";
         selection: import("services/memory-session").MemorySessionPurgeSelection;
         cursor?: string;
         limit?: number;
@@ -882,9 +883,6 @@ export interface AgentMemoryCapability {
     }): Promise<AgentMemoryEntry>;
     setMeta(input: AgentMemoryLocation & AgentMemoryMutation & {
         meta: AgentMemoryMeta;
-    }): Promise<AgentMemoryEntry>;
-    pause(input: AgentMemoryLocation & AgentMemoryMutation & {
-        reason: string;
     }): Promise<AgentMemoryEntry>;
     disable(input: AgentMemoryLocation & AgentMemoryMutation & {
         reason: string;
@@ -958,23 +956,6 @@ export interface AgentMemoryClearResult {
     }>;
 }
 
-export interface AgentMemoryDecisionReceipt {
-    outcome: "closed" | "needs-reconcile";
-    future_commit: "blocked" | "unknown";
-    past_commit: "committed" | "not-committed" | "unknown";
-    candidate: {
-        candidate_id: string;
-        version: number;
-    };
-    target: {
-        memory_id: string;
-        observed_version?: number;
-        state: "present" | "cleared" | "unknown";
-    };
-    operation_id: string;
-    decision_operation_id: string;
-}
-
 export interface AgentMemoryEntry {
     memory_id: string;
     scope: "user" | "project" | "character";
@@ -984,12 +965,8 @@ export interface AgentMemoryEntry {
     tags: string[];
     version: number;
     meta: AgentMemoryMeta;
-    paused?: {
-        reason: string;
-        at_ms: number;
-    };
     disabled?: {
-        reason: string;
+        reason?: string;
         at_ms: number;
     };
     tombstoned: boolean;
@@ -1173,13 +1150,13 @@ export interface AgentMemoryPage {
     } | {
         kind: "unknown";
     };
-    scanned: number | "unknown";
+    scanned: number;
     cost: {
         directory_entries: number | "unknown";
         directory_enumerations: number | "unknown";
         directory_traversal: "full" | "bounded" | "unknown";
         metadata_reads: number | "unknown";
-        body_reads: number | "unknown";
+        body_reads: number;
     };
 }
 
@@ -1193,7 +1170,7 @@ export interface AgentMemoryPageQuery {
         lifecycles?: readonly string[];
         extra?: Readonly<Record<string, readonly string[]>>;
         sources?: readonly string[];
-        states?: readonly ("active" | "paused" | "disabled")[];
+        states?: readonly ("active" | "disabled")[];
         expired?: boolean;
         tombstone?: boolean;
     };
@@ -1211,7 +1188,7 @@ export type AgentMemoryPreviewMutation = {
     version: number;
     note?: string;
 } | {
-    kind: "pause" | "disable";
+    kind: "disable";
     reason: string;
 } | {
     kind: "resume" | "remove";
@@ -1221,15 +1198,6 @@ export interface AgentMemoryPromotion {
     policy: string;
     version: number;
     decide(caller: AgentMemoryCaller, request: AgentMemoryPromotionRequest): "promote" | "hold" | Promise<"promote" | "hold">;
-    undo: {
-        prepare(caller: AgentMemoryCaller, request: AgentMemoryPromotionPreparation): Promise<void>;
-        record(caller: AgentMemoryCaller, request: AgentMemoryPromotionApplied): Promise<AgentMemoryPromotionReceipt>;
-    };
-}
-
-export interface AgentMemoryPromotionApplied extends AgentMemoryPromotionIdentity {
-    entry: AgentMemoryEntry;
-    signal?: AbortSignal;
 }
 
 export interface AgentMemoryPromotionIdentity {
@@ -1240,29 +1208,6 @@ export interface AgentMemoryPromotionIdentity {
     };
     policy: string;
     version: number;
-}
-
-export interface AgentMemoryPromotionPendingError extends Error {
-    readonly code: "agent.memory_promotion_record_pending";
-    readonly operation_id: string;
-    readonly committed: {
-        memory_id: string;
-        version: number;
-    };
-}
-
-export interface AgentMemoryPromotionPreparation extends AgentMemoryPromotionIdentity {
-    before?: AgentMemoryEntry;
-    after: AgentMemoryEntry;
-    signal?: AbortSignal;
-}
-
-export interface AgentMemoryPromotionReceipt extends AgentMemoryPromotionIdentity {
-    entry: {
-        memory_id: string;
-        version: number;
-    };
-    change_id: string;
 }
 
 export interface AgentMemoryPromotionRequest extends AgentMemoryPromotionIdentity {
@@ -1525,28 +1470,14 @@ export type AgentPluginReviewDocument = (Omit<PluginFileChangesReviewDocument, "
     title_text: OwnedTextRef;
 });
 
-export interface AgentProjectWork {
-    work_id: string;
-    session_id: string;
-    run_id?: string;
-    title: string;
-    task: string;
-    state: "waiting" | "running" | "done" | "failed" | "stopped";
-    directory: string;
-    paths: string[];
-    waits_for?: string[];
-    updated_at_ms: number;
-    wait_id?: string;
-}
-
-export interface AgentProjectWorkCapability {
+export interface AgentProjectBoardCapability {
     read(project: string, probe?: {
         session_id?: string;
         directory: string;
         text: string;
     }): Promise<{
-        items: AgentProjectWork[];
-        overlaps: AgentProjectWorkOverlap[];
+        items: AgentProjectConversation[];
+        overlaps: AgentProjectConversationOverlap[];
     }>;
     queue(project: string, input: {
         session: AgentSessionRef;
@@ -1554,12 +1485,24 @@ export interface AgentProjectWorkCapability {
         task: string;
         after: string;
         title?: string;
-    }, actorId: string): Promise<AgentProjectWork>;
-    release(project: string, workId: string, actorId: string, note: string): Promise<void>;
+    }, actorId: string): Promise<AgentProjectConversation>;
+    release(project: string, waitId: string, actorId: string, note: string): Promise<void>;
 }
 
-export interface AgentProjectWorkOverlap {
-    work: AgentProjectWork;
+export interface AgentProjectConversation {
+    session_id: string;
+    title: string;
+    doing: string;
+    state: "running" | "waiting-person" | "waiting-conversation" | "idle";
+    directory: string;
+    paths: string[];
+    waits_for?: string[];
+    updated_at_ms: number;
+    wait_id?: string;
+}
+
+export interface AgentProjectConversationOverlap {
+    conversation: AgentProjectConversation;
     paths: string[];
 }
 
@@ -1587,6 +1530,7 @@ export interface AgentRecalledMemory {
             id: string;
         }>;
     };
+    namespaces?: Array<string | null>;
     usage?: {
         title: string;
         work_id?: string;
@@ -1886,7 +1830,7 @@ export interface AgentRuntimeAdapter {
         status: AgentSessionStatus;
     }>;
     sessionTransitionPending?(session: AgentSessionRef): boolean;
-    readonly projectWork?: AgentProjectWorkCapability;
+    readonly projectBoard?: AgentProjectBoardCapability;
     readonly messages?: AgentSessionMessagesCapability;
     readonly collaboration?: AgentCollaborationPort;
     readonly inputs?: import("@molis-ai/molis-work-contracts/services/agent-inputs").AgentInputsPort;
@@ -2016,6 +1960,8 @@ export interface AgentSessionLifecycleCapability {
     }>;
     archive(session: AgentSessionRef): Promise<AgentSessionLifecycleView>;
     unarchive(session: AgentSessionRef): Promise<AgentSessionLifecycleView>;
+    end(session: AgentSessionRef): Promise<AgentConversationEnded>;
+    remove(session: AgentSessionRef): Promise<AgentConversationEnded>;
 }
 
 export interface AgentSessionLifecycleView {
@@ -2029,7 +1975,7 @@ export interface AgentSessionMessage {
     to_session: string;
     from_title: string;
     to_title: string;
-    kind: "request" | "notice" | "reply" | "handoff";
+    kind: "request" | "notice" | "reply";
     body: string;
     state: "queued" | "delivered" | "accepted" | "rejected" | "completed" | "expired" | "cancelled";
     sent_at_ms: number;
@@ -2194,7 +2140,8 @@ export type AgentStepAmendment = {
 };
 
 export interface AgentStepBoard {
-    project_id: string;
+    board_id: string;
+    plan: number;
     version: number;
     terminal: boolean;
     progress_summary?: AgentStepProgressSummary;
@@ -2668,7 +2615,7 @@ export interface BoundedInferenceReceipt {
         readonly id: string;
         readonly revision: number;
     };
-    readonly state: "completed" | "failed" | "cancelled" | "tripped" | "circuit-tripped";
+    readonly state: "completed" | "failed" | "cancelled" | "tripped";
     readonly configuredModel: string;
     readonly reportedModels: readonly string[];
     readonly usage: readonly {
@@ -2784,19 +2731,21 @@ export declare const agentHostCapabilities: {
     readonly readSessionLifecycle: ActionDefinition<[session: AgentSessionRef], AgentSessionLifecycleView>;
     readonly archiveSession: ActionDefinition<[session: AgentSessionRef], AgentSessionLifecycleView>;
     readonly unarchiveSession: ActionDefinition<[session: AgentSessionRef], AgentSessionLifecycleView>;
+    readonly endConversation: ActionDefinition<[session: AgentSessionRef], AgentConversationEnded>;
+    readonly removeConversation: ActionDefinition<[session: AgentSessionRef], AgentConversationEnded>;
     readonly readSession: ActionDefinition<[session: AgentSessionRef], AgentSessionView>;
     readonly endSessionWork: ActionDefinition<[session: AgentSessionRef], void>;
     readonly readSessionStatuses: ActionDefinition<[runtimeId: string, sessionIds: string[]], Array<AgentSessionStatus | {
         session_id: string;
         error: string;
     }>>;
-    readonly readProjectWork: ActionDefinition<[runtimeId: string, probe?: {
+    readonly readProjectBoard: ActionDefinition<[runtimeId: string, probe?: {
         session_id?: string;
         directory: string;
         text: string;
     }], {
-        items: AgentProjectWork[];
-        overlaps: AgentProjectWorkOverlap[];
+        items: AgentProjectConversation[];
+        overlaps: AgentProjectConversationOverlap[];
     }>;
     readonly readMessages: ActionDefinition<[runtimeId: string, sessionId?: string], AgentSessionMessage[]>;
     readonly prioritizeSession: ActionDefinition<[runtimeId: string, sessionId: string], {
@@ -2816,10 +2765,10 @@ export declare const agentHostCapabilities: {
         task: string;
         after: string;
         title?: string;
-    }], AgentProjectWork>;
+    }], AgentProjectConversation>;
     readonly readBackground: ActionDefinition<[runtimeId: string, sessionId?: string], AgentBackgroundTask[]>;
     readonly stopBackground: ActionDefinition<[runtimeId: string, taskId: string], boolean>;
-    readonly releaseProjectRound: ActionDefinition<[runtimeId: string, workId: string, note: string], void>;
+    readonly releaseProjectRound: ActionDefinition<[runtimeId: string, waitId: string, note: string], void>;
     readonly listMcp: ActionDefinition<[runtimeId: string], AgentMcpServerView[]>;
     readonly saveMcp: ActionDefinition<[runtimeId: string, input: AgentMcpServerInput], AgentMcpServerView>;
     readonly controlMcp: ActionDefinition<[runtimeId: string, id: string, action: "connect" | "disconnect" | "cancel" | "remove"], void>;
@@ -3175,7 +3124,7 @@ interface AgentFrozenStartFields {
     action_gateway?: true;
     character_skill_ids?: string[];
     execution_plan?: AgentExecutionPlan;
-    continues_step_board_of?: string;
+    continues_plan_of?: string;
     subagent_workspaces?: AgentSubagentWorkspace[];
     directories?: RunDirectories;
     character?: AgentFrozenCharacter;
@@ -3266,8 +3215,8 @@ interface AgentStartInputFields {
     action_gateway?: boolean;
     character_skill_ids?: string[];
     execution_plan?: AgentExecutionPlan;
-    continue_step_board_of?: string;
-    queued_work_id?: string;
+    continue_plan_of?: string;
+    queued_wait_id?: string;
     queued?: import("@molis-ai/molis-work-contracts/services/agent-inputs").AgentQueuedInputs;
     session_title?: string;
     browser?: false;

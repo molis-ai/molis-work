@@ -12,7 +12,7 @@ import { offeredOriginalFile } from "./material-original-entry.js";
 import { withPluginInteraction } from "./plugin-interaction-answer.js";
 import { answerPluginRouteStream } from "./plugin-route-stream.js";
 import { hostErrors } from "./host-errors.js";
-import { readLocalWebBody, sendLocalWebJson } from "./web-http.js";
+import { readLocalWebJson, sendLocalWebJson } from "./web-http.js";
 
 /** Host lifecycle entries are never provided by a plugin page, even if its Manifest reuses one of these paths. */
 export const PLUGIN_MANAGEMENT_OPERATIONS = new Set(["retry", "enable", "disable", "uninstall", "restart", "release-quarantine", "upgrade"]);
@@ -164,7 +164,7 @@ export async function dispatchRuntimePluginRoute(
   let body: unknown;
   if (!["GET", "HEAD"].includes(request.method ?? "GET")) {
     try {
-      body = await (controls.readBody ?? ((request, maxBytes) => readLocalWebBody(request, maxBytes)))(request, match.max_body_bytes ?? PLUGIN_ROUTE_DEFAULT_BODY_BYTES);
+      body = await (controls.readBody ?? ((request, maxBytes) => readLocalWebJson(request, maxBytes)))(request, match.max_body_bytes ?? PLUGIN_ROUTE_DEFAULT_BODY_BYTES);
       body = takeNamedSkills(takeOriginalInput(body, active.install_id, controls.execution), active.install_id, controls.execution);
     }
     catch (error) {

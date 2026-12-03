@@ -1,5 +1,5 @@
 import type { ActionAudience, ActionDefinition, ActionProviderRegistration, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { createActionDefinition, defineAction } from "@molis-ai/molis-work-plugin-sdk";
+import { createActionDefinition, defineAction, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { StudioDrafts, type StudioDraft } from "./drafts.js";
 
 // The Studio's capabilities, registered once in the action catalog (113 K2-a, the action chain): the Studio page, the Assistant, MCP and
@@ -23,15 +23,15 @@ const EVERY_CALLER: readonly ActionAudience[] = ["user", "agent", "workflow", "m
 const PERSON_ONLY: readonly ActionAudience[] = ["user"];
 
 /** A Home-wide action whose input type is read from its schema; only the output is written by hand. */
-const define = <Output>(audiences = EVERY_CALLER) => <const Input extends Record<string, unknown>>(id: string, operation: ActionDefinition["operation"], title: string,
+const define = <Output>(audiences = EVERY_CALLER) => <const Input extends Record<string, unknown>>(id: string, shape: ActionShape, title: string,
   description: string, input: Input, output: Record<string, unknown>): ActionDefinition<InferActionInput<Input>, Output> =>
-  createActionDefinition<InferActionInput<Input>, Output>(id, operation, {
+  createActionDefinition<InferActionInput<Input>, Output>(id, shape, {
     title, description, scope: "home", audiences, permissions: [], subject_kinds: [],
     input_schema: input, output_schema: output,
   }, 1);
 
 export const pluginStudioActions = {
-  create: define<{ draft: StudioDraft }>()("plugin_builder.drafts.create", "command", "新建插件草稿",
+  create: define<{ draft: StudioDraft }>()("plugin_builder.drafts.create", "local_write", "新建插件草稿",
     "为本人新建一份插件草稿，草稿属于个人、不属于项目；插件的唯一 ID 在新建时确定。",
     { type: "object", properties: { title: { type: "string", minLength: 1, pattern: "\\S" } }, required: ["title"] },
     { type: "object", properties: { draft }, required: ["draft"] }),
@@ -40,7 +40,7 @@ export const pluginStudioActions = {
     { type: "object", properties: {} }, { type: "object", properties: { drafts: { type: "array", items: draft } }, required: ["drafts"] }),
   get: define<{ draft: StudioDraft }>()("plugin_builder.drafts.get", "query", "读取插件草稿",
     "按草稿 ID 读取一份插件草稿。", buildUuid, { type: "object", properties: { draft }, required: ["draft"] }),
-  delete: define<{ removed: boolean }>(PERSON_ONLY)("plugin_builder.drafts.delete", "command", "删除插件草稿",
+  delete: define<{ removed: boolean }>(PERSON_ONLY)("plugin_builder.drafts.delete", "destructive", "删除插件草稿",
     "删除本人的一份插件草稿；已经不在的草稿返回 removed: false。",
     buildUuid, { type: "object", properties: { removed: { type: "boolean" } }, required: ["removed"] }),
 } as const;

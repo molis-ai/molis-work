@@ -111,7 +111,7 @@ function defineRole<I, O>(station: WorkflowStationSpec & { receive?: boolean }, 
   return {
     capability_id: `${station.id}.content.${role}`, version: WORKFLOW_CONTENT_VERSIONS[role], operation: query ? "query" : "command",
     action: { title: `${station.title} · ${ROLE_TITLE[role]}`, description: `按工作流内容合同${ROLE_SUMMARY[role]}`,
-      kind: query ? "query" : "operation", scope: "project",
+      kind: query ? "query" : "operation", effect: query ? "read" : "local_write", scope: "project",
       ...(role === "receive" && station.receive_scheduling ? { scheduling: station.receive_scheduling } : {}),
       audiences: ["user", "agent", "workflow", "mcp"], subject_kinds: [station.subject_kind],
       permissions: query ? station.read_permissions : station.write_permissions,

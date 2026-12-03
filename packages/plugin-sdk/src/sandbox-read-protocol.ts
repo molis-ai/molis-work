@@ -100,7 +100,7 @@ function actionProtocolDefinitionOf(protocol: unknown, operation: SandboxProtoco
       || operation.kind !== (role === 'generate' ? 'command' : 'query')) throw invalid('image_generation requires the operation kind of its declared role');
     const schema = IMAGE_GENERATION_SCHEMAS[role];
     return { capability_id: capabilityId, version, operation: operation.kind, action: { scope, title, description: operation.description || title,
-      kind: role === 'generate' ? 'operation' : 'query', effect: role === 'generate' ? 'write' : 'read', audiences: ['user'], permissions: [...permissions],
+      kind: role === 'generate' ? 'operation' : 'query', effect: role === 'generate' ? 'local_write' : 'read', audiences: ['user'], permissions: [...permissions],
       subject_kinds: [], ...IMAGE_GENERATION_PROTOCOL[role], input_schema: { ...schema.input }, output_schema: { ...schema.output } } };
   }
   if (protocol.kind === 'workflow_receive') {
@@ -124,7 +124,7 @@ function actionProtocolDefinitionOf(protocol: unknown, operation: SandboxProtoco
     return {
       capability_id: capabilityId, version, operation: expectedKind,
       action: {
-        kind: isRead ? 'query' : 'operation', effect: isRead ? 'read' : 'write', scope, title,
+        kind: isRead ? 'query' : 'operation', effect: isRead ? 'read' : 'local_write', scope, title,
         description: operation.description || title, permissions: [...permissions], subject_kinds: [],
         audiences: isRead ? ['user', 'plugin', 'agent'] : ['user'],
         input_type: isRead ? SETTINGS_READ_INPUT_TYPE : SETTINGS_WRITE_INPUT_TYPE,

@@ -26,7 +26,7 @@ const composition = composeAgentHost({ localHost: host, homeDirectory: root, wor
 const store = new LocalProjectDatabase(join(root, "plugins.sqlite"));
 const registry = host.actionRegistry(reference), client = host.actionClient(reference);
 let callerRef, actions;
-const peek = { capability_id: "review.caller.peek", version: 1, operation: "query", action: { title: "Caller", description: "Observe the issued caller", kind: "query", scope: "project",
+const peek = { capability_id: "review.caller.peek", version: 1, operation: "query", action: { title: "Caller", description: "Observe the issued caller", kind: "query", effect: "read", scope: "project",
   audiences: ["plugin"], permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "null" } } };
 registry.registerProvider({ provider: { provider_id: "platform", title: "Host", kind: "system" }, definitions: [peek],
   handlers: [{ ...peek, handle(context) { callerRef = new WeakRef(context.host_plugin); return null; } }] });
@@ -37,7 +37,7 @@ const runtime = new PluginRuntime(undefined, new PluginHostExecutor({ actions: {
   privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }), reviewPorts: () => composition.pluginReviews,
 }), { hostIds: new Set(), actions: { registry, project_id: "project" } });
 const kind = "caller-write", permission = `review:${kind}`, askPermission = "review-caller:ask", queue = composition.agentHost.reviews;
-const ask = { capability_id: "review-caller.ask", version: 1, operation: "command", action: { title: "Ask", description: "Ask a person to review one write", kind: "operation", scope: "project",
+const ask = { capability_id: "review-caller.ask", version: 1, operation: "command", action: { title: "Ask", description: "Ask a person to review one write", kind: "operation", effect: "local_write", scope: "project",
   audiences: ["user"], permissions: [askPermission], subject_kinds: [], input_schema: { type: "object" } } };
 let services;
 const { install } = runtime.install({ trust: { level: "unsigned" }, deployment: "local", grants: [permission, askPermission], definition: {

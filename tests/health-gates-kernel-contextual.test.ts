@@ -152,7 +152,7 @@ test("K5: the kernel's own error codes, module paths, string types and prose are
 test("splitting contextual.ts into a contextual/ directory passes, and the rules follow the files into it", () => {
   const split: Changes = {
     [CONTEXTUAL]: null,
-    [`${KERNEL}contextual/candidates.ts`]: 'import { subjectOfferChoices } from "../subject-offer-choices.js";\nimport { actionEffect } from "@molis-ai/molis-work-contracts/platform/actions";\nexport const candidates = () => [subjectOfferChoices, actionEffect];\n',
+    [`${KERNEL}contextual/candidates.ts`]: 'import { subjectOfferChoices } from "../subject-offer-choices.js";\nimport { isIrreversible } from "@molis-ai/molis-work-contracts/platform/actions";\nexport const candidates = () => [subjectOfferChoices, isIrreversible];\n',
     [`${KERNEL}contextual/policy.ts`]: 'import { candidates } from "./candidates.js";\nimport { createHash } from "node:crypto";\nexport const policy = () => [candidates, createHash];\n',
   };
   assert.deepEqual(problems(split), []);

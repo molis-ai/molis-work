@@ -112,7 +112,7 @@ test('FSS-36 held judgments follow both language changes and keep the run, verdi
     title, summary: title, body: '原始材料', occurredAt: new Date().toISOString(), attention: false }).item);
   const choice = '未选 <tag>';
   const judge = defineAction({ capability_id: 'functions.published.workflow-hold-fixture', version: 1, operation: 'command', action: {
-    title: '判断原名', description: '真实流程判断夹具', kind: 'judgment', scope: 'project', audiences: ['user', 'workflow'], permissions: [], subject_kinds: [],
+    title: '判断原名', description: '真实流程判断夹具', kind: 'judgment', effect: "local_write", scope: 'project', audiences: ['user', 'workflow'], permissions: [], subject_kinds: [],
     input_schema: { type: 'object', properties: { content: { type: 'string' } }, required: ['content'] },
     output_schema: { type: 'object', properties: { data: { type: 'object', properties: { choice: { type: ['string', 'null'], enum: [choice, 'pass', null] } } } } },
   } }, (_caller, { content }) => ({ status: content.includes('Needs person') ? 'needs_review' : 'ok', function_key: 'fixture', version: 1,
@@ -222,7 +222,7 @@ test('FSS-36 unknown plugin results keep their original words beside English con
   // including HTML-looking text, on the narrow screen and keep technical data folded.
   const note = '<script>原文不会执行</script>' + '无空格的长正文'.repeat(1000);
   const action = defineAction({ capability_id: 'fixture.long-result.create', version: 1, operation: 'command', action: {
-    title: '保存长结果', description: '浏览器验证用的真实返回', kind: 'operation', scope: 'project', audiences: ['user', 'workflow'], permissions: [], subject_kinds: [],
+    title: '保存长结果', description: '浏览器验证用的真实返回', kind: 'operation', effect: "local_write", scope: 'project', audiences: ['user', 'workflow'], permissions: [], subject_kinds: [],
     input_schema: { type: 'object', properties: {} },
     output_schema: { type: 'object', properties: { note: { type: 'string' } }, required: ['note'] },
     result_view: { summary: '长结果已保存', text_pointer: '/note' },

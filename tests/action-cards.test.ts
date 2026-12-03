@@ -12,7 +12,7 @@ const chinese = createTextReader({ locale: "zh", packs: [pagePack("workbench", "
 // cards (the Assistant now, Coding next) runs by them. These pin the rules with a keeper of nothing but memory.
 const reference = { capability_id: "todo.items.update", version: 1, provider_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" };
 const view = (extra: Partial<ActionView> = {}): ActionView => ({ ...reference, operation: "command", provider: { provider_id: reference.provider_id, title: "Todo" },
-  action: { title: "改待办", description: "", subject_kinds: ["todo_item"], permissions: [], audiences: ["agent"],
+  action: { title: "改待办", description: "", effect: "local_write", subject_kinds: ["todo_item"], permissions: [], audiences: ["agent"],
     input_schema: { type: "object", properties: { todo_item_id: { type: "string" }, title: { type: "string" }, due: { type: "string", format: "date" }, priority: { type: "number" } } } },
   availability: { available: true }, ...extra }) as never;
 const refused = (reason: string) => (error: unknown) => (error as { reason?: string }).reason === reason;
@@ -82,7 +82,7 @@ test("D26: a suggestion becomes a card only for an action offered now, with a va
   const card = await k.draft({ todo_item_id: "t1", title: "写周报", due: "2026-10-16" });
   assert.equal(card.status, "ready");
   assert.deepEqual(card.target, { kind: "todo_item", id: "t1", revision: "3", title: "写周报" });
-  assert.equal(card.effect, "write");
+  assert.equal(card.effect, "local_write");
   await assert.rejects(k.draft({ todo_item_id: "t1" }), /title 必填/, "an input the action does not take is no card");
   assert.equal((await k.draft({ todo_item_id: "t1" }, { missing: [{ field: "title", question: "叫什么？" }] })).status, "needs-input", "a card still asking is checked when it runs");
   k.view = view({ availability: { available: false, reason: "off" } } as Partial<ActionView>);

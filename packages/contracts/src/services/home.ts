@@ -235,7 +235,7 @@ function homeAction<Input, Output>(capability_id: string, actionVersion: number,
 ): ActionDefinition<Input, Output> {
   return { capability_id, version: actionVersion, operation, action: {
     title, description, audiences, input_schema, output_schema, scope: "project", subject_kinds: [],
-    kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "write",
+    kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write",
     ...(audiences.includes("agent") && !audiences.includes("plugin") ? { plugin: false as const } : {}),
     permissions: [operation === "query" ? "home:read" : "home:write"],
   } };

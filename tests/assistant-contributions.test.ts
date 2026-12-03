@@ -8,7 +8,7 @@ import { chinesePagePacks, withPagePacks } from "./fixtures/page-text-packs.js";
 const view = (provider: string, capability: string, action: Partial<ActionView["action"]>, operation: "query" | "command" = "query"): ActionView => ({
   capability_id: capability, version: 1, operation, provider: { provider_id: provider, kind: "plugin", title: provider === "p.good" ? "好插件" : "缺贡献插件" },
   availability: { available: true },
-  action: { title: capability, description: capability + " 的用途说明", kind: operation === "query" ? "query" : "operation", scope: "project", audiences: ["user", "agent"], permissions: [], subject_kinds: [],
+  action: { title: capability, description: capability + " 的用途说明", kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", scope: "project", audiences: ["user", "agent"], permissions: [], subject_kinds: [],
     input_schema: { type: "object", properties: {} }, ...action } as ActionView["action"] });
 
 test("a plugin that follows the conventions has no gaps; one that does not is told exactly what is missing", () => {

@@ -687,7 +687,7 @@ const SIGNED = "5e5e9806-508b-4f51-9917-045b1670c363";
 const SIGNED_KEY = `ed25519:sha256:${"c".repeat(64)}`;
 function signedNotes(version: "1.0.0" | "2.0.0", keys: readonly string[]): PluginDefinition {
   const action = (operation: string) => ({ capability_id: `${SIGNED}.settings.${operation}`, version: 1, title: operation, description: operation, permissions: [] });
-  const { read, write } = defineSettingsActions({ scope: "project", read: action("read"), write: action("write") });
+  const { read, write } = defineSettingsActions({ scope: "project", read: action("read"), write: { ...action("write"), effect: "local_write" } });
   return {
     manifest: { plugin_uuid: SIGNED, version, name: "Signed partition notes", kind: "app",
       publisher: { publisher_id: "example", signature: SIGNED_KEY }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
@@ -757,7 +757,7 @@ test("UPP-06 UPP-21 two partitions sharing Home plugin-runtime.db isolate instan
     version: 1,
     operation: "command",
     action: {
-      title: "写分区笔记", description: "在当前分区写入一条笔记", kind: "operation", scope: "project",
+      title: "写分区笔记", description: "在当前分区写入一条笔记", kind: "operation", effect: "local_write", scope: "project",
       audiences: ["user", "plugin"], permissions: ["notes:read", "notes:write"], subject_kinds: [],
       input_schema: { type: "object", properties: { id: { type: "string", minLength: 1 } }, required: ["id"] },
       output_schema: { type: "object", properties: { count: { type: "integer" }, partition: { type: "string" } }, required: ["count", "partition"] },
@@ -926,7 +926,7 @@ test("UPP-06 S-partition-isolation S-64 real sandbox ownerFiles and project_data
   const writeItem: ActionDefinition<{ id: string }, string[]> = {
     capability_id: "com.example.pitems.write", version: 1, operation: "command",
     action: {
-      title: "写项目表", description: "写入分区主库插件表", kind: "operation", scope: "project",
+      title: "写项目表", description: "写入分区主库插件表", kind: "operation", effect: "local_write", scope: "project",
       audiences: ["user"], permissions: ["pitems:read", "pitems:write"], subject_kinds: [],
       input_schema: { type: "object", properties: { id: { type: "string", minLength: 1 } }, required: ["id"] },
     },
@@ -987,7 +987,7 @@ test("UPP-06 S-82 S-147 per-partition plugin declaring settings_entries starts i
     const { read, write } = defineSettingsActions({
       scope: "project",
       read: { capability_id: `${pluginId}.settings.read`, version: 1, title: "read", description: "read", permissions: [] },
-      write: { capability_id: `${pluginId}.settings.write`, version: 1, title: "write", description: "write", permissions: [] },
+      write: { capability_id: `${pluginId}.settings.write`, version: 1, effect: "local_write", title: "write", description: "write", permissions: [] },
     });
     return {
       manifest: {
@@ -1197,7 +1197,7 @@ test("UPP-06 S-partition-isolation AP-01 mainOverviewLibrary, attentionOverviewL
   assert.deepEqual(resolved.map(library => library.partition_id), [b], "partitionOverviewLibraries skips symlinked main library in A");
 
   // Defense in depth: even if a library descriptor with A's symlinked path reaches readLibrary or readOverview directly, it is refused and returns null/empty.
-  const index = openOverviewIndex({ homeDirectory: home });
+  const index = openOverviewIndex({ homeDirectory: home, partitionRoot });
   try {
     assert.equal(index.readLibrary({ partition_id: a, install_id: "coding-install", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", path: dbAPath, kinds: ["background_task"], table: "main" }), null);
   } finally { index.close(); }
@@ -1334,7 +1334,7 @@ test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced
     assert.deepEqual(verifyMain.prepare("SELECT row_id FROM plugin_overview_rows WHERE install_id = ?").all(codingInstallId), [],
       "disabling main-DB plugin coding clears plugin_overview_rows in molis-work.db");
   } finally { verifyMain.close(); }
-  const verifySearch = openOverviewIndex({ homeDirectory: f.home });
+  const verifySearch = openOverviewIndex({ homeDirectory: f.home, partitionRoot });
   try {
     assert.deepEqual(verifySearch.rows({ partitions: [a.project_id], kinds: ["background_task"], limit: 50 }).filter(row => row.install_id === codingInstallId), [],
       "and clears overview_rows in search.db");

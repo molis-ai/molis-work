@@ -1,7 +1,10 @@
+import type { CloudImClient } from "./cloud-im-client.js";
+import { cloudImHttp } from "./cloud-im-http.js";
+import { pluginPageRequest } from "./plugin-page-authority.js";
 import { currentLocale, DEFAULT_WEB_LOCALE, webLanguage } from "./web-locale.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
-import { openServerDatabase, SERVER_DATABASE_BASELINE, Identity, ServerEvents, ContinuityService, createServerRequestHandler, createImDomain, type ServerOptions } from "@molis-ai/molis-work-server";
+import { openServerDatabase, SERVER_DATABASE_BASELINE, Identity, ServerEvents, ContinuityService, createServerRequestHandler, createImDomain, type ServerOptions } from "@molis-ai/molis-work-module-local-collab";
 import { renderImPage, IM_STYLES, IM_CLIENT_SCRIPT } from "@molis-ai/molis-work-im-ui";
 import { frameUiLanguage } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
@@ -12,7 +15,7 @@ import { discussionSurfaces, type DiscussionProjectLookup } from "./im-discussio
 import { localizeWebErrorMessage, readErrorWord } from "./ui-error-words.js";
 
 /** Only the IM surface is mounted here; the shared server owns identity and transport. */
-export function createLocalImServer(homeDirectory: string, projectFor?: DiscussionProjectLookup, localHost?: MolisWorkLocalHost) {
+export function createLocalImServer(homeDirectory: string, projectFor?: DiscussionProjectLookup, localHost?: MolisWorkLocalHost, cloud?: CloudImClient) {
   let resources: ReturnType<typeof initialize> | null = null;
   let stopping = false;
 
@@ -34,6 +37,10 @@ export function createLocalImServer(homeDirectory: string, projectFor?: Discussi
 
   return {
     async handle(request: IncomingMessage, response: ServerResponse, url: URL, listeningOrigin: string, authenticated: () => boolean = () => false): Promise<boolean> {
+      if (projectFor && url.pathname.includes("/api/cloud-im")) {
+        const permitted = authenticated() && !pluginPageRequest(request) && !stopping;
+        if (await cloudImHttp(cloud, projectFor, permitted, request, response, url)) return true;
+      }
       const connect = url.pathname.match(/^\/projects\/([^/]+)\/api\/im\/connect$/);
       if (!connect && url.pathname !== "/im" && !url.pathname.startsWith("/im/")) return false;
       if (stopping) {
@@ -95,9 +102,14 @@ export function createLocalImServer(homeDirectory: string, projectFor?: Discussi
       return true;
     },
     /** End SSE before http.Server.close waits for its active connections. */
-    stop(): void { stopping = true; resources?.events.close(); },
+    stop(): void {
+      stopping = true;
+      cloud?.close();
+      resources?.events.close();
+    },
     /** The host calls this after HTTP requests finish; no request can use a closed DB. */
     close(): void {
+      cloud?.close();
       stopping = true;
       const current = resources;
       resources = null;

@@ -3,7 +3,7 @@ import type { AgentActionOffer, AgentDelegation, AgentDelivery, AgentMemoryTools
 import type { AgentPromptText } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
-import { requireSynchronous, type ActionCallContext, type ActionReference, type ActionView, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isIrreversible, requireSynchronous, type ActionCallContext, type ActionReference, type ActionView, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectGuidanceView } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { readProjectGuidance } from "../project-guidance-actions.js";
 import { assertActionCommandInput, currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
@@ -66,7 +66,7 @@ export function assistantActionScope(caller: ActionCallContext, rows: readonly O
  */
 export function directEligible(view: ActionView, offered: readonly ActionView[], confirmAlways: ReadonlySet<string>): boolean {
   const undo = view.action.undo;
-  if (!undo || view.operation !== "command" || view.action.effect === "irreversible") return false;
+  if (!undo || view.operation !== "command" || isIrreversible(view.action.effect)) return false;
   if (confirmAlways.has(actionKey({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }))) return false;
   return offered.some(row => row.capability_id === undo.capability_id && row.version === undo.version && row.provider.provider_id === view.provider.provider_id && row.availability.available);
 }
@@ -181,7 +181,7 @@ export function assistantAuthority(localHost: Pick<MolisWorkLocalHost, "inspectA
   const discoverOne = async (action: ActionReference, validate?: () => void | Promise<void>, sessionId?: string): Promise<ActionView | undefined> => {
     await validate?.();
     const view = await lookupOne(action, validate, sessionId);
-    if (view?.action.undo && view.operation === "command" && view.action.effect !== "irreversible") {
+    if (view?.action.undo && view.operation === "command" && !isIrreversible(view.action.effect)) {
       await lookupOne({ capability_id: view.action.undo.capability_id, version: view.action.undo.version, provider_id: view.provider.provider_id }, validate, sessionId);
     }
     return view;

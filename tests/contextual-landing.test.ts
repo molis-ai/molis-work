@@ -107,7 +107,7 @@ const catalog = (): ActionView[] => [
     action: { title: "t", description: "d", kind: "query", scope: "project", audiences: ["user"], permissions: [], subject_kinds: ["shelf_item"], input_schema: { type: "object" },
       ...defineFragmentOffersAction("shelf.fragment.offers", 1, ["shelf_item"], "t", [], [choice("explain")]).action } } as ActionView,
   { capability_id: "pages.ai", version: 1, provider_id: pages.provider_id, operation: "command", provider: pages, availability: { available: true },
-    action: { title: "ai", description: "ai", kind: "operation", scope: "project", audiences: ["user"], permissions: [], subject_kinds: ["shelf_item"], input_schema: { type: "object" } } } as ActionView,
+    action: { title: "ai", description: "ai", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: [], subject_kinds: ["shelf_item"], input_schema: { type: "object" } } } as ActionView,
 ];
 
 test("W1-03: the same thing in hand judged against another landing is asked again; the same landing is served from the cache", async () => {

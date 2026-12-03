@@ -128,7 +128,7 @@ SDK 提供规范定义、类型辅助和注册入口；manifest 引用同一份�
 | `ActionMetadata`（`action`） | `title`、`description`、`kind`（`query` / `judgment` / `operation` / `navigation`）、`scope`（`home` / `project`）、`input_schema`、`output_schema` | 输入输出是 JSON Schema，注册时检查 |
 | 同上 | `audiences` | 谁能调：`user`、`agent`、`workflow`、`mcp`、`plugin` 的子集。插件要调，必须列 `plugin` |
 | 同上 | `permissions`、`subject_kinds` | 调用者必须持有的权限；适用的对象种类 |
-| 同上 | `effect` | `read` / `write` / `irreversible`；不写就按 id 推断（`actionEffect`）。`irreversible` 不给插件 |
+| 同上 | `effect` | 必填 `EffectClass`：`read` / `local_write` / `exec` / `external_send` / `destructive`，不按 id 推断（113 W1-d）。`isIrreversible`（后两类）不给插件 |
 | 同上 | `scheduling: "concurrent"` | 等模型或外部服务的动作必须声明；返回后 `await caller.beforeEffect()`，再按读取时的版本提交。不声明就是串行，会占住项目队列 |
 | 同上 | `authorship: "session"`、`execution`、`plugin: false` | 只能从稳定 Session 调（外部 Runtime 经 MCP）；声明式限额；不给生成插件 |
 | `ActionCallContext`（处理器拿到的调用者） | `actor_id`、`project_id`、`audience`、`permissions`、`signal` | 可信身份由宿主给，从不从业务输入读；`ActionExecutionContext` 另带 `beforeEffect()`。被取消、撤权、停用后不再写业务记录 |
@@ -277,7 +277,7 @@ Agent 根据任务上下文选用可用工具；对已纳入动作体系的操�
 - **撤销声明**：`ActionMetadata.undo`，注册时要求是命令、不是不可撤回、路径格式正确。生产方是 Pages（两处）、Todo（单项与批量、整理）、灵光的 `lingguang.create`；消费方只有助理：`directEligible`（`apps/local-host/src/assistant/assistant-authority.ts`）要求撤销命令此刻在同一提供方可用、人没设成每次确认，`AssistantService.undo` 以人的身份执行。注册时还检查撤销命令在同一次注册里、是同范围的命令、输入字段对得上、位置在输出合同里（W3-05），谁能用它（受众、权限）仍到使用时按调用者核对；记忆自己的撤销是 `memory.changes.undo` 这条独立的动作，不是 `undo` 声明。用例 `tests/assistant-undo.test.ts`；插件开发 Skill 没写（G7）。
 - **后台任务回报**：`ActionMetadata.background_job`，唯一生产方是炼金术士（`plugins/native/alchemist/src/studio/shared/contracts/actions.ts`），消费方是助理的 `AssistantJobs`（prologue-adoption §6.0o）：作业是工作图根下的一步，宿主挂等待，按 15 秒起翻倍、最长 5 分钟的间隔读状态查询，6 小时未结束步骤记为失败（视图 `unknown`）。注册时检查状态查询在同一次注册里、是同范围的查询，任务标识、状态查询的输入与状态的位置都在合同里（W3-05）；跟踪途中撤权，下一次看就被拒（每次都按这项工作此刻的授权核对，S-27），不再跟进；提供方停用时读不到，连续 5 次后不再跟进（SDK 的上限），停用这一种没有单独的用例（C7 部分）。用例 `tests/assistant-business-gateway.test.ts`。
 - **到期提醒**：`packages/contracts/src/platform/due-reminders.ts`，注册时要求 Home 范围、只读查询、输入输出规范 schema 相同（C2、C3 满足）。唯一生产方是 Todo 的 `todo.reminders.window`，消费方是 `AssistantService.sweepReminders`，每分钟问一次、每个提醒只告知一次。`defineDueRemindersAction` 和它的辅助函数已从插件 SDK 导出（G1，W2-03）；`docs/platform/PLUGIN-DEVELOPMENT.md` 原先举例「日程的提前提醒」，读起来像有第二个生产方，代码里没有，已改成只有 Todo 在用（G5，W2-03）。用例 `tests/assistant-reminders.test.ts` 不涉及停用或撤权。
-- **效果**：`ActionMetadata.effect` 与 `actionEffect`：声明优先，没声明就按能力 id 里是否含 delete、trash、purge、remove 等词推断（`IRREVERSIBLE_ID`）。推断决定一个动作是否对生成插件开放（`actionReachesAudience`：声明了 `plugin` 受众，或对 `agent` 开放且没有 `plugin: false`，撤不回的除外），也是情境推荐、能力网关（读与写分开的工具）、助理免确认资格的依据，所以只减少暴露、不扩大权限（C4）。名字推断对 `delete_preview` 这类会误判，要用 `withActionEffect` 显式声明，它已从插件 SDK 导出（G1，W2-03）。
+- **效果**：`ActionMetadata.effect` 必填，取 `EffectClass` 五类之一，每个定义都写明，平台不按能力 id 推断（113 W1-d，删除了 `IRREVERSIBLE_ID`、`actionEffect`、`withActionEffect`）。`isIrreversible(effect)`（`external_send` 或 `destructive`）决定一个动作是否对生成插件开放（`actionReachesAudience`：声明了 `plugin` 受众，或对 `agent` 开放且没有 `plugin: false`，撤不回的除外），也是情境推荐、能力网关（读与写分开的工具）、助理免确认资格的依据（C4）。`external: true` 是另一个字段，不推出 `external_send`。
 - **作者**：`authorship: "session"` 由 Goals 的命令声明（`plugins/native/goals/src/action-contract.ts`），含义是 Runtime 只能在稳定 Session 里调用，Session 成为所写记录的作者。检查只管 MCP 来的外部 Runtime：`authorizeMcpActions` 发现客户端没有稳定会话，就在调用上下文里标出 `runtime_session_missing`，动作服务在派发处拒绝（`mcp.runtime_identity_missing`），直接调用与经包装动作发起的嵌套调用一样；助理和其他入口不看这个标记，助理用 `audit_actor_id: assistant:<work_id>` 自带作者。这个会话 id 来自 MCP 调用的 `_meta`，只做审计作者，不是身份或权限，而 C4 现在的措辞是「`_meta` 不提供身份」，需要写明这一点（G8）。同一条合同在不同入口得到不同的拒绝，原先判 C8 为缺（G9）；2026-10-10 用户决定保持并写清含义：它只管外部 AI 工具，助理与内置 Agent 的作者由 Molis Work 自己记，页面上的作者是本人，所以 C8 改判满足，G9 关闭（含义写在合同 `ActionMetadata.authorship` 的注释里）。用例只在 `tests/mcp-goal-events.test.ts` 里覆盖了 MCP 一侧。
 
 **缺口与去向**
@@ -446,12 +446,19 @@ Pages 全量业务迁移沿用原文档库与 Artifact owner：文档查询/编�
 
 为让生成插件使用平台与已安装插件的能力，而不必逐个提供方改受众，只加两处，不改变任何现有调用方看到的内容：
 
-- **新字段**：`ActionMetadata` 新增可选 `effect: 'read' | 'write' | 'irreversible'` 与 `plugin?: false`。
-- **推断规则**（`actionEffect`）：未声明 `effect` 时，query/navigation 视为读；能力 id 以动词段含 delete / trash / purge / destroy / erase / wipe / reset / uninstall / remove 的视为不可撤销；其余视为写。
-- **受众规则**（`actionReachesAudience`）：`ActionService` 的目录与调用检查改用这条规则。
-  - 带 `agent` 受众的动作对 `plugin` 受众同样可见、可调用，除非它不可撤销，或声明了 `plugin: false`。
+- **效果字段**（2026-12-02，第 113 批 W1-d 改写）：`ActionMetadata.effect` 必填，取五个值之一（`packages/contracts/src/platform/effect-class.ts` 的 `EFFECT_CLASSES`）：
+  - `read`：只读；
+  - `local_write`：改本机数据，可撤销或可再改回；
+  - `exec`：起本机进程或运行程序；
+  - `external_send`：把内容发出 Home（外发）；
+  - `destructive`：删了找不回。
+  `isIrreversible(effect)` 只认 `external_send` 与 `destructive`。另有可选 `plugin?: false`。
+- **不再推断**：原来按 operation 与能力 id 里的动词段（delete / remove / reset…）推断效果的 `actionEffect`、`IRREVERSIBLE_ID` 与 `withActionEffect` 已删除。没写 `effect` 的定义由内核（`inspectActionDeclarations`）、Manifest 校验、设置协议与沙箱合同一律拒收，不按名字或种类补一个。外部 MCP 工具的效果取服务自己的标注（`readOnlyHint` → `read`；未标注或 `destructiveHint` 不为 `false` → `destructive`；`destructiveHint: false` 且 `openWorldHint: false` → `local_write`；其余 → `external_send`），标注变了即是新版本。
+- **受众规则**（`actionReachesAudience`）：`ActionService` 的目录与调用检查用这条规则。
+  - 带 `agent` 受众的动作对 `plugin` 受众同样可见、可调用，除非它不可撤销（`isIrreversible`），或声明了 `plugin: false`。
   - 显式带 `plugin` 受众的不可撤销动作也不给插件。
   - 其他受众完全不变。
 - **调用授权不变**：插件调用仍由宿主传入的 `allowed_actions`（安装时用户授予的精确引用）限制。
 
-提供方若认为某个写动作不该给插件，写 `plugin: false`；若某个名字像删除的动作其实可撤销，写 `effect: 'write'`。测试：`tests/action-plugin-audience.test.ts`。方案：`specs/archive/plugin-builder/work-items/studio-v3/spec.md` §6。
+提供方若认为某个写动作不该给插件，写 `plugin: false`；动作删了找不回就写 `destructive`，名字像删除但可撤销就写 `local_write`，由提供方自己写明，平台不猜。
+测试：`tests/action-plugin-audience.test.ts`。方案：`specs/archive/plugin-builder/work-items/studio-v3/spec.md` §6。

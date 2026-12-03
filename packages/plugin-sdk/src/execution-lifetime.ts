@@ -19,6 +19,13 @@ export interface ExecutionLifetime {
   dispose(): void;
 }
 
+/**
+ * The longest delay a JavaScript timer keeps (2^31 - 1 ms, about 24.8 days); past it, or for a delay that is not a number, Node fires
+ * after 1 ms. A physical bound of the timer, not a policy: a longer limit waits this long, which no execution outlives.
+ */
+const LONGEST_TIMER_MS = 2_147_483_647;
+const timerDelay = (milliseconds: number) => Number.isFinite(milliseconds) ? Math.min(Math.max(0, milliseconds), LONGEST_TIMER_MS) : LONGEST_TIMER_MS;
+
 /** In-process cancellation and monitoring only. Persistence, authorization and recovery stay with the caller. */
 export function createExecutionLifetime(options: ExecutionLifetimeOptions = {}): ExecutionLifetime {
   const controller = new AbortController();
@@ -35,15 +42,16 @@ export function createExecutionLifetime(options: ExecutionLifetimeOptions = {}):
   else {
     options.signal?.addEventListener("abort", forwardAbort, { once: true });
     if (options.timeout) {
-      timeout = setTimeout(() => controller.abort(options.timeout!.reason), options.timeout.milliseconds);
-      timeout.unref();
+      timeout = setTimeout(() => controller.abort(options.timeout!.reason), timerDelay(options.timeout.milliseconds));
+      // Browsers and other hosts give timers without `unref`; only Node's keep a process alive.
+      timeout?.unref?.();
     }
     if (options.monitor) {
       monitor = setInterval(() => {
         try { options.monitor!.check(); }
         catch (error) { controller.abort(error); }
-      }, options.monitor.intervalMs);
-      monitor.unref();
+      }, timerDelay(options.monitor.intervalMs));
+      monitor?.unref?.();
     }
   }
   return {

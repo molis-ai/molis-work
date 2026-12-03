@@ -115,10 +115,10 @@ const related = { type: "object", properties: { key: { type: "string" }, object:
   location: nullable(location), plugin, since: { type: "string" }, open }, required: ["key", "object", "title", "state", "reason", "location", "plugin", "since", "open"] };
 const moved = { type: "object", properties: { object: PLACED_OBJECT_SCHEMA, location, open }, required: ["object", "location", "open"] };
 
-const read = { kind: "query" as const, scope: "home" as const, scheduling: "concurrent" as const, subject_kinds: [] as string[],
+const read = { kind: "query" as const, effect: "read" as const, scope: "home" as const, scheduling: "concurrent" as const, subject_kinds: [] as string[],
   audiences: ["user", "agent"] as ("user" | "agent")[], permissions: [PLACEMENT_READ_PERMISSION] };
 /** Changing where something is or who can read it is the person's decision; agents propose, never apply. */
-const write = { kind: "operation" as const, scope: "home" as const, subject_kinds: [] as string[], effect: "write" as const,
+const write = { kind: "operation" as const, scope: "home" as const, subject_kinds: [] as string[], effect: "local_write" as const,
   audiences: ["user"] as ("user")[], permissions: [PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION] };
 const object = (properties: Record<string, unknown>, required = Object.keys(properties)) => ({ type: "object", properties, required });
 

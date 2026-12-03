@@ -67,3 +67,19 @@ test("cancellable waiting observes late rejections and removes listeners for an 
   await assert.rejects(execution.wait(new Promise(() => {})), error => error === reason);
   assert.equal(getEventListeners(execution.signal, "abort").length, 0);
 });
+
+test("a time limit past the longest a timer keeps waits that long instead of firing at once, and a host without unref is fine", async t => {
+  // Real timers: Node fires a delay past 2^31 - 1 ms (or one that is not a number) after 1 ms, which a mocked clock would not show.
+  for (const milliseconds of [2 ** 31 + 5, Number.MAX_SAFE_INTEGER, Number.POSITIVE_INFINITY, Number.NaN]) {
+    const execution = createExecutionLifetime({ timeout: { milliseconds, reason: new Error("deadline") }, monitor: { intervalMs: 2 ** 32, check: () => { throw new Error("checked"); } } });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.doesNotThrow(() => execution.assertActive(), String(milliseconds));
+    execution.dispose();
+  }
+  // Timers that are plain handles, as in a browser: no `unref` to call.
+  t.mock.method(globalThis, "setTimeout", (() => 1) as never);
+  t.mock.method(globalThis, "setInterval", (() => 2) as never);
+  const plain = createExecutionLifetime({ timeout: { milliseconds: 1_000, reason: new Error("deadline") }, monitor: { intervalMs: 1_000, check: () => undefined } });
+  plain.assertActive();
+  plain.dispose();
+});

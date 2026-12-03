@@ -19,6 +19,7 @@ import { openPersonSettings } from "@molis-ai/molis-work-service-person-settings
 import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { overviewReaderKind } from "@molis-ai/molis-work-service-search";
 import { createEvidenceContentStore, createLazyFileSecretStore, homeSqlitePath, openOverviewIndex, runWithMolisWorkHome, type SecretStore } from "@molis-ai/molis-work-storage";
+import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { openTestHome } from "./fixtures/test-home.js";
 import {
   checkOverviewRow, overviewColumns, overviewEventWindowEnd, overviewRows, parsePluginManifest, partitionDeclarationProblems, type PartitionDeclarationFields,
@@ -310,7 +311,7 @@ test("UPP-31 Home-level uninstall (partitionId = null) clears due entries, overv
 
   forgetInstallationPlatformRecords(home, A.install_id, null, { dataGoes: true, installedElsewhere: false });
 
-  const dueAfter = openDueRegistry(home), ledgerAfter = openEvidenceLedger(home), indexAfter = openOverviewIndex({ homeDirectory: home }), settingsAfter = openPersonSettings(home);
+  const dueAfter = openDueRegistry(home), ledgerAfter = openEvidenceLedger(home), indexAfter = openOverviewIndex({ homeDirectory: home, partitionRoot }), settingsAfter = openPersonSettings(home);
   try {
     assert.deepEqual(dueAfter.entries(), [], "all partitions' due entries cleared");
     assert.deepEqual(indexAfter.rows({ partitions: ["personal", "project-a", "project-b"], kinds: ["task"], limit: 10 }), [], "all partitions' overview rows cleared");
@@ -377,7 +378,7 @@ test("B2R-07 rebuilding A and C leaves B visible under its current fields; disab
     services.pluginDisabled(A.install_id, "c");
     assert.deepEqual(read(), { rows: partial.rows }, "the caller learns nothing about a revoked project's pending rebuild");
     await new Promise<void>(resolve => setImmediate(() => setImmediate(resolve)));
-    const cached = openOverviewIndex({ homeDirectory: home });
+    const cached = openOverviewIndex({ homeDirectory: home, partitionRoot });
     try { assert.equal(cached.state("c", A.install_id), null, "a queued refresh cannot revive a disabled installation"); }
     finally { cached.close(); }
     assert.deepEqual(read(), { rows: partial.rows });
@@ -416,7 +417,7 @@ test("UPP-34 overview index preserves rows on non-ENOENT read errors, clears onl
   const searchPath = homeSqlitePath(home, "search");
   mkdirSync(dirname(searchPath), { recursive: true });
   writeFileSync(searchPath, "corrupted-search-db-bytes");
-  const healed = openOverviewIndex({ homeDirectory: home });
+  const healed = openOverviewIndex({ homeDirectory: home, partitionRoot });
   try {
     assert.deepEqual(healed.rows({ partitions: ["project-a"], kinds: ["task"], limit: 10 }), []);
   } finally { healed.close(); }
@@ -606,7 +607,7 @@ type EvidenceOutcome = { outcome: string; message?: string; value?: unknown };
 function evidenceProbe() {
   const action = (name: string, operation: "command" | "query" = "command", permissions: readonly string[] = ["evidence:collect"]): ActionDefinition => ({
     capability_id: `evidenceprobe.${name}`, version: 1, operation,
-    action: { title: name, description: "Evidence probe", kind: operation === "query" ? "query" : "operation", scope: "project", audiences: ["user"],
+    action: { title: name, description: "Evidence probe", kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", scope: "project", audiences: ["user"],
       permissions: [...permissions], scheduling: "concurrent", subject_kinds: [], input_schema: { type: "object" } } });
   // A command declaring `evidence:collect`, a query declaring it, and a command declaring something else (S-98's two refusals).
   const actions = { command: action("command"), query: action("query", "query"), undeclared: action("undeclared", "command", ["storage:private"]) };

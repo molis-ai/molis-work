@@ -597,7 +597,7 @@ const bodyResult = { oneOf: [
 ] };
 const reader = { kind: "query" as const, scope: "home" as const, effect: "read" as const, subject_kinds: [] as string[],
   audiences: ["user", "plugin", "agent"] as ("user" | "plugin" | "agent")[], permissions: [SKILLS_READ_PERMISSION] };
-const person = { kind: "operation" as const, scope: "home" as const, effect: "write" as const, subject_kinds: [] as string[],
+const person = { kind: "operation" as const, scope: "home" as const, effect: "local_write" as const, subject_kinds: [] as string[],
   audiences: ["user"] as ("user")[], permissions: [SKILLS_MANAGE_PERMISSION] };
 
 /**
@@ -665,7 +665,7 @@ export const skillAuthoringActions = {
     title: "读取一个技能的可编辑内容", description: "本人在设置里按精确引用读一个技能的名称、什么时候用、什么时候不用、参数提示、给谁用和正文（不带 frontmatter），用来修改自己写的技能，或从别的技能起一份自己的。不看它在这个范围里是不是关着。",
     input_schema: inputSchemaFor<SkillAuthoredReadRequest>()(object({ ref: skillRef })),
     output_schema: object({ ...authoredFields, skill_id: skillIdText, version: skillVersion, scope, mine: { type: "boolean" } }, [...authoredRequired, "skill_id", "version", "scope", "mine"]) } } as ActionDefinition<SkillAuthoredReadRequest, SkillAuthoredSource>,
-  remove: { capability_id: "skills.authored.remove", version: 1, operation: "command", action: { ...person,
+  remove: { capability_id: "skills.authored.remove", version: 1, operation: "command", action: { ...person, effect: "destructive",
     title: "删除自己写的技能", description: "本人在设置里删除自己写的一个技能，按读到的 expected_version 提交：这个范围里「我的技能」包出下一个不含它的版本；删到一个不剩时卸载这个包。别人的包和装来的技能不能这样删。",
     input_schema: inputSchemaFor<SkillAuthoredRemoveRequest>()(object({ scope, skill_id: skillIdText, expected_version: skillVersion })),
     output_schema: object({ skill_id: skillIdText, remaining: count }) } } as ActionDefinition<SkillAuthoredRemoveRequest, SkillAuthoredRemoveResult>,
@@ -700,7 +700,7 @@ const draftSchema = object({ draft_id: draftId, scope, target, fields: draftFiel
   replacements, untried: { type: "array", items: draftId }, trial_needed: { type: "boolean" } }, ["draft_id", "scope", "target", "fields", "revision", "origin", "created_at", "updated_at", "cases", "replacements", "untried", "trial_needed"]);
 const summarySchema = object({ draft_id: draftId, scope, target, name: text, revision, origin, updated_at: text, verdict, discarded_at: text }, ["draft_id", "scope", "target", "name", "revision", "origin", "updated_at"]);
 /** Drafting and replaying: the person's, and the Assistant's from a piece of work; never a plugin's, a workflow's or an MCP tool's. */
-const drafter = { kind: "operation" as const, scope: "home" as const, effect: "write" as const, subject_kinds: [] as string[],
+const drafter = { kind: "operation" as const, scope: "home" as const, effect: "local_write" as const, subject_kinds: [] as string[],
   audiences: ["user", "agent"] as ("user" | "agent")[], permissions: [SKILLS_DRAFT_PERMISSION], plugin: false as const };
 const personDraft = { ...drafter, audiences: ["user"] as ("user")[] };
 const personRead = { ...personDraft, kind: "query" as const, effect: "read" as const };
@@ -750,7 +750,7 @@ export const skillDraftActions = {
     title: "写技能草稿的已知答案", description: `本人给草稿加一个已知答案（任务、材料、认可的结果），或改其中一个；一份草稿至多 ${SKILL_CASES_MAX} 个。`,
     input_schema: inputSchemaFor<SkillCasePutRequest>()(object({ ...caseFields, draft_id: draftId, case_id: draftId }, [...caseRequired, "draft_id"])),
     output_schema: caseSchema } } as ActionDefinition<SkillCasePutRequest, SkillCase>,
-  removeCase: { capability_id: "skills.cases.remove", version: 1, operation: "command", action: { ...personDraft,
+  removeCase: { capability_id: "skills.cases.remove", version: 1, operation: "command", action: { ...personDraft, effect: "destructive",
     title: "删去技能草稿的已知答案", description: "本人从草稿里删去一个已知答案。",
     input_schema: inputSchemaFor<SkillCaseRemoveRequest>()(object({ draft_id: draftId, case_id: draftId })),
     output_schema: object({ case_id: draftId }) } } as ActionDefinition<SkillCaseRemoveRequest, { case_id: string }>,

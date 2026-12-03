@@ -47,6 +47,7 @@ Web 和进程内嵌入式 MCP 通过 `ensureSystemAgentService` 装配 Agent/Git
 | [src/host-surfaces.ts](src/host-surfaces.ts) | 平台自己的框架界面装配（插件创作台，47-1 C）：宿主据此给它页面请求、界面文字、提示词主人与草稿同步，不进插件目录与项目插件成员 |
 | [src/system-agent-service.ts](src/system-agent-service.ts) | Host 拥有的 Agent/Git 装配与原模型、连接引用 |
 | [src/local-host.ts](src/local-host.ts) | Host Client 与调用生命周期 |
+| [src/permission-host.ts](src/permission-host.ts) | 宿主里唯一的统一权限服务（113-3 P3 第一刀）：授权存在 home.db 的 `permission_grants`（经 `withHomeDatabase` 借连接）；启用只读监督器内存里的启用集（项目的取自打开的运行环境，Home 级的取自 `HomePluginHost.surfacePlatform()`），查不到一律按未启用拒（C-09）；路径地板只认已解析的真实路径（C-03）；恢复 Home 释放连接后索引标过期。挂在 `MolisWorkLocalHost.permissions`，只供宿主内部，不交给插件 |
 | [src/project-call-caller.ts](src/project-call-caller.ts) | 宿主自己的项目客户端（`LocalHost.invoke`）调动作时的调用者：本项目、`local-host`、用户受众、无额外权限；调用经 `ActionService.invoke` 结算 |
 | [src/project-capabilities.ts](src/project-capabilities.ts) | 能力绑定 |
 | [src/web-server.ts](src/web-server.ts) | Web 请求与 Home 装配 |
@@ -304,7 +305,7 @@ Catalog 的异步 `commit` 只接收同步 owner 提交体：沿用当前连接�
 
 固定项目身份的创建使用请求独有的暂存目录；提升后的数据库可由并发或重启后的请求校验采用，目录提交重读已登记身份，失败不删除其正式数据库。示例重置在新数据初始化和最终目录事务成功后才清理旧备份；此前失败恢复旧目录，插件启用与重置记录一起提交。备份清理失败保留已成功的正式目录。
 
-插件路由的 JSON 请求按 UTF-8 字节计数，没声明 `max_body_bytes` 的上限 12 MiB（`plugin-route-operations.ts` 的 `PLUGIN_ROUTE_DEFAULT_BODY_BYTES`，各项目的实例同一个值），以容纳受插件校验的图文输入；超限返回 413，错误 JSON 返回 400。其他调用 `readLocalWebBody` 的入口保留 256,000 字节上限。越界后停止累积请求内容，仍保留现有 Host、Origin、令牌和一次性键校验。验证见 `tests/issue-home-runtime.test.ts` 的跨入口图文用例。
+插件路由的 JSON 请求按 UTF-8 字节计数，没声明 `max_body_bytes` 的上限 12 MiB（`plugin-route-operations.ts` 的 `PLUGIN_ROUTE_DEFAULT_BODY_BYTES`，各项目的实例同一个值），以容纳受插件校验的图文输入；超限返回 413，错误 JSON 返回 400。插件路由经 `readLocalWebJson` 原样收下任何 JSON 值（数组、数字、`null` 都交给插件自己校验）；平台自己的入口经 `readLocalWebBody` 只收 JSON 对象，`null`、数组、数字或字符串在处理器读字段前按 `actions.input_invalid` 返回 400（见 `tests/native-plugin-body.test.ts`「W2-18-NATIVE-BODY-02」），并保留 256,000 字节上限。越界后停止累积请求内容，仍保留现有 Host、Origin、令牌和一次性键校验。验证见 `tests/issue-home-runtime.test.ts` 的跨入口图文用例。
 
 Work 助理的单轮材料接收最多 6 张图片、100000 字符文本，与 Issue 已有图文输入上限一致；图片仍由 Runtime 实际接收，并检查所选模型的视觉能力，不截断附件或用文字替代图片。
 
@@ -403,7 +404,7 @@ WORK-07 的订阅、席位与平台变更专项联调：构建后以 `MOLIS_AUTH
 
 冲突解决由 workspace Git owner 核定已审正文、工作文件和暂存索引。准备和刷新临时索引时都禁用配置中的内容过滤器，受审文件的转换单独核对。发布前只刷新 stat，用户可以解决后直接放弃合并。刷新略过子模块检查与额外 hook，暂存内容由已审 blob 决定。原 HEAD、索引、文件身份和锁在发布时复核，部分写入仍给出待核对结果。`tests/git-operations.test.ts` 的 QEA-40/162 执行真实 resolve→merge-abort，核对其他暂存项、工作区修改和缺失项，以及过滤器和 hook 次数。
 
-助理保留的 `/api/assistant/memories` 读回正式 `version`，四种写操作经 `memory.change@1` 传原 `expected_version` 和HTTP取消，不绕过动作合同或补当前版本；缺版本拒绝。`memory-prefs`仍原子更新个人和项目默认，保留具体项目覆写。回归：`tests/security-invariants-assistant-memory-management.test.ts`（QEA-56/57）。
+助理保留的 `/api/assistant/memories` 读回正式 `version`，改写、停用、启用经 `memory.change@1`、删除经 `memory.remove@1`，都传原 `expected_version` 和HTTP取消，不绕过动作合同或补当前版本；缺版本拒绝。`memory-prefs`仍原子更新个人和项目默认，保留具体项目覆写。回归：`tests/security-invariants-assistant-memory-management.test.ts`（QEA-56/57）。
 
 场景执行与 required_scene 依赖按原场景引用查询，普通 usages 只投影实际绑定的判断；推荐来源为 subject-offers 时仍查询完整授权目录。Host 策略与 Kernel 当前授权各自负责原边界，不缓存跨等待的批准。Inbox 批量更新通过同一生产路径验证，见 quality-experience-audit QEA-90/91。
 
@@ -412,3 +413,7 @@ Skill草稿采用由Host组合签名安装与Agent definitions结算：Home/Proj
 签名插件数据库升级由 SQLite worker 一次写入库结构、安装版本及批准。提交成功后，Host 在原安装范围发布新版本，再检查本人确认调用是否仍能接收回执。迟到的取消或撤权保留已经提交的版本及可用目录，后续本人可重新读取。QEA-137 覆盖 Home 和项目的真实提交回执与同版重试。
 
 第 102-2 批运行与维护硬化：① 常驻宿主在控制令牌与幂等门之后暴露 `POST /api/internal/home-maintenance`（`src/home-maintenance-gateway.ts`，`S-07`），拒绝浏览器页面会话头（`x-molis-work-page-session`/`sec-fetch-site`），通过 `createOnlineHomeSnapshot` 在 Host 内在线复制整个 Home；CLI 客户端 `requestResidentHomeSnapshot` 发送令牌前先经随机 challenge HMAC `/health?challenge=` 验权，任何拒绝、启动/升级/空间切换中、冒充者或结果未知均不回退离线直开库（回归：`tests/security-invariants-home-backup.test.ts`）。② Web/LaunchAgent/CLI/Desktop 统一经 `selectAvailableHostPort`（`src/host-endpoint.ts`）优先绑定 `4173`、冲突（含 macOS 通配监听）回退 `4174–4199` 并写 `run/endpoint.json`（回归：`tests/host-endpoint.test.ts`）。③ `/health` 新增 O(1) `active_work` 计数（聚合活跃 PTY、Agent Run 与插件后台作业），供桌面端 `⌘Q` 退出前 ≤400 ms 查询。④ `src/project-statement-worker.ts` 改为仅在语句/事务活跃期按需开启 50 ms RSS 采样（零空闲唤醒），并在派发前与每句返回前立即复查 `rssMb`（`S-59`，回归：`tests/security-invariants-sandbox-project-database-limits.test.ts`）。
+
+### Team discussions
+
+The discussion sidebar uses the active personal space’s account lease and cloud endpoint. The owner publishes a project to a team; members select that shared project in their own sidebar. The Host keeps the account token, cached history and pending sends in their respective account scopes. Opening the sidebar starts incremental reads. Hiding it stops the polling loop. A rejected room loses its cached history and retains the author’s unsent text. For the two-Home browser check, see `examples/personal-sync-tools/desktop-im.test.mjs`.

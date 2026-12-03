@@ -104,6 +104,7 @@
         "title": "Sample health",
         "description": "Read the sample connector's health without accessing private results.",
         "kind": "query",
+        "effect": "read",
         "scope": "project",
         "audiences": [
           "user",
@@ -147,6 +148,7 @@
         "title": "Read my sample results",
         "description": "Read the startup owner's private count and latest personal Artifact.",
         "kind": "query",
+        "effect": "read",
         "scope": "project",
         "audiences": [
           "user"
@@ -223,6 +225,7 @@
         "title": "Save my sample result",
         "description": "Publish the next personal Artifact version and update the original private counter.",
         "kind": "operation",
+        "effect": "local_write",
         "scope": "project",
         "audiences": [
           "user",
@@ -285,6 +288,7 @@
         "title": "Preview a sample result",
         "description": "Show one saved version of a sample result as readable text; changes nothing.",
         "kind": "query",
+        "effect": "read",
         "scope": "project",
         "scheduling": "concurrent",
         "audiences": [
@@ -387,6 +391,7 @@
           "key": "notes.action.read-note.description"
         },
         "kind": "query",
+        "effect": "read",
         "scope": "project",
         "scheduling": "concurrent",
         "audiences": [
@@ -586,7 +591,8 @@
           }
         },
         "scope": "project",
-        "kind": "operation"
+        "kind": "operation",
+        "effect": "local_write"
       }
     },
     {
@@ -597,9 +603,9 @@
         "title": "Attach to a sample note",
         "description": "把一个对象挂到一条样例笔记上；不复制、不移动原对象，重复挂接不另加一条。",
         "kind": "operation",
+        "effect": "local_write",
         "scope": "project",
         "scheduling": "concurrent",
-        "effect": "write",
         "audiences": [
           "user"
         ],
@@ -716,9 +722,9 @@
         "title": "Read what a thing is attached to",
         "description": "读取一个对象此刻挂在哪些样例笔记上；只读。",
         "kind": "query",
+        "effect": "read",
         "scope": "project",
         "scheduling": "concurrent",
-        "effect": "read",
         "audiences": [
           "user"
         ],
@@ -803,9 +809,9 @@
         "title": "Take an attachment off",
         "description": "把一个对象从一条样例笔记上取下；原对象不变。",
         "kind": "operation",
+        "effect": "local_write",
         "scope": "project",
         "scheduling": "concurrent",
-        "effect": "write",
         "audiences": [
           "user"
         ],
@@ -901,9 +907,9 @@
         "title": "List sample notes to attach to",
         "description": "列出这里可以挂上去的样例笔记，已挂上的在前；只读。",
         "kind": "query",
+        "effect": "read",
         "scope": "project",
         "scheduling": "concurrent",
-        "effect": "read",
         "audiences": [
           "user"
         ],
@@ -993,9 +999,9 @@
         "title": "Make a sample note to attach to",
         "description": "新建一条样例笔记并把这个对象挂上去。",
         "kind": "operation",
+        "effect": "local_write",
         "scope": "project",
         "scheduling": "concurrent",
-        "effect": "write",
         "audiences": [
           "user"
         ],
@@ -1105,6 +1111,7 @@
         "title": "Sample notes: where things stand",
         "description": "读取本插件里的工作停在哪里、接着先看哪一项，给外部 Agent 接续会话用；只读，不推断新的状态。",
         "kind": "query",
+        "effect": "read",
         "scope": "project",
         "audiences": [
           "user",
@@ -1326,7 +1333,8 @@
         },
         "scope": "project",
         "scheduling": "concurrent",
-        "kind": "query"
+        "kind": "query",
+        "effect": "read"
       }
     },
     {
@@ -1368,7 +1376,8 @@
         },
         "scope": "project",
         "scheduling": "concurrent",
-        "kind": "operation"
+        "kind": "operation",
+        "effect": "destructive"
       }
     },
     {
@@ -1551,7 +1560,7 @@
       "operation": "command",
       "action": {
         "kind": "operation",
-        "effect": "write",
+        "effect": "local_write",
         "audiences": [
           "user"
         ],
@@ -1831,6 +1840,7 @@
         "title": "Read sample note work-terminal prompt",
         "description": "Read a sample note's read-only state and instruction for a platform work terminal.",
         "kind": "query",
+        "effect": "read",
         "scope": "project",
         "audiences": [
           "user"

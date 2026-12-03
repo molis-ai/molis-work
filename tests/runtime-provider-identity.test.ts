@@ -30,16 +30,16 @@ const DEPENDENCY_PROVIDER = "0238f32c-ac6e-4166-82a2-d4392736228d";
 const shape = { scope: "project" as const, audiences: ["user" as const], subject_kinds: [], input_schema: { type: "object" } };
 const SAVE: ActionDefinition<Record<string, never>, number> = {
   capability_id: "shipped.save", version: 1, operation: "command",
-  action: { ...shape, title: "保存", description: "写一条记录", kind: "operation", permissions: [WRITE], output_schema: { type: "number" },
+  action: { ...shape, title: "保存", description: "写一条记录", kind: "operation", effect: "local_write", permissions: [WRITE], output_schema: { type: "number" },
     required_actions: [{ capability_id: "host.dependency", version: 1, provider_id: DEPENDENCY_PROVIDER }] },
 };
 const READ: ActionDefinition<Record<string, never>, string[]> = {
   capability_id: "shipped.read", version: 1, operation: "query",
-  action: { ...shape, title: "读取", description: "读一条记录，并说出自己看得到哪些动作", kind: "query", permissions: [], output_schema: { type: "array", items: { type: "string" } } },
+  action: { ...shape, title: "读取", description: "读一条记录，并说出自己看得到哪些动作", kind: "query", effect: "read", permissions: [], output_schema: { type: "array", items: { type: "string" } } },
 };
 const DEPENDENCY: ActionDefinition<Record<string, never>, string> = {
   capability_id: "host.dependency", version: 1, operation: "query",
-  action: { ...shape, audiences: ["user", "plugin"], title: "宿主能力", description: "插件声明要用的宿主动作", kind: "query", permissions: [], output_schema: { type: "string" } },
+  action: { ...shape, audiences: ["user", "plugin"], title: "宿主能力", description: "插件声明要用的宿主动作", kind: "query", effect: "read", permissions: [], output_schema: { type: "string" } },
 };
 
 function manifestOf(pluginId: string, signature: string): PluginManifest {

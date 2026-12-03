@@ -1,4 +1,4 @@
-import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
+import { createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { ActionDefinition, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
@@ -16,7 +16,7 @@ import type { TodoCandidateDecision } from "./organize.js";
 // using unchanged): they share the organizer and its request key (`todoRequestKey`, no action id in it), so one `request_id` is one batch
 // whichever action it came by. What onboarding sees is the platform's shape, converted here from the batch Todo keeps.
 
-const define = <I, O>(name: string, version: number, title: string, description: string, operation: "query" | "command", input: object, output: object,
+const define = <I, O>(name: string, version: number, title: string, description: string, operation: ActionShape, input: object, output: object,
   permissions: readonly string[], extra: Partial<ActionDefinition["action"]> = {}): ActionDefinition<I, O> =>
   createActionDefinition<I, O>(`todo.onboarding.${name}`, operation, { title, description, scope: "project", audiences: ["user"], permissions: [...permissions],
     subject_kinds: [TODO_BATCH_SUBJECT_KIND], input_schema: input as ActionDefinition["action"]["input_schema"], output_schema: output as ActionDefinition["action"]["output_schema"], ...extra }, version);
@@ -26,12 +26,12 @@ const keep = { capability_id: "todo.onboarding.keep", version: 1 } as const;
 
 export const todoOnboardingActions = {
   draft: define<InferActionInput<typeof ONBOARDING_DRAFT_INPUT_SCHEMA>, { batch: OnboardingDraftBatch }>("draft", 1, "从上手材料起草待办",
-    "上手时读给定材料，起草一份待你确认的待办；不直接新建待办，同一请求标识重试返回同一份", "command", ONBOARDING_DRAFT_INPUT_SCHEMA, ONBOARDING_DRAFT_RESULT_SCHEMA,
+    "上手时读给定材料，起草一份待你确认的待办；不直接新建待办，同一请求标识重试返回同一份", "local_write", ONBOARDING_DRAFT_INPUT_SCHEMA, ONBOARDING_DRAFT_RESULT_SCHEMA,
     ["todo:read", "todo:write", "model:invoke"], { execution: { cost: "metered" }, scheduling: "concurrent",
       intake: { intake_id: "onboarding.drafts", item_kind: TODO_BATCH_SUBJECT_KIND, accepts: [{ kind: "drafts", get, keep }] } }),
   get: define<InferActionInput<typeof ONBOARDING_DRAFT_GET_INPUT_SCHEMA>, { batches: OnboardingDraftBatch[] }>("get", get.version, "读取上手起草的待办", "按标识读取上手时起草的几份待办草稿的当前状态", "query",
     ONBOARDING_DRAFT_GET_INPUT_SCHEMA, ONBOARDING_DRAFT_GET_RESULT_SCHEMA, ["todo:read"]),
-  keep: define<InferActionInput<typeof ONBOARDING_DRAFT_KEEP_INPUT_SCHEMA>, { batch: OnboardingDraftBatch }>("keep", keep.version, "采用上手起草的待办", "把选中的草稿加入待办（与已有待办相同、要更新、可能已完成或要重开的，按关系处理）；已处理过的跳过", "command",
+  keep: define<InferActionInput<typeof ONBOARDING_DRAFT_KEEP_INPUT_SCHEMA>, { batch: OnboardingDraftBatch }>("keep", keep.version, "采用上手起草的待办", "把选中的草稿加入待办（与已有待办相同、要更新、可能已完成或要重开的，按关系处理）；已处理过的跳过", "local_write",
     ONBOARDING_DRAFT_KEEP_INPUT_SCHEMA, ONBOARDING_DRAFT_KEEP_RESULT_SCHEMA, ["todo:read", "todo:write"]),
 };
 

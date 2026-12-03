@@ -1,11 +1,11 @@
-use crate::protocol::{ApiResult, Failure, require};
+use super::protocol::{ApiResult, Failure, require};
 use serde_json::{Value, json};
 use std::cell::Cell;
 use std::sync::OnceLock;
 use worker::{D1Database, Date};
 
 const SCHEMA_TTL_MS: u64 = 30_000;
-const SCHEMA: &str = include_str!("../../migrations/sync/0001_sync.sql");
+const SCHEMA: &str = include_str!("../../migrations/0001_sync.sql");
 
 fn schema_guards() -> &'static (Vec<(String, String)>, String) {
     static GUARDS: OnceLock<(Vec<(String, String)>, String)> = OnceLock::new();

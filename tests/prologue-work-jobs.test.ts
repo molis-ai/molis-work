@@ -19,7 +19,7 @@ const until = async (what: string, check: () => boolean | Promise<boolean>, ms =
 };
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-const status: ActionDefinition = { capability_id: "fixture.jobs.status", version: 1, operation: "query", action: { title: "Job status", description: "Read a job's status", kind: "query", scope: "project",
+const status: ActionDefinition = { capability_id: "fixture.jobs.status", version: 1, operation: "query", action: { title: "Job status", description: "Read a job's status", kind: "query", effect: "read", scope: "project",
   audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
   output_schema: { type: "object", properties: { status: { type: "string" } }, required: ["status"] } } };
 

@@ -122,6 +122,7 @@ for (const change of ["disable", "remove", "expire", "revoke", "cancel"] as cons
   }] } });
   else if (change === "expire") await new Promise(resolve => setTimeout(resolve, Math.max(0, expires - Date.now() + 30)));
   else if (change === "cancel") await ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue").control(handle.ref, { kind: "cancel" });
+  else if (change === "remove") await manager.invoke(memoryActions.remove, { memory_id: kept.memory.memory_id, expected_version: kept.memory.version });
   else await manager.invoke(memoryActions.change, { memory_id: kept.memory.memory_id, expected_version: kept.memory.version, action: change });
   release.resolve(); const view = await f.ended(handle.ref);
   assert.equal(view.phase, change === "cancel" ? "cancelled" : "completed", view.stop_reason ?? "");

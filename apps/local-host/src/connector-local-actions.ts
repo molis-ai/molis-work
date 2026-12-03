@@ -7,7 +7,7 @@ import type { ConnectorMcpDirectory } from "./connector-mcp-actions.js";
 
 const text = { type: "string", minLength: 1, maxLength: 4096 };
 const packageFields = { package: text, version: text, bin: text, registry: text };
-const metadata = { scope: "home", audiences: ["user", "agent", "mcp"], subject_kinds: ["connector"], kind: "operation", effect: "write", permissions: ["connectors:management:write"] } as const;
+const metadata = { scope: "home", audiences: ["user", "agent", "mcp"], subject_kinds: ["connector"], kind: "operation", effect: "local_write", permissions: ["connectors:management:write"] } as const;
 export const connectorLocalActions = {
   cleanup: { capability_id: "connectors.local.cleanup", version: 1, operation: "command", action: { ...metadata,
     title: "清理未使用的安装", description: "重试清理连接移除或更新后遗留的受管理安装，只接受安装 id。仍被连接引用时返回 in-use，不删除用户程序、共享运行时或工作文件。",
@@ -27,7 +27,7 @@ export const connectorLocalActions = {
     }, required: ["display_name", "source", "args", "cwd", "environment_names"] },
     output_schema: { type: "object" }, result_view: { summary: "本地接入方案已准备", title_pointer: "/setup/display_name", link: { label: "继续接入", href_template: "/capabilities/connections?setup={/authorization_id}" } },
   } } as ActionDefinition,
-  execute: { capability_id: "connectors.local.execute", version: 1, operation: "command", action: { ...metadata,
+  execute: { capability_id: "connectors.local.execute", version: 1, operation: "command", action: { ...metadata, effect: "exec",
     title: "执行已准备的本地 MCP 接入", description: "按已准备且明确获准的来源、版本、目录安装并验证 MCP，成功后注册到共同目录。安装已完成但验证失败时，使用同一 id 从验证继续；只接受方案 id；需要凭据时返回本人页面，不在工具参数收密钥。更新先验证候选，失败保留原连接。不会执行业务工具。",
     scheduling: "concurrent", execution: { cost: "unknown" },
     input_schema: { type: "object", properties: { authorization_id: { type: "string", format: "uuid" } }, required: ["authorization_id"] }, output_schema: { type: "object" },

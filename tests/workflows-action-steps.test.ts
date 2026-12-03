@@ -34,7 +34,7 @@ test("a workflow step runs any registered action — even one the Host never hea
   let pauseTicket: (() => Promise<void>) | undefined;
   let failAfterWrite: string | undefined;
   const create = defineAction<{ title: string; detail?: string; priority: "low" | "high" }, { ticket_id: number; note?: string; trace?: string }>({ capability_id: "fixture.tickets.create", version: 1, operation: "command",
-    action: { title: "新建工单", description: "在工单插件里建一张工单", kind: "operation", scope: "project", audiences: ["user", "workflow", "mcp"], permissions: ["tickets:write"],
+    action: { title: "新建工单", description: "在工单插件里建一张工单", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "workflow", "mcp"], permissions: ["tickets:write"],
       subject_kinds: ["ticket"], result_view: { summary: "工单已创建", title_pointer: "/missing_title", text_pointer: "/note",
         link: { label: "打开工单", href_template: "/projects/{project_id}/?openPlugin=tickets&openItem={/ticket_id}" } }, input_schema: { type: "object", properties: { title: { type: "string", minLength: 1, description: "工单标题" }, detail: { type: "string" },
         priority: { type: "string", enum: ["low", "high"] } }, required: ["title", "priority"] },

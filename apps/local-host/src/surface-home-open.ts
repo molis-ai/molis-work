@@ -86,13 +86,17 @@ export async function rereadSurfaceFallback(reader: ActionView, subject: ActionS
   control: ReturnType<typeof pluginRouteControl>, current: () => void) {
   const read = bindActionClient(client, () => ({ ...caller, query_only: true, read_only_effects: true }));
   let proof: SurfaceSubjectSummary | undefined;
+  // A revoked call or an expired page says so first, before and after the read, whatever the read did.
+  current();
   try {
     proof = await readSurfaceSubject(reader, subject, (view, input, signal, assertCurrent) =>
       read.invoke({ ...view, ...homeReference(view) }, input, { ...control, signal, assert_authority_current: assertCurrent }), control.signal ?? new AbortController().signal, current);
   } catch (error) {
-    // A read that ran out of time or was cancelled says so; any other refusal by the owner proves nothing, as before.
-    const kind = actionErrorKind(error);
-    if (kind === "timeout" || kind === "cancelled" || control.signal?.aborted) throw error;
+    current();
+    // A read that ran out of time or was cancelled says so, in the platform's own words (never the owner's message or details); any other
+    // refusal by the owner proves nothing, as before.
+    if (control.signal?.aborted || actionErrorKind(error) === "cancelled") throw new ActionError("actions.cancelled", "读取已取消");
+    if (actionErrorKind(error) === "timeout") throw new ActionError("actions.timeout", "读取超时");
     throw homeChanged();
   }
   current();

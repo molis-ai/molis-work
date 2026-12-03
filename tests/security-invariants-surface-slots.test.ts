@@ -141,7 +141,10 @@ test("IUI-07 IUI-13: a kept control's Open re-reads its one object with no page 
   let owner = { answer: (_value: unknown) => {}, fail: (_error: unknown) => {} }, reads = 0;
   const client: ActionClient = { discover: () => [reader], discoverOne: () => reader,
     invoke: () => { reads++; return new Promise((answer, fail) => { owner = { answer, fail }; }); } };
-  const reread = (signal = new AbortController().signal) => rereadSurfaceFallback(reader, subject, client, caller, { signal, beforeEffect: async () => {} }, () => {});
+  // The page's own check: a revoked call or expired page throws its own refusal, which the read reports as it is.
+  let expired: Error | undefined;
+  const current = () => { if (expired) throw expired; };
+  const reread = (signal = new AbortController().signal) => rereadSurfaceFallback(reader, subject, client, caller, { signal, beforeEffect: async () => {} }, current);
   const proof = subjectContext({ subject, title: "Kept title", content: "", revision: "r1", open: { surface: "workbench", id: subject.id } });
   const started = async () => { for (let turn = 0; turn < 10; turn++) await Promise.resolve(); };
 
@@ -155,11 +158,23 @@ test("IUI-07 IUI-13: a kept control's Open re-reads its one object with no page 
   assert.equal(reads, 1, "one press, one read");
   t.mock.timers.reset();
 
-  // A read that times out at the owner's own gateway is reported as that timeout, not as a changed home.
+  // A read that times out at the owner's own gateway is reported as that timeout, not as a changed home, in the platform's words:
+  // the owner's message and details stay with the owner.
   const timedOut = reread();
   await started();
-  owner.fail(new ActionError("actions.timeout", "读取超时，可重试"));
-  await assert.rejects(timedOut, (error: unknown) => error instanceof ActionError && error.code === "actions.timeout");
+  owner.fail(new ActionError("actions.timeout", "owner words: /private/path", { details: { owner_detail: "secret" } }));
+  await assert.rejects(timedOut, (error: unknown) => error instanceof ActionError && error.code === "actions.timeout"
+    && !error.message.includes("owner words") && !JSON.stringify(error.details ?? {}).includes("secret"));
+
+  // A call revoked, or a page gone stale, while the read runs is reported as that refusal, not as a changed home.
+  const revoked = reread();
+  await started();
+  expired = new ActionError("actions.forbidden", "revoked while reading");
+  owner.fail(new Error("the owner stopped too"));
+  await assert.rejects(revoked, (error: unknown) => error === expired);
+  await assert.rejects(reread(), (error: unknown) => error === expired, "a revoked call does not even read");
+  assert.equal(reads, 3, "the revoked call sent no read");
+  expired = undefined;
 
   // Any other refusal by the owner proves nothing, as before: the home changed, and its words do not reach the page.
   const refused = reread();
@@ -180,5 +195,5 @@ test("IUI-07 IUI-13: a kept control's Open re-reads its one object with no page 
   await started();
   leave.abort(new DOMException("Left", "AbortError"));
   owner.answer(proof);
-  await assert.rejects(cancelled, (error: unknown) => error instanceof DOMException && error.name === "AbortError");
+  await assert.rejects(cancelled, (error: unknown) => error instanceof ActionError && error.code === "actions.cancelled");
 });

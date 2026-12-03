@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
-import { PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, bindRuntimeSyncCollection, PluginRuntime, PluginSupervisor, SqlitePluginPrivateStorage, assertContributionMatchesManifest, UNSIGNED_TRUST } from '@molis-ai/molis-work-plugin-runtime';
+import { PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, bindRuntimeSyncCollection, PluginRuntime, PluginSupervisor, SqlitePluginPrivateStorage, assertContributionMatchesManifest } from '@molis-ai/molis-work-plugin-runtime';
 import type { PluginAppContribution, PluginExecutor } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { createPersonalNotesSample } from '../examples/personal-sync-plugin/plugin.js';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -14,7 +14,7 @@ import { MolisWorkLocalHost, molisWorkHostProjectReference, runningPluginPlatfor
 import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import { PERSONAL_SPACE_PROJECT_ID } from '@molis-ai/molis-work-contracts/platform/actions';
 import { homeProbe } from './fixtures/home-runtime.js';
-import { ISOLATED_HOST_IDS } from './fixtures/isolated-host.js';
+import { ISOLATED_OWNERS } from './fixtures/isolated-host.js';
 
 async function fixture(t: import('node:test').TestContext,maintain?:()=>void) {
   const db = new DatabaseSync(':memory:'); db.exec(PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL); t.after(() => db.close()); const storage = new SqlitePluginPrivateStorage(db);
@@ -29,8 +29,8 @@ async function fixture(t: import('node:test').TestContext,maintain?:()=>void) {
     },
     async stop(definition, context) { await definition.stop?.(context); },
   };
-  const runtime = new PluginRuntime(undefined, executor,{hostIds:ISOLATED_HOST_IDS,actions:{registry:new ActionService()}}), supervisor = new PluginSupervisor(runtime);
-  await supervisor.start([{ definition: sample.definition, trust: UNSIGNED_TRUST, grants: ['storage:private'] }]);
+  const runtime = new PluginRuntime(undefined, executor,{owners: ISOLATED_OWNERS,actions:{registry:new ActionService()}}), supervisor = new PluginSupervisor(runtime);
+  await supervisor.start([{ definition: sample.definition, grants: ['storage:private'] }]);
   assert.equal(runtime.list()[0]!.publisher_trust, 'unsigned');
   t.after(async () => { for (const installed of runtime.list()) if (installed.state === 'running') await runtime.stop(installed.install_id); });
   const authority = { authorize() { if (!account) throw new Error('ACCOUNT_REVOKED'); }, record: (id: string) => runtime.get(id) };
@@ -76,7 +76,7 @@ test('S-136 PCSYNC-25 upgrade and retained-data reinstall cannot revive a previo
   const current = (await f.bind())!; assert.equal(current.available(), true); assert.equal(next.read().notes.keep!.text, 'saved before upgrade');
   const installed = f.runtime.get(install.install_id); await f.runtime.uninstall(install.install_id, { retain_private_data: true });
   assert.equal(current.available(), false); assert.equal(await f.bind(), null, 'discovery does not reinstall an uninstalled plugin');
-  f.runtime.install({ definition, deployment: 'local', trust: UNSIGNED_TRUST, grants: ['storage:private'] });
+  f.runtime.install({ definition, deployment: 'local', grants: ['storage:private'] });
   await f.supervisor.restart(f.manifest.plugin_uuid);
   const replacement = (await f.bind())!; assert.ok(replacement); assert.equal(replacement.available(), true);
   assert.notEqual(f.runtime.get(install.install_id).installation_generation, installed.installation_generation);

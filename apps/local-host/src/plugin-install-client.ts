@@ -13,8 +13,6 @@ export interface LocalPluginInstallInput {
   project_id: string;
   /** Installs. Without it the Host only previews and nothing changes. */
   confirm: boolean;
-  /** The name the person gives a publisher they have not pinned; confirming without one is refused for such a publisher. */
-  pin_label?: string;
   home?: string;
 }
 
@@ -34,8 +32,7 @@ export async function runLocalPluginInstall(input: LocalPluginInstallInput): Pro
   const answer = await postToResidentHost({ origin: residentHostOrigin(address), homeDirectory: connection.homeDirectory,
     controlToken: connection.controlToken, homeId, path: PLUGIN_INSTALL_PATH,
     retryHint: "先不带 --confirm 再运行一次，看这个包是否已经装上",
-    body: { home_id: homeId, project_id: input.project_id, bundle, ...(input.confirm ? { confirm: true } : {}),
-      ...(input.pin_label !== undefined ? { pin_label: input.pin_label } : {}) } });
+    body: { home_id: homeId, project_id: input.project_id, bundle, ...(input.confirm ? { confirm: true } : {}) } });
   if (!answer) throw new ActionError("actions.service_unavailable", `这个 Home 的常驻服务没有响应（${address}）；安装只交给它来做。先打开 Molis Work；它不在这个地址时用环境变量 ${RESIDENT_HOST_URL_ENV} 指定`);
   if (!answer.ok) throw actionErrorFromResponse(answer.status, answer.body);
   return answer.body;

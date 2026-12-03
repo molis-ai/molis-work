@@ -1,5 +1,4 @@
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
@@ -11,7 +10,7 @@ import { createDiffPlugin } from "@molis-ai/molis-work-plugin-diff";
 import { createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
 import { PluginRuntime, SqlitePluginRuntimeRepository, pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
-import { existingPartitionPluginHost } from "@molis-ai/molis-work-app-local-host";
+import { existingPartitionPluginHost, registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
 for (const quarantined of [false, true]) test(`SYS-15-S8 authorized retry restores an older Coding install (quarantined=${quarantined}) at the Host's version`, async () => {
@@ -36,10 +35,10 @@ for (const quarantined of [false, true]) test(`SYS-15-S8 authorized retry restor
     db = openTestSqlite(homeSqlitePath(root, "plugin-runtime"));
     const repository = new SqlitePluginRuntimeRepository(db);
     // The seeded older Coding declares a presentation; this bare runtime has no Host catalog to check it against, and the test is about recovery.
-    const oldRuntime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, maxRecoveryAttempts: 1, assertPresentation: () => undefined });
+    const oldRuntime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS, maxRecoveryAttempts: 1, assertPresentation: () => undefined });
     const currentDiff = createDiffPlugin();
     const diff = { ...currentDiff, manifest: { ...currentDiff.manifest, version: "1.3.1" } };
-    const diffInstall = oldRuntime.install({ trust: { level: "host" }, definition: diff, deployment: "local", grants: ["artifact:read"] }).install;
+    const diffInstall = oldRuntime.install({ definition: registerHostCode(diff), deployment: "local", grants: ["artifact:read"] }).install;
     // A persisted install from before the port spelling was corrected. The old
     // spelling is no longer admitted for new installs by the current parser.
     const legacyDiff = JSON.parse(JSON.stringify(diff.manifest).replaceAll("git-changeset", "git_changeset"));
@@ -47,7 +46,7 @@ for (const quarantined of [false, true]) test(`SYS-15-S8 authorized retry restor
     repository.save({ ...diffInstall, manifest_digest: pluginManifestDigest(legacyDiff) });
     const current = createCodingPlugin();
     const old = { ...current, async start(): Promise<never> { throw new Error("fixture startup failure"); }, manifest: { ...current.manifest, version: "1.30.0", upgrade_compatibility: undefined } };
-    const installed = oldRuntime.install({ trust: { level: "host" }, definition: old, deployment: "local", grants: old.manifest.permissions.map(p => p.permission) }).install;
+    const installed = oldRuntime.install({ definition: registerHostCode(old), deployment: "local", grants: old.manifest.permissions.map(p => p.permission) }).install;
     await assert.rejects(oldRuntime.start(installed.install_id), /Plugin entrypoint 启动失败/);
     if (quarantined) await assert.rejects(oldRuntime.recover(installed.install_id), /已隔离/);
     const base = `/projects/${projectId}`;

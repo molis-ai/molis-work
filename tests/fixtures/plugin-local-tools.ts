@@ -1,3 +1,4 @@
+import { registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
@@ -9,7 +10,6 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { HOST_BUILD_TRUST } from "@molis-ai/molis-work-plugin-runtime";
 import { grantPartitionFixture, person } from "./home-runtime.js";
 import { testPluginUuid } from "./plugin-uuids.js";
 
@@ -45,7 +45,7 @@ export function localToolsProbe(name = "toolsprobe", declaration: PluginLocalToo
       ] };
     } };
   return { id, definition, permissions, contexts, find, check, refresh, client, /** The service is told to a plugin of the Host's build alone (S-79): the fixture stands in for one, so it is started with that trust. */
-    entry: () => ({ definition, trust: HOST_BUILD_TRUST }),
+    entry: () => ({ definition: registerHostCode(definition) }),
     caller: (projectId: string | null = null) => person(permissions, projectId) };
 }
 

@@ -111,7 +111,7 @@ async function partitionRig(t: TestContext) {
   const install = async (pkg: ReturnType<typeof partitionBundle>, index = 0) => {
     const { client, who } = at(index);
     const preview = await client.invoke(who, ref(pluginInstallActions.preview), { bundle: pkg }) as { preview_id: string; runtime_scope: string };
-    await client.invoke(who, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Partition publisher" });
+    await client.invoke(who, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
     return preview;
   };
   const query = async (command?: Record<string, unknown>, id = ID, index = 0) => {

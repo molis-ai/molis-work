@@ -1,4 +1,4 @@
-import { ISOLATED_HOST_IDS } from "./isolated-host.js";
+import { ISOLATED_OWNERS } from "./isolated-host.js";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
@@ -39,14 +39,14 @@ export function reviewPlugins(host: MolisWorkLocalHost, reference: LocalHostProj
     artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
     processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }), ...(options.reviewPorts ? { reviewPorts: options.reviewPorts } : {}) }),
-    { hostIds: ISOLATED_HOST_IDS, actions: { registry: host.actionRegistry(reference), project_id: reference.project_id } });
+    { owners: ISOLATED_OWNERS, actions: { registry: host.actionRegistry(reference), project_id: reference.project_id } });
   const started = new Map<string, PluginStartContext>(), installs: string[] = [];
   return {
     runtime,
     /** Installs and starts `plugin_id`, declaring `permissions`, consuming `consumes` and granted `grants`; returns its installation. */
     async start(plugin_id: string, permissions: PluginManifest["permissions"], grants: readonly string[], consumes: readonly string[], provided?: ProvidedActions): Promise<string> {
       const name = plugin_id.split(".").at(-1)!;
-      const { install } = runtime.install({ trust: { level: "unsigned" }, deployment: "local", grants: [...grants], definition: {
+      const { install } = runtime.install({ deployment: "local", grants: [...grants], definition: {
         manifest: { plugin_uuid: plugin_id, version: "1.0.0", name, kind: "app",
           publisher: { publisher_id: "example", signature: `example-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
           permissions, capabilities: { provides: [], consumes: [...consumes] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...declaredReviews(name, permissions),

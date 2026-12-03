@@ -1,5 +1,5 @@
 import { openPluginTestDatabase } from "./fixtures/plugin-test-database.js";
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -92,7 +92,7 @@ function process(file: string, options: {
   onReady?: (inputs: PluginUpstreamReadyInputs) => void;
 }) {
   const db = openPluginTestDatabase(file);
-  const runtime = new PluginRuntime(installRecordsOf(db), undefined, { hostIds: ISOLATED_HOST_IDS });
+  const runtime = new PluginRuntime(installRecordsOf(db), undefined, { owners: ISOLATED_OWNERS });
   const supervisor = new PluginSupervisor(runtime);
   const bus = new PluginEventBus({
     projectId: BOARD,

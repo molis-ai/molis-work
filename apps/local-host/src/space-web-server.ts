@@ -14,7 +14,7 @@ import { createPersonalAccountHttp } from './personal-http.js';
 import { createPersonalNativeSession } from './personal-native-session.js';
 import { personalCloudConfig } from './personal-auth.js';
 import { resolveWebControlToken, sendWebHealth } from './web-control-token.js';
-import { authorizeLocalWebRequest, finalizeLocalMutation, parseLocalRequestUrl, refuseForeignRequest, refuseLocalWebRequest, requestHost, sendLocalWebJson, respondLocalWebRefusal, type LocalMutationState } from './web-http.js';
+import { authorizeLocalWebRequest, finalizeLocalMutation, parseLocalRequestUrl, refuseForeignRequest, refuseLocalWebRequest, requestHost, sendLocalWebJson, sendLocalWebRefusal, type LocalMutationState } from './web-http.js';
 import type { WebServerOptions } from './web-types.js';
 import { PLUGIN_INSTALL_PATH } from './plugin-install-gateway.js';
 import { ACCOUNT_CONNECT_PATH } from './resident-account-connection.js';
@@ -417,7 +417,7 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
           if(request.method!=='POST'){sendLocalWebJson(response,405,{error:readErrorWord('common.error.method-not-allowed')});return;}
           if(account.preparing()){sendLocalWebJson(response,409,{error:readErrorWord('common.error.account-busy')});return;}
           // This native attachment is an explicit retry; ordinary business traffic never retries a failed handoff.
-          try{await account.restore();await settleAccount(true);}catch(error){respondLocalWebRefusal({respond:(status,body)=>sendLocalWebJson(response,status,body)},error);return;}
+          try{await account.restore();await settleAccount(true);}catch(error){sendLocalWebRefusal(response,error);return;}
           const session=account.current();
           if(!session){sendLocalWebJson(response,401,{error:readErrorWord('common.error.account-session-expired')});return;}
           const selected=selection(request),entry=surfaces.get(selected.space.spaceId);
@@ -545,7 +545,7 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
         // Do not yield before the core's synchronous HTTP guards (including malformed mutation bodies).
         void resume(request);
       }catch(error){
-        if(!response.headersSent&&error instanceof ActionError){respondLocalWebRefusal({respond:(status,body)=>sendLocalWebJson(response,status,body)},error);return;}
+        if(!response.headersSent&&error instanceof ActionError){sendLocalWebRefusal(response,error);return;}
         if(!response.headersSent){
           const fallbackUrl = parseLocalRequestUrl(request.url);
           if(request.method==='GET'&&fallbackUrl&&!fallbackUrl.pathname.startsWith('/api/')&&accountEntry){response.writeHead(503,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-frame-options':'DENY','content-security-policy':ACCOUNT_PAGE_CSP,'x-content-type-options':'nosniff'});response.end(accountEntry.render(webPageToken(request),request,fallbackUrl,readErrorWord('common.error.account-not-ready')));}

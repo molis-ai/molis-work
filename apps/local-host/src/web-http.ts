@@ -106,6 +106,15 @@ export function respondLocalWebRefusal(exit: { respond(status: number, body: unk
   exit.respond(answer.status, answer.body);
 }
 
+/**
+ * The same refusal written as it is: `respondLocalWebRefusal` has already put it in the page's language, including the text the
+ * refusal names itself. Going through `sendLocalWebJson` would localize it a second time and replace that text with the generic
+ * word for its code (every `account.*` code is replaced there).
+ */
+export function sendLocalWebRefusal(response: ServerResponse, error: unknown): void {
+  respondLocalWebRefusal({ respond: (status, body) => writeLocalJson(response, status, body) }, error);
+}
+
 /** One part of a request path, decoded. A part that is not valid percent-encoding is the caller's mistake, so it is refused as invalid. */
 export function decodeLocalWebPathPart(part: string): string {
   try {

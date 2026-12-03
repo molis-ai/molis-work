@@ -70,7 +70,7 @@ const init = () => {
   let identity: AccountIdentity | null = null;
   let space = 'local', configured = true, loaded = false, busy = false, checking = false, attempt = '', loginNonce = '', expires = 0, revocationPending = false, refreshPending = false;
   // An expired login keeps its person here (BLIND-10): signing in again takes the same person's login back and this page stays.
-  let expired = false, offline = false, renewing = false, lastCheck = 0;
+  let expired = false, renewing = false, lastCheck = 0;
   const menuController = createAccountMenuController(() => ({identity,space,configured,loaded,busy,preparing:transition.preparing,expired}), () => void update());
   const {menu,notice,paint,feedback} = menuController;
   const reportRequestFailure = (error: unknown) => feedback(errorMessage(error, uiText.text("workbench.personal-account.request-failed")), true);
@@ -135,7 +135,8 @@ const init = () => {
       const send = () => molisWorkRequest<AccountActionResult>('/api/personal/' + action + '?' + query,{method:'POST',body:{}});
       const result = await (action === 'logout' && navigator.locks ? navigator.locks.request('molis-account-entry', send) : send());
       if (result.loginUrl) {
-        attempt = result.loginAttempt ?? ''; renewing = renew; loginNonce = new URL(result.loginUrl,location.href).searchParams.get('accountLogin') ?? ''; expires = Date.now() + 600000;
+        renewing = renew;
+        attempt = result.loginAttempt ?? ''; loginNonce = new URL(result.loginUrl,location.href).searchParams.get('accountLogin') ?? ''; expires = Date.now() + 600000;
         if (globalThis.molisWorkOpenExternalUrl) {
           await globalThis.molisWorkOpenExternalUrl(result.loginUrl);
         } else { if (!loginWindow) throw new Error(uiText.text("workbench.personal-account.window-closed")); loginWindow.location.replace(result.loginUrl); }
@@ -167,7 +168,10 @@ const init = () => {
       // The same person took their expired login back: same generation, same space, so this page carries on where it was.
       const renewed = attempt && state.loginCompleted && renewing && loaded && state.identity?.userId === identity?.userId && state.accountGeneration === generation;
       if (renewed) {
-        attempt = ''; renewing = false; closeLoginWindow(); channel?.postMessage('changed');
+        attempt = '';
+        renewing = false;
+        closeLoginWindow();
+        channel?.postMessage('changed');
         feedback(uiText.text('workbench.personal-account.signed-in'));
       } else if (attempt && state.loginCompleted) {
         try { sessionStorage.setItem('molis-work-account-toast', 'workbench.personal-account.signed-in'); } catch { /* The completed login does not depend on a toast. */ }
@@ -175,7 +179,13 @@ const init = () => {
       }
       if (state.accountChanged && !document.body.hasAttribute('data-account-entry') || loaded && generation !== undefined && generation !== state.accountGeneration) { if (attempt) channel?.postMessage('changed'); leaveOldPage(); return; }
       generation = state.accountGeneration;
-      if (attempt && state.loginPending === false && !state.loginCompleted) { await cancelAttempt(); closeLoginWindow(); }
+      if (attempt && state.loginPending === false && !state.loginCompleted) {
+        await cancelAttempt();
+        closeLoginWindow();
+        // 重新登录 ended without the login coming back (another account was refused, or the window was left): say what is still true.
+        if (renewing) feedback(uiText.text('workbench.personal-account.renew-not-finished'), true);
+        renewing = false;
+      }
       if (loaded && identity && !state.identity && !state.offline) { leaveOldPage(); return; }
       if (state.error || state.switching || state.ready === false && state.identity) {
         transition.lock(); feedback(state.error || uiText.text("workbench.personal-account.switching-accounts-please-wait"), Boolean(state.error));
@@ -195,8 +205,8 @@ const init = () => {
       if (document.body.hasAttribute('data-account-entry') && state.identity && state.ready) { location.replace(destination); return; }
       const pageToken = document.querySelector<HTMLMetaElement>('meta[name="molis-work-page-session"]')?.content;
       const changed = (state.identity && state.viewScope && pageToken && state.viewScope !== pageSessionScope(pageToken)) || (loaded && space !== (state.space || 'local'));
-      if (loaded && state.expired && !expired) menuController.announce(uiText.text('workbench.account-menu.login-expired-note'));
-      expired = Boolean(state.expired); offline = Boolean(state.offline);
+      if (loaded && Boolean(state.expired) !== expired) menuController.announce(state.expired ? uiText.text('workbench.account-menu.login-expired-toast') : '');
+      expired = Boolean(state.expired);
       identity = state.identity; space = state.space || 'local'; configured = state.configured; loaded = true; paint();
       if(!changed)void syncConsent.update(space);
       if (changed) {
@@ -213,11 +223,21 @@ const init = () => {
   // Initial load, menu opening and focus refresh account state; only an in-progress login needs a polling loop.
   const tick = () => { if (attempt) void update(); };
   let timer = setInterval(tick, 3000);
-  // Coming back to the window checks at most once a minute (a signed-in check asks the account service). With no account service
-  // or offline it does not check at all: the network coming back, opening the account menu and the other tabs do.
-  addEventListener('focus', () => { if (configured && !offline && Date.now() - lastCheck >= 60_000) void update(); });
+  // Coming back to the window checks at most once a minute (a signed-in check asks the account service). With no account service,
+  // or with this device offline, it does not check at all: the network coming back, opening the account menu and the other tabs do.
+  addEventListener('focus', () => {
+    if (configured && navigator.onLine && Date.now() - lastCheck >= 60_000) void update();
+  });
   addEventListener('online', () => void update(true));
-  channel?.addEventListener('message', event => {if(attempt && event.data?.login === loginNonce){attempt='';leaveOldPage();return;}void update(true);});
+  channel?.addEventListener('message', event => {
+    // The login window finished. Taking an expired login back keeps this page: read the outcome instead of leaving.
+    if (attempt && event.data?.login === loginNonce && !renewing) {
+      attempt = '';
+      leaveOldPage();
+      return;
+    }
+    void update(true);
+  });
   observeAccountNavigation(cohort, channel, () => clearInterval(timer), destination, reportRequestFailure);
 };
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, {once:true}); else init();

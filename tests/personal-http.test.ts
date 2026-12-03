@@ -774,14 +774,27 @@ test('BLIND-10 C-11 S-web-sessions a login that ran out keeps its person\'s spac
       return {completed,loginAttempt};
     };
     const bob=await signIn('native-bob');
-    assert.notEqual(bob.completed.status,200,'another account cannot take the expired login (switching stays with 切换账号)');
+    assert.equal(bob.completed.status,403,'another account cannot take the expired login (switching stays with 切换账号)');
+    const refusal=await bob.completed.json() as {code?:string;error?:string};
+    assert.equal(refusal.code,'account.forbidden');
+    assert.match(String(refusal.error),/另一个账号/,'the login window says why, in words');
     const afterBob=await(await native('/api/personal/status')).json();
     assert.equal(afterBob.identity.userId,'native-alice');assert.equal(afterBob.expired,true);assert.equal(afterBob.accountGeneration,generation);
     assert.equal((await(await request(origin+'/api/spaces',{headers:{Cookie:webCookie}})).json()).current.ownerUserId,'native-alice','the space stays Alice\'s');
     assert.equal((await sync()).available,false,'and sync stays paused');
-    const alice=await signIn('native-alice');
-    assert.equal(alice.completed.status,200,await alice.completed.clone().text());
-    const renewed=await(await native('/api/personal/status?attempt='+alice.loginAttempt)).json();
+    // Alice takes it back from her own signed-in page: that page keeps its session (no new cookie), so it does not reload.
+    who='native-alice';
+    const web=(path:string,post=false,body:unknown={},extra:Record<string,string>={})=>request(origin+path,{method:post?'POST':'GET',headers:{Origin:origin,Cookie:webCookie,
+      'content-type':'application/json','x-molis-work-control-token':controlToken,'x-molis-work-idempotency-key':'expired-web-'+(++seq),...extra},...(post?{body:JSON.stringify(body)}:{})});
+    const again=await web('/api/personal/login?returnTo=%2F',true);assert.equal(again.status,200,await again.clone().text());
+    const {loginUrl,loginAttempt}=await again.json();
+    const issued:string[]=[];
+    const completed=await completeInstallationLogin(async(path,init)=>{const response=await web(path,true,JSON.parse(String(init?.body)),Object.fromEntries(new Headers(init?.headers)));
+      const cookie=response.headers.get('set-cookie');if(cookie)issued.push(cookie);return response;},loginUrl,'native-alice@example.test');
+    assert.equal(completed.status,200,await completed.clone().text());
+    assert.deepEqual(issued.filter(cookie=>cookie.startsWith(webCookie.split('=')[0]+'=')),[],'the page session is kept: no new cookie, no reload');
+    const alice={loginAttempt};
+    const renewed=await(await web('/api/personal/status?attempt='+alice.loginAttempt)).json();
     assert.equal(renewed.loginCompleted,true);assert.equal(renewed.identity.userId,'native-alice');assert.equal(renewed.expired,undefined);
     assert.equal(renewed.accountGeneration,generation,'the same person taking the login back changes no generation: open pages stay');
     assert.equal((await sync()).available,true,'sync is back');

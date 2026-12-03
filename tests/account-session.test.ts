@@ -492,6 +492,23 @@ test("BLIND-10 C-11: a login that ran out keeps its person on this computer, one
   assert.equal(harness().manager.localOwner(), null, "nobody signed in");
 });
 
+test("BLIND-10 C-11: a clock running behind Auth cannot tell an ended login from one that ran out, so it takes the safe side and leaves", async () => {
+  // This computer believes the login has a minute left; Auth, on its own clock, says it has ended (the same 401 SESSION_EXPIRED it
+  // sends for a revoked device). That cannot be told apart from someone ending it, so the person leaves, as for a revoked login.
+  const h = harness(); await h.login();
+  h.advance(30 * 86400000 - 60_000);
+  h.setHook(async call => call.path === "/api/v2/auth/token" || call.path === "/api/v2/users/me" ? unauthorized() : undefined);
+  assert.deepEqual(await h.manager.readSession(control()), { state: "EXPIRED" });
+  assert.equal(h.manager.localOwner(), null, "refused before this computer's own end time: the person leaves");
+  await h.manager.close();
+  // One minute later on this computer's clock the same refusal is the login simply running out: the person stays.
+  const late = harness(); await late.login();
+  late.advance(30 * 86400000 + 60_000);
+  assert.deepEqual(await late.manager.readSession(control()), { state: "EXPIRED" });
+  assert.deepEqual(late.manager.localOwner(), late.user);
+  await late.manager.close();
+});
+
 test("BLIND-10: an Auth service that never answers reads as offline after the one account wait, with the login kept", async () => {
   const h = harness(); await h.login();
   let hung: AbortSignal | null | undefined;

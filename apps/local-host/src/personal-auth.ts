@@ -143,8 +143,12 @@ export class PersonalAuth {
     // The same person signing in again after their login expired takes the login back here; anyone else stays a browser check.
     const renewing=this.expiredLogin&&!!this.user&&this.spaceOfUser(view.user)===this.spaceOfUser(this.user);
     if(attachOnly&&!renewing){
-      const lease=this.accountLease();
-      try{if(this.spaceOfUser(view.user)!==this.spaceOf(lease))throw accountErrors.forbidden('Browser verification belongs to another account');lease.assertCurrent();}
+      try{
+        const lease=this.accountLease();
+        // Said in the login window: this computer's space stays with its own person; changing who is signed in is 切换账号.
+        if(this.spaceOfUser(view.user)!==this.spaceOf(lease))throw accountErrors.forbidden('Browser verification belongs to another account',undefined,{key:'workbench.personal-account.another-account-signed-in'});
+        lease.assertCurrent();
+      }
       finally{await candidate.manager.logout('CURRENT_LOGIN',randomBytes(24).toString('hex'),{assertCurrent:check});}
       check();candidate.authentication.close();await candidate.manager.close();this.candidate=undefined;return;
     }

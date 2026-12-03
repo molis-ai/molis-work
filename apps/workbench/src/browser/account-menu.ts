@@ -15,13 +15,24 @@ function createAccountToast(): (text: string) => void {
   let toastTimer: ReturnType<typeof setTimeout> | undefined, pendingToast = '';
   const showToast = () => {
     if (!pendingToast || document.hidden) return;
-    clearTimeout(toastTimer); toast.textContent = pendingToast; pendingToast = ''; toast.hidden = false;
+    clearTimeout(toastTimer);
+    toast.textContent = pendingToast;
+    pendingToast = '';
+    toast.hidden = false;
     toastTimer = setTimeout(() => { toast.hidden = true; toast.textContent = ''; }, 3000);
   };
   document.addEventListener('visibilitychange', showToast);
   addEventListener('focus', showToast);
-  try { if (sessionStorage.getItem('molis-work-account-toast') === 'workbench.personal-account.signed-in') pendingToast = uiText.text("workbench.personal-account.signed-in"); sessionStorage.removeItem('molis-work-account-toast'); showToast(); } catch { /* Storage may be unavailable; a toast is presentation only. */ }
-  return text => { pendingToast = text; showToast(); };
+  try {
+    if (sessionStorage.getItem('molis-work-account-toast') === 'workbench.personal-account.signed-in') pendingToast = uiText.text("workbench.personal-account.signed-in");
+    sessionStorage.removeItem('molis-work-account-toast');
+    showToast();
+  } catch { /* Storage may be unavailable; a toast is presentation only. */ }
+  // An empty text drops a toast still waiting for the page to be seen (the thing it was about is over).
+  return text => {
+    pendingToast = text;
+    showToast();
+  };
 }
 function createAccountMenu() {
   const style = document.createElement('style');
@@ -97,9 +108,12 @@ export function createAccountMenuController(state: () => AccountMenuState, refre
     links.forEach(a => { a.title = identity ? uiText.text("workbench.account-menu.manage-identity", { name }) : uiText.text("workbench.account-menu.sign-sign-up-molis-ai"); a.setAttribute('aria-label', a.title); });
     const menuName = requiredElement(menu,'[data-menu-name]'); menuName.textContent = name; menuName.translate = !identity;
     requiredElement(menu,'[data-menu-email]').textContent = identity?.email || uiText.text("workbench.account-menu.sign-manage-molis-account");
-    const note = requiredElement(menu,'[data-account-expired-note]'); note.hidden = !expired; note.textContent = expired ? uiText.text("workbench.account-menu.login-expired-note") : '';
+    const note = requiredElement(menu,'[data-account-expired-note]');
+    note.hidden = !expired;
+    note.textContent = expired ? uiText.text("workbench.account-menu.login-expired-note") : '';
     const login = requiredElement(menu,'[data-personal-action=login]');
-    login.hidden = !!identity && !expired; login.textContent = uiText.text(expired ? 'workbench.account.sign-in-again' : 'workbench.account.sign-in-register');
+    login.hidden = !!identity && !expired;
+    login.textContent = uiText.text(expired ? 'workbench.account.sign-in-again' : 'workbench.account.sign-in-register');
     requiredElement(menu,'[data-personal-action=switch]').hidden = !identity;
     requiredElement(menu,'[data-personal-action=logout]').hidden = !identity;
     // Explicit hidden override because menu buttons use display:flex.

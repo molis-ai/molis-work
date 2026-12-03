@@ -196,9 +196,13 @@ export function createPersonalAccountHttp(isNativeRequest: (request:IncomingMess
         // adoptLogin verified the candidate AUTHENTICATED view and persisted it. A later confirmation read can
         // fail for network reasons that must not turn this committed login back into "not signed in"; the next
         // status request recovers the identity and the page navigation continues.
+        const generation=service.accountGeneration(),expired=service.expired();
         await service.adoptLogin(pendingAttachOnly);
         navigation.complete=true;
-        if(!pendingNative){
+        // The same person took their expired login back from their own signed-in page: same person, same pages, so that page keeps
+        // its session and nothing reloads (BLIND-10). Every other completion gets a fresh page session.
+        const renewedInPlace=expired&&!service.expired()&&service.accountGeneration()===generation&&!!pendingBrowser?.authenticated;
+        if(!pendingNative&&!renewedInPlace){
           const session=webSessions.adopt(service);session.navigation=navigation;
           if(pendingBrowser)webSessions.remove(pendingBrowser);
           pendingBrowser=session;

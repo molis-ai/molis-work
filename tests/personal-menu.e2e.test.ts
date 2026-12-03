@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { openGoalBrowser } from './fixtures/goal-browser.js';
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { REVIEW_EVIDENCE, shouldSaveReviewScreenshots } from './fixtures/review-evidence.js';
 
 test('an idle closed account menu does not poll, but focus, opening and a pending login still refresh', { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, true);
@@ -160,8 +161,9 @@ test('BLIND-10 an expired login stays on the page with a quiet mark; 重新登�
   await setViewport(1280, 900);
   await command('Page.addScriptToEvaluateOnNewDocument',{source:`{
     const original=window.fetch.bind(window),now=Date.now.bind(Date);
-    const probe=window.expiryProbe={expired:false,complete:false,offline:false,offset:0,status:0,prepare:0,login:0};
+    const probe=window.expiryProbe={expired:sessionStorage.getItem('expiryProbeExpired')==='1',complete:false,abandon:false,offline:false,deviceOffline:false,offset:0,status:0,prepare:0,login:0};
     Date.now=()=>now()+probe.offset;
+    Object.defineProperty(Navigator.prototype,'onLine',{configurable:true,get:()=>!probe.deviceOffline});
     window.open=()=>({closed:false,opener:null,location:{replace(){}},close(){this.closed=true;}});
     window.fetch=(input,init)=>{
       const url=new URL(String(input),location.href);
@@ -170,11 +172,19 @@ test('BLIND-10 an expired login stays on the page with a quiet mark; 重新登�
         return Promise.resolve(Response.json({configured:true,space:'local',accountGeneration:3,ready:true,
           identity:{userId:'test-alice',displayName:'测试用户',email:'alice@example.test'},
           ...(probe.expired?{expired:true}:{}),...(probe.offline?{offline:true}:{}),
-          ...(probe.complete&&url.searchParams.get('attempt')==='renew-attempt'?{loginCompleted:true}:{})}));
+          ...(probe.complete&&url.searchParams.get('attempt')==='renew-attempt'?{loginCompleted:true}:{}),
+          ...(probe.abandon&&url.searchParams.get('attempt')==='renew-attempt'?{loginPending:false}:{})}));
       }
+      if(url.pathname==='/api/personal/login-cancel')return Promise.resolve(Response.json({cancelled:true}));
       if(url.pathname.startsWith('/api/personal/prepare'))probe.prepare++;
       if(url.pathname==='/api/personal/login'){probe.login++;return Promise.resolve(Response.json({loginUrl:location.origin+'/health',loginAttempt:'renew-attempt'}));}
       if(url.pathname==='/api/sync'&&probe.expired)return Promise.resolve(Response.json({available:false,reason:'paused',expired:true}));
+      // Review pictures only: the login window as the Host answers another account signing in over an expired login.
+      if(sessionStorage.getItem('expiryProbeRefuse')==='1'){
+        if(url.pathname==='/api/account/session')return Promise.resolve(Response.json({data:{state:'ANONYMOUS'}}));
+        if(url.pathname==='/api/account/auth/capabilities')return Promise.resolve(Response.json({data:{methods:['ACCOUNT_PASSWORD']}}));
+        if(url.pathname==='/api/account/auth/login/password')return Promise.resolve(Response.json({code:'account.forbidden',error:globalThis.t.text('workbench.personal-account.another-account-signed-in')},{status:403}));
+      }
       return original(input,init);
     };
   }`},sessionId);
@@ -185,7 +195,7 @@ test('BLIND-10 an expired login stays on the page with a quiet mark; 重新登�
   // The login expires while the page is open (another tab's check found it): the page stays, marks it once, and keeps the person.
   await evaluate("window.expiryProbe.expired = true; { const channel = new BroadcastChannel('molis-work-account'); channel.postMessage('changed'); channel.close(); }");
   await waitFor("document.querySelector('[data-personal-status]')?.textContent === '登录已过期'");
-  await waitFor(`document.querySelector('.mw-account-toast:not([hidden])')?.textContent === ${JSON.stringify(note)}`);
+  await waitFor("document.querySelector('.mw-account-toast:not([hidden])')?.textContent === '登录已过期，同步已暂停'");
   assert.equal(await evaluate("window.samePage === true && document.querySelector('[data-personal-name]').textContent"),'测试用户','no reload, no leaving: the person and the page stay');
   // The network coming back checks again; sync says it is paused (a quiet dot, not an error) instead of disappearing.
   await evaluate("window.dispatchEvent(new Event('online'))");
@@ -202,24 +212,71 @@ test('BLIND-10 an expired login stays on the page with a quiet mark; 重新登�
   await waitFor("window.expiryProbe.login === 1");
   assert.equal(await evaluate("window.expiryProbe.prepare"),0,'signing in again prepares no page: nothing changes hands');
   assert.equal(await evaluate("document.querySelector('[data-account-transition-notice]').hidden && !document.body.inert"),true,'and nothing is locked while the person signs in');
+  // The login window ends without the login coming back (another account was refused there): the page says what is still true.
+  await evaluate("window.expiryProbe.abandon = true");
+  await waitFor("document.querySelector('#mw-account-menu [role=alert]')?.textContent === '还没有重新登录成功，同步仍暂停。想换成另一个账号，请选「切换账号」。'", 10_000);
+  assert.equal(await evaluate("window.samePage === true && document.querySelector('[data-personal-status]').textContent"),'登录已过期');
+  await evaluate("window.expiryProbe.abandon = false");
+  if (await evaluate<boolean>("document.querySelector('#mw-account-menu').hidden")) await click('.bar-account [data-account-link]');
+  await click('[data-personal-action=login]');
+  await waitFor("window.expiryProbe.login === 2");
   // The same person finishes signing in; the Host keeps the generation. The pending-login poll sees it and the page carries on.
   await evaluate("window.expiryProbe.expired = false; window.expiryProbe.complete = true");
   await waitFor("document.querySelector('[data-personal-status]')?.textContent === '本地空间'", 10_000);
   assert.equal(await evaluate("window.samePage === true"),true,'taking the same login back does not reload the page');
   assert.equal(await evaluate("document.querySelector('[data-personal-action=login]').hidden && document.querySelector('[data-account-expired-note]').hidden"),true);
-  // Focus checks at most once a minute, and not at all while offline.
+  // Focus checks at most once a minute. The renewing check above has painted (the status line changed after its last request), and
+  // nothing after the paint asks for status: the login poll stopped with the attempt, so the count below is the final one.
   await evaluate("new Promise(resolve => setTimeout(resolve, 0))");
   const settled=await evaluate<number>('window.expiryProbe.status');
   await evaluate("(async () => { window.dispatchEvent(new Event('focus')); await new Promise(resolve => setTimeout(resolve, 0)); })()");
   assert.equal(await evaluate('window.expiryProbe.status'),settled,'a focus right after a check asks nothing');
   await evaluate("window.expiryProbe.offset += 61000; window.dispatchEvent(new Event('focus'))");
   await waitFor(`window.expiryProbe.status > ${settled}`);
+  // The account service being unreachable is not this device being offline: focus a minute later still checks, so the page recovers.
   await evaluate("window.expiryProbe.offline = true; { const channel = new BroadcastChannel('molis-work-account'); channel.postMessage('changed'); channel.close(); }");
   await waitFor(`window.expiryProbe.status > ${settled + 1}`);
+  await evaluate("window.expiryProbe.offline = false; window.expiryProbe.offset += 61000; window.dispatchEvent(new Event('focus'))");
+  await waitFor(`window.expiryProbe.status > ${settled + 2}`);
+  // This device offline: focus asks nothing; the network coming back does.
   await evaluate("new Promise(resolve => setTimeout(resolve, 0))");
   const offline=await evaluate<number>('window.expiryProbe.status');
-  await evaluate("(async () => { window.expiryProbe.offset += 61000; window.dispatchEvent(new Event('focus')); await new Promise(resolve => setTimeout(resolve, 0)); })()");
-  assert.equal(await evaluate('window.expiryProbe.status'),offline,'offline, focus asks nothing; the network coming back does');
+  await evaluate("(async () => { window.expiryProbe.deviceOffline = true; window.expiryProbe.offset += 61000; window.dispatchEvent(new Event('focus')); await new Promise(resolve => setTimeout(resolve, 0)); })()");
+  assert.equal(await evaluate('window.expiryProbe.status'),offline,'offline, focus asks nothing');
+  await evaluate("window.expiryProbe.deviceOffline = false; window.dispatchEvent(new Event('online'))");
+  await waitFor(`window.expiryProbe.status > ${offline}`);
+  if (!shouldSaveReviewScreenshots()) return;
+  // Review pictures (MOLIS_WORK_SAVE_SCREENSHOTS=1): the expired page in Chinese and English, light and dark, wide and narrow.
+  mkdirSync(REVIEW_EVIDENCE,{recursive:true});
+  for (const language of ['zh','en'] as const) {
+    await command('Network.setCookie',{name:'molis_work_locale',value:language,url:origin},sessionId);
+    await evaluate("sessionStorage.setItem('expiryProbeExpired','1')");
+    await navigate(()=>command('Page.navigate',{url:origin+'/projects/'+projectId+'/'},sessionId));
+    await waitFor("document.querySelector('.bar-account-sync[data-sync-phase=paused]:not([hidden])')");
+    for (const [width,theme] of [[1280,'light'],[1280,'dark'],[390,'light'],[390,'dark']] as const) {
+      await setViewport(width, 900);
+      await evaluate(`localStorage.setItem('molis-work:theme',${JSON.stringify(theme)});dispatchEvent(new StorageEvent('storage',{key:'molis-work:theme',newValue:${JSON.stringify(theme)}}))`);
+      // Under 960px the shell hides the account bar (work-line.ts), so a narrow picture shows the page as it is, without the menu.
+      if (width >= 960) {
+        if (await evaluate<boolean>("document.querySelector('#mw-account-menu').hidden")) await click('.bar-account [data-account-link]');
+        await waitFor("!document.querySelector('#mw-account-menu').hidden");
+      }
+      const shot=await command('Page.captureScreenshot',{format:'png'},sessionId) as {data:string};
+      writeFileSync(`${REVIEW_EVIDENCE}/blind10-expired-${language}-${theme}-${width}.png`,Buffer.from(shot.data,'base64'));
+    }
+    await evaluate("sessionStorage.setItem('expiryProbeRefuse','1')");
+    await navigate(()=>command('Page.navigate',{url:origin+'/projects/'+projectId+'/?accountLogin=review&accountEntry=1'},sessionId));
+    for (const theme of ['light','dark'] as const) {
+      await setViewport(1280, 900);
+      await evaluate(`localStorage.setItem('molis-work:theme',${JSON.stringify(theme)});dispatchEvent(new StorageEvent('storage',{key:'molis-work:theme',newValue:${JSON.stringify(theme)}}))`);
+      await waitFor("document.querySelector('.account-dialog input[name=password]')");
+      await evaluate("(() => { const form = document.querySelector('.account-dialog form'); form.elements.address.value = 'bob@example.test'; form.elements.password.value = 'review-only'; form.requestSubmit(); })()");
+      await waitFor("document.querySelector('.account-dialog .account-message')?.textContent.length > 20");
+      const shot=await command('Page.captureScreenshot',{format:'png'},sessionId) as {data:string};
+      writeFileSync(`${REVIEW_EVIDENCE}/blind10-refused-${language}-${theme}.png`,Buffer.from(shot.data,'base64'));
+    }
+    await evaluate("sessionStorage.removeItem('expiryProbeRefuse')");
+  }
 });
 
 test('account menu localizes its dynamic controls and accessible labels in English', {timeout:90_000}, async t => {

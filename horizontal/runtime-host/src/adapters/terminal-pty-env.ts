@@ -214,8 +214,13 @@ function mergePath(...parts: Array<string | undefined>): string {
   return merged.join(":");
 }
 
-/** The one search path the Home finds local programs on: the one its terminals start with (the person's toolchains, login PATH, system). */
-export function localSearchPath(): string {
+/**
+ * The one search path the Home finds local programs on: the one its terminals start with (the person's toolchains, login PATH, system).
+ * It waits for the login environment's read, so a program only the login `PATH` reaches (`~/.bun/bin/claude`) is found right after a cold
+ * start too; a read that failed leaves the toolchain and system directories, and the next lookup reads again.
+ */
+export async function localSearchPath(): Promise<string> {
+  await loadLoginShellEnvironment();
   return buildPtyEnvironment().PATH ?? "";
 }
 

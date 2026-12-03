@@ -4,7 +4,7 @@ import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "n
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { callMcpConnectionTool, connectLocalMcp, connectorLocalActions, connectorManagementActions, connectorProtocolSecrets, mcpSessionOwner, withConnectorConnections, withConnectorProtocols, type ConnectorProtocolConfiguration, type McpSessionOwner } from "@molis-ai/molis-work-app-local-host";
+import { McpProcessGroupTransport, callMcpConnectionTool, connectLocalMcp, connectorLocalActions, connectorManagementActions, connectorProtocolSecrets, mcpSessionOwner, withConnectorConnections, withConnectorProtocols, type ConnectorProtocolConfiguration, type McpSessionOwner } from "@molis-ai/molis-work-app-local-host";
 import type { PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
 import { newPublisher } from "./fixtures/sandbox-package.js";
@@ -230,10 +230,12 @@ test("S-36 ASC-25: revoked or cancelled local setup never commits, and disabled 
 const STARTUP_CODE_VARIABLES = ["LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT", "DYLD_INSERT_LIBRARIES", "DYLD_LIBRARY_PATH", "LUA_INIT", "LUA_INIT_5_4",
   "NODE_OPTIONS", "ELECTRON_RUN_AS_NODE", "BASH_ENV", "ENV", "ZDOTDIR", "GCONV_PATH", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS",
   "PERL5OPT", "RUBYOPT", "PYTHONSTARTUP", "DOTNET_STARTUP_HOOKS", "CORECLR_ENABLE_PROFILING", "COR_ENABLE_PROFILING", "PHPRC", "PHP_INI_SCAN_DIR",
-  "NPM_CONFIG_SCRIPT_SHELL", "NPM_CONFIG_NODE_OPTIONS"];
+  "NPM_CONFIG_SCRIPT_SHELL", "NPM_CONFIG_NODE_OPTIONS", "NPM_CONFIG_USERCONFIG", "NPM_CONFIG_GLOBALCONFIG", "NPM_CONFIG_PREFIX", "NPM_CONFIG_GIT",
+  "NPM_CONFIG_NODE_GYP", "SHELLOPTS", "PS4", "BASH_FUNC_LS", "JAVA_OPTS", "GRADLE_OPTS", "MAVEN_OPTS", "MAVEN_DEBUG_OPTS", "MAVEN_ARGS", "OPENSSL_CONF",
+  "OPENSSL_MODULES", "OPENSSL_ENGINES"];
 // Search paths and settings: whoever declares one has already chosen the command that runs, so they reach it.
 const ACCEPTED_SETTINGS = ["PYTHONPATH", "PYTHONUSERBASE", "NODE_PATH", "NODE_EXTRA_CA_CERTS", "JAVA_HOME", "CLASSPATH", "PERL5LIB", "RUBYLIB",
-  "DOTNET_ADDITIONAL_DEPS", "LUA_PATH", "NPM_CONFIG_PREFIX"];
+  "DOTNET_ADDITIONAL_DEPS", "LUA_PATH", "NPM_CONFIG_CACHE"];
 // The fixture's own key goes along, and every name gets a value node itself accepts, so a launch that got past the rule would start and
 // write child-pid.
 const withVariable = (plan: ReturnType<typeof input>, name: string) => ({ ...plan, launch: { ...plan.launch, environment_names: ["SERVICE_KEY", name] },
@@ -249,6 +251,20 @@ test("C-06 S-36 a local launch declaring a name on C-06's list is refused by tha
     assert.equal(existsSync(join(home.home, "child-pid")), false);
     await assert.rejects(home.host.homeActionClient().invoke(caller, connectorLocalActions.prepare, { display_name: "Startup code", source: { kind: "executable", executable: plan.launch.executable },
       args: plan.launch.args, cwd: plan.launch.cwd, environment_names: [name] }), { code: "connector.mcp.configuration", details: { variable: name } });
+  });
+});
+
+// Official stdio servers (Feishu/Lark) start through the same transport, from an environment their driver builds: the transport itself
+// refuses a name on the list, so no driver can hand one to a child.
+test("C-06 S-36 the official stdio start refuses a name on C-06's list by that name, before any program starts", async t => {
+  const home = await openTestHome(t);
+  for (const name of STARTUP_CODE_VARIABLES) await t.test(name, async () => {
+    const marker = join(home.home, `official-started-${name}`);
+    const transport = new McpProcessGroupTransport({ command: process.execPath, args: ["-e", `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "")`],
+      env: { OFFICIAL_APP_ID: "fixture-app", [name]: "--no-warnings" }, cwd: home.home });
+    await assert.rejects(transport.start(), refusedFor(name));
+    assert.equal(transport.pid, null, "no child was started");
+    assert.equal(existsSync(marker), false);
   });
 });
 

@@ -37,7 +37,7 @@ export function isTerminalCommand(command: string): boolean {
 }
 
 /** The PATH terminals start with (the login shell's, read once per process): read before a catalog transaction, never inside one. */
-export function terminalSearchPath(): string {
+export function terminalSearchPath(): Promise<string> {
   return localSearchPath();
 }
 

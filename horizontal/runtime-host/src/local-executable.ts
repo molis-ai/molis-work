@@ -2,8 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 
 /**
- * C-06's one block list, shared by every place the Home starts a local program (terminals, local and declared stdio MCP servers, CLI
- * clients). Each place keeps its own base environment; this only says which names never reach the child.
+ * C-06's block list for the places that start a local program through this package (terminals, local and declared stdio MCP servers,
+ * external-session CLIs; the full list and what is not on it yet is in `docs/horizontal/runtime-host.md`). Each place keeps its own base
+ * environment; this only says which names never reach the child.
  *
  * 判据：不经程序自己要求、解释器或加载器一启动就会执行或加载指定代码的变量。
  *
@@ -15,6 +16,7 @@ const STARTUP_CODE_PREFIXES = [
   "LD_", // the dynamic linker (`LD_PRELOAD`, `LD_LIBRARY_PATH`, `LD_AUDIT`)
   "DYLD_", // macOS's dynamic linker (`DYLD_INSERT_LIBRARIES`, `DYLD_LIBRARY_PATH`)
   "LUA_INIT", // Lua runs `LUA_INIT` and `LUA_INIT_5_x` before the script
+  "BASH_FUNC_", // bash imports `BASH_FUNC_<name>%%` as a function that replaces the command `<name>` the script runs
 ] as const;
 const STARTUP_CODE_NAMES = new Set([
   "NODE_OPTIONS", // `--require` / `--import` code before the entry
@@ -22,10 +24,17 @@ const STARTUP_CODE_NAMES = new Set([
   "BASH_ENV", // bash sources it in every non-interactive shell
   "ENV", // sh and interactive bash source it
   "ZDOTDIR", // zsh reads its start-up files from there
+  "SHELLOPTS", // bash and sh turn on the listed options at start; `xtrace` expands `PS4`, command substitutions included
+  "PS4", // expanded before every traced command
   "GCONV_PATH", // glibc loads conversion modules from there
   "JAVA_TOOL_OPTIONS", // the JVM reads options (`-javaagent`) from it
   "_JAVA_OPTIONS",
   "JDK_JAVA_OPTIONS",
+  "JAVA_OPTS", // JVM options the Gradle wrapper and other launch scripts pass to `java`
+  "GRADLE_OPTS",
+  "MAVEN_OPTS", // JVM options `mvn` passes to `java`
+  "MAVEN_DEBUG_OPTS",
+  "MAVEN_ARGS", // arguments (goals included) `mvn` puts before its own
   "PERL5OPT", // `-M` modules before the script
   "RUBYOPT", // `-r` libraries before the script
   "PYTHONSTARTUP", // run at an interactive start
@@ -34,8 +43,16 @@ const STARTUP_CODE_NAMES = new Set([
   "COR_ENABLE_PROFILING",
   "PHPRC", // php.ini, whose `auto_prepend_file` runs before the script
   "PHP_INI_SCAN_DIR",
+  "OPENSSL_CONF", // OpenSSL (Node's included) reads it at start and loads the providers and engines it names
+  "OPENSSL_MODULES", // where OpenSSL loads providers from
+  "OPENSSL_ENGINES", // where OpenSSL loads engines from
   "NPM_CONFIG_SCRIPT_SHELL", // the shell npm runs every script with
   "NPM_CONFIG_NODE_OPTIONS", // npm hands it to every script as `NODE_OPTIONS`
+  "NPM_CONFIG_USERCONFIG", // an npmrc npm reads at start, which can set the two above
+  "NPM_CONFIG_GLOBALCONFIG",
+  "NPM_CONFIG_PREFIX", // the global npmrc is `<prefix>/etc/npmrc`
+  "NPM_CONFIG_GIT", // the git npm runs to fetch a git dependency (`npx` installs on the way)
+  "NPM_CONFIG_NODE_GYP", // the node-gyp npm runs to build a native dependency
 ]);
 
 /** Whether `name` is on C-06's block list. npm reads its settings whatever their case, so `npm_config_*` is matched in upper case. */
@@ -77,7 +94,7 @@ export function isExecutableFile(filePath: string): boolean {
 }
 
 /**
- * The one way the Home turns a program name into a file to run (C-06): an absolute path names itself; a bare name is looked up on
+ * How a program name becomes a file to run for the places that use this package (C-06): an absolute path names itself; a bare name is looked up on
  * `searchPath` (usually `localSearchPath()`), skipping `.`, empty and relative entries. Anything else (a relative path, a separator or
  * NUL inside a name) finds nothing, as does a name with no regular executable file behind it.
  */

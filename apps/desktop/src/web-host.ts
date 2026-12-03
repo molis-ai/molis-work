@@ -4,8 +4,9 @@ import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "./proj
 import { desktopWorkbenchRendererPorts } from "./shell.js";
 import { isDesktopShellRequest, NATIVE_DESKTOP_BOOTSTRAP_SCRIPT } from "./shell.js";
 
-function desktopRuntimeAvailability(): Record<string, boolean> {
-  return Object.fromEntries(TERMINAL_RUNTIMES.map(runtime => [runtime, resolveLocalExecutable(terminalRuntimeRecipe(runtime).command, localSearchPath()) !== null]));
+async function desktopRuntimeAvailability(): Promise<Record<string, boolean>> {
+  const searchPath = await localSearchPath();
+  return Object.fromEntries(TERMINAL_RUNTIMES.map(runtime => [runtime, resolveLocalExecutable(terminalRuntimeRecipe(runtime).command, searchPath) !== null]));
 }
 
 function desktopWebPlatform(assets: { ptyClientFilePath(): string }) {

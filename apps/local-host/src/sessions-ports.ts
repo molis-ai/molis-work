@@ -266,7 +266,7 @@ function computeCliFingerprint(serviceId: string, parsedIdentity: unknown): stri
 function createHostConnectionsPort(
   homeDirectory: string,
   homeRoot: string,
-  searchPath: string,
+  searchPath: () => Promise<string>,
   sourceEnv: NodeJS.ProcessEnv,
 ): SessionsPorts["connections"] {
   return {
@@ -318,7 +318,8 @@ function createHostConnectionsPort(
       }
 
       const launch = config.installation_id ? managedCliLaunch(homeDirectory, config.installation_id) : undefined;
-      const effectiveSearchPath = launch?.executable ? `${path.dirname(launch.executable)}${path.delimiter}${searchPath}` : searchPath;
+      const hostSearchPath = await searchPath();
+      const effectiveSearchPath = launch?.executable ? `${path.dirname(launch.executable)}${path.delimiter}${hostSearchPath}` : hostSearchPath;
       const effectiveEnv = launch?.environment ? { ...sourceEnv, ...launch.environment } : sourceEnv;
       const { binary, env } = await resolveVerifiedToolBinary(tool, cliSpec.binary, homeRoot, effectiveSearchPath, effectiveEnv, signal);
       const cwd = launch?.cwd ?? homeRoot;
@@ -432,8 +433,10 @@ export function createHostSessionsPorts(
 ): SessionsPorts {
   const homeRoot = path.resolve(options.homeRoot ?? os.homedir());
   const sourceEnv = options.env ?? process.env;
-  // The Home's own search path, unless the caller handed in the environment it stands for.
-  const searchPath = options.commandPath ?? (options.env ? sourceEnv.PATH ?? "" : localSearchPath());
+  // The Home's own search path, read when a program is looked up (after the login environment), unless the caller handed in the
+  // environment it stands for.
+  const searchPath = (): Promise<string> =>
+    options.commandPath !== undefined ? Promise.resolve(options.commandPath) : options.env ? Promise.resolve(sourceEnv.PATH ?? "") : localSearchPath();
 
   const defaultPorts: SessionsPorts = {
     files: createHostSessionFilesPort(homeRoot, sourceEnv),
@@ -442,16 +445,15 @@ export function createHostSessionsPorts(
         const tool = findTool(entry);
         if (!tool) throw sessionsErrors.source_unsupported(`未知的外部工具：${entry}`);
         assertReadOnlyToolArgv(tool, argv);
-        const { binary, env } = await resolveVerifiedToolBinary(tool, undefined, homeRoot, searchPath, sourceEnv, signal);
+        const { binary, env } = await resolveVerifiedToolBinary(tool, undefined, homeRoot, await searchPath(), sourceEnv, signal);
         return runExecFileCapture(binary, argv, homeRoot, env, signal);
       },
     },
     protocols: createHostCodexProtocolsPort({
       homeRoot,
-      searchPath,
       sourceEnv,
-      resolveBinary: (tool, envWithRoot, signal) =>
-        resolveVerifiedToolBinary(tool, undefined, homeRoot, searchPath, envWithRoot, signal),
+      resolveBinary: async (tool, envWithRoot, signal) =>
+        resolveVerifiedToolBinary(tool, undefined, homeRoot, await searchPath(), envWithRoot, signal),
     }),
     connections: createHostConnectionsPort(homeDirectory, homeRoot, searchPath, sourceEnv),
     projects: {

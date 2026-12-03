@@ -16,7 +16,7 @@
 | --- | --- |
 | [src/adapters/terminal-pty.ts](src/adapters/terminal-pty.ts) | PTY 生命周期 |
 | [src/adapters/terminal-pty-env.ts](src/adapters/terminal-pty-env.ts) | 终端环境与登录 shell 环境 |
-| [src/local-executable.ts](src/local-executable.ts) | 唯一的本机程序查找 `resolveLocalExecutable()`、C-06 的环境变量名单 `isStartupCodeVariable()` 与可继承环境 `inheritableEnvironment()` |
+| [src/local-executable.ts](src/local-executable.ts) | 本机程序查找 `resolveLocalExecutable()`、C-06 的环境变量名单 `isStartupCodeVariable()` 与可继承环境 `inheritableEnvironment()`（哪些启动处已经用、哪些还没有，见手册） |
 
 可对照现有调用方 [apps/local-host/src/pty-socket.ts](../../apps/local-host/src/pty-socket.ts) 阅读装配方式。
 
@@ -53,9 +53,9 @@ node scripts/run-tests.mjs tests/runtime-host.test.ts
   - 终端进程退出后必须清理句柄；`killAll` 结束全部进程；重放缓冲有上限。
   - 一个面板只认它当前的进程：被 `kill` 停掉或重启时换下的旧进程，之后的输出不进重放、不转给面板，退出也不报告。
   - 终端环境里的 `MOLIS_WORK_*` 只来自调用方在 `env` 里给的那几个；用户登录 shell 配置里导出的（密钥、存储后端、测试开关等）一律不带进去，每一个终端都是（S-103，`tests/security-invariants-plugin-terminal-launch.test.ts` 的 RAC-2564，登录环境由用例给定，CI 上照样跑）。
-  - 找本机程序只有 `resolveLocalExecutable(name, searchPath)`（C-06）：绝对路径只认普通可执行文件；裸名只在调用方给的搜索路径的绝对目录里找，`.`、空段与相对段一律跳过；相对路径、带 `/`、`\` 或 NUL 的名字什么也找不到。终端与插件终端配方用 `localSearchPath()`（终端起时的 PATH：用户工具链、登录 shell 的 PATH、系统路径），官方 CLI 用 Host 自己的 PATH。
-  - 本机程序的环境变量只有一份名单（C-06，`isStartupCodeVariable()`）：判据是「不经程序自己要求、解释器或加载器一启动就会执行或加载指定代码的变量」（`LD_*`、`DYLD_*`、`NODE_OPTIONS`、`BASH_ENV`、`JAVA_TOOL_OPTIONS` 等）；搜索路径与设置（`PYTHONPATH`、`NODE_PATH`、`JAVA_HOME`、`NODE_EXTRA_CA_CERTS`）不在上面。各处只共用名单，基础环境各自不变：终端是登录环境、本机与官方 stdio MCP 是 MCP SDK 的最小白名单、外部会话是自己的白名单、CLI 是 Host 环境；继承的部分经 `inheritableEnvironment()` 去掉名单上的、`*_SECRET` 与相对 `PATH` 段，声明的变量逐个过名单、被拒时说出变量名。
-  - 登录 shell 环境在终端宿主建好时于后台读一次，不阻塞 Host；读成功的留到进程结束，读失败（没有 shell、配置太慢、非零退出）不留，下一个终端再读。还没读到时开的终端用最小环境与默认 PATH。
+  - 本包与接入它的启动处用 `resolveLocalExecutable(name, searchPath)` 找本机程序（C-06；还没接入的启动处列在手册里，第 3 刀接完）：绝对路径只认普通可执行文件；裸名只在调用方给的搜索路径的绝对目录里找，`.`、空段与相对段一律跳过；相对路径、带 `/`、`\` 或 NUL 的名字什么也找不到。终端、插件终端配方与外部会话用 `localSearchPath()`（用户工具链、登录 shell 的 PATH、系统路径；它等登录环境读完再算，冷启动后只装在登录 PATH 里的程序也找得到），官方 CLI 用 Host 自己的 PATH。
+  - 接入的启动处共用一份环境变量名单（C-06，`isStartupCodeVariable()`）：判据是「不经程序自己要求、解释器或加载器一启动就会执行或加载指定代码的变量」（`LD_*`、`DYLD_*`、`NODE_OPTIONS`、`BASH_ENV`、`JAVA_TOOL_OPTIONS` 等）；搜索路径与设置（`PYTHONPATH`、`NODE_PATH`、`JAVA_HOME`、`NODE_EXTRA_CA_CERTS`）不在上面。各处只共用名单，基础环境各自不变（逐处见手册「基础环境」表）；继承的部分经 `inheritableEnvironment()` 去掉名单上的、`*_SECRET` 与相对 `PATH` 段，声明的变量逐个过名单、被拒时说出变量名。
+  - 登录 shell 环境在终端宿主建好时于后台读一次，不阻塞 Host；读成功的留到进程结束，读失败（没有 shell、配置太慢、非零退出）不留，下一个终端再读。还没读到时开的终端用最小环境与默认 PATH；`localSearchPath()` 会先等这次读完。
   - 外部不导入本包 `src/**`；本包也不导入 Web Server 或任何业务 Store。
 - 改动后必跑：`node scripts/run-tests.mjs tests/runtime-host.test.ts tests/desktop-tui.test.ts`
 - 相关手册：[docs/horizontal/runtime-host.md](../../docs/horizontal/runtime-host.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。

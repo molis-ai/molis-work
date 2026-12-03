@@ -12,7 +12,7 @@ import { homeProbe, partitionInstallation, serveHomeRuntime } from "./fixtures/h
 /** What a built-in's package exports beside its plugin, as another package could carry it too. */
 const carried = { project_plugin_id: "todo", bundled: true, personal: true, catalog_order: 0 };
 
-test("RAC-565 S-08 S-15 a plugin off the start list that carries a registration is not on it, is not vouched for, and provides under its install id", { timeout: 60_000 }, async t => {
+test("RAC-565 S-08 S-15 a plugin off the start list that carries a registration is not on it, is not vouched for, and provides under its own plugin id", { timeout: 60_000 }, async t => {
   const probe = homeProbe("carriesregistration", "1.0.0", "project");
   const { host, request, project } = await serveHomeRuntime(t, { pluginFixtures: { project: [Object.assign(probe.definition, { registration: carried })] } });
   const one = await project("Carries a registration");
@@ -26,7 +26,10 @@ test("RAC-565 S-08 S-15 a plugin off the start list that carries a registration 
   const actions = (await host.inspectActions({ actor_id: "local:person", project_id: one.project_id, audience: "user", permissions: [] }, one.reference))
     .filter(view => view.provider.plugin_id === probe.id);
   assert.ok(actions.length > 0, "its actions are listed");
-  for (const view of actions) assert.equal(view.provider.provider_id, install.install_id, `${view.capability_id} is provided under the install, not the plugin id`);
+  for (const view of actions) {
+    assert.equal(view.provider.provider_id, probe.id, `${view.capability_id} is provided under its own plugin id, not the key it carries`);
+    assert.equal(view.provider.plugin_install_id, install.install_id, `${view.capability_id} reads its own installation's grants`);
+  }
 });
 
 test("RAC-565 S-08 S-15 a plugin off the start list under a built-in's plugin id does not start beside it", { timeout: 60_000 }, async t => {

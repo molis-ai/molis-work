@@ -239,7 +239,8 @@ test("BCC-07 Home judgment resolves a formally installed plugin's own subjects a
     runtime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS, actions: { registry: host.actionRegistry(reference), project_id: reference.project_id } });
     installId = runtime.install({ definition: plugin, deployment: "local", grants: ["notes:read", "notes:write"] }).install.install_id;
     await runtime.start(installId);
-    const choice = () => subjectOfferChoiceKey({ ...offerQuery, provider_id: installId }, offerQuery.action.subject_offer_choices![0]!);
+    let providerId = plugin.manifest.plugin_uuid;
+    const choice = () => subjectOfferChoiceKey({ ...offerQuery, provider_id: providerId }, offerQuery.action.subject_offer_choices![0]!);
     let selectedKey = choice();
     const authoring = liveHostJudgmentRuleAuthoringCatalog(await host.actionClient(reference).discover(caller), await host.sceneClient(reference).discoverScenes(caller));
     assert.ok(authoring.destinations.find(destination => destination.destination_id === HOME_DOCK_SCENE_ID)!.option_ids.includes(selectedKey));
@@ -326,7 +327,8 @@ test("BCC-07 Home judgment resolves a formally installed plugin's own subjects a
     repository.save({ ...runtime.get(installId), grants: ["notes:read", "notes:write"] });
     await runtime.stop(installId); await runtime.uninstall(installId);
     assert.deepEqual((await recommendations()).judgments, []);
-    installId = runtime.install({ definition: { ...plugin, manifest: { ...plugin.manifest, plugin_uuid: "4e899e13-1cdb-490b-bdb6-4ee48ec5ecc5" } }, deployment: "local", grants: ["notes:read", "notes:write"] }).install.install_id;
+    providerId = "4e899e13-1cdb-490b-bdb6-4ee48ec5ecc5";
+    installId = runtime.install({ definition: { ...plugin, manifest: { ...plugin.manifest, plugin_uuid: providerId } }, deployment: "local", grants: ["notes:read", "notes:write"] }).install.install_id;
     await runtime.start(installId);
     assert.deepEqual((await recommendations()).judgments, [], "identical content from a replacement provider cannot inherit original recommendations");
     const replacement = await displayed();

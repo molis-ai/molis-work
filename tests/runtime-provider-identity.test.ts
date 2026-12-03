@@ -96,7 +96,7 @@ function withDirectory(run: (directory: string) => Promise<void>) {
   };
 }
 
-test("a bundled entry registers under its plugin_id and names the installation whose grants it reads; the same plugin as any other entry registers under the installation id",
+test("a bundled entry registers under its plugin_id and names the installation whose grants it reads; the same plugin as an entry the Host does not own registers under the same plugin_id and names its own installation",
   withDirectory(async directory => {
     const shipped = hostProcess(directory);
     try {
@@ -115,8 +115,8 @@ test("a bundled entry registers under its plugin_id and names the installation w
     try {
       assert.deepEqual((await other.platform.start([{ definition: plugin() }])).running, [BUILT_IN]);
       const installId = other.installOf(BUILT_IN).install_id;
-      assert.deepEqual(other.registered.map(provider => [provider.provider_id, provider.plugin_install_id]), [[installId, installId]],
-        "without the Host's say-so the provider is the installation, and it names itself as one");
+      assert.deepEqual(other.registered.map(provider => [provider.provider_id, provider.plugin_install_id]), [[BUILT_IN, installId]],
+        "the provider follows where the code runs, not who owns it; the grants it reads are its own installation's");
     } finally { other.store.close(); }
   }));
 
@@ -138,7 +138,7 @@ test("a plugin that declares a built-in plugin's id but is not on the Host's own
     } finally { host.store.close(); }
   }));
 
-test("a PluginRuntime works a provider id out from the install record alone: the installation for unsigned code in the process, the plugin id for the Host's build", async () => {
+test("a PluginRuntime works a provider id out from the install record alone: code in the process registers under its plugin_id, owned or not", async () => {
   const service = new ActionService();
   const providers: ActionProvider[] = [];
   const registry: ActionRegistryPort = { registerProvider: registration => { if (registration.provider.kind === "plugin") providers.push(registration.provider); return service.registerProvider(registration); } };
@@ -146,7 +146,7 @@ test("a PluginRuntime works a provider id out from the install record alone: the
   const plain = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS, actions: { registry, project_id: "p" } });
   const first = plain.install({ definition: plugin({ pluginId: "6d8fc0d1-9047-48a1-8973-f2145d42a989", signature: "plain" }), deployment: "local", grants: [WRITE] }).install.install_id;
   await plain.start(first);
-  assert.deepEqual([providers[0]!.provider_id, providers[0]!.plugin_install_id], [first, first]);
+  assert.deepEqual([providers[0]!.provider_id, providers[0]!.plugin_install_id], ["6d8fc0d1-9047-48a1-8973-f2145d42a989", first]);
   await plain.stop(first);   // the capability ids are the fixture's, so only one copy at a time
 
   const hosted = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined,
@@ -190,7 +190,7 @@ test("a plugin's own action client lists its own installation's actions under th
     } finally { shipped.store.close(); }
   }));
 
-test("plugin dev runs a developed plugin under its installation id, even when it is not one the Host ships", async () => {
+test("plugin dev runs a developed plugin under its plugin_id and names its own installation, even when it is not one the Host ships", async () => {
   // The embedded entry renders with the process's text context, which its caller installs (the command line does it in `runLocalPluginDevelopment`).
   installHostUiText();
   const directory = mkdtempSync(join(tmpdir(), "provider-identity-dev-"));
@@ -218,9 +218,9 @@ test("plugin dev runs a developed plugin under its installation id, even when it
     });
     assert.equal(result.installation.state, "uninstalled");
     assert.equal(seen.length, 1);
-    assert.equal(seen[0]!.provider_id, result.installation.install_id);
+    assert.equal(seen[0]!.provider_id, seen[0]!.plugin_id);
     assert.equal(seen[0]!.plugin_install_id, result.installation.install_id);
-    assert.notEqual(seen[0]!.provider_id, seen[0]!.plugin_id);
+    assert.notEqual(seen[0]!.provider_id, result.installation.install_id);
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 

@@ -43,12 +43,12 @@ test("unknown SDK plugin prepares real actions, Home revalidates exact input and
   try {
     await runtime.start(install.install_id);
     const choices = await service.invoke(caller, homeOfferActions.choices, {}) as { choices: Array<{ key: string; availability: { available: boolean }; source: { provider_id: string }; offer_id: string }> };
-    assert.equal(choices.choices.length, 1); assert.equal(choices.choices[0]!.source.provider_id, install.install_id);
+    assert.equal(choices.choices.length, 1); assert.equal(choices.choices[0]!.source.provider_id, install.plugin_id);
     assert.equal(choices.choices[0]!.offer_id, "notes.replace"); assert.equal(choices.choices[0]!.availability.available, true);
     assert.match(choices.choices[0]!.key, /^[a-z][a-z0-9_.]{0,63}$/); assert.equal(prepares, 0, "catalog discovery must not execute an object query");
     const prepared = await prepare();
     assert.equal(prepared.offers[0]!.recommendation_key, choices.choices[0]!.key, "the rule option and actual prepared action share the same pinned identity");
-    assert.equal(prepared.offers[0]!.availability.available, true); assert.equal(prepared.sources[0]!.provider_id, install.install_id);
+    assert.equal(prepared.offers[0]!.availability.available, true); assert.equal(prepared.sources[0]!.provider_id, install.plugin_id);
     const original = request(prepared.offers[0]!);
     await assert.rejects(service.invoke(caller, homeOfferActions.execute, { ...original, offer: { ...original.offer, recommendation_key: "offer." + "0".repeat(58) } }), { code: "actions.offer_changed" });
     await assert.rejects(service.invoke(caller, homeOfferActions.execute, { ...original, offer: { ...original.offer, input: { ...(original.offer.input as object), text: "tampered" } } }), { code: "actions.offer_changed" });

@@ -796,7 +796,8 @@ test("UPP-06 UPP-21 two partitions sharing Home plugin-runtime.db isolate instan
   const callerFor = (projectId: string): ActionCallContext => ({
     actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user", permissions: ["notes:read", "notes:write"],
   });
-  const ref = { capability_id: writeNoteAction.capability_id, version: writeNoteAction.version, provider_id: installId };
+  // In-process code registers under its plugin_id (`resolveActionProviderId`: the provider is where the code runs).
+  const ref = { capability_id: writeNoteAction.capability_id, version: writeNoteAction.version, provider_id: definition.manifest.plugin_uuid };
   try {
     const instanceA = await startPartitionPluginInstance(portsA, scopeA, [{ definition }], installs.db);
     const instanceB = await startPartitionPluginInstance(portsB, scopeB, [{ definition }], installs.db);
@@ -964,7 +965,7 @@ test("UPP-06 S-partition-isolation S-64 real sandbox ownerFiles and project_data
   try {
     await platA.start([{ definition: projDef }]);
     await platB.start([{ definition: projDef }]);
-    const ref = { capability_id: writeItem.capability_id, version: writeItem.version, provider_id: installIdentity(projDef.manifest) };
+    const ref = { capability_id: writeItem.capability_id, version: writeItem.version, provider_id: projDef.manifest.plugin_uuid };
     const rowsA = await actionsA.client.invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: a, audience: "user", permissions: ["pitems:read", "pitems:write"] }, ref, { id: "only-a" });
     const rowsB = await actionsB.client.invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: b, audience: "user", permissions: ["pitems:read", "pitems:write"] }, ref, { id: "only-b" });
     assert.deepEqual(rowsA, ["only-a"]);

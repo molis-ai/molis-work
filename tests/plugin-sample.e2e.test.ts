@@ -430,7 +430,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
         return pluginLocaleReader(given.manifest, path => existsSync(join(ownerRoot, path)) ? readFileSync(join(ownerRoot, path), "utf8") : null);
       } }), { owners: ISOLATED_OWNERS, actions });
     const installed = runtime.install({ definition, deployment: "local" });
-    const installId = installed.install.install_id;
+    const installId = installed.install.install_id, providerId = installed.install.plugin_id;
     // Installing is the one consent: it grants every permission the Manifest declares (user decision 2026-11-28), and nothing runs before start.
     assert.deepEqual([...installed.install.grants].sort(), definition.manifest.permissions.map(permission => permission.permission).sort());
     assert.equal(artifacts.query.listArtifacts(DEMO_PROJECT_ID).length, 0);
@@ -439,14 +439,14 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     const caller: ActionCallContext = { actor_id: "developer", project_id: DEMO_PROJECT_ID, audience: "user",
       permissions: definition.manifest.permissions.map(permission => permission.permission) };
     const actionDirectory = await actions.client.discover(caller);
-    assert.ok([publicHealth, readResult, publishResult].every(definition => actionDirectory.some(row => row.capability_id === definition.capability_id && row.provider.provider_id === installId && row.availability.available)));
+    assert.ok([publicHealth, readResult, publishResult].every(definition => actionDirectory.some(row => row.capability_id === definition.capability_id && row.provider.provider_id === providerId && row.availability.available)));
     assert.deepEqual(await actions.client.invoke(caller, readResult, {}), { count: 0, latest: null });
     await assert.rejects(actions.client.invoke({ ...caller, actor_id: "other-user" }, publishResult, {}), { code: "actions.owner_mismatch" });
     await assert.rejects(actions.client.invoke({ ...caller, permissions: [] }, publishResult, {}), { code: "actions.forbidden" });
     // An identity named in the input is dropped before the plugin sees the call: the read is the caller's own, as without it.
     assert.deepEqual(await actions.client.invoke(caller, readResult, { actor_id: "other-user" } as never), { count: 0, latest: null });
     const mcp = createActionMcpPorts({ service: actions.client, context: () => ({ actor_id: "external-client", project_id: DEMO_PROJECT_ID, audience: "mcp", permissions: [],
-      allowed_actions: [{ ...publicHealth, provider_id: installId }] }), serverInfo: { name: "generated-plugin", version: "1" } });
+      allowed_actions: [{ ...publicHealth, provider_id: providerId }] }), serverInfo: { name: "generated-plugin", version: "1" } });
     const mcpList = await handleMcpMessage({ id: 1, method: "tools/list", params: {} }, mcp);
     assert.deepEqual((mcpList!.result as { tools: { name: string }[] }).tools.map(tool => tool.name), [actionMcpToolName(publicHealth)]);
     const mcpHealth = await handleMcpMessage({ id: 2, method: "tools/call", params: { name: actionMcpToolName(publicHealth), arguments: {} } }, mcp);
@@ -465,7 +465,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
       { title: "Local sample result", sequence: 1 });
     // The type the sample pins declares a preview of its own (artifact-positioning A1/A7): the version just published reads as text.
     const previewResult = action("results.preview");
-    assert.ok((await actions.client.discover(caller)).some(row => row.capability_id === previewResult.capability_id && row.provider.provider_id === installId && row.availability.available));
+    assert.ok((await actions.client.discover(caller)).some(row => row.capability_id === previewResult.capability_id && row.provider.provider_id === providerId && row.availability.available));
     const previewed = await actions.client.invoke(caller, previewResult, { artifact: artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, reference) }) as { media_type: string; data: string };
     assert.equal(previewed.media_type, "text/markdown");
     assert.equal(previewed.data, "# Local sample result\n\nResult 1\n");
@@ -500,7 +500,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     assert.equal(registeredPublications, 3); assert.match(render(), /Saved results: 3/);
     assert.equal(artifacts.query.listArtifactVersions(DEMO_PROJECT_ID, reference.artifact_id).length, 3);
     await runtime.uninstall(installId);
-    assert.equal((await actions.client.discover(caller)).some(row => row.provider.provider_id === installId), false);
+    assert.equal((await actions.client.discover(caller)).some(row => row.provider.provider_id === providerId), false);
     await assert.rejects(actions.client.invoke(caller, publicHealth, {}), { code: "actions.missing" });
     const stopped = await handleMcpMessage({ id: 4, method: "tools/list", params: {} }, mcp);
     assert.deepEqual((stopped!.result as { tools: unknown[] }).tools, []);

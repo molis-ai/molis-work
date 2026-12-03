@@ -36,7 +36,7 @@ test("formal unknown plugins supply namespaced events and checked navigation thr
   try {
     await runtime.start(install.install_id);
     const result = await read(); assert.equal(result.events.length, 1); assert.deepEqual(result.issues, []);
-    const row = result.events[0]!; assert.equal(row.source.provider_id, install.install_id); assert.equal(row.content, "原始正文"); assert.notEqual(row.id, original.event_id);
+    const row = result.events[0]!; assert.equal(row.source.provider_id, install.plugin_id); assert.equal(row.content, "原始正文"); assert.notEqual(row.id, original.event_id);
     const request = { window, source: row.source, event_id: row.event_id, target: row.open };
     assert.deepEqual(await service.invoke(caller, homeEventActions.openEvent, request), { target: original.open });
     await assert.rejects(service.invoke(caller, homeEventActions.openEvent, { ...request, target: { ...original.open, id: "another" } }), { code: "actions.event_changed" });
@@ -61,7 +61,7 @@ test("formal unknown plugins supply namespaced events and checked navigation thr
     const withdrawn = await read(); assert.equal(withdrawn.events.length, 0); assert.ok(withdrawn.issues.length);
     duringRead = undefined; repository.save({ ...runtime.get(install.install_id), grants: ["notes:read"] });
     const revokeAtReturn: ActionCallContext = { ...caller, validate_authority: reference => {
-      if (reference.provider_id === install.install_id) repository.save({ ...runtime.get(install.install_id), grants: [] });
+      if (reference.provider_id === install.plugin_id) repository.save({ ...runtime.get(install.install_id), grants: [] });
     } };
     await assert.rejects(service.invoke(revokeAtReturn, homeEventActions.openEvent, request));
     repository.save({ ...runtime.get(install.install_id), grants: ["notes:read"] });

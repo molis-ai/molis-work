@@ -90,13 +90,13 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, supp
     await navigate(() => command("Page.navigate", { url: origin + "/capabilities/rules?project=" + projectId + "&rule=" + draft.id }, sessionId));
     await waitFor(`!!document.querySelector('[data-functions-destination="${sceneId}"]')`);
     await click(`[data-functions-destination="${sceneId}"][data-scene-version="2"]`);
-    await saved(); assert.equal(record().scene_version, 2); assert.equal(record().scene_provider_id, install.install_id);
+    await saved(); assert.equal(record().scene_version, 2); assert.equal(record().scene_provider_id, install.plugin_id);
     await click('[data-functions-step="fn"]');
     assert.equal(await evaluate("document.querySelector('[data-map-key=true] option[value=ack]').textContent"), "第二版审核通过");
     await click('[data-functions-step="look"]');
     await click(`[data-functions-destination="${sceneId}"][data-scene-version="1"]`);
     await saved(); assert.equal(record().scene_id, sceneId);
-    assert.equal(record().scene_version, 1); assert.equal(record().scene_provider_id, install.install_id);
+    assert.equal(record().scene_version, 1); assert.equal(record().scene_provider_id, install.plugin_id);
     assert.equal(await evaluate("document.querySelectorAll('[data-functions-destination].is-current').length"), 1);
     const versions = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
     await writeFile(new URL("version-selection.png", captures), Buffer.from(versions.data, "base64"));
@@ -115,7 +115,7 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, supp
     await click('[data-functions-step="fn"]');
     await fill('[data-functions-instructions]', "按原文审核，保留失效配置"); await saved();
     assert.equal(record().scene_id, sceneId); assert.deepEqual(record().scene_map, { true: "ack", false: "later" });
-    assert.equal(record().scene_version, 1); assert.equal(record().scene_provider_id, install.install_id, "unavailable references survive unrelated edits");
+    assert.equal(record().scene_version, 1); assert.equal(record().scene_provider_id, install.plugin_id, "unavailable references survive unrelated edits");
     const missing = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
     await writeFile(new URL("missing-scene.png", captures), Buffer.from(missing.data, "base64"));
     await runtime.start(install.install_id); await reloadPage();
@@ -126,7 +126,7 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, supp
     await click('[data-functions-publish]');
     await waitFor("document.querySelector('[data-functions-editor-status]')?.textContent === 'v1'");
     const published = record(); assert.equal(published.status, "published");
-    assert.equal(published.scene_version, 1); assert.equal(published.scene_provider_id, install.install_id);
+    assert.equal(published.scene_version, 1); assert.equal(published.scene_provider_id, install.plugin_id);
     const enableButton = `[data-functions-scene-id="${sceneId}"][data-functions-scene-version="1"][data-functions-scene-bind="on"]`;
     const disableButton = `[data-functions-scene-id="${sceneId}"][data-functions-scene-version="1"][data-functions-scene-bind="off"]`;
     await waitFor(`!!document.querySelector('${enableButton}') && !document.querySelector('${enableButton}').disabled`);
@@ -218,7 +218,7 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, supp
     await writeFile(new URL("version-selection-narrow.png", captures), Buffer.from(narrowVersions.data, "base64"));
     await runtime.stop(install.install_id); await runtime.start(install.install_id);
     assert.equal((await scenes.usages(caller)).find(use => use.binding_id === binding.binding_id)?.function.provider_id, "system.functions");
-    assert.equal(record().scene_version, 1); assert.equal(record().scene_provider_id, install.install_id);
+    assert.equal(record().scene_version, 1); assert.equal(record().scene_provider_id, install.plugin_id);
 
     // PFG-19 / PF-A12: ordinary one-step publish + enable locks v1, binds the single matching target without widening scope, and keeps the historical rule intact.
     await command("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);

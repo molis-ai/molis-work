@@ -284,7 +284,7 @@ test("MEM-V0-C2 current owner invocation discovers its plugin-only command, reta
   } };
   const installed = runtime.install({ definition, deployment: "local", grants: [] }).install;
   const expected = { actor_id: "author", project_id: DEMO_PROJECT_ID, plugin_id: definition.manifest.plugin_uuid, install_id: installed.install_id, installation_generation: installed.installation_generation };
-  const reference = { capability_id: ownerAction.capability_id, version: 1, provider_id: installed.install_id };
+  const reference = { capability_id: ownerAction.capability_id, version: 1, provider_id: installed.plugin_id };
   const control = { beforeEffect: async () => {}, assert_memory_sources_current: () => { if (!sourceCurrent) throw new ActionError("actions.forbidden", "source no longer current"); } };
   try {
     await runtime.start(installed.install_id);

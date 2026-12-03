@@ -151,7 +151,7 @@ Linux 先构建一次，`gates` 和 `gate-rules` 并行使用同一次构建的�
 `ci.yml` 原先另有不挡合并的 `linux-probe` 定时作业，已由每晚的 `.github/workflows/full-suite.yml` 全量替代并从 `ci.yml` 移除；本地仍保留 `scripts/ci-linux-probe.mjs` 及共享分类/执行模块（`scripts/ci-linux-probe/{select,run}.mjs`），按需执行 `--list`、`--only` 或 `--shard`：
 
 - 每个文件经 `scripts/run-tests.mjs` 单独跑（环境和本地一样，每个文件一份新的 `MOLIS_WORK_HOME`），CI 里同时跑两个（`--jobs 2`）；失败的文件重跑一次（`--retries 1`），重跑通过的记为 `flaky`；每次尝试最多 10 分钟（`--timeout-seconds 600`），超时记 `timeout` 且不重跑；整体开始新文件的时间上限 85 分钟（`--budget-minutes 85`，每片各自），剩下的记 `not-run`，作业本身硬上限 120 分钟（每片各自，到点按取消处理，见下）。
-- 每个文件按自己的源码（连同它引用的 `tests/` 下的辅助文件：沿着相对路径的 import 一路跟下去，测试里写的 `./fixtures/x.js` 指的是 `x.ts`，也跟）打标记。这是读文本的静态规则，看不到 `tests/` 以外的文件、拼出来的路径、测试起的子进程里发生的事，所以标记是线索不是证明。规则在 `scripts/ci-linux-probe/select.mjs`：`browser` 是文件名带 `.e2e.test.`，或出现 Chrome 的路径、调试端口，或引用 test-kit 的浏览器子路径 `@molis-ai/molis-work-test-kit/browser`（不跑，记 `excluded`）；`darwin` 是平台判断、Seatbelt、Keychain、launchctl、Swift 助手、`/Applications/` 这类 macOS 专有的路径与工具（照跑并标出，失败时先当作平台差异读）；`live` 是文件名带 `live`，或用 `MOLIS_WORK_LIVE_*` 这类真实模型、真实网络的开关（探针不把这些开关传给测试，所以文件里的 live 测试会跳过）。整个文件只有 live 测试的（如 `tests/prologue-node-live.test.ts`）记 `skipped`，不算通过；文件里还有别的测试在跑的（如 `tests/plugin-sandbox-network.test.ts`、`tests/agent-built-plugins-dependencies.test.ts`），没失败就是 `pass`，跳过的个数记在 `report.json` 的 `skipped`，摘要里列在「Passed with some tests skipped」下，仍进 `pass.txt`（通过的只是在 Linux 上真正跑到的那一部分）。
+- 每个文件按自己的源码（连同它引用的 `tests/` 下的辅助文件：沿着相对路径的 import 一路跟下去，测试里写的 `./fixtures/x.js` 指的是 `x.ts`，也跟）打标记。这是读文本的静态规则，看不到 `tests/` 以外的文件、拼出来的路径、测试起的子进程里发生的事，所以标记是线索不是证明。规则在 `scripts/ci-linux-probe/select.mjs`：`browser` 是文件名带 `.e2e.test.`，或出现 Chrome 的路径、调试端口，或引用 test-kit 的浏览器子路径 `@molis-ai/molis-work-test-kit/browser`（不跑，记 `excluded`）；`darwin` 是平台判断、Seatbelt、Keychain、launchctl、Swift 助手、`/Applications/` 这类 macOS 专有的路径与工具（照跑并标出，失败时先当作平台差异读）；`live` 是文件名带 `live`，或用 `MOLIS_WORK_LIVE_*` 这类真实模型、真实网络的开关（探针不把这些开关传给测试，所以文件里的 live 测试会跳过）。整个文件只有 live 测试的（如 `tests/prologue-node-live.test.ts`）记 `skipped`，不算通过；文件里还有别的测试在跑的，没失败就是 `pass`，跳过的个数记在 `report.json` 的 `skipped`，摘要里列在「Passed with some tests skipped」下，仍进 `pass.txt`（通过的只是在 Linux 上真正跑到的那一部分）。
 - 结果：`pass`（至少一个测试体跑过且没有失败，文件里跳过的测试只计数）、`flaky`、`skipped`（整个文件没有测试体运行）、`fail`、`timeout`、`not-run`（没有结果：时间上限用完、或这次运行被取消时还没出结果，包括当时正在跑的那个）、`excluded`。测试文件失败是数据，探针照常以 0 退出；退出 2 只表示探针自己跑不了（参数错、没选中文件、平台不是 `--expect-platform`）；被信号取消时退出 128 加信号号，部分报告已经写好。
 - 写出三个文件，作为名为 `linux-probe-<k>` 的产物保留 30 天（k 为 1 到 6，每片一份；上传步骤是 `if: always()`），摘要在运行结束时每片各附一次到作业摘要里，被排除的浏览器文件只由第 1 片报告：`report.json`（每个文件的标记、计数、耗时、尝试次数和失败信息节选，`endedBy` 记这次怎么结束）、`pass.txt`（通过的文件，一行一个，将成为 W2-16 的 `tests/ci-product-subset.txt` 的底稿）、`summary.md`（没有 darwin 或 live 标记却失败的文件列在最前，那些先看）。
 - 被取消也有结果。`ci.yml` 的 `concurrency` 是 `cancel-in-progress: true`（同一个 PR 或 `main` 上有更新的推送，正在跑的 CI 就被取消），作业到 `timeout-minutes` 也被停掉，约 100 分钟的运行常遇到这种事。所以三个文件在每个文件跑完后都重写一次（先写临时文件再改名，被杀在写的当口留下的是上一份完整的）；收到 SIGINT、SIGTERM、SIGHUP（取消和超时发的就是这些）时，探针先停掉正在跑的测试进程，写一份部分报告并附到作业摘要，再以 128 加信号号退出（130、143、129）；没出结果的文件记 `not-run`，`endedBy` 写信号名，摘要最上面写明「Incomplete」。被 `kill -9` 这类拦不住的方式杀掉时，留下最后一次逐文件报告（`endedBy: "running"`），没有作业摘要。部分报告只覆盖已跑到的文件（顺序固定，按文件名）；要完整的一份，等一次没被取消的运行，或勾上 `linux_probe` 手动触发（`workflow_dispatch`，选 `main` 以外的分支：并发组按分支，`main` 上的合并取消不到它）。
@@ -199,8 +199,6 @@ Linux 先构建一次，`gates` 和 `gate-rules` 并行使用同一次构建的�
 | `hostPluginFiles`、`registerProviderSites` | 宿主里以内置插件命名的 `<插件>-actions.ts`、`<插件>-native-plugin-http.ts`；`apps/local-host/src` 里每个文件的 `registerProvider(` 调用 | 第 44B 批删除旧 Alchemist 后构建期装配例外已归零（`tests/builtin-plugin-assembly-gate.test.ts` 的 `APPROVED_BUILD_TIME_EXCEPTIONS` 与 `NATIVE_PLUGIN_HTTP_FILES` 均为空）；名单测试之外，这里对照 merge-base，改名单放不过 |
 | `hybridPlugins` | 已由 Plugin Runtime 启动、宿主却还有同名文件或手工 `registerProvider(<插件>…Provider(…))` 的插件（门禁 `tests/builtin-plugin-assembly-gate.test.ts` 的 `HYBRID_RUNTIME_PLUGINS` 现为空），报告里标出 | 混合装配既不是 Runtime 形状也不是构建期形状，名单看不出来。Goals 已随第 44 批复核与第 44B 批清零宿主私路并离开名单；Shelf 已收归纯平台模块 `modules/shelf`，Coding、Git 已收拢，Characters 并进了宿主和 `modules/characters`，不再是 Runtime 插件 |
 | `pluginOutsideMentions` | 每个内置插件的包名在它自己的包之外出现在多少个源码或配置文件里（import、`package.json` 依赖、工作区清单） | 加一个插件除了它自己的包还要改几处。新插件的额度是 0（W5-02 PR-C，统筹 10-23 定）：生成器写的两份文件不算，两个应用与根的 `package.json` 只在插件依赖正好等于生成文件 import 的那一组（根是两份的并集）时不算 |
-
-已装沙箱包运行时（`installed-*.ts`）读的旧发行物形状（`AgentRelease`）及几样常量暂放在 `apps/local-host/src/installed-release-shape.ts`（`113-5` 波 2 删旧创作台时原样搬入，不再从创作台包取）；这个文件随 X 线单扩展进程（`113-5` ②，波 3）连同 `installed-*` 运行时一起删，`model.generate` 的定义除外（搬到平台模型能力提供方），期间不许新增引用。
 
 这些数字**看不到**的（没有类型检查器和跨文件数据流，靠评审；每个模块的文件头写得更细）：
 
@@ -305,7 +303,6 @@ Repository 仅内部可见是目标约束；当前 Goals/Artifacts 等 public en
 | `packages/im-ui` | 基础 | 24 | 1,920 | `views.ts` 171 | 1 | 3 | 3 | 在用 | 中 | 已审 |
 | `packages/kernel` | 基础 | 14 | 1,879 | `action-service.ts` 487 | 2 | 2 | 1 | 在用 | 深 | 已审 |
 | `packages/plugin-runtime` | 基础 | 72 | 10,357 | `index.ts` 777 | 1 | 2 | 2 | 在用 | 深 | 待审 |
-| `packages/plugin-sandbox` | 基础 | 14 | 1,681 | `broker.ts` 336 | 1 | 2 | 1 | 在用 | 中 | 已审 |
 | `packages/plugin-sdk` | 基础 | 121 | 13,635 | `manifest.ts` 455 | 11 | 1 | 51 | 在用 | 中 | 待审 |
 | `packages/storage` | 基础 | 54 | 6,450 | `adapters/file-secret-store.ts` 764 | 1 | 2 | 11 | 在用 | 中 | 已审 |
 | `packages/test-kit` | 基础 | 12 | 1,526 | `boundaries.ts` 609 | 4 | 2 | 0 | 非产品 | 中 | 已审 |
@@ -354,7 +351,7 @@ Repository 仅内部可见是目标约束；当前 Goals/Artifacts 等 public en
 | 主链 | 唯一入口 | 落在哪些包 | 不得再有的第二条路 |
 | --- | --- | --- | --- |
 | 权限 | `UnifiedPermissionService` 的 `check`、`recordGrant`、`onRevoked` | 实现：`horizontal/permissions`；类型：`packages/contracts` 的 `platform/permissions`；HTTP 与装配：`apps/local-host`；Prologue 一侧：`horizontal/agent-host` 里唯一的薄适配器 | 各包私建的 `*-authority`、`*-policy`、`*-grants`；私有 TTL 与委托账本；Prologue 自己持久化规则；卸载清权钩子 |
-| 插件 | `PartitionPluginHost` 装配 → `ExtensionHost` 扩展进程 → `srcdoc` 帧 | 装配：`apps/local-host`；扩展进程与安装记录：`packages/plugin-runtime`；作者 API 与帧内运行时：`packages/plugin-sdk`、`packages/ui-host`；帧挂载：`apps/workbench`；身份与 Manifest 类型：`packages/contracts`（`platform/plugin-identity`） | `packages/plugin-sandbox`；重复宿主；按来源或官方标签分叉 |
+| 插件 | `PartitionPluginHost` 装配 → `ExtensionHost` 扩展进程 → `srcdoc` 帧 | 装配与扩展进程：`apps/local-host`（`src/extension-host/`）；安装记录：`packages/plugin-runtime`；作者 API 与帧内运行时：`packages/plugin-sdk`、`packages/ui-host`；帧挂载：`apps/workbench`；身份与 Manifest 类型：`packages/contracts`（`platform/plugin-identity`） | `packages/plugin-sandbox`；重复宿主；按来源或官方标签分叉 |
 | 模型 | `horizontal/agent-host` | `horizontal/agent-host`（唯一依赖 `@prologue/sdk`）、`vendor/prologue-sdk/` | 别处直调模型；独立的图像供应商孤岛 |
 | 动作 | `ActionService` ＋ `/api/internal/action-service` | 目录与调度：`packages/kernel`；HTTP 网关：`apps/local-host`；适配：`apps/mcp`、`apps/cli`、工作流、Agent；合同：`packages/contracts` 的 `platform/actions` | 另外的 `/api/internal/*` 网关；MCP 分流；哈希动作 |
 | 刷新 | `invalidate(target)` → 单条复用 SSE → `onRefresh` | 服务端推送：`apps/local-host`；前端分发：`apps/workbench`；插件接口：`packages/plugin-sdk`；类型：`packages/contracts` 的 `platform/refresh` | 分裂的 SSE；`/view-revision` 轮询；全页 `location.reload()`；野生 `setInterval`；无参全局失效广播 |

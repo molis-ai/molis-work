@@ -5,10 +5,9 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { TestContext } from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { SANDBOX_PACKAGE_FILES, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { SandboxPluginContract } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
+import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { DEMO_PROJECT_ID, HomeConsentLedger, type HostCompleteText, MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, molisWorkHostProjectReference, pluginInstallActions, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
-import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./sandbox-package.js";
+import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./code-package.js";
 
 // What the tests of a signed package installed in the Home (BL-628) share: the fixture package asking for the Home, a Host on a temporary
 // Home that can be closed and opened again, and the Home's plugin store read back without opening the Host's own connection.
@@ -17,15 +16,9 @@ export const mac = { skip: process.platform !== "darwin", timeout: 90_000 };
 export const SECOND_PLUGIN_ID = "2ee4c49b-7da3-4c2b-bd14-8e8a4b089b4d";
 export const APPROVED = "plugin-builder:agent-studio:approved:";
 
-/** The fixture package, asking for the Home. Its `notes.add` reads the notes it adds to, so the contract says so. */
-export const homePackage = (publisher = newPublisher(), options: { pluginId?: string; version?: string; prompt?: boolean } = {}): PluginPackageBundle =>
-  signedPackage(publisher, (files, manifest) => {
-    manifest.runtime = { scope: "home" };
-    const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
-    contract.operations.find(operation => operation.id === "notes.add")!.effects.storage = ["read", "write"];
-    files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract);
-    if (options.prompt) files[SANDBOX_PACKAGE_FILES.prompts] = JSON.stringify([{ id: "summary", title: "Summary", purpose: "Summarize the notes", body: "Summarize the notes." }]);
-  }, options);
+/** The fixture package, asking for the Home (a code package's Manifest `runtime: { scope: "home" }`). */
+export const homePackage = (publisher = newPublisher(), options: { pluginId?: string; version?: string } = {}): PluginPackageBundle =>
+  signedPackage(publisher, undefined, { ...options, scope: "home" });
 export const ref = (action: { capability_id: string; version: number }) => ({ capability_id: action.capability_id, version: action.version });
 export const person = (projectId: string | null = DEMO_PROJECT_ID): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: projectId, permissions: PLUGIN_INSTALL_PERMISSIONS,
   user_action: { source: "management", conversation_ref: "bl628:install", message_ref: "bl628:confirm" } });

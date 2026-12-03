@@ -9,7 +9,7 @@ import { AGENT_TOOLS } from "@molis-ai/molis-work-service-agent-host";
 import { gatherKit } from "@molis-ai/molis-work-service-kit";
 import { CONTENT_PLUGIN_ID, MEETING_NOTES, signedContentPackage } from "./fixtures/content-package.js";
 import { kitHost } from "./fixtures/kit-host.js";
-import { newPublisher } from "./fixtures/sandbox-package.js";
+import { newPublisher } from "./fixtures/code-package.js";
 
 // The AI kit (specs/capability-pack/contract-design.md §4, §7): `kit.catalog.list@1` over a real Host, real owners and a real content
 // package; packs are gathered on every call from the owners' reports, nothing is stored.

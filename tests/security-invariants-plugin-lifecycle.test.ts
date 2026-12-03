@@ -4,12 +4,12 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import { SANDBOX_PACKAGE_FILES, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_PACKAGE_FILES, type PluginManifest, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, pluginControlActions, pluginInstallProvider } from "@molis-ai/molis-work-app-local-host";
-import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
-import { caller, installedPackageHost, mac, observeSignedPackageLifecycle, projectInstallation, readsAndWrites } from "./fixtures/signed-package-host.js";
+import { PACKAGE_CODE, PACKAGE_PLUGIN_ID, newPublisher, signedPackage, type PackageFiles } from "./fixtures/code-package.js";
+import { caller, installedPackageHost, mac, observeSignedPackageLifecycle, projectInstallation } from "./fixtures/signed-package-host.js";
 
 // BL-623 (ac-trust, S-84): what the person does with a plugin installed from a signed package once it is installed. A newer package of the same
 // plugin and publisher is its upgrade (the install path, preview then confirm); switching it off and on and taking it off are three actions of
@@ -18,14 +18,17 @@ import { caller, installedPackageHost, mac, observeSignedPackageLifecycle, proje
 // switching on runs it again; BL623-04 taking it off keeps or deletes the data as the person says; BL623-06 only the person, in a project, reaches the three actions; BL623-07 a plugin that did not
 // come from a signed package is not touched by them.
 
-const V2 = `export const operations = {
-  'notes.list': async (_input, sdk) => JSON.parse((await sdk.storage.get('notes')) ?? '[]'),
-  'notes.add': async (input, sdk) => { const notes = JSON.parse((await sdk.storage.get('notes')) ?? '[]'); notes.push({ id: String(notes.length + 1), text: 'v2:' + input.text }); await sdk.storage.set('notes', JSON.stringify(notes)); return true; }
-};\n`;
+/** The other code of version 1.1.0: what it adds it keeps as `v2:` and the text. */
+const V2 = PACKAGE_CODE.replace("text: input.text,", "text: 'v2:' + input.text,");
 /** The package of version 1.1.0 that declares it can be upgraded to from 1.0.0, and runs other code. */
-const upgrade = (declare = true) => (files: Parameters<typeof readsAndWrites>[0], manifest: { upgrade_compatibility?: { compatible_from_versions: string[] } }) => {
-  readsAndWrites(files); files[SANDBOX_PACKAGE_FILES.entrypoint] = V2;
+const upgrade = (declare = true) => (files: PackageFiles, manifest: PluginManifest) => {
+  files[PLUGIN_PACKAGE_FILES.entry] = V2;
   if (declare) manifest.upgrade_compatibility = { compatible_from_versions: ["1.0.0"] };
+};
+/** The package that does not ask for its private storage, so its code has none to read or write. */
+const withoutStorage = (_files: PackageFiles, manifest: PluginManifest) => {
+  manifest.permissions = manifest.permissions.filter(item => item.permission !== "storage:private");
+  manifest.actions = manifest.actions!.map(entry => ({ ...entry, action: { ...entry.action, permissions: [] } })) as typeof manifest.actions;
 };
 const refused = (code: string) => (error: unknown) => error instanceof ActionError && error.code === code;
 
@@ -40,7 +43,7 @@ const only = async (h: Host) => { const [one] = await h.plugins(); return one!; 
 test("BL623-01 S-84 a newer package of an installed plugin and publisher is its upgrade: the installation and its data stay and the new code runs", mac, async () => {
   const h = await installedPackageHost(), publisher = newPublisher();
   try {
-    await h.install(signedPackage(publisher, readsAndWrites));
+    await h.install(signedPackage(publisher));
     const before = await only(h);
     assert.equal(before.version, "1.0.0");
     await add(h, "one");
@@ -59,31 +62,31 @@ test("BL623-01 S-84 a newer package of an installed plugin and publisher is its 
 test("BL623-01 S-84 a newer package that asks for more than the installed one gets it from the person's confirmation of the preview, and not before", mac, async () => {
   const h = await installedPackageHost(), publisher = newPublisher();
   try {
-    await h.install(signedPackage(publisher));
-    await assert.rejects(add(h, "one"), error => error instanceof Error, "the installed version declares only a write, so its reading is refused");
+    await h.install(signedPackage(publisher, withoutStorage));
+    await assert.rejects(add(h, "one"), error => error instanceof Error, "the installed version does not ask for its private storage, so its code has none to read or write");
     await h.install(signedPackage(publisher, upgrade(), { version: "1.1.0" }));
     await add(h, "two");
-    assert.deepEqual(await notes(h), ["v2:two"], "the new version, which declares the read as well, runs with what the person agreed to");
+    assert.deepEqual(await notes(h), ["v2:two"], "the new version, which asks for its private storage, runs with what the person agreed to");
   } finally { await h.close(); }
 });
 
 test("BL623-02 S-84 what is not an upgrade is refused and changes nothing: the same version, one that does not declare the upgrade, another publisher's package", mac, async () => {
   const h = await installedPackageHost(), publisher = newPublisher();
   try {
-    await h.install(signedPackage(publisher, readsAndWrites));
+    await h.install(signedPackage(publisher));
     await add(h, "one");
     const unchanged = async () => {
       const one = await only(h);
       assert.deepEqual([one.version, one.state], ["1.0.0", "running"]);
       assert.deepEqual(await notes(h), ["one"]);
     };
-    await assert.rejects(h.install(signedPackage(publisher, readsAndWrites)), refused("plugin.upgrade_required"), "the same version again");
+    await assert.rejects(h.install(signedPackage(publisher)), refused("plugin.upgrade_required"), "the same version again");
     await unchanged();
     await assert.rejects(h.install(signedPackage(publisher, upgrade(false), { version: "1.1.0" })), refused("plugin.upgrade_required"), "a package that does not say it can be upgraded to from this version");
     await unchanged();
     const consents = h.ledger.consents(PACKAGE_PLUGIN_ID);
     const other = newPublisher();
-    await assert.rejects(h.install(signedPackage(other, readsAndWrites, { version: "2.0.0" })), refused("plugin.definition_conflict"), "another publisher's package of the same plugin");
+    await assert.rejects(h.install(signedPackage(other, undefined, { version: "2.0.0" })), refused("plugin.definition_conflict"), "another publisher's package of the same plugin");
     assert.deepEqual(h.ledger.consents(PACKAGE_PLUGIN_ID), consents, "and no consent was recorded on the way");
     await unchanged();
   } finally { await h.close(); }
@@ -98,19 +101,19 @@ const installStep = (h: Host) => async (bundle: PluginPackageBundle) => {
   return { code, unchanged: isDeepStrictEqual(await writtenIn(h), before) };
 };
 /** The package declares it can be upgraded to from these versions, and reads and writes notes. */
-const declaring = (...versions: string[]) => (files: Parameters<typeof readsAndWrites>[0], manifest: { upgrade_compatibility?: { compatible_from_versions: string[] } }) => {
-  readsAndWrites(files); manifest.upgrade_compatibility = { compatible_from_versions: versions };
+const declaring = (...versions: string[]) => (_files: PackageFiles, manifest: PluginManifest) => {
+  manifest.upgrade_compatibility = { compatible_from_versions: versions };
 };
 
 test("RAC-1839 S-84 BL-623 its own publisher's package of an installed plugin that is not an upgrade is refused at the confirmation with plugin.upgrade_required, before the package is kept: no new package on disk, and the installation and its data stay", mac, async () => {
   const h = await installedPackageHost(), publisher = newPublisher();
   try {
-    await h.install(signedPackage(publisher, readsAndWrites));
+    await h.install(signedPackage(publisher));
     await add(h, "one");
     const installed = await only(h), step = installStep(h);
     const results: Record<string, { code: string; unchanged: boolean }> = {};
     results["the same version, declaring it can be upgraded to from itself"] = await step(signedPackage(publisher, declaring("1.0.0")));
-    results["an earlier version"] = await step(signedPackage(publisher, readsAndWrites, { version: "0.9.0" }));
+    results["an earlier version"] = await step(signedPackage(publisher, undefined, { version: "0.9.0" }));
     results["a later version that declares nothing"] = await step(signedPackage(publisher, upgrade(false), { version: "1.1.0" }));
     results["a later version that declares another source"] = await step(signedPackage(publisher, declaring("0.5.0"), { version: "1.2.0" }));
     const refusedUntouched = { code: "plugin.upgrade_required", unchanged: true };
@@ -125,7 +128,7 @@ test("RAC-1839 S-84 BL-623 its own publisher's package of an installed plugin th
 test("BL623-03 S-84 a signed plugin switched off keeps its data and stays off across a restart; switched on it runs again", mac, async () => {
   const h = await installedPackageHost({ catalog: true }), publisher = newPublisher();
   try {
-    await h.install(signedPackage(publisher, readsAndWrites));
+    await h.install(signedPackage(publisher));
     await add(h, "one");
     assert.deepEqual(await h.control("disable", { plugin_id: PACKAGE_PLUGIN_ID }), { plugin_id: PACKAGE_PLUGIN_ID, state: "disabled" });
     assert.equal((await only(h)).state, "disabled");
@@ -143,7 +146,7 @@ test("BL623-03 S-84 a signed plugin switched off keeps its data and stays off ac
 async function upgradeWhileOff(restart: boolean) {
   const h = await installedPackageHost({ catalog: true }), publisher = newPublisher();
   try {
-    await h.install(signedPackage(publisher, readsAndWrites));
+    await h.install(signedPackage(publisher));
     await add(h, "one");
     await h.control("disable", { plugin_id: PACKAGE_PLUGIN_ID });
     if (restart) await h.reopen();
@@ -163,14 +166,14 @@ test("BL623-03 S-84 a signed plugin that is switched off can still be upgraded a
 test("BL623-04 S-84 taking a signed plugin off keeps its data when the person says so, and deletes it when they do not", mac, async () => {
   const h = await installedPackageHost(), publisher = newPublisher();
   try {
-    await h.install(signedPackage(publisher, readsAndWrites));
+    await h.install(signedPackage(publisher));
     const { install_id } = await only(h);
     await add(h, "one");
     assert.deepEqual(await h.control("uninstall", { plugin_id: PACKAGE_PLUGIN_ID, keep_data: true }), { plugin_id: PACKAGE_PLUGIN_ID, state: "uninstalled" });
     assert.deepEqual(await h.plugins(), [], "it is no longer installed");
     assert.equal(await h.operation("notes.add"), undefined, "its actions are gone");
     assert.notDeepEqual(await h.data(install_id), [], "its data was kept");
-    await h.install(signedPackage(publisher, readsAndWrites));
+    await h.install(signedPackage(publisher));
     assert.deepEqual(await notes(h), ["one"], "installed again, it finds what it kept");
     const again = (await only(h)).install_id;
     await h.control("uninstall", { plugin_id: PACKAGE_PLUGIN_ID, keep_data: false });
@@ -218,21 +221,21 @@ test("BL623-07 S-84 a plugin that did not come from a signed package is not touc
 });
 /** The files of one package the Host kept, replaced by another signed build of the same plugin, publisher and version. */
 async function replaceKeptPackage(h: Host, bundle: PluginPackageBundle) {
-  const root = join(h.home, "plugin-packages"), [directory] = await readdir(root), entry = bundle.payload.files.find(file => file.path === SANDBOX_PACKAGE_FILES.entrypoint)!;
+  const root = join(h.home, "plugin-packages"), [directory] = await readdir(root), entry = bundle.payload.files.find(file => file.path === PLUGIN_PACKAGE_FILES.entry)!;
   // The store keeps its files read-only; the test puts a build that starts the same way and then refuses to start in their place.
   await chmod(join(root, directory!, "bundle.json"), 0o600);
-  await chmod(join(root, directory!, SANDBOX_PACKAGE_FILES.entrypoint), 0o600);
+  await chmod(join(root, directory!, PLUGIN_PACKAGE_FILES.entry), 0o600);
   await writeFile(join(root, directory!, "bundle.json"), JSON.stringify(bundle));
-  await writeFile(join(root, directory!, SANDBOX_PACKAGE_FILES.entrypoint), Buffer.from(entry.content_base64, "base64"));
+  await writeFile(join(root, directory!, PLUGIN_PACKAGE_FILES.entry), Buffer.from(entry.content_base64, "base64"));
 }
 /** The entrypoint that starts fine when it is first read and refuses to start from then on: how a kept package can fail a later start. */
-const crashesOnStart = (files: Parameters<typeof readsAndWrites>[0]) => { files[SANDBOX_PACKAGE_FILES.entrypoint] = "throw new Error('boom');\n"; };
+const crashesOnStart = (files: PackageFiles) => { files[PLUGIN_PACKAGE_FILES.entry] = "throw new Error('boom');\n"; };
 /**
  * One failed start leaves the installation crashed. Its own Runtime's failed recoveries consume the recovery budget and quarantine it.
  * The settings switch cannot recover a crashed installation.
  */
 async function quarantine(h: Host, publisher: ReturnType<typeof newPublisher>, observed: ReturnType<typeof observeSignedPackageLifecycle>) {
-  await h.install(signedPackage(publisher, readsAndWrites));
+  await h.install(signedPackage(publisher));
   await add(h, "one");
   assert.deepEqual(await notes(h), ["one"], "the installation holds business data");
   await replaceKeptPackage(h, signedPackage(publisher, crashesOnStart));
@@ -253,7 +256,7 @@ test("RAC-2298 S-84 a quarantined signed-package plugin that meets a package tha
     const installed = await only(h), consents = h.ledger.consents(PACKAGE_PLUGIN_ID), data = await h.data(installed.install_id);
     const directories = (await readdir(join(h.home, "plugin-packages"))).sort();
     assert.notDeepEqual(data, [], "the quarantined installation still holds its business data");
-    await assert.rejects(h.install(signedPackage(publisher, readsAndWrites)), refused("plugin.upgrade_required"), "the same version again, after the quarantine");
+    await assert.rejects(h.install(signedPackage(publisher)), refused("plugin.upgrade_required"), "the same version again, after the quarantine");
     assert.deepEqual(await only(h), installed, "the installation is as it was, still quarantined");
     assert.deepEqual(h.ledger.consents(PACKAGE_PLUGIN_ID), consents, "and its recorded consents");
     assert.deepEqual((await readdir(join(h.home, "plugin-packages"))).sort(), directories, "and the kept package");
@@ -264,7 +267,7 @@ test("RAC-2298 S-84 a quarantined signed-package plugin that meets a package tha
 test("RAC-2298 S-84 a signed-package plugin whose kept package is gone that meets a package that is not its upgrade is still refused at the confirmation with plugin.upgrade_required, and nothing is kept", mac, async () => {
   const h = await installedPackageHost(), publisher = newPublisher();
   try {
-    await h.install(signedPackage(publisher, readsAndWrites));
+    await h.install(signedPackage(publisher));
     await add(h, "one");
     assert.deepEqual(await notes(h), ["one"], "the installation holds business data");
     const consents = h.ledger.consents(PACKAGE_PLUGIN_ID), data = await h.data((await only(h)).install_id);
@@ -273,7 +276,7 @@ test("RAC-2298 S-84 a signed-package plugin whose kept package is gone that meet
     for (const file of await readdir(kept)) await unlink(join(kept, file));
     // The listing reads the kept package (#1642), so the installation as it was is the one seen once that package is gone.
     const installed = await only(h);
-    await assert.rejects(h.install(signedPackage(publisher, readsAndWrites)), refused("plugin.upgrade_required"), "the same version again, with the kept package gone");
+    await assert.rejects(h.install(signedPackage(publisher)), refused("plugin.upgrade_required"), "the same version again, with the kept package gone");
     assert.deepEqual(await only(h), installed, "the installation is as it was");
     assert.deepEqual(h.ledger.consents(PACKAGE_PLUGIN_ID), consents, "and its recorded consents");
     assert.deepEqual((await readdir(root)).sort(), [directory], "and the packages kept for it");

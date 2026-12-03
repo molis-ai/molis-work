@@ -9,7 +9,7 @@ import test from "node:test";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { homeIntegrationRegistry, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
-import { newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
+import { newPublisher, signedPackage } from "./fixtures/code-package.js";
 import { person, ref } from "./fixtures/home-sandbox.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";

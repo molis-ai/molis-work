@@ -16,7 +16,7 @@ import type { MessagePort } from "node:worker_threads";
 export type Outcome = { readonly value: unknown } | { readonly error: unknown };
 export type Answer = Outcome | { readonly pending: true };
 
-/** What a plugin's worker and the Host say to each other: the same four messages each way. */
+/** What a plugin's worker and the Host say to each other: the same five messages each way. */
 export type CallMessage =
   /**
    * Call a function of the other side by reference. `token` names the Host call the plugin is running in: the Host issues it on its
@@ -30,7 +30,9 @@ export type CallMessage =
   /** The outcome of a call answered `pending`. */
   | { readonly t: "settle"; readonly id: number; readonly outcome: Outcome }
   /** A function of the other side this side no longer holds. */
-  | { readonly t: "release"; readonly ref: number };
+  | { readonly t: "release"; readonly ref: number }
+  /** The outcome of a promise this side sent inside a value (`marshal.ts`), by the number it sent it as. */
+  | { readonly t: "resolve"; readonly promise: number; readonly outcome: Outcome };
 
 /** Worker → Host (the ExtensionHost's main thread adds `plugin`). */
 export type FromWorker =

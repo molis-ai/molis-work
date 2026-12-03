@@ -156,7 +156,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       client: options.actions.client, plugin_caller: pluginCaller, provider_id: providerId, record: () => options.record?.(context.install_id) ?? null });
     agents = pluginAgentsFor(options.home, manifest, context, pluginCaller, () => options.record?.(context.install_id) ?? null);
     // The terminal may open in the instance's own declared files.
-    terminal = options.home ? pluginTerminalFor({ home: options.home.directory, manifest, context, ownerFiles: ownerFiles?.client, assertActive }) : undefined;
+    terminal = pluginTerminalFor({ home: options.home?.directory, manifest, execution: definition.execution, context, ownerFiles: ownerFiles?.client, assertActive });
     // Version control by declaration and grant (S-git-plugin-command-scope); `{source_run}` reads resolve through the same checks as a
     // review's `source_run` (the reviews service's resolver over the agent host's run places).
     vcs = options.home ? pluginVcsFor({ home: options.home.directory, manifest, context, project_id: options.project_id ?? null,
@@ -357,7 +357,7 @@ interface SessionParts {
   readonly scheduler: import("@molis-ai/molis-work-contracts/platform/plugin").PluginScheduleClient | undefined;
   /** The Host's text model, when the Manifest declares `model:read` or `model:invoke` (`pluginModelFor`); only `model:invoke` sends requests. */
   readonly model: PluginModelClient | undefined;
-  /** The instance's image connections: its Manifest's `image_generation`, or a signed package's derived from `effects.imageGeneration` (`projectImageGenerationFor`). */
+  /** The instance's image connections, from its Manifest's `image_generation` (`projectImageGenerationFor`). */
   readonly imageGeneration: import("@molis-ai/molis-work-contracts/platform/plugin").PluginImageGenerationClient | undefined;
   /** Looking for command-line tools on this machine, only when the Manifest declares `local_tools` (`pluginLocalToolsFor`, PG-112, S-79). */
   readonly localTools: ReturnType<typeof pluginLocalToolsFor>;

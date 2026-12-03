@@ -1,6 +1,6 @@
 import { installedPackageHost } from "./fixtures/signed-package-host.js";
-import { packageMethod, signedAgentPackage } from "./fixtures/sandbox-package.js";
-import { homeAgentDefinitions, readSandboxPackage } from "@molis-ai/molis-work-app-local-host";
+import { packageMethod } from "./fixtures/code-package.js";
+import { homeAgentDefinitions, readCodePackage } from "@molis-ai/molis-work-app-local-host";
 type PluginInstallPreviewResult = Awaited<ReturnType<PluginInstallService["preview"]>>;
 import assert from "node:assert/strict";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -12,7 +12,7 @@ import { isDeepStrictEqual } from "node:util";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord, PluginManifest, PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { SANDBOX_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { localPackageSignAction, type LocalPackageSignResult } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { ActionService, assertActionInput, compileActionSchema } from "@molis-ai/molis-work-kernel";
@@ -25,7 +25,7 @@ import { DEMO_PROJECT_ID, HOST_PLUGIN_IDS, MolisWorkLocalHost, openHomePluginSto
   pluginConsentProvider, pluginInstallActions, pluginInstallProvider, runLocalPluginDevelopment, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
-import { PACKAGE_PLUGIN_ID, newPublisher, packageFiles, payloadOf, signedPackage, type PackageFiles } from "./fixtures/sandbox-package.js";
+import { PACKAGE_PLUGIN_ID, newPublisher, packageFiles, payloadOf, signedPackage, type PackageFiles } from "./fixtures/code-package.js";
 import { SECOND_PLUGIN_ID } from "./fixtures/home-sandbox.js";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
 
@@ -61,7 +61,7 @@ async function harness(ledger: PluginConsentLedger = new MemoryPluginConsentLedg
       const earlier = projectRecords.findIndex(item => item.plugin_id === record.plugin_id && item.publisher_signature === record.publisher_signature);
       if (earlier >= 0) projectRecords[earlier] = { ...record, state: projectRecords[earlier]!.state }; else projectRecords.push(record);
     },
-    installed: async () => { await beforeInstalled?.(); return projectRecords.map(record => ({ record, manifest: undefined })); }, control: async () => "disabled" });
+    installed: async () => { await beforeInstalled?.(); return projectRecords.map(record => ({ record, manifest: undefined })); }, control: async () => ({ state: "disabled" }) });
   /** Nothing the install path writes exists: no kept package, no installation. */
   const nothingWritten = () => {
     assert.equal(existsSync(join(home, "plugin-packages")), false, "no package was kept");
@@ -245,7 +245,7 @@ test("RAC-382 S-84 a package altered after it was signed is refused with plugin.
   try {
     const publisher = newPublisher(), bundle = signedPackage(publisher);
     const altered = structuredClone(bundle);
-    altered.payload.files = altered.payload.files.map(file => file.path === "plugin.mjs" ? { ...file, content_base64: Buffer.from("export const operations = {};\n").toString("base64") } : file);
+    altered.payload.files = altered.payload.files.map(file => file.path === PLUGIN_PACKAGE_FILES.entry ? { ...file, content_base64: Buffer.from("export const operations = {};\n").toString("base64") } : file);
     await assert.rejects(h.service.preview({ bundle: altered }, who), refused("plugin.signature_invalid"));
     const other = newPublisher();
     await assert.rejects(h.service.preview({ bundle: { ...bundle, publisher_key: { algorithm: "ed25519", spki_base64: other.signer.public_key_spki_base64 } } }, who), refused("plugin.signer_mismatch"));
@@ -254,28 +254,13 @@ test("RAC-382 S-84 a package altered after it was signed is refused with plugin.
   } finally { await h.done(); }
 });
 
-const NOT_IN_THE_FORMAT: Array<[string, (files: PackageFiles, manifest: PluginManifest) => void]> = [
+const NOT_IN_THE_FORMAT: Array<[string, (files: PackageFiles, manifest: PluginManifest) => void | PluginManifest]> = [
   ["a file the format does not have", files => { files["extra.txt"] = "hello"; }],
-  ["no prompts.json", files => { delete files["prompts.json"]; }],
-  ["no contract.json", files => { delete files["contract.json"]; }],
-  ["a contract for another plugin", files => { files["contract.json"] = files["contract.json"]!.replace(PACKAGE_PLUGIN_ID, "ec816a07-64a6-4a90-a5d1-0df59fc85458"); }],
-  ["an interface key the format does not have", files => { files["interface.json"] = JSON.stringify({ ...JSON.parse(files["interface.json"]!), script: "alert(1)" }); }],
-  ["no parts", files => { files["interface.json"] = JSON.stringify({ parts: [], nodes: [] }); }],
-  ["a part that reads an operation its region does not have", files => {
-    const shape = JSON.parse(files["interface.json"]!); shape.parts[1].read.operationId = "notes.erase"; files["interface.json"] = JSON.stringify(shape);
-  }],
-  ["a component outside the choices for its part", files => {
-    const shape = JSON.parse(files["interface.json"]!); shape.nodes[0].kind = "no-such-component"; files["interface.json"] = JSON.stringify(shape);
-  }],
-  ["a prompt that is not { id, title, purpose, body }", files => { files["prompts.json"] = JSON.stringify([{ id: "x", title: "t" }]); }],
-  ["a Manifest with a route of its own", (_files, manifest) => { (manifest.routes as unknown[]).push({ route_id: "extra", method: "GET", path: "/extra" }); }],
-  ["a Manifest whose view is somewhere else", (_files, manifest) => { manifest.ui!.views![0]!.title = "Another"; }],
-  // BL-588: whatever a Manifest declares beyond the sandbox shape has no sandbox form, so it is refused at the package, not installed to run in the Host.
-  ["an integration plugin (a connector driver runs in the Host)", (_files, manifest) => { Object.assign(manifest, { kind: "integration" }); }],
-  ["a look for local tools", (_files, manifest) => { Object.assign(manifest, { local_tools: { tools: [{ tool_id: "git", binaries: ["git"] }] } }); manifest.permissions = [...manifest.permissions, { permission: "local-tools:read", reason: "x" }]; }],
-  ["an event of its own", (_files, manifest) => { Object.assign(manifest, { events: { publishes: [{ event_type_id: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9.changed", type_version: 1 }], subscribes: [] } }); }],
-  ["a port of its own", (_files, manifest) => { Object.assign(manifest, { ports: { inputs: [], outputs: [] } }); }],
-  ["a permission the contract does not ask for", (_files, manifest) => { manifest.permissions = [...manifest.permissions, { permission: "network:any", reason: "x" }]; }],
+  ["no index.mjs", files => { files[PLUGIN_PACKAGE_FILES.entry] = undefined; }],
+  ["an empty index.mjs", files => { files[PLUGIN_PACKAGE_FILES.entry] = ""; }],
+  ["an empty client.mjs", files => { files[PLUGIN_PACKAGE_FILES.client] = ""; }],
+  ["a content package that carries code", (_files, manifest) => { Object.assign(manifest, { kind: "content" }); }],
+  ["a method whose body the package does not ship", (_files, manifest) => ({ ...manifest, methods: [packageMethod("proofread", "校对", "逐项核对事实")] })],
 ];
 
 test("RAC-383 S-84 a package that verifies but is not in the sandbox package format is refused with plugin.declaration_invalid, before anything is written", async () => {
@@ -296,12 +281,12 @@ function replaceSignedFile(bundle: PluginPackageBundle, path: string, contents: 
   file.content_base64 = Buffer.from(contents).toString("base64");
 }
 
-test("BL910-01 S-103 signed sandbox packages that declare terminal:run are refused at preview with the reason and no writes", async t => {
+test("BL910-01 S-103 installed packages that declare terminal:run are refused at preview with the reason and no writes", async t => {
   const h = await harness(undefined, true), publisher = newPublisher();
   t.after(h.done);
   const stopped = async (bundle: PluginPackageBundle) => {
     await assert.rejects(h.service.preview({ bundle }, who), {
-      code: "plugin.declaration_invalid", kind: "invalid", message: /不能打开终端.*沙箱外.*系统权限/,
+      code: "plugin.declaration_invalid", kind: "invalid", message: /不能打开终端.*系统权限.*插件进程之外/,
     });
     h.nothingWritten();
   };
@@ -329,7 +314,7 @@ test("BL910-02 S-103 a terminal declaration cannot mask signature, publisher-key
   t.after(h.done);
   const bundle = signedPackage(publisher, (_files, manifest) => { manifest.permissions = [...manifest.permissions, terminalPermission()]; });
   const tampered = structuredClone(bundle);
-  replaceSignedFile(tampered, "plugin.mjs", "export const operations = {};\n");
+  replaceSignedFile(tampered, PLUGIN_PACKAGE_FILES.entry, "export const operations = {};\n");
   const mismatched = structuredClone(bundle);
   replaceSignedFile(mismatched, "manifest.json", JSON.stringify({ ...mismatched.payload.manifest, name: "Different inside" }));
   // The normal signer refuses inconsistent Manifests; construct the Ed25519 signature over these exact bytes.
@@ -347,7 +332,9 @@ test("BL910-02 S-103 a terminal declaration cannot mask signature, publisher-key
   const unrelated = signedPackage(publisher, (_files, manifest) => {
     manifest.permissions = [...manifest.permissions, { permission: "network:any", reason: "Read network" }];
   });
-  await assert.rejects(h.service.preview({ bundle: unrelated }, who), { code: "plugin.declaration_invalid", message: /清单不是沙箱插件的形状/ });
+  // Another permission is not the terminal's: the package previews, with the permission shown for the person's consent.
+  const previewed = await h.service.preview({ bundle: unrelated }, who);
+  assert.ok(previewed.preview.permissions.some(item => item.permission === "network:any"));
   h.nothingWritten();
 });
 
@@ -409,15 +396,14 @@ test("RAC-393 S-84 only the person's own action installs: no other audience reac
   } finally { await h.done(); }
 });
 
-// Batch 109-3: a signed package is installed once into the Home's one install table and runs in the projects it is added to; there is no
-// Home-scope package any more. A sandbox package's Manifest must be the shape the Host builds from its files, which has no `runtime`, so one
-// that asks for the Home is not that shape. The range a package could once choose went with it, and so did the case that kept an id to the
-// range its first kept package gave it.
+// Batch 109-3: a signed package is installed once into the Home's one install table and runs in the projects it is added to. S-80 (user
+// 2026-11-28): a package that carries code does not open the personal space, so one whose Manifest asks for the Home is refused at the preview
+// with plugin.home_scope_unavailable; only a content package of Skills may.
 test("RAC-961 RAC-962 S-80 S-84 a package that asks for the Home is refused at the preview, whoever asks, before anything is written", async () => {
   const h = await harness();
   try {
     const home = () => signedPackage(newPublisher(), (_files, manifest) => { manifest.runtime = { scope: "home" }; });
-    await assert.rejects(h.service.preview({ bundle: home() }, who), refused("plugin.declaration_invalid"), "the person's own preview");
+    await assert.rejects(h.service.preview({ bundle: home() }, who), refused("plugin.home_scope_unavailable"), "the person's own preview");
     assert.equal((await h.service.preview({ bundle: signedPackage(newPublisher()) }, who)).runtime_scope, "project", "a package that says nothing runs where it is added");
 
     // The audiences refused for any package are refused for this one too.
@@ -441,7 +427,7 @@ test("S-84 a kept package is read back with the checks it was installed with: it
     assert.throws(() => store.load(PACKAGE_PLUGIN_ID, publisher.identity, "9.9.9"), /找不到已安装的插件包/);
     assert.throws(() => store.load(PACKAGE_PLUGIN_ID, newPublisher().identity, "1.0.0"), /找不到已安装的插件包/, "another publisher's key does not read it");
     const [directory] = await readdir(join(h.home, "plugin-packages"));
-    const code = join(h.home, "plugin-packages", directory!, "plugin.mjs");
+    const code = join(h.home, "plugin-packages", directory!, PLUGIN_PACKAGE_FILES.entry);
     await chmod(code, 0o600); await writeFile(code, "export const operations = {};\n");
     assert.throws(() => store.load(...key), /被改过/, "code that differs from the signed package is not run");
   } finally { await h.done(); }
@@ -521,8 +507,6 @@ test("S-reserved-host-prefix a signed package whose text_prefix is one of the pl
     const publisher = newPublisher();
     const keyed = (prefix: string, pluginId: string) => signedPackage(publisher, (files, manifest) => {
       const locales = { default: "en", available: ["en"], text_prefix: prefix };
-      const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as Record<string, unknown>;
-      files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify({ ...contract, ui: { locales } });
       files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: pluginId, locale: "en", messages: { [`${prefix}.page.title`]: "Notes" } });
       manifest.ui = { ...manifest.ui, locales };
     }, { pluginId });
@@ -544,8 +528,6 @@ test("S-reserved-host-prefix a signed package whose text_prefix is one of the pl
 // prefix the platform knows for that UUID, and the words found by it, are the same afterwards.
 const keyedPackage = (publisher: ReturnType<typeof newPublisher>, prefix: string, pluginId: string) => signedPackage(publisher, (files, manifest) => {
   const locales = { default: "en", available: ["en"], text_prefix: prefix };
-  const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as Record<string, unknown>;
-  files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify({ ...contract, ui: { locales } });
   files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: pluginId, locale: "en", messages: { [`${prefix}.page.title`]: "Notes" } });
   manifest.ui = { ...manifest.ui, locales };
 }, { pluginId });
@@ -624,7 +606,7 @@ test("RAC-1837 S-84 BL-623 in a project, its own publisher's package of an insta
     const a = newPublisher();
     h.projectRecords.push(installedBy(a, PACKAGE_PLUGIN_ID));
     const prior = signedPackage(a);
-    new PluginPackageStore(h.home).save(prior, readSandboxPackage(prior.payload));
+    new PluginPackageStore(h.home).save(prior, readCodePackage(prior.payload));
     const step = confirmStep(h);
     const results: Record<string, { code: string; unchanged: boolean }> = {};
     results["the same version"] = await step(signedPackage(a));
@@ -668,57 +650,64 @@ test("RAC-382 S-84 confirming in a real Host installs the package and starts it 
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
+/** A code package with these methods (Skills), each body at `skills/<skill_id>/SKILL.md`; `compatibleFrom` declares its upgrade. */
+const methodPackage = (publisher: ReturnType<typeof newPublisher>, options: { version: string; methods: ReturnType<typeof packageMethod>[]; bodies?: Record<string, string>;
+  compatibleFrom?: string[]; broken?: boolean }) => signedPackage(publisher, (files, manifest) => {
+  for (const entry of options.methods) files[entry.body!] = options.bodies?.[entry.body!] ?? "逐条核对可验证的事实。";
+  if (options.broken) files[PLUGIN_PACKAGE_FILES.entry] = "throw new Error('signed-method startup failed');\n";
+  return { ...manifest, methods: options.methods, ...(options.compatibleFrom ? { upgrade_compatibility: { compatible_from_versions: options.compatibleFrom } } : {}) };
+}, { version: options.version });
+
+// X-2a: a code package's signed bodies are its methods' (Skills); it ships no role material, so the body the preview shows is a Skill's.
 test("RAC-2640/2643 S-84 preview exposes each signed body and compares the complete installed text before confirmation", { skip: process.platform !== "darwin", timeout: 90_000 }, async () => {
   const h = await installedPackageHost(), publisher = newPublisher(), prefix = "😀".repeat(200);
-  const base = { version: "1.1.0", roles: [{ name: "共享名称", purpose: "审阅", body: "agent/role.md" }], methods: [packageMethod("removed-method", "将被移除", "核对")], bodies: { "agent/role.md": prefix + "旧尾部" } };
+  const shared = (version: number) => packageMethod("shared", "共享名称", "审阅", { version });
+  const base = { version: "1.1.0", methods: [shared(1), packageMethod("removed-method", "将被移除", "核对")], bodies: { "skills/shared/SKILL.md": prefix + "旧尾部" } };
   try {
-    const first = signedAgentPackage(publisher, base);
+    const first = methodPackage(publisher, base);
     const peek = await h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version }, { bundle: first }) as PluginInstallPreviewResult;
-    // SKP-01: roles stay in `agent_bodies`; a method is a Skill and is listed in `skills`, off until the person turns it on.
-    assert.deepEqual(peek.agent_bodies?.map(item => [item.kind, item.name]), [["role", "共享名称"]]);
-    assert.deepEqual(peek.skills?.map(item => [item.skill_id, item.name, item.change, item.state]), [["removed-method", "将被移除", undefined, "off"]]);
-    assert.equal(peek.agent_bodies![0]!.excerpt, prefix, "200 code points, without splitting surrogate pairs");
+    // SKP-01: a method is a Skill and is listed in `skills`, off until the person turns it on.
+    assert.deepEqual(peek.skills?.map(item => [item.skill_id, item.name, item.change, item.state]), [["shared", "共享名称", undefined, "off"], ["removed-method", "将被移除", undefined, "off"]]);
+    assert.equal(peek.skills![0]!.excerpt, prefix, "200 code points, without splitting surrogate pairs");
     assert.equal(peek.preview.publisher_signature, publisher.identity); assert.equal(peek.preview.version, "1.1.0");
     assert.deepEqual(await h.plugins(), []);
     await assert.rejects(h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id, version: 3 }, { bundle: first }));
     await assert.rejects(h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id, version: 4 }, { bundle: first }));
     await h.install(first);
-    const next = signedAgentPackage(publisher, { ...base, version: "1.2.0", compatibleFrom: ["1.1.0"], methods: [packageMethod("new-method", "新增方法", "整理")], bodies: { "agent/role.md": prefix + "新尾部", "skills/new-method/SKILL.md": "<script>仅为文本</script>" } });
+    const next = methodPackage(publisher, { version: "1.2.0", compatibleFrom: ["1.1.0"], methods: [shared(2), packageMethod("new-method", "新增方法", "整理")],
+      bodies: { "skills/shared/SKILL.md": prefix + "新尾部", "skills/new-method/SKILL.md": "<script>仅为文本</script>" } });
     const preview = await h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version }, { bundle: next }) as PluginInstallPreviewResult;
     // RAC-2643: a changed tail beyond the displayed 200 code points still changes the upgrade preview.
-    assert.deepEqual(preview.agent_bodies?.map(item => [item.kind, item.name, item.change]), [["role", "共享名称", "changed"]]);
-    assert.deepEqual(preview.skills?.map(item => [item.skill_id, item.name, item.change, item.excerpt]), [["new-method", "新增方法", "added", "<script>仅为文本</script>"], ["removed-method", "将被移除", "removed", "逐条核对可验证的事实。"]]);
-    assert.equal(preview.agent_bodies![0]!.excerpt, prefix, "same excerpt still reports the full-body change");
+    assert.deepEqual(preview.skills?.map(item => [item.skill_id, item.name, item.change, item.excerpt]), [["shared", "共享名称", "body_changed", prefix],
+      ["new-method", "新增方法", "added", "<script>仅为文本</script>"], ["removed-method", "将被移除", "removed", "逐条核对可验证的事实。"]]);
     assert.equal((await h.plugins())[0]!.version, "1.1.0", "preview keeps the installed version");
-    assert.equal(homeAgentDefinitions(h.home).signedRoles().find(item => item.owner_id === PACKAGE_PLUGIN_ID)!.default_ref.source.plugin_version, "1.1.0");
+    const offered = () => homeAgentDefinitions(h.home).methods().filter(item => item.owner_id === PACKAGE_PLUGIN_ID).map(item => [item.skill_id, item.version, item.source.kind === "plugin" && item.source.plugin_version]);
+    assert.deepEqual(offered(), [["shared", 1, "1.1.0"], ["removed-method", 1, "1.1.0"]]);
     await h.client.invoke(h.person, { capability_id: pluginInstallActions.confirm.capability_id, version: 1 }, { preview_id: preview.preview_id, consent: true });
     assert.equal((await h.plugins())[0]!.version, "1.2.0");
-    const role = homeAgentDefinitions(h.home).signedRoles().find(item => item.owner_id === PACKAGE_PLUGIN_ID)!;
-    assert.equal(homeAgentDefinitions(h.home).signedMaterial(role.install_id, role.default_ref).body, prefix + "新尾部");
-    await assert.rejects(h.install(signedAgentPackage(publisher, { ...base, version: "1.3.0", compatibleFrom: ["1.2.0"], broken: true, bodies: { "agent/role.md": "未成功的新正文" } })));
-    const current = homeAgentDefinitions(h.home).signedRoles().find(item => item.owner_id === PACKAGE_PLUGIN_ID)!;
-    assert.equal(current.default_ref.source.plugin_version, "1.2.0");
-    assert.equal(homeAgentDefinitions(h.home).signedMaterial(current.install_id, current.default_ref).body, prefix + "新尾部");
+    assert.deepEqual(offered(), [["shared", 2, "1.2.0"], ["new-method", 1, "1.2.0"]]);
+    await assert.rejects(h.install(methodPackage(publisher, { version: "1.3.0", compatibleFrom: ["1.2.0"], broken: true, methods: [shared(3)], bodies: { "skills/shared/SKILL.md": "未成功的新正文" } })));
+    assert.deepEqual(offered(), [["shared", 2, "1.2.0"], ["new-method", 1, "1.2.0"]], "a failed upgrade leaves the installed version's bodies");
   } finally { await h.close(); }
 });
 
 // D0246/D0247: signed text comparison is independent of OS process isolation.
 test("D0246 D0247 S-84 complete signed bodies and changed tails are reviewed on every platform", async () => {
   const h = await harness(), publisher = newPublisher(), prefix = "😀".repeat(200);
-  const base = { version: "1.1.0", roles: [{ name: "共享名称", purpose: "审阅", body: "agent/role.md" }], bodies: { "agent/role.md": prefix + "旧尾部" } };
+  const shared = (version: number) => packageMethod("shared", "共享名称", "审阅", { version });
   try {
-    const first = signedAgentPackage(publisher, base);
+    const first = methodPackage(publisher, { version: "1.1.0", methods: [shared(1)], bodies: { "skills/shared/SKILL.md": prefix + "旧尾部" } });
     const initial = await h.service.preview({ bundle: first }, who);
-    const body = initial.agent_bodies![0]!;
-    assert.equal(body.excerpt, prefix); assert.equal(body.truncated, true);
-    assert.equal(body.total_chars, 203); assert.equal(body.body, prefix + "旧尾部");
+    assert.equal(initial.skills![0]!.excerpt, prefix);
     assert.equal(await confirmIn(h.service)(first), "installed");
-    h.projectRecords.push(installRecord(readSandboxPackage(first.payload).manifest));
-    const next = signedAgentPackage(publisher, { ...base, version: "1.2.0", compatibleFrom: ["1.1.0"], bodies: { "agent/role.md": prefix + "新尾部" } });
+    h.projectRecords.push(installRecord(readCodePackage(first.payload).manifest));
+    const next = methodPackage(publisher, { version: "1.2.0", compatibleFrom: ["1.1.0"], methods: [shared(2)], bodies: { "skills/shared/SKILL.md": prefix + "新尾部" } });
     const preview = await h.service.preview({ bundle: next }, who);
-    assert.equal(preview.agent_bodies![0]!.excerpt, prefix);
-    assert.equal(preview.agent_bodies![0]!.change, "changed");
-    assert.equal(preview.agent_bodies![0]!.body, prefix + "新尾部");
+    assert.equal(preview.skills![0]!.excerpt, prefix);
+    assert.equal(preview.skills![0]!.change, "body_changed", "the whole body is compared, not the excerpt");
+    // SKC-04: a changed body keeps no version the running rounds froze.
+    const sameVersion = methodPackage(publisher, { version: "1.2.0", compatibleFrom: ["1.1.0"], methods: [shared(1)], bodies: { "skills/shared/SKILL.md": prefix + "新尾部" } });
+    await assert.rejects(h.service.preview({ bundle: sameVersion }, who), refused("plugin.declaration_invalid"));
     assert.equal(h.projectRecords[0]!.version, "1.1.0", "preview does not install");
     const actions = new ActionService(); actions.registerProvider(pluginInstallProvider(h.service));
     const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: who.project_id, permissions: PLUGIN_INSTALL_PERMISSIONS, user_action: { source: "management", conversation_ref: "cli:review", message_ref: "review" } };

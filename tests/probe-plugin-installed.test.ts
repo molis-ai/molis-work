@@ -19,7 +19,7 @@ import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platfo
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { MolisWorkLocalHost, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
-import { newPublisher, signedPackage, type PackageFiles } from "./fixtures/sandbox-package.js";
+import { newPublisher, signedPackage, type PackageFiles } from "./fixtures/code-package.js";
 import { residentManagement } from "./fixtures/resident-management.js";
 import { person, ref, runtimeStore } from "./fixtures/home-sandbox.js";
 

@@ -15,7 +15,7 @@ import { SqlitePluginPrivateStorage, SqlitePluginRuntimeRepository } from "@moli
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { APPROVED, person, ref } from "./fixtures/home-sandbox.js";
-import { PACKAGE_PLUGIN_ID } from "./fixtures/sandbox-package.js";
+import { PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
 import { presentingPackage } from "./fixtures/surface-home-sandbox.js";
 
 const mac = { skip: process.platform !== "darwin", timeout: 90_000 };

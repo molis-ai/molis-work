@@ -26,6 +26,18 @@ export function refuseVcsDeclaration(manifest: unknown): void {
   }
 }
 
+/**
+ * An interactive terminal (`terminal:run`) is only the Host's own build's for now (S-103, BL-910): the program runs outside the ExtensionHost
+ * with all of the person's rights. An installed package that declares it is refused when it is read (the install preview, and every read
+ * after), before anything of the install is written. Opening it to every plugin with install-time consent is X-4 (decision 77).
+ */
+export function refuseTerminalDeclaration(manifest: unknown): void {
+  const permissions = plain(manifest) && Array.isArray(manifest.permissions) ? manifest.permissions : [];
+  if (permissions.some(item => plain(item) && item.permission === 'terminal:run')) {
+    throw pluginErrors.declaration_invalid('安装的插件现在还不能打开终端，因为终端会以你的系统权限在插件进程之外运行。');
+  }
+}
+
 const MAX_MANIFEST_PATTERN_CHARS = 256;
 const MAX_MANIFEST_PATTERN_DEFAULT_CHARS = 512;
 const MAX_REGEX_REPEAT_COUNT = 100;
@@ -202,7 +214,12 @@ export const isCodePackage = (pkg: KeptPackage): pkg is CodePackage => 'code' in
 export function readKeptPackage(payload: PluginPackagePayload): KeptPackage {
   assertSafeManifestPatterns(payload.manifest);
   refuseVcsDeclaration(payload.manifest);
-  if (payload.manifest?.kind !== 'content') return readCodePackage(payload);
+  if (payload.manifest?.kind !== 'content') {
+    // After the package's own checks, so a terminal declaration never masks a package that does not fit.
+    const pkg = readCodePackage(payload);
+    refuseTerminalDeclaration(pkg.manifest);
+    return pkg;
+  }
   const { manifest, skills, blueprint, locale_files } = parseContentPackage(payload);
   const localePacks = pluginLocaleReader(manifest, path => locale_files?.[path] ?? null);
   return { manifest, localePacks, agentBodies: packagedMethodBodies(manifest.methods ?? [], skills), permissions: {}, ...(blueprint ? { blueprint } : {}) };

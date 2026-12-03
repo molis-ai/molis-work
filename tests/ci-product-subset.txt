@@ -267,7 +267,6 @@ tests/plugin-artifact-client.test.ts
 tests/plugin-authoring.test.ts
 tests/plugin-capability-availability.test.ts
 tests/plugin-catalog-companions.test.ts
-tests/plugin-composition.test.ts
 tests/plugin-dependency-resolution.test.ts
 tests/plugin-durable-coordination.test.ts
 tests/plugin-event-recovery.test.ts
@@ -277,7 +276,6 @@ tests/plugin-input-graph.test.ts
 tests/plugin-isolation-restart.test.ts
 tests/plugin-lifecycle-states.test.ts
 tests/plugin-market-catalog.test.ts
-tests/plugin-model-generation.test.ts
 tests/plugin-model-selection.test.ts
 tests/plugin-notification-bell.test.ts
 tests/plugin-package.test.ts
@@ -362,7 +360,6 @@ tests/form-draft-retry.test.ts
 tests/form-fillpage-answer-length.test.ts
 tests/functions-agent-references.test.ts
 tests/functions-version-contract.test.ts
-tests/generated-action-costs.test.ts
 tests/generated-plugin-prompts.test.ts
 tests/git-operation-review.test.ts
 tests/git-plugin.test.ts

@@ -33,7 +33,7 @@ export function ownerFilesRoot(homeDirectory: string, projectId: string | null):
 /**
  * A plugin's declared files (`owner_files`, S-64), for every plugin alike: under `<root>/plugin-files/<installation>/<store_name>/`, where the
  * root is the partition the instance runs in (the Home for a Home instance); deleting the partition deletes them with it. A per-partition
- * instance's are its own partition's, never another's. Code run in the ExtensionHost is not told where they are (`rootPath`, RAC-354).
+ * instance's are its own partition's, never another's. Code run in the ExtensionHost is not told where they are: its `rootPath()` is refused (RAC-354).
  */
 export function pluginOwnerFilesFor(scope: PluginOwnerFilesScope & { readonly partitionScope?: { readonly install_id: string; readonly partition_id: string } },
   definition: PluginDefinition, context: Pick<PluginStartContext, "install_id" | "installation_generation" | "requireGrant">, assertActive: () => void): { readonly client: PluginOwnerFilesClient } | undefined {
@@ -46,7 +46,7 @@ export function pluginOwnerFilesFor(scope: PluginOwnerFilesScope & { readonly pa
   const base = ensureOwnerFilesBase(ownerFilesRoot(scope.home.directory, scope.project_id), context.install_id);
   return createPluginOwnerFilesClient(definition.manifest, declaration, openPluginOwnerFiles(base, declaration),
     { install_id: context.install_id, installation_generation: context.installation_generation, assertActive, requireGrant: permission => context.requireGrant(permission) },
-    join(base, declaration.store_name));
+    definition.execution === "sandbox" ? undefined : join(base, declaration.store_name));
 }
 
 /**

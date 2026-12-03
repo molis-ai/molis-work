@@ -4799,8 +4799,6 @@ export interface PluginHostServices {
     readonly storage?: PluginPrivateStorage;
     readonly database?: import("platform/plugin-database").PluginDatabase;
     readonly project_database?: import("platform/plugin-database").PluginProjectDatabase;
-    readonly project_statements?: import("platform/plugin-database").PluginProjectStatements;
-    readonly database_statements?: import("platform/plugin-database").PluginProjectStatements;
     readonly personSettings?: import("platform/plugin-due").PluginPersonSettingsClient;
     readonly due?: import("platform/plugin-due").PluginDueClient;
     readonly scheduler?: import("platform/plugin-scheduler").PluginScheduleClient;
@@ -5707,30 +5705,9 @@ export interface PluginProjectDatabaseTransaction extends PluginDatabaseTransact
     readonly decision?: ProjectTrustedDecision;
 }
 
-export type PluginProjectRow = Record<string, null | number | string>;
-
 export interface PluginProjectRowTransaction {
     read(): PluginSqlRow | null;
     compareAndSet(expectedVersion: number, changes: Readonly<PluginSqlRow>): boolean;
-}
-
-export interface PluginProjectStatement {
-    readonly sql: string;
-    readonly parameters: readonly (null | number | string)[];
-    readonly expected_changes?: number;
-}
-
-export interface PluginProjectStatements {
-    get(sql: string, parameters: readonly (null | number | string)[], limits: {
-        readonly bytes: number;
-    }, signal: AbortSignal): Promise<PluginProjectRow | null>;
-    all(sql: string, parameters: readonly (null | number | string)[], limits: {
-        readonly rows: number;
-        readonly bytes: number;
-    }, signal: AbortSignal): Promise<PluginProjectRow[]>;
-    transaction(beforeEffect: () => Promise<void>, statements: readonly PluginProjectStatement[], signal: AbortSignal): Promise<Array<{
-        changes: number;
-    }>>;
 }
 
 export interface PluginProjectsClient {
@@ -6114,7 +6091,7 @@ export interface PluginUpgradeCompatibilityDeclaration {
 
 export type PluginUpgradeContext = Omit<PluginStartContext, "services"> & {
     readonly assertCurrent?: () => void;
-    readonly services?: Omit<Partial<PluginHostServices>, "storage" | "personSettings" | "due" | "database" | "project_database" | "project_statements" | "database_statements" | "files" | "ownerFiles" | "terminal" | "model" | "imageGeneration" | "localTools" | "materials" | "connections" | "directory" | "background" | "scheduler" | "agents" | "installations" | "projects" | "notifications" | "attention" | "contextLedger" | "interaction" | "savedHistory" | "sync"> & {
+    readonly services?: Omit<Partial<PluginHostServices>, "storage" | "personSettings" | "due" | "database" | "project_database" | "files" | "ownerFiles" | "terminal" | "model" | "imageGeneration" | "localTools" | "materials" | "connections" | "directory" | "background" | "scheduler" | "agents" | "installations" | "projects" | "notifications" | "attention" | "contextLedger" | "interaction" | "savedHistory" | "sync"> & {
         readonly storage?: Pick<PluginPrivateStorage, "get">;
     };
 };

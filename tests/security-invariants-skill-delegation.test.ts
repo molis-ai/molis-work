@@ -11,7 +11,7 @@ import { PLUGIN_INSTALL_PERMISSIONS, homeAgentDefinitions, molisWorkHostProjectR
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { CONTENT_PLUGIN_ID, signedContentPackage } from "./fixtures/content-package.js";
-import { newPublisher } from "./fixtures/sandbox-package.js";
+import { newPublisher } from "./fixtures/code-package.js";
 
 // S-skill-delegation (docs/system/security-invariants/S-skill-delegation.md; specs/capability-pack/contract-design.md §2.6). A round may
 // read a `manual` Skill only when the Host's frozen named list holds it, and that list comes only from the Host: the route's naming envelope

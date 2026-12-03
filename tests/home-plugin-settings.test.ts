@@ -8,12 +8,11 @@ import test from "node:test";
 import type { TestContext } from "node:test";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { SANDBOX_PACKAGE_FILES, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { SandboxPluginContract } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
+import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginInstalledView, ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, pluginInstallActions, type MolisWorkProjectCatalog } from "@molis-ai/molis-work-app-local-host";
 import { CONTENT_PLUGIN_ID, signedContentPackage } from "./fixtures/content-package.js";
-import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
+import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./fixtures/code-package.js";
 import { SECOND_PLUGIN_ID, fixture, mac, operate, operationsOf, person, ref } from "./fixtures/home-sandbox.js";
 import { projectInstallation } from "./fixtures/signed-package-host.js";
 import { openTestHome, type TestHome } from "./fixtures/test-home.js";
@@ -33,12 +32,8 @@ function dropKeptPackage(home: string, pluginId: string): void {
   }
 }
 
-/** The fixture package for a partition. Its `notes.add` reads the notes it adds to, so the contract says so. */
-const notesPackage = (): PluginPackageBundle => signedPackage(newPublisher(), files => {
-  const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
-  contract.operations.find(operation => operation.id === "notes.add")!.effects.storage = ["read", "write"];
-  files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract);
-});
+/** The fixture package for a partition: its `notes.add` keeps notes that `notes.list` reads back. */
+const notesPackage = (): PluginPackageBundle => signedPackage(newPublisher());
 
 /** A Host on a temporary Home whose catalog holds the personal space, which can be closed and opened again over the same Home. */
 async function personalSpaceHost(t: TestContext) {

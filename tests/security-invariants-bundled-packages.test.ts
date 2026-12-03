@@ -16,7 +16,7 @@ import { packBundledContent, packBundledDraft, runPluginCli } from "@molis-ai/mo
 import { DEMO_PROJECT_ID, MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, bundledPackagesDirectory, homeAgentDefinitions,
   molisWorkHostProjectReference, pluginInstallActions, seedDemoBoard, type BundledPluginList } from "@molis-ai/molis-work-app-local-host";
 import { signedContentPackage } from "./fixtures/content-package.js";
-import { fixturePublisher, newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
+import { fixturePublisher, newPublisher, signedPackage } from "./fixtures/code-package.js";
 import { caller, mac } from "./fixtures/signed-package-host.js";
 
 // S-bundled-packages (batch 08, 08-10): the packages a release ships uninstalled (「随包带上、还没装」, specs/skill-packs/contract-design.md

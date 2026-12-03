@@ -101,7 +101,6 @@
     "workbench.scene.invalid_proposal": "The proposed value has the wrong format. Edit it or skip this setting.",
     "workbench.scene.undeclared": "Your installed features don’t support this setting yet.",
     "workbench.scene.owner_disabled": "This feature is turned off.",
-    "workbench.scene.sandbox_unsupported": "Applying sandbox plugin settings is not supported yet.",
     "workbench.scene.status": "Availability",
     "workbench.scene.action": "Action",
     "workbench.scene.reuse": "Reuse the current setting",

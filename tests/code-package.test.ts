@@ -88,7 +88,7 @@ export default {
 
 const context = (project_id: string) => ({ install_id: "install-1", project_id }) as unknown as PluginStartContext;
 const action = (contribution: PluginContribution, id: string) =>
-  (contribution as { actions: Array<{ capability_id: string; handle(input?: unknown): unknown }> }).actions.find(item => item.capability_id === id)!.handle;
+  (contribution as unknown as { actions: Array<{ capability_id: string; handle(input?: unknown): unknown }> }).actions.find(item => item.capability_id === id)!.handle;
 
 test("each partition's instance of a code package runs its code in a worker of its own", async () => {
   const definition = await installed(COUNTER);

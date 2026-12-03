@@ -111,7 +111,7 @@
 }
 ```
 
-- 每种语言一个文件 `locales/<语言>.json`，路径按约定推导。`molis-work plugin pack` 自动带上。用 npm 或 pnpm 发布项目时，把 `locales` 放进 `package.json` 的 `files`。[打包与分发](authoring.md#打包与签名)
+- 每种语言一个文件 `locales/<语言>.json`，路径按约定推导。`molis-work plugin pack` 自动带上。[打包与分发](authoring.md#打包与签名)
 - 语言标记写 `zh`、`en`、`zh-Hant`、`pt-BR` 这样的；`default` 在 `available` 里，不重复，最多 32 种；`ui.locales` 只有 `default`、`available` 与可选的 `text_prefix` 三个键。
 - 不接受旧的 `ui.messages` 或 `ui.translations`，两者单独出现也不接受。
 - 所有有状态插件均统一使用独立分区库（`databases.partition`，没有 `databases.home`；`databases.project` 双轨在第 113 批起废除）。删项目确认框里这个插件的那一行（`databases.partition.deletion.label`）等分区清理说明均可直接引用本插件词表键，默认语言必须有这句；它是非空单行、最多 200 字符，无参数与复数。要保留原文时写字符串或 `{ literal }`。
@@ -261,7 +261,7 @@ Skill、方法和提示词的长正文每种语言一个文件，缺译文时用
 
 一个只画一页的 Integration 插件，支持中 / 英 / 日三语，参数带 `'` 和 `&`。上面第 2 步的 `locales/en.json`、`locales/zh.json`、`locales/ja.json` 放在同一目录。
 
-插件代码在 `molis-work` 的进程里运行，Node 版本跟它走。当前 npm 安装包要求 Node 24.15.x，源码树也锁定这个系列。源码树的 `.nvmrc` 写 24.15.0，根 `package.json` 的 `engines` 写 `>=24.15.0 <24.16.0`。contracts 和 SDK 两包自己声明 `>=24`。`import … with { type: "json" }` 在 24.15 能用。入口写成 `.mjs` 时按 ES 模块读，与 `package.json` 的 `"type"` 无关。`validate` 和 `dev` 无需手写 `package.json`，离线安装两包时 npm 会建一个。打包时用 `files` 列出分发文件，Manifest 声明的语言文件自动带上。[离线安装两包](authoring.md#安装版开发入口)
+插件代码在 `molis-work` 的进程里运行，Node 版本跟它走。当前 npm 安装包要求 Node 24.15.x，源码树也锁定这个系列。源码树的 `.nvmrc` 写 24.15.0，根 `package.json` 的 `engines` 写 `>=24.15.0 <24.16.0`。contracts 和 SDK 两包自己声明 `>=24`。`import … with { type: "json" }` 在 24.15 能用。入口写成 `.mjs` 时按 ES 模块读，与 `package.json` 的 `"type"` 无关。`validate` 和 `dev` 无需手写 `package.json`，离线安装两包时 npm 会建一个。打包只取安装格式的文件（`manifest.json`、`index.mjs`、可选 `client.mjs`），Manifest 声明的语言文件和方法文件自动带上。[离线安装两包](authoring.md#安装版开发入口)
 
 `manifest.json`（按决定 70 目标形态：唯一 `plugin_uuid` 身份，无 `schema_version` / `host_api_version` / 插件 `version` / `publisher.signature` 与 `consumes` 二次白名单；同分区跨能力默认按 `scope_default` 放行）：
 

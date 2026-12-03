@@ -10,7 +10,7 @@ import { PluginPackageStore, homeAgentDefinitions, pluginInstallActions, pluginI
 
 import { parseContentPackage, parsePluginManifest, parsePluginPackageManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { CONTENT_PLUGIN_ID, contentPackageParts, contentPayload, signedContentPackage } from "./fixtures/content-package.js";
-import { newPublisher } from "./fixtures/sandbox-package.js";
+import { newPublisher } from "./fixtures/code-package.js";
 import { installedPackageHost } from "./fixtures/signed-package-host.js";
 
 const titleKey = "meeting-skills.pack.title", alternateKey = "meeting-skills.pack.alternate";

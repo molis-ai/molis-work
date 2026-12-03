@@ -17,7 +17,7 @@ import { MemoryPluginConsentLedger, signPluginPackage, verifyPluginPackageSignat
 import { contentPackageDraft, contentPackagePayload, parseContentPackage, skillDeclarationFromFrontmatter, skillFromFolder } from "@molis-ai/molis-work-plugin-sdk";
 import { runPluginCli } from "@molis-ai/molis-work-plugin-cli";
 import { PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, SkillImportService, homeAgentDefinitions, localSkillScan, pluginInstallActions, pluginInstallProvider, suggestedAppliesTo } from "@molis-ai/molis-work-app-local-host";
-import { newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
+import { newPublisher, signedPackage } from "./fixtures/code-package.js";
 import { caller, installedPackageHost, mac } from "./fixtures/signed-package-host.js";
 
 // S-skill-import (batch 08, 08-8): importing Skills from this machine reads only the chosen local Agent's Skills folders (Character

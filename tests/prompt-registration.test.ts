@@ -13,7 +13,7 @@ import { agentBodyIn } from "@molis-ai/molis-work-contracts/platform/model-promp
 import { homeAgentDefinitions } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openTestHome, createPackageProject } from "./fixtures/test-home.js";
-import { newPublisher } from "./fixtures/sandbox-package.js";
+import { newPublisher } from "./fixtures/code-package.js";
 import { CONTENT_PLUGIN_ID, signedContentPackage } from "./fixtures/content-package.js";
 
 const ROOT = new URL("..", import.meta.url).pathname;

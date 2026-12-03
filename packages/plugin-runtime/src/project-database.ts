@@ -138,14 +138,14 @@ export function inspectPluginProjectSchema(declaration: PluginDatabaseDeclaratio
 }
 
 /** Only sandboxed Home declarations have these limits; the project's existing declaration contract is unchanged. */
-export const SANDBOX_HOME_SCHEMA_LIMITS = Object.freeze({ bytes: 256 * 1024, statements: 128 });
+export const PLUGIN_HOME_SCHEMA_LIMITS = Object.freeze({ bytes: 256 * 1024, statements: 128 });
 
 /** Pure, bounded lexical validation. The package reader uses this without executing any SQLite. */
 export function assertPluginHomeSchema(schema: string): void {
-  if (new TextEncoder().encode(schema).byteLength > SANDBOX_HOME_SCHEMA_LIMITS.bytes) {
-    throw invalid(`Home 库声明最多 ${SANDBOX_HOME_SCHEMA_LIMITS.bytes} 个 UTF-8 字节`);
+  if (new TextEncoder().encode(schema).byteLength > PLUGIN_HOME_SCHEMA_LIMITS.bytes) {
+    throw invalid(`Home 库声明最多 ${PLUGIN_HOME_SCHEMA_LIMITS.bytes} 个 UTF-8 字节`);
   }
-  assertSchemaStatements(schema, SANDBOX_HOME_SCHEMA_LIMITS.statements);
+  assertSchemaStatements(schema, PLUGIN_HOME_SCHEMA_LIMITS.statements);
 }
 
 /** Home declarations use the same CREATE/object rules, without the project's root-row exception. Runs only in the SQL Worker. */

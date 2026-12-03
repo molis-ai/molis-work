@@ -84,6 +84,23 @@ test("SYS-15 S-47 real opaque page cannot read owner credentials, bypass its bro
   assert.equal(await browser.evaluate("Boolean(document.querySelector('meta[name=molis-work-page-session]'))"), true, "the owner's independent page remains available");
 });
 
+// S-extension-host-isolation, C-10: the one nested frame a plugin frame may hold is a `blob:` document the page made itself (a PDF shown in place).
+// That document keeps the frame's sandbox and policy: it loads, and no script in it runs, inline or as a handler, so it cannot reach past the page.
+test("SEC: C-10 a blob document a plugin page frames itself loads but runs no script of its own", { timeout: 60_000 }, async t => {
+  const browser = await openGoalBrowser(t, true); if (!browser) return;
+  const child = await pluginFrameBrowser(t, browser, "cognia");
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=cognia` }, browser.sessionId));
+  await browser.surfaceReady("cognia"); await child.waitFor("document.querySelector('[data-cognia-rows]')");
+  assert.deepEqual(await child.evaluate(`new Promise(resolve=>{
+    const ran=[];window.addEventListener('message',event=>{if(typeof event.data==='string'&&event.data.startsWith('blob-ran'))ran.push(event.data)});
+    const html='<!doctype html><p>made by the page</p><script>parent.postMessage("blob-ran-inline","*")<\/script><img src="data:," onerror="parent.postMessage(&quot;blob-ran-handler&quot;,&quot;*&quot;)">';
+    const address=URL.createObjectURL(new Blob([html],{type:'text/html'})),frame=document.createElement('iframe');
+    let loaded=false;frame.onload=()=>{loaded=true};frame.src=address;document.body.append(frame);
+    window.postMessage('blob-ran-by-the-page-itself','*');
+    setTimeout(()=>{frame.remove();URL.revokeObjectURL(address);resolve({loaded,ran})},1500);
+  })`), { loaded: true, ran: ["blob-ran-by-the-page-itself"] }, "the page hears its own message; nothing came from the blob document");
+});
+
 // SYS-15 S-47 (2026-10-23 review of #1018): a page's link channel never navigates the owner document. The settings
 // addresses the parent used to click through now open the settings surface in place; a shareable link address that is not
 // a settings address changes nothing, and neither path needs a gesture the page does not have.

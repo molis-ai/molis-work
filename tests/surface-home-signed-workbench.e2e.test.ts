@@ -7,7 +7,7 @@ import { createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { person, ref } from "./fixtures/home-sandbox.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
-import { PACKAGE_PLUGIN_ID } from "./fixtures/sandbox-package.js";
+import { PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
 import { presentingPackage } from "./fixtures/surface-home-sandbox.js";
 
 test("SCS-11: an ordinary signed plugin opens its original form and exact original record from the real homepage", { skip: process.platform !== "darwin", timeout: 90_000 }, async t => {

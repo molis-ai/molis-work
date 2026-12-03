@@ -3,14 +3,14 @@ import type { PluginDefinition, PluginInstanceRecord, PluginStartContext } from 
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { createPluginBackgroundClient, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { runBackgroundWorkIn } from "./ui-locale-memory.js";
+import { outlivesCall } from "./extension-host/handle-lifetimes.js";
 
 /**
- * Definitions that declare a background command, or (Host-run ones only) an activation's jobs; only they get `services.background`. A sandboxed
- * package gets it for a command that starts a run (S-67, PG-017 P3); its kept jobs are refused when it starts (BL-377).
+ * Definitions that declare a background command or an activation's jobs; only they get `services.background`, whether the plugin is the Host's
+ * own build or an installed code package in the ExtensionHost (S-67, PG-017 P3, PG-038).
  */
 export function hasPluginBackground(definition: PluginDefinition): boolean {
-  return !!definition.manifest.actions?.some(action => action.action.background_job)
-    || (definition.execution !== "sandbox" && !!definition.manifest.background?.jobs.length);
+  return !!definition.manifest.actions?.some(action => action.action.background_job) || !!definition.manifest.background?.jobs.length;
 }
 
 /** What the executor says about the activation its jobs run in (PG-038): who it acts as, its project, how to read its record again. */
@@ -30,12 +30,18 @@ export function pluginBackgroundFor(definition: PluginDefinition, context: Plugi
   const declarations = definition.manifest.background?.jobs ?? [];
   const home = jobs.home;
   const withLocale = home ? <T>(run: (locale: ActionLocale) => T) => runBackgroundWorkIn(home, run) : undefined;
-  return createPluginBackgroundClient({ install_id: context.install_id, installation_generation: context.installation_generation, assertActive, requireGrant: permission => context.requireGrant(permission),
+  const background = createPluginBackgroundClient({ install_id: context.install_id, installation_generation: context.installation_generation, assertActive, requireGrant: permission => context.requireGrant(permission),
     installationPermissions: definition.manifest.permissions.map(row => row.permission), withLocale,
     ...(declarations.length ? { jobs: { declarations, activation: jobs.activation ?? context, actor_id: jobs.actor_id, ...(jobs.project_id ? { project_id: jobs.project_id } : {}),
       assertInstallationCurrent: installationCheck(jobs.record),
       // Each job is an operation of its own: the call records name it, never the call that kept it.
       operation: run => withCallId(newCallId(), () => withLocale ? withLocale(run) : run()) } } : {}) });
+  // A run and a kept job are the activation's, not the call's that made them: a plugin in the ExtensionHost cancels them from a later call.
+  const { start, keep } = background.client;
+  return { ...background, client: Object.freeze({
+    async start<T>(...args: Parameters<typeof start<T>>) { const run = await start<T>(...args); return outlivesCall(run, run.result); },
+    keep(...args: Parameters<typeof keep>) { const kept = keep(...args); return outlivesCall(kept, kept.done); },
+  }) };
 }
 
 /**

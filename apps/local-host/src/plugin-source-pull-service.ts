@@ -24,7 +24,7 @@ type FetchPort = (input: string | URL, init?: RequestInit) => Promise<Response>;
 /** Raises `SOURCE_PULL_EVIDENCE_KEY_MISSING` (the public code Feed reads); `tests/security-invariants-evidence-shared-key.test.ts` asserts the code Feed records. */
 const sourcePullErrors = defineErrorCodes("host.source_pull", { evidence_key_missing: "unavailable" });
 
-/** The Manifest permissions that make the Host build `services.sourcePull` (`HOST_SERVICE_PERMISSIONS`). */
+/** The Manifest permissions that make the Host build `services.sourcePull`. */
 export const SOURCE_PULL_PERMISSIONS: readonly string[] = [PLUGIN_SOURCE_PULL_PUBLIC_FEED_PERMISSION, PLUGIN_SOURCE_PULL_QUERY_PERMISSION, PLUGIN_EVIDENCE_READ_PERMISSION, PLUGIN_SOURCE_PULL_REPOSITORY_PERMISSION, PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION];
 
 export interface SourcePullPortOptions {

@@ -82,7 +82,7 @@ export type BlueprintPreviewCandidate =
   | { kind: "bundled"; plugin_id: string; version: string };
 
 const actionableDecisions = ["create", "reuse", "update", "needs_choice", "needs_install"] as const;
-const previewSkipReasons = ["invalid_proposal", "undeclared", "owner_disabled", "sandbox_unsupported", "unsupported", "scope_mismatch", "owner_unavailable", "value_unavailable", "dependency_unmet"] as const;
+const previewSkipReasons = ["invalid_proposal", "undeclared", "owner_disabled", "unsupported", "scope_mismatch", "owner_unavailable", "value_unavailable", "dependency_unmet"] as const;
 type PreviewDecision =
   | { decision: (typeof actionableDecisions)[number] }
   | { decision: "skip"; reason: (typeof previewSkipReasons)[number] };
@@ -126,7 +126,7 @@ export interface BlueprintOwnerReceipt {
   revision: AdoptionRevision;
 }
 
-const skipReasons = ["invalid_proposal", "undeclared", "owner_disabled", "sandbox_unsupported", "not_selected", "dependency_unmet", "unsupported", "scope_mismatch", "owner_unavailable", "value_unavailable", "revision_changed", "reused", "shared", "no_revert"] as const;
+const skipReasons = ["invalid_proposal", "undeclared", "owner_disabled", "not_selected", "dependency_unmet", "unsupported", "scope_mismatch", "owner_unavailable", "value_unavailable", "revision_changed", "reused", "shared", "no_revert"] as const;
 const appliedCurrentStates = ["changed", "owner_unavailable"] as const;
 const pendingCurrentStates = ["owner_unavailable", "owner_replaced"] as const;
 type BlueprintApprovalStep = { page_id: string; version: number; approval_request_id: string };

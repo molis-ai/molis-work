@@ -7,7 +7,7 @@ import { SkillCatalog, homeAgentDefinitions, type CatalogSkill } from "@molis-ai
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillCatalogEntry, type SkillBodyReadResult } from "@molis-ai/molis-work-contracts/services/skills";
 import { type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { installedPackageHost } from "./fixtures/signed-package-host.js";
-import { newPublisher } from "./fixtures/sandbox-package.js";
+import { newPublisher } from "./fixtures/code-package.js";
 import { CONTENT_PLUGIN_ID, signedContentPackage } from "./fixtures/content-package.js";
 
 const action = (value: { capability_id: string; version: number }) => ({ capability_id: value.capability_id, version: value.version });

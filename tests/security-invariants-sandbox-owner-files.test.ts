@@ -5,33 +5,58 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { pluginErrors, type PluginOwnerFilesClient } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { SandboxEffects, SandboxJson, SandboxOperationContract, SandboxSdkMethod } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { pluginErrors, type PluginHostServices, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { HomePluginHost, homeStores } from "@molis-ai/molis-work-app-local-host";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
-import { DEFAULT_SANDBOX_LIMITS, SandboxBroker, sandboxServicesFor } from "@molis-ai/molis-work-plugin-sandbox";
+import { codePackageServices, servicesCode, type StartedPackage } from "./fixtures/code-package-services.js";
 import { ownerFilesProbe, ownerFilesProject } from "./fixtures/plugin-owner-files.js";
 
-// S-64 for `services.ownerFiles` (PG-017 P2c): a sandboxed plugin reads and writes the files its Manifest declares (`owner_files`), over the broker.
-// The Host gives a sandboxed installation its own root (in a project: <Home>/projects/<project>/plugin-files/<installation>/<store_name>; on the Home
-// Runtime: <Home>/plugin-files/<installation>/<store_name>), builds the same client the Host's own plugins get, and the broker passes it relative paths
-// and bounded base64 only: no location (`rootPath`), no writer callback. Three gates in series: the broker (the operation's declared and approved
-// `ownerFiles` effect, the shape and the size of every request), the Host's client (the Manifest's permissions, the grant, the running action and its
-// original caller, a query never writes) and the Host's port (a strict relative path inside a declared entry, no link, no special node). Everything
-// runs behind the real project platform or the real Home Runtime and its real action scope. RAC-350 to RAC-359 are this slice's.
+// S-64 for `services.ownerFiles` (PG-017 P2c; X-2a): a code package's own code, in its ExtensionHost worker, reads and writes the files its
+// Manifest declares (`owner_files`). The Host gives the installation its own root (in a project: <Home>/projects/<project>/plugin-files/
+// <installation>/<store_name>; on the Home Runtime: <Home>/plugin-files/<installation>/<store_name>) and hands the worker the same client the
+// Host builds for every plugin, with no location: `rootPath()` is refused. Two gates in series: the Host's client (the Manifest's permissions, the
+// grant, the running action and its original caller, a query never writes, every writer call checks again) and the Host's port (a strict relative
+// path inside a declared entry, no link, no special node). The installation runs behind the real project platform or the real Home Runtime and its
+// real action scope; its action hands the call to the code in the worker, and every value, function and error crosses as for an installed plugin.
+// RAC-350 to RAC-359 are this slice's.
 
-const READ: SandboxEffects = { ownerFiles: ["read"] }, WRITE: SandboxEffects = { ownerFiles: ["read", "write"] };
-const b64 = (text: string | Buffer) => Buffer.from(text).toString("base64");
-const IDENTITY = { projectId: "p", installationId: "install-sbx", pluginId: "e661de50-cad4-403d-b1a2-68b75ae5e060", namespace: "installed" } as const;
+type Step = Record<string, unknown> & { op: "mkdir" | "write" | "replace_atomic" | "copy" | "remove" | "set_access" };
+type Request = { method: "stat" | "read" | "list" | "rootPath" | "members" | "leak"; path?: unknown } | { method: "write"; steps: Step[] };
+type Outcome = { ok: unknown } | { error: string };
 
-const operation = (kind: "query" | "command", effects: SandboxEffects): SandboxOperationContract =>
-  ({ id: "files", kind, ...(kind === "command" ? { effect: "local_write" as const } : {}), input: { type: "null" }, output: { type: "null" }, errors: [], effects, examples: [] });
+// The plugin's code: one action that does what the test asks with `services.ownerFiles` and answers as data (an error by its code).
+const CODE = servicesCode({ files: `
+  const files = services.ownerFiles, encoder = new TextEncoder();
+  const bytes = step => step.text !== undefined ? encoder.encode(step.text) : step.size !== undefined ? new Uint8Array(step.size).fill(step.fill ?? 0) : step.raw;
+  const apply = (writer, step) => {
+    switch (step.op) {
+      case "mkdir": return writer.mkdir(step.path);
+      case "write": return writer.writeFile(step.path, bytes(step), step.mode);
+      case "replace_atomic": return writer.replaceFileAtomic(step.path, bytes(step));
+      case "copy": return writer.copyFile(step.from, step.to);
+      case "remove": return writer.removeTree(step.path);
+      case "set_access": return writer.setAccess(step.path, step.access);
+    }
+    throw new Error("unknown step " + step.op);
+  };
+  try {
+    await services.probe.before();
+    switch (input.method) {
+      case "stat": return { ok: await files.stat(input.path) };
+      case "list": return { ok: await files.list(input.path) };
+      case "read": { const read = await files.read(input.path); return { ok: read === null ? null : { text: new TextDecoder().decode(read), byte_length: read.byteLength } }; }
+      case "rootPath": return { ok: await files.rootPath() };
+      case "members": return { ok: Object.keys(files).sort() };
+      case "write": return { ok: await files.write(async writer => { for (const step of input.steps) await apply(writer, step); return "written"; }) };
+      case "leak": { let kept; await files.write(writer => { kept = writer; return null; }); await kept.mkdir("documents/late"); return { ok: "leaked" }; }
+    }
+    return { error: "unknown method" };
+  } catch (error) { return { error: typeof error?.code === "string" ? error.code : String(error?.name ?? error) }; }
+` });
 
-type Outcome = { ok: SandboxJson } | { error: string };
-
-/** A sandboxed package installed into a project's platform (the folder is the project's) or the Home Runtime (the folder is the Home's). */
+/** An installation of the probe in a project's platform (the folder is the project's) or the Home Runtime (the folder is the Home's). */
 async function platformFor(t: test.TestContext, home: string, probe: ReturnType<typeof ownerFilesProbe>, scope: "project" | "home", withoutPrivateCleanup = false) {
   if (scope === "project") {
     let project = ownerFilesProject(home, probe, { withoutPrivateCleanup });
@@ -58,139 +83,127 @@ async function platformFor(t: test.TestContext, home: string, probe: ReturnType<
     base: (installId: string) => join(realpathSync(home), "plugin-files", installId) };
 }
 
+interface CallSettings {
+  action?: ActionDefinition<Record<string, never>, unknown>;
+  /** Run by the plugin's code, inside its action, right before it uses the files. */
+  before?: () => unknown;
+  /** The original caller's cancellation and final authority check, as a gateway gives them. */
+  signal?: AbortSignal;
+  assertAuthority?: () => void;
+}
+
 async function rig(t: test.TestContext, options: { name?: string; granted?: string[]; scope?: "project" | "home"; withoutPrivateCleanup?: boolean } = {}) {
   const home = mkdtempSync(join(tmpdir(), "sandbox-owner-files-")), scope = options.scope ?? "project";
   const probe = ownerFilesProbe(options.name ?? "sbxfiles", scope);
   probe.sandboxed();
   const project = await platformFor(t, home, probe, scope, options.withoutPrivateCleanup);
-  // A sandboxed package is installed with the person's grants; it is never a start-list entry.
   const runtime = project.runtime, install = runtime.install({ definition: probe.definition, deployment: "local", grants: options.granted ?? probe.permissions }).install;
   await runtime.start(install.install_id);
   const root = join(project.base(install.install_id), probe.owner_files.store_name);
-  const tally = { reads: 0, writes: 0 }, abort = { current: new AbortController() };
-  /** One broker call, run inside the real action `action` (so the Host's client sees a real scope), answered as data. */
-  async function call(op: SandboxOperationContract, method: SandboxSdkMethod, args: SandboxJson[], settings: {
-    grants?: SandboxEffects; action?: ActionDefinition<Record<string, never>, unknown>; guard?: (caller: ActionExecutionContext) => Promise<void>; between?: () => Promise<void>;
-  } = {}): Promise<Outcome> {
-    const action = settings.action ?? (method === "ownerFiles.write" ? probe.writeAction : probe.readAction);
+  // The installation's code runs in the ExtensionHost with the very client the Runtime gave this installation (`pluginOwnerFilesFor`, no
+  // location); a new installation generation gets a new client, so its code is started again with that one.
+  const packages = await codePackageServices(t), hooks: { before: () => unknown } = { before: () => {} };
+  let started: StartedPackage | undefined, startedFor: PluginStartContext | undefined;
+  const code = async () => {
+    const context = probe.contexts.at(-1) ?? assert.fail("the installation never started");
+    if (context !== startedFor) {
+      started?.unload();
+      started = await packages.start(CODE, { ownerFiles: context.services?.ownerFiles ?? assert.fail("no owner files service"),
+        probe: { before: async () => { await hooks.before(); } } } as unknown as Partial<PluginHostServices>, { install_id: install.install_id });
+      startedFor = context;
+    }
+    return started!;
+  };
+  /** One request, run by the plugin's code inside the real action `action` of the installation (so the Host's client sees a real scope). */
+  async function call(request: Request, settings: CallSettings = {}): Promise<Outcome> {
+    const action = settings.action ?? (request.method === "write" || request.method === "leak" ? probe.writeAction : probe.readAction);
+    const worker = await code();
     let outcome: Outcome = { error: "never ran" };
-    const run = async (client: PluginOwnerFilesClient, caller: ActionExecutionContext) => {
-      const spy: PluginOwnerFilesClient = { ...client, read: relative => { tally.reads++; return client.read(relative); }, write: run => { tally.writes++; return client.write(run); } };
-      const broker = new SandboxBroker(IDENTITY, settings.grants ?? WRITE, sandboxServicesFor({ storage: { get: () => null, set: () => {}, delete: () => false, compareAndSet: () => true }, ownerFiles: spy }), DEFAULT_SANDBOX_LIMITS);
-      await settings.between?.();
-      try { outcome = { ok: await broker.invoke(op, abort.current.signal, method, args, settings.guard ? () => settings.guard!(caller) : () => caller.beforeEffect()) }; }
-      catch (error) { const raw = (error as { code?: unknown }).code; outcome = { error: typeof raw === "string" ? raw : (error as Error).name }; }
-      return null;
-    };
+    const run = async () => { outcome = await worker.call("files", request, { outside: true }) as Outcome; return null; };
     probe.behavior.read = run; probe.behavior.write = run;
-    await project.client.invoke(probe.caller(project.projectId), action, {});
+    hooks.before = settings.before ?? (() => {});
+    try {
+      await project.client.invoke({ ...probe.caller(project.projectId), ...(settings.signal ? { signal: settings.signal } : {}),
+        ...(settings.assertAuthority ? { assert_authority_current: settings.assertAuthority } : {}) }, action, {});
+    } finally { hooks.before = () => {}; }
     return outcome;
   }
-  const ok = async (op: SandboxOperationContract, method: SandboxSdkMethod, args: SandboxJson[], settings = {}) => {
-    const result = await call(op, method, args, settings);
-    assert.ok("ok" in result, `${method} ${JSON.stringify(args).slice(0, 120)} was refused: ${JSON.stringify(result)}`);
+  const ok = async (request: Request, settings: CallSettings = {}) => {
+    const result = await call(request, settings);
+    assert.ok("ok" in result, `${JSON.stringify(request).slice(0, 120)} was refused: ${JSON.stringify(result)}`);
     return result.ok;
   };
-  const refused = async (what: string, expected: string, op: SandboxOperationContract, method: SandboxSdkMethod, args: SandboxJson[], settings = {}) => {
-    const result = await call(op, method, args, settings);
-    assert.deepEqual(result, { error: expected }, what);
+  const refused = async (what: string, expected: string, request: Request, settings: CallSettings = {}) => {
+    assert.deepEqual(await call(request, settings), { error: expected }, what);
   };
   const tree = (dir = root): string[] => !existsSync(dir) ? [] : readdirSync(dir, { withFileTypes: true }).flatMap(entry =>
     entry.isDirectory() ? [`${entry.name}/`, ...tree(join(dir, entry.name)).map(item => `${entry.name}/${item}`)] : [entry.name]).sort();
-  return { home, probe, project, install, root, tally, abort, call, ok, refused, tree, scope };
+  return { home, probe, project, install, root, call, ok, refused, tree, scope };
 }
 
-const write = (...steps: SandboxJson[]): SandboxJson[] => [steps];
+const write = (...steps: Step[]): Request => ({ method: "write", steps });
+const read = (method: "stat" | "read" | "list", path: unknown): Request => ({ method, path });
 
-test("S-64 RAC-350 a sandboxed plugin writes, reads, lists, copies and removes its own declared files, in its installation's folder of the project and nowhere else", { timeout: 60_000 }, async t => {
-  const r = await rig(t), command = operation("command", WRITE), query = operation("query", READ);
+test("S-64 RAC-350 a code package writes, reads, lists, copies and removes its own declared files, in its installation's folder of the project and nowhere else", { timeout: 60_000 }, async t => {
+  const r = await rig(t);
   assert.equal(r.project.runtime.get(r.install.install_id).state, "running");
-  await r.ok(command, "ownerFiles.write", write(
+  assert.equal(await r.ok(write(
     { op: "mkdir", path: "documents/sub" },
-    { op: "write", path: "documents/sub/a.txt", data_base64: b64("中文 a"), mode: "create" },
-    { op: "replace_atomic", path: "catalog.json", data_base64: b64("{\"n\":1}") },
+    { op: "write", path: "documents/sub/a.txt", text: "中文 a", mode: "create" },
+    { op: "replace_atomic", path: "catalog.json", text: "{\"n\":1}" },
     { op: "copy", from: "documents/sub/a.txt", to: "documents/b.txt" },
     { op: "set_access", path: "documents/b.txt", access: "readonly" },
-  ), { action: r.probe.writeAction });
+  )), "written");
   assert.equal(readFileSync(join(r.root, "documents/sub/a.txt"), "utf8"), "中文 a");
   assert.equal(readFileSync(join(r.root, "catalog.json"), "utf8"), "{\"n\":1}");
   assert.deepEqual(r.tree(), ["catalog.json", "documents/", "documents/b.txt", "documents/sub/", "documents/sub/a.txt"]);
-  assert.deepEqual(await r.ok(query, "ownerFiles.stat", ["documents/sub/a.txt"], { grants: READ }), { kind: "file", byte_length: Buffer.byteLength("中文 a") });
-  assert.deepEqual(await r.ok(query, "ownerFiles.stat", ["documents"], { grants: READ }), { kind: "directory" });
-  assert.equal(await r.ok(query, "ownerFiles.stat", ["documents/none.txt"], { grants: READ }), null);
-  assert.deepEqual(await r.ok(query, "ownerFiles.list", ["documents"], { grants: READ }), [{ name: "b.txt", kind: "file" }, { name: "sub", kind: "directory" }]);
-  assert.deepEqual(await r.ok(query, "ownerFiles.read", ["catalog.json"], { grants: READ }), { data_base64: b64("{\"n\":1}"), byte_length: 7 });
-  assert.equal(await r.ok(query, "ownerFiles.read", ["documents/none.txt"], { grants: READ }), null);
-  await r.ok(command, "ownerFiles.write", write({ op: "remove", path: "documents/sub" }), { action: r.probe.writeAction });
+  assert.deepEqual(await r.ok(read("stat", "documents/sub/a.txt")), { kind: "file", byte_length: Buffer.byteLength("中文 a") });
+  assert.deepEqual(await r.ok(read("stat", "documents")), { kind: "directory" });
+  assert.equal(await r.ok(read("stat", "documents/none.txt")), null);
+  assert.deepEqual(await r.ok(read("list", "documents")), [{ name: "b.txt", kind: "file" }, { name: "sub", kind: "directory" }]);
+  assert.deepEqual(await r.ok(read("read", "catalog.json")), { text: "{\"n\":1}", byte_length: 7 });
+  assert.equal(await r.ok(read("read", "documents/none.txt")), null);
+  await r.ok(write({ op: "remove", path: "documents/sub" }));
   assert.deepEqual(r.tree(), ["catalog.json", "documents/", "documents/b.txt"]);
-  // The root is this installation's in this project: the Home's own folder of that name, and any other installation's, do not exist.
+  // The root is this installation's in this project: the Home's own folder of that name does not exist.
   assert.equal(existsSync(join(r.home, r.probe.owner_files.store_name)), false);
 });
 
-test("S-64 RAC-351 the operation's declared effect and the person's approval decide, a query only reads, and the Host's own gates still apply", { timeout: 60_000 }, async t => {
+test("S-64 RAC-351 the Host's client decides: a query only reads, an action needs the permission, and a stopped installation writes nothing more", { timeout: 60_000 }, async t => {
   const r = await rig(t), steps = write({ op: "mkdir", path: "documents/x" });
-  const methods: Array<[SandboxSdkMethod, SandboxJson[]]> = [["ownerFiles.stat", ["documents"]], ["ownerFiles.list", ["documents"]], ["ownerFiles.read", ["catalog.json"]], ["ownerFiles.write", steps]];
-  for (const [method, args] of methods) {
-    const write = method === "ownerFiles.write", needed: SandboxEffects = write ? WRITE : READ;
-    await r.refused(`${method}: not declared`, "sandbox.not_authorized", operation("command", {}), method, args);
-    await r.refused(`${method}: declared for something else`, "sandbox.not_authorized", operation("command", { storage: ["read"] }), method, args, { grants: { ownerFiles: ["read", "write"] } });
-    await r.refused(`${method}: not approved`, "sandbox.not_authorized", operation("command", needed), method, args, { grants: {} });
-    await r.refused(`${method}: approved for something else`, "sandbox.not_authorized", operation("command", needed), method, args, { grants: { storage: ["read", "write"] } });
+  // A query action cannot write, even one that declares the write permission; an action that did not declare a permission cannot use it.
+  await r.refused("a query action", "actions.forbidden", steps, { action: r.probe.queryWrite });
+  await r.refused("an action without the write permission", "actions.forbidden", steps, { action: r.probe.undeclared });
+  for (const method of ["stat", "read", "list"] as const) {
+    await r.refused(`${method} from an action without the read permission`, "actions.forbidden", read(method, "documents"), { action: r.probe.queryWrite });
   }
-  // Writing needs the write effect in both places; a read effect is not enough, and a query cannot have it at all.
-  await r.refused("write declared but only read approved", "sandbox.not_authorized", operation("command", WRITE), "ownerFiles.write", steps, { grants: READ });
-  await r.refused("write approved but only read declared", "sandbox.not_authorized", operation("command", READ), "ownerFiles.write", steps);
-  await r.refused("a query", "sandbox.not_authorized", operation("query", WRITE), "ownerFiles.write", steps);
-  assert.equal(r.tally.writes, 0, "none of them reached the Host's client");
   assert.deepEqual(r.tree(), []);
-  // The Host's client is a gate of its own, with its own code (the runner reports it to the plugin as `sandbox.host_service_error`): the same request
-  // from a read-only action (a query) or from an action that did not declare the write permission.
-  await r.refused("a query action", "actions.forbidden", operation("command", WRITE), "ownerFiles.write", steps, { action: r.probe.queryWrite });
-  await r.refused("an action without the write permission", "actions.forbidden", operation("command", WRITE), "ownerFiles.write", steps, { action: r.probe.undeclared });
-  assert.deepEqual(r.tree(), []);
-  // Stopping the installation between two calls of one invocation: the second writes nothing.
-  await r.ok(operation("command", WRITE), "ownerFiles.write", write({ op: "mkdir", path: "documents/first" }));
+  // Stopping the installation while its action runs, before the plugin's code writes: the write is refused and writes nothing.
+  await r.ok(write({ op: "mkdir", path: "documents/first" }));
   const stopping: Promise<unknown>[] = [];
-  await r.refused("stopped", "actions.provider_changed", operation("command", WRITE), "ownerFiles.write", write({ op: "mkdir", path: "documents/second" }),
-    { between: async () => { stopping.push(r.project.runtime.stop(r.install.install_id)); await new Promise(resolve => setTimeout(resolve, 100)); } });
+  await r.refused("stopped", "actions.forbidden", write({ op: "mkdir", path: "documents/second" }),
+    { before: async () => { stopping.push(r.project.runtime.stop(r.install.install_id)); await new Promise(resolve => setTimeout(resolve, 100)); } });
   await Promise.all(stopping);
   assert.deepEqual(r.tree(), ["documents/", "documents/first/"]);
 });
 
-test("S-64 RAC-352 a request of the wrong shape is refused at the broker and never reaches the Host's client", { timeout: 60_000 }, async t => {
-  const r = await rig(t), command = operation("command", WRITE), data = b64("x");
-  const bad: Array<[string, SandboxSdkMethod, SandboxJson[], string]> = [
-    ["no argument", "ownerFiles.stat", [], "sandbox.invalid_request"], ["two arguments", "ownerFiles.read", ["catalog.json", 1], "sandbox.invalid_request"],
-    ["a path that is not a string", "ownerFiles.list", [7], "sandbox.invalid_request"], ["an empty path", "ownerFiles.stat", [""], "sandbox.invalid_request"],
-    ["a path of 513 characters", "ownerFiles.read", [`documents/${"a".repeat(504)}`], "sandbox.invalid_request"], ["a control character in a path", "ownerFiles.read", ["documents/a\nb"], "sandbox.invalid_request"],
-    ["a nul in a path", "ownerFiles.stat", ["documents/a\u0000b"], "sandbox.invalid_request"],
-    ["steps that are not a list", "ownerFiles.write", [{ op: "mkdir", path: "documents/x" }], "sandbox.invalid_request"], ["no step", "ownerFiles.write", [[]], "sandbox.invalid_request"],
-    ["17 steps", "ownerFiles.write", [Array.from({ length: 17 }, (_, index) => ({ op: "mkdir", path: `documents/d${index}` }))], "sandbox.invalid_request"],
-    ["a step that is not an object", "ownerFiles.write", [["mkdir"]], "sandbox.invalid_request"], ["an unknown operation", "ownerFiles.write", write({ op: "chmod", path: "documents" }), "sandbox.invalid_request"],
-    ["a field the step does not have", "ownerFiles.write", write({ op: "mkdir", path: "documents/x", mode: "create" }), "sandbox.invalid_request"],
-    ["a field missing", "ownerFiles.write", write({ op: "write", path: "documents/a.txt", data_base64: data }), "sandbox.invalid_request"],
-    ["a mode that is not create or replace", "ownerFiles.write", write({ op: "write", path: "documents/a.txt", data_base64: data, mode: "append" }), "sandbox.invalid_request"],
-    ["an access that is not readonly or readwrite", "ownerFiles.write", write({ op: "set_access", path: "documents", access: "777" }), "sandbox.invalid_request"],
-    ["bytes that are not a string", "ownerFiles.write", write({ op: "replace_atomic", path: "catalog.json", data_base64: [1, 2] }), "sandbox.invalid_request"],
-    ["bytes that are not base64", "ownerFiles.write", write({ op: "replace_atomic", path: "catalog.json", data_base64: "not base64!" }), "sandbox.invalid_request"],
-    ["base64 that does not round-trip", "ownerFiles.write", write({ op: "replace_atomic", path: "catalog.json", data_base64: "YR==" }), "sandbox.invalid_request"],
-    ["a function", "ownerFiles.write", [() => {}] as never, "sandbox.invalid_json"], ["the folder's location", "ownerFiles.rootPath" as SandboxSdkMethod, [], "sandbox.invalid_request"],
-    ["a writer callback", "ownerFiles.writer" as SandboxSdkMethod, [], "sandbox.invalid_request"],
-    ["one file of 256 KiB and one byte", "ownerFiles.write", write({ op: "replace_atomic", path: "catalog.json", data_base64: b64(Buffer.alloc(256 * 1024 + 1)) }), "sandbox.owner_file_too_large"],
-    ["three files of 200 KiB (past 512 KiB for the call)", "ownerFiles.write", write(...[1, 2, 3].map(index => ({ op: "write", path: `documents/f${index}.bin`, data_base64: b64(Buffer.alloc(200 * 1024, index)), mode: "create" }))), "sandbox.owner_file_too_large"],
+test("S-64 RAC-352 a request of the wrong shape is refused at the Host's port and writes nothing", { timeout: 60_000 }, async t => {
+  const r = await rig(t), INVALID = "host.owner_file_invalid";
+  const bad: Array<[string, Request]> = [
+    ["a path that is not a string", read("list", 7)], ["no path", read("stat", undefined)], ["an empty path", read("stat", "")],
+    ["a nul in a path", read("stat", "documents/a\u0000b")], ["a backslash in a path", read("read", "documents\\a")],
+    ["a folder read as a file", read("read", "documents")],
+    ["a mode that is not create or replace", write({ op: "write", path: "documents/a.txt", text: "x", mode: "append" })],
+    ["an access that is not readonly or readwrite", write({ op: "set_access", path: "documents", access: "777" })],
+    ["bytes that are not bytes", write({ op: "replace_atomic", path: "catalog.json", raw: [1, 2] })],
+    ["bytes that are text", write({ op: "write", path: "documents/a.txt", raw: "not bytes", mode: "create" })],
   ];
-  for (const [what, method, args, expected] of bad) await r.refused(what, expected, command, method, args);
-  assert.deepEqual([r.tally.reads, r.tally.writes], [0, 0], "none reached the Host's client");
+  for (const [what, request] of bad) await r.refused(what, INVALID, request);
   assert.deepEqual(r.tree(), []);
-  // Exactly at the bounds is fine: one file of 256 KiB, two of 256 KiB for 512 KiB, 16 steps.
-  await r.ok(command, "ownerFiles.write", write({ op: "write", path: "documents/two-fifty-six.bin", data_base64: b64(Buffer.alloc(256 * 1024, 1)), mode: "create" },
-    { op: "write", path: "documents/two-fifty-six-b.bin", data_base64: b64(Buffer.alloc(256 * 1024, 2)), mode: "create" }));
-  await r.ok(command, "ownerFiles.write", [Array.from({ length: 16 }, (_, index) => ({ op: "mkdir", path: `documents/d${index}` }))]);
-  assert.equal(r.tree().filter(item => item.startsWith("documents/d")).length, 16);
 });
 
 test("S-64 RAC-353 the Host's port refuses a path outside the declared entries, a link, a special node and a hard link; nothing outside the root is touched", { timeout: 90_000 }, async t => {
-  const r = await rig(t), command = operation("command", WRITE);
+  const r = await rig(t);
   mkdirSync(join(r.root, "documents"), { recursive: true });
   const outside = join(r.home, "outside.txt");
   writeFileSync(outside, "secret");
@@ -206,75 +219,74 @@ test("S-64 RAC-353 the Host's port refuses a path outside the declared entries, 
     ["documents\\a", INVALID], ["C:/x", INVALID], ["undeclared/x", INVALID], ["catalog.json/child", INVALID], ["catalog.json", UNSAFE], ["documents/link-to-file", UNSAFE],
     ["documents/link-to-dir/outside.txt", UNSAFE], ["documents/hard", UNSAFE], ["documents/pipe", UNSAFE]];
   for (const [path, expected] of reads) {
-    for (const method of ["ownerFiles.stat", "ownerFiles.read"] as const) await r.refused(`${method} ${path}`, expected, operation("query", READ), method, [path], { grants: READ });
+    for (const method of ["stat", "read"] as const) await r.refused(`${method} ${path}`, expected, read(method, path));
   }
-  await r.refused("list a file entry as a folder", INVALID, operation("query", READ), "ownerFiles.list", ["catalog.json"], { grants: READ });
-  await r.refused("list outside", INVALID, operation("query", READ), "ownerFiles.list", [".."], { grants: READ });
-  const writes: Array<[SandboxJson, string]> = [[{ op: "mkdir", path: "../escape" }, INVALID], [{ op: "mkdir", path: "/tmp/escape" }, INVALID], [{ op: "mkdir", path: "undeclared" }, INVALID],
-    [{ op: "mkdir", path: "catalog.json" }, INVALID], [{ op: "write", path: "catalog.json/x", data_base64: b64("x"), mode: "create" }, INVALID],
-    [{ op: "write", path: "documents/link-to-file", data_base64: b64("overwritten"), mode: "replace" }, UNSAFE], [{ op: "write", path: "documents/link-to-dir/new.txt", data_base64: b64("new"), mode: "create" }, UNSAFE],
-    [{ op: "replace_atomic", path: "catalog.json", data_base64: b64("overwritten") }, UNSAFE], [{ op: "write", path: "documents/hard", data_base64: b64("overwritten"), mode: "replace" }, UNSAFE],
-    [{ op: "write", path: "documents/pipe", data_base64: b64("x"), mode: "replace" }, UNSAFE], [{ op: "copy", from: "documents/link-to-file", to: "documents/copied.txt" }, UNSAFE],
+  await r.refused("list a file entry as a folder", INVALID, read("list", "catalog.json"));
+  await r.refused("list outside", INVALID, read("list", ".."));
+  const writes: Array<[Step, string]> = [[{ op: "mkdir", path: "../escape" }, INVALID], [{ op: "mkdir", path: "/tmp/escape" }, INVALID], [{ op: "mkdir", path: "undeclared" }, INVALID],
+    [{ op: "mkdir", path: "catalog.json" }, INVALID], [{ op: "write", path: "catalog.json/x", text: "x", mode: "create" }, INVALID],
+    [{ op: "write", path: "documents/link-to-file", text: "overwritten", mode: "replace" }, UNSAFE], [{ op: "write", path: "documents/link-to-dir/new.txt", text: "new", mode: "create" }, UNSAFE],
+    [{ op: "replace_atomic", path: "catalog.json", text: "overwritten" }, UNSAFE], [{ op: "write", path: "documents/hard", text: "overwritten", mode: "replace" }, UNSAFE],
+    [{ op: "write", path: "documents/pipe", text: "x", mode: "replace" }, UNSAFE], [{ op: "copy", from: "documents/link-to-file", to: "documents/copied.txt" }, UNSAFE],
     [{ op: "copy", from: "../outside.txt", to: "documents/copied.txt" }, INVALID], [{ op: "remove", path: "../outside.txt" }, INVALID], [{ op: "remove", path: "documents" }, INVALID],
     [{ op: "set_access", path: "documents/link-to-file", access: "readwrite" }, UNSAFE]];
-  for (const [step, expected] of writes) await r.refused(`write ${JSON.stringify(step).slice(0, 90)}`, expected, command, "ownerFiles.write", write(step));
+  for (const [step, expected] of writes) await r.refused(`write ${JSON.stringify(step).slice(0, 90)}`, expected, write(step));
   assert.equal(readFileSync(outside, "utf8"), "secret", "a file outside the root is neither read nor changed");
   assert.equal(existsSync(join(r.home, "escape")), false);
   assert.equal(existsSync("/tmp/escape"), false);
   assert.deepEqual(r.tree(), before, "the root holds exactly what the test put there");
 });
 
-test("S-64 RAC-354 the plugin gets no location and no callback: the services hold four members, the broker has no other method, and no answer carries a path", { timeout: 60_000 }, async t => {
+test("S-64 RAC-354 the plugin's code gets no location: rootPath() is refused, and no answer carries the Home's path", { timeout: 60_000 }, async t => {
   const r = await rig(t);
-  let members: string[] = [];
-  r.probe.behavior.read = client => { members = Object.keys(sandboxServicesFor({ storage: { get: () => null, set: () => {}, delete: () => false, compareAndSet: () => true }, ownerFiles: client }).ownerFiles ?? {}).sort(); return null; };
-  await r.project.client.invoke(r.probe.caller(r.project.projectId), r.probe.readAction, {});
-  assert.deepEqual(members, ["list", "read", "stat", "write"], "no rootPath, nothing else");
-  for (const method of ["ownerFiles.rootPath", "ownerFiles.writer", "ownerFiles.open", "ownerFiles"] as const) {
-    await r.refused(method, "sandbox.invalid_request", operation("command", WRITE), method as SandboxSdkMethod, []);
-  }
-  await r.ok(operation("command", WRITE), "ownerFiles.write", write({ op: "write", path: "documents/a.txt", data_base64: b64("a"), mode: "create" }));
-  const answers = JSON.stringify([await r.ok(operation("query", READ), "ownerFiles.stat", ["documents/a.txt"], { grants: READ }), await r.ok(operation("query", READ), "ownerFiles.list", ["documents"], { grants: READ }),
-    await r.ok(operation("query", READ), "ownerFiles.read", ["documents/a.txt"], { grants: READ })]);
-  assert.equal(answers.includes(r.home), false);
-  assert.equal(answers.includes(r.root), false);
-  assert.equal(answers.includes("plugin-files"), false);
+  assert.deepEqual(await r.ok({ method: "members" }), ["list", "read", "rootPath", "stat", "write"], "the client is the Host's own, the same for every plugin");
+  const location = await r.call({ method: "rootPath" });
+  assert.deepEqual(location, { error: "actions.unavailable" }, "a code package is not told where its files are");
+  await r.ok(write({ op: "write", path: "documents/a.txt", text: "a", mode: "create" }));
+  const answers = JSON.stringify([location, await r.ok(read("stat", "documents/a.txt")), await r.ok(read("list", "documents")), await r.ok(read("read", "documents/a.txt")),
+    await r.call(read("read", "../outside.txt")), await r.call(read("read", "documents/missing/../x"))]);
+  for (const part of [r.home, realpathSync(r.home), r.root, "plugin-files", r.install.install_id]) assert.equal(answers.includes(part), false, `no answer names ${part}`);
 });
 
-test("S-64 RAC-355 a read is bounded: a file past 256 KiB or a folder past 1000 entries is refused, and the Host does not read the big file", { timeout: 90_000 }, async t => {
-  const r = await rig(t), query = operation("query", READ);
-  mkdirSync(join(r.root, "documents"), { recursive: true });
-  writeFileSync(join(r.root, "documents", "big.bin"), Buffer.alloc(256 * 1024 + 1, 7));
-  writeFileSync(join(r.root, "documents", "exact.bin"), Buffer.alloc(256 * 1024, 7));
-  await r.refused("a file of 256 KiB and one byte", "sandbox.owner_file_too_large", query, "ownerFiles.read", ["documents/big.bin"], { grants: READ });
-  assert.equal(r.tally.reads, 0, "its bytes were never read into the Host");
-  const exact = await r.ok(query, "ownerFiles.read", ["documents/exact.bin"], { grants: READ }) as { byte_length: number; data_base64: string };
-  assert.equal(exact.byte_length, 256 * 1024);
-  await r.refused("a folder as a file", "sandbox.invalid_request", query, "ownerFiles.read", ["documents"], { grants: READ });
-  mkdirSync(join(r.root, "documents", "many"));
-  for (let index = 0; index < 1001; index++) writeFileSync(join(r.root, "documents", "many", `f${index}`), "");
-  await r.refused("1001 entries", "sandbox.owner_file_too_large", query, "ownerFiles.list", ["documents/many"], { grants: READ });
-});
-
-test("S-64 RAC-355 a call that is cancelled, or that the person's invocation no longer allows, writes nothing", { timeout: 60_000 }, async t => {
-  const r = await rig(t), command = operation("command", WRITE), step = write({ op: "mkdir", path: "documents/x" });
-  await r.refused("the call is cancelled before the write", "AbortError", command, "ownerFiles.write", step, { between: async () => r.abort.current.abort() });
+test("S-64 RAC-355 a call that is cancelled, or that the person's invocation no longer allows, writes nothing from that point on", { timeout: 90_000 }, async t => {
+  const r = await rig(t), steps = write({ op: "mkdir", path: "documents/a" }, { op: "mkdir", path: "documents/b" });
+  const clear = () => rmSync(join(r.root, "documents"), { recursive: true, force: true });
+  // Cancelled inside the action, before the plugin's code writes.
+  const cancelled = new AbortController();
+  await r.refused("the call is cancelled before the write", "AbortError", steps, { signal: cancelled.signal, before: () => cancelled.abort() });
   assert.deepEqual(r.tree(), []);
-  r.abort.current = new AbortController();
-  // `beforeEffect` runs before the call, again before the write, and again before the answer: refusing at the first or at the second writes nothing.
-  for (const refuseAt of [1, 2]) {
-    let calls = 0;
-    await r.refused(`the invocation is refused at check ${refuseAt}`, "actions.forbidden", command, "ownerFiles.write", step,
-      { guard: async () => { if (++calls >= refuseAt) throw new ActionError("actions.forbidden", "revoked"); } });
+  // Every check of the write asks the original caller's final authority: count them for a write that goes through.
+  let armed = false, checks = 0;
+  await r.ok(steps, { before: () => { armed = true; }, assertAuthority: () => { if (armed) checks += 1; } });
+  assert.deepEqual(r.tree(), ["documents/", "documents/a/", "documents/b/"]);
+  assert.ok(checks >= 5, `the write asks before the effect, before the writer and before each step (${checks})`);
+  // Revoked at any of them: nothing from that check on is written. The last check is the second step's: the first step is already written.
+  for (let refuseAt = 1; refuseAt <= checks; refuseAt++) {
+    clear();
+    let seen = 0;
+    armed = false;
+    await r.refused(`revoked at check ${refuseAt}`, "actions.forbidden", steps, { before: () => { armed = true; },
+      assertAuthority: () => { if (armed && ++seen >= refuseAt) throw new ActionError("actions.forbidden", "revoked"); } });
+    assert.deepEqual(r.tree(), refuseAt === checks ? ["documents/", "documents/a/"] : [], `revoked at check ${refuseAt}`);
   }
+  // Cancelled while the writer is open, after the first step: the second step writes nothing. The cancel comes at the first check that
+  // finds the first step written, so it does not depend on whether a check reads the signal before or after the caller's authority.
+  clear();
+  const midway = new AbortController();
+  armed = false;
+  await r.refused("cancelled after the first step", "AbortError", steps, { signal: midway.signal, before: () => { armed = true; },
+    assertAuthority: () => { if (armed && existsSync(join(r.root, "documents", "a"))) midway.abort(); } });
+  assert.deepEqual(r.tree(), ["documents/", "documents/a/"]);
+  // A writer kept past its callback is refused: it ends when the callback settles, and the ExtensionHost no longer holds its functions.
+  clear();
+  await r.refused("a writer used after its callback", "extension_host.call_refused", { method: "leak" });
   assert.deepEqual(r.tree(), []);
-  assert.equal(r.tally.writes, 0, "the Host's client never ran a write");
 });
 
 test("S-64 RAC-356 each installation has its own folder, and a platform with no Home refuses the declaration", { timeout: 90_000 }, async t => {
   const a = await rig(t, { name: "sbxa" }), b = await rig(t, { name: "sbxb" });
-  await a.ok(operation("command", WRITE), "ownerFiles.write", write({ op: "replace_atomic", path: "catalog.json", data_base64: b64("a's") }));
-  assert.equal(await b.ok(operation("query", READ), "ownerFiles.read", ["catalog.json"], { grants: READ }), null);
+  await a.ok(write({ op: "replace_atomic", path: "catalog.json", text: "a's" }));
+  assert.equal(await b.ok(read("read", "catalog.json")), null);
   assert.notEqual(a.root, b.root);
   assert.equal(existsSync(join(b.root, "catalog.json")), false);
   // A platform with no Home has nowhere to put the folder: the installation stops before its code starts, with the declaration's own code.
@@ -289,20 +301,20 @@ test("S-64 RAC-356 each installation has its own folder, and a platform with no 
 });
 
 test("S-64 RAC-357 an uninstall that keeps no data removes that installation's folder and nothing else; one that keeps it leaves the folder to the same installation, which a reinstall finds", { timeout: 90_000 }, async t => {
-  const r = await rig(t, { name: "sbxa" }), other = ownerFilesProbe("sbxb", "project"), runtime = r.project.runtime, command = operation("command", WRITE), query = operation("query", READ);
+  const r = await rig(t, { name: "sbxa" }), other = ownerFilesProbe("sbxb", "project"), runtime = r.project.runtime;
   other.sandboxed();
   const beside = runtime.install({ definition: other.definition, deployment: "local", grants: other.permissions }).install;
   await runtime.start(beside.install_id);
   const besideRoot = join(realpathSync(r.home), "projects", r.project.projectId!, "plugin-files", beside.install_id);
   writeFileSync(join(besideRoot, "marker.txt"), "another installation's");
-  await r.ok(command, "ownerFiles.write", write({ op: "replace_atomic", path: "catalog.json", data_base64: b64("kept") }));
+  await r.ok(write({ op: "replace_atomic", path: "catalog.json", text: "kept" }));
   // Keeping the data keeps the folder, and the same installation id, which a reinstall reuses, finds it.
   await runtime.uninstall(r.install.install_id, { retain_private_data: true });
   assert.equal(readFileSync(join(r.root, "catalog.json"), "utf8"), "kept");
   const again = runtime.install({ definition: r.probe.definition, deployment: "local", grants: r.probe.permissions }).install;
   assert.equal(again.install_id, r.install.install_id);
   await runtime.start(again.install_id);
-  assert.deepEqual(await r.ok(query, "ownerFiles.read", ["catalog.json"], { grants: READ }), { data_base64: b64("kept"), byte_length: 4 });
+  assert.deepEqual(await r.ok(read("read", "catalog.json")), { text: "kept", byte_length: 4 });
   // An uninstall that keeps nothing takes the installation's folder with the rest of its data, and no other installation's.
   await runtime.uninstall(r.install.install_id, { retain_private_data: false });
   assert.equal(existsSync(join(r.root, "..")), false, "the installation's folder is gone with its files");
@@ -311,9 +323,9 @@ test("S-64 RAC-357 an uninstall that keeps no data removes that installation's f
   runtime.install({ definition: r.probe.definition, deployment: "local", grants: r.probe.permissions });
   await runtime.start(r.install.install_id);
   assert.deepEqual(r.tree(), []);
-  assert.equal(await r.ok(query, "ownerFiles.read", ["catalog.json"], { grants: READ }), null);
+  assert.equal(await r.ok(read("read", "catalog.json")), null);
   // The person's word at a reinstall that drops the data an uninstall kept drops the folder too, before the new code runs.
-  await r.ok(command, "ownerFiles.write", write({ op: "replace_atomic", path: "catalog.json", data_base64: b64("to drop") }));
+  await r.ok(write({ op: "replace_atomic", path: "catalog.json", text: "to drop" }));
   await runtime.uninstall(r.install.install_id, { retain_private_data: true });
   assert.equal(readFileSync(join(r.root, "catalog.json"), "utf8"), "to drop");
   runtime.install({ definition: r.probe.definition, deployment: "local", grants: r.probe.permissions, discard_kept_data: true });
@@ -338,7 +350,7 @@ test("S-64 RAC-357 the cleanup never follows a link out of the Home: a folder th
 
 for (const scope of ["project", "home"] as const) test(`S-64 RAC-357-U1 ${scope}: a refused owner-files cleanup releases definitions while preserving the error, uninstall record and retry`, { timeout: 90_000 }, async t => {
   const r = await rig(t, { name: "uninstallfault", scope }), runtime = r.project.runtime;
-  const command = operation("command", WRITE), other = ownerFilesProbe("uninstallother", scope);
+  const other = ownerFilesProbe("uninstallother", scope);
   let stops = 0;
   r.probe.behavior.stop = () => { stops += 1; };
   other.sandboxed();
@@ -352,7 +364,7 @@ for (const scope of ["project", "home"] as const) test(`S-64 RAC-357-U1 ${scope}
     writeFileSync(join(base, "marker.txt"), record.install_id);
     return { definition, record };
   });
-  await r.ok(command, "ownerFiles.write", write({ op: "replace_atomic", path: "catalog.json", data_base64: b64("owned data") }));
+  await r.ok(write({ op: "replace_atomic", path: "catalog.json", text: "owned data" }));
   await runtime.stop(r.install.install_id);
   const holder = dirname(r.project.base(r.install.install_id)), backup = holder + "-before-link";
   const outside = mkdtempSync(join(tmpdir(), "uninstall-owner-files-outside-"));
@@ -404,7 +416,7 @@ for (const scope of ["project", "home"] as const) for (const restart of [false, 
 test(`S-64 RAC-357-U1 ${scope} ${restart ? "restarted" : "same Runtime"}: reinstall ${refuseFirst ? "refuses incomplete cleanup without installing" : "cleans before new code reads old files and KV"}`, { timeout: 90_000 }, async t => {
   const r = await rig(t, { name: "reinstallfiles", scope }), id = r.install.install_id, key = "uninstalled-private-value";
   r.probe.contexts[0]!.services!.storage!.set(key, "private data to delete");
-  await r.ok(operation("command", WRITE), "ownerFiles.write", write({ op: "replace_atomic", path: "catalog.json", data_base64: b64("file to delete") }));
+  await r.ok(write({ op: "replace_atomic", path: "catalog.json", text: "file to delete" }));
   const privateBefore = r.project.privateData(id);
   assert.deepEqual(privateBefore, [{ item_key: key, item_value: "private data to delete" }]);
   await r.project.runtime.stop(id);
@@ -456,7 +468,7 @@ test(`S-64 RAC-357-U1 ${scope} ${restart ? "restarted" : "same Runtime"}: reinst
   await runtime.start(id);
   assert.deepEqual(firstRead, { private: null, file: null }, "the first new code cannot read either kind of data the person chose to delete");
   assert.deepEqual(r.project.privateData(id), []);
-  assert.equal(await r.ok(operation("query", READ), "ownerFiles.read", ["catalog.json"], { grants: READ }), null);
+  assert.equal(await r.ok(read("read", "catalog.json")), null);
   assert.equal(r.probe.contexts.at(-1)!.services!.storage!.get(key), null);
   assert.equal(readFileSync(external, "utf8"), "external data");
 });
@@ -464,7 +476,7 @@ test(`S-64 RAC-357-U1 ${scope} ${restart ? "restarted" : "same Runtime"}: reinst
 test("S-64 RAC-357-U1 a missing project KV owner cleanup port refuses before deleting files or installing", { timeout: 90_000 }, async t => {
   const r = await rig(t, { scope: "project", withoutPrivateCleanup: true }), runtime = r.project.runtime, id = r.install.install_id;
   r.probe.contexts[0]!.services!.storage!.set("old", "private value");
-  await r.ok(operation("command", WRITE), "ownerFiles.write", write({ op: "replace_atomic", path: "catalog.json", data_base64: b64("old file") }));
+  await r.ok(write({ op: "replace_atomic", path: "catalog.json", text: "old file" }));
   await runtime.stop(id);
   const holder = dirname(r.project.base(id)), backup = holder + "-missing-port";
   const outside = mkdtempSync(join(tmpdir(), "missing-kv-port-outside-"));
@@ -487,9 +499,9 @@ test("S-64 RAC-357-U1 a missing project KV owner cleanup port refuses before del
 test("S-64 RAC-357-U1 a real KV deletion failure after file cleanup refuses the new installation and an idempotent retry finishes", { timeout: 90_000 }, async t => {
   const r = await rig(t, { scope: "project" }), runtime = r.project.runtime, id = r.install.install_id;
   assert.ok("setPrivateDataReadOnly" in r.project);
-  const readOnly = r.project.setPrivateDataReadOnly;
+  const readOnly = r.project.setPrivateDataReadOnly; assert.ok(readOnly, "the project can make its private data read-only");
   r.probe.contexts[0]!.services!.storage!.set("old", "private value");
-  await r.ok(operation("command", WRITE), "ownerFiles.write", write({ op: "replace_atomic", path: "catalog.json", data_base64: b64("old file") }));
+  await r.ok(write({ op: "replace_atomic", path: "catalog.json", text: "old file" }));
   await runtime.stop(id);
   const holder = dirname(r.project.base(id)), backup = holder + "-kv-failure";
   const outside = mkdtempSync(join(tmpdir(), "kv-delete-failure-outside-"));
@@ -515,24 +527,24 @@ test("S-64 RAC-357-U1 a real KV deletion failure after file cleanup refuses the 
   assert.notEqual(fresh.installation_generation, records.find(record => record.install_id === id)!.installation_generation);
   await runtime.start(id);
   assert.equal(r.probe.contexts.at(-1)!.services!.storage!.get("old"), null);
-  assert.equal(await r.ok(operation("query", READ), "ownerFiles.read", ["catalog.json"], { grants: READ }), null);
+  assert.equal(await r.ok(read("read", "catalog.json")), null);
 });
 
-test("S-64 RAC-358 on the Home Runtime a sandboxed installation has its own folder of the Home and the same bounded service, with the same refusals", { timeout: 90_000 }, async t => {
-  const r = await rig(t, { scope: "home" }), command = operation("command", WRITE), query = operation("query", READ);
+test("S-64 RAC-358 on the Home Runtime a code package has its own folder of the Home and the same client, with the same refusals", { timeout: 90_000 }, async t => {
+  const r = await rig(t, { scope: "home" });
   assert.equal(r.project.runtime.get(r.install.install_id).state, "running");
   assert.equal(r.root, join(realpathSync(r.home), "plugin-files", r.install.install_id, r.probe.owner_files.store_name));
-  await r.ok(command, "ownerFiles.write", write({ op: "mkdir", path: "documents" }, { op: "write", path: "documents/a.txt", data_base64: b64("home a"), mode: "create" }));
+  await r.ok(write({ op: "mkdir", path: "documents" }, { op: "write", path: "documents/a.txt", text: "home a", mode: "create" }));
   assert.equal(readFileSync(join(r.root, "documents/a.txt"), "utf8"), "home a");
-  assert.deepEqual(await r.ok(query, "ownerFiles.read", ["documents/a.txt"], { grants: READ }), { data_base64: b64("home a"), byte_length: 6 });
+  assert.deepEqual(await r.ok(read("read", "documents/a.txt")), { text: "home a", byte_length: 6 });
   assert.equal(existsSync(join(r.home, "projects")), false, "a Home installation has no project folder");
   assert.equal(existsSync(join(r.home, r.probe.owner_files.store_name)), false, "and no folder of a registered Home store");
-  // The broker's gates and the Host's port are the same ones: an effect that is not declared, a path outside the entries, a request of the wrong shape.
-  await r.refused("an effect the operation did not declare", "sandbox.not_authorized", operation("command", { ownerFiles: ["read"] }), "ownerFiles.write", write({ op: "mkdir", path: "documents/x" }));
-  await r.refused("a query that writes", "sandbox.not_authorized", operation("query", WRITE), "ownerFiles.write", write({ op: "mkdir", path: "documents/x" }));
-  await r.refused("a path outside the declared entries", "host.owner_file_invalid", query, "ownerFiles.read", ["../a.txt"], { grants: READ });
-  await r.refused("a request of the wrong shape", "sandbox.invalid_request", command, "ownerFiles.write", [{ op: "mkdir" }]);
-  await r.refused("a method that would give a location", "sandbox.invalid_request", command, "ownerFiles.rootPath" as SandboxSdkMethod, []);
+  // The Host's client and port are the same ones: a query that writes, an action without the permission, a path outside the entries, a location.
+  await r.refused("a query that writes", "actions.forbidden", write({ op: "mkdir", path: "documents/x" }), { action: r.probe.queryWrite });
+  await r.refused("an action without the write permission", "actions.forbidden", write({ op: "mkdir", path: "documents/x" }), { action: r.probe.undeclared });
+  await r.refused("a path outside the declared entries", "host.owner_file_invalid", read("read", "../a.txt"));
+  await r.refused("a request of the wrong shape", "host.owner_file_invalid", write({ op: "write", path: "documents/b.txt", raw: "not bytes", mode: "create" }));
+  await r.refused("the folder's location", "actions.unavailable", { method: "rootPath" });
   assert.deepEqual(r.tree(), ["documents/", "documents/a.txt"]);
 });
 
@@ -543,7 +555,7 @@ test("S-64 RAC-359 on the Home Runtime each installation has its own folder, an 
   await runtime.start(beside.install_id);
   const besideRoot = join(realpathSync(r.home), "plugin-files", beside.install_id);
   assert.notEqual(besideRoot, join(r.root, ".."));
-  await r.ok(operation("command", WRITE), "ownerFiles.write", write({ op: "replace_atomic", path: "catalog.json", data_base64: b64("a's") }));
+  await r.ok(write({ op: "replace_atomic", path: "catalog.json", text: "a's" }));
   mkdirSync(join(besideRoot, kept.owner_files.store_name), { recursive: true });
   writeFileSync(join(besideRoot, kept.owner_files.store_name, "catalog.json"), "b's");
   assert.equal(readFileSync(join(r.root, "catalog.json"), "utf8"), "a's", "each installation has its own file");

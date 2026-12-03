@@ -86,8 +86,6 @@ export interface PluginInstallPorts {
   homeInstalled?(keptFor?: string): Promise<InstalledPluginEntry[]>;
   /** What 「个人空间里的插件」 lists: the Home's own surfaces and the personal partition's members (batch 109); the whole Home table when absent. */
   personalSpaceInstalled?(): Promise<InstalledPluginEntry[]>;
-  /** Switches a signed package installed in the Home off or on, or takes it off (BL-715); answers its state afterwards. A Host without a Home leaves it out. */
-  homeControl?(pluginId: string, action: 'disable' | 'enable' | 'uninstall', input: { keep_data: boolean; target?: PluginUninstallTarget }, caller?: InstallAuthority): Promise<PackageControlOutcome>;
   /** The release's folder of the packages it ships uninstalled (`bundledPackagesDirectory`); a Host without one ships none. */
   bundledDirectory?: string;
   now?(): string;
@@ -494,13 +492,6 @@ export class PluginInstallService {
   /** Switches a signed-package installation of the project off or on, or takes it off (BL-623); a plugin that did not come from a signed package is not touched here. */
   async control(input: ProjectPackageControl, who: { project_id: string }, caller?: InstallAuthority): Promise<PackageControlOutcome> {
     return this.ports.control(who.project_id, input.action === 'enable' ? input : { ...input, assertCurrent: () => assertInstallAuthority(caller) });
-  }
-
-  /** The same for a signed package installed in the Home, from the Host settings door (BL-715). */
-  async controlHome(action: 'disable' | 'enable' | 'uninstall', input: { plugin_id: string; keep_data: boolean; target?: PluginUninstallTarget }, caller?: InstallAuthority): Promise<PackageControlOutcome> {
-    const { homeControl } = this.ports;
-    if (!homeControl) throw pluginErrors.state_invalid('这个宿主没有个人空间');
-    return homeControl(input.plugin_id, action, { keep_data: input.keep_data, ...input.target ? { target: input.target } : {} }, caller);
   }
 
   async repair(input: InstalledPackageRepair, caller: ActionExecutionContext): Promise<{ plugin_id: string; version: string }> {

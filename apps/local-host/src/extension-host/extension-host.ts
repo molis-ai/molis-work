@@ -22,7 +22,8 @@ import { readWorkbenchText } from "../ui-error-words.js";
 import { sendDatabaseBridges } from "./host-adapters.js";
 import { Mailslot } from "./mailslot.js";
 import type { ExtensionHostLaunch } from "./launch.js";
-import { isAsyncRef, receiveErrorsAs, refOf } from "./marshal.js";
+import { handleLifetime } from "./handle-lifetimes.js";
+import { isAsyncRef, receiveErrorsAs, refOf, sendLifetimesAs } from "./marshal.js";
 import { Peer, type CallScope } from "./peer.js";
 import { serving, type ServedCall } from "./served-call.js";
 import type { CallMessage, FromWorker, ToExtensionHost } from "./protocol.js";
@@ -51,6 +52,7 @@ receiveErrorsAs(sent => new ActionError(sent.code!, sent.message, {
 }));
 
 sendDatabaseBridges();
+sendLifetimesAs(handleLifetime);
 
 const refused = (message: string) => new ActionError("extension_host.call_refused", message, { kind: "forbidden" });
 /** A call into a plugin instance that is not running, or that stopped while the call ran. */
@@ -114,6 +116,13 @@ class PluginChannel {
       waitsOnAsync: false,
       adapt: () => { throw refused("A plugin cannot send a Host service"); },
     });
+    // A handle that outlives its call (a background run, a kept job): its functions are dropped when its life ends, or with the plugin.
+    this.peer.table.outlive = (_binding, until) => {
+      const kept = this.#hostCall();
+      const end = () => { this.peer.table.drop(kept); kept.close(); };
+      Promise.resolve(until).then(end, end);
+      return kept;
+    };
   }
 
   /** A fresh call: its functions are dropped, and its token refused, once it is over. */
@@ -358,4 +367,4 @@ export class ExtensionHost {
   }
 }
 
-const isCallMessage = (message: FromWorker): message is CallMessage => message.t === "call" || message.t === "answer" || message.t === "settle" || message.t === "release";
+const isCallMessage = (message: FromWorker): message is CallMessage => message.t === "call" || message.t === "answer" || message.t === "settle" || message.t === "release" || message.t === "resolve";

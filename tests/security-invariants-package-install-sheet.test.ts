@@ -7,7 +7,7 @@ import { connectionsProbe } from "./fixtures/connections-runtime.js";
 import { partitionInstallation, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { mac, person } from "./fixtures/home-sandbox.js";
 import { SHEET_KEY_VALUE as KEY_VALUE, SHEET_PLUGIN_ID as ID, retainedSheetNotes, sheetPackage } from "./fixtures/install-sheet.js";
-import { newPublisher } from "./fixtures/sandbox-package.js";
+import { newPublisher } from "./fixtures/code-package.js";
 
 // S-package-install-sheet (docs/system/security-invariants/S-package-install-sheet.md), the Host's half of the in-place install sheet
 // (specs/plugin-builder-upgrade/spec.md §7.0, batch 47): a plugin page hands the trusted shell a signed package, and the shell previews and

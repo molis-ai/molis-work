@@ -91,7 +91,7 @@ pnpm --dir packages/plugin-sdk pack --pack-destination "$plugin_packages_dir"
 <a id="打包与签名"></a>
 ## 打包与分发（运行期零签名）
 
-`molis-work plugin pack <源目录> <bundle.json>` 打包 `package.json` 的 `files`、`package.json`、`manifest.json` 及 Manifest 声明的语言文件。拒绝 `..` 和符号链接，不执行 npm 安装脚本或收集依赖（`C-10`）。JSON 包上限 64 MiB，输出不覆盖已有文件。
+`molis-work plugin pack <源目录> <bundle.json>` 只按安装格式取文件：`manifest.json`、构建好的 `index.mjs`、有页面时的 `client.mjs`、Manifest 声明的语言文件和方法用到的文件，不读 `package.json`。拒绝 `..` 和符号链接，不执行 npm 安装脚本或收集依赖（`C-10`）。JSON 包上限 64 MiB，输出不覆盖已有文件。
 
 **彻底去除运行期与安装期签名（决定 70）**：插件打包、分发、安装与启动**零 Ed25519 签名、零发布者公钥固定/吊销、零信任分级**（签名属于未来独立插件市场服务，绝不侵入本地运行时与安装流程）。官方内置、创作台生成与外部安装包走完全同一条安装、存储、执行与渲染路径，最多仅在展示层带可选官方标签。
 

@@ -2,7 +2,7 @@ import { accessSync, chmodSync, constants, copyFileSync, existsSync, mkdirSync, 
 import { randomUUID } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import { pluginRouteMatcher } from "@molis-ai/molis-work-plugin-runtime";
-import { ActionError, requireSynchronous, type ActionDefinition, type ActionProviderRegistration, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionDefinition, type ActionProviderRegistration, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginOwnerFilesClient, PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ShelfAiPorts, ShelfMaterialPorts } from "@molis-ai/molis-work-module-shelf/contract";
 import { openShelfStore, SHELF_ENGINES, type ShelfLocalToolsPort, type ShelfRuntimeLookup, type ShelfStore } from "@molis-ai/molis-work-module-shelf";
@@ -67,10 +67,10 @@ export function openTestShelfFiles(home: string): PluginOwnerFilesClient {
   const reader = files(() => true);
   return Object.freeze<PluginOwnerFilesClient>({
     rootPath: () => root, stat: reader.stat, read: reader.read, list: reader.list,
-    // The body runs before the first await, as the Runtime client's does, and its writer ends with it.
-    async write<Result>(run: (files: PluginOwnerFilesWriter) => Result): Promise<Result> {
+    // As the Runtime client's: the callback may be async, and its writer ends when it settles.
+    async write<Result>(run: (files: PluginOwnerFilesWriter) => Result | PromiseLike<Result>): Promise<Result> {
       let open = true;
-      try { return requireSynchronous(run(files(() => open)), "文件写入回调必须同步完成"); }
+      try { return await run(files(() => open)); }
       finally { open = false; }
     },
   });

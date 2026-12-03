@@ -37,17 +37,19 @@ test("every action that waits on a model runs beside the serial queue unless it 
 });
 
 test("real Native AI declarations reach the plugin capability catalog as metered", async () => {
-  const { capabilityCatalog } = await import('../apps/local-host/dist/installed-plugin-catalog.js');
-  const home = await mkdtemp(join(tmpdir(), 'native-execution-policy-'));
+  // The catalog a plugin, the assistant and MCP read is the action directory itself: what any audience is shown of an action.
+  const home = await mkdtemp(join(tmpdir(), "native-execution-policy-"));
   const host = new MolisWorkLocalHost({ homeDirectory: home });
-  const ref = molisWorkHostProjectReference({ databasePath: join(home, 'a.sqlite'), projectId: 'a' });
+  const ref = molisWorkHostProjectReference({ databasePath: join(home, "a.sqlite"), projectId: "a" });
   try {
-    const catalog = await capabilityCatalog({ registry: host.actionRegistry(ref), client: host.actionClient(ref), project_id: 'a', inspect: caller => host.inspectActions(caller, ref) }, 'web-user');
-    for (const id of ['pages.ai', 'pages.generate', 'form.questions.draft', 'dataset.columns.ai', 'lingguang.conversation.message', 'cognia.knowledge.query', 'images.jobs.start']) {
-      const entry = catalog.find(item => item.id === id); assert.ok(entry, id);
-      assert.equal(entry.execution.cost, 'metered', id);
+    for (const audience of ["user", "agent", "workflow", "mcp", "plugin"] as const) {
+      const views = await host.inspectActions({ actor_id: "web-user", project_id: "a", audience, permissions: [] }, ref);
+      for (const id of ["pages.ai", "pages.generate", "form.questions.draft", "dataset.columns.ai", "lingguang.conversation.message", "cognia.knowledge.query", "images.jobs.start"]) {
+        const entries = views.filter(item => item.capability_id === id); assert.ok(entries.length, `${id} for ${audience}`);
+        for (const entry of entries) assert.equal(entry.action.execution?.cost, "metered", `${id} for ${audience}`);
+      }
+      const history = views.filter(item => item.capability_id === "images.jobs.get"); assert.ok(history.length, `images.jobs.get for ${audience}`);
+      for (const entry of history) assert.notEqual(entry.action.execution?.cost, "metered");
     }
-    const history = catalog.find(item => item.id === 'images.jobs.get'); assert.ok(history);
-    assert.notEqual(history.execution.cost, 'metered');
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });

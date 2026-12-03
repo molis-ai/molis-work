@@ -12,7 +12,7 @@ import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { CallConnection, PluginConnectionDispatch, PluginConnectionTarget } from "@molis-ai/molis-work-plugin-runtime";
 import { activateConnectorConnection, connectorSetupAction, createCallConnectionsPort, createPluginConnectionsPort, homeIntegrationRegistry, pluginSlotScope, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { newPublisher } from "./fixtures/sandbox-package.js";
+import { newPublisher } from "./fixtures/code-package.js";
 import { openTestHome, type TestHome } from "./fixtures/test-home.js";
 
 // T-134 (BL-530 precondition): a connection made for a service a signed package declares is pinned to that package's installation (the plugin

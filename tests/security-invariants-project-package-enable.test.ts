@@ -5,14 +5,13 @@ import { DatabaseSync } from "node:sqlite";
 import { homeAgentDefinitions, pluginControlActions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { SANDBOX_PACKAGE_FILES, type PluginExecutor } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginExecutor } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
-import { sandboxPluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { person, ref } from "./fixtures/home-sandbox.js";
-import { PACKAGE_PLUGIN_ID, newPublisher, packageContract, signedAgentPackage, signedPackage } from "./fixtures/sandbox-package.js";
+import { PACKAGE_PLUGIN_ID, newPublisher, signedMethodPackage, signedPackage } from "./fixtures/code-package.js";
 import { installedPackageHost, mac, observeSignedPackageLifecycle, projectInstallation } from "./fixtures/signed-package-host.js";
 
 const target = { plugin_id: PACKAGE_PLUGIN_ID };
@@ -150,7 +149,7 @@ test("S-84 SCS-08 project enable rechecks after the project line and supervisor 
 test("S-84 SCS-08 a project enable cancelled or replaced during real executor startup commits nothing", mac, async t => {
   const observe = observeSignedPackageLifecycle(t), h = await installedPackageHost();
   t.after(() => h.close());
-  await h.install(signedAgentPackage()); await h.control("disable", target);
+  await h.install(signedMethodPackage()); await h.control("disable", target);
   const { runtime, supervisor } = observe();
   const before = runtime.get((await h.plugins())[0]!.install_id), expected_installation = projectInstallation(before);
   const declarations = new DatabaseSync(homeSqlitePath(h.home, "agent-declarations"), { readOnly: true });
@@ -158,9 +157,9 @@ test("S-84 SCS-08 a project enable cancelled or replaced during real executor st
   const remembered = () => declarations.prepare("SELECT registration, updated_at FROM install_declarations WHERE install_id = ? AND owner_id = ?")
     .get(before.install_id, PACKAGE_PLUGIN_ID);
   const originalWords = remembered();
-  assert.ok(originalWords, "the original signed method and role are remembered");
+  assert.ok(originalWords, "the original signed method is remembered");
   const agent = homeAgentDefinitions(h.home);
-  // Live material: the signed roles a round may be handed, then the methods, each with the installation that offers it.
+  // Live material: the signed roles a round may be handed (a code package ships none), then the methods, each with the installation that offers it.
   const offered = () => [
     ...agent.signedRoles().filter(role => role.owner_id === PACKAGE_PLUGIN_ID).map(({ name, install_id }) => ({ kind: "role", name, install_id })),
     ...agent.methods().filter(method => method.owner_id === PACKAGE_PLUGIN_ID).map(({ name, install_id }) => ({ kind: "method", name, install_id })),
@@ -214,18 +213,17 @@ test("S-84 SCS-08 a project enable cancelled or replaced during real executor st
   assert.equal(stop.mock.callCount(), 3, "the successful worker starts were released without a new crash or recovery write");
   assert.deepEqual(await h.control("enable", target), { ...target, state: "running" });
   assert.deepEqual(offered().map(({ kind, name, install_id }) => ({ kind, name, install_id })), [
-    { kind: "role", name: "审稿", install_id: before.install_id },
     { kind: "method", name: "校对", install_id: before.install_id },
-  ], "the real role and method are offered by the same installation after successful enable");
+  ], "the real method is offered by the installation after successful enable");
 });
 
 test("S-84 BL-b47-prompt-register-newest-fallback cancelling a second project's enable preserves the confirmed declarations", mac, async t => {
   // Batch 109-3: the package is installed once (one version for every project) and runs in each project that enables it; what was two
   // installations at two versions is one installation, running in A and switched off in B. Cancelling B's enable while A keeps it, switches
-  // it off or takes it off must leave the remembered declarations and the offered roles as A's confirmed state says.
+  // it off or takes it off must leave the remembered declarations and the offered methods as A's confirmed state says.
   const f = await serveHomeRuntime(t), observe = observeSignedPackageLifecycle(t);
   const a = projectPackage(f, await f.project("Running")), b = projectPackage(f, await f.project("Switched off"));
-  const bundle = signedAgentPackage(newPublisher(), { version: "1.0.0" });
+  const bundle = signedMethodPackage(newPublisher(), { version: "1.0.0" });
   await a.install(bundle);
   const first = observe().runtime;
   await b.install(bundle);
@@ -236,7 +234,9 @@ test("S-84 BL-b47-prompt-register-newest-fallback cancelling a second project's 
   t.after(() => db.close());
   const stored = () => db.prepare("SELECT registration, updated_at FROM install_declarations WHERE install_id = ? AND owner_id = ?").get(selected.install_id, PACKAGE_PLUGIN_ID);
   const registry = homeAgentDefinitions(f.home);
-  const roles = () => registry.roles().filter(row => row.owner_id === PACKAGE_PLUGIN_ID).map(row => [row.name, row.source.kind === "plugin" && row.source.state]);
+  // The confirmed declarations of the package, with the state the register holds them in: its method, as a code package ships no roles.
+  const declared = () => registry.registrations().filter(row => row.owner_id === PACKAGE_PLUGIN_ID)
+    .flatMap(row => (row.methods ?? []).map(method => [method.name, row.source.kind === "plugin" && row.source.state]));
   const executor = Reflect.get(runtime, "executor") as PluginExecutor, start = executor.start;
   let gate = hold();
   t.mock.method(executor, "start", async function(this: PluginExecutor, ...args: Parameters<PluginExecutor["start"]>) {
@@ -252,25 +252,25 @@ test("S-84 BL-b47-prompt-register-newest-fallback cancelling a second project's 
       await enteredBefore(pending, gate.entered.promise);
       if (change === "disable") await a.disable();
       if (change === "uninstall") await first.uninstall(selected.install_id);
-      const beforeCancel = stored(), pendingRoles = roles();
+      const beforeCancel = stored(), pendingDeclared = declared();
       controller.abort(new ActionError("actions.cancelled", "left the settings page"));
       gate.release.resolve();
       await assert.rejects(pending, { code: "actions.cancelled" });
       assert.deepEqual(stored(), beforeCancel, "cancelling the candidate must not rewrite the remembered row");
       if (change === "uninstall") assert.equal(beforeCancel, undefined, "a candidate cannot keep an uninstalled declaration");
       else assert.ok(beforeCancel);
-      assert.deepEqual(pendingRoles, change === "uninstall" ? [] : [["审稿", change === "disable" ? "disabled" : "enabled"]], "a candidate is not offered to another project");
-      assert.deepEqual(roles(), pendingRoles, "only the confirmed role is visible after cancellation");
+      assert.deepEqual(pendingDeclared, change === "uninstall" ? [] : [["校对", change === "disable" ? "disabled" : "enabled"]], "a candidate is not offered to another project");
+      assert.deepEqual(declared(), pendingDeclared, "only the confirmed declaration is visible after cancellation");
     } finally { gate.release.resolve(); }
   };
   for (const change of ["keep", "disable"] as const) {
-    assert.deepEqual(roles(), [["审稿", "enabled"]]);
+    assert.deepEqual(declared(), [["校对", "enabled"]]);
     await cancelled(change);
     if (change === "disable") await a.enable({ ...target, expected_installation: projectInstallation(await a.row()) });
   }
   gate = hold(); gate.release.resolve();
   await b.enable({ ...target, expected_installation: selected });
-  assert.deepEqual(roles(), [["审稿", "enabled"]]);
+  assert.deepEqual(declared(), [["校对", "enabled"]]);
   assert.ok(stored());
   await b.disable();
   await cancelled("uninstall");
@@ -316,16 +316,8 @@ test("S-84 SCS-08 a committed start still closes after caller withdrawal and can
   } finally { await h.close(); }
 });
 
-function projectedNotes() {
-  return signedPackage(newPublisher(), (files, manifest) => {
-    const contract = packageContract(manifest.plugin_uuid);
-    const add = contract.operations[1]!;
-    add.external = true;
-    files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract);
-    Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_uuid, name: manifest.name, version: manifest.version,
-      publisher: manifest.publisher, presentation: false, contract }));
-  });
-}
+/** The notes package, whose Manifest declares both of its actions (`notes.list`, `notes.add`). */
+const projectedNotes = () => signedPackage(newPublisher());
 
 test("S-84 SCS-08 withdrawn project enable does not publish declared actions or fail a shared catalog read", mac, async t => {
   const probe = { capability_id: "fixture.catalog_probe", version: 1 };

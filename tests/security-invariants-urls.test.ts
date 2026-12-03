@@ -11,12 +11,11 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { ModelProviderStore, createModelProviderTables, readProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { isLoopbackHostname, isLoopbackHttpOrigin, isLoopbackHttpUrl, loopbackHost } from "@molis-ai/molis-work-contracts/platform/loopback";
-import { isPublicAddress as sharedIsPublicAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
+import { isPublicAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { ConnectorConnectionStore, CONNECTOR_CONNECTIONS_SCHEMA } from "@molis-ai/molis-work-service-connector-host";
 import { isDisallowedResolvedAddress, normalizeCustomRssFeedUrl } from "@molis-ai/molis-work-integration-rss";
-import { isPublicAddress, validateNetworkRequest } from "@molis-ai/molis-work-plugin-sandbox";
 import { ADDRESSES_NEVER_PUBLIC, ADDRESSES_PUBLIC } from "./fixtures/public-address-policy.js";
 
 // ---- S-09 ------------------------------------------------------------------------------------------------------
@@ -92,17 +91,16 @@ test("S-09 a credential is bound to its first destination: plain HTTP elsewhere,
 
 // ---- S-10 ------------------------------------------------------------------------------------------------------
 
-test("S-10 the sandbox proxy and the custom RSS fetch refuse every address of the shared table that is not public, and keep the public ones; MR21-11 both are the platform's one table", () => {
-  assert.equal(isPublicAddress, sharedIsPublicAddress, "the sandbox proxy's table is the platform's");
-  assert.deepEqual(["198.18.0.1", "198.19.255.1"].map(address => [sharedIsPublicAddress(address), sharedIsPublicAddress(address, { fakeIpProxy: true }), isDisallowedResolvedAddress(address)]),
+test("S-10 the platform's public-address table and the custom RSS fetch refuse every address that is not public, and keep the public ones; MR21-11 both answer alike", () => {
+  assert.deepEqual(["198.18.0.1", "198.19.255.1"].map(address => [isPublicAddress(address), isPublicAddress(address, { fakeIpProxy: true }), isDisallowedResolvedAddress(address)]),
     [[false, true, false], [false, true, false]], "the fake-IP block is public only to a caller that reaches sites by an approved name");
-  assert.deepEqual(["192.0.78.1", "192.0.1.1"].map(address => sharedIsPublicAddress(address)), [true, true], "only 192.0.0.0/24 and 192.0.2.0/24 of 192.0/16 are reserved");
+  assert.deepEqual(["192.0.78.1", "192.0.1.1"].map(address => isPublicAddress(address)), [true, true], "only 192.0.0.0/24 and 192.0.2.0/24 of 192.0/16 are reserved");
   for (const address of ADDRESSES_NEVER_PUBLIC) {
-    assert.equal(isPublicAddress(address), false, `sandbox proxy: ${address}`);
+    assert.equal(isPublicAddress(address), false, `public-address table: ${address}`);
     assert.equal(isDisallowedResolvedAddress(address), true, `custom RSS: ${address}`);
   }
   for (const address of ADDRESSES_PUBLIC) {
-    assert.equal(isPublicAddress(address), true, `sandbox proxy: ${address}`);
+    assert.equal(isPublicAddress(address), true, `public-address table: ${address}`);
     assert.equal(isDisallowedResolvedAddress(address), false, `custom RSS: ${address}`);
   }
   // F-cf-04 / F-TEST-22: malformed IPv6 strings carrying brackets, paths, ports or control characters must return false.
@@ -113,17 +111,7 @@ test("S-10 the sandbox proxy and the custom RSS fetch refuse every address of th
     "2001:4860::\t8888",
     "2001:4860::\n8888",
   ]) {
-    assert.equal(sharedIsPublicAddress(malformed), false, `shared public address: ${JSON.stringify(malformed)}`);
-    assert.equal(isPublicAddress(malformed), false, `sandbox proxy: ${JSON.stringify(malformed)}`);
-  }
-});
-
-test("S-10 a request a plugin makes through the sandbox proxy is HTTPS to an approved name: addresses, credentials, ports and look-alike names are refused", () => {
-  const approved = ["example.com"];
-  assert.equal(validateNetworkRequest({ url: "https://example.com/a" }, approved, 1024).hostname, "example.com");
-  for (const url of ["http://example.com/", "https://127.0.0.1/", "https://[::1]/", "https://[::ffff:127.0.0.1]/", "https://10.0.0.1/", "https://2130706433/", "https://example.com.evil.test/", "https://evil-example.com/",
-    "https://example.com:8443/", "https://user:pass@example.com/", "https://example.com./", "https://example.com/#fragment", "https://sub.example.com/", "file:///etc/passwd", "gopher://example.com/"]) {
-    assert.throws(() => validateNetworkRequest({ url }, approved, 1024), (error: unknown) => error instanceof Error && "code" in error && (error.code === "sandbox.network_denied" || error.code === "sandbox.invalid_request"), url);
+    assert.equal(isPublicAddress(malformed), false, `public-address table: ${JSON.stringify(malformed)}`);
   }
 });
 

@@ -11,10 +11,10 @@ import { LocalHostHttpClient, projectPluginRevision } from "@molis-ai/molis-work
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { mac } from "./fixtures/home-sandbox.js";
-import { SHEET_KEY_VALUE, SHEET_PLUGIN_ID, checkDiscardChoice, chooseWithKeyboard, retainedSheetNotes, sheetPackage } from "./fixtures/install-sheet.js";
+import { SHEET_PLUGIN_ID, checkDiscardChoice, chooseWithKeyboard, retainedSheetNotes, sheetPackage } from "./fixtures/install-sheet.js";
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
-import { SANDBOX_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
+import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { newPublisher, signedPackage } from "./fixtures/code-package.js";
 
 const SHEET = "[data-install-sheet]";
 
@@ -115,7 +115,7 @@ test("S-package-install-sheet PBU-47-6 made-up messages draw nothing, the sheet 
   const drawn = await browser.evaluate<{ height: number; scrolls: number; tiles: string[]; switches: number; publisher: string; name: string }>(`(() => { const sheet = document.querySelector(${JSON.stringify(SHEET)}), main = sheet.querySelector(".install-sheet__main");
     return { height: sheet.getBoundingClientRect().height, scrolls: main.scrollHeight - main.clientHeight, tiles: [...sheet.querySelectorAll(".install-tile strong > span")].map(tile => tile.textContent), switches: sheet.querySelectorAll("input[type=checkbox], [role=switch], [data-framed-control^='tile:'], [data-framed-control^='switch:']").length,
       publisher: sheet.querySelector(".install-chip").textContent, name: sheet.querySelector(".install-sheet__name strong").textContent }; })()`);
-  assert.equal(drawn.tiles.length, 3, "every permission the package asks for is a tile: " + JSON.stringify(drawn.tiles));
+  assert.equal(drawn.tiles.length, 2, "every permission the package asks for is a tile: " + JSON.stringify(drawn.tiles));
   assert.equal(drawn.switches, 0, "install means grant: no tile is a switch");
   assert.match(drawn.publisher, /example/u, "the publisher is the one the Manifest names");
   assert.ok(drawn.scrolls <= 0, "one screen: the sheet's middle does not scroll");
@@ -138,44 +138,37 @@ test("S-package-install-sheet PBU-47-6 made-up messages draw nothing, the sheet 
   // What the frame heard: heights, that the sheet shows, and one answer; no permission, preview or publisher.
   const heard = await p.down();
   for (const message of heard) assert.ok(["package-install-size", "package-install-shown", "package-install-done", "package-install-reveal"].includes(String(message.type)), JSON.stringify(message));
-  assert.equal(/network:request|secret:use|preview|publisher|calendar-key|api\.example\.test/u.test(JSON.stringify(heard)), false, "nothing the sheet shows reaches the frame: " + JSON.stringify(heard));
+  assert.equal(/network:|preview|publisher|api\.example\.test/u.test(JSON.stringify(heard)), false, "nothing the sheet shows reaches the frame: " + JSON.stringify(heard));
 });
 
-test("S-package-install-sheet PBU-47-7 the person's press installs once, with every permission the package asks for and the key they typed, and the page hears only the plugin and its version", mac, async t => {
+test("S-package-install-sheet PBU-47-7 the person's press installs once, with every permission the package asks for, and the page hears only the plugin and its version", mac, async t => {
   const p = await open(t); if (!p) return;
   const { browser, child } = p, publisher = newPublisher();
   await p.ask("sheet", "left:24px;top:24px;width:720px", sheetPackage(publisher));
   await p.staged("review");
   await p.ready();
-  // The package may use a key the person has not saved: one more step in the sheet, typed here and never in the page.
-  await p.press(p.control("confirm"));
-  await p.staged("keys");
-  assert.deepEqual(await p.confirms(), [], "nothing is confirmed before the key is typed");
-  await browser.waitFor(`document.activeElement?.matches(${JSON.stringify(SHEET + " [data-install-key='calendar-key']")})`);
-  await browser.command("Input.insertText", { text: SHEET_KEY_VALUE }, browser.sessionId);
-  await p.ready();
   // Three presses at once: one confirmation.
-  const point = await p.centre(p.control("save"));
+  const point = await p.centre(p.control("confirm"));
   await Promise.all([p.press("", point), p.press("", point), p.press("", point)]);
   await p.staged("done");
   assert.equal(await p.answer("sheet"), JSON.stringify({ status: "installed", plugin_id: SHEET_PLUGIN_ID, version: "1.0.0" }));
   const confirmed = await p.confirms();
   assert.equal(confirmed.length, 1, "one confirmation for the person's presses");
-  assert.deepEqual([confirmed[0]!.operation, Object.keys(confirmed[0]!).sort(), confirmed[0]!.secrets], ["confirm", ["operation", "preview_id", "secrets"], [{ name: "calendar-key", header: "Authorization", value: SHEET_KEY_VALUE }]]);
+  assert.deepEqual([confirmed[0]!.operation, Object.keys(confirmed[0]!).sort()], ["confirm", ["operation", "preview_id"]]);
   const row = await p.installed();
-  assert.deepEqual([row?.version, row?.permissions.map(item => item.permission).sort()], ["1.0.0", ["network:request", "secret:use", "storage:private"]], "installed with every permission it asked for");
-  // The key stays where it was typed: not in what the frame heard, not in the frame's document, and no longer in the sheet.
+  assert.deepEqual([row?.version, row?.permissions.map(item => item.permission).sort()], ["1.0.0", ["network:api.example.test", "storage:private"]], "installed with every permission it asked for");
+  // No permission reaches the frame or the frame's document.
   const heard = JSON.stringify(await p.down());
-  assert.equal(heard.includes(SHEET_KEY_VALUE) || /network:request|secret:use/u.test(heard), false, "neither the key nor a permission reaches the frame: " + heard);
-  assert.equal(await child.evaluate<boolean>(`document.documentElement.outerHTML.includes(${JSON.stringify(SHEET_KEY_VALUE)})`), false);
-  assert.equal(await browser.evaluate<boolean>(`[...document.querySelectorAll(${JSON.stringify(SHEET + " input")})].some(input => input.value.includes(${JSON.stringify(SHEET_KEY_VALUE)}))`), false, "the result holds no key");
+  assert.equal(/network:|api\.example\.test/u.test(heard), false, "no permission reaches the frame: " + heard);
+  assert.equal(await child.evaluate<boolean>(`document.documentElement.outerHTML.includes("api.example.test")`), false);
+  assert.equal(await browser.evaluate<boolean>(`[...document.querySelectorAll(${JSON.stringify(SHEET + " input")})].some(input => input.value.length > 0)`), false, "the result holds nothing typed");
 });
 
 test("B47-F6 PBU-47-5 the sheet localizes a bad signature and an actual startup refusal in both languages", { ...mac, timeout: 180_000 }, async t => {
   const p = await open(t);
   if (!p) return;
   const { browser } = p, publisher = newPublisher();
-  const broken = signedPackage(publisher, files => { files[SANDBOX_PACKAGE_FILES.entrypoint] = "throw new Error('controlled startup failure');"; }, { pluginId: SHEET_PLUGIN_ID });
+  const broken = signedPackage(publisher, files => { files[PLUGIN_PACKAGE_FILES.entry] = "throw new Error('controlled startup failure');"; }, { pluginId: SHEET_PLUGIN_ID });
   const badSignature = structuredClone(broken);
   badSignature.signature!.value_base64 = Buffer.alloc(64).toString("base64");
   for (const [language, bad, start] of [

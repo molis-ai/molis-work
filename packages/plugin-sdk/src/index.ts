@@ -37,7 +37,7 @@ export { SYNC_DOCUMENT_MAX_BYTES, createSyncDocument, type SyncDocument, type Sy
 export { syncTupleLocation } from './sync-location.js';
 export { createSyncConflictState } from './sync-conflict.js';
 export type { PluginSyncDeclaration, PluginSyncCollection, PluginSyncIdentity, PluginSyncSnapshot, PluginSyncSnapshotAdapter, PluginSyncBinding, PluginSyncContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-export { parsePluginPackageManifest, rolePromptId, roleIdentity, packageAgentDeclarations } from "./package-agent-bodies.js";
+export { parsePluginPackageManifest } from "./package-manifest.js";
 export { inspectActionDeclarations, isProjectReadQuery } from "./action-declarations.js";
 export { extractActionDelegation } from "./action-delegation.js";
 export { inspectActionCrossReferences } from "./action-cross-references.js";

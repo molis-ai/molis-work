@@ -7,16 +7,15 @@ import { join } from "node:path";
 import test from "node:test";
 import { APPEARANCE_READ_PERMISSION, APPEARANCE_WRITE_PERMISSION, appearanceSelectionActions as actions } from "@molis-ai/molis-work-contracts/platform/ui";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { BASELINE_FONT, BASELINE_REGISTRY, BASELINE_SPEC, baselinePackageFile, PLUGIN_COMPONENTS, PRIMITIVE_CATALOG_IDS, renderPrimitiveCatalog } from "@molis-ai/molis-work-design-system";
+import { BASELINE_FONT, BASELINE_REGISTRY, BASELINE_SPEC, baselinePackageFile, PRIMITIVE_CATALOG_IDS, renderPrimitiveCatalog } from "@molis-ai/molis-work-design-system";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { fontFaceRules, parseFontScheme, parseUiSpecFile } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { APPEARANCE_STATE_PATH, createAppearanceOwner } from "@molis-ai/molis-work-service-appearance";
 
 test("FSS-05 FSS-26 component metadata is one validated definition with a real catalog specimen for every kind", () => {
   const document = withPageText("zh", [], renderPrimitiveCatalog);
-  assert.deepEqual(PLUGIN_COMPONENTS.map(row => row.kind), BASELINE_SPEC.components.map(row => row.kind));
-  assert.deepEqual(PRIMITIVE_CATALOG_IDS, PLUGIN_COMPONENTS.map(row => row.kind));
-  for (const row of PLUGIN_COMPONENTS) assert.ok(document.includes(`data-primitive="${row.kind}"`), row.kind);
+  assert.deepEqual(PRIMITIVE_CATALOG_IDS, BASELINE_SPEC.components.map(row => row.kind));
+  for (const row of BASELINE_SPEC.components) assert.ok(document.includes(`data-primitive="${row.kind}"`), row.kind);
   const row = BASELINE_SPEC.components[0]!;
   const duplicate = parseUiSpecFile(JSON.stringify({ ...BASELINE_SPEC, components: [row, row] }));
   assert.ok(!duplicate.ok && duplicate.problems.some(problem => problem.code === "ui.spec_repeated_component"));

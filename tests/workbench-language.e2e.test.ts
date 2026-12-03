@@ -16,7 +16,8 @@ import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-fra
 import { openPagesStore, openPptStore } from "./fixtures/plugin-home-stores.js";
 import { CODING_BOX, CODING_OPEN, codingAdd } from "./fixtures/coding-composer.js";
 import { signedContentPackage } from "./fixtures/content-package.js";
-import { newPublisher } from "./fixtures/sandbox-package.js";
+import { PACKAGE_ACTIONS, newPublisher, signedPackage } from "./fixtures/code-package.js";
+import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { renderAgentReviewRecovery, renderAgentReviewSurface } from "@molis-ai/molis-work-app-workbench";
 import type { AgentReviewRecoveryView, AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT } from "@molis-ai/molis-work-ui-host";
@@ -1220,12 +1221,63 @@ test("FSS-20 FSS-34 FSS-37 the catalog switches its existing document without sa
   assert.deepEqual([...new Set(hostTextProblems().filter(problem => !problemsBefore.has(problem)).map(problem => problem.key ?? problem.code))], [], "the real catalog rendered its words from the exact packs");
 });
 
-test("FSS-20 FSS-38 FSS-74 a signed Studio installation switches its words in the same frame and keeps draft and record data", { timeout: 120_000, skip: process.platform !== "darwin" }, async t => {
+/** What the reading-notes page keeps literally, never through `t`: no language switch touches it. */
+const literalExcerpt = "  原文 {{reference}} <保留>  ";
+
+/**
+ * A signed code package of reading notes in two languages: its `client.mjs` draws every word through the frame's `t` from its own
+ * `locales/<tag>.json` under its `text_prefix`, except the region's label and the heading's description, which keep a literal text. Its
+ * list opens a record detail; a record carries the visibility the form chose.
+ */
+function readingNotesPackage(publisher: ReturnType<typeof newPublisher>, pluginId: string) {
+  const P = "reading-notes", add = { capability_id: PACKAGE_ACTIONS.add, version: 1 }, list = { capability_id: PACKAGE_ACTIONS.list, version: 1 };
+  const client = `const P = ${JSON.stringify(P)}, ADD = ${JSON.stringify(add)}, LIST = ${JSON.stringify(list)}, LITERAL = ${JSON.stringify(literalExcerpt)};
+export default host => {
+  const make = (tag, attributes = {}, ...children) => { const node = document.createElement(tag);
+    for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value); node.append(...children); return node; };
+  const access = make("input", { type: "hidden", "data-field": "access", value: "personal" });
+  const field = make("input", { "data-field": "text", placeholder: t(P + ".text-hint") });
+  const choice = value => { const button = make("button", { type: "button", "data-value": value }, t(P + ".access-" + value)); button.onclick = () => { access.value = value; }; return button; };
+  const form = make("form", {}, make("label", {}, make("span", { class: "field-label" }, t(P + ".text-label")), field), access, choice("personal"), choice("team"),
+    make("button", { type: "submit" }, t(P + ".submit")));
+  const records = make("ul", { "data-records": "" }), detail = make("div", { "data-detail": "" });
+  const open = note => {
+    detail.replaceChildren(make("section", { "data-detail-open": "", class: "detail-pane" }, make("h2", {}, note.text),
+      make("p", { class: "detail-meta" }, make("span", {}, t(P + ".visibility-" + note.access)))));
+  };
+  const draw = notes => records.replaceChildren(...notes.map(note => { const select = make("button", { type: "button", "data-select": "" }, note.text);
+    select.onclick = () => open(note); return make("li", { "data-record-id": note.id }, select); }));
+  form.onsubmit = async event => { event.preventDefault(); await host.invokeAction(ADD, { text: field.value, access: access.value }); draw(await host.invokeAction(LIST, {})); };
+  host.root.replaceChildren(make("section", { class: "region", "aria-label": LITERAL }, make("h1", {}, t(P + ".title")), make("p", { "data-excerpt": "" }, LITERAL), form, records, detail));
+  host.invokeAction(LIST, {}).then(draw);
+};
+`;
+  const words = {
+    zh: { name: "读书摘记", title: "读书摘记", submit: "保存摘记", "text-label": "摘录正文", "text-hint": "保留引文", "access-personal": "个人", "access-team": "小组",
+      "visibility-personal": "可见范围 · 个人", "visibility-team": "可见范围 · 小组" },
+    en: { name: "Reading notes", title: "Reading notes", submit: "Save excerpt", "text-label": "Excerpt text", "text-hint": "Keep the quotation", "access-personal": "Personal",
+      "access-team": "Team", "visibility-personal": "Visibility · Personal", "visibility-team": "Visibility · Team" },
+  };
+  return signedPackage(publisher, (files, manifest) => {
+    files[PLUGIN_PACKAGE_FILES.client] = client;
+    for (const [locale, messages] of Object.entries(words)) files[PLUGIN_PACKAGE_FILES.locales + "/" + locale + ".json"] = JSON.stringify({ format_version: 1, owner: pluginId, locale,
+      messages: Object.fromEntries(Object.entries(messages).map(([slot, text]) => [P + "." + slot, text])) });
+    const visibility = { type: "string", enum: ["personal", "team"] };
+    const actions = JSON.parse(JSON.stringify(manifest.actions)) as Array<{ capability_id: string; action: { input_schema: { properties: Record<string, unknown> }; output_schema: { items?: { properties: Record<string, unknown> } } } }>;
+    for (const row of actions) {
+      if (row.capability_id === PACKAGE_ACTIONS.add) row.action.input_schema.properties.access = visibility;
+      if (row.capability_id === PACKAGE_ACTIONS.list) row.action.output_schema.items!.properties.access = visibility;
+    }
+    return { ...manifest, name: words.zh.name, name_text: { key: P + ".name" }, actions: actions as unknown as typeof manifest.actions,
+      ui: { ...manifest.ui, locales: { default: "zh", available: ["zh", "en"], text_prefix: P } } };
+  }, { pluginId, name: words.zh.name });
+}
+
+test("FSS-20 FSS-38 FSS-74 an installed code package switches its words in the same frame and keeps draft and record data", { timeout: 120_000, skip: process.platform !== "darwin" }, async t => {
   const problemsBefore = new Set(hostTextProblems());
-  const { bilingualNotesPackage, literalStudioExcerpt } = await import("./fixtures/studio-package.js"), { newPublisher } = await import("./fixtures/sandbox-package.js");
-  const { sandboxPackageBuildId } = await import("@molis-ai/molis-work-plugin-sdk");
-  const plugin = (await import("node:crypto")).randomUUID(), bundle = bilingualNotesPackage(newPublisher(), plugin);
-  const surface = "app-" + sandboxPackageBuildId(plugin, bundle.payload.manifest.publisher.signature);
+  const plugin = (await import("node:crypto")).randomUUID(), bundle = readingNotesPackage(newPublisher(), plugin);
+  // The workbench opens an installed package's stage under its plugin UUID.
+  const surface = plugin;
   const b = await openGoalBrowser(t, "user", undefined, null); if (!b) return;
   const prefix = "/projects/" + b.projectId, source = prefix + "/plugins/" + plugin + "?frame=workbench", requests: string[] = [];
   // The stage's page also names the live installation it is bound to (`&installation=`); either form is one release opening.
@@ -1246,19 +1298,19 @@ test("FSS-20 FSS-38 FSS-74 a signed Studio installation switches its words in th
   const frame = `iframe[data-plugin-frame=${JSON.stringify(surface)}]`;
   await b.waitFor(`!!document.querySelector(${JSON.stringify(frame)})`, 15000);
   await child.waitFor("globalThis.__molisPluginReady === true");
-  assert.deepEqual(await child.evaluate(`[document.querySelector("h1").textContent,document.querySelector(".pc-region").getAttribute("aria-label"),
-    document.querySelector('[data-pc-description]').textContent, document.querySelector('[data-field=text]').closest('label').querySelector('.mw-field__label').textContent,
-    document.querySelector('[data-field=text]').placeholder,document.querySelector('[type=submit]').textContent,document.querySelector('[data-pc-value=personal]').textContent]`),
-  ["读书摘记", literalStudioExcerpt, literalStudioExcerpt, "摘录正文", "保留引文", "保存摘记", "个人"]);
+  assert.deepEqual(await child.evaluate(`[document.querySelector("h1").textContent,document.querySelector(".region").getAttribute("aria-label"),
+    document.querySelector('[data-excerpt]').textContent, document.querySelector('[data-field=text]').closest('label').querySelector('.field-label').textContent,
+    document.querySelector('[data-field=text]').placeholder,document.querySelector('[type=submit]').textContent,document.querySelector('[data-value=personal]').textContent]`),
+  ["读书摘记", literalExcerpt, literalExcerpt, "摘录正文", "保留引文", "保存摘记", "个人"]);
   await child.evaluate(`(() => { const field=document.querySelector('[data-field=text]');field.value='保存摘记';field.dispatchEvent(new Event('input',{bubbles:true}));
-    document.querySelector('[data-pc-value=personal]').click();field.form.requestSubmit(); })()`);
+    document.querySelector('[data-value=personal]').click();field.form.requestSubmit(); })()`);
   await child.waitFor("document.querySelector('[data-record-id]')?.innerText.includes('保存摘记')");
-  await child.click("[data-record-id] [data-pc-select]");
-  await child.waitFor("document.querySelector('[data-detail-open] .pc-detail-meta span')?.textContent === '可见范围 · 个人'");
+  await child.click("[data-record-id] [data-select]");
+  await child.waitFor("document.querySelector('[data-detail-open] .detail-meta span')?.textContent === '可见范围 · 个人'");
   await child.evaluate(`(() => {const field=window.savedStudioField=document.querySelector('[data-field=text]');window.savedStudioBody=document.body;
-    window.savedStudioDetail=document.querySelector('[data-detail-open] .pc-detail-pane');window.savedStudioDetailWord=savedStudioDetail.querySelector('.pc-detail-meta span');
-    window.savedStudioExcerpt=document.querySelector('[data-pc-description]');
-    field.value='unfinished 摘录';field.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('[data-pc-value=team]').click();
+    window.savedStudioDetail=document.querySelector('[data-detail-open]');window.savedStudioDetailWord=savedStudioDetail.querySelector('.detail-meta span');
+    window.savedStudioExcerpt=document.querySelector('[data-excerpt]');
+    field.value='unfinished 摘录';field.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('[data-value=team]').click();
     field.focus();field.setSelectionRange(1,6,'backward');})()`, undefined, "person");
   const opened = await b.evaluate<string>(`document.querySelector(${JSON.stringify(frame)}).parentElement.dataset.pluginPage`);
   assert.ok(opened);
@@ -1271,12 +1323,12 @@ test("FSS-20 FSS-38 FSS-74 a signed Studio installation switches its words in th
   await child.waitFor("document.documentElement.lang === 'en' && document.querySelector('h1').textContent === 'Reading notes'");
   assert.deepEqual(await child.evaluate(`[savedStudioBody===document.body,savedStudioField===document.querySelector('[data-field=text]'),document.activeElement===savedStudioField,
     savedStudioField.value,savedStudioField.selectionStart,savedStudioField.selectionEnd,savedStudioField.selectionDirection,document.querySelector('[data-field=access]').value,
-    document.querySelector(".pc-region").getAttribute("aria-label"),savedStudioExcerpt===document.querySelector('[data-pc-description]'),savedStudioExcerpt.textContent,
-    savedStudioField.closest('label').querySelector('.mw-field__label').textContent,savedStudioField.placeholder,document.querySelector('[type=submit]').textContent,
-    document.querySelector('[data-pc-value=personal]').textContent,document.querySelector('[data-record-id]').innerText.includes('保存摘记')]`),
-  [true, true, true, "unfinished 摘录", 1, 6, "backward", "team", literalStudioExcerpt, true, literalStudioExcerpt, "Excerpt text", "Keep the quotation", "Save excerpt", "Personal", true]);
-  assert.deepEqual(await child.evaluate(`[savedStudioDetail===document.querySelector('[data-detail-open] .pc-detail-pane'),
-    savedStudioDetailWord===savedStudioDetail.querySelector('.pc-detail-meta span'),savedStudioDetailWord.textContent,savedStudioDetail.querySelector('h2').textContent]`),
+    document.querySelector(".region").getAttribute("aria-label"),savedStudioExcerpt===document.querySelector('[data-excerpt]'),savedStudioExcerpt.textContent,
+    savedStudioField.closest('label').querySelector('.field-label').textContent,savedStudioField.placeholder,document.querySelector('[type=submit]').textContent,
+    document.querySelector('[data-value=personal]').textContent,document.querySelector('[data-record-id]').innerText.includes('保存摘记')]`),
+  [true, true, true, "unfinished 摘录", 1, 6, "backward", "team", literalExcerpt, true, literalExcerpt, "Excerpt text", "Keep the quotation", "Save excerpt", "Personal", true]);
+  assert.deepEqual(await child.evaluate(`[savedStudioDetail===document.querySelector('[data-detail-open]'),
+    savedStudioDetailWord===savedStudioDetail.querySelector('.detail-meta span'),savedStudioDetailWord.textContent,savedStudioDetail.querySelector('h2').textContent]`),
   [true, true, "Visibility · Personal", "保存摘记"]);
   assert.deepEqual(await b.evaluate(`[originalInstalledTitle===document.querySelector(${JSON.stringify(tab)}),
     originalInstalledTitle.querySelector('.tab-item-name').textContent, originalMarketTitle===document.querySelector('[data-market-plugin=todo] h2'),

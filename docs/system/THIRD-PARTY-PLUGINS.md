@@ -19,7 +19,7 @@
 - `tooling/plugin-cli`：提供 `create`、`validate`、`pack`、`pack-content`、`pack-bundled`、`identity`、`sign`、`verify`、`dev` 与 `install`（`tooling/plugin-cli/src/cli.ts`）。打包拒绝符号链接、越界路径与超限包，不执行 glob 或生命周期脚本（`package-files.ts`）。
 - 发布者身份与同意账本：发布者身份为包内公钥的 Ed25519 指纹 `ed25519:sha256:<spki 哈希>`（`packages/plugin-runtime/src/package-verification.ts`），只用来核对包没被改、同一插件不被另一个发布者替换；Home 级存储 `plugin-runtime/plugin-runtime.db` 只有声明同意账本 `plugin_consents`，没有发布者表。
 - 宿主安装服务与设置入口：`apps/local-host/src/plugin-install-service.ts` 提供 `plugins.install.preview@1`、`plugins.install.confirm@1` 等系统动作；工作台设置页（`apps/workbench/src/settings-plugins.ts`）与原处安装单（`S-package-install-sheet`）及 `molis-work plugin install` 经同一安装服务验签并安装（安全边界见 S-84、S-85）。
-- 沙箱执行与同等合同：第三方签名包一律以 `execution: "sandbox"` 运行，由 `packages/plugin-sandbox` 在 macOS 上经 `sandbox-exec`（Seatbelt）隔离执行（禁止创建进程、联网和一切文件写入，网络与存储只经宿主服务）；界面由平台组件目录渲染，不向浏览器注入插件脚本。第 44／47 批起，签名的沙箱第三方包与内置插件同等支持 `dual_instance`、`work_terminals`、`resume_summary`、`placement_relation`、`settings_entries`、`memory_scene`、`state_machines` 与多语言 `ui.locales`。
+- 执行与同等合同（第 113 批 X-2a）：装好的包是代码包（`manifest.json`、`index.mjs`、可选 `client.mjs` 与 `locales/`），和内置插件跑在同一个 ExtensionHost 进程里，每个插件一个 worker（`apps/local-host/src/extension-host/`）：进程只读代码根，不能写文件、起程序、直接联网，联网只经 `services.connections`，存储只经宿主服务（S-extension-host-isolation）；页面是 `srcdoc` 帧载入的 `client.mjs`，帧的策略只放行这个插件自己的页面代码。官方、自造、创作台与外装插件用同一套 Manifest 声明（`work_terminals`、`resume_summary`、`placement_relation`、`settings_entries`、`memory_scene`、`state_machines`、多语言 `ui.locales` 等），没有按来源的分支。
 - 升级兼容声明与本机开发：`upgrade_compatibility.compatible_from_versions` / `migratable_from_versions` 支持显式确认换版；`molis-work plugin dev --allow-unsigned-development` 仅用于隔离开发目录试跑，由 Runtime 的 `inProcess.admit` 守住唯一进程内例外（宿主构建不拥有的其余进程内代码一律被 `plugin.in_process_denied` 拒绝）。
 - 方针与内置插件：`docs/platform/PLUGIN-PLATFORM.md` §2 规定签名变化视为新插件，旧授权、存储和提供方绑定不继承；随宿主发布的插件拥有它的 `plugin_uuid`，凭的是宿主代码登记的定义对象本身（`PluginOwners.owns`），不靠标签字符串。
 
@@ -96,14 +96,14 @@ Manifest 里有两类声明会改变这个插件在别处的效果，安装预�
 
 作者可在 Manifest 声明机器、版本、状态家族、初始态和终态。校验命令只读静态声明，签名包的 Manifest 摘要覆盖该字段。状态转换和持久数据遵循插件已有的执行及授权边界。阶段一可省略声明；安装预演的展示与创作台生成形态按[状态机路线](../../specs/state-machine-platform/spec.md#13-路线书去处与影响2026-11-08-已并入路线书)推进。
 
-## 5. 沙箱边界
+## 5. 隔离边界
 
-- 第三方安装一律 `execution: "sandbox"`。安装服务在装入前检查，`host` 执行只接受宿主构建拥有的定义对象（`PluginOwners.owns`）与宿主代码逐个放行的例外（`inProcess.admit`）。
-- **阶段一的形态与生成插件相同**：一份 JSON 的 `operations` 合同（查询或命令，严格的 schema 子集）加平台 UI 目录的界面声明；网络、存储、模型、其他动作都只经宿主服务，每次调用复查调用方、授权和 `beforeEffect()`。这样阶段一不需要新的运行机制，只需要把「已验签的包」翻译成现有的 `sandboxedPluginDefinition` 的输入。
-- 第三方不能：在宿主进程里执行代码；在页面里放脚本；直接读写文件或联网；读别的插件的私有存储。
+- 装好的代码包记作 `execution: "sandbox"`（这个字段随内置插件搬进 ExtensionHost 在 X-2b 删掉）。安装服务在装入前检查，`host` 执行只接受宿主构建拥有的定义对象（`PluginOwners.owns`）与宿主代码逐个放行的例外（`inProcess.admit`）。
+- **形态与内置插件相同**（第 113 批 X-2a）：包是代码包，`index.mjs` 在 ExtensionHost 的 worker 里起，按 Manifest 登记动作、视图与声明；`client.mjs` 是页面，在 `srcdoc` 帧里载入。网络、存储、模型、其他动作都只经宿主服务，每次调用复查调用方、授权和 `beforeEffect()`。
+- 插件代码不能：在宿主进程里执行；写文件、起程序、直接联网；读代码根之外的文件或别的插件的私有存储；在自己的页面框里载入别的插件的页面代码或内联脚本（S-extension-host-isolation）。
 - **`methods`**（2026-10-08 决定）：第三方 Manifest 声明的 `methods`（给其他 Agent 的方法）和内置插件一样登记：安装启动时登记，停用、卸载、升级时收回（切片 W4-02）。校验沿用 Manifest 的规则（`tools` 只能是业务工具），没有正文的方法不登记（`docs/platform/PLUGIN-DEVELOPMENT.md`「给其他 Agent 的方法」）。方法正文是文本不是代码，怎样随包携带由 W4-02 的设计定。
-- 需要扩展的地方：沙箱合同今天只表达 `operations`，而第三方包的 Manifest 可以有 `routes`、`ui.views`、`events`、`ports`。阶段一只接受 Manifest 里这些字段能映射到沙箱合同的子集（动作和平台目录里的界面），映射不了的在安装时明确拒绝并说明。`kind: "integration"`（轮询外部服务）需要一个「轮询操作加信号草稿」的沙箱合同，放到阶段二。
-- **平台限制**：Seatbelt 只在 macOS 上有；在别的系统上，第三方安装要明确拒绝（失败即关闭，沿用 `sandbox.unsupported_platform`），直到 C 端计划里的无 `sandbox-exec` 沙箱落地。
+- `kind: "integration"`（轮询外部服务）与内置插件同一套 Manifest 声明；自定义 `service_id` 接入 Feed 见 V-BASE-01。
+- **平台限制**：ExtensionHost 外层的 Seatbelt 只在 macOS 上有；别的系统上需要 ExtensionHost 的插件不启动（失败即关闭，`extension_host.unsupported_platform`）。
 
 ## 6. 市场入口
 
@@ -119,10 +119,10 @@ Manifest 里有两类声明会改变这个插件在别处的效果，安装预�
 | `install` 等 CLI 命令 | `tooling/plugin-cli/src/cli.ts`、`apps/desktop/launchers/cli/main.ts` | 已实现（仅转发给常驻宿主） |
 | 安装服务 | `apps/local-host/src/plugin-install-service.ts`、`plugin-trust-actions.ts` | 已实现（预览、验签、确认安装、同意撤回） |
 | 同意账本 | `packages/plugin-runtime` + `plugin-runtime/plugin-runtime.db`（`plugin_consents`） | 已实现并登记到 [HOME-DATA.md](HOME-DATA.md) |
-| 已验签包到沙箱定义 | `apps/local-host/src/installed-plugin-sandbox-definition.ts` 等 | 已实现（复用 `sandboxedPluginDefinition`） |
+| 已验签包到插件定义 | `apps/local-host/src/installed-code-definition.ts`、`code-package.ts` | 已实现（代码包在 ExtensionHost 里起，与内置插件同一条路） |
 | 确认对话框、「安装插件包」与原处安装单 | `apps/workbench/src/settings-plugins.ts` 等 | 已实现 |
 | 远程目录索引与官方审核 | `BL-058` | 规划中 |
-| 非 macOS 跨平台沙箱与完整轮询集成 | `packages/plugin-sandbox`、`packages/contracts/src/platform/plugin-sandbox.ts` | 规划中（非 macOS 当前失败即关闭；自定义 `service_id` 接入 Feed 见 V-BASE-01） |
+| 非 macOS 的外层进程隔离与完整轮询集成 | `apps/local-host/src/extension-host/launch.ts` | 规划中（非 macOS 当前失败即关闭，`extension_host.unsupported_platform`；自定义 `service_id` 接入 Feed 见 V-BASE-01） |
 
 ## 8. 历史切片与当前余项
 

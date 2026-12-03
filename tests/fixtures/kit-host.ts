@@ -7,7 +7,7 @@ import { PLUGIN_INSTALL_PERMISSIONS, molisWorkHostProjectReference, pluginInstal
 import { codingProductHost } from "./coding-product-host.js";
 import { cogniaModelResponse } from "./cognia-model-response.js";
 import { signedContentPackage } from "./content-package.js";
-import { newPublisher } from "./sandbox-package.js";
+import { newPublisher } from "./code-package.js";
 
 // A real Host with Coding, a project, and the person who reads the AI kit (specs/capability-pack/contract-design.md §4, §7): shared by the
 // kit catalog, export and security tests.

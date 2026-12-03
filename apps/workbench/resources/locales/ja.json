@@ -101,7 +101,6 @@
     "workbench.scene.invalid_proposal": "提案値の形式がこの設定に合っていません。編集するかスキップしてください。",
     "workbench.scene.undeclared": "現在インストールされている機能では、この設定にまだ対応していません。",
     "workbench.scene.owner_disabled": "対応する機能がオフになっています。",
-    "workbench.scene.sandbox_unsupported": "サンドボックスプラグインの設定適用にはまだ対応していません。",
     "workbench.scene.status": "利用可否",
     "workbench.scene.action": "今回の操作",
     "workbench.scene.reuse": "現在の設定をそのまま使う",

@@ -7,7 +7,8 @@
  * a callback runs in process. Any other call that arrives meanwhile is the side's to judge (`servesWhileWaiting`); one it does not serve
  * waits until the caller's stack has unwound. A function that returns a promise is answered `pending` at once and settled later, so a
  * caller blocks only for the synchronous part of a call; a side that sets `waitsOnAsync: false` does not block at all on the other
- * side's `async` functions, whose caller gets a promise anyway.
+ * side's `async` functions, whose caller gets a promise anyway. A promise inside a value crosses as a number: the side that sent it sends
+ * a `resolve` for that number once it settles, and the other side settles its own promise from it.
  *
  * Bundled into the worker: nothing but this directory.
  */
@@ -53,6 +54,9 @@ export class Peer<Binding> {
   readonly #deferred: CallMessage[] = [];
   /** Calls answered `pending`, or (`answering`) made without waiting and not answered yet. */
   readonly #pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: unknown) => void; end?: () => void; answering?: boolean }>();
+  #promises = 0;
+  /** The other side's promises this side received and that have not settled, by the other side's number. */
+  readonly #awaited = new Map<number, { resolve: (value: unknown) => void; reject: (error: unknown) => void }>();
   /** How many live stubs name each function of the other side: it is released when the last one is collected. */
   readonly #holders = new Map<number, number>();
   readonly #released = new FinalizationRegistry<number>(ref => {
@@ -65,10 +69,26 @@ export class Peer<Binding> {
     try { this.side.send({ t: "release", ref }); } catch { /* the other side is gone */ }
   });
 
-  constructor(private readonly side: PeerSide<Binding>) {}
+  constructor(private readonly side: PeerSide<Binding>) {
+    this.table.sendPromise = (promise, binding) => {
+      const id = ++this.#promises;
+      // After the message that carries the number: this runs on a later turn, and that message is sent as soon as the value is encoded.
+      Promise.resolve(promise).then(
+        value => this.#resolve(id, () => ({ value: encode(value, this.table, binding) })),
+        error => this.#resolve(id, () => ({ error: sendError(error) })));
+      return id;
+    };
+  }
 
-  /** Read a value the other side sent: references become stubs, tagged services their form on this side. */
-  receive(value: unknown): unknown { return decode(value, (ref, async) => this.stub(ref, undefined, async), (tag, bridged) => this.side.adapt(tag, bridged)); }
+  /** Read a value the other side sent: references become stubs, sent promises promises of this side, tagged services their form on this side. */
+  receive(value: unknown): unknown {
+    return decode(value, (ref, async) => this.stub(ref, undefined, async), (tag, bridged) => this.side.adapt(tag, bridged), id => {
+      const promise = new Promise((resolve, reject) => this.#awaited.set(id, { resolve, reject }));
+      // Held before anyone takes it: a promise the other side rejects is never an unhandled rejection of this side's.
+      void promise.catch(() => undefined);
+      return promise;
+    });
+  }
 
   /** A callable for the other side's function `ref` (`async`: an `async` function there). */
   stub(ref: number, scope: () => CallScope<Binding> = () => this.side.scope(), async = false): Fn {
@@ -128,6 +148,14 @@ export class Peer<Binding> {
       case "release":
         this.table.delete(message.ref);
         return;
+      case "resolve": {
+        const awaited = this.#awaited.get(message.promise);
+        if (!awaited) return;
+        this.#awaited.delete(message.promise);
+        if ("error" in message.outcome) awaited.reject(this.receive(message.outcome.error));
+        else awaited.resolve(this.receive(message.outcome.value));
+        return;
+      }
       case "answer": {
         // The answer to a call made without waiting; any other is taken inside `#wait`, and a stray one names a call nobody waits for.
         const waiting = this.#pending.get(message.id);
@@ -153,6 +181,10 @@ export class Peer<Binding> {
       waiting.reject(error);
       waiting.end?.();
     }
+    for (const [id, awaited] of this.#awaited) {
+      this.#awaited.delete(id);
+      awaited.reject(error);
+    }
     this.#deferred.length = 0;
   }
 
@@ -162,7 +194,8 @@ export class Peer<Binding> {
       for (;;) {
         const message = this.side.next();
         if (message.t === "answer" && message.id === id) return message.answer;
-        if (message.t === "call" && !this.side.servesWhileWaiting(message, this.#waiting)) {
+        // A promise's outcome waits behind a call held back, which may be the call that carries the promise.
+        if ((message.t === "call" && !this.side.servesWhileWaiting(message, this.#waiting)) || (message.t === "resolve" && this.#deferred.length > 0)) {
           this.#deferred.push(message);
           continue;
         }
@@ -202,6 +235,12 @@ export class Peer<Binding> {
     let answer: Answer;
     try { answer = outcome(); } catch (error) { answer = { error: sendError(error) }; }
     this.side.send({ t: "answer", id, answer });
+  }
+
+  #resolve(id: number, outcome: () => { value: unknown } | { error: unknown }): void {
+    let settled: { value: unknown } | { error: unknown };
+    try { settled = outcome(); } catch (error) { settled = { error: sendError(error) }; }
+    try { this.side.send({ t: "resolve", promise: id, outcome: settled }); } catch { /* the other side is gone */ }
   }
 
   #settle(id: number, outcome: () => { value: unknown } | { error: unknown }): void {

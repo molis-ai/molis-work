@@ -301,7 +301,7 @@ test("UPG1-14 one declaration check covers install, package validation and versi
     join("server", "src")].filter(root => existsSync(join(REPOSITORY, root)));
   const files = roots.flatMap(root => readdirSync(join(REPOSITORY, root), { recursive: true, encoding: "utf8" }).filter(name => /\.(?:ts|tsx|mjs)$/u.test(name)).map(name => join(root, name)));
   const calls = files.flatMap(name => [...readFileSync(join(REPOSITORY, name), "utf8").matchAll(/assertPluginUpgradeSteps\(/gu)].map(() => name));
-  assert.deepEqual(calls.sort(), ["apps/local-host/src/sandbox-package.ts", "packages/plugin-runtime/src/index.ts", "packages/plugin-runtime/src/index.ts", "packages/plugin-runtime/src/plugin-upgrade-steps.ts"],
+  assert.deepEqual(calls.sort(), ["packages/plugin-runtime/src/index.ts", "packages/plugin-runtime/src/index.ts", "packages/plugin-runtime/src/plugin-upgrade-steps.ts"],
     "its definition and each admission path");
   assert.deepEqual(files.filter(name => readFileSync(join(REPOSITORY, name), "utf8").includes(".upgrade_steps_unsupported(")), [],
     "the temporary source switch is gone");

@@ -13,7 +13,7 @@ import { homeSqlitePath, openSqliteConnection } from "@molis-ai/molis-work-stora
 import { DEMO_PROJECT_ID, MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, handlePluginTrustHttp, homeAgentDefinitions, molisWorkHostProjectReference, pluginInstallActions, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { signedContentPackage } from "./fixtures/content-package.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { newPublisher } from "./fixtures/sandbox-package.js";
+import { newPublisher } from "./fixtures/code-package.js";
 import { caller, mac } from "./fixtures/signed-package-host.js";
 
 // Batch 42 (specs/skill-packs/authoring-path-design.md; 定样 docs/design/skill-improvement, scheme B): making a Skill better. Every

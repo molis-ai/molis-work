@@ -9,7 +9,7 @@ import { SANDBOX_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/p
 import type { SandboxPluginContract, SandboxSchema } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
 import type { PluginComponentNode, PluginComponentPlan } from "@molis-ai/molis-work-design-system";
 import type { SandboxUiContribution } from "@molis-ai/molis-work-plugin-sdk";
-import { newPublisher } from "./sandbox-package.js";
+import { newPublisher } from "./code-package.js";
 
 type ReaderFixture = { title: string; content: string; invalidOpenId: string };
 

@@ -505,3 +505,10 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **收紧：** 本人改字段的键只收一段或两段，多于两段或任一段是 `__proto__`、`constructor`、`prototype` 时按 `invalid` 拒。删 `RELATIVE_DAYS` 及其 `common.action-card.prepared-another-day` 文案。卡按日期或时刻字段判过期的两条不变。
   - **对调用方：** 原来点了以后被取消、撤权或进程重启而停在 `running` 的卡，现在读作 `unknown`，可以收起。`ActionCard` 加可选字段不影响已有保管方。
   - **快照：** `plugins/plugin-sdk` 的 API 快照重生成。
+- **2026-12-03 第 113 批 X-2a：一个 ExtensionHost，已装发行只剩代码包，旧沙箱格式整个删除**（[瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md)、决定 70；开发前阶段原地改，不留兼容、不迁移）：
+  - **安装格式：** 已装发行只认代码包 `PLUGIN_PACKAGE_FILES`：`manifest.json`、`index.mjs`、可选的 `client.mjs` 与 `locales/`。代码跑在唯一的 ExtensionHost 进程里，每个插件一个 worker；页面是 `srcdoc` 帧载入的 `client.mjs`，地址带本 Host 的钥（控制令牌做的 HMAC）。旧格式（组件树页面、操作合同、`sandbox.json`）的包装不上，删掉重装。
+  - **删掉的合同：** `platform/plugin-sandbox` 整个子路径、`SANDBOX_PACKAGE_FILES`、`SandboxPackagePrompt`／`SandboxPackageInterface`；JSON 与效果类型挪到 `platform/json`（`JsonValue`、`JsonSchema`）与 `platform/plugin-effects`（`PluginEffects`，原 `SandboxEffects`）。宿主能力 `ui.plugin-presentation` 删除。项目语句子进程用的 `PluginHostServices.project_statements`、`database_statements` 与 `PluginProjectStatements`、`PluginProjectStatement`、`PluginProjectRow` 删除（代码包的库经 `services.database` 的库桥）。
+  - **SDK：** `sandbox-schema` 改名 `json-schema`（`assertJson`、`assertJsonSchema`、`assertJsonMatches`）；`parsePluginPackageManifest` 搬进 `package-manifest`，`rolePromptId`、`roleIdentity`、`packageAgentDeclarations` 删除（代码包的角色走标准 Manifest `agent`）；其余 `sandbox-*` 出口与 CLI `pack-sandbox` 删除。
+  - **包：** `packages/plugin-sandbox` 删除（每插件 Seatbelt runner、broker、联网代理、项目语句子进程都不在了）。插件代码没有自己的网络，联网只经 `services.connections`；带代码的包与内置插件同用分区库，卸载统一删库。
+  - **对调用方：** 仓内消费者同批改完；仓外无消费者。插件作者按 `skills/molis-plugin-dev/` 写代码包。
+  - **快照：** `pnpm api:update` 重生 `contracts/platform/*`（删 `plugin-sandbox.txt`，新增 `json.txt`、`plugin-effects.txt`）与 `plugin-sdk/index.txt`。

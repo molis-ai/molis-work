@@ -42,7 +42,7 @@ import { COMPUTER_SOCKET_PATH } from "@molis-ai/molis-work-contracts/services/co
 import { PLUGIN_STATEMENT_SQLITE_VERSION } from "@molis-ai/molis-work-plugin-runtime";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { createSingleHomeTestWebServer } from "./fixtures/local-web-core.js";
-import { newPublisher, PACKAGE_PLUGIN_ID, signedPackage } from "./fixtures/sandbox-package.js";
+import { newPublisher, PACKAGE_PLUGIN_ID, signedPackage } from "./fixtures/code-package.js";
 import { createMolisWorkWebServer, resolveWebControlToken, WEB_CONTROL_TOKEN_RELATIVE_PATH } from "../apps/desktop/launchers/web/server.js";
 
 const TOKEN = "security-invariants-control-token-0123456789abcdef";

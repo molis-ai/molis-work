@@ -13,7 +13,7 @@ import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillCatalogEntry } from 
 import { CONTENT_PLUGIN_ID, MEETING_NOTES, contentPackageParts, contentPayload, forgedBundle, signedContentPackage, type ContentPackageOptions } from "./fixtures/content-package.js";
 import { caller, installedPackageHost } from "./fixtures/signed-package-host.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
-import { newPublisher } from "./fixtures/sandbox-package.js";
+import { newPublisher } from "./fixtures/code-package.js";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 
 // S-content-package (batch 08, 08-6): a plugin with only declarations is installed from its signed content package through the one install

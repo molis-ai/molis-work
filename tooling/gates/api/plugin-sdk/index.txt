@@ -931,8 +931,6 @@ export declare function overviewRows(tx: OverviewRowsWriter | PluginDatabaseTran
     removePrefix(kind: OverviewKind, prefix: string): void;
 };
 
-export declare function packageAgentDeclarations(manifest: Pick<PluginAgentPackageManifest, "plugin_uuid" | "agent" | "methods">): Pick<PluginManifest, "agent" | "methods">;
-
 export declare function pageRouteProblems(manifest: PluginManifest): string[];
 
 export declare function parseConnectionSlots(value: unknown, used: readonly string[]): PluginConnectionsDeclaration | undefined;
@@ -1017,13 +1015,6 @@ export declare function refuseDeclarations(problems: ReadonlyArray<string | Plug
 export { resolveActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 
 export declare function resolveEffectiveSetting(snapshot: SettingSnapshot): EffectiveSetting;
-
-export declare function roleIdentity(pluginId: string, name: string): {
-    entry_id: string;
-    prompt_id: string;
-};
-
-export declare function rolePromptId(entryId: string): string;
 
 export declare function rollbackPreservingError(original: unknown, rollback: () => unknown): void;
 

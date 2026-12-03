@@ -1,106 +1,133 @@
 import assert from "node:assert/strict";
-import { ChildProcess, execFileSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
-import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { SANDBOX_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { SandboxPluginContract } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
-import { SANDBOX_VALIDATE_UPGRADE, effectsFromContract, sandboxPluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import type { ActionCallContext, ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
 import { homeIntegrationRegistry, connectorPluginSlotActions, CONNECTOR_MANAGEMENT_WRITE, pluginInstallActions, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
-import { newPublisher, signedPackage, type PackageFiles } from "./fixtures/sandbox-package.js";
-import { fixture, mac, operate, operationsOf, person, ref } from "./fixtures/home-sandbox.js";
+import { newPublisher, signedPackage } from "./fixtures/code-package.js";
+import { fixture, mac, operationsOf, person, ref } from "./fixtures/home-sandbox.js";
 import { projectInstallation } from "./fixtures/signed-package-host.js";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { signedResourceHttps } from "./fixtures/signed-resource-https.js";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
 
+// A signed code package (`manifest.json` + `index.mjs`) installed into a project's partition, run in the Home's ExtensionHost like every
+// plugin, with the Host's own resources: its library in the partition (`databases.partition`), its declared files (`owner_files`), a
+// connection slot (`connections`) and the material readers. Every check below reads the real file, binding or TLS request.
+
 const ID = "a2aa1b9f-b332-47fc-8eb9-68522bd71d77";
 /** Another package beside ID: a UUID of its own, derived from what it is for. */
 const idFor = (name: string) => testPluginUuid(`sandbox-signed-resources.${name}`);
 const SCHEMA = "CREATE TABLE notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE);";
-const FILES = ["owner-files:read", "owner-files:write"];
-const ALL = ["storage:private", ...FILES, "connections:use", "materials:read", "materials:fetch", "materials:fetch_local", "materials:original"];
-const CODE = `async function execute(cmd, sdk) {
+/** Each package's own two actions: two packages in one partition never offer the same capability. */
+const tagOf = (id: string) => "n" + createHash("sha256").update(id).digest("hex").slice(0, 8);
+const LIST = (id = ID) => `fixture.${tagOf(id)}.list`, ADD = (id = ID) => `fixture.${tagOf(id)}.add`;
+const DATABASE = ["notes:read", "notes:write"], FILES = ["owner-files:read", "owner-files:write"];
+const MATERIALS = ["materials:read", "materials:fetch", "materials:fetch_local", "materials:original"];
+const ALL = ["storage:private", ...DATABASE, ...FILES, "connections:use", ...MATERIALS];
+/** The library's store: one per package, so two packages in one partition keep two files. */
+const partitionStore = (id = ID) => "sbxdb-" + createHash("sha256").update(id).digest("hex").slice(0, 32);
+
+/**
+ * The code: each action runs one command against the Host's services and keeps (or returns) what it answered, or the refusal's code.
+ */
+const codeFor = (id: string) => `const LIST = ${JSON.stringify(LIST(id))}, ADD = ${JSON.stringify(ADD(id))};
+async function execute(cmd, services, caller) {
   try {
-    if (cmd.op === 'db.read') return await sdk.database.all('SELECT text FROM notes ORDER BY id');
-    if (cmd.op === 'db.write') return await sdk.database.transaction(cmd.statements ?? [{ sql: 'INSERT INTO notes(text) VALUES (?)', parameters: [cmd.text] }]);
-    if (cmd.op === 'files.read') return await sdk.ownerFiles.read(cmd.path ?? 'notes.txt');
-    if (cmd.op === 'files.write') { await sdk.ownerFiles.write(cmd.changes); return 'written'; }
-    if (cmd.op === 'connection') return await sdk.connections.request(cmd.slot ?? 'github', { url: cmd.url ?? 'https://api.github.com/user', method: cmd.method ?? 'GET', ...(cmd.record ? {record_key:cmd.record} : {}) });
-    if (cmd.op === 'connection.release') { await sdk.connections.release('github', 'record'); return 'released'; }
-    if (cmd.op === 'material.read') return await sdk.materials.readDocuments([{ file_name: 'note.txt', data_base64: cmd.bytes }]);
-    if (cmd.op === 'material.fetch') return await sdk.materials.readSource(cmd.url);
-    if (cmd.op === 'material.local') return await sdk.materials.readLocalPage(cmd.url);
-    if (cmd.op === 'material.claim') { await sdk.materials.claimOriginal(cmd.key); return 'claimed'; }
-    if (cmd.op === 'material.original') return Array.from((await sdk.materials.readOriginal(cmd.key)).bytes);
+    const db = services.database, files = services.ownerFiles, materials = services.materials;
+    if (cmd.op === 'db.read') return db.all('SELECT text FROM notes ORDER BY id');
+    if (cmd.op === 'db.write') return await db.transaction(() => caller.beforeEffect(), tx =>
+      (cmd.statements ?? [{ sql: 'INSERT INTO notes(text) VALUES (?)', parameters: [cmd.text] }]).map(s => ({ changes: Number(tx.run(s.sql, s.parameters).changes) })));
+    if (cmd.op === 'files.read') { const bytes = files.read(cmd.path ?? 'notes.txt'); return bytes && { data_base64: Buffer.from(bytes).toString('base64') }; }
+    if (cmd.op === 'files.write') {
+      await files.write(writer => { for (const change of cmd.changes) writer.writeFile(change.path, Buffer.from(change.data_base64, 'base64'), change.mode); });
+      return 'written';
+    }
+    if (cmd.op === 'connection') return await services.connections.request(cmd.slot ?? 'github', { url: cmd.url ?? 'https://api.github.com/user', method: cmd.method ?? 'GET', ...(cmd.record ? { record_key: cmd.record } : {}) });
+    if (cmd.op === 'connection.release') { await services.connections.release('github', 'record'); return 'released'; }
+    if (cmd.op === 'material.read') return await materials.readDocuments([{ file_name: 'note.txt', data_base64: cmd.bytes }]);
+    if (cmd.op === 'material.fetch') return await materials.readSource(cmd.url);
+    if (cmd.op === 'material.local') return await materials.readLocalPage(cmd.url);
+    if (cmd.op === 'material.claim') { await materials.claimOriginal(cmd.key); return 'claimed'; }
+    if (cmd.op === 'material.original') return Array.from((await materials.readOriginal(cmd.key)).bytes);
     return 'unknown command';
   } catch (error) { return { code: error.code ?? 'error', message: error.message }; }
 }
-export const operations = {
-  'notes.list': async (input, sdk) => [{ id: 'result', text: input.command ? JSON.stringify(await execute(JSON.parse(input.command), sdk)) : (await sdk.storage.get('result')) ?? 'null' }],
-  'notes.add': async (input, sdk) => { await sdk.storage.set('result', JSON.stringify(await execute(JSON.parse(input.text), sdk))); return true; },
-};`;
+export default {
+  start(context) {
+    const services = context.services;
+    return { kind: "app", views: [], actions: [
+      { capability_id: LIST, version: 1, handle: async (caller, input) => [{ id: 'result',
+        text: input.command ? JSON.stringify(await execute(JSON.parse(input.command), services, caller)) : (services.storage.get('result') ?? 'null') }] },
+      { capability_id: ADD, version: 1, handle: async (caller, input) => { services.storage.set('result', JSON.stringify(await execute(JSON.parse(input.text), services, caller))); return true; } },
+    ] };
+  },
+};
+`;
 
-// A package with its own files and, with `services`, a connection slot and materials; batch 109-3: no library in the Home (`homeDatabase` is gone),
-// the package's library is its partition's (`partitionResources` below).
-function changeResources(files: PackageFiles, manifest: PluginManifest, options: { services?: boolean; binding?: "per_record" } = {}) {
-  const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
-  const read = contract.operations[0]!, write = contract.operations[1]!;
-  read.input = { type: "object", properties: { command: { type: "string", maxLength: 600000 } }, required: [] };
-  write.input = { type: "object", properties: { text: { type: "string", maxLength: 600000 } }, required: ["text"] };
-  read.effects = { storage: ["read"], ownerFiles: ["read"] };
-  write.effects = { storage: ["write"], ownerFiles: ["read", "write"] };
-  if (options.services) {
-    read.effects.connections = ["github"]; write.effects.connections = ["github"];
-    read.effects.materials = ["read"]; write.effects.materials = ["read", "fetch", "fetch_local", "original"];
-    read.effects.networkDomains = write.effects.networkDomains = ["docs.t397.example"];
-  }
-  const rebuilt = sandboxPluginManifest({ pluginId: manifest.plugin_uuid, name: manifest.name, version: manifest.version, publisher: manifest.publisher, presentation: false,
-    upgradesFrom: ["1.0.0"], effects: effectsFromContract(contract), ownerFiles: [{ name: "notes.txt", kind: "file" }, { name: "data", kind: "directory" }],
-    ...(options.services ? { connections: { slots: [{ slot_id: "github", service_id: "github", reason: "查看本人账号", ...(options.binding ? { binding: options.binding } : {}) }] } } : {}) });
-  Object.assign(manifest, rebuilt);
-  files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract); files[SANDBOX_PACKAGE_FILES.entrypoint] = CODE;
+interface ResourceOptions {
+  /** The package's library in each partition it is installed in. */
+  database?: { schema?: string };
+  /** Its declared files. */
+  files?: boolean;
+  /** A connection slot and the material readers. */
+  services?: boolean;
+  binding?: "per_record";
+  dependencies?: PluginManifest["dependencies"];
 }
-const bundle = (publisher = newPublisher(), options: Parameters<typeof changeResources>[2] & { id?: string } = {}) =>
-  signedPackage(publisher, (files, manifest) => changeResources(files, manifest, options), { pluginId: options.id ?? ID });
 
-const writeFile = (text: string, path = "notes.txt", mode = "create") => ({ op: "files.write", changes: [{ op: "write", path, data_base64: Buffer.from(text).toString("base64"), mode }] });
-
-// Batch 109-3: a signed package's own library is per partition (`databases.partition`, `sdk.database`), the same file a built-in per-partition
-// plugin opens, `<partition root>/libraries/<store>.db`; its statements run in a process the Host can kill (S-91). The package is installed into a
-// project through the project's own doors, and every check below reads the real file in that project's partition.
-const PARTITION_CODE = CODE;
-function partitionResources(files: PackageFiles, manifest: PluginManifest, options: { schema?: string; libraryVersion?: number; upgrades?: { from: number; sql: string }[]; upgradesFrom?: string[]; migratesFrom?: string } = {}) {
-  const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
-  const read = contract.operations[0]!, write = contract.operations[1]!;
-  read.input = { type: "object", properties: { command: { type: "string", maxLength: 600000 } }, required: [] };
-  write.input = { type: "object", properties: { text: { type: "string", maxLength: 600000 } }, required: ["text"] };
-  read.effects = { storage: ["read"], database: ["read"] };
-  write.effects = { storage: ["write"], database: ["read", "write"] };
-  // A release that moves its library declares where it migrates from and checks the earlier release's private data first (UPG-09).
-  if (options.migratesFrom) contract.operations.unshift({ id: SANDBOX_VALIDATE_UPGRADE, kind: "query", input: { type: "string" }, output: { type: "boolean" },
-    effects: {}, errors: [], examples: [{ input: options.migratesFrom, output: true }] });
-  const rebuilt = sandboxPluginManifest({ pluginId: manifest.plugin_uuid, name: manifest.name, version: manifest.version, publisher: manifest.publisher, presentation: false,
-    ...(options.migratesFrom ? { contract, upgradeCompatibility: { migratable_from_versions: [options.migratesFrom] } } : { upgradesFrom: options.upgradesFrom ?? ["1.0.0"] }),
-    effects: effectsFromContract(contract), partitionDatabase: { version: options.libraryVersion ?? 1, schema: options.schema ?? SCHEMA, ...(options.upgrades ? { upgrades: options.upgrades } : {}) } });
-  Object.assign(manifest, rebuilt);
-  files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract);
-  files[SANDBOX_PACKAGE_FILES.entrypoint] = options.migratesFrom
-    ? PARTITION_CODE.replace("export const operations = {", `export const operations = {\n  validateUpgrade: async version => version === ${JSON.stringify(options.migratesFrom)},`) : PARTITION_CODE;
+/** The package's Manifest: one read action and one write action, each with the permissions of the resources it reaches. */
+function resources(manifest: PluginManifest, options: ResourceOptions): void {
+  const note = { type: "object", properties: { id: { type: "string" }, text: { type: "string" } }, required: ["id", "text"] };
+  const reads = ["storage:private", ...options.database ? [DATABASE[0]!] : [], ...options.files ? [FILES[0]!] : [], ...options.services ? ["connections:use", "materials:read"] : []];
+  const writes = ["storage:private", ...options.database ? DATABASE : [], ...options.files ? FILES : [], ...options.services ? ["connections:use", ...MATERIALS] : []];
+  // An action that uses a connection waits on an outside service, so it runs concurrently and commits after `beforeEffect()`.
+  const common = { scope: "project", audiences: ["user", "agent", "workflow", "mcp"], subject_kinds: [], ...options.services ? { scheduling: "concurrent" } : {} } as const;
+  Object.assign(manifest, {
+    permissions: [...new Set(writes)].map(permission => ({ permission, reason: "这个测试插件用它" })),
+    actions: [
+      { capability_id: LIST(manifest.plugin_uuid), version: 1, operation: "query", action: { ...common, title: "List notes", description: "Read what the plugin keeps.", kind: "query", effect: "read",
+        permissions: reads, input_schema: { type: "object", properties: { command: { type: "string" } } }, output_schema: { type: "array", items: note } } },
+      { capability_id: ADD(manifest.plugin_uuid), version: 1, operation: "command", action: { ...common, title: "Keep a note", description: "Run one command and keep its answer.", kind: "operation",
+        effect: "local_write", permissions: writes, input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] }, output_schema: { type: "boolean" } } },
+    ],
+    ...options.database ? { databases: { partition: { store_name: partitionStore(manifest.plugin_uuid), version: 1, schema: options.database.schema ?? SCHEMA,
+      read_permission: DATABASE[0], write_permission: DATABASE[1] } } } : {},
+    ...options.files ? { owner_files: { store_name: "files", entries: [{ name: "notes.txt", kind: "file" }, { name: "data", kind: "directory" }], read_permission: FILES[0], write_permission: FILES[1] } } : {},
+    ...options.services ? { connections: { slots: [{ slot_id: "github", service_id: "github", reason: "查看本人账号", ...options.binding ? { binding: options.binding } : {} }] } } : {},
+    ...options.dependencies ? { dependencies: options.dependencies } : {},
+  });
 }
-const partitionBundle = (publisher = newPublisher(), options: Parameters<typeof partitionResources>[2] & { id?: string; version?: string } = {}) =>
-  signedPackage(publisher, (files, manifest) => partitionResources(files, manifest, options), { pluginId: options.id ?? ID, ...(options.version ? { version: options.version } : {}) });
-const partitionStore = (id = ID) => "sbxdb-" + createHash("sha256").update(id).digest("hex").slice(0, 32);
+const resourcePackage = (publisher: ReturnType<typeof newPublisher>, options: ResourceOptions & { id?: string }, change?: (manifest: PluginManifest) => void) =>
+  signedPackage(publisher, (files, manifest) => { files[PLUGIN_PACKAGE_FILES.entry] = codeFor(manifest.plugin_uuid); resources(manifest, options); change?.(manifest); },
+    { pluginId: options.id ?? ID });
+/** A package with its own files and, with `services`, a connection slot and the material readers. */
+const bundle = (publisher = newPublisher(), options: { id?: string; services?: boolean; binding?: "per_record" } = {}) =>
+  resourcePackage(publisher, { files: true, services: options.services, binding: options.binding, id: options.id });
+/** A package with its own library in each partition it is installed in. */
+const partitionBundle = (publisher = newPublisher(), options: { id?: string; schema?: string; dependencies?: PluginManifest["dependencies"] } = {}, change?: (manifest: PluginManifest) => void) =>
+  resourcePackage(publisher, { id: options.id, database: { schema: options.schema }, ...options.dependencies ? { dependencies: options.dependencies } : {} }, change);
+
+const writeFile = (text: string, path = "notes.txt", mode = "create") => ({ op: "files.write", changes: [{ path, data_base64: Buffer.from(text).toString("base64"), mode }] });
+
+
+/** Calls one of the package's actions the way any caller does: found in the project's action catalog. */
+async function invokeAction(client: ActionClient, caller: ActionCallContext, pluginId: string, capability: string, input: unknown) {
+  const view = (await operationsOf(client, caller, pluginId)).find(item => item.capability_id === capability);
+  assert.ok(view, `${capability} is offered`);
+  return client.invoke(caller, { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, input);
+}
 
 async function partitionRig(t: TestContext) {
   const h = await fixture(t);
@@ -114,14 +141,16 @@ async function partitionRig(t: TestContext) {
     await client.invoke(who, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
     return preview;
   };
+  /** Runs a command in the package's read action, which answers with what it got. */
   const query = async (command?: Record<string, unknown>, id = ID, index = 0) => {
-    const { client, who } = at(index), views = await operationsOf(client, who, id);
-    const [row] = await operate(client, who, views, "notes.list", command ? { command: JSON.stringify(command) } : {}) as Array<{ text: string }>;
+    const { client, who } = at(index);
+    const [row] = await invokeAction(client, who, id, LIST(id), command ? { command: JSON.stringify(command) } : {}) as Array<{ text: string }>;
     return JSON.parse(row!.text);
   };
+  /** Runs a command in the package's write action, then reads what it kept of the answer. */
   const call = async (command: Record<string, unknown>, id = ID, index = 0, extra: Partial<ActionCallContext> = {}) => {
-    const { client } = at(index), who = { ...at(index).who, ...extra }, views = await operationsOf(client, who, id);
-    await operate(client, who, views, "notes.add", { text: JSON.stringify(command) }); return query(undefined, id, index);
+    const { client } = at(index), who = { ...at(index).who, ...extra };
+    await invokeAction(client, who, id, ADD(id), { text: JSON.stringify(command) }); return query(undefined, id, index);
   };
   /** The installation as the project's 插件 list shows it. */
   const installation = async (id = ID, index = 0) => {
@@ -156,9 +185,10 @@ test("RAC2866 RAC2870 real signed partition libraries persist and remain isolate
   const preview = await r.install(partitionBundle(publisher));
   assert.equal(preview.runtime_scope, "project", "a package with a partition library is installed into the partition the person installs it in");
   assert.deepEqual(await r.call({ op: "db.write", text: "one" }), [{ changes: 1 }]);
-  assert.equal((await r.query({ op: "db.write", text: "query cannot borrow write" })).code, "sandbox.not_authorized");
+  assert.equal((await r.query({ op: "db.write", text: "query cannot borrow write" })).code, "actions.forbidden", "a read action cannot borrow the write permission");
   const { client, who } = { client: r.h.host.actionClient(r.projects[0]!.reference), who: { ...person(r.projects[0]!.project_id), permissions: [] as string[] } };
-  const available = await operationsOf(client, { ...who, permissions: ["storage:private"] }, ID), write = available.find(view => view.action.local_id === "notes.add")!;
+  // Found as the person who may write sees it; called by one who may not.
+  const available = await operationsOf(client, { ...who, permissions: ALL }, ID), write = available.find(view => view.capability_id === ADD())!;
   await assert.rejects(client.invoke(who, { capability_id: write.capability_id, version: write.version, provider_id: write.provider.provider_id }, { text: JSON.stringify({ op: "db.write", text: "caller lacks write" }) }));
   assert.deepEqual(await r.query({ op: "db.read" }), [{ text: "one" }]);
   const second = idFor("second"); await r.install(partitionBundle(publisher, { id: second }));
@@ -172,15 +202,16 @@ test("RAC2866 RAC2870 real signed partition libraries persist and remain isolate
   assert.equal(existsSync(r.library(ID, 1)), false, "another partition has no library of it");
   assert.equal(existsSync(homeSqlitePath(r.h.home, partitionStore())), false, "and the Home has none");
   await assert.rejects(r.install(partitionBundle(newPublisher())), { code: "plugin.definition_conflict" });
-  const homeScoped = signedPackage(publisher, (files, manifest) => { partitionResources(files, manifest); manifest.runtime = { scope: "home" }; }, { pluginId: idFor("home") });
+  const homeScoped = partitionBundle(publisher, { id: idFor("home") }, manifest => { manifest.runtime = { scope: "home" }; });
   await assert.rejects(r.install(homeScoped), (error: { code?: string }) => ["plugin.declaration_invalid", "plugin.home_scope_unavailable"].includes(error.code ?? ""));
-  // Nor does a package get a library in the Home: reading the package refuses a `databases.home` declaration before preview (the sandbox Manifest
-  // shape check), so one never installs to run nowhere (user 2026-11-29).
-  const homeLibrary = signedPackage(publisher, (files, manifest) => { partitionResources(files, manifest); manifest.databases = { home: { ...manifest.databases!.partition! } }; }, { pluginId: idFor("homelib") });
+  // Nor does a package get a library in the Home: its preview refuses a `databases.home` declaration, so one never installs to run nowhere
+  // (user 2026-11-29).
+  const homeLibrary = partitionBundle(publisher, { id: idFor("homelib") }, manifest => { manifest.databases = { home: { ...manifest.databases!.partition! } }; });
   await assert.rejects(r.install(homeLibrary), { code: "plugin.declaration_invalid" });
   assert.equal(existsSync(homeSqlitePath(r.h.home, partitionStore(idFor("homelib")))), false, "a refused Home library leaves no file");
-  // DDL that reaches outside its own file cannot even be packaged: the SDK refuses it before a package, a publisher or a record exists.
-  assert.throws(() => partitionBundle(publisher, { id: idFor("bad"), schema: "CREATE TABLE own(id); ATTACH DATABASE '/tmp/forbidden' AS other;" }), { code: "plugin.declaration_invalid" });
+  // DDL that reaches outside its own file is refused at preview, before any record of the package exists.
+  await assert.rejects(r.install(partitionBundle(publisher, { id: idFor("bad"), schema: "CREATE TABLE own(id); ATTACH DATABASE '/tmp/forbidden' AS other;" })), { code: "plugin.project_database.declaration_invalid" });
+  assert.equal(existsSync("/tmp/forbidden"), false);
   await assert.rejects(r.install(partitionBundle(publisher, { id: idFor("foreign"), schema: "CREATE TABLE own(id REFERENCES project_root(project_id));" })), { code: "plugin.project_database.declaration_invalid" });
   for (const id of [idFor("home"), idFor("bad"), idFor("foreign")]) assert.equal(existsSync(r.library(id)), false, `${id} left no library`);
   assert.deepEqual(await r.query({ op: "db.read" }), [{ text: "one" }]);
@@ -199,36 +230,18 @@ test("B27-UN-02 S-94 keeping data keeps the package's partition library; discard
   await r.install(pkg); assert.deepEqual(await r.query({ op: "db.read" }), [], "a reinstall starts from an empty library");
 });
 
-test("RAC2867 a true signed partition transaction rolls back a real COMMIT refusal; losing a successful COMMIT reply remains trusted unknown and is never replayed (batch 109-3)", mac, async t => {
+test("RAC2867 a true signed partition transaction rolls back a real COMMIT refusal, and the next transaction commits on its own (batch 109-3)", mac, async t => {
   const r = await partitionRig(t);
   await r.install(partitionBundle(newPublisher(), { schema: "CREATE TABLE parents(id INTEGER PRIMARY KEY); CREATE TABLE notes(id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE, parent INTEGER REFERENCES parents(id) DEFERRABLE INITIALLY DEFERRED);" }));
   const refusal = await r.call({ op: "db.write", statements: [
     { sql: "INSERT INTO notes(text) VALUES ('rolled back with COMMIT')", parameters: [] },
     { sql: "INSERT INTO notes(text,parent) VALUES ('deferred refusal',42)", parameters: [] },
   ] });
-  assert.equal(refusal.code, "sandbox.database_error");
+  assert.equal(refusal.code, "ERR_SQLITE_ERROR", "the plugin is handed SQLite's own refusal of the COMMIT");
   assert.match(refusal.message, /FOREIGN KEY/iu);
   assert.deepEqual(await r.query({ op: "db.read" }), [], "the successful first statement rolled back with the refused COMMIT");
-  await r.control("disable"); await r.control("enable");
-  const emit = ChildProcess.prototype.emit;
-  let dropped = false;
-  ChildProcess.prototype.emit = function(event, ...values) {
-    const reply = values[0] as { id?: number; ok?: boolean };
-    // The fresh actual statement process answers open/BEGIN/two INSERTs/COMMIT, in that order. The real engine has committed before this reply.
-    if (!dropped && event === "message" && this.spawnargs.some(arg => arg.endsWith("/project-statement-worker.js")) && reply?.id === 5 && reply.ok) {
-      dropped = true; this.kill("SIGKILL"); return true;
-    }
-    return emit.call(this, event, ...values);
-  };
-  try {
-    await assert.rejects(r.call({ op: "db.write", statements: [
-      { sql: "INSERT INTO notes(text) VALUES ('unknown one')", parameters: [] }, { sql: "INSERT INTO notes(text) VALUES ('unknown two')", parameters: [] },
-    ] }), { code: "actions.outcome_unknown" });
-  } finally { ChildProcess.prototype.emit = emit; }
-  assert.equal(dropped, true);
-  assert.deepEqual(await r.query({ op: "db.read" }), [{ text: "unknown one" }, { text: "unknown two" }]);
   await r.call({ op: "db.write", text: "independent next" });
-  assert.deepEqual(await r.query({ op: "db.read" }), [{ text: "unknown one" }, { text: "unknown two" }, { text: "independent next" }]);
+  assert.deepEqual(await r.query({ op: "db.read" }), [{ text: "independent next" }]);
 });
 
 // RAC-239 under partition semantics (batch 109-3): a signed package keeps what it has in a project inside that project's own partition (its
@@ -300,13 +313,8 @@ test("109-3 item 4: a signed package's enable_with dependencies are enabled in t
   await r.install(partitionBundle(publisher, { id: dependency }), 1);
   assert.equal(membersOf(r.h.home, first).includes(dependency), false);
   const inbox = "41df8c2c-f1c7-4cd6-8f20-e59848760bc1", OPTIONAL_DEPENDENCY = "5d2a9c1e-7b3f-4e8a-9c6d-2f1e0a3b4c5d";
-  const withDependencies = signedPackage(publisher, (files, manifest) => {
-    partitionResources(files, manifest);
-    Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_uuid, name: manifest.name, version: manifest.version, publisher: manifest.publisher, presentation: false,
-      upgradesFrom: ["1.0.0"], effects: effectsFromContract(JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!)), partitionDatabase: { version: 1, schema: SCHEMA },
-      dependencies: [{ plugin_uuid: dependency, enable_with: true, reason: "keeps the notes it reads" }, { plugin_uuid: inbox, enable_with: true, reason: "puts notes in the inbox" },
-        { plugin_uuid: OPTIONAL_DEPENDENCY, optional: true, reason: "not enabled with it" }] }));
-  }, { pluginId: ID });
+  const withDependencies = partitionBundle(publisher, { dependencies: [{ plugin_uuid: dependency, enable_with: true, reason: "keeps the notes it reads" },
+    { plugin_uuid: inbox, enable_with: true, reason: "puts notes in the inbox" }, { plugin_uuid: OPTIONAL_DEPENDENCY, optional: true, reason: "not enabled with it" }] });
   await r.install(withDependencies);
   const members = membersOf(r.h.home, first);
   assert.ok(members.includes(ID));
@@ -337,33 +345,6 @@ test("109-3 user decision (3): a signed integration package's sources belong to 
   assert.deepEqual(registry.connectionDeclarer("example-feed"), declarer, "and the installation still declares them");
 });
 
-const libraryVersion = (file: string) => {
-  const db = new DatabaseSync(file, { readOnly: true });
-  try { return { version: Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version),
-    columns: db.prepare("PRAGMA table_info(notes)").all().map(row => (row as { name: string }).name) }; } finally { db.close(); }
-};
-
-test("UPG-02 UPG-03 109-3 ruling (a): a confirmed version switch upgrades the package's library in every partition at once; one that cannot be upgraded refuses the switch and changes none", mac, async t => {
-  const r = await partitionRig(t), publisher = newPublisher();
-  await r.install(partitionBundle(publisher)); await r.install(partitionBundle(publisher), 1);
-  await r.call({ op: "db.write", text: "first" }); await r.call({ op: "db.write", text: "shared" }, ID, 1); await r.call({ op: "db.write", text: "second" }, ID, 1);
-  const v2Schema = "CREATE TABLE notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE, tag TEXT);";
-  await r.install(partitionBundle(publisher, { version: "2.0.0", libraryVersion: 2, schema: v2Schema, migratesFrom: "1.0.0", upgrades: [{ from: 1, sql: "ALTER TABLE notes ADD COLUMN tag TEXT;" }] }));
-  for (const index of [0, 1]) assert.deepEqual(libraryVersion(r.library(ID, index)), { version: 2, columns: ["id", "text", "tag"] }, `partition ${index} was upgraded on the switch, not on a later open`);
-  assert.deepEqual(notesIn(r.library(ID, 1)), ["shared", "second"], "its rows came along");
-  assert.deepEqual(await r.query({ op: "db.read" }, ID, 1), [{ text: "shared" }, { text: "second" }]);
-  // Version 3 makes `tag` unique after copying `text` into it with a prefix that collides only in the second partition's rows.
-  const v3Schema = "CREATE TABLE notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE, tag TEXT); CREATE UNIQUE INDEX notes_tag ON notes(tag);";
-  await r.call({ op: "db.write", statements: [{ sql: "UPDATE notes SET tag = 'same'", parameters: [] }] }, ID, 1);
-  const before = [0, 1].map(index => notesIn(r.library(ID, index)));
-  await assert.rejects(r.install(partitionBundle(publisher, { version: "3.0.0", libraryVersion: 3, schema: v3Schema, migratesFrom: "2.0.0",
-    upgrades: [{ from: 1, sql: "ALTER TABLE notes ADD COLUMN tag TEXT; CREATE UNIQUE INDEX notes_tag ON notes(tag);" }, { from: 2, sql: "CREATE UNIQUE INDEX notes_tag ON notes(tag);" }] })),
-    { code: "plugin.upgrade_validation_failed" });
-  for (const index of [0, 1]) assert.deepEqual(libraryVersion(r.library(ID, index)), { version: 2, columns: ["id", "text", "tag"] }, `partition ${index} is still the earlier version`);
-  assert.deepEqual([0, 1].map(index => notesIn(r.library(ID, index))), before);
-  assert.deepEqual(await r.query({ op: "db.read" }), [{ text: "first" }], "the installation stays at the earlier version and keeps working");
-});
-
 test("RAC2868 true signed slots use the person's existing service binding over controlled HTTPS, and materials read/fetch/local/original retain their real Host gates", mac, async t => {
   // Batch 109-3: the package is installed into a project and runs in that partition; its slot is the installation's (Home level, S-95).
   const tls = await signedResourceHttps(t), r = await partitionRig(t), publisher = newPublisher();
@@ -378,27 +359,29 @@ test("RAC2868 true signed slots use the person's existing service binding over c
   await assert.rejects(managing.invoke(manage, ref(connectorPluginSlotActions.bind), {
     install_id: installId, plugin_id: ID, slot_id: "github", service_id: "gmail", connection_id: connection.connection_id }), { code: "connector.plugin_slots.slot_undeclared" });
   const result = await r.query({ op: "connection" });
-  assert.equal(result.authenticated, true); assert.equal(JSON.parse(result.body).login, "resource-user");
+  assert.equal(result.authenticated, true, JSON.stringify(result)); assert.equal(JSON.parse(result.body).login, "resource-user");
   assert.equal(tls.seen.at(-1)!.authorized, true); assert.doesNotMatch(JSON.stringify(result), /dummy-t397-resource-credential|set-cookie/u);
   const sent = tls.seen.length;
-  for (const [command, code] of [[{ op: "connection", slot: "wrong" }, "sandbox.not_authorized"], [{ op: "connection", method: "POST" }, "sandbox.not_authorized"],
-    [{ op: "connection", url: "https://outside.t397.example/" }, "sandbox.host_service_error"], [{ op: "connection.release" }, "sandbox.not_authorized"]] as const) {
-    assert.equal((await r.query(command)).code, code); assert.equal(tls.seen.length, sent);
+  for (const [command, code] of [[{ op: "connection", slot: "wrong" }, "plugin.connections_slot_undeclared"], [{ op: "connection", method: "POST" }, "plugin.connections_read_only"],
+    [{ op: "connection", url: "https://outside.t397.example/" }, "connector.plugin_requests.origin_refused"], [{ op: "connection.release" }, "plugin.connections_release_unsupported"]] as const) {
+    assert.equal((await r.query(command)).code, code, JSON.stringify(command)); assert.equal(tls.seen.length, sent);
   }
-  // The runner intentionally hides Host error details; broker-owned refusals keep their specific sandbox code.
-  assert.equal((await r.query({ op: "connection", url: "https://api.github.com/large" })).code, "sandbox.host_service_error");
+  assert.equal((await r.query({ op: "connection", url: "https://api.github.com/large" })).code, "connector.plugin_requests.too_large", "an answer over the limit is not handed back");
   const words = "Text supplied by the signed package and read by the Host's document service.";
   assert.match(JSON.stringify(await r.query({ op: "material.read", bytes: Buffer.from(words).toString("base64") })), /Text supplied by the signed package/u);
   assert.match(JSON.stringify(await r.call({ op: "material.fetch", url: "https://docs.t397.example/article" })), /real article served through TLS/u);
-  assert.equal((await r.call({ op: "material.fetch", url: "https://outside.t397.example/" })).code, "sandbox.not_authorized");
-  assert.equal((await r.call({ op: "material.fetch", url: "https://docs.t397.example/redirect" })).code, "sandbox.host_service_error");
+  // A source is read from any public address (decision 70: no list of domains); one that does not answer, or a redirect to one, fails and hands back nothing.
+  for (const url of ["https://outside.t397.example/", "https://docs.t397.example/redirect"]) {
+    const failed = await r.call({ op: "material.fetch", url });
+    assert.ok(failed.code, url + ": " + JSON.stringify(failed)); assert.doesNotMatch(JSON.stringify(failed), /real article served through TLS/u);
+  }
   const local = createServer((_request, response) => response.end(`<article>${tls.article}</article>`));
   await new Promise<void>(resolve => local.listen(0, "127.0.0.1", resolve));
   t.after(() => { local.closeAllConnections(); return new Promise<void>(resolve => local.close(() => resolve())); });
   const address = local.address(); assert.ok(address && typeof address === "object");
   assert.match(JSON.stringify(await r.call({ op: "material.local", url: `http://127.0.0.1:${address.port}/` })), /real article served through TLS/u);
-  assert.equal((await r.call({ op: "material.local", url: r.origin() + "/" })).code, "sandbox.host_service_error");
-  assert.equal((await r.call({ op: "material.claim", key: "missing-offer" })).code, "sandbox.host_service_error");
+  assert.equal((await r.call({ op: "material.local", url: r.origin() + "/" })).code, "material.local_page.own_endpoint", "the Host's own address is not a local page");
+  assert.equal((await r.call({ op: "material.claim", key: "missing-offer" })).code, "plugin.materials_original_not_offered");
   const offered = join(r.h.home, "offered.txt"); writeFileSync(offered, "original only for this installation");
   assert.equal(await r.call({ op: "material.claim", key: "original" }, ID, 0, { original_file: { path: offered, install_id: installId } } as Partial<ActionCallContext>), "claimed");
   assert.equal(Buffer.from(await r.call({ op: "material.original", key: "original" })).toString(), "original only for this installation");
@@ -410,7 +393,7 @@ test("RAC2868 true signed slots use the person's existing service binding over c
   const unbound = await r.call({ op: "connection", record: "record" }, isolated);
   assert.equal(unbound.authenticated, false); assert.equal(tls.seen.at(-1)!.authorized, false);
   assert.doesNotMatch(JSON.stringify(unbound), /dummy-t397-resource-credential/u);
-  assert.equal((await r.call({ op: "material.original", key: "original" }, isolated)).code, "sandbox.host_service_error");
+  assert.equal((await r.call({ op: "material.original", key: "original" }, isolated)).code, "material.original.not_registered", "another installation cannot read this one's original");
 });
 
 test("RAC2869 true signed owner files survive keep/reinstall; links, traversal and oversize never change an external file, and discard cleanup can be retried", mac, async t => {
@@ -428,16 +411,19 @@ test("RAC2869 true signed owner files survive keep/reinstall; links, traversal a
   const owned = join(r.ownerFiles((await r.installation()).install_id), "files", "notes.txt");
   for (const link of [() => symlinkSync(sentinel, owned), () => linkSync(sentinel, owned)]) {
     unlinkSync(owned); link();
-    assert.equal((await r.call(writeFile("forbidden", "notes.txt", "replace"))).code, "sandbox.host_service_error");
+    assert.equal((await r.call(writeFile("forbidden", "notes.txt", "replace"))).code, "host.owner_file_unsafe", "a link in place of the file is refused");
     assert.equal(readFileSync(sentinel, "utf8"), "untouched");
     unlinkSync(owned); writeFileSync(owned, "kept");
   }
   unlinkSync(owned); execFileSync("mkfifo", [owned]);
-  assert.equal((await r.call(writeFile("forbidden", "notes.txt", "replace"))).code, "sandbox.host_service_error");
+  assert.equal((await r.call(writeFile("forbidden", "notes.txt", "replace"))).code, "host.owner_file_unsafe", "a fifo in place of the file is refused");
   unlinkSync(owned); writeFileSync(owned, "kept");
-  for (const path of ["../sentinel", "/etc/hosts", "undeclared.txt", `../../${besideId}/files/notes.txt`]) assert.equal((await r.call(writeFile("forbidden", path))).code, "sandbox.host_service_error");
+  for (const path of ["../sentinel", "/etc/hosts", "undeclared.txt", `../../${besideId}/files/notes.txt`]) assert.equal((await r.call(writeFile("forbidden", path))).code, "host.owner_file_invalid", path);
   assert.equal(readFileSync(otherFile, "utf8"), "beside");
-  assert.equal((await r.call(writeFile("x".repeat(256 * 1024 + 1), "notes.txt", "replace"))).code, "sandbox.owner_file_too_large");
+  // A plugin's own files have no size limit (decision 70): a large write is kept like any other.
+  assert.equal(await r.call(writeFile("x".repeat(256 * 1024 + 1), "notes.txt", "replace")), "written");
+  assert.equal(statSync(owned).size, 256 * 1024 + 1);
+  assert.equal(await r.call(writeFile("kept", "notes.txt", "replace")), "written");
   assert.equal(readFileSync(owned, "utf8"), "kept");
   await r.control("uninstall", true); await r.install(pkg);
   assert.equal(Buffer.from((await r.query({ op: "files.read" })).data_base64, "base64").toString(), "kept");

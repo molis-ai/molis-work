@@ -101,7 +101,6 @@
     "workbench.scene.invalid_proposal": "建议值的格式不适合这项设置，请修改或跳过。",
     "workbench.scene.undeclared": "当前已装的功能暂不支持这项设置。",
     "workbench.scene.owner_disabled": "对应功能已停用。",
-    "workbench.scene.sandbox_unsupported": "沙箱插件暂不支持采用设置。",
     "workbench.scene.status": "可用状态",
     "workbench.scene.action": "本次操作",
     "workbench.scene.reuse": "沿用当前设置",

@@ -1,24 +1,22 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { ActionDefinition, ActionLocale } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginInteractionClient, PluginInteractionNextSteps } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { SandboxIdentity, SandboxPluginContract } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { AssistantCard } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
-import { createSandboxRunner, type SandboxServices } from "@molis-ai/molis-work-plugin-sandbox";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
+import { codePackageServices, serviceAction, servicesCode } from "./fixtures/code-package-services.js";
 
 // S-56 (specs/archive/repository-anti-corruption/privileges.md PG-062): `services.interaction` draws the platform's question card, action card
 // and next-step row for a plugin's own page. It is given to every activation without a permission because it only draws: every string
 // the plugin passes comes out escaped, a result link leaving this Home is not drawn, a value of another shape is refused rather than drawn
-// half, and drawing writes no record. A sandboxed plugin reaches it through the broker, which takes objects only.
+// half, and drawing writes no record. An installed code package gets the same client across the ExtensionHost, with no grant either.
 
 const PROBE = "15cbf9b2-cc90-4952-a861-7869ca887d0b", ACTOR = "tester", HAN = /[一-鿿]/u;
 const HOSTILE = `<script>alert("x")</script>`;
@@ -80,7 +78,7 @@ async function withProbe(run: (rig: { interaction: PluginInteractionClient; draw
     assert.ok(view, "the running plugin publishes its drawing action in the directory");
     const reference = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
     await run({ interaction: plugin.given.interaction,
-      drawIn: async locale => await actions.client.invoke({ ...caller, locale }, reference, {}),
+      drawIn: async locale => await actions.client.invoke({ ...caller, locale }, reference, {}) as { card: string; question: string; next: string },
       cursor: () => store.eventCursor(DEMO_PROJECT_ID) });
   } finally {
     await platform.closeCoordination();
@@ -140,33 +138,21 @@ test("S-56 drawn in the language of the plugin's call", async () => {
   });
 });
 
-const identity: SandboxIdentity = { projectId: "project-a", installationId: "installation-a", pluginId: "test", namespace: "preview" };
-const contract: SandboxPluginContract = { version: 1, pluginId: "test", revision: "one", entities: [], pages: [], acceptance: [],
-  operations: [{ id: "run", kind: "command", effect: "local_write", input: { type: "string" }, output: { type: "string" }, effects: {}, errors: [], examples: [{ input: "", output: "" }] }] };
-async function sandboxed(body: string, services: SandboxServices) {
-  const directory = await mkdtemp(join(tmpdir(), "sandbox-interaction-")), bundlePath = join(directory, "plugin.mjs");
-  await writeFile(bundlePath, body);
-  const runner = await createSandboxRunner({ bundlePath, contract, identity, grants: {}, services });
-  try { return JSON.parse(await runner.call("run", "") as string) as Record<string, unknown>; } finally { await runner.stop(); await rm(directory, { recursive: true, force: true }); }
-}
-const mac = { skip: process.platform !== "darwin" };
-
-test("S-56 a sandboxed plugin's drawings cross the broker as objects only, with no grant", mac, async () => {
-  const calls: unknown[][] = [];
-  const interaction: PluginInteractionClient = {
-    async questionHtml(...args) { calls.push(["question", ...args]); return "<q>"; },
-    async cardHtml(...args) { calls.push(["card", ...args]); return "<card>"; },
-    async nextStepsHtml(...args) { calls.push(["next", ...args]); return "<next>"; },
-  };
-  const result = await sandboxed(`export const operations={run:async(_,sdk)=>{const out={};
-    for(const [name,draw] of [['text',()=>sdk.interaction.cardHtml('a card',{})],['list',()=>sdk.interaction.nextStepsHtml([])],['options',()=>sdk.interaction.questionHtml({pending_id:'q'},'reask')]])
-      {try{out[name]=await draw()}catch(e){out[name]=e.code}}
-    out.loose=await sdk.interaction.cardHtml({card_id:'c'},{redo:'yes'});
-    out.redo=await sdk.interaction.cardHtml({card_id:'c'},{redo:true});
-    return JSON.stringify(out)}};`, { interaction });
-  assert.deepEqual(result, { text: "sandbox.invalid_request", list: "sandbox.invalid_request", options: "sandbox.invalid_request", loose: "<card>", redo: "<card>" });
-  // Only the two well-formed drawings reached the service, an option that is not exactly `true` read as off.
-  assert.deepEqual(calls, [["card", { card_id: "c" }, { redo: false }], ["card", { card_id: "c" }, { redo: true }]]);
-  const unconnected = await sandboxed(`export const operations={run:async(_,sdk)=>{try{return await sdk.interaction.nextStepsHtml({questions:[],cards:[]})}catch(e){return JSON.stringify({code:e.code})}}};`, {});
-  assert.deepEqual(unconnected, { code: "sandbox.service_unavailable" });
+test("S-56 an installed code package draws through the same client across the ExtensionHost, with no grant, and a value of another shape is refused with the Host's code", { timeout: 60_000 }, async t => {
+  await withProbe(async ({ interaction, cursor }) => {
+    const before = cursor();
+    const plugin = await (await codePackageServices(t)).start(servicesCode({
+      draw: `const out = { card: await services.interaction.cardHtml(input.card), steps: await services.interaction.nextStepsHtml(input.steps) };
+        try { await services.interaction.cardHtml({ ...input.card, status: "pwned" }); out.shape = "drawn"; } catch (error) { out.shape = error.code; }
+        return out;`,
+    }), { interaction });
+    const drawn = await plugin.call("draw", { card: hostileCard, steps: hostileSteps }, { definition: serviceAction("draw", { operation: "query" }) }) as { card: string; steps: string; shape: string };
+    for (const html of [drawn.card, drawn.steps]) {
+      assert.ok(html.length > 0);
+      for (const markup of MARKUP) assert.equal(html.includes(markup), false, `${markup} is drawn as text, not markup`);
+    }
+    assert.match(drawn.card, /&lt;script&gt;alert/u);
+    assert.equal(drawn.shape, "host.plugin_interaction_invalid");
+    assert.deepEqual(cursor(), before, "drawing writes no record");
+  });
 });

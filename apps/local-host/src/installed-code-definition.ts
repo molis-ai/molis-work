@@ -143,7 +143,7 @@ export function codePackageDefinition(release: InstalledRelease, ports: CodeDefi
       }
     },
 
-    ...(manifest.upgrade_compatibility?.migratable_from_versions ? {
+    ...(manifest.upgrade_compatibility?.migratable_from_versions?.length ? {
       /** A declared upgrade's check runs in a worker of its own, started for it and ended after it. */
       async validateUpgrade(input: Parameters<NonNullable<PluginDefinition['validateUpgrade']>>[0]) {
         host ??= await ports.host();

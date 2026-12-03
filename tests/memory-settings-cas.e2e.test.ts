@@ -56,7 +56,7 @@ async function open(t: TestContext, answer: (request: Request) => { status?: num
     if (!path.includes("/api/memory/") && !path.includes("/api/contextual/") && !(section === "plugins" && ["/api/plugin-trust/", "/api/settings/plugin-permissions/", "/api/settings/plugin-project-reach/"].some(prefix => path.includes(prefix)))) { response.setHeader("content-type", "text/html; charset=utf-8"); response.end(guidanceFlow && path.endsWith("/settings/guidance") ? guidanceHtmlFor(pageLocale) : htmlFor(pageLocale)); return; }
     response.setHeader("content-type", "application/json");
     if (path.endsWith("/operations")) { response.end(JSON.stringify({ items: [], exhausted: true })); return; }
-    if (path.endsWith("/overview")) { response.end(JSON.stringify(section === "plugins" ? {plugins:[],publishers:[]} : overview)); return; }
+    if (path.endsWith("/overview")) { response.end(JSON.stringify(section === "plugins" ? {plugins:[]} : overview)); return; }
     if (section === "plugins" && path.endsWith("/list")) { response.end(JSON.stringify({ plugins: [], capabilities: [], refused: [], project_name: "测试项目" })); return; }
     if (path.endsWith("/page")) {
       const input = JSON.parse(new URL(request.url!, "http://local").searchParams.get("input") || "{}");
@@ -429,7 +429,7 @@ test("D0246/D0247 installation review reveals the full signed body as inert text
   const body = excerpt + '<img src="/injected" onerror="globalThis.installInjected=true"> signed tail';
   const f = await open(t, call => {
     assert.ok(call.path.endsWith("/install/preview"), `review must not confirm installation: ${call.path}`);
-    return { body: { preview_id: "review", name: "审阅测试", runtime_scope: "project", publisher: { key_id: "test-key", pinned_label: "测试发布者" },
+    return { body: { preview_id: "review", name: "审阅测试", runtime_scope: "project", publisher: { publisher_id: "测试发布者", key_id: "test-key" },
       preview: { plugin_id: "884fd18d-8ea6-41e0-a481-49b57b410149", version: "1.0.0", permissions: [], jobs: [] }, skills: [], effects: {},
       agent_bodies: [{ kind: "role", name: "签名角色", change: "changed", excerpt, body, truncated: true, total_chars: Array.from(body).length }] } };
   }, false, "plugins");

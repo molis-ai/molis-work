@@ -1,4 +1,4 @@
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -30,13 +30,13 @@ test("formal unknown plugins supply namespaced events and checked navigation thr
     permissions: [{ permission: "notes:read", reason: "读取原笔记" }], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [query] },
     async start() { return { kind: "app", actions: [{ ...query, handle: async () => { await Promise.resolve(); duringRead?.(); return { source: { surface: "notes", title: "我的笔记", icon: "note" }, events }; } }] }; } });
   const repository = new MemoryPluginRuntimeRepository();
-  const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, actions: { registry: service, project_id: caller.project_id! } });
-  const install = runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: ["notes:read"] }).install;
+  const runtime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS, actions: { registry: service, project_id: caller.project_id! } });
+  const install = runtime.install({ definition: plugin, deployment: "local", grants: ["notes:read"] }).install;
   const read = async (context = caller) => await service.invoke(context, homeEventActions.events, window) as HomeEventsResult;
   try {
     await runtime.start(install.install_id);
     const result = await read(); assert.equal(result.events.length, 1); assert.deepEqual(result.issues, []);
-    const row = result.events[0]!; assert.equal(row.source.provider_id, install.install_id); assert.equal(row.content, "原始正文"); assert.notEqual(row.id, original.event_id);
+    const row = result.events[0]!; assert.equal(row.source.provider_id, install.plugin_id); assert.equal(row.content, "原始正文"); assert.notEqual(row.id, original.event_id);
     const request = { window, source: row.source, event_id: row.event_id, target: row.open };
     assert.deepEqual(await service.invoke(caller, homeEventActions.openEvent, request), { target: original.open });
     await assert.rejects(service.invoke(caller, homeEventActions.openEvent, { ...request, target: { ...original.open, id: "another" } }), { code: "actions.event_changed" });
@@ -61,7 +61,7 @@ test("formal unknown plugins supply namespaced events and checked navigation thr
     const withdrawn = await read(); assert.equal(withdrawn.events.length, 0); assert.ok(withdrawn.issues.length);
     duringRead = undefined; repository.save({ ...runtime.get(install.install_id), grants: ["notes:read"] });
     const revokeAtReturn: ActionCallContext = { ...caller, validate_authority: reference => {
-      if (reference.provider_id === install.install_id) repository.save({ ...runtime.get(install.install_id), grants: [] });
+      if (reference.provider_id === install.plugin_id) repository.save({ ...runtime.get(install.install_id), grants: [] });
     } };
     await assert.rejects(service.invoke(revokeAtReturn, homeEventActions.openEvent, request));
     repository.save({ ...runtime.get(install.install_id), grants: ["notes:read"] });

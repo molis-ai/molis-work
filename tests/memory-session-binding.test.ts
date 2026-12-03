@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { AssistantStore, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { AssistantStore, DEMO_PROJECT_ID, HOST_CODE_OWNERS, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { ownsDefinition } from "@molis-ai/molis-work-plugin-runtime";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { setInstallGrant } from "./fixtures/runtime-grants.js";
@@ -340,7 +341,10 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
   assert.ok(altInstallId, "Alt Coder activated in project");
   await setInstallGrant(platform.runtime, altInstallId, "artifact:read", true);
   const altProviderId = alt.providerId(project)!;
-  assert.ok(altProviderId && altProviderId !== ALT_CODER_PLUGIN_ID, "non-host fixture registers under its install_id provider");
+  // Alt Coder is the test's own object, not code the Host owns; like every in-process installation it answers as its plugin id
+  // (`resolveActionProviderId`), which no shipped plugin can share (`assertInstallIdentity`).
+  assert.equal(ownsDefinition(HOST_CODE_OWNERS, alt.definition), false, "the Host does not own the fixture");
+  assert.equal(altProviderId, ALT_CODER_PLUGIN_ID, "an in-process fixture registers under its plugin id");
 
   // 1. Memory formation + source session reading in BOTH plugins sharing `memory_scene: "coding"`, using the EXACT SAME business session_id!
   const codingWish = "本项目以后接口统一使用 JSON 格式";

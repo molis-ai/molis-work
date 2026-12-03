@@ -22,8 +22,8 @@ export function stateMachineRegistryProvider(ports?: PluginDataExportPorts): Act
       if (projectId) await ports.resolveProject(projectId);
       const home = openReadOnlyHomePluginStore(ports.homeDirectory);
       const atHome = homeScoped();
-      // Every installation is in the Home's table; only a built-in Home plugin runs at the Home, every other one in projects.
-      const scopeOf = (record: PluginInstanceRecord) => record.publisher_trust === "host" && atHome.has(record.plugin_id) ? "home" as const : "project" as const;
+      // Every installation is in the Home's table; only a Home plugin of the Host's build runs at the Home (no other install may take its id), every other one in projects.
+      const scopeOf = (record: PluginInstanceRecord) => atHome.has(record.plugin_id) ? "home" as const : "project" as const;
       return {
         stores: home ? [{ scope: "home" as const, db: home, scopeOf }] : [],
         close() {

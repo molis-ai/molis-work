@@ -1,4 +1,4 @@
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type {
@@ -165,7 +165,7 @@ function artifactStore() {
 }
 
 function harness(definitions: PluginDefinition[]) {
-  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS });
+  const runtime = new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS });
   const supervisor = new PluginSupervisor(runtime);
   const artifacts = artifactStore();
   const graph = new PluginInputGraph({
@@ -645,7 +645,7 @@ test("an input port can be given a fixed 成果 version instead of another plugi
   const projects = portPlugin({ id: PROJECTS, outputs: [{ port: "project", type: PROJECT_TYPE }] });
   const coding = portPlugin({ id: CODING, inputs: [{ port: "project", type: PROJECT_TYPE }], onReady: (inputs) => { deliveries.push(inputs); } });
   coding.definition.manifest.artifacts.consumes = [{ artifact_type_id: PROJECT_TYPE, schema_version: 1 }];
-  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS }), supervisor = new PluginSupervisor(runtime), store = artifactStore(), library = new Set<string>();
+  const runtime = new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS }), supervisor = new PluginSupervisor(runtime), store = artifactStore(), library = new Set<string>();
   const graph = new PluginInputGraph({ projectId: BOARD, lifecycle: supervisor, repository: new MemoryPluginWiringRepository(),
     artifacts: { read: (reference) => store.read(reference),
       library: (reference) => library.has(`${reference.artifact_id}@${reference.version}`) ? store.read(reference) : null } });

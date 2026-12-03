@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { createPluginPlatform, homeStores, LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { createPluginPlatform, homeStores, LocalProjectDatabase, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AttentionWaitingDeclarations, AttentionSubjectType } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { PluginLifecycleState, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -97,7 +97,7 @@ async function runtimeInbox(t: TestContext) {
       for (const instance of running.runtime.list()) if (instance.state === "running") await running.runtime.stop(instance.install_id);
     } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
   });
-  const started = await running.start([{ definition: createInboxPlugin(), trust: { level: "host" as const } }]);
+  const started = await running.start([{ definition: registerHostCode(createInboxPlugin()) }]);
   assert.deepEqual([...started.running], [inboxManifest.plugin_uuid], JSON.stringify(started));
   const attention = new AttentionModule(store.db, { exists: () => true }, { eventSink: () => undefined });
   const entry = (subject_type: AttentionSubjectType, subject_id: string, owner_plugin_id?: string) => attention.commands.create({

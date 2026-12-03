@@ -329,7 +329,7 @@ test("APR-17/18 S-17 a signed sandbox package commits its review and project wri
   const pid = project.project_id, reference = project.reference, caller = person(pid), client = env.host.actionClient(reference);
   await removeGoals(env, pid);
   const { preview_id } = await client.invoke(caller, pluginInstallActions.preview, { bundle: signedNotesReview() }) as { preview_id: string };
-  await client.invoke(caller, pluginInstallActions.confirm, { preview_id, consent: true, pin_label: "Signed fixture" });
+  await client.invoke(caller, pluginInstallActions.confirm, { preview_id, consent: true });
   const active = await env.host.localPersonContext(reference);
   const entries = await env.host.inspectPreparedActionMetadata(active, reference);
   const row = entries.find(entry => entry.provider.plugin_id === PACKAGE_PLUGIN_ID && entry.action.local_id === "notes.accept");

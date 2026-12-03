@@ -1,4 +1,4 @@
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -131,7 +131,7 @@ test("S-60 RAC-238 the Host stops a sandboxed installation that asks for a servi
   const actions = { registry: local.actionRegistry(project), client: { ...local.actionClient(project), ...local.syncActionClient(project) }, project_id: project.project_id };
   const executor = new PluginHostExecutor({ actions, project_id: project.project_id, actor_id: "web-user", artifacts, processItems, ui: new UiHost(), dependencyCheck: hostDependencyCheck(local.client(project)),
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
-  const runtime = new PluginRuntime(undefined, executor, { hostIds: ISOLATED_HOST_IDS });
+  const runtime = new PluginRuntime(undefined, executor, { owners: ISOLATED_OWNERS });
   t.after(async () => { await local.close(); store.close(); await rm(home, { recursive: true, force: true }); });
   const started: string[] = [];
   const definition = (id: string, execution: PluginDefinition["execution"]): PluginDefinition => ({
@@ -139,15 +139,15 @@ test("S-60 RAC-238 the Host stops a sandboxed installation that asks for a servi
     async start(context: PluginStartContext) { started.push(context.plugin_id); return { kind: "app" }; },
   });
   const grants = ["storage:private", "directory:read"];
-  const sandboxed = runtime.install({ trust: { level: "unsigned" }, definition: definition(testPluginUuid(`${PLUGIN_ID}.boxed`), "sandbox"), deployment: "local", grants }).install;
-  const hosted = runtime.install({ trust: { level: "unsigned" }, definition: definition(testPluginUuid(`${PLUGIN_ID}.hosted`), undefined), deployment: "local", grants }).install;
+  const sandboxed = runtime.install({ definition: definition(testPluginUuid(`${PLUGIN_ID}.boxed`), "sandbox"), deployment: "local", grants }).install;
+  const hosted = runtime.install({ definition: definition(testPluginUuid(`${PLUGIN_ID}.hosted`), undefined), deployment: "local", grants }).install;
   // The Runtime reduces an opaque start failure to a safe message and keeps the code on the installation's record.
   await assert.rejects(runtime.start(sandboxed.install_id), { code: "plugin.executor_failed" });
   assert.deepEqual({ state: runtime.get(sandboxed.install_id).state, code: runtime.get(sandboxed.install_id).last_error_code }, { state: "crashed", code: NOT_GIVEN.code });
   assert.deepEqual(started, [], "the sandboxed plugin's start never ran");
   // A project's platform has no process to run a sandboxed package's Home statements in: a package that declares a library there is stopped before its code starts (BL-490).
   const homeLibrary = { store_name: "sbxhomelib", version: 1, read_permission: "sbxhomelib:read", write_permission: "sbxhomelib:write", schema: "CREATE TABLE sbxhomelib_rows (id INTEGER PRIMARY KEY);" };
-  const withHome = runtime.install({ trust: { level: "unsigned" }, definition: { ...definition(testPluginUuid(`${PLUGIN_ID}.withhome`), "sandbox"), manifest: { ...manifest({ databases: { home: homeLibrary } }, [permission(homeLibrary.read_permission), permission(homeLibrary.write_permission)]), plugin_uuid: testPluginUuid(`${PLUGIN_ID}.withhome`) } },
+  const withHome = runtime.install({ definition: { ...definition(testPluginUuid(`${PLUGIN_ID}.withhome`), "sandbox"), manifest: { ...manifest({ databases: { home: homeLibrary } }, [permission(homeLibrary.read_permission), permission(homeLibrary.write_permission)]), plugin_uuid: testPluginUuid(`${PLUGIN_ID}.withhome`) } },
     deployment: "local", grants: ["storage:private", homeLibrary.read_permission, homeLibrary.write_permission] }).install;
   await assert.rejects(runtime.start(withHome.install_id), { code: "plugin.executor_failed" });
   assert.equal(runtime.get(withHome.install_id).state, "crashed");

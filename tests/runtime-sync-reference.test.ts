@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ActionService } from '@molis-ai/molis-work-kernel';
-import { PluginRuntime, PluginSupervisor, HOST_BUILD_TRUST, bindRuntimeSyncCollection } from '@molis-ai/molis-work-plugin-runtime';
+import { PluginRuntime, PluginSupervisor, bindRuntimeSyncCollection } from '@molis-ai/molis-work-plugin-runtime';
 import { bindActionClient } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { PluginDefinition } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
@@ -13,6 +13,7 @@ import { person } from './fixtures/home-runtime.js';
 import { approvalSelections } from './fixtures/personal-goals-sync.js';
 import { pagesSyncSelection } from './fixtures/personal-sync-coordinator.js';
 import { syncOwnerPair } from './fixtures/runtime-personal-sync.js';
+import { ownersOf } from './fixtures/isolated-host.js';
 
 test('passive owner reference checks see current facts and lose access with the installation or account',async t=>{
  let account=true;const ids=new Set(['original']),project='project';
@@ -20,8 +21,8 @@ test('passive owner reference checks see current facts and lose access with the 
  const replica:SyncReplicaAdapter={next:unused,receive:unused,acknowledge:unused,cursor:unused,counts:unused,conflicts:unused,resolve:unused};
  const definition:PluginDefinition={manifest:{plugin_uuid:'c4971744-ce8f-4ef0-bfd8-2219f143b020',name:'References',version:'1.0.0',kind:'app',publisher:{publisher_id:'example',signature:'signed-owner'},entrypoints:[{deployment:'local',entrypoint:'./index.js'}],permissions:[{permission:'storage:private',reason:'Own data'}],capabilities:{provides:[],consumes:[]},artifacts:{produces:[],consumes:[]},ui:{contributions:[]},sync:{protocol_version:1,collections:[{id:'items',title:'Items',schema_version:1,requires:[]}]}},
   async start(){return {kind:'app',sync:[{collection_id:'items',replica,hasReference(projectId,id,version){return projectId===project&&version===undefined&&ids.has(id);}}]};}};
- const runtime=new PluginRuntime(undefined,undefined,{hostIds:new Set([definition.manifest.plugin_uuid]),actions:{registry:new ActionService()}}),supervisor=new PluginSupervisor(runtime);
- await supervisor.start([{definition,trust:HOST_BUILD_TRUST,grants:['storage:private']}]);
+ const runtime=new PluginRuntime(undefined,undefined,{owners:ownersOf([definition]),actions:{registry:new ActionService()}}),supervisor=new PluginSupervisor(runtime);
+ await supervisor.start([{definition,grants:['storage:private']}]);
  t.after(async()=>{for(const record of runtime.list())if(record.state==='running')await runtime.stop(record.install_id);});
  const binding=await bindRuntimeSyncCollection(supervisor,definition.manifest.plugin_uuid,'items',{authorize(){if(!account)throw new Error('ACCOUNT_CHANGED');},record:id=>runtime.get(id)});assert.ok(binding?.hasReference,JSON.stringify(supervisor.states()));
  assert.equal(binding.hasReference(project,'original'),true);assert.equal(binding.hasReference('foreign','original'),false);
@@ -65,7 +66,7 @@ test('B2R-07 a sleeping partition can synchronize a legal collection without opt
   await host.assembly.stopPlugin(todoManifest.plugin_uuid, project.project_id);
   const owner = host.syncOwner(todoManifest.plugin_uuid)!;
   let passiveReads = 0;
-  host.declare([{ trust: HOST_BUILD_TRUST, definition: { ...owner.definition, partitionSync(context) {
+  host.declare([{ definition: { ...owner.definition, partitionSync(context) {
     return owner.bindings(context).map(binding => {
       passiveReads++;
       const replica = { ...binding.replica };

@@ -550,7 +550,7 @@ test("S-21 F-hc-03 installed plugin hosting page route serves strict Content-Sec
   };
   const client = f.host.actionClient(project.reference);
   const preview = await client.invoke(person, pluginInstallActions.preview, { bundle: signedPackage(publisher) }) as { preview_id: string };
-  await client.invoke(person, pluginInstallActions.confirm, { preview_id: preview.preview_id, consent: true, pin_label: "CSP Test" });
+  await client.invoke(person, pluginInstallActions.confirm, { preview_id: preview.preview_id, consent: true });
   const response = await f.request(`/projects/${project.project_id}/plugins/${PACKAGE_PLUGIN_ID}?frame=workbench`);
   assert.equal(response.status, 200, await response.clone().text());
   assert.match(response.headers.get("content-type") ?? "", /^text\/html/u);

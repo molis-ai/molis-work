@@ -3,12 +3,17 @@ import test from "node:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createHash } from "node:crypto";
+import { createRequire } from "node:module";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { readyWithin } from "./fixtures/continuation-ready.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+
+// Only agent-host depends on the SDK; the test reads the Host's records through it to see what no board shows.
+const { createNodeHost } = await import(createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url)).resolve("@prologue/sdk/node"));
 
 const response = (text: string, tool?: { name: string; input: unknown }) => {
   const events: string[] = [], emit = (type: string, value: any) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
@@ -158,7 +163,10 @@ test("case A and case B: a round queued behind another conversation sees how tha
 // Where the grant is withdrawn during B's start: as the round is handed to the runtime, after the Host's own checks; or as the
 // runtime settles its queue cell, once its text materials are staged: past the hand-off the start stages its two texts (the
 // material and the round's own, two writes each) and then settles the cell, so the fifth check past the hand-off is that one.
-for (const [when, revokeAt] of [["as it is handed to the runtime", "handing"], ["as its queue cell is settled, after its text materials are staged", "queue-cell"]] as const)
+// Or the same point after the person ended the conversation, its queue cell cancelled with its board: settling it then
+// only drops the queue from the conversation's scope, a Host record no runtime write guards.
+for (const [when, revokeAt] of [["as it is handed to the runtime", "handing"], ["as its queue cell is settled, after its text materials are staged", "queue-cell"],
+  ["as its queue cell is settled, after its conversation was ended", "ended-cell"]] as const)
 test(`C-09: a queued round whose start is revoked ${when} leaves its queue as it was: the cell still waits and its wait is kept`, { timeout: 60_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-project-queue-revoked-")); await mkdir(join(root, "src"));
   let releaseA!: () => void; const holdA = new Promise<void>(resolve => { releaseA = resolve; });
@@ -176,7 +184,7 @@ test(`C-09: a queued round whose start is revoked ${when} leaves its queue as it
     const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
     const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root],
       beforeStart() {
-        if (handed && revokeAt === "queue-cell" && ++checks === 5) revoked = true;
+        if (handed && revokeAt !== "handing" && ++checks === 5) revoked = true;
         if (revoked) throw Object.assign(new Error("授权已撤回"), { code: "actions.revoked" });
       },
       assertBeforeStart() { if (revoked) throw Object.assign(new Error("授权已撤回"), { code: "actions.revoked" }); },
@@ -191,10 +199,18 @@ test(`C-09: a queued round whose start is revoked ${when} leaves its queue as it
       if (Date.now() > deadline) throw new Error("A never ran " + JSON.stringify((await board.read("b")).items)); await new Promise(resolve => setTimeout(resolve, 20));
     }
     const waiting = await board.queue("b", { session: sessionB, directory: root, task: "B_TASK 等甲办完", after: sessionA.session_id }, "user");
+    if (revokeAt === "ended-cell") await adapter.sessionLifecycle!.end(sessionB);
     armed = true;
     await assert.rejects(host.start("prologue", { ...owner, session: sessionB, directory, role_id: "builder", task: "B_TASK 不等了", queued_wait_id: waiting.wait_id,
       text_materials: [{ material_id: "m1", title: "说明", text: "B 要读的材料" }] } as never, authority), /授权已撤回/);
     assert.ok(revoked, "the grant was withdrawn while B was starting, not before");
+    if (revokeAt === "ended-cell") {
+      // The cell is cancelled already, so nothing on the board shows the queue: the conversation's scope still holds it.
+      const scopes = createNodeHost({ storageRoot: join(root, "runtime") }).storage, kind = `molis-conversation-scopes-${createHash("sha256").update("06b0e933-6612-422f-8634-67800f8e9abb").digest("hex").slice(0, 24)}`;
+      const held = JSON.parse(new TextDecoder().decode(await scopes.readSecure({ kind, id: "b" })));
+      assert.equal(held[sessionB.session_id]?.queue?.wait_id, waiting.wait_id, JSON.stringify(held));
+      return;
+    }
     const itemB = (await board.read("b")).items.find(item => item.session_id === sessionB.session_id)!;
     assert.deepEqual([itemB.state, itemB.waits_for, itemB.wait_id], ["waiting-conversation", [sessionA.session_id], waiting.wait_id], "the queue cell was not given up");
     const kept = (await adapter.collaboration!.read("b", sessionB.session_id))[0]!;

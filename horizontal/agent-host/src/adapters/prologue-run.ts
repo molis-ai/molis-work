@@ -786,10 +786,13 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const materials = await roundMaterials(deps, input, index, session, mode.none, onBoard, plan, textResources);
     surface = await roundSurface(deps, input, index, session, mode.business, surfaceControl);
     // A round the person queued and starts now anyway: its queue cell is settled by the person and its wait goes with it,
-    // so nothing starts it a second time and the cell does not keep the conversation waiting on them. Each write of that
-    // settling passes the start's check like any write of the start: a start revoked or stopped by now leaves the queue as it was.
+    // so nothing starts it a second time and the cell does not keep the conversation waiting on them. A start revoked or
+    // stopped by now leaves the queue as it was: the start's check comes first, because the settling's last write drops the
+    // queue from the conversation's scope, a Host record no runtime write guards, and a cell already ended (its conversation
+    // ended) goes straight to it.
     const queuedCell = input.queued_wait_id && !index.parent_run ? await deps.conversationBoards.project.queuedCell(session.ref.id, input.queued_wait_id) : undefined;
     if (queuedCell) {
+      await surfaceControl.beforeEffect();
       await deps.conversationBoards.project.release(index.owner.project_id, { session: session.ref.id, cell: queuedCell }, index.owner.actor_id ?? "user",
         "你没有等，直接开始了这一轮").catch(() => undefined);
     }

@@ -25,7 +25,7 @@ test("Goals query actions preserve full bodies, cursor order, scope and live pol
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null,
     actionAvailability: (_caller, view) => view.capability_id === denied
       ? { available: false, code: "actions.plugin_disabled", reason: "当前查询已停用" } : { available: true } });
-  const actions = bindActionClient(host.actionClient(ref), () => ({ actor_id: "query-reader", audience: "user",
+  const actions = bindActionClient(host.actionClient(ref), () => ({ actor_id: "query-reader", audience: "user", principal: { kind: "human", entry: "workbench" },
     project_id: project.project_id, permissions: ["goals:read", "goals:write"] }));
   const typed = host.client(ref), goal_id = "QUERY-GOAL", project_id = project.project_id;
   try {
@@ -40,13 +40,13 @@ test("Goals query actions preserve full bodies, cursor order, scope and live pol
     assert.equal(state.work_status, "open");
     const snapshot = await actions.invoke(goalsActions.snapshot, {});
     assert.deepEqual(snapshot, await host.withProject(ref, r => withGoalsWords(() => boardSnapshot(r.store, project_id))));
-    assert.deepEqual(await host.actionClient(ref).invoke({ actor_id: "second-reader", audience: "user", project_id, permissions: ["goals:read"] }, goalsActions.snapshot, {}), snapshot);
+    assert.deepEqual(await host.actionClient(ref).invoke({ actor_id: "second-reader", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id, permissions: ["goals:read"] }, goalsActions.snapshot, {}), snapshot);
     const contract = await actions.invoke(goalsActions.contract, { goal_id });
     assert.deepEqual(contract, await host.withProject(ref, r => withGoalsWords(() => goalApplicationOf(r).goalQueries.readGoalContract(project_id, goal_id))));
     const checkReadBoundary = async <Input, Output>(action: ActionDefinition<Input, Output>, input: Input) => {
       // An identity named in the input is dropped before the read: the answer is the caller's own, as without it.
       assert.deepEqual(await actions.invoke(action, { ...input, actor_id: "forged" } as never), await actions.invoke(action, input));
-      await assert.rejects(host.actionClient(ref).invoke({ actor_id: "reader", audience: "mcp", project_id: ref.project_id, permissions: [] }, action, input), { code: "actions.forbidden" });
+      await assert.rejects(host.actionClient(ref).invoke({ actor_id: "reader", audience: "mcp", principal: { kind: "mcp_client", client_id: "reader" }, project_id: ref.project_id, permissions: [] }, action, input), { code: "actions.forbidden" });
     };
     await checkReadBoundary(goalsActions.snapshot, {});
     await checkReadBoundary(goalsActions.contract, { goal_id });
@@ -54,8 +54,8 @@ test("Goals query actions preserve full bodies, cursor order, scope and live pol
     assert.deepEqual(collection, await host.withProject(ref, r => withGoalsWords(() => readTestGoalCollection(r.store, goalApplicationOf(r), project_id))));
     assert.equal(collection.goals[0]?.goal.goal_id, goal_id);
     await checkReadBoundary(goalsActions.collection, {});
-    await assert.rejects(host.actionClient(ref).invoke({ actor_id: "query-reader", audience: "user", project_id: "foreign", permissions: ["goals:read"] }, goalsActions.snapshot, {}), { code: "actions.scope_mismatch" });
-    await assert.rejects(host.actionClient(ref).invoke({ actor_id: "query-reader", audience: "user", project_id: "foreign", permissions: ["goals:read"] }, goalsActions.contract, { goal_id }), { code: "actions.scope_mismatch" });
+    await assert.rejects(host.actionClient(ref).invoke({ actor_id: "query-reader", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "foreign", permissions: ["goals:read"] }, goalsActions.snapshot, {}), { code: "actions.scope_mismatch" });
+    await assert.rejects(host.actionClient(ref).invoke({ actor_id: "query-reader", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "foreign", permissions: ["goals:read"] }, goalsActions.contract, { goal_id }), { code: "actions.scope_mismatch" });
     const document = await actions.invoke(goalsActions.document, { goal_id });
     assert.deepEqual(document.state, state);
     assert.equal(document.description.title, "保持原始记录");
@@ -65,7 +65,7 @@ test("Goals query actions preserve full bodies, cursor order, scope and live pol
     await assert.rejects(actions.invoke(goalsActions.document, { goal_id: "MISSING" }));
     // A project named in the input is dropped before the read: the document is the one of the caller's own project.
     assert.deepEqual(await actions.invoke(goalsActions.document, { goal_id, project_id: "foreign" } as never), document);
-    await assert.rejects(host.actionClient(ref).invoke({ actor_id: "query-reader", audience: "mcp", project_id: "foreign", permissions: ["goals:read"] },
+    await assert.rejects(host.actionClient(ref).invoke({ actor_id: "query-reader", audience: "mcp", principal: { kind: "mcp_client", client_id: "query-reader" }, project_id: "foreign", permissions: ["goals:read"] },
       goalsActions.document, { goal_id }), { code: "actions.scope_mismatch" });
     const { goal: codingGoal } = await actions.invoke(goalPluginActions.contract, { goal_id });
     const { observed_event_cursor: _cursor, ...codingState } = await actions.invoke(goalPluginActions.state, { goal_id });
@@ -115,7 +115,7 @@ test("Goals query actions preserve full bodies, cursor order, scope and live pol
     await assert.rejects(actions.invoke(goalsActions.events, { goal_id, limit: 101 }), { code: "actions.input_invalid" });
     // A project named in the input is dropped before the read: the state is the one of the caller's own project.
     assert.deepEqual(await actions.invoke(goalsActions.state, { goal_id, project_id: "foreign" } as never), await actions.invoke(goalsActions.state, { goal_id }));
-    await assert.rejects(host.actionClient(ref).invoke({ actor_id: "query-reader", audience: "user", project_id: "foreign", permissions: ["goals:read"] }, goalsActions.state, { goal_id }), { code: "actions.scope_mismatch" });
+    await assert.rejects(host.actionClient(ref).invoke({ actor_id: "query-reader", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "foreign", permissions: ["goals:read"] }, goalsActions.state, { goal_id }), { code: "actions.scope_mismatch" });
     denied = goalsActions.state.capability_id;
     await assert.rejects(actions.invoke(goalsActions.state, { goal_id }), { code: "actions.plugin_disabled" });
     await assert.rejects(actions.invoke(goalPluginActions.state, { goal_id }), { code: "actions.plugin_disabled" });
@@ -139,7 +139,7 @@ test("query contracts read the completion, human requirements and event payloads
     const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
     const fixture = materializeGoalEventHistory(kind, home);
     const ref = molisWorkHostProjectReference({ databasePath: fixture.path, projectId: "goalboard-v1-demo" });
-    const actions = bindActionClient(host.actionClient(ref), () => ({ actor_id: "migration-reader", audience: "user",
+    const actions = bindActionClient(host.actionClient(ref), () => ({ actor_id: "migration-reader", audience: "user", principal: { kind: "human", entry: "workbench" },
       project_id: ref.project_id, permissions: ["goals:read"] }));
     try {
       const snapshot = await actions.invoke(goalsActions.snapshot, {});
@@ -202,7 +202,7 @@ test("Web cache keeps the cursor of its authorized collection when a write lands
   const project = await withCatalog({ homeDirectory: home }, c => c.createProject({ display_name: "Cache", actor_id: "user" }));
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
-  const actions = bindActionClient(host.actionClient(ref), () => ({ actor_id: "cache-user", audience: "user", project_id: project.project_id,
+  const actions = bindActionClient(host.actionClient(ref), () => ({ actor_id: "cache-user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id,
     permissions: ["goals:read", "goals:write"] }));
   try {
     await actions.invoke(goalsActions.create, { goal_id: "before", title: "原目标", idempotency_key: "before" });

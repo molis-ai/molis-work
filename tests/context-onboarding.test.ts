@@ -54,7 +54,7 @@ function pagesPorts(dir: string) {
       host = new MolisWorkLocalHost({ homeDirectory: dir, completeText: null }); hosts.set(dir, host);
       runCatalog = host.configurePersonalPlanning(dir, host.ensureWebCatalog(dir, openMolisWorkProjectCatalog).withCatalog);
     }
-    return bindActionClient(host.actionClient(reference), () => ({ actor_id: "context-test", project_id: projectId, audience: "user", permissions: [...permissions], ...original_file ? { original_file } : {} }));
+    return bindActionClient(host.actionClient(reference), () => ({ actor_id: "context-test", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...permissions], ...original_file ? { original_file } : {} }));
   };
   // The materials and the summary go to the plugin that declares it keeps `documents` (contract-design §2.5): of what this build ships, Pages.
   return { withCatalog, takers: onboardingTakers,

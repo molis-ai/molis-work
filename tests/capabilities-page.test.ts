@@ -35,7 +35,7 @@ test("system capability pages derive unknown capabilities, bindings, lifecycle a
     definitions: [definition], handlers: [{ ...definition, handle: () => { calls++; return { status: "ok", suggested_behavior_ids: ["inbox.done"] }; } }],
     availability: () => enabled ? { available: true } : { available: false, code: "test.disconnected", reason: "测试服务已断开" },
   });
-  const caller = { actor_id: "web-user", project_id: reference.project_id, audience: "user" as const, permissions: [...INBOX_ACTION_PERMISSIONS] };
+  const caller = { actor_id: "web-user", project_id: reference.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...INBOX_ACTION_PERMISSIONS] };
   try {
     // Inbox is a plugin of the project: its scene is there once the plugin has started, which an action of its own waits for.
     await host.actionClient(reference).invoke(caller, inboxActions.readJudgment, {});

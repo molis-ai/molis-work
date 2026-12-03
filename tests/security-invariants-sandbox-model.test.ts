@@ -91,7 +91,7 @@ async function rig(t: test.TestContext, model = standIn(), options: { instructio
   // A sandboxed package is started with the person's grants; the Manifest's declaration is what builds the client for it.
   const started = await platform.start([{ definition: probe.definition, grants: [MODEL_INVOKE] }]);
   if (!options.instructions) assert.deepEqual(started.running, [PLUGIN_ID]);
-  const caller = (): ActionCallContext => ({ actor_id: "tester", project_id: DEMO_PROJECT_ID, audience: "user", permissions: [MODEL_INVOKE] });
+  const caller = (): ActionCallContext => ({ actor_id: "tester", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [MODEL_INVOKE] });
   const abort = new AbortController();
   /** One broker call, run inside the real action `action` (so the Host's client sees a real scope), answered as data. */
   async function call(op: SandboxOperationContract, method: SandboxSdkMethod, args: SandboxJson[], settings: {

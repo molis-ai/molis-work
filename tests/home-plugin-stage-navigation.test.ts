@@ -13,6 +13,7 @@ import { projectInstallation } from "./fixtures/signed-package-host.js";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
+import { simulatedPrincipal, UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 // BL-713 (PG-011; specs/archive/repository-anti-corruption/slices/pg011-pg017-remaining.md §5, T-401): a signed package draws its own page and a
 // stage in the project it is installed in, and the switcher reflects its installation. Since batch 109-3 a signed package installs into a project
 // partition: the standalone Home page, the Home's membership toggle and the Home installation's stage went with the Home plugin runtime.
@@ -180,13 +181,13 @@ test("RAC-2626 the tool bar's entries are the person's page only: no action view
   assert.ok(entryOf((await h.page(h.projectPath)).text, PACKAGE_PLUGIN_ID), "the person's page has it");
   // The person's own permissions are the widest view there is: if the entries were in any action view, it would be this one.
   const seen = await Promise.all((["agent", "mcp", "workflow"] as const).map(async audience =>
-    JSON.stringify(await h.client.discover({ actor_id: LOCAL_PERSON_ACTOR_ID, audience, project_id: h.project.project_id, permissions: LOCAL_OWNER_PERMISSIONS }))));
+    JSON.stringify(await h.client.discover({ actor_id: LOCAL_PERSON_ACTOR_ID, audience, principal: simulatedPrincipal(audience, LOCAL_PERSON_ACTOR_ID), project_id: h.project.project_id, permissions: LOCAL_OWNER_PERMISSIONS }))));
   for (const view of seen) {
     assert.ok(view.includes("notes.add"), "the view is the full one: it lists the package's own actions");
     assert.ok(!view.includes("home_plugin_nav") && !view.includes("data-home-plugin-open") && !view.includes("data-work-surface-open"), "no navigation data in an action view");
   }
   // A plugin is shown nothing unless the Host issued it its caller (S-15); a context it writes itself is refused before any directory is read.
-  await assert.rejects(h.client.discover({ actor_id: "someone-else", audience: "plugin", project_id: h.project.project_id, permissions: [] }), (error: unknown) => (error as { code?: string }).code === "host.plugin_caller_invalid");
+  await assert.rejects(h.client.discover({ actor_id: "someone-else", audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, project_id: h.project.project_id, permissions: [] }), (error: unknown) => (error as { code?: string }).code === "host.plugin_caller_invalid");
 });
 
 test("RAC-2622.1 a package whose publisher was taken back leaves the tool bar and has no page or stage", mac, async t => {

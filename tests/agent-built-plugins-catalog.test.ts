@@ -12,6 +12,7 @@ import { openTestHome } from './fixtures/test-home.js';
 import { initializeBoard } from "./fixtures/goals-board.js";
 import { goalApplicationOf } from "./fixtures/goal-application.js";
 
+import { simulatedPrincipal, UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 const schema = { type: 'object', properties: {} };
 /** What a generated plugin declared to the Host; these bare-kernel cases only need it to name the plugin. */
 const declared = (identity: { pluginId: string }) => ({ manifest: { plugin_uuid: identity.pluginId } }) as never;
@@ -67,7 +68,7 @@ test('memory is closed to generated plugins: the board offers none of it and lis
   assert.deepEqual(memory.map(entry => [entry.offered, entry.reason]), memory.map(() => [false, '提供方没有开放给插件']));
   assert.deepEqual(catalog.filter(entry => entry.offered && entry.id.startsWith('memory.')), []);
   // What a plugin may call is the same list: nothing of memory is discoverable to it, whatever permission its install holds.
-  const plugin = { actor_id: 'plugin:tables', project_id: 'p', audience: 'plugin' as const, permissions: [...MEMORY_PERMISSIONS] };
+  const plugin = { actor_id: 'plugin:tables', project_id: 'p', audience: 'plugin' as const, principal: { kind: "plugin" as const, plugin_uuid: UNNAMED_TEST_PLUGIN }, permissions: [...MEMORY_PERMISSIONS] };
   assert.deepEqual((await actions.client.discover(plugin)).filter(view => view.provider.provider_id === MEMORY_PROVIDER_ID), []);
 });
 
@@ -159,11 +160,11 @@ test('an installed plugin\'s functions are actions of the directory: people, the
   const calls: unknown[] = [];
   const withdraw = exposeInstalledPlugin(actions, release, async (pluginId, operation, input) => { calls.push([pluginId, operation, input]);
     return operation === 'words.add' ? { status: 200, body: { value: { id: 'w1', word: (input as { word: string }).word } } } : { status: 400, body: { error: '插件出错了' } }; });
-  const ids = (audience: 'user' | 'agent' | 'mcp' | 'plugin') => service.discover({ actor_id: 'someone', project_id: 'p', audience, permissions: [] }).map(view => view.capability_id).filter(id => id.startsWith('generated.')).sort();
+  const ids = (audience: 'user' | 'agent' | 'mcp' | 'plugin') => service.discover({ actor_id: 'someone', project_id: 'p', audience, principal: simulatedPrincipal(audience, 'someone'), permissions: [] }).map(view => view.capability_id).filter(id => id.startsWith('generated.')).sort();
   assert.deepEqual(ids('agent'), ['generated.4603746a.words.add', 'generated.4603746a.words.list', 'generated.4603746a.words.remove']);
   assert.deepEqual(ids('mcp'), ids('agent')); assert.deepEqual(ids('user'), ids('agent'));
   assert.deepEqual(ids('plugin'), ['generated.4603746a.words.add', 'generated.4603746a.words.list'], 'another plugin cannot delete through it');
-  const caller = { actor_id: 'home-ai', project_id: 'p', audience: 'agent' as const, permissions: [] };
+  const caller = { actor_id: 'home-ai', project_id: 'p', audience: 'agent' as const, principal: { kind: "assistant" as const }, permissions: [] };
   assert.deepEqual(await service.invoke(caller, { capability_id: exposedActionId(release, 'words.add'), version: 2 }, { word: 'serendipity' }), { id: 'w1', word: 'serendipity' });
   assert.deepEqual(calls, [['words', 'words.add', { word: 'serendipity' }]]);
   await assert.rejects(service.invoke(caller, { capability_id: exposedActionId(release, 'words.list'), version: 2 }, {}), /插件出错了/);
@@ -274,7 +275,7 @@ test('PG110-09 S-15 a sandbox call runs under a caller the Host issues for that 
   await assert.rejects(service.call(context({ pluginId: 'undeclared' }), peek.capability_id, {}), { code: 'plugin.capability_denied' }, 'a plugin that declared nothing');
   assert.equal(seen.length, 1, 'neither refused call reached the provider');
   const as = (caller: HostPluginCaller, change: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: caller.actor_id, actor_kind: 'runtime', project_id: caller.project_id,
-    audience: 'plugin', permissions: ['callers:read'], plugin_install_id: caller.install_id, host_plugin: caller, ...change });
+    audience: 'plugin', principal: { kind: "plugin", plugin_uuid: caller.plugin_id }, permissions: ['callers:read'], plugin_install_id: caller.install_id, host_plugin: caller, ...change });
   await assert.rejects(actions.client.invoke(as(retained), peek, {}), { code: 'host.plugin_caller_invalid' }, 'a caller kept after its call ended');
   const reached = deferred(), release = deferred();
   hold = { reached: reached.resolve, release: release.promise };
@@ -324,7 +325,7 @@ test('PG006-02 PG006-04 S-15 behind the board, the gateway itself refuses a Goal
     try {
       await Promise.race([held.reached, pending]);
       const current = seen.at(-1)!;
-      return await actions.client.invoke({ actor_id: current.actor_id, actor_kind: 'runtime', project_id: current.project_id, audience: 'plugin',
+      return await actions.client.invoke({ actor_id: current.actor_id, actor_kind: 'runtime', project_id: current.project_id, audience: 'plugin', principal: { kind: "plugin", plugin_uuid: current.plugin_id },
         permissions: [...progress.action.permissions], plugin_install_id: current.install_id, host_plugin: current }, progress, write(key, based)).then(() => 'written', (error: unknown) => error);
     } finally { held.release(); await pending; }
   };

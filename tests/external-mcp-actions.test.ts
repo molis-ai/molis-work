@@ -14,6 +14,7 @@ import { NATIVE_CONTENT_PERMISSIONS } from "../apps/local-host/dist/native-conte
 import { createExternalMcpDirectory } from "../apps/local-host/dist/external-mcp-actions.js";
 import { EXTERNAL_MCP_PERMISSION, isMcpToolCapability, mcpInputContract } from "../apps/local-host/dist/mcp-tool-actions.js";
 import { MCP_FIXTURE } from "./fixtures/mcp-notes-server.js";
+import { simulatedPrincipal } from "./fixtures/principals.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 
 test("ASC-01 ASC-02 ASC-32 S-irreversible-callers: a connected external MCP tool is one directory action: local user and granted MCP client run it through the runtime's gate, a workflow step stops with the plain reason", { timeout: 120_000 }, async t => {
@@ -33,7 +34,7 @@ test("ASC-01 ASC-02 ASC-32 S-irreversible-callers: a connected external MCP tool
   const owner = { project_id: project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" };
   let library = adapter.mcpLibrary!;
   const runtime = await host.withProject(reference, project => project) as MolisWorkProjectRuntime;
-  const user: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...NATIVE_CONTENT_PERMISSIONS, EXTERNAL_MCP_PERMISSION] };
+  const user: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...NATIVE_CONTENT_PERMISSIONS, EXTERNAL_MCP_PERMISSION] };
   const client = host.actionClient(reference);
   const notes = async () => (await readFile(join(home, "mcp-notes.jsonl"), "utf8").catch(() => "")).trim().split("\n").filter(Boolean).map(line => JSON.parse(line).note);
   try {
@@ -65,7 +66,7 @@ test("ASC-01 ASC-02 ASC-32 S-irreversible-callers: a connected external MCP tool
     await assert.rejects(actions.invoke(w.create, { title: "消息记成外部笔记", chain: { stations: [{ plugin: "feed" },
       { plugin: "action", action: { ref, title: view.action.title, group: view.provider.title, mapping: { note: { from: "title" } } } }],
       links: [{ kind: "function", title_template: "", body_template: "{正文}", instructions: "" }] } }), { code: "workflows.unavailable", message: new RegExp(stops) });
-    const asWorkflow: ActionCallContext = { ...user, audience: "workflow" };
+    const asWorkflow: ActionCallContext = { ...user, audience: "workflow", principal: simulatedPrincipal("workflow") };
     assert.deepEqual((await client.discover(asWorkflow)).find(row => row.capability_id === ref.capability_id)?.availability, { available: false, code: "actions.unavailable", reason: stops });
     await assert.rejects(client.invoke(asWorkflow, ref, { note: "工作流交来的标题" }), { code: "actions.unavailable", message: stops });
     assert.deepEqual(await notes(), ["直接调用"], "the workflow never reached the server");
@@ -170,7 +171,7 @@ test("listing the servers again while an external tool is being called replaces 
   const owner = { project_id: "p1", plugin_id: "coding" };
   const sync = () => directory.sync(runtime, "prologue", library as never, owner);
   const client = host.actionClient(place);
-  const user: ActionCallContext = { actor_id: "web-user", project_id: "p1", audience: "user", permissions: [EXTERNAL_MCP_PERMISSION] };
+  const user: ActionCallContext = { actor_id: "web-user", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [EXTERNAL_MCP_PERMISSION] };
   const find = async (name: string) => (await client.discover(user)).find(row => row.capability_id.endsWith(`.${name}`));
   try {
     await sync();

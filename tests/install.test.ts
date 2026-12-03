@@ -265,7 +265,7 @@ test("new Home installation records reviewed prefs, and an interrupted install p
       try {
         await ensureSystemAgentService(host, home).ready;
         const actions = bindActionClient(host.homeActionClient(), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID,
-          project_id: null, audience: "user" as const, permissions: [...MEMORY_PERMISSIONS] }));
+          project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
         assert.equal((await actions.invoke(memoryActions.prefs, { scope: "personal" })).prefs.auto, false);
       } finally { await host.close(); }
     }

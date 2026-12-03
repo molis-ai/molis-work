@@ -139,7 +139,7 @@ test("S-surface-composition SCS-04 a real plugin call does not share the person'
   } }] }) };
   const h = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [plugin] } } });
   const project = await h.createProject("Corrections"), client = h.host.actionClient(project.reference);
-  const actions = bindActionClient(client, () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", permissions: [] }));
+  const actions = bindActionClient(client, () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }));
   await actions.invoke(surfaceCompositionActions.correct, { slot, correction: "form", form: "card", expected_revision: "0" });
   assert.equal((await actions.invoke<unknown, SurfaceDescription>(surfaceCompositionActions.compose, { slot })).corrections_revision, "1");
   assert.equal(await actions.invoke(read, {}), "0");

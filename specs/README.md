@@ -24,6 +24,8 @@
 
 - [Agent 执行质量、防走歪与流程控制总纲](agent-execution-governance/spec.md)：2026-12-03 用户弹窗拍板五项口径（[决定 79](post-anticorruption-roadmap/reference/decisions.md#decision-79)，验收 `AEG-01` ～ `AEG-14`）——确立反填表与宿主客观事实自动挂接、说人话与决策杠杆、非强制起步对齐、宏观微观分离治理（复用 `AGENTS.md` 与独立「项目指导」）、TaskBoard 极简骨架与 5 秒纠偏、父子攒批与空闲续跑短窗合流、过程账本黑板/日记/草稿三类分离、去同源盲视双镜头客观校验、`116` 记忆自然语言反填表校准，以及「声明式三挂口＋4 象限分诊＋翻车即样本＋随模型消融瘦身」低成本演进闭环；不新增独立批次，增量挂入既有批次 [127](post-anticorruption-roadmap/reference/batches/127.md)、[62](post-anticorruption-roadmap/reference/batches/62.md)、[115](post-anticorruption-roadmap/reference/batches/115.md)、[116](post-anticorruption-roadmap/reference/batches/116.md)、[117](post-anticorruption-roadmap/reference/batches/117.md) 与上游 Prologue 窗口 B。
 
+- [空间传递动效平台能力（Spatial Transfer）](spatial-transfer/spec.md)：2026-12-03 用户拍板的平台级跨区域/跨插件/AI 协作飞入收纳动效能力——覆盖 7 大类 31 个场景（置物架、右侧栏、跨插件搬运、主线事项、统一输入框、后台新开标签 `openBehind` 与克制的 AI 跨插件协作）、三阶段「原样卡片/缩略图 → 软夹紧（`280–300px`）→ 收拢成小胶囊 → 吸入落点」纯合成层编排、跨 `srcdoc` iframe 安全快照（守 `C-05`/`C-10`）与 `host.transfer` / 12 类逻辑锚点降级链；路线书[第 128 批](post-anticorruption-roadmap/reference/batches/128.md)（`128-1`～`128-3`），排在 `91B-1` 之后、`128-1` 先在 `/__ui/catalog` 交付交互标本定样（[决定 80](post-anticorruption-roadmap/reference/decisions.md#decision-80)，验收 `STF-01` ～ `STF-15`）。
+
 - [全仓架构收敛](architecture-convergence/spec.md)。负责人 Codex。基线依赖图、状态归属、重复清单、逐批迁移与验证。
 - [第 108 批 B2 复核修复](b108-review-remediation/spec.md)。负责人 Codex。五插件迁移、真实提醒、总览授权和休眠同步。
 - [第 112 批复核修复](batch-112-review-fixes/spec.md)。Codex 负责素材、Jelly、平台模型合同与两片收尾记录。
@@ -108,7 +110,7 @@
 - [onboarding-coverage](onboarding-coverage/spec.md)：先接通真实文件选择、模型整理、失败恢复与材料进入项目/Coding；再扩场景包、动态引导、全局/项目/任务设置、项目助理团与 AI 交互首页；2026-11-02 补页面帮助与下一步进入引导、复用配置并返回原任务（ONB-47～49）。第 33 批已交 ONB-35～46 的混合材料、大清单、密钥扣留、增量改范围、错误分类、重启接续与 `onboarding.takes`（#2082，`91962f651c`，2026-11-15）；工程与自动化实操已过，本人验收见 [BL-batch33-acceptance](backlog/BL-batch33-acceptance.md)，其余场景与后续批次照旧。F 轨统筹；需求维护：Codex。
 - [plugin-frame-desktop-load](plugin-frame-desktop-load/spec.md)：桌面 WebKit 里沙箱插件框要能加载脚本；页面策略写上本次请求自己的回环 origin。2026-10-26，待验收。
 - [prologue-strategies](prologue-strategies/spec.md)：Prologue Context、MCP、Skill、Tool 四份策略合并为一份总纲 + 四份子文档；需求已整理，尚未实施。
-- [post-anticorruption-roadmap](post-anticorruption-roadmap/spec.md)：防腐后的执行目录，01～127（含 36A、44B、44C、63A、91B）、服务端批与发行批每项一行；交付详情、需求来源、依赖、轨道、决策、阶段验收及历史分别放在 [reference 分类](post-anticorruption-roadmap/spec.md#reference)。[开发手册](post-anticorruption-roadmap/reference/development-workflow.md)规定每项／每片开工前先讲清具体工作。各批合入证据见批次页，实时认领与分支看[认领板 #1743](https://github.com/molis-ai/molis-work/issues/1743)。
+- [post-anticorruption-roadmap](post-anticorruption-roadmap/spec.md)：防腐后的执行目录，01～128（含 36A、44B、44C、63A、91B）、服务端批与发行批每项一行；交付详情、需求来源、依赖、轨道、决策、阶段验收及历史分别放在 [reference 分类](post-anticorruption-roadmap/spec.md#reference)。[开发手册](post-anticorruption-roadmap/reference/development-workflow.md)规定每项／每片开工前先讲清具体工作。各批合入证据见批次页，实时认领与分支看[认领板 #1743](https://github.com/molis-ai/molis-work/issues/1743)。
 
 - [ci-conflict-reduction](ci-conflict-reduction/spec.md)：减少页面资源预算与其他高频生成记录的冲突及重复 CI；2026-11-06 已获实施授权，历史 PR 核查、实现与本地回归完成，待独立 CI 实测，负责人 Codex。
 
@@ -146,7 +148,7 @@
 | Prologue 策略 | [prologue-strategies](prologue-strategies/spec.md)（四份子文档） | 已合并为一份总纲 + 四份子文档，共同消费 SDK；不要按一份的完成度推断其他三份。 |
 | 情境与输入 | [context-program](context-program/spec.md)（含情境浮条、快速创建、Side Shelf 三份子文档）、[unified-input-voice](unified-input-voice/spec.md) | 情境三份已并入总纲；统一输入仍独立，状态分别判断。 |
 | 工作线 | [work-mainline](work-mainline/spec.md)、[work-line](work-line/spec.md)、[work-brief](work-brief/spec.md)、[intelligent-surfaces](intelligent-surfaces/spec.md) | 主线与事项线各自有 MLN/WLN 验收编号，暂不合并；综合首页与呈现按各自 spec 判断。 |
-| 界面与流式打磨 | [workbench-experience-upgrade](workbench-experience-upgrade/spec.md)、[visual-ui-experience](visual-ui-experience/spec.md)、[screen-polish](screen-polish/spec.md)、[conversation-execution-ui](conversation-execution-ui/spec.md)、[product-experience-polish](product-experience-polish/spec.md) | 升级方案管全局色彩与动效语法（#2056），VUX 管基础体验与按需帮助，screen-polish（36A）管逐屏静态布局与底栏第十三版，conversation-execution-ui 与 product-experience-polish 合并排入 91（91A）+ 91B（决定 55），分别管动态流式内核与全产品界面／空间布局／行为反馈／开发指引及门禁；各自有独立验收编号，不混判完成度。 |
+| 界面与流式打磨 | [workbench-experience-upgrade](workbench-experience-upgrade/spec.md)、[visual-ui-experience](visual-ui-experience/spec.md)、[screen-polish](screen-polish/spec.md)、[conversation-execution-ui](conversation-execution-ui/spec.md)、[product-experience-polish](product-experience-polish/spec.md)、[spatial-transfer](spatial-transfer/spec.md) | 升级方案管全局色彩与动效语法（#2056），VUX 管基础体验与按需帮助，screen-polish（36A）管逐屏静态布局与底栏第十三版，conversation-execution-ui 与 product-experience-polish 合并排入 91（91A）+ 91B（决定 55），分别管动态流式内核与全产品界面／空间布局／行为反馈／开发指引及门禁，spatial-transfer（第 128 批，决定 80）管跨区域/跨 `srcdoc` 插件/AI 协作的平台级空间传递飞入动效能力；各自有独立验收编号，不混判完成度。 |
 
 ## 规则
 

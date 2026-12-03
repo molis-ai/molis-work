@@ -8,6 +8,7 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import type { LocalHostStatus } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { openTestHome } from "./fixtures/test-home.js";
 
+import { simulatedPrincipal } from "./fixtures/principals.js";
 test("H1: an old Assistant settings page cannot overwrite the person's newer confirmation choice", { timeout: 30_000 }, async t => {
   const f = await openTestHome(t), project = await f.createProject("Authorization settings", ["todo"]);
   const path = `/projects/${project.project_id}/api/assistant/capabilities`;
@@ -55,7 +56,7 @@ test("H1: the unified settings gate keeps original MCP and Assistant tokens and 
   };
   await assert.rejects(f.web.get(endpoint), { code: "actions.forbidden" });
   for (const audience of ["user", "agent", "mcp", "plugin"] as const) {
-    await assert.rejects(f.host.homeActionClient().invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience, project_id: null, permissions: [] },
+    await assert.rejects(f.host.homeActionClient().invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience, principal: simulatedPrincipal(audience, LOCAL_PERSON_ACTOR_ID), project_id: null, permissions: [] },
       agentAuthorizationActions.list, {}), { code: audience === "plugin" ? "host.plugin_caller_invalid" : "actions.forbidden" });
   }
   const capability = `/projects/${project.project_id}/api/assistant/capabilities`;

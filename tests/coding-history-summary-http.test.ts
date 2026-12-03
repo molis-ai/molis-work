@@ -154,7 +154,7 @@ test("a round whose digest the model is still writing runs beside the project's 
       body: JSON.stringify({ task, intent: "execute", workspace_id: "work", provider_id: "p", model_id: "m" }) });
     return { status: result.status, body: await result.json() };
   };
-  const caller = { actor_id: "web-user", project_id: DEMO_PROJECT_ID, audience: "user" as const, permissions: [] };
+  const caller = { actor_id: "web-user", project_id: DEMO_PROJECT_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
   const pinged = () => Promise.race([localHost.actionClient(reference).invoke(caller, ping, {}).then(() => "answered"), new Promise<string>(resolve => setTimeout(resolve, 1_000, "stuck behind the digest"))]);
   try {
     // The latest round ended with 70% of its window used, so this round first has the model write the digest.

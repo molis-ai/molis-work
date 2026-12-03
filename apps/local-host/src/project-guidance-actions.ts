@@ -37,7 +37,7 @@ export const pinnedProjectGuidanceRead = { ...a.read, provider_id: PROJECT_GUIDA
 
 export async function readProjectGuidance(client: ActionClient, reference: LocalHostProjectReference): Promise<ProjectGuidanceView> {
   const provider_id = PROJECT_GUIDANCE_PROVIDER_ID;
-  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience: "user", project_id: reference.project_id,
+  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: reference.project_id,
     permissions: [PROJECT_GUIDANCE_READ_PERMISSION], allowed_actions: [{ capability_id: a.read.capability_id, version: a.read.version, provider_id }] };
   return await client.invoke(caller, { ...a.read, provider_id }, {}) as ProjectGuidanceView;
 }

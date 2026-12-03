@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { openPluginDatabase } from "@molis-ai/molis-work-app-local-host";
 import { IssueStore, IssueCaptures, ISSUES_DATABASE, issuesActions } from "@molis-ai/molis-work-plugin-issues";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-const caller: ActionExecutionContext = { actor_id: "owner", project_id: null, audience: "agent", permissions: ["issues:read", "issues:write"], beforeEffect: async () => {} };
+const caller: ActionExecutionContext = { actor_id: "owner", project_id: null, audience: "agent", principal: { kind: "assistant" }, permissions: ["issues:read", "issues:write"], beforeEffect: async () => {} };
 const image = { name: "截图.png", data_url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a7x8AAAAASUVORK5CYII=" };
 
 test("ISSUE-14 ISSUE-15 drafts preserve six images and original words; concurrent confirmation creates exactly once", async t => {

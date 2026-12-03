@@ -72,7 +72,7 @@ export const CAPABILITIES_STYLES = `
   .mcp-access-row .mw-object-row__action { display: flex; flex-wrap: wrap; justify-content: end; gap: 8px; }
   .mcp-access-row .mw-object-row__action button { white-space: nowrap; }
   .mcp-access-feedback { color: var(--ink-soft); line-height: 1.6; overflow-wrap: anywhere; }
-  .mcp-access-feedback[role="alert"] { color: var(--red); }
+  .mcp-access-feedback[data-tone="error"] { color: var(--red); }
   @media (max-width: 760px) {
     :is(.capabilities-page, .settings-stage) .mcp-access :is(button,input) { min-height: 44px; }
     .mcp-access-row :is(summary,button) { min-height: 44px; }

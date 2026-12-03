@@ -20,6 +20,7 @@ import { goalApplicationOf } from "./fixtures/goal-application.js";
 import { mcpGoalReviews, projectRulesPage, webGoalReviews } from "./fixtures/project-review-entry.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
+import { hostOwnClient } from "./fixtures/principals.js";
 
 /**
  * The ten writes that used to have a typed management door of their own. They are registered actions now, and a management caller
@@ -156,7 +157,7 @@ test("W3-07-5-01 / W3-07-8-02: all fourteen retired Goals literals refuse Host a
       }
       const input = { project_id, title: "不可复活", goal_id: "PLUGIN-SECOND", idempotency_key: "retired" };
       const callId = newCallId();
-      await withCallId(callId, () => assert.rejects(typed.invoke(descriptor, input), { code: "actions.missing" }, descriptor.capability_id));
+      await withCallId(callId, () => assert.rejects(hostOwnClient(host, ref).invoke(descriptor, input), { code: "actions.missing" }, descriptor.capability_id));
       const rows = host.callLog!.find(callId);
       assert.equal(rows.length, 1, "the refused call has one findable diagnostic row");
       assert.deepEqual([rows[0]!.code, rows[0]!.refused, rows[0]!.operation, rows[0]!.message], ["actions.missing", true, "unknown", undefined]);
@@ -217,8 +218,8 @@ async function approvalProject(name: string) {
     return output.result;
   };
   const runtime = bindActionClient(host.actionClient(ref), () => ({ actor_id: "runtime:closer", audit_actor_id: "runtime:closer:session",
-    actor_kind: "runtime", audience: "agent", project_id, permissions: ["goals:read", "goals:write", "attention:write"] }));
-  const web = bindActionClient(host.actionClient(ref), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience: "user", project_id,
+    actor_kind: "runtime", audience: "agent", principal: { kind: "assistant" }, project_id, permissions: ["goals:read", "goals:write", "attention:write"] }));
+  const web = bindActionClient(host.actionClient(ref), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id,
     permissions: ["goals:read", "goals:write", "goals:decide", "attention:write"], user_action: { source: "web", conversation_ref: "web:approval", message_ref: "web:click" } }));
   const requirement = (goal_id: string) => `${goal_id}-requirement`;
   const supported = async (goal_id: string, { human = false, accepted = true } = {}) => {
@@ -444,7 +445,7 @@ test("a structure proposal written through the management door records the perso
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const project_id = project.project_id, management = managementGoals(host.actionClient(ref), project_id);
   const runtime = bindActionClient(host.actionClient(ref), () => ({ actor_id: "runtime:writer", audit_actor_id: "runtime:writer:session", actor_kind: "runtime",
-    audience: "agent", project_id, permissions: ["goals:read", "goals:write", "attention:write"], runtime_session_id: "session" }));
+    audience: "agent", principal: { kind: "assistant" }, project_id, permissions: ["goals:read", "goals:write", "attention:write"], runtime_session_id: "session" }));
   try {
     // Structure proposal submit.
     const proposal = proposalEntry("proposal-submit");

@@ -774,7 +774,7 @@ test("RAC-2426 the document import reads the Home registry's document_import int
     catalog.close();
     host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
     const client = host.actionClient(molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }));
-    const caller = { actor_id: "fixture-user", project_id: project.project_id, audience: "user" as const, permissions: ["artifacts:read"] };
+    const caller = { actor_id: "fixture-user", project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["artifacts:read"] };
     const sources = async () => client.invoke(caller, artifactsActions.importSources, {});
     const beforeAttach = await sources();
     assert.deepEqual(["notion", "feishu", "lark", "google-docs"].filter(source => !Object.hasOwn(beforeAttach.sources, source)), [],

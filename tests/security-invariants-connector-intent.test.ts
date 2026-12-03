@@ -10,7 +10,7 @@ import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { openTestHome, serveTestHost, type TestHostServer } from "./fixtures/test-home.js";
 
 type IntentServer = TestHostServer & { host: MolisWorkLocalHost };
-const caller: ActionCallContext = { actor_id: "intent-user", runtime_session_id: "intent-session", audience: "agent", project_id: null,
+const caller: ActionCallContext = { actor_id: "intent-user", runtime_session_id: "intent-session", audience: "agent", principal: { kind: "assistant" }, project_id: null,
   permissions: ["connectors:management:read", "connectors:management:write"] };
 type State = { status: string; connection_id: string; intent_revision?: string; commit_held?: boolean; completion_ready?: boolean };
 const prepare = (server: IntentServer, service = "model-api", method = "token", owner = caller) => server.host.homeActionClient().invoke(owner, connectorSetupAction,

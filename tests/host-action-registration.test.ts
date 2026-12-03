@@ -11,6 +11,7 @@ import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/wor
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { callAs, callerPlugin, issuedCaller, registerProbe, startPlugin } from "./fixtures/plugin-callers.js";
 
+import { simulatedPrincipal } from "./fixtures/principals.js";
 /*
  * PG-035: a Host capability is an action, with one seam on the Host (`registerAction`); there is no typed seam or typed client.
  * The model draft is one of the Host's actions: offered to plugins only, only while they hold `model:invoke`, reached through the
@@ -52,7 +53,7 @@ async function draftSetup(t: TestContext) {
 }
 
 const person = (audience: ActionCallContext["audience"], permissions: readonly string[] = ["model:invoke"]): ActionCallContext =>
-  ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: DEMO_PROJECT_ID, audience, permissions });
+  ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: DEMO_PROJECT_ID, audience, principal: simulatedPrincipal(audience, LOCAL_PERSON_ACTOR_ID), permissions });
 
 test("PG035-01 S-15 a plugin drafts only while it holds model:invoke, and the draft sees the plugin the Host issued, never one from the input", async t => {
   const { host, reference, seen, probe, drafter, muted } = await draftSetup(t);

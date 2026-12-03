@@ -17,7 +17,7 @@ type Seen = { url: string; method: string; headers: Record<string, string>; body
 
 function searchActions(host: MolisWorkLocalHost) {
   const client = host.homeActionClient();
-  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user" as const, permissions: ["web_search:query", "web_search:manage"] };
+  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["web_search:query", "web_search:manage"] };
   return {
     settings: () => client.invoke(person, { capability_id: "connectors.web_search.sources", version: 1 }, {}) as Promise<WebSearchSettingsView>,
     choose: (source_id: string) => client.invoke(person, { capability_id: "connectors.web_search.default.set", version: 1 }, { source_id }) as Promise<WebSearchSettingsView>,

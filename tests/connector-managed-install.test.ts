@@ -13,7 +13,7 @@ import { MCP_FIXTURE } from "./fixtures/mcp-notes-server.js";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 
 const execute = promisify(execFile);
-const caller: ActionCallContext = { actor_id: "install-person", runtime_session_id: "install-session", audience: "agent", project_id: null, permissions: ["connectors:management:read", "connectors:management:write", "mcp:external"] };
+const caller: ActionCallContext = { actor_id: "install-person", runtime_session_id: "install-session", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: ["connectors:management:read", "connectors:management:write", "mcp:external"] };
 const control = { beforeEffect() {} };
 /** Observe only this isolated test process's real children; the ps probe itself is excluded. */
 function childProcessIds(): Promise<number[]> {

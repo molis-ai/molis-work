@@ -60,7 +60,7 @@ async function project(directory: string) {
 async function pluginsInDirectory(home: string, projectId: string, databasePath: string): Promise<{ plugins: Set<string>; goals: boolean }> {
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   try {
-    const caller: ActionCallContext = { actor_id: "web-user", actor_kind: "user", audience: "user", project_id: projectId, permissions: PERMISSIONS };
+    const caller: ActionCallContext = { actor_id: "web-user", actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId, permissions: PERMISSIONS };
     const providers = (await host.actionClient(molisWorkHostProjectReference({ projectId, databasePath })).discover(caller)).map(row => row.provider.plugin_id ?? "");
     return { plugins: new Set(providers.filter(id => PLUGINS.includes(id))), goals: providers.includes(GOALS_PLUGIN_ID) };
   } finally { await host.close(); }
@@ -132,7 +132,7 @@ test("PLIB-04/S-46: a refused Schedule claims none of its due jobs; they wait as
   // A one-off reminder (a claim would turn it off before its handler ran) and a scheduled operation (a claim prepares it first).
   const host = new MolisWorkLocalHost(options);
   try {
-    await host.actionClient(reference).discover({ actor_id: "web-user", project_id: projectId, audience: "user", permissions: PERMISSIONS });
+    await host.actionClient(reference).discover({ actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PERMISSIONS });
     await owner.actions(projectId).invoke(reminderActions.add, { at: due.toISOString(), text: "到点的一次性提醒" });
     await owner.actions(projectId).invoke(scheduledOperationActions.add, { at: due.toISOString(), operation: "summarize", input: { text: "到点的定时操作" }, inbox: true });
   } finally { await host.close(); }

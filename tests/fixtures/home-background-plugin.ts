@@ -28,7 +28,7 @@ export function backgroundPlugin(answer: (projectId: string) => unknown, { reade
   const state = { answer, calls: [] as Array<{ project: string | null; query_only: boolean }>, stops: [] as Array<{ project: string | null; job: string }>,
     stop: (async job => ({ stopped: job })) as (job: string) => Promise<unknown>,
     // The answers it was given to what its tasks ask (specs/work-line §4.4), as the plugin's own action received them.
-    answers: [] as Array<{ project: string | null; job: string; verdict: string; note?: string; audience: string }>,
+    answers: [] as Array<{ project: string | null; job: string; verdict: string; note?: string; audience: string; principal: ActionExecutionContext["principal"] }>,
     // What it registers on the work line (specs/work-line §5): nothing until a test sets it.
     events: ((): unknown => ({ source: { surface: "example", title: "示例", icon: "list" }, events: [] })) as (projectId: string) => unknown, eventCalls: [] as Array<{ project: string | null; query_only: boolean }>,
     // Which event each of its tasks is done for, kept by the plugin itself (the `serves` relation): only the tasks named here exist.
@@ -68,7 +68,7 @@ export function backgroundPlugin(answer: (projectId: string) => unknown, { reade
       return await state.stop(job);
     } }, { ...answering, async handle(caller: ActionExecutionContext, input: unknown) {
       const { job, verdict, note } = input as { job: string; verdict: string; note?: string };
-      state.answers.push({ project: caller.project_id ?? null, job, verdict, ...(note === undefined ? {} : { note }), audience: caller.audience });
+      state.answers.push({ project: caller.project_id ?? null, job, verdict, ...(note === undefined ? {} : { note }), audience: caller.audience, principal: caller.principal });
       return { answered: verdict };
     } }, { ...events, async handle(caller: ActionExecutionContext) {
       state.eventCalls.push({ project: caller.project_id ?? null, query_only: caller.query_only === true });

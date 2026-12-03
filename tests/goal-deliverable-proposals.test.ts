@@ -6,6 +6,7 @@ import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger"
 import { createGoalsDeliverableActionHandlers, goalsArtifactInputActions, goalsDeliverableActions, type GoalDeliverable } from "@molis-ai/molis-work-plugin-goals";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 
+import { simulatedPrincipal } from "./fixtures/principals.js";
 // specs/artifact-positioning A5c: the assistant, Coding, workflows and MCP propose deliverables; only the person records them.
 test("deliverables from anyone but the person are proposals the person confirms or turns down", async () => {
   const db = openTestSqlite(":memory:");
@@ -19,7 +20,7 @@ test("deliverables from anyone but the person are proposals the person confirms 
       readArtifact: async (_caller, ref) => versions.has(`${ref.artifact_id}@${ref.version}`) ? { title: versions.get(`${ref.artifact_id}@${ref.version}`)!, artifact_type_id: "doc", availability: "available", lifecycle_state: "active" } : null,
       pin: async (_caller, subject) => { pinned.push(subject.id); return { artifact_id: "plan", version: 2 }; },
       pinnableKinds: async () => ["pages_document"], boundObjects: () => [] }) });
-  const caller = (audience: ActionCallContext["audience"]): ActionCallContext => ({ actor_id: audience === "user" ? "web-user" : "assistant", audience, project_id: "project", permissions: ["goals:read", "goals:write", "context-ledger:write", "artifacts:read"] });
+  const caller = (audience: ActionCallContext["audience"]): ActionCallContext => ({ actor_id: audience === "user" ? "web-user" : "assistant", audience, principal: simulatedPrincipal(audience), project_id: "project", permissions: ["goals:read", "goals:write", "context-ledger:write", "artifacts:read"] });
   const person = caller("user"), assistant = caller("agent");
   const list = async () => (await actions.invoke(person, goalsDeliverableActions.list, { goal_id: "G1" }) as { deliverables: GoalDeliverable[] }).deliverables
     .map(item => [item.reference.version, item.proposed, item.reason]);

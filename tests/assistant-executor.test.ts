@@ -89,7 +89,7 @@ test("W2-18-FOLLOWUP-DELETE-04 the person's bound client, carrying the follow-up
   actions.registerProvider({ provider: { provider_id: "d65bf8a5-d5cd-43f2-ad2a-010d4de22186", kind: "plugin", title: "Fixture" }, definitions: [definition],
     handlers: [{ ...definition, async handle(context) { await context.beforeEffect(); writes++; return {}; } }] });
   const seen: Array<{ reference: unknown; permissions: unknown }> = [];
-  const caller: ActionCallContext = { actor_id: "web-user", project_id: "project", audience: "user", permissions: ["fixture:write"],
+  const caller: ActionCallContext = { actor_id: "web-user", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["fixture:write"],
     assert_authority_current: (reference, permissions) => { seen.push({ reference, permissions }); } };
   // The control the Assistant hands its executor for a follow-up's round, joined to the person's checks the way the Host's client joins it.
   const live = () => { if (!current) throw new Error("Follow-up removed"); };
@@ -397,7 +397,7 @@ test("MEM-35 executor supplements bind personal provenance to the installed gene
     };
     const accepted = send("顺便补上测试"); await accepted.result;
     const action = definitions.find(definition => definition.capability_id.endsWith(".run.control"))!;
-    const provider = (await home.host.inspectActions({ actor_id: "web-user", project_id: project.project_id, audience: "user", permissions: [permission] }, project.reference))
+    const provider = (await home.host.inspectActions({ actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [permission] }, project.reference))
       .find(view => view.capability_id === action.capability_id)!.provider;
     assert.deepEqual(originals, [{ ...accepted.original, use: "supplement", install_id: installed.install_id,
       action: { capability_id: action.capability_id, version: 13, provider_id: provider.provider_id } }]);

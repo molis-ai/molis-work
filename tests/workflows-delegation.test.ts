@@ -7,6 +7,7 @@ import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { charactersActions } from "@molis-ai/molis-work-module-characters";
 import { feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { WORKFLOWS_ACTION_PERMISSIONS, WORKFLOWS_PLUGIN_ID, createWorkflowsPlugin, workflowsActions, workflowsManifest, type WorkflowInstance } from "@molis-ai/molis-work-plugin-workflows";
+import { simulatedPrincipal } from "./fixtures/principals.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 
@@ -96,7 +97,7 @@ async function setup(t: TestContext, targets: readonly ActionDefinition[] = [NOT
   };
   const instance = async (id: string) => (await call("GET", `/workflows/instances/${id}`)).body.instance as WorkflowInstance;
   /** A caller shaped like an Agent run: the audience, the permissions it was given, and the list of actions it may use. */
-  const agent = (allowed?: readonly ActionReference[]): ActionCallContext => ({ actor_id: "agent:wf-test", audience: "agent", project_id: projectId,
+  const agent = (allowed?: readonly ActionReference[]): ActionCallContext => ({ actor_id: "agent:wf-test", audience: "agent", principal: { kind: "assistant" }, project_id: projectId,
     permissions: AGENT_PERMISSIONS, ...(allowed ? { allowed_actions: allowed.map(item => ({ ...item })) } : {}) });
   /** Without an action list the Agent sees every action its audience and permissions reach. */
   const feedContent = async (): Promise<ActionView[]> => (await client.discover(agent())).filter(view => view.action.workflow_content?.id === "feed");
@@ -233,7 +234,7 @@ for (const [effect, stops] of [["destructive", STOPS_AT_DELETE], ["external_send
     assert.equal(saved.body.code, "workflows.unavailable");
     assert.match(JSON.stringify(saved.body), new RegExp(stops));
 
-    const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: s.projectId, permissions: ["workflows:write"] };
+    const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: s.projectId, permissions: ["workflows:write"] };
     assert.deepEqual(await s.client.invoke(person, step, { title: "本人直接做" }), { ok: true }, "the person's own call is not what this stops");
     const reached: readonly Reached[] = s.reached;
     assert.deepEqual(reached.map(row => [row.capability_id, row.audience]), [[step.capability_id, "user"]]);
@@ -255,7 +256,7 @@ test("S-irreversible-callers an MCP client granted a delete-class step does not 
 
 test("S-irreversible-callers characters.state tombstoned is refused to a workflow call and to an MCP client that was not granted it; the role stays as it was", async t => {
   const s = await setup(t);
-  const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: s.projectId, permissions: ["artifact:read", "artifact:write"] };
+  const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: s.projectId, permissions: ["artifact:read", "artifact:write"] };
   const { draft } = await s.client.invoke(person, charactersActions.create, { title: "核对员", instructions: "先验证再下结论。", host_tools: null });
   const tombstone = { id: draft.character_id, expected_revision: draft.revision, state: "tombstoned" as const };
   const roles = async () => (await s.client.invoke(person, charactersActions.rolesList, {})).originals.map((row: { title: string; state: string; draft_revision: number }) => [row.title, row.state, row.draft_revision]);
@@ -263,7 +264,7 @@ test("S-irreversible-callers characters.state tombstoned is refused to a workflo
   assert.deepEqual(before, [["核对员", "active", draft.revision]]);
 
   // A workflow call as the same person (a station, or a plugin's actions:delegate call): the directory says why, and the call is refused.
-  const workflow: ActionCallContext = { ...person, audience: "workflow" };
+  const workflow: ActionCallContext = { ...person, audience: "workflow", principal: simulatedPrincipal("workflow") };
   const [view] = (await s.client.discover(workflow)).filter((row: ActionView) => row.capability_id === charactersActions.state.capability_id);
   assert.deepEqual(view!.availability, { available: false, code: "actions.unavailable", reason: STOPS_AT_DELETE });
   await assert.rejects(s.client.invoke(workflow, charactersActions.state, tombstone), { code: "actions.unavailable", message: STOPS_AT_DELETE });

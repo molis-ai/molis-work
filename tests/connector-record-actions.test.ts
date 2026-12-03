@@ -4,7 +4,7 @@ import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contra
 import { connectorRecordActions, CONNECTOR_RECORDS_READ, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { openTestHome } from "./fixtures/test-home.js";
 
-const caller: ActionCallContext = { actor_id: "assistant:records", audience: "agent", project_id: null, permissions: [CONNECTOR_RECORDS_READ] };
+const caller: ActionCallContext = { actor_id: "assistant:records", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_RECORDS_READ] };
 const reply = (value: unknown) => new Response(JSON.stringify(value), { headers: { "content-type": "application/json", "x-oauth-scopes": "read:user, notifications" } });
 
 test("ASC-03 ASC-04 ASC-07: the assistant reads the selected account's real provider records, with a separate content grant", async t => {

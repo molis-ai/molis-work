@@ -44,7 +44,7 @@ test("C-03: an import that climbs out of the draft with ../ is refused", async (
     const result = await buildDraft({ root: d.root, out: d.out });
     assert.equal(result.ok, false);
     assert.ok(result.errors.some(error => error.code === "import_outside_draft"));
-    assert.equal(existsSync(join(d.out, "index.js")), false);
+    assert.equal(existsSync(join(d.out, "index.mjs")), false);
   } finally { d.done(); }
 });
 
@@ -117,7 +117,7 @@ test("C-03: the build reads a copy taken without following links, so a file swap
     for (let round = 0; round < 60; round++) {
       const out = join(d.base, `out-${round}`);
       await buildDraft({ root: d.root, out }).catch((error: { code?: string }) => assert.equal(error.code, "plugin_builder.build_path_escape"));
-      for (const file of ["index.js", "locales/en.json"]) {
+      for (const file of ["index.mjs", "locales/en.json"]) {
         if (existsSync(join(out, file))) assert.equal(readFileSync(join(out, file), "utf8").includes("SECRET"), false, file);
       }
     }
@@ -162,7 +162,7 @@ test("C-03: a directory on the path swapped for an outside link mid-build never 
       const out = join(d.base, `out-${round}`);
       await buildDraft({ root: d.root, out }).catch((error: { code?: string }) =>
         assert.match(error.code ?? "", /^plugin_builder\.build_(path_escape|draft_changed)$/));
-      if (existsSync(join(out, "index.js"))) assert.equal(readFileSync(join(out, "index.js"), "utf8").includes("SECRET"), false);
+      if (existsSync(join(out, "index.mjs"))) assert.equal(readFileSync(join(out, "index.mjs"), "utf8").includes("SECRET"), false);
     }
   } finally { running = false; await swapping; d.done(); }
 });
@@ -239,7 +239,7 @@ test("C-03: a link in the draft to a directory outside it is refused", async () 
   try {
     await assert.rejects(buildDraft({ root: d.root, out: d.out }), (error: { code?: string; details?: { path?: string } }) =>
       error.code === "plugin_builder.build_path_escape" && error.details?.path === "src/lib");
-    assert.equal(existsSync(join(d.out, "index.js")), false);
+    assert.equal(existsSync(join(d.out, "index.mjs")), false);
   } finally { d.done(); }
 });
 
@@ -253,7 +253,7 @@ test("C-03: a link that climbs out through another link and .. never reaches the
   try {
     const result = await buildDraft({ root: d.root, out: d.out });
     assert.equal(result.ok, false);
-    assert.equal(existsSync(join(d.out, "index.js")), false);
+    assert.equal(existsSync(join(d.out, "index.mjs")), false);
     assert.equal(JSON.stringify(result).includes("SECRET"), false);
   } finally { d.done(); }
 });
@@ -279,7 +279,7 @@ test("C-03: a draft cannot stand in for a platform package, nor reach past its e
   try {
     const result = await buildDraft({ root: d.root, out: d.out });
     assert.equal(result.ok, true);
-    assert.equal(readFileSync(join(d.out, "index.js"), "utf8").includes("FAKE"), false);
+    assert.equal(readFileSync(join(d.out, "index.mjs"), "utf8").includes("FAKE"), false);
     const refused = await buildDraft({ root: climbing.root, out: climbing.out });
     assert.equal(refused.ok, false);
     assert.ok(refused.errors.some(error => error.code === "platform_import_unresolved"));

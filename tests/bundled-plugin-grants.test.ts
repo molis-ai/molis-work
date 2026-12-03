@@ -57,7 +57,7 @@ function hostProcess(directory: string) {
   const grants = () => platform.runtime.list().find(record => record.plugin_id === PLUGIN_ID)!.grants;
   const installId = () => platform.runtime.list().find(record => record.plugin_id === PLUGIN_ID)!.install_id;
   /** Whether the action that needs EXTRA can be called, as the person's page would see it. */
-  const availability = async () => (await actions.client.discover({ actor_id: "tester", project_id: DEMO_PROJECT_ID, audience: "user", permissions: CALLER_PERMISSIONS }))
+  const availability = async () => (await actions.client.discover({ actor_id: "tester", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: CALLER_PERMISSIONS }))
     .find(row => row.capability_id === USE_EXTRA.capability_id)?.availability;
   return { store, platform, grants, installId, availability };
 }

@@ -180,7 +180,7 @@ test("an Inbox operation drains only its own queued event with its original call
     const create = (id: string) => feed.ingestItem({ source, externalId: id, title: id, summary: "材料", occurredAt: new Date().toISOString(), attention: false }).item;
     const background = feed.ensureInboxEntryForFeedItem(DEMO_PROJECT_ID, create("background").item_id, "manual").entry;
     const own = feed.ensureInboxEntryForFeedItem(DEMO_PROJECT_ID, create("own").item_id, "manual").entry;
-    await feed.flushPendingInboxJudgments({ actor_id: "workflow-user", project_id: "project", audience: "workflow", permissions: [] }, [own.entry_id]);
+    await feed.flushPendingInboxJudgments({ actor_id: "workflow-user", project_id: "project", audience: "workflow", principal: { kind: "workflow", workflow_id: "workflow-user" }, permissions: [] }, [own.entry_id]);
     assert.deepEqual(received, [{ id: own.entry_id, actor: "workflow-user" }]);
     await feed.flushPendingInboxJudgments();
     assert.deepEqual(received, [{ id: own.entry_id, actor: "workflow-user" }, { id: background.entry_id, actor: undefined }]);
@@ -211,7 +211,7 @@ test("a workflow receive into Feed judges what its own ingest queued, never anot
     feed.outRules.create(DEMO_PROJECT_ID, { name: "工作流交来的", match: { contains: "工作流交来的内容" }, admission: "inbox" });
 
     const receive = createFeedContentHandlers(feed, DEMO_PROJECT_ID, item => item).find(handler => handler.capability_id === feedContentActions.receive.capability_id)!;
-    const caller: ActionCallContext = { actor_id: "workflow-user", project_id: DEMO_PROJECT_ID, audience: "workflow", permissions: ["feed:write"] };
+    const caller: ActionCallContext = { actor_id: "workflow-user", project_id: DEMO_PROJECT_ID, audience: "workflow", principal: { kind: "workflow", workflow_id: "workflow-user" }, permissions: ["feed:write"] };
     const actions = new ActionService();
     actions.registerProvider({ provider: { provider_id: "feed", title: "Feed", kind: "system", project_id: DEMO_PROJECT_ID },
       definitions: [feedContentActions.receive], handlers: [receive] });
@@ -316,7 +316,7 @@ test("a writing proposal is offered to run only if Inbox's generation takes its 
         assertActionInput(inboxActions.generatePages.action.input_schema, input);
       },
     });
-    const caller = { actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", permissions: [], beforeEffect: async () => {} } as never;
+    const caller = { actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} } as never;
     reply = { message: "可以整理", action: { kind: "draft_pages", entry_ids: ["e1"], title: "周报", instructions: "按事实整理" } };
     const offered = await handler.handle(caller, { prompt: "整理" }) as { action: { kind: string } | null };
     assert.equal(offered.action?.kind, "draft_pages");

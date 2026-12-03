@@ -90,7 +90,7 @@ test("MCP access UI saves real grants, drives standard MCP calls, handles lost r
   assert.equal((await beta.listTools()).tools.some(tool => tool.name === createName), false);
   const created = await alpha.callTool({ name: createName, arguments: { title: "通过实际授权界面写入的文档" } });
   assert.equal(created.isError, false, JSON.stringify(created));
-  const workspace = await localHost.actionClient(ref).invoke({ actor_id: "browser-test", project_id: projectId, audience: "user", permissions: [...pages.list.action.permissions] }, pages.list, {});
+  const workspace = await localHost.actionClient(ref).invoke({ actor_id: "browser-test", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...pages.list.action.permissions] }, pages.list, {});
   assert.ok(JSON.stringify(workspace).includes((created.structuredContent as any).document.id));
   await reloadPage();
   await shown(`!!document.querySelector(${JSON.stringify(row(pages.create.capability_id))})`);

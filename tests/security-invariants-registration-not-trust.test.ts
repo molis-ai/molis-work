@@ -23,7 +23,7 @@ test("RAC-565 S-08 S-15 a plugin off the start list that carries a registration 
   assert.equal(install.plugin_id, probe.id, "installed under its own plugin id, not the key it carries");
   assert.notEqual(install.publisher_trust, "host", "not vouched for as part of the build");
 
-  const actions = (await host.inspectActions({ actor_id: "local:person", project_id: one.project_id, audience: "user", permissions: [] }, one.reference))
+  const actions = (await host.inspectActions({ actor_id: "local:person", project_id: one.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, one.reference))
     .filter(view => view.provider.plugin_id === probe.id);
   assert.ok(actions.length > 0, "its actions are listed");
   for (const view of actions) assert.equal(view.provider.provider_id, install.install_id, `${view.capability_id} is provided under the install, not the plugin id`);

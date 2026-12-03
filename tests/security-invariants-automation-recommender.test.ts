@@ -49,7 +49,7 @@ test("AUT-01–05: cold project uses its authorized folder, a bounded parser and
   await attachAutomationWorkspace(fixture, project, own);
   await attachAutomationWorkspace(fixture, project, unrelated, "binding:script");
   await assert.rejects(fixture.web.get(pathFor(project)), { code: "actions.forbidden" });
-  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, permissions: [] };
+  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
   await assert.rejects(fixture.host.projectCatalogActions.passiveClient(project.reference).invoke(caller, automationRecommendationActions.scan, {}), { code: "actions.forbidden" });
   const before = fixture.host.projects().map(row => row.project_id);
   const report = await scan(fixture, project);

@@ -309,7 +309,7 @@ test("Inbox judgment routes bind and unbind through Host ports", async () => {
     },
   }) });
   const handlers = createInboxRouteHandlers({
-    actions: bindActionClient(service, () => ({ actor_id: "test", project_id: "project-one", audience: "user", permissions: [...INBOX_ACTION_PERMISSIONS] })),
+    actions: bindActionClient(service, () => ({ actor_id: "test", project_id: "project-one", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS] })),
     changed() { changed += 1; },
   });
   const judgment = (method: "GET" | "POST", payload: Record<string, unknown> = {}) => handlers[method === "GET" ? "inbox.judgment.read" : "inbox.judgment.write"]!({
@@ -407,7 +407,7 @@ test("RAC-2511 RAC-2514 Inbox stage retains missing subjects and filters their r
       readJudgment: () => ({ function_key: null, functions: [], summary: { name: null, enabled: false, available: false, reason: "尚未绑定规则" } }),
       recommendations: async (_caller, ids) => { reached = ids; return { judgments: [] }; } }) });
   t.after(dispose);
-  const caller = { actor_id: "stage-owner", audience: "user" as const, project_id: "owner-stage", permissions: [...INBOX_ACTION_PERMISSIONS] };
+  const caller = { actor_id: "stage-owner", audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: "owner-stage", permissions: [...INBOX_ACTION_PERMISSIONS] };
   const data = await service.invoke(caller, inboxActions.stage, {});
   assert.deepEqual(data.entries, records); assert.deepEqual([...reached!], ["present"]);
   const ui = new UiHost(); ui.register(inboxUiContribution);

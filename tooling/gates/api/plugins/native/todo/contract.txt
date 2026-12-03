@@ -46,6 +46,7 @@ export interface TodoBatchMaterial {
     readonly received_at: string | null;
     readonly read: "read" | "truncated" | "failed";
     readonly note: string;
+    readonly failure: TodoMaterialFailure | null;
 }
 
 export interface TodoCandidate {
@@ -146,6 +147,8 @@ export interface TodoLink {
 }
 
 export type TodoLinkKind = "goal" | "material" | "todo" | "outcome" | "work";
+
+export type TodoMaterialFailure = "quota" | "permission" | "other";
 
 export type TodoRelation = "blocked_by" | "blocks" | "split_from" | "merged" | "related";
 

@@ -737,6 +737,9 @@ test('BLIND-10 C-11 S-web-sessions an expired login keeps its person\'s space op
     const spaceToken=readFileSync(join(home,'spaces',spaceId,'config/web-control-token'),'utf8').trim();
     const sync=async()=>(await request(origin+'/api/sync',{headers:{Cookie:webCookie,Origin:origin,'x-molis-work-control-token':spaceToken,'x-molis-sync-space':spaceId}})).json();
     assert.equal((await sync()).available,true,'sync is there while the login is current');
+    const run=()=>request(origin+'/api/sync/run',{method:'POST',headers:{Cookie:webCookie,Origin:origin,'content-type':'application/json','x-molis-work-control-token':spaceToken,
+      'x-molis-sync-space':spaceId,'x-molis-work-idempotency-key':'expired-run-'+(++seq)},body:'{}'});
+    await run();const reached=syncRequests;assert.ok(reached>0,'a run reaches the sync service while the login is current');
     refused=true;
     const expired=await(await native('/api/personal/status')).json();
     assert.equal(expired.identity.userId,'native-alice','the person stays');assert.equal(expired.expired,true,'and the page is told the login expired');
@@ -752,7 +755,8 @@ test('BLIND-10 C-11 S-web-sessions an expired login keeps its person\'s space op
     assert.notEqual(seen?.ownerUserId,'native-alice','nor their space');
     const paused=await sync();
     assert.equal(paused.available,false,'sync waits for the same person to sign in again');assert.equal(typeof paused.reason,'string');
-    assert.equal(syncRequests,0,'and nothing went to the sync service');
+    await run();
+    assert.equal(syncRequests,reached,'and a run after expiry sends nothing to the sync service');
   } finally {
     await close(server);await close(upstream);
     names.forEach((name,i)=>{if(before[i]===undefined)delete process.env[name];else process.env[name]=before[i];});

@@ -308,11 +308,10 @@ test("RISK-01 the severity grid lights one place, reads without colour, and carr
   assert.match(large, /mw-severity-grid--neutral/);
 });
 
-test("VUX-55: ui.help and sandbox help declarations validate structure, owner keys, locales, and default_topic", () => {
-  // Each plugin's words are keyed by the prefix its own `ui.locales.text_prefix` declares: the Manifest's `schedule.*`, the sandbox contract's `tracker.*`.
+test("VUX-55: ui.help declarations validate structure, owner keys, locales, and default_topic", () => {
+  // Each plugin's words are keyed by the prefix its own `ui.locales.text_prefix` declares: the Manifest's `schedule.*`.
   const schedule = "4fe020a0-9f6b-4955-95ea-8787418f8e31";
   const locales = { default: "zh", available: ["zh", "en"], text_prefix: "schedule" };
-  const trackerLocales = { ...locales, text_prefix: "tracker" };
   const validManifest = {
     plugin_uuid: schedule,
     ui: {
@@ -362,19 +361,6 @@ test("VUX-55: ui.help and sandbox help declarations validate structure, owner ke
       help: { topics: [{ id: "page", title: { literal: "硬编码标题" }, sections: [{ id: "what", heading: { key: "schedule.help.h", args: [{ name: "n", kind: "number", number: 1 }] }, body: { key: "schedule.help.b" } }] }] },
     },
   }).length >= 2, "rejects literal text and parameterized args in manifest ui.help");
-  assert.deepEqual(sdkUi.sandboxHelpDeclarationProblems({
-    pluginId: "14612bbf-0d52-44e1-b33f-3058253a6677",
-    help: { topics: [{ id: "page", title: "进度表", sections: [{ id: "what", heading: "这是什么", body: "记录每周进展" }] }] },
-  }), []);
-  assert.ok(sdkUi.sandboxHelpDeclarationProblems({
-    pluginId: "14612bbf-0d52-44e1-b33f-3058253a6677",
-    help: { topics: [{ id: "page", title: { key: "tracker.help.title" }, sections: [{ id: "what", heading: { key: "common.help.section-what" }, body: { key: "tracker.help.what" } }] }] },
-  }).some((msg) => msg.includes("ui.locales")), "P2-9: sandbox contract help keys still require ui.locales");
-  assert.deepEqual(sdkUi.sandboxHelpDeclarationProblems({
-    pluginId: "14612bbf-0d52-44e1-b33f-3058253a6677",
-    ui: { locales: trackerLocales },
-    help: { topics: [{ id: "page", title: { key: "tracker.help.title" }, sections: [{ id: "what", heading: { key: "common.help.section-what" }, body: { key: "tracker.help.what" } }] }] },
-  }), [], "P2-9: sandbox contract help keys pass when ui.locales is declared");
   const declScript = sdkUi.renderHelpDeclarationScript({
     default_topic: "page",
     topics: [{ id: "page", title: { key: "common.help.title" }, sections: [{ id: "what", heading: { key: "common.help.section-what" }, body: { literal: "<script>" } }] }],

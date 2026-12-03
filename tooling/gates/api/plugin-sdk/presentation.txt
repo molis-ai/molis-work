@@ -39,25 +39,9 @@ export declare function presentationText(object: OwnedPresentationObject, item: 
 
 export declare function presentationValuesProblems(input: PresentationValuesInput, values: PresentationValues): string[];
 
-export declare function sandboxActionProtocolAction(operation: SandboxProtocolOperation, identity?: Identity): ActionDefinition;
-
-export declare function sandboxReadProtocolAction(operation: SandboxReadOperation, identity?: Identity): ActionDefinition;
-
 export declare function validatePresentationDeclaration(manifest: {
     readonly presentation?: unknown;
     readonly actions?: unknown;
     readonly plugin_uuid?: unknown;
     readonly ui?: unknown;
 }, catalog?: PresentationCatalog): string[];
-
-// Declarations the exports above refer to, which no entry exports itself:
-
-interface Identity {
-    pluginId?: string;
-    stationId?: string;
-    capabilityId: string;
-    version: number;
-    title: string;
-    scope: ActionMetadata['scope'];
-    permissions: readonly string[];
-}

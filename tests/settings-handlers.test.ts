@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 
 import { ActionError, bindActionClient, defineErrorCodes, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { SandboxJson } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
+import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import type { SettingLayers, SettingSource, SettingsDeclaration, SettingsWriteInput } from "@molis-ai/molis-work-contracts/platform/settings";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import {
@@ -72,9 +72,9 @@ function sqliteOwner(db: DatabaseSync, owner_id: string): SettingsOwner {
     const personal = layerRow(scope, setting, "personal"), fallback = layerRow(scope, setting, "provider_default");
     const revision = JSON.stringify([project?.revision ?? 0, personal?.revision ?? 0, fallback?.revision ?? 0]);
     if (setting === unavailableKey) return { key: setting, revision, state: "unavailable", reason: "Owner has not set this up" };
-    const layers: SettingLayers = { provider_default: fallback?.value == null ? budget(2) : JSON.parse(fallback.value) as SandboxJson };
-    if (project?.value != null) layers.project = JSON.parse(project.value) as SandboxJson;
-    if (personal?.value != null) layers.personal = JSON.parse(personal.value) as SandboxJson;
+    const layers: SettingLayers = { provider_default: fallback?.value == null ? budget(2) : JSON.parse(fallback.value) as JsonValue };
+    if (project?.value != null) layers.project = JSON.parse(project.value) as JsonValue;
+    if (personal?.value != null) layers.personal = JSON.parse(personal.value) as JsonValue;
     return { key: setting, revision, state: "ok", layers };
   };
   const receiptKey = (scope: SettingsOwnerScope, identity: SettingsRequestIdentity) => [

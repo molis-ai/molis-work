@@ -1,5 +1,5 @@
 import type { ActionAvailability, ActionCallContext, ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { SandboxJson } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
+import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import type { DatabaseSync } from "node:sqlite";
 import { OBSERVATION_PROVIDER_ID, OBSERVATION_RETENTION_MODES, type ObservationRetentionMode } from "@molis-ai/molis-work-contracts/services/observation";
 import type { SettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/settings";
@@ -36,7 +36,7 @@ function snapshot(db: DatabaseSync, key: string): SettingSnapshot {
   const layer = preferenceLayer(db, reminder ? "space-reminder" : "retention");
   const stored = readStoredSettings(db);
   const bytes = stored.space_reminder_bytes;
-  const value: SandboxJson = reminder ? (bytes === null ? {} : { bytes }) : stored.retention_mode;
+  const value: JsonValue = reminder ? (bytes === null ? {} : { bytes }) : stored.retention_mode;
   return { key, state: "ok", revision: String(layer.revision), layer_revisions: { personal: String(layer.revision) }, layers: {
     provider_default: reminder ? {} : "keep", ...(layer.explicit && { personal: value }),
   } };

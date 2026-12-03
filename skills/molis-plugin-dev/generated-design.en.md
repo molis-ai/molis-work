@@ -24,7 +24,7 @@ Examples execute in sequence on that operation's fresh storage. Queries return e
 
 ## Interface
 
-For a command requiring an account, choose the service from the task’s `connectionServices` and declare `connections.slots` (e.g. `[{"slot_id":"source","service_id":"github","reason":"Read the chosen repository"}]`), list that slot in the command’s `effects.connections`, and bind an action or input part with `connectionNeed: {"slot_id":"source"}`. Per-record slots use `binding:"per_record"` and the part names the submitted record ID field in `recordField`. The shell handles sign-in and resumes the submission. Drafts have no bound account. Test the unbound case in preview and the connection after installation. Use `sdk.connections.describe/request` on the backend.
+For a command requiring an account, choose the service from the task’s `connectionServices` and declare `connections.slots` (e.g. `[{"slot_id":"source","service_id":"github","reason":"Read the chosen repository"}]`), list that slot in the command’s `effects.connections`, and bind an action or input part with `connectionNeed: {"slot_id":"source"}`. Per-record slots use `binding:"per_record"` and the part names the submitted record ID field in `recordField`. The shell handles sign-in and resumes the submission. Drafts have no bound account. Test the unbound case in preview and the connection after installation. Use `describe`/`request` of `context.services.connections` on the backend.
 
 For a Home image plugin, use `connectionNeed: {"kind":"image","slot_id":"drawing","base_url":"https://images.example/v1"}`. The command declares bind and its actual image operations in `effects.imageGeneration`, and the service domain in `networkDomains`.
 

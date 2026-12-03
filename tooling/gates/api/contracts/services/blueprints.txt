@@ -84,7 +84,7 @@ export type BlueprintApplyStep = {
 
 export type BlueprintCurrentValue = {
     state: "present";
-    value: SandboxJson;
+    value: JsonValue;
     origin: BlueprintPartOrigin | null;
     revision?: AdoptionRevision;
     setting_source?: SettingSource;

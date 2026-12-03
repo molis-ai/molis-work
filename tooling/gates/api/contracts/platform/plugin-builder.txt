@@ -44,5 +44,5 @@ export interface BuildManifest {
     version: 1;
     pluginId: string;
     revision: string;
-    effects: SandboxEffects;
+    effects: PluginEffects;
 }

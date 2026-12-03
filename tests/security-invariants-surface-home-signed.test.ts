@@ -8,8 +8,7 @@ import { createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { pluginInstallActions, type MolisWorkProjectRuntime, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { PluginInstanceRecord, PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { SandboxEffects } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
+import type { PluginEffects, PluginInstanceRecord, PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SurfaceDescription, SurfaceInstallationRef, SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { SqlitePluginPrivateStorage, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
@@ -283,7 +282,7 @@ test("S-surface-composition SCS-11 a real delegated form opens with its componen
   const snapshot = storage.snapshotInstallationData(ownerKey);
   const saved = snapshot.find(row => row.item_key === approvalKey);
   assert.ok(saved);
-  const approval = JSON.parse(saved.item_value) as SandboxEffects;
+  const approval = JSON.parse(saved.item_value) as PluginEffects;
   assert.deepEqual([...approval.capabilities ?? []].sort(), [delegated.capability_id, alternate.capability_id].sort());
   storage.restoreInstallationData(ownerKey, snapshot.map(row => row === saved
     ? { ...row, item_value: JSON.stringify({ ...approval, capabilities: [alternate.capability_id] }) } : row));

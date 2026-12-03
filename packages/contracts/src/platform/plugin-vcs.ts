@@ -3,7 +3,7 @@
  * S-git-plugin-command-scope). A plugin the Host runs itself, whose Manifest declares `vcs` and the permission `vcs:run`, may run the programs
  * it declares through this service and through nothing else: the plugin hands an argv, never a shell line, and the platform checks every
  * argument against its allow-list for the program, subcommand and mode, builds the environment and the configuration itself, confines the
- * working directory, and binds each run to the running call. A sandboxed package is refused the service (`sandbox.service_not_given`).
+ * working directory, and binds each run to the running call.
  *
  * Reading runs inside the plugin's own action; writing runs only inside the execution of a person-approved review, where the platform hands
  * the plugin a `PluginVcsWriteClient` (`PluginReviewsClient.prepare`). No signal or `beforeEffect` is taken from the plugin: the platform

@@ -1,10 +1,10 @@
 import { isDeepStrictEqual } from "node:util";
-import type { SandboxJson, SandboxSchema } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
+import type { JsonValue, JsonSchema } from "@molis-ai/molis-work-contracts/platform/json";
 
 /** Let the consumer report the same refusal through its own error model. */
-export type SandboxSchemaFailure = (kind: "invalid_json" | "invalid_schema" | "schema_mismatch", reason: string) => never;
+export type JsonSchemaFailure = (kind: "invalid_json" | "invalid_schema" | "schema_mismatch", reason: string) => never;
 
-export function assertJson(value: unknown, fail: SandboxSchemaFailure): asserts value is SandboxJson {
+export function assertJson(value: unknown, fail: JsonSchemaFailure): asserts value is JsonValue {
   assertJsonValue(value, fail, 0, { remaining: 50_000 });
 }
 
@@ -14,7 +14,7 @@ export function isJsonObject(value: unknown): value is Record<string, unknown> {
   return prototype === Object.prototype || prototype === null;
 }
 
-function assertJsonValue(value: unknown, fail: SandboxSchemaFailure, depth: number, budget: { remaining: number }): void {
+function assertJsonValue(value: unknown, fail: JsonSchemaFailure, depth: number, budget: { remaining: number }): void {
   if (--budget.remaining < 0 || depth > 32) fail("invalid_json", "JSON structure exceeds limits");
   if (value === null || typeof value === "string" || typeof value === "boolean") return;
   if (typeof value === "number" && Number.isFinite(value)) return;
@@ -36,21 +36,21 @@ const typed: Record<string, string[]> = {
   object: ["properties", "required", "additionalProperties"],
 };
 
-export function assertSchema(schema: unknown, fail: SandboxSchemaFailure): asserts schema is SandboxSchema {
+export function assertJsonSchema(schema: unknown, fail: JsonSchemaFailure): asserts schema is JsonSchema {
   assertJson(schema, fail);
   assertSchemaAtDepth(schema, fail, 0);
 }
 
-function assertSchemaAtDepth(schema: unknown, fail: SandboxSchemaFailure, depth: number): asserts schema is SandboxSchema {
+function assertSchemaAtDepth(schema: unknown, fail: JsonSchemaFailure, depth: number): asserts schema is JsonSchema {
   assertSchemaShape(schema, fail, depth);
   const base = { ...schema };
   delete base.enum;
   delete base.const;
-  if (Array.isArray(schema.enum)) for (const item of schema.enum) assertMatches(base, item, fail, "schema.enum");
-  if (Object.hasOwn(schema, "const")) assertMatches(base, schema.const, fail, "schema.const");
+  if (Array.isArray(schema.enum)) for (const item of schema.enum) assertJsonMatches(base, item, fail, "schema.enum");
+  if (Object.hasOwn(schema, "const")) assertJsonMatches(base, schema.const, fail, "schema.const");
 }
 
-function assertSchemaShape(schema: unknown, fail: SandboxSchemaFailure, depth: number): asserts schema is SandboxSchema {
+function assertSchemaShape(schema: unknown, fail: JsonSchemaFailure, depth: number): asserts schema is JsonSchema {
   if (!schema || typeof schema !== "object" || Array.isArray(schema) || depth > 24) fail("invalid_schema", "Expected a bounded schema object");
   const shape = schema as Record<string, unknown>;
   if (typeof shape.type !== "string" || !Object.hasOwn(typed, shape.type)) fail("invalid_schema", "Schema requires a supported type");
@@ -87,12 +87,12 @@ function assertSchemaShape(schema: unknown, fail: SandboxSchemaFailure, depth: n
   }
 }
 
-export function assertMatches(schema: SandboxSchema, value: unknown, fail: SandboxSchemaFailure, path = "$"): asserts value is SandboxJson {
+export function assertJsonMatches(schema: JsonSchema, value: unknown, fail: JsonSchemaFailure, path = "$"): asserts value is JsonValue {
   assertJson(value, fail);
   matchValue(schema, value, fail, path);
 }
 
-function matchValue(schema: SandboxSchema, value: unknown, fail: SandboxSchemaFailure, path: string): void {
+function matchValue(schema: JsonSchema, value: unknown, fail: JsonSchemaFailure, path: string): void {
   const mismatch: (message: string) => never = message => fail("schema_mismatch", `${path}: ${message}`);
   if (schema.enum && !schema.enum.some(item => isDeepStrictEqual(item, value))) mismatch("value is outside enum");
   if (Object.hasOwn(schema, "const") && !isDeepStrictEqual(schema.const, value)) mismatch("value differs from const");

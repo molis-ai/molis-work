@@ -119,7 +119,7 @@ export declare const PRESENTATION_OVERVIEW_OUTPUT_SCHEMA: {
     readonly type: "object";
     readonly required: readonly ["summary", "subjects", "start"];
     readonly properties: {
-        readonly summary: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+        readonly summary: import("@molis-ai/molis-work-contracts/platform/json").JsonSchema;
         readonly subjects: {
             readonly type: "array";
             readonly maxItems: 5;
@@ -161,7 +161,7 @@ export declare const PRESENTATION_OVERVIEW_OUTPUT_SCHEMA: {
             readonly type: "object";
             readonly required: readonly ["title", "nodes"];
             readonly properties: {
-                readonly title: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+                readonly title: import("@molis-ai/molis-work-contracts/platform/json").JsonSchema;
                 readonly nodes: {
                     readonly type: "array";
                     readonly maxItems: 12;
@@ -211,7 +211,7 @@ export declare const PRESENTATION_OVERVIEW_OUTPUT_SCHEMA: {
             readonly type: "object";
             readonly required: readonly ["label", "sentences"];
             readonly properties: {
-                readonly label: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+                readonly label: import("@molis-ai/molis-work-contracts/platform/json").JsonSchema;
                 readonly as_of: {
                     readonly type: "string";
                     readonly format: "date-time";
@@ -249,8 +249,8 @@ export declare const PRESENTATION_OVERVIEW_OUTPUT_SCHEMA: {
                     readonly type: "object";
                     readonly required: readonly ["text", "action"];
                     readonly properties: {
-                        readonly text: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
-                        readonly action: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+                        readonly text: import("@molis-ai/molis-work-contracts/platform/json").JsonSchema;
+                        readonly action: import("@molis-ai/molis-work-contracts/platform/json").JsonSchema;
                     };
                 };
             };

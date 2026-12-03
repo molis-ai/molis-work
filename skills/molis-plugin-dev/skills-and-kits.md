@@ -1,10 +1,10 @@
 # 技能与能力包
 
-给 Agent 一份做事的做法（技能，Skill），或者想知道你的插件在「设置 › 能力包」里怎样出现，读这一章。命令原文、包格式和上限的细则在 `docs/platform/PLUGIN-DEVELOPMENT.md` 的「给 Agent 用的技能」「沙箱包格式与安装」两节；合同在 `specs/skill-packs/contract-design.md`（技能）与 `specs/capability-pack/contract-design.md`（能力包）。
+给 Agent 一份做事的做法（技能，Skill），或者想知道你的插件在「设置 › 能力包」里怎样出现，读这一章。命令原文、包格式和上限的细则在 `docs/platform/PLUGIN-DEVELOPMENT.md` 的「给 Agent 用的技能」「插件包格式与安装」两节；合同在 `specs/skill-packs/contract-design.md`（技能）与 `specs/capability-pack/contract-design.md`（能力包）。
 
 ## 技能是什么
 
-一份按需读取的文字做法：名称、什么时候用、正文，可附带参考文件。它**不授予任何权限**：声明的 `tools` 只是说明，一轮里能用什么仍由角色的工具名单和动作授权决定。技能只有一种声明（`PluginMethodDeclaration`，`packages/contracts/src/platform/plugin-agent.ts`），写在 Manifest 的 `methods` 里；内置插件、沙箱包和只有声明的插件写的是同一种，过同一套检查（SDK 的 `parsePluginManifest` 里那一份）。
+一份按需读取的文字做法：名称、什么时候用、正文，可附带参考文件。它**不授予任何权限**：声明的 `tools` 只是说明，一轮里能用什么仍由角色的工具名单和动作授权决定。技能只有一种声明（`PluginMethodDeclaration`，`packages/contracts/src/platform/plugin-agent.ts`），写在 Manifest 的 `methods` 里；内置插件、代码包和只有声明的插件写的是同一种，过同一套检查（SDK 的 `parsePluginManifest` 里那一份）。
 
 ## 只做技能：只有声明的插件
 

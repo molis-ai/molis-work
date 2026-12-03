@@ -7,7 +7,7 @@
 | 路径 | 是什么 | 谁改 |
 | --- | --- | --- |
 | 工作树 Git 元数据中的本地快查 | CI 不读，不入库；没有时默认对照 origin/main | `node scripts/check-health-gates.mjs --update --base origin/main` |
-| `page-asset-budgets.json` | 路由与首屏总载荷的参考值（工作台、到达页、设置页、插件 iframe 运行时与 `/desktop/pty-client.js`、插件包、字体及四个首屏路由冷/热上限），供按需工具 `pnpm page-assets:check` 与 `node scripts/gates/first-screen.mjs` 对照；`113-2` G2 起不在 CI 里卡 | 人，过评审 |
+| `page-asset-budgets.json` | 路由与首屏总载荷的参考值（工作台、到达页、设置页、插件 iframe 运行时与 `/desktop/pty-client.js`、插件包、字体及四个首屏路由冷/热上限），供按需工具 `pnpm page-assets:check` 与 `node scripts/gates/first-screen.mjs` 对照；`113-2` G2 起不在 CI 里卡；调高上限或把资源移出路由先问用户 | 人，过评审 |
 | `test-typecheck-baseline.json` | `tests/` 的逐文件 TypeScript 诊断上限（`scripts/gates/test-typecheck.mjs`，`pnpm typecheck:tests:check`）；新测试文件从 0 起，已有文件只许减少 | `node scripts/gates/test-typecheck.mjs --update --base origin/main` |
 | `call-budget.json` | 宿主各请求场景的调用次数参考值，供 `tests/call-budget.test.ts` 实测（其中个人空间总览 `personalOverview` 一段是安全不变量 S-partition-wake-scope 的证明：总览不开项目库、不唤醒插件实例）；`113-2` G2 起不再有对照 merge-base 只许变小的门禁与一次性许可，合理增长随改动直接改 | 随改动写，过评审 |
 | `limits.json` | vendored SDK 的个数上限，以及 `docs/` 下一个 `.json` 最多多少字节（`docsJsonBytes`，依据见 `scripts/gates/README.md`「文档里的原始数据」），只许收紧（函数、类与文件长度上限已在 `113-2` G2 退役，`package-inventory.mjs --table` 的计划深度建议自带参考尺寸） | 人，过评审 |

@@ -34,7 +34,7 @@ test("user decisions share the action path without granting user authority to mo
     runtimeContext: { runtime_id: "goal-decisions", stable_work_context_id: "goal-decisions", host_declares_stable: true } },
     host, served.origin, async () => undefined);
   const web = webGoalReviews(served.web, project.project_id), mcp = mcpGoalReviews(management, project.project_id, project.database_path);
-  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", project_id: project.project_id, audience: "user",
+  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
     permissions: ["goals:read", "goals:write", "goals:decide"] };
   const goal_id = "USER-DECISION";
   const payload = { goal_id, idempotency_key: "decision", conclusion: "允许发布当前结果", effects: [{ kind: "authorize_action" as const, action: "publish" }], scope: { action: "publish" } };
@@ -366,7 +366,7 @@ test("F-goals-01 & Q-goals-01 (A3): concern resolve/overturn validates cited dec
     actor_id: LOCAL_PERSON_ACTOR_ID,
     actor_kind: "user",
     project_id: project.project_id,
-    audience: "user",
+    audience: "user", principal: { kind: "human", entry: "workbench" },
     permissions: ["goals:read", "goals:write", "goals:decide"],
   };
   try {

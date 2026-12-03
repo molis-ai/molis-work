@@ -15,7 +15,7 @@ import { servePages } from "./fixtures/pages-runtime.js";
 
 const body = (text: string): PagesBody => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
 const caller = (beforeEffect: () => Promise<void> = async () => {}): ActionExecutionContext =>
-  ({ actor_id: "test", project_id: "a", audience: "user", permissions: [], beforeEffect });
+  ({ actor_id: "test", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect });
 
 // W5-01-PAGES-STORE-01 (and the library half of W5-01-PAGES-09): the one declaration is the library in each partition (U2), and the narrow SQL port
 // reads and writes through one store.

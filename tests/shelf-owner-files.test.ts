@@ -76,7 +76,7 @@ test("PG-026-S1-8 a missing catalog reads as an empty shelf, and the first write
 
 test("PG-026-S2-1 RAC-327 the Home instance lays the sample down once, in its own start: one the person deleted stays gone after a new grant and a restart", async () => {
   await withHome(async (home, root) => {
-    const as = (host: MolisWorkLocalHost) => bindActionClient(host.homeActionClient(), () => ({ actor_id: "owner", project_id: null, audience: "user", permissions: SHELF_ACTION_PERMISSIONS }));
+    const as = (host: MolisWorkLocalHost) => bindActionClient(host.homeActionClient(), () => ({ actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SHELF_ACTION_PERMISSIONS }));
     const names = async (host: MolisWorkLocalHost) => (await as(host).invoke(shelfActions.snapshot, {})).materials.map(item => item.name);
     let host = new MolisWorkLocalHost({ homeDirectory: home });
     try {
@@ -145,7 +145,7 @@ test("PG-026-S2-2 the Home instance captures a page on this machine through the 
   await new Promise<void>(resolve => page.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise<void>(resolve => { page.closeAllConnections(); page.close(() => resolve()); }));
   const port = (page.address() as AddressInfo).port, { home, host, origin } = await serveHomeRuntime(t);
-  const actions = bindActionClient(host.homeActionClient(), () => ({ actor_id: "owner", project_id: null, audience: "user", permissions: SHELF_ACTION_PERMISSIONS }));
+  const actions = bindActionClient(host.homeActionClient(), () => ({ actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SHELF_ACTION_PERMISSIONS }));
   const shelve = async (url: string) => {
     const { item } = await actions.invoke(shelfActions.capture, { url });
     return openTestShelfStore(home).readFile(item.item_id).bytes.toString();

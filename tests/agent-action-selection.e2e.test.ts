@@ -36,7 +36,7 @@ test("Character and Coding discover authorized unknown actions, preserve exact s
   const project = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId });
   const { platform, install } = await grantPartitionFixture(localHost, { project_id: projectId, reference: project }, plugin.manifest.plugin_uuid);
   const ref = { capability_id: read.capability_id, version: 2, provider_id: install.install_id };
-  const caller = { actor_id: "agent:prologue", project_id: projectId, audience: "agent" as const, permissions: [] };
+  const caller = { actor_id: "agent:prologue", project_id: projectId, audience: "agent" as const, principal: { kind: "assistant" as const }, permissions: [] };
   // The agent is granted through the access settings, as a person grants it; the Host checks each grant against what the agent can really use.
   await grantMcpActions(b.web, { clientId: caller.actor_id, projectId,
     actions: (await localHost.inspectActions(caller, project)).filter(row => [read.capability_id, write.capability_id].includes(row.capability_id)) });

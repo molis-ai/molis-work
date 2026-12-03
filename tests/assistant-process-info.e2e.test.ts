@@ -344,7 +344,7 @@ test("Memory receipts in a real failed Work show a pending candidate and no chan
   assert.ok(browser.localHost && browser.projectId);
   const { localHost, projectId, web, command, sessionId, click, evaluate, waitFor, navigate, origin } = browser;
   const reference = molisWorkHostProjectReference({ projectId, databasePath: browser.databasePath });
-  const manager = bindActionClient(localHost.actionClient(reference), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user" as const, audience: "user" as const,
+  const manager = bindActionClient(localHost.actionClient(reference), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user" as const, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const },
     project_id: projectId, permissions: [...MEMORY_PERMISSIONS, "goals:read", "goals:write"], user_action: { source: "management" as const, conversation_ref: "test://receipt-browser", message_ref: randomUUID() } }));
   await manager.invoke(memoryActions.savePrefs, { scope: "project", preset: "reviewed" });
   const prefs = (await manager.invoke(memoryActions.prefs, { scope: "project" })).prefs;

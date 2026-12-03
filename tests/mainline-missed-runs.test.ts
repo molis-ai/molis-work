@@ -13,7 +13,7 @@ import { shippedPack } from "./fixtures/shipped-language-file.js";
  * what is pressed on a row is the owner's own action, read again in that call.
  */
 
-const CALLER: ActionExecutionContext = { actor_id: "person", audience: "user", project_id: "p1", permissions: [], beforeEffect: async () => {} };
+const CALLER: ActionExecutionContext = { actor_id: "person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "p1", permissions: [], beforeEffect: async () => {} };
 const view = (definition: Pick<ActionView, "capability_id" | "version" | "operation" | "action">, provider: string, available = true): ActionView => ({ ...definition, provider: { provider_id: provider, title: provider, kind: "plugin" },
   availability: available ? { available: true } : { available: false, code: "actions.plugin_disabled", reason: "这个插件没有开启" } });
 const overview = (provider: string, scope: "project" | "home" = "project") => view(defineRunsOverviewAction(`${provider}.runs.overview`, 1, "运行概况", [`${provider}:read`], scope), provider);

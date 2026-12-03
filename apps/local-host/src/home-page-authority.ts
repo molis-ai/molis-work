@@ -306,6 +306,9 @@ export class HomePageSessionRegistry {
       actor_id: session.actor_id,
       project_id: session.subject.project_id,
       audience: "plugin",
+      // A generated home page is no installation and not the person's own hand (every action needs the person's approval on this page
+      // version, above): it calls as the Host serving it (113 W1-e). P3 decides whether pages get a principal of their own.
+      principal: { kind: "system" },
       home_page: session.subject,
       ...(isPreview || composingHome ? { query_only: true as const, read_only_effects: true as const } : {}),
       permissions: [...permissions],

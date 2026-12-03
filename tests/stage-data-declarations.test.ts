@@ -109,7 +109,7 @@ async function servedHome(t: TestContext, options: NonNullable<ConstructorParame
   });
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, ...options });
   const reference = molisWorkHostProjectReference({ databasePath: scheduled.database_path, projectId: scheduled.project_id });
-  const caller: ActionCallContext = { actor_id: "person", audience: "user", project_id: reference.project_id, permissions: ["schedule:read", "schedule:write"] };
+  const caller: ActionCallContext = { actor_id: "person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: reference.project_id, permissions: ["schedule:read", "schedule:write"] };
   const actions = bindActionClient(host.actionClient(reference), () => caller);
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -214,7 +214,7 @@ test("QEA-94 a Goal refresh reads its owner without rereading another shown plug
   assert.match(await page.text(), /Unrelated stage/);
   assert.equal(calls.filter(id => id === scheduleActions.list.capability_id).length, 1, "the whole page still reads the actual shown stage");
   const reference = molisWorkHostProjectReference({ databasePath: scheduled.database_path, projectId: scheduled.project_id });
-  await host.actionClient(reference).invoke({ actor_id: "person", audience: "user", project_id: reference.project_id, permissions: ["goals:read", "goals:write"] },
+  await host.actionClient(reference).invoke({ actor_id: "person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: reference.project_id, permissions: ["goals:read", "goals:write"] },
     goalsActions.create, { goal_id: "FRAGMENT", title: "Actual Goal owner", outcome: "Read current owner facts", idempotency_key: "fragment-goal" });
   for (const path of ["/api/board/refresh?view=current&goal_id=FRAGMENT", "/api/goals/FRAGMENT/document", "/api/board/momentum?goal_id=FRAGMENT"]) {
     calls.length = 0;
@@ -233,7 +233,7 @@ test("QEA-94 a Goal refresh reads its owner without rereading another shown plug
 test("QEA-112 the Goal collection projection keeps navigation without reading or rendering a selected document", { timeout: 60_000 }, async t => {
   const { host, scheduled, base } = await servedHome(t);
   const reference = molisWorkHostProjectReference({ databasePath: scheduled.database_path, projectId: scheduled.project_id });
-  const caller: ActionCallContext = { actor_id: "person", audience: "user", project_id: reference.project_id, permissions: ["goals:read", "goals:write"] };
+  const caller: ActionCallContext = { actor_id: "person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: reference.project_id, permissions: ["goals:read", "goals:write"] };
   const client = host.actionClient(reference), actions = bindActionClient(client, () => caller);
   await actions.invoke(goalsActions.create, { goal_id: "COLLECTION", title: "Collection owner", outcome: "Keep the selected document separate", idempotency_key: "collection-goal" });
   const events = await host.withProject(reference, runtime => goalApplicationOf(runtime).goalEvents);

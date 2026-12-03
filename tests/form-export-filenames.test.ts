@@ -22,7 +22,7 @@ async function exported(t: import("node:test").TestContext, title: string) {
   const forms = openFormStore(home, "p");
   t.after(async () => { forms.close(); await rm(home, { recursive: true, force: true }); });
   const handlers: ActionHandlerBinding[] = createFormActionHandlers({ ...ownFormStores(run => run(forms)), modelAvailability: () => ({ available: true }) });
-  const caller: ActionExecutionContext = { actor_id: "web-user", project_id: "p", audience: "user", permissions: [], beforeEffect: async () => {} };
+  const caller: ActionExecutionContext = { actor_id: "web-user", project_id: "p", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} };
   const form = forms.create({ title });
   forms.update(form.id, { questions: [{ id: "q1", type: "text", title: "你的建议", required: false, order: 1 }] });
   const filename = async (definition: { capability_id: string }) => {

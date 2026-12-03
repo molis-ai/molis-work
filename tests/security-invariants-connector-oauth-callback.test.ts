@@ -296,7 +296,7 @@ test("S-101 RAC-1083 every request of the generic flow refuses to follow a redir
 // §3.3 step 5: a result held for the person's intent takes effect only after the last check. The plugin that declared the service when
 // the authorization started is pinned in the private completion, and judged again when either entry retains it: the session's intent
 // choice, or the person's own retain after the work stopped. Real routes, the Home's own registry and its stores.
-const caller: ActionCallContext = { actor_id: "oauth-callback-user", runtime_session_id: "oauth-callback-session", audience: "agent", project_id: null,
+const caller: ActionCallContext = { actor_id: "oauth-callback-user", runtime_session_id: "oauth-callback-session", audience: "agent", principal: { kind: "assistant" }, project_id: null,
   permissions: ["connectors:management:read", "connectors:management:write"] };
 const asanaFlow = { kind: "oauth", grant: "authorization_code", authorize_url: "https://app.asana.com/-/oauth_authorize", token_url: "https://app.asana.com/-/oauth_token",
   scopes: [], identity: { url: "https://app.asana.com/api/1.0/users/me", account_id: [[], ["identity:/data/gid"]], label: ["identity:/data/name"] } } as const;

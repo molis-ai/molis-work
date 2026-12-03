@@ -138,7 +138,7 @@ test("RAC-1187 the search summary of a pulled item keeps the visible parts and n
     const caller: ActionExecutionContext = {
       actor_id: "person",
       project_id: DEMO_PROJECT_ID,
-      audience: "user",
+      audience: "user", principal: { kind: "human", entry: "workbench" },
       permissions: ["feed:read"],
       beforeEffect: async () => undefined,
     };

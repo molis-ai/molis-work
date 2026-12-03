@@ -18,6 +18,7 @@ import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { asideReply } from "./fixtures/ending-review.js";
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";
+import { observed } from "./fixtures/observation-block.js";
 
 async function scheduledAgent(t: TestContext, options: { hold?: boolean; workspace?: boolean; model?: boolean } = {}) {
   const f = await openTestHome(t), project = await f.createProject("Scheduled Agent");
@@ -43,7 +44,7 @@ async function scheduledAgent(t: TestContext, options: { hold?: boolean; workspa
   t.after(async () => { release.resolve(); model.closeAllConnections(); await new Promise<void>(resolve => model.close(() => resolve())); });
   const address = model.address(); assert.ok(address && typeof address === "object");
   if (options.model !== false) await seedConfiguredModels(f.home, [{ provider_id: "fixture", model_id: "fixture" }], `http://127.0.0.1:${address.port}`, f.host.configurePersonalPlanning(f.home, withMolisWorkProjectCatalog));
-  const caller = { actor_id: "web-user", project_id: project.project_id, audience: "user" as const, permissions: SCHEDULE_ACTION_PERMISSIONS };
+  const caller = { actor_id: "web-user", project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: SCHEDULE_ACTION_PERMISSIONS };
   const client = f.host.actionClient(project.reference);
   const created = await client.invoke(caller, scheduleActions.createTask, { title: "早上汇总", instructions: "汇总本周进展", time: "08:30", notify_important: true });
   const store = await f.host.withProject(project.reference, runtime => runtime.store), clock = scheduleServiceFor(store.db);
@@ -85,7 +86,7 @@ test("SYS-15-A1/S4: the real Schedule wakeup runs the Home Prologue reader with 
   f.agents.agentHost.register({ descriptor: { runtime_id: "aaa-other-runtime", display_name: "Other", provider_version: "1", capabilities: emptyCapabilityMatrix() },
     health: async () => ({ ok: true, status: "ready", message: "ready" }), createSession: unused, readSession: unused, start: unused, read: unused, control: unused, readCommandOutput: unused,
     observe: () => { otherRuntimeCalls++; return () => {}; } });
-  const memory = await f.host.homeActionClient().invoke({ actor_id: "web-user", audience: "user", project_id: null, permissions: [...MEMORY_PERMISSIONS] }, memoryActions.write,
+  const memory = await f.host.homeActionClient().invoke({ actor_id: "web-user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: [...MEMORY_PERMISSIONS] }, memoryActions.write,
     { scope: "personal", text: "汇总工作进展时先列需要处理的工作", kind: "preference" });
   assert.ok(memory.memory);
   const callId = newCallId();
@@ -99,7 +100,7 @@ test("SYS-15-A1/S4: the real Schedule wakeup runs the Home Prologue reader with 
   assert.ok(first.arguments[2].call_id, "the round carries a call id"); assert.notEqual(first.arguments[2].call_id, callId, "the wakeup's own, not the tick's");
   // The wakeup's own work record carries the same number: the round and the wakeup are one operation.
   const layer = f.host.observation!.layer; layer.flush();
-  const wakeups = readRecords(layer.writer.database()!.db, { fact: "scheduler.wakeup" });
+  const wakeups = observed(layer, db => readRecords(db, { fact: "scheduler.wakeup" }))!.value;
   assert.equal(wakeups.at(-1)!.work.call_id, first.arguments[2].call_id);
   // PWA-55 / OCL-17: one saved turn in a real wakeup with multiple Agent/gateway receipts is one delivery.
   const firstRun = await evaluateTask(f, "one-turn", first.arguments[2].call_id!);

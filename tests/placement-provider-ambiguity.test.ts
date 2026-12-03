@@ -40,7 +40,7 @@ function fixture(t: TestContext, options: { relations?: RelationOwner[]; tools?:
   const ledger = createContextLedger(database(db), { authorize: access => access.actor_id === PLACEMENT_LEDGER_ACCESS.actor_id });
   const calls: ActionReference[] = [], effects: string[] = [], titleWrites: string[] = [];
   const notes = new Map<string, Note>([["n1", { title: "私有标题", body: "私有正文", project: "q4" }]]);
-  const caller: ActionCallContext = { actor_id: "web-user", project_id: "q4", audience: "user", permissions: ["notes:read", "notes:write", "topics:read", "topics:write"] };
+  const caller: ActionCallContext = { actor_id: "web-user", project_id: "q4", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:read", "notes:write", "topics:read", "topics:write"] };
   const actions = new ActionService();
   actions.registerProvider({ provider: { provider_id: "notes", title: "笔记", kind: "plugin" }, definitions: [READ], handlers: [{ ...READ,
     availability: () => options.readDisabled ? { available: false, code: "actions.plugin_disabled", reason: "未启用" } : { available: true },

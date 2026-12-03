@@ -2,7 +2,9 @@ import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/
 
 /** Plugin code receives no Host-issued identity and can edit its view without changing the Runtime's original controls. */
 export function pluginCallbackContext<C extends ActionCallContext>(caller: C, finish?: (view: C) => C): C {
+  // `principal` is copied like every other nested control: a plugin that writes into its view never reaches the Host's caller (W1-e).
   const view = dropIssuedIdentity({ ...caller, permissions: [...caller.permissions],
+    ...(caller.principal ? { principal: { ...caller.principal } } : {}),
     ...(caller.allowed_capability_ids ? { allowed_capability_ids: [...caller.allowed_capability_ids] } : {}),
     ...(caller.page_context ? { page_context: { ...caller.page_context } } : {}),
     ...(caller.user_action ? { user_action: { ...caller.user_action } } : {}),

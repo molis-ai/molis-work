@@ -7,7 +7,7 @@ import { exposeInstalledPlugin, exposedActionId, exposedOperationCosts } from '.
 import { createMcpActionGrant, resolveMcpActionContext } from '../apps/local-host/src/mcp-action-grants.js';
 
 type AgentRelease = Parameters<typeof exposeInstalledPlugin>[1];
-const caller = { actor_id: 'owner', project_id: 'p', audience: 'user' as const, permissions: [] };
+const caller = { actor_id: 'owner', project_id: 'p', audience: 'user' as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
 const release = (name: string, effects: Record<string, SandboxEffects>) => ({ buildId: name, pluginId: name, version: 1,
   design: { title: name, contract: { operations: Object.entries(effects).map(([id, effects]) => ({ id, kind: 'command', effect: 'local_write', effects,
     input: { type: 'null' }, output: { type: 'string' } })) } } } as AgentRelease);
@@ -89,7 +89,7 @@ test('a command that already committed is reported as done-but-unconfirmed when 
     revoked = true;
     return { status: 200, body: { value: operation === 'notes.add' ? { ok: true } : [] } };
   });
-  const caller = { actor_id: 'runtime:client', project_id: 'p', audience: 'mcp' as const, permissions: [],
+  const caller = { actor_id: 'runtime:client', project_id: 'p', audience: 'mcp' as const, principal: { kind: "mcp_client" as const, client_id: 'runtime:client' }, permissions: [],
     validate_authority: async () => { if (revoked) throw Object.assign(new Error('此客户端的能力授权已撤销'), { code: 'mcp.action_revoked' }); } };
   const call = (operation: string, input: unknown) => service.invoke(caller, { capability_id: exposedActionId(release, operation), version: 1, provider_id: 'plugin:' + contract.pluginId }, input);
   try {

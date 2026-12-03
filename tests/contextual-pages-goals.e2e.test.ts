@@ -112,7 +112,7 @@ test("S2 W4-2-08 contextual Pages: the bar recommends another plugin's entry and
 
   // The Host makes the entry it is asked for, the way the bar would for a judgment that names it.
   const focus = await evaluate<SurfaceFocus>("window.focusSeen");
-  const caller: ActionCallContext = { actor_id: "web-user", actor_kind: "user", project_id: projectId!, audience: "user", permissions: ["pages:read", "pages:write", "goals:read", "goals:write", "todo:read", "todo:write"] };
+  const caller: ActionCallContext = { actor_id: "web-user", actor_kind: "user", project_id: projectId!, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["pages:read", "pages:write", "goals:read", "goals:write", "todo:read", "todo:write"] };
   const directory = await localHost!.actionClient(molisWorkHostProjectReference({ projectId: projectId!, databasePath })).discover(caller);
   const key = contextualCandidates(directory, focus).find(item => item.origin === "intake" && item.title === "存为文档")!.key;
   type Made = { created: boolean; subject: { id: string; kind: string }; undo_token?: string };

@@ -59,7 +59,7 @@ test("browser startup failure closes the initialized Host before removing its te
     const [project] = projects;
     assert.ok(project);
     // Exercise the same initialization that the first scheduler tick can finish while Chrome is starting.
-    await servingHost.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", permissions: [] },
+    await servingHost.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] },
       molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }));
     throw failure;
   });

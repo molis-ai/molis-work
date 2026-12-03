@@ -313,7 +313,7 @@ test("S-13 Cognia materials reach the model only as fenced JSON under the fixed 
   t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
   // Cognia works in a partition (batch 108): project "a".
   const reference = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "a" });
-  const bound = bindActionClient(host.actionClient(reference), () => ({ actor_id: "cognia-person", project_id: "a", audience: "user", permissions: COGNIA_ACTION_PERMISSIONS }));
+  const bound = bindActionClient(host.actionClient(reference), () => ({ actor_id: "cognia-person", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: COGNIA_ACTION_PERMISSIONS }));
   const { material } = await bound.invoke(cogniaActions.createMaterial, { title: "供应商来信 HOSTILE-COGNIA-OWN", body: hostileMaterial("HOSTILE-COGNIA-OWN") });
   await bound.invoke(cogniaActions.synthesize, { material_ids: [material.id] });
   assert.equal(model.requests.length, 1);
@@ -331,7 +331,7 @@ test("S-13 Todo organizer materials reach the model only as fenced JSON under th
   t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
   // Todo works in a partition (batch 108): project "a".
   const reference = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "a" });
-  const bound = bindActionClient(host.actionClient(reference), () => ({ actor_id: "todo-person", project_id: "a", audience: "user", permissions: [...TODO_ACTION_PERMISSIONS] }));
+  const bound = bindActionClient(host.actionClient(reference), () => ({ actor_id: "todo-person", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...TODO_ACTION_PERMISSIONS] }));
   await bound.invoke(todoOrganizeActions.extract, { materials: [{ title: "供应商来信 HOSTILE-TODO", text: hostileMaterial("HOSTILE-TODO") }], request: "只看要我付款的事" });
   assert.equal(model.requests.length, 1);
   const request = model.requests[0]!;

@@ -23,7 +23,7 @@ fs.fsyncSync = function(fd) {
 };
 syncBuiltinESMExports();
 try {
-  await bindActionClient(host.homeActionClient(), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user",
+  await bindActionClient(host.homeActionClient(), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" },
     permissions: [...MEMORY_PERMISSIONS], memory_operation_id: operation_id }))
     .invoke(memoryActions.remove, { memory_id, expected_version: Number(version) });
   throw new Error("the durable decision boundary was not reached");

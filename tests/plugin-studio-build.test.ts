@@ -7,6 +7,7 @@ import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
+import { simulatedPrincipal } from "./fixtures/principals.js";
 import { buildDraft, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, type StudioBuildResult, type StudioDraft } from "@molis-ai/molis-work-plugin-studio";
 
 // The Host registers these at load (apps/local-host/src/home-stores.ts); this file opens bare Homes, so it registers them itself.
@@ -211,12 +212,12 @@ test("only the person deletes a draft today: an Agent, a workflow step and an ex
   try {
     const service = new ActionService();
     service.registerProvider(pluginStudioActionProvider(home, () => partition));
-    const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", project_id: null, audience: "user", permissions: [] };
+    const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [] };
     const reference = (capability_id: string) => ({ provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id, version: 1 });
     const { draft: created } = await service.invoke(person, reference("plugin_builder.drafts.create"), { title: "Counter" }) as { draft: StudioDraft };
     const source = join(partition, "plugin-files", "plugin-studio", "drafts", created.build_uuid, "manifest.json");
     for (const audience of ["agent", "workflow", "mcp"] as const) {
-      await assert.rejects(service.invoke({ ...person, actor_id: audience === "mcp" ? "runtime:some-tool" : person.actor_id, actor_kind: "runtime", audience },
+      await assert.rejects(service.invoke({ ...person, actor_id: audience === "mcp" ? "runtime:some-tool" : person.actor_id, actor_kind: "runtime", audience, principal: simulatedPrincipal(audience, "runtime:some-tool") },
         reference("plugin_builder.drafts.delete"), { build_uuid: created.build_uuid }), (error: { code?: string }) => error.code === "actions.missing" || error.code === "actions.forbidden", audience);
       assert.deepEqual(new StudioDrafts(home, () => partition).list().map(row => row.build_uuid), [created.build_uuid], audience);
       assert.equal(existsSync(source), true, audience);

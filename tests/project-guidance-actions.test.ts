@@ -25,7 +25,7 @@ test("guidance action consumers preserve original receipts, revisions, prompt te
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, actionAvailability: (_caller, action) =>
     blocked && action.capability_id.startsWith("projects.guidance.")
       ? { available: false, code: "actions.plugin_disabled", reason: "说明已停用" } : { available: true } });
-  const caller: ActionCallContext = { actor_id: "runtime:guidance", project_id: project.project_id, audience: "agent", permissions: ["projects:guidance-read", "projects:guidance"] };
+  const caller: ActionCallContext = { actor_id: "runtime:guidance", project_id: project.project_id, audience: "agent", principal: { kind: "assistant" }, permissions: ["projects:guidance-read", "projects:guidance"] };
   const actions = host.actionClient(ref), bound = bindActionClient(actions, () => caller);
   const input = { kind: "constraint" as const, content: "用户数据只保存在本机。", source_refs: ["project://requirements"], reason: "长期数据边界",
     confirmation_summary: "用户已确认此原文", user_confirmed: true, idempotency_key: "original" };
@@ -121,7 +121,7 @@ test("Web settings and Work prompt consume the same guidance and obey live read/
     assert.equal(added.entry.created_by, "web-user");
     assert.deepEqual(await (await request("/api/project-guidance")).json(), added.project_guidance);
     const goal_id = "GUIDANCE-WEB";
-    const bound = bindActionClient(host.actionClient(ref), () => ({ actor_id: "user", audience: "user", project_id: project.project_id, permissions: ["goals:write"] }));
+    const bound = bindActionClient(host.actionClient(ref), () => ({ actor_id: "user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: ["goals:write"] }));
     await bound.invoke(goalsActions.create, { goal_id, title: "使用项目说明", idempotency_key: "create" });
     const promptPath = `/api/work-terminals/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goal/${goal_id}/prompt`;
     const prompt = await request(promptPath, {});

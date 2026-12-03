@@ -22,6 +22,7 @@ import { MolisWorkServer } from "../apps/desktop/launchers/mcp/server.js";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { runV1Cli } from "@molis-ai/molis-work-app-local-host";
 
+import { hostOwnClient } from "./fixtures/principals.js";
 /** A Host action of these tests: offered to the person in a project, taking anything. */
 function hostAction<Input, Output>(capability_id: string, operation: "query" | "command", scheduling?: "concurrent"): ActionDefinition<Input, Output> {
   return { capability_id, version: 1, operation, action: { title: capability_id, description: "fixture", kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", scope: "project",
@@ -50,8 +51,8 @@ test("Local Host discovers one runtime and serializes the actions called through
   });
 
   const reference = { project_id: "project-1", storage_key: "memory:project-1" };
-  const first = host.client(reference);
-  const second = host.client(reference);
+  const first = hostOwnClient(host, reference);
+  const second = hostOwnClient(host, reference);
   assert.deepEqual(await Promise.all([
     first.invoke(increment, { amount: 1 }),
     second.invoke(increment, { amount: 2 }),
@@ -78,7 +79,7 @@ test("RAC-186 no capability is a wait: the registry refuses one, and a caller ca
   const follow = Object.assign(hostAction<void, string>("test.follow", "query"), { operation: "wait" });
   assert.throws(() => host.registerAction(follow, () => "never"), /operation 与 kind 不一致|operation 必须是 query 或 command/);
   host.registerAction(bump, runtime => ++runtime.value);
-  const client = host.client({ project_id: "p", storage_key: "memory:p" });
+  const client = hostOwnClient(host, { project_id: "p", storage_key: "memory:p" });
   // The registered operation decides: what the caller's copy says is not read, so the claim changes nothing.
   assert.equal(await client.invoke(Object.assign({ ...bump }, { operation: "wait" }), undefined), 1);
   assert.equal(await client.invoke(bump, undefined), 2);
@@ -94,7 +95,7 @@ test("closing the Host ends its concurrent reads: close does not wait out a long
     const timer = setTimeout(() => resolve("timed out"), 25_000);
     invocation.signal?.addEventListener("abort", () => { reasons.push(invocation.signal!.reason); clearTimeout(timer); resolve("ended"); }, { once: true });
   }));
-  const client = host.client({ project_id: "p", storage_key: "memory:p" });
+  const client = hostOwnClient(host, { project_id: "p", storage_key: "memory:p" });
   const caller = new AbortController();
   const own = client.invoke(wait, undefined, { signal: caller.signal });
   await new Promise(resolve => setTimeout(resolve, 10));
@@ -118,7 +119,7 @@ test("no action can be declared as a wait", async () => {
     action: { title: "跟随", description: "等下一轮", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "mcp"], permissions: [], subject_kinds: [],
       input_schema: { type: "object" }, output_schema: { type: "string" } } } as ActionDefinition<Record<string, never>, string>, { operation: "wait" });
   assert.throws(() => host.registerAction(declared, () => "never"), /operation 与 kind 不一致|operation 必须是 query 或 command/, "an action is a query or a command, never a wait");
-  const caller: ActionCallContext = { actor_id: "alice", project_id: "p", audience: "mcp", permissions: [] };
+  const caller: ActionCallContext = { actor_id: "alice", project_id: "p", audience: "mcp", principal: { kind: "mcp_client", client_id: "alice" }, permissions: [] };
   await assert.rejects(host.actionClient({ project_id: "p", storage_key: "memory:p" }).invoke(caller, declared, {}), { code: "actions.missing" }, "nothing was registered");
   await host.close();
 });
@@ -133,7 +134,7 @@ test("an action registered as concurrent (a model draft) runs beside the queue; 
   host.registerAction(draft, async () => { await held; return "draft"; });
   host.registerAction(slow, async () => { await held; return "slow"; });
   host.registerAction(bump, runtime => ++runtime.value);
-  const client = host.client({ project_id: "p", storage_key: "memory:p" });
+  const client = hostOwnClient(host, { project_id: "p", storage_key: "memory:p" });
   const drafting = client.invoke(draft, undefined);
   await new Promise(resolve => setTimeout(resolve, 10));
   assert.equal(await client.invoke(bump, undefined), 1, "a command sent while a draft is being written runs at once");
@@ -155,7 +156,7 @@ test("AAP-01 a capability call copies only its descriptor and a full status keep
   for (let index = 0; index < 200; index++) host.registerAction(hostAction<void, number>(`test.other.${index}`, "query"), () => index);
   const read = hostAction<void, number>("test.read", "query");
   const dispose = host.registerAction(read, runtime => runtime.value);
-  const client = host.client({ project_id: "p", storage_key: "memory:p" });
+  const client = hostOwnClient(host, { project_id: "p", storage_key: "memory:p" });
   assert.equal(await client.invoke(read, undefined), 0);
   const clone = t.mock.method(globalThis, "structuredClone");
   assert.equal(await client.invoke(read, undefined), 0);

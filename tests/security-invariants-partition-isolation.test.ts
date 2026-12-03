@@ -274,7 +274,7 @@ const OVERVIEW_PLUGIN = "71349993-eb92-4b4c-a93e-526c7d1c9766";
 const overviewDeclaration: PluginDatabaseDeclaration = { store_name: "todo", version: 1, schema: `CREATE TABLE todos (id TEXT PRIMARY KEY);\n${OVERVIEW_TABLE_SQL}`,
   read_permission: "todo:read", write_permission: "todo:write" };
 const overviewManifest = { plugin_uuid: OVERVIEW_PLUGIN, databases: { partition: overviewDeclaration }, overview_projection: { kinds: ["task"] } } satisfies PartitionDeclarationFields;
-const person = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", actor_kind: "user", permissions: [], project_id: null } as ActionCallContext;
+const person = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, actor_kind: "user", permissions: [], project_id: null } as ActionCallContext;
 const assistant = { ...person, audience: "agent", actor_kind: "runtime", audit_actor_id: "assistant:work-1" } as ActionCallContext;
 
 /** Writes A's and B's overview tables the way a plugin would: through the SDK helper, in the plugin's own transaction. */
@@ -993,7 +993,7 @@ test("UPP-06 UPP-21 two partitions sharing Home plugin-runtime.db isolate instan
   const portsA = { store: storeA, ...openProjectVersionStores(storeA), projectId: a, actorId: LOCAL_PERSON_ACTOR_ID, homeDirectory: home, actions: actionsA, installedByHand: new Set([definition]) };
   const portsB = { store: storeB, ...openProjectVersionStores(storeB), projectId: b, actorId: LOCAL_PERSON_ACTOR_ID, homeDirectory: home, actions: actionsB, installedByHand: new Set([definition]) };
   const callerFor = (projectId: string): ActionCallContext => ({
-    actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user", permissions: ["notes:read", "notes:write"],
+    actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:read", "notes:write"],
   });
   const ref = { capability_id: writeNoteAction.capability_id, version: writeNoteAction.version, provider_id: installId };
   try {
@@ -1164,8 +1164,8 @@ test("UPP-06 S-partition-isolation S-64 real sandbox ownerFiles and project_data
     await platA.start([{ definition: projDef }]);
     await platB.start([{ definition: projDef }]);
     const ref = { capability_id: writeItem.capability_id, version: writeItem.version, provider_id: installIdentity(projDef.manifest) };
-    const rowsA = await actionsA.client.invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: a, audience: "user", permissions: ["pitems:read", "pitems:write"] }, ref, { id: "only-a" });
-    const rowsB = await actionsB.client.invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: b, audience: "user", permissions: ["pitems:read", "pitems:write"] }, ref, { id: "only-b" });
+    const rowsA = await actionsA.client.invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: a, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["pitems:read", "pitems:write"] }, ref, { id: "only-a" });
+    const rowsB = await actionsB.client.invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: b, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["pitems:read", "pitems:write"] }, ref, { id: "only-b" });
     assert.deepEqual(rowsA, ["only-a"]);
     assert.deepEqual(rowsB, ["only-b"]);
   } finally {
@@ -1338,7 +1338,7 @@ test("UPP-06 S-partition-isolation overview.read@1: the person reads every parti
     } finally { db.close(); }
   }
   const client = home.host.homeActionClient(), read = { ...overviewReadAction, provider_id: OVERVIEW_PROVIDER_ID };
-  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", permissions: [], project_id: null } as ActionCallContext;
+  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], project_id: null } as ActionCallContext;
   const assistant = { ...person, audience: "agent", actor_kind: "runtime", audit_actor_id: "assistant:work-1" } as ActionCallContext;
   const rows = async (caller: ActionCallContext) => (await refreshedOverview(() => client.invoke(caller, read, { kinds: ["notification"] }) as Promise<OverviewReadResult>)).rows
     .filter(row => row.install_id === ATTENTION_OVERVIEW_SOURCE).map(row => [row.partition_id, row.row_id, row.fields] as const).sort();

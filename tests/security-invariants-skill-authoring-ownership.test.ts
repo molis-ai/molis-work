@@ -117,7 +117,7 @@ test("UPP-31 R22 personal space refuses scope: project drafts/settings and unifi
     host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
     const client = host.actionClient(molisWorkHostProjectReference({ databasePath: personal.database_path, projectId: personal.project_id }));
     const personalCaller: ActionCallContext = {
-      actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PERSONAL_SPACE_PROJECT_ID, audience: "user", permissions: [...SKILLS_PERMISSIONS],
+      actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PERSONAL_SPACE_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...SKILLS_PERMISSIONS],
     };
     const refusedScope = (error: unknown) => (error as { code?: string; details?: { field?: string } }).code === "skills.authored_invalid"
       && (error as { details?: { field?: string } }).details?.field === "scope";

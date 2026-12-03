@@ -65,15 +65,12 @@ export const PLUGIN_TAB_GROUPS_FACTORY = String.raw`({ getState, ops, apply, per
   };
   const undoLabel = (record) => globalThis.t.text("workbench.plugin-tab-groups.reopen-plugin", { plugin: record.side ? record.title : ops.pluginTitle(record.plugin) });
   // Screen readers hear that a group closed and how to get it back; the chip itself appears with the next render.
-  const live = document.createElement("div");
-  live.setAttribute("role", "status"); live.className = "mw-sr-only";
-  document.body.append(live);
   /** Close a plugin's group and keep a way back: the strip offers it for a few seconds, ⌘⇧T / Ctrl+Shift+T after that. */
   const close = (paneId, plugin) => {
     const record = ops.closePluginGroup(getState(), paneId, plugin);
     if (!record) return record;
     closed.push({ record, until: Date.now() + UNDO_MS });
-    live.textContent = globalThis.t.text("workbench.plugin-tab-groups.closed-plugin-tab-group", { plugin: ops.pluginTitle(plugin) }) + " · " + undoLabel(record);
+    window.molisAnnounce?.(globalThis.t.text("workbench.plugin-tab-groups.closed-plugin-tab-group", { plugin: ops.pluginTitle(plugin) }) + " · " + undoLabel(record));
     if (closed.length > 10) closed.shift();
     clearTimeout(undoTimer);
     undoTimer = setTimeout(() => apply(), UNDO_MS + 20);

@@ -9,6 +9,7 @@ import { agentHostCapabilities } from "@molis-ai/molis-work-contracts/services/a
 import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import { createPrologueCheckpoints } from "../horizontal/agent-host/dist/adapters/prologue-checkpoints.js";
+import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 const requireSdk = createRequire(new URL('../horizontal/agent-host/package.json', import.meta.url));
 const { createRuntime } = await import(requireSdk.resolve('@prologue/sdk'));
 const { createNodeHost } = await import(requireSdk.resolve('@prologue/sdk/node'));
@@ -250,7 +251,7 @@ test("F-TEST-08 F-cf-08: real ActionService validates agent.checkpoints.prepare-
     const caller = {
       actor_id: "person",
       project_id: "board",
-      audience: "plugin" as const,
+      audience: "plugin" as const, principal: { kind: "plugin" as const, plugin_uuid: UNNAMED_TEST_PLUGIN },
       permissions: [] as string[],
     };
     const review = await service.invoke(caller, agentHostCapabilities.prepareRewind, [f.session, checkpointId, "editor"]) as {

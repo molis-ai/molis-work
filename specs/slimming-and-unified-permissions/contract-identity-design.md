@@ -434,7 +434,7 @@ SDK 的 `plugin-uuid.ts` 一并给 `mintAssetUuid()`。`113-3A` 合入后没人�
 | **W1-b** M-AP | 删 `additionalProperties: false` 与 `closedObjectSchema`；快照重生成 | 约 410 | 无 | C |
 | **W1-c** M-ID | Manifest `plugin_id` → `plugin_uuid`（按类型改名）；内置与官方集成插件的反向域名换成固定 UUID（按一张旧名→新值对照表替换字面量，不按前缀替换，因为 `io.molis.work.` 前缀也出现在类型名和语言键里）；`calling_plugin_uuid` → `calling_plugin_uuid`；删反向域名正则，保留前缀检查换成内置 UUID 名单检查并改写 `S-reserved-host-prefix`。**不**合并 `provider_id`（X 波 3） | 约 1,000（测试约 780） | 读 Manifest `plugin_id` 或反向域名前缀的门禁要么 GA 已删，要么本 PR 里一起改：`plugin-name-exceptions`、`translations.mjs`（按 `plugin_id` 键找语言文件主人）、`check-package-boundaries.mjs`（要求 `io.molis.work.integration.` 前缀）、`plugin-styles`、`artifacts-platform-ui`、`page-assets-measure`；本窗口跑完重建开发 Home（零迁移） | G 出门禁那一半，C 出合同与替换那一半，合成一个 PR；X、T 合审身份检查。G 线答复：`plugin-name-exceptions`、`plugin-styles`（要求 `project_plugin_id` 以小写字母开头，UUID 会红）、边界脚本的 `io.molis.work.integration.` 前缀检查，并入 GA 时删门禁自测被拒，待用户定；这是 G 线的门禁改动，由 G 线按红线问用户；C 线不等它：默认就按本行合成一个 PR，用户放行后改为 GA 先删、W1-c 只剩替换，两种都不改 W1-c 的范围。`page-assets`、`first-screen` 预算表里没有插件包名，不受影响 |
 | **W1-d** M-EFF | 现有 `ActionMetadata.effect` 原地改成必填 `EffectClass`，每个动作写明；按现有值推：`read`→`read`，`write`→`local_write`，起进程的→`exec`，`irreversible` 逐个分到 `external_send` 或 `destructive`（清单列在 PR 里）；同 PR 改完 22 个 `actionEffect(` 读取文件与 `withActionEffect` 调用，删 `IRREVERSIBLE_ID` 推测（判断「不可逆」改用一个 `external_send \|\| destructive` 的小函数） | 动作定义所在的约 150 个文件 + 22 个读取文件 + 测试 | P 线主会话在波 1 到位，并看过 `irreversible` 的分法 | C 与 P 合写 |
-| **W1-e** M-PRN | `ActionCallContext` 加必填 `principal`，按 `audience` + `actor_kind` + `direct_person_entry` 推 | 约 40 个构造点 + 约 534 个测试 | P 线确认推法 | C 跑脚本，P 合审 |
+| **W1-e** M-PRN | `ActionCallContext` 加必填 `principal`，在每个构造点写明（不按 `audience` 推）；删 `LocalHost.invoke` | 约 50 个构造点 + 约 520 个测试 | P 线逐点确认 | C 写，P 合审 |
 | **W2** | X 去签名（第 3 节第 3 行）；P 删 `consumes`（第 6 行）。各是**一个原子 PR**：合同删除 + 全部消费者 + 夹具一起合（`publisher` 在合同里是必填、SDK 还要求 `publisher.signature`，夹具和合同分开合哪边先都会红） | 约 280 + 约 260 | C 在波 2 第一天先合自己的 SDK 长度条数硬拒删除 PR（同碰 `plugin-manifest.ts` 与 SDK `manifest.ts`）；之后两个 W2 PR 串行 | X、P 各出各的，C 合审 |
 | **W3** | 去插件版本（第 4 行）的夹具；动作 `version`/`@N`/`output_schema`/`type_version`/MCP `__vN`（第 12 行） | 约 600～800（含文档约 300） | X 已改 `CapabilityRegistry` 主键；MCP 改名已定（第 9 节第 4 点），写进 `docs/releases/CHANGELOG.md` | C 跑脚本，X 合审 |
 
@@ -482,7 +482,7 @@ W1-d、W1-e 并进波 1 已定（第 9 节第 2 点）；P 线主会话没能在
   - 删掉按名字推的 `IRREVERSIBLE_ID`；
   - 删掉 `withActionEffect`。
 
-**W1-e：`principal` 不靠推，在约 40 个构造点各自写明。** 只看 `audience` 推不出来：`audience: "workflow"` 至少被四种调用方共用：
+**W1-e：`principal` 不靠推，在约 40 个构造点各自写明。**（2026-12-02 落地：构造点按下表与 C 线方案逐个写明，逐条列在 W1-e 的 PR 正文；`LocalHost.invoke` 整删；分发入口缺主体抛 `TypeError`；带 `host_plugin` 的调用主体必须是该插件。与下表不同的几处：生成首页的调用与只查目录的调用先归 `system`，助理与 Agent 一轮的读目录也归 `system`，交 P3 接线时再定；Feed 场景客户端的调用方参数是宿主的真实输入，删它超出 Feed，留给 P3。） 只看 `audience` 推不出来：`audience: "workflow"` 至少被四种调用方共用：
 - 工作流引擎；
 - 插件动作目录的委托嵌套调用（`plugin-action-delegation.ts`）；
 - 示例填充（`demo-seed.ts`、`plugin-demo-seed.ts`）；

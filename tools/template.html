@@ -379,6 +379,9 @@ const BASES=['已认领','定样中','实施中','待评审','已合入','暂停
 const ACTIVE=new Set(['已认领','定样中','实施中','待评审']);
 const KIND={m:'可先开发，合入要等它',p:'只挡其中一部分',c:'核出缺口才等'};
 const byId=Object.fromEntries(D.batches.map(b=>[b.id,b]));
+D.batches.forEach(b=>{if(b.common)b.items.forEach(i=>{
+  if(i.prereq)i.prereq=i.prereq.replace(/共用本批(?:全部)?前置|本批前置|本专项共同前置/,()=>b.common);
+})});
 // 已移到别的批次或并入别处的交付项不用再做，按「无需处理」显示，不算对不上
 D.batches.forEach(b=>b.nodes.forEach(n=>{if(n.moved)n.items.forEach(k=>{b.items[k].moved=1})}));
 const stName=Object.fromEntries(STAGES.map(s=>[s[0],s[1]]));
@@ -411,16 +414,25 @@ function boardRows(md){
     const link=/^\[(.*?)\]\(([^()\s]+)\)/.exec(cells[1]);
     const anchor=link?.[2].match(/#([a-z0-9-]+-item-\d+[a-z]*)$/)?.[1];
     if(!rows.has(batch))rows.set(batch,[]);
-    rows.get(batch).push({cells,title:link?.[1],anchor});
+    const origin=cells[1].slice(link?.[0].length||0).match(/^[（(]原\s*([^）)]+)[）)]/)?.[1];
+    rows.get(batch).push({cells,title:link?.[1],anchor,origin});
   }
   return rows;
+}
+// 调整步序后，同一编号可能已属于别的任务。两边都给出原项编号时核对归属。
+function sameDelivery(item,row){
+  if(item.t===row.title||!item.origin||!row.origin)return true;
+  const ids=text=>text.match(/\d+[A-Z]?-(?:\d+[A-Z]?(?:\/\d+)?|[A-Z])\b/g)||[];
+  const old=ids(row.origin),current=ids(item.origin);
+  return !old.length||!current.length||old.some(id=>current.includes(id));
 }
 function claimersByAnchor(md,claimers){
   const result={};
   for(const [batch,rows] of boardRows(md)){
-    rows.forEach(({anchor},index)=>{
+    rows.forEach((row,index)=>{
       const login=claimers[`${batch}-${index+1}`];
-      if(anchor&&login)result[anchor]=login;
+      const item=byId[batch].items.find(i=>i.anchor===row.anchor);
+      if(item&&login&&sameDelivery(item,row))result[row.anchor]=login;
     });
   }
   return result;
@@ -436,9 +448,13 @@ function applyBoard(md){
     for(const row of rs)byAnchor.set(row.anchor,byAnchor.has(row.anchor)?null:row);
     if(rs.length>b.items.length||b.items.some(it=>!it.moved&&!byAnchor.get(it.anchor)))boardOff++;
     b.items.forEach(it=>{
-      const row=byAnchor.get(it.anchor);
+      let row=byAnchor.get(it.anchor);
+      if(row&&row.title!==it.t&&!it.moved){
+        boardOff++;
+        if(!sameDelivery(it,row))row=null;
+      }
+      it.boardMissing=!row&&!it.moved;
       const [, ,who='',ref='',status='',date='']=row?.cells||[];
-      if(row&&row.title!==it.t&&!it.moved)boardOff++;
       // 状态只认固定词开头，开头的粗体不算状态。读不懂的行仍按有人认领显示，但要算进「对不上」。
       const cell=status.replace(/^\*\*(.+?)\*\*/,'$1').trim();
       const base=BASES.find(k=>cell.startsWith(k));
@@ -447,6 +463,9 @@ function applyBoard(md){
       if(it.moved&&it.s!=='已合入')it.s='无需处理';
       // 整段都在括号里才去掉括号，不留半边
       it.note=base?cell.slice(base.length).replace(/^[：:，,。\s]+/,'').trim().replace(/^[（(]([^（）()]*)[）)]$/,'$1'):cell;
+      if(it.prereq&&base==='待认领'&&/^等\s*[\x60]*(?:\d|SRV-|REL-)/.test(it.note)){
+        it.note=it.note.split('；').slice(1).join('；').trim();
+      }
       it.draft=/定样|只读|核查|盘点/.test(who+status);it.draftWord=(/定样/.test(who+status)&&'只做定样')||(/只读|核查/.test(who+status)&&'只读核查')||(/盘点/.test(who+status)&&'只做盘点')||'';
       it.who=who;it.date=date;it.login=who?(itemClaimers[it.anchor]||''):'';
       it.prs=[...ref.matchAll(/#(\d+)/g)].map(m=>m[1]);
@@ -607,7 +626,7 @@ function renderDetail(id){
     const sub=[];if(i.who&&i.who!=='—')sub.push(claimTag(i));if(free&&/doing|pause|open/.test(tone))sub.push(freeWord(i));(i.prs||[]).forEach(p=>sub.push('#'+p));
     if(sub.length)tt.append(el('span','it-s',sub.join(' · ')));
     su.append(el('i','mark '+tone),tt);
-    if(tone!=='wait')su.append(el('span','it-w '+tone,tone==='doing'||tone==='pause'?i.s:itemStatus(b,i,tone)));
+    if(tone!=='wait'||i.boardMissing)su.append(el('span','it-w '+tone,tone==='doing'||tone==='pause'?i.s:itemStatus(b,i,tone)));
     su.append(el('i','it-c'));
     const body=el('div','it-b');body.append(...itemBody(i,free));
     d.append(su,body);its.append(d)});
@@ -703,7 +722,7 @@ function itemTone(b,i){return ITEM_TONE[i.s]||(b.ready.includes(i)?'open':'wait'
 function trackText(i){return i.track==='无'?'不占轨道':i.track==='统筹'?'统筹排期':`${i.track} ${TRACK_NAMES[i.track]}${i.occ?'':'（'+freeWord(i)+'）'}`}
 function whoNote(i){const m=i.who&&i.who.match(/[（(]([^）)]*)/);return m?m[1].replace(/本机[，,、]?/,''):''}
 function freeWord(i){return {'定样设计':'只做定样','只读核查':'只读核查','验收运维':'验收运维','文档治理':'文档治理'}[i.kind]||i.draftWord||'非实现工作'}
-function itemStatus(b,i,tone){return tone==='open'&&b.partialItems.has(i)?'部分可领':toneText[tone]}
+function itemStatus(b,i,tone){return i.boardMissing?'认领待核对':tone==='open'&&b.partialItems.has(i)?'部分可领':toneText[tone]}
 function statusLine(b,i,tone,free){
   const s=el('div',`mi-s ${tone}`);s.append(tone==='doing'||tone==='pause'?i.s:itemStatus(b,i,tone));
   if(free&&tone!=='done'&&tone!=='skip')s.append(el('span',null,freeWord(i)));
@@ -766,8 +785,9 @@ function showPop(a){
 }
 function itemBody(i,free){
   const out=[];
+  if(i.prereq){const p=el('div','ib-n');p.append(el('b',null,'路线书前置'),el('span',null,i.prereq));out.push(p)}
   if(i.d)out.push(el('p','ib-d',i.d));
-  if(i.note){const n=el('div','ib-n');n.append(el('b',null,'当前进展'),el('span',null,i.note));out.push(n)}
+  if(i.note){const n=el('div','ib-n');n.append(el('b',null,'认领板备注'),el('span',null,i.note));out.push(n)}
   const f=el('div','ib-f'),pill=t=>f.append(el('span','pill',t));
   if(i.track)pill(TRACK_NAMES[i.track]?`${i.track} ${TRACK_NAMES[i.track]}`:trackText(i));
   if(free&&TRACK_NAMES[i.track])pill(freeWord(i));
@@ -784,9 +804,10 @@ function itemPop(b,i,tone,free){
   s.append(statusLine(b,i,tone,free));if(i.who&&i.who!=='—')s.append(el('span','pop-who',claimTag(i)));
   h.append(el('b','pop-t',i.t),s);
   const out=[h];
-  if(i.note||i.d){const c=el('div','pop-b');
-    if(i.note)c.append(el('div','pop-l','当前进展'),el('div','pop-n',i.note));
-    if(i.d)c.append(el('div',i.note?'pop-d':'pop-d solo',i.d));
+  if(i.prereq||i.note||i.d){const c=el('div','pop-b');
+    if(i.prereq)c.append(el('div','pop-l','路线书前置'),el('div','pop-n',i.prereq));
+    if(i.note)c.append(el('div','pop-l','认领板备注'),el('div','pop-n',i.note));
+    if(i.d)c.append(el('div',i.prereq||i.note?'pop-d':'pop-d solo',i.d));
     out.push(c)}
   const f=el('div','pop-f'),top=el('div'),side=el('span');
   (i.prs||[]).forEach((p,n)=>{const l=el('a',null,'#'+p);l.href=REPO+'/pull/'+p;l.target='_blank';l.rel='noopener';side.append(n?' ':'',l)});

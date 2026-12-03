@@ -11,7 +11,8 @@ import { existsSync, mkdtempSync, rmSync, readFileSync, statSync } from 'node:fs
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createMolisWorkWebServer } from '../apps/desktop/launchers/web/server.js';
-import { createServer } from 'node:http';
+import { createServer, IncomingMessage } from 'node:http';
+import { Socket } from 'node:net';
 import { PersonalAuth, personalReturnPath } from '@molis-ai/molis-work-app-local-host';
 import { PERSONAL_ACCOUNT_CLIENT_SCRIPT } from '@molis-ai/molis-work-app-workbench';
 import { PersonalWebSessions } from '@molis-ai/molis-work-app-local-host';
@@ -235,12 +236,82 @@ test('web sessions expire, reject duplicate cookies and do not survive restart',
   const auth=new PersonalAuth(config,{get:()=>null,put:()=>{},delete:()=>{},assertWritable:()=>{}});
   const a=sessions.adopt(auth),b=sessions.adopt(auth);
   const before=sessions.cookie(a,true).split(';')[0];
-  assert.equal(sessions.get(before),a);assert.match(sessions.cookie(a,true),/HttpOnly; SameSite=Lax; Max-Age=28800; Secure/);
+  assert.equal(sessions.get(before),a);assert.match(sessions.cookie(a,true),/HttpOnly; SameSite=Lax; Secure$/,'the cookie lasts the browser session: the Host\'s idle end is the only one');
+  assert.match(sessions.cookie(null,true),/=; Path=\/; HttpOnly; SameSite=Lax; Max-Age=0; Secure$/,'signing out still clears it');
   assert.equal(sessions.get(before+'; '+before),null);
   assert.equal(sessions.get(sessions.cookie(b,false).split(';')[0]),b);
   assert.equal(new PersonalWebSessions().get(sessions.cookie(a,false).split(';')[0]),null);
   const current=sessions.cookie(a,false).split(';')[0];now+=8*60*60*1000;
   assert.equal(sessions.get(current),null);assert.equal(a.auth.identity(),null);
+});
+
+test("S-account-refresh an account session's timer does not end a session used since it was made, and removes one left idle",t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  let now=0;const hours=60*60*1000,sessions=new PersonalWebSessions(()=>now);
+  const auth=new PersonalAuth(trialAccountConfig('http://127.0.0.1:8787','http://127.0.0.1:4173'),{get:()=>null,put:()=>{},delete:()=>{},assertWritable:()=>{}});
+  t.after(()=>sessions.close());
+  const session=sessions.adopt(auth),cookie=sessions.cookie(session,false).split(';')[0];
+  // Removing a session clears its pending navigation: that is how this test sees the timer act, without a read that would renew it.
+  session.navigation={id:'synthetic-navigation',returnTo:'/',complete:false,expires:Number.MAX_SAFE_INTEGER};
+  now=5*hours;sessions.renew(cookie,new IncomingMessage(new Socket()));assert.equal(sessions.get(cookie),session);
+  // Its first 8 hours run out: the timer finds the end moved to 13 hours and waits again.
+  now=8*hours+1;t.mock.timers.tick(8*hours);
+  assert.notEqual(session.navigation,null,'a session used since it was made outlives its first timer');
+  // Left idle past its end, the timer removes it.
+  now=13*hours+1;t.mock.timers.tick(8*hours);
+  assert.equal(session.navigation,null,'a session idle for 8 hours is removed by its timer');
+  assert.equal(sessions.get(cookie),null);
+});
+
+// S-account-refresh: the Host keeps the request that opened a space and checks it again on its own (sweeps after any account request,
+// sync, attachments). Those re-checks read the session and never renew it: only the page's own requests do, so a page closed while the
+// Host keeps working still ends 8 idle hours after its last request.
+test("S-account-refresh the Host's own re-checks of an old page request do not keep an account session alive",async t=>{
+ const f=await accountRefreshFixture(t,accountProbeCore);let now=Date.now();t.mock.method(Date,'now',()=>now);const hours=60*60*1000;
+ try{
+  const {identity}=await f.login('alice');assert.equal(identity.userId,'alice');
+  assert.equal((await f.request('/')).status,200,'the page opens its space, which keeps this request to check later');
+  // The page's own requests renew it.
+  now+=5*hours;assert.equal((await f.status()).identity?.userId,'alice');
+  now+=5*hours;assert.equal((await f.status()).identity?.userId,'alice','in use 10 hours after login');
+  // Then the page is closed. Another browser's account requests make the Host sweep, which checks the kept request again each time.
+  for(let step=0;step<7;step++){now+=hours;assert.equal((await fetch(f.origin+'/api/personal/status',{headers:{Origin:f.origin}})).status,200);}
+  now+=hours+60_000;
+  assert.equal((await f.status()).identity??null,null,"8 idle hours after the page's last request, however often the Host checked it");
+ }finally{await f.close();}
+});
+
+// S-account-refresh (the user's choice, 2026-12-02): a page still connected is in use. Its account event stream, let through by the
+// guard, keeps the session valid past 8 hours with no other request (only the stream's own heartbeats, which never renew).
+test("S-account-refresh a page connected only by its account event stream stays signed in past 8 hours",async t=>{
+ const f=await accountRefreshFixture(t,accountProbeCore);let now=Date.now();t.mock.method(Date,'now',()=>now);const hours=60*60*1000;
+ const stop=new AbortController();
+ try{
+  await f.login('alice');
+  const {pageBinding}=await (await f.request('/api/personal/status?page=connected-page')).json();
+  // The page holds its page session as a browser does: the cookie its document was given.
+  const document=await fetch(f.origin+'/',{headers:{Cookie:f.cookie}});assert.equal(document.status,200);
+  const pageCookie=document.headers.getSetCookie().find(value=>value.startsWith('molis-work-web-'))?.split(';')[0];assert.ok(pageCookie);
+  const events=await fetch(f.origin+'/api/personal/events?page=connected-page&binding='+pageBinding,{headers:{Cookie:f.cookie+'; '+pageCookie,Origin:f.origin,Accept:'text/event-stream'},signal:stop.signal});
+  assert.equal(events.status,200);assert.match(events.headers.get('content-type')??'',/event-stream/u);
+  now+=9*hours;
+  assert.equal((await f.status()).identity?.userId,'alice','9 hours with only its event stream open');
+ }finally{stop.abort();await f.close();}
+});
+
+// Only a page's stream holds the account session: one sent with the account cookie alone, no page session, renews it once and holds
+// nothing open.
+test("S-account-refresh an account event stream without a page session does not keep the account session alive",async t=>{
+ const f=await accountRefreshFixture(t,accountProbeCore);let now=Date.now();t.mock.method(Date,'now',()=>now);const hours=60*60*1000;
+ const stop=new AbortController();
+ try{
+  await f.login('alice');
+  const {pageBinding}=await (await f.request('/api/personal/status?page=bare-page')).json();
+  const events=await fetch(f.origin+'/api/personal/events?page=bare-page&binding='+pageBinding,{headers:{Cookie:f.cookie,Origin:f.origin,Accept:'text/event-stream'},signal:stop.signal});
+  assert.equal(events.status,200);
+  now+=8*hours+60_000;
+  assert.equal((await f.status()).identity??null,null,'8 idle hours: the stream had no page session to hold it');
+ }finally{stop.abort();await f.close();}
 });
 
 test('account scripts parse and return destinations reject external and auth routes',()=>{
@@ -555,6 +626,17 @@ test('PCSYNC-OPT-06 internal forwarded writes and /api/sync/copy/execute immedia
     assert.equal((JSON.parse(created) as { status: string }).status, 'bound');
     const afterMcp = await (await req('/api/sync?view=indicator')).json();
     assert.ok(afterMcp.progress.pending >= 1, `internal forwarded MCP write must notify sync indicator, got ${JSON.stringify(afterMcp.progress)}`);
+
+    // S-account-refresh: each forwarded write checks the sync's kept page request again (notifySyncChange → active()). With the page
+    // closed, those checks never renew its account session: 8 idle hours after the page's last request it has ended.
+    let now = Date.now(); t.mock.method(Date, 'now', () => now); const hours = 60 * 60 * 1000;
+    now += 5 * hours; assert.equal((await (await req('/api/personal/status')).json()).identity?.userId, 'alice', "the page's own request renews it");
+    for (let step = 0; step < 7; step++) {
+      now += hours;
+      assert.equal((JSON.parse(await mcpServer.callTool('molis_work_v1_context_create_and_bind', { display_name: 'MCP转发触发同步项目', user_confirmed: true, idempotency_key: 'mcp-notify-create' })) as { status: string }).status, 'bound');
+    }
+    now += hours + 60_000;
+    assert.equal((await (await req('/api/personal/status')).json()).identity ?? null, null, "8 idle hours after the page's last request, however many sync checks ran");
   } finally {
     await mcpServer?.close();
     if (server) await close(server);

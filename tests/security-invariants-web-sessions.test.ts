@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { createServer, type IncomingMessage } from "node:http";
+import { createServer, IncomingMessage, ServerResponse } from "node:http";
+import { Socket } from "node:net";
 import test from "node:test";
-import { once } from "node:events";
+import { EventEmitter, once } from "node:events";
 import { WebSocket } from "ws";
 import { WebSessions, authorizeLocalWebRequest, bindSocketAuthority, bindWebSocketAuthority, type AuthoritySocket } from "@molis-ai/molis-work-app-local-host";
 import { deferred, grantHomeProbe, homeProbe, serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -87,6 +88,173 @@ test("WAS-03 WAS-05 session issuer binds origin, rejects cross-site issuance and
   assert.equal((await send(fresh.cookie, fresh.proof)).status, 200); assert.equal(effects, 2);
   sessions.close(); sessions = new WebSessions("synthetic-session-home", () => now, 60_000);
   assert.equal((await send(fresh.cookie, fresh.proof)).status, 403, "restarted Host does not revive a persisted cookie"); assert.equal(effects, 2);
+});
+
+// WAS-05 (the user's choice, 2026-12-02): a page session lasts as long as it is used. Each request the common guard lets through moves
+// its end to now + its lifetime; one left idle for a lifetime ends. Logging out, switching accounts (A→B→A included) and a request the
+// guard refuses never extend it. The page's own background reads are use too: the Host cannot tell a person from the page.
+test("WAS-05 a page session in use outlives its lifetime; idle for a lifetime it ends; a refused request, a logout or a switch never extends it", { timeout: 30_000 }, async t => {
+  let now = 100, control = "synthetic-private-control-token-0123456789";
+  const first = control, lifetime = 60_000;
+  const sessions = new WebSessions("synthetic-renewal-home", () => now, lifetime);
+  let effects = 0;
+  const server = createServer((request, response) => {
+    sessions.bind(request, control, response);
+    if (!authorizeLocalWebRequest(request, response, new URL(request.url!, "http://localhost"), control, new Map())) return;
+    if (request.method === "GET") {
+      response.setHeader("content-type", "text/html");
+      response.end('<meta name="molis-work-page-session" content="' + sessions.pageToken(request) + '">');
+    } else { effects++; response.end("{}"); }
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(async () => { sessions.close(); await new Promise<void>(resolve => server.close(() => resolve())); });
+  const address = server.address(); assert.ok(address && typeof address === "object");
+  const origin = "http://127.0.0.1:" + address.port;
+  const write = (page: { cookie: string; proof: string }, headers: Record<string, string> = { origin }) =>
+    fetch(origin + "/api/test", { method: "POST", headers: { cookie: page.cookie, [HEADER]: page.proof, "x-molis-work-idempotency-key": randomUUID(), ...headers } });
+  const read = (page: { cookie: string; proof: string }) => fetch(origin + "/api/test", { headers: { cookie: page.cookie, [HEADER]: page.proof } });
+
+  const page = await readPage(origin);
+  const issued = page.cookies.find(value => value.startsWith("molis-work-web-"))!;
+  assert.doesNotMatch(issued, /Max-Age|Expires/iu, "the cookie lasts the browser's session; the Host's idle limit is the only end");
+  // In use, writes and the page's own reads alike: past three lifetimes and still valid.
+  for (let step = 0; step < 6; step++) {
+    now += 40_000;
+    assert.equal((step % 2 ? await read(page) : await write(page)).status, 200, `use ${step} at ${now}`);
+  }
+  // Idle for a lifetime: it ends, and a fresh page gets a new session.
+  now += lifetime + 1;
+  assert.equal((await write(page)).status, 403, "idle for a lifetime");
+  const next = await readPage(origin, page.cookie); assert.notEqual(next.proof, page.proof);
+  // Each session has its own cookie name and no cookie expires on its own: the ended one's name is cleared as the new one is set.
+  const ended = page.cookie.slice(0, page.cookie.indexOf("="));
+  assert.ok(next.cookies.some(value => value.startsWith(ended + "=;") && /Max-Age=0/u.test(value)), JSON.stringify(next.cookies));
+  assert.ok(!next.cookies.some(value => value.startsWith(next.cookie.slice(0, next.cookie.indexOf("=") + 1)) && /Max-Age=0/u.test(value)), "the new cookie is kept");
+
+  // A request the guard refuses never renews: no Origin (refused after the session's own proof was checked), a proof that is not the
+  // session's, no one-time key. A lifetime after the last request let through, the session has ended.
+  now += 10_000; assert.equal((await write(next)).status, 200); const effectsBefore = effects;
+  now += 30_000;
+  assert.equal((await write(next, {})).status, 403, "a write without Origin");
+  assert.equal((await write({ cookie: next.cookie, proof: "x" + next.proof.slice(1) })).status, 403, "another proof");
+  assert.equal((await fetch(origin + "/api/test", { method: "POST", headers: { origin, cookie: next.cookie, [HEADER]: next.proof } })).status, 400, "no one-time key");
+  assert.equal((await fetch(origin + "/api/account", { headers: { cookie: next.cookie, [HEADER]: next.proof } })).status, 403, "an account read with neither Origin nor Referer");
+  // Nor does a read let through that another local port or another site sent with the cookie: it is not the page in use.
+  const elsewhere = (site: string) => fetch(origin + "/", { headers: { cookie: next.cookie, "sec-fetch-site": site } });
+  assert.equal((await elsewhere("same-site")).status, 200, "another local port reads"); assert.equal((await elsewhere("cross-site")).status, 200, "another site reads");
+  now += 30_001;
+  assert.equal((await write(next)).status, 403, "refused requests and others' reads did not move its end"); assert.equal(effects, effectsBefore);
+
+  // Logging out ends it at once, in use and within its lifetime; use after that never brings it back.
+  const kept = await readPage(origin, next.cookie);
+  now += 1_000; assert.equal((await write(kept)).status, 200);
+  sessions.revokeScope(control);
+  assert.equal((await write(kept)).status, 403, "logged out within its lifetime");
+  assert.equal((await read(kept)).status, 403, "and a read does not revive it");
+  // A read the guard lets through for a session of another scope (a page left open on another account's token) does not renew it.
+  const scoped = await readPage(origin, kept.cookie);
+  now += 1_000; assert.equal((await write(scoped)).status, 200);
+  control = "synthetic-other-scope-token-0123456789";
+  now += 30_000; assert.equal((await fetch(origin + "/api/test", { headers: { cookie: scoped.cookie } })).status, 200, "a read with the cookie alone is let through");
+  control = first;
+  now += 30_001; assert.equal((await write(scoped)).status, 403, "that read did not move its end");
+  // A switch (A→B, then back to A's token) ends A's session, and coming back to A does not bring it back.
+  const a = await readPage(origin, scoped.cookie);
+  now += 1_000; assert.equal((await write(a)).status, 200);
+  sessions.revokeScope(control); control = "synthetic-second-account-token-0123456789";
+  assert.equal((await write(a)).status, 403, "after a switch to B");
+  control = first;
+  assert.equal((await write(a)).status, 403, "and after switching back to A");
+});
+
+// The timer is only a sweep: it removes a session whose end has passed, and waits again for one that use has moved on.
+test("WAS-05 a session's timer does not end a session that was used since it was made, and removes one left idle", t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let now = 0;
+  const control = "synthetic-private-control-token-0123456789", lifetime = 60_000;
+  const sessions = new WebSessions("synthetic-sweep-home", () => now, lifetime);
+  t.after(() => sessions.close());
+  const response = new ServerResponse(new IncomingMessage(new Socket()));
+  const page = (cookie?: string) => ({ method: "GET", url: "/", headers: { host: "127.0.0.1:4173", ...(cookie ? { cookie } : {}) } }) as IncomingMessage;
+  const issued = page(); sessions.bind(issued, control, response);
+  const cookie = String(response.getHeader("set-cookie")).split(";")[0]!, proof = sessions.pageToken(issued);
+  assert.ok(proof);
+  const proofNow = () => { const request = page(cookie); sessions.bind(request, control); return sessions.pageToken(request); };
+  // Used at 40 s: its end moves to 100 s.
+  now = 40_000;
+  const used = page(cookie), answered = new ServerResponse(used); sessions.bind(used, control);
+  assert.equal(authorizeLocalWebRequest(used, answered, new URL("http://localhost/"), control, new Map()), true);
+  answered.emit("close");
+  // Its first lifetime runs out: the timer fires, finds the end moved, and waits again.
+  now = 60_001; t.mock.timers.tick(lifetime);
+  assert.equal(proofNow(), proof, "a session used since it was made outlives its first timer");
+  // Left idle: when the timer fires past its end, the session is gone.
+  now = 100_001; t.mock.timers.tick(lifetime);
+  assert.equal(proofNow(), "", "a session idle for a lifetime is removed");
+});
+
+// WAS-05 (the user's choice, 2026-12-02): a page still connected is in use. An event stream or WebSocket the guard let through keeps
+// its session from expiring while it is open, with no other request; its lifetime of idleness starts when the last one closes. A
+// connection never keeps alive a session that was revoked, and a request the guard refused holds nothing open.
+test("WAS-05 a page connected only by its event stream stays valid past its lifetime; once it closes it ends a lifetime later; a revoke ends it with its stream open", t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let now = 0;
+  const control = "synthetic-private-control-token-0123456789", lifetime = 60_000;
+  const sessions = new WebSessions("synthetic-stream-home", () => now, lifetime);
+  t.after(() => sessions.close());
+  const page = (cookie?: string, path = "/", headers: Record<string, string> = {}) =>
+    ({ method: "GET", url: path, headers: { host: "127.0.0.1:4173", ...(cookie ? { cookie } : {}), ...headers } }) as IncomingMessage;
+  const open = () => {
+    const issued = page(), response = new ServerResponse(issued); sessions.bind(issued, control, response);
+    return { cookie: String(response.getHeader("set-cookie")).split(";")[0]!, proof: sessions.pageToken(issued) };
+  };
+  const stream = (cookie: string, path = "/api/events", headers: Record<string, string> = {}) => {
+    const request = page(cookie, path, { accept: "text/event-stream", ...headers }), response = new ServerResponse(request); sessions.bind(request, control);
+    return { allowed: authorizeLocalWebRequest(request, response, new URL("http://localhost" + path), control, new Map()), close: () => response.emit("close") };
+  };
+  const proofNow = (cookie: string) => { const request = page(cookie); sessions.bind(request, control); return sessions.pageToken(request); };
+
+  const connected = open(), events = stream(connected.cookie);
+  assert.equal(events.allowed, true);
+  for (const at of [lifetime + 1, 2 * lifetime + 1, 3 * lifetime + 1]) { now = at; t.mock.timers.tick(lifetime); }
+  assert.equal(proofNow(connected.cookie), connected.proof, "three lifetimes with only its event stream open");
+  events.close();
+  now += lifetime - 1; t.mock.timers.tick(lifetime - 1);
+  assert.equal(proofNow(connected.cookie), connected.proof, "a lifetime has not yet passed since the stream closed");
+  now += 2; t.mock.timers.tick(lifetime);
+  assert.equal(proofNow(connected.cookie), "", "a lifetime after its last connection closed");
+
+  // The same for a page WebSocket (a terminal) its socket guard let through with the page's proof.
+  const terminal = open(), wire = new EventEmitter();
+  const socket = { close: () => wire.emit("close"), once: (event: "close", listener: () => void) => wire.once(event, listener) };
+  const upgrade = page(terminal.cookie, "/pty", { origin: "http://127.0.0.1:4173" }); sessions.bind(upgrade, control);
+  assert.ok(bindWebSocketAuthority(upgrade, control, terminal.proof, socket));
+  for (let step = 0; step < 3; step++) { now += lifetime + 1; t.mock.timers.tick(lifetime + 1); }
+  assert.equal(proofNow(terminal.cookie), terminal.proof, "three lifetimes with only its terminal socket open");
+  socket.close();
+  now += lifetime + 1; t.mock.timers.tick(lifetime + 1);
+  assert.equal(proofNow(terminal.cookie), "", "a lifetime after its socket closed");
+
+  // An ordinary request still in flight is not a connection: it does not keep its session from ending.
+  const waiting = open(), slow = stream(waiting.cookie, "/api/slow", { accept: "application/json" });
+  assert.equal(slow.allowed, true);
+  now += lifetime + 1; t.mock.timers.tick(lifetime + 1);
+  assert.equal(proofNow(waiting.cookie), "", "a request in flight did not hold it");
+  slow.close();
+
+  // A read the guard refuses (an account read with neither Origin nor Referer) holds nothing open.
+  const refused = open(), refusedStream = stream(refused.cookie, "/api/account", { [HEADER]: refused.proof });
+  assert.equal(refusedStream.allowed, false);
+  now += lifetime + 1; t.mock.timers.tick(lifetime + 1);
+  assert.equal(proofNow(refused.cookie), "", "a refused request kept nothing open");
+
+  // Logging out ends the session at once, its stream still open; closing the stream afterwards does not bring it back.
+  const revoked = open(), held = stream(revoked.cookie);
+  assert.equal(held.allowed, true);
+  sessions.revokeScope(control);
+  assert.equal(proofNow(revoked.cookie), "", "revoked with its stream open");
+  held.close();
+  assert.equal(proofNow(revoked.cookie), "", "and its stream closing does not revive it");
 });
 
 test("WAS-09 concurrent first documents in one browser retain both original sessions without cookie overwrite", { timeout: 30_000 }, async t => {

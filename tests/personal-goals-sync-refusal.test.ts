@@ -43,6 +43,12 @@ test('GSYNC-05 invalid journal anchors, cross-project rows and decisions fail at
   assert.deepEqual(comparable(f.edit(1, app => app.goalEvents.readState(p, 'goal-main'))), comparable(before.state));
   assert.ok(f.edit(1, (_app, db) => db.readEventsDescending(p).some(e => e.event_id === 'unrelated-target')));
   assert.equal(f.replica(1, r => r.next()), null);
+  // RISK-01 control: a concern citing objects the way Goals writes them is taken, so the refusals above are about the shape.
+  const cited = structuredClone(f.events[0]!.value); citeConcern(goalWire(cited) as GoalWire, '[{"kind":"risk","id":"r"}]');
+  const legal = { ...f.events[0]!, value: cited, revision: ++revision, operationId: 'legal-cite' };
+  f.replica(1, r => { r.receive(legal); for (const held of r.conflicts()) r.resolve(held.key, 'remote'); });
+  assert.equal(f.replica(1, r => r.conflicts().length), 0);
+  assert.deepEqual(f.edit(1, app => app.goalEvents.readState(p, 'goal-main').concerns.find(c => c.concern_id === 'concern-cited')?.cited_subjects), [{ kind: 'risk', id: 'r' }]);
 });
 
 test('APR-19 a received Goal outcome waits for its original decision before replacing any local facts', async t => {

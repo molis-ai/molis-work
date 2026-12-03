@@ -143,7 +143,7 @@ test("UPP-15 S-person-settings-private sync carries only the portable preference
   assert.doesNotThrow(() => replica.authorizeKey!(`${PLUGIN}/default_service`));
 }));
 
-test("UPP-15 S-person-settings-private an incoming portable preference too large, naming a path or looking like a credential is refused and nothing is kept; a field it does not know is ignored", async () => withSettings(settings => {
+test("UPP-15 SLIM-08 S-person-settings-private an incoming portable preference too large, naming a path or looking like a credential is refused and nothing is kept; a field it does not know is ignored", async () => withSettings(settings => {
   settings.set(person, owner, declarations, "default_service", { provider: "fal" });
   const installed = (pluginId: string) => pluginId === PLUGIN ? { install_id: INSTALL, declarations } : null;
   const replica = personSettingsConfigReplica(settings.db, "space-1", () => {}, installed);
@@ -169,6 +169,9 @@ test("UPP-15 S-person-settings-private an incoming portable preference too large
   (plain.data as { value: unknown }).value = { provider: "replicate" };
   replica.receive({ ...mutation, value: plain, revision: cases.length + 2, operationId: "plain" });
   assert.equal(replica.counts().conflicts, 1, "a plain preference meeting this device's unsent change is held as a conflict to choose");
+  replica.resolve(replica.conflicts()[0]!.key, "remote");
+  assert.deepEqual(settings.get(person, INSTALL, declarations, "default_service")?.value, { provider: "replicate" });
+  assert.doesNotMatch(JSON.stringify(settings.list(person, INSTALL)), /foreign|unrecognized/u, "the unknown field is not kept");
 }));
 
 test("F-horiz-runtime-36 sync apply upgrades an existing non-portable row to portable preference so read and remote delete work", async () => withSettings(async settingsA => {

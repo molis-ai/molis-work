@@ -33,7 +33,7 @@ export function appearanceDocument(home: string, file: ReturnType<typeof createS
   const decode = (source: string | null) => source === null ? file.empty : APPEARANCE_STATE_FILE.parse(JSON.parse(source));
   const selection = (value: unknown): UiAppearanceSelection => {
     assertPortableConfig(value, 4096);
-    const row = readFields(value, ['space_id', 'selection'], [], refuse);
+    const row = readFields(value, ['space_id', 'selection'], refuse);
     if (row.space_id !== spaceId || !isSelection(row.selection)) throw invalid();
     if (builtinAppearance().resolve(row.selection).problems.length) throw new ActionError('actions.unavailable', '这套外观在当前设备不可用', { details: { sync_waiting: true } });
     return row.selection;
@@ -58,9 +58,14 @@ export function appearanceDocument(home: string, file: ReturnType<typeof createS
       if (key !== appearanceKey) throw invalid();
       if (value !== undefined && value !== null) {
         assertPortableConfig(value, 4096);
-        const row = readFields(value, ['space_id', 'selection'], [], refuse);
+        const row = readFields(value, ['space_id', 'selection'], refuse);
         if (row.space_id !== spaceId || !isSelection(row.selection)) throw invalid();
       }
+    },
+    readReceived: (_key, value) => {
+      assertPortableConfig(value, 4096);
+      const row = readFields(value, ['space_id', 'selection'], refuse);
+      return { space_id: row.space_id, selection: row.selection };
     },
     observe: data => data.selection_revision ? new Map([[appearanceKey, JSON.stringify(data.selection)]]) : new Map(),
     read: data => data.selection_revision ? { space_id: spaceId, selection: data.selection } : null,

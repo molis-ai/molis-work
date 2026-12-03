@@ -592,6 +592,7 @@ export interface SyncDocumentOwner<T> {
     observe(data: T): ReadonlyMap<string, string>;
     read(data: T, key: string): unknown | null;
     apply(data: T, key: string, value: unknown | null): void;
+    readReceived?(key: string, value: unknown): unknown;
     canUpload?(data: T, key: string): boolean;
     locate?(data: T, key: string): string | null;
     belongsToProject?(data: T, key: string, projectId: string, retained: readonly import('@molis-ai/molis-work-contracts/platform/sync-transport').SyncMutation[]): boolean;
@@ -1049,6 +1050,10 @@ export declare function questionProblems(questions: readonly AgentQuestion[], an
 
 export declare function questionSetFlaw(questions: readonly AgentQuestion[]): string | null;
 
+export declare function readFields<F extends string>(value: unknown, fields: readonly F[], invalid: (field?: string) => never): {
+    [K in F]: unknown;
+};
+
 export declare function readLocalizedMarkdown(directory: URL, id: string, locales: readonly string[], read: (file: URL) => string): LocalizedAgentBody;
 
 export declare function readPackagedSkills(methods: readonly AgentSkillDeclaration[], files: ReadonlyMap<string, Uint8Array>): PackagedSkills;
@@ -1059,6 +1064,8 @@ export declare function readPromptCommand(file: {
     readonly text: string | null;
     readonly bytes: number;
 }): PromptCommandFile | null;
+
+export declare function readRow<C extends string>(value: unknown, columns: readonly C[], invalid: (field?: string) => never, badCell?: (field?: string) => never): Record<C, SyncPortableRow[string]>;
 
 export declare function reconstructSides(ops: readonly DiffOp[]): {
     before: string;

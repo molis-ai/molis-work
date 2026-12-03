@@ -50,13 +50,15 @@ export function personalConfigReplica(db: ReplicaDatabase, namespace: string, co
   key(key: string): void;
   read(key: string): unknown | null;
   apply(key: string, data: unknown | null): void;
+  /** Another device's `data` as this version reads it: only the fields this version names. Kept in a held conflict instead of what arrived. */
+  readReceived(key: string, data: unknown): unknown;
   canUpload?(key: string): boolean;
   belongsToProject?(key: string, project: string): boolean;
 }) {
   const unseal = (value: unknown) => {
     if (value === null) return null;
     assertPortableConfig(value, owner.maximumBytes);
-    const row = readFields(value, ['space_id', 'data'], [], refuse);
+    const row = readFields(value, ['space_id', 'data'], refuse);
     if (row.space_id !== context.spaceId || row.data === null) throw new ActionError('actions.forbidden', '个人配置不属于当前空间');
     return row.data;
   };
@@ -74,6 +76,7 @@ export function personalConfigReplica(db: ReplicaDatabase, namespace: string, co
       unseal(value);
       return value;
     },
+    readReceived(key, value) { owner.key(key); return { space_id: context.spaceId, data: owner.readReceived(key, unseal(value)) }; },
     apply(key, value) { owner.apply(key, unseal(value)); },
   });
 }

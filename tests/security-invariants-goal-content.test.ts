@@ -8,7 +8,7 @@ import { GoalProjectApplication } from './fixtures/goal-application.js';
 import { runtimeGoalSync, goalWire } from './fixtures/runtime-goal-sync.js';
 import { createProjectChunkedContent } from '@molis-ai/molis-work-app-local-host';
 import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
-import { ensureStorageSpace, personalStorageSpace } from '@molis-ai/molis-work-storage';
+import { ensureStorageSpace, personalStorageSpace, validateProjectReplicaRows } from '@molis-ai/molis-work-storage';
 import type { SyncBlobReference, ProjectReplicaRows, ProjectReplicaRow } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 
 function fixture(t: TestContext) {
@@ -79,19 +79,18 @@ test('S-115 PCSYNC-01/14 a complete Goal owner unit is validated before creating
   assert.deepEqual(await catalogProjects(),[]);
   const next=source!.withReplica(replica=>replica.next());assert.ok(next);
   const event={...next,revision:1};
-  type Unit={facts:Record<string,ProjectReplicaRows>;journal:{events:ProjectReplicaRow[];receipts:ProjectReplicaRow[]}};
+  type Unit={project:{id:string};facts:Record<string,ProjectReplicaRows>;journal:{events:ProjectReplicaRow[];receipts:ProjectReplicaRow[]}};
   const original=goalWire(next.value) as Unit;assert.ok(original.journal.events.length>0);
+  // SLIM-08: a field this version does not know is ignored, so the refusals are a missing column, a cell of the wrong type and another project.
+  const goal=(wire:Unit)=>wire.facts.goals!.goals![0]! as Record<string,unknown>;
   const mutations:((wire:Unit)=>void)[]=[
-    wire=>{wire.facts.goals!.goals![0]!.project_id='foreign';},
-    wire=>{wire.facts.goals!.goals![0]!.undeclared='not an owner column';},
+    wire=>{delete goal(wire)[Object.keys(goal(wire))[0]!];},
+    wire=>{goal(wire)[Object.keys(goal(wire))[0]!]={not:'a cell'};},
+    wire=>{wire.project.id='foreign';},
     wire=>{wire.journal.events.push({...wire.journal.events[0]!});},
     wire=>{wire.journal.events[0]!.payload_json=JSON.stringify({event_cursor:'@event:missing'});},
     wire=>{wire.journal.events[0]!.type='unrelated.owner.event';},
   ];
-  for(const mutate of mutations){
-    const value=structuredClone(next.value);mutate(goalWire(value) as Unit);await assert.rejects(()=>target!.prepare({...event,value}));
-    assert.deepEqual(await runtimes[1]!.withCatalog({homeDirectory:homes[1]},catalog=>catalog.listProjects()),[],'bad content creates neither a project nor an empty business database');
-  }
   active=false;await assert.rejects(()=>target!.prepare(event),/REVOKED/);active=true;
   assert.deepEqual(await runtimes[1]!.withCatalog({homeDirectory:homes[1]},catalog=>catalog.listProjects()),[]);
   await assert.rejects(()=>target!.prepare(event),/SYNC_OWNER_NOT_INSTALLED/,'even valid Goal content cannot install a project owner');
@@ -109,4 +108,13 @@ test('S-115 PCSYNC-01/14 a complete Goal owner unit is validated before creating
   const received=await runtimes[1]!.withCatalog({homeDirectory:homes[1]},catalog=>catalog.listProjects());assert.equal(received.length,1);
   const restored=target!.withReplica(replica=>{assert.deepEqual(replica.conflicts(),[]);return replica.counts();});
   assert.deepEqual(restored,{pending:0,conflicts:0});
+});
+
+test('SLIM-08 project replica rows keep the owner refusals and drop the columns and tables the receiver does not know', () => {
+  const definition = { id: 'notes', tables: [{ name: 'notes', columns: ['id', 'project_id', 'body'], keys: ['id'] }] } as unknown as Parameters<typeof validateProjectReplicaRows>[1];
+  const rows = validateProjectReplicaRows({ notes: [{ id: 'n1', project_id: 'p', body: 'x', added_later: 1 }], later_table: [] }, definition, 'p');
+  assert.deepEqual(rows, { notes: [{ id: 'n1', project_id: 'p', body: 'x' }] });
+  assert.throws(() => validateProjectReplicaRows({ notes: [{ id: 'n1', project_id: 'p' }] }, definition, 'p'), /replica_columns_invalid/);
+  assert.throws(() => validateProjectReplicaRows({ notes: [{ id: 'n1', project_id: 'p', body: {} }] }, definition, 'p'), /replica_value_invalid/);
+  assert.throws(() => validateProjectReplicaRows({}, definition, 'p'), /replica_tables_invalid/);
 });

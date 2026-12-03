@@ -1,38 +1,41 @@
+import type { SyncPortableRow } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { isRecord } from "./json-value.js";
 
-/** One SQL cell as it travels between devices: text, a finite number or null. */
-export type PortableCell = string | number | null;
-
 /**
- * Tolerant read of a received object (D-03, "be liberal in what you accept"): it must be a plain object and every
- * `required` field must be present, but fields this version does not know are ignored. A field set to `undefined`
+ * Tolerant read of a received object (D-03, "be liberal in what you accept"): it must be a non-null, non-array object
+ * and every named field must be present, but fields this version does not know are ignored. A field set to `undefined`
  * counts as missing; `null` is present.
  *
  * Returns a fresh object holding only the named fields, so unknown keys never reach comparison or storage. It checks
  * no types and normalises nothing: the owner runs its own checks on the returned object. `invalid` is the owner's own
- * refusal, so each owner keeps its error code.
+ * refusal, so each owner keeps its error code; it gets the missing field's name, or nothing when `value` is not an object.
+ *
+ * Tolerance runs one way only. An older version ignores the fields a newer one added; a newer version reading an older
+ * copy that lacks a field it needs still refuses. Reading older copies with a made-up default is a compatibility rule,
+ * which needs its own entry in `docs/system/CONTRACT-CHANGES.md` and the user's approval first.
  */
-export function readFields<R extends string, O extends string = never>(
-  value: unknown, required: readonly R[], optional: readonly O[], invalid: () => never,
-): { [K in R]: unknown } & { [K in O]?: unknown } {
+export function readFields<F extends string>(value: unknown, fields: readonly F[], invalid: (field?: string) => never): { [K in F]: unknown } {
   if (!isRecord(value)) invalid();
   const result: Record<string, unknown> = {};
-  for (const field of required) {
-    if (!Object.hasOwn(value, field) || value[field] === undefined) invalid();
-    result[field] = value[field];
+  for (const field of fields) {
+    const item = Object.hasOwn(value, field) ? value[field] : undefined;
+    if (item === undefined) invalid(field);
+    result[field] = item;
   }
-  for (const field of optional) {
-    if (Object.hasOwn(value, field) && value[field] !== undefined) result[field] = value[field];
-  }
-  return result as { [K in R]: unknown } & { [K in O]?: unknown };
+  return result as { [K in F]: unknown };
 }
 
-/** One received SQL row: `readFields` with every column required, and each cell text, a finite number or null. */
-export function readRow<C extends string>(value: unknown, columns: readonly C[], invalid: () => never): Record<C, PortableCell> {
-  const row = readFields(value, columns, [], invalid);
+/**
+ * One received SQL row: `readFields` with every column, and each cell text, a finite number or null. A missing column
+ * goes to `invalid`, a cell of another kind to `badCell` (defaults to `invalid`), so an owner can tell the two apart.
+ */
+export function readRow<C extends string>(
+  value: unknown, columns: readonly C[], invalid: (field?: string) => never, badCell: (field?: string) => never = invalid,
+): Record<C, SyncPortableRow[string]> {
+  const row = readFields(value, columns, invalid);
   for (const column of columns) {
     const cell = row[column];
-    if (cell !== null && typeof cell !== "string" && (typeof cell !== "number" || !Number.isFinite(cell))) invalid();
+    if (cell !== null && typeof cell !== "string" && (typeof cell !== "number" || !Number.isFinite(cell))) badCell(column);
   }
-  return row as Record<C, PortableCell>;
+  return row as Record<C, SyncPortableRow[string]>;
 }

@@ -54,12 +54,34 @@ export function createAggregatePortableOwner(db:ReplicaDatabase,definitions:read
     if(row&&d.busyColumn&&row[d.busyColumn])throw syncError("busy",'请先恢复本机尚未完成的发布');
     return row;
   };
+  /** Pure: the named fields of another device's copy, checked against the key; no reads of this library. */
+  const received=(key:string,value:unknown)=>{
+    const {projectId,id,definition:d}=decode(key);
+    size(value);const wire=readFields(value,['format','spaceId','project','record','children'], invalid);
+    const named=readFields(wire.project,['id','title'], invalid);
+    if(wire.format!==1||wire.spaceId!==context.spaceId||named.id!==projectId||typeof named.title!=='string'||named.title.length>120)invalid();
+    const record=readRow(wire.record,d.columns,invalid),children=readFields(wire.children,d.children.map(c=>c.table), invalid);
+    if(record.id!==id||aggregateNamesProject(d)&&record.project_id!==projectId)invalid();
+    const parsed:AggregateRecords={record,children:{}};
+    for(const c of d.children){
+      const rows=children[c.table];if(!Array.isArray(rows)||rows.length>10000)invalid();
+      const seen=new Set<string>();
+      parsed.children[c.table]=rows.map(row=>{
+        const result=readRow(row,c.columns,invalid);
+        const values=(c.identityColumns??['id']).map(k=>result[k]);
+        if(result[c.parent]!==id||values.some(v=>typeof v!=='string'||!v||v.length>200)||seen.has(JSON.stringify(values)))invalid();
+        seen.add(JSON.stringify(values));return result;
+      });
+    }
+    return {project:{id:projectId,title:named.title as string},parsed};
+  };
   return {
     authorize:context.authorize,
     authorizeKey(key:string){context.authorize();context.project(decode(key).projectId);context.authorize();},
     belongsToProject:(key:string,projectId:string)=>decode(key).projectId===projectId,
     conflictState:context.conflictState,
     canUpload:(key:string)=>context.canUploadProject(decode(key).projectId),
+    readReceived:(key:string,value:unknown)=>{const {project,parsed}=received(key,value);return {format:1,spaceId:context.spaceId,project,...parsed};},
     read(key:string) {
       const {projectId,id,definition:d}=decode(key),project=context.project(projectId),row=local(d,id,projectId);
       if(!row)return null;
@@ -76,24 +98,11 @@ export function createAggregatePortableOwner(db:ReplicaDatabase,definitions:read
         if(aggregateNamesProject(d))db.prepare(`DELETE FROM ${d.table} WHERE id=? AND project_id=?`).run(id,projectId);else db.prepare(`DELETE FROM ${d.table} WHERE id=?`).run(id);
         return;
       }
-      size(value);const wire=readFields(value,['format','spaceId','project','record','children'],[],invalid);
-      const project=readFields(wire.project,['id','title'],[],invalid);
-      if(wire.format!==1||wire.spaceId!==context.spaceId||project.id!==projectId||typeof project.title!=='string'||project.title.length>120)invalid();
-      const record=readRow(wire.record,d.columns,invalid),children=readFields(wire.children,d.children.map(c=>c.table),[],invalid);
-      if(record.id!==id||aggregateNamesProject(d)&&record.project_id!==projectId)invalid();
-      const parsed:AggregateRecords={record,children:{}};
-      for(const c of d.children){
-        const rows=children[c.table];if(!Array.isArray(rows)||rows.length>10000)invalid();
-        const seen=new Set<string>();
-        parsed.children[c.table]=rows.map(row=>{
-          const result=readRow(row,c.columns,invalid);
-          const identity=c.identityColumns??['id'],values=identity.map(k=>result[k]);
-          if(result[c.parent]!==id||values.some(v=>typeof v!=='string'||!v||v.length>200)||seen.has(JSON.stringify(values)))invalid();
-          seen.add(JSON.stringify(values));
-          const existing=db.prepare(`SELECT ${c.parent} FROM ${c.table} WHERE ${identity.map(k=>`${k}=?`).join(' AND ')}`).get(...values);
-          if(existing&&existing[c.parent]!==id)throw syncError("scope",'子记录标识已属于其他资产');
-          return result;
-        });
+      const {parsed}=received(key,value),record=parsed.record;
+      for(const c of d.children)for(const result of parsed.children[c.table]!){
+        const identity=c.identityColumns??['id'],values=identity.map(k=>result[k]);
+        const existing=db.prepare(`SELECT ${c.parent} FROM ${c.table} WHERE ${identity.map(k=>`${k}=?`).join(' AND ')}`).get(...values);
+        if(existing&&existing[c.parent]!==id)throw syncError("scope",'子记录标识已属于其他资产');
       }
       d.validate(parsed);d.dependencies?.(parsed,context,projectId);
       if(d.timestampVersionColumn){

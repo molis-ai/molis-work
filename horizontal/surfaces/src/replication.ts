@@ -42,6 +42,10 @@ export function surfaceConfigOwner(db: ReplicaDatabase, projectId: string, actor
       const rows = db.prepare(`SELECT ${columns} FROM surface_corrections WHERE actor_id=? ORDER BY slot_key,revision`).all(actor);
       return rows.length ? rows.map(correction) : null;
     },
+    readReceived(_key: string, data: unknown) {
+      if (!Array.isArray(data) || data.length > 2000) throw invalid();
+      return data.map(correction);
+    },
     apply(_key: string, data: unknown) {
       if (data !== null && (!Array.isArray(data) || data.length > 2000)) throw invalid();
       const rows = (data ?? []).map(correction);

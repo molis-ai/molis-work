@@ -16,7 +16,13 @@ Manifest 可选 `sync: { protocol_version: 1, collections: [{ id, title, schema_
 
 SDK 导出 `PluginSyncSnapshotAdapter`、`PluginSyncSnapshot`、`parsePluginSyncDeclaration`、`expandPluginSyncSelection`。依赖展开不会授予权限，不会自动选中新版本加入的可选集合。
 
-接收端宽容读取（D-03）：收到的对象用 SDK `readFields(value, required, optional, invalid)` 取字段，SQL 行用 `readRow(value, columns, invalid)`。缺必填字段才拒绝，不认识的字段忽略；两者只返回点名的字段，比较和保存都只用返回值，多出的字段不会落库。`invalid` 由 owner 自己给，错误码仍归 owner。类型与业务检查照旧在返回值上做。新增字段不需要升任何版本。
+接收端宽容读取（D-03，SLIM-08）：收到的对象用 SDK `readFields(value, fields, invalid)` 取字段，SQL 行用 `readRow(value, columns, invalid, badCell?)`。点名的字段缺失或为 `undefined` 就拒绝，`null` 算有；不认识的字段忽略。两者都返回只含点名字段的新对象，比较、保存和冲突副本都只用返回值，多出的字段不会落库。`invalid` 由 owner 自己给，错误码仍归 owner；类型与业务检查照旧在返回值上做。新增字段不需要升任何版本。
+
+宽容只朝一个方向：旧版本忽略新版本加的字段；新版本收到缺字段的旧副本仍然拒绝，没有「缺了就用默认值」的兜底。要给旧副本补默认值属于兼容规则，先在 `docs/system/CONTRACT-CHANGES.md` 登记并经用户同意。
+
+冲突副本只存本版本读得懂的那一份：owner 实现 `readReceived(key, value)`（`createSyncDocument` 与 SQLite replica 都有这个钩子），返回只含点名字段的副本；挂起冲突、`resolve` 和 `retryWaiting` 用的都是它。读不懂的副本（钩子抛错）按收到的原样留着，供用户查看和选择，它从没被应用过。
+
+已知代价：旧版本在本机改了某项资产并再次上传时，上传的是它读得懂的那一份，新版本加的字段会随之丢掉。字段要能经旧版本往返保留，得等协议给每项资产带上「原样保留的未知字段」，目前不做。
 
 公共 `createSyncJsonContent({spaceId,authorize,project?,restore?})` 为 owner 已选择的可携带 JSON 提供 1 MiB 内容块和完整清单。`project/restore` 只处理 owner 明确提供的字段及字节，不能导出任意表或扫描 Home；Pages 仅投影正文内嵌图片，Issue 仅投影它的图片列。目录按集合 ID 显式选择 content 工厂，Host 不猜文件字段。未知格式、跨空间/资产、错长度、分块及整体摘要均拒绝，最终仍经原 owner 语义校验和事务应用。
 

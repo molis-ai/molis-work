@@ -27,7 +27,7 @@ function rowToDefinition(row: Record<string, unknown>) {
 }
 
 function definition(input: unknown) {
-  const row = readFields(input, fields, [], refuse);
+  const row = readFields(input, fields, refuse);
   if (typeof row.name !== 'string' || typeof row.function_key !== 'string' || typeof row.primitive !== 'string'
     || (row.status !== 'draft' && row.status !== 'published') || typeof row.model !== 'string' || typeof row.instructions !== 'string'
     || !(row.scene_id === null || typeof row.scene_id === 'string') || !(row.scene_provider_id === null || typeof row.scene_provider_id === 'string')
@@ -65,6 +65,7 @@ export function judgmentConfigReplica(db: DatabaseSync, spaceId: string, authori
       if (!row) return null;
       return rowToDefinition(row);
     },
+    readReceived: (_id, data) => definition(data),
     apply(id, data) {
       const row = db.prepare(`SELECT id,name,function_key,primitive,status,version,model,instructions,criteria_json,scene_id,scene_version,scene_provider_id,
         subject_kinds_json,scene_map_json,action_map_json,created_at,published_at,updated_at,config_hash,last_preview_json FROM functions WHERE id=?`).get(id) as Record<string, unknown> | undefined;

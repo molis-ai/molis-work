@@ -14,9 +14,9 @@ export const PROJECT_SECTIONS_INLINE_ENCODING={format:1} as const;
 
 /** Complete pure owner validation before project creation; target identity and execution guards remain transactional. */
 export function validateProjectContentReplication(value:unknown,definitions:readonly ProjectReplicaDefinition[],context:{spaceId:string;projectId:string;authorize():void}){
- context.authorize();size(value);const wire=readFields(value,['format','spaceId','project','facts'],[],invalid);const project=readFields(wire.project,['id','title'],[],invalid);
+ context.authorize();size(value);const wire=readFields(value,['format','spaceId','project','facts'], invalid);const project=readFields(wire.project,['id','title'], invalid);
  if(wire.format!==PROJECT_SECTIONS_INLINE_ENCODING.format||wire.spaceId!==context.spaceId||project.id!==context.projectId||typeof project.title!=='string'||!project.title.trim()||project.title.length>120)invalid();
- const facts=readFields(wire.facts,definitions.map(d=>d.id),[],invalid);const rows=definitions.map(d=>{const part=validateProjectReplicaRows(facts[d.id],d,context.projectId);d.validate(part,context.projectId);return part;});
+ const facts=readFields(wire.facts,definitions.map(d=>d.id), invalid);const rows=definitions.map(d=>{const part=validateProjectReplicaRows(facts[d.id],d,context.projectId);d.validate(part,context.projectId);return part;});
  context.authorize();return rows;
 }
 /** Transactional project replication of explicit owner sections, without discovery or execution. */
@@ -29,6 +29,9 @@ export function createProjectContentReplicaFactory(definitions:readonly ProjectR
   const check=(input:string)=>{if(input!==key)throw errors.sync_sections_scope('项目同步资产不匹配');};
   return createSqliteReplica(namespacedReplicaDatabase(db,namespace),{authorize:context.authorize,conflictState:context.conflictState,
    read(input){check(input);const facts=Object.fromEntries(definitions.map((d,i)=>[d.id,sections[i]!.validate(sections[i]!.read())]));if(!Object.values(facts).some(part=>Object.values(part).some(rows=>rows.length)))return null;const wire={...PROJECT_SECTIONS_INLINE_ENCODING,spaceId:context.spaceId,project:{id:context.projectId,title:context.title},facts};size(wire);return wire;},
+   readReceived(input,value){check(input);const rows=validateProjectContentReplication(value,definitions,context);
+    const project=readFields(readFields(value,['project'],invalid).project,['title'],invalid);
+    return {...PROJECT_SECTIONS_INLINE_ENCODING,spaceId:context.spaceId,project:{id:context.projectId,title:project.title},facts:Object.fromEntries(definitions.map((d,i)=>[d.id,rows[i]]))};},
    apply(input,value){check(input);db.exec('PRAGMA defer_foreign_keys=ON');
     if(value===null){[...sections].reverse().forEach(section=>section.clear(true));return;}
     const pure=validateProjectContentReplication(value,definitions,context);const rows=definitions.map((_d,i)=>sections[i]!.validate(pure[i]));

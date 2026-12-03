@@ -42,9 +42,6 @@ test("RAC-2619 real signed File previews show exact origins for initial installa
     services: (await homeIntegrationRegistry(f.home)).connectionServices().filter(entry => entry.owner === pluginId) });
   const cancel = async () => { await page.click("[data-plugin-trust-preview] .mw-btn--secondary"); await page.wait("document.querySelector('[data-plugin-trust-preview]').hidden"); };
   const confirm = async () => {
-    if (await page.evaluate("!!document.querySelector('[data-plugin-trust-preview] input')")) {
-      await page.fill("[data-plugin-trust-preview] input", "Fixture publisher");
-    }
     await page.click("[data-plugin-trust-preview] .mw-btn--primary");
     await page.wait("document.querySelector('[data-plugin-trust-preview]').hidden", { describe: "document.querySelector('[data-plugin-trust-error]')?.innerText" });
   };

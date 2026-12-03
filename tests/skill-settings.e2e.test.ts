@@ -58,7 +58,6 @@ test("SKP-01 SKP-08 SKP-10: Skill installation and settings work through the act
   await page.command("DOM.setFileInputFiles", { nodeId: input.nodeId, files: [file] });
   await page.wait("document.querySelector('[data-plugin-trust-preview]')?.innerText.includes('这个包带的技能')", { describe: "document.querySelector('[data-plugin-trust-error]')?.innerText" });
   assert.equal(homeAgentDefinitions(f.home).skills.settings(project.project_id).length, 0);
-  await page.fill("[data-plugin-trust-preview] input", "Skill test publisher");
   await page.click("[data-plugin-trust-preview] .mw-btn--primary");
   await page.wait("!!document.querySelector('.skill-segments')", { describe: "document.querySelector('[data-plugin-trust-error]')?.innerText" });
   assert.equal(homeAgentDefinitions(f.home).skills.settings(project.project_id).length, 0, "installation never enables a Skill");
@@ -184,7 +183,6 @@ test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox
   const input = await page.command<{ nodeId: number }>("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "[data-plugin-trust-pick]" });
   await page.command("DOM.setFileInputFiles", { nodeId: input.nodeId, files: [file] });
   await page.wait("document.querySelector('[data-plugin-trust-preview]')?.innerText.includes('Field Notes')", { describe: "document.querySelector('[data-plugin-trust-error]')?.innerText" });
-  await page.fill("[data-plugin-trust-preview] input", "Field Notes Publisher");
   await page.click("[data-plugin-trust-preview] .mw-btn--primary");
   await page.wait("document.querySelector('[data-plugin-trust-preview]')?.hidden === true", { describe: "document.querySelector('[data-plugin-trust-error]')?.innerText" });
 

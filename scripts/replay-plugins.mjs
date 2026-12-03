@@ -29,7 +29,7 @@ const corpusFile = path.resolve(root, args.includes("--corpus") ? args[args.inde
 const json = args.includes("--json");
 
 const { parsePluginManifest } = await import("@molis-ai/molis-work-plugin-sdk");
-const { MolisWorkLocalHost, molisWorkHostProjectReference, runningProjectPlatform } = await import("@molis-ai/molis-work-app-local-host");
+const { MolisWorkLocalHost, molisWorkHostProjectReference, registerHostCode, runningProjectPlatform } = await import("@molis-ai/molis-work-app-local-host");
 const { withMolisWorkProjectCatalog } = await import("@molis-ai/molis-work-app-desktop");
 const { verifyPluginPackageSignature } = await import("@molis-ai/molis-work-plugin-runtime");
 const { expectAnswer, installedPluginSession, residentHost } = await import("./replay-plugins/signed-session.mjs");
@@ -176,7 +176,9 @@ async function replay(sample) {
       const shipped = platform.runtime.list().find(item => item.plugin_id === definition.manifest.plugin_uuid);
       if (shipped?.version !== definition.manifest.version) throw new Error(`the packed ${definition.manifest.plugin_uuid} is ${definition.manifest.version}, the Host ships ${shipped?.version}`);
     }
-    const upgraded = nextVersion(definition);
+    // A built-in's packed copy is the Host's own build, so it is registered as code the Host owns, as the Host registers what it ships;
+    // only owned code may take a shipped id (`assertInstallIdentity`). A fixture stays the test's own object, admitted in-process.
+    const upgraded = builtIn ? registerHostCode(nextVersion(definition)) : nextVersion(definition);
     if (!builtIn) installed.add(upgraded);
     await platform.upgrade(definition.manifest.plugin_uuid, upgraded);
     const record = platform.runtime.list().find(item => item.plugin_id === definition.manifest.plugin_uuid);

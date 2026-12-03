@@ -122,7 +122,7 @@ Manifest 增加 `state_machines`（合同变更）：每条只放平台需要的
 
 | 形态 | 声明来源 | 启动核对 | 为什么 |
 | --- | --- | --- | --- |
-| 内置、随宿主执行的插件（`execution: "host"`，含 `native`/`app`/`integration`） | `src/manifest.ts` + 插件 `start()` 返回的机器声明 | **双向核对**：清单说的与代码做的不一致（多、少、状态集不同）→ 启动失败 | 两边都由我们写，核对能防漂移 |
+| 内置、随宿主执行的插件（`execution: "host"`，含 `native`/`app`/`integration`） | `src/manifest.ts` + 插件 `start()` 返回的机器声明 | 交出才核对：代码交出的与清单不一致（多、状态集不同）→ 启动失败；一台不交出不核对（第 113 批 X-1a 依据决定 70 删去「必须兑现」） | 状态机按需自愿申报，不按代码由谁写分叉 |
 | 创作台生成插件（沙箱，宿主代写 Manifest） | 创作台设计合同（[SandboxPluginContract](../../packages/contracts/src/platform/plugin-sandbox.ts)）由宿主生成 Manifest；宿主按合同构造 contribution | **不需要代码核对**：Manifest 与 contribution 都由宿主生成；由创作台校验 + 回放负责一致性 | 生成插件没有手写 `defineStateMachine`；硬套核对没有对象 |
 | 未来第三方沙箱 app/integration（当前形态未实现） | Manifest（安装包） | 先做**声明式**：只校验形状；等其执行形态支持回报 contribution 再核对 | 当前 [THIRD-PARTY-PLUGINS.md](../../docs/system/THIRD-PARTY-PLUGINS.md) 已说明第三方 native/app/integration 沙箱形态还不存在 |
 | 本地开发 `plugin dev` | Manifest + 开发 loader 加载的定义 | 有代码声明就核对；没有则只校验清单 | 开发态允许逐步补 |

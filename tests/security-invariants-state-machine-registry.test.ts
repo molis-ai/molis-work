@@ -85,7 +85,7 @@ test("SMP-05 SMP-20 S-state-machine-lifecycle-steps a lifecycle step the platfor
 test("SMP-06 S-state-machine-redemption a built-in plugin whose code runs other machines than its Manifest declares does not start; the others do", async () => {
   const id = "a4ef7e48-dcae-4707-ac0b-4d9dc9300cf5", other = "68ac225e-e07a-4462-89b0-1e83ca92e640";
   const declared = { ...machineOf(id, { open: "idle", closed: "done", archived: "archived" }), terminal: ["closed", "archived"] };
-  const wrong: Array<[string, (() => unknown) | undefined]> = [
+  const wrong: Array<[string, () => unknown]> = [
     ["a different family", () => [{ ...declared, states: { open: "running", closed: "done" } }]],
     ["a different version", () => [{ ...declared, version: 2 }]],
     ["an extra state", () => [{ ...declared, states: { ...declared.states, lost: "failed" } }]],
@@ -95,14 +95,13 @@ test("SMP-06 S-state-machine-redemption a built-in plugin whose code runs other 
     ["an undeclared machine", () => [declared, { ...declared, machine_id: id + ".extra" }]],
     ["the same machine twice", () => [declared, declared]],
     ["not a list", () => ({ [declared.machine_id]: declared })],
-    ["nothing at all", undefined],
   ];
   for (const [label, delivered] of wrong) {
     const starts: string[] = [];
     const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
     const broken = runtime.install({ definition: registerHostCode(definitionOf(manifestOf(id, [declared]), delivered, starts)), deployment: "local" }).install.install_id;
     const sound = runtime.install({ definition: registerHostCode(definitionOf(manifestOf(other, [machineOf(other)]), () => [machineOf(other)], starts)), deployment: "local" }).install.install_id;
-    await assert.rejects(runtime.start(broken), error => error instanceof Error && (delivered === undefined || !Array.isArray(delivered()) || error.message.includes(id + ".")), label);
+    await assert.rejects(runtime.start(broken), error => error instanceof Error && (!Array.isArray(delivered()) || error.message.includes(id + ".")), label);
     assert.notEqual(runtime.get(broken).state, "running", label);
     assert.equal(runtime.contribution(broken), null, label);
     await runtime.start(sound);
@@ -112,6 +111,10 @@ test("SMP-06 S-state-machine-redemption a built-in plugin whose code runs other 
   const matching = runtime.install({ definition: registerHostCode(definitionOf(manifestOf(id, [declared]), () => [declared])), deployment: "local" }).install.install_id;
   await runtime.start(matching);
   assert.equal(runtime.get(matching).state, "running");
+  // Decision 70: machines are declared by choice, so code that gives none owes none, whoever wrote it.
+  const silent = runtime.install({ definition: registerHostCode(definitionOf(manifestOf(other, [machineOf(other)]), undefined)), deployment: "local" }).install.install_id;
+  await runtime.start(silent);
+  assert.equal(runtime.get(silent).state, "running", "the Host's own code that gives no machines is not checked against code");
 });
 
 test("SMP-06 SMP-15 a development plugin is checked when its code gives machines, and starts when it gives none", async () => {

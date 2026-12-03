@@ -2,6 +2,7 @@ import { projectInstallation } from "./fixtures/signed-package-host.js";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { execFileSync } from "node:child_process";
 import { openTestHome } from "./fixtures/test-home.js";
+import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { signedAgentPackage, newPublisher, PACKAGE_PLUGIN_ID } from "./fixtures/sandbox-package.js";
 import { person } from "./fixtures/home-sandbox.js";
 import { AgentHost, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
@@ -431,10 +432,19 @@ test("RAC-2636/2641/2643 signed mixed registrations survive two projects, cold r
     const restored = reg.signedRoles().find(item => item.owner_id === PACKAGE_PLUGIN_ID)!;
     assert.equal(restored.default_ref.source.plugin_version, "1.2.0"); assert.equal(reg.signedMaterial(restored.install_id, restored.default_ref).body, "我的角色修订");
     await h.close(); await host.close();
+    // A Host reopened over this Home reads its project catalog, as the served Home does; without it no partition's membership is known
+    // and no plugin starts there (#2501, UPP-21).
+    const catalogHost = () => {
+      const made = new MolisWorkLocalHost({ homeDirectory: h.home, completeText: null });
+      made.configurePersonalPlanning(h.home, made.ensureWebCatalog(h.home, openMolisWorkProjectCatalog).withCatalog);
+      return made;
+    };
     const cold = execFileSync(process.execPath, ["--input-type=module", "-e", `
       import { MolisWorkLocalHost, homeAgentDefinitions } from "@molis-ai/molis-work-app-local-host";
+      import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
       const [home, reference, promptKey] = process.argv.slice(1);
       const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+      host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
       try {
         const ref = JSON.parse(reference);
         await host.inspectActions({ actor_id: "web-user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: ref.project_id, permissions: [] }, ref);
@@ -445,7 +455,7 @@ test("RAC-2636/2641/2643 signed mixed registrations survive two projects, cold r
     const persisted = JSON.parse(cold.split("\n").find(line => line.startsWith('{"recovered":'))!);
     assert.equal(persisted.project.body, "我的角色修订"); assert.equal(persisted.project.default_ref.source.plugin_version, "1.2.0");
     assert.equal(persisted.methods.filter((item: { owner_id: string }) => item.owner_id === PACKAGE_PLUGIN_ID).length, 1);
-    host = new MolisWorkLocalHost({ homeDirectory: h.home, completeText: null });
+    host = catalogHost();
     await host.inspectActions(person(a.project_id), a.reference); complete(PACKAGE_PLUGIN_ID);
     const recovered = homeAgentDefinitions(h.home);
     assert.equal(recovered.prompt(prompt.key).body, "我的角色修订"); assert.equal(recovered.prompt(prompt.key).default_ref!.source.plugin_version, "1.2.0");
@@ -455,7 +465,7 @@ test("RAC-2636/2641/2643 signed mixed registrations survive two projects, cold r
     await host.close();
     const stored = join(directory, "bundle.json"); chmodSync(stored, 0o600);
     const changed = JSON.parse(readFileSync(stored, "utf8")); changed.payload.files.find((item: { path: string }) => item.path === "agent/role.md").content_base64 = Buffer.from("被篡改的正文").toString("base64"); writeFileSync(stored, JSON.stringify(changed)); chmodSync(stored, 0o400);
-    host = new MolisWorkLocalHost({ homeDirectory: h.home, completeText: null }); await host.inspectActions(person(a.project_id), a.reference);
+    host = catalogHost(); await host.inspectActions(person(a.project_id), a.reference);
     assert.equal((await offered()).some(roleOf(PACKAGE_PLUGIN_ID)), false, "a tampered kept package offers no role");
   } finally { await host.close(); }
 });

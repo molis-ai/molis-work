@@ -539,3 +539,8 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **`platform/actions`：** 删除错误码 `actions.version_required`。内核整删 `version-precondition.ts`，`@molis-ai/molis-work-kernel` 不再导出 `assertActionCommandInput`；助理 preflight 改用 `assertActionInput`，与派发同一份 Schema 校验。
   - **对调用方：** AI、MCP、工作流、页面都只按动作自己的 Schema 校验。Schema 里写成可选的读取版本（`expected_version`、`expected_revision`、`expected_revisions`、`expected_updated_at`）不带也能改；带了而对不上，由事实主人按自己的规则拒绝（如 `todo.conflict`、判断规则的 `functions.draft_stale`）；Schema 写成必填的，缺了对谁都是 `actions.input_invalid`。原来按 `actions.version_required` 让模型「先读再改」的提示照旧有效，换成看主人的冲突码。
   - **快照：** `contracts/platform/actions`、`contracts/platform/plugin` 重生成。
+- **第 113 批 U 线：每页一个读屏播报口 `window.molisAnnounce`**（#2524；`packages/plugin-sdk/src/page-globals.ts`，S-47）。
+  - **新增类型与参数：** `AnnounceOptions = { urgent?: boolean }`；`molisAnnounce(text, options?)` 多一个可选参数，`urgent` 时立即读（assertive），否则礼貌地读一次。
+  - **行为：** 页面的两块朗读区由共用反馈脚本建好，复制按钮、`molisToast` 等都经它读；提示条自身的字不再单独朗读。插件画面里的 `molisAnnounce` 转给宿主页读，只认已连接且可见的当前帧，空的不读。
+  - **对调用方：** 原来只传一句话的写法不变；插件不必再自建隐藏的朗读区。
+  - **快照：** `tooling/gates/api/plugin-sdk/page-globals.txt` 重生成。

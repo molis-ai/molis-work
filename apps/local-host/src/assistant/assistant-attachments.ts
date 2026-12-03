@@ -155,7 +155,7 @@ export class AssistantMaterialAccess {
       }
       // Same budget as the composer's ordinary text. Images and registered capabilities have their own limits.
       if (item.kind !== "image" && item.kind !== "capability" && !item.reference) total += text?.length ?? 0;
-      if (total > MAX_MATERIAL_TEXT) throw assistantErrors.invalid("材料正文合计过长，请只带需要的片段");
+      if (total > MAX_MATERIAL_TEXT) throw assistantErrors.invalid(TOO_LONG);
       resolved.push(item.file_attachment ? { ...item, text, ...(truncated ? { truncated: true as const } : {}) } : item);
     }
     return resolved;

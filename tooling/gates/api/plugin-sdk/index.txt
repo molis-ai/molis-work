@@ -251,6 +251,18 @@ export type { KitToolOrigin } from "@molis-ai/molis-work-contracts/platform/kit-
 export type { KitUsage } from "@molis-ai/molis-work-contracts/platform/kit-report";
 export type { KitVersion } from "@molis-ai/molis-work-contracts/platform/kit-report";
 
+export interface LineMergeInput {
+    readonly base: string | undefined;
+    readonly mine: string;
+    readonly theirs: string;
+}
+
+export interface LineMergeResult {
+    readonly text: string;
+    readonly marks: OtherEditMark[];
+    readonly coarse: boolean;
+}
+
 export declare const MATERIAL_EXTENSIONS: {
     readonly text: readonly [".txt", ".md", ".markdown", ".html", ".htm", ".csv", ".json", ".log"];
     readonly image: readonly [".png", ".jpg", ".jpeg", ".webp", ".heic", ".heif", ".tif", ".tiff", ".bmp", ".gif"];
@@ -266,6 +278,11 @@ export type { MaterialUpload } from "@molis-ai/molis-work-contracts/services/mat
 export type { MissedRun } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { ObjectLinkPlace } from "@molis-ai/molis-work-contracts/platform/object-link";
 export type { OpenTarget } from "@molis-ai/molis-work-contracts/platform/actions";
+
+export interface OtherEditMark {
+    readonly start: number;
+    readonly text: string;
+}
 
 export type OverviewRowCheck = {
     readonly columns: Readonly<Record<string, PluginSqlValue>>;
@@ -969,6 +986,8 @@ export declare function joinLines(lines: readonly DiffLine[]): string;
 export { linkedArtifactVersion } from "@molis-ai/molis-work-contracts/platform/actions";
 export { linksToArtifactVersion } from "@molis-ai/molis-work-contracts/platform/actions";
 
+export declare function liveMarks(text: string, marks: readonly OtherEditMark[]): OtherEditMark[];
+
 export declare function localizeManifestActions(definitions: readonly ActionDefinition[], keys: Readonly<Record<string, readonly [title: string, description: string]>>): ActionDefinition[];
 
 export declare function localizeManifestPermissions(permissions: readonly PluginPermissionDeclaration[], reasons: Readonly<Record<string, {
@@ -983,6 +1002,13 @@ export declare function matchDeclaredPageRoute(manifests: Iterable<Pick<PluginMa
 export declare function matchPageRoute(routes: readonly UiPageRouteDeclaration[], pathname: string, query: {
     get(name: string): string | null;
 }): PageRouteMatch | null;
+
+export declare function mergeLine(input: LineMergeInput): {
+    readonly text: string;
+    readonly other: string | null;
+};
+
+export declare function mergeLines(input: LineMergeInput): LineMergeResult;
 
 export declare function mergePromptCommands<Command extends PromptCommandFile>(...lists: readonly (readonly Command[])[]): Command[];
 

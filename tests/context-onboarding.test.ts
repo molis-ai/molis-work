@@ -18,6 +18,7 @@ import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-wor
 import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 import { asOAuthAnswer, oauthNetwork } from "./fixtures/oauth-network.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
+import { pagesBodyContent } from "@molis-ai/molis-work-plugin-pages/contract";
 import { TODO_ORGANIZE_BASIC } from "@molis-ai/molis-work-plugin-todo";
 import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { CONTEXT_ONBOARDING_HOME_STORE, withContextJourneys, type ContextJourney } from "../apps/local-host/dist/context-onboarding-store.js";
@@ -784,7 +785,7 @@ test('RAC-617 PG-088 a real Pages body_too_large refusal is halved by the plugin
     assert.ok(parts.every((d,i)=>d.title.endsWith(` · 第 ${i+1} / 2 部分`)),parts.map(d=>d.title).join(', '));
     const restored=parts.map(part=>{
       const body=pages.get(part.id).body;
-      assert.ok(JSON.stringify(body).length<=1_400_000,'the persisted part fits onboarding and Pages');
+      assert.ok(JSON.stringify(pagesBodyContent(body)).length<=1_400_000,'the persisted part fits onboarding and Pages');
       return textOf(body);
     }).join('');
     const metadata=`原标题：${ref.title}来源：${ref.path} · 版本 ${ref.version}`;

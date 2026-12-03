@@ -18,13 +18,14 @@ import { slashPlugin, mentionPlugin } from "./editor-insert-menu.js";
 import { chromePlugin } from "./editor-gap.js";
 import { handlePaste, handleDrop } from "./editor-paste.js";
 import { nodesToMarkdown } from "./to-markdown.js";
-import { emptyDoc, nodeFromUnknown, pagesSchema, safePagesHeadingLevel } from "./schema.js";
+import { emptyDoc, nodeFromUnknown, pagesNodeJSON, pagesSchema, safePagesHeadingLevel } from "./schema.js";
 import { pagesFocusPlugin } from "./focus.js";
 import type { Translate, PagesEditorMountOptions, PagesEditorHandle } from "./editor-types.js";
 import { format } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { bindEditorWords, refreshEditorWords, t, overlayRoot, keepFocus } from "./editor-view-ui.js";
 import { codeHighlightPlugin } from "./editor-node-media.js";
 import { hoverHandlePlugin } from "./editor-block-plugin.js";
+import { absorbBlocks, blockIdsPlugin } from "./editor-block-ids.js";
 import { createEditorPopup } from "./editor-popup.js";
 import { createBlockForms, createTextForms } from "./editor-popup-forms.js";
 import { createEditorAi } from "./editor-ai.js";
@@ -33,6 +34,7 @@ import { handlePagesClick, handlePagesTextInput, handlePagesTripleClick, pagesDo
 export { mountComments } from "./comment-side-client.js";
 export { bindComments } from "./comment-editor-client.js";
 export { emptyDoc, pagesSchema };
+export { editedBlocks } from "./editor-block-ids.js";
 export { applyToPagesFrozen, freezePagesFocus, readPagesFocus, releasePagesFrozen, resolvePagesFrozen, type PagesFocus, type FrozenPagesFocus } from "./focus.js";
 export { mountPagesLanding } from "./landing-editor.js";
 export type { PagesEditorHandle, PagesToolItem, PagesToolGroup, PagesCommandPreset, PagesListItem, PagesEditorMountOptions } from "./editor-types.js";
@@ -193,6 +195,7 @@ export function mount(host: HTMLElement, options: PagesEditorMountOptions = {}):
     findPlugin(options.translate),
     keymap({ Escape: selectEnclosingBlock }),
     pagesFocusPlugin({ onFocus: options.onFocus }),
+    blockIdsPlugin(options.translate),
     ...(options.plugins ?? []),
   ];
 
@@ -265,7 +268,7 @@ export function focusStart(handle: PagesEditorHandle): void {
 }
 
 export function getDoc(handle: PagesEditorHandle): unknown {
-  return handle.view.state.doc.toJSON();
+  return pagesNodeJSON(handle.view.state.doc);
 }
 
 /** Whether a stored body is one this editor can show as it is (an empty body is). */
@@ -282,6 +285,11 @@ export function setDoc(handle: PagesEditorHandle, value: unknown): void {
     doc,
     plugins: handle.view.state.plugins,
   }));
+}
+
+/** Brings a save's merged body into the editor beside what was typed since `sent` (roadmap item 75); see `absorbBlocks`. */
+export function absorb(handle: PagesEditorHandle, sent: unknown, saved: unknown): boolean {
+  return absorbBlocks(handle.view, sent, saved);
 }
 
 export function destroy(handle: PagesEditorHandle): void {

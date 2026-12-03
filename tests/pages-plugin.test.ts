@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { pagesBodyContent } from "@molis-ai/molis-work-plugin-pages/contract";
 import { openTestHome } from "./fixtures/test-home.js";
 
 import { placeFloating, scrollShouldFollow } from "@molis-ai/molis-work-plugin-sdk/browser";
@@ -794,7 +795,7 @@ test("Pages：新建、改标题和正文、重开还在", async () => {
     const listed = reopened.list();
     assert.equal(listed.length, 1);
     assert.equal(listed[0]?.title, "周记 · 改过");
-    assert.equal(JSON.stringify(listed[0]?.body), JSON.stringify(body));
+    assert.equal(JSON.stringify(pagesBodyContent(listed[0]?.body)), JSON.stringify(body), "the body reads back as written; block ids are not content");
     reopened.close();
   });
 });

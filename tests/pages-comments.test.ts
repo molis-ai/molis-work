@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { ActionService, CapabilityRegistry } from "@molis-ai/molis-work-kernel";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PagesBody, PagesCommentThread } from "@molis-ai/molis-work-plugin-pages/contract";
+import { pagesBodyContent, type PagesBody, type PagesCommentThread } from "@molis-ai/molis-work-plugin-pages/contract";
 import type { AssistantThreadContext } from "@molis-ai/molis-work-contracts/services/assistant";
 import { createPagesCommentHandlers, ownPagesStores, pageAnnotations, pagesCommentActions } from "@molis-ai/molis-work-plugin-pages";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
@@ -23,7 +23,7 @@ test("PAS-02 PAS-09: Pages persists scoped threads, preserves annotations and no
     const first = store.comments.append(input);
     assert.equal(first.messages.length, 2);assert.equal(first.messages[0]!.author, "annotation");
     assert.equal(first.messages[0]!.body, "保留原批注");assert.equal(first.anchor.excerpt, "可定位的原文");
-    assert.deepEqual(store.get(page.id).body, body(true));
+    assert.deepEqual(pagesBodyContent(store.get(page.id).body), body(true));
     assert.deepEqual(store.comments.append(input), first);
     assert.throws(() => store.comments.append({ ...input, body: "不同内容" }), /内容已改变/);
     const elsewhere = openPagesStore(home, "b");
@@ -59,7 +59,7 @@ test("PAS-08 PAS-10: real action dispatcher refuses forged authorship, wrong tar
     const contextInput = { ...target, message_id: thread.messages[0]!.message_id, draft: { text: "用户明确附上的未保存内容", revision: String(page.version) } };
     const context = await service.invoke(caller, pagesCommentActions.context, contextInput) as AssistantThreadContext;
     assert.match(context.text, /用户明确附上的未保存草稿/);assert.match(context.text, /未保存内容/);
-    assert.doesNotMatch(context.text, /可定位的原文/);assert.deepEqual(store.get(page.id).body, body(true));
+    assert.doesNotMatch(context.text, /可定位的原文/);assert.deepEqual(pagesBodyContent(store.get(page.id).body), body(true));
     await assert.rejects(service.invoke(caller, pagesCommentActions.context, { ...contextInput, draft: { ...contextInput.draft, revision: "99" } }), /正文已改变/);
     // Another partition is another library (batch 107): the host hands partition b its own store, where this thread does not exist.
     const other = openPagesStore(home, "b"), elsewhere = new ActionService(new CapabilityRegistry<ActionCallContext>());

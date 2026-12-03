@@ -7,7 +7,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bindActionClient, type ActionAudience, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { pagesActions, PAGES_ACTION_PERMISSIONS, blocksFromMarkdown } from "@molis-ai/molis-work-plugin-pages";
+import { pagesActions, PAGES_ACTION_PERMISSIONS, blocksFromMarkdown, pagesNodeJSON } from "@molis-ai/molis-work-plugin-pages";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, initializeProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 
@@ -28,12 +28,12 @@ test("RAC-615 the body the action returns is the one Pages' own Markdown reader 
     const blocks = blocksFromMarkdown(markdown);
     assert.ok(blocks, "the sample is structured text");
     const { body } = await as("user").invoke(pagesActions.bodyFromMarkdown, { markdown });
-    assert.deepEqual(body, { type: "doc", content: blocks.map(block => block.toJSON()) });
+    assert.deepEqual(body, { type: "doc", content: blocks.map(pagesNodeJSON) });
     // A body with the document shape the importer takes, so the first-run flow can hand it straight to `importDocuments`.
     const plain = "no structure here, just a sentence";
     const expected = blocksFromMarkdown(plain);
     const converted = (await as("user").invoke(pagesActions.bodyFromMarkdown, { markdown: plain })).body;
-    assert.deepEqual(converted, { type: "doc", content: expected ? expected.map(block => block.toJSON()) : [{ type: "paragraph", content: [{ type: "text", text: plain }] }] });
+    assert.deepEqual(converted, { type: "doc", content: expected ? expected.map(pagesNodeJSON) : [{ type: "paragraph", content: [{ type: "text", text: plain }] }] });
   });
 });
 

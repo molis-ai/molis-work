@@ -123,7 +123,7 @@ async function workbench(t: { after(fn: () => void): void }, routes: Record<stri
     addEventListener() {}, dispatchEvent() { return true; },
     MolisWorkPagesEditor: { bindComments: () => async () => {}, mountPagesLanding: () => ({ report() {} }), emptyDoc: () => ({ type: "doc", content: [] }), canShow: () => true,
       mount: (_host: unknown, options: { doc: unknown; onChange(): void }) => { editorBody = options.doc; editorChanged = options.onChange; return {}; },
-      setDoc: (_editor: unknown, body: unknown) => { editorBody = body; }, getDoc: () => editorBody },
+      setDoc: (_editor: unknown, body: unknown) => { editorBody = body; }, getDoc: () => editorBody, editedBlocks: () => [] },
   };
   windowStub.parent = windowStub;
   Object.assign(globalThis, {

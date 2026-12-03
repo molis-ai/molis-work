@@ -27,6 +27,6 @@
 1. **唯一依赖 `../kit/`**：
    - 构建命令：`pnpm build && node docs/design/kit/build.mjs`（同时生成 `kit.css`、`kit.js`、`settings.css` 与 `dist/{arrival.css,workbench.css,settings.css,theme.js,sprite.js,foundation.js}`）。
    - 禁止新建第二套 `_catalog`、`component-board` 或跨原型互相引用兄弟目录样式；原型的额外微调样式只放在本目录内且只用语义 CSS 变量。
-2. **只写参考，不冒充规范**：每个新原型目录放一份简短 `README.md`（标明对应批次、备选方案与用户已选方向），并在 `docs/design/README.md` 登记链接（`scripts/gates/doc-indexes.mjs` 强制每个 `docs/design/*/README.md` 均被索引）。
+2. **只写参考，不冒充规范**：每个新原型目录放一份简短 `README.md`（标明对应批次、备选方案与用户已选方向），并在 `docs/design/README.md` 登记链接（约定，无门禁；漏登记会让原型找不到）。
 3. **严禁新增 `.impeccable/` 入库文件**：评审截图放被忽略的 `.impeccable/qa/review/`；`scripts/gates/impeccable-files.mjs` 对每个 `.impeccable/` 组只许减不许增（挪动旧目录内的 `design.json` 侧车文件会被当成新组拦截，归档前须经用户确认删除历史 sidecar 或保留原地）。
-4. **归档必清全仓 Markdown 断链**：移动目录后立即批量更新所有非 `archive/` Markdown 对该目录的相对链接，并跑 `pnpm health:check` 保证 `doc-links` 与 `doc-indexes` 均归零。
+4. **归档必清全仓 Markdown 断链**：移动目录后立即批量更新所有非 `archive/` Markdown 对该目录的相对链接，并跑按需工具 `node scripts/gates/doc-links.mjs` 确认断链归零。

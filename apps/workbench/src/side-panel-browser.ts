@@ -1,4 +1,4 @@
-import { ASSISTANT_MESSAGE_MATERIAL_LIMITS } from "@molis-ai/molis-work-contracts/services/assistant";
+import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { SidePanelPrimitives } from "./side-panel.js";
@@ -373,10 +373,10 @@ export const SIDE_BROWSER_SCRIPT = String.raw`(() => {
         const capture=(await post('capture',{})).capture;
         const at=globalThis.t.text("common.generated.formatted", { value: { kind: "date", at: capture.captured_at, style: "datetime-with-seconds" } });
         const title=(capture.selection?globalThis.t.text("workbench.side-panel-browser.selection-page"):globalThis.t.text("workbench.side-panel-browser.web-page-2"))+' · '+(capture.title||capture.origin);
-        // Where and when stay whole; only the page's words are cut, to what one page message may bring, and the head says so.
+        // Where and when stay whole; only the page's words are cut, to one material's text, and the head says so.
         const head=globalThis.t.text("workbench.side-panel-browser.source-url",{url:capture.url})+'\n'+globalThis.t.text("workbench.side-panel-browser.taken-side-panel-browser",{at});
         const note='\n'+globalThis.t.text("workbench.side-panel-browser.page-long-only-its-beginning-was-taken");
-        const body=cutWhole(capture.text,Math.max(0,${ASSISTANT_MESSAGE_MATERIAL_LIMITS.text_chars}-head.length-note.length-2));
+        const body=cutWhole(capture.text,Math.max(0,${CONVERSATION_ATTACHMENT_LIMITS.material_text_chars}-head.length-note.length-2));
         const text=head+(capture.truncated||body.length<capture.text.length?note:'')+'\n\n'+body;
         window.dispatchEvent(new CustomEvent('molis:assistant-message',{detail:{message_id:crypto.randomUUID(),purpose:'suggest',source:{surface:'browser',title:globalThis.t.text("workbench.side-panel-browser.side-panel-browser")},
           text:'',materials:[{title,text}]}}));

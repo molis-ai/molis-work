@@ -6,9 +6,20 @@ import { KNOWLEDGE_PROVIDER_ID, KNOWLEDGE_READ_MAX_CHARS, knowledgeActions, type
 import { CONVERSATION_ATTACHMENT_LIMITS, CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import { assistantErrors } from "./assistant-errors.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** What one Send may carry beside its words (how many materials, how much text in all, how many images): the contract's one copy, which the composer reads too. */
-const { round_materials: MAX_MATERIALS, round_text_chars: MAX_MATERIAL_TEXT, round_images: MAX_IMAGES } = CONVERSATION_ATTACHMENT_LIMITS;
+const { round_materials: MAX_MATERIALS, round_text_chars: MAX_MATERIAL_TEXT, round_images: MAX_IMAGES, material_text_chars: MAX_ONE_TEXT } = CONVERSATION_ATTACHMENT_LIMITS;
+
+/**
+ * Text brought to a round without a file behind it (a page's prepared card, a part a work hands out): the rule the composer and
+ * the page keep for every way in. Within the contract's `material_text_chars` it goes as it is; a longer one brings its beginning,
+ * cut on a whole character, and its title says so, so nothing is left out in silence.
+ */
+export function broughtText(title: string, text: string): { title: string; text: string } {
+  return text.length <= MAX_ONE_TEXT ? { title, text }
+    : { title: uiText.text("workbench.brought-text.beginning-only", { title: cutHead(title, 180) }), text: cutHead(text, MAX_ONE_TEXT) };
+}
 
 /** A search hit, or a piece of project knowledge (its kind and id, as the knowledge picker gives them). */
 function pickedReference(value: unknown): AssistantMaterial["reference"] | null {

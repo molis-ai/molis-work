@@ -46,8 +46,6 @@ export function assistantAttachmentImage(port: AssistantAttachmentPort): (ref: M
   };
 }
 
-const MATERIAL_PREVIEW_CHARS = 20_000;
-
 /** Attachment admission and readback for one person's Assistant work. Only this service can reach the Assistant's Home attachment owner. */
 export class AssistantMaterialAccess {
   constructor(
@@ -146,12 +144,12 @@ export class AssistantMaterialAccess {
   async material(workId: string, materialId: string): Promise<AssistantMaterialText> {
     const found = this.sentMaterial(workId, materialId);
     const read = found.file_attachment ? await this.attachments?.read(found.file_attachment, { as: "text" }) : undefined;
-    const text = read ? cutHead(read.text ?? "", MAX_ATTACHMENT_TEXT) : typeof found.text === "string" ? found.text
+    const text = read ? read.text ?? "" : typeof found.text === "string" ? found.text
       : isExternalSessionMaterial(found) ? "（外部会话内容仅在发送当轮提供给模型，不在助理记录中留存原文）" : undefined;
     // A page brought from the browser says where it came from on its first line.
     const url = text?.match(/^来源：\s*(https?:\/\/\S+)/u)?.[1];
     return { material_id: found.material_id, kind: found.kind, title: found.title,
-      ...(text !== undefined ? { text: text.slice(0, MATERIAL_PREVIEW_CHARS), ...(text.length > MATERIAL_PREVIEW_CHARS || read?.attachment.text?.truncated ? { truncated: true } : {}) } : {}),
+      ...(text !== undefined ? { text: cutHead(text, MAX_ATTACHMENT_TEXT), ...(text.length > MAX_ATTACHMENT_TEXT || read?.attachment.text?.truncated ? { truncated: true } : {}) } : {}),
       ...(read?.attachment.kind === "document" ? { original_available: true as const } : {}),
       ...(url ? { url } : {}), ...(found.source ? { source: { ...found.source } } : {}), ...(found.object ? { object: { ...found.object } } : {}), ...(found.draft ? { draft: true } : {}) };
   }

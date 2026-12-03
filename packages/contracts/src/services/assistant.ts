@@ -144,8 +144,6 @@ export const ASSISTANT_SURFACE_CHANGED_EVENT = "molis:assistant-surface-changed"
  * A plugin cannot claim the person's consent in the message itself.
  */
 export const ASSISTANT_MESSAGE_EVENT = "molis:assistant-message";
-/** What one page message may bring along: at most `materials` texts, each at most `text_chars` UTF-16 units; the shell keeps the beginning of a longer one and says so in its title. */
-export const ASSISTANT_MESSAGE_MATERIAL_LIMITS = { materials: 4, text_chars: 20_000 } as const;
 export type AssistantMessagePurpose = "background" | "change" | "suggest" | "delegate" | "reply";
 export interface AssistantPluginMessage {
   message_id: string;
@@ -156,7 +154,7 @@ export interface AssistantPluginMessage {
   object?: { kind: string; id: string; title?: string; version?: number | string | null };
   /** For suggest/delegate: the request in the person's words. For background: what the page shows now. */
   text?: string;
-  /** Text the request brings along (`ASSISTANT_MESSAGE_MATERIAL_LIMITS`). */
+  /** Text the request brings along: as with every material, past `CONVERSATION_ATTACHMENT_LIMITS.material_text_chars` the shell keeps its beginning and says so in its title. */
   materials?: Array<{ title: string; text: string }>;
   /** For reply (and to continue a work on delegate): the work it belongs to. */
   work_id?: string;

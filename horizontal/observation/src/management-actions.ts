@@ -1,4 +1,5 @@
 import type { ActionCallContext, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { homeTransaction } from "@molis-ai/molis-work-storage";
 import type {
   ObservationCleanupPreview,
   ObservationCleanupResult,
@@ -30,9 +31,8 @@ export interface ManagementActionDeps {
 export async function handleSettingsGet(deps: ManagementActionDeps, caller: ActionCallContext): Promise<ObservationSettingsView> {
   assertPersonCaller(caller);
   const readable = await resolveLiveReadableProjects(deps.env);
-  const db = deps.writer.databaseForAction().db;
   const nowIso = deps.env.now().toISOString();
-  return settingsViewOf(db, readStoredSettings(db), computeEvaluationHoldsSummary(db, nowIso, readable));
+  return deps.writer.withDatabaseForAction(db => settingsViewOf(db, readStoredSettings(db), computeEvaluationHoldsSummary(db, nowIso, readable)));
 }
 
 export async function handleSettingsSet(
@@ -48,52 +48,47 @@ export async function handleSettingsSet(
   caller.assert_authority_current?.();
   caller.signal?.throwIfAborted();
   // Flush queued records BEFORE applying a pause so everything that occurred prior to pausing is preserved.
-  const db = deps.writer.databaseForAction().db;
-  const now = deps.env.now();
-  const nowIso = now.toISOString();
-  const previous = readStoredSettings(db);
+  return deps.writer.withDatabaseForAction(db => {
+    const now = deps.env.now();
+    const nowIso = now.toISOString();
+    const previous = readStoredSettings(db);
 
-  const nextPaused = input.paused !== undefined ? input.paused : previous.paused;
-  const nextPausedAt = nextPaused
-    ? (previous.paused ? previous.paused_at ?? nowIso : nowIso)
-    : undefined;
+    const nextPaused = input.paused !== undefined ? input.paused : previous.paused;
+    const nextPausedAt = nextPaused
+      ? (previous.paused ? previous.paused_at ?? nowIso : nowIso)
+      : undefined;
 
-  const next: StoredObservationSettings = {
-    paused: nextPaused,
-    ...(nextPausedAt ? { paused_at: nextPausedAt } : {}),
-    uses: {
-      assistant: input.uses?.assistant !== undefined ? input.uses.assistant : previous.uses.assistant,
-      evaluation: input.uses?.evaluation !== undefined ? input.uses.evaluation : previous.uses.evaluation,
-      export: input.uses?.export !== undefined ? input.uses.export : previous.uses.export,
-    },
-    retention_mode: previous.retention_mode,
-    space_reminder_bytes: previous.space_reminder_bytes,
-    ...(previous.last_cleanup ? { last_cleanup: previous.last_cleanup } : {}),
-  };
+    const next: StoredObservationSettings = {
+      paused: nextPaused,
+      ...(nextPausedAt ? { paused_at: nextPausedAt } : {}),
+      uses: {
+        assistant: input.uses?.assistant !== undefined ? input.uses.assistant : previous.uses.assistant,
+        evaluation: input.uses?.evaluation !== undefined ? input.uses.evaluation : previous.uses.evaluation,
+        export: input.uses?.export !== undefined ? input.uses.export : previous.uses.export,
+      },
+      retention_mode: previous.retention_mode,
+      space_reminder_bytes: previous.space_reminder_bytes,
+      ...(previous.last_cleanup ? { last_cleanup: previous.last_cleanup } : {}),
+    };
 
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    writeStoredSettings(db, next);
-    if (previous.paused && !nextPaused) {
-      db.prepare(
-        "INSERT INTO coverage_gaps (owner, fact, entry, project_id, state, started_at, ended_at, count, reason) VALUES ('observation', '*', 'workbench', '', 'by_rule', ?, ?, 0, 'recording_paused')",
-      ).run(previous.paused_at ?? nowIso, nowIso);
-    }
-    db.exec("COMMIT");
-  } catch (error) {
-    try { db.exec("ROLLBACK"); } catch { /* already closed */ }
-    throw error;
-  }
+    homeTransaction(db, () => {
+      writeStoredSettings(db, next);
+      if (previous.paused && !nextPaused) {
+        db.prepare(
+          "INSERT INTO coverage_gaps (owner, fact, entry, project_id, state, started_at, ended_at, count, reason) VALUES ('observation', '*', 'workbench', '', 'by_rule', ?, ?, 0, 'recording_paused')",
+        ).run(previous.paused_at ?? nowIso, nowIso);
+      }
+    }, "horizontal/observation");
 
-  deps.writer.setPaused(nextPaused);
+    deps.writer.setPaused(nextPaused);
 
-  return settingsViewOf(db, readStoredSettings(db), computeEvaluationHoldsSummary(db, nowIso, readable));
+    return settingsViewOf(db, readStoredSettings(db), computeEvaluationHoldsSummary(db, nowIso, readable));
+  });
 }
 
 export function handleSpaceGet(deps: ManagementActionDeps, caller: ActionCallContext): ObservationSpaceView {
   assertPersonCaller(caller);
-  const db = deps.writer.databaseForAction().db;
-  return computeObservationSpace(db, deps.flowOwners);
+  return deps.writer.withDatabaseForAction(db => computeObservationSpace(db, deps.flowOwners));
 }
 
 export async function handleCleanupPreview(
@@ -108,8 +103,7 @@ export async function handleCleanupPreview(
       throw observationErrors.forbidden("所选项目不存在、已删除或正在关闭");
     }
   }
-  const db = deps.writer.databaseForAction().db;
-  return previewCleanup(db, input, deps.env.now(), deps.flowOwners);
+  return deps.writer.withDatabaseForAction(db => previewCleanup(db, input, deps.env.now(), deps.flowOwners));
 }
 
 export async function handleCleanupApply(
@@ -127,8 +121,7 @@ export async function handleCleanupApply(
   await caller.beforeEffect?.();
   caller.assert_authority_current?.();
   caller.signal?.throwIfAborted();
-  const db = deps.writer.databaseForAction().db;
-  const result = applyCleanup(db, input, deps.env.now(), deps.flowOwners);
+  const result = deps.writer.withDatabaseForAction(db => applyCleanup(db, input, deps.env.now(), deps.flowOwners));
   if (result.deleted_records > 0) deps.writer.clearFolds();
   return result;
 }

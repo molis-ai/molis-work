@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { homeTransaction } from "@molis-ai/molis-work-storage";
 import {
   OBSERVATION_RECORD_KINDS,
   OBSERVATION_RETENTION_NEEDS,
@@ -240,9 +241,7 @@ function executeCleanupCandidates(
   const recordBytes = matching.reduce((sum, row) => sum + row.row_bytes, 0);
   const beforeBlobs = db.prepare(`SELECT COUNT(*) AS count, COALESCE(SUM(${BLOB_STORED_BYTES_SQL}), 0) AS bytes FROM evidence_blobs`).get() as { count: number; bytes: number };
 
-  const outerTransaction = db.isTransaction;
-  if (!outerTransaction) db.exec("BEGIN IMMEDIATE");
-  try {
+  const clean = (): ObservationCleanupResult => {
     const unlinkStmt = db.prepare("DELETE FROM record_evidence WHERE seq = ?");
     const deleteStmt = db.prepare("DELETE FROM records WHERE seq = ?");
     for (const row of matching) {
@@ -267,7 +266,6 @@ function executeCleanupCandidates(
         freed_bytes,
       },
     });
-    if (!outerTransaction) db.exec("COMMIT");
     return {
       deleted_records: matching.length,
       deleted_snapshots,
@@ -275,10 +273,9 @@ function executeCleanupCandidates(
       gap_recorded: true,
       cleaned_at: options.cleaned_at,
     };
-  } catch (error) {
-    if (!outerTransaction && db.isTransaction) db.exec("ROLLBACK");
-    throw error;
-  }
+  };
+  // Inside the caller's transaction when one is open (a settings change that sweeps), else in one of its own.
+  return db.isTransaction ? clean() : homeTransaction(db, clean, "horizontal/observation");
 }
 
 export function applyCleanup(db: DatabaseSync, input: ObservationCleanupScopeInput, now: Date, flowOwners?: ReadonlySet<string>): ObservationCleanupResult {

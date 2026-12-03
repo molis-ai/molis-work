@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import test from "node:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -13,10 +12,11 @@ import { NATIVE_CONTENT_PERMISSIONS } from "../apps/local-host/dist/native-conte
 import { createExternalMcpDirectory } from "../apps/local-host/dist/external-mcp-actions.js";
 import { EXTERNAL_MCP_PERMISSION, isMcpToolCapability, mcpInputContract } from "../apps/local-host/dist/mcp-tool-actions.js";
 import { MCP_FIXTURE } from "./fixtures/mcp-notes-server.js";
+import { simulatedPrincipal } from "./fixtures/principals.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 
-test("ASC-01 ASC-02 ASC-32: a connected external MCP tool is one directory action: local user, workflow step and granted MCP client all run it through the runtime's gate", { timeout: 120_000 }, async t => {
+test("ASC-01 ASC-02 ASC-32 S-irreversible-callers: a connected external MCP tool is one directory action: local user and granted MCP client run it through the runtime's gate, a workflow step stops with the plain reason", { timeout: 120_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "external-mcp-actions-"));
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   // The Home is served so that the project and the MCP client's grant are made the way a person makes them; this file keeps its own host (it needs `src` types of the directory).
@@ -56,20 +56,19 @@ test("ASC-01 ASC-02 ASC-32: a connected external MCP tool is one directory actio
     assert.deepEqual(await client.invoke(user, ref, { note: "直接调用" }), { text: "Saved one note: 直接调用", truncated: false });
     await assert.rejects(client.invoke(user, ref, { note: 1 }), { code: "actions.input_invalid" });
 
-    // 2. A workflow step maps handed-over content into it and runs it.
+    // 2. A workflow does not use it as a step until 「执行前先问」 reaches workflows (P3b; user 2026-12-03 「先全部停用」). The Prologue
+    // SDK's listing carries no annotations, so the tool says nothing about itself and counts as delete-class (S-irreversible-callers).
+    assert.equal(view.action.effect, "destructive");
     const actions = bindActionClient(client, () => user);
-    const step = (await actions.invoke(w.actionSteps, {})).actions.find(row => row.ref.capability_id === ref.capability_id)!;
-    assert.equal(step.group, "笔记服务");
-    const { workflow } = await actions.invoke(w.create, { title: "消息记成外部笔记", chain: { stations: [{ plugin: "feed" },
-      { plugin: "action", action: { ref: step.ref, title: step.title, group: step.group, mapping: { note: { from: "title" } } } }],
-      links: [{ kind: "function", title_template: "", body_template: "{正文}", instructions: "" }] } });
-    const source = createLocalFeedSourceService(runtime.store.db, project.project_id).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "twitter-ai-observation" }).source;
-    createLocalFeedApplication(runtime.store.db).ingestItem({ source, externalId: "one", title: "工作流交来的标题", summary: "s", body: "正文", occurredAt: new Date().toISOString(), attention: false });
-    const item = (await actions.invoke(w.stationItems, { plugin: "feed" })).items[0]!;
-    const run = (await actions.invoke(w.start, { id: workflow.workflow_id, item_id: item.item_id })).instance;
-    const done = (await actions.invoke(w.continue, { id: run.instance_id })).instance;
-    assert.equal(done.status, "done");
-    assert.deepEqual(done.steps[1]!.result, { text: "Saved one note: 工作流交来的标题", truncated: false });
+    assert.ok(!(await actions.invoke(w.actionSteps, {})).actions.some(row => row.ref.capability_id === ref.capability_id), "the step list does not offer it");
+    const stops = "这一步是删除类操作，现在不能在流程里自动执行。请把这一步从流程里去掉，需要时自己动手删除。";
+    await assert.rejects(actions.invoke(w.create, { title: "消息记成外部笔记", chain: { stations: [{ plugin: "feed" },
+      { plugin: "action", action: { ref, title: view.action.title, group: view.provider.title, mapping: { note: { from: "title" } } } }],
+      links: [{ kind: "function", title_template: "", body_template: "{正文}", instructions: "" }] } }), { code: "workflows.unavailable", message: new RegExp(stops) });
+    const asWorkflow: ActionCallContext = { ...user, audience: "workflow", principal: simulatedPrincipal("workflow") };
+    assert.deepEqual((await client.discover(asWorkflow)).find(row => row.capability_id === ref.capability_id)?.availability, { available: false, code: "actions.unavailable", reason: stops });
+    await assert.rejects(client.invoke(asWorkflow, ref, { note: "工作流交来的标题" }), { code: "actions.unavailable", message: stops });
+    assert.deepEqual(await notes(), ["直接调用"], "the workflow never reached the server");
 
     // 3. An external MCP client of Molis calls it only with an exact grant, under its own identity.
     const mcp = await served.mcp("client-x", project.project_id);
@@ -77,7 +76,7 @@ test("ASC-01 ASC-02 ASC-32: a connected external MCP tool is one directory actio
     await assert.rejects(mcp.client.invoke(mcp.caller, ref, { note: "未授权" }), { code: "mcp.action_revoked", kind: "forbidden" });
     await served.grant("client-x", project.project_id, [view]);
     assert.deepEqual(await mcp.client.invoke(mcp.caller, ref, { note: "MCP 客户端" }), { text: "Saved one note: MCP 客户端", truncated: false });
-    assert.deepEqual(await notes(), ["直接调用", "工作流交来的标题", "MCP 客户端"], "every call reached the real server once");
+    assert.deepEqual(await notes(), ["直接调用", "MCP 客户端"], "every call reached the real server once");
 
     // Revoke while the real SDK is refreshing the selected server, after the directory's initial check.
     const validate = library.validate;
@@ -88,7 +87,7 @@ test("ASC-01 ASC-02 ASC-32: a connected external MCP tool is one directory actio
     };
     try {
       await assert.rejects(mcp.client.invoke(mcp.caller, ref, { note: "准备过程中已撤权" }), { code: "mcp.action_revoked", kind: "forbidden" });
-      assert.deepEqual(await notes(), ["直接调用", "工作流交来的标题", "MCP 客户端"], "revocation after SDK discovery must prevent the actual stdio write");
+      assert.deepEqual(await notes(), ["直接调用", "MCP 客户端"], "revocation after SDK discovery must prevent the actual stdio write");
     } finally { library.validate = validate; }
 
     // An enabled disconnected server stays usable on demand. Discovery starts no process, and missing authority cannot reconnect it.
@@ -103,7 +102,7 @@ test("ASC-01 ASC-02 ASC-32: a connected external MCP tool is one directory actio
     await library.control(owner, saved.id, "connect");
     await directory.sync(runtime, "prologue", library, owner);
     assert.ok((await client.discover(user)).some(row => row.capability_id === ref.capability_id && row.version === ref.version && row.availability.available));
-    assert.equal((await notes()).length, 3);
+    assert.equal((await notes()).length, 2);
 
     // After a restart the saved server's tool is back in the directory before anyone opens the MCP settings:
     // the same reference, no process started by discovery, and available to the Assistant under its own identity.
@@ -127,13 +126,13 @@ test("ASC-01 ASC-02 ASC-32: a connected external MCP tool is one directory actio
     assert.equal((await library.list(owner))[0]?.health, "disconnected", "a revoked directory never starts a process");
     directoryAllowed = true;
     assert.deepEqual(await client.invoke(assistant, ref, { note: "重启后" }), { text: "Saved one note: 重启后", truncated: false });
-    assert.equal((await notes()).length, 4);
+    assert.equal((await notes()).length, 3);
     // Explicitly disabling the configuration refuses the old reference and starts no process.
     await library.save(owner, { id: saved.id, expected_version: saved.version, label: saved.label, enabled: false,
       transport: "stdio", timeout_ms: 5000, directory: saved.directory, executable: saved.executable, argv: saved.argv });
     await directory.sync(runtime, "prologue", library, owner);
     await assert.rejects(client.invoke(assistant, ref, { note: "停用后" }), { code: "actions.connection_unavailable" });
-    assert.equal((await notes()).length, 4);
+    assert.equal((await notes()).length, 3);
     // Removing the configuration removes its entries.
     await library.control(owner, saved.id, "remove");
     await directory.sync(runtime, "prologue", library, owner);

@@ -162,8 +162,13 @@ export function contextJourneyId(value: unknown): string {
 }
 /** The context onboarding journeys' table in `home.db` (113-4 ②): registered by the Host's list, opened only through `withHomeDatabase`. */
 export const CONTEXT_ONBOARDING_HOME_TABLES: HomeTables = {
+  block: "home",
   owner: "apps/local-host",
   schema: "CREATE TABLE IF NOT EXISTS context_onboarding_journeys (id TEXT PRIMARY KEY, body TEXT NOT NULL, updated_at TEXT NOT NULL);",
+  // The journeys of a deleted project go with it; their staged files go to the Home's blobs/ and are collected there (BL-onboarding-journeys-project-deleted).
+  forgetProject: { id: "context-onboarding", label: null, forget: (db, projectId) => {
+    db.prepare("DELETE FROM context_onboarding_journeys WHERE json_extract(body, '$.project_id') = ?").run(projectId);
+  } },
 };
 export function withContextJourneys<T>(home: string, run: (store: ContextJourneyStore) => HomeDatabaseResult<T>): T {
   return withHomeDatabase<T>(home, CONTEXT_ONBOARDING_HOME_TABLES, library => run(new ContextJourneyStore(library.writer)));

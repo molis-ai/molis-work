@@ -379,7 +379,7 @@ test("HB-13 a snapshot whose libraries this build does not open (another version
 
 test("HB-17 home.db goes back to the snapshot with the rest, compared as an open compares it: a registered table in another shape is refused, a table nobody registers comes back as it is", { timeout: 120_000 }, async t => {
   const f = await initializedHome(t);
-  const notes: HomeTables = { owner: "tests/hb-17", schema: "CREATE TABLE IF NOT EXISTS hb17_notes (id TEXT PRIMARY KEY, body TEXT NOT NULL);" };
+  const notes: HomeTables = { block: "home", owner: "tests/hb-17", schema: "CREATE TABLE IF NOT EXISTS hb17_notes (id TEXT PRIMARY KEY, body TEXT NOT NULL);" };
   registerHomeTables(notes);
   const rows = () => withHomeDatabase(f.home, notes, db => db.reader.prepare("SELECT id, body FROM hb17_notes ORDER BY id").all().map(row => ({ ...row })));
   withHomeDatabase(f.home, notes, db => db.writer.prepare("INSERT INTO hb17_notes VALUES ('a', 'before')").run());
@@ -391,7 +391,7 @@ test("HB-17 home.db goes back to the snapshot with the rest, compared as an open
     db.writer.prepare("INSERT INTO hb17_notes VALUES ('b', 'added')").run();
   });
   // A table an owner registers only after the snapshot is no mismatch: the snapshot lacks it, and the next open makes it.
-  const later: HomeTables = { owner: "tests/hb-17-later", schema: "CREATE TABLE IF NOT EXISTS hb17_later (id TEXT PRIMARY KEY);" };
+  const later: HomeTables = { block: "home", owner: "tests/hb-17-later", schema: "CREATE TABLE IF NOT EXISTS hb17_later (id TEXT PRIMARY KEY);" };
   registerHomeTables(later);
   // As when the Host stops: a restore runs with nothing holding home.db, so closing it (its WAL folded in) is not a change a refusal made.
   releaseHeldHomeSqlite(f.home);
@@ -420,6 +420,42 @@ test("HB-17 home.db goes back to the snapshot with the rest, compared as an open
   try {
     assert.deepEqual(restored.prepare("SELECT id FROM hb17_stray").all().map(row => ({ ...row })), [{ id: 7 }], "the unregistered table came back as it was");
   } finally { restored.close(); }
+});
+
+test("HB-17 113-4② item 9: every Home block goes back with the snapshot, compared by structure as its open compares it, with no version to match", { timeout: 120_000 }, async t => {
+  const f = await initializedHome(t);
+  const records: HomeTables = { block: "observation", owner: "tests/hb-17-block", schema: "CREATE TABLE IF NOT EXISTS hb17_block_rows (id TEXT PRIMARY KEY, body TEXT NOT NULL);" };
+  registerHomeTables(records);
+  withHomeDatabase(f.home, records, db => db.writer.prepare("INSERT INTO hb17_block_rows VALUES ('a', 'before')").run());
+  await createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot });
+  const path = "observation/observation.db";
+  assert.equal(manifestOf(f.snapshot).entries.find(entry => entry.path === path)?.sqlite, true, "the block is in the snapshot as a library");
+  withHomeDatabase(f.home, records, db => db.writer.prepare("UPDATE hb17_block_rows SET body = 'after'").run());
+  releaseHeldHomeSqlite(f.home);
+  const file = join(f.snapshot, "data", path), bytes = readFileSync(file), original = readFileSync(join(f.snapshot, "manifest.json"));
+  const changeSnapshot = (change: string) => {
+    const db = new DatabaseSync(file);
+    try { db.exec(change); } finally { db.close(); }
+    const changed = readFileSync(file);
+    const version = (() => { const db = new DatabaseSync(file, { readOnly: true }); try { return Number(db.prepare("PRAGMA user_version").get()!.user_version); } finally { db.close(); } })();
+    rewriteManifest(f.snapshot, manifest => {
+      const entry = manifest.entries.find(one => one.path === path)!;
+      entry.size = changed.length;
+      entry.sha256 = sha256(changed);
+      // The manifest records the version the file was written with, as the build that made the snapshot did.
+      if (entry.user_version !== undefined) entry.user_version = version;
+    });
+  };
+  changeSnapshot("ALTER TABLE hb17_block_rows ADD COLUMN hb17_extra TEXT");
+  await t.test("reshaped", () => assertRefusedUnchanged(f, { code: "host.home_restore.version_mismatch" }));
+  writeFileSync(file, bytes);
+  writeFileSync(join(f.snapshot, "manifest.json"), original);
+  // A block has no version: a library an older build stamped with one comes back like any other, as its open takes it.
+  changeSnapshot("PRAGMA user_version = 7");
+  assert.equal((await restoreHomeSnapshot({ homeDirectory: f.home, source: f.snapshot })).status, "restored");
+  assert.deepEqual(withHomeDatabase(f.home, records, db => db.reader.prepare("SELECT body FROM hb17_block_rows").all().map(row => row.body)), ["before"],
+    "the block is the snapshot's");
+  releaseHeldHomeSqlite(f.home);
 });
 
 test("HB-16 S-12 a snapshot whose sealed contents this Home's keys do not open is refused before anything moves", { timeout: 60_000 }, async t => {

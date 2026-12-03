@@ -24,7 +24,7 @@ test("offline Home restore preserves Project, Goal history, and Artifact version
     const project = await catalog.createProject({ display_name: "恢复演练项目", actor_id: "user" });
     catalog.close();
     const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
-    const host = createMolisWorkLocalHost({ instanceId: "backup-source", homeDirectory: home });
+    const host = createMolisWorkLocalHost({ instanceId: "backup-source", homeDirectory: home, membersWithoutCatalog: "every shipped plugin" });
     try {
       await managementGoals(host.actionClient(reference), project.project_id).invoke(goalsActions.create, { idempotency_key: "backup-goal",
         goal_id: "retained-goal", title: "保留交接正文", outcome: "恢复后继续工作",
@@ -54,7 +54,7 @@ test("offline Home restore preserves Project, Goal history, and Artifact version
     const restoredCatalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
     try { assert.deepEqual(restoredCatalog.getProject(project.project_id), project); }
     finally { restoredCatalog.close(); }
-    const restoredHost = createMolisWorkLocalHost({ instanceId: "backup-restored", homeDirectory: home });
+    const restoredHost = createMolisWorkLocalHost({ instanceId: "backup-restored", homeDirectory: home, membersWithoutCatalog: "every shipped plugin" });
     try {
       const snapshot = await managementGoals(restoredHost.actionClient(reference), project.project_id).invoke(goalsActions.snapshot, {});
       assert.deepEqual(snapshot, before, "all Goal facts and event history survive, not only IDs");

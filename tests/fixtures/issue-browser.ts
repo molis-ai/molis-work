@@ -46,14 +46,18 @@ export async function issueView(t: TestContext, b: IssueBrowser, evidence = "iss
     within, ask, until, api, frame: child,
     /** ⌘⇧I: the summon chord. */
     chord: () => key("KeyI", 4 | 8),
-    /** ⌘↵ in the focused form. */
-    send: () => key("Enter", 4),
+    /** Enter in the focused field (user 2026-12-03: Enter records and saves, Shift+Enter breaks the line); `modifiers` 4 is ⌘. */
+    send: (modifiers = 0) => key("Enter", modifiers),
+    /** Shift+Enter typed for real (with its character), so the field's own line break happens if nothing takes the key. */
+    newline: async () => {
+      for (const type of ["keyDown", "keyUp"]) await b.command("Input.dispatchKeyEvent", { type, modifiers: 8, code: "Enter", key: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r", unmodifiedText: "\r" } : {}) }, b.sessionId);
+    },
     escape: () => key("Escape"),
     type: (text: string) => b.command("Input.insertText", { text }, b.sessionId),
     composerFocused: async () => {
       try { await until("d.hasFocus() && d.activeElement === $('[data-issue-composer] [name=description]')"); }
       catch (error) { throw new Error(JSON.stringify({ child: await ask("({focus:d.hasFocus(),active:d.activeElement?.outerHTML.slice(0,180),hidden:d.body.hidden})").catch(String),
-        owner: await b.evaluate(`(()=>{const outer=document.querySelector(${JSON.stringify(ISSUE_FRAME)}),d=outer?.contentDocument;return{focus:d?.hasFocus(),active:d?.activeElement?.outerHTML.slice(0,180),top:document.activeElement?.outerHTML.slice(0,180),hidden:outer?.hidden};})()`) }), {cause:error}); }
+        owner: await b.evaluate(`(()=>{const outer=document.querySelector(${JSON.stringify(ISSUE_FRAME)}),d=outer?.contentDocument;return{focus:d?.hasFocus(),active:d?.activeElement?.outerHTML.slice(0,180),top:document.activeElement?.outerHTML.slice(0,180),hidden:outer?.hidden,topFocus:document.hasFocus(),visibility:document.visibilityState,activation:{active:navigator.userActivation?.isActive,ever:navigator.userActivation?.hasBeenActive},frames:[...document.querySelectorAll('[data-side-frame]')].map(f=>({src:f.getAttribute('src'),loaded:'loaded' in f.dataset,hidden:!!f.closest('[hidden]'),focus:f.contentDocument?.hasFocus()}))};})()`) }), {cause:error}); }
     },
     press: child.click,
     point: child.point,

@@ -5,11 +5,16 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { buildDraft, importRefusal } from "@molis-ai/molis-work-plugin-studio";
+import { registerHomeTables } from "@molis-ai/molis-work-storage";
+import { buildDraft, importRefusal, PLUGIN_STUDIO_HOME_TABLES, StudioDrafts } from "@molis-ai/molis-work-plugin-studio";
+
+// The Host registers these at load (apps/local-host/src/home-stores.ts); this file opens bare Homes, so it registers them itself.
+registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
 
 // S-studio-build-contained (C-03): a draft builds from a copy the Host takes without following links, into a directory only the Host
 // owns; nothing outside the draft's real directory is read — not by a link, an import, esbuild's own tsconfig.json or package.json
 // lookups, nor a file swapped for a link while the build runs — and FIFOs, sockets and device files are refused before they are opened.
+// The drafts' own folders keep the same floor: a link at drafts/ or builds/ is refused, and a draft id becomes a path only as the Host's UUID.
 
 function draft(files: Record<string, string>) {
   const base = mkdtempSync(join(tmpdir(), "molis-work-studio-build-"));
@@ -182,6 +187,40 @@ test("C-03: the build output may not sit inside the draft", async () => {
     await assert.rejects(buildDraft({ root: d.root, out: join(d.root, "dist") }), (error: { code?: string }) => error.code === "plugin_builder.build_path_escape");
     assert.equal(existsSync(join(d.root, "dist")), false);
   } finally { d.done(); }
+});
+
+test("C-03: a link at drafts/ or builds/ inside the Studio's owner folder is refused, and nothing outside is written or deleted", async () => {
+  for (const which of ["drafts", "builds"]) {
+    const home = mkdtempSync(join(tmpdir(), "molis-work-studio-home-"));
+    const partition = join(realpathSync(home), "personal-space"), outside = join(realpathSync(home), "outside");
+    try {
+      const drafts = new StudioDrafts(home, () => partition);
+      const { build_uuid } = await drafts.create("Counter");
+      mkdirSync(join(outside, build_uuid), { recursive: true });
+      writeFileSync(join(outside, build_uuid, "keep"), "x");
+      const owner = join(partition, "plugin-files", "plugin-studio");
+      rmSync(join(owner, which), { recursive: true, force: true });
+      symlinkSync(outside, join(owner, which));
+      await assert.rejects(drafts.build(build_uuid), (error: { code?: string }) => error.code === "plugin_builder.build_path_escape");
+      await assert.rejects(drafts.remove(build_uuid), (error: { code?: string }) => error.code === "plugin_builder.build_path_escape");
+      await assert.rejects(drafts.create("Other"), (error: { code?: string }) => error.code === "plugin_builder.build_path_escape");
+      assert.equal(readFileSync(join(outside, build_uuid, "keep"), "utf8"), "x");
+    } finally { rmSync(home, { recursive: true, force: true }); }
+  }
+});
+
+test("C-03: a draft id that is not the Host's UUID never becomes a path", async () => {
+  const home = mkdtempSync(join(tmpdir(), "molis-work-studio-home-"));
+  const partition = join(realpathSync(home), "personal-space");
+  mkdirSync(join(partition, "plugin-files", "plugin-studio", "keep"), { recursive: true });
+  try {
+    const drafts = new StudioDrafts(home, () => partition);
+    for (const id of ["..", "../keep", "../../..", "/etc"]) {
+      await assert.rejects(drafts.build(id), (error: { code?: string }) => error.code === "plugin_builder.draft_missing");
+      assert.deepEqual(await drafts.remove(id), { removed: false });
+    }
+    assert.equal(existsSync(join(partition, "plugin-files", "plugin-studio", "keep")), true);
+  } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
 test("C-03: the build output may not contain the draft either", async () => {

@@ -115,7 +115,21 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
     await press(pick(label));
   };
   const status = "done";
-  await choose("更多操作");
+  // IUI-07: a pressed control stays busy until its answer, and pressing it again starts no second request. The answer is held
+  // at the network until both presses are in, so the second one lands while the first is still waiting.
+  await b.waitFor(`!!(${pick("更多操作")})`);
+  if (!await b.evaluate(`!!(${pick("更多操作")})?.checkVisibility()`)) await press(one(area + " .mw-presentation__more summary"));
+  const activations = () => [...requests.values()].filter(event => event.mode === "activate").length, sent = activations();
+  await b.command("Fetch.enable", { patterns: [{ urlPattern: "*/api/contextual/surface-slot", requestStage: "Request" }] }, b.sessionId);
+  try {
+    await press(pick("更多操作"));
+    await b.waitFor(`(${pick("更多操作")})?.getAttribute('aria-busy') === 'true' && (${pick("更多操作")}).hasAttribute('data-loading')`);
+    const point = await b.evaluate<{ x: number; y: number }>(`(() => { const box = (${pick("更多操作")}).getBoundingClientRect();
+      return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()`);
+    for (const type of ["mousePressed", "mouseReleased"]) await b.command("Input.dispatchMouseEvent", { type, button: "left", clickCount: 1, ...point }, b.sessionId);
+    assert.equal(activations(), sent + 1, "two presses while the first waits send one request");
+    assert.equal(await b.evaluate(`(${pick("更多操作")})?.getAttribute('aria-busy')`), "true", "the control is still busy");
+  } finally { await b.command("Fetch.disable", {}, b.sessionId); }
   await choose("做完了");
   assert.equal(feed.getInboxEntry(projectId, entry.entry_id).revision, entry.revision);
   await press(one(area + ' [data-framed-control="confirm"]'));

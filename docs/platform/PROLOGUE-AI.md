@@ -329,7 +329,7 @@ UI 复查只使用隔离验收数据，不截整个工作台；只使用当前�
 Work 助理的 Agent 图文材料路径当前最多 6 张图，与 Issue 图文草稿上限一致，入口和适配器均独立检查；直接 inference 的原图上限是 50 张。图片不静默截断，不支持视觉的模型拒绝这轮请求。
 
 
-AI通过共同动作服务修改已有对象时，必须带schema声明的读取版本；版本表需覆盖全部ids。Kernel与助理preflight共用检查，缺前提为`actions.version_required`，错类型等schema错误仍为`actions.input_invalid`。本人页面、非AI工作流与可信插件自调保留现行合同，活跃handler的真实嵌套调用只豁免额外版本规则，仍受原权限、安装、signal与beforeEffect约束；取消或超时后旧promise不能延长豁免。独立创建无版本字段时不新增前提。
+AI通过共同动作服务修改已有对象时，schema声明了读取版本就带上读到的值；平台不再强制（D-29），schema写成可选的不带也能改，带了而对不上由事实主人按自己的规则拒绝。Kernel与助理preflight共用同一次schema校验（`assertActionInput`），错类型等schema错误为`actions.input_invalid`。
 
 ---
 
@@ -508,7 +508,7 @@ Molis 里叫 Skill（方法）的东西有几种，先分清写的是哪一种�
 | 边界 | 谁执行 | prompt 里可以怎样说 |
 | --- | --- | --- |
 | 权限与执行等级 | 角色的 `execution`、动作授权、审查队列（第 6 节） | 「每一处写入都要经用户批准才会真的落盘」（`coding-writer`） |
-| 版本一致 | 动作 schema 的读取版本，`actions.version_required`（第 11 节末） | 「能力接受读取时的版本就带上读到的值」（助理） |
+| 版本一致 | 动作 schema 的读取版本，带了对不上由事实主人拒绝（第 11 节末） | 「能力接受读取时的版本就带上读到的值」（助理） |
 | 幂等 | `request_id`、输入键 `AGENT_INPUT_KEY_PATTERN`、委派的幂等键 | 不必写 |
 | 取消、撤权、停用 | `caller.signal`、`beforeEffect`、F2（第 8 节） | 不必写 |
 | 预算 | `AgentRunBudget`、委派与追加的上限 | 「追加次数有限」 |
@@ -554,8 +554,8 @@ Molis 里叫 Skill（方法）的东西有几种，先分清写的是哪一种�
 
 1. **缓存域 A · 跨轮 + 轮内双命中堡垒**：
    - **Zone 0（极冷静态工具面 `tools[]`）**：固定能力网关（经 MiniMax G1–G4 零回归门后再撤 `parameterBranches`）；Coding 动作工具去全集 `scope` 哈希改为稳定 `act__<cap>`（同步守住 `prologue-review-documents.ts:101,232`、`prologue-checkers.ts:131,167` 等全部 8 处耦合与 `S-28`）；确定性排序 `systemTools → sorted(mcpTools) → sorted(actionTools) → surfaceTools` 与 `S-32` `askUserReferenceKinds`；静态化 `acknowledge-inputs` Schema；出网 JSON 采用确定性键序。**模型侧工具名、副作用标签与描述保持稳定语言（决定 67 ⑤ / `71-2` `FSS-40`），不随 UI 语言切换动态改写**，仅界面展示层本地化，保护 `toolsFingerprint` 与 KV-Cache。
-   - **Zone 1（冷静态指令区 · Two-Zone `system` Static，`trust: "instruction"`）**：依次为 SDK `runtime:clock`（`YYYY-MM-DD`，按决定 58 留 `developer` 层按天稳定）→ `base` → `role` → Character 冻结版本 → `project`（`<MOLIS_WORK_PROJECT_GUIDANCE>`）→ 会话/压缩点冻结的常驻记忆（`63A` P2-05）→ `reply_language`。Anthropic 断点 #1 锁在 Zone 1 尾端，其后严禁混入 UUID、毫秒时间戳、动态召回记忆或单语言硬编码块。
-2. **非缓存高信任桥 · Zone 2（温动态指令区 · Two-Zone `system` Dynamic）**：放按轮条件挂载且仍须保持 `trust: "instruction"` 信任级的宿主规则（去 UUID 的确定性子代理角色名册、条件挂载的 `## 服务接入`、激活时的浏览器/桌面指引与 `surface.note`、任务板 `boardId`/节点态、人工回退记录、`UNMARKED_IMAGES_NOTE`、SDK 子代理 `heldStepNote`）。**绝不降级为 `trust: "data"`（守 `S-13`）**，全部跟随 `reply_locale` 双语化，且不打 Anthropic 缓存断点。
+   - **Zone 1（冷静态指令区 · Two-Zone `system` Static，`trust: "instruction"`）**：依次为 SDK `runtime:clock`（`YYYY-MM-DD`，按决定 58 留 `developer` 层按天稳定）→ `base` → `role` → Character 冻结版本 → `project`（`<MOLIS_WORK_PROJECT_GUIDANCE>`）→ 会话/压缩点冻结的常驻记忆（`63A` P2-05 / `116` Zone 1 常驻目录）。Anthropic 断点 #1 锁在 Zone 1 尾端，其后严禁混入 UUID、毫秒时间戳、动态召回记忆、界面回复语言行或单语言硬编码块。
+2. **非缓存高信任桥 · Zone 2（温动态指令区 · Two-Zone `system` Dynamic）**：放按轮条件挂载且仍须保持 `trust: "instruction"` 信任级的宿主规则（去 UUID 的确定性子代理角色名册、条件挂载的 `## 服务接入`、激活时的浏览器/桌面指引与 `surface.note`、任务板 `boardId`/节点态、人工回退记录、`UNMARKED_IMAGES_NOTE`、SDK 子代理 `heldStepNote`），**并将 `reply_language` 回复语言行统一置于 Zone 2 末尾**（切换界面语言仅变尾部、不击穿 Zone 1 静态前缀缓存，对齐 `specs/prompt-governance/spec.md` §3.3 与决定 79）。**绝不降级为 `trust: "data"`（守 `S-13`）**，且不打 Anthropic 缓存断点。
 3. **缓存域 B · 轮内多步工具循环命中区（支持 `Cache-Safe Fork` 复用）**：
    - **Zone 3（半静态开场数据区，`opening` 前部，`trust: "data"`）**：紧凑短句柄化全量技能目录（`s1..sN`，仅在轮级 Host/Gateway 边界还原 8 字段严格 `SkillRef` 守 `S-skill-catalog`）、能力目录与项目资料索引摘要；长开场可按预算设条件断点 #2。
    - **Zone 4（热态实时上下文 & 追加式对话尾，`opening` 尾部 + `turns`）**：分钟级时间/时区 `situation`（排在半静态目录之后并锚定防 30 条裁切）、当前页面/选区/所有者重读对象、一次性增量事件卡、动态召回记忆（`memory-recaller`，严禁混入 Zone 1）、永久锚定于原始 `userTask` 的 `start.attachments`（修复首轮错挂与轮中跳动），以及阶梯分批微压缩（同步清理过期 `imageRef`）。Anthropic 滚动断点 #3/#4 仅在 `messages.length >= 2` 时启用，总断点数硬上限 **≤ 4** 且默认 `{ type: "ephemeral" }`（禁默认发 `ttl: "1h"`）；OpenAI 协议保持 `supportsPromptCache: false` 靠字节级前缀稳定与 opt-in `stream_options.include_usage` 回收缓存指标。

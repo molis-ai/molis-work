@@ -33,7 +33,7 @@ async function structureProject(name: string, plugins: readonly PluginDefinition
   const home = await mkdtemp(join(tmpdir(), `management-door-${name}-`));
   const project = await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: name, actor_id: LOCAL_PERSON_ACTOR_ID }));
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { project: [...plugins] } });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, pluginFixtures: { project: [...plugins] } });
   const typed = host.client(ref), project_id = project.project_id;
   const runtime = bindActionClient(host.actionClient(ref), () => ({ actor_id: "runtime:writer", audit_actor_id: "runtime:writer:session", actor_kind: "runtime",
     audience: "agent", project_id, permissions: ["goals:read", "goals:write"], runtime_session_id: "session" }));
@@ -127,7 +127,7 @@ async function eventDecisionProject(name: string) {
   const home = await mkdtemp(join(tmpdir(), `management-door-${name}-`));
   const project = await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: name, actor_id: LOCAL_PERSON_ACTOR_ID }));
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const project_id = project.project_id, goal_id = "EVENT-DECISION";
   const management = new MolisWorkServer("management", null, null, host);
   const reviews = mcpGoalReviews(management, project_id, project.database_path);

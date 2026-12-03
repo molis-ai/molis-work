@@ -9,11 +9,11 @@ import { openTestShelfStore } from "./shelf-direct-actions.js";
 test("RAC-2376 RAC-2377 W1-18-SHELF-FORMAT-01 current Shelf data reopens, while wrong version and retired item shapes stay untouched", async () => {
   const home = mkdtempSync(join(tmpdir(), "shelf-current-format-"));
   try {
-    const store = openTestShelfStore(home, { disabled: true });
+    const store = openTestShelfStore(home);
     const item = await store.admitText("Current copy", "current");
     const filename = join(home, "shelf", "catalog.json"), current = readFileSync(filename, "utf8");
     assert.equal(JSON.parse(current).version, 1);
-    assert.equal(openTestShelfStore(home, { disabled: true }).readFile(item.item_id).bytes.toString("utf8"), "Current copy");
+    assert.equal(openTestShelfStore(home).readFile(item.item_id).bytes.toString("utf8"), "Current copy");
     const changedVersion = JSON.parse(current); changedVersion.version = 99;
     const missingDigest=JSON.parse(current);delete missingDigest.items[0].copy_hash;
     const missingArray = JSON.parse(current); delete missingArray.items[0].source_item_ids;
@@ -24,12 +24,12 @@ test("RAC-2376 RAC-2377 W1-18-SHELF-FORMAT-01 current Shelf data reopens, while 
     const priorVersion = { version: 1, items: [{ item_id: "prior-item", kind: "text", title: "Old" }] };
     for (const input of [priorVersion,changedVersion,missingDigest, missingArray, missingVerdict, missingChildren, missingJobArray]) {
       const bytes = JSON.stringify(input); writeFileSync(filename, bytes);
-      const reopened = openTestShelfStore(home, { disabled: true });
-      await assert.rejects(() => reopened.snapshot(), error => isShelfFailure(error) && error.code === "shelf.invalid_file");
+      const reopened = openTestShelfStore(home);
+      assert.throws(() => reopened.snapshot(), error => isShelfFailure(error) && error.code === "shelf.invalid_file");
       assert.throws(() => reopened.settings(), error => isShelfFailure(error) && error.code === "shelf.invalid_file");
       assert.equal(readFileSync(filename, "utf8"), bytes, "refusal cannot stamp a version or rewrite the file");
     }
     writeFileSync(filename, current);
-    assert.equal((await openTestShelfStore(home, { disabled: true }).snapshot()).materials[0]?.item_id, item.item_id);
+    assert.equal((await openTestShelfStore(home).snapshot()).materials[0]?.item_id, item.item_id);
   } finally { rmSync(home, { recursive: true, force: true }); }
 });

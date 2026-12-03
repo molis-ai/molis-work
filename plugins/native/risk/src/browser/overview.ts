@@ -50,7 +50,7 @@ const linkedKinds = (page: RiskPage): string[] =>
 
 function linkFilterPicker(): string {
   return renderPopover({ preview: true, className: "rk-pop rk-pop--form", body: `<form data-rk-form="linked-search"><label class="rk-label" for="rk-linked-query">${
-    esc(text("filter.find-linked"))}</label><input class="mw-input mw-input--sm" id="rk-linked-query" name="query" maxlength="200" autocomplete="off"
+    esc(text("filter.find-linked"))}</label><input class="mw-input mw-input--sm" id="rk-linked-query" name="query" autocomplete="off"
       placeholder="${esc(text("filter.search-hint"))}"></form><ul class="mw-items rk-found" data-rk-found="linked"></ul>` });
 }
 

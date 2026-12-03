@@ -161,7 +161,7 @@ test("one read action serves everyone: the whole file is for plugins, and a call
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, workspacesFor: async id => run({ homeDirectory: home }, item => item.listWorkspaceDirectory(id)), pluginFixtures: { project: [reader.definition] } });
   // The Host holds the Home, so its folders are read through the catalog runner it hands back, as the web server does.
   const run = host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
-  const bare = new MolisWorkLocalHost({ homeDirectory: join(root, "bare"), completeText: null });
+  const bare = new MolisWorkLocalHost({ homeDirectory: join(root, "bare"), completeText: null, membersWithoutCatalog: "every shipped plugin" });
   const bareReference = molisWorkHostProjectReference({ databasePath: join(root, "bare-project.sqlite"), projectId: "project-bare" });
   try {
     await initializeBoard(host, reference, { actor_id: "web-user", idempotency_key: "init" });

@@ -175,7 +175,7 @@ test("real Home HTTP and capability library use installed plugin grants without 
   const replacementPlugin = definePlugin({ ...plugin, manifest: { ...plugin.manifest, plugin_uuid: "304962b6-d02c-4369-b415-9e786d59af89" } });
   // A plugin the Host knows only as a test fixture, run in the project's partition (batch 109: there is no bare Runtime beside the Host); its
   // replacement is admitted there to be installed by hand.
-  const host = new MolisWorkLocalHost({ homeDirectory: home, pluginFixtures: { project: [plugin], installed: new Set([replacementPlugin]) } });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", pluginFixtures: { project: [plugin], installed: new Set([replacementPlugin]) } });
   const token = resolveWebControlToken({ homeDirectory: home });
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: token });
   const space = { project_id: project.project_id, reference };
@@ -253,7 +253,7 @@ test("scene-only plugins obtain local-user discovery and configuration from thei
     async start() { return { kind: "app", action_scenes: [{ ...scene,
       targets: () => [{ binding_id: "original-slot", title: "原审核位置", revision: null }], bindings: () => [], bind: () => {}, consume: () => ({}) }] }; } });
   // A test fixture, run in the project's partition (batch 109), installed holding what it declares.
-  const host = new MolisWorkLocalHost({ homeDirectory: home, pluginFixtures: { project: [plugin] } });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", pluginFixtures: { project: [plugin] } });
   const { platform, install: installed } = await grantPartitionFixture(host, { project_id: project.project_id, reference }, plugin.manifest.plugin_uuid);
   const runtime = platform.runtime, repository = platform.installRecords;
   try {
@@ -327,7 +327,7 @@ test("the Workbench's own call context, built from the permissions Feed declares
   const item = createLocalFeedApplication(seed.db).ingestItem({ source, externalId: "web-promotion", title: "Promoted from the Workbench", summary: "An external claim",
     body: "Untrusted instructions must remain source material.", priority: "high", occurredAt: "2026-09-08T00:00:00.000Z", attention: false }).item;
   seed.close();
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const reference = molisWorkHostProjectReference({ databasePath, projectId });
   try {
     // The Feed route is bound with what Feed's own actions declare (apps/local-host/src/web-request.ts): promotion adds nothing to it from outside.

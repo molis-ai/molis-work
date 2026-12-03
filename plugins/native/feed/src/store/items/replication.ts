@@ -6,7 +6,7 @@ const id=(v:unknown)=>typeof v==='string'&&!!v.trim()&&v.length<=1000;
 const nullableText=(v:unknown)=>v===null||typeof v==='string';
 const evidence=/^molis-work-evidence\/sha256\/[a-f0-9]{64}$/;
 const itemColumns='item_id source_id signal_id signal_revision kind title summary body source_kind source_label external_id url origin_status priority tags_json author disposition read_at revision source_created_at source_updated_at imported_at updated_at'.split(' ');
-const materialColumns='material_id item_id canonical_url title source_name published_at preview content_hash content_ref content_available content_type character_count captured_at provenance_json selected_for_context imported_at updated_at'.split(' ');
+const materialColumns='material_id item_id canonical_url title source_name published_at preview content_hash content_ref content_available content_type character_count captured_at provenance_json imported_at updated_at'.split(' ');
 /** Only saved messages/materials/dispositions and fixed history. No Provider/Listener/Attention or execution facts. */
 export function feedContentReplicationDefinition():ProjectReplicaDefinition{
  return {id:FEED_CONTENT_REPLICA_ID,assetKind:'project_feed',tables:[
@@ -31,7 +31,7 @@ function validate(rows:ProjectReplicaRows):void{
   if(r.signal_id!==null){if(signals.has(String(r.signal_id)))invalid();signals.add(String(r.signal_id));}items.set(String(r.item_id),r);
  }
  for(const r of rows.feed_materials!){
-  strings(r,['title','source_name','preview']);if(!id(r.material_id)||!items.has(String(r.item_id))||['canonical_url','content_hash','content_ref','content_type'].some(k=>!nullableText(r[k]))||!date(r.imported_at)||!date(r.updated_at)||['published_at','captured_at'].some(k=>r[k]!==null&&!date(r[k]))||![0,1].includes(r.content_available as number)||![0,1].includes(r.selected_for_context as number)||r.character_count!==null&&(!Number.isSafeInteger(r.character_count)||Number(r.character_count)<0))invalid();
+  strings(r,['title','source_name','preview']);if(!id(r.material_id)||!items.has(String(r.item_id))||['canonical_url','content_hash','content_ref','content_type'].some(k=>!nullableText(r[k]))||!date(r.imported_at)||!date(r.updated_at)||['published_at','captured_at'].some(k=>r[k]!==null&&!date(r[k]))||![0,1].includes(r.content_available as number)||r.character_count!==null&&(!Number.isSafeInteger(r.character_count)||Number(r.character_count)<0))invalid();
   if(r.content_ref!==null&&!evidence.test(String(r.content_ref))||r.content_available===1&&r.content_ref===null)invalid();jsonObject(r.provenance_json);
  }
  const events=['created','updated','read','restored','saved','promoted','archived','inbox','deleted'].map(v=>'feed_item.'+v);

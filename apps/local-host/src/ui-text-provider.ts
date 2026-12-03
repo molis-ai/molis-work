@@ -5,9 +5,9 @@ import type { UiProjectedLocalePack, UiResourceRow, UiTextProvider } from "@moli
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { BASELINE_REGISTRY } from "@molis-ai/molis-work-design-system";
 import { pluginLocaleReader, pluginManifestDigest, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
-import { createTextReader, installUiText, localeMessageArguments, platformTextOwner, pluginTextOwner, projectedLocalePack, say, SHARED_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createTextReader, installUiText, localeMessageArguments, type ManifestTextResolver, platformTextOwner, pluginTextOwner, projectedLocalePack, say, SHARED_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installCatalogTextScope, workbenchPlatformText, type MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
-import { pluginTextForOwner, pluginTextOwnerOfPrefix, registerPlatformText, type DirectoryWordResolver, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
+import { pluginTextForOwner, pluginTextOwnerOfPrefix, registerPlatformText, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { hostLog } from "./host-log.js";
 import { activeLocale, runWithRegisteredText, textScope, webLanguage, DEFAULT_WEB_LOCALE } from "./web-locale.js";
 import { PLATFORM_PLUGIN_REGISTRATIONS, shippedPartByManifestId } from "./plugin-registry.js";
@@ -142,7 +142,7 @@ export function workbenchDisplayReader(locale = workbenchPlatformText.default) {
 }
 
 /** A directory may draw an exact live owner, or use the same field's raw original if it no longer has that source. */
-export function directoryWordResolver(reader: PluginTextReader | null, requested?: string): DirectoryWordResolver {
+export function directoryWordResolver(reader: PluginTextReader | null, requested?: string): ManifestTextResolver {
   return (ref, original) => {
     const locale = requested ?? textScope().locale ?? DEFAULT_WEB_LOCALE;
     const options = requested === undefined ? undefined : { locale: requested };
@@ -163,14 +163,14 @@ export function directoryWordResolver(reader: PluginTextReader | null, requested
   };
 }
 
-export function drawRegisteredText<T>(manifest: PluginManifest, draw: (resolve?: DirectoryWordResolver) => T): T {
+export function drawRegisteredText<T>(manifest: PluginManifest, draw: (resolve?: ManifestTextResolver) => T): T {
   const reader = registeredBuiltinText(manifest);
   const resolve = directoryWordResolver(reader);
   return reader ? runWithRegisteredText(reader, () => draw(resolve)) : draw(resolve);
 }
 
 /** Safe resolver for optional Manifest `*_text` fields when the Host text provider and a display locale are active. */
-export function manifestWordResolver(reader: PluginTextReader | null, requested?: string | null): DirectoryWordResolver | undefined {
+export function manifestWordResolver(reader: PluginTextReader | null, requested?: string | null): ManifestTextResolver | undefined {
   if (!hasHostUiText()) return undefined;
   const locale = requested ?? activeLocale();
   if (locale === null) return undefined;

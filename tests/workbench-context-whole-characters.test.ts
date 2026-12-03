@@ -1,8 +1,9 @@
 // RAC-2170–2174: what the workbench's context script hands on is cut on a whole character. The limits stay in UTF-16 units, the way the
-// Host counts them (contextual-request.ts reads a target at 4000 and a heading at 200, and the Assistant's card check refuses a material over
-// 20000). Three places in the shared part of the script (context-actions.ts): the passage the person selected (2000 a target), the headings
-// above it (120 each) and the text a card carries to the Assistant (20000). The shipped factory runs on a small page port, as the host sends
-// it (the same esbuild pass as served-page-text.ts); the plugin frame's own copy of the part is cut out of the script the host sends to frames.
+// Host counts them (contextual-request.ts reads a target at 4000 and a heading at 200). Two places in the shared part of the script
+// (context-actions.ts) cut: the passage the person selected (2000 a target) and the headings above it (120 each). The text a card carries
+// to the Assistant goes whole; the Host's card check keeps the one rule for brought text (CONVERSATION_ATTACHMENT_LIMITS.material_text_chars):
+// past it the text brings its beginning, cut on a whole character, and its title says so. The shipped factory runs on a small page port, as
+// the host sends it (the same esbuild pass as served-page-text.ts); the plugin frame's own copy of the part is cut out of the script the host sends to frames.
 import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
@@ -12,7 +13,11 @@ import { pageText } from "./fixtures/page-text.js";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { AssistantService, AssistantStore, LocalHost, assistantAuthority } from "@molis-ai/molis-work-app-local-host";
+import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
+import { AssistantService, AssistantStore, LocalHost, assistantAuthority, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+
+// The Host marks a passage it brings only the beginning of in its own words.
+installHostUiText();
 
 const ORIGIN = "http://127.0.0.1:4173";
 const PAIR = "\u{1F7E2}"; // two UTF-16 units: U+D83D U+DFE2
@@ -40,6 +45,7 @@ const frameCopy = (): string => {
  * security-invariants-pane-messages.test.ts, with a selection the person makes in a surface that declares its object, and without the
  * panes and the side panel. `frame` runs it as a plugin frame does (`surfaceOnly`: the selection reader alone); `full` is the workbench's own page.
  */
+let messages = 0;
 function page(script: string, mode: "frame" | "full") {
   const requests: Request[] = [], reported: Array<Focus | null> = [], timers: Array<() => void> = [];
   const documentListeners: Record<string, Array<(event: unknown) => void>> = {};
@@ -84,7 +90,8 @@ function page(script: string, mode: "frame" | "full") {
     matchMedia: () => ({ matches: false }), getSelection: () => passage ? selection : null, addEventListener() {}, MutationObserver: class { observe() {} },
     setTimeout: (fn: () => void) => { timers.push(fn); return timers.length; }, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
     CustomEvent: class { type: string; init: unknown; constructor(type: string, init: unknown) { this.type = type; this.init = init; } },
-    crypto: { randomUUID: () => "id" }, AbortController, HTMLIFrameElement: class {}, Element: PageElement,
+    // Each message the page sends has its own id, as in a browser: the Host places a card once per message.
+    crypto: { randomUUID: () => `00000000-0000-4000-8000-${String(messages += 1).padStart(12, "0")}` }, AbortController, HTMLIFrameElement: class {}, Element: PageElement,
     t: { text: pageText("zh") },
     molisWorkRequest: (path: string, options: { body?: Record<string, unknown> } = {}) => {
       requests.push({ path, body: JSON.parse(JSON.stringify(options.body ?? {})) as Record<string, unknown> });
@@ -105,8 +112,8 @@ function page(script: string, mode: "frame" | "full") {
       timers.splice(0).forEach(fn => fn());
       return reported.at(-1) ?? null;
     },
-    /** A surface reports `targets` as what is in hand, and the person picks the write on the bar: the texts of the cards the page places in the Assistant. */
-    async cards(targets: string[]): Promise<string[]> {
+    /** A surface reports `targets` as what is in hand, and the person picks the write on the bar: the cards the page asks the Assistant to place. */
+    async cards(targets: string[]): Promise<Array<Record<string, unknown>>> {
       const editor = Object.setPrototypeOf(element(), PageElement.prototype) as Record<string, unknown>;
       const focus = { context_id: "ctx-1", plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", activity: "selecting", granularity: "range",
         object: { kind: "pages_document", id: "doc-1", title: "计划" }, targets: targets.map(text => ({ kind: "text_range", role: "paragraph", text })) };
@@ -114,8 +121,7 @@ function page(script: string, mode: "frame" | "full") {
       await settle();
       (documentListeners["molis:assistant-starter-choose"] ?? []).forEach(fn => fn({ detail: { object_key: "ctx-1", key: "k" } }));
       await settle();
-      return requests.filter(request => request.path === "/api/assistant/cards")
-        .map(request => (request.body.card as { materials: Array<{ text: string }> }).materials[0]!.text);
+      return requests.filter(request => request.path === "/api/assistant/cards").map(request => request.body);
     },
   };
 }
@@ -134,11 +140,15 @@ const HEADINGS = [
   { name: "a pair ends exactly at unit 120", title: "章".repeat(118) + PAIR + "章".repeat(5), expected: "章".repeat(118) + PAIR },
   { name: "spaces around it go before it is cut", title: "  " + "章".repeat(119) + PAIR + "章".repeat(5) + "  ", expected: "章".repeat(119) },
 ];
-const FIRST = "字".repeat(10000);
+// One material's text, in UTF-16 units: the card's passage is two targets joined by a blank line ("\n\n", two units).
+const ONE = CONVERSATION_ATTACHMENT_LIMITS.material_text_chars, HALF_ONE = ONE / 2;
+const FIRST = "字".repeat(HALF_ONE);
 const CARDS = [
-  { name: "unit 20000 is the first half of a pair", second: "字".repeat(9997) + PAIR + "字".repeat(5), expected: "字".repeat(9997) },
-  { name: "a pair ends exactly at unit 20000", second: "字".repeat(9996) + PAIR + "字".repeat(5), expected: "字".repeat(9996) + PAIR },
+  { name: `unit ${ONE} is the first half of a pair`, second: "字".repeat(HALF_ONE - 3) + PAIR + "字".repeat(5), expected: "字".repeat(HALF_ONE - 3) },
+  { name: `a pair ends exactly at unit ${ONE}`, second: "字".repeat(HALF_ONE - 4) + PAIR + "字".repeat(5), expected: "字".repeat(HALF_ONE - 4) + PAIR },
 ];
+type PlacedCard = { card: { materials?: Array<{ title: string; text: string }> } };
+const materialOf = (body: Record<string, unknown>) => (body.card as { materials: Array<{ title: string; text: string }> }).materials[0]!;
 
 for (const { name, text, expected } of PASSAGES) {
   test(`RAC-2170 a selected passage over 2000 units is cut on a whole character, still marked cut: ${name}`, () => {
@@ -173,11 +183,19 @@ for (const label of ["存到项目资料", "Save to project knowledge"]) {
 }
 
 for (const { name, second, expected } of CARDS) {
-  test(`RAC-2172 the passage a card carries to the Assistant is cut at 20000 units on a whole character: ${name}`, async () => {
-    const texts = await page(CONTEXT_ACTIONS_FACTORY_SCRIPT, "full").cards([FIRST, second]);
-    assert.deepEqual(texts, [FIRST + "\n\n" + expected]);
-    assert.equal(lone(texts[0]!), false, "no half of a character is left");
-    assert.ok(texts[0]!.length <= 20000, "the Host's card check takes at most 20000 units");
+  test(`RAC-2172 a card carries the passage whole; the Assistant brings its beginning past one material's text, on a whole character, and says so: ${name}`, async t => {
+    const bodies = await page(CONTEXT_ACTIONS_FACTORY_SCRIPT, "full").cards([FIRST, second]);
+    assert.equal(bodies.length, 1, "one card is asked for");
+    const asked = materialOf(bodies[0]!);
+    assert.equal(asked.text, FIRST + "\n\n" + second, "the page cuts nothing: the passage goes whole");
+    // The Host takes the card (an over-long passage is not refused, the whole card is not swallowed) and keeps its beginning.
+    const { card } = await (await assistantHost(t))(bodies[0]!) as PlacedCard;
+    assert.equal(card.materials?.length, 1, "the card is placed with its passage");
+    const held = card.materials![0]!;
+    assert.equal(held.text, FIRST + "\n\n" + expected);
+    assert.equal(lone(held.text), false, "no half of a character is left");
+    assert.ok(held.text.length <= ONE, `one material's text is at most ${ONE} units`);
+    assert.ok(held.title !== asked.title && held.title.includes(asked.title), "its title says only the beginning came along");
   });
 }
 
@@ -192,9 +210,14 @@ test("RAC-2173 a heading of exactly 120 units stays as it is, also when it ends 
   }
 });
 
-test("RAC-2173 what a card carries, exactly 20000 units, stays as it is, also when it ends on a pair or on half of one a page handed over", async () => {
-  for (const second of ["字".repeat(9996) + PAIR, "字".repeat(9997) + HALF]) {
-    assert.deepEqual(await page(CONTEXT_ACTIONS_FACTORY_SCRIPT, "full").cards([FIRST, second]), [FIRST + "\n\n" + second]);
+test("RAC-2173 what a card carries, exactly one material's text, stays as it is and is not marked, also when it ends on a pair or on half of one a page handed over", async t => {
+  const place = await assistantHost(t);
+  for (const second of ["字".repeat(HALF_ONE - 4) + PAIR, "字".repeat(HALF_ONE - 3) + HALF]) {
+    const bodies = await page(CONTEXT_ACTIONS_FACTORY_SCRIPT, "full").cards([FIRST, second]);
+    const asked = materialOf(bodies[0]!);
+    assert.equal(asked.text, FIRST + "\n\n" + second);
+    const { card } = await place(bodies[0]!) as PlacedCard;
+    assert.deepEqual(card.materials, [{ title: asked.title, text: FIRST + "\n\n" + second }]);
   }
 });
 
@@ -258,13 +281,14 @@ function assistantStrip() {
   assert.ok(fresh > 0 && freshEnd > fresh, "the island still joins in the new-conversation part");
   const listeners: Record<string, (event: unknown) => Promise<void>> = {};
   const files: Array<Record<string, unknown>> = [], begun: string[] = [];
-  const run = new Function("document", "files", "begun", `let works=[],curId=null,curEvent=null,nextChar,talkDraft="",sel=null,background=null,view=null;
+  // The brought-text rule reads the page's own words (globalThis.t), as the island does in a browser.
+  const run = new Function("document", "files", "begun", "globalThis", `let works=[],curId=null,curEvent=null,nextChar,talkDraft="",sel=null,background=null,view=null;
     const crypto={randomUUID:()=>"u"},paintMats=()=>{},setPanel=()=>{},input={focus(){}},loadWorks=async()=>{},switchTo=async()=>{},
       reload=async()=>{},poll=()=>{},stepRow=null,api=async()=>({}),aboutObject=async()=>{},ensureExecutors=async()=>{},
       askAssistant=()=>{},showWork=()=>{ begun.push("left the work in front"); },drawHead=()=>{},render=()=>{ begun.push("a new conversation"); };
     ${ISLAND.slice(fresh, freshEnd)}
     ${ISLAND.slice(begin, end)}`);
-  run({ addEventListener: (type: string, fn: (event: unknown) => Promise<void>) => { listeners[type] = fn; } }, files, begun);
+  run({ addEventListener: (type: string, fn: (event: unknown) => Promise<void>) => { listeners[type] = fn; } }, files, begun, { t: { text: pageText("zh") } });
   return { files, begun, open: (detail: unknown) => listeners["molis:assistant-open"]!({ detail: JSON.parse(JSON.stringify(detail)) }) };
 }
 
@@ -408,11 +432,76 @@ test("BL-976 the Assistant's page messages cut each title and the passage on a w
   const strip = assistantStrip();
   const long = "题".repeat(199) + PAIR + "题";
   await strip.open({ source: { surface: "94020ba8-1177-4976-a21a-f2ee58b702e2", title: "页".repeat(79) + PAIR }, object: { kind: "pages_document", id: "doc-1", title: long },
-    materials: [{ title: long, text: "字".repeat(19999) + PAIR }, { title: long, subject: { kind: "pages_document", id: "doc-2" } }] });
+    materials: [{ title: long, text: "字".repeat(ONE - 1) + PAIR }, { title: long, subject: { kind: "pages_document", id: "doc-2" } }] });
   for (const file of strip.files as Array<Record<string, unknown>>) {
     for (const value of [file.title, (file.object as { title?: string } | undefined)?.title, (file.source as { title?: string } | undefined)?.title, file.text]) {
       if (typeof value === "string") assert.equal(lone(value), false, `no half of a character in ${JSON.stringify(value.slice(-4))}`);
     }
   }
-  assert.equal((strip.files[0] as { text: string }).text, "字".repeat(19999), "the passage is cut before the pair at unit 20000");
+  assert.equal((strip.files[0] as { text: string }).text, "字".repeat(ONE - 1), `the passage is cut before the pair at unit ${ONE}`);
+});
+
+// U-LIM: a card brings at most one Send's materials, each with words in it; past that the Host says so and places nothing.
+test("U-LIM a card with more passages than one Send carries, or an empty one, is refused and placed nowhere", async t => {
+  const place = await assistantHost(t);
+  const [body] = await page(CONTEXT_ACTIONS_FACTORY_SCRIPT, "full").cards([FIRST]);
+  const card = body!.card as { materials: Array<{ title: string; text: string }> };
+  const most = CONVERSATION_ATTACHMENT_LIMITS.round_materials;
+  const many = Array.from({ length: most + 1 }, (_, index) => ({ title: `第 ${index + 1} 段`, text: "一段话" }));
+  await assert.rejects(place({ ...body, card: { ...card, materials: many } }), (error: unknown) => (error as { code?: string }).code === "assistant.invalid" && new RegExp(`最多 ${most} 段`).test(String((error as Error).message)));
+  const { card: placed } = await place({ ...body, card: { ...card, materials: many.slice(0, most) } }) as PlacedCard;
+  assert.equal(placed.materials?.length, most, "exactly one Send's worth is placed");
+  await assert.rejects(place({ ...body, card: { ...card, materials: [{ title: "空", text: " \n\t " }] } }), (error: unknown) => (error as { code?: string }).code === "assistant.invalid" && /选中的内容是空的/.test(String((error as Error).message)));
+});
+
+/** The composer's upload as the workbench page serves it (assistant-attachments.ts, joined into the island), on a stub Host. */
+function composerUpload(host: (path: string, body: Record<string, unknown>) => unknown) {
+  const open = "const upload = (", close = ")({ readText, api });";
+  const from = ISLAND.indexOf(open), to = ISLAND.indexOf(close, from);
+  assert.ok(from > 0 && to > from, "the island still joins in the composer's upload");
+  const asked: Array<{ path: string; body: Record<string, unknown> }> = [];
+  let ids = 0;
+  class FileReader { result = ""; onload = () => {}; onerror = () => {}; error = null;
+    readAsDataURL(file: Blob) { void file.arrayBuffer().then(bytes => { this.result = "data:;base64," + Buffer.from(bytes).toString("base64"); this.onload(); }); } }
+  const factory = new Function("FileReader", "crypto", "globalThis", `return (${ISLAND.slice(from + open.length, to)});`)(FileReader, { randomUUID: () => `u${(ids += 1)}` }, { t: { text: pageText("zh") } });
+  const readText = (key: string, params?: Record<string, { number?: number }>) => key + (params?.count ? `:${params.count.number}` : "");
+  const api = async (path: string, _method: string, body: Record<string, unknown>) => { asked.push({ path, body }); return host(path, body); };
+  return { asked, upload: factory({ readText, api }) as { upload(file: File, beside?: unknown[]): Promise<{ state: string; reason?: string; ref?: string; title?: string }>; material(ref: string): { title: string; text: string } | null } };
+}
+
+test("U-LIM the composer says which of one Send's limits a file is past: how many, how many pictures, how much text", async () => {
+  const limits = CONVERSATION_ATTACHMENT_LIMITS;
+  const { upload } = composerUpload((_path, body) => ({ material: { material_id: `image-${String(body.name)}-${Math.random()}`, title: body.name, image: { attachment: {}, media_type: "image/png", byte_length: 4 } } }));
+  const text = (name: string, chars: number) => new File(["字".repeat(chars)], name, { type: "text/plain" });
+  const refs: string[] = [];
+  for (let index = 0; index < limits.round_materials; index += 1) refs.push((await upload.upload(text(`${index}.txt`, 1), refs.map(ref => ({ ref })))).ref!);
+  assert.deepEqual(await upload.upload(text("one-more.txt", 1), refs.map(ref => ({ ref }))), { state: "failed", reason: `workbench.assistant-attachments.most-materials-time:${limits.round_materials}` });
+  const pictures: string[] = [];
+  for (let index = 0; index < limits.round_images; index += 1) pictures.push((await upload.upload(new File([new Uint8Array(4)], `${index}.png`, { type: "image/png" }), pictures.map(ref => ({ ref })))).ref!);
+  assert.deepEqual(await upload.upload(new File([new Uint8Array(4)], "more.png", { type: "image/png" }), pictures.map(ref => ({ ref }))), { state: "failed", reason: `workbench.assistant-attachments.most-images-time:${limits.round_images}` });
+  const full: string[] = [];
+  for (let left = limits.round_text_chars; left > 0; left -= limits.material_text_chars) full.push((await upload.upload(text(`${left}.txt`, Math.min(left, limits.material_text_chars)), full.map(ref => ({ ref })))).ref!);
+  assert.deepEqual(await upload.upload(text("over.txt", 1), full.map(ref => ({ ref }))), { state: "failed", reason: `workbench.assistant-attachments.text-over-total-bring-only-part-need:${limits.round_text_chars}` });
+});
+
+test("U-LIM a text file read only in part brings its beginning and its title says so; a document past the Send's room is let go on the Host", async () => {
+  const limits = CONVERSATION_ATTACHMENT_LIMITS;
+  const { upload, asked } = composerUpload(path => { assert.equal(path, "/attachments"); throw Object.assign(new Error("材料正文合计过长"), { code: "assistant.limit" }); });
+  // Past four bytes a character, only the beginning is read: the `more` branch, even when that beginning is within one material's text.
+  const big = new File(["a".repeat(limits.material_text_chars * 4 + 1)], "big.txt", { type: "text/plain" });
+  const done = await upload.upload(big);
+  assert.equal(done.state, "attached");
+  const material = upload.material(done.ref!)!;
+  assert.equal(material.text.length, limits.material_text_chars);
+  assert.equal(material.title, pageText("zh")("workbench.brought-text.beginning-only", { title: "big.txt" }));
+  // The rule itself, as the island joins it in: a beginning given as only a beginning is marked even when it is short.
+  const rule = ISLAND.indexOf("bringText = "), ruleEnd = ISLAND.indexOf(";\n  const readBase64", rule);
+  assert.ok(rule > 0 && ruleEnd > rule, "the composer still joins in the brought-text rule");
+  const bringText = new Function("globalThis", `return ${ISLAND.slice(rule + "bringText = ".length, ruleEnd)};`)({ t: { text: pageText("zh") } }) as (title: string, text: string, max: number, more?: boolean) => { title: string; text: string };
+  assert.deepEqual(bringText("a.txt", "短", 100, true), { title: pageText("zh")("workbench.brought-text.beginning-only", { title: "a.txt" }), text: "短" });
+  assert.deepEqual(bringText("a.txt", "短", 100, false), { title: "a.txt", text: "短" });
+  // A PDF goes to the Host with the room left; the Host's refusal reads as the page's own over-total reason.
+  const pdf = await upload.upload(new File(["%PDF-1.4"], "brief.pdf", { type: "application/pdf" }), [{ ref: done.ref }]);
+  assert.equal(asked.at(-1)!.body.room, limits.round_text_chars - limits.material_text_chars);
+  assert.deepEqual(pdf, { state: "failed", reason: `workbench.assistant-attachments.text-over-total-bring-only-part-need:${limits.round_text_chars}` });
 });

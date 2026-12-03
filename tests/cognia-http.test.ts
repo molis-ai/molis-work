@@ -49,7 +49,7 @@ test("Cognia is a partition plugin: no personal mark, project-scoped read-only a
   assert.ok(!homeStores().stores.some(store => store.path === 'cognia'), 'no Home library: each partition keeps its own');
   for (const action of [cogniaActions.search, cogniaActions.read]) { assert.equal(action.operation, 'query'); assert.equal(action.action.scope, 'project'); }
   assert.ok(!assembleMcpCatalog({ audience: 'runtime' }).entries.some(row => row.action?.provider.plugin_id === COGNIA_PLUGIN_ID), 'no Cognia tool without a grant');
-  const home = await mkdtemp(join(tmpdir(), 'cognia-mcp-')), host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const home = await mkdtemp(join(tmpdir(), 'cognia-mcp-')), host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
   const reference = molisWorkHostProjectReference({ databasePath: join(home, 'project.sqlite'), projectId: 'a' });
   const actions = bindActionClient(host.actionClient(reference), () => ({ actor_id: "mcp-test", project_id: "a", audience: "mcp", permissions: COGNIA_ACTION_PERMISSIONS }));
@@ -62,7 +62,7 @@ test("Cognia is a partition plugin: no personal mark, project-scoped read-only a
 test("Cognia action tools run in the project the MCP connection is bound to and disappear when the grant is revoked", async t => {
   const { MolisWorkServer } = await import("../apps/desktop/launchers/mcp/server.js");
   const home = await mkdtemp(join(tmpdir(), "cognia-mcp-actions-"));
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   // W2-10: one served Host owns this Home; MCP uses that Host's production action gateway and persisted grants.
   const served = await serveTestHost(t, { home, host }), project = await served.createProject("Knowledge", ["cognia"]);
   const owner = bindActionClient(host.actionClient(project.reference), () => ({ actor_id: "owner", project_id: project.project_id, audience: "user", permissions: COGNIA_ACTION_PERMISSIONS }));

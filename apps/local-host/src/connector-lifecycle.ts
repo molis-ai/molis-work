@@ -1,25 +1,35 @@
+import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import type { ConnectorBindingKey } from "@molis-ai/molis-work-service-connector-host";
 
+/**
+ * One name per Home, however it was spelled: a change noticed through `/var/...` must reach the work running under `/private/var/...`.
+ * A Home that does not exist yet keeps its resolved path.
+ */
+export function connectorHomeKey(home: string): string {
+  const path = resolve(home);
+  try { return realpathSync.native(path); } catch { return path; }
+}
+
 const listeners = new Map<string, Set<(id: string) => void>>();
 export function subscribeConnectorChanges(home: string, listener: (id: string) => void): () => void {
-  const name = resolve(home); const rows = listeners.get(name) ?? new Set(); rows.add(listener); listeners.set(name, rows);
+  const name = connectorHomeKey(home); const rows = listeners.get(name) ?? new Set(); rows.add(listener); listeners.set(name, rows);
   return () => { rows.delete(listener); if (!rows.size) listeners.delete(name); };
 }
 
 const requests = new Map<string, Map<AbortController, { done: Promise<void>; binding?: string }>>();
-const key = (home: string, id: string) => JSON.stringify([resolve(home), id]);
+const key = (home: string, id: string) => JSON.stringify([connectorHomeKey(home), id]);
 const bindingKey = (binding: ConnectorBindingKey) => JSON.stringify([binding.scope_id, binding.plugin_id, binding.slot_id]);
 
 /** Reauthorization and disconnect invalidate work already using that connection. */
 export function invalidateConnectorRequests(home: string, id: string): void {
-  for (const listener of listeners.get(resolve(home)) ?? []) listener(id);
+  for (const listener of listeners.get(connectorHomeKey(home)) ?? []) listener(id);
   for (const controller of requests.get(key(home, id))?.keys() ?? []) controller.abort(new Error("连接已改变，请重新执行"));
 }
 
 /** A binding change permanently cancels only requests using that exact slot, including A→B→A. */
 export function invalidateConnectorBindingRequests(home: string, binding: ConnectorBindingKey): void {
-  const name = resolve(home), changed = bindingKey(binding);
+  const name = connectorHomeKey(home), changed = bindingKey(binding);
   for (const [connectionKey, pending] of requests) {
     if ((JSON.parse(connectionKey) as string[])[0] !== name) continue;
     for (const [controller, request] of pending) if (request.binding === changed) controller.abort(new Error("账号连接槽已改变，请重新执行"));
@@ -40,10 +50,18 @@ export async function withConnectorRequest<T>(home: string, id: string, signal: 
   finally { controller.abort(new Error("这次连接调用已结束")); finish(); pending.delete(controller); if (!pending.size) requests.delete(connectionKey); }
 }
 
+const closers = new Set<(home: string) => Promise<void>>();
+/** Something that keeps live resources for a Home (pooled MCP connections) and closes them when that Home's Host closes. */
+export function onConnectorResourcesClose(closer: (home: string) => Promise<void>): void {
+  closers.add(closer);
+}
+
 /** Stop only this Home's active operations and await their owned children before the Host releases its directory. */
 export async function closeConnectorResources(home: string | undefined, directory: { close(): void } | undefined): Promise<void> {
-  const closing = [...requests.entries()].filter(([name]) => home !== undefined && (JSON.parse(name) as string[])[0] === resolve(home)).flatMap(([, pending]) => [...pending.entries()]);
+  const name = home === undefined ? undefined : connectorHomeKey(home);
+  const closing = [...requests.entries()].filter(([connection]) => name !== undefined && (JSON.parse(connection) as string[])[0] === name).flatMap(([, pending]) => [...pending.entries()]);
   for (const [controller] of closing) controller.abort(new Error("Host 已关闭，请重新打开接入请求"));
   await Promise.all(closing.map(([, request]) => request.done));
+  if (name !== undefined) await Promise.all([...closers].map(close => close(name)));
   directory?.close();
 }

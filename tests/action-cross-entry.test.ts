@@ -269,7 +269,7 @@ test("W3-09-2-01: a stopped Runtime removes the MCP tool even with a saved grant
   assert.equal(home.host.callLog!.recent(100).filter(row => row.capability_id === subject.create.capability_id).length, 0, "revoked authority never enters the Host");
 });
 
-test("W3-09-3-01/02: actual Todo MCP writes in a project require complete read revisions while the person's page keeps its contract", { timeout: 60_000 }, async t => {
+test("W3-09-3-01/02 D-29: actual Todo MCP writes in a project are held by Todo to the revisions they give, and without one go through like the page", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t), project = await home.createProject("Versioned external caller", ["todo"]);
   // Todo answers in the partition it is in (batch 108): the page and the MCP client both reach this project's.
   const items = `/projects/${project.project_id}/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items`;
@@ -280,14 +280,12 @@ test("W3-09-3-01/02: actual Todo MCP writes in a project require complete read r
   const a = object(first.body.item), b = object(second.body.item);
   assert.ok(typeof a.id === "string" && typeof b.id === "string" && typeof a.revision === "number" && typeof b.revision === "number");
   const ids = [a.id, b.id], paths = ids.map(id => `${items}/${encodeURIComponent(id)}`), before = await Promise.all(paths.map(path => home.web.get(path)));
-  for (const expected of [undefined, {}, { [a.id]: a.revision }]) {
-    const input = { ids, change: { status: "doing" }, ...(expected === undefined ? {} : { expected_revisions: expected }) };
-    const refused = await mcpCall(mcp, todo.batch.capability_id, input);
-    assert.equal(refused.result.isError, true); assert.equal(refused.body.code, "actions.version_required");
-    const record = row(home, refused.body.call_id, todo.batch.capability_id);
-    assert.deepEqual([record.code, record.refused, record.ok], ["actions.version_required", true, false]);
-    assert.deepEqual(await Promise.all(paths.map(path => home.web.get(path))), before, "missing or incomplete prerequisites change neither item nor history");
-  }
+  // A revision that is given and is not the current one is Todo's own conflict: the whole batch changes nothing (D-29: no platform rule).
+  const stale = await mcpCall(mcp, todo.batch.capability_id, { ids, change: { status: "doing" }, expected_revisions: { [a.id]: a.revision, [b.id]: b.revision + 1 } });
+  assert.equal(stale.result.isError, true); assert.equal(stale.body.code, "todo.conflict");
+  const record = row(home, stale.body.call_id, todo.batch.capability_id);
+  assert.deepEqual([record.code, record.ok], ["todo.conflict", false]);
+  assert.deepEqual(await Promise.all(paths.map(path => home.web.get(path))), before, "a stale revision changes neither item nor history");
   const invalid = await mcpCall(mcp, todo.batch.capability_id, { ids, change: { status: "doing" }, expected_revisions: null });
   assert.equal(invalid.body.code, "actions.input_invalid");
   assert.deepEqual(await Promise.all(paths.map(path => home.web.get(path))), before);
@@ -297,6 +295,10 @@ test("W3-09-3-01/02: actual Todo MCP writes in a project require complete read r
     const state = await home.web.get<{ item: { status: string; revision: number } }>(path);
     assert.equal(state.item.status, "doing"); assert.equal(state.item.revision, Number([a.revision, b.revision][index]) + 1);
   }
+  // Without any revision the MCP write goes through, as the page's does.
+  const unversioned = await mcpCall(mcp, todo.batch.capability_id, { ids, change: { status: "open" } });
+  assert.notEqual(unversioned.result.isError, true, JSON.stringify(unversioned.result));
+  assert.equal((await home.web.get<{ item: { status: string } }>(paths[1]!)).item.status, "open");
   const fromPerson = await page(home, paths[0]! + "/status", { status: "done" });
   assert.equal(fromPerson.status, 200, "the person's existing optional-version HTTP contract is preserved");
   assert.equal((await home.web.get<{ item: { status: string } }>(paths[0]!)).item.status, "done");

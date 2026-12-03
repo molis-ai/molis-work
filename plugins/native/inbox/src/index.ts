@@ -3,7 +3,7 @@ export { INBOX_STYLES } from "./styles.js";
 export * from "./projection.js";
 export * from "./routes.js";
 export { inboxActions, INBOX_ACTIONS, INBOX_ACTION_PERMISSIONS, createInboxActionHandlers } from "./actions.js";
-export type { InboxStageData, InboxActionPorts, InboxStatusInput, InboxPagesInput, InboxPagesMaterialRef, InboxActionEntry, InboxPagesResult, InboxGeneratedPages } from "./actions.js";
+export type { InboxStageData, InboxActionPorts, InboxStatusInput, InboxPagesInput, InboxActionEntry, InboxPagesResult, InboxGeneratedPages } from "./actions.js";
 export { createInboxRouteHandlers } from "./route-handlers.js";
 export type { InboxRouteHandlerPorts, InboxJudgmentState, InboxJudgmentChoice, InboxJudgmentSummary } from "./route-handlers.js";
 export { INBOX_PLUGIN_ID, INBOX_PROJECT_PLUGIN_ID, inboxManifest } from "./manifest.js";
@@ -20,5 +20,5 @@ export { inboxContentActions, createInboxContentHandlers } from "./content-actio
 export type { InboxBriefs, InboxItemBrief } from "./content-actions.js";
 
 export { inboxErrors } from "./errors.js";
-export { createInboxPagesHandlers, inboxPagesMaterialReference, inboxPagesRequestHash } from "./pages.js";
+export { createInboxPagesHandlers, inboxPagesRequestHash, recheckFeedSource } from "./pages.js";
 export * from "./scene-options.js";

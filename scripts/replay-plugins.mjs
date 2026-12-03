@@ -30,7 +30,7 @@ const json = args.includes("--json");
 
 const { parsePluginManifest } = await import("@molis-ai/molis-work-plugin-sdk");
 const { MolisWorkLocalHost, molisWorkHostProjectReference, registerHostCode, runningProjectPlatform } = await import("@molis-ai/molis-work-app-local-host");
-const { withMolisWorkProjectCatalog } = await import("@molis-ai/molis-work-app-desktop");
+const { withMolisWorkProjectCatalog, openMolisWorkProjectCatalog } = await import("@molis-ai/molis-work-app-desktop");
 const { verifyPluginPackageSignature } = await import("@molis-ai/molis-work-plugin-runtime");
 const { expectAnswer, installedPluginSession, residentHost } = await import("./replay-plugins/signed-session.mjs");
 const FRESH_KEYS = { MOLIS_WORK_SECRET_BACKEND: "file", MOLIS_WORK_ENCRYPTION_KEY: "" };
@@ -154,6 +154,9 @@ async function replay(sample) {
       return created;
     });
     host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, ...(builtIn ? {} : { pluginFixtures: { project: [definition], installed } }) });
+    // The Host binds the Home's catalog, as the web server does: the project's plugins are the ones the catalog lists (a built-in sample
+    // was added above), and a Host that never binds one starts no shipped plugin (S-partition-isolation).
+    host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
     const ref = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
     const invoke = async () => {
       const owner = await host.localPersonContext(ref), client = host.actionClient(ref);

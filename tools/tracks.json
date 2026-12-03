@@ -4479,5 +4479,41 @@
     "occupy": false,
     "status": "定",
     "basis": "tracks.md 11-30 段（决定 74）"
+  },
+  "128-1": {
+    "title": "`128-1` · 平台合同、`molisCraft.transfer` 动效内核与 `/__ui/catalog` 交互定样（PR 1 · 定样关口）",
+    "main": "C1",
+    "also": [
+      "D"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 12-03 段（决定 80）"
+  },
+  "128-2": {
+    "title": "`128-2` · 外壳锚点引擎、`srcdoc` 安全快照桥接与全平台既有枢纽自动接管（PR 2）",
+    "main": "D",
+    "also": [
+      "C1",
+      "E"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 12-03 段（决定 80）"
+  },
+  "128-3": {
+    "title": "`128-3` · AI 跨插件协作与端口联动 SSE 投影、文档/Skill 同步与全量验收（PR 3）",
+    "main": "D",
+    "also": [
+      "A",
+      "C2",
+      "E"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 12-03 段（决定 80）"
   }
 }

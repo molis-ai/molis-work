@@ -49,26 +49,31 @@ test("ISSUE-35 ISSUE-36 ISSUE-39 ISSUE-40 ISSUE-50 a chord, a sentence and Enter
   await v.chord(); await b.waitFor("document.body.dataset.sideOpen === 'false'");
 });
 
-test("ISSUE-38 undo takes a new record back and returns the words to an empty composer", { timeout: 90_000 }, async t => {
+test("ISSUE-38 undo takes a new record back and returns the words to an empty composer; Shift+Enter breaks the line, Enter and ⌘+Enter record", { timeout: 90_000 }, async t => {
+  const words = "保存按钮\n点了没反应";
   const b = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, {
     prepareHome: async homeDirectory => { await issueModel(t, homeDirectory); },
   }); if (!b) return;
   const v = await issueView(t, b);
   await v.viewport(1440); await v.go("/");
   await v.chord(); await v.composerFocused();
-  await v.type("保存按钮点了没反应");
+  assert.equal(await v.ask("$('[data-issue-key]').textContent"), "↵", "the record button names Enter as its key");
+  // Shift+Enter breaks the line and records nothing.
+  await v.type("保存按钮"); await v.newline(); await v.type("点了没反应");
   // Focus can arrive before the picture draft is ready; Undo also shows its toast before its picture write finishes.
-  await v.until("d.hasFocus() && d.activeElement === $('[data-issue-composer] [name=description]') && $('[data-issue-composer] [name=description]').value === '保存按钮点了没反应' && !$('[data-issue-submit]').disabled");
+  await v.until(`d.hasFocus() && d.activeElement === $('[data-issue-composer] [name=description]') && $('[data-issue-composer] [name=description]').value === ${JSON.stringify(words)} && !$('[data-issue-submit]').disabled`);
+  assert.equal(await v.ask("!!$('[data-issue-list] [data-state=organizing]')"), false, "Shift+Enter sent nothing");
+  assert.equal((await v.list()).items.length, 0);
   await v.send();
   await v.until("!$('[data-issue-toast]').hidden && $('[data-issue-toast-action]').textContent === '撤销'", 20_000);
   assert.equal((await v.list()).items.length, 1);
   await v.press("[data-issue-toast-action]");
   await v.until("$('[data-issue-toast] span').textContent === '已撤销，内容放回了输入框'");
   assert.equal((await v.list()).items.length, 0);
-  assert.equal(await v.ask("$('[data-issue-composer] [name=description]').value"), "保存按钮点了没反应");
-  // A record changed after it was made is not taken back by an undo.
-  await v.until("d.hasFocus() && d.activeElement === $('[data-issue-composer] [name=description]') && $('[data-issue-composer] [name=description]').value === '保存按钮点了没反应' && !$('[data-issue-submit]').disabled");
-  await v.send(); await v.until("$('[data-issue-toast-action]').textContent === '撤销'", 20_000);
+  assert.equal(await v.ask("$('[data-issue-composer] [name=description]').value"), words);
+  // A record changed after it was made is not taken back by an undo. ⌘+Enter records as plain Enter does.
+  await v.until(`d.hasFocus() && d.activeElement === $('[data-issue-composer] [name=description]') && $('[data-issue-composer] [name=description]').value === ${JSON.stringify(words)} && !$('[data-issue-submit]').disabled`);
+  await v.send(4); await v.until("$('[data-issue-toast-action]').textContent === '撤销'", 20_000);
   const [record] = (await v.list()).items;
   await v.api("/projects/personal/api/plugins/1af96624-4c5a-46a1-a53e-e5e5c6fdb973/update", { id: record!.id, expected_version: 1, title: "后来改过" });
   await v.press("[data-issue-toast-action]");

@@ -66,9 +66,10 @@ function listenToKeys(page: IssuesPage) {
   scope.listen(el.root, "keydown", (event) => {
     const key = event as KeyboardEvent;
     // In the description and title the platform's keys (user 2026-12-03): Enter records or saves, Shift+Enter breaks the line,
-    // nothing while an input method composes. Enter on a button still presses that button.
+    // nothing while an input method composes; ⌘/Ctrl+Enter, with or without Shift, still records (Issues has no "after this run").
+    // Enter on a button still presses that button.
     const field = key.target instanceof HTMLTextAreaElement || key.target instanceof HTMLInputElement ? key.target : null;
-    if (field?.form && (field.form === el.composer || field.form === el.editor) && composerKey(key) === "send") { key.preventDefault(); field.form.requestSubmit(); }
+    if (field?.form && (field.form === el.composer || field.form === el.editor) && composerKey(key) !== null) { key.preventDefault(); field.form.requestSubmit(); }
     else if (key.key === "Escape" && !el.detail.hidden && !state.editing && !el.root.querySelector("dialog[open]")) { key.preventDefault(); page.run(page.back); }
   });
   scope.listen(el.root, "input", (event) => {

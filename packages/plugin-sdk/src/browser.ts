@@ -145,7 +145,8 @@ export const codeOf = (error: unknown): string | undefined => (error as { code?:
 export const isAbort = (error: unknown): boolean => (error as { name?: string } | null)?.name === "AbortError";
 
 /** The one input-method guard (UIC-05): a key pressed while a composition is open (Chinese, Japanese…) belongs to the IME. WebKit
- * reports the Enter that ends a composition with `isComposing` already false but keyCode 229, so both are read, here only. */
+ * reports the Enter that ends a composition with `isComposing` already false but keyCode 229, so both are read. Pages that send on
+ * Enter read it through `composerKey`; some older key handlers still test the two fields themselves. */
 export function composing(event: { isComposing?: boolean; keyCode?: number }): boolean {
   return event.isComposing === true || event.keyCode === 229;
 }

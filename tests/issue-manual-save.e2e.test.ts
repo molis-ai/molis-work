@@ -69,7 +69,11 @@ test("W2-18-ISSUE-01 ISSUE-15 ISSUE-37 repeated save clicks and shortcuts with a
   for (const type of ["mousePressed", "mouseReleased"]) await b.command("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 }, b.sessionId);
   // A submit event can also arrive without a clickable button (e.g. requestSubmit): the save itself must be guarded.
   await v.ask("($('[data-issue-editor]').requestSubmit(), true)");
-  await v.send(); await v.send();
+  // Enter, twice, in the title and in the description while the save is held. The editor is inert while it saves, so a real key
+  // cannot be put there (focus does not go back into it); the keys are dispatched on the fields themselves, so the page's own key
+  // handler asks for a submit each time, and the save must refuse every one.
+  await v.ask(`(['[data-issue-editor] [name=title]', '[data-issue-editor] [name=description]'].forEach(field => { for (let i = 0; i < 2; i++)
+    $(field).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); }), true)`);
   await v.ask("(d.defaultView.issueRelease(), true)");
   await v.until("$('[data-issue-detail]').hidden && d.defaultView.issueFlight === 0");
   const id = await recordIsIntact(b, v, image);

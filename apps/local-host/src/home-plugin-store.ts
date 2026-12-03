@@ -3,14 +3,14 @@ import path from "node:path";
 import { hostLog } from "./host-log.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, PLUGIN_RELEASE_ARTIFACTS_SCHEMA_SQL, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL, PLUGIN_TRUST_SCHEMA_SQL,
+import { PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, PLUGIN_RELEASE_ARTIFACTS_SCHEMA_SQL, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL, PLUGIN_CONSENT_SCHEMA_SQL,
   readPluginReleaseManifest, readPluginRuntimeRecords, SqlitePluginConsentLedger, SqlitePluginPrivateStorage, type PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { applySqliteBaseline, openSqliteConnection, type SqliteDatabase, checkSqliteBaselineVersion, assertSqliteBaselineShape, withHeldHomeSqlite, readDatabaseSpace, readStorageSpace, homeSqlitePath, isSqliteSchemaStructureMismatch, isSqliteVersionRefusal, openBaselineHomeSqlite, openReadOnlyHomeSqlite, sqliteVersionRefusal,
   type SqliteBaseline, type HomeStoreDeclaration } from "@molis-ai/molis-work-storage";
 
 const HOME_PLUGIN_RUNTIME_BASELINE: SqliteBaseline = {
   version: 1,
-  schema: PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL + PLUGIN_RELEASE_ARTIFACTS_SCHEMA_SQL + PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL + PLUGIN_TRUST_SCHEMA_SQL,
+  schema: PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL + PLUGIN_RELEASE_ARTIFACTS_SCHEMA_SQL + PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL + PLUGIN_CONSENT_SCHEMA_SQL,
 };
 
 /**
@@ -175,7 +175,7 @@ export function readHomePluginInstallations(
 }
 
 /**
- * The Home's consent ledger and pinned publishers, for the project platforms of this Home (the Home's own Runtime holds the store open
+ * The Home's consent ledger, for the project platforms of this Home (the Home's own Runtime holds the store open
  * and uses it directly). Each call borrows the process's held connection to the store (its complete current structure checked when it
  * was opened) and does its one thing; the Host releases the connection with the Home.
  */
@@ -197,10 +197,4 @@ export class HomeConsentLedger implements PluginConsentLedger {
   consents: PluginConsentLedger["consents"] = pluginId => this.use(ledger => ledger.consents(pluginId));
   consent: PluginConsentLedger["consent"] = consentId => this.use(ledger => ledger.consent(consentId));
   revoke: PluginConsentLedger["revoke"] = (consentId, at) => this.use(ledger => ledger.revoke(consentId, at));
-  publishers: PluginConsentLedger["publishers"] = () => this.use(ledger => ledger.publishers());
-  observedPublishers(): ReturnType<PluginConsentLedger["publishers"]> {
-    return withReadOnlyHomePluginStore(this.home, db => new SqlitePluginConsentLedger(db).publishers()) ?? [];
-  }
-  pinPublisher: PluginConsentLedger["pinPublisher"] = pin => this.use(ledger => ledger.pinPublisher(pin));
-  revokePublisher: PluginConsentLedger["revokePublisher"] = (keyId, at) => this.use(ledger => ledger.revokePublisher(keyId, at));
 }

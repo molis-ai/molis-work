@@ -32,7 +32,7 @@ test("S-automation-adoption SCAF-01: only the person's current Host card can tur
   await homeConnectorDirectory(fixture.home);
   const bundle = signedContentPackage(newPublisher(), { skills: [{ id: "review-tests" }, { id: "coverage-tests" }] });
   const preview = await fixture.web.post<{ preview_id: string }>(base(project) + "/api/plugin-trust/install/preview", { bundle });
-  await fixture.web.post(base(project) + "/api/plugin-trust/install/confirm", { preview_id: preview.preview_id, consent: true, pin_label: "Test publisher" });
+  await fixture.web.post(base(project) + "/api/plugin-trust/install/confirm", { preview_id: preview.preview_id, consent: true });
 
   const offered = await fixture.web.post<AutomationOfferResult>(base(project) + "/api/automation/recommendations/offer", {});
   assert.equal(offered.offered, true);

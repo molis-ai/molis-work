@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { applySqliteBaseline, describeSqliteSchema, HOME_BLOCKS, homeDatabaseMismatch, readDatabaseSpace, ensureStorageSpace, releaseHeldHomeSqlite, STORAGE_SPACE_SCHEMA_SQL } from "@molis-ai/molis-work-storage";
 import { CHARACTERS_STORE_BASELINE, openCharacters } from "@molis-ai/molis-work-module-characters";
 import { cogniaManifest } from "@molis-ai/molis-work-plugin-cognia";
-import { HomeConsentLedger, MolisWorkLocalHost, MolisWorkProjectCatalog, homeStores } from "@molis-ai/molis-work-app-local-host";
+import { HomeConsentLedger, MolisWorkLocalHost, MolisWorkProjectCatalog, homeStores, openHomePluginStore, readHomePluginInstallations } from "@molis-ai/molis-work-app-local-host";
 
 const shape = (sql: string) => { const db = new DatabaseSync(":memory:"); try { db.exec(sql); return describeSqliteSchema(db); } finally { db.close(); } };
 const libraries = homeStores().stores.flatMap(store => store.library ? [[store.path, store.library.baseline] as const] : []);
@@ -91,7 +91,7 @@ test("RAR-01 repeated Home consent reads and revocations do not rebuild the expe
   const home = mkdtempSync(join(tmpdir(), "home-shape-cost-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const ledger = new HomeConsentLedger(home);
-  ledger.publishers();
+  ledger.consents("missing");
   ledger.revoke("missing", "now");
   const execute = DatabaseSync.prototype.exec, ddl: string[] = [];
   t.mock.method(DatabaseSync.prototype, "exec", function (this: DatabaseSync, sql: string) {
@@ -100,7 +100,7 @@ test("RAR-01 repeated Home consent reads and revocations do not rebuild the expe
   });
   const started = performance.now();
   for (let i = 0; i < 10; i += 1) {
-    assert.deepEqual(ledger.publishers(), []);
+    assert.deepEqual(ledger.consents("missing"), []);
     assert.equal(ledger.revoke("missing", "now"), null);
   }
   t.diagnostic(`20 public ledger operations: ${(performance.now() - started).toFixed(1)} ms; ${ddl.length} schema executions`);
@@ -114,7 +114,7 @@ test("RAR-02 cached expectations keep both space shapes and still refuse changed
   // Exercise a bound store first, then a complete unbound store. The latter's read-only check must use its own shape;
   // its subsequent writable open binds the space, and later reads must select the bound shape again.
   const bound = new HomeConsentLedger(join(root, "bound"));
-  assert.deepEqual(bound.publishers(), []);
+  assert.deepEqual(bound.consents("missing"), []);
   for (const damage of ["extra", "missing", "version", "owner"] as const) {
     const home = join(root, damage), directory = join(home, "plugin-runtime"), file = join(directory, "plugin-runtime.db");
     mkdirSync(directory, { recursive: true });
@@ -122,7 +122,7 @@ test("RAR-02 cached expectations keep both space shapes and still refuse changed
     try { fixture.exec(schema); } finally { fixture.close(); }
     const ledger = new HomeConsentLedger(home);
     assert.equal(ledger.revoke("missing", "now"), null);
-    assert.deepEqual(ledger.publishers(), []);
+    assert.deepEqual(ledger.consents("missing"), []);
     const db = new DatabaseSync(file);
     try {
       assert.deepEqual(readDatabaseSpace(db), ensureStorageSpace(home));
@@ -135,7 +135,7 @@ test("RAR-02 cached expectations keep both space shapes and still refuse changed
       }
     } finally { db.close(); }
     const bytes = readFileSync(file), files = readdirSync(directory);
-    const operation = damage === "owner" ? () => ledger.publishers() : () => ledger.revoke("missing", "now");
+    const operation = damage === "owner" ? () => ledger.consents("missing") : () => ledger.revoke("missing", "now");
     assert.throws(operation, damage === "owner" ? /SPACE_OWNERSHIP_MISMATCH/u
       : damage === "version" ? /结构版本是 99/u : /结构与当前基线不一致/u);
     assert.deepEqual(readFileSync(file), bytes, `${damage}: refusal must leave the store unchanged`);
@@ -149,13 +149,19 @@ test("RAR-02 held RO plugin-runtime reads reuse their handle, see live writes, a
   const catalog = await MolisWorkProjectCatalog.open({ homeDirectory: home });
   t.after(() => { catalog.close(); releaseHeldHomeSqlite(home); rmSync(root, { recursive: true, force: true }); });
   const ledger = new HomeConsentLedger(home);
-  assert.deepEqual(ledger.observedPublishers(), [], "missing plugin-runtime store stays absent");
+  const observed = () => readHomePluginInstallations(home, () => ({ publisher: { signature: "sig-1" } }) as never).map(item => item.install_id);
+  assert.deepEqual(observed(), [], "missing plugin-runtime store stays absent");
   // Initialize bound store through the writable ledger.
-  assert.deepEqual(ledger.publishers(), []);
-  assert.deepEqual(ledger.observedPublishers(), []);
-  // Pin a publisher via RW ledger; held RO observedPublishers sees it immediately.
-  ledger.pinPublisher({ key_id: "pub-1", public_key_spki_base64: "spki-1", label: "Publisher 1", pinned_at: "2026-11-22T00:00:00Z", pinned_by: "user" });
-  assert.deepEqual(ledger.observedPublishers().map(pin => pin.key_id), ["pub-1"]);
+  assert.deepEqual(ledger.consents("missing"), []);
+  assert.deepEqual(observed(), []);
+  // Write an installation through another handle; the held RO read sees it immediately.
+  const { db: writer } = openHomePluginStore(home);
+  try {
+    writer.prepare("INSERT INTO plugin_runtime_installs (install_id, record_json) VALUES (?, ?)").run("install-1", JSON.stringify({
+      install_id: "install-1", plugin_id: "plugin-1", publisher_signature: "sig-1", version: "1.0.0", manifest_digest: "digest", state: "active",
+    }));
+  } finally { writer.close(); }
+  assert.deepEqual(observed(), ["install-1"]);
   // External tampering, dropped space binding, and removed storage-space.json are all rejected intact.
   const file = join(home, "plugin-runtime", "plugin-runtime.db");
   const directory = join(home, "plugin-runtime");
@@ -165,7 +171,7 @@ test("RAR-02 held RO plugin-runtime reads reuse their handle, see live writes, a
     try {
       mutate();
       const bytes = readFileSync(file), files = readdirSync(directory);
-      assert.throws(() => ledger.observedPublishers(), expected);
+      assert.throws(observed, expected);
       assert.deepEqual(readFileSync(file), bytes);
       assert.deepEqual(readdirSync(directory), files);
     } finally {

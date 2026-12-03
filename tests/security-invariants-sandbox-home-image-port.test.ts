@@ -199,7 +199,7 @@ test("BL-491 S-60 a signed package installed in a project keeps its own model ch
   await seedConfiguredModels(h.home, [{ provider_id: "p", model_id: "m" }, { provider_id: "p", model_id: "off", enabled: false }], undefined, h.withCatalog);
   const client = h.host.actionClient(project.reference), who = installer(project.project_id);
   const preview = await client.invoke(who, ref(pluginInstallActions.preview), { bundle: modelSettingsPackage() }) as { preview_id: string };
-  await client.invoke(who, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Test publisher" });
+  await client.invoke(who, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
   const installed = await client.invoke(who, ref(pluginInstallActions.installed), {}) as { plugins: Array<{ plugin_id: string; install_id: string; state: string }> };
   const row = installed.plugins.find(item => item.plugin_id === PACKAGE_PLUGIN_ID)!;
   assert.equal(row.state, "running", "a package with model settings starts in a project");

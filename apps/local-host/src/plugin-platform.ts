@@ -53,15 +53,15 @@ import { observePluginArtifacts } from "./plugin-artifact-refresh.js";
 import { assertDatabaseEntries } from "./plugin-database-entries.js";
 import { pluginEntryIdentity } from "./plugin-entry-identity.js";
 import { registerInstalledActions } from './installed-action-registration.js';
-import { HOST_PLUGIN_IDS, releasePackagesFor } from "./host-plugin-ids.js";
+import { HOST_CODE_OWNERS } from "./host-code-owners.js";
+import { releasePackagesFor } from "./host-plugin-ids.js";
 import { localPublisherKeyId } from "./installed-plugin-publisher.js";
 import type { ProjectLibrary } from "./plugin-project-library.js";
 import { assertOwnerFilesEntries, homeOwnerFilesEntries } from "./plugin-owner-files-entries.js";
 import type { PluginDependencyCheck } from "./plugin-actions-client.js";
-import { hostReservedRuleKeys } from "./scene-rule-admission.js";
-import { PLATFORM_TEXT_PREFIXES } from "./ui-text-provider.js";
 import { assertSurfacePresentation } from "./surface-installation.js";
 import { projectedPermissionDeclarations } from "./installed-permission-projection.js";
+import { pluginStartNotices } from "./partition-observation.js";
 import { builtinPluginByManifestId } from "./plugin-registry.js";
 import { forgetInstalledMemoryScene, rememberInstalledMemoryScene } from "./memory/memory-plugin-scene.js";
 
@@ -129,7 +129,7 @@ export interface PluginPlatformOptions {
   /** The consent ledger for a platform that has no Home of its own to take it from (a generated plugin's platform, a test). */
   consents?: PluginConsentLedger;
   /**
-   * Which definitions this platform's Runtime lets run in the Host's process without `host` trust (BL-588, S-75 ⑥): the Host's own
+   * Which definitions this platform's Runtime lets run in the Host's process without owning them (BL-588, S-75 ⑥): the Host's own
    * code names them (a Host's test fixtures; none in production). A platform given none checks nothing, which only a test's does;
    * `tests/plugin-in-process-call-sites.test.ts` has every production construction name it.
    */
@@ -276,7 +276,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
     deleteInstallationData: options.deleteInstallationData, capturePrivateData: options.capturePrivateData, restorePrivateData: options.restorePrivateData,
   });
   const runtime: PluginRuntime = new PluginRuntime(records, executor,
-    { inProcess: options.inProcess, declarationOwners: declarationOwnersFor(options.home?.directory ?? null, { db: installDb, scope: homeInstalls ? { kind: "home" } : { kind: "project", project_id: options.project_id } }, (pluginId: string): PluginManifest | undefined => supervisor.manifest(pluginId)), scope: "project", hostIds: HOST_PLUGIN_IDS, releaseIds: releasePackagesFor(bundledDirectoryFor(options.home?.directory), () => options.home ? localPublisherKeyId(options.home.directory) : null), ...consents ? { consents } : {}, reservedRuleKeys: hostReservedRuleKeys, reservedTextPrefixes: () => PLATFORM_TEXT_PREFIXES, permissionDeclarations: projectedPermissionDeclarations,
+    { inProcess: options.inProcess, declarationOwners: declarationOwnersFor(options.home?.directory ?? null, { db: installDb, scope: homeInstalls ? { kind: "home" } : { kind: "project", project_id: options.project_id } }, (pluginId: string): PluginManifest | undefined => supervisor.manifest(pluginId)), scope: "project", owners: HOST_CODE_OWNERS, ...options.home ? { notice: pluginStartNotices(options.home.directory, options.project_id) } : {}, releaseIds: releasePackagesFor(bundledDirectoryFor(options.home?.directory), () => options.home ? localPublisherKeyId(options.home.directory) : null), ...consents ? { consents } : {}, permissionDeclarations: projectedPermissionDeclarations,
       assertPresentation: (manifest, rollback) => assertSurfacePresentation(manifest, { db: installDb, home: options.home?.directory, projectId: options.project_id, registry: options.actions.registry }, runtime, rollback),
       actions: { ...options.actions,
         register: (definition, contribution, record, registration) => registerInstalledActions(definition, contribution, record, registration, options.actions) } });
@@ -354,7 +354,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
 
 /**
  * A definition the supervisor restores from a kept release stands in for the listed one, so the Host's marks on the listed entry
- * (its `trust`, its declarations) carry over to it, as the Home side does for its own (BL-394).
+ * (its declarations) carry over to it, as the Home side does for its own (BL-394).
  */
 function rememberingRestored(entry: PluginPlatformEntry, remember: (entries: readonly PluginPlatformEntry[]) => void): PluginPlatformEntry {
   const release = entry.releaseArtifact;
@@ -388,7 +388,6 @@ function durableInstallFieldsChanged(stored: PluginInstanceRecord, next: PluginI
     || stored.deployment !== next.deployment
     || stored.selected_entrypoint !== next.selected_entrypoint
     || stored.execution !== next.execution
-    || stored.publisher_trust !== next.publisher_trust
     || stored.installed_at !== next.installed_at
     || stored.uninstalled_at !== next.uninstalled_at
     || stored.retain_private_data !== next.retain_private_data

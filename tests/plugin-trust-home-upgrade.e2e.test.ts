@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
-import { HomeConsentLedger, homeIntegrationRegistry, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
 import { newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
 import { person, ref } from "./fixtures/home-sandbox.js";
@@ -37,15 +37,11 @@ test("RAC-2619 real signed File previews show exact origins for initial installa
     await page.wait("document.querySelector('[data-plugin-trust-preview]')?.hidden === false", { describe: "document.querySelector('[data-plugin-trust-error]')?.innerText" });
   };
   const text = () => page.evaluate<string>("document.querySelector('[data-plugin-trust-preview]').innerText");
-  const written = async () => ({ pins: new HomeConsentLedger(f.home).publishers(),
-    packages: await readdir(join(f.home, "plugin-packages")).catch((error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return []; throw error; }),
+  const written = async () => ({ packages: await readdir(join(f.home, "plugin-packages")).catch((error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return []; throw error; }),
     record: f.host.homePlugins!.installation(pluginId),
     services: (await homeIntegrationRegistry(f.home)).connectionServices().filter(entry => entry.owner === pluginId) });
   const cancel = async () => { await page.click("[data-plugin-trust-preview] .mw-btn--secondary"); await page.wait("document.querySelector('[data-plugin-trust-preview]').hidden"); };
   const confirm = async () => {
-    if (await page.evaluate("!!document.querySelector('[data-plugin-trust-preview] input')")) {
-      await page.fill("[data-plugin-trust-preview] input", "Fixture publisher");
-    }
     await page.click("[data-plugin-trust-preview] .mw-btn--primary");
     await page.wait("document.querySelector('[data-plugin-trust-preview]').hidden", { describe: "document.querySelector('[data-plugin-trust-error]')?.innerText" });
   };
@@ -95,7 +91,7 @@ test("RAC-2619 real signed File previews show exact origins for initial installa
   const projectPublisher = newPublisher(), projectBundle = signedPackage(projectPublisher);
   const client = f.host.actionClient(project.reference);
   const preview = await client.invoke(person(project.project_id), ref(pluginInstallActions.preview), { bundle: projectBundle }) as { preview_id: string };
-  await client.invoke(person(project.project_id), ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Project publisher" });
+  await client.invoke(person(project.project_id), ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
   await Promise.all([browser.event("Page.domContentEventFired"), page.command("Page.reload")]);
   await page.wait("document.querySelector('[data-plugin-trust-list]')?.innerText.includes('1.0.0')");
   await select(signedPackage(projectPublisher, (_files, manifest) => { manifest.upgrade_compatibility = { compatible_from_versions: ["1.0.0"] }; }, { version: "1.1.0" }), "project-upgrade");

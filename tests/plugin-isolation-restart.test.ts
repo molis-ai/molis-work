@@ -1,4 +1,4 @@
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type {
@@ -90,7 +90,7 @@ function appPlugin(input: {
 test("one Plugin's start failure leaves its siblings running and names a reason", async () => {
   const healthy = appPlugin({ id: "b18b7209-4389-4c3c-924a-2358dba8e101" });
   const broken = appPlugin({ id: "d6a9e730-9e41-4175-ac5a-0497c9a06aa7", failUntil: 1 });
-  const supervisor = new PluginSupervisor(new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS }));
+  const supervisor = new PluginSupervisor(new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS }));
 
   const report = await supervisor.start([
     { definition: broken.definition },
@@ -108,7 +108,7 @@ test("one Plugin's start failure leaves its siblings running and names a reason"
 test("an explicit restart revives only its own Plugin and keeps siblings untouched", async () => {
   const healthy = appPlugin({ id: "b18b7209-4389-4c3c-924a-2358dba8e101" });
   const flaky = appPlugin({ id: "e9ca328c-838d-4a2a-9e2a-f30f12e87ef9", failUntil: 1 });
-  const supervisor = new PluginSupervisor(new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS }));
+  const supervisor = new PluginSupervisor(new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS }));
   await supervisor.start([{ definition: flaky.definition }, { definition: healthy.definition }]);
 
   const healthyBefore = supervisor.state("b18b7209-4389-4c3c-924a-2358dba8e101");
@@ -122,7 +122,7 @@ test("an explicit restart revives only its own Plugin and keeps siblings untouch
 
 test("concurrent restarts of the same Plugin create exactly one new instance", async () => {
   const flaky = appPlugin({ id: "e9ca328c-838d-4a2a-9e2a-f30f12e87ef9", failUntil: 1 });
-  const supervisor = new PluginSupervisor(new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS }));
+  const supervisor = new PluginSupervisor(new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS }));
   await supervisor.start([{ definition: flaky.definition }]);
   assert.equal(flaky.starts(), 1);
 
@@ -138,7 +138,7 @@ test("concurrent restarts of the same Plugin create exactly one new instance", a
 
 test("restarting a running Plugin stops it first and does not spend the recovery budget", async () => {
   const plugin = appPlugin({ id: "33e5e462-f62b-4f9c-966f-8a939bda1393" });
-  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS });
+  const runtime = new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS });
   const supervisor = new PluginSupervisor(runtime);
   await supervisor.start([{ definition: plugin.definition }]);
 
@@ -158,7 +158,7 @@ test("a Plugin blocked by an unsatisfied dependency never starts and is not repo
     requires: [{ capability_id: "missing.v1", version: 1 }],
   });
   const independent = appPlugin({ id: "3177db20-0482-4a82-baae-7377c3f45eec" });
-  const supervisor = new PluginSupervisor(new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS }));
+  const supervisor = new PluginSupervisor(new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS }));
 
   const report = await supervisor.start([
     { definition: dependent.definition },
@@ -178,7 +178,7 @@ test("a Plugin that does not deliver its declared views fails to start", async (
     id: "a53a1df4-da48-4730-bbf3-ab2164d20c50",
     contribution: () => ({ kind: "app", views: [] }),
   });
-  const supervisor = new PluginSupervisor(new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS }));
+  const supervisor = new PluginSupervisor(new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS }));
   const report = await supervisor.start([{ definition: unredeemed.definition }]);
 
   assert.deepEqual(report.running, []);
@@ -194,7 +194,7 @@ test("a Plugin cannot contribute a view its Manifest never declared", async () =
       views: [view(manifest.plugin_uuid, "main"), view(manifest.plugin_uuid, "extra")],
     }),
   });
-  const supervisor = new PluginSupervisor(new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS }));
+  const supervisor = new PluginSupervisor(new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS }));
   const report = await supervisor.start([{ definition: smuggler.definition }]);
 
   assert.deepEqual(report.running, []);
@@ -213,13 +213,13 @@ test("RAC-637 a Plugin names no owner for a view: not another Plugin's, and not 
     });
   };
   for (const claimed of [() => "ff0cb7d5-aabc-430a-8cfa-59592775b0fa", (id: string) => id]) {
-    const supervisor = new PluginSupervisor(new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS }));
+    const supervisor = new PluginSupervisor(new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS }));
     const report = await supervisor.start([{ definition: claiming(claimed).definition }]);
     assert.deepEqual(report.running, []);
     assert.match(report.failed[0]?.message ?? "", /自己写了插件身份/u);
   }
   // Without the field the same view is what the Manifest declared, and the plugin starts.
   const honest = appPlugin({ id: "04c92d99-2cca-4817-bd36-0fec50594c30", contribution: () => ({ kind: "app", views: [view("04c92d99-2cca-4817-bd36-0fec50594c30", "main")] }) });
-  const supervisor = new PluginSupervisor(new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS }));
+  const supervisor = new PluginSupervisor(new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS }));
   assert.equal((await supervisor.start([{ definition: honest.definition }])).running.length, 1);
 });

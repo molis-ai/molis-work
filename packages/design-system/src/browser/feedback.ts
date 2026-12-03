@@ -1,4 +1,5 @@
 import { readLocaleText } from "../ui-text-safe.js";
+import { announce, installAnnouncer } from "./announce.js";
 import type {
   AutosaveController,
   AutosaveOptions,
@@ -248,10 +249,12 @@ function molisToast(message: string, options: boolean | MolisToastOptions = {}):
   node.replaceChildren();
   const label = document.createElement("span");
   label.textContent = message;
+  // The words are said once by the page's announcer, a failure urgently. The toast keeps the one role it was made with and its
+  // own copy of the words stays out of the reading, so they are neither said twice nor said by a region that changed its role.
+  label.setAttribute("aria-hidden", "true");
   node.append(label);
   const isError = opts.tone === "error";
-  node.setAttribute("role", isError ? "alert" : "status");
-  node.setAttribute("aria-live", isError ? "assertive" : "polite");
+  announce(message, { urgent: isError });
   node.classList.toggle("is-error", isError);
   if (opts.tone === "success") {
     node.dataset.mwState = "done";
@@ -477,6 +480,7 @@ function molisEnhanceDateInputs(root: ParentNode = document): void {
 
 window.molisBusy ??= molisBusy;
 window.molisToast ??= molisToast;
+installAnnouncer();
 window.molisAutosave ??= molisAutosave;
 window.molisOptimisticToggle ??= molisOptimisticToggle;
 window.molisEnhanceDateInputs ??= molisEnhanceDateInputs;

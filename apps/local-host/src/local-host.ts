@@ -4,14 +4,12 @@ import { HomeLine } from "./home-line.js";
 import { randomUUID } from "node:crypto";
 import type {
   HostCapabilityDescriptor,
-  HostCapabilityCallOptions,
   LocalHostProjectClient,
   LocalHostProjectReference,
   LocalHostStatus,
 } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ActionService, CapabilityRegistry, refuseCall, registeredActionMetadata, registeredOneActionMetadata, type CallReports, type RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
 import type { ActionSelection } from "@molis-ai/molis-work-kernel";
-import { projectCallCaller } from "./project-call-caller.js";
 import { ActionError, requireSynchronous, type SyncActionClient, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionReference,
   type ActionProviderRegistration, type ActionView, type ActionSceneDefinition, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { hostBoundSession } from "@molis-ai/molis-work-plugin-sdk";
@@ -326,29 +324,8 @@ export class LocalHost<Runtime> {
       },
       withScope: <Result>(operation: (client: LocalHostProjectClient) => Result | Promise<Result>) =>
         this.withRuntime(project, () => operation(client)),
-      invoke: <Input, Output>(
-        capability: ActionDefinition<Input, Output>,
-        input: Input,
-        options?: HostCapabilityCallOptions,
-      ) => this.invoke(project, capability, input, options),
     };
     return client;
-  }
-
-  async invoke<Input, Output>(
-    reference: LocalHostProjectReference,
-    capability: ActionDefinition<Input, Output>,
-    input: Input,
-    options?: HostCapabilityCallOptions,
-  ): Promise<Output> {
-    const sleeping = this.line.awake(reference);
-    if (sleeping) await sleeping;
-    const registered = this.capabilities.descriptor(capability, reference.project_id);
-    const caller = projectCallCaller(reference.project_id, () => callSignal(registered ?? {}, () => this.line.ensureEntry(reference), options?.signal), options);
-    // The definition may omit the activation scope; only the bound Host supplies it. The call is the action service's (host
-    // policy, authority, contract, one settlement), which also refuses an identity no longer registered.
-    const key = { capability_id: capability.capability_id, version: capability.version, action_provider: registered?.action_provider };
-    return this.line.enqueue(reference, key, () => this.actionService.invoke(caller, { capability_id: capability.capability_id, version: capability.version }, input) as Promise<Output>);
   }
 
   /** Direct composition port for Host code that works inside one project's runtime. */

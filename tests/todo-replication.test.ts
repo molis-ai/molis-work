@@ -43,7 +43,7 @@ function actionsFor(store: ReturnType<typeof openTodoStore>, permissions = TODO_
   service.registerProvider({ provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
     definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)),
       today: () => "2026-10-22", now: () => new Date("2026-10-22T10:00:00Z") }) });
-  return bindActionClient(service, () => ({ actor_id: "alice", project_id: "personal", audience: "user", permissions }));
+  return bindActionClient(service, () => ({ actor_id: "alice", project_id: "personal", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions }));
 }
 
 test("PCSYNC-TODO-UNDO-01: remote history is undoable through actions after reopening and syncs back", async t => {

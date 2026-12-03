@@ -13,6 +13,7 @@ import { agentHostCapabilities as service } from "@molis-ai/molis-work-contracts
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { shelfActions } from "@molis-ai/molis-work-module-shelf/surface";
 import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-home.js";
+import { hostOwnCall } from "./fixtures/principals.js";
 import { crossEntrySchedule as subject, crossEntryTodo as todo, isCrossEntryObject } from "./fixtures/cross-entry-subjects.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
@@ -87,7 +88,7 @@ test("W3-09-1-01 T1: page, actual MCP tool and the bound plugin SDK action clien
   results.push({ task: object(fromMcp.body.task), callId: fromMcp.callId, actor: clientId, audience: "mcp" });
   assertChanged(2);
   const beforeLowPort = await home.web.get(subject.path(project.project_id)), lowPortId = newCallId();
-  await withCallId(lowPortId, () => assert.rejects(home.host.client(project.reference).invoke(subject.create, input), { code: "actions.forbidden" }));
+  await withCallId(lowPortId, () => assert.rejects(home.host.actionClient(project.reference).invoke(hostOwnCall(project.reference), subject.create, input), { code: "actions.forbidden" }));
   assert.equal(row(home, lowPortId, subject.create.capability_id).code, "actions.forbidden");
   assert.deepEqual(await home.web.get(subject.path(project.project_id)), beforeLowPort, "the low port borrows no ambient write permission");
   assertChanged(2);
@@ -122,13 +123,13 @@ test("W3-09-1-01 T4: the Agent service records refusals, requires its original p
   };
   const home = await openTestHome(t, { host: { pluginFixtures: { project: [definition] } } });
   const project = await home.createProject("Cross entry typed service", ["schedule"]);
-  await home.host.inspectActions({ actor_id: "web-user", project_id: project.project_id, audience: "user", permissions: [] }, project.reference);
+  await home.host.inspectActions({ actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, project.reference);
   assert.ok(actions, "the production executor opened the fixture's declared service port");
   const changed = t.mock.method(home.host.search!, "changed");
   const fields = (record: ReturnType<typeof row>) => [record.operation, record.actor_id, record.audience, record.ok, record.code, record.refused];
   // A caller that is not a plugin has no plugin identity to open a session for: refused before any Runtime is asked.
   const directId = newCallId();
-  await withCallId(directId, () => assert.rejects(home.host.client(project.reference).invoke(service.createSession, ["prologue", { title: "refused" }] as never),
+  await withCallId(directId, () => assert.rejects(home.host.actionClient(project.reference).invoke(hostOwnCall(project.reference), service.createSession, ["prologue", { title: "refused" }] as never),
     { code: "actions.forbidden" }));
   assert.deepEqual(fields(row(home, directId, service.createSession.capability_id)), ["command", "local-host", "user", false, "actions.forbidden", true]);
   // The plugin's own call cannot name another owner (W1-b): the forged identity is dropped before the service, which answers exactly as it
@@ -232,7 +233,7 @@ test("W3-09-1-01 T6: a stopped Runtime withdraws its actions and rejects page an
     { code: "actions.missing" }));
   // The Host's own project client refuses the withdrawn action as the gateway does: there is no other path to fall back to.
   const hostId = newCallId();
-  await withCallId(hostId, () => assert.rejects(home.host.client(project.reference).invoke(subject.create, input),
+  await withCallId(hostId, () => assert.rejects(home.host.actionClient(project.reference).invoke(hostOwnCall(project.reference), subject.create, input),
     { code: "actions.missing" }));
   assert.equal(row(home, hostId, subject.create.capability_id).code, "actions.missing");
   const diagnostics = await fetch(home.origin + "/settings/diagnostics?call=" + hostId.slice(0, 8));
@@ -269,7 +270,7 @@ test("W3-09-2-01: a stopped Runtime removes the MCP tool even with a saved grant
   assert.equal(home.host.callLog!.recent(100).filter(row => row.capability_id === subject.create.capability_id).length, 0, "revoked authority never enters the Host");
 });
 
-test("W3-09-3-01/02: actual Todo MCP writes in a project require complete read revisions while the person's page keeps its contract", { timeout: 60_000 }, async t => {
+test("W3-09-3-01/02 D-29: actual Todo MCP writes in a project are held by Todo to the revisions they give, and without one go through like the page", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t), project = await home.createProject("Versioned external caller", ["todo"]);
   // Todo answers in the partition it is in (batch 108): the page and the MCP client both reach this project's.
   const items = `/projects/${project.project_id}/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items`;
@@ -280,14 +281,12 @@ test("W3-09-3-01/02: actual Todo MCP writes in a project require complete read r
   const a = object(first.body.item), b = object(second.body.item);
   assert.ok(typeof a.id === "string" && typeof b.id === "string" && typeof a.revision === "number" && typeof b.revision === "number");
   const ids = [a.id, b.id], paths = ids.map(id => `${items}/${encodeURIComponent(id)}`), before = await Promise.all(paths.map(path => home.web.get(path)));
-  for (const expected of [undefined, {}, { [a.id]: a.revision }]) {
-    const input = { ids, change: { status: "doing" }, ...(expected === undefined ? {} : { expected_revisions: expected }) };
-    const refused = await mcpCall(mcp, todo.batch.capability_id, input);
-    assert.equal(refused.result.isError, true); assert.equal(refused.body.code, "actions.version_required");
-    const record = row(home, refused.body.call_id, todo.batch.capability_id);
-    assert.deepEqual([record.code, record.refused, record.ok], ["actions.version_required", true, false]);
-    assert.deepEqual(await Promise.all(paths.map(path => home.web.get(path))), before, "missing or incomplete prerequisites change neither item nor history");
-  }
+  // A revision that is given and is not the current one is Todo's own conflict: the whole batch changes nothing (D-29: no platform rule).
+  const stale = await mcpCall(mcp, todo.batch.capability_id, { ids, change: { status: "doing" }, expected_revisions: { [a.id]: a.revision, [b.id]: b.revision + 1 } });
+  assert.equal(stale.result.isError, true); assert.equal(stale.body.code, "todo.conflict");
+  const record = row(home, stale.body.call_id, todo.batch.capability_id);
+  assert.deepEqual([record.code, record.ok], ["todo.conflict", false]);
+  assert.deepEqual(await Promise.all(paths.map(path => home.web.get(path))), before, "a stale revision changes neither item nor history");
   const invalid = await mcpCall(mcp, todo.batch.capability_id, { ids, change: { status: "doing" }, expected_revisions: null });
   assert.equal(invalid.body.code, "actions.input_invalid");
   assert.deepEqual(await Promise.all(paths.map(path => home.web.get(path))), before);
@@ -297,6 +296,10 @@ test("W3-09-3-01/02: actual Todo MCP writes in a project require complete read r
     const state = await home.web.get<{ item: { status: string; revision: number } }>(path);
     assert.equal(state.item.status, "doing"); assert.equal(state.item.revision, Number([a.revision, b.revision][index]) + 1);
   }
+  // Without any revision the MCP write goes through, as the page's does.
+  const unversioned = await mcpCall(mcp, todo.batch.capability_id, { ids, change: { status: "open" } });
+  assert.notEqual(unversioned.result.isError, true, JSON.stringify(unversioned.result));
+  assert.equal((await home.web.get<{ item: { status: string } }>(paths[1]!)).item.status, "open");
   const fromPerson = await page(home, paths[0]! + "/status", { status: "done" });
   assert.equal(fromPerson.status, 200, "the person's existing optional-version HTTP contract is preserved");
   assert.equal((await home.web.get<{ item: { status: string } }>(paths[0]!)).item.status, "done");

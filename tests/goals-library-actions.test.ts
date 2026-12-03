@@ -16,7 +16,7 @@ async function fixture(projectId: string, plugin?: CallerPlugin) {
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, ...(plugin ? { pluginFixtures: { project: [plugin.definition] } } : {}), actionAvailability: (_caller, view) =>
     view.capability_id === denied ? { available: false, code: "actions.plugin_disabled", reason: "管理动作已停用" } : { available: true } });
   // The management entries act as the person on this machine (§9.5 #6).
-  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience: "user", project_id: ref.project_id,
+  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: ref.project_id,
     permissions: ["goals:read", "goals:write"], user_action: { source: "management", conversation_ref: "local-cli", message_ref: "explicit-command" } };
   return { home, ref, host, caller, client: host.actionClient(ref), block: (id?: string) => { denied = id; },
     close: async () => { await host.close(); await rm(home, { recursive: true, force: true }); } };

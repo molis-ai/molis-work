@@ -82,7 +82,7 @@ test("context handlers preserve a denied binding and hold the catalog open throu
     assert.throws(() => scoped!.listProjects(), /closed|not open/);
     const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
     // The resume reader the MCP server composes: the Goals directory through the connected client's own actions.
-    const actions = bindActionClient(localHost.actionClient(reference), () => ({ actor_id: "runtime:context-entry", audience: "mcp" as const,
+    const actions = bindActionClient(localHost.actionClient(reference), () => ({ actor_id: "runtime:context-entry", audience: "mcp" as const, principal: { kind: "mcp_client" as const, client_id: "runtime:context-entry" },
       project_id: project.project_id, permissions: ["goals:read", "projects:guidance-read"] }));
     let failGuidance = true;
     const calls: string[] = [];

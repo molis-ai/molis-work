@@ -14,6 +14,8 @@ import { assertPersonDecisionProject, type AssistantPersonDecision, type PersonA
 import { AUTOMATION_ADOPTION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import type { AssistantStore, StoredCard, StoredWork } from "./assistant-store.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
+import { broughtText } from "./assistant-send-materials.js";
 
 const RUNTIME = "prologue";
 /** The Assistant's codes for the shared card rules' refusals. */
@@ -75,9 +77,15 @@ function checkPreparedCard(card: AssistantPreparedCard | undefined, fail: (code:
   const missing = card.missing === undefined ? undefined : Array.isArray(card.missing)
     ? card.missing.map(item => ({ field: text(item?.field, "缺少的字段", 120), question: text(item?.question, "要问的问题", 300) })) : null;
   if (missing === null) throw fail("assistant.invalid", "缺少的字段写法不对");
-  const materials = card.materials === undefined ? undefined : Array.isArray(card.materials) && card.materials.length <= 4
-    ? card.materials.map(item => ({ title: text(item?.title, "选中内容的标题", 200), text: text(item?.text, "选中的内容", 20_000) })) : null;
-  if (materials === null) throw fail("assistant.invalid", "选中的内容最多 4 段");
+  // What the card brings along keeps the one rule for brought text: as many as one Send carries, said and not dropped; a longer
+  // text brings its beginning and its title says so.
+  const most = CONVERSATION_ATTACHMENT_LIMITS.round_materials;
+  const materials = card.materials === undefined ? undefined : Array.isArray(card.materials) && card.materials.length <= most
+    ? card.materials.map(item => {
+      if (typeof item?.text !== "string" || !item.text.trim()) throw fail("assistant.invalid", "选中的内容是空的");
+      return broughtText(text(item.title, "选中内容的标题", 200), item.text);
+    }) : null;
+  if (materials === null) throw fail("assistant.invalid", `选中的内容最多 ${most} 段`);
   const object = card.source_object;
   if (object !== undefined && (!object || typeof object.kind !== "string" || !object.kind || typeof object.id !== "string" || !object.id)) {
     throw fail("assistant.invalid", "来源对象写法不对");

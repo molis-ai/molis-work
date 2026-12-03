@@ -22,6 +22,11 @@ export interface SyncDocumentOwner<T> {
   read(data: T, key: string): unknown | null;
   /** Only this owner interprets incoming facts. Stage immutable files, then change the document. Never execute. */
   apply(data: T, key: string, value: unknown | null): void;
+  /**
+   * Another device's copy as this version reads it: only the fields this version names, a fresh value. A held conflict keeps this
+   * instead of what arrived, so fields this version does not know are never stored. Throws where the copy cannot be read.
+   */
+  readReceived?(key: string, value: unknown): unknown;
   canUpload?(data: T, key: string): boolean;
   locate?(data:T,key:string):string|null;
   belongsToProject?(data:T,key:string,projectId:string,retained:readonly import('@molis-ai/molis-work-contracts/platform/sync-transport').SyncMutation[]):boolean;

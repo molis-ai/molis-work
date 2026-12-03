@@ -66,7 +66,7 @@ for (const mode of ["cancelled", "revoked", "replaced"] as const) for (const pre
         },
       }), ...createPagesContentHandlers(bindActionClient(service, () => caller()))] });
     let dispose = register(), pending: Promise<unknown> | undefined;
-    const caller = (): ActionCallContext => ({ actor_id: "owner", audience: "user", project_id: "a", permissions: PAGES_ACTION_PERMISSIONS, signal: controller.signal,
+    const caller = (): ActionCallContext => ({ actor_id: "owner", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "a", permissions: PAGES_ACTION_PERMISSIONS, signal: controller.signal,
       validate_permissions() { if (!permitted) throw new ActionError("actions.revoked", "权限已撤销"); } });
     const files = [{ name: "source.docx", data: Buffer.from(docx()).toString("base64") }];
     const input = { files, selected_keys: ["document-1"], request_id: randomUUID() };

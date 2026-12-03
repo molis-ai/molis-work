@@ -33,7 +33,7 @@ function memorySecrets() {
 const person = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({
   actor_id: LOCAL_PERSON_ACTOR_ID,
   actor_kind: "user",
-  audience: "user",
+  audience: "user", principal: { kind: "human", entry: "workbench" },
   project_id: "p1",
   permissions: [],
   ...extra,
@@ -192,7 +192,14 @@ test("OCL-12 OCL-17: project deletion and plugin purge override evaluation holds
     {
       actor_id: "plugin:3fa81c26-b3c3-4aa7-acca-772ed57b1d6c",
       actor_kind: "runtime",
-      audience: "plugin",
+      audience: "plugin", principal: { kind: "plugin", plugin_uuid: {
+        plugin_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c",
+        install_id: "notes-install-1",
+        actor_id: "plugin:3fa81c26-b3c3-4aa7-acca-772ed57b1d6c",
+        project_id: "p1",
+        declaration: { manifest: {} as never },
+        assertActive: () => {},
+      }.plugin_id },
       project_id: "p1",
       permissions: [],
       host_plugin: {

@@ -46,7 +46,7 @@ function fixture(t: TestContext, projectId = DEMO_PROJECT_ID) {
     return { id, installation, get database() { return services.project_database!; }, get notifications() { return services.notifications; },
       invoke: (execute: typeof work, caller: Partial<ActionCallContext> = {}, mode: "command" | "query" | "serial" = "command") => {
         work = execute;
-        return actions.client.invoke({ actor_id: "tester", project_id: projectId, audience: "user", permissions: ["notifications:write"], ...caller },
+        return actions.client.invoke({ actor_id: "tester", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notifications:write"], ...caller },
           mode === "query" ? query : mode === "serial" ? serial : command, {});
       },
       count: () => Number((store.db.prepare(`SELECT COUNT(*) AS n FROM ${name}_notes`).get() as { n: number }).n),

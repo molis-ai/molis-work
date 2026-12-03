@@ -134,7 +134,7 @@ async function platform(t: TestContext) {
 function caller(permission: string, extra: Partial<ActionCallContext> = {}) {
   const abort = new AbortController();
   let refusal: ActionError | undefined;
-  const context: ActionCallContext = { actor_id: OWNER, project_id: DEMO_PROJECT_ID, audience: "user", permissions: [permission], signal: abort.signal,
+  const context: ActionCallContext = { actor_id: OWNER, project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [permission], signal: abort.signal,
     assert_authority_current: () => { if (refusal) throw refusal; }, ...extra };
   const failures = { cancel: () => abort.abort(), revoke: () => { refusal = new ActionError("actions.forbidden", "the caller was revoked"); },
     replace: () => { refusal = new ActionError("actions.provider_changed", "the caller's provider changed"); } };

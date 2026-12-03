@@ -124,7 +124,7 @@ test("PG062-11, PG062-12: Coding's routes answer its page with its questions, ca
     // A model, a workflow or MCP reading the same action gets the round and its question, nothing drawn. (Without the suggestion,
     // so this read lands no card: what a call may write is coding-action-cards' to say.)
     delete runs[0]!.offers;
-    const caller = { actor_id: "web-user", project_id: DEMO_PROJECT_ID, audience: "agent" as const, permissions: ["artifact:read"] };
+    const caller = { actor_id: "web-user", project_id: DEMO_PROJECT_ID, audience: "agent" as const, principal: { kind: "assistant" as const }, permissions: ["artifact:read"] };
     const direct = await actions.client.invoke(caller, codingRouteActions["coding.read-session"]!.definition, { session_id: "app", window: 5 }) as ReadBody;
     assert.equal(direct.runs.length, 4);
     for (const round of direct.runs) {

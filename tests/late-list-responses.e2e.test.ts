@@ -446,7 +446,7 @@ async function openTodoReview(t: Parameters<typeof openGoalBrowser>[0]) {
   ], reference_only: [] });
   const browser = await openGoalBrowser(t, true, undefined, async () => answer); if (!browser) return null;
   const frame = await pluginFrameBrowser(t, browser, "todo");
-  await browser.localHost.actionClient(molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId: browser.projectId! })).invoke({ actor_id: "assistant", project_id: browser.projectId, audience: "agent", permissions: [...TODO_ACTION_PERMISSIONS] }, todoOrganizeActions.extract,
+  await browser.localHost.actionClient(molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId: browser.projectId! })).invoke({ actor_id: "assistant", project_id: browser.projectId, audience: "agent", principal: { kind: "assistant" }, permissions: [...TODO_ACTION_PERMISSIONS] }, todoOrganizeActions.extract,
     { title: "整理：张总的邮件", materials: [{ title: "张总：新版方案", text: "小王你好，请周五前发新版方案，预算等小李确认。" }] });
   await wide(browser); await openPlugin(browser, "todo");
   await frame.waitFor("!document.querySelector('[data-todo-view=review]').hidden", 20_000);

@@ -10,7 +10,7 @@ import { actionReachesAudience } from "@molis-ai/molis-work-contracts/platform/a
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
 
-const caller: ActionExecutionContext = { actor_id: "external-client", project_id: null, audience: "mcp", permissions: ["issues:read", "issues:write"], beforeEffect: async () => {} };
+const caller: ActionExecutionContext = { actor_id: "external-client", project_id: null, audience: "mcp", principal: { kind: "mcp_client", client_id: "external-client" }, permissions: ["issues:read", "issues:write"], beforeEffect: async () => {} };
 const picture = { name: "截图.png", data_url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a7x8AAAAASUVORK5CYII=" };
 const original = { title: "记录窗口切换问题", type: "experience" as const, description: "  原话\n第二行\n", images: [picture] };
 

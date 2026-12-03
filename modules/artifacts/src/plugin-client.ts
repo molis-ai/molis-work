@@ -42,7 +42,7 @@ export function createPluginArtifactClient(input: Omit<PluginArtifactOperationsI
     authorize: permission => context.requireGrant(permission) });
   const { providerId, read, head, own, publish, recordItem, processHead, processOwn, list } = sdkArtifactActions(context.install_id);
   const definitions = [read, head, own, publish, recordItem, processHead, processOwn, list];
-  const caller: ActionCallContext = { actor_id, project_id: input.actions.project_id, audience: "plugin", host_plugin: input.plugin_caller,
+  const caller: ActionCallContext = { actor_id, project_id: input.actions.project_id, audience: "plugin", principal: { kind: "plugin", plugin_uuid: input.plugin_caller.plugin_id }, host_plugin: input.plugin_caller,
     plugin_install_id: context.install_id, permissions: manifest.permissions.map(item => item.permission), allowed_actions: definitions };
   const readAccess = { execution: "sync", availability: () => available("artifact:read") } as const;
   const writeAccess = { execution: "sync", availability: () => available("artifact:write") } as const;

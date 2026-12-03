@@ -17,7 +17,7 @@ import { chinesePagePacks, pageTextForPacks, withPagePacks } from "./fixtures/pa
 // as a Goal's input is a Goal edge like any other; it is listed with its Goal, not counted as an anonymous other link. Since
 // BL-646 (T-113) they are listed under the Plugin that declares the link kind, named by that Plugin, never all as Goals.
 const projectId = "links-project";
-const person: ActionCallContext = { actor_id: "web-user", audience: "user", project_id: projectId, permissions: ["artifacts:read", "goals:read"] };
+const person: ActionCallContext = { actor_id: "web-user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId, permissions: ["artifacts:read", "goals:read"] };
 const GOALS = goalsManifest.plugin_uuid;
 const goalNames = async (pluginId: string, ids: readonly string[]) =>
   new Map(pluginId === GOALS ? ids.map(id => [id, { title: `Goal ${id}`, open: { surface: "goals", id } }] as const) : []);

@@ -11,7 +11,7 @@ import type { InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/m
 import type { PluginModelAvailability, PluginModelClient, PluginModelRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
-const caller: ActionExecutionContext = { actor_id: "owner", project_id: null, audience: "user", permissions: ["issues:read", "issues:write", "model:invoke"], beforeEffect: async () => {} };
+const caller: ActionExecutionContext = { actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["issues:read", "issues:write", "model:invoke"], beforeEffect: async () => {} };
 installHostUiText();
 const issueText = <T>(locale: "zh" | "en" | "ja", run: () => T): T => {
   const reader = registeredBuiltinText(issuesManifest);

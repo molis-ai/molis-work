@@ -10,7 +10,7 @@ import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { openTestHome, serveTestHost, type TestHome } from "./fixtures/test-home.js";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 
-const caller: ActionCallContext = { actor_id: "assistant:setup", runtime_session_id: "setup-session", audience: "agent", project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE] };
+const caller: ActionCallContext = { actor_id: "assistant:setup", runtime_session_id: "setup-session", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE] };
 type Prepared = { authorization_id: string; status: string; url: string; possible_duplicates: Array<{ connection_id: string }> };
 const prepare = (home: TestHome, service = "github", method = "token", context = caller) => home.host.homeActionClient().invoke(context, connectorSetupAction,
   { service_id: service, method, display_name: "Work account" }) as Promise<Prepared>;

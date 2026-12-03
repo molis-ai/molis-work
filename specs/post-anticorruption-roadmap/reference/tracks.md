@@ -269,3 +269,6 @@ C1 管合同与快照，C2 管 AI 运行时与换包，C3 管独立平台服务�
 | [127-3](batches/127.md#batch-127-item-3) | 提示词与文案资产治理：角色、技能与场景能力收口 | C2 | 是 | A、B、E |
 | [127-4](batches/127.md#batch-127-item-4) | 提示词与文案资产治理：界面文案侧 | D | 是 | C1、E、F |
 | [127-5](batches/127.md#batch-127-item-5) | 提示词与文案资产治理：开发文档英文化与对账 | 不归轨道 | 否 | 全员 |
+| [128-1](batches/128.md#batch-128-item-1) | 空间传递动效平台能力：合同、`molisCraft.transfer` 内核与 `/__ui/catalog` 交互定样 | C1 | 是 | D |
+| [128-2](batches/128.md#batch-128-item-2) | 空间传递动效平台能力：外壳锚点引擎、`srcdoc` 安全快照桥接与既有枢纽自动接管 | D | 是 | C1、E |
+| [128-3](batches/128.md#batch-128-item-3) | 空间传递动效平台能力：AI 跨插件协作与端口 SSE `transfer_hint`、文档与 Skill 同步及验收 | D | 是 | A、C2、E |

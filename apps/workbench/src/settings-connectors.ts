@@ -100,7 +100,7 @@ function renderServiceBody(card: ConnectorSettingsCardView, connections: readonl
     : `<div class="settings-connector-flow" data-connector-add>${connect}</div>`;
   return `<div class="settings-connector-panel" data-connector-detail="${e(card.connector_id)}">
     ${source === undefined ? "" : `<p class="settings-connector-source"><small data-connector-source>${e(uiText.text("workbench.settings-connectors.package", { package: source }))}</small></p>`}
-    <div class="settings-connector-feedback" data-connector-feedback role="status" aria-live="polite" tabindex="-1" hidden></div>
+    <div class="settings-connector-feedback" data-connector-feedback tabindex="-1" hidden></div>
     ${connections.map(connection => renderConnectionAccount(connection, card, p, connections.filter(other => other !== connection && other.state === "connected" && other.enabled !== false && !other.project_id && other.auth_method === connection.auth_method))).join("")}
     ${card.connector_id === "typesafe" && view.functions_settings ? renderFunctionsSettings({ ...view.functions_settings, embedded: true, primitives: { escape: e, text: readText } }) : ""}
     ${add}
@@ -175,7 +175,7 @@ export function renderConnectorsSettings(
   return `<section class="settings-document" aria-labelledby="settings-title" data-connectors-settings>
     <header class="settings-heading"><div class="settings-heading-title"><h1 id="settings-title">${uiText("workbench.settings-connectors.service-connections")}</h1></div><p>${uiText("workbench.settings-connectors.connect-apps-use-bring-work-tools-into-molis")}</p>${networkDoc}</header>
     <div class="settings-body">
-      <p class="settings-form-error" data-connectors-error role="alert" hidden></p>
+      <p class="settings-form-error" data-connectors-error hidden></p>
       <div class="settings-connector-catalog" data-connectors-list>
         <div class="settings-connector-tools"><label class="settings-connector-field settings-connector-search" data-connectors-by-service><span>${uiText("workbench.settings-connectors.search-services")}</span><input class="mw-input" type="search" data-connectors-search placeholder="${uiText("workbench.settings-connectors.search-gmail-notion-feishu")}"></label>${viewSwitch}</div>
         <div class="settings-connector-catalog" data-connectors-by-service>

@@ -224,7 +224,7 @@ test("ONB-22/29 Shelf writes only the declared device group, restores inheritanc
     const { read, write } = bindSettingsHandlers({ read: ref(declaration.read.capability_id), write: ref(declaration.write.capability_id) } as import("@molis-ai/molis-work-plugin-sdk").SettingsActions,
       declaration, { owner_id:"shelf-install-1", errors:{setting_invalid:shelfErrors.invalid,setting_conflict:shelfErrors.conflict},
         read: (_scope, keys) => store.preferences.read(keys), withWriteTransaction:(scope, run)=>store.preferences.withWriteTransaction(scope, run) });
-    const caller = { actor_id:"user", audience:"user", project_id:null, beforeEffect:async()=>{} } as import("@molis-ai/molis-work-contracts/platform/actions").ActionExecutionContext;
+    const caller = { actor_id:"user", audience:"user", principal: { kind: "human", entry: "workbench" }, project_id:null, beforeEffect:async()=>{} } as import("@molis-ai/molis-work-contracts/platform/actions").ActionExecutionContext;
     const defaults=defaultShelfDeviceSettings();
     const proposals = {
       "shelf.hotkeys": {...defaults.hotkeys, toggle:{...defaults.hotkeys.toggle,key_code:14}},

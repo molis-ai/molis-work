@@ -40,7 +40,7 @@ function fixture(t: test.TestContext, endpoint = "https://1.1.1.1") {
   ensureSystemAgentService(host, home);
   // Cognia works in a partition (batch 108): these calls are made in project "a".
   const reference = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "a" });
-  const bound = bindActionClient(host.actionClient(reference), () => ({ actor_id: "trusted-cognia-user", project_id: "a", audience: "user", permissions: COGNIA_ACTION_PERMISSIONS }));
+  const bound = bindActionClient(host.actionClient(reference), () => ({ actor_id: "trusted-cognia-user", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: COGNIA_ACTION_PERMISSIONS }));
   t.after(async () => { await host.close(); if (prior === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = prior; resetSecretStoreCache(); rmSync(home, { recursive: true, force: true }); });
   return { home, host, reference, bound, models, secrets, connection };
 }
@@ -118,7 +118,7 @@ for (const protocol of ["http", "https"]) test(`configured Cognia model runs thr
     assert.equal(draft.body, "完整运行结果 [S1]"); assert.equal(requests, 1);
     hold = true;
     const abort = new AbortController();
-    const pending = f.host.actionClient(f.reference).invoke({ actor_id: "network-user", project_id: "a", audience: "user", permissions: COGNIA_ACTION_PERMISSIONS, signal: abort.signal }, actions.synthesize, { material_ids: [material.id] });
+    const pending = f.host.actionClient(f.reference).invoke({ actor_id: "network-user", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: COGNIA_ACTION_PERMISSIONS, signal: abort.signal }, actions.synthesize, { material_ids: [material.id] });
     const rejected = assert.rejects(pending);
     await entered.promise; abort.abort(); await rejected;
     assert.equal(requests, 2); assert.equal((await f.bound.invoke(actions.workspace, {})).drafts.length, 1);

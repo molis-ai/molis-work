@@ -92,7 +92,7 @@ export async function imageRuntimeFixture(t: TestContext, options: {
   // `null` was the Home; the connections it held now follow the person and are read and written from any partition Images is in.
   const where = (projectId: string | null) => projectId ?? "project-a";
   const caller = (projectId: string | null = "project-a", extra: Partial<ActionCallContext> = {}): ActionCallContext => ({
-    actor_id: LOCAL_PERSON_ACTOR_ID, project_id: where(projectId), audience: "user", permissions: IMAGES_ACTION_PERMISSIONS, ...extra,
+    actor_id: LOCAL_PERSON_ACTOR_ID, project_id: where(projectId), audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: IMAGES_ACTION_PERMISSIONS, ...extra,
   });
   // The partition's instance is started again on first use after `clearProject`, as the Host opens a partition again.
   const service = (projectId: string): ActionClient => ({

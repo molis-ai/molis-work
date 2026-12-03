@@ -8,7 +8,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 async function fixture(t: test.TestContext) {
   const { home, host, createProject } = await openTestHome(t);
   const { reference: ref } = await createProject("PPT actions", ["ppt", "pages"]);
-  const caller: ActionCallContext = { actor_id: "owner", project_id: ref.project_id, audience: "user", permissions: PPT_ACTION_PERMISSIONS };
+  const caller: ActionCallContext = { actor_id: "owner", project_id: ref.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PPT_ACTION_PERMISSIONS };
   const client = host.actionClient(ref), bound = bindActionClient(client, () => caller);
   return { home, host, ref, caller, client, bound };
 }

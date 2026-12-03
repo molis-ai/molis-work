@@ -634,7 +634,7 @@
     "workbench.account-management.verify-current-account": "Verify current account",
     "workbench.account-menu.account": "Account",
     "workbench.account-menu.local-space": "Local space",
-    "workbench.account-menu.login-expired": "Sign-in expired",
+    "workbench.account-menu.login-expired": "Expired",
     "workbench.account-menu.login-expired-note": "Your sign-in has expired, so cloud sync is paused. Everything on this computer still works, and sync picks up again once you sign in.",
     "workbench.account-menu.login-expired-toast": "Sign-in expired. Sync is paused.",
     "workbench.account-menu.manage-identity": "{name} · Switch account / Sign out",

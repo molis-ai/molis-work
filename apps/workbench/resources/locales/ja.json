@@ -622,7 +622,7 @@
     "workbench.account-management.verify-current-account": "現在のアカウントを確認",
     "workbench.account-menu.account": "アカウント管理",
     "workbench.account-menu.local-space": "ローカルスペース",
-    "workbench.account-menu.login-expired": "サインインの期限切れ",
+    "workbench.account-menu.login-expired": "期限切れ",
     "workbench.account-menu.login-expired-note": "サインインの有効期限が切れたため、クラウド同期を一時停止しています。このコンピューター上の内容はそのまま使えます。もう一度サインインすると同期が自動で再開します。",
     "workbench.account-menu.login-expired-toast": "サインインの期限切れ。同期を一時停止しました。",
     "workbench.account-menu.manage-identity": "{name} · アカウント切替 / サインアウト",

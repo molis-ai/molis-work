@@ -207,6 +207,9 @@ test('BLIND-10 an expired login stays on the page with a quiet mark; 重新登�
   assert.equal(await evaluate("document.querySelector('[data-account-expired-note]').textContent"),note);
   assert.equal(await evaluate("document.activeElement?.dataset.personalAction"),'login','重新登录 comes first');
   assert.equal(await evaluate("document.activeElement?.textContent"),'重新登录');
+  // 重新登录 is the one thing to do here: a bounded primary button in the same block as the note, and sync is said once (the note).
+  assert.equal(await evaluate("Boolean(document.querySelector('[data-account-renew] [data-account-expired-note] + [data-personal-action=login].mw-btn--primary'))"),true);
+  assert.equal(await evaluate("document.querySelector('#mw-account-menu .mw-account-sync').getClientRects().length"),0,'no second 同步已暂停 under the note');
   assert.equal(await evaluate("document.querySelector('[data-personal-action=switch]').getClientRects().length > 0"),true,'switching account stays where it was');
   await click('[data-personal-action=login]');
   await waitFor("window.expiryProbe.login === 1");
@@ -245,25 +248,28 @@ test('BLIND-10 an expired login stays on the page with a quiet mark; 重新登�
   assert.equal(await evaluate('window.expiryProbe.status'),offline,'offline, focus asks nothing');
   await evaluate("window.expiryProbe.deviceOffline = false; window.dispatchEvent(new Event('online'))");
   await waitFor(`window.expiryProbe.status > ${offline}`);
-  if (!shouldSaveReviewScreenshots()) return;
-  // Review pictures (MOLIS_WORK_SAVE_SCREENSHOTS=1): the expired page in Chinese and English, light and dark, wide and narrow.
-  mkdirSync(REVIEW_EVIDENCE,{recursive:true});
-  for (const language of ['zh','en'] as const) {
+  // The bar's small line is the only status words on the bar: at 1280 it fits in every language, never an ellipsis.
+  const pictures=shouldSaveReviewScreenshots();
+  if (pictures) mkdirSync(REVIEW_EVIDENCE,{recursive:true});
+  for (const language of ['zh','en','ja'] as const) {
     await command('Network.setCookie',{name:'molis_work_locale',value:language,url:origin},sessionId);
     await evaluate("sessionStorage.setItem('expiryProbeExpired','1')");
     await navigate(()=>command('Page.navigate',{url:origin+'/projects/'+projectId+'/'},sessionId));
-    await waitFor("document.querySelector('.bar-account-sync[data-sync-phase=paused]:not([hidden])')");
-    for (const [width,theme] of [[1280,'light'],[1280,'dark'],[390,'light'],[390,'dark']] as const) {
-      await setViewport(width, 900);
+    await setViewport(1280, 900);
+    await waitFor("document.querySelector('.bar-account-sync[data-sync-phase=paused]:not([hidden])') && document.querySelector('.bar-account [data-personal-status]')?.textContent === globalThis.t.text('workbench.account-menu.login-expired')");
+    assert.equal(await evaluate("(status => status.scrollWidth <= status.clientWidth)(document.querySelector('.bar-account [data-personal-status]'))"),true,language+': the expired word fits the bar at 1280');
+    assert.equal(await evaluate("document.querySelector('.bar-account [data-personal-status]').title"),await evaluate<string>("globalThis.t.text('workbench.account-menu.login-expired-toast')"),language+': the whole sentence is its hover text');
+    // Review pictures (MOLIS_WORK_SAVE_SCREENSHOTS=1): the expired menu in each language, light and dark. Narrow widths hide the
+    // whole account bar (work-line.ts, a layout of its own that the U line takes on), so there is no narrow picture here.
+    if (!pictures) continue;
+    for (const theme of ['light','dark'] as const) {
       await evaluate(`localStorage.setItem('molis-work:theme',${JSON.stringify(theme)});dispatchEvent(new StorageEvent('storage',{key:'molis-work:theme',newValue:${JSON.stringify(theme)}}))`);
-      // Under 960px the shell hides the account bar (work-line.ts), so a narrow picture shows the page as it is, without the menu.
-      if (width >= 960) {
-        if (await evaluate<boolean>("document.querySelector('#mw-account-menu').hidden")) await click('.bar-account [data-account-link]');
-        await waitFor("!document.querySelector('#mw-account-menu').hidden");
-      }
+      if (await evaluate<boolean>("document.querySelector('#mw-account-menu').hidden")) await click('.bar-account [data-account-link]');
+      await waitFor("!document.querySelector('#mw-account-menu').hidden");
       const shot=await command('Page.captureScreenshot',{format:'png'},sessionId) as {data:string};
-      writeFileSync(`${REVIEW_EVIDENCE}/blind10-expired-${language}-${theme}-${width}.png`,Buffer.from(shot.data,'base64'));
+      writeFileSync(`${REVIEW_EVIDENCE}/blind10-expired-${language}-${theme}-1280.png`,Buffer.from(shot.data,'base64'));
     }
+    if (language === 'ja') continue;
     await evaluate("sessionStorage.setItem('expiryProbeRefuse','1')");
     await navigate(()=>command('Page.navigate',{url:origin+'/projects/'+projectId+'/?accountLogin=review&accountEntry=1'},sessionId));
     for (const theme of ['light','dark'] as const) {

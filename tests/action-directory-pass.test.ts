@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ActionService, forgetInDirectoryPass, inDirectoryPass, rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
+import { ActionService, forgetInDirectoryPass, inDirectoryPass, rememberAcrossDirectoryPasses, rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { ActionError, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 
 const context: ActionCallContext = { actor_id: "alice", project_id: "project-one", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
@@ -234,4 +234,37 @@ test("kernel fix A a write during the check before an effect is forgotten by the
     assert.equal(rememberInDirectoryPass(scope, "install", () => ++reads), 2, "the record written during the check is read afresh");
     assert.equal(rememberInDirectoryPass(scope, "install", () => ++reads), 2, "and kept again for the rest of the pass");
   });
+});
+
+// AVC-5 (P line, 113): a fact whose every writer moves a stamp (an installation's record) is kept from one listing to the next while the stamp
+// holds. An action's own check is never kept: it is asked in every listing, and a call or a check before an effect reads afresh.
+test("AVC-5 a read kept across directories by its stamp is read again when the stamp moves and never outside a directory, and an action's own check stays live", () => {
+  const service = new ActionService();
+  const scope = {};
+  let stamp = 0, kept = 0, own = 0, open = true;
+  const record = () => rememberAcrossDirectoryPasses(scope, "record", stamp, () => { kept++; return true; });
+  const definitions = [1, 2].map(action);
+  service.registerProvider({ provider, definitions,
+    handlers: definitions.map(definition => ({ capability_id: definition.capability_id, version: 1, handle: () => ({ ok: true }),
+      availability: () => {
+        record(); own++;
+        return open ? { available: true as const } : { available: false as const, code: "notes.closed", reason: "笔记库已关闭" };
+      } })) });
+
+  service.discover(context);
+  const asked = own;
+  service.discover(context);
+  assert.equal(kept, 1, "kept from one directory to the next while the stamp holds");
+  assert.ok(own > asked, "the action's own check is asked again in the next directory");
+  open = false;
+  assert.ok(service.discover(context).every(view => !view.availability.available && view.availability.code === "notes.closed"),
+    "what an action's own check reads is seen in the next directory, kept reads or not");
+  stamp++;
+  service.discover(context);
+  assert.equal(kept, 2, "a moved stamp reads again");
+  record();
+  assert.equal(kept, 3, "outside a directory (a call) it is read every time");
+  inDirectoryPass(() => forgetInDirectoryPass(scope, "record"));
+  service.discover(context);
+  assert.equal(kept, 4, "a write's forget makes the next directory read it again");
 });

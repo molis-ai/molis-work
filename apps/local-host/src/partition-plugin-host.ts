@@ -74,7 +74,20 @@ const PARTITION_BUILT_INS: readonly string[] = PLATFORM_PLUGIN_REGISTRATIONS.fil
 /** The host whose instances run on a project's store, so closing that store stops them. */
 const storeHosts = new WeakMap<LocalProjectDatabase, PartitionPluginHost>();
 
-const canonical = (home: string) => { try { return realpathSync(home); } catch { return home; } };
+/**
+ * A Home's hosts are keyed by its real path. Every lookup of a running host asks (each action's availability does), so a path's real path is
+ * read once; one that cannot be read yet (the Home is not made) is asked again next time.
+ */
+const realHomes = new Map<string, string>();
+const canonical = (home: string) => {
+  const known = realHomes.get(home);
+  if (known !== undefined) return known;
+  try {
+    const real = realpathSync(home);
+    realHomes.set(home, real);
+    return real;
+  } catch { return home; }
+};
 
 /** This Home's partition plugin host, made on first use. */
 export function partitionPluginHostFor(home: string, startInstance: StartInstance): PartitionPluginHost {

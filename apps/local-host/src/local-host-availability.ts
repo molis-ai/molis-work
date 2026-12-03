@@ -122,7 +122,7 @@ export class HostAvailability {
     if (view.action.required_roles?.length) {
       const roles = view.action.required_roles;
       const byProvider = new Map<string, Map<number, ActionView>>();
-      for (const candidate of dependencies.all()) {
+      for (const candidate of dependencies.withRoles(roles)) {
         roles.forEach((role, index) => {
           if (candidate.action.input_type === role.input_type && candidate.action.output_type === role.output_type) {
             const group = byProvider.get(candidate.provider.provider_id) ?? new Map();
@@ -286,6 +286,8 @@ function mergeCollector(target: VerifiedCheckCollector, source: VerifiedCheckCol
 /** The identity a dependency names: the first row with it in the caller's directory answers it (as `actionDirectoryLookup`). */
 const actionKey = (reference: ActionReference) => `${reference.capability_id}@${reference.version}`;
 
+type RequiredRole = NonNullable<ActionView["action"]["required_roles"]>[number];
+
 /** Share reference lookups only while projecting one caller's views, including the narrower dependency read for inspection. */
 function dependencyDirectory(service: ActionService, caller: ActionCallContext, snapshot?: readonly ActionView[],
   projected?: () => ReadonlyMap<string, ActionView> | undefined): DiscoveryPass {
@@ -295,6 +297,17 @@ function dependencyDirectory(service: ActionService, caller: ActionCallContext, 
   const bindings = new Map<string, Promise<ActionSceneUsage[]>>();
   const sceneMatches = new Map<string, ActionSceneView | undefined>();
   const directory = () => actions ??= service.discover(caller);
+  // A role is matched by its input and output types alone, so only rows of those types are projected (with their availability), never the
+  // whole directory; the rows keep the directory's order. The full snapshot answers when there is one.
+  const roleRows = new Map<string, readonly ActionView[]>();
+  const withRoles = (roles: readonly RequiredRole[]) => {
+    const fits = (action: ActionView["action"]) => roles.some(role => action.input_type === role.input_type && action.output_type === role.output_type);
+    if (actions) return actions.filter(view => fits(view.action));
+    const key = JSON.stringify(roles.map(role => [role.input_type, role.output_type]));
+    let rows = roleRows.get(key);
+    if (!rows) roleRows.set(key, rows = service.discover(caller, undefined, definition => fits(definition.action)));
+    return rows;
+  };
   return {
     actions: () => first ??= ((index = projected?.()) => index ? (reference: ActionReference) => index.get(actionKey(reference))
       : snapshot ? actionDirectoryLookup(snapshot) : (reference: ActionReference) => {
@@ -302,7 +315,7 @@ function dependencyDirectory(service: ActionService, caller: ActionCallContext, 
         if (!actionMatches.has(key)) actionMatches.set(key, service.discoverOne(caller, reference));
         return actionMatches.get(key);
       })(),
-    all: () => directory(),
+    withRoles,
     scene: reference => {
       const key = sceneKey(reference.scene_id, reference.version);
       if (!sceneMatches.has(key)) {

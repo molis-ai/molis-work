@@ -199,3 +199,34 @@ test("W5-01-HPR-01 a partition route answers in the project its path names and l
   assert.equal((await f.request(scoped + "/connections")).status, 200, "the remaining read grant still works");
   assert.deepEqual(await (await f.request(scoped + "/jobs")).json(), { jobs: [] });
 });
+
+// AVC-1 AVC-3 (P line, 113): a listing keeps what it read of an installation's record for the next listing until something is written
+// (every save moves the read-check generation). A revoke and an uninstall are such writes (a switch-off in a project: AVC-2 in action-directory-installation): the listing right after
+// shows the action unavailable and the call after it is refused, so a listing made before lets no call live on.
+test("AVC-1 AVC-3 a listing made before a revoke or an uninstall lets no later call through", { timeout: 60_000 }, async t => {
+  const probe = homeProbe("avcprobe", "1.0.0", "project");
+  const { host, request, project } = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } });
+  const one = await project("Kept listing");
+  assert.equal((await request(`/projects/${one.project_id}/api/plugins/${probe.id}/state`)).status, 200);
+  const save = (space: typeof one) => {
+    const client = host.actionClient(space.reference), caller = person(probe.permissions, space.project_id);
+    const listed = async () => (await client.discover(caller)).find(view => view.capability_id === probe.save.capability_id)?.availability.available === true;
+    return { listed, warm: async () => { await listed(); return listed(); }, call: (text: string) => client.invoke(caller, probe.save, { text }) };
+  };
+  const inOne = save(one);
+
+  // AVC-1: the write permission taken back.
+  assert.equal(await inOne.warm(), true);
+  const { platform, install, regrant } = await partitionInstallation(host, one, probe.id);
+  await regrant(install.grants.filter(permission => permission !== "avcprobe:write"));
+  assert.equal(await inOne.listed(), false, "the next listing sees the revoke");
+  await assert.rejects(inOne.call("after revoke"));
+  await regrant(install.grants);
+  assert.equal(await inOne.warm(), true, "and sees the grant given back");
+
+  // AVC-3: uninstalled.
+  await platform.runtime.stop(install.install_id);
+  await platform.runtime.uninstall(install.install_id, { retain_private_data: true });
+  assert.equal(await inOne.listed(), false, "the next listing sees the uninstall");
+  await assert.rejects(inOne.call("after uninstall"));
+});

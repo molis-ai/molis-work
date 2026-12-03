@@ -1,8 +1,8 @@
 import type { PluginInstanceRecord, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { readPluginReleaseManifest, SqlitePluginRuntimeRepository, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
+import { currentReadCheckGeneration, readPluginReleaseManifest, SqlitePluginRuntimeRepository, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { forgetInDirectoryPass, rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
+import { forgetInDirectoryPass, rememberAcrossDirectoryPasses } from "@molis-ai/molis-work-kernel";
 import { partitionOfDatabasePath } from "@molis-ai/molis-work-module-projects";
 import { openHomelessInstallStore, openReadOnlyHomePluginStore } from "./home-plugin-store.js";
 
@@ -14,8 +14,8 @@ function repositoryFor(db: PluginRuntimeDatabase): PluginRuntimeRepository {
   if (existing) return existing;
   const rows = new SqlitePluginRuntimeRepository(db);
   const repo: PluginRuntimeRepository = {
-    get: installId => rememberInDirectoryPass(rows, installId, () => rows.get(installId)),
-    list: () => rememberInDirectoryPass(rows, LIST_PASS_KEY, () => rows.list()),
+    get: installId => rememberAcrossDirectoryPasses(rows, installId, currentReadCheckGeneration(), () => rows.get(installId)),
+    list: () => rememberAcrossDirectoryPasses(rows, LIST_PASS_KEY, currentReadCheckGeneration(), () => rows.list()),
     save: record => {
       rows.save(record);
       forgetInDirectoryPass(rows, record.install_id);
@@ -27,9 +27,9 @@ function repositoryFor(db: PluginRuntimeDatabase): PluginRuntimeRepository {
 }
 
 /**
- * The installation records a Plugin Runtime reads. Every action of an installation asks its record for its availability; within one
- * action directory that is one read per installation (`rememberInDirectoryPass`). Anything else, a call included, reads the row as it is,
- * and a save within the pass makes the next read in it fresh.
+ * The installation records a Plugin Runtime reads. Every action of an installation asks its record for its availability; while listing, that
+ * is one read per installation until a write anywhere moves the read-check generation (`rememberAcrossDirectoryPasses`; every save does,
+ * `SqlitePluginRuntimeRepository.save`). Anything else, a call and its checks included, reads the row as it is.
  *
  * There is one install table, the Home's (`plugin-runtime.db`, specs/unified-partition-plugins §4.2 第 1 条, batch 109): a partition's library
  * has none. A reader given a partition's connection reads the Home's rows, each overlaid with the running state of the instance that runs that

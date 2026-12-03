@@ -215,7 +215,10 @@ test("ONB-22/29 Shelf writes only the declared device group, restores inheritanc
   const { shelfManifest } = await import("@molis-ai/molis-work-module-shelf/surface");
   const { shelfErrors } = await import("@molis-ai/molis-work-module-shelf");
   await withHome(async home => {
-    const store = openTestShelfStore(home, {}, shelfTestAi());
+    // The model service as Shelf sees it, with one model that can be switched off.
+    const ai = shelfTestAi(); let offlineModel: string | null = null;
+    const status: typeof ai.status = selection => selection?.model_id === offlineModel ? { ...ai.status(selection), available: false, reason: "offline" } : ai.status(selection);
+    const store = openTestShelfStore(home, {}, { ...ai, status });
     const declaration = shelfManifest.settings_entries!;
     const ref = (id: string) => shelfManifest.actions!.find(action => action.capability_id === id)!;
     const { read, write } = bindSettingsHandlers({ read: ref(declaration.read.capability_id), write: ref(declaration.write.capability_id) } as import("@molis-ai/molis-work-plugin-sdk").SettingsActions,
@@ -251,5 +254,22 @@ test("ONB-22/29 Shelf writes only the declared device group, restores inheritanc
       await assert.rejects(async () => write.handle(caller,{key,layer:"personal",expected_revision:current.revision,request_id:"invalid",change:{set:value}}),{code:"shelf.invalid"});
     }
     assert.equal(readFileSync(catalog,"utf8"),before);
+    // SPC-04/07: a saved model that has gone offline stays the saved value (flagged unavailable); it can be replaced, and undoing the
+    // replacement brings the offline choice back as it was instead of refusing it.
+    const missing={provider_id:"test",model_id:"test-model"}, available={provider_id:"test",model_id:"other-model"};
+    await saveShelfSettings(store,{model_selection:missing});
+    offlineModel=missing.model_id;
+    const offline=await result("shelf.model");
+    assert.ok(offline.state==="ok" && offline.value_unavailable);assert.deepEqual(offline.value,missing);
+    const replace={key:"shelf.model",layer:"personal",expected_revision:offline.revision,request_id:"replace-model",
+      change:{set:available},recovery:{previous:{set:missing}}};
+    await write.handle(caller,replace);
+    const selected=await result("shelf.model");
+    assert.ok(selected.state==="ok" && !selected.value_unavailable);assert.deepEqual(selected.value,available);
+    await write.handle(caller,{...replace,request_id:"restore-model",expected_revision:selected.revision,
+      change:{set:missing},recovery:{undo_of:"replace-model"}});
+    const restored=await result("shelf.model");
+    assert.ok(restored.state==="ok" && restored.value_unavailable);assert.deepEqual(restored.value,missing);
+    assert.deepEqual(store.settings().model_selection,missing);
   });
 });

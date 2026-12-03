@@ -127,6 +127,8 @@ export function shelfStoreProvider(store: () => ShelfStore, ai: ShelfAiPorts = s
  * Seeds this device's Shelf settings the way the platform settings service does: each preference key the patch touches is written
  * whole through `store.preferences` (the one write path), with its receipt. A partial hotkey or panel-key patch is first merged with
  * Shelf's own `mergeShelfSettings`, so tests that rely on keeping the other slots still exercise that merge.
+ * It skips the request checks of the settings handlers (`bindSettingsHandlers`: layer, expected revision, receipt replay); Shelf's own
+ * value checks in `writeChange` still run. A test about what a save request refuses goes through `shelf.preferences.write`.
  */
 export async function saveShelfSettings(store: ShelfStore, patch: ShelfSettingsPatch): Promise<ShelfDeviceSettings> {
   const next = normalizeShelfSettings(mergeShelfSettings(store.settings(), patch));

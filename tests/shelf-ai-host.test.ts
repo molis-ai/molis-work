@@ -174,29 +174,25 @@ test("discovery has separate model cost/permissions, AI cannot borrow local extr
 }));
 
 
-test("a model switched off while it answers ends in a failed row the person can see; with no model left the platform refuses before any write", async () => fixture(async f => {
+test("a model switched off while it answers is a withdrawal: the Host withholds the answer and Shelf writes nothing", async () => fixture(async f => {
   const { item } = await f.actions.invoke(a.admit, { text: "Original facts", title: "fact"});
-  const jobs = () => JSON.parse(readFileSync(join(f.home, "shelf", "catalog.json"), "utf8")).jobs as { status: string; error: string | null }[];
+  const unchanged = () => JSON.parse(readFileSync(join(f.home, "shelf", "catalog.json"), "utf8")).jobs.every((job: { status: string }) => job.status === "running");
   const switchOff = (off: (modelId: string, request: Request) => boolean) => f.answer(request => {
     const provider = f.catalog.models.list()[0]!;
     f.catalog.models.upsert({ ...provider, models: provider.models.map(model => off(model.model_id, request) ? { ...model, enabled: false } : model) });
     return "# 摘要\n\nOriginal facts.";
   });
-  // Only the model this call used goes away while it answers. Shelf itself keeps a paid answer (SLIM-10), but the platform's model
-  // service still refuses to hand over an answer from a binding that changed; Shelf files that as a failure with its reason.
+  // Only the model this call used goes away while it answers: another stays connected, so the action is still available, and the
+  // Host's model service refuses to hand over the answer. Shelf passes the Host's code on and keeps no failed row or result (C-09).
   switchOff((modelId, request) => modelId === request.model);
-  await assert.rejects(f.actions.invoke(a.generate, { recipe: "summarize", item_id: item.item_id }), { code: "shelf.job_failed" });
-  assert.equal(f.requests.length, 1);
-  const failed = (await f.actions.invoke(a.snapshot, {})).results;
-  assert.equal(failed.length, 1); assert.equal(failed[0]!.status, "failed"); assert.ok(failed[0]!.failure_reason);
-  assert.deepEqual(jobs().map(job => job.status), ["failed"]); assert.equal(jobs()[0]!.error, failed[0]!.failure_reason);
-  // With no model left at all, the platform's recheck of the action's availability before the effect refuses first: a withdrawal, nothing written.
+  await assert.rejects(f.actions.invoke(a.generate, { recipe: "summarize", item_id: item.item_id }), { code: "actions.configuration_changed" });
+  assert.equal(f.requests.length, 1); assert.equal((await f.actions.invoke(a.snapshot, {})).results.length, 0); assert.ok(unchanged());
+  // With no model left at all, the platform's recheck of the action's availability before the effect refuses first; nothing is kept either.
   const provider = f.catalog.models.list()[0]!;
   f.catalog.models.upsert({ ...provider, models: provider.models.map(model => ({ ...model, enabled: true })) });
   switchOff(() => true);
   await assert.rejects(f.actions.invoke(a.generate, { recipe: "summarize", item_id: item.item_id }), { code: "actions.connection_required" });
-  assert.equal(f.requests.length, 2); assert.equal((await f.actions.invoke(a.snapshot, {})).results.length, 1);
-  assert.deepEqual(jobs().map(job => job.status), ["running", "failed"]);
+  assert.equal(f.requests.length, 2); assert.equal((await f.actions.invoke(a.snapshot, {})).results.length, 0); assert.ok(unchanged());
 }));
 
 /** The Home instance's model service as the plugin sees it, answered by the fixture's model; only the extraction limit differs. */

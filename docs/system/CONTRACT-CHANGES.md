@@ -499,5 +499,9 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **动作与入口：** 删除 `shelf.terminal.open` 与宿主 `/api/platform/shelf/settings` 写入口（`shelf.settings.write`）。置物架 Manifest 不再声明 `local_tools`，也不再申请 `local-tools:read`。平台的 `local_tools` 能力保留，置物架原是它唯一的使用者，去留交 113-8 定。
   - **`modules/shelf` 合同：** 删除 `ShelfRuntimeStatus`、`ShelfRuntimeInstall`、`ShelfRuntimeKind`、`ShelfIsolationGrade`、`ShelfCustomRuntime`，设置里的 `engine`、`custom_runtimes` 与偏好键 `shelf.engine`。快照上原来的 `runtime` 只留下 `image_text`（本机能否从图片读字），平铺到快照上。
   - **`platform/dom-events`：** 删除 `molis:shelf-send-tui` 与 `molis:shelf-tui-unsent`。原生放置轮盘不再有「发给终端」，改为「加入材料」加四个配方，配方按快照 `recipes[]` 的可用性显示。
+  - **任务留住付费结果（SLIM-10）：** 配方任务跑起来以后，置物架自己存的模型选择、快捷动作和来源副本再变，不再丢掉结果；只有取消、中止、撤权或另一请求关掉任务行才不提交。宿主在调用期间发现模型或连接被停用、改动而扣下答案（`actions.configuration_changed`）也算撤回：置物架原样转出这个码，不写失败行和结果项。合同里的 `validateResult` 随之删除。
+  - **不再有整次任务的时限：** 删除整次任务 10 分钟的上限，`shelf.jobs.generate` 与 `shelf.jobs.extract` 不再声明 `execution.timeout_ms`；每一步仍有自己的时限（单次模型调用 600 秒、单个文件提取 60 秒），本人可随时取消。删除错误码 `shelf.job_timeout`、`shelf.configuration_changed` 与导出 `SHELF_JOB_TIMEOUT_MS`。
+  - **`results.list` 不再逐条打开正文：** 可放进置物架的成果列表只看生产方是否声明了文档或预览角色，不再为每个候选调一次生产方；打不开的那一份在预览时被拒（如 `coding.shelf_material_invalid`），列表里可能出现点了打不开的行。
+  - **旧目录被拒：** 置物架的 `catalog.json` 只认现行键集合。以前建的目录都带 `engine` 与 `custom_runtimes`（默认值里就有），打开置物架会报 `shelf.invalid_file`（「Shelf 目录格式不符……请恢复当前格式的目录」），文件不改写。开发前阶段不迁移：现有 Home（含各开发 Home）要清空 `shelf/` 目录重建。目录版本号仍是 1（决定 69 后不登记库版本）。
   - **对调用方：** 仓内调用方与测试同批改完；外部插件不受影响（这些都是置物架自己的合同）。
   - **快照：** `contracts/platform/dom-events.txt`、`modules/shelf/contract.txt` 重生成。

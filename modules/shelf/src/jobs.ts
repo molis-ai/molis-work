@@ -8,6 +8,7 @@ import type {
   ShelfRecipeId,
   ShelfRunJobInput,
 } from "./contract.js";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
 import { newId, now, publicItem, saveCatalog, sha256, type CatalogFile, type ShelfCatalogAccess, type StoredItem } from "./catalog.js";
@@ -46,9 +47,8 @@ export class ShelfJobs {
   private get files() { return this.access.files; }
 
   /**
-   * DropAgent `JobService.start`: copy the selected materials into read-only `input/`,
-   * call the shared AI port (or on-device extractor) on the copy, collect one
-   * deliverable, then check the original is still byte for byte what it was.
+   * DropAgent `JobService.start`: check the originals once, copy the selected materials into read-only `input/`,
+   * call the shared AI port (or on-device extractor) on the copy and collect one deliverable.
    */
   async runJob(input: ShelfRunJobInput, control?: ShelfExecutionControl): Promise<ShelfJobOutcome> {
     await beforeShelfEffect(control);
@@ -79,6 +79,8 @@ export class ShelfJobs {
     } catch (error) {
       // A withdrawal writes nothing; anything else is a failure the shelf keeps a row for.
       await beforeEffect();
+      // The Host withheld the answer because the model or its connection was switched off or changed: also a withdrawal (C-09).
+      if (error instanceof ActionError && error.code === "actions.configuration_changed") throw error;
       return await this.recordFailure(run, error);
     } finally {
       activeJobs.delete(key);

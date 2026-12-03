@@ -40,11 +40,13 @@ export function shelfAiPorts(model: PluginModelClient, materials: ShelfMaterialP
       const result = await model.complete(instructed(shelfInstruction(input.recipe, optionId), data), { selection: input.selection,
         signal: control.signal, images, timeout_ms: 600_000, max_output_tokens: 12_000, output: json ? "json" : "text" });
       execution = result.execution;
-      // A paid answer is kept even if the model settings changed while it ran (SLIM-10): only a withdrawal stops it from being saved.
+      // Shelf's own settings (model choice, shortcut, sources) changing while it ran do not discard the answer (SLIM-10).
       await check();
       const output = finalizeShelfRecipeResult(input.recipe, optionId, result.text, () => ({ ok: true, value: result.value }), coverage);
       return { text: output, ...(execution ? { execution } : {}), coverage };
     } catch (error) {
+      // The Host withholds the answer when the model or its connection was switched off or changed during the call: a withdrawal, passed on as is.
+      if (error instanceof ActionError && error.code === "actions.configuration_changed") throw error;
       const source = error as PluginModelFailure;
       await check();
       const failure: ShelfFailure = isShelfFailure(error) ? error
@@ -95,7 +97,7 @@ async function prepareSources(input: Parameters<ShelfAiPorts["generate"]>[0], ma
         { signal: control.signal, pdfMode: "text", textFormat: "markdown", timeoutMs: 60_000, limits: { maxBytes: 32 * 1024 * 1024 } });
       if (extracted.coverage.status !== "sufficient" || extracted.coverage.truncated) coverage.push(`${display}：${extracted.coverage.status}，${extracted.coverage.processed_pages}/${extracted.coverage.total_pages} 页；${extracted.coverage.issues.join("；")}`);
       content = extracted.text;
-      if (!content.trim()) throw shelfErrors.no_text(`${display} 没有可提取的正文，请先识别文字或使用人工终端处理`);
+      if (!content.trim()) throw shelfErrors.no_text(`${display} 没有可提取的正文，请先识别文字，或换一份有文字的材料`);
     } else {
       // Generic source files use the same strict text decoder (including BOM support), not a second parser.
       const extracted = await materials.extract({ file_name: "source.txt", bytes }, {

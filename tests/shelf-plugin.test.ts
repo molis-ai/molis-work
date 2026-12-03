@@ -71,9 +71,6 @@ const english = (zh: string): string | undefined => {
 };
 const clientSays = (zh: string) => SHELF_CLIENT_FACTORY_SCRIPT.includes(keyOf(zh));
 
-/** No terminal Agent: these tests describe the shelf, not this Mac's CLI. */
-const NO_AGENT = { disabled: true } as const;
-
 /** The platform's original-file registry as the store sees it (Shelf S3): the path the request offered stays here, never in Shelf's catalog. */
 function platformOriginals(offered: () => string) {
   const paths = new Map<string, string>();
@@ -100,7 +97,7 @@ async function withHome<T>(run: (home: string) => Promise<T>): Promise<T> {
 test("empty shelf seeds a real extractable sample PDF and keeps origin hash", async () => {
   await withHome(async (home) => {
     await openTestShelfFiles(home).write(initializeShelfFiles);
-    const store = openTestShelfStore(home, NO_AGENT, { extract: extractMaterial });
+    const store = openTestShelfStore(home, { extract: extractMaterial });
     const snapshot = await store.snapshot();
     assert.equal(snapshot.materials.length, 1);
     assert.equal(snapshot.materials[0]?.name, "试用示例.pdf");
@@ -129,7 +126,7 @@ test("empty shelf seeds a real extractable sample PDF and keeps origin hash", as
 test("admitting a local file copies bytes and refuses to write if the original hash changes", async () => {
   await withHome(async (home) => {
     const originPath = join(home, "quote.pdf");
-    const store = openTestShelfStore(home, NO_AGENT, { extract: extractMaterial, ...platformOriginals(() => originPath) });
+    const store = openTestShelfStore(home, { extract: extractMaterial, ...platformOriginals(() => originPath) });
     const bytes = createExtractablePdf("Quote for the shelf copy.");
     await writeFile(originPath, bytes);
     const item = await store.admit({ filename: "quote.pdf", bytes, mime: "application/pdf" });
@@ -153,7 +150,7 @@ test("admitting a local file copies bytes and refuses to write if the original h
 
 test("a folder over 32 MB is refused whole with a message that says how to split it (64 MB → 32 MB, Shelf S3)", async () => {
   await withHome(async (home) => {
-    const store = openTestShelfStore(home, NO_AGENT, { extract: extractMaterial });
+    const store = openTestShelfStore(home, { extract: extractMaterial });
     const half = Buffer.alloc(16 * 1024 * 1024, 0x61);
     await assert.rejects(store.admitFolder({ name: "big", entries: [{ relative: "a.txt", bytes: half }, { relative: "b.txt", bytes: half }, { relative: "c.txt", bytes: Buffer.from("x") }] }),
       (error: unknown) => isShelfFailure(error) && error.code === "shelf.too_large" && error.message === "这个文件夹超过 32 MB，请把它拆成几个小一点的文件夹再放进来");
@@ -166,7 +163,7 @@ test("a folder over 32 MB is refused whole with a message that says how to split
 test("F-modules-server-16/17 artifact_source dedupes across empty project_path with backfill and admitFolder rejects duplicate/prefix-conflict paths and malformed base64", async () => {
   const { createShelfActionHandlers, shelfActions } = await import("@molis-ai/molis-work-module-shelf/surface");
   await withHome(async (home) => {
-    const store = openTestShelfStore(home, NO_AGENT, { extract: extractMaterial });
+    const store = openTestShelfStore(home, { extract: extractMaterial });
     const syncedSource = {
       project_id: "proj-1", project_path: "",
       reference: { artifact_id: "art-1", version: 1 },
@@ -189,7 +186,7 @@ test("F-modules-server-16/17 artifact_source dedupes across empty project_path w
 
     // Action handler rejects malformed base64 strictly.
     const handlers = createShelfActionHandlers({
-      snapshot: () => store.snapshot(), settings: () => store.settings(), saveSettings: p => store.saveSettings(p),
+      snapshot: () => store.snapshot(), settings: () => store.settings(),
       admit: i => store.admit(i), admitText: (b, t, c) => store.admitText(b, t, c), captureUrl: u => store.admitUrl(u),
       claimOriginal: id => store.claimOriginal(id), admitFolder: i => store.admitFolder(i),
       readChild: (id, r) => store.readChild(id, r), seedSample: () => store.seedSample(), hide: id => store.hide(id),
@@ -201,7 +198,7 @@ test("F-modules-server-16/17 artifact_source dedupes across empty project_path w
     const admitFolderHandler = handlers.find(h => h.capability_id === shelfActions.admitFolder.capability_id)!;
     const caller = { actor_id: "user", project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [], beforeEffect: async () => {} };
     await assert.rejects(
-      admitFolderHandler.handle(caller, { name: "bad", entries: [{ relative: "a.txt", bytes_base64: "not-valid-base64!!" }] }),
+      async () => admitFolderHandler.handle(caller, { name: "bad", entries: [{ relative: "a.txt", bytes_base64: "not-valid-base64!!" }] }),
       (error: unknown) => isShelfFailure(error) && error.code === "shelf.invalid",
     );
   });
@@ -209,7 +206,7 @@ test("F-modules-server-16/17 artifact_source dedupes across empty project_path w
 
 test("hide, delete, clipboard, and use-as-material keep copies off the original path", async () => {
   await withHome(async (home) => {
-    const store = openTestShelfStore(home, NO_AGENT, { extract: extractMaterial });
+    const store = openTestShelfStore(home, { extract: extractMaterial });
     const item = await store.admitText("clipboard body for the shelf", "note");
     await store.addClipboard("https://example.com/page");
     await store.addClipboard("plain clip");
@@ -251,7 +248,7 @@ test("hide, delete, clipboard, and use-as-material keep copies off the original 
 
 test("clipboard history dedupes, caps at 10, skips concealed types, and deletes records", async () => {
   await withHome(async (home) => {
-    const store = openTestShelfStore(home, NO_AGENT, { extract: extractMaterial });
+    const store = openTestShelfStore(home, { extract: extractMaterial });
     const first = await store.addClipboard("https://example.com/page");
     const again = await store.addClipboard("https://example.com/page");
     assert.equal(again?.clip_id, first?.clip_id);
@@ -278,7 +275,7 @@ test("clipboard history dedupes, caps at 10, skips concealed types, and deletes 
 
 test("writeCopy edits the shelf copy and leaves the original file hash untouched", async () => {
   await withHome(async (home) => {
-    const store = openTestShelfStore(home, NO_AGENT, { extract: extractMaterial });
+    const store = openTestShelfStore(home, { extract: extractMaterial });
     const originPath = join(home, "note.md");
     await writeFile(originPath, "# keep\n");
     const item = await store.admit({
@@ -310,7 +307,7 @@ test("writeCopy edits the shelf copy and leaves the original file hash untouched
 
 test("hide keeps the copy; delete removes the copy and job folder, not the original", async () => {
   await withHome(async (home) => {
-    const store = openTestShelfStore(home, NO_AGENT, { extract: extractMaterial });
+    const store = openTestShelfStore(home, { extract: extractMaterial });
     const originPath = join(home, "keep-me.md");
     await writeFile(originPath, "# original stays\n");
     const item = await store.admit({
@@ -409,7 +406,6 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   assert.doesNotMatch(workbench, /data-stage-back-only/);
   assert.match(workbench, /开始提取/);
   assert.match(workbench, /加入材料/);
-  assert.match(workbench, /发给终端请拖到轮盘/);
   assert.match(workbench, /data-shelf-bar-hint/);
   assert.match(workbench, /data-shelf-confirm-title/);
   assert.match(workbench, /#icon-columns/);
@@ -472,7 +468,6 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   assert.match(workbench, /将生成 pdf.md。原文件保持不变。/);
   assert.match(SHELF_STYLES, /shelf-drop-frame/);
   assert.match(SHELF_STYLES, /shelf-act-rule/);
-  assert.match(SHELF_STYLES, /is-talk\.is-confirm/);
   assert.match(SHELF_STYLES, /\[aria-disabled="true"\]/);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /application\/x-molis-shelf/);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-shelf-act-rule/);
@@ -485,7 +480,6 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   assert.match(SHELF_STYLES, /\[data-shelf-stage-shell\] > \[data-shelf="directory"\] \{[^}]*background: var\(--paper\)/);
   assert.doesNotMatch(SHELF_STYLES, /\[data-shelf="directory"\] \{[^}]*background: var\(--da-side\)/);
   assert.doesNotMatch(SHELF_STYLES, /shelf-settings-nav|shelf-settings-tab/);
-  assert.match(SHELF_STYLES, /shelf-runtime-pick:has\(input:checked\)/);
   assert.match(SHELF_STYLES, /max-width: 640px/);
   assert.equal(english("原材料已不在工作区，无法对照。"), "The source material is no longer in this workspace.");
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-shelf-editor/);

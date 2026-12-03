@@ -19,7 +19,7 @@ const project = await withMolisWorkProjectCatalog({ homeDirectory: home }, async
   return created;
 });
 const project_id = project.project_id;
-const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
 const reference = molisWorkHostProjectReference({ projectId: project_id, databasePath: project.database_path });
 const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
   permissions: ["goals:read", "goals:write", "attention:write"], user_action: { source: "management", conversation_ref: "test://locale", message_ref: "test://locale-report" } };

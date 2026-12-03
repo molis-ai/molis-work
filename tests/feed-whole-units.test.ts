@@ -22,7 +22,7 @@ const whole = (text: string, label: string) => {
 };
 
 test("BL-975 hand-in capture: a 🟢 across the title or summary limit is dropped whole, one inside is kept, a plain title is unchanged", async t => {
-  const home = await mkdtemp(join(tmpdir(), "feed-whole-units-")), host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const home = await mkdtemp(join(tmpdir(), "feed-whole-units-")), host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
   const ref = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "a" });
   await initializeBoard(host, ref, { actor_id: "owner", idempotency_key: "init" });

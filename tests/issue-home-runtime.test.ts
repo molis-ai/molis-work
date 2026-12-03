@@ -47,7 +47,7 @@ test("ISSUE-01 failed Home initialization preserves its database and only explic
   await rm(directory, { recursive: true, force: true }); await mkdir(directory);
   const broken = new DatabaseSync(path); broken.exec("PRAGMA user_version=9"); broken.close();
   const original = await readFile(path);
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null }), token = resolveWebControlToken({ homeDirectory: home });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null }), token = resolveWebControlToken({ homeDirectory: home });
   const server = createDesktopWebCore({ ptyClientFilePath: () => "" })({ homeDirectory: home, localHost: host, controlToken: token });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address === "object");
@@ -103,7 +103,7 @@ test("ISSUE-01 ISSUE-05 owned web server close persists Home plugin shutdown bef
     const db = openReadOnlyHomeSqlite(home, "plugin-runtime");
     try { assert.deepEqual(new SqlitePluginRuntimeRepository(db).list().map(row => row.state).filter(state => state === "running"), [], "nothing is left running"); }
     finally { db.close(); }
-    const restarted = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+    const restarted = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
     try { await restarted.homePlugins!.ready(); await restarted.homeActionClient().discover(homeUser); }
     finally { await restarted.close(); }
   } finally {
@@ -114,7 +114,7 @@ test("ISSUE-01 ISSUE-05 owned web server close persists Home plugin shutdown bef
 
 test("ISSUE-01 ISSUE-02 Issues starts once per project, keeps its records there and persists; a revoked run refuses writes", { timeout: 60_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "issue-runtime-")), a = space(home, "a"), b = space(home, "b");
-  let host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  let host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   try {
     const catalogs = await Promise.all(Array.from({ length: 4 }, () => host.actionClient(a.reference).discover(user("a"))));
     for (const catalog of catalogs) {
@@ -134,7 +134,7 @@ test("ISSUE-01 ISSUE-02 Issues starts once per project, keeps its records there 
     assert.deepEqual([named.submitter_id, named.entered_via], [saved.submitter_id, saved.entered_via]);
     await host.actionClient(a.reference).invoke(user("a"), issuesActions.delete, { id: named.id, expected_version: named.version });
     await assert.rejects(host.actionClient(a.reference).invoke({ ...user("a"), permissions: [] }, issuesActions.create, input), { code: "actions.forbidden" });
-    await host.close(); host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+    await host.close(); host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
     assert.deepEqual(await host.actionClient(a.reference).invoke(user("a"), issuesActions.read, { id: saved.id }), saved);
     const cancelled = new AbortController(); cancelled.abort();
     const fresh = new AbortController();
@@ -145,7 +145,7 @@ test("ISSUE-01 ISSUE-02 Issues starts once per project, keeps its records there 
     const running = await partitionInstallation(host, a, ISSUES_PLUGIN_ID);
     running.platform.supervisor.revoke(ISSUES_PLUGIN_ID); await running.platform.runtime.stop(running.install.install_id);
     await assert.rejects(host.actionClient(a.reference).invoke(user("a"), issuesActions.create, input));
-    await host.close(); host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+    await host.close(); host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
     await host.actionClient(a.reference).discover(user("a"));
     const platform = await host.withProject(a.reference, runtime => runningPluginPlatform(runtime.store, "a", ISSUES_PLUGIN_ID));
     assert.ok(platform);
@@ -158,7 +158,7 @@ test("ISSUE-01 ISSUE-02 Issues starts once per project, keeps its records there 
 });
 
 test("ISSUE-02 ISSUE-04 revoked installation cannot commit a queued write or keep an old route alive", { timeout: 60_000 }, async () => {
-  const home = await mkdtemp(join(tmpdir(), "issue-revoke-")), host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null }), a = space(home, "a");
+  const home = await mkdtemp(join(tmpdir(), "issue-revoke-")), host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null }), a = space(home, "a");
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), logged: HostLogEntry[] = [], restore = captureHostLog(logged);
   try {
     await host.actionClient(a.reference).discover(user("a"));
@@ -188,7 +188,7 @@ test("ISSUE-02 ISSUE-04 revoked installation cannot commit a queued write or kee
 });
 
 test("ISSUE-03 ISSUE-06 ISSUE-07 ISSUE-09 real HTTP and an authorized MCP client share one project's records", { timeout: 90_000 }, async t => {
-  const home = await mkdtemp(join(tmpdir(), "issue-entry-")), host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const home = await mkdtemp(join(tmpdir(), "issue-entry-")), host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
   const served = await serveTestHost(t, { home, host }), { origin, controlToken: token } = served, clientId = "runtime:issue-check";
   const project = await served.createProject("Issue 录入", ["issues"]), base = `/projects/${project.project_id}/api/plugins/${ISSUES_PLUGIN_ID}`;

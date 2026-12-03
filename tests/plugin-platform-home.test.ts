@@ -65,7 +65,7 @@ async function homeWithProjects(directory: string, ...names: string[]) {
 const asUser = (projectId: string): ActionCallContext => ({ actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] });
 const pluginsSeen = async (host: MolisWorkLocalHost, reference: { project_id: string; storage_key: string }, ...ids: string[]) =>
   (await host.actionClient(reference).discover(asUser(reference.project_id))).filter(row => ids.includes(row.provider.plugin_id ?? ""));
-const fixtured = (home: string, ...project: PluginDefinition[]) => new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { project } });
+const fixtured = (home: string, ...project: PluginDefinition[]) => new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, pluginFixtures: { project } });
 
 /** Everything `createPluginPlatform` needs except what the test is about: its Home. */
 function platformParts(directory: string, reference?: { project_id: string; storage_key: string }) {

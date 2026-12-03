@@ -27,7 +27,7 @@ const THIRD_PARTY = "87f75554-c5b1-4c80-b873-67a5cb314af5";
 test("S-99 Goals takes the person only from the source owner's delegation: another plugin handing in for the person proposes and names no channel", async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-work-goals-person-"));
   const databasePath = join(home, "project.db");
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   try {
     seedBoard(databasePath, PROJECT);
     const seed = new LocalProjectDatabase(databasePath);

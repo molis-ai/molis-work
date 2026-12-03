@@ -17,7 +17,7 @@ const PNG="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCA
 async function fixture(t:test.TestContext,directory?:string) {
   const home=directory??await mkdtemp(join(tmpdir(),'images-actions-'));
   const hosts:MolisWorkLocalHost[]=[];
-  const open=()=>{const host=new MolisWorkLocalHost({homeDirectory:home});hosts.push(host);return host;};
+  const open=()=>{const host=new MolisWorkLocalHost({homeDirectory:home,membersWithoutCatalog:"every shipped plugin"});hosts.push(host);return host;};
   const host=open(), ref=molisWorkHostProjectReference({databasePath:join(home,'project.sqlite'),projectId:'a'});
   const bind=(host:MolisWorkLocalHost,projectId:string|null='a',permissions:readonly string[]=IMAGES_ACTION_PERMISSIONS)=>bindActionClient(projectId?host.actionClient(projectId === 'a' ? ref : molisWorkHostProjectReference({databasePath:join(home,`${projectId}.sqlite`),projectId:projectId})):host.homeActionClient(),()=>({actor_id:LOCAL_PERSON_ACTOR_ID,project_id:projectId,audience:'user', principal: { kind: "human", entry: "workbench" },permissions}));
   t.after(async()=>{await Promise.all(hosts.map(host=>host.close()));await rm(home,{recursive:true,force:true});});

@@ -6,6 +6,7 @@ import test from "node:test";
 import { MolisWorkLocalHost, homeConnectorDirectory, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionAudience } from "@molis-ai/molis-work-contracts/platform/actions";
 import { WEB_SEARCH_BUILTIN_SOURCE, type WebSearchSettingsView, type WebSearchQueryResponse } from "@molis-ai/molis-work-contracts/services/web-search";
+import { drivers as catalogDrivers } from "@molis-ai/molis-work-integration-catalog/drivers";
 import { scriptAnysearchNetwork } from "./fixtures/source-network.js";
 
 /**
@@ -35,7 +36,11 @@ async function withHome(run: (home: string, seen: Seen[], answer: (fn: (seen: Se
     const headers = Object.fromEntries(new Headers(init?.headers).entries());
     const entry = { url: String(input), method: init?.method ?? "GET", headers, body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined };
     seen.push(entry);
-    return reply(entry);
+    const signal = init?.signal;
+    if (!signal) return reply(entry);
+    signal.throwIfAborted();
+    return Promise.race([Promise.resolve().then(() => reply(entry)),
+      new Promise<never>((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }))]);
   }) as typeof fetch;
 
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
@@ -43,6 +48,21 @@ async function withHome(run: (home: string, seen: Seen[], answer: (fn: (seen: Se
   finally {
     await host.close();
     globalThis.fetch = realFetch;
+    if (before === undefined) delete process.env.MOLIS_WORK_HOME; else process.env.MOLIS_WORK_HOME = before;
+    await rm(home, { recursive: true, force: true });
+  }
+}
+
+async function withBuiltin(t: test.TestContext, network: Omit<Parameters<typeof scriptAnysearchNetwork>[1], "system" | "proxy">,
+  run: (seen: ReturnType<typeof scriptAnysearchNetwork>, search: ReturnType<typeof searchActions>) => Promise<void>) {
+  const home = await mkdtemp(join(tmpdir(), "molis-work-web-search-"));
+  const before = process.env.MOLIS_WORK_HOME;
+  process.env.MOLIS_WORK_HOME = home;
+  const seen = scriptAnysearchNetwork(t, { system: "1.1.1.1", proxy: false, ...network });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  try { await run(seen, searchActions(host)); }
+  finally {
+    await host.close();
     if (before === undefined) delete process.env.MOLIS_WORK_HOME; else process.env.MOLIS_WORK_HOME = before;
     await rm(home, { recursive: true, force: true });
   }
@@ -262,3 +282,70 @@ test("P2: resolveApiConnection failure propagates actions.forbidden instead of m
     assert.equal(seen.length, 0);
   });
 });
+
+// SLIM-09 (113): every source is searched through a `WebSearchDriver`. A catalog service is reached only with the account's key, and
+// the call's own signal ends the request it sent.
+test("SLIM-09: a catalog search sends nothing without a key, and the call's signal ends the request it sent", async () => {
+  const tavily = catalogDrivers.web_search!.tavily!;
+  const sent: AbortSignal[] = [];
+  const fetchImpl = (async (_input: string | URL | Request, init?: RequestInit) => {
+    sent.push(init!.signal!);
+    return new Promise<Response>((_resolve, reject) => init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason), { once: true }));
+  }) as typeof fetch;
+  const refused = await tavily.search({ query: "molis", count: 3, fetch: fetchImpl }).then(() => null, (error: unknown) => error);
+  assert.equal(tavily.failure(refused)?.kind, "needs_auth", "no key is said as needing the account, not as the service failing");
+  assert.equal(sent.length, 0, "nothing is sent without a key");
+  const stop = new AbortController();
+  const pending = tavily.search({ token: "tvly-test-key", query: "molis", count: 3, fetch: fetchImpl, signal: stop.signal }).then(() => null, (error: unknown) => error);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(sent.length, 1);
+  const reason = new Error("stopped");
+  stop.abort(reason);
+  assert.ok(sent[0]!.aborted, "the request ends when the call stops, not after the service's own 25 s");
+  assert.equal(sent[0]!.reason, reason, "it ends with the call's own reason");
+  // The driver cannot tell a stopped request from a dropped one; the Host's own check says it as stopped (next test).
+  assert.equal(tavily.failure(await pending)?.kind, "network");
+});
+
+test("SLIM-09: a connected search the caller stops ends with the caller's reason, and records no last use", async () => {
+  await withHome(async (home, seen, answer, search) => {
+    const id = connect(home, "tavily", "tvly-test-key");
+    await search.choose(id);
+    let markSent!: () => void;
+    const sent = new Promise<void>(resolve => { markSent = resolve; });
+    answer(() => { markSent(); return new Promise<Response>(() => undefined); });
+    const stop = new AbortController(), reason = new Error("the person stopped the search");
+    const outcome = search.query({ query: "molis" }, "agent", undefined, stop.signal).then(() => "answered", (error: unknown) => error);
+    await sent;
+    stop.abort(reason);
+    assert.equal(await outcome, reason);
+    assert.equal(seen.length, 1);
+    assert.equal((await search.settings()).last_use, null);
+  });
+});
+
+test("SLIM-09: AnySearch not reached is said as not reaching it, and records no last use", async t => {
+  for (const [name, network] of [["an error status", { status: 503 }], ["a gateway timeout", { status: 504 }], ["a dropped connection", { reset: true }]] as const) {
+    await t.test(name, async t => withBuiltin(t, network, async (seen, search) => {
+      await assert.rejects(search.query({ query: "interview evidence" }), { code: "connector.web_search.network" });
+      assert.deepEqual(seen.calls, ["search"]);
+      assert.equal((await search.settings()).last_use, null);
+    }));
+  }
+});
+
+test("SLIM-09: a built-in search whose authority is withdrawn while AnySearch is out is refused as such, and records no last use", async t => {
+  for (const [name, status] of [["AnySearch then fails", 503], ["AnySearch then answers", 200]] as const) {
+    await t.test(name, async t => withBuiltin(t, { hold: true }, async (seen, search) => {
+      let withdrawn = false;
+      const outcome = search.query({ query: "interview evidence" }, "agent", () => { if (withdrawn) throw new ActionError("actions.forbidden", "withdrawn"); })
+        .then(() => "answered", (error: unknown) => error);
+      await seen.sent;
+      withdrawn = true;
+      seen.answer(status);
+      assert.equal((await outcome as { code?: string }).code, "actions.forbidden", "said as refused, not as AnySearch failing or answering");
+      assert.equal((await search.settings()).last_use, null);
+    }));
+  }
+});
+

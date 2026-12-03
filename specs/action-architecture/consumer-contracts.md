@@ -69,7 +69,7 @@ Character 持续授权不依赖是否选择动作工具：Host 在启动与每�
 
 跨任务原成果合同：Artifact 在原 provider 注册精确版本 subject reader，subject ID 可逆地包含 artifact_id/version，拒绝 latest 或无版本引用。原 Action 权限、project→board 映射、personal owner、active/available 与原 producer 事实共同决定可读性；通用阅读不要求当前插件版本等于历史 producer 版本，也不代替 Character 的专有签名解析。只将已授权 inline 内容提供分析，文件引用不私自拉取。Inbox 的 Pages prepared offer 由原 owner 生成完整输入并固定材料 revision/正文依据，实际生成重新核验；模型只选择 offer。恢复查询原 pages.generations.get 与 pages.get 的当前权限与成功回执，不重发写操作、不从建议缓存回显撤权资料。
 
-Inbox 文稿接线：只为当前待处理且来源仍授权的 Feed 材料准备“整理成文稿”，原 request_id 派生稳定业务请求标识，参数固定 entry/item/revision 和除采集时刻外的材料摘要。新增可选 expected_materials，旧手动请求保留原身份计算；有固定材料的执行在嵌套动作、最终模型派发和提交前重验原材料与来源。Pages completeText 透传 Host-only beforeDispatch，使用仍活跃的同步生成 invocation.beforeEffect。原成功回执恢复只查询当前文档，允许成功后原材料变化，不覆盖人工编辑或重发模型请求。
+Inbox 文稿接线：只为当前待处理且来源仍授权的 Feed 材料准备“整理成文稿”，原 request_id 派生稳定业务请求标识。参数不固定材料版本（2026-12-02 W2-G3，单机不做版本比对）：执行在嵌套动作、最终模型派发和提交前只重验调用授权与材料来源仍可用，材料期间被改照常生成并保存，生成记录写明读到的是哪一版。Pages completeText 透传 Host-only beforeDispatch，使用仍活跃的同步生成 invocation.beforeEffect。原成功回执恢复只查询当前文档，允许成功后原材料变化，不覆盖人工编辑或重发模型请求。
 
 内置 Agent/Character 执行迁移合同：Character 原草稿与发布 Artifact 增加可选精确 action_tools；缺省/null 继承本轮显式选择，空数组不开放动作。旧记录不获得新权限，编辑无关字段保留引用。Agent 开始时从共同目录解析当前授权能力，固定身份、版本、提供方、输入合同与展示信息，Character 只能缩小本轮显式选择范围，未选择动作时不自动采用角色清单；只读角色只允许查询。运行时工具声明由该固定选择生成，执行逐次回到原 ActionClient，重查客户端授权、原提供方、项目和取消，不把业务输入中的身份字段当成授权。沿用现有逐客户端准确授权存储，内置运行时使用固定客户端身份，不因选择 Character 或发现能力自动授权。Prologue 使用 SDK 正式工具扩展与原审查队列，回调限定原会话与本轮；写操作保持现有审查，审核后仍复查权限。历史只存引用与原执行记录，不存回调或凭据。角色停用、动作撤权、升级或卸载时，新的运行或后续调用明确失败，不重放历史。产品能力选择、真实用途及 Coding/Character 管理动作须接通同一服务，不能以仅增加字段或模拟 adapter 宣称本范围完成。
 

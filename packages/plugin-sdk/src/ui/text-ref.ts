@@ -141,3 +141,20 @@ export function storedTextRefOf(value: unknown, owner: string): OwnedTextRef | n
 export function tryOwnedTextRef(ref: unknown, owner: TextOwner): OwnedTextRef | null {
   return bindingProblems(ref, owner, "tryOwnedTextRef").length === 0 ? bound(ref as TextRef, owner) : null;
 }
+
+/** Reads a plugin's own keyed word in the language asked for, from that plugin's language files; `original` when it has none. */
+export type ManifestTextResolver = (reference: Extract<OwnedTextRef, { key: string }>, original: string) => string;
+
+/**
+ * A Manifest's optional localized `TextRef` (`name_text`, `reason_text`, a view's `title_text`…) in the active language, falling back to
+ * `original`. The one reading shared by the platform and the shell (a plugin is read the same way whether it is running, stopped or only
+ * listed). `owner` is that Manifest's `pluginTextOwner`; `null` when no owner of words is known, and then only a `literal`, which belongs to
+ * no one's language files, is shown.
+ */
+export function resolveManifestText(owner: TextOwner | null, original: string, ref: TextRef | undefined, resolve?: ManifestTextResolver): string {
+  if (ref === undefined) return original;
+  if (owner === null) return "literal" in ref && ref.literal !== undefined && textRefProblems(ref).length === 0 ? ref.literal : original;
+  const word = tryOwnedTextRef(ref, owner);
+  if (word === null) return original;
+  return "literal" in word ? word.literal : resolve?.(word, original) ?? original;
+}

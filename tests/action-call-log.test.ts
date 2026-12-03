@@ -32,7 +32,7 @@ const logOf = async (label: string, run: (home: string, log: ActionCallLog) => v
 test("commands that ran are recorded with caller, outcome and diagnostic id, successful queries are not, failed ones are, and inputs never reach the record", { timeout: 60_000 }, async () => {
   const home = mkdtempSync(join(tmpdir(), "action-call-log-"));
   const dbPath = join(home, "project.db");
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   seedDemoBoard(dbPath, PROJECT);
   const reference = molisWorkHostProjectReference({ databasePath: dbPath, projectId: PROJECT });
   const caller: ActionCallContext = { actor_id: "web-user", project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: NATIVE_CONTENT_PERMISSIONS };
@@ -106,7 +106,7 @@ test("PREP-108-01/03: a command cancelled, revoked or disabled before its handle
   const dbPath = join(home, "project.db");
   let availability: ActionAvailability = { available: true };
   let opened = 0;
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, actionAvailability: () => availability, onRuntimeOpen: () => { opened++; } });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, actionAvailability: () => availability, onRuntimeOpen: () => { opened++; } });
   seedDemoBoard(dbPath, PROJECT);
   const reference = molisWorkHostProjectReference({ databasePath: dbPath, projectId: PROJECT });
   const caller: ActionCallContext = { actor_id: "web-user", project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: NATIVE_CONTENT_PERMISSIONS };
@@ -211,7 +211,7 @@ test("a 「未执行」 row keeps who, what, the outcome and the error code and 
   const home = mkdtempSync(join(tmpdir(), "action-call-log-reason-"));
   const dbPath = join(home, "project.db");
   const reason = "服务暂停：客户张三的备注";
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, actionAvailability: () => ({ available: false, code: "test.paused", reason }) });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, actionAvailability: () => ({ available: false, code: "test.paused", reason }) });
   seedDemoBoard(dbPath, PROJECT);
   const reference = molisWorkHostProjectReference({ databasePath: dbPath, projectId: PROJECT });
   const caller: ActionCallContext = { actor_id: "web-user", project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: NATIVE_CONTENT_PERMISSIONS };
@@ -490,7 +490,7 @@ test("the number of the operation a row was written in is marked as recorded, an
 // A-04 (code audit 2026-10-15): a call whose provider preparation fails is turned away before dispatch, and is settled like any other refusal.
 test("A-04: a call refused while its providers are prepared leaves its call record, marked as not run", async t => {
   const home = mkdtempSync(join(tmpdir(), "prepare-refusal-"));
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   t.after(() => rmSync(home, { recursive: true, force: true }));
   await host.close();
   const reference = { capability_id: "fixture.prepare_refused", version: 1 };

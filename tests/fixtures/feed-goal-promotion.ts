@@ -14,7 +14,7 @@ export const PROJECT = "project-feed-promotion";
 export function fixture(titles: string[], options: { disableGoals?: () => boolean; disableFeed?: () => boolean } = {}) {
   const home = mkdtempSync(join(tmpdir(), "molis-work-feed-promotion-"));
   const databasePath = join(home, "project.db");
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null,
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null,
     actionAvailability: (_caller, view) => options.disableGoals?.() && view.provider.plugin_id === GOALS_PLUGIN_ID
       ? { available: false, code: "actions.plugin_disabled", reason: "Goals 已从项目移除" }
       : options.disableFeed?.() && view.provider.plugin_id === FEED_PLUGIN_ID ? { available: false, code: "actions.plugin_disabled", reason: "Feed 已从项目移除" } : { available: true } });

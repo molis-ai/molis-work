@@ -171,7 +171,7 @@ export async function startShelf(platform: FakePlatform) {
   };
   const written: unknown[] = [];
   const refuse = async (input?: unknown): Promise<never> => { written.push(input); throw new Error("receiving is not under test"); };
-  const store = (): Pick<ShelfStore, "admit" | "snapshot"> => ({ admit: refuse, snapshot: refuse });
+  const store = (): Pick<ShelfStore, "admit" | "snapshot"> => ({ admit: refuse, snapshot: () => { throw new Error("receiving is not under test"); } });
   const context = startContext(SHELF_PLUGIN, { artifacts: platform.artifacts(SHELF_PLUGIN), actions }, { project_id: null });
   return { handlers: shelfRuntimeActionHandlers(context, store), asked, written };
 }

@@ -308,7 +308,7 @@ test("S-13 onboarding materials reach the model only as fenced JSON under the fi
 test("S-13 Cognia materials reach the model only as fenced JSON under the fixed untrusted notice, never as system text or tools", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "security-invariants-cognia-"));
   const model = await recordingTextModel(t, home, () => "# 素材交付\n供应商可在 11 月 10 日前交付图片素材 [S1]");
-  const host = new MolisWorkLocalHost({ homeDirectory: home });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin" });
   ensureSystemAgentService(host, home);
   t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
   // Cognia works in a partition (batch 108): project "a".
@@ -327,7 +327,7 @@ test("S-13 Cognia materials reach the model only as fenced JSON under the fixed 
 test("S-13 Todo organizer materials reach the model only as fenced JSON under the fixed untrusted notice, never as system text or tools", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "security-invariants-todo-"));
   const model = await recordingTextModel(t, home, () => JSON.stringify({ candidates: [], reference_only: [] }));
-  const host = new MolisWorkLocalHost({ homeDirectory: home });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin" });
   t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
   // Todo works in a partition (batch 108): project "a".
   const reference = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "a" });

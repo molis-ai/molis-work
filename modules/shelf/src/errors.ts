@@ -16,7 +16,6 @@ import type { BoundedInferenceReceipt } from "@molis-ai/molis-work-contracts/ser
 export const shelfErrors = defineErrorCodes("shelf", {
   busy: "invalid",
   cancelled: "invalid",
-  configuration_changed: "conflict",
   conflict: "conflict",
   empty_file: "invalid",
   empty_selection: "invalid",
@@ -28,7 +27,6 @@ export const shelfErrors = defineErrorCodes("shelf", {
   invalid_result: "invalid",
   item_not_found: "not_found",
   job_failed: "invalid",
-  job_timeout: "invalid",
   missing_output: "invalid",
   no_model: "conflict",
   no_ocr: "invalid",

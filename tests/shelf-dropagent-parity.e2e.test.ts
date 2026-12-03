@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { chmod, mkdir, mkdtemp, readFile, rm, unlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
@@ -10,25 +9,7 @@ import { shelfTestAi, shelfTestReceipt } from "./shelf-test-ai.js";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { openTestShelfStore } from "./shelf-direct-actions.js";
 
-test("Shelf DropAgent parity: full copies, reading, comparison, actions and client bridges", { timeout: 180_000 }, async (t) => {
-  const bin = await mkdtemp(join(tmpdir(), "shelf-parity-agent-"));
-  const previousPath = process.env.MOLIS_WORK_LOCAL_TOOLS_PATH;
-  // The terminal on the shelf is the person's own: the only executable either the HTTP host or the explicit store
-  // selects for it is this shell fixture. Automatic recipes run through the shared Prologue model instead (a5228fe9),
-  // so the combine below gets the same injected Host port the Shelf domain tests use.
-  await writeFile(join(bin, "claude"), `#!/bin/sh
-if [ "$1" = "--help" ]; then
-  printf '%s\\n' 'Usage: claude [options] [prompt]' '  --print Print response and exit'
-  exit 0
-fi
-`);
-  await chmod(join(bin, "claude"), 0o755);
-  process.env.MOLIS_WORK_LOCAL_TOOLS_PATH = bin;
-  t.after(async () => {
-    if (previousPath === undefined) delete process.env.MOLIS_WORK_LOCAL_TOOLS_PATH;
-    else process.env.MOLIS_WORK_LOCAL_TOOLS_PATH = previousPath;
-    await rm(bin, { recursive: true, force: true });
-  });
+test("Shelf DropAgent parity: full copies, reading, comparison, actions and the native drag bridge", { timeout: 180_000 }, async (t) => {
   // The shelf's own actions are enabled only while the Home has a usable model. Nothing here runs one from the page
   // (arranging and saving an action never start a recipe; the combine below uses the injected port), so a configured
   // model with no server behind it is enough.
@@ -55,9 +36,8 @@ fi
   const { evaluate, waitFor, click } = child;
   await command("Page.addScriptToEvaluateOnNewDocument", { source: "if(window===top)window.__TAURI__={core:{invoke:async()=>null}}" }, sessionId);
 
-  const shelf = openTestShelfStore(homeDirectory, { pathEnvironment: bin }, {},
+  const shelf = openTestShelfStore(homeDirectory, {},
     shelfTestAi(async () => ({ text: "# 合稿\n\n两份材料经过受控执行，来源可切换。\n", execution: shelfTestReceipt })));
-  assert.equal((await shelf.runtime()).executable, join(bin, "claude"));
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 960, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] }, sessionId);
   // Shelf's side panel tab, in the document the panel's frame loads (specs/context-program/side-shelf.md §3.2).
@@ -272,32 +252,5 @@ fi
     await browser.waitFor("window.parityNativeCalls.length === 2");
     const multi = await browser.evaluate<string[]>("window.parityNativeCalls[1].payload.paths");
     assert.deepEqual([...multi].sort(), [first, second].map(item => shelf.readFile(item.item_id).item.relative_path).sort());
-  });
-
-  await t.test("wheel send reopens a dead terminal while its pane remains open (client contract)", async () => {
-    // No actual PTY or agent is opened here. The existing terminal integration
-    // has separate native checks; this regression verifies the client handoff.
-    await evaluate(`window.parityTerminalCalls=[];window.molisWorkShelfTui={isLive:()=>false,
-      open:options=>window.parityTerminalCalls.push({kind:'open',options}),
-      send:text=>window.parityTerminalCalls.push({kind:'send',text})};
-      document.querySelector('[data-shelf-stage]').classList.add('is-talk')`);
-    for (const text of ["继续第一轮", "退出后第二轮 https://example.com/中文"]) {
-      await evaluate(`window.dispatchEvent(new CustomEvent('molis:shelf-send-tui',{detail:{item_ids:[${JSON.stringify(first.item_id)}],text:${JSON.stringify(text)}}}))`);
-      await waitFor(`window.parityTerminalCalls.filter(call=>call.kind==='send').some(call=>call.text===${JSON.stringify(text)})`);
-    }
-    const calls = await evaluate<Array<{ kind: string; options?: unknown; text?: string }>>("window.parityTerminalCalls");
-    assert.deepEqual(calls.map(call => call.kind), ["open", "send", "open", "send"]);
-    assert.equal(calls[0].options, undefined, "the page cannot choose a native executable; the Host opens its bound terminal");
-    assert.equal(calls[2].options, undefined);
-    assert.equal(calls[3].text, "退出后第二轮 https://example.com/中文");
-  });
-
-  await t.test("a missing terminal bridge preserves typed input and recovered queued lines appear before the draft", async () => {
-    await evaluate(`delete window.molisWorkShelfTui; const field=document.querySelector('[data-shelf-tty-input]');
-      field.value='桥接尚未就绪时的输入'; field.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));`);
-    assert.equal(await evaluate("document.querySelector('[data-shelf-tty-input]').value"), "桥接尚未就绪时的输入");
-    assert.match(await evaluate<string>("document.querySelector('[data-shelf-bar-hint]').textContent"), /终端还没连上，输入都保留着/);
-    await evaluate("window.dispatchEvent(new CustomEvent('molis:shelf-tui-unsent',{detail:{texts:['失败后恢复的输入'],message:'fixture spawn failed'}}))");
-    assert.equal(await evaluate("document.querySelector('[data-shelf-tty-input]').value"), "失败后恢复的输入 桥接尚未就绪时的输入");
   });
 });

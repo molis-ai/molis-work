@@ -24,7 +24,7 @@ test("a confirmed source becomes the Goal's input receipt, once, under the calle
   const project = await withCatalog({ homeDirectory: home }, c => c.createProject({ display_name: "Inputs", actor_id: "user" }));
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   let denied = false;
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, actionAvailability: (_caller, view) =>
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, actionAvailability: (_caller, view) =>
     denied && view.capability_id === goalsActions.inputsConfirm.capability_id ? { available: false, code: "actions.plugin_disabled", reason: "Goals 已停用" } : { available: true } });
   const caller: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["goals:read", "goals:write", "context-ledger:write"] };
   const actions = host.actionClient(ref), bound = bindActionClient(actions, () => caller);
@@ -109,7 +109,7 @@ test("an input an Agent proposed waits for the person, who alone accepts it, and
   const home = await mkdtemp(join(tmpdir(), "goals-input-accept-"));
   const project = await withCatalog({ homeDirectory: home }, c => c.createProject({ display_name: "Accept", actor_id: "user" }));
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const person: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["goals:read", "goals:write", "context-ledger:write"] };
   const agent: ActionCallContext = { actor_id: "runtime:proposer", audit_actor_id: "runtime:proposer:session", runtime_session_id: "session", actor_kind: "runtime",
     audience: "agent", principal: { kind: "assistant" }, project_id: project.project_id, permissions: ["goals:read", "goals:write", "context-ledger:write"] };
@@ -186,7 +186,7 @@ test("RAC-1888 a bound name and a confirmed name keep every character the schema
   const home = await mkdtemp(join(tmpdir(), "goals-input-names-"));
   const project = await withCatalog({ homeDirectory: home }, c => c.createProject({ display_name: "Names", actor_id: "user" }));
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const person: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["goals:read", "goals:write", "context-ledger:write"] };
   const bound = bindActionClient(host.actionClient(ref), () => person);
   const stored = (binding_id: string) => host.withProject(ref, runtime => goalApplicationOf(runtime).goalInputs.list().find(item => item.binding_id === binding_id)?.input_name);

@@ -17,10 +17,10 @@ import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixt
 
 const PROJECT = "project-feed-items";
 
-test("Feed item commands are directory actions: Home prepares and runs them, stale revisions are refused, and the old route forwards", { timeout: 120_000 }, async () => {
+test("Feed item commands are directory actions: Home prepares and runs them, the last action wins, and the old route forwards", { timeout: 120_000 }, async () => {
   const home = mkdtempSync(join(tmpdir(), "feed-item-actions-"));
   const dbPath = join(home, "project.db");
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   seedDemoBoard(dbPath, PROJECT);
   const seed = new LocalProjectDatabase(dbPath);
   const source = createLocalFeedSourceService(seed.db, PROJECT).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "twitter-ai-observation" }).source;
@@ -53,14 +53,14 @@ test("Feed item commands are directory actions: Home prepares and runs them, sta
       item: createLocalFeedApplication(runtime.store.db).getFeedItem(PROJECT, third.item_id),
     }));
     const beforeRefusal = await promotionState();
-    await assert.rejects(client.invoke(withoutLedger, feedItemActions.promote, { item_id: third.item_id, expected_revision: third.revision }), { code: "actions.forbidden" });
+    await assert.rejects(client.invoke(withoutLedger, feedItemActions.promote, { item_id: third.item_id }), { code: "actions.forbidden" });
     assert.deepEqual(await promotionState(), beforeRefusal);
 
-    // The offers come from Feed's own declaration, named for what they do, each with the exact revision it read.
+    // The offers come from Feed's own declaration, named for what they do; on this machine the last action wins, so no offer carries a revision.
     const offered = await prepare(first.item_id);
     assert.deepEqual(offered.offers.map(offer => offer.title), ["加入 Inbox", "保存为资料", "转为目标", "忽略"]);
     assert.ok(offered.offers.every(offer => offer.availability.available && offer.recommendation_key), JSON.stringify(offered));
-    assert.ok(offered.offers.every(offer => (offer.input as { expected_revision: number }).expected_revision === first.revision));
+    assert.ok(offered.offers.every(offer => (offer.input as { item_id: string }).item_id === first.item_id && !("expected_revision" in (offer.input as object))));
 
     const saved = await run(first.item_id, offered.offers.find(offer => offer.title === "保存为资料")!) as { title: string; result: { item: { disposition: string } } };
     assert.equal(saved.title, "保存为资料");
@@ -68,9 +68,8 @@ test("Feed item commands are directory actions: Home prepares and runs them, sta
     const after = await prepare(first.item_id);
     assert.deepEqual(after.offers.map(offer => offer.title), ["加入 Inbox", "转为目标", "忽略"]);
 
-    // An offer prepared before the change is not replayed against the newer item.
-    await assert.rejects(run(first.item_id, offered.offers.find(offer => offer.title === "忽略")!), { code: "actions.offer_changed" });
-    await assert.rejects(actions.invoke(feedItemActions.disposition, { item_id: first.item_id, disposition: "archived", expected_revision: first.revision }), { code: "feed.revision_conflict" });
+    // An offer the item no longer has is not replayed.
+    await assert.rejects(run(first.item_id, offered.offers.find(offer => offer.title === "保存为资料")!), { code: "actions.offer_changed" });
 
     await run(first.item_id, after.offers.find(offer => offer.title === "加入 Inbox")!);
     const { entries } = await actions.invoke(inboxActions.list, {});
@@ -88,18 +87,19 @@ test("Feed item commands are directory actions: Home prepares and runs them, sta
 
     // The page's route (Feed's Manifest, under the plugin prefix) translates its URL into the same action and keeps its answers.
     const table = feedTestRoutes(actions);
-    const archived = await table.handle({ method: "POST", pathname: `${FEED_API}/items/${third.item_id}/archive`, query: new URLSearchParams(), body: { expected_revision: third.revision } });
+    const archived = await table.handle({ method: "POST", pathname: `${FEED_API}/items/${third.item_id}/archive`, query: new URLSearchParams(), body: {} });
     assert.equal(archived?.status, 200);
     assert.equal((archived?.body as { item: { disposition: string } }).item.disposition, "archived");
     assert.deepEqual((await prepare(third.item_id)).offers.map(offer => offer.title), ["恢复到 Feed"]);
-    const stale = await table.handle({ method: "POST", pathname: `${FEED_API}/items/${third.item_id}/save`, query: new URLSearchParams(), body: { expected_revision: third.revision } }).catch(actionErrorResponse);
-    assert.deepEqual([stale?.status, (stale?.body as { code: string }).code], [409, "feed.revision_conflict"]);
-    const missing = await table.handle({ method: "POST", pathname: `${FEED_API}/items/nope/save`, query: new URLSearchParams(), body: { expected_revision: 1 } }).catch(actionErrorResponse);
+    // An ignored item comes back through restore; saving it directly is refused as a transition, whatever revision the page last read.
+    const ignored = await table.handle({ method: "POST", pathname: `${FEED_API}/items/${third.item_id}/save`, query: new URLSearchParams(), body: { expected_revision: third.revision } }).catch(actionErrorResponse);
+    assert.deepEqual([ignored?.status, (ignored?.body as { code: string }).code], [400, "feed.invalid_transition"]);
+    const missing = await table.handle({ method: "POST", pathname: `${FEED_API}/items/nope/save`, query: new URLSearchParams(), body: {} }).catch(actionErrorResponse);
     assert.deepEqual([missing?.status, (missing?.body as { code: string }).code], [404, "feed.item_not_found"]);
-    const undeclared = await table.handle({ method: "POST", pathname: `${FEED_API}/items/${third.item_id}/explode`, query: new URLSearchParams(), body: { expected_revision: third.revision } }).catch(actionErrorResponse);
+    const undeclared = await table.handle({ method: "POST", pathname: `${FEED_API}/items/${third.item_id}/explode`, query: new URLSearchParams(), body: {} }).catch(actionErrorResponse);
     assert.deepEqual([undeclared?.status, (undeclared?.body as { code: string }).code], [400, "feed.request_invalid"], "an item action the route does not declare is refused, not run as an archive");
     const goal = await table.handle({ method: "POST", pathname: `${FEED_API}/items/${first.item_id}/promote`, query: new URLSearchParams(),
-      body: { expected_revision: (await prepare(first.item_id)).offers.map(offer => offer.input as { expected_revision: number })[0]!.expected_revision } });
+      body: {} });
     // The route answers the action's own result; where the page goes next (the Goal's address under its route prefix) is the page's to build.
     const body = goal?.body as { goal_id: string; created: boolean };
     assert.equal(typeof body.goal_id, "string");

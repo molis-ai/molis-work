@@ -6,7 +6,7 @@ import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memo
 import { isIrreversible, requireSynchronous, type ActionCallContext, type ActionReference, type ActionView, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectGuidanceView } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { readProjectGuidance } from "../project-guidance-actions.js";
-import { assertActionCommandInput, currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
+import { assertActionInput, currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
 import type { MolisWorkLocalHost } from "../project-host.js";
 import { ASSISTANT_AGENT, ASSISTANT_PROMPTS } from "./assistant-agent.js";
 import type { StoredWork } from "./assistant-store.js";
@@ -250,7 +250,7 @@ export function assistantAuthority(localHost: Pick<MolisWorkLocalHost, "inspectA
       check: async (action, input) => {
         const view = await discoverOne(action, validate, sessionId);
         if (!view) throw assistantErrors.action_revoked("这项能力已对助理关闭或不再可用");
-        assertActionCommandInput(view, base(sessionId), input);
+        assertActionInput(view.action.input_schema, input);
       },
       invoke: async (action, input, signal, memorySelection, review) => {
         memorySelection?.assert_current();

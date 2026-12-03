@@ -123,7 +123,6 @@ test("GitHub, Gmail and RSS fixtures all write FeedItem first and attention sepa
         DEMO_PROJECT_ID,
         ingested[0]!.item.item_id,
         "saved",
-        ingested[0]!.item.revision,
       );
       assert.equal(resolved.item_type, "feed");
       assert.equal(feed.snapshot(DEMO_PROJECT_ID).attention_entries.find(

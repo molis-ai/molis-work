@@ -25,7 +25,7 @@ async function fixture(plugin?: CallerPlugin) {
   const denied = new Set<string>();
   // A plugin among the Host's fixtures when a test needs one; a restart of the same Home is given it again.
   const fixtures = plugin ? { pluginFixtures: { project: [plugin.definition] } } : {};
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, ...fixtures, actionAvailability: (_caller, view) =>
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, ...fixtures, actionAvailability: (_caller, view) =>
     denied.has(view.capability_id) ? { available: false, code: "actions.plugin_disabled", reason: "Configuration disabled" } : { available: true } });
   const caller: ActionCallContext = { actor_id: "real-user", audit_actor_id: "not-the-user", actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" },
     project_id: project.project_id, permissions: ["goals:read", "goals:write", "goals:decide"],
@@ -93,7 +93,7 @@ test("relation actions preserve original receipts, direction, history, graph rul
     assert.deepEqual(await snapshot(), stable);
     const all = await actions.invoke(goalsActions.relations, {});
     await host.close();
-    const restarted = new MolisWorkLocalHost({ homeDirectory: f.home, completeText: null });
+    const restarted = new MolisWorkLocalHost({ homeDirectory: f.home, membersWithoutCatalog: "every shipped plugin", completeText: null });
     try {
       assert.deepEqual(await restarted.actionClient(ref).invoke(caller, goalsActions.relations, {}), all);
       assert.deepEqual(await restarted.actionClient(ref).invoke(caller, goalsActions.relationAdd, input), { ...old, replayed: true });
@@ -151,7 +151,7 @@ test("APR-19 project rules share original history, live permissions and atomic p
     denied.add(projectApprovalRuleActions.change.capability_id);
     await assert.rejects(page.change({ ...next, expected_revision: saved.revision }), { code: "actions.plugin_disabled" });
     await served.close(); await host.close();
-    const restarted = new MolisWorkLocalHost({ homeDirectory: f.home, completeText: null, ...f.fixtures });
+    const restarted = new MolisWorkLocalHost({ homeDirectory: f.home, membersWithoutCatalog: "every shipped plugin", completeText: null, ...f.fixtures });
     const restartedWeb = await serveTestHost(t, { home: f.home, host: restarted });
     try { assert.deepEqual(await projectRulesPage(restartedWeb, project.project_id).read(), saved); }
     finally { await restartedWeb.close(); await restarted.close(); }

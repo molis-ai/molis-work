@@ -43,7 +43,7 @@ test("W2-18-SCHEDULE-01: persistent and gateway-created public jobs execute with
   t.mock.timers.enable({ apis: ["setInterval"] });
   const home = await mkdtemp(join(tmpdir(), "schedule-resident-")), previous = process.env.MOLIS_WORK_SECRET_BACKEND;
   process.env.MOLIS_WORK_SECRET_BACKEND = "file";
-  const owner = residentOwner(), options = { homeDirectory: home, completeText: null, pluginFixtures: { project: [owner.definition] } };
+  const owner = residentOwner(), options = { homeDirectory: home, membersWithoutCatalog: "every shipped plugin" as const, completeText: null, pluginFixtures: { project: [owner.definition] } };
   let host = new MolisWorkLocalHost(options), served = await serveTestHost(null, { home, host });
   try {
     // A reminder reaches the person through Feed, the receiver of the platform's notifications (FI-6 step 4a), so the project runs Feed and Inbox.
@@ -96,7 +96,7 @@ for (const disposition of ["service", "project", "delete"] as const) test(`W2-18
     catch (error) { revoked = caller.signal?.aborted === true; throw error; }
     finally { late.resolve(); }
   });
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { project: [owner.definition] } });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, pluginFixtures: { project: [owner.definition] } });
   let served = await serveTestHost(null, { home, host });
   try {
     const project = await served.createProject("Waiting public job");
@@ -145,7 +145,7 @@ test("W2-18-SCHEDULE-02: a Feed wakeup waiting on its source cannot reopen a pro
 <item><guid>https://example.com/posts/one</guid><title>One update</title><link>https://example.com/posts/one</link><description>Summary.</description></item></channel></rss>`,
     { headers: { "content-type": "application/rss+xml" } });
   });
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null }), reference = molisWorkHostProjectReference({ databasePath: database, projectId: DEMO_PROJECT_ID });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null }), reference = molisWorkHostProjectReference({ databasePath: database, projectId: DEMO_PROJECT_ID });
   const caller: ActionCallContext = { actor_id: "owner", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: DEMO_PROJECT_ID, permissions: [...FEED_ACTION_PERMISSIONS] };
   try {
     await host.actionClient(reference).discover(caller);

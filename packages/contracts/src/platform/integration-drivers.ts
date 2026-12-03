@@ -103,10 +103,13 @@ export interface DocumentDriver {
   refused(error: unknown): boolean;
 }
 
-/** A web search through a connected service: one request to its own API. */
+/**
+ * A web search through one search service: the built-in one or a connected account's. `token` is the account's key and is absent for a
+ * service that needs none; `fetch` is the Host's guarded fetch and `signal` the call's own, which ends the request when the call stops.
+ */
 export interface WebSearchDriver {
   readonly max_query_characters?: number;
-  search(input: { readonly token: string; readonly query: string; readonly count: number; readonly fetch: typeof fetch }): Promise<WebSearchResult[]>;
+  search(input: { readonly token?: string; readonly query: string; readonly count: number; readonly fetch: typeof fetch; readonly signal?: AbortSignal }): Promise<WebSearchResult[]>;
   /** What the service answered a failed search with; `null` when the failure is not the service's answer. */
   failure(error: unknown): { readonly kind: "needs_auth" | "provider" | "network" | "rate_limited" | "configuration"; readonly status?: number; readonly retryAfterAt?: string } | null;
 }

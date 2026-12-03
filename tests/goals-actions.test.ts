@@ -31,7 +31,7 @@ test("Goals actions keep the runtime author; the management caller and the first
   const project = await withCatalog({ homeDirectory: home }, async c => { const created = await c.createProject({ display_name: "Goals", actor_id: "user" }); c.addProjectPlugin({ project_id: created.project_id, plugin_id: "goals", actor_id: "user" }); return created; });
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   let blocked = false, creates = 0;
-  const host = new MolisWorkLocalHost({ homeDirectory: home, actionAvailability: (_caller, view) => {
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", actionAvailability: (_caller, view) => {
     if (view.capability_id === goalsActions.create.capability_id) {
       creates++;
       if (blocked) return { available: false, code: "actions.plugin_disabled", reason: "Disabled in test" };
@@ -109,7 +109,7 @@ async function openGoalsMcp(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "goals-actions-mcp-"));
   const project = await withCatalog({ homeDirectory: home }, async c => { const created = await c.createProject({ display_name: "MCP Goals", actor_id: "user" }); c.addProjectPlugin({ project_id: created.project_id, plugin_id: "goals", actor_id: "user" }); return created; });
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const caller: ActionCallContext = { actor_id: "runtime:goals-actions", project_id: project.project_id, audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:goals-actions" }, permissions: [] };
   // A Runtime write through MCP is recorded under the Session the launcher declares.
   const sessionActor = `${caller.actor_id}:goals-actions-session`;

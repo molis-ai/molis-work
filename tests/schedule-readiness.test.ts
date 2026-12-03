@@ -56,7 +56,7 @@ async function configureModel(home: string, withCatalog: ReturnType<MolisWorkLoc
 test("the readiness action is a project query that reports what the Host reports, and the route maps to it", { timeout: 60_000 }, async () => withHome(async home => {
   let workspace: ProjectWorkspaceRef | null = null;
   // The Host is bound to no catalog, so it is handed the folders it reads: the output is `workspace` when there is one.
-  const host = new MolisWorkLocalHost({ homeDirectory: home, workspaceFor: () => workspace, directoriesFor: id => directoriesOf(workspace ? [workspace] : [])(id) });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", workspaceFor: () => workspace, directoriesFor: id => directoriesOf(workspace ? [workspace] : [])(id) });
   const ref = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "a" });
   const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SCHEDULE_ACTION_PERMISSIONS };
   try {

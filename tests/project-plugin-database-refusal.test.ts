@@ -58,7 +58,7 @@ async function project(directory: string) {
 
 /** The plugins whose actions the project's directory lists, as the person's pages would ask for them; Goals stands for the project. */
 async function pluginsInDirectory(home: string, projectId: string, databasePath: string): Promise<{ plugins: Set<string>; goals: boolean }> {
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   try {
     const caller: ActionCallContext = { actor_id: "web-user", actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId, permissions: PERMISSIONS };
     const providers = (await host.actionClient(molisWorkHostProjectReference({ projectId, databasePath })).discover(caller)).map(row => row.provider.plugin_id ?? "");
@@ -128,7 +128,7 @@ test("PLIB-04/S-46: a refused Schedule claims none of its due jobs; they wait as
   const { home, projectId, databasePath } = await project(await scratch(t));
   const due = new Date(Date.now() + 60_000), later = new Date(due.getTime() + 1_000);
   const owner = scheduledOwnerPlugin(), reference = molisWorkHostProjectReference({ projectId, databasePath });
-  const options = { homeDirectory: home, completeText: null, pluginFixtures: { project: [owner.definition] } };
+  const options = { homeDirectory: home, membersWithoutCatalog: "every shipped plugin" as const, completeText: null, pluginFixtures: { project: [owner.definition] } };
   // A one-off reminder (a claim would turn it off before its handler ran) and a scheduled operation (a claim prepares it first).
   const host = new MolisWorkLocalHost(options);
   try {

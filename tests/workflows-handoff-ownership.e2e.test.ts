@@ -253,7 +253,7 @@ test("QEA-62 · explicitly retrying a manual action preserves the accepted edit 
   await b.frame.waitFor("document.querySelector('[data-wf-action=retry-action]')");
   assert.equal(inputs.length, 1);
   const pending = b.current(0).steps[0]!.pending!; assert.equal(pending.output.body, body); assert.ok(pending.attempted_at);
-  const stored = openTestShelfStore(b.homeDirectory, { disabled: true });
+  const stored = openTestShelfStore(b.homeDirectory);
   assert.ok((await stored.snapshot()).materials.some(item => stored.readFile(item.item_id).bytes.toString("utf8").includes(body)));
   await b.reloadPage(); await b.click("[data-plugin-strip] [data-plugin-id=workflows]"); await b.surfaceReady("workflows");
   await b.frame.waitFor(`document.querySelector('[data-wf-open="${b.flows[0]!.workflow_id}"]')`); await b.open(0);

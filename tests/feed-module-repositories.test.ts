@@ -103,7 +103,6 @@ test("Feed and Attention repositories preserve Signal revisions and state across
         DEMO_PROJECT_ID,
         itemId,
         "saved",
-        changed.item.revision,
       );
       assert.equal(saved.disposition, "saved");
       assert.equal(attention.query.list(DEMO_PROJECT_ID)[0]?.status, "done");

@@ -104,7 +104,7 @@ async function failingEdge(owner: "feed" | "inbox" | "schedule") {
     const response = await fetch(base + path, { method, headers: { "content-type": "application/json" }, ...(body === undefined ? {} : { body }) });
     return { status: response.status, body: await response.json() as Record<string, unknown> };
   };
-  const requestBody = owner === "inbox" ? { status: "done", expected_revision: 1 } : owner === "schedule" ? { title: "晨报", instructions: "读未读", time: "08:30" } : {};
+  const requestBody = owner === "inbox" ? { status: "done" } : owner === "schedule" ? { title: "晨报", instructions: "读未读", time: "08:30" } : {};
   return {
     /** The route runs and its action fails with `error`. */
     async fail(error: unknown): Promise<Answer> { failure.current = error; return await send(route[0], route[1], JSON.stringify(requestBody)); },

@@ -11,7 +11,7 @@ import { MolisWorkLocalHost, directoryForHome, molisWorkHostProjectReference } f
 import type { HostCompleteText } from "@molis-ai/molis-work-app-local-host";
 function fixture(t: { after(fn: () => Promise<void>): void }, completeText: HostCompleteText | null = null) {
   const home = mkdtempSync(join(tmpdir(), "cognia-actions-"));
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText });
   // Cognia works in a partition (batch 108): these calls are made in project "a".
   const reference = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "a" });
   const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: COGNIA_ACTION_PERMISSIONS };
@@ -58,7 +58,7 @@ test("Cognia capabilities are discovered in its partition without UI; grants and
   assert.equal((await f.bound.invoke(actions.read, { id: spoof.id })).material.body, "x");
   assert.doesNotMatch(JSON.stringify(spoof), /spoofed-actor/u);
   await assert.rejects(f.bound.invoke(actions.read, { id: material.id, revision: 0 }), { code: "actions.input_invalid" });
-  await f.host.close(); const reopened = new MolisWorkLocalHost({ homeDirectory: f.home, completeText: null });
+  await f.host.close(); const reopened = new MolisWorkLocalHost({ homeDirectory: f.home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   try { assert.equal((await bindActionClient(reopened.actionClient(f.reference), () => f.caller).invoke(actions.read, { id: material.id })).material.body, "Original Home data"); }
   finally { await reopened.close(); }
 });

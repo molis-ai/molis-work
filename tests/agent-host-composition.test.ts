@@ -95,7 +95,7 @@ test("Agent Host loads current guidance through actions and freezes each real re
   const directory = await realpath(await mkdtemp(join(tmpdir(), "agent-guidance-")));
   let denied = false, reads = 0;
   // The Host is the Home's, which Goals runs in; the Home's own Agent service takes the workspace this test names.
-  const localHost = new MolisWorkLocalHost({ homeDirectory: directory, completeText: null,
+  const localHost = new MolisWorkLocalHost({ homeDirectory: directory, membersWithoutCatalog: "every shipped plugin", completeText: null,
     workspaceFor: () => ({ workspace_id: "w", canonical_path: directory, realpath_verified: true, display_name: "workspace" }), actionAvailability: (_caller, action) => {
     if (action.capability_id === "projects.guidance.read") {
       reads++;
@@ -151,7 +151,7 @@ test("Agent Host loads current guidance through actions and freezes each real re
 test("an Agent round carries the number of the call that started it: its tool calls and the start the Runtime is given", async t => {
   const home = await realpath(await mkdtemp(join(tmpdir(), "agent-call-id-")));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
-  const localHost = new MolisWorkLocalHost({ homeDirectory: home, completeText: null,
+  const localHost = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null,
     workspaceFor: () => ({ workspace_id: "w", canonical_path: home, realpath_verified: true, display_name: "workspace" }) });
   let served: Awaited<ReturnType<typeof serveTestHost>> | undefined;
   t.after(async () => {

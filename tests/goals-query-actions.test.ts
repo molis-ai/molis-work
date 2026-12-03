@@ -22,7 +22,7 @@ test("Goals query actions preserve full bodies, cursor order, scope and live pol
   const project = await withCatalog({ homeDirectory: home }, c => c.createProject({ display_name: "Queries", actor_id: "user" }));
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   let denied: string | undefined;
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null,
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null,
     actionAvailability: (_caller, view) => view.capability_id === denied
       ? { available: false, code: "actions.plugin_disabled", reason: "当前查询已停用" } : { available: true } });
   const actions = bindActionClient(host.actionClient(ref), () => ({ actor_id: "query-reader", audience: "user", principal: { kind: "human", entry: "workbench" },
@@ -136,7 +136,7 @@ test("Goals query actions preserve full bodies, cursor order, scope and live pol
 test("query contracts read the completion, human requirements and event payloads of projects with earlier history", async () => {
   for (const kind of goalEventHistoryKinds) {
     const home = await mkdtemp(join(tmpdir(), `goals-query-history-${kind}-`));
-    const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+    const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
     const fixture = materializeGoalEventHistory(kind, home);
     const ref = molisWorkHostProjectReference({ databasePath: fixture.path, projectId: "goalboard-v1-demo" });
     const actions = bindActionClient(host.actionClient(ref), () => ({ actor_id: "migration-reader", audience: "user", principal: { kind: "human", entry: "workbench" },
@@ -184,7 +184,7 @@ test("Goal definitions take only the four decision methods and the two review st
   const home = await mkdtemp(join(tmpdir(), "goals-definition-values-"));
   const project = await withCatalog({ homeDirectory: home }, c => c.createProject({ display_name: "Values", actor_id: "user" }));
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const project_id = project.project_id;
   try {
     // New criteria are held to the known methods.
@@ -201,7 +201,7 @@ test("Web cache keeps the cursor of its authorized collection when a write lands
   const home = await mkdtemp(join(tmpdir(), "goals-collection-cache-"));
   const project = await withCatalog({ homeDirectory: home }, c => c.createProject({ display_name: "Cache", actor_id: "user" }));
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const actions = bindActionClient(host.actionClient(ref), () => ({ actor_id: "cache-user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id,
     permissions: ["goals:read", "goals:write"] }));
   try {

@@ -1,5 +1,4 @@
 import { escapeHtml as esc, renderButton, renderField, renderFrame, renderInput, renderTextarea } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { RISK_LIMITS } from "../model.js";
 import { choices, text } from "./parts.js";
 import type { RiskDraft, RiskLevel, RiskPage, RiskRecord } from "./types.js";
 
@@ -28,13 +27,13 @@ export function renderDraftForm(page: RiskPage, mode: "new" | "edit"): string {
     choices(text(`field.${axis}`), `draft-${axis}`, LEVELS.map(value => ({ value, label: text(`level.${value}`) })), draft[axis])}</div>`;
   const body = `<form class="rk-form" data-rk-form="${mode}" novalidate>
     ${renderField({ label: text("field.title"), required: true, control: renderInput({ name: "title", value: draft.title, placeholder: text("form.title-hint"),
-      attrs: { maxlength: RISK_LIMITS.title, autocomplete: "off" } }) })}
+      attrs: { autocomplete: "off" } }) })}
     <div class="rk-form__row">${level("impact")}${level("likelihood")}${renderField({ label: text("field.owner"), hint: text("form.optional"),
-      control: renderInput({ name: "owner_name", value: draft.owner_name, attrs: { maxlength: RISK_LIMITS.owner_name, autocomplete: "off" } }) })}</div>
+      control: renderInput({ name: "owner_name", value: draft.owner_name, attrs: { autocomplete: "off" } }) })}</div>
     ${renderField({ label: text("field.statement"), required: true, control: renderTextarea({ name: "statement", value: draft.statement, rows: 3,
-      placeholder: text("form.statement-hint"), attrs: { maxlength: RISK_LIMITS.statement } }) })}
+      placeholder: text("form.statement-hint") }) })}
     ${renderField({ label: text("field.treatment"), hint: text("form.optional"), control: renderTextarea({ name: "treatment", value: draft.treatment, rows: 3,
-      placeholder: text("form.treatment-hint"), attrs: { maxlength: RISK_LIMITS.treatment } }) })}
+      placeholder: text("form.treatment-hint") }) })}
     <div class="rk-actions rk-actions--end">${renderButton({ label: text("action.cancel"), variant: "secondary", size: "sm", attrs: { "data-rk-act": mode === "new" ? "back" : "cancel-edit" } })}${
       renderButton({ label: text(mode === "new" ? "action.record" : "action.save"), variant: "primary", size: "sm", type: "submit", loading: page.state.busy, disabled: page.state.busy })}</div>
   </form>`;

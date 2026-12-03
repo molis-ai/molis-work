@@ -25,7 +25,7 @@ async function fixture(run: (f: { home: string; host: MolisWorkLocalHost; caller
   client: ReturnType<MolisWorkLocalHost["actionClient"]>; bound: ReturnType<typeof bindActionClient>;
   ref: ReturnType<typeof molisWorkHostProjectReference> }) => Promise<void>, completeText: HostCompleteText | null = null) {
   const home = await mkdtemp(join(tmpdir(), "lingguang-actions-"));
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText });
   const ref = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "a" });
   const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: LINGGUANG_ACTION_PERMISSIONS };
   const client = host.actionClient(ref);
@@ -159,7 +159,7 @@ test("RAC-31 real Runtime HTTP shares Host actions, rejects project tampering an
   catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "lingguang", actor_id: "test" });
   const project = catalog.getProject(created.project_id);
   catalog.close();
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const token = "lingguang-test-01234567890123456789";
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: token });
   try {
@@ -244,7 +244,7 @@ test("a streamed reply shows the model's text as it comes; closing the request s
   const halfway = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
   let calls = 0, stopped = false;
   catalog.close();
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: async (_prompt, options) => {
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: async (_prompt, options) => {
     calls++;
     await options?.beforeDispatch?.();
     options?.onProgress?.({ type: "text-delta", text: "第一句，" } as never);

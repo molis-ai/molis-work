@@ -62,7 +62,10 @@ export function createConnectorMcpDirectory(options: { localHost: MolisWorkLocal
   const registered = new Map<string, { set: ReturnType<typeof createRegistrationSet>; references: Map<string, ActionReference>;
     tools: Map<string, { name: string; digest: string }> }>();
   const connection = (id: string) => withConnectorConnections(options.homeDirectory, store => store.get(id), true);
-  const withdraw = (connectionId: string) => { registered.get(connectionId)?.set.clear(); registered.delete(connectionId); };
+  const withdraw = (connectionId: string) => {
+    registered.get(connectionId)?.set.clear();
+    registered.delete(connectionId);
+  };
 
   const failure = (error: unknown) => (error instanceof ActionError && ["connector.mcp.configuration","connector.mcp.authorization","connector.mcp.disconnected","connector.mcp.provider"].includes(error.code))
     ? new ActionError(error.code === "connector.mcp.authorization" ? "actions.reauthorize" : "actions.connection_unavailable", error.message) : error;
@@ -182,7 +185,10 @@ export function createConnectorMcpDirectory(options: { localHost: MolisWorkLocal
       assertCurrent();
       return { scope: { kind: "mcp-exact" as const, source_id: id, connection_identity: identity, tool: original.name, tool_digest: original.digest }, assertCurrent };
     },
-    close() { stopRevocations?.(); for (const id of [...registered.keys()]) withdraw(id); },
+    close() {
+      stopRevocations?.();
+      for (const id of [...registered.keys()]) withdraw(id);
+    },
   };
 }
 export type ConnectorMcpDirectory = ReturnType<typeof createConnectorMcpDirectory>;

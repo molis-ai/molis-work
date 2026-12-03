@@ -773,7 +773,9 @@ test("S-mcp-session-pool: a caller's session owner is its project and principal,
       ["conn/project-a/install:install-1", "conn/project-a/delegated:plugin-1:person"], "a plugin's own sessions and those it relayed, in every project");
     assert.deepEqual(closedBy({ scopeKey: "home", subjectKey: "mcp_client:client-1", capability: "mcp-tool:conn:echo" }), ["conn/project-a/mcp:client-1"]);
     assert.deepEqual(closedBy({ scopeKey: "home", subjectKey: "mcp:other", capability: "mcp:external" }), ["other/project-a/person"], "a server's grant closes that connection's sessions");
-    assert.deepEqual(closedBy({ scopeKey: "space:unknown" as unknown as PermissionScopeKey, subjectKey: "assistant", capability: "mcp:external" }),
+    // A scope key the event carries but this Host cannot read, as it would arrive from a stored grant record.
+    const unreadableScope: PermissionScopeKey = JSON.parse('"space:unknown"');
+    assert.deepEqual(closedBy({ scopeKey: unreadableScope, subjectKey: "assistant", capability: "mcp:external" }),
       ["conn/project-a/person", "conn/project-b/person", "other/project-a/person"], "a scope it cannot read closes the subject's sessions in every project");
     directory.close();
     assert.equal(unsubscribed, true, "and closing the directory stops listening");

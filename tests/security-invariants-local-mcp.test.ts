@@ -4,10 +4,8 @@ import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "n
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { connectLocalMcp, connectorLocalActions, connectorManagementActions, connectorProtocolSecrets, withConnectorConnections, withConnectorProtocols, type ConnectorProtocolConfiguration } from "@molis-ai/molis-work-app-local-host";
+import { callMcpConnectionTool, connectLocalMcp, connectorLocalActions, connectorManagementActions, connectorProtocolSecrets, mcpSessionOwner, withConnectorConnections, withConnectorProtocols, type ConnectorProtocolConfiguration, type McpSessionOwner } from "@molis-ai/molis-work-app-local-host";
 import type { PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { callMcpConnectionTool, mcpSessionOwner } from "../apps/local-host/dist/connector-mcp.js";
-import type { McpSessionOwner } from "../apps/local-host/dist/connector-mcp-pool.js";
 import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
 import { newPublisher } from "./fixtures/sandbox-package.js";
 import { signedContentPackage } from "./fixtures/content-package.js";

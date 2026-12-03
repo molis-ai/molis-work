@@ -12,7 +12,12 @@ const pause = () => new Promise<void>(resolve => setTimeout(resolve, GRACE_MS).u
 /** Whether the program is still there: on POSIX any process of its group (a launcher's child outlives it), on Windows the child itself. */
 function running(child: ChildProcess, pid: number): boolean {
   if (!groups) return child.exitCode === null && child.signalCode === null;
-  try { process.kill(-pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; }
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
 }
 function signal(child: ChildProcess, pid: number, name: NodeJS.Signals): void {
   try { if (groups) process.kill(-pid, name); else child.kill(name); } catch { /* already gone */ }
@@ -50,7 +55,10 @@ export class McpProcessGroupTransport implements Transport {
         cwd: this.parameters.cwd, stdio: ["pipe", "pipe", "pipe"], shell: false, detached: groups, windowsHide: true });
       this.child = child;
       this.started = child;
-      child.on("error", error => { reject(error); this.onerror?.(error); });
+      child.on("error", error => {
+        reject(error);
+        this.onerror?.(error);
+      });
       child.on("spawn", () => resolve());
       child.on("close", () => {
         if (this.child === child) this.child = undefined;
@@ -62,7 +70,12 @@ export class McpProcessGroupTransport implements Transport {
         this.buffer.append(chunk);
         for (;;) {
           let message: JSONRPCMessage | null;
-          try { message = this.buffer.readMessage(); } catch (error) { this.onerror?.(error as Error); continue; } // That line is dropped.
+          try {
+            message = this.buffer.readMessage();
+          } catch (error) {
+            this.onerror?.(error as Error);
+            continue; // That line is dropped.
+          }
           if (!message) break;
           this.onmessage?.(message);
         }

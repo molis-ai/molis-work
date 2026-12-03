@@ -29,7 +29,7 @@ import { PRODUCT_VERSION } from "./product-version.js";
 import { publicAddress, sendPublicHttpsResponse } from "./public-https.js";
 import { activeMcpOperation, resolveMcpServer, mcpOperationAuthority, mcpSourcePin, productMcpClientEligible, type McpSourcePin, type McpOperationAuthority, type StoredMcpConfiguration } from "./connector-mcp-configuration.js";
 import { businessMcpRequestId, localMcpConnectionState, openLocalMcpClient, trackMcpDispatch, watchMcpReplies, watchMcpStdioDispatch, type McpDispatch, type McpDispatchWatch } from "./connector-local-mcp.js";
-import { createMcpConnectionPool, McpSessionWithdrawn, type McpConnectionBinding, type McpIdleRelease, type McpSessionOwner, type McpSessionView, type OpenedMcpConnection, type PooledMcpConnection } from "./connector-mcp-pool.js";
+import { createMcpConnectionPool, mcpWithdrawalOf, type McpConnectionBinding, type McpIdleRelease, type McpSessionOwner, type McpSessionView, type OpenedMcpConnection, type PooledMcpConnection } from "./connector-mcp-pool.js";
 import type { PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
 
 export interface McpServerConfiguration {
@@ -282,10 +282,19 @@ function watchEventStream(fetchFn: typeof fetch): { fetch: typeof fetch; channel
       async pull(controller) {
         try {
           const { done, value } = await reader.read();
-          if (done) { ended(); controller.close(); } else controller.enqueue(value);
-        } catch (error) { ended(); controller.error(error); }
+          if (done) {
+            ended();
+            controller.close();
+          } else controller.enqueue(value);
+        } catch (error) {
+          ended();
+          controller.error(error);
+        }
       },
-      cancel(reason) { ended(); return reader.cancel(reason); },
+      cancel(reason) {
+        ended();
+        return reader.cancel(reason);
+      },
     });
     return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
   };
@@ -294,7 +303,12 @@ function watchEventStream(fetchFn: typeof fetch): { fetch: typeof fetch; channel
 
 /** The Host's own refusal now (the connection was disabled, disconnected or removed, or authority withdrawn), if there is one. */
 function refusalNow(check: () => void): ActionError | undefined {
-  try { check(); return undefined; } catch (error) { return error instanceof ActionError ? error : undefined; }
+  try {
+    check();
+    return undefined;
+  } catch (error) {
+    return error instanceof ActionError ? error : undefined;
+  }
 }
 
 /** A failure after which a pooled connection is still in a known state: the server answered, or the Host refused before sending. */
@@ -631,7 +645,10 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
         } catch (error) {
           // A connection closed because the person disabled, disconnected or removed it, or its session was withdrawn (a deleted project,
           // an uninstalled plugin, a revoked grant), says so (C-09), never as a server or OAuth failure.
-          const withdrawn = refusalNow(() => { authority.check(); local?.check(); }) ?? (error instanceof McpSessionWithdrawn ? error.refusal : undefined);
+          const withdrawn = refusalNow(() => {
+            authority.check();
+            local?.check();
+          }) ?? mcpWithdrawalOf(error);
           if (!dispatch.dispatched()) throw withdrawn ?? error;
           if (withdrawn) throw new ActionError("actions.outcome_unknown", "MCP 已派发但没有可靠结果，请先核对实际结果", { details: { cause: withdrawn.code } });
           const handled = safeError(error, dispatch.refusal());

@@ -55,12 +55,15 @@ export interface McpSessionOwner { project: string | null; principal: string; pl
 /** An open session as `withdraw` matches it: its owner and the connection it is on. */
 export interface McpSessionView extends McpSessionOwner { readonly id: string }
 
+/** The Host's own refusals `withdraw` closed sessions with; an operation they stopped throws one as it is. */
+const withdrawals = new WeakSet<object>();
+
 /**
- * An operation stopped because its session was withdrawn (a deleted project, an uninstalled plugin, a revoked grant): `refusal` is the
- * Host's own refusal that says why, never the transport's "connection closed".
+ * The refusal an operation stopped with because its session was withdrawn (a deleted project, an uninstalled plugin, a revoked grant):
+ * the Host's own refusal that says why, never the transport's "connection closed". Undefined for any other error.
  */
-export class McpSessionWithdrawn extends Error {
-  constructor(readonly refusal: ActionError) { super("MCP session withdrawn"); }
+export function mcpWithdrawalOf(error: unknown): ActionError | undefined {
+  return typeof error === "object" && error !== null && withdrawals.has(error) ? error as ActionError : undefined;
 }
 
 /** Which pooled connection an operation runs on. */
@@ -121,6 +124,7 @@ export function createMcpConnectionPool(options: { idleRelease?: McpIdleRelease 
   function retire(entry: Entry, withdrawal?: ActionError): Promise<void> {
     if (entry.closed) return entry.closed;
     entry.withdrawal = withdrawal;
+    if (withdrawal) withdrawals.add(withdrawal);
     const key = keyOf(entry.home, entry.id, entry);
     if (entries.get(key) === entry) entries.delete(key);
     entry.cancelIdle?.();
@@ -142,7 +146,7 @@ export function createMcpConnectionPool(options: { idleRelease?: McpIdleRelease 
   }
   /**
    * Closes the Home's connections whose owner matches, now. The operation on one, and any queued behind it, stops with
-   * `McpSessionWithdrawn` carrying `reason`, so the caller reports that refusal (not dispatched) or an unknown outcome caused by it.
+   * `reason` itself, so the caller reports that refusal (not dispatched) or an unknown outcome caused by it.
    */
   async function withdraw(home: string, match: (session: McpSessionView) => boolean, reason: ActionError): Promise<void> {
     const name = connectorHomeKey(home);
@@ -189,7 +193,7 @@ export function createMcpConnectionPool(options: { idleRelease?: McpIdleRelease 
     keep: (error: unknown) => boolean, resend: () => boolean): Promise<T> {
     const first = { ended: false };
     try { return await useOnce(target, control(), open, run, keep, first); }
-    catch (error) { if (!first.ended || error instanceof McpSessionWithdrawn || !resend()) throw error; }
+    catch (error) { if (!first.ended || mcpWithdrawalOf(error) || !resend()) throw error; }
     return useOnce(target, control(), open, run, keep, { ended: false });
   }
 
@@ -217,7 +221,7 @@ export function createMcpConnectionPool(options: { idleRelease?: McpIdleRelease 
     try {
       await before;
       control.signal?.throwIfAborted();
-      if (current.closed) throw current.withdrawal ? new McpSessionWithdrawn(current.withdrawal) : new Error("MCP connection closed");
+      if (current.closed) throw current.withdrawal ?? new Error("MCP connection closed");
       current.binding.control = control;
       const reused = Boolean(current.opened);
       current.opened ??= open(current.binding).then(opened => {
@@ -227,14 +231,14 @@ export function createMcpConnectionPool(options: { idleRelease?: McpIdleRelease 
       });
       const opened = await current.opened;
       control.signal?.throwIfAborted();
-      if (current.closed) throw current.withdrawal ? new McpSessionWithdrawn(current.withdrawal) : new Error("MCP connection closed");
+      if (current.closed) throw current.withdrawal ?? new Error("MCP connection closed");
       if (reused) await opened.prepare?.();
       return await run(current.pooled!);
     } catch (error) {
       outcome.ended = current.connection?.ended?.(error) === true;
       if (outcome.ended || !current.pooled || current.closed || !keep(error)) await retire(current);
       // A withdrawal while it ran surfaces as the transport closing under it: say why it was closed instead.
-      throw current.withdrawal && !(error instanceof McpSessionWithdrawn) ? new McpSessionWithdrawn(current.withdrawal) : error;
+      throw current.withdrawal ?? error;
     } finally {
       current.busy--;
       if (!current.closed) current.binding.control = IDLE;

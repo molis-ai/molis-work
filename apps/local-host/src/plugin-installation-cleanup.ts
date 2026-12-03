@@ -8,9 +8,8 @@ import { forgetInstallationOriginalFiles } from "./material-original-files.js";
 import { forgetInstallationAttachments } from "./material-attachments.js";
 import { hostLog } from "./host-log.js";
 import { installedIdentities, installedIn, readHolders, sameInstallScope, type InstallHolders, type InstallScope } from "./plugin-holders.js";
-import { forgetSandboxImageBindings, hasSandboxImageBindings } from "./sandbox-image-generation.js";
-import { hasSandboxModelChoice } from "./sandbox-model-settings.js";
-import { removeInstallationFiles, type SandboxOwnerFilesScope } from "./plugin-sandbox-owner-files.js";
+import { forgetPluginImageBindings, hasPluginImageBindings } from "./plugin-image-generation-service.js";
+import { removeInstallationFiles, type PluginOwnerFilesScope } from "./plugin-sandbox-owner-files.js";
 import { noteRetained } from "./uninstall-retained.js";
 import { forgetInstallationPlatformRecords, forgetRetainedPlatformRecords } from "./partition-platform-services.js";
 
@@ -71,7 +70,7 @@ function pluginHeldElsewhereExcluding(holders: InstallHolders, pluginId: string,
  * (`dataGoes`, by default what the record says; the discard of kept data says it does), never with an uninstall that keeps the data (RAC-503).
  * `holders` is the step's one read of the Home (`readHolders`), made by the entry that runs this: every decision here is taken on it.
  */
-export function forgetInstallationRecords(scope: SandboxOwnerFilesScope, record: PluginInstanceRecord, holders: InstallHolders, dataGoes: boolean = !record.retain_private_data): void {
+export function forgetInstallationRecords(scope: PluginOwnerFilesScope, record: PluginInstanceRecord, holders: InstallHolders, dataGoes: boolean = !record.retain_private_data): void {
   if (!scope.home) return;
   // An uninstalled installation is installed nowhere (the Home's one install row, BL-b47): its Skill settings go in every scope, the
   // Home's own layer included (a personal Skill pack's, user decision 2026-11-28).
@@ -157,40 +156,40 @@ function forgetInstallationRules(home: string, record: PluginInstanceRecord, pro
 }
 
 /**
- * What a signed package keeps in the Home for its installation, which every partition it is enabled in shares: its image slots (S-91) and its own
- * model choice (`<Home>/plugin-files/<installation>/.model-settings`, S-60). An uninstall that keeps no data takes them once the installation is
- * installed nowhere (a Home that cannot be read keeps them); the person's accounts and models stay. `holders` is the uninstall's one read.
+ * What a plugin keeps in the Home that every partition it is enabled in shares: its image slots (by plugin UUID, RAC-2631) and its Home-level
+ * files. An uninstall that keeps no data takes them once the installation is installed nowhere (a Home that cannot be read keeps them); the
+ * person's accounts and models stay. `holders` is the uninstall's one read.
  */
-export function forgetSandboxHomeChoicesOf(scope: SandboxOwnerFilesScope, installId: string, holders: InstallHolders): void {
+export function forgetHomeChoicesOf(scope: PluginOwnerFilesScope, record: Pick<PluginInstanceRecord, "install_id" | "plugin_id">, holders: InstallHolders): void {
   if (!scope.home) return;
-  if (scope.project_id !== null && (holders === null || installedIn(holders).has(installId))) {
+  if (scope.project_id !== null && (holders === null || installedIn(holders).has(record.install_id))) {
     // Kept because the Home could not be read: said to the person taking it off when there is a choice to keep (user 2026-12-02). Another place
     // that still has it installed shares them; that is not said.
-    if (holders === null && hasSandboxHomeChoices(scope.home.directory, installId)) noteRetained(scope.project_id, installId, { kind: "model_choice", reason: "inventory_unavailable" });
+    if (holders === null && hasHomeChoices(scope.home.directory, record)) noteRetained(scope.project_id, record.install_id, { kind: "model_choice", reason: "inventory_unavailable" });
     return;
   }
-  forgetSandboxImageBindings(scope.home.directory, installId);
-  removeInstallationFiles(scope.home.directory, null, installId);
+  forgetPluginImageBindings(scope.home.directory, record.plugin_id);
+  removeInstallationFiles(scope.home.directory, null, record.install_id);
 }
 
-/** Whether the installation has an image slot bound or a model choice saved. A check that cannot tell counts as having one: what is kept is said. */
-function hasSandboxHomeChoices(home: string, installId: string): boolean {
+/** Whether the plugin has an image slot bound. A check that cannot tell counts as having one: what is kept is said. */
+function hasHomeChoices(home: string, record: Pick<PluginInstanceRecord, "install_id" | "plugin_id">): boolean {
   try {
-    return hasSandboxImageBindings(home, installId) || hasSandboxModelChoice(home, installId);
+    return hasPluginImageBindings(home, record.plugin_id);
   } catch (error) {
-    hostLog.warn("plugins", "model_choice_unreadable", error, { install_id: installId });
+    hostLog.warn("plugins", "model_choice_unreadable", error, { install_id: record.install_id });
     return true;
   }
 }
 
 /** The synchronous install boundary: verify the KV owner is available before touching files, then finish the person's non-retaining cleanup. */
-export function discardInstallationOwnerData(scope: SandboxOwnerFilesScope, record: PluginInstanceRecord, deleteInstallationData?: (installId: string) => void): void {
+export function discardInstallationOwnerData(scope: PluginOwnerFilesScope, record: PluginInstanceRecord, deleteInstallationData?: (installId: string) => void): void {
   if (!record.retain_private_data && !deleteInstallationData) throw pluginErrors.state_invalid("Plugin 的宿主没有本安装的 KV 数据清理能力，暂不能重装");
-  if (record.execution === "sandbox") {
-    if (scope.home) removeInstallationFiles(scope.home.directory, scope.project_id, record.install_id);
-    // An uninstalled installation is installed nowhere (the Home's one install row), so its image slots and its model choice in the Home go in any scope.
-    if (scope.home) forgetSandboxImageBindings(scope.home.directory, record.install_id);
-    if (scope.home && scope.project_id !== null) removeInstallationFiles(scope.home.directory, null, record.install_id);
+  if (scope.home) {
+    removeInstallationFiles(scope.home.directory, scope.project_id, record.install_id);
+    // An uninstalled installation is installed nowhere (the Home's one install row), so its image slots in the Home go in any scope.
+    forgetPluginImageBindings(scope.home.directory, record.plugin_id);
+    if (scope.project_id !== null) removeInstallationFiles(scope.home.directory, null, record.install_id);
   }
   if (!record.retain_private_data) deleteInstallationData?.(record.install_id);
   // This discard's one read of the Home, for every decision its clean-up makes (B27-UN-02).

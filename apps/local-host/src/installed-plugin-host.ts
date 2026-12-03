@@ -11,8 +11,6 @@ import type { HostPluginCaller } from '@molis-ai/molis-work-contracts/platform/a
 import { pluginErrors, type PluginContribution, type PluginInstanceRecord, type PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { homeIntegrationRegistry } from './builtin-integrations.js';
-import { createCallConnectionsPort } from './connector-plugin-requests.js';
-import { sandboxedIntegrationDefinition } from './sandbox-integration.js';
 import { ActionService } from '@molis-ai/molis-work-kernel';
 import { openProjectVersionStores } from './project-version-stores.js';
 import { studioStorage, type AgentRelease } from './installed-release-shape.js';
@@ -32,7 +30,7 @@ import type { CapabilityImplementations } from './installed-plugin-capabilities.
 import { capabilityCatalog, catalogCapabilities, registerPlatformCapabilities, type ProjectActions } from './installed-plugin-catalog.js';
 import { hostNetwork } from './installed-plugin-network.js';
 import { pluginSecrets } from './installed-plugin-secrets.js';
-import { discardSandboxPartitionLibraries } from './plugin-sandbox-partition-library.js';
+import { discardPartitionLibraries } from './partition-plugin-assembly.js';
 import { createPluginModelGeneration } from './installed-plugin-model.js';
 import { APPROVED_KEY, installedLifecycle, uninstallInstalledRecord, type InstalledLifecycleContext } from './installed-plugin-lifecycle.js';
 import { installedApprovals, installedCatalog, installedOffers, installedRecords, isInstalledPackage, isPersonalSkillPack, packagedReleases, installedPackageRecovery } from './installed-plugin-common.js';
@@ -228,10 +226,8 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   };
   const exposeActions = installedPluginExposure({ actions, platformFor: platformNow, exposed, recoveryErrors, recordFor, closed: () => closed, withdraw, changed: offers.changed, catalog });
   const expose: typeof exposeActions = (release, onFailure) => release.packaged?.manifest.kind === 'integration' ? integrations.attach(release) : exposeActions(release, onFailure);
-  const connections = createCallConnectionsPort(homeDirectory);
-  const { definition, manifestOf, forget: forgetDefinitions } = installedDefinitions({ home: homeDirectory, catalog, capabilityFor, network, assertInstalled, grantedCapabilities,
+  const { definition, manifestOf, forget: forgetDefinitions } = installedDefinitions({ grantedCapabilities,
     extensionHost: () => homeExtensionHost(homeDirectory),
-    integration: (release, approved, assertLive) => sandboxedIntegrationDefinition(release, approved, { home: homeDirectory, connections, assertLive }),
     holdAgentDefinitions: (definition, installId) => registerPluginAgentDefinitions(pluginHomeFor(homeDirectory), definition, installId, platform.runtime.get(installId)) });
   const declared = declaredOnlyHolds(pluginHomeFor(homeDirectory));
   const registerPrompts = (release: InstalledRelease, state: 'enabled' | 'disabled') => {
@@ -257,7 +253,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     discardPartitionLibraries(record) {
       // The store name comes from the verified Manifest the installation was made from; with its kept package gone, nothing is removed.
       const declaration = packages.installedManifest(record)?.databases?.partition;
-      if (declaration) discardSandboxPartitionLibraries(homeDirectory, declaration.store_name);
+      if (declaration) discardPartitionLibraries(homeDirectory, declaration.store_name);
     },
     async forget(pluginId, installId) {
       declared.release(pluginId);

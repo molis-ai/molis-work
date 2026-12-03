@@ -1,29 +1,87 @@
-import type { PluginDefinition, PluginImageGenerationClient, PluginImageGenerationDeclaration, PluginImageGenerationRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { pluginErrors, type PluginDefinition, type PluginImageGenerationClient, type PluginImageGenerationDeclaration, type PluginImageGenerationRequest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createPluginImageGenerationClient, type PluginImageGenerationDispatch, type PluginImageGenerationPort } from "@molis-ai/molis-work-plugin-runtime";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
-import { inferenceServiceUnavailableReason, isDispatchRefusal, type PrologueImageOutputLimits } from "@molis-ai/molis-work-service-agent-host";
+import { inferenceServiceUnavailableReason, isDispatchRefusal } from "@molis-ai/molis-work-service-agent-host";
 import { existsSync } from "node:fs";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
+import { createHash } from "node:crypto";
 import type { PluginPlatformHome } from "./home-side.js";
-import { withConnectorConnections } from "./connector-connection-store.js";
+import { forgetConnectorPluginBindings, hasConnectorPluginBindings, stageConnectorPluginBindings, withConnectorConnections } from "./connector-connection-store.js";
 import { withConnectorRequest } from "./connector-lifecycle.js";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
-import { sandboxImageNamespaceName } from "./sandbox-home-names.js";
 import { imageBaseUrl, imageConnectionSnapshot, imageConnectionViews, imagePortErrors } from "./plugin-image-connections.js";
 
 const IMAGE_TIMEOUT_MS = 180_000;
 
+/**
+ * The namespace a plugin's image slots are bound under in `connectors.db` (scope `home`): derived by the Host from the plugin's UUID, never
+ * from anything the plugin declares, so no plugin can bind under, read or use another plugin's image connections (RAC-2631).
+ */
+export const pluginImageNamespace = (pluginUuid: string): string => "imageconn-" + createHash("sha256").update(pluginUuid).digest("hex").slice(0, 32);
+
+/**
+ * A plugin's image generation, for every plugin alike: given when its Manifest declares `image_generation`, used only with the permissions
+ * that declaration names, and bound under the namespace the Host derives from its UUID.
+ */
 export function pluginImageGenerationFor(home: PluginPlatformHome | null | undefined, definition: PluginDefinition, context: PluginStartContext,
   declaration: PluginImageGenerationDeclaration | undefined, assertActive: () => void): PluginImageGenerationClient | undefined {
-  if (!home || !declaration || definition.execution === "sandbox") return undefined;
-  // `imageconn-…` is the namespace the Host derives for a sandboxed package's slots; no declaration may bind under it (BL-491, S-91).
-  if (sandboxImageNamespaceName(declaration.store_name)) throw imagePortErrors.image_target_invalid("这个图片存储名保留给沙箱插件，不能声明");
-  return createPluginImageGenerationClient(definition.manifest, createPluginImageGenerationPort(home.directory, declaration.store_name),
+  if (!home || !declaration) return undefined;
+  const declared = new Set(definition.manifest.permissions.map(entry => entry.permission));
+  for (const permission of [declaration.read_permission, declaration.write_permission, declaration.generate_permission, "model:invoke"]) {
+    if (!permission || !declared.has(permission)) throw pluginErrors.declaration_invalid(`插件 ${definition.manifest.plugin_uuid} 未声明图片服务权限 ${permission}`);
+  }
+  return createPluginImageGenerationClient(definition.manifest, pinnedImagePort(home.directory, pluginImageNamespace(definition.manifest.plugin_uuid)),
     { install_id: context.install_id, installation_generation: context.installation_generation, assertActive, requireGrant: permission => context.requireGrant(permission) }, declaration);
 }
 
+/** Every binding of a plugin's image slots, when it is uninstalled without keeping its data; the person's accounts stay. */
+export function forgetPluginImageBindings(home: string, pluginUuid: string): void {
+  forgetConnectorPluginBindings(home, "home", pluginImageNamespace(pluginUuid));
+}
+
+/** Set aside a plugin's image bindings across a reinstall; the returned function puts them back. */
+export function stagePluginImageBindings(home: string, pluginUuid: string) {
+  return stageConnectorPluginBindings(home, "home", pluginImageNamespace(pluginUuid));
+}
+
+export function hasPluginImageBindings(home: string, pluginUuid: string): boolean {
+  return hasConnectorPluginBindings(home, "home", pluginImageNamespace(pluginUuid));
+}
+
+/**
+ * The image port a plugin's own code uses (RAC-2632, for every plugin alike). The person's port pins a connection to the first address it
+ * is used at; plugin code must never be the first, or it could send the person's key to a place of its choosing (C-02). So here `bind` and
+ * `generate` need the connection already pinned, by the person's own choice in the connection card, to the origin the call names, and refuse
+ * otherwise without touching the connection's table.
+ */
+function pinnedImagePort(home: string, namespace: string): PluginImageGenerationPort {
+  const shared = createPluginImageGenerationPort(home, namespace);
+  return {
+    ...shared,
+    bind: (target, connectionId) => withConnectorConnections(home, store => {
+      const selected = store.require(connectionId, "image-api");
+      if (store.state(selected) !== "connected") throw imagePortErrors.image_connection_unavailable("所选图像连接不可用");
+      requirePinnedTo(store.targetOrigin(connectionId), target.base_url);
+      store.bind({ scopeId: "home", pluginId: namespace, slotId: target.slot_id, serviceId: "image-api", connectionId });
+    }),
+    generate: async (request, dispatch) => {
+      const connectionId = imageConnectionSnapshot(home, namespace, request).connection_id;
+      if (!connectionId) throw imagePortErrors.image_connection_unavailable("这个图片用途还没有绑定连接");
+      requirePinnedTo(withConnectorConnections(home, store => store.targetOrigin(connectionId)), request.base_url);
+      return shared.generate(request, dispatch);
+    },
+  };
+}
+
+/** Whether `pinned` (the origin the store says the connection is pinned to) is the origin of `baseUrl`; anything else refuses and changes nothing. */
+function requirePinnedTo(pinned: string | null, baseUrl: string): void {
+  const origin = new URL(imageBaseUrl(baseUrl)).origin;
+  if (pinned === null) throw imagePortErrors.image_connection_unavailable("这条图片连接还没有用在任何服务地址上，请先在连接设置里选用它一次");
+  if (pinned !== origin) throw imagePortErrors.image_connection_unavailable(`这条图片连接已固定在 ${pinned}，插件不能把它用到 ${origin}`);
+}
+
 /** Connector owner manages bindings; agent-host owns every actual model dispatch. */
-export function createPluginImageGenerationPort(home: string, namespace: string, output?: PrologueImageOutputLimits): PluginImageGenerationPort {
+export function createPluginImageGenerationPort(home: string, namespace: string): PluginImageGenerationPort {
   return {
     connections: () => imageConnectionViews(home),
     inspect: target => imageConnectionSnapshot(home, namespace, target),
@@ -34,11 +92,11 @@ export function createPluginImageGenerationPort(home: string, namespace: string,
       store.bind({ scopeId: "home", pluginId: namespace, slotId: target.slot_id, serviceId: "image-api", connectionId });
     }),
     unbind: slotId => { if (existsSync(homeSqlitePath(home, "connectors"))) withConnectorConnections(home, store => store.unbind("home", namespace, slotId)); },
-    generate: (request, dispatch) => generate(home, namespace, request, dispatch, output),
+    generate: (request, dispatch) => generate(home, namespace, request, dispatch),
   };
 }
 
-async function generate(home: string, namespace: string, request: PluginImageGenerationRequest, dispatch: PluginImageGenerationDispatch, output: PrologueImageOutputLimits | undefined) {
+async function generate(home: string, namespace: string, request: PluginImageGenerationRequest, dispatch: PluginImageGenerationDispatch) {
   const target = { slot_id: request.slot_id, base_url: imageBaseUrl(request.base_url) };
   const snapshot = imageConnectionSnapshot(home, namespace, target);
   if (!snapshot.available || snapshot.revision !== request.expected_revision) throw imagePortErrors.image_connection_changed("生图连接已改变或不可用，请重新提交");
@@ -65,7 +123,7 @@ async function generate(home: string, namespace: string, request: PluginImageGen
           : `${target.base_url}/models/${encodeURIComponent(request.model)}:generateContent`;
         return inference.generateImages({ protocol: request.protocol, endpoint, model: request.model, prompt: request.prompt,
           ...(request.size ? { size: request.size } : {}), ...(request.aspect_ratio ? { aspect_ratio: request.aspect_ratio } : {}),
-          signal: lifetime.signal, beforeDispatch, timeout_ms: IMAGE_TIMEOUT_MS, credential_ref: `image-generation:${target.slot_id}`, ...(output ? { output } : {}),
+          signal: lifetime.signal, beforeDispatch, timeout_ms: IMAGE_TIMEOUT_MS, credential_ref: `image-generation:${target.slot_id}`,
           resolveCredential: () => { lifetime.assertActive(); current(); return pinned.connection_id
             ? withConnectorConnections(home, store => store.resolveToken(pinned.connection_id!, "image-api")) : ""; } });
       })();

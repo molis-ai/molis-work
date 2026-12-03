@@ -35,7 +35,7 @@ import { isPendingUninstall } from './installed-plugin-lifecycle.js';
 import { installedPluginViews, jobViews, permissionViews, type InstalledPluginEntry } from './plugin-installed-view.js';
 import { sandboxProjectedPermissions } from '@molis-ai/molis-work-plugin-sdk';
 import { assertConnectorText, connectorWords } from "./connector-words.js";
-import { validateSandboxHomeSchema } from './plugin-sandbox-home-library.js';
+import { validateInstalledHomeSchema } from './installed-plugin-libraries.js';
 import { assertSurfacePresentation, withSurfacePresentationCheck, type SurfaceInstallCatalog } from './surface-installation.js';
 import { bundledPackagesDirectory, readBundledPackages, releasePackageIds } from './bundled-packages.js';
 import type { InstallScope } from './plugin-holders.js';
@@ -286,7 +286,7 @@ export class PluginInstallService {
     // A signed package is installed in a partition and runs there (batch 109-3): a package that asks for the Home is refused, except a personal
     // Skill pack (Skills only, no code), which is installed once and is a member of every partition (user decision 2026-11-28).
     if (runtime_scope === 'home' && !isPersonalSkillPack(manifest)) throw pluginErrors.home_scope_unavailable('签名包按空间安装与运行，不再装进 Home');
-    if (manifest.databases?.partition) await validateSandboxHomeSchema(manifest.databases.partition);
+    if (manifest.databases?.partition) validateInstalledHomeSchema(manifest.databases.partition);
     if (manifest.integrations?.length) assertConnectorText(manifest, { reader: pkg.localePacks });
     await this.assertIntegrationsFree(manifest);
     // The same refusals the Runtime makes at install (S-75.2, S-reserved-host-prefix), here before anything is confirmed (S-84): an id, a

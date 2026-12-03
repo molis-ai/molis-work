@@ -34,17 +34,13 @@ export { handleCharactersHttp, type CharactersInvoke } from "./characters-http.j
 export { charactersProvider, type CharactersProject } from "./characters-host.js";
 export { openPartitionPluginDatabase, openPluginDatabase } from "./plugin-home-database-client.js";
 export { openPluginProjectLibrary, type ProjectLibrary } from "./plugin-project-library.js";
-export { openSandboxHomeLibrary } from "./plugin-sandbox-home-library.js";
 export { installedLibrarySnapshots } from "./installed-plugin-libraries.js";
 export { pluginImageGenerationFor } from "./plugin-image-generation-service.js";
 export { pluginModelFor } from "./plugin-model-service.js";
-export { forgetSandboxImageBindings, sandboxImageGenerationFor } from "./sandbox-image-generation.js";
+export { forgetPluginImageBindings, pluginImageNamespace } from "./plugin-image-generation-service.js";
 // Only for tests (the installation-bindings invariants); goes with installed-* in wave 3.
-export { forgetSandboxHomeChoicesOf } from "./plugin-installation-cleanup.js";
-export { sandboxModelDeclaration, withSandboxModelSettings } from "./sandbox-model-settings.js";
-export { reservedHomeName, sandboxImageNamespace, sandboxProviderId } from "./sandbox-home-names.js";
+export { forgetHomeChoicesOf } from "./plugin-installation-cleanup.js";
 export { exposeInstalledPlugin, exposedActionId, exposedOperationCosts, exposedOperationPolicies, type ExposedOperationPolicy } from "./installed-plugin-exposed-actions.js";
-export { sandboxedPluginDefinition } from "./installed-plugin-sandbox-definition.js";
 // The old studio release shape the installed package runtime still reads; only test fixtures make such packages (installed-release-shape.ts).
 export type { AgentRelease } from "./installed-release-shape.js";
 export { studioPublisherIdentity } from "./installed-plugin-publisher.js";
@@ -176,7 +172,6 @@ export { pluginInstallProvider } from "./plugin-trust-actions.js";
 export { SkillImportService, localSkillScan, suggestedAppliesTo, type SkillImportPorts } from "./skill-import.js";
 export { SkillAuthoringService, type SkillAuthoringPorts } from "./skill-authoring.js";
 export { readKeptPackage, readSandboxPackage, readSandboxIntegrationPackage } from "./sandbox-package.js";
-export { sandboxedIntegrationDefinition, sandboxIntegrationContribution } from "./sandbox-integration.js";
 
 export { SandboxPackageStore } from "./sandbox-package-store.js";
 export { HomeConsentLedger } from "./home-plugin-store.js";

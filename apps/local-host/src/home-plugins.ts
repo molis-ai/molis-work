@@ -14,7 +14,6 @@ import { registeredNativePlugin } from "./native-plugin-release-artifact.js";
 import { pluginEntryIdentity } from "./plugin-entry-identity.js";
 import { registerInstalledActions } from './installed-action-registration.js';
 import { assertDatabaseEntries } from "./plugin-database-entries.js";
-import { assertImageGenerationEntries } from "./plugin-image-generation-entries.js";
 import { assertProjectCleanupEntries, registerPluginProjectCleanup, type PluginProjectCleanup } from "./plugin-project-cleanup.js";
 import { bundledDirectoryFor, fixtureAdmission, pluginHomeFor, projectFixtureEntries } from "./home-side.js";
 import { assertOwnerFilesEntries } from "./plugin-owner-files-entries.js";
@@ -214,7 +213,6 @@ async function startHomePlatformRuntime(input: {
   const home = pluginHomeFor(options.home);
   assertOwnerFilesEntries(entries, projectFixtureEntries(options.home), home);
   assertDatabaseEntries(entries, home);
-  assertImageGenerationEntries(entries, home);
   assertProjectCleanupEntries(entries);
   identity.remember(entries);
   const { db, storage } = openHomePluginStore(options.home);
@@ -223,7 +221,7 @@ async function startHomePlatformRuntime(input: {
   let installationDirectory: ReturnType<typeof openPluginInstallationDirectory> | undefined;
   const executor = new HomePluginExecutor({ ...options, storage, active: input.active, record: id => repository.get(id),
     invalidateView: pluginId => livePlatform?.invalidateView(pluginId), wakeView: id => views.wake(id), installations: () => installationDirectory?.client, database: identity.databaseFor,
-    imageGeneration: identity.imageGenerationFor, ownerFiles: identity.ownerFilesFor,
+    ownerFiles: identity.ownerFilesFor,
     localePacks: identity.localePacks });
   const ledger = new SqlitePluginConsentLedger(db);
   const runtime: PluginRuntime = new PluginRuntime(repository, executor, { consents: ledger, scope: "home", permissionDeclarations: projectedPermissionDeclarations, owners: HOST_CODE_OWNERS, notice: pluginStartNotices(options.home, null), releaseIds: releasePackagesFor(bundledDirectoryFor(options.home), () => localPublisherKeyId(options.home)), inProcess: fixtureAdmission([], undefined), declarationOwners: declarationOwnersFor(options.home, { db, scope: { kind: "home" } }, (pluginId: string): PluginManifest | undefined => supervisor.manifest(pluginId)),

@@ -12,7 +12,7 @@ import type { PluginRetainedItem, PluginUninstallTarget } from '@molis-ai/molis-
 import { stageOwnerFiles } from "@molis-ai/molis-work-storage";
 import { ownerFilesRoot } from './plugin-sandbox-owner-files.js';
 import { projectedPermissionDeclarations } from './installed-permission-projection.js';
-import { stageSandboxImageBindings } from './sandbox-image-generation.js';
+import { stagePluginImageBindings } from './plugin-image-generation-service.js';
 import { currentDiscardCleanup, flushPreExposeDiscardCleanup, forgetRetainedInstallationRecords } from './plugin-installation-cleanup.js';
 import { readHolders } from './plugin-holders.js';
 import { collectRetained } from './uninstall-retained.js';
@@ -239,9 +239,8 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
       const database = c.discardDatabase(previous, packaged.manifest);
       if (database) staged.push(database);
       staged.push(stageOwnerFiles(ownerFilesRoot(c.home, c.project_id), previous.install_id));
-      // The discarded installation is installed nowhere, so what it kept in the Home (its image slots, S-91, and its model choice, S-60) goes
-      // whichever scope installs again.
-      staged.push(stageSandboxImageBindings(c.home, previous.install_id));
+      // The discarded installation is installed nowhere, so the image slots it kept in the Home (S-91, keyed by plugin UUID) go whichever scope installs again.
+      staged.push(stagePluginImageBindings(c.home, previous.plugin_id));
       if (c.project_id !== null) staged.push(stageOwnerFiles(ownerFilesRoot(c.home, null), previous.install_id));
       c.privateStorage.deleteInstallationData(previous.install_id);
     };

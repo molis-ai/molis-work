@@ -128,11 +128,7 @@ export const WORKSPACE_PACKAGES = [
     ]
   }),
   entry("packages/plugin-sandbox", "@molis-ai/molis-work-contracts/platform/plugin-sandbox", {
-    maturity: "production",
-    extraWorkspaceDependencies: [
-      "@molis-ai/molis-work-kernel",
-      "@molis-ai/molis-work-plugin-sdk"
-    ]
+    maturity: "production"
   }),
   entry("apps/desktop", "@molis-ai/molis-work-contracts/platform/app-host", {
     maturity: "production",

@@ -14,7 +14,7 @@ import { captureWebSessionAuthority, shellPageRead } from './web-sessions.js';
 import { LOCAL_PAGE_CSP, readLocalWebBody, refuseLocalWebRequest, requestAbortSignal, requestHost, sendLocalWebJson } from './web-http.js';
 import { htmlLang } from "./web-locale.js";
 import { ensureInstalledPlugins, type InstalledPluginHostOptions } from './installed-plugin-host.js';
-import { installedCodeClient, installedPluginWords, installedPluginPage } from "./installed-plugin-page.js";
+import { codeClientRequest, installedCodeClient, installedPluginWords, installedPluginPage } from "./installed-plugin-page.js";
 import { captureRuntimeStageOwner } from './project-plugin-stages.js';
 
 /**
@@ -102,12 +102,14 @@ function recoveryHtml(error: string): string {
 
 /**
  * `/plugins/<id>/client.mjs?v=<sha256>`: the page code of a code package running in this project, exactly as installed. The plugin's frame
- * has an opaque origin, so its module request is cross-origin and is answered for any origin; the address must name the installed file's
- * hash, so it reads nothing a page could not already be handed, and an address for another or a changed file finds nothing.
+ * has an opaque origin, so its module request is cross-origin: it is answered only to a script load from an opaque origin (`Origin: null`,
+ * `codeClientRequest`), with `Access-Control-Allow-Origin: null`, so a web page cannot read the file or learn the plugin is installed. The
+ * address must name the installed file's hash; an address for another or a changed file finds nothing.
  */
-async function serveInstalledClient(response: ServerResponse, url: URL, options: InstalledPluginHttpOptions, pluginId: string, method: 'GET' | 'HEAD') {
-  const missing = () => { response.writeHead(404, { 'cache-control': 'no-store' }); response.end(); return true; };
-  if (!options.homeDirectory) return missing();
+async function serveInstalledClient(request: IncomingMessage, response: ServerResponse, url: URL, options: InstalledPluginHttpOptions, pluginId: string) {
+  const missing = () => { response.writeHead(404, { 'cache-control': 'no-store', vary: 'Origin' }); response.end(); return true; };
+  // Checked before anything about the plugin is looked at, so a page that is not a plugin frame learns nothing from the answer.
+  if (!codeClientRequest(request.headers) || !options.homeDirectory) return missing();
   const installed = await ensureInstalledPlugins({ ...options, homeDirectory: options.homeDirectory });
   const record = installed.records().find(item => item.plugin_id === pluginId);
   if (!record || record.state !== 'running') return missing();
@@ -116,8 +118,8 @@ async function serveInstalledClient(response: ServerResponse, url: URL, options:
   const body = installedCodeClient(release, url.searchParams.get('v'));
   if (!body) return missing();
   response.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'content-length': body.byteLength,
-    'cache-control': 'private, max-age=31536000, immutable', 'x-content-type-options': 'nosniff', 'access-control-allow-origin': '*' });
-  response.end(method === 'GET' ? body : undefined);
+    'cache-control': 'private, max-age=31536000, immutable', 'x-content-type-options': 'nosniff', 'access-control-allow-origin': 'null', vary: 'Origin' });
+  response.end(body);
   return true;
 }
 
@@ -129,7 +131,7 @@ export async function handleInstalledPluginHttp(request: IncomingMessage, respon
   const pluginId = (installedPage ?? installedCall ?? installedClient)?.[1];
   if (!pluginId || !isPluginUuid(pluginId)) return false;
   const method = request.method ?? 'GET', prefix = options.routePrefix ?? '';
-  if (installedClient) return method === 'GET' || method === 'HEAD' ? serveInstalledClient(response, url, options, pluginId, method) : false;
+  if (installedClient) return method === 'GET' ? serveInstalledClient(request, response, url, options, pluginId) : false;
   // The page is a frame document: opened directly, it opens the workbench at its surface instead (specs/artifact-positioning S3).
   const framed = url.searchParams.get(FRAME_PARAM) === FRAME_VALUE;
   const projection = installedPage && framed && request.headers.accept === 'application/json';

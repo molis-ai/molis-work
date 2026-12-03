@@ -63,6 +63,15 @@ function codePage(release: InstalledRelease, prefix: string, call: string) {
 }
 
 /**
+ * Whether a request for a code package's `client.mjs` is the plugin frame loading it: the frame is a sandboxed srcdoc, so its origin is
+ * opaque and its module import arrives with `Origin: null` as a script load. A web page loads with its own origin, and a plain fetch or
+ * navigation is not a script load, so neither can read the file or learn whether the plugin is installed (C-01).
+ */
+export function codeClientRequest(headers: Readonly<Record<string, string | string[] | undefined>>): boolean {
+  return headers.origin === "null" && headers["sec-fetch-dest"] === "script";
+}
+
+/**
  * The `client.mjs` an installed code package was installed with, when `version` names it: read from the kept package and checked against the
  * hash its installation recorded, so the page runs the bytes that were verified and nothing put there since. Anything else is null.
  */

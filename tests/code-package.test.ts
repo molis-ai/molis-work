@@ -12,7 +12,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginContribution, type PluginManifest, type PluginPackagePayload, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
   assertCodeRoots, codePackageDefinition, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
-  installedCodeClient, isCodePayload, readCodePackage,
+  codeClientRequest, installedCodeClient, isCodePayload, readCodePackage,
 } from "@molis-ai/molis-work-app-local-host";
 
 const PLUGIN = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b";
@@ -143,4 +143,13 @@ test("a code package's page code is served only under the hash it was installed 
   assert.equal(installedCodeClient(release({ entrySha256: "e" }), sha), null, "a package without page code serves none");
   await writeFile(join(directory, PLUGIN_PACKAGE_FILES.client), source + "// changed\n");
   assert.equal(installedCodeClient(release({ entrySha256: "e", clientSha256: sha }), sha), null, "a kept file that changed since install is not served");
+});
+
+test("a code package's page code is answered only to the plugin frame's script load: an opaque origin, loading a script (C-01)", () => {
+  assert.equal(codeClientRequest({ origin: "null", "sec-fetch-dest": "script" }), true);
+  assert.equal(codeClientRequest({ origin: "https://example.com", "sec-fetch-dest": "script" }), false, "a web page's own script load");
+  assert.equal(codeClientRequest({ origin: "http://127.0.0.1:4207", "sec-fetch-dest": "script" }), false, "the workbench itself does not load plugin code");
+  assert.equal(codeClientRequest({ origin: "null", "sec-fetch-dest": "empty" }), false, "a fetch from an opaque origin");
+  assert.equal(codeClientRequest({ "sec-fetch-dest": "document" }), false, "a navigation");
+  assert.equal(codeClientRequest({}), false, "a request that says nothing about itself");
 });

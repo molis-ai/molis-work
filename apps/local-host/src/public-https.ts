@@ -292,7 +292,10 @@ async function openPinned(hop: Hop, way: Way): Promise<IncomingMessage> {
       outgoing = httpsRequest({ protocol: 'https:', hostname: host, port: way.testServer?.port ?? (hop.url.port ? Number(hop.url.port) : 443),
         path: hop.url.pathname + hop.url.search, method: hop.method, headers, lookup: lookup as never, servername: literal ? undefined : host,
         signal: way.connection, agent, ...(way.testServer ? { ca: way.testServer.ca } : {}) }, response => {
-        if (way.stop.aborted) { response.destroy(); return; }
+        if (way.stop.aborted) {
+          response.destroy();
+          return;
+        }
         // A response proves this transport reached the server, including an early response during an upload.
         answered = true;
         way.outcome.sent(hop.method);
@@ -317,7 +320,10 @@ async function openPinned(hop: Hop, way: Way): Promise<IncomingMessage> {
       else if (way.signal.aborted) fail(way.signal.reason);
       else fail(way.failure('connect', '访问网站失败：' + error.message));
     });
-    if (early) { request.destroy(early); return; }
+    if (early) {
+      request.destroy(early);
+      return;
+    }
     if (hop.body !== undefined) request.write(hop.body);
     request.end();
   }), way.stopped]);

@@ -1,6 +1,6 @@
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { AgentCollaborationSessionView, AgentContinuationStartAnswer, AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import type { AgentCollaborationSessionView, AgentCollaborationWaitState, AgentContinuationStartAnswer, AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { ASSISTANT_PERSONAL_OWNER, type AssistantWorkState, assistantStateResumes } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { whenThere } from "./assistant-errors.js";
@@ -14,6 +14,8 @@ import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 const owner = (work: StoredWork) => work.project_ref?.project_id ?? ASSISTANT_PERSONAL_OWNER;
 const RUNTIME = "prologue";
+/** A wait the runtime may continue past: one still waiting, cancelled or awaiting reconciliation starts nothing. */
+const SETTLED: readonly AgentCollaborationWaitState[] = ["satisfied", "failed", "expired"];
 type Ports = {
   store: AssistantStore; actorId: string; host(): Promise<AgentHost>;
   start(work: StoredWork, text: string, current: () => boolean, continuedFrom?: AgentRunRef): Promise<{ run_id?: string } | unknown>;
@@ -182,9 +184,11 @@ export class AssistantContinuations {
     const later = (code: string): AgentContinuationStartAnswer => ({ later: { code } });
     const view = await this.view(work);
     if (!view?.wait || view.wait.wait_id !== request.wait_id) return later("assistant.handback_by_delegations");
-    if (work.continuation_hold || view.wait.state !== "satisfied") {
+    // The wait is over and the runtime says go on: met, or failed or ran out with "go on anyway" (a subagent sent off in the
+    // background coming back unfinished is one). Which settled waits go on is the runtime's call, made on the continuation.
+    if (work.continuation_hold || !SETTLED.includes(view.wait.state)) {
       await this.ports.changed(work, () => !this.stopped.signal.aborted).catch(() => undefined);
-      return later(work.continuation_hold ? "assistant.work_held" : "assistant.wait_not_satisfied");
+      return later(work.continuation_hold ? "assistant.work_held" : "assistant.wait_open");
     }
     if (this.busy.has(work.work_id)) return later("assistant.send_in_progress");
     const adapter = (await this.ports.host()).adapter(RUNTIME);

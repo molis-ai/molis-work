@@ -179,7 +179,7 @@ export interface AgentWorkJobQuery {
 
 /**
  * A work's cells on its session's conversation board (specs/prologue-adoption §6.0k): its root, held by the work's session, and the parts the
- * work hands to other sessions, each a cell under the root (or under another part) held by that session. A round of a
+ * work hands to other sessions, each a cell under the root held by that session. A round of a
  * session that holds an unfinished cell on its work's board stands on that cell. A part's cell ends with the round that
  * stands on it, as that round ended; the root stays open while the work goes on. The board owns states, holders and
  * generations; the work keeps only the board's id, and a part only its cell.
@@ -194,13 +194,13 @@ export interface AgentConversationBoardPort {
   /** The work's conversation board and its root cell, held by `session_id`; the same session gives the same board. */
   open(input: { session_id: string; title: string }): Promise<{ board_id: string }>;
   /**
-   * A part handed to `session_id`: a step under `under`, or under the root when absent. Adding it again changes nothing.
+   * A part handed to `session_id`: a step under the root. Adding it again changes nothing.
    * With `wait_reason` the work waits for it: the root's wait is armed again on every unfinished part under it. Refused
    * (`agent.collaboration_conflict`, with nothing added) while no round of the work runs, while that round is taking up
    * the last wait's result, or while the root waits on a wait its round armed. When the wait cannot be armed after the
    * step was added, the step is ended again (`cancelled`), the root waits again for what it waited for, and the error is thrown.
    */
-  add(input: { board_id: string; node_id: string; under?: string; session_id: string; title: string; wait_reason?: string }): Promise<void>;
+  add(input: { board_id: string; node_id: string; session_id: string; title: string; wait_reason?: string }): Promise<void>;
   read(board_id: string): Promise<AgentBoardCell[]>;
   /** Every board change, with its current original projection when available. A missing projection cannot prove an unchanged assignment. */
   watch(board_id: string, listener: (nodes?: readonly AgentBoardCell[]) => void): () => void;

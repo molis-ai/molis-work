@@ -50,7 +50,7 @@ export function roundsOnItsOwn(rounds: readonly Pick<StoredRound, "written_by" |
 }
 const RUNTIME = "prologue";
 const ENDED: readonly string[] = ["succeeded", "failed", "cancelled"];
-/** A part's steps on its delegating work's graph: the one it was handed out as, and those under it (follow-ups, the person's rounds). */
+/** A part's steps on its delegating work's graph: the one it was handed out as, and those named after it (follow-ups, the person's rounds). */
 const partSteps = (nodes: readonly AgentBoardCell[], child: StoredWork) => nodes.filter(node => node.node_id === child.delegated_by!.node_id || node.node_id.startsWith(`${child.delegated_by!.node_id}.`));
 /** A part with a step not yet ended still has something to do, or waits on the person: its delegating work waits for it. */
 const open = (steps: readonly AgentBoardCell[]) => steps.filter(step => !ENDED.includes(step.state));
@@ -103,7 +103,8 @@ function delegationRole(catalog: CharacterRoleCatalog | null, wanted: string): A
 /**
  * A work hands independent parts to works of its own and gets their results back (specs/prologue-adoption §4.6, item 14).
  * Each work has its own task graph (§6.0k): its rounds stand on the root, each part it hands out is a step under it held
- * by the part's session, and each follow-up a step under the part. A part's step ends with the round that stands on it;
+ * by the part's session, and each follow-up a step beside it named after the part (an ended step takes nothing under it).
+ * A part's step ends with the round that stands on it;
  * whether a part still has something to do, how often it was followed up, and which work asked, are read from the graph.
  *
  * Hand-back (§6.0n, specs/work-line/contract-design.md §9): each time the work hands a step out, its root waits on every
@@ -220,8 +221,8 @@ export class AssistantDelegations {
         const steps = partSteps(await graphs.read(board_id), child);
         if (open(steps).length || !child.session_id) throw assistantErrors.state("这个子任务还在做：先用 check-delegated-work 等它交回，再按验收标准追加");
         if (followUps(steps) >= DELEGATION_LIMITS.followUps) throw assistantErrors.limit(`已经追加过 ${DELEGATION_LIMITS.followUps} 次；仍达不到验收时停止它，并把实际情况告诉用户`);
-        // A follow-up is a step of its own under the part: an ended step is never reopened. The work waits for it too.
-        const step = steps.length ? { board_id, node_id: `${node_id}.f${followUps(steps) + 1}`, under: node_id, session_id: child.session_id, title: `追加：${cutHead(text.split("\n")[0]!, 60)}` }
+        // A follow-up is a step of its own beside the part, named after it: an ended step is never reopened. The work waits for it too.
+        const step = steps.length ? { board_id, node_id: `${node_id}.f${followUps(steps) + 1}`, session_id: child.session_id, title: `追加：${cutHead(text.split("\n")[0]!, 60)}` }
           : { board_id, node_id, session_id: child.session_id, title: child.title };
         await inAssistantWorkEffect(host.adapter(RUNTIME), { assertCurrent, beforeEffect: async () => assertCurrent() }, () => graphs.add({ ...step, wait_reason: WAITS_FOR_PARTS }));
         try { await this.ports.dispatch(child, text, [], "assistant", undefined, () => { assertCurrent(); return true; }); }
@@ -449,9 +450,9 @@ async function placeOn(graphsOf: () => Promise<AgentConversationBoardPort>, port
   const { board_id, node_id } = work.delegated_by, steps = partSteps(await graphs.read(board_id), work);
   if (open(steps).some(step => step.session_id === work.session_id)) return { work };
   // Its first round stands on the step it was handed out as, which its delegating work waits for (armed before the part
-  // starts, so it cannot have ended first); one the person starts later, on a step under it (its result reaches the
+  // starts, so it cannot have ended first); one the person starts later, on a step beside it named after it (its result reaches the
   // delegating work as material of its next round, which does not wait for it).
-  const added = steps.length ? { board_id, node_id: `${node_id}.r${steps.filter(step => /\.r\d+$/.test(step.node_id)).length + 1}`, under: node_id, session_id: work.session_id, title: "用户接着做" }
+  const added = steps.length ? { board_id, node_id: `${node_id}.r${steps.filter(step => /\.r\d+$/.test(step.node_id)).length + 1}`, session_id: work.session_id, title: "用户接着做" }
     : { board_id, node_id, session_id: work.session_id, title: work.title, wait_reason: WAITS_FOR_PARTS };
   await graphs.add(added);
   return { work, added: { board_id, node_id: added.node_id } };

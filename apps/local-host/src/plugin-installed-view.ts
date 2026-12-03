@@ -11,9 +11,9 @@ export interface InstalledPluginEntry { record: PluginInstanceRecord; manifest: 
   /** Why it is not running, as a code of ours (`RecoveryErrors.code`); none while it runs or when its plugin host does not know. */
   recoveryCode?: string }
 
-/** A signed sandbox row's uninstall target, and the first data choice of an uninstall whose clean-up has not finished (BL-915). */
+/** A sandbox row's uninstall target, and the first data choice of an uninstall whose clean-up has not finished (BL-915). */
 function uninstallFields(record: PluginInstanceRecord): Pick<PluginInstalledView, 'uninstall_target' | 'pending_keep_data'> {
-  if (record.publisher_trust !== 'pinned' || record.execution !== 'sandbox') return {};
+  if (record.execution !== 'sandbox') return {};
   const uninstall_target = { install_id: record.install_id, installation_generation: record.installation_generation, version: record.version, manifest_digest: record.manifest_digest };
   return { uninstall_target, ...record.state === 'uninstalled' && record.last_error_code === UNINSTALL_PENDING ? { pending_keep_data: record.retain_private_data } : {} };
 }
@@ -36,11 +36,11 @@ export const jobViews = (manifest: PluginManifest): PluginJobView[] =>
   (manifest.background?.jobs ?? []).map(job => ({ job_id: job.job_id, reason: job.reason, permissions: [...job.permissions] }));
 
 /**
- * The platform defaults a bundled plugin declares and the person has not agreed to now: only for a Host-trusted install (the person's
+ * The platform defaults a bundled plugin declares and the person has not agreed to now: only for code the Host runs itself (the person's
  * agreement through the settings door takes only a bundled plugin's own declaration), each named by its complete current subject.
  */
 export function pendingDefaultSources(record: PluginInstanceRecord, manifest: PluginManifest | undefined, consents: readonly PluginConsentRecord[]): PluginPendingDefaultSource[] {
-  if (!manifest || record.publisher_trust !== 'host') return [];
+  if (!manifest || record.execution === 'sandbox') return [];
   return (manifest.ports?.inputs ?? []).flatMap(input => {
     const source = input.default_source, system = source ? systemOutputSource(source.plugin_id) : undefined;
     if (!source || !system) return [];
@@ -50,9 +50,8 @@ export function pendingDefaultSources(record: PluginInstanceRecord, manifest: Pl
   });
 }
 
-/** The plugin detail page's rows (ac-trust T7): the trust the install carries, what it asked for and runs, and the agreements the person gave it. */
+/** The plugin detail page's rows (ac-trust T7): where the install runs, what it asked for and runs, and the agreements the person gave it. */
 export function installedPluginViews(entries: readonly InstalledPluginEntry[], ledger: PluginConsentLedger, resolveFor?: (entry: InstalledPluginEntry) => ManifestTextResolver | undefined): PluginInstalledView[] {
-  const pins = new Map(ledger.publishers().map(pin => [pin.key_id, pin]));
   return entries.map((entry) => {
     const { record, manifest, recoveryCode } = entry;
     const consents = ledger.consents(record.plugin_id);
@@ -60,7 +59,8 @@ export function installedPluginViews(entries: readonly InstalledPluginEntry[], l
     return {
       install_id: record.install_id, plugin_id: record.plugin_id,
       name: manifest ? resolveManifestText(pluginTextOwner(manifest), manifest.name, manifest.name_text, resolve) : record.plugin_id, version: record.version, state: record.state,
-      trust: record.publisher_trust, publisher_signature: record.publisher_signature, publisher_label: pins.get(record.publisher_signature)?.label ?? null,
+      // `trust` stays in the contract until W1-f deletes it; it says only where the code runs (batch 113 X-1a: no trust tiers).
+      trust: record.execution === 'sandbox' ? 'pinned' : 'host', publisher_signature: record.publisher_signature, publisher_label: null,
       manifest_available: manifest !== undefined, permissions: manifest ? permissionViews(manifest, projectedPermissionsOf(record), resolve) : [], jobs: manifest ? jobViews(manifest) : [],
       consents, pending_defaults: pendingDefaultSources(record, manifest, consents), recovery_error: recoveryCode ? (recoveryCode === "plugin.package_invalid" && record.last_error_code && ACTION_ERROR_CODE.test(record.last_error_code) ? record.last_error_code : recoveryCode) : null,
       ...uninstallFields(record),

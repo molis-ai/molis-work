@@ -1,4 +1,4 @@
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -236,8 +236,8 @@ test("BCC-07 Home judgment resolves a formally installed plugin's own subjects a
       } }, { ...events, handle: () => ({ source: { surface: "notes", title: "笔记", icon: "note" }, events: [{ event_id: "own-note", subject, occurred_at: now,
         placement: "occurred", category: "personal", title: "插件自有笔记", summary: "", content: "插件私有记录的原始正文", facts: [], needs_attention: true, open: null }] }) }] }; } });
     const repository = installRecordsOf(project.store.db);
-    runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, actions: { registry: host.actionRegistry(reference), project_id: reference.project_id } });
-    installId = runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: ["notes:read", "notes:write"] }).install.install_id;
+    runtime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS, actions: { registry: host.actionRegistry(reference), project_id: reference.project_id } });
+    installId = runtime.install({ definition: plugin, deployment: "local", grants: ["notes:read", "notes:write"] }).install.install_id;
     await runtime.start(installId);
     const choice = () => subjectOfferChoiceKey({ ...offerQuery, provider_id: installId }, offerQuery.action.subject_offer_choices![0]!);
     let selectedKey = choice();
@@ -326,7 +326,7 @@ test("BCC-07 Home judgment resolves a formally installed plugin's own subjects a
     repository.save({ ...runtime.get(installId), grants: ["notes:read", "notes:write"] });
     await runtime.stop(installId); await runtime.uninstall(installId);
     assert.deepEqual((await recommendations()).judgments, []);
-    installId = runtime.install({ trust: { level: "unsigned" }, definition: { ...plugin, manifest: { ...plugin.manifest, plugin_uuid: "4e899e13-1cdb-490b-bdb6-4ee48ec5ecc5" } }, deployment: "local", grants: ["notes:read", "notes:write"] }).install.install_id;
+    installId = runtime.install({ definition: { ...plugin, manifest: { ...plugin.manifest, plugin_uuid: "4e899e13-1cdb-490b-bdb6-4ee48ec5ecc5" } }, deployment: "local", grants: ["notes:read", "notes:write"] }).install.install_id;
     await runtime.start(installId);
     assert.deepEqual((await recommendations()).judgments, [], "identical content from a replacement provider cannot inherit original recommendations");
     const replacement = await displayed();

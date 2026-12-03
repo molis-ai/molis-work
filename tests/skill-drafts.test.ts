@@ -217,9 +217,9 @@ async function harness(model: ReturnType<typeof modelDouble> | null) {
   const drafts = async () => (await call<{ drafts: SkillDraftSummary[] }>(person, skillDraftActions.list, {})).drafts;
   /** A new Skill of one's own, as the page writes one: a draft, then adopting it. */
   const write = async (written: SkillAuthoredFields) => { const opened = await draft({ scope: "project", target: { kind: "new" }, fields: written }); return adopt({ draft_id: opened.draft_id, expected_revision: opened.revision }); };
-  const install = async (bundle: unknown, label?: string) => {
+  const install = async (bundle: unknown) => {
     const preview = await call<{ preview_id: string }>(person, pluginInstallActions.preview, { bundle });
-    await call(person, pluginInstallActions.confirm, { preview_id: preview.preview_id, consent: true, ...(label ? { pin_label: label } : {}) });
+    await call(person, pluginInstallActions.confirm, { preview_id: preview.preview_id, consent: true });
   };
   return { home, host, client, person, assistant, call, draft, adopt, catalog, mine, drafts, write, install,
     async close() { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); await host.close(); await rm(base, { recursive: true, force: true }); } };
@@ -395,7 +395,7 @@ test("BL-166 SKP-11 a copy of a general Skill remembers its source and the place
   const h = await harness(null);
   try {
     const publisher = newPublisher(), pluginId = "401e61d8-6c37-4cd7-a2c0-50a5424ea110";
-    await h.install(signedContentPackage(publisher, { pluginId, skills: [{ id: "weekly", name: "周报", applies_to: "assistant", body: "# 周报\n\n把进展记进 ~~project tracker。\n" }] }), "示例发布者");
+    await h.install(signedContentPackage(publisher, { pluginId, skills: [{ id: "weekly", name: "周报", applies_to: "assistant", body: "# 周报\n\n把进展记进 ~~project tracker。\n" }] }));
     const general = (await h.catalog()).find(skill => skill.pack.plugin_id === pluginId)!;
     const copy = await h.draft({ scope: "project", target: { kind: "custom", ref: general.ref } });
     assert.deepEqual(copy.target, { kind: "custom", source: { install_id: general.ref.install_id, plugin_id: pluginId, skill_id: "weekly", version: 1, name: "周报" } });

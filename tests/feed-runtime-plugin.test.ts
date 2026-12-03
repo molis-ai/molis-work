@@ -14,7 +14,7 @@ import { PLUGIN_NOTIFICATION_DELIVERY_ACTOR } from "@molis-ai/molis-work-contrac
 import { HOST_CONNECTION_CHANGED_EVENT } from "@molis-ai/molis-work-contracts/platform/plugin-events";
 import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { PluginEvidenceClient } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
-import { captureHostLog, connectorPluginSlotActions, createNotificationDelivery, createPluginPlatform, declaredNotificationReceivers, DEMO_PROJECT_ID, homeIntegrationRegistry, homeStores, LocalProjectDatabase, runningProjectPlatform, scheduleServiceFor, seedDemoBoard, withConnectorConnections, withFunctionsService, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, connectorPluginSlotActions, createNotificationDelivery, createPluginPlatform, declaredNotificationReceivers, DEMO_PROJECT_ID, homeIntegrationRegistry, homeStores, LocalProjectDatabase, runningProjectPlatform, scheduleServiceFor, seedDemoBoard, withConnectorConnections, withFunctionsService, type HostLogEntry, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { PluginNotificationQueue } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
 import { createEvidenceContentStore, createLazyFileSecretStore, homeStoreRegistry, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
@@ -153,7 +153,6 @@ async function platform(t: TestContext, options: { afterPlan?: () => Promise<voi
       for (const instance of running.runtime.list()) if (instance.state === "running") await running.runtime.stop(instance.install_id);
     } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
   });
-  const trust = { level: "host" as const };
   const definition = createFeedPlugin();
   // Without `ledger` Feed runs without the evidence ledger, as an instance the Host gave none; with it, through the seam above.
   const feedDefinition: PluginDefinition = { ...definition, start(context) {
@@ -166,8 +165,8 @@ async function platform(t: TestContext, options: { afterPlan?: () => Promise<voi
         return result;
       } } : pull } });
   } };
-  const started = await running.start([{ definition: feedDefinition, trust },
-    ...(options.goals ? [{ definition: goalsStandIn(options.goals, goalsAsked), trust }] : [])]);
+  const started = await running.start([{ definition: registerHostCode(feedDefinition) },
+    ...(options.goals ? [{ definition: registerHostCode(goalsStandIn(options.goals, goalsAsked)) }] : [])]);
   // Which plugin the Runtime starts first is its own business; that each one runs is the fixture's.
   assert.deepEqual([...started.running].sort(), [feedManifest.plugin_uuid, ...(options.goals ? ["1bb0edb2-133e-4ec8-a8aa-f6461b1ba891"] : [])].sort(), JSON.stringify(started));
   const count = (sql: string, ...parameters: unknown[]) => (store.db.prepare(sql).get(...parameters as never[]) as { n: number }).n;
@@ -872,7 +871,7 @@ test("BL-feed-precise-wakeup cleans up a legacy 30s interval wake job on plugin 
       home: standIn<NonNullable<Parameters<typeof createPluginPlatform>[0]["home"]>>({ directory: home, completeText: () => null, stores: homeStoreRegistry(homeStores().stores) }),
       scheduler: scheduleServiceFor(store.db) });
     try {
-      await running.start([{ definition: createFeedPlugin(), trust: { level: "host" } }]);
+      await running.start([{ definition: registerHostCode(createFeedPlugin()) }]);
       const expected = mode === "no-sources" ? null : futureDue;
       for (let waited = 0; nextScheduleDueAt(store.db) !== expected && waited < 3_000; waited += 25) {
         await new Promise(resolve => setTimeout(resolve, 25));

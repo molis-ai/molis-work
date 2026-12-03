@@ -45,7 +45,7 @@ test("S-skill-authoring a foreign package of the same id and version is not the 
     installedPublisher: async () => "foreign-key",
     sign: async () => { signed++; throw new Error("must not sign"); },
     uninstall: async () => { removed++; },
-    install: { readPreview: () => { throw new Error("must not preview"); }, confirm: async () => { throw new Error("must not confirm"); } },
+    install: { confirm: async () => { throw new Error("must not confirm"); } },
   } as SkillAuthoringPorts;
   const service = new SkillAuthoringService(ports);
   await assert.rejects(service.save({ name: "mine", description: "用户要mine时使用。", applies_to: "assistant", body: "# mine", scope: "project" },
@@ -87,7 +87,7 @@ test("UPP-31 R22 SkillImportService refuses scope: project in personal space and
     retained: () => [],
     retainedOf: () => [],
     sign: async () => { signCalls += 1; throw new Error("stop-after-scope-check"); },
-    install: { readPreview: () => { throw new Error("unused"); }, confirm: async () => { throw new Error("unused"); } },
+    install: { confirm: async () => { throw new Error("unused"); } },
     activeScenes: async scope => { activeSceneScopes.push(scope); return new Map(); },
   };
   const service = new SkillImportService(ports);
@@ -156,13 +156,11 @@ test("UPP-31 R22 personal space refuses scope: project drafts/settings and unifi
       pack: { plugin_id: SKILL_AUTHORED_PLUGIN_UUIDS.home, title: "我的技能", version: "1.0.0", publisher_label: "这台电脑", trust: "home_local", scope: "home" },
       availability: { available: true },
       assertCurrent: () => {},
-      assertPublisher: () => {},
     };
     const catalog = new SkillCatalog({
       definitions,
       withSkills: async (_caller, use) => use([sampleSkill]),
       resource: () => { throw new Error("unused"); },
-      publishers: () => new Map(),
     });
     const execPersonal: ActionExecutionContext = { ...personalCaller, beforeEffect: async () => {} };
     await assert.rejects(

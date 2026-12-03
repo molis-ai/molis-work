@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionSceneBinding, type ActionSceneClient, type ActionSceneDefinition, type ActionSceneUsage, type ActionSceneView, type ExactActionReference, type StageSceneMetadataAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginHostServices, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
@@ -101,7 +101,7 @@ async function platform(t: TestContext, wrap?: (scenes: ActionSceneClient) => Ac
   });
   const main = probe("scenemain"), other = probe("sceneother"), ungranted = probe("sceneungranted", { grants: [] }), sceneless = probe("scenesceneless", { scene: false });
   const all = [main, other, ungranted, sceneless];
-  const started = await running.start(all.map(item => ({ definition: item.definition, trust: { level: "host" as const } })));
+  const started = await running.start(all.map(item => ({ definition: registerHostCode(item.definition) })));
   assert.deepEqual(started.running.toSorted(), all.map(item => item.id).toSorted(), JSON.stringify(started));
   const evaluated: unknown[] = [], registration = { provider: { provider_id: "system-judgments", title: "判断", kind: "system" as const }, definitions: [judgment],
     handlers: [{ ...judgment, handle: (_caller: ActionCallContext, input: unknown) => { evaluated.push(input); return { follow_up: (input as { text: string }).text.includes("hello") }; } }] };
@@ -227,14 +227,14 @@ test("RAC-836 S-89 runScene waits for a judgment, so only a concurrent action ma
 test("RAC-838 S-89 a second provider cannot register a scene id that is taken, so a Manifest cannot claim another provider's scene", async t => {
   const env = await platform(t);
   const clash = probe("sceneclash", { sceneId: env.main.scene.scene_id });
-  const started = await env.running.start([{ definition: clash.definition, trust: { level: "host" as const } }]);
+  const started = await env.running.start([{ definition: registerHostCode(clash.definition) }]);
   assert.equal(started.running.includes(clash.id), false, JSON.stringify(started));
   assert.match(JSON.stringify(started.failed), /消费场景重复/, "the kernel refuses the second registration of the id");
   const system: ActionSceneDefinition = { ...env.main.scene, scene_id: "system.taken", title: "系统场景" };
   env.registry.registerProvider({ provider: { provider_id: "system-scenes", title: "系统", kind: "system" }, definitions: [], handlers: [], scenes: [system],
     scene_handlers: [{ scene_id: system.scene_id, version: 1, bindings: () => [], bind: () => {}, consume: () => ({}) }] });
   const squat = probe("scenesquat", { sceneId: system.scene_id });
-  const squatted = await env.running.start([{ definition: squat.definition, trust: { level: "host" as const } }]);
+  const squatted = await env.running.start([{ definition: registerHostCode(squat.definition) }]);
   assert.equal(squatted.running.includes(squat.id), false, JSON.stringify(squatted));
   assert.match(JSON.stringify(squatted.failed), /消费场景重复/);
   assert.notEqual(env.running.runtime.list().find(item => item.plugin_id === squat.id)?.state, "running", "the squatter is not running: its actions were never registered and its activation is stopped");

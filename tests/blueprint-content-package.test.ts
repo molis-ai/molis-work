@@ -184,7 +184,7 @@ test("SPC-C04/SPC-C05: a real signed Blueprint-only package installs with unavai
   const preview = await invokePreview(good) as { preview_id: string; skills?: unknown; requires?: unknown };
   assert.equal(preview.skills, undefined);
   assert.equal(preview.requires, undefined, "proposal dependencies are not package requirements");
-  await h.client.invoke(h.person, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Blueprint fixture" });
+  await h.client.invoke(h.person, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
   const [installed] = await records();
   assert.deepEqual([installed?.state, installed?.selected_entrypoint, installed?.publisher_trust, installed?.grants], ["running", "", "pinned", []]);
   assert.deepEqual(homeAgentDefinitions(h.home).methods().filter(method => method.owner_id === CONTENT_PLUGIN_ID), []);

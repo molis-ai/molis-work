@@ -37,7 +37,7 @@ S-15 原章节入口：[调用者](security-invariants/S-15.md#调用者)、[权
 
 ### 内容包签名与安装
 
-本人签名、预览的有效期和确认安装见 [S-84](security-invariants/S-84.md)。发布者撤销对本机签名与已装插件的影响见 [S-87](security-invariants/S-87.md)。本机账号环境切换与测试打包隔离（ENV-12/13）见 [S-account-environment-isolation](security-invariants/S-account-environment-isolation.md)。
+本人签名、预览的有效期和确认安装见 [S-84](security-invariants/S-84.md)。本机账号环境切换与测试打包隔离（ENV-12/13）见 [S-account-environment-isolation](security-invariants/S-account-environment-isolation.md)。
 
 ## 2. 怎么跑
 

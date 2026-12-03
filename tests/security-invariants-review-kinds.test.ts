@@ -1,4 +1,4 @@
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { writeFile } from "node:fs/promises";
@@ -95,7 +95,7 @@ test("S-50 PG-009 a review: permission without its declared kind, a declared kin
   assert.throws(() => parsePluginManifest(withoutPermission), { code: "plugin.manifest_invalid" });
   const malformed = kindManifest("malformed", [{ permission: "review:Git_Reset", reason: "Not a kind name" }]);
   assert.throws(() => parsePluginManifest(malformed), { code: "plugin.manifest_invalid" });
-  assert.throws(() => new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS }).install({ trust: { level: "unsigned" }, definition: { manifest: undeclared, async start() { return { kind: "app" }; } }, deployment: "local", grants: ["review:git-reset"] }),
+  assert.throws(() => new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS }).install({ definition: { manifest: undeclared, async start() { return { kind: "app" }; } }, deployment: "local", grants: ["review:git-reset"] }),
     { code: "plugin.manifest_invalid" });
   // Any plugin's own declared kind is read the same way: the platform keeps no list (plugin equal standing).
   for (const kind of ["git-index", "git-operation", "git-worktree", "git-integration", "notes-publish"]) {

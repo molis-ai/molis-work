@@ -8,7 +8,7 @@ import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createPluginRuntimeReleaseArtifact, SqlitePluginRuntimeReleaseArtifactRepository, UNSIGNED_TRUST } from "@molis-ai/molis-work-plugin-runtime";
+import { createPluginRuntimeReleaseArtifact, SqlitePluginRuntimeReleaseArtifactRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { bindActionHandler, defineSettingsActions, parsePluginManifest, parsePluginPackageManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
@@ -35,7 +35,7 @@ function definition(name: string, key: string, options: {
   };
 }
 
-const installInput = (definition: PluginDefinition) => ({ definition, deployment: "local" as const, grants: [], trust: UNSIGNED_TRUST });
+const installInput = (definition: PluginDefinition) => ({ definition, deployment: "local" as const, grants: [] });
 
 test("SPC-C01: public Manifest parsing validates setting text, layers and the owner's exact action schema", () => {
   const { manifest } = definition("manifest", "sample.setting");

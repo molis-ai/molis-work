@@ -187,7 +187,7 @@ export async function createPackageProject(h: TestHome, name: string) {
     project_id,
     async install(bundle: PluginPackageBundle) {
       const { preview_id } = await h.web.post<{ preview_id: string }>(base + "/install/preview", { bundle });
-      await h.web.post(base + "/install/confirm", { preview_id, consent: true, pin_label: "Prompt test" });
+      await h.web.post(base + "/install/confirm", { preview_id, consent: true });
     },
     disable: (plugin_id: string) => h.web.post(base + "/installed/disable", { plugin_id }),
     overview: async () => (await h.web.get<{ plugins: ProjectPluginInstalledView[] }>(base + "/overview")).plugins,

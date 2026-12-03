@@ -3,19 +3,20 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { HomeConsentLedger, runningProjectPlatform, PluginInstallService, SandboxPackageStore, pluginInstallActions, readSandboxIntegrationPackage, readSandboxPackage } from "@molis-ai/molis-work-app-local-host";
+import { runningProjectPlatform, PluginInstallService, SandboxPackageStore, pluginInstallActions, readSandboxIntegrationPackage, readSandboxPackage } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, defineSubjectContextAction, type ActionCallContext, type ActionClient, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION, placementAttachActions, type PlacementCreateRequest } from "@molis-ai/molis-work-contracts/services/placement";
 import { SANDBOX_PACKAGE_FILES, type PluginDefinition, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { definePresentationOverviewAction, definePresentationValuesAction } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { SandboxPluginContract } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
-import { HOST_BUILD_TRUST, MemoryPluginConsentLedger, MemoryPluginRuntimeRepository, PluginRuntime, signPluginPackage, verifyPluginPackageSignature } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginConsentLedger, MemoryPluginRuntimeRepository, PluginRuntime, signPluginPackage, verifyPluginPackageSignature } from "@molis-ai/molis-work-plugin-runtime";
 import { sandboxActionId, sandboxPackageBuildId, sandboxPluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { presentationCatalog, validatePresentationDeclaration } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
 import { fixture, mac, person, ref } from "./fixtures/home-sandbox.js";
 import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { ISOLATED_OWNERS, ownersOf } from "./fixtures/isolated-host.js";
 
 const actionId = (pluginId: string, publisher: string, localId: string) => sandboxActionId(sandboxPackageBuildId(pluginId, publisher), localId);
 
@@ -55,7 +56,7 @@ function surfacePackage(publisher = newPublisher(), options: { pluginId?: string
 const previewOf = async (client: ActionClient, caller: ActionCallContext, bundle: PluginPackageBundle) =>
   (await client.invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string }).preview_id;
 const confirm = (client: Parameters<typeof previewOf>[0], caller: ActionCallContext, preview_id: string) =>
-  client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id, consent: true, pin_label: "Surface author" });
+  client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id, consent: true });
 
 function watchConfirmation() {
   const entered = Promise.withResolvers<void>(), final = Promise.withResolvers<void>();
@@ -68,7 +69,6 @@ function watchConfirmation() {
 
 function assertAbsent(home: string, pluginId: string, publisher: string, record: () => unknown) {
   assert.equal(record(), null);
-  assert.equal(new HomeConsentLedger(home).publishers().some(pin => pin.key_id === publisher), false);
   assert.equal(new SandboxPackageStore(home).scopeOf(pluginId, publisher), undefined);
 }
 
@@ -102,8 +102,8 @@ test("S-surface-composition SCS-16 the Runtime refuses a presented definition wi
   const publisher = newPublisher(), bundle = surfacePackage(publisher);
   const definition: PluginDefinition = { manifest: readSandboxPackage(bundle.payload).manifest, execution: "sandbox", start: async () => ({ kind: "app" }) };
   // A signed package is installed into a partition (batch 109-3): the refusal is asked of a partition's Runtime, which takes a package that names no scope.
-  const repository = new MemoryPluginRuntimeRepository(), runtime = new PluginRuntime(repository, undefined, { scope: "project", hostIds: new Set() });
-  assert.throws(() => runtime.install({ definition, grants: ["storage:private"], deployment: "local", trust: { level: "pinned", publisher_key_id: publisher.identity } }),
+  const repository = new MemoryPluginRuntimeRepository(), runtime = new PluginRuntime(repository, undefined, { scope: "project", owners: ISOLATED_OWNERS });
+  assert.throws(() => runtime.install({ definition, grants: ["storage:private"], deployment: "local" }),
     { code: "plugin.declaration_invalid" });
   assert.deepEqual(repository.list(), []);
   const home = await mkdtemp(join(tmpdir(), "surface-catalog-unavailable-"));
@@ -121,13 +121,13 @@ test("S-surface-composition SCS-16 following the same host edition to repair req
   const definition: PluginDefinition = { manifest, start: async () => ({ kind: "app" }) };
   const repository = new MemoryPluginRuntimeRepository();
   let sources = [dependency];
-  const runtime = new PluginRuntime(repository, undefined, { scope: "home", hostIds: new Set([definition.manifest.plugin_uuid]), assertPresentation: manifest => {
+  const runtime = new PluginRuntime(repository, undefined, { scope: "home", owners: ownersOf([definition]), assertPresentation: manifest => {
     const catalog = presentationCatalog([...(manifest.actions ?? []), ...sources], true);
     const problems = validatePresentationDeclaration(manifest, catalog);
     if (problems.length) throw new ActionError("plugin.declaration_invalid", problems.join(" "));
     return undefined;
   } });
-  const install = () => runtime.install({ definition, deployment: "local", trust: HOST_BUILD_TRUST }).install;
+  const install = () => runtime.install({ definition, deployment: "local" }).install;
   const exact = install();
   assert.ok(exact.grants.includes("storage:private"));
   // Retained record from before this required grant was repaired. Its version, digest and installation identity match.
@@ -175,7 +175,7 @@ test("QEA-82 SCS-16 an unreadable unsigned installation only refuses its actual 
   const missing = readSandboxPackage(surfacePackage(owner, { pluginId: missingId, scope: "project" }).payload).manifest;
   const unsigned = { ...missing, presentation: undefined, publisher: { publisher_id: "fixture", signature: "fixture-surface-restoring" } };
   const definition: PluginDefinition = { manifest: unsigned, execution: "sandbox", start: async () => assert.fail("the retained installation is awaiting its declaration owner") };
-  const retained = platform.runtime.install({ definition, deployment: "local", grants: ["storage:private"], trust: { level: "unsigned" } }).install;
+  const retained = platform.runtime.install({ definition, deployment: "local", grants: ["storage:private"] }).install;
   const candidate = surfacePackage(newPublisher(), { scope: "project" });
   await confirm(client, caller, await previewOf(client, caller, candidate));
   assert.equal(recordOf(PACKAGE_PLUGIN_ID)?.state, "running", "unrelated self-contained presentation is valid");

@@ -428,7 +428,7 @@ function signedStandingPackage(publisher = newPublisher()): PluginPackageBundle 
   }, { pluginId: SIGNED_SANDBOX_ID });
 }
 
-test("P1-1 & P0-5: signed third-party sandbox package gets settings_entries (Workbench UI), resume_summary (MCP), placement_relation, and work_terminals (with revokePublisher live-PID kill)", { ...mac, timeout: 90_000 }, async t => {
+test("P1-1 & P0-5: signed third-party sandbox package gets settings_entries (Workbench UI), resume_summary (MCP), placement_relation, and work_terminals (switching it off kills the live PID)", { ...mac, timeout: 90_000 }, async t => {
   const sendTitle = "Notebook delivery", sendBody = "Content delivered from the open card";
   const home = await openTestHome(t, { host: { functions: { env: { TYPESAFE_API_KEY: "fixture-only" }, provider: { async evaluate(_credential, record) {
     return { primitive: record.primitive, choice: "revise", noul: null, score: null, legend: null, probabilities: {}, confidence: null, model: record.model };
@@ -448,7 +448,7 @@ test("P1-1 & P0-5: signed third-party sandbox package gets settings_entries (Wor
   const projectClient = home.host.actionClient(project.reference);
   const installCaller = { ...sandboxPerson(), project_id: project.project_id };
   const preview = await projectClient.invoke(installCaller, ref(pluginInstallActions.preview), { bundle: signedStandingPackage(publisher) }) as { preview_id: string };
-  await projectClient.invoke(installCaller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Sandbox Publisher" });
+  await projectClient.invoke(installCaller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
 
   const overview = await home.web.get<{ plugins: { plugin_id: string; install_id: string }[] }>(`/projects/${project.project_id}/api/plugin-trust/overview`);
   const projectInstall = overview.plugins.find(plugin => plugin.plugin_id === SIGNED_SANDBOX_ID)!;
@@ -625,7 +625,7 @@ test("P1-1 & P0-5: signed third-party sandbox package gets settings_entries (Wor
     expected_installation: { scope: "project", install_id, installation_generation, version, manifest_digest } });
   assert.ok((await projectActions()).some(item => item.action.local_id === "artifact.save"));
 
-  // 4. work_terminals + P0-5 revokePublisher live OS PID death!
+  // 4. work_terminals + P0-5: switching the plugin off ends its live OS process.
   const promptOut = await projectClient.invoke(person, workTerminalActions.prompt, {
     plugin_id: SIGNED_SANDBOX_ID, subject: { kind: "sandbox_card", id: "card-1" },
   }) as { prompt: string };
@@ -647,13 +647,13 @@ test("P1-1 & P0-5: signed third-party sandbox package gets settings_entries (Wor
   // one installation, the Home's, run in the projects it is added to, so there is no separate Home member to take out.
   assert.doesNotThrow(() => process.kill(pid, 0), "the project terminal's process is running");
 
-  // P0-5: Revoking the pinned publisher immediately kills the live OS process.
-  await home.web.post("/api/settings/plugin-publishers/revoke", { key_id: publisher.identity });
+  // P0-5 (C-09): switching the plugin off immediately kills the live OS process.
+  await home.web.post(installed + "/installed/disable", { plugin_id: SIGNED_SANDBOX_ID });
   let alive = true;
   for (let i = 0; i < 60 && alive; i += 1) {
     try { process.kill(pid, 0); await new Promise(resolve => setTimeout(resolve, 25)); } catch { alive = false; }
   }
-  assert.equal(alive, false, "P0-5: revoking publisher immediately kills live work-terminal OS process");
+  assert.equal(alive, false, "P0-5: switching the plugin off immediately kills its live work-terminal OS process");
 });
 
 // 44C-3 (PSD-03, PSD-04a; BL-b44-psd03-sample-plugin): a third-party package under its own UUID and a plugin studio package under
@@ -677,7 +677,7 @@ test("44C-3 PSD-03 PSD-04a a signed third-party package installs from the real e
       const pluginId = bundle.payload.manifest.plugin_uuid;
       assert.ok(!HOST_PLUGIN_IDS.has(pluginId), `${pluginId} is not a UUID the Host's build ships`);
       const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
-      await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Example publisher" });
+      await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
       const page = await f.request(prefix + "/plugins/" + pluginId + "?frame=workbench");
       const html = await page.text();
       assert.equal(page.status, 200, `${pluginId}: its page is served, not 404: ${html.slice(0, 200)}`);
@@ -752,7 +752,7 @@ test("44C-01/02 PSD-04 one installation's settings and data stay with each parti
   for (const project of projects) {
     const client = f.host.actionClient(project.reference), caller = sandboxPerson(project.project_id);
     const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
-    await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Settings owner" });
+    await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
   }
   const page = async (index: number) => {
     const query = "?project=" + encodeURIComponent(projects[index]!.project_id);

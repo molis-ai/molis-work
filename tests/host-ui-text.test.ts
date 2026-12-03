@@ -1,4 +1,4 @@
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -161,7 +161,7 @@ function projectRig(t: TestContext, localePacks?: (definition: PluginDefinition)
   const executor = new CapturingExecutor({ actions, project_id: DEMO_PROJECT_ID, actor_id: "user",
     artifacts: new ArtifactsModule({ db: store.db, ...events }), processItems: new ProcessItemsModule({ db: store.db, ...events }), ui,
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }), ...(localePacks ? { localePacks } : {}) });
-  const runtime = new PluginRuntime(repository, executor, { hostIds: ISOLATED_HOST_IDS, actions });
+  const runtime = new PluginRuntime(repository, executor, { owners: ISOLATED_OWNERS, actions });
   t.after(async () => {
     try { for (const item of runtime.list()) if (item.state === "running") await runtime.stop(item.install_id); }
     finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
@@ -172,7 +172,7 @@ function projectRig(t: TestContext, localePacks?: (definition: PluginDefinition)
 test("FSS-60 FSS-63 a plugin with stage views draws its own words through renderStagePage; a second render in a language reads no file", async (t) => {
   const probe = viewsProbe();
   const { runtime, activation } = projectRig(t, (definition) => definition.manifest.plugin_uuid === probe.definition.manifest.plugin_uuid ? probe.words : null);
-  const installId = runtime.install({ trust: { level: "unsigned" }, definition: probe.definition, deployment: "local", grants: [] }).install.install_id;
+  const installId = runtime.install({ definition: probe.definition, deployment: "local", grants: [] }).install.install_id;
   await runtime.start(installId);
   const stage = runtime.contribution(installId);
   assert.ok(stage?.kind === "app");
@@ -198,7 +198,7 @@ test("FSS-60 the words leave with the session even when something released befor
   // Taking the page back throws, as a defect in any release before the words would (#1976 review ② item 3).
   class StuckUi extends UiHost { override unregister(): void { throw new Error("unregister stuck for the test"); } }
   const { runtime, activation } = projectRig(t, (given) => given.manifest.plugin_uuid === id ? probe.words : null, new StuckUi());
-  const installId = runtime.install({ trust: { level: "unsigned" }, definition, deployment: "local", grants: ["ui:register"] }).install.install_id;
+  const installId = runtime.install({ definition, deployment: "local", grants: ["ui:register"] }).install.install_id;
   await runtime.start(installId);
   assert.equal(pluginTextReader(activation(installId)), probe.words);
   await runtime.uninstall(installId).catch(() => undefined);
@@ -208,7 +208,7 @@ test("FSS-60 the words leave with the session even when something released befor
 test("FSS-63 a plugin with no language files reads nothing and registers nothing", async (t) => {
   const probe = viewsProbe();
   const { runtime, activation } = projectRig(t);
-  const installId = runtime.install({ trust: { level: "unsigned" }, definition: probe.definition, deployment: "local", grants: [] }).install.install_id;
+  const installId = runtime.install({ definition: probe.definition, deployment: "local", grants: [] }).install.install_id;
   await runtime.start(installId);
   assert.equal(pluginTextReader(activation(installId)), null);
   assert.deepEqual(probe.reads, []);
@@ -220,7 +220,7 @@ test("FSS-60 FSS-69 the same copied installation identifiers cannot mix readers;
   const first = projectRig(t, definition => definitionOrigin(definition) === a.definition ? a.words : null);
   const copied = new MemoryPluginRuntimeRepository();
   const second = projectRig(t, definition => definitionOrigin(definition) === b.definition ? b.words : null, new UiHost(), copied);
-  const record = first.runtime.install({ trust: { level: "unsigned" }, definition: a.definition, deployment: "local", grants: [] }).install;
+  const record = first.runtime.install({ definition: a.definition, deployment: "local", grants: [] }).install;
   const installId = record.install_id;
   copied.save(record);
   second.runtime.register(b.definition);
@@ -278,7 +278,7 @@ test("FSS-69 nested SDK actions inherit the verified language and a settled chil
     },
   };
   const { runtime, actions } = projectRig(t, given => definitionOrigin(given) === definition ? probe.words : null);
-  const installId = runtime.install({ trust: { level: "unsigned" }, definition, deployment: "local", grants: [] }).install.install_id;
+  const installId = runtime.install({ definition, deployment: "local", grants: [] }).install.install_id;
   await runtime.start(installId);
   const caller = { actor_id: "user", audience: "user" as const, project_id: DEMO_PROJECT_ID, permissions: [], locale: "zh" as const };
   const call = () => actions.client.invoke(caller, outer, {});

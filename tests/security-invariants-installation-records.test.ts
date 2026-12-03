@@ -67,12 +67,12 @@ for (const execution of ["native", "sandbox"] as const) {
     r.closeBeforeRemove(() => project.close());
     const runtime = project.platform.runtime, definition = probe.withoutFiles();
     const install = async (discard = false) => {
-      const record = runtime.install({ trust: { level: "unsigned" }, definition: { ...definition }, deployment: "local", grants: probe.permissions,
+      const record = runtime.install({ definition: { ...definition }, deployment: "local", grants: probe.permissions,
         ...(discard ? { discard_kept_data: true } : {}) }).install;
       await runtime.start(record.install_id); return record;
     };
     const install_id = (await install()).install_id;
-    const otherInstall = runtime.install({ trust: { level: "unsigned" }, definition: other.withoutFiles(), deployment: "local", grants: other.permissions }).install.install_id;
+    const otherInstall = runtime.install({ definition: other.withoutFiles(), deployment: "local", grants: other.permissions }).install.install_id;
     const mine = { plugin_id: probe.id, install_id, project_id: DEMO_PROJECT_ID, record_key: "doc" };
     const kept = [{ ...mine, project_id: DEMO_PROJECT_ID + "0" }, { ...mine, project_id: "x" + DEMO_PROJECT_ID }, { ...mine, project_id: null },
       { ...mine, install_id: install_id + "0" }, { plugin_id: other.id, install_id: otherInstall, project_id: DEMO_PROJECT_ID, record_key: "doc" }];
@@ -137,12 +137,12 @@ for (const execution of ["native", "sandbox"] as const) {
     r.closeBeforeRemove(() => host.close());
     const runtime = (await host.ready()).runtime, definition = probe.withoutFiles();
     const install = async (discard = false) => {
-      const record = runtime.install({ trust: { level: "unsigned" }, definition: admit({ ...definition }), deployment: "local", grants: probe.permissions,
+      const record = runtime.install({ definition: admit({ ...definition }), deployment: "local", grants: probe.permissions,
         ...(discard ? { discard_kept_data: true } : {}) }).install;
       await runtime.start(record.install_id); return record;
     };
     const install_id = (await install()).install_id;
-    const otherInstall = runtime.install({ trust: { level: "unsigned" }, definition: admit(other.withoutFiles()), deployment: "local", grants: other.permissions }).install.install_id;
+    const otherInstall = runtime.install({ definition: admit(other.withoutFiles()), deployment: "local", grants: other.permissions }).install.install_id;
     const mine = { plugin_id: probe.id, install_id, project_id: null, record_key: "doc" };
     const kept = [{ ...mine, project_id: DEMO_PROJECT_ID }, { ...mine, project_id: DEMO_PROJECT_ID + "0" }, { ...mine, install_id: install_id + "0" },
       { ...mine, plugin_id: other.id, install_id: otherInstall }];
@@ -209,7 +209,7 @@ for (const scope of ["project", "home"] as const) for (const execution of ["nati
     const close = async () => { if (project) { await project.close(); project = undefined; } if (host) { await host.close(); host = undefined; } };
     r.closeBeforeRemove(close);
     let runtime = await open();
-    const definition = probe.withoutFiles(), install = () => runtime.install({ trust: { level: "unsigned" }, definition: admit({ ...definition }), deployment: "local", grants: probe.permissions }).install;
+    const definition = probe.withoutFiles(), install = () => runtime.install({ definition: admit({ ...definition }), deployment: "local", grants: probe.permissions }).install;
     const first = install(), install_id = first.install_id;
     await runtime.start(install_id);
     const mine = { plugin_id: probe.id, install_id, project_id: scope === "project" ? DEMO_PROJECT_ID : null, record_key: "doc" };

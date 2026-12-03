@@ -1,5 +1,5 @@
 import { openPluginTestDatabase } from "./fixtures/plugin-test-database.js";
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import assert from "node:assert/strict";
@@ -46,7 +46,7 @@ test("W3-07-6-02: an unknown Runtime plugin cannot revive the removed developer 
     project_id: DEMO_PROJECT_ID, actor_id: "user", dependencyCheck: reference => port.availability(reference, { consumer: "plugin" }),
     artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), ui: new UiHost(),
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
-  }), { hostIds: ISOLATED_HOST_IDS });
+  }), { owners: ISOLATED_OWNERS });
   const base = githubFixture();
   const definition: PluginDefinition = { ...base,
     manifest: { ...base.manifest, plugin_uuid: "cafb89b9-7b5f-42e8-81ee-15821225cec7",
@@ -62,7 +62,7 @@ test("W3-07-6-02: an unknown Runtime plugin cannot revive the removed developer 
   };
   let installId: string | undefined;
   try {
-    installId = runtime.install({ trust: { level: "unsigned" }, definition, deployment: "local", grants: definition.manifest.permissions.map(p => p.permission) }).install.install_id;
+    installId = runtime.install({ definition, deployment: "local", grants: definition.manifest.permissions.map(p => p.permission) }).install.install_id;
     await runtime.start(installId);
     await assert.rejects(port.invoke(protectedEntry, {}), { code: "actions.missing" }, "the normal Host client cannot restore the removed protocol");
   } finally {
@@ -83,7 +83,7 @@ test("Host gives a real Plugin private storage, Artifact exchange and revocable 
   const artifacts = new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), processItems = new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) });
   const ui = new UiHost();
   const runtime = new PluginRuntime(undefined, new PluginHostExecutor({ actions: pluginActions(store, DEMO_PROJECT_ID), project_id: DEMO_PROJECT_ID, actor_id: "author",
-    artifacts, processItems, ui, privateStorageFor: (context, manifest) => privateOwner.forPlugin(context, manifest) }), { hostIds: ISOLATED_HOST_IDS, actions: pluginActions(store, DEMO_PROJECT_ID) });
+    artifacts, processItems, ui, privateStorageFor: (context, manifest) => privateOwner.forPlugin(context, manifest) }), { owners: ISOLATED_OWNERS, actions: pluginActions(store, DEMO_PROJECT_ID) });
   let failStart = false;
   let failStop = false;
   const contexts: PluginStartContext[] = [];
@@ -113,7 +113,7 @@ test("Host gives a real Plugin private storage, Artifact exchange and revocable 
       return { ...contribution, actions: [...(contribution.actions ?? []), preview.handler] };
     }, async stop(context) { assert.ok(context.services); if (failStop) throw new Error("stop failed"); } };
   try {
-    const installation = runtime.install({ trust: { level: "unsigned" }, definition, deployment: "local",
+    const installation = runtime.install({ definition, deployment: "local",
       grants: definition.manifest.permissions.map(permission => permission.permission) });
     const installId = installation.install.install_id;
     await runtime.start(installId);
@@ -158,7 +158,7 @@ test("Host gives a real Plugin private storage, Artifact exchange and revocable 
 
     failStart = true;
     failStop = false;
-    runtime.install({ trust: { level: "unsigned" }, definition, deployment: "local", grants: definition.manifest.permissions.map(permission => permission.permission) });
+    runtime.install({ definition, deployment: "local", grants: definition.manifest.permissions.map(permission => permission.permission) });
     await assert.rejects(runtime.start(installId), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.definition_missing","plugin.definition_conflict","plugin.entrypoint_missing","plugin.grant_denied","plugin.state_invalid","plugin.install_replaced","plugin.executor_failed","plugin.contribution_kind_invalid","plugin.contribution_unredeemed","plugin.quarantined","plugin.upgrade_required","plugin.kept_data_incompatible","plugin.upgrade_validation_missing","plugin.upgrade_validation_failed","plugin.upgrade_rollback_failed"].includes(error.code) && error.kind === "invalid"));
     assert.deepEqual(ui.list(), []);
     assert.deepEqual(pluginActions(store, DEMO_PROJECT_ID).registry.registry.descriptors(), [], "failed startup must release SDK actions");
@@ -209,14 +209,14 @@ test("compatible Host execution and crash recovery use the implementation versio
     },
   });
   try {
-    const first = new PluginRuntime(repository, executor(), { hostIds: ISOLATED_HOST_IDS, actions: pluginActions(store, DEMO_PROJECT_ID) });
+    const first = new PluginRuntime(repository, executor(), { owners: ISOLATED_OWNERS, actions: pluginActions(store, DEMO_PROJECT_ID) });
     const old = make("1.0.0");
-    const installed = first.install({ trust: { level: "unsigned" }, definition: old, deployment: "local", grants: old.manifest.permissions.map(p => p.permission) }).install;
+    const installed = first.install({ definition: old, deployment: "local", grants: old.manifest.permissions.map(p => p.permission) }).install;
     await first.start(installed.install_id);
     await first.stop(installed.install_id);
-    const runtime = new PluginRuntime(repository, executor(), { hostIds: ISOLATED_HOST_IDS, actions: pluginActions(store, DEMO_PROJECT_ID) });
+    const runtime = new PluginRuntime(repository, executor(), { owners: ISOLATED_OWNERS, actions: pluginActions(store, DEMO_PROJECT_ID) });
     const next = make("2.0.0");
-    runtime.install({ trust: { level: "unsigned" }, definition: next, deployment: "local", grants: installed.grants });
+    runtime.install({ definition: next, deployment: "local", grants: installed.grants });
     await runtime.start(installed.install_id);
     assert.equal(contexts.at(-1)!.services!.storage!.get("visits"), "2");
     assert.deepEqual(contexts.at(-1)!.services!.artifacts.read({ artifact_id: "compatible-note", version: 1 })!.payload, { count: 1 });
@@ -271,7 +271,7 @@ test("MEM-V0-C2 current owner invocation discovers its plugin-only command, reta
   const executor = new PluginHostExecutor({ actions, project_id: DEMO_PROJECT_ID, actor_id: "author", record: id => runtime.list().find(record => record.install_id === id) ?? null,
     artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event) }),
     processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event) }), ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set() {}, delete: () => false }) });
-  runtime = new PluginRuntime(undefined, executor, { hostIds: ISOLATED_HOST_IDS, actions });
+  runtime = new PluginRuntime(undefined, executor, { owners: ISOLATED_OWNERS, actions });
   const definition: PluginDefinition = { manifest: { ...base.manifest, plugin_uuid: "11e94673-d827-4382-ad93-f9ded98d0f97", kind: "app", integrations: undefined, connection_services: undefined, permissions: [],
     actions: [ownerAction], capabilities: { provides: [], consumes: [child.capability_id] } }, async start(context) {
     const { bindOwnerPluginAction } = await import("@molis-ai/molis-work-plugin-sdk");
@@ -282,7 +282,7 @@ test("MEM-V0-C2 current owner invocation discovers its plugin-only command, reta
       return await context.services!.actions!.invoke(child, {}, { beforeEffect: beforeWrite, assert_memory_sources_current: () => {} });
     })] };
   } };
-  const installed = runtime.install({ trust: { level: "unsigned" }, definition, deployment: "local", grants: [] }).install;
+  const installed = runtime.install({ definition, deployment: "local", grants: [] }).install;
   const expected = { actor_id: "author", project_id: DEMO_PROJECT_ID, plugin_id: definition.manifest.plugin_uuid, install_id: installed.install_id, installation_generation: installed.installation_generation };
   const reference = { capability_id: ownerAction.capability_id, version: 1, provider_id: installed.install_id };
   const control = { beforeEffect: async () => {}, assert_memory_sources_current: () => { if (!sourceCurrent) throw new ActionError("actions.forbidden", "source no longer current"); } };
@@ -303,7 +303,7 @@ test("MEM-V0-C2 current owner invocation discovers its plugin-only command, reta
     await assert.rejects(executor.invokeOwnedAction({ ...expected, installation_generation: "different-installation" }, reference, {}, control), { code: "actions.provider_stopped" });
     await assert.rejects(executor.invokeOwnedAction({ ...expected, plugin_id: "another-owner" }, reference, {}, control), { code: "actions.provider_stopped" });
     await runtime.uninstall(installed.install_id, { retain_private_data: true });
-    const replacement = runtime.install({ trust: { level: "unsigned" }, definition, deployment: "local", grants: [] }).install;
+    const replacement = runtime.install({ definition, deployment: "local", grants: [] }).install;
     assert.equal(replacement.install_id, installed.install_id); assert.notEqual(replacement.installation_generation, installed.installation_generation);
     await runtime.start(replacement.install_id);
     await assert.rejects(executor.invokeOwnedAction(expected, reference, {}, control), { code: "actions.provider_stopped" }, "normal reinstall cannot inherit an old persisted generation");

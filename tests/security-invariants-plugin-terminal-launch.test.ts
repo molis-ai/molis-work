@@ -18,7 +18,7 @@ import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { buildPtyEnvironment } from "@molis-ai/molis-work-service-runtime-host";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import { setInstallGrant } from "./fixtures/runtime-grants.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
@@ -511,14 +511,14 @@ test("RAC-2557 S-103 a sandboxed package that asks for terminal:run is stopped b
   const actions = { registry: local.actionRegistry(project), client: { ...local.actionClient(project), ...local.syncActionClient(project) }, project_id: project.project_id };
   const executor = new PluginHostExecutor({ actions, project_id: project.project_id, actor_id: "web-user", artifacts, processItems, ui: new UiHost(), dependencyCheck: hostDependencyCheck(local.client(project)),
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
-  const runtime = new PluginRuntime(undefined, executor, { hostIds: ISOLATED_HOST_IDS });
+  const runtime = new PluginRuntime(undefined, executor, { owners: ISOLATED_OWNERS });
   const homeActions = new ActionService();
   const homeHost = new HomePluginHost({ home, actorId: LOCAL_PERSON_ACTOR_ID, registry: homeActions, client: homeActions, entries: [] });
   t.after(async () => { try { await homeHost.close(); await local.close(); store.close(); } finally { await rm(home, { recursive: true, force: true }); } });
   const homeRuntime = (await homeHost.ready()).runtime;
   for (const [where, target] of [["project", runtime], ["Home", homeRuntime]] as const) {
     for (const [id, grants] of asks) {
-      const { install } = target.install({ trust: { level: "unsigned" }, definition: sandboxed(testPluginUuid(`${id}:${where}`)), deployment: "local", grants: [...grants] });
+      const { install } = target.install({ definition: sandboxed(testPluginUuid(`${id}:${where}`)), deployment: "local", grants: [...grants] });
       await assert.rejects(target.start(install.install_id), { code: "plugin.executor_failed" });
       assert.deepEqual({ state: target.get(install.install_id).state, code: target.get(install.install_id).last_error_code }, { state: "crashed", code: "sandbox.service_not_given" },
         `${where}: declared terminal:run`);

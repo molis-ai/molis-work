@@ -127,7 +127,7 @@ test("AUT-02–07: only actual Skill matches, setting state stays with the Skill
   await attachAutomationWorkspace(fixture, project, workspace);
   const bundle = signedContentPackage(newPublisher(), { skills: [{ id: "coverage-tests" }, { id: "review-tests" }] });
   const preview = await fixture.web.post<{ preview_id: string }>(base + "/api/plugin-trust/install/preview", { bundle });
-  await fixture.web.post(base + "/api/plugin-trust/install/confirm", { preview_id: preview.preview_id, consent: true, pin_label: "Test publisher" });
+  await fixture.web.post(base + "/api/plugin-trust/install/confirm", { preview_id: preview.preview_id, consent: true });
   const first = await scan(fixture, project);
   const suggestions = first.groups.find(group => group.category === "skills")?.suggestions ?? [];
   assert.deepEqual(suggestions.map(row => row.title), ["review-tests"], "the installed Skill already named in .claude is omitted");

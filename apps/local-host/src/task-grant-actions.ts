@@ -61,9 +61,9 @@ export async function taskGrantDeclarations(
     for (const { record } of list) {
       projectReaders.set(
         record.install_id,
-        record.publisher_trust === "host"
-          ? registeredInstallationText(record)
-          : installedHost?.releaseFor(record.plugin_id)?.packaged?.localePacks ?? null,
+        record.execution === "sandbox"
+          ? installedHost?.releaseFor(record.plugin_id)?.packaged?.localePacks ?? null
+          : registeredInstallationText(record),
       );
     }
     return { entries: list, projectReaders };
@@ -80,8 +80,7 @@ export async function taskGrantDeclarations(
   const declaration = (manifest: PluginManifest, record: PluginInstanceRecord, project: boolean): ProviderDeclaration => {
     const existing = declarations.get(record);
     if (existing) return existing;
-    const reader = project ? projectReaders.get(record.install_id) ?? null : record.publisher_trust === "host"
-      ? registeredInstallationText(record) : null;
+    const reader = project ? projectReaders.get(record.install_id) ?? null : registeredInstallationText(record);
     const locale = requestedLocale ?? activeLocale();
     const resolve = manifestWordResolver(reader, locale);
     const hasPackKey = (key: string): boolean => {

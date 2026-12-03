@@ -222,9 +222,8 @@ export async function installPackageInProject(source: ProjectPluginHost, project
 }
 
 /**
- * Switches one signed-package installation of the project off or on, or takes it off (BL-623). Only an installation that came from a signed package
- * is reached here; the package is read back without asking whether its publisher is still trusted, so a publisher taken back does not stop the
- * person from taking its plugin off. Answers the state the installation is in afterwards.
+ * Switches one package installation of the project off or on, or takes it off (BL-623). Only an installation that came from a package is
+ * reached here. Answers the state the installation is in afterwards.
  */
 export async function controlPackageInProject(source: ProjectPluginHost, projectId: string, input: ProjectPackageControl): Promise<PackageControlOutcome> {
   const reference = source.host.projects().find(row => row.project_id === projectId);
@@ -244,7 +243,7 @@ export async function controlPackageInProject(source: ProjectPluginHost, project
         if (!record && expected.scope === "project" && installed.platform.runtime.list().some(item => item.plugin_id === pluginId
           && item.install_id === expected.install_id && item.installation_generation === expected.installation_generation && item.state === "uninstalled"))
           throw pluginErrors.state_invalid("这个插件已经卸载，不能再启用；可以重新安装");
-        if (expected.scope !== "project" || !record || record.publisher_trust !== "pinned" || record.install_id !== expected.install_id
+        if (expected.scope !== "project" || !record || record.execution !== "sandbox" || record.install_id !== expected.install_id
           || record.installation_generation !== expected.installation_generation || record.version !== expected.version
           || record.manifest_digest !== expected.manifest_digest)
           throw new ActionError("actions.provider_replaced", "原项目插件安装已变化，请重新查看");
@@ -344,8 +343,6 @@ export async function installedPluginsInProject(source: ProjectPluginHost, proje
   await ensureProjectPluginActions(source, reference);
   const entries = await source.host.withRuntime(reference, async runtime => {
     const installed = source.options.homeDirectory ? await installedPluginsOf(source, reference, runtime, true) : undefined;
-    // A publisher the person took back since this project last looked: its installations are stopped before they are listed.
-    await installed?.reconcilePublishers();
     // Why a package of this project is not running, when its plugin host knows; a plugin of the Host's build has none here.
     // An uninstall whose clean-up did not finish stays listed, stopped, so the person can retry it with the same choice (BL-915).
     const pending = (installed?.pendingUninstalls() ?? []).map(record => ({ record, manifest: undefined }));
@@ -359,7 +356,7 @@ export async function installedPluginsInProject(source: ProjectPluginHost, proje
 
 /**
  * The plugins that run as the Home's own instance, each with the Manifest the Home runs it by (BL-700) and why it is not running when the Home
- * knows (BL-715). A publisher the person took back is reconciled first, as a project's list does, so the state listed is the one after it.
+ * knows (BL-715).
  */
 export async function installedHomePlugins(homePlugins: HomePluginHost | undefined, keptFor?: string): Promise<InstalledPluginEntry[]> {
   if (!homePlugins) return [];

@@ -30,7 +30,7 @@ const catalogSkill = (id: string, appliesTo: "assistant" | "coding" | "both", bo
     installation_generation: "g1", skill_id: id, version: 1 },
   declaration: { skill_id: id, version: 1, name: id, summary: `${id} summary`, description: `${id} description`, applies_to: appliesTo, tools: [] },
   body, pack: { plugin_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e", title: "Notes", version: "1.0.0", publisher_label: "Example", trust: "pinned", scope: "project" },
-  availability: { available: true }, assertCurrent: () => undefined, assertPublisher: () => undefined });
+  availability: { available: true }, assertCurrent: () => undefined });
 
 test("SKP-03 SKP-10: a plugin that is no round lists the class it asks for; bodies still need the Host's frozen round", async () => {
   const home = await mkdtemp(join(tmpdir(), "coding-auto-catalog-"));
@@ -40,7 +40,7 @@ test("SKP-03 SKP-10: a plugin that is no round lists the class it asks for; bodi
     const codingManual = catalogSkill("coding-manual", "coding", "coding manual body"), assistantAuto = catalogSkill("assistant-auto", "assistant", "assistant auto body");
     const offCoding = catalogSkill("off-coding", "coding", "off body");
     const catalog = new SkillCatalog({ definitions, withSkills: async (_caller, use) => use([codingAuto, bothAuto, codingManual, assistantAuto, offCoding]),
-      resource: () => new Uint8Array(), publishers: () => new Map() });
+      resource: () => new Uint8Array() });
     for (const skill of [codingAuto, bothAuto, assistantAuto]) definitions.skills.set("project-a", "notes-install", skill.ref.skill_id, "auto", 0, "person");
     definitions.skills.set("project-a", "notes-install", "coding-manual", "manual", 0, "person");
     const plugin: ActionCallContext = { actor_id: "plugin:coding", project_id: "project-a", audience: "plugin", permissions: [SKILLS_READ_PERMISSION] };
@@ -127,7 +127,7 @@ test("SKP-10: Coding's round lists the automatic Skills for Coding and offers th
     { id: "auto-assistant", name: "助理纪要", applies_to: "assistant", body: "# 助理自动\n\n只给助理。" },
     { id: "off-coding", name: "关着的纪要", applies_to: "coding", body: "# 关着的\n\n不该出现。" },
   ] }) }) as { preview_id: string };
-  await client.invoke(person, action(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Example" });
+  await client.invoke(person, action(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
   const listed = await client.invoke(person, action(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] };
   const refOf = (id: string) => { const found = listed.skills.find(row => row.ref.skill_id === id); assert.ok(found, `${id} is listed`); return found.ref; };
   const codingAuto = refOf("auto-coding"), codingManual = refOf("manual-coding"), bothAuto = refOf("auto-both");
@@ -234,7 +234,7 @@ test("SKP-10: the model reads an automatic Skill through the round's own tool; a
     { id: "auto-coding-read", name: "自动读取", applies_to: "coding", body: "# 自动读取\n\n先读模板，再整理。" },
     { id: "manual-coding-read", name: "手动读取", applies_to: "coding", body: "# 手动读取\n\n只按点名使用。" },
   ] }) }) as { preview_id: string };
-  await client.invoke(person, action(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Example" });
+  await client.invoke(person, action(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
   const listed = await client.invoke(person, action(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] };
   const refOf = (id: string) => { const found = listed.skills.find(row => row.ref.skill_id === id); assert.ok(found, `${id} is listed`); return found.ref; };
   autoRef = refOf("auto-coding-read"); manualRef = refOf("manual-coding-read");

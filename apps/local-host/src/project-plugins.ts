@@ -9,7 +9,7 @@ import type { DemoAcceptanceRequest } from "./plugin-demo-seed.js";
 import { closePlugin, supervisedInstall } from "./plugin-platform-close.js";
 import { noteProjectOpened, noteProjectReleased } from "./running-project-platforms.js";
 import type { LocalProjectDatabase } from "./project-database.js";
-import { HOST_BUILD_TRUST, installIdentity, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
+import { installIdentity, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginDependencyCheck } from "./plugin-actions-client.js";
 import { consentRevision } from "./consent-revision.js";
 import { bindDeclaredDefaults } from "./plugin-default-bindings.js";
@@ -379,7 +379,7 @@ function instancePlatform(ports: ProjectPluginPorts, scope: PartitionPluginScope
  */
 async function startGroupInstance(ports: ProjectPluginPorts, entries: readonly PluginPlatformEntry[], installDatabase: PluginRuntimeDatabase | undefined): Promise<PartitionPluginInstance> {
   const storage = new SqlitePluginPrivateStorage(ports.store.db);
-  // The only definitions that run in the Host's process without `host` trust are the Host's test fixtures, admitted as the objects they are (S-75 ⑥); a product Host is given none.
+  // The only definitions that run in the Host's process without the Host owning them are the Host's test fixtures, admitted as the objects they are (S-75 ⑥); a product Host is given none.
   const platform = createPluginPlatform({ scheduler: scheduleServiceFor(ports.store.db, { home: ports.homeDirectory, projectId: ports.projectId }),
     inProcess: fixtureAdmission(projectFixtureEntries(ports.homeDirectory), ports.installedByHand ?? installedFixturesFor(ports.homeDirectory)),
     project_id: ports.projectId, actor_id: ports.actorId, db: ports.store.db, journal: ports.store, artifacts: ports.artifacts, processItems: ports.processItems,
@@ -437,6 +437,6 @@ function instanceObservers(platform: PluginPlatform, ports: ProjectPluginPorts):
  */
 function projectPluginEntries(): PluginPlatformEntry[] {
   return projectRuntimeDeclarations().map(entry => ({
-    ...registeredNativePlugin(entry), trust: HOST_BUILD_TRUST,
+    ...registeredNativePlugin(entry),
   }));
 }

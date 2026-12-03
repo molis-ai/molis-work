@@ -28,8 +28,6 @@ import { configuredModelChoices } from './configured-models.js';
 import { installedVersion, type InstalledPackageControl, type InstalledRelease } from './installed-release.js';
 import { SandboxPackageStore } from './sandbox-package-store.js';
 import { isSkillPackReplacement } from './package-upgrade.js';
-import { HomeConsentLedger } from './home-plugin-store.js';
-import { publisherStanding, publisherStops } from './installed-publisher-standing.js';
 import type { CapabilityImplementations } from './installed-plugin-capabilities.js';
 import { capabilityCatalog, catalogCapabilities, registerPlatformCapabilities, type ProjectActions } from './installed-plugin-catalog.js';
 import { hostNetwork } from './installed-plugin-network.js';
@@ -132,8 +130,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   let closed = false;
   const catalog = installedCatalog(homeDirectory, offers, () => capabilityCatalog(actions, options.actorId ?? 'web-user'), () => closed);
   const privateStorage = new SqlitePluginPrivateStorage(store.db);
-  const ledger = new HomeConsentLedger(homeDirectory), standing = publisherStanding(ledger);
-  // What is installed here came from a signed package a pinned publisher made, the studio's own included (PG-083). A row the studio's earlier unsigned
+  // What is installed here came from a signed package, the studio's own included (PG-083). A row the studio's earlier unsigned
   // channel left is not one: it is not listed, started or read (user decision 2026-11-21, nothing is migrated).
   // Installed here: enabled in this partition (`partition_plugins`), or being installed into it now. The Home's one install table lists every
   // partition's packages; each partition lists, starts and controls only its own (batch 109-3).
@@ -189,7 +186,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   };
   const records = () => listed.records().map(own);
   const recordFor: typeof listed.recordFor = (pluginId, retryUninstall) => own(listed.recordFor(pluginId, retryUninstall));
-  const packagedFor = packagedReleases(packages, standing);
+  const packagedFor = packagedReleases(packages);
   const releaseFor = (pluginId: string): InstalledRelease | undefined => {
     const record = recordFor(pluginId);
     if (!record) return undefined;
@@ -201,7 +198,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   const titleOf = (pluginId: string) => releaseFor(pluginId)?.design.title;
   const assertInstalled = (identity: Readonly<SandboxIdentity>) => {
     const record = recordFor(identity.pluginId);
-    if (closed || identity.namespace !== 'installed' || identity.projectId !== projectId || !record || record.install_id !== identity.installationId || record.state !== 'running' || !standing.trusted(record)) {
+    if (closed || identity.namespace !== 'installed' || identity.projectId !== projectId || !record || record.install_id !== identity.installationId || record.state !== 'running') {
       throw staleInstallation();
     }
   };
@@ -243,15 +240,6 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     declared.set(value, record.install_id, state); updatePluginAgentDefinitions(pluginHomeFor(homeDirectory), value, record.install_id, state, record.installation_generation);
     reconcileSkillSettings(homeDirectory, projectId, record.install_id, (value.manifest.methods ?? []).map(method => method.skill_id));
   };
-  const stops = publisherStops({
-    standing, platformFor: platformNow, recoveryErrors,
-    withdraw: id => {
-      withdraw(id);
-      declared.release(id);
-      forgetInstalledMemoryScene(projectId, id);
-    },
-    records,
-  });
   const lifecycleContext: InstalledLifecycleContext = { platform, platformOf, installedManifest: record => packages.installedManifest(record),
     beforeInstallationChange: async pluginId => {
       for (const other of [...live]) if (other.home === resolve(homeDirectory) && other.projectId !== projectId) await other.suspend(pluginId);
@@ -259,7 +247,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     afterInstallationChange: async pluginId => {
       for (const other of [...live]) if (other.home === resolve(homeDirectory) && other.projectId !== projectId) await other.reload(pluginId);
     },
-    home: homeDirectory, library: store.path, project_id: projectId, storage, privateStorage, secrets, recoveryErrors, closed: () => closed, trusted: standing.trusted, recordFor, releaseFor, approvedFor, definition, expose, withdraw, registerPrompts,
+    home: homeDirectory, library: store.path, project_id: projectId, storage, privateStorage, secrets, recoveryErrors, closed: () => closed, recordFor, releaseFor, approvedFor, definition, expose, withdraw, registerPrompts,
     discardDatabase(previous, next) {
       const schema = (manifest?: PluginManifest) => manifest?.databases?.project && { declaration: manifest.databases.project, ...projectPluginPlatformExtension(manifest) };
       return stageProjectDatabaseDiscard(store.db, previous, schema(packages.installedManifest(previous)), schema(next), projectPluginSchemaInspector, store.path);
@@ -355,7 +343,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     }
   };
   live.add(reloading);
-  const recovery = installedPackageRecovery({ packages, scope: 'project', recordFor, records, standing, stops, releaseFor, approvedFor, recoveryErrors, registerPrompts, platform, platformOf, platformNow, definition, expose,
+  const recovery = installedPackageRecovery({ packages, scope: 'project', recordFor, records, releaseFor, approvedFor, recoveryErrors, registerPrompts, platform, platformOf, platformNow, definition, expose,
     heldOffHere: record => switchedOff.has(record.plugin_id),
     unapproved: '找不到此安装的批准记录，请在创作台卸载并保留数据，再重新确认安装' });
   try {
@@ -382,7 +370,6 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
         takenOut.add(pluginId);
       }
       await startNewlyHere();
-      await stops.reconcile();
       if (exposed.size) await catalog();
     };
     /**
@@ -460,7 +447,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
       /** Takes a signed package's installation off from its trusted row, its package not read; and the tombstones whose clean-up did not finish, listed until it has (BL-915). */
       uninstall: (pluginId: string, input: { keepData?: boolean; target?: PluginUninstallTarget; assertCurrent?: () => void }) => uninstallInstalledRecord(lifecycleContext, pluginId, input),
       pendingUninstalls,
-      refreshPublicActions, reconcilePublishers: stops.reconcile,
+      refreshPublicActions,
       /** The person's 「停用」 (`off`) or enable here was just recorded in the catalog: a restore here from now on reads it so. */
       noteSwitchedOff(pluginId: string, off: boolean) {
         if (off) switchedOff.add(pluginId);

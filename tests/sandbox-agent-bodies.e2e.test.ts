@@ -5,7 +5,7 @@ import test from "node:test";
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { HomeConsentLedger, homeAgentDefinitions } from "@molis-ai/molis-work-app-local-host";
+import { homeAgentDefinitions } from "@molis-ai/molis-work-app-local-host";
 import type { AssistantMethod, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { issueModel } from "./fixtures/issue-model.js";
@@ -56,7 +56,7 @@ test("RAC-2636/2640/2641/2643 signed File preview and real picker preserve bound
   // A method is a Skill (09 §2.2): the review lists it by name with the package's other Skills, never as a body excerpt.
   assert.deepEqual(await browser.evaluate<string[]>("[...document.querySelectorAll('[data-plugin-trust-preview] .mw-items .mw-item strong')].map(node=>node.textContent)"), methods.map(item => item.name));
   await cancel();
-  assert.deepEqual(new HomeConsentLedger(browser.homeDirectory).publishers(), []); assert.equal(existsSync(join(browser.homeDirectory, "plugin-packages")), false);
+  assert.equal(existsSync(join(browser.homeDirectory, "plugin-packages")), false);
   assert.equal(homeAgentDefinitions(browser.homeDirectory).methods().some(item => item.owner_id === PACKAGE_PLUGIN_ID), false);
   await select(bundle, "install"); await confirm();
   await browser.waitFor("document.querySelector('[data-plugin-trust-list]').innerText.includes('1.1.0')");

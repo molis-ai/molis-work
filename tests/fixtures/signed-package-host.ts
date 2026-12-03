@@ -17,7 +17,7 @@ import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis
 import { PACKAGE_PLUGIN_ID, type PackageFiles } from "./sandbox-package.js";
 
 // A project of the demo Home with a Host that installs signed packages as the person does (preview, then confirm): shared by the tests of S-84 (install,
-// upgrade, switch off and on, take off) and S-87 (a publisher taken back).
+// upgrade, switch off and on, take off).
 
 /** The fixture's adding operation reads before it writes but declares only the write; a package that can really add a note declares both. */
 export function readsAndWrites(files: PackageFiles) {
@@ -55,7 +55,7 @@ export function observeSignedPackageLifecycle(t: TestContext) {
  * remembered, which is enough for a case that never restarts.
  */
 export async function installedPackageHost(options: { catalog?: boolean } = {}) {
-  const home = await mkdtemp(join(tmpdir(), "publisher-revoke-"));
+  const home = await mkdtemp(join(tmpdir(), "signed-package-host-"));
   let databasePath = join(home, "project.sqlite");
   if (options.catalog) {
     const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
@@ -73,7 +73,7 @@ export async function installedPackageHost(options: { catalog?: boolean } = {}) 
   const install = async (bundle: PluginPackageBundle) => {
     const client = host.actionClient(reference);
     const preview = await client.invoke(person, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version }, { bundle }) as { preview_id: string };
-    return client.invoke(person, { capability_id: pluginInstallActions.confirm.capability_id, version: 1 }, { preview_id: preview.preview_id, consent: true, pin_label: "Example" });
+    return client.invoke(person, { capability_id: pluginInstallActions.confirm.capability_id, version: 1 }, { preview_id: preview.preview_id, consent: true });
   };
   const rows = async () => (await host.actionClient(reference).invoke(person, { capability_id: pluginInstallActions.installed.capability_id, version: pluginInstallActions.installed.version }, {}) as
     { plugins: ProjectPluginInstalledView[] }).plugins;

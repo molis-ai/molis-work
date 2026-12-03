@@ -9,7 +9,7 @@ import {
   HOST_CONNECTION_CHANGED_EVENT, HOST_CONNECTIONS_OBSERVE_PERMISSION, HOST_EVENT_SOURCE, HOST_EVENT_TYPES, HOST_WORKSPACE_CHANGED_EVENT,
   type PluginDefinition, type PluginEventRecord, type PluginEventSubscribeDeclaration, type PluginManifest, type PluginPermissionDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { announceConnectionChanged, connectorManagementActions, createPluginPlatform, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, DEMO_PROJECT_ID, ensureProjectPlugins, LocalProjectDatabase, MolisWorkLocalHost, openProjectVersionStores, releaseProjectPlugins, seedDemoBoard, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { announceConnectionChanged, connectorManagementActions, createPluginPlatform, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, DEMO_PROJECT_ID, ensureProjectPlugins, LocalProjectDatabase, MolisWorkLocalHost, openProjectVersionStores, releaseProjectPlugins, seedDemoBoard, withConnectorConnections, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { PluginHostEvents, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
@@ -62,7 +62,7 @@ async function platform(t: TestContext) {
     } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
   });
   const watcher = probe(S, [CHANGED], [OBSERVE]), switchedOff = probe(V, [CHANGED], [OBSERVE]), deaf = probe(D, [], []);
-  const report = await running.start([watcher, switchedOff, deaf].map(item => ({ definition: item.definition, trust: { level: "host" as const } })));
+  const report = await running.start([watcher, switchedOff, deaf].map(item => ({ definition: registerHostCode(item.definition) })));
   assert.deepEqual(report.failed, [], JSON.stringify(report));
   const installOf = (pluginId: string) => running.runtime.list().find(install => install.plugin_id === pluginId)!;
   return { running, watcher, switchedOff, deaf, installOf };

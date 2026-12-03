@@ -30,7 +30,7 @@ export interface PluginPlatformHome {
   completeText(): HostCompleteText | null | undefined;
   /** The Home's stores (W4-11): a plugin is given a library only when the library is registered here as its own. */
   readonly stores: HomeStoreRegistry;
-  /** What a person agreed to for the plugins of this Home, and the publishers they pinned (ac-trust): one answer for every project. */
+  /** What a person agreed to for the plugins of this Home: one answer for every project. */
   readonly consents: PluginConsentLedger;
   assertStorageOwner(): StorageOwner;
 }
@@ -117,8 +117,8 @@ export function storesWithFixtures(fixtures: HomeSideOptions["pluginFixtures"]):
 export type PluginFixture = PluginDefinition | PluginOwnerFilesEntry;
 
 /**
- * The test fixtures the Host bound to this Home was given, as start entries for a project's platform. Never `host` trust: a
- * fixture is not a plugin the Host ships, so it registers under its installation id and no shipped plugin's id.
+ * The test fixtures the Host bound to this Home was given, as start entries for a project's platform. A fixture is not
+ * code the Host's build owns, so it may take no shipped plugin's id and runs in the Host's process only as the object the Host admitted.
  */
 export function projectFixtureEntries(homeDirectory: string | undefined): PluginPlatformEntry[] {
   return pluginFixtureEntries(fixtureDeclarationsFor(homeDirectory, "project"));
@@ -130,7 +130,7 @@ export function pluginFixtureDeclarations(fixtures: readonly PluginFixture[]): P
 }
 
 /**
- * What a Host given test fixtures admits to its Runtimes' process without `host` trust (S-75 ⑥): the fixtures it starts, and the
+ * What a Host given test fixtures admits to its Runtimes' process without owning them (S-75 ⑥): the fixtures it starts, and the
  * definitions its test installs by hand (`pluginFixtures.installed`, a set the test fills before it installs). Objects, as given.
  */
 export function fixtureAdmission(entries: readonly PluginPlatformEntry[], installed: ReadonlySet<PluginDefinition> | undefined): InProcessAdmission {
@@ -143,17 +143,12 @@ export function installedFixturesFor(homeDirectory: string | undefined): Readonl
   return homeDirectory ? sides.get(path.resolve(homeDirectory))?.options.pluginFixtures?.installed : undefined;
 }
 
-/** The bundled folder the Host bound to this Home was given (a test's), or none: the release's own (`bundledPackagesDirectory`). */
-export function bundledDirectoryFor(homeDirectory: string | undefined): string | undefined {
-  return homeDirectory ? sides.get(path.resolve(homeDirectory))?.options.bundledPluginsDirectory : undefined;
-}
-
 /** A Host's test fixtures run in each partition beside the built-ins (batch 109-3): there is no Home start list for them. */
 export function fixtureDeclarationsFor(homeDirectory: string | undefined, scope: "home" | "project"): PluginPlatformEntry[] {
   return scope === "home" ? [] : pluginFixtureDeclarations(homeDirectory ? sides.get(path.resolve(homeDirectory))?.options.pluginFixtures?.project ?? [] : []);
 }
 
-/** Both scopes use the same in-process fixture, without `host` trust, declarations. */
+/** Both scopes use the same in-process fixture declarations, which the Host does not own. */
 export function pluginFixtureEntries(fixtures: readonly PluginFixture[]): PluginPlatformEntry[] {
   return pluginFixtureDeclarations(fixtures).map(entry => {
     const { definition } = entry;

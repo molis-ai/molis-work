@@ -10,8 +10,7 @@ import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/p
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { ownerFilesProbe, ownerFilesProject } from "./fixtures/plugin-owner-files.js";
-import { runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
-import { HOST_BUILD_TRUST } from "@molis-ai/molis-work-plugin-runtime";
+import { runningProjectPlatform, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 
 // specs/archive/repository-anti-corruption/slices/pg022-manifest-declarations.md, P3: a plugin's image connections are declared in its
 // Manifest (`image_generation`) and nowhere else. A Manifest's own model choice (`settings_entries.model_configuration`) was retired with its
@@ -76,7 +75,7 @@ test("RAC-313 a definition that declares image connections and is not on the Hos
   const name = "besideimages", beside = ownerFilesProbe(name, "project");
   const definition = declaring(beside.withoutFiles(), { image_generation: { store_name: name, read_permission: beside.read, write_permission: beside.write, generate_permission: beside.write } });
   installed.add(definition); // the test acts as the Host's code here: it admits this one object to the process (S-75 ⑥)
-  const { install } = platform.runtime.install({ trust: { level: "unsigned" }, definition, deployment: "local", grants: [...beside.permissions, "model:invoke"] });
+  const { install } = platform.runtime.install({ definition, deployment: "local", grants: [...beside.permissions, "model:invoke"] });
   await assert.rejects(platform.runtime.start(install.install_id), /启动失败/u, name);
   assert.equal(beside.contexts.length, 0, `${name}: its code never ran`);
   assert.equal(platform.runtime.get(install.install_id).last_error_code, "plugin.declaration_invalid", name);
@@ -91,7 +90,7 @@ test("RAC-314 a project plugin that declares image connections starts with the s
   const declaration = { store_name: "projectimages", read_permission: probe.read, write_permission: probe.write, generate_permission: probe.write };
   const definition = declaring(probe.withoutFiles(), { image_generation: declaration });
   // The Host's own build names its namespace itself; anything else in process is refused (RAC-313).
-  const report = await project.platform.start([{ definition, trust: HOST_BUILD_TRUST }]);
+  const report = await project.platform.start([{ definition: registerHostCode(definition) }]);
   assert.deepEqual(report.running, [probe.id], "the declaration does not stop it");
   const images = probe.contexts.at(-1)!.services?.imageGeneration;
   assert.ok(images, "the project instance is given image generation");
@@ -101,7 +100,7 @@ test("RAC-314 a project plugin that declares image connections starts with the s
   assert.equal(state.has_key, false);
   // Without a Home there are no connections to use: the plugin starts, without the service.
   const before = probe.contexts.length;
-  await homeless.platform.start([{ definition, trust: HOST_BUILD_TRUST }]);
+  await homeless.platform.start([{ definition: registerHostCode(definition) }]);
   assert.equal(probe.contexts.length, before + 1);
   assert.equal(probe.contexts.at(-1)!.services?.imageGeneration, undefined);
 });

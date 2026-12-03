@@ -14,8 +14,7 @@ import {
   LocalProjectDatabase,
   bindDeclaredDefaults,
   createPluginPlatform,
-  seedDemoBoard,
-} from "@molis-ai/molis-work-app-local-host";
+  seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
 import { DIFF_PLUGIN_ID, createDiffPlugin } from "@molis-ai/molis-work-plugin-diff";
 import { GIT_PLUGIN_ID, createGitPlugin } from "@molis-ai/molis-work-plugin-git";
@@ -75,10 +74,10 @@ test("四个插件在真平台上一起起来，没有一个被依赖挡住", as
   try {
     const { store, platform } = project(directory);
     const report = await platform.start([
-      { definition: createDiffPlugin(), trust: { level: "host" } },
-      { definition: createGitPlugin(), trust: { level: "host" } },
-      { definition: snapshotReaderPlugin(), trust: { level: "host" } },
-      { definition: createCodingPlugin(), trust: { level: "host" } },
+      { definition: registerHostCode(createDiffPlugin()) },
+      { definition: registerHostCode(createGitPlugin()) },
+      { definition: registerHostCode(snapshotReaderPlugin()) },
+      { definition: registerHostCode(createCodingPlugin()) },
     ]);
     assert.deepEqual(report.failed, []);
     assert.deepEqual(report.blocked, []);
@@ -100,9 +99,9 @@ test("Coding fixed output reaches Diff through the production default binding wi
   try {
     // As the Host's start list gives them: default wiring applies only between plugins that ship with the Host (W4-03).
     await platform.start([
-      { definition: capturing(createCodingPlugin(), context => { coding = context; }), trust: { level: "host" } },
-      { definition: createGitPlugin(), trust: { level: "host" } },
-      { definition: createDiffPlugin(), trust: { level: "host" } },
+      { definition: registerHostCode(capturing(createCodingPlugin(), context => { coding = context; })) },
+      { definition: registerHostCode(createGitPlugin()) },
+      { definition: registerHostCode(createDiffPlugin()) },
     ]);
     bindDeclaredDefaults(platform, DEMO_PROJECT_ID, "tester");
     assert.equal(platform.wiring.selectedGroup(DIFF_PLUGIN_ID), "snapshots", "publishing must not change the user's comparison group");
@@ -127,8 +126,8 @@ test("the default wiring leaves a 成果 version the person gave an input in pla
   const { store, platform, artifacts } = project(directory);
   try {
     await platform.start([
-      { definition: createCodingPlugin(), trust: { level: "host" } },
-      { definition: createGitPlugin(), trust: { level: "host" } }, { definition: createDiffPlugin(), trust: { level: "host" } },
+      { definition: registerHostCode(createCodingPlugin()) },
+      { definition: registerHostCode(createGitPlugin()) }, { definition: registerHostCode(createDiffPlugin()) },
     ]);
     const diffPort = (name: string) => platform.wiring.view().plugins.find(plugin => plugin.plugin_id === DIFF_PLUGIN_ID)!.ports.find(port => port.port === name)!;
     const changeset = () => diffPort("changeset");

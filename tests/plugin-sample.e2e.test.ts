@@ -1,6 +1,6 @@
 import { openPluginTestDatabase } from "./fixtures/plugin-test-database.js";
 import { connectorControl } from "./fixtures/connector-control.js";
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -428,8 +428,8 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
       localePacks: given => {
         const ownerRoot = given.manifest.plugin_uuid === secondDefinition.manifest.plugin_uuid ? secondProject : project;
         return pluginLocaleReader(given.manifest, path => existsSync(join(ownerRoot, path)) ? readFileSync(join(ownerRoot, path), "utf8") : null);
-      } }), { hostIds: ISOLATED_HOST_IDS, actions });
-    const installed = runtime.install({ trust: { level: "unsigned" }, definition, deployment: "local" });
+      } }), { owners: ISOLATED_OWNERS, actions });
+    const installed = runtime.install({ definition, deployment: "local" });
     const installId = installed.install.install_id;
     // Installing is the one consent: it grants every permission the Manifest declares (user decision 2026-11-28), and nothing runs before start.
     assert.deepEqual([...installed.install.grants].sort(), definition.manifest.permissions.map(permission => permission.permission).sort());
@@ -469,7 +469,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     const previewed = await actions.client.invoke(caller, previewResult, { artifact: artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, reference) }) as { media_type: string; data: string };
     assert.equal(previewed.media_type, "text/markdown");
     assert.equal(previewed.data, "# Local sample result\n\nResult 1\n");
-    const secondId = runtime.install({ trust: { level: "unsigned" }, definition: secondDefinition, deployment: "local" }).install.install_id;
+    const secondId = runtime.install({ definition: secondDefinition, deployment: "local" }).install.install_id;
     runtime.grant(secondId, secondDefinition.manifest.permissions.map(permission => permission.permission));
     await runtime.start(secondId);
     const secondAction = (suffix: string) => secondDefinition.manifest.actions!.find(item => item.capability_id === "769402f6-4a20-40fd-b71d-43e5c07df80f." + suffix)!;

@@ -1,4 +1,3 @@
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { chmod, mkdtemp, rm, stat } from "node:fs/promises";
@@ -14,13 +13,13 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { STATE_VOCABULARIES } from "@molis-ai/molis-work-contracts/platform/state-vocabulary";
 import {
-  HOST_BUILD_TRUST, MemoryPluginRuntimeRepository, PLUGIN_LIFECYCLE_MACHINE, PLUGIN_RELEASE_ARTIFACTS_SCHEMA_SQL, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL,
+  MemoryPluginRuntimeRepository, PLUGIN_LIFECYCLE_MACHINE, PLUGIN_RELEASE_ARTIFACTS_SCHEMA_SQL, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL,
   PluginRuntime, SqlitePluginRuntimeReleaseArtifactRepository, SqlitePluginRuntimeRepository, createPluginRuntimeReleaseArtifact,
   lifecycleGuarded, pluginManifestDigest, projectStateMachines, stateMachineActionProvider, type StateMachineRegistryPorts,
 } from "@molis-ai/molis-work-plugin-runtime";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import type { SandboxPluginContract } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, readSandboxPackage } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, readSandboxPackage, registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { PACKAGE_PLUGIN_ID, packageFiles, payloadOf } from "./fixtures/sandbox-package.js";
 
@@ -100,29 +99,29 @@ test("SMP-06 S-state-machine-redemption a built-in plugin whose code runs other 
   ];
   for (const [label, delivered] of wrong) {
     const starts: string[] = [];
-    const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS });
-    const broken = runtime.install({ trust: HOST_BUILD_TRUST, definition: definitionOf(manifestOf(id, [declared]), delivered, starts), deployment: "local" }).install.install_id;
-    const sound = runtime.install({ trust: HOST_BUILD_TRUST, definition: definitionOf(manifestOf(other, [machineOf(other)]), () => [machineOf(other)], starts), deployment: "local" }).install.install_id;
+    const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
+    const broken = runtime.install({ definition: registerHostCode(definitionOf(manifestOf(id, [declared]), delivered, starts)), deployment: "local" }).install.install_id;
+    const sound = runtime.install({ definition: registerHostCode(definitionOf(manifestOf(other, [machineOf(other)]), () => [machineOf(other)], starts)), deployment: "local" }).install.install_id;
     await assert.rejects(runtime.start(broken), error => error instanceof Error && (delivered === undefined || !Array.isArray(delivered()) || error.message.includes(id + ".")), label);
     assert.notEqual(runtime.get(broken).state, "running", label);
     assert.equal(runtime.contribution(broken), null, label);
     await runtime.start(sound);
     assert.equal(runtime.get(sound).state, "running", label + ": another plugin still starts");
   }
-  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS });
-  const matching = runtime.install({ trust: HOST_BUILD_TRUST, definition: definitionOf(manifestOf(id, [declared]), () => [declared]), deployment: "local" }).install.install_id;
+  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
+  const matching = runtime.install({ definition: registerHostCode(definitionOf(manifestOf(id, [declared]), () => [declared])), deployment: "local" }).install.install_id;
   await runtime.start(matching);
   assert.equal(runtime.get(matching).state, "running");
 });
 
 test("SMP-06 SMP-15 a development plugin is checked when its code gives machines, and starts when it gives none", async () => {
   const id = "c7c068f4-2310-42e8-8acb-b620bd25bab6", declared = machineOf(id);
-  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS });
-  const silent = runtime.install({ trust: { level: "unsigned" }, definition: definitionOf(manifestOf(id, [declared]), undefined), deployment: "local" }).install.install_id;
+  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
+  const silent = runtime.install({ definition: definitionOf(manifestOf(id, [declared]), undefined), deployment: "local" }).install.install_id;
   await runtime.start(silent);
   assert.equal(runtime.get(silent).state, "running", "a form with no code declaration is not checked against code");
-  const second = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS });
-  const lying = second.install({ trust: { level: "unsigned" }, deployment: "local",
+  const second = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
+  const lying = second.install({ deployment: "local",
     definition: definitionOf(manifestOf(id, [declared]), () => [{ ...declared, states: { open: "blocked", closed: "done" } }]) }).install.install_id;
   await assert.rejects(second.start(lying), error => error instanceof Error && error.message.includes(declared.machine_id));
   assert.notEqual(second.get(lying).state, "running");
@@ -132,10 +131,10 @@ function registryFixture() {
   const db = openTestSqlite(":memory:");
   db.exec(PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL + PLUGIN_RELEASE_ARTIFACTS_SCHEMA_SQL);
   const repository = new SqlitePluginRuntimeRepository(db), releases = new SqlitePluginRuntimeReleaseArtifactRepository(db);
-  const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS });
+  const runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
   const starts: string[] = [];
   const install = (manifest: PluginManifest, archive = true) => {
-    const id = runtime.install({ trust: { level: "unsigned" }, definition: definitionOf(manifest, undefined, starts), deployment: "local" }).install.install_id;
+    const id = runtime.install({ definition: definitionOf(manifest, undefined, starts), deployment: "local" }).install.install_id;
     if (archive) releases.save(createPluginRuntimeReleaseArtifact(manifest, "throw new Error('entrypoint executed')"));
     return id;
   };

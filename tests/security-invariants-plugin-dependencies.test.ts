@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { createPluginPlatform } from "@molis-ai/molis-work-app-local-host";
+import { createPluginPlatform, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import type { ActionCallContext, ActionDefinition, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -45,7 +45,7 @@ async function fixture(t: TestContext) {
       permissions: [...declare ? ["actions:invoke"] : [], ...write ? ["dependency:write"] : []].map(permission => ({ permission, reason: "Call a public dependency" })),
       capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [command, read] },
       async start(value) { context = value; return { kind: "app", actions: [command, read].map(action => ({ ...action, handle: () => work(borrowed ?? value.services!.actions!.dependencies!) })) }; } };
-    const report = await platform.start([{ definition, trust: { level: "host" } }]); assert.deepEqual(report.failed, []);
+    const report = await platform.start([{ definition: registerHostCode(definition) }]); assert.deepEqual(report.failed, []);
     const installation = () => platform.runtime.list().find(record => record.plugin_id === id)!;
     return { id, installation, get directory() { return context!.services!.actions!.dependencies; }, borrow: (directory: PluginActionDirectory) => { borrowed = directory; },
       invoke: (run: typeof work, mode: "command" | "query" = "command", caller: Partial<ActionCallContext> = {}) => {

@@ -65,7 +65,7 @@ for (const mode of ["allowed", "source-missing", "pages-removed", "controlled ow
   assert.notEqual((await pending).status, 200);
   if (mode === "disabled") await platform.supervisor.enable(pluginId);
   if (mode === "removed") {
-    const again = platform.runtime.install({ trust: { level: "unsigned" }, definition: probe.definition, deployment: "local", grants: ["storage:private"] }).install;
+    const again = platform.runtime.install({ definition: probe.definition, deployment: "local", grants: ["storage:private"] }).install;
     await platform.runtime.start(again.install_id);
   }
   assert.equal(probe.contexts.at(-1)!.services!.storage!.get("delivered"), null);

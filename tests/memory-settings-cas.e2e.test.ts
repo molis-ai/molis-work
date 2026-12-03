@@ -429,7 +429,7 @@ test("D0246/D0247 installation review reveals the full signed body as inert text
   const body = excerpt + '<img src="/injected" onerror="globalThis.installInjected=true"> signed tail';
   const f = await open(t, call => {
     assert.ok(call.path.endsWith("/install/preview"), `review must not confirm installation: ${call.path}`);
-    return { body: { preview_id: "review", name: "审阅测试", runtime_scope: "project", publisher: { key_id: "test-key", pinned_label: "测试发布者" },
+    return { body: { preview_id: "review", name: "审阅测试", runtime_scope: "project", publisher: { publisher_id: "测试发布者", key_id: "test-key" },
       preview: { plugin_id: "884fd18d-8ea6-41e0-a481-49b57b410149", version: "1.0.0", permissions: [], jobs: [] }, skills: [], effects: {},
       agent_bodies: [{ kind: "role", name: "签名角色", change: "changed", excerpt, body, truncated: true, total_chars: Array.from(body).length }] } };
   }, false, "plugins");

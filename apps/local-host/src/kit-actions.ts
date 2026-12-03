@@ -8,7 +8,6 @@ import { comparePluginVersions } from "@molis-ai/molis-work-plugin-sdk";
 import { agentDefinitionsActionProvider } from "./agent-definitions/kit-report.js";
 import { systemSkillPackWords } from "./agent-definitions/skill-catalog-host.js";
 import { systemPackInstallId, systemSkillPacks } from "./agent-definitions/system-skill-packs.js";
-import { HomeConsentLedger } from "./home-plugin-store.js";
 import { agentMcpKitProvider, mcpAccessKitProvider } from "./kit-mcp-reports.js";
 import { localPublisherKeyId } from "./installed-plugin-publisher.js";
 import { PLUGIN_INSTALL_READ } from "./plugin-install-actions.js";
@@ -72,7 +71,7 @@ export const pluginsKitReport = defineKitReportAction("plugins.kit.report", 1, "
  */
 export async function pluginKitHeaders(home: string, source: ProjectPluginHost, caller: ActionCallContext, systemSkillsDirectory?: string): Promise<KitReport> {
   const { reference, installations } = await scopeInstallations(source, caller);
-  const context = { localKey: localPublisherKeyId(home), pins: new Map(new HomeConsentLedger(home).publishers().map(pin => [pin.key_id, pin])), locale: caller.locale };
+  const context = { localKey: localPublisherKeyId(home), locale: caller.locale };
   // A sandbox package's earlier releases are still kept as they were signed, so a header can say which version it last upgraded from
   // (§4.2, 9-10); the install record keeps only the current version. One directory read per plugin and publisher, not per installation.
   const store = new SandboxPackageStore(home), retained = new Map<string, ReturnType<SandboxPackageStore["retainedVersions"]>>();
@@ -83,7 +82,7 @@ export async function pluginKitHeaders(home: string, source: ProjectPluginHost, 
   };
   const lastUpgrade = (record: (typeof installations)[number]["record"]): { from: string; to: string; at: string } | undefined => {
     // A Host-built plugin comes with the build; only a package kept as it was signed can name an earlier release.
-    if (record.execution !== "sandbox" || record.publisher_trust === "host") return undefined;
+    if (record.execution !== "sandbox") return undefined;
     const versions = keptVersions(record.plugin_id, record.publisher_signature);
     const earlier = versions.filter(entry => comparePluginVersions(entry.version, record.version) < 0)
       .reduce<{ version: string; saved_at: string } | undefined>((highest, entry) => !highest || comparePluginVersions(entry.version, highest.version) > 0 ? entry : highest, undefined);
@@ -96,7 +95,7 @@ export async function pluginKitHeaders(home: string, source: ProjectPluginHost, 
     const upgraded = lastUpgrade(record);
     return { source: kitPluginSource(record, manifest, context, name), description: (summary ?? "").slice(0, 2000),
       status: record.state === "running" ? "enabled" as const : "disabled" as const,
-      ...(record.execution === "sandbox" && manifest?.kind === "content" && record.publisher_trust !== "host" ? { exportable: true as const } : {}),
+      ...(record.execution === "sandbox" && manifest?.kind === "content" ? { exportable: true as const } : {}),
       ...(upgraded ? { upgraded } : {}) };
   });
   const gone = (await keptUninstalled(source, reference)).filter(record => !live.some(pack => pack.source.install_id === record.install_id))

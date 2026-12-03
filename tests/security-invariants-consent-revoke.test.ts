@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { MemoryPluginConsentLedger, PLUGIN_TRUST_SCHEMA_SQL, SqlitePluginConsentLedger, consentStands, type PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginConsentLedger, PLUGIN_CONSENT_SCHEMA_SQL, SqlitePluginConsentLedger, consentStands, type PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { MolisWorkLocalHost, PLUGIN_CONSENT_PERMISSIONS, pluginConsentActions, pluginConsentProvider } from "@molis-ai/molis-work-app-local-host";
 
 // S-77 (ac-trust T5): an agreement is taken back by the person and only the person. Revoking writes `revoked_at` once and nothing else
@@ -21,7 +21,7 @@ const record = (ledger: PluginConsentLedger, grantedBy: "user" | "host_build" = 
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
 
 const memory = (): PluginConsentLedger => new MemoryPluginConsentLedger();
-const sqlite = (): PluginConsentLedger => { const db = new DatabaseSync(":memory:"); db.exec(PLUGIN_TRUST_SCHEMA_SQL); return new SqlitePluginConsentLedger(db as never); };
+const sqlite = (): PluginConsentLedger => { const db = new DatabaseSync(":memory:"); db.exec(PLUGIN_CONSENT_SCHEMA_SQL); return new SqlitePluginConsentLedger(db as never); };
 
 function revokesOnce(ledger: PluginConsentLedger): void {
   const row = record(ledger);

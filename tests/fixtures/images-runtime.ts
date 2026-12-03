@@ -9,9 +9,9 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext, PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { installHostUiText, registeredBuiltinText, LocalProjectDatabase, MolisWorkLocalHost, openHomePluginStore, openProjectVersionStores, partitionPluginScope, startPartitionPluginInstance,
-  type PartitionPluginInstance, type PartitionPluginScope } from "@molis-ai/molis-work-app-local-host";
+  type PartitionPluginInstance, type PartitionPluginScope, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
-import { HOST_BUILD_TRUST, installIdentity } from "@molis-ai/molis-work-plugin-runtime";
+import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginActions } from "./plugin-actions.js";
 import { createImagesPlugin, imagesManifest, IMAGES_ACTION_PERMISSIONS,
   imagesActions, type ImageJob } from "@molis-ai/molis-work-plugin-images";
@@ -53,7 +53,7 @@ export async function imageRuntimeFixture(t: TestContext, options: {
         const actions = pluginActions(store, id);
         const ports = { store, ...openProjectVersionStores(store), projectId: id, actorId: LOCAL_PERSON_ACTOR_ID, homeDirectory: home, actions };
         const scope = partitionPluginScope(home, id, imagesManifest.plugin_uuid, installIdentity(definition.manifest));
-        const instance = await startPartitionPluginInstance(ports, scope, [{ definition, trust: HOST_BUILD_TRUST, localePacks: () => registeredBuiltinText(imagesManifest) }], installs.db);
+        const instance = await startPartitionPluginInstance(ports, scope, [{ definition: registerHostCode(definition), localePacks: () => registeredBuiltinText(imagesManifest) }], installs.db);
         return { store, registry: actions.registry, instance, scope };
       })();
       running.set(id, started);

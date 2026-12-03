@@ -93,7 +93,6 @@ async function harness(hooks: { installed?(): Promise<void>; committing?(): Prom
     importer.confirm(input, person, { ...control, ...person }) };
   const kept = () => records.map(record => packages.load(record.plugin_id, record.publisher_signature, record.version).packaged!);
   const nothingWritten = () => {
-    assert.deepEqual(ledger.publishers(), [], "no publisher was pinned");
     assert.equal(existsSync(join(home, "plugin-packages")), false, "no package was kept");
     assert.deepEqual(records, [], "nothing was installed");
     assert.equal(publisherKeyId(), null, "no signing identity was created");
@@ -197,7 +196,6 @@ test("SKC-10 S-skill-import confirming makes one content package signed by this 
     const first = await h.service.preview({ source }, who);
     const result = await h.service.confirm({ preview_id: first.preview_id, skill_ids: ["notes", "agenda"], scope: "project" }, who);
     assert.deepEqual(result, { plugin_id: first.package.plugin_id, version: "1.0.0", publisher_key_id: h.publisherKeyId() });
-    assert.deepEqual(h.ledger.publishers().map(pin => [pin.key_id, pin.label]), [[h.publisherKeyId(), "这台电脑"]], "this Home's publisher, pinned when the person confirmed");
     const [installed] = h.kept();
     assert.equal(installed!.manifest.kind, "content");
     assert.deepEqual(installed!.manifest.methods!.map(method => [method.skill_id, method.version]), [["notes", 1], ["agenda", 1]]);
@@ -323,7 +321,7 @@ for (const scope of ["project", "home"] as const) test(`SKC-10 SPC-15 S-skill-im
       const prior = contentPackageDraft({ plugin_uuid: "2b5e6c27-adfc-43cc-94c1-2c66accc9b4d", version: "1.0.0", name: "Previous publication",
         scope: "home", skills: [skillFromFolder(new Map([["SKILL.md", Buffer.from(good("prior"))]]))] });
       const { preview_id: priorPreview } = await h.client.invoke(h.person, signing, prior) as LocalPackageSignResult;
-      await h.client.invoke(h.person, pluginInstallActions.confirm, { preview_id: priorPreview, consent: true, pin_label: "My existing publisher" });
+      await h.client.invoke(h.person, pluginInstallActions.confirm, { preview_id: priorPreview, consent: true });
       const signChecks: string[] = [];
       const person: ActionCallContext = { ...h.person, permissions: [...h.person.permissions, SKILLS_MANAGE_PERMISSION],
         validate_authority: async reference => {
@@ -345,7 +343,8 @@ for (const scope of ["project", "home"] as const) test(`SKC-10 SPC-15 S-skill-im
         { plugins: Array<{ plugin_id: string; version: string; state: string }> };
       assert.deepEqual(listed.plugins.filter(item => item.plugin_id === result.plugin_id).map(item => [item.version, item.state]), [["1.0.0", "running"]]);
       assert.deepEqual(homeAgentDefinitions(h.home).methods().filter(item => item.owner_id === result.plugin_id).map(item => item.name).sort(), ["notes", "plain"]);
-      assert.deepEqual(h.ledger.publishers().map(pin => [pin.key_id, pin.label]), [[result.publisher_key_id, "My existing publisher"]]);
+      const priorKey = (listed.plugins.find(item => item.plugin_id === "2b5e6c27-adfc-43cc-94c1-2c66accc9b4d") as { publisher_signature?: string } | undefined)?.publisher_signature;
+      assert.equal(result.publisher_key_id, priorKey, "signed with the Home's existing publishing identity");
       assert.ok(signChecks.length > 0, "the import entered the shared signing action with this person's authority");
       assert.deepEqual([...new Set(signChecks)], [signing.provider_id]);
       await h.reopen();
@@ -374,7 +373,6 @@ for (const scope of ["project", "home"] as const) test(`SKC-10 SPC-15 S-skill-im
       const upgraded = store.load(next.plugin_id, next.publisher_key_id, next.version).packaged!;
       assert.deepEqual(upgraded.manifest.upgrade_compatibility?.compatible_from_versions, ["1.0.0"]);
       assert.deepEqual(upgraded.manifest.methods?.map(method => [method.skill_id, method.version]), [["notes", 2], ["plain", 1]]);
-      assert.deepEqual(h.ledger.publishers().map(pin => pin.label), ["My existing publisher"]);
     } finally { await h.close(); }
   } finally {
     if (was === undefined) delete process.env.HOME; else process.env.HOME = was;
@@ -398,7 +396,7 @@ test("SPC-15 S-skill-import a retained 9.0.0 makes the final import exceed the b
   const pack = { plugin_uuid: pluginId, name: `从 ${externalTool("claude-code").display_name} 导入的技能`, scope: "project" as const };
   const retained = contentPackageDraft({ ...pack, version: "9.0.0", skills: [skillFromFolder(new Map([["SKILL.md", body]]), { version: 9 })] });
   const { preview_id } = await h.client.invoke(person, signing, retained) as LocalPackageSignResult;
-  const { publisher_key_id } = await h.client.invoke(person, pluginInstallActions.confirm, { preview_id, consent: true, pin_label: "Previous publisher" }) as { publisher_key_id: string };
+  const { publisher_key_id } = await h.client.invoke(person, pluginInstallActions.confirm, { preview_id, consent: true }) as { publisher_key_id: string };
   await h.control("uninstall", { plugin_id: pluginId, keep_data: true });
   await rm(identityPath(h.home));
 
@@ -450,7 +448,6 @@ test("SKC-10 S-skill-import cancelled or revoked imports cannot sign or commit a
       await reached;
       if (reason === "cancelled") controller.abort(new ActionError("actions.cancelled", "cancelled")); else revoked = true;
       resume(); await rejected;
-      assert.deepEqual(h.ledger.publishers(), [], "no pin committed after the wait");
       assert.equal(existsSync(join(h.home, "plugin-packages")), false, "no package committed");
       assert.deepEqual(h.records, [], "no install committed");
       assert.equal(h.signOutcomes.some(outcome => outcome.ok), false, "the nested signing action never returned a preview");

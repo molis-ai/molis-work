@@ -21,7 +21,7 @@ import type { SkillBodyReadResult, SkillCatalogEntry } from "@molis-ai/molis-wor
 import type { SignedRoleView } from "../agent-definitions/agent-definitions.js";
 import type { SkillUse } from "../agent-definitions/skill-settings.js";
 
-/** A signed installation in a work's scope, and the check that it still is (its record, publisher and pin) before a handoff. */
+/** A signed installation in a work's scope, and the check that it still is (its record and installation) before a handoff. */
 export interface SignedBinding { installation: SignedAgentInstallation; assertCurrent(): void }
 import type { StoredWork } from "./assistant-store.js";
 import { assistantErrors } from "./assistant-errors.js";

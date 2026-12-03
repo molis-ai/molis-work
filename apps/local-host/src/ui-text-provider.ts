@@ -69,13 +69,14 @@ export function hostTextProblems(): readonly TextProblem[] {
 }
 
 /**
- * The key prefixes of the platform's own words: the shared words (`common`), the locale rows of the resource registry (`workbench`, `im-ui`) and
- * the Host's own surfaces (Shelf, the plugin studio). A package that is not of the Host's build may not key its words with one (batch 113 W1-c):
- * `t()` finds the platform's words by these prefixes, and the Host reserves them before any plugin is activated.
+ * The key prefixes of the platform's own words, each with its owner (batch 113 X-1a): the shared words (`common`) and the locale rows of the
+ * resource registry (`workbench`, `im-ui`) are the platform's (`null`), each Host surface's (Shelf, the plugin studio) is that surface's
+ * `plugin_uuid`. `t()` finds the platform's words by these prefixes, so an install keying its words with one it does not own is refused
+ * before any plugin is activated (`assertOwnedNames`).
  */
-export const PLATFORM_TEXT_PREFIXES: ReadonlySet<string> = new Set([SHARED_OWNER,
-  ...BASELINE_REGISTRY.resources.filter(row => row.kind === "locale").map(row => platformTextOwner(row.owner).prefix),
-  ...HOST_SURFACE_REGISTRATIONS.map(({ manifest }) => pluginTextOwner(manifest).prefix)]);
+export const PLATFORM_TEXT_PREFIX_OWNERS: ReadonlyMap<string, string | null> = new Map<string, string | null>([[SHARED_OWNER, null],
+  ...BASELINE_REGISTRY.resources.filter(row => row.kind === "locale").map(row => [platformTextOwner(row.owner).prefix, null] as const),
+  ...HOST_SURFACE_REGISTRATIONS.map(({ manifest }) => [pluginTextOwner(manifest).prefix, manifest.plugin_uuid] as const)]);
 
 /** A platform owner has no Manifest: the first web language is its default, the one a page with no choice shows. */
 const PLATFORM_DEFAULT_LOCALE = DEFAULT_WEB_LOCALE;
@@ -129,7 +130,6 @@ export function registeredBuiltinText(manifest: PluginManifest): PluginLocaleRea
 
 /** The installed declaration must match the build before its words can come from the registration. */
 export function registeredInstallationText(record: PluginInstanceRecord): PluginLocaleReader | null {
-  if (record.publisher_trust !== "host") return null;
   const manifest = shippedPartByManifestId(record.plugin_id)?.manifest;
   return manifest && pluginManifestDigest(manifest) === record.manifest_digest ? registeredBuiltinText(manifest) : null;
 }

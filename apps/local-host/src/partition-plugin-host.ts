@@ -3,7 +3,7 @@ import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { PERSONAL_SPACE_DIRECTORY, ProjectsModule, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { installIdentity, isHostTrust, registerPluginOffHere, resolveActionProviderId, resolveManifestText, sandboxProviderId } from "@molis-ai/molis-work-plugin-runtime";
+import { installIdentity, registerPluginOffHere, resolveActionProviderId, resolveManifestText, sandboxProviderId } from "@molis-ai/molis-work-plugin-runtime";
 import { installedLocalePacks } from "./installed-action-registration.js";
 import { manifestWordResolver } from "./ui-text-provider.js";
 import type { PluginDueReminder, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -190,8 +190,8 @@ export function homeRestored(home: string): void {
   }
 }
 
-/** The provider its instance in a partition registers: a plugin that ships with the Host under its plugin_id, any other under its installation. */
-const providerOf = (entry: PluginPlatformEntry) => entry.trust && isHostTrust(entry.trust) ? entry.definition.manifest.plugin_uuid : installIdentity(entry.definition.manifest);
+/** The provider its instance in a partition registers, by the one rule every installation's provider follows (`resolveActionProviderId`). */
+const providerOf = (entry: PluginPlatformEntry) => resolveActionProviderId({ plugin_id: entry.definition.manifest.plugin_uuid, execution: entry.definition.execution ?? "host" });
 
 export class PartitionPluginHost {
   readonly assembly: PartitionPluginAssembly<PartitionPluginInstance>;

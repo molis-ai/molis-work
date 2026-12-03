@@ -21,7 +21,7 @@ import { pluginTextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sd
 import { pluginTextOwnerOfPrefix } from "@molis-ai/molis-work-ui-host";
 import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { MemoryPluginConsentLedger, SqlitePluginRuntimeRepository, pluginPackageSigningBytes, signPluginPackage, type PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
-import { DEMO_PROJECT_ID, HomeConsentLedger, HOST_PLUGIN_IDS, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, SandboxPackageStore, molisWorkHostProjectReference,
+import { DEMO_PROJECT_ID, HOST_PLUGIN_IDS, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, SandboxPackageStore, molisWorkHostProjectReference,
   pluginConsentProvider, pluginInstallActions, pluginInstallProvider, runLocalPluginDevelopment, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
@@ -32,9 +32,8 @@ import { integrationPackage } from "./fixtures/home-upgrade-source.js";
 const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
 // S-84 (ac-trust T2): a plugin is installed from a signed package only through one path the person walks, and the Host checks the package
-// before it writes anything. Unsigned, altered, wrongly signed, from a revoked publisher, or not in the sandbox package format: refused at
-// the preview; the confirmation takes only a preview the Host made for this person here, pins a publisher only when the person says so,
-// and every one of these actions is the person's own (audience `user`, a protected entry's `user_action`).
+// before it writes anything. Unsigned, altered, wrongly signed, or not in the sandbox package format: refused at the preview; the
+// confirmation takes only a preview the Host made for this person here, with their consent, and every one of these actions is the person's own (audience `user`, a protected entry's `user_action`).
 
 const AT = "2026-10-25T00:00:00.000Z";
 const who = { project_id: "project-one", actor_id: LOCAL_PERSON_ACTOR_ID };
@@ -52,20 +51,19 @@ const installRecord = (manifest: PluginManifest): PluginInstanceRecord => ({ ins
  */
 async function harness(ledger: PluginConsentLedger = new MemoryPluginConsentLedger(), recordInstalls = false, beforeInstalled?: () => Promise<void>) {
   const home = await mkdtemp(join(tmpdir(), "molis-work-install-"));
-  const installed: Array<{ project: string; plugin: string; trust: unknown }> = [];
+  const installed: Array<{ project: string; plugin: string }> = [];
   const projectRecords: PluginInstanceRecord[] = [];
   const service = new PluginInstallService({ ledger, packages: new SandboxPackageStore(home), now: () => AT,
     installInProject: async (project, release) => {
-      installed.push({ project, plugin: release.pluginId, trust: release.packaged?.trust });
+      installed.push({ project, plugin: release.pluginId });
       if (!recordInstalls) return;
       const record = installRecord(release.packaged!.manifest);
       const earlier = projectRecords.findIndex(item => item.plugin_id === record.plugin_id && item.publisher_signature === record.publisher_signature);
       if (earlier >= 0) projectRecords[earlier] = { ...record, state: projectRecords[earlier]!.state }; else projectRecords.push(record);
     },
     installed: async () => { await beforeInstalled?.(); return projectRecords.map(record => ({ record, manifest: undefined })); }, control: async () => "disabled" });
-  /** Nothing the install path writes exists: no pinned publisher, no kept package, no installation. */
+  /** Nothing the install path writes exists: no kept package, no installation. */
   const nothingWritten = () => {
-    assert.deepEqual(ledger.publishers(), [], "no publisher was pinned");
     assert.equal(existsSync(join(home, "plugin-packages")), false, "no package was kept");
     assert.deepEqual(installed, [], "nothing was installed");
   };
@@ -97,7 +95,7 @@ test("SPC-15 S-84 the public signing action keeps only its declared input and re
   assert.deepEqual(assertActionInput(localPackageSignAction.action.input_schema, { ...draft, actor_id: "somebody" }), draft);
   assert.deepEqual(assertActionInput(localPackageSignAction.action.input_schema, { ...draft, files: [{ ...draft.files[0], bytes: 1 }, ...draft.files.slice(1)] }), draft);
   assert.equal(output({ preview_id: "preview" }), true);
-  // That the real Host returns nothing but the preview ID is asserted on its answer (SPC-15 S-84 S-87 below), not by a schema.
+  // That the real Host returns nothing but the preview ID is asserted on its answer (SPC-15 S-84 below), not by a schema.
 });
 
 test("SPC-15 S-84 local signing refuses invalid content and unauthorized calls before creating an identity or an installation", async t => {
@@ -147,28 +145,24 @@ test("SPC-15 S-84 the manifest budget includes the final publisher before openin
   h.nothingWritten();
 });
 
-test("SPC-15 S-84 S-87 a real Host signs for preview, ordinary confirmation installs and pins, and a revoked Home publisher cannot sign again", async t => {
+test("SPC-15 S-84 a real Host signs for preview, and ordinary confirmation installs once", async t => {
   const h = await installedPackageHost();
   t.after(h.close);
   const { preview_id, ...rest } = await h.client.invoke(h.person, signRef, localDraft()) as LocalPackageSignResult;
   assert.deepEqual(rest, {});
   assert.match(preview_id, /^[0-9a-f-]{36}$/u);
   assert.equal(existsSync(identityPath(h.home)), true);
-  assert.deepEqual(h.ledger.publishers(), []);
   assert.equal(existsSync(join(h.home, "plugin-packages")), false);
   const installed = async () => (await h.client.invoke(h.person, pluginInstallActions.installed, {}) as { plugins: Array<{ plugin_id: string; version: string }> })
     .plugins.filter(plugin => plugin.plugin_id === localContentId);
   assert.deepEqual(await installed(), []);
-  const confirmed = await h.client.invoke(h.person, pluginInstallActions.confirm, { preview_id, consent: true, pin_label: "My Home key" }) as
+  const confirmed = await h.client.invoke(h.person, pluginInstallActions.confirm, { preview_id, consent: true }) as
     { plugin_id: string; version: string; publisher_key_id: string };
   assert.deepEqual([confirmed.plugin_id, confirmed.version], [localContentId, "1.0.0"]);
   assert.deepEqual((await installed()).map(plugin => plugin.version), ["1.0.0"]);
-  assert.deepEqual(h.ledger.publishers().map(pin => [pin.key_id, pin.label]), [[confirmed.publisher_key_id, "My Home key"]]);
   const store = new SandboxPackageStore(h.home);
   assert.equal(store.load(localContentId, confirmed.publisher_key_id, "1.0.0").packaged?.manifest.publisher.signature, confirmed.publisher_key_id);
   await assert.rejects(h.client.invoke(h.person, pluginInstallActions.confirm, { preview_id, consent: true }), refused("plugin.preview_unknown"));
-  h.ledger.revokePublisher(confirmed.publisher_key_id, AT);
-  await assert.rejects(h.client.invoke(h.person, signRef, localDraft("project", "2.0.0")), refused("plugin.publisher_revoked"));
   assert.deepEqual(store.releases(localContentId, confirmed.publisher_key_id).map(pkg => pkg.manifest.version), ["1.0.0"]);
 });
 
@@ -191,15 +185,16 @@ test("SPC-15 S-84 an ordinary held preview is readable only by its owner, stays 
   }
   const view = h.service.readPreview(previewId, who);
   assert.equal(view.runtime_scope, "project");
-  assert.equal(view.publisher.pinned_label, null);
+  const homeKey = h.service.readPreview(personal, who).publisher.key_id;
+  assert.equal(view.publisher.key_id, homeKey, "the Home's one signing identity signs both drafts");
   assert.deepEqual(h.service.readPreview(previewId, who), view);
-  await h.service.confirm({ preview_id: previewId, consent: true, pin_label: "My key" }, who);
+  await h.service.confirm({ preview_id: previewId, consent: true }, who);
   assert.throws(() => h.service.readPreview(previewId, who), refused("plugin.preview_unknown"));
   await assert.rejects(h.service.confirm({ preview_id: previewId, consent: true }, who), refused("plugin.preview_unknown"));
 
   const expiring = await sign();
   now += 14 * 60_000;
-  assert.equal(h.service.readPreview(expiring, who).publisher.pinned_label, "My key");
+  assert.equal(h.service.readPreview(expiring, who).publisher.key_id, homeKey);
   now += 60_000;
   assert.throws(() => h.service.readPreview(expiring, who), refused("plugin.preview_unknown"));
   await assert.rejects(h.service.confirm({ preview_id: expiring, consent: true }, who), refused("plugin.preview_unknown"));
@@ -366,48 +361,26 @@ test("RAC-383 S-84 an unknown runtime scope is refused before signing with plugi
   } finally { await h.done(); }
 });
 
-test("RAC-382 S-84 a publisher the person has not pinned is pinned only when they give a name, and a preview confirms once", async () => {
+test("RAC-382 S-84 a preview needs the person's consent, belongs to its project, and confirms once", async () => {
   const h = await harness();
   try {
     const publisher = newPublisher(), bundle = signedPackage(publisher);
     const preview = await h.service.preview({ bundle }, who);
-    assert.deepEqual([preview.preview.publisher_pinned, preview.publisher.pinned_label, preview.preview.trust], [false, null, "pinned"]);
-    await assert.rejects(h.service.confirm({ preview_id: preview.preview_id, consent: true }, who), refused("plugin.publisher_untrusted"));
+    assert.equal(preview.publisher.key_id, publisher.identity);
+    await assert.rejects(h.service.confirm({ preview_id: preview.preview_id, consent: false }, who), refused("plugin.consent_required"));
     h.nothingWritten();
-    await assert.rejects(h.service.confirm({ preview_id: preview.preview_id, consent: true, pin_label: "Example" }, who), refused("plugin.preview_unknown"), "the preview was used up");
-
-    const again = await h.service.preview({ bundle }, who);
-    await assert.rejects(h.service.confirm({ preview_id: again.preview_id, consent: false, pin_label: "Example" }, who), refused("plugin.consent_required"));
+    const other = await h.service.preview({ bundle }, who);
+    await assert.rejects(h.service.confirm({ preview_id: other.preview_id, consent: true }, { ...who, project_id: "another-project" }), refused("plugin.preview_unknown"), "a preview belongs to its project");
     h.nothingWritten();
-    const third = await h.service.preview({ bundle }, who);
-    await assert.rejects(h.service.confirm({ preview_id: third.preview_id, consent: true, pin_label: "Example" }, { ...who, project_id: "another-project" }), refused("plugin.preview_unknown"), "a preview belongs to its project");
 
-    const fourth = await h.service.preview({ bundle }, who);
-    assert.deepEqual(await h.service.confirm({ preview_id: fourth.preview_id, consent: true, pin_label: "Example" }, who), { plugin_id: PACKAGE_PLUGIN_ID, version: "1.0.0", publisher_key_id: publisher.identity });
-    assert.deepEqual(h.ledger.publishers().map(pin => [pin.key_id, pin.label, pin.pinned_by, pin.revoked_at]), [[publisher.identity, "Example", LOCAL_PERSON_ACTOR_ID, null]]);
-    assert.deepEqual(h.installed, [{ project: who.project_id, plugin: PACKAGE_PLUGIN_ID, trust: { level: "pinned", publisher_key_id: publisher.identity } }]);
+    const confirmed = await h.service.preview({ bundle }, who);
+    assert.deepEqual(await h.service.confirm({ preview_id: confirmed.preview_id, consent: true }, who), { plugin_id: PACKAGE_PLUGIN_ID, version: "1.0.0", publisher_key_id: publisher.identity });
+    assert.deepEqual(h.installed, [{ project: who.project_id, plugin: PACKAGE_PLUGIN_ID }]);
+    await assert.rejects(h.service.confirm({ preview_id: confirmed.preview_id, consent: true }, who), refused("plugin.preview_unknown"), "the preview was used up");
 
-    const pinned = await h.service.preview({ bundle: signedPackage(publisher, undefined, { version: "1.1.0" }) }, who);
-    assert.deepEqual([pinned.preview.publisher_pinned, pinned.publisher.pinned_label], [true, "Example"], "a pinned publisher's next package needs no pinning");
-    await h.service.confirm({ preview_id: pinned.preview_id, consent: true }, who);
+    const next = await h.service.preview({ bundle: signedPackage(publisher, undefined, { version: "1.1.0" }) }, who);
+    await h.service.confirm({ preview_id: next.preview_id, consent: true }, who);
     assert.equal(h.installed.length, 2);
-  } finally { await h.done(); }
-});
-
-test("RAC-382 S-84 a publisher whose pin was revoked is refused at the preview and again at the confirmation", async () => {
-  const memory = new MemoryPluginConsentLedger();
-  let revoked = false;
-  const h = await harness(Object.assign(Object.create(memory) as PluginConsentLedger, {
-    publishers: () => memory.publishers().map(pin => revoked ? { ...pin, revoked_at: AT } : pin) }));
-  try {
-    const publisher = newPublisher(), bundle = signedPackage(publisher);
-    const first = await h.service.preview({ bundle }, who);
-    await h.service.confirm({ preview_id: first.preview_id, consent: true, pin_label: "Example" }, who);
-    const waiting = await h.service.preview({ bundle: signedPackage(publisher, undefined, { version: "1.1.0" }) }, who);
-    revoked = true;
-    await assert.rejects(h.service.preview({ bundle }, who), refused("plugin.publisher_revoked"));
-    await assert.rejects(h.service.confirm({ preview_id: waiting.preview_id, consent: true }, who), refused("plugin.publisher_revoked"), "a preview made before the revocation");
-    assert.equal(h.installed.length, 1);
   } finally { await h.done(); }
 });
 
@@ -420,7 +393,7 @@ test("RAC-393 S-84 only the person's own action installs: no other audience reac
     const bundle = signedPackage(newPublisher());
     const preview = (context: ActionCallContext) => actions.invoke(context, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version }, { bundle });
     for (const audience of ["agent", "mcp", "workflow", "plugin"] as const) {
-      const seen = (await actions.discover(caller({ audience }))).filter(view => view.capability_id.startsWith("plugins.install.") || view.capability_id.startsWith("plugins.publishers."));
+      const seen = (await actions.discover(caller({ audience }))).filter(view => view.capability_id.startsWith("plugins.install."));
       assert.deepEqual(seen, [], `${audience} does not see them`);
       await assert.rejects(preview(caller({ audience })), error => error instanceof ActionError, `${audience} cannot call them`);
     }
@@ -429,12 +402,10 @@ test("RAC-393 S-84 only the person's own action installs: no other audience reac
     const person = caller({ user_action: { source: "management", conversation_ref: "cli:plugin-install", message_ref: "call-one" } });
     const shown = await preview(person) as { preview_id: string; preview: { plugin_id: string } };
     assert.equal(shown.preview.plugin_id, PACKAGE_PLUGIN_ID);
-    await assert.rejects(actions.invoke(caller(), { capability_id: pluginInstallActions.confirm.capability_id, version: 1 }, { preview_id: shown.preview_id, consent: true, pin_label: "Example" }), refused("actions.forbidden"));
+    await assert.rejects(actions.invoke(caller(), { capability_id: pluginInstallActions.confirm.capability_id, version: 1 }, { preview_id: shown.preview_id, consent: true }), refused("actions.forbidden"));
     h.nothingWritten();
-    const confirmed = await actions.invoke(person, { capability_id: pluginInstallActions.confirm.capability_id, version: 1 }, { preview_id: shown.preview_id, consent: true, pin_label: "Example" });
+    const confirmed = await actions.invoke(person, { capability_id: pluginInstallActions.confirm.capability_id, version: 1 }, { preview_id: shown.preview_id, consent: true });
     assert.equal((confirmed as { plugin_id: string }).plugin_id, PACKAGE_PLUGIN_ID);
-    const listed = await actions.invoke(person, { capability_id: pluginInstallActions.publishers.capability_id, version: 1 }, {}) as { publishers: Array<{ label: string }> };
-    assert.deepEqual(listed.publishers.map(pin => pin.label), ["Example"]);
   } finally { await h.done(); }
 });
 
@@ -464,9 +435,9 @@ test("S-84 a kept package is read back with the checks it was installed with: it
   const h = await harness();
   try {
     const publisher = newPublisher(), preview = await h.service.preview({ bundle: signedPackage(publisher) }, who);
-    await h.service.confirm({ preview_id: preview.preview_id, consent: true, pin_label: "Example" }, who);
+    await h.service.confirm({ preview_id: preview.preview_id, consent: true }, who);
     const store = new SandboxPackageStore(h.home), key = [PACKAGE_PLUGIN_ID, publisher.identity, "1.0.0"] as const;
-    assert.deepEqual([store.load(...key).pluginId, store.load(...key).packaged?.trust], [PACKAGE_PLUGIN_ID, { level: "pinned", publisher_key_id: publisher.identity }]);
+    assert.deepEqual([store.load(...key).pluginId, store.load(...key).packaged?.manifest.publisher.signature], [PACKAGE_PLUGIN_ID, publisher.identity]);
     assert.throws(() => store.load(PACKAGE_PLUGIN_ID, publisher.identity, "9.9.9"), /找不到已安装的插件包/);
     assert.throws(() => store.load(PACKAGE_PLUGIN_ID, newPublisher().identity, "1.0.0"), /找不到已安装的插件包/, "another publisher's key does not read it");
     const [directory] = await readdir(join(h.home, "plugin-packages"));
@@ -476,32 +447,32 @@ test("S-84 a kept package is read back with the checks it was installed with: it
   } finally { await h.done(); }
 });
 
-/** Previews and confirms a package as the person, naming its publisher; answers "installed" or the code it was refused with. */
+/** Previews and confirms a package as the person; answers "installed" or the code it was refused with. */
 const confirmIn = (service: PluginInstallService) => async (bundle: PluginPackageBundle) => {
   const preview = await service.preview({ bundle }, who);
-  return service.confirm({ preview_id: preview.preview_id, consent: true, pin_label: "Example" }, who)
+  return service.confirm({ preview_id: preview.preview_id, consent: true }, who)
     .then(() => "installed", (error: unknown) => error instanceof ActionError ? error.code : String(error));
 };
 
-test("RAC-1500 RAC-1501 RAC-1502 S-84 another publisher's package of a plugin the Home already holds is refused at the confirmation, before its publisher is pinned or the package is kept, whether that installation runs or is switched off", async () => {
+test("RAC-1500 RAC-1501 RAC-1502 S-84 another publisher's package of a plugin the Home already holds is refused at the confirmation, before the package is kept, whether that installation runs or is switched off", async () => {
   const h = await harness(undefined, true);
   try {
     const a = newPublisher(), b = newPublisher(), c = newPublisher();
     const confirm = confirmIn(h.service);
-    const snapshot = async () => ({ pins: h.ledger.publishers().map(pin => pin.key_id).sort(), dirs: (await readdir(join(h.home, "plugin-packages"))).sort(), installs: h.installed.length });
+    const snapshot = async () => ({ dirs: (await readdir(join(h.home, "plugin-packages"))).sort(), installs: h.installed.length });
     assert.equal(await confirm(signedPackage(a)), "installed", "a's plugin is in the Home's one install table");
 
     // Each step is compared with what was written just before it, and all of them in one assertion, so a failure shows every step.
     const step = async (bundle: PluginPackageBundle) => { const before = await snapshot(); return { code: await confirm(bundle), unchanged: isDeepStrictEqual(await snapshot(), before) }; };
     const results: Record<string, { code: string; unchanged: boolean }> = {};
-    results["RAC-1500 b, not pinned yet"] = await step(signedPackage(b, undefined, { version: "2.0.0" }));
-    assert.equal(await confirm(signedPackage(c, undefined, { pluginId: SECOND_PLUGIN_ID })), "installed", "c is pinned by a plugin of its own");
-    results["RAC-1501 c, pinned"] = await step(signedPackage(c, undefined, { version: "2.0.0" }));
+    results["RAC-1500 b, a new publisher"] = await step(signedPackage(b, undefined, { version: "2.0.0" }));
+    assert.equal(await confirm(signedPackage(c, undefined, { pluginId: SECOND_PLUGIN_ID })), "installed", "c has a plugin of its own");
+    results["RAC-1501 c, a publisher the Home knows"] = await step(signedPackage(c, undefined, { version: "2.0.0" }));
     h.projectRecords.find(record => record.plugin_id === PACKAGE_PLUGIN_ID)!.state = "disabled";
     results["RAC-1502 b, installation switched off"] = await step(signedPackage(b, undefined, { version: "2.1.0" }));
     const refusedUntouched = { code: "plugin.definition_conflict", unchanged: true };
-    assert.deepEqual(results, { "RAC-1500 b, not pinned yet": refusedUntouched, "RAC-1501 c, pinned": refusedUntouched, "RAC-1502 b, installation switched off": refusedUntouched },
-      "refused, with no publisher pinned, no package kept and nothing installed");
+    assert.deepEqual(results, { "RAC-1500 b, a new publisher": refusedUntouched, "RAC-1501 c, a publisher the Home knows": refusedUntouched, "RAC-1502 b, installation switched off": refusedUntouched },
+      "refused, with no package kept and nothing installed");
   } finally { await h.done(); }
 });
 
@@ -528,11 +499,12 @@ test("RAC-1680 S-84 S-reserved-host-prefix a package with a UUID the Host's buil
   } finally { await h.done(); }
 });
 
-test("PSD-04 PSD-04a S-reserved-host-prefix a signed package from outside the release folder is refused the release's own pack UUID and any system. id at the preview, before anything is written", async () => {
+test("PSD-04 S-reserved-host-prefix a signed package is refused any system. id at the preview, before anything is written", async () => {
   const h = await harness(undefined, true);
   try {
     const publisher = newPublisher();
-    const ids = ["ab5074d0-0b24-4126-88f0-451866f53709", "system.shelf", "system.artifacts", "system.characters"];
+    // A pack UUID the release folder carries is not reserved (PSD-04a, the install-identity suite): only `system.` ids and the Host's own code are.
+    const ids = ["system.example", "system.shelf", "system.artifacts", "system.characters"];
     const results: Record<string, string> = {};
     for (const id of ids) results[id] = await h.service.preview({ bundle: signedPackage(publisher, undefined, { pluginId: id }) }, who)
       .then(() => "previewed", (error: unknown) => error instanceof ActionError ? error.code : String(error));
@@ -618,11 +590,10 @@ test("RAC-1682 S-84 a compatible upgrade is saved and sent to the install port f
     for (const [state, version, from] of [["running", "1.1.0", "1.0.0"], ["disabled", "1.2.0", "1.1.0"]] as const) {
       h.projectRecords[0]!.state = state;
       const bundle = signedPackage(publisher, (_files, manifest) => { manifest.upgrade_compatibility = { compatible_from_versions: [from] }; }, { version });
-      const count = h.installed.length, pins = h.ledger.publishers();
+      const count = h.installed.length;
       assert.equal(await confirm(bundle), "installed");
       assert.equal(h.installed.length, count + 1);
       assert.equal(h.installed.at(-1)!.project, who.project_id);
-      assert.deepEqual(h.ledger.publishers(), pins);
       assert.equal((await readdir(join(h.home, "plugin-packages"))).length, count + 1);
     }
   } finally { await h.done(); }
@@ -630,11 +601,11 @@ test("RAC-1682 S-84 a compatible upgrade is saved and sent to the install port f
 
 type Harness = Awaited<ReturnType<typeof harness>>;
 
-/** What the install path has written so far: the pinned publishers, the kept packages, the installations. */
-const writtenBy = async (h: Harness) => ({ pins: h.ledger.publishers().map(pin => pin.key_id).sort(), installs: h.installed.length,
+/** What the install path has written so far: the kept packages, the installations. */
+const writtenBy = async (h: Harness) => ({ installs: h.installed.length,
   dirs: existsSync(join(h.home, "plugin-packages")) ? (await readdir(join(h.home, "plugin-packages"))).sort() : [] });
 
-/** Confirms a package as the person, naming its publisher; answers the code it was refused with, and whether anything the install path writes changed. */
+/** Confirms a package as the person; answers the code it was refused with, and whether anything the install path writes changed. */
 const confirmStep = (h: Harness) => async (bundle: PluginPackageBundle) => {
   const before = await writtenBy(h);
   const code = await confirmIn(h.service)(bundle);
@@ -663,7 +634,7 @@ test("RAC-1837 S-84 BL-623 in a project, its own publisher's package of an insta
     results["a later version that declares nothing"] = await step(signedPackage(a, undefined, { version: "1.1.0" }));
     results["a later version that declares another source"] = await step(signedPackage(a, declares("0.5.0"), { version: "1.1.0" }));
     const refusedUntouched = { code: "plugin.upgrade_required", unchanged: true };
-    assert.deepEqual(results, Object.fromEntries(Object.keys(results).map(name => [name, refusedUntouched])), "refused, with no publisher pinned, no package kept and nothing installed");
+    assert.deepEqual(results, Object.fromEntries(Object.keys(results).map(name => [name, refusedUntouched])), "refused, with no package kept and nothing installed");
     assert.equal(await confirmIn(h.service)(signedPackage(a, declares("1.0.0"), { version: "1.1.0" })), "installed", "its upgrade is not in the way");
     assert.equal(h.installed.length, 1, "and it went on to the install");
   } finally { await h.done(); }
@@ -671,7 +642,7 @@ test("RAC-1837 S-84 BL-623 in a project, its own publisher's package of an insta
 
 const mac = { skip: process.platform !== "darwin", timeout: 60_000 };
 
-test("RAC-382 S-84 confirming in a real Host installs the package under pinned trust and starts it in the sandbox", mac, async () => {
+test("RAC-382 S-84 confirming in a real Host installs the package and starts it in the sandbox", mac, async () => {
   const home = await mkdtemp(join(tmpdir(), "molis-work-install-host-"));
   const databasePath = join(home, "project.sqlite");
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
@@ -683,19 +654,18 @@ test("RAC-382 S-84 confirming in a real Host installs the package under pinned t
     const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: DEMO_PROJECT_ID, permissions: PLUGIN_INSTALL_PERMISSIONS,
       user_action: { source: "management", conversation_ref: "cli:plugin-install", message_ref: "call-host" } };
     const preview = await client.invoke(person, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version }, { bundle: signedPackage(publisher) }) as { preview_id: string };
-    await client.invoke(person, { capability_id: pluginInstallActions.confirm.capability_id, version: 1 }, { preview_id: preview.preview_id, consent: true, pin_label: "Example" });
+    await client.invoke(person, { capability_id: pluginInstallActions.confirm.capability_id, version: 1 }, { preview_id: preview.preview_id, consent: true });
 
     // Batch 109-3: the record is in the Home's one install table, which keeps installs only (the project library keeps none); what runs is
     // the project's own instance of it, in the sandbox.
     const { db } = openHomePluginStore(home);
     try {
       const record = new SqlitePluginRuntimeRepository(db).list().find((item: PluginInstanceRecord) => item.plugin_id === PACKAGE_PLUGIN_ID);
-      assert.deepEqual([record?.publisher_trust, record?.publisher_signature, record?.state, record?.version, record?.execution], ["pinned", publisher.identity, "installed", "1.0.0", "sandbox"]);
+      assert.deepEqual([record?.publisher_trust, record?.publisher_signature, record?.state, record?.version, record?.execution], ["unsigned", publisher.identity, "installed", "1.0.0", "sandbox"]);
     } finally { db.close(); }
     const rows = (await client.invoke(person, { capability_id: pluginInstallActions.installed.capability_id, version: pluginInstallActions.installed.version }, {}) as
       { plugins: Array<{ plugin_id: string; state: string; trust: string }> }).plugins.filter(row => row.plugin_id === PACKAGE_PLUGIN_ID);
     assert.deepEqual(rows.map(row => [row.state, row.trust]), [["running", "pinned"]], "it runs in the project it was installed from");
-    assert.deepEqual(new HomeConsentLedger(home).publishers().map(pin => [pin.key_id, pin.label]), [[publisher.identity, "Example"]]);
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
@@ -710,7 +680,7 @@ test("RAC-2640/2643 S-84 preview exposes each signed body and compares the compl
     assert.deepEqual(peek.skills?.map(item => [item.skill_id, item.name, item.change, item.state]), [["removed-method", "将被移除", undefined, "off"]]);
     assert.equal(peek.agent_bodies![0]!.excerpt, prefix, "200 code points, without splitting surrogate pairs");
     assert.equal(peek.preview.publisher_signature, publisher.identity); assert.equal(peek.preview.version, "1.1.0");
-    assert.deepEqual(await h.plugins(), []); assert.deepEqual(h.ledger.publishers(), []);
+    assert.deepEqual(await h.plugins(), []);
     await assert.rejects(h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id, version: 3 }, { bundle: first }));
     await assert.rejects(h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id, version: 4 }, { bundle: first }));
     await h.install(first);

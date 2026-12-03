@@ -37,7 +37,7 @@ test("Inbox shows and runs an installed plugin judgment, then withdraws advice w
     async start() { return { kind: "app", actions: [{ ...definition, handle: (_caller, input) => { assert.ok(_caller.permissions.includes("fixture:inbox")); inputs.push((input as { content: string }).content); return { status: "ok", suggested_behavior_ids: ["inbox.verify"] }; } }] }; } });
   admitted.add(plugin);
   const runtime = await projectPluginRuntime(localHost, reference);
-  const installed = runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: ["fixture:inbox"] }).install;
+  const installed = runtime.install({ definition: plugin, deployment: "local", grants: ["fixture:inbox"] }).install;
   await runtime.start(installed.install_id);
   const caller: ActionCallContext = { actor_id: "owner", project_id: projectId, audience: "user", permissions: [...INBOX_ACTION_PERMISSIONS, "fixture:inbox"] };
   // Inbox is a plugin of the project: its scene is there once the plugin has started, which an action of its own waits for.

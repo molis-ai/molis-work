@@ -1,5 +1,5 @@
 import { openInstallTestDatabase } from "./fixtures/plugin-test-database.js";
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_OWNERS, ownersOf } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -25,7 +25,7 @@ import {
   pluginManifestDigest,
   type PluginSupervisorReport,
 } from "@molis-ai/molis-work-plugin-runtime";
-import { nativePluginReleaseArtifact } from "@molis-ai/molis-work-app-local-host";
+import { nativePluginReleaseArtifact, registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
 
 const PLUGIN_ID = "a22f01f5-da69-4fdb-9a87-2339699c07b1";
 const SIGNATURE = "release-fixture-publisher";
@@ -50,7 +50,7 @@ test("SQLite release artifacts restore an installed Native version after Host re
       if (!allowUpgrade) throw new Error("fixture data check failed");
     }, { migratable_from_versions: ["1.0.0"] });
 
-    const initialRuntime = new PluginRuntime(runtimeRepository, new NativePluginExecutor(), { hostIds: ISOLATED_HOST_IDS });
+    const initialRuntime = new PluginRuntime(runtimeRepository, new NativePluginExecutor(), { owners: HOST_CODE_OWNERS });
     const initial = new PluginSupervisor(initialRuntime, {
       releaseArtifacts: releaseRepository,
     });
@@ -66,7 +66,7 @@ test("SQLite release artifacts restore an installed Native version after Host re
 
     // A fresh Runtime and Supervisor represent the next Host process. Its only
     // current definition is v2; the v1 implementation comes from SQLite.
-    const restartedRuntime = new PluginRuntime(new SqlitePluginRuntimeRepository(db), new NativePluginExecutor(), { hostIds: ISOLATED_HOST_IDS });
+    const restartedRuntime = new PluginRuntime(new SqlitePluginRuntimeRepository(db), new NativePluginExecutor(), { owners: HOST_CODE_OWNERS });
     const restarted = new PluginSupervisor(restartedRuntime, {
       releaseArtifacts: new SqlitePluginRuntimeReleaseArtifactRepository(db),
     });
@@ -136,14 +136,14 @@ test("an archived compatible Native release remains usable when a later candidat
     const old = definition("1.0.0", started);
     const compatible = definition("2.0.0", started, undefined, { compatible_from_versions: ["1.0.0"] });
     const laterCandidate = definition("3.0.0", started);
-    const runtime1 = new PluginRuntime(new SqlitePluginRuntimeRepository(db), new NativePluginExecutor(), { hostIds: ISOLATED_HOST_IDS });
-    const installed = runtime1.install({ trust: { level: "unsigned" }, definition: old, deployment: "local" });
+    const runtime1 = new PluginRuntime(new SqlitePluginRuntimeRepository(db), new NativePluginExecutor(), { owners: HOST_CODE_OWNERS });
+    const installed = runtime1.install({ definition: old, deployment: "local" });
     await runtime1.start(installed.install.install_id);
     await runtime1.stop(installed.install.install_id);
 
     // This simulates an install that predates release archives. The first
     // compatible Host release can run and persist its own factory for later use.
-    const runtime2 = new PluginRuntime(new SqlitePluginRuntimeRepository(db), new NativePluginExecutor(), { hostIds: ISOLATED_HOST_IDS });
+    const runtime2 = new PluginRuntime(new SqlitePluginRuntimeRepository(db), new NativePluginExecutor(), { owners: HOST_CODE_OWNERS });
     const host2 = new PluginSupervisor(runtime2, { releaseArtifacts: new SqlitePluginRuntimeReleaseArtifactRepository(db) });
     const report2 = await host2.start([{
       definition: compatible,
@@ -154,7 +154,7 @@ test("an archived compatible Native release remains usable when a later candidat
     assert.equal(started.at(-1), "2.0.0");
     await runtime2.stop(installed.install.install_id);
 
-    const runtime3 = new PluginRuntime(new SqlitePluginRuntimeRepository(db), new NativePluginExecutor(), { hostIds: ISOLATED_HOST_IDS });
+    const runtime3 = new PluginRuntime(new SqlitePluginRuntimeRepository(db), new NativePluginExecutor(), { owners: HOST_CODE_OWNERS });
     const host3 = new PluginSupervisor(runtime3, { releaseArtifacts: new SqlitePluginRuntimeReleaseArtifactRepository(db) });
     const report3 = await host3.start([{
       definition: laterCandidate,
@@ -177,10 +177,10 @@ test("a bundled Native plugin's older install moves up to the Host's version on 
   try {
     const started: string[] = [];
     const oldDefinition = definition("1.0.0", started);
-    const firstRuntime = new PluginRuntime(new SqlitePluginRuntimeRepository(db), new NativePluginExecutor(), { hostIds: ISOLATED_HOST_IDS });
+    const firstRuntime = new PluginRuntime(new SqlitePluginRuntimeRepository(db), new NativePluginExecutor(), { owners: HOST_CODE_OWNERS });
     const first = new PluginSupervisor(firstRuntime, { releaseArtifacts: new SqlitePluginRuntimeReleaseArtifactRepository(db) });
     let captured = 0;
-    await first.start([{ definition: oldDefinition, trust: { level: "host" }, releaseArtifact: { capture: () => { captured += 1; return "native-v1"; }, restore: () => oldDefinition } }]);
+    await first.start([{ definition: registerHostCode(oldDefinition), releaseArtifact: { capture: () => { captured += 1; return "native-v1"; }, restore: () => oldDefinition } }]);
     const installId = first.state(PLUGIN_ID)?.install_id;
     assert.ok(installId);
     // Batch 103-1: a build the Host ships is never restored, so its code is neither bundled nor kept; its Manifest still is, for the next start.
@@ -192,10 +192,9 @@ test("a bundled Native plugin's older install moves up to the Host's version on 
 
     const candidate = definition("2.0.0", started);
     assert.equal(candidate.manifest.upgrade_compatibility, undefined, "no list of versions it can come from");
-    const restartedRuntime = new PluginRuntime(new SqlitePluginRuntimeRepository(db), new NativePluginExecutor(), { hostIds: ISOLATED_HOST_IDS });
+    const restartedRuntime = new PluginRuntime(new SqlitePluginRuntimeRepository(db), new NativePluginExecutor(), { owners: HOST_CODE_OWNERS });
     const restarted = new PluginSupervisor(restartedRuntime, { releaseArtifacts: new SqlitePluginRuntimeReleaseArtifactRepository(db) });
-    const report = await restarted.start([{ definition: candidate, trust: { level: "host" },
-      releaseArtifact: { capture: () => "native-v2", restore: source => source === "native-v1" ? oldDefinition : candidate } }]);
+    const report = await restarted.start([{ definition: registerHostCode(candidate), releaseArtifact: { capture: () => "native-v2", restore: source => source === "native-v1" ? oldDefinition : candidate } }]);
     assert.deepEqual(report.running, [PLUGIN_ID]);
     assert.equal(restartedRuntime.get(installId).version, "2.0.0", "the install record says what runs");
     assert.equal(restarted.state(PLUGIN_ID)?.install_id, installId, "the same install keeps its data");
@@ -378,16 +377,16 @@ test("PluginRuntime.install with bundled moves the record to the build whatever 
     try {
       const installed = definition(installedVersion, [], undefined, undefined, { build: "before", publisherId: "molis-before", entrypoint: "./before.js" });
       const host = definition(hostVersion, [], undefined, undefined, { build: "after" });
-      const earlier = new PluginRuntime(new SqlitePluginRuntimeRepository(db), new NativePluginExecutor(), { hostIds: ISOLATED_HOST_IDS });
-      const first = earlier.install({ definition: installed, deployment: "local", trust: { level: "host" } }).install;
+      const earlier = new PluginRuntime(new SqlitePluginRuntimeRepository(db), new NativePluginExecutor(), { owners: HOST_CODE_OWNERS });
+      const first = earlier.install({ definition: registerHostCode(installed), deployment: "local" }).install;
       await earlier.start(first.install_id);
       await earlier.stop(first.install_id);
       const switchedOff = earlier.get(first.install_id);
       assert.equal(switchedOff.state, "disabled", direction);
 
       // The build that follows is another Host process's: one process never holds two implementations of one identity.
-      const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(db), new NativePluginExecutor(), { hostIds: ISOLATED_HOST_IDS });
-      const receipt = runtime.install({ definition: host, deployment: "local", trust: { level: "host" } });
+      const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(db), new NativePluginExecutor(), { owners: HOST_CODE_OWNERS });
+      const receipt = runtime.install({ definition: registerHostCode(host), deployment: "local" });
       const record = receipt.install;
       assert.equal(receipt.replayed, false, direction);
       assert.equal(record.version, hostVersion, direction);
@@ -399,7 +398,7 @@ test("PluginRuntime.install with bundled moves the record to the build whatever 
         assert.deepEqual(record[field], switchedOff[field], `${direction}: ${field} stays`);
       }
       assert.deepEqual(runtime.get(first.install_id), record, `${direction}: the repository holds the record that was returned`);
-      assert.equal(runtime.install({ definition: host, deployment: "local", trust: { level: "host" } }).replayed, true, `${direction}: the same build again changes nothing`);
+      assert.equal(runtime.install({ definition: registerHostCode(host), deployment: "local" }).replayed, true, `${direction}: the same build again changes nothing`);
       // The build is what starts, and it starts from the record it was moved onto.
       await runtime.start(first.install_id);
       assert.equal(runtime.get(first.install_id).state, "running", direction);
@@ -414,9 +413,9 @@ test("following a bundled build never changes the deployment of an installation"
   const db = openInstallTestDatabase(":memory:");
   try {
     const entrypoints: PluginManifest["entrypoints"] = [{ deployment: "local", entrypoint: "./index.js" }, { deployment: "server", entrypoint: "./server.js" }];
-    const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(db), new NativePluginExecutor(), { hostIds: ISOLATED_HOST_IDS });
-    const installed = runtime.install({ definition: definition("1.0.0", [], undefined, undefined, { entrypoints }), deployment: "local", trust: { level: "host" } }).install;
-    assert.throws(() => runtime.install({ definition: definition("0.3.0", [], undefined, undefined, { entrypoints }), deployment: "server", trust: { level: "host" } }),
+    const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(db), new NativePluginExecutor(), { owners: HOST_CODE_OWNERS });
+    const installed = runtime.install({ definition: registerHostCode(definition("1.0.0", [], undefined, undefined, { entrypoints })), deployment: "local" }).install;
+    assert.throws(() => runtime.install({ definition: registerHostCode(definition("0.3.0", [], undefined, undefined, { entrypoints })), deployment: "server" }),
       (error: unknown) => (error as { code?: string }).code === "plugin.state_invalid" && /部署环境/.test((error as Error).message));
     assert.deepEqual(runtime.get(installed.install_id), installed, "the refused follow left the record as it was");
   } finally {
@@ -457,7 +456,7 @@ test("a Manifest below the installed version is not followed for a plugin that i
     try {
       const started: string[] = [];
       const installedDefinition = definition("1.44.0", started);
-      const firstRuntime = new PluginRuntime(new SqlitePluginRuntimeRepository(db), new NativePluginExecutor(), { hostIds: ISOLATED_HOST_IDS });
+      const firstRuntime = new PluginRuntime(new SqlitePluginRuntimeRepository(db), new NativePluginExecutor(), { owners: HOST_CODE_OWNERS });
       const first = new PluginSupervisor(firstRuntime, { releaseArtifacts: new SqlitePluginRuntimeReleaseArtifactRepository(db) });
       await first.start([{ definition: installedDefinition,
         releaseArtifact: { capture: () => "native-1.44", restore: () => installedDefinition } }]);
@@ -467,7 +466,7 @@ test("a Manifest below the installed version is not followed for a plugin that i
       if (!storedRelease) db.exec("DELETE FROM plugin_runtime_release_artifacts");
 
       const lowerDefinition = definition("0.3.0", started);
-      const restartedRuntime = new PluginRuntime(new SqlitePluginRuntimeRepository(db), new NativePluginExecutor(), { hostIds: ISOLATED_HOST_IDS });
+      const restartedRuntime = new PluginRuntime(new SqlitePluginRuntimeRepository(db), new NativePluginExecutor(), { owners: HOST_CODE_OWNERS });
       const restarted = new PluginSupervisor(restartedRuntime, { releaseArtifacts: new SqlitePluginRuntimeReleaseArtifactRepository(db) });
       const report = await restarted.start([{ definition: lowerDefinition,
         releaseArtifact: { capture: () => "native-0.3", restore: source => source === "native-1.44" ? installedDefinition : lowerDefinition } }]);
@@ -497,7 +496,7 @@ test("BRC-06 · a changed same-version Manifest can only restore an intact store
       const buildA = definition("0.3.0", started, undefined, undefined, { build: "A" });
       const buildB = definition("0.3.0", started, undefined, undefined, { build: "B" });
       assert.notEqual(pluginManifestDigest(buildA.manifest), pluginManifestDigest(buildB.manifest), "one field of the Manifest differs");
-      const firstRuntime = new PluginRuntime(new SqlitePluginRuntimeRepository(db), new NativePluginExecutor(), { hostIds: ISOLATED_HOST_IDS });
+      const firstRuntime = new PluginRuntime(new SqlitePluginRuntimeRepository(db), new NativePluginExecutor(), { owners: HOST_CODE_OWNERS });
       const first = new PluginSupervisor(firstRuntime, { releaseArtifacts: new SqlitePluginRuntimeReleaseArtifactRepository(db) });
       await first.start([{ definition: buildA, releaseArtifact: { capture: () => "native-A", restore: () => buildA } }]);
       const installId = first.state(PLUGIN_ID)?.install_id;
@@ -507,7 +506,7 @@ test("BRC-06 · a changed same-version Manifest can only restore an intact store
       if (storedRelease === "tampered") db.exec(`UPDATE plugin_runtime_release_artifacts
         SET artifact_json = json_set(artifact_json, '$.manifest.name', 'Tampered release')`);
 
-      const restartedRuntime = new PluginRuntime(new SqlitePluginRuntimeRepository(db), new NativePluginExecutor(), { hostIds: ISOLATED_HOST_IDS });
+      const restartedRuntime = new PluginRuntime(new SqlitePluginRuntimeRepository(db), new NativePluginExecutor(), { owners: HOST_CODE_OWNERS });
       const restarted = new PluginSupervisor(restartedRuntime, { releaseArtifacts: new SqlitePluginRuntimeReleaseArtifactRepository(db) });
       const restored: string[] = [];
       const report = await restarted.start([{ definition: buildB,
@@ -541,12 +540,12 @@ test("BRC-06 · a changed same-version Manifest can only restore an intact store
 test("PluginRuntime.install without bundled refuses a lower version, a higher version without a declaration, and the same version with another Manifest", () => {
   const db = openInstallTestDatabase(":memory:");
   try {
-    const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(db), new NativePluginExecutor(), { hostIds: ISOLATED_HOST_IDS });
+    const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(db), new NativePluginExecutor(), { owners: HOST_CODE_OWNERS });
     const refusal = (candidate: PluginDefinition) => {
-      try { runtime.install({ trust: { level: "unsigned" }, definition: candidate, deployment: "local" }); return undefined; }
+      try { runtime.install({ definition: candidate, deployment: "local" }); return undefined; }
       catch (error) { return (error as { code?: string }).code; }
     };
-    runtime.install({ trust: { level: "unsigned" }, definition: definition("0.3.0", [], undefined, undefined, { build: "A" }), deployment: "local" });
+    runtime.install({ definition: definition("0.3.0", [], undefined, undefined, { build: "A" }), deployment: "local" });
     assert.equal(refusal(definition("0.2.0", [])), "plugin.upgrade_required", "a lower version is not an install over this one");
     assert.equal(refusal(definition("0.4.0", [])), "plugin.upgrade_required", "a higher one needs the declaration, or the person's confirmation in the market");
     assert.equal(refusal(definition("0.3.0", [], undefined, undefined, { build: "B" })), "plugin.definition_conflict");
@@ -560,14 +559,14 @@ test("PluginRuntime.install without bundled refuses a lower version, a higher ve
 test("PluginRuntime.install refuses the same version with another Manifest, and only a same-version declaration lets it through", () => {
   const db = openInstallTestDatabase(":memory:");
   try {
-    const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(db), new NativePluginExecutor(), { hostIds: ISOLATED_HOST_IDS });
+    const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(db), new NativePluginExecutor(), { owners: HOST_CODE_OWNERS });
     const buildA = definition("0.3.0", [], undefined, undefined, { build: "A" });
-    runtime.install({ trust: { level: "unsigned" }, definition: buildA, deployment: "local" });
-    assert.throws(() => runtime.install({ trust: { level: "unsigned" }, definition: definition("0.3.0", [], undefined, undefined, { build: "B" }), deployment: "local" }),
+    runtime.install({ definition: buildA, deployment: "local" });
+    assert.throws(() => runtime.install({ definition: definition("0.3.0", [], undefined, undefined, { build: "B" }), deployment: "local" }),
       (error: unknown) => (error as { code?: string }).code === "plugin.definition_conflict" && /请递增版本/.test((error as Error).message));
     // The one way through is the Manifest naming its own version as a compatible source (the Manifest contract allows exactly that).
     const declared = definition("0.3.0", [], undefined, { compatible_from_versions: ["0.3.0"] }, { build: "B" });
-    assert.doesNotThrow(() => runtime.install({ trust: { level: "unsigned" }, definition: declared, deployment: "local" }));
+    assert.doesNotThrow(() => runtime.install({ definition: declared, deployment: "local" }));
   } finally {
     db.close();
   }
@@ -579,7 +578,7 @@ test("a same-version declaration lets the changed build run without touching the
     const started: string[] = [];
     const permission = { permission: "artifact:read", reason: "读取绑定的文本快照" } as const;
     const buildA = definition("0.3.0", started, undefined, undefined, { build: "A", permissions: [permission] });
-    const firstRuntime = new PluginRuntime(new SqlitePluginRuntimeRepository(db), new NativePluginExecutor(), { hostIds: ISOLATED_HOST_IDS });
+    const firstRuntime = new PluginRuntime(new SqlitePluginRuntimeRepository(db), new NativePluginExecutor(), { owners: HOST_CODE_OWNERS });
     const first = new PluginSupervisor(firstRuntime, { releaseArtifacts: new SqlitePluginRuntimeReleaseArtifactRepository(db) });
     await first.start([{ definition: buildA, releaseArtifact: { capture: () => "native-A", restore: () => buildA } }]);
     const installId = first.state(PLUGIN_ID)?.install_id;
@@ -587,7 +586,7 @@ test("a same-version declaration lets the changed build run without touching the
     await firstRuntime.stop(installId);
 
     const startWith = async (candidate: PluginDefinition, tag: string) => {
-      const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(db), new NativePluginExecutor(), { hostIds: ISOLATED_HOST_IDS });
+      const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(db), new NativePluginExecutor(), { owners: HOST_CODE_OWNERS });
       const supervisor = new PluginSupervisor(runtime, { releaseArtifacts: new SqlitePluginRuntimeReleaseArtifactRepository(db) });
       const report = await supervisor.start([{ definition: candidate,
         releaseArtifact: { capture: () => tag, restore: source => source === "native-A" ? buildA : candidate } }]);
@@ -667,11 +666,10 @@ async function startProcess(db: SqliteDatabase, candidate: PluginDefinition,
   options: { bundled: boolean; archive: PluginDefinition[] }): Promise<HostProcess> {
   const restored: string[] = [];
   const label = (definition: PluginDefinition) => `native-${definition.manifest.version}-${pluginManifestDigest(definition.manifest).slice(0, 8)}`;
-  const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(db), new NativePluginExecutor(), { hostIds: ISOLATED_HOST_IDS });
+  const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(db), new NativePluginExecutor(), { owners: options.bundled ? ownersOf([candidate, ...options.archive]) : ISOLATED_OWNERS });
   const supervisor = new PluginSupervisor(runtime, { releaseArtifacts: new SqlitePluginRuntimeReleaseArtifactRepository(db) });
   const report = await supervisor.start([{
     definition: candidate,
-    ...(options.bundled ? { trust: { level: "host" } } : {}),
     releaseArtifact: {
       capture: () => label(candidate),
       restore: source => {

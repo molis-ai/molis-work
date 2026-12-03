@@ -19,7 +19,7 @@ import { newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
 import { fixture, mac, operate, operationsOf, person, ref } from "./fixtures/home-sandbox.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { serveTestHost } from "./fixtures/test-home.js";
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 
 const ID = "184cec63-8176-4882-ad27-3508b1ac7a38";
 
@@ -96,7 +96,7 @@ test("B27-PERM-02 BL-701 the plugin's own page runs the operation that uses a pr
   const client = f.host.actionClient(project.reference), caller = person(project.project_id);
   const read = await plainRead(client, caller);
   const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle: switchesPackage(read.capability_id) }) as { preview_id: string };
-  await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Test publisher" });
+  await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
   const runs = async () => operate(client, caller, await operationsOf(client, caller, ID), "runs", {}) as Promise<number>;
   const postFromPage = async (path: string, body: unknown) => {
     const page = await f.request(prefix + `/plugins/${ID}?frame=workbench`);
@@ -166,9 +166,9 @@ test("B27-PERM-04 BL-701 the Runtime counts projected rows in every grant ceilin
     publisher: { publisher_id: "fixture", signature: "agent-built:ceiling" }, entrypoints: [{ deployment: "local", entrypoint: "./plugin.mjs" }],
     ...(version === "1.0.0" ? {} : { upgrade_compatibility: { compatible_from_versions: ["1.0.0"] } }),
     permissions: [{ permission: "storage:private", reason: "x" }], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] } });
-  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS,
+  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: ISOLATED_OWNERS,
     permissionDeclarations: definition => projected.get(definition.manifest.version)!.map(permission => ({ permission, reason: "projected" })) });
-  const { install } = runtime.install({ definition: definitionOf("1.0.0"), deployment: "local", trust: { level: "unsigned" } });
+  const { install } = runtime.install({ definition: definitionOf("1.0.0"), deployment: "local" });
   assert.deepEqual(runtime.get(install.install_id)!.grants, ["network:request", "storage:private"], "the install holds the projected row");
   assert.throws(() => runtime.grant(install.install_id, ["storage:private", "secret:use"]), { code: "plugin.grant_denied" }, "a row nobody projected is past the ceiling");
   await runtime.upgrade({ install_id: install.install_id, definition: definitionOf("1.1.0") });

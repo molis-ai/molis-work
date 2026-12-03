@@ -15,8 +15,7 @@ import { caller, installedPackageHost, mac, observeSignedPackageLifecycle, proje
 // plugin and publisher is its upgrade (the install path, preview then confirm); switching it off and on and taking it off are three actions of
 // the person's own, `plugins.installed.{disable,enable,uninstall}@1`. BL623-01 an upgrade keeps the installation and its data and runs the new
 // code; BL623-02 what is not an upgrade is refused and changes nothing; BL623-03 switching off keeps the data and stays off across a restart,
-// switching on runs it again; BL623-04 taking it off keeps or deletes the data as the person says; BL623-05 a publisher taken back cannot be
-// switched on or upgraded but can be taken off; BL623-06 only the person, in a project, reaches the three actions; BL623-07 a plugin that did not
+// switching on runs it again; BL623-04 taking it off keeps or deletes the data as the person says; BL623-06 only the person, in a project, reaches the three actions; BL623-07 a plugin that did not
 // come from a signed package is not touched by them.
 
 const V2 = `export const operations = {
@@ -82,17 +81,17 @@ test("BL623-02 S-84 what is not an upgrade is refused and changes nothing: the s
     await unchanged();
     await assert.rejects(h.install(signedPackage(publisher, upgrade(false), { version: "1.1.0" })), refused("plugin.upgrade_required"), "a package that does not say it can be upgraded to from this version");
     await unchanged();
-    const pins = h.ledger.publishers();
+    const consents = h.ledger.consents(PACKAGE_PLUGIN_ID);
     const other = newPublisher();
     await assert.rejects(h.install(signedPackage(other, readsAndWrites, { version: "2.0.0" })), refused("plugin.definition_conflict"), "another publisher's package of the same plugin");
-    assert.deepEqual(h.ledger.publishers(), pins, "and that publisher was not pinned on the way");
+    assert.deepEqual(h.ledger.consents(PACKAGE_PLUGIN_ID), consents, "and no consent was recorded on the way");
     await unchanged();
   } finally { await h.close(); }
 });
 
-/** What the install path has written so far: the pinned publishers and the kept packages. */
-const writtenIn = async (h: Host) => ({ pins: h.ledger.publishers().map(pin => pin.key_id).sort(), dirs: (await readdir(join(h.home, "plugin-packages"))).sort() });
-/** Installs as the person; answers the code it was refused with, and whether the pins or the kept packages changed. */
+/** What the install path has written so far: the recorded consents and the kept packages. */
+const writtenIn = async (h: Host) => ({ consents: h.ledger.consents(PACKAGE_PLUGIN_ID).map(row => row.consent_id).sort(), dirs: (await readdir(join(h.home, "plugin-packages"))).sort() });
+/** Installs as the person; answers the code it was refused with, and whether the consents or the kept packages changed. */
 const installStep = (h: Host) => async (bundle: PluginPackageBundle) => {
   const before = await writtenIn(h);
   const code = await h.install(bundle).then(() => "installed", (error: unknown) => error instanceof ActionError ? error.code : String(error));
@@ -180,21 +179,6 @@ test("BL623-04 S-84 taking a signed plugin off keeps its data when the person sa
   } finally { await h.close(); }
 });
 
-test("BL623-05 S-84 S-87 a plugin of a publisher taken back cannot be switched on or upgraded, and the person can still take it off", mac, async () => {
-  const h = await installedPackageHost(), publisher = newPublisher();
-  try {
-    await h.install(signedPackage(publisher, readsAndWrites));
-    const { install_id } = await only(h);
-    await add(h, "one");
-    h.service().revokePublisher(publisher.identity);
-    await assert.rejects(h.control("enable", { plugin_id: PACKAGE_PLUGIN_ID }), refused("plugin.publisher_revoked"));
-    await assert.rejects(h.install(signedPackage(publisher, upgrade(), { version: "1.1.0" })), refused("plugin.publisher_revoked"));
-    assert.notDeepEqual(await h.data(install_id), [], "its data is still there");
-    assert.deepEqual(await h.control("uninstall", { plugin_id: PACKAGE_PLUGIN_ID, keep_data: false }), { plugin_id: PACKAGE_PLUGIN_ID, state: "uninstalled" });
-    assert.deepEqual(await h.data(install_id), [], "taken off, its data deleted as the person said");
-  } finally { await h.close(); }
-});
-
 test("BL623-06 S-84 only the person in a project reaches the three actions: an Agent, MCP, a workflow, a plugin, a call without the entry's credential and one without a project are refused, and nothing is reached", async () => {
   let reached = 0;
   const controlled: unknown[] = [];
@@ -266,12 +250,12 @@ test("RAC-2298 S-84 a quarantined signed-package plugin that meets a package tha
   const h = await installedPackageHost(), publisher = newPublisher(), observed = observeSignedPackageLifecycle(t);
   try {
     await quarantine(h, publisher, observed);
-    const installed = await only(h), pins = h.ledger.publishers(), data = await h.data(installed.install_id);
+    const installed = await only(h), consents = h.ledger.consents(PACKAGE_PLUGIN_ID), data = await h.data(installed.install_id);
     const directories = (await readdir(join(h.home, "plugin-packages"))).sort();
     assert.notDeepEqual(data, [], "the quarantined installation still holds its business data");
     await assert.rejects(h.install(signedPackage(publisher, readsAndWrites)), refused("plugin.upgrade_required"), "the same version again, after the quarantine");
     assert.deepEqual(await only(h), installed, "the installation is as it was, still quarantined");
-    assert.deepEqual(h.ledger.publishers(), pins, "and its publisher's pin");
+    assert.deepEqual(h.ledger.consents(PACKAGE_PLUGIN_ID), consents, "and its recorded consents");
     assert.deepEqual((await readdir(join(h.home, "plugin-packages"))).sort(), directories, "and the kept package");
     assert.deepEqual(await h.data(installed.install_id), data, "and its private data");
   } finally { await h.close(); }
@@ -283,7 +267,7 @@ test("RAC-2298 S-84 a signed-package plugin whose kept package is gone that meet
     await h.install(signedPackage(publisher, readsAndWrites));
     await add(h, "one");
     assert.deepEqual(await notes(h), ["one"], "the installation holds business data");
-    const pins = h.ledger.publishers(), data = await h.data((await only(h)).install_id);
+    const consents = h.ledger.consents(PACKAGE_PLUGIN_ID), data = await h.data((await only(h)).install_id);
     assert.notDeepEqual(data, [], "the installation's private data is not empty");
     const root = join(h.home, "plugin-packages"), [directory] = await readdir(root), kept = join(root, directory!);
     for (const file of await readdir(kept)) await unlink(join(kept, file));
@@ -291,7 +275,7 @@ test("RAC-2298 S-84 a signed-package plugin whose kept package is gone that meet
     const installed = await only(h);
     await assert.rejects(h.install(signedPackage(publisher, readsAndWrites)), refused("plugin.upgrade_required"), "the same version again, with the kept package gone");
     assert.deepEqual(await only(h), installed, "the installation is as it was");
-    assert.deepEqual(h.ledger.publishers(), pins, "and its publisher's pin");
+    assert.deepEqual(h.ledger.consents(PACKAGE_PLUGIN_ID), consents, "and its recorded consents");
     assert.deepEqual((await readdir(root)).sort(), [directory], "and the packages kept for it");
     assert.deepEqual(await readdir(kept), [], "with nothing written back");
     assert.deepEqual(await h.data(installed.install_id), data, "and its private data");

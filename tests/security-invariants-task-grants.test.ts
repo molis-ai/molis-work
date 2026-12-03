@@ -685,7 +685,7 @@ test("S-task-grant-subjects uninstalling a plugin takes its tasks' grants with i
   const client = home.host.actionClient(project.reference);
   // A signed package is installed in a project (batch 109-3: a Home-scope package is refused), its row in the Home's one install table.
   const preview = await client.invoke(installer(project.project_id), ref(pluginInstallActions.preview), { bundle: signedPackage(newPublisher()) }) as { preview_id: string };
-  await client.invoke(installer(project.project_id), ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Test publisher" });
+  await client.invoke(installer(project.project_id), ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
   const installed = await client.invoke(installer(project.project_id), ref(pluginInstallActions.installed), {}) as
     { plugins: Array<{ plugin_id: string; install_id: string; uninstall_target: unknown }> };
   const row = installed.plugins.find(item => item.plugin_id === PACKAGE_PLUGIN_ID), install = row?.install_id;
@@ -741,7 +741,7 @@ test("agent.task_grants.list localizes read_groups title_text and description_te
     });
   });
   const preview = await client.invoke(installer(project.project_id), ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
-  await client.invoke(installer(project.project_id), ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Localized publisher" });
+  await client.invoke(installer(project.project_id), ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
   const baseCaller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: project.project_id, permissions: ["projects:settings"] };
   const enListed = await client.invoke({ ...baseCaller, locale: "en" }, ref(agentTaskGrantActions.list), {}) as TaskGrantListResult;
   const zhListed = await client.invoke({ ...baseCaller, locale: "zh" }, ref(agentTaskGrantActions.list), {}) as TaskGrantListResult;

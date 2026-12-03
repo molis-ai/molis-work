@@ -45,8 +45,7 @@ export async function handlePluginTrustHttp(request: IncomingMessage, response: 
       const call = async (provider_id: string, definition: { capability_id: string; version: number }, input: unknown) =>
         client.invoke(await personContext(), { capability_id: definition.capability_id, version: definition.version, provider_id }, input);
       if (method === "GET" && route === "overview") {
-        const [installed, publishers] = await Promise.all([call(PLUGIN_INSTALL_PROVIDER_ID, pluginInstallActions.installed, {}), call(PLUGIN_INSTALL_PROVIDER_ID, pluginInstallActions.publishers, {})]);
-        return { status: 200, body: { ...(installed as object), ...(publishers as object) } };
+        return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, pluginInstallActions.installed, {}) as object };
       }
       if (method !== "POST") return null;
       if (route === "skills/import/preview" || route === "skills/import/confirm") {

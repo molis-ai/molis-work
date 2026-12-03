@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
-import { completeApiOAuth, connectorProtocolSecrets, createPluginPlatform, homeIntegrationRegistry, startApiOAuth, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { completeApiOAuth, connectorProtocolSecrets, createPluginPlatform, homeIntegrationRegistry, startApiOAuth, withConnectorConnections, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ConnectorPullReceipt } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
@@ -70,7 +70,7 @@ async function gmailRuntime(t: TestContext, transport: typeof fetch) {
       delivered += 1;
       return receipt;
     } }] }; } };
-  const started = await platform.start([{ definition, trust: { level: "host" }, grants: PERMISSIONS }]);
+  const started = await platform.start([{ definition: registerHostCode(definition), grants: PERMISSIONS }]);
   assert.deepEqual(started.failed, []);
   const install = platform.runtime.list().find(row => row.plugin_id === id)!;
   stop = async () => { await platform.closeCoordination(); if (platform.runtime.get(install.install_id)?.state === "running") await platform.runtime.stop(install.install_id); };

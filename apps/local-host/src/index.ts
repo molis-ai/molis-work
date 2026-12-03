@@ -49,7 +49,7 @@ export { sandboxedPluginDefinition } from "./installed-plugin-sandbox-definition
 export type { AgentRelease } from "./installed-release-shape.js";
 export { studioPublisherIdentity } from "./installed-plugin-publisher.js";
 export { createPluginPlatform } from "./plugin-platform.js";
-export { nativePluginReleaseArtifact } from "./native-plugin-release-artifact.js";
+export { nativePluginReleaseArtifact, registerHostCode } from "./native-plugin-release-artifact.js";
 export { bindDeclaredDefaults } from "./plugin-default-bindings.js";
 export { homeStores } from "./home-stores.js";
 export { createHostPermissions, hostEnabledPlugins, hostPermissionAnswers, type HostEnabledPlugins, type HostPermissions, type HostPluginSources } from "./permission-host.js";
@@ -163,7 +163,6 @@ export { connectorPluginSlotActions, connectorPluginSlotSwitch, connectorPluginS
 export { connectorUsagesSwitchAction } from "./connector-usage-switch.js";
 export { modelProviderSwitch } from "./model-provider-switch.js";
 export { PLUGIN_CONSENT_PERMISSIONS, pluginConsentActions, pluginConsentProvider } from "./installed-plugin-consent-actions.js";
-export { publisherStanding } from "./installed-publisher-standing.js";
 export { PLUGIN_INSTALL_PERMISSIONS, pluginControlActions, pluginInstallActions } from "./plugin-install-actions.js";
 export { pluginPackageExport } from "./plugin-package-export.js";
 export { pluginAgentRegistration } from "./plugin-instructions.js";
@@ -189,6 +188,7 @@ export { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS, localOwnerPermiss
 export { artifactActionProvider, artifactLinkSubjectsPort } from "./artifact-actions.js";
 export { artifactPluginInputs, bindArtifactPluginInput } from "./artifact-plugin-inputs.js";
 export { HOST_PLUGIN_IDS } from "./host-plugin-ids.js";
+export { HOST_CODE_OWNERS } from "./host-code-owners.js";
 export { connectorRecordActions, CONNECTOR_RECORDS_READ } from "./connector-record-actions.js";
 export { connectorSetupAction } from "./connector-setup.js";
 export { connectorSetupExecuteAction } from "./connector-setup-execute.js";

@@ -7,7 +7,7 @@ import { ActionError, type ActionCallContext, type ActionDefinition } from "@mol
 import type {
   PluginArtifactPublishInput, PluginArtifactWriter, PluginDatabaseDeclaration, PluginDefinition, PluginHostServices, PluginManifest, PluginProjectDatabaseTransaction,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 
 import { UiHost } from "@molis-ai/molis-work-ui-host";
@@ -143,7 +143,7 @@ async function platform(t: TestContext) {
   const main: ReturnType<typeof probe> = probe("pinmain", [WRITE], () => peer.services()), peer: ReturnType<typeof probe> = probe("pinpeer", [WRITE], () => main.services());
   const bare = probe("pinbare", []), probes = [main, peer, bare];
   // The probes stand in for plugins this Host ships (host trust).
-  assert.deepEqual((await running.start(probes.map(item => ({ definition: item.definition, trust: { level: "host" as const } })))).running.toSorted(), probes.map(item => item.id).toSorted());
+  assert.deepEqual((await running.start(probes.map(item => ({ definition: registerHostCode(item.definition) })))).running.toSorted(), probes.map(item => item.id).toSorted());
   const noted = (name: string) => probes.some(item => store.db.prepare(`SELECT 1 FROM ${item.short}_notes WHERE text = ?`).get(name) !== undefined);
   const pinned = (name: string) => store.db.prepare(`SELECT i.project_id, i.producer_plugin_id AS plugin, i.producer_binding_signature AS signature,
     v.producer_plugin_version AS version, v.created_by AS author, v.scope FROM library_artifacts i JOIN library_artifact_versions v USING (artifact_id) WHERE artifact_id = ?`).all(`pin-${name}`);

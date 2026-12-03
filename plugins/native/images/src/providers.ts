@@ -36,7 +36,7 @@ export async function generateProviderImages(input: ImageProviderRequest, signal
   const outputs = await abortable(generate(input, signal), signal);
   signal.throwIfAborted();
   if (!outputs.length) throw imagesErrors.no_image("厂商已响应，但没有返回图片。请检查模型是否支持生图、提示词限制及所选 API 协议。");
-  return outputs.slice(0, 4).map(image => checkedImage(Buffer.from(image.bytes), image.mime));
+  return outputs.map(image => checkedImage(Buffer.from(image.bytes), image.mime));
 }
 
 export function checkedImage(bytes: Buffer, advertisedMime?: string): ProviderImage {

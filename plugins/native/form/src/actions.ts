@@ -7,17 +7,17 @@ import type { promoteForm } from "./promote.js";
 import { formErrors } from "./error.js";
 import type { FormStores } from "./store.js";
 import { createFormSearchHandlers, formSearchActions } from "./search.js";
-import { FORM_ANSWER_LIMIT, formFillPageFilename, formFillPageHtml, formResultsCsv, formResultsCsvFilename } from "./fillpage.js";
+import { formFillPageFilename, formFillPageHtml, formResultsCsv, formResultsCsvFilename } from "./fillpage.js";
 import { formArtifactPreview, formArtifactPreviewHandler } from "./artifact-preview.js";
 
 const text = { type: "string" }, id = { ...text, minLength: 1, pattern: "\\S" }, version = { type: "integer", minimum: 1 };
 const optionFields = { id: text, label: text };
-const questionFields = { id: text, type: { enum: ["text", "singleChoice", "multiChoice", "dropdown", "rating", "date"] }, title: { ...text, maxLength: 200 }, required: { type: "boolean" }, order: { type: "integer" } };
+const questionFields = { id: text, type: { enum: ["text", "singleChoice", "multiChoice", "dropdown", "rating", "date"] }, title: text, required: { type: "boolean" }, order: { type: "integer" } };
 const question = object({ ...questionFields, options: array(object(optionFields)) }, Object.keys(questionFields));
 const questionInput = object({ ...questionFields, options: array(object(optionFields, [])) }, []);
 const recordFields = { id, project_id: id, title: text, description: text, status: { enum: ["draft", "published", "closed"] }, share_id: { type: ["string", "null"] }, questions: array(question), created_at: text, updated_at: text, version, artifact_id: text, artifact_version: { type: "integer", minimum: 0 } };
 const record = object({ ...recordFields, publication_pending: object({ version, source_version: version }) }, Object.keys(recordFields));
-const answers = { type: "object", additionalProperties: { ...text, maxLength: FORM_ANSWER_LIMIT } };
+const answers = { type: "object", additionalProperties: text };
 const submission = object({ id, form_id: id, request_id: { type: ["string", "null"], maxLength: 200 }, answers, submitted_at: text, form_version: { type: "integer", minimum: 1 }, questions: array(question),
   source: { enum: ["preview", "fill", "file", "agent", "mcp", "workflow", "plugin"] } }, ["id", "form_id", "answers", "submitted_at", "form_version", "questions", "source"]);
 const changed = object({ form: record }), identity = { id, expected_version: version };
@@ -40,13 +40,13 @@ export const formActions = {
   artifactContinue: defineArtifactContinueAction("form.artifacts.continue", 1, "问卷", write, { item_kind: "form", artifact_types: [{ artifact_type_id: FORM_ARTIFACT_TYPE_ID, schema_version: FORM_ARTIFACT_SCHEMA_VERSION }] }),
   list: define<Record<string, never>, { forms: FormRecord[]; ai_available: boolean; ai_unavailable_reason: string | null }>("list", 1, "问卷列表", "读取当前项目问卷和 AI 加题可用性", "query", object({}), object({ forms: array(record), ai_available: { type: "boolean" }, ai_unavailable_reason: { type: ["string", "null"] } })),
   get: define<{ id: string }, { form: FormRecord }>("get", 1, "读取问卷", "读取题目、选项、状态、版本和发布状态", "query", object({ id }), changed),
-  create: define<{ title?: string }, { form: FormRecord }>("create", 1, "新建问卷", "在当前项目新建一份草稿问卷（可带标题）并返回它；只创建草稿，不会固定成成果版本。添加题目用「编辑问卷」", "local_write", object({ title: { ...text, maxLength: 80 } }, []), changed),
-  update: define<Edit, { form: FormRecord }>("update", 1, "编辑问卷", "替换指定字段或题目列表；提交读取版本以避免覆盖其他编辑", "local_write", object({ ...identity, title: { ...text, maxLength: 80 }, description: { ...text, maxLength: 2000 }, questions: { ...array(questionInput), maxItems: 40 } }, ["id"]), changed),
+  create: define<{ title?: string }, { form: FormRecord }>("create", 1, "新建问卷", "在当前项目新建一份草稿问卷（可带标题）并返回它；只创建草稿，不会固定成成果版本。添加题目用「编辑问卷」", "local_write", object({ title: text }, []), changed),
+  update: define<Edit, { form: FormRecord }>("update", 1, "编辑问卷", "替换指定字段或题目列表；提交读取版本以避免覆盖其他编辑", "local_write", object({ ...identity, title: text, description: text, questions: array(questionInput) }, ["id"]), changed),
   publish: define<Identity, { form: FormRecord }>("publish", 1, "开始收集答卷", "开始在这台电脑上收集答卷：本机填写页可以提交，也可以导出填写页文件发给别人，对方生成的答卷文件导回结果；收集中才接受助理、MCP、流程和插件的提交与答卷文件导入；不会生成外网链接，也不发布成果", "local_write", object(identity, ["id"]), changed),
   delete: define<Identity, { ok: true }>("delete", 1, "删除问卷", "原子删除问卷和答卷；未完成的成果发布需先恢复", "destructive", object(identity, ["id"]), object({ ok: { const: true } })),
-  generate: define<Identity & { prompt: string }, { form: FormRecord }>("questions.add", 1, "按题目加题", "本地追加一题填空，以输入作为题目，不调用模型", "local_write", object({ ...identity, prompt: { ...text, maxLength: 200 } }, ["id", "prompt"]), changed),
+  generate: define<Identity & { prompt: string }, { form: FormRecord }>("questions.add", 1, "按题目加题", "本地追加一题填空，以输入作为题目，不调用模型", "local_write", object({ ...identity, prompt: text }, ["id", "prompt"]), changed),
   /** 「AI 生成题目」(S1): several questions from the request, or first the few things it needs to know, asked in the shared question card. */
-  draft: define<FormDraftRequest, FormDraftResult>("questions.draft", 1, "AI 生成题目", "按要求拟几道题追加到问卷；信息不够时先返回几个选择题（needs_input），用户回答后带着 interaction 再调一次接着生成。调用当前文字模型，失败或问卷变化时不写入",
+  draft: define<FormDraftRequest, FormDraftResult>("questions.draft", 1, "AI 生成题目", "按要求拟几道题追加到问卷；信息不够时先返回几个选择题（needs_input），用户回答后带着 interaction 再调一次接着生成。调用当前文字模型，失败时不写入；问卷在生成期间被改动时，仍按最新问卷追加这些题目",
     "local_write", FORM_DRAFT_INPUT_SCHEMA, formDraftOutputSchema(record), [...write, "model:invoke"], { cost: "metered" }),
   submit: define<Identity & { answers: Record<string, string>; request_id?: string; source?: "preview" | "fill" }, { submission: FormSubmissionRecord }>("submit", 1, "提交答卷", "按预览版本及题号提交文字答案；多选以换行分隔选项文字。request_id 用于同一次提交恢复。来源按调用方记录：只有本机界面的填写页和试填可以用 source 自称 fill 或 preview，助理、MCP、流程和插件的答卷一律记为各自的来源，source 对它们无效。问卷在收集中才接受提交；草稿或已停止收集时，只有本人在本机界面的试填可以提交，填写页和助理、MCP、流程、插件的提交以 form.closed 拒绝，不写任何答卷", "local_write", object({ ...identity, answers, request_id: { ...id, maxLength: 200 }, source: { enum: ["preview", "fill"] } }, ["id", "answers"]), object({ submission }), ["form:read", "form:submit"]),
   results: define<{ id: string }, { analysis: { form_id: string; submission_count: number }; submissions: FormSubmissionRecord[] }>("results", 1, "读取答卷", "读取答卷及计数，新增答卷保留提交时题目；旧答卷快照为 null，不重建未知历史", "query", object({ id }), object({ analysis: object({ form_id: id, submission_count: { type: "integer", minimum: 0 } }), submissions: array(submission) })),
@@ -54,7 +54,7 @@ export const formActions = {
   close: define<Identity, { form: FormRecord }>("close", 1, "停止收集答卷", "停止收集：本机填写页和助理、MCP、流程、插件的提交与答卷文件导入都不再被接受（本人的试填和导入除外），已有答卷保留；之后可以重新开始收集", "local_write", object(identity, ["id"]), changed),
   importAnswers: define<{ id: string; files: { name: string; content: string }[] }, { imported: number; skipped: number; rejected: { name: string; reason: string }[] }>("answers.import", 1, "导入答卷文件",
     "导入别人用填写页生成的答卷文件；同一份只算一次，属于其他问卷或内容无效的会列出原因、不写入。导入的答卷来源一律记为 file，不论谁导入。问卷在收集中才接受助理、MCP、流程和插件的导入；草稿或已停止收集时，只有本人在本机界面可以导入，其余以 form.closed 拒绝整次调用，不写任何答卷", "local_write",
-    object({ id, files: { ...array(object({ name: { ...text, maxLength: 200 }, content: { ...text, maxLength: 400000 } })), minItems: 1, maxItems: 200 } }),
+    object({ id, files: { ...array(object({ name: text, content: text })), minItems: 1 } }),
     object({ imported: { type: "integer", minimum: 0 }, skipped: { type: "integer", minimum: 0 }, rejected: array(object({ name: text, reason: text })) }), ["form:read", "form:submit"]),
   csv: define<{ id: string }, { filename: string; mime_type: "text/csv"; content: string; count: number }>("results.csv", 1, "导出答卷表格", "全部答卷按题目成列的 CSV（UTF-8，Excel、Numbers 可直接打开），含提交时间与来源", "query",
     object({ id }), object({ filename: text, mime_type: { const: "text/csv" }, content: text, count: { type: "integer", minimum: 0 } })),
@@ -113,7 +113,11 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
       if (!drafting) throw new ActionError("actions.connection_required", "请先配置可用的文字模型");
       const result = await drafting.draft(input, current, caller);
       if (result.status !== "drafted") return result;
-      const form = await write(caller, store => store.update(input.id, { questions: [...current.questions, ...result.questions], expected_version: current.version }));
+      // The questions are paid for: a form edited while the model answered still gets them, added to its latest version.
+      const form = await write(caller, store => {
+        const latest = store.get(input.id);
+        return store.update(input.id, { questions: [...latest.questions, ...result.questions], expected_version: latest.version });
+      });
       drafting.forget(input.interaction?.interaction_id);
       return { status: "done" as const, form };
     }, { availability: () => ports.modelAvailability() }),

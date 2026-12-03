@@ -132,10 +132,10 @@ function syncFrame(page: WorkflowsPage, slot: HTMLElement, step: WorkflowStep, s
       ? `<div class="wf-stage__result"><div class="wf-result-summary" data-wf-result-summary><h3${result?.summary ? ' translate="no"' : ''}>${esc(result?.summary || uiText.text("workflows.result.returned"))}</h3>`
         + (result?.title ? `<p class="wf-result-title" translate="no">${esc(result.title)}</p>` : "")
         + (result?.text ? `<p class="wf-result-text" translate="no">${esc(result.text)}</p>` : "")
-        + (result?.text_truncated ? `<p class="wf-muted">${step.result_truncated ? esc(uiText.text("workflows.result.excerpt")) : esc(uiText.text("workflows.result.excerpt-full"))}</p>` : "")
+        + (result?.text_truncated ? `<p class="wf-muted">${esc(uiText.text("workflows.result.excerpt-full"))}</p>` : "")
         + (result?.link ? `<a class="mw-btn mw-btn--secondary" data-wf-result-link translate="no" href="${esc(result.link.href)}">${esc(result.link.label)}</a>` : "") + "</div>"
         + `<details class="wf-result-details"><summary>${esc(uiText.text("workflows.result.technical"))}</summary>`
-        + (step.result_truncated ? `<p class="wf-muted">${esc(uiText.text("workflows.result.too-long"))}</p>` : `<pre class="wf-rule">${esc(JSON.stringify(step.result ?? null, null, 2))}</pre>`) + "</details>"
+        + `<pre class="wf-rule">${esc(JSON.stringify(step.result ?? null, null, 2))}</pre>` + "</details>"
         + `<details class="wf-result-details"><summary>${esc(uiText.text("workflows.result.input"))}</summary>${dataHtml(step.payload || { title: "", body: "" })}</details></div>`
       : `<div class="mw-empty wf-stage__empty"><span class="mw-empty__mark">${ico("zap")}</span><strong>${esc(uiText.text("workflows.run.not-at-step"))}</strong><p>${esc(uiText.text("workflows.run.will-run", { action: station.action.title }))}</p></div>`;
     settle(slot.firstElementChild);

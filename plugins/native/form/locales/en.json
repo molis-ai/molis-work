@@ -74,13 +74,6 @@
     "form.fill.open-hint": "Full-screen fill-in page, for handing the computer to someone",
     "form.fill.submit": "Submit",
     "form.fill.title": "Fill-in page",
-    "form.fill.too-long": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "Keep each answer within {count} character: {title}",
-        "other": "Keep each answer within {count} characters: {title}"
-      }
-    },
     "form.fixed.again": "Save another fixed version",
     "form.fixed.done-note": "Question set version {version} · kept in this location’s Artifacts; responses not included",
     "form.fixed.hint": "Save the questions as a version that won’t change, in this location’s Artifacts; responses not included",

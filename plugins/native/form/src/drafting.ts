@@ -8,11 +8,11 @@ import { FORM_DRAFT_QUESTIONS } from "./prompts.js";
 /**
  * 「AI 生成题目」(specs/ai-interaction-experience S1): the model drafts a few questions from the person's request, or first
  * says what it needs to know (who fills it in, how many questions, what it is for) as a short set of choice questions. The
- * questions it asked are kept here, with the form and the version they were asked about, until the person answers them in
- * the shared question card (contracts `InteractionRequest`; the Host draws it on the way out); the answer is checked against
- * those exact questions and goes back to the model once. This is not a durable wait: what was asked lives as long as this
- * plugin runs (at most a day), and a form changed meanwhile is asked about afresh. The model only asks choice questions: that
- * is what every question card draws today.
+ * questions it asked are kept here, with the form they were asked about, until the person answers them in the shared
+ * question card (contracts `InteractionRequest`; the Host draws it on the way out); the answer is checked against those exact
+ * questions and goes back to the model once. This is not a durable wait: what was asked lives as long as this plugin runs (at
+ * most a day). The drafted questions are paid for: a form edited meanwhile still gets them, added to its latest version. The
+ * model only asks choice questions: that is what every question card draws today.
  */
 export interface FormDraftRequest { id: string; expected_version?: number; prompt: string; interaction?: { interaction_id: string; values: unknown } }
 export type FormDraftResult = { status: "done"; form: FormRecord } | { status: "needs_input"; interaction: InteractionRequest };
@@ -23,17 +23,17 @@ const askedQuestion = { type: "object", properties: { index, id: string, prompt:
   required: ["index", "prompt", "type", "required", "multiple", "allow_other", "options"] };
 /** The action's input: the request, or the answer to what was asked first (the card's field values, read as the card names them). */
 export const FORM_DRAFT_INPUT_SCHEMA = { type: "object", properties: { id: { type: "string", minLength: 1, pattern: "\\S" }, expected_version: { type: "integer", minimum: 1 },
-  prompt: { type: "string", maxLength: 500 }, interaction: { type: "object", properties: { interaction_id: { type: "string", minLength: 1, maxLength: 200 }, values: { type: "object" } },
+  prompt: { type: "string" }, interaction: { type: "object", properties: { interaction_id: { type: "string", minLength: 1, maxLength: 200 }, values: { type: "object" } },
     required: ["interaction_id", "values"] } }, required: ["id", "prompt"] };
 /** Done with the form as it now is (`form`), or the questions to answer first (`interaction`). One object, so an MCP tool returns it as it is. */
 export const formDraftOutputSchema = (record: Record<string, unknown>) => ({ type: "object", properties: { status: { enum: ["done", "needs_input"] }, form: record,
   interaction: { type: "object", properties: { interaction_id: string, why: string, note: string, questions: { type: "array", items: askedQuestion } },
     required: ["interaction_id", "why", "questions"] } }, required: ["status"] });
-const KEPT = 32, LIFETIME_MS = 24 * 60 * 60 * 1000, MAX_DRAFTED = 8;
+const KEPT = 32, LIFETIME_MS = 24 * 60 * 60 * 1000;
 /** The card's footer line: what answering leads to here (the Host draws the card and puts it in the reader's language). */
 const ANSWER_NOTE = "回答后接着生成题目。";
 const TYPES: readonly FormQuestionType[] = ["text", "singleChoice", "multiChoice", "dropdown", "rating", "date"];
-interface Asked { form_id: string; project_id: string; form_version: number; prompt: string; why: string; questions: AgentQuestion[]; at: number }
+interface Asked { form_id: string; project_id: string; prompt: string; why: string; questions: AgentQuestion[]; at: number }
 
 /** The model's reply, parsed: a JSON object, possibly inside a code fence. Anything else is no reply. */
 function parsed(text: string): Record<string, unknown> | null {
@@ -42,15 +42,15 @@ function parsed(text: string): Record<string, unknown> | null {
   catch { return null; }
 }
 
-/** The questions it drafted, in Form's own shape; refused whole when any is not one Form can hold. */
+/** The questions it drafted, in Form's own shape, as many as it wrote (B-F1: no count or length cap); refused whole when any is not one Form can hold. */
 function drafted(value: unknown): FormQuestionInput[] {
-  if (!Array.isArray(value) || value.length < 1 || value.length > MAX_DRAFTED) throw formErrors.invalid("模型没有返回有效题目，请调整提示后重试");
+  if (!Array.isArray(value) || value.length < 1) throw formErrors.invalid("模型没有返回有效题目，请调整提示后重试");
   return value.map(row => {
     const item = row && typeof row === "object" ? row as Record<string, unknown> : {};
     const title = typeof item.title === "string" ? item.title.trim() : "", type = TYPES.includes(item.type as FormQuestionType) ? item.type as FormQuestionType : null;
-    const options = Array.isArray(item.options) ? item.options.filter((label): label is string => typeof label === "string" && !!label.trim()).map(label => ({ label: [...label.trim()].slice(0, 120).join("") })) : [];
+    const options = Array.isArray(item.options) ? item.options.filter((label): label is string => typeof label === "string" && !!label.trim()).map(label => ({ label: label.trim() })) : [];
     const choice = type === "singleChoice" || type === "multiChoice" || type === "dropdown";
-    if (!title || [...title].length > 200 || !type || (choice && (options.length < 2 || options.length > 12))) throw formErrors.invalid("模型没有返回有效题目，请调整提示后重试");
+    if (!title || !type || (choice && options.length < 2)) throw formErrors.invalid("模型没有返回有效题目，请调整提示后重试");
     return { type, title, required: item.required === true, ...(choice ? { options } : {}) };
   });
 }
@@ -109,7 +109,6 @@ export function createFormDrafting(ports: FormDraftPorts) {
   const answered = (input: FormDraftRequest, form: FormRecord) => {
     const row = kept.get(input.interaction!.interaction_id);
     if (!row || row.form_id !== form.id || row.project_id !== form.project_id) throw formErrors.invalid("这几个补充问题已失效，请重新生成");
-    if (row.form_version !== form.version) throw formErrors.conflict("问卷在你回答时改过了，请重新生成");
     const answer = questionAnswer(input.interaction!.values);
     const answers = answer && "answers" in answer ? answer.answers : [];
     const problems: AgentQuestionProblem[] = questionProblems(row.questions, answers);
@@ -123,7 +122,7 @@ export function createFormDrafting(ports: FormDraftPorts) {
       forget();
       const prior = input.interaction ? answered(input, form) : null;
       const request = prior ? prior.row.prompt : input.prompt.trim();
-      if (!request || [...request].length > 500) throw formErrors.invalid("生成要求须为 1 到 500 个字");
+      if (!request) throw formErrors.invalid("请写下要生成什么样的题目");
       // The form's own questions stay on this computer: only the request and the answers go to the model.
       const data = { request, ...(prior ? { answers: heard(prior.row.questions, prior.answers) } : {}) };
       const reply = parsed(await ports.completeText(instructed(FORM_DRAFT_QUESTIONS, fencedMaterials(data, "FORM_" + crypto.randomUUID().replaceAll("-", ""))), { signal: call.signal, beforeDispatch: call.beforeEffect }));
@@ -133,8 +132,8 @@ export function createFormDrafting(ports: FormDraftPorts) {
         // Asked once: after the person answered, a model that still cannot draft says so instead of asking again.
         if (prior) throw formErrors.invalid("回答之后模型仍没有拟出题目，请把要求写得更具体后重试");
         const questions = asked(reply.questions), interaction_id = `draft-${crypto.randomUUID()}`;
-        const why = typeof reply.why === "string" && reply.why.trim() ? [...reply.why.trim()].slice(0, 300).join("") : "生成前想先确认几件事";
-        kept.set(interaction_id, { form_id: form.id, project_id: form.project_id, form_version: form.version, prompt: request, why, questions, at: now() });
+        const why = typeof reply.why === "string" && reply.why.trim() ? reply.why.trim() : "生成前想先确认几件事";
+        kept.set(interaction_id, { form_id: form.id, project_id: form.project_id, prompt: request, why, questions, at: now() });
         return { status: "needs_input", interaction: { interaction_id, why, questions, note: ANSWER_NOTE } };
       }
       if (reply.status !== "done") throw formErrors.invalid("模型没有返回有效题目，请调整提示后重试");

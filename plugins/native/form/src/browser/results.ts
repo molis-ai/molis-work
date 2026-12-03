@@ -129,7 +129,7 @@ export const importAnswers = async (page: FormPage, input: HTMLInputElement) => 
   if (!files.length || !sel) return;
   setBusy(page, true);
   try {
-    const contents = await Promise.all(files.map(async (file) => ({ name: file.name, content: file.size > 400000 ? "" : await file.text() })));
+    const contents = await Promise.all(files.map(async (file) => ({ name: file.name, content: await file.text() })));
     const result = await page.request<Imported>("POST", "/" + encodeURIComponent(sel.id) + "/answers", { files: contents });
     const parts = [uiText.text("form.import.done", { count: result.imported })];
     if (result.skipped) parts.push(uiText.text("form.import.skipped", { count: result.skipped }));

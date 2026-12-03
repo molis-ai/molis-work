@@ -14,7 +14,11 @@ import { DATASET_DATABASE } from "./database.js";
 
 export { DATASET_PLUGIN_ID, DATASET_PROJECT_PLUGIN_ID };
 
-/** The Host's current HTTP body bound for Dataset's project routes; `dataset.import` carries up to 2,000,000 CSV characters as JSON. */
+/**
+ * The Host's HTTP body bound for Dataset's project routes (B2 Q3: not raised in this batch). Rows, columns and text have no bound of
+ * their own; a request over these bytes is refused whole with the Host's too-large error, never cut. Chunked upload waits for the
+ * platform's binary primitive.
+ */
 const DATASET_BODY_BYTES = 1_000_000;
 const DATASET_IMPORT_BODY_BYTES = 8_000_000;
 

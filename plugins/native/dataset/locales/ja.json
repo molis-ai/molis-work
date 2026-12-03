@@ -84,7 +84,7 @@
     "dataset.import.pasted": "貼り付けた内容をインポート",
     "dataset.import.placeholder": "氏名,点数",
     "dataset.import.summary": "CSV をインポート（現在のテーブルを上書き）",
-    "dataset.import.too-large": "CSV ファイルが 2 MB を超えています。分割してからもう一度インポートしてください。",
+    "dataset.import.too-large": "一度に送るデータが大きすぎます。この CSV は 8 MB を超えています。いくつかのファイルに分けて、順にインポートしてください。",
     "dataset.list.empty-table": "空のテーブル",
     "dataset.list.failed-hint": "少し待ってからもう一度お試しください",
     "dataset.list.failed-title": "一覧を読み込めませんでした",

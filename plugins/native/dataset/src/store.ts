@@ -100,7 +100,7 @@ export class DatasetStore {
     const next: DatasetRecord = {
       ...current,
       title: patch.title !== undefined ? normalizeTitle(patch.title) : current.title,
-      description: patch.description !== undefined ? normalizeDescription(patch.description) : current.description,
+      description: patch.description !== undefined ? patch.description : current.description,
       status: columns.length > 0 ? "ready" : "draft",
       columns,
       rows,
@@ -180,7 +180,7 @@ export class DatasetStore {
       const parsed = parseCsv(csv);
       if (parsed.columns.length === 0) throw datasetErrors.invalid("收到的内容不是带表头的 CSV");
       if (!sourceKey) {
-        const created = this.create({ title: [...title].slice(0, 80).join("") });
+        const created = this.create({ title });
         return this.update(created.id, { ...parsed, expected_version: created.version });
       }
       const binding = this.db.get(`SELECT dataset_source_bindings.dataset_id FROM dataset_source_bindings
@@ -188,7 +188,7 @@ export class DatasetStore {
         WHERE source_key = ?`, [sourceKey]);
       const existing = binding
         ? this.get(String(binding.dataset_id))
-        : this.create({ title: [...title].slice(0, 80).join("") });
+        : this.create({ title });
       const { columns, rows } = mergeAppendedCsvIntoDataset(existing, parsed);
       const dataset = rows.length === existing.rows.length && columns.length === existing.columns.length
         ? existing
@@ -225,7 +225,6 @@ export class DatasetStore {
   generateColumn(id: string, prompt: string, expectedVersion?: number): DatasetRecord {
     const current = this.get(id);
     const name = prompt.trim() || `列 ${current.columns.length + 1}`;
-    if ([...name].length > 80) throw datasetErrors.invalid("列名须为 1 到 80 个字");
     const column: DatasetColumn = {
       id: crypto.randomUUID(),
       name,
@@ -248,7 +247,7 @@ export class DatasetStore {
     const record: DatasetVersionRecord = {
       id: crypto.randomUUID(),
       dataset_id: id,
-      note: [...(note ?? "").trim()].slice(0, 80).join(""),
+      note: (note ?? "").trim(),
       snapshot,
       created_at: new Date().toISOString(),
     };
@@ -340,7 +339,6 @@ function mergeAppendedCsvIntoDataset(existing: DatasetRecord, parsed: { columns:
     for (const [incomingId, targetId] of targetByIncomingId) cells[targetId] = row.cells[incomingId] ?? "";
     rows.push({ id: row.id, cells });
   }
-  if (rows.length > 2000) throw datasetErrors.invalid("追加后总行数超过 2000 行上限");
   return { columns, rows };
 }
 
@@ -440,19 +438,11 @@ export function fromRow(row: DatasetRowDb, partition: string): DatasetRecord {
 }
 
 function normalizeTitle(value: string): string {
-  const title = value.trim() || "未命名数据表";
-  if ([...title].length > 80) throw datasetErrors.invalid("标题须为 1 到 80 个字");
-  return title;
-}
-
-function normalizeDescription(value: string): string {
-  if ([...value].length > 2000) throw datasetErrors.invalid("说明须为 0 到 2000 个字");
-  return value;
+  return value.trim() || "未命名数据表";
 }
 
 function normalizeColumns(value: readonly DatasetColumnInput[]): DatasetColumn[] {
   if (!Array.isArray(value)) throw datasetErrors.invalid("列须是列表");
-  if (value.length > 40) throw datasetErrors.invalid("最多 40 列");
   return value.map((column, index) => ({
     id: column.id || crypto.randomUUID(),
     name: normalizeColumnName(column.name, index),
@@ -462,14 +452,11 @@ function normalizeColumns(value: readonly DatasetColumnInput[]): DatasetColumn[]
 }
 
 function normalizeColumnName(value: string, index: number): string {
-  const name = String(value ?? "").trim() || `列 ${index + 1}`;
-  if ([...name].length > 80) throw datasetErrors.invalid("列名最多 80 个字，请保留原 CSV 并缩短表头后再导入");
-  return name;
+  return String(value ?? "").trim() || `列 ${index + 1}`;
 }
 
 function normalizeRows(rows: readonly DatasetRowInput[], columns: readonly DatasetColumn[]): DatasetRow[] {
   if (!Array.isArray(rows)) throw datasetErrors.invalid("行须是列表");
-  if (rows.length > 2000) throw datasetErrors.invalid("最多 2000 行");
   return rows.map((row) => ({
     id: row.id || crypto.randomUUID(),
     cells: Object.fromEntries(columns.map((column) => [column.id, String(row.cells?.[column.id] ?? "")])),
@@ -493,6 +480,6 @@ function carriedDataset(record: PlacementRecord): { title: string; description: 
     normalizeRows(snapshot.rows, normalizeColumns(snapshot.columns));
     return { id: row.id, note: row.note, snapshot, created_at: row.created_at };
   });
-  return { title: normalizeTitle(title), description: normalizeDescription(description), columns: parse(columns_json) as DatasetColumnInput[],
+  return { title: normalizeTitle(title), description, columns: parse(columns_json) as DatasetColumnInput[],
     rows: parse(rows_json) as DatasetRowInput[], created_at, updated_at, version: version as number, versions: saved };
 }

@@ -68,7 +68,6 @@
     "form.fill.open-hint": "整屏填写页，适合把电脑交给别人填",
     "form.fill.submit": "提交",
     "form.fill.title": "填写页",
-    "form.fill.too-long": "每题回答最多 {count} 个字：{title}",
     "form.fixed.again": "再存一个固定版本",
     "form.fixed.done-note": "第 {version} 版题目 · 放在这个位置的成果里；不含答卷",
     "form.fixed.hint": "把题目存成不会再变的一版，放进这个位置的成果里；不含答卷",

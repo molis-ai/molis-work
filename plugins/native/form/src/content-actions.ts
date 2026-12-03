@@ -1,7 +1,7 @@
 import { bindWorkflowContentHandlers, defineWorkflowContentActions, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FormQuestionInput, FormRecord } from "./contract.js";
 import { formErrors } from "./error.js";
-import { FORM_QUESTION_LIMIT, FORM_TITLE_LIMIT, type FormStores } from "./store.js";
+import { type FormStores } from "./store.js";
 
 /** A form is a workflow content station: it hands its questions on as a list, and turns a list it receives into questions. */
 export const formContentActions = defineWorkflowContentActions({ id: "form", title: "问卷", icon: "clipboard", create: { title: "问卷", title_text: { key: "form.create.kind-title" } }, subject_kind: "form",
@@ -18,12 +18,12 @@ export function formMarkdown(record: FormRecord): string {
   return lines.join("\n") + "\n";
 }
 
-/** Questions from a list someone hands over: every list item or line ending in a question becomes a fill-in question, up to what a form holds. */
+/** Questions from a list someone hands over: every list item or line ending in a question becomes a fill-in question; every one is kept. */
 export function questionsFromText(text: string): FormQuestionInput[] {
   const lines = text.replace(/\r\n?/gu, "\n").split("\n").map(line => line.trim()).filter(Boolean)
     .filter(line => !/^#{1,6}\s/u.test(line))
     .map(line => line.replace(/^([-*+]|\d+[.)、])\s*/u, "").replace(/[*_`]/gu, "").trim()).filter(Boolean);
-  const questions = lines.filter(line => [...line].length <= 200).slice(0, FORM_QUESTION_LIMIT).map(title => ({ type: "text" as const, title, required: false }));
+  const questions = lines.map(title => ({ type: "text" as const, title, required: false }));
   if (!questions.length) throw formErrors.invalid("收到的内容里没有可以做成题目的文字");
   return questions;
 }
@@ -33,8 +33,7 @@ export function createFormContentHandlers({ read, write }: FormStores): ActionHa
     list: () => read(store => store.list().map(form => ({ item_id: form.id, title: form.title, caption: form.questions.length + " 题", at: form.updated_at }))),
     read: ({ item_id }) => read(store => { const form = store.get(item_id); return { title: form.title, body: formMarkdown(form), source: "问卷" }; }),
     receive: ({ title, body, request_id }, caller) => write(caller, store => {
-      // A hand-over is shaped to what a form holds (a long headline, a long list): refused, it could never be delivered.
-      const form = store.receive(request_id, [...title.trim()].slice(0, FORM_TITLE_LIMIT).join(""), questionsFromText(body));
+      const form = store.receive(request_id, title.trim(), questionsFromText(body));
       return { subject: { kind: "form", id: form.id }, title: form.title };
     }),
     create: ({ title }, caller) => write(caller, store => { const form = store.create({ title }); return { subject: { kind: "form", id: form.id }, title: form.title }; }),

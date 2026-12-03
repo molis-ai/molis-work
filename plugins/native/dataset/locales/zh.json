@@ -74,7 +74,7 @@
     "dataset.import.pasted": "导入粘贴的内容",
     "dataset.import.placeholder": "姓名,分数",
     "dataset.import.summary": "导入 CSV（会覆盖当前表）",
-    "dataset.import.too-large": "CSV 文件超过 2 MB，请拆分后再导入",
+    "dataset.import.too-large": "一次送入的数据太大：这个 CSV 超过 8 MB，请拆成几个文件分别导入",
     "dataset.list.empty-table": "空表",
     "dataset.list.failed-hint": "请稍后重试",
     "dataset.list.failed-title": "列表暂时读不到",

@@ -14,6 +14,7 @@ interface JobRun extends ImagesServiceOptions {
   connection: StoredConnection;
   revision: string;
   control: ImagesControl;
+  /** Throws when the run is cancelled or the service is closing; it does not compare the connection's settings. */
   current(): void;
   read(): ImageJob;
   write<T>(control: ImagesControl, apply: (store: ImagesStore) => T): Promise<T>;
@@ -22,6 +23,9 @@ interface JobRun extends ImagesServiceOptions {
 export async function runImageJob(run: JobRun): Promise<"recorded" | "interrupted"> {
   const { job, connection, control } = run;
   const target = { slot_id: connection.id, base_url: connection.base_url };
+  // A revoked or replaced account (the Host binding's revision) ends a run with no business write (C-09). The person's own edits to
+  // the service — another model, protocol or name — do not: the request already went out and may be paid for, so its images are kept,
+  // and the job keeps the model and protocol they were made with. `run.current()` only says whether the run is still wanted.
   let resultRevision: string | undefined;
   const check = () => {
     control.signal?.throwIfAborted(); requireSynchronous(control.assert_authority_current?.()); run.current();

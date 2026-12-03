@@ -120,12 +120,20 @@ for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "
   const abort = new AbortController();
   const pending = f.client.invoke({ ...f.caller, signal: abort.signal }, actions.generateAi, { id: dataset.id, prompt: "计划截止日期" });
   if (mode === "success") { assert.equal((await pending).dataset.columns.at(-1)!.name, "截止日期"); return; }
-  const rejection = assert.rejects(pending, mode === "missing" ? { code: "actions.connection_required" } : mode === "failure" ? { code: "plugin.model_failed", message: "模型请求失败，请重试" } : mode === "empty" ? /没有返回有效列名/
-    : mode === "cancel" ? { name: "AbortError" } : mode === "edit" ? { code: "dataset.conflict" } : { code: "dataset.not_found" });
-  if (["cancel", "edit", "delete"].includes(mode)) {
+  const rejection = mode === "edit" ? Promise.resolve() : assert.rejects(pending, mode === "missing" ? { code: "actions.connection_required" } : mode === "failure" ? { code: "plugin.model_failed", message: "模型请求失败，请重试" } : mode === "empty" ? /没有返回有效列名/
+    : mode === "cancel" ? { name: "AbortError" } : { code: "dataset.not_found" });
+  if (mode === "edit") {
+    // B-D1: the column name is paid for; a table edited while the model answered still gets it, on its latest version.
+    await entered.promise;
+    const edited = (await f.bound.invoke(actions.update, { id: dataset.id, title: "Concurrent edit" })).dataset;
+    released.resolve();
+    const done = (await pending).dataset;
+    assert.deepEqual([done.title, done.columns.length, done.columns.at(-1)!.name, done.version], ["Concurrent edit", 2, "截止日期", edited.version + 1]);
+    return;
+  }
+  if (["cancel", "delete"].includes(mode)) {
     await entered.promise;
     if (mode === "cancel") abort.abort();
-    else if (mode === "edit") await f.bound.invoke(actions.update, { id: dataset.id, title: "Concurrent edit" });
     else await f.bound.invoke(actions.delete, { id: dataset.id });
     released.resolve();
   }
@@ -147,36 +155,38 @@ test("Dataset AI availability follows all required grants and the caller capabil
   assert.equal((await f.bound.invoke(actions.list, {})).ai_available, true);
 });
 
-test("RAC-1612: Dataset counts a column name, title, description and snapshot note in Unicode characters, as its action schemas do", async t => {
-  // README:13 and the maxLength in src/actions.ts count characters; one 🟢 is one character but two UTF-16 units.
+test("B-D2: Dataset keeps a title, column name, description and note whole, and tables past 40 columns and 2000 rows", async t => {
   const f = await fixture(t), wide = (count: number) => "🟢".repeat(count);
-  const { dataset } = await f.bound.invoke(actions.create, { title: wide(80) });
-  assert.equal(dataset.title, wide(80), "create keeps an 80-character title");
-  const added = (await f.bound.invoke(actions.generate, { id: dataset.id, prompt: wide(80) })).dataset;
-  assert.equal(added.columns.at(-1)!.name, wide(80), "columns.add keeps an 80-character name");
-  const described = (await f.bound.invoke(actions.update, { id: dataset.id, description: wide(2000) })).dataset;
-  assert.equal(described.description, wide(2000), "update keeps a 2000-character description");
-  const { version } = await f.bound.invoke(actions.snapshot, { id: dataset.id, note: wide(80) });
-  assert.equal(version.note, wide(80), "a snapshot keeps its whole 80-character note");
+  const { dataset } = await f.bound.invoke(actions.create, { title: wide(81) });
+  assert.equal(dataset.title, wide(81));
+  const added = (await f.bound.invoke(actions.generate, { id: dataset.id, prompt: wide(81) })).dataset;
+  assert.equal(added.columns.at(-1)!.name, wide(81));
+  const columns = Array.from({ length: 41 }, (_, index) => ({ id: `c${index}`, name: `列 ${index}`, type: "text" as const }));
+  const rows = Array.from({ length: 2001 }, (_, index) => ({ id: `r${index}`, cells: { c0: String(index) } }));
+  const big = (await f.bound.invoke(actions.update, { id: dataset.id, description: wide(2001), columns, rows })).dataset;
+  assert.deepEqual([big.description, big.columns.length, big.rows.length, big.rows.at(-1)!.cells.c0], [wide(2001), 41, 2001, "2000"]);
+  const { version } = await f.bound.invoke(actions.snapshot, { id: dataset.id, note: wide(81) });
+  assert.equal(version.note, wide(81));
+  const exported = await f.bound.invoke(actions.export, { id: dataset.id });
+  assert.equal(exported.csv.split("\n").length, 2002, "the whole table exports");
 });
 
-test("RAC-1613: an AI column name of 80 Unicode characters is added; one of 81 is refused as the model's and adds nothing", async t => {
-  let reply = "🟢".repeat(80);
+test("B-D2: an AI column name of any length is the model's answer and is added; an empty one adds nothing", async t => {
+  let reply = "🟢".repeat(81);
   const f = await fixture(t, async () => reply);
   const { dataset } = await f.bound.invoke(actions.create, {});
   const added = (await f.bound.invoke(actions.generateAi, { id: dataset.id, prompt: "状态灯" })).dataset;
-  assert.equal(added.columns.at(-1)!.name, "🟢".repeat(80), "the model's 80-character name is kept");
-  reply = "🟢".repeat(81);
-  await assert.rejects(f.bound.invoke(actions.generateAi, { id: dataset.id, prompt: "状态灯" }),
-    { code: "dataset.invalid", message: /没有返回有效列名/ }, "81 characters is refused as the model's answer, not by the store");
-  assert.equal((await f.bound.invoke(actions.get, { id: dataset.id })).dataset.columns.length, 1, "the refused name adds no column");
+  assert.equal(added.columns.at(-1)!.name, "🟢".repeat(81));
+  reply = " ";
+  await assert.rejects(f.bound.invoke(actions.generateAi, { id: dataset.id, prompt: "状态灯" }), { code: "dataset.invalid", message: /没有返回有效列名/ });
+  assert.equal((await f.bound.invoke(actions.get, { id: dataset.id })).dataset.columns.length, 1);
 });
 
-test("RAC-1614: a table received from a workflow cuts its title at 80 whole Unicode characters", async t => {
+test("B-D2: a table received from a workflow keeps its whole title", async t => {
   const home = await mkdtemp(join(tmpdir(), "dataset-receive-")), store = openDatasetStore(home, "a");
   t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
-  const received = store.receiveCsv("rac-1614", "表" + "🟢".repeat(80), "列\n值");
-  assert.equal(received.title, "表" + "🟢".repeat(79), "the title keeps 80 whole characters, never half of one");
+  const received = store.receiveCsv("b-d2", "表" + "🟢".repeat(80), "列\n值");
+  assert.equal(received.title, "表" + "🟢".repeat(80));
 });
 
 test("F-plugins-rest-w2-08: Dataset CSV import route accepts valid 1-2 MB CSV payloads over HTTP without 413", async t => {

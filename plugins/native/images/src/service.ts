@@ -212,18 +212,20 @@ export class ImagesService {
     this.active.set(job.id, controller);
     let admit!: (accepted: boolean) => void;
     const admitted = new Promise<boolean>(resolve => { admit = resolve; });
+    const open = () => { controller.signal.throwIfAborted(); this.assertOpen(); };
+    // Before the vendor is asked, a changed connection stops the job: nothing is paid yet and nothing is lost.
     const current = () => {
-      controller.signal.throwIfAborted(); this.assertOpen();
+      open();
       const latest = this.options.connections.tryList().find(item => item.id === connection.id);
       if (!latest || latest.change || latest.base_url !== connection.base_url || latest.api_format !== connection.api_format || latest.model !== connection.model) {
-        throw imagesErrors.connection_changed("图像连接已改变，本次结果未保存。");
+        throw imagesErrors.connection_changed("图像连接已改变，请重新生成。");
       }
     };
     let recorded = false;
     try {
       const execution = await this.options.background.start(async background => {
         if (!await admitted) return;
-        const outcome = await runImageJob({ ...this.options, job, connection, revision: state.revision, control: background, current,
+        const outcome = await runImageJob({ ...this.options, job, connection, revision: state.revision, control: background, current: open,
           read: () => this.store.getJob(job.id), write: (check, apply) => this.write(check, apply) });
         recorded = outcome === "recorded";
       }, { signal: controller.signal });

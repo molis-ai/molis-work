@@ -73,12 +73,6 @@
     "form.fill.open-hint": "パソコンをそのまま渡して回答してもらえる全画面の入力ページです",
     "form.fill.submit": "送信",
     "form.fill.title": "入力ページ",
-    "form.fill.too-long": {
-      "plural_arg": "count",
-      "forms": {
-        "other": "回答は {count} 文字以内にしてください：{title}"
-      }
-    },
     "form.fixed.again": "もう一つ固定バージョンを保存",
     "form.fixed.done-note": "質問セット 第 {version} 版 · この場所の成果物に保存されています（回答は含まれません）",
     "form.fixed.hint": "質問セットを変更されない版としてこの場所の成果物に保存します（回答は含まれません）",

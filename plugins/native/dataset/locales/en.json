@@ -86,7 +86,7 @@
     "dataset.import.pasted": "Import pasted content",
     "dataset.import.placeholder": "Name,Score",
     "dataset.import.summary": "Import CSV (replaces the current table)",
-    "dataset.import.too-large": "This CSV file is larger than 2 MB. Split it into smaller files and try again.",
+    "dataset.import.too-large": "That is too much data to send at once: this CSV is over 8 MB. Split it into a few files and import them one by one.",
     "dataset.list.empty-table": "Empty table",
     "dataset.list.failed-hint": "Try again in a moment",
     "dataset.list.failed-title": "Couldn’t load the list",

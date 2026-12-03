@@ -77,20 +77,23 @@ impl<'a> Mutation<'a> {
     }
 
     pub async fn commit(&self, db: &D1Database, space: &str) -> ApiResult<Value> {
-        if let Some(revision) = self.replay(db, space).await? {
-            return Ok(json!({"accepted":true,"revision":revision}));
-        }
-        if let Err(error) = change_store::prepare_insert(db, space, self)?.run().await {
-            // A concurrent writer can win between receipt lookup and insert.
-            if let Some(revision) = self.replay(db, space).await? {
-                return Ok(json!({"accepted":true,"revision":revision}));
+        // A new event returns its revision from the guarded insert. Only replays
+        // need to load and verify the original fingerprint, even after pruning.
+        let inserted = change_store::prepare_insert(db, space, self)?
+            .first::<i64>(Some("revision"))
+            .await;
+        let revision = match inserted {
+            Ok(Some(revision)) => revision,
+            result => {
+                if let Some(revision) = self.replay(db, space).await? {
+                    return Ok(json!({"accepted":true,"revision":revision}));
+                }
+                return Err(match result {
+                    Err(error) => write_failure(&error.to_string()),
+                    Ok(_) => Failure(503, "SYNC_UNAVAILABLE"),
+                });
             }
-            return Err(write_failure(&error.to_string()));
-        }
-        let revision = self
-            .replay(db, space)
-            .await?
-            .ok_or(Failure(503, "SYNC_UNAVAILABLE"))?;
+        };
         if self.action == "write" && self.payload != "null" && self.base > 0 {
             change_store::fold_continuous_edit(
                 db,

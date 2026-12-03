@@ -6,46 +6,30 @@ use serde_json::{Value, json};
 use wasm_bindgen::JsValue;
 use worker::D1Database;
 
-pub(super) async fn page(
+pub(super) fn prepare_page(
     db: &D1Database,
     space: &str,
     namespace: &str,
     after: i64,
-) -> ApiResult<Vec<Value>> {
+) -> ApiResult<worker::D1PreparedStatement> {
     // Keep the selection guard in the read itself. Use a cumulative size estimate to avoid
     // transferring a full page of large events out of D1 just to discard most of them.
-    let rows = db.prepare(
-        "WITH candidates AS (
-            SELECT revision,operation,key,base,value,attachments FROM sync_events
-            WHERE space=? AND namespace=? AND action<>'archive' AND revision>?
-              AND EXISTS(SELECT 1 FROM sync_policy p,json_each(p.namespaces) n
-                         WHERE p.space=sync_events.space AND n.value=sync_events.namespace)
-            ORDER BY revision LIMIT ?
-        ), sized AS (
-            SELECT *, row_number() OVER (ORDER BY revision) AS position,
-                sum(length(CAST(value AS BLOB))+length(CAST(attachments AS BLOB))
-                  +length(CAST(json_quote(key) AS BLOB))+length(CAST(json_quote(operation) AS BLOB))
-                  +128) OVER (ORDER BY revision) AS bytes
-            FROM candidates
-        )
-        SELECT revision,operation,key,base,
-               CASE WHEN position=1 OR (position<=? AND bytes<=?) THEN value END AS value,
-               CASE WHEN position=1 OR (position<=? AND bytes<=?) THEN attachments END AS attachments
-        FROM sized ORDER BY revision",
-    )
-    .bind(&[
+    Ok(db.prepare(include_str!("change_page.sql")).bind(&[
         space.into(),
         namespace.into(),
         JsValue::from_f64(after as f64),
         JsValue::from_f64((MAX_PAGE_EVENTS + 1) as f64),
         JsValue::from_f64(MAX_PAGE_EVENTS as f64),
         JsValue::from_f64(MAX_PAGE_BYTES as f64),
-        JsValue::from_f64(MAX_PAGE_EVENTS as f64),
-        JsValue::from_f64(MAX_PAGE_BYTES as f64),
-    ])?
-    .all()
-    .await?
-    .results::<Value>()?;
+    ])?)
+}
+
+pub(super) fn selected_rows(mut rows: Vec<Value>) -> ApiResult<Vec<Value>> {
+    require(!rows.is_empty(), 403, "COLLECTION_DISABLED")?;
+    // The left join keeps one empty row for a selected, drained stream.
+    if rows[0]["revision"].is_null() {
+        rows.clear();
+    }
     Ok(rows)
 }
 
@@ -113,20 +97,20 @@ pub(super) fn prepare_insert(
     space: &str,
     m: &Mutation<'_>,
 ) -> ApiResult<worker::D1PreparedStatement> {
-    let statement = db.prepare("INSERT INTO sync_events(space,namespace,operation,key,base,value,attachments,policy_revision,fingerprint,action,source_revision) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
-        .bind(&[
-            space.into(),
-            m.namespace.into(),
-            m.operation.into(),
-            m.key.into(),
-            JsValue::from_f64(m.base as f64),
-            m.payload.as_str().into(),
-            m.attachments.as_str().into(),
-            JsValue::from_f64(m.policy_revision as f64),
-            m.fingerprint.as_str().into(),
-            m.action.into(),
-            m.source.map_or(JsValue::NULL, |r| JsValue::from_f64(r as f64)),
-        ])?;
+    let statement = db.prepare(include_str!("insert_event.sql")).bind(&[
+        space.into(),
+        m.namespace.into(),
+        m.operation.into(),
+        m.key.into(),
+        JsValue::from_f64(m.base as f64),
+        m.payload.as_str().into(),
+        m.attachments.as_str().into(),
+        JsValue::from_f64(m.policy_revision as f64),
+        m.fingerprint.as_str().into(),
+        m.action.into(),
+        m.source
+            .map_or(JsValue::NULL, |r| JsValue::from_f64(r as f64)),
+    ])?;
     Ok(statement)
 }
 
@@ -175,14 +159,4 @@ pub(super) async fn fold_continuous_edit(
     ])
     .await?;
     Ok(())
-}
-
-pub(super) async fn heads(db: &D1Database, space: &str, revision: i64) -> ApiResult<Vec<Value>> {
-    // Include sync_heads high-water mark so cascading expired-project event pruning never causes
-    // the namespace head revision to regress below an already-synced client cursor.
-    // Pin the same policy revision. A concurrent selection change refuses rather than returning a partial summary.
-    let heads = db.prepare("SELECT n.value AS namespace,MAX(COALESCE((SELECT e.revision FROM sync_events e WHERE e.space=p.space AND e.namespace=n.value AND e.action<>'archive' ORDER BY e.revision DESC LIMIT 1),0),COALESCE((SELECT MAX(h.revision) FROM sync_heads h WHERE h.space=p.space AND h.namespace=n.value),0)) AS revision FROM sync_policy p,json_each(p.namespaces) n WHERE p.space=? AND p.revision=? ORDER BY CAST(n.key AS INTEGER)")
-        .bind(&[space.into(), JsValue::from_f64(revision as f64)])?
-        .all().await?.results::<Value>()?;
-    Ok(heads)
 }

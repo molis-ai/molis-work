@@ -6,7 +6,7 @@ use super::{
     protocol::body,
     quota, retention, round,
 };
-use crate::error::{ApiResult, Failure, require};
+use crate::error::{ApiResult, Failure};
 use crate::http::{Trace, query};
 use crate::validation::fields;
 use serde_json::json;
@@ -72,11 +72,12 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
         (Method::Get, "/v1/changes") => {
             let namespace = query(&url, "namespace");
             trace.enter("changes.selection");
-            policy_store::require_enabled(&db, &space, &namespace).await?;
-            let after = query(&url, "after")
-                .parse::<i64>()
-                .map_err(|_| Failure(400, "INVALID_CURSOR"))?;
-            require(after >= 0, 400, "INVALID_CURSOR")?;
+            policy_store::validate_namespace(&namespace)?;
+            let Some(after) = query(&url, "after").parse::<i64>().ok().filter(|n| *n >= 0) else {
+                // Keep the existing selection error precedence for malformed cursors.
+                policy_store::require_enabled(&db, &space, &namespace).await?;
+                return Err(Failure(400, "INVALID_CURSOR"));
+            };
             trace.enter("changes.page");
             changes::page(&db, &space, &namespace, after).await
         }
@@ -85,8 +86,29 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
             let input = body(&mut req).await?;
             trace.enter("changes.validate");
             let mutation = mutation::Mutation::parse(&input, "write", None).await?;
+            let cursor = req
+                .headers()
+                .get("x-molis-sync-after")?
+                .map(|s| {
+                    s.parse::<i64>()
+                        .ok()
+                        .filter(|n| *n >= 0)
+                        .ok_or(Failure(400, "INVALID_CURSOR"))
+                })
+                .transpose()?;
             trace.enter("changes.commit");
-            mutation.commit(&db, &space).await
+            let mut receipt = mutation.commit(&db, &space).await?;
+            if let Some(after) = cursor {
+                trace.enter("changes.followup");
+                match changes::followup(&db, &space, mutation.namespace, after).await {
+                    Ok(snapshot) => receipt["followup"] = snapshot,
+                    // An old receipt can still be replayed after deselection. It
+                    // confers no access to the now-disabled stream.
+                    Err(Failure(403, "COLLECTION_DISABLED")) => {}
+                    Err(error) => return Err(error),
+                }
+            }
+            Ok(receipt)
         }
         _ => Err(Failure(404, "NOT_FOUND")),
     }?;

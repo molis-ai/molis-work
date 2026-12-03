@@ -393,15 +393,44 @@ test('D1 schema: atomic CAS, owner isolation, idempotency constraint, disabled p
     for(const file of readdirSync('server/migrations').filter(name=>name.endsWith('.sql')).sort()){
       db.exec(readFileSync(join('server/migrations',file),'utf8'));
     }
+    const schemaCheck=db.prepare(readFileSync('server/src/sync/validate_schema.sql','utf8'));
+    const triggers=db.prepare("SELECT name,sql FROM sqlite_master WHERE type='trigger'").all();
+    const guards=Object.fromEntries(triggers.map(row=>[String(row.name),row.sql]));
+    assert.equal(schemaCheck.get(JSON.stringify(guards))?.valid,1);
+    assert.equal(schemaCheck.get(JSON.stringify({...guards,sync_events_commit:'different definition'}))?.valid,0);
+    assert.equal(schemaCheck.get(JSON.stringify({...guards,missing_guard:'missing'}))?.valid,0);
     const ns=syncNamespace(selection);
     db.prepare('INSERT INTO sync_policy VALUES (?,1,?,?)').run('alice','{}',JSON.stringify([ns]));
     const insert=db.prepare("INSERT INTO sync_events(space,namespace,operation,key,base,value,attachments,policy_revision,fingerprint) VALUES (?,?,?,?,?,?,'[]',?,'schema-fixture')");
     insert.run('alice',ns,'one','doc',0,'{}',1);
     assert.throws(()=>insert.run('alice',ns,'two','doc',0,'{}',1),/SYNC_VERSION_CONFLICT/);
     assert.throws(()=>insert.run('bob',ns,'one','doc',0,'{}',1),/SYNC_POLICY_CONFLICT/);
-    // P1-4: /v1/round MAX(h.revision) over sync_heads must use covering index sync_heads_revision (O(log N)).
-    const plan=db.prepare("EXPLAIN QUERY PLAN SELECT n.value AS namespace,MAX(COALESCE((SELECT e.revision FROM sync_events e WHERE e.space=p.space AND e.namespace=n.value AND e.action<>'archive' ORDER BY e.revision DESC LIMIT 1),0),COALESCE((SELECT MAX(h.revision) FROM sync_heads h WHERE h.space=p.space AND h.namespace=n.value),0)) AS revision FROM sync_policy p,json_each(p.namespaces) n WHERE p.space=? AND p.revision=? ORDER BY CAST(n.key AS INTEGER)").all('alice',1) as Array<{detail:string}>;
+    // Exercise the deployed query, including its durable high-water mark after pruning.
+    const headsSql=readFileSync('server/src/sync/round_heads.sql','utf8');
+    const head=db.prepare(headsSql);
+    assert.equal(head.get('alice')?.revision,1);
+    const plan=db.prepare('EXPLAIN QUERY PLAN '+headsSql).all('alice') as Array<{detail:string}>;
     assert.ok(plan.some(row=>/USING COVERING INDEX sync_heads_revision/i.test(row.detail)),`expected covering index sync_heads_revision in EXPLAIN QUERY PLAN, got ${JSON.stringify(plan)}`);
+    const page=db.prepare(readFileSync('server/src/sync/change_page.sql','utf8'));
+    const read=(account:string,after:number)=>page.all(account,ns,after,21,20,2*1024*1024);
+    assert.deepEqual(read('bob',0),[]);
+    const guarded=db.prepare(readFileSync('server/src/sync/insert_event.sql','utf8'));
+    for(let i=0;i<20;i++){
+      const args=['alice',ns,'write'+i,'item'+i,0,'{}','[]',1,'fp','write',null];
+      assert.equal(guarded.get(...args)?.revision,i+2);
+      assert.equal(guarded.get(...args),undefined);
+    }
+    const first=read('alice',0);
+    assert.deepEqual(first.slice(0,20).map(row=>row.revision),Array.from({length:20},(_,i)=>i+1));
+    assert.equal(first[20]?.value,null);
+    assert.deepEqual(read('alice',20).map(row=>row.revision),[21]);
+    assert.equal(read('alice',21)[0]?.revision,null);
+    const small=page.all('alice',ns,0,21,20,1);
+    assert.equal(small[0]?.value,'{}');
+    assert.equal(small[1]?.value,null);
+    db.exec("DELETE FROM sync_events WHERE revision>1");
+    assert.equal(head.get('alice')?.revision,21);
+    assert.equal(guarded.get('alice',ns,'write19','item19',0,'{}','[]',1,'fp','write',null),undefined);
     db.exec("UPDATE sync_policy SET revision=2,namespaces='[]'");
     assert.throws(()=>insert.run('alice',ns,'three','doc',1,'{}',1),/SYNC_POLICY_CONFLICT/);
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM sync_events').get()!.n,1);

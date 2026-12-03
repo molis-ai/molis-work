@@ -2,12 +2,18 @@ use crate::error::{ApiResult, Failure};
 use serde_json::{Value, json};
 use worker::D1Database;
 
+pub(super) const READ: &str = "SELECT used_bytes FROM sync_usage WHERE space=?";
+
 pub(crate) async fn read(db: &D1Database, space: &str) -> ApiResult<Value> {
     let row = db
-        .prepare("SELECT used_bytes FROM sync_usage WHERE space=?")
+        .prepare(READ)
         .bind(&[space.into()])?
         .first::<Value>(None)
         .await?;
+    decode(row.as_ref())
+}
+
+pub(super) fn decode(row: Option<&Value>) -> ApiResult<Value> {
     let used = match row {
         Some(row) => row["used_bytes"]
             .as_i64()

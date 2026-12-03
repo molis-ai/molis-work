@@ -1,5 +1,5 @@
-use super::protocol::event;
-use crate::error::ApiResult;
+use super::{change_store, protocol::event, quota};
+use crate::error::{ApiResult, Failure};
 use serde_json::{Value, json};
 use worker::D1Database;
 
@@ -12,8 +12,33 @@ pub(crate) async fn page(
     namespace: &str,
     after: i64,
 ) -> ApiResult<Value> {
-    let rows = super::change_store::page(db, space, namespace, after).await?;
-    encode_page(&rows)
+    let rows = change_store::prepare_page(db, space, namespace, after)?
+        .all()
+        .await?
+        .results()?;
+    encode_page(&change_store::selected_rows(rows)?)
+}
+
+/// Opt-in post-write read from the caller's consumed cursor. Concurrent operations
+/// between that cursor and the receipt must still pass through normal owner admission.
+pub(super) async fn followup(
+    db: &D1Database,
+    space: &str,
+    namespace: &str,
+    after: i64,
+) -> ApiResult<Value> {
+    let batch = db
+        .batch(vec![
+            change_store::prepare_page(db, space, namespace, after)?,
+            db.prepare(quota::READ).bind(&[space.into()])?,
+        ])
+        .await?;
+    let [rows, usage] = batch.as_slice() else {
+        return Err(Failure(503, "INVALID_STORAGE"));
+    };
+    let page = encode_page(&change_store::selected_rows(rows.results()?)?)?;
+    let quota = quota::decode(usage.results::<Value>()?.first())?;
+    Ok(json!({"after":after,"page":page,"quota":quota}))
 }
 
 fn encode_page(rows: &[Value]) -> ApiResult<Value> {

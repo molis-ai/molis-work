@@ -9,12 +9,18 @@ fn empty(space: &str) -> Value {
     json!({"spaceId":space,"revision":0,"selections":[]})
 }
 
+pub(super) const READ: &str = "SELECT json FROM sync_policy WHERE space=?";
+
 pub(super) async fn read(db: &D1Database, space: &str) -> ApiResult<Value> {
     let row = db
-        .prepare("SELECT json FROM sync_policy WHERE space=?")
+        .prepare(READ)
         .bind(&[space.into()])?
         .first::<Value>(None)
         .await?;
+    decode(row.as_ref(), space)
+}
+
+pub(super) fn decode(row: Option<&Value>, space: &str) -> ApiResult<Value> {
     match row {
         Some(row) => Ok(serde_json::from_str(
             row["json"]
@@ -51,11 +57,7 @@ pub(super) async fn require_enabled(
     space: &str,
     namespace: &str,
 ) -> ApiResult<()> {
-    require(
-        !namespace.is_empty() && namespace.len() <= 2500,
-        400,
-        "INVALID_NAMESPACE",
-    )?;
+    validate_namespace(namespace)?;
     let selected = db
         .prepare(SELECT_ENABLED)
         .bind(&[space.into(), namespace.into()])?
@@ -88,5 +90,13 @@ pub(super) async fn require_selection(
         revision.is_none_or(|expected| row["revision"] == expected),
         409,
         "SYNC_POLICY_CONFLICT",
+    )
+}
+
+pub(super) fn validate_namespace(namespace: &str) -> ApiResult<()> {
+    require(
+        !namespace.is_empty() && namespace.len() <= 2500,
+        400,
+        "INVALID_NAMESPACE",
     )
 }

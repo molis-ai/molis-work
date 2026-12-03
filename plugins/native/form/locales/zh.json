@@ -111,6 +111,7 @@
     "form.project-deletion.data": "Forms 问卷及收到的全部回答",
     "form.question.add": "加一题",
     "form.question.add-type": "加一题的类型",
+    "form.question.copy-of": "另一处的修改",
     "form.question.down": "下移",
     "form.question.remove": "删题",
     "form.question.required": "必填",

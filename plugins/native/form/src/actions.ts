@@ -2,7 +2,7 @@ import { objectSchema as object, arraySchema as array, createActionDefinition, t
 import type { InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { createFormDrafting, FORM_DRAFT_INPUT_SCHEMA, formDraftOutputSchema, type FormDraftRequest, type FormDraftResult } from "./drafting.js";
 import { bindActionHandler as bind, ActionError, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, bindArtifactCompare, objectOrMissing, sameArtifactFields, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type ActionDefinition, type ActionSchema, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
-import { FORM_ARTIFACT_TYPE_ID, FORM_ARTIFACT_SCHEMA_VERSION, FORM_PROJECT_PLUGIN_ID, type FormRecord, type FormQuestionInput, type FormSubmissionRecord, type FormSubmissionSource } from "./contract.js";
+import { FORM_ARTIFACT_TYPE_ID, FORM_ARTIFACT_SCHEMA_VERSION, FORM_PROJECT_PLUGIN_ID, questionContent, type FormRecord, type FormQuestionInput, type FormSubmissionRecord, type FormSubmissionSource } from "./contract.js";
 import type { promoteForm } from "./promote.js";
 import { formErrors } from "./error.js";
 import type { FormStores } from "./store.js";
@@ -13,7 +13,7 @@ import { formArtifactPreview, formArtifactPreviewHandler } from "./artifact-prev
 const text = { type: "string" }, id = { ...text, minLength: 1, pattern: "\\S" }, version = { type: "integer", minimum: 1 };
 const optionFields = { id: text, label: text };
 const questionFields = { id: text, type: { enum: ["text", "singleChoice", "multiChoice", "dropdown", "rating", "date"] }, title: text, required: { type: "boolean" }, order: { type: "integer" } };
-const question = object({ ...questionFields, options: array(object(optionFields)) }, Object.keys(questionFields));
+const question = object({ ...questionFields, options: array(object(optionFields)), added_at_version: { type: "integer", minimum: 0 }, changed_at_version: { type: "integer", minimum: 0 }, copy_of: text }, Object.keys(questionFields));
 const questionInput = object({ ...questionFields, options: array(object(optionFields, [])) }, []);
 const recordFields = { id, project_id: id, title: text, description: text, status: { enum: ["draft", "published", "closed"] }, share_id: { type: ["string", "null"] }, questions: array(question), created_at: text, updated_at: text, version, artifact_id: text, artifact_version: { type: "integer", minimum: 0 } };
 const record = object({ ...recordFields, publication_pending: object({ version, source_version: version }) }, Object.keys(recordFields));
@@ -23,7 +23,7 @@ const submission = object({ id, form_id: id, request_id: { type: ["string", "nul
 const changed = object({ form: record }), identity = { id };
 const read = ["form:read"], write = ["form:read", "form:write"];
 type Identity = { id: string };
-type Edit = Identity & { expected_version?: number; title?: string; description?: string; questions?: readonly FormQuestionInput[] };
+type Edit = Identity & { read_version?: number; edited?: readonly string[]; title?: string; description?: string; questions?: readonly FormQuestionInput[] };
 function define<I, O>(name: string, version: number, title: string, description: string, operation: ActionShape, input: ActionSchema, output: ActionSchema, permissions: readonly string[] = operation === "query" ? read : write, execution?: ActionDefinition["action"]["execution"]): ActionDefinition<I, O> {
   return createActionDefinition<I, O>(`form.${name}`, operation, { title, description, ...(execution ? { execution } : {}), audiences: ["user", "workflow", "agent", "mcp"], subject_kinds: ["form"], input_schema: input, output_schema: output, permissions, ...(name === "questions.draft" || name === "promote" ? { scheduling: "concurrent" as const } : {}) }, version);
 }
@@ -41,7 +41,7 @@ export const formActions = {
   list: define<Record<string, never>, { forms: FormRecord[]; ai_available: boolean; ai_unavailable_reason: string | null }>("list", 1, "问卷列表", "读取当前项目问卷和 AI 加题可用性", "query", object({}), object({ forms: array(record), ai_available: { type: "boolean" }, ai_unavailable_reason: { type: ["string", "null"] } })),
   get: define<{ id: string }, { form: FormRecord }>("get", 1, "读取问卷", "读取题目、选项、状态、版本和发布状态", "query", object({ id }), changed),
   create: define<{ title?: string }, { form: FormRecord }>("create", 1, "新建问卷", "在当前项目新建一份草稿问卷（可带标题）并返回它；只创建草稿，不会固定成成果版本。添加题目用「编辑问卷」", "local_write", object({ title: text }, []), changed),
-  update: define<Edit, { form: FormRecord }>("update", 1, "编辑问卷", "替换指定字段或题目列表；提交读取版本以避免覆盖其他编辑", "local_write", object({ ...identity, expected_version: version, title: text, description: text, questions: array(questionInput) }, ["id"]), changed),
+  update: define<Edit, { form: FormRecord }>("update", 1, "编辑问卷", "替换指定字段或题目列表。先读后改时带上读到的版本（read_version）和改过的题目（edited）：别处在那之后加的、改的题目会留下，同一道题两边都改了就两份都留，另一份标为「另一处的修改」", "local_write", object({ ...identity, read_version: version, edited: array(text), title: text, description: text, questions: array(questionInput) }, ["id"]), changed),
   publish: define<Identity, { form: FormRecord }>("publish", 1, "开始收集答卷", "开始在这台电脑上收集答卷：本机填写页可以提交，也可以导出填写页文件发给别人，对方生成的答卷文件导回结果；收集中才接受助理、MCP、流程和插件的提交与答卷文件导入；不会生成外网链接，也不发布成果", "local_write", object(identity, ["id"]), changed),
   delete: define<Identity, { ok: true }>("delete", 1, "删除问卷", "原子删除问卷和答卷；未完成的成果发布需先恢复", "destructive", object(identity, ["id"]), object({ ok: { const: true } })),
   generate: define<Identity & { prompt: string }, { form: FormRecord }>("questions.add", 1, "按题目加题", "本地追加一题填空，以输入作为题目，不调用模型", "local_write", object({ ...identity, prompt: text }, ["id", "prompt"]), changed),
@@ -156,7 +156,8 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
       catch (error) { store.delete(created.id); throw error; }
       return { surface: FORM_PROJECT_PLUGIN_ID, id: created.id, title: created.title };
     })),
-    bindArtifactCompare(formActions.artifactCompare, FORM_ARTIFACT_TYPE_ID, (id) => objectOrMissing(() => read(store => store.get(id))),
+    // A pinned version holds questions without the store's stamps; the form is compared the same way.
+    bindArtifactCompare(formActions.artifactCompare, FORM_ARTIFACT_TYPE_ID, (id) => objectOrMissing(() => read(store => { const form = store.get(id); return { ...form, questions: form.questions.map(questionContent) }; })),
       (payload, object) => sameArtifactFields(payload, object, ["title", "description", "questions"]),
       // Moved to another project, it is not gone: only the owner can tell, from its Home-wide table.
       id => read(store => objectOrMissing(() => store.get(id)) !== null)),

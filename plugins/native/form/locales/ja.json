@@ -126,6 +126,7 @@
     "form.project-deletion.data": "Forms のフォームと集まったすべての回答",
     "form.question.add": "質問を追加",
     "form.question.add-type": "追加する質問の種類",
+    "form.question.copy-of": "別の場所での変更",
     "form.question.down": "下へ移動",
     "form.question.remove": "質問を削除",
     "form.question.required": "必須",

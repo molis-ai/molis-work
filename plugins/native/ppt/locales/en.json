@@ -120,6 +120,7 @@
     "ppt.save.unsaved": "Unsaved",
     "ppt.slide.bullets": "Bullets",
     "ppt.slide.bullets-placeholder": "One bullet per line",
+    "ppt.slide.copy-of": "Changed elsewhere",
     "ppt.slide.down": "Move down",
     "ppt.slide.keep-one": "Keep at least one slide",
     "ppt.slide.no-bullets": "No bullets yet",

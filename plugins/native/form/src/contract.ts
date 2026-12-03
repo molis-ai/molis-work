@@ -24,6 +24,16 @@ export interface FormQuestion {
   readonly required: boolean;
   readonly order: number;
   readonly options?: readonly FormOption[];
+  /** The form version whose save first held this question, and the one that last changed it; the store's, a caller's values are replaced. */
+  readonly added_at_version?: number;
+  readonly changed_at_version?: number;
+  /** On a copy a save kept because the person and another writer both changed one question: the id of the question it copies. */
+  readonly copy_of?: string;
+}
+
+/** A question without the store's stamps: what a pinned version, an answer and a fill page hold, and a comparison looks at. */
+export function questionContent({ added_at_version: _added, changed_at_version: _changed, ...question }: FormQuestion): FormQuestion {
+  return question;
 }
 
 export type FormQuestionInput = Partial<Omit<FormQuestion, "options">> & { readonly options?: readonly Partial<FormOption>[] };

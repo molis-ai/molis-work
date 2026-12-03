@@ -1,7 +1,30 @@
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import type { Failure, Ppt, PptPage } from "./types.js";
+import { mergeUnseenItems, messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import type { Draft, Failure, Ppt, PptPage, Slide } from "./types.js";
 
 const uiText = globalThis.t;
+const DECK_FIELDS = ["title", "description", "color_primary", "color_background", "color_text"] as const;
+const content = (slide: Slide) => JSON.stringify([slide.title, slide.bullets, slide.notes, slide.copy_of ?? null]);
+const sameSlide = (a: Slide, b: Slide) => content(a) === content(b);
+
+/** The slides on the page that differ from the ones in `before`: the person's edits since then (new ones included). */
+const editedSlides = (before: readonly Slide[], after: readonly Slide[]) => {
+  const was = new Map(before.map(slide => [slide.id, content(slide)]));
+  return after.filter(slide => was.get(slide.id) !== content(slide)).map(slide => slide.id);
+};
+
+/**
+ * The deck a save leaves on the page: the Host's, with what the person typed while it was in flight drawn over it. A slide or field
+ * the person changed after sending stays theirs; one they removed meanwhile stays removed; the rest is the Host's.
+ */
+const afterSave = (read: Ppt, sent: Draft, now: Ppt, saved: Ppt): Ppt => {
+  const sentIds = new Set(sent.slides.map(slide => slide.id)), nowIds = new Set(now.slides.map(slide => slide.id));
+  const slides = mergeUnseenItems({
+    server: saved.slides.filter(slide => !sentIds.has(slide.id) || nowIds.has(slide.id)), body: now.slides, readVersion: read.version,
+    edited: new Set(editedSlides(sent.slides, now.slides)), same: sameSlide, bothChanged: "mine",
+  }).items.map((slide, index) => ({ ...slide, order: index + 1 }));
+  const fields = Object.fromEntries(DECK_FIELDS.map(field => [field, now[field] !== sent[field] ? now[field] : saved[field]]));
+  return { ...saved, ...fields, slides };
+};
 
 /** The open deck: opening and closing the editor, and saving what has been typed. */
 export function installEditor(page: PptPage): void {
@@ -14,7 +37,7 @@ export function installEditor(page: PptPage): void {
     s.saveRun = null;
     s.editorSeq += 1;
     page.showNote("", false);
-    s.selected = record;
+    s.selected = s.read = record;
     if (!record.slides.some((slide) => slide.id === s.slideKey)) s.slideKey = record.slides[0]?.id || "";
     const opening = el.workspace.hidden;
     el.bench.setAttribute("data-expanded", "true");
@@ -41,7 +64,7 @@ export function installEditor(page: PptPage): void {
     s.saveRun = null;
     s.editorSeq += 1;
     page.showNote("", false);
-    s.selected = null;
+    s.selected = s.read = null;
     s.slideKey = "";
     el.bench.setAttribute("data-expanded", "false");
     el.workspace.hidden = true;
@@ -56,13 +79,30 @@ export function installEditor(page: PptPage): void {
       if (seq !== s.editorSeq) return null;
       const savingId = s.selected.id;
       const revision = s.editRev;
-      const draft = page.draftFromDom();
+      const draft = page.draftFromDom(), read = s.read ?? s.selected;
       try {
-        const payload = await page.request<{ presentation: Ppt }>("POST", `${page.api}/${encodeURIComponent(savingId)}`, { ...draft, expected_version: s.selected.version });
+        // Sent with the version this page read and the slides changed since: what another writer added or changed meanwhile stays.
+        // A deck field goes only when the person changed it, so a page that read earlier does not put back what another writer changed.
+        const changed = Object.fromEntries(DECK_FIELDS.filter(field => draft[field] !== read[field]).map(field => [field, draft[field]]));
+        const payload = await page.request<{ presentation: Ppt }>("POST", `${page.api}/${encodeURIComponent(savingId)}`,
+          { ...changed, slides: draft.slides, read_version: read.version, edited: editedSlides(read.slides, draft.slides) });
         if (seq !== s.editorSeq || s.selected?.id !== savingId) return null;
-        const laterDraft = s.editRev > revision ? page.draftFromDom() : null;
         s.savedRev = revision;
-        page.remember(laterDraft ? { ...payload.presentation, ...laterDraft } : payload.presentation, false);
+        s.read = payload.presentation;
+        const before = page.liveRecord(), next = afterSave(read, draft, before, payload.presentation);
+        // What the save kept from elsewhere reaches the fields the person is not typing in.
+        if (next.title !== before.title) el.titleInput.value = next.title;
+        if (next.description !== before.description) el.descriptionInput.value = next.description;
+        page.setColor(el.colorPrimary, next.color_primary);
+        page.setColor(el.colorBackground, next.color_background);
+        page.setColor(el.colorText, next.color_text);
+        // The slide in the fields is redrawn when the save brought another writer's version of it, or it is gone.
+        const shown = next.slides.find(slide => slide.id === s.slideKey), typed = before.slides.find(slide => slide.id === s.slideKey);
+        s.selected = next;
+        if (!shown || !typed || !sameSlide(shown, typed)) page.fillSlideFields(shown ?? next.slides[0]);
+        page.remember(next, false);
+        const listed = (deck: Ppt) => JSON.stringify(deck.slides.map(slide => [slide.id, slide.title, slide.copy_of ?? null]));
+        if (listed(next) !== listed(before)) page.renderSlideList(next);
         page.showNote("", false);
       } catch (error) {
         if (seq === s.editorSeq && s.selected?.id === savingId) s.saveError = error;

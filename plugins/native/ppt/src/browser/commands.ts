@@ -66,7 +66,7 @@ export function installCommands(page: PptPage): void {
     if (s.busy || !(event.target as Element).closest(".ppt-workspace") || !s.selected) return;
     s.selected = page.liveRecord();
     page.paintView(s.selected);
-    if (event.target === el.slideTitle) page.syncSlideLabel();
+    if ([el.slideTitle, el.slideBullets, el.slideNotes].includes(event.target as HTMLInputElement)) page.syncSlideLabel();
     page.queueSave();
   });
 }

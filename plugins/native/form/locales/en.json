@@ -129,6 +129,7 @@
     "form.project-deletion.data": "Forms and every answer they received",
     "form.question.add": "Add question",
     "form.question.add-type": "Type of question to add",
+    "form.question.copy-of": "Changed elsewhere",
     "form.question.down": "Move down",
     "form.question.remove": "Remove question",
     "form.question.required": "Required",

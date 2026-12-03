@@ -22,8 +22,54 @@ export const questionsFromDom = (page: FormPage) => [...page.questionsEl.querySe
     required: row.querySelector<HTMLInputElement>("[data-question-required]")!.checked,
     order: index + 1,
     options,
+    ...(row.dataset.copyOf ? { copy_of: row.dataset.copyOf } : {}),
   };
 });
+
+type Draft = ReturnType<typeof questionsFromDom>[number];
+type Comparable = { readonly type?: string; readonly title?: string; readonly required?: boolean; readonly copy_of?: string; readonly options?: readonly Partial<FormOption>[] };
+const content = (question: Comparable) => JSON.stringify([question.type, question.title, Boolean(question.required), question.copy_of ?? null,
+  (question.options ?? []).map(option => [option.id, option.label])]);
+
+/** The questions on the page that differ from the ones the page last read: the person's edits since then (new ones included). */
+export const editedQuestions = (read: readonly FormQuestion[], drafts: readonly Draft[]) => {
+  const before = new Map(read.map(question => [question.id, content(question)]));
+  return drafts.filter(draft => before.get(draft.id ?? "") !== content(draft)).map(draft => draft.id ?? "");
+};
+
+/**
+ * Brings what a save kept into the editor without touching what the person typed since sending it: questions added elsewhere and the
+ * copies a save kept appear in place, one another writer changed is redrawn while its row still holds what was sent, and one removed
+ * elsewhere goes while untouched. `readVersion` is the version the save was sent against, `saved` the form the Host returned.
+ */
+export const applySavedQuestions = (page: FormPage, sent: readonly Draft[], readVersion: number, saved: { readonly version: number; readonly questions: readonly FormQuestion[] }) => {
+  const rows = new Map([...page.questionsEl.querySelectorAll<HTMLElement>("[data-form-question]")].map(row => [row.dataset.questionId ?? "", row]));
+  const asSent = new Map(sent.map(draft => [draft.id ?? "", content(draft)]));
+  const onPage = new Map(questionsFromDom(page).map(draft => [draft.id ?? "", content(draft)]));
+  const untouched = (id: string) => asSent.has(id) && onPage.get(id) === asSent.get(id);
+  const kept = new Set(saved.questions.map(question => question.id));
+  for (const [id, row] of rows) if (!kept.has(id) && untouched(id)) row.remove();
+  let previous: HTMLElement | null = null;
+  for (const question of saved.questions) {
+    const row = rows.get(question.id);
+    const theirs = (question.changed_at_version ?? 0) > readVersion && (question.changed_at_version ?? 0) < saved.version;
+    if (row) {
+      if (theirs && untouched(question.id)) { const fresh = renderQuestion(page, question); row.replaceWith(fresh); previous = fresh; }
+      else previous = row;
+    } else if (!asSent.has(question.id)) {
+      const fresh = renderQuestion(page, question);
+      if (previous) previous.after(fresh); else page.questionsEl.prepend(fresh);
+      previous = fresh;
+    }
+  }
+};
+
+/** The person edited a copy a save kept: it is their question now, no longer marked. */
+export const clearCopyMark = (row: HTMLElement | null) => {
+  if (!row?.dataset.copyOf) return;
+  delete row.dataset.copyOf;
+  row.querySelector("[data-question-copy]")?.remove();
+};
 
 export const addOptionRow = (_page: FormPage, container: Element, option?: Partial<FormOption>) => {
   const row = make("div", "form-option-row");
@@ -80,6 +126,13 @@ export const renderQuestion = (page: FormPage, question: FormQuestionInput) => {
   row.querySelector<HTMLSelectElement>("[data-question-type]")!.value = question.type || "text";
   row.querySelector<HTMLInputElement>("[data-question-required]")!.checked = Boolean(question.required);
   fillOptions(page, row, question.type, question.options);
+  if (question.copy_of) {
+    // Kept because this question was changed here and elsewhere at once: the other version, until the person edits or removes it.
+    row.dataset.copyOf = question.copy_of;
+    const mark = make("span", "mw-badge mw-badge--warning form-question-copy", uiText.text("form.question.copy-of"));
+    mark.dataset.questionCopy = "true";
+    row.prepend(mark);
+  }
   return row;
 };
 
@@ -109,6 +162,8 @@ export const retitleQuestions = (page: FormPage) => {
     row.querySelector('[data-question-move="-1"]')?.setAttribute("aria-label", uiText.text("form.question.up"));
     row.querySelector('[data-question-move="1"]')?.setAttribute("aria-label", uiText.text("form.question.down"));
     row.querySelector("[data-question-remove]")?.setAttribute("aria-label", uiText.text("form.question.remove"));
+    const copy = row.querySelector<HTMLElement>("[data-question-copy]");
+    if (copy) copy.textContent = uiText.text("form.question.copy-of");
     const addOpt = row.querySelector<HTMLElement>("[data-option-add]");
     if (addOpt) addOpt.textContent = uiText.text("form.option.add");
   });

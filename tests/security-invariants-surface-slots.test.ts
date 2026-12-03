@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { LocalProjectDatabase, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, pluginPagesFor, rereadSurfaceFallback } from "@molis-ai/molis-work-app-local-host";
+import { ActionError, defineSubjectContextAction, subjectContext, type ActionCallContext, type ActionClient, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { addProjectPlugin, LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
@@ -129,4 +130,55 @@ test("IUI-07 IUI-08 IUI-10 IUI-13: Inbox's real mount has one current trusted re
   assert.equal(currentItem().disposition, "archived");
   await read(await confirm(newPage, afterArchive.preparation), 403);
   assert.equal(currentItem().revision, material.revision + 2, "a late loss leaves the committed fact, and a retry does not write again");
+});
+
+test("IUI-07 IUI-13: a kept control's Open re-reads its one object with no page deadline; a timeout says so, and no proof never opens", async t => {
+  const kind = "kept_object", subject = { kind, id: "kept-1" }, caller: ActionCallContext = { actor_id: "local-person", project_id: "project-a", audience: "user", permissions: [] };
+  const definition = defineSubjectContextAction("kept.read", 1, kind, "Kept", []);
+  const reader: ActionView = { ...definition, action: { ...definition.action, execution: { cost: "none" } }, availability: { available: true },
+    provider: { provider_id: "kept-owner", plugin_install_id: "kept-owner", plugin_id: "kept-owner", title: "Kept", kind: "plugin", project_id: "project-a" } };
+  // The owner answers when the test says so: each read waits on a promise the test settles.
+  let owner = { answer: (_value: unknown) => {}, fail: (_error: unknown) => {} }, reads = 0;
+  const client: ActionClient = { discover: () => [reader], discoverOne: () => reader,
+    invoke: () => { reads++; return new Promise((answer, fail) => { owner = { answer, fail }; }); } };
+  const reread = (signal = new AbortController().signal) => rereadSurfaceFallback(reader, subject, client, caller, { signal, beforeEffect: async () => {} }, () => {});
+  const proof = subjectContext({ subject, title: "Kept title", content: "", revision: "r1", open: { surface: "workbench", id: subject.id } });
+  const started = async () => { for (let turn = 0; turn < 10; turn++) await Promise.resolve(); };
+
+  // Any platform clock would fire when the timers pass the old page budget (3 s); the press still gets its one proof after.
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const late = reread();
+  await started();
+  t.mock.timers.tick(60_000);
+  owner.answer(proof);
+  assert.deepEqual(await late, { title: "Kept title", revision: "r1", open: { surface: "workbench", id: subject.id } });
+  assert.equal(reads, 1, "one press, one read");
+  t.mock.timers.reset();
+
+  // A read that times out at the owner's own gateway is reported as that timeout, not as a changed home.
+  const timedOut = reread();
+  await started();
+  owner.fail(new ActionError("actions.timeout", "读取超时，可重试"));
+  await assert.rejects(timedOut, (error: unknown) => error instanceof ActionError && error.code === "actions.timeout");
+
+  // Any other refusal by the owner proves nothing, as before: the home changed, and its words do not reach the page.
+  const refused = reread();
+  await started();
+  owner.fail(new Error("The owner no longer holds this object"));
+  await assert.rejects(refused, (error: unknown) => error instanceof ActionError && error.code === "actions.provider_changed");
+
+  // An answer that proves nothing (another object, or no revision) still means the home changed, and nothing opens.
+  for (const wrong of [{ ...proof, subject: { kind, id: "someone-else" } }, { ...proof, revision: "" }]) {
+    const pending = reread();
+    await started();
+    owner.answer(wrong);
+    await assert.rejects(pending, (error: unknown) => error instanceof ActionError && error.code === "actions.provider_changed");
+  }
+
+  // Leaving the page or pressing again cancels the read through its own request, and a late answer opens nothing.
+  const leave = new AbortController(), cancelled = reread(leave.signal);
+  await started();
+  leave.abort(new DOMException("Left", "AbortError"));
+  owner.answer(proof);
+  await assert.rejects(cancelled, (error: unknown) => error instanceof DOMException && error.name === "AbortError");
 });

@@ -131,6 +131,45 @@ test("a visible plugin document precedes its listeners; the owner readiness gate
   assert.equal(posts, 1); assert.equal(count(), 1);
 });
 
+test("D70: a framed view not ready after 10 s only says it is still loading; its frame stays unreachable, and a late ready mounts and clears the note", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, true); if (!browser) return;
+  const child = await pluginFrameBrowser(t, browser, "lingguang");
+  const handlers = browser.server.listeners("request");
+  let held = true;
+  const waiting: Array<() => void> = [];
+  const release = () => { held = false; for (const respond of waiting.splice(0)) respond(); };
+  browser.server.removeAllListeners("request");
+  browser.server.on("request", (request, response) => {
+    const respond = () => { for (const handler of handlers) handler.call(browser.server, request, response); };
+    if (held && request.url === "/assets/molis-work-plugins/lingguang.js") waiting.push(respond);
+    else respond();
+  });
+  t.after(release);
+  await browser.command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, browser.sessionId);
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/` }, browser.sessionId));
+  await browser.waitFor("document.body.dataset.desktopSurface === 'home'");
+  await browser.click("[data-plugin-picker-popover] [data-plugin-id=lingguang]");
+  await child.waitFor("!document.querySelector('[data-work-surface=lingguang]').hidden");
+  const root = "document.querySelector('[data-work-surface=lingguang]')";
+  // The one real wait of this file: the note appears when the view has been loading for 10 s, and nothing ends the load.
+  await browser.waitFor(`!!${root}.querySelector(':scope > [data-ui-client-slow-notice]')`, 30_000);
+  assert.deepEqual(await browser.evaluate(`(() => { const root = ${root}, frame = root.querySelector('iframe[data-plugin-frame]'); frame.focus();
+    return { state: root.dataset.uiClientState, busy: root.getAttribute('aria-busy'), failed: !!root.querySelector('[data-ui-client-retry]'),
+      frameInert: frame.inert, focused: document.activeElement === frame, reload: !!root.querySelector('[data-ui-client-slow-reload]') }; })()`),
+  { state: "loading", busy: "true", failed: false, frameInert: true, focused: false, reload: true }, "still loading, not failed; the frame keeps the guard");
+  await armTrustedProbe(child);
+  await clickInsideFrame(browser, null);
+  assert.deepEqual(await trustedClicks(child), { pointerdown: 0, click: 0 }, "a real pointer cannot reach the child before it is ready");
+  // Nobody presses anything: the late ready mounts as usual and takes the note away.
+  release();
+  await browser.waitFor(`${root}.dataset.uiClientState === 'ready' && !${root}.inert && !${root}.querySelector('[data-ui-client-slow-notice]')`, 30_000);
+  assert.deepEqual(await browser.evaluate(`[${root}.querySelector('iframe[data-plugin-frame]').inert, !!${root}.querySelector('[data-ui-client-retry]'), ${root}.querySelectorAll('iframe[data-plugin-frame]').length]`),
+    [false, false, 1]);
+  await armTrustedProbe(child);
+  await clickInsideFrame(browser, child, "[data-lingguang-capture]");
+  await child.waitFor("globalThis.__mwGuardProbe.click === 1");
+});
+
 test("VUX-16: a side document waits through hidden markup and visible unmounted controls before one real capture", { timeout: 60_000 }, async t => {
   const browser = await openGoalBrowser(t, true); if (!browser) return;
   const child = await pluginFrameBrowser(t, browser, "lingguang");

@@ -7,7 +7,7 @@ import { issueView } from "./fixtures/issue-browser.js";
 // Issue's glyph on the right side of the titlebar carries its state ring (its titlebar button left in 07-1 S4b).
 const button = "document.querySelector('[data-side-tab=\"plugin:issues/capture\"]')";
 
-test("ISSUE-35 ISSUE-36 ISSUE-39 ISSUE-40 ISSUE-50 a chord, a sentence and ⌘↵ record an Issue that Issue names in the background", { timeout: 120_000 }, async t => {
+test("ISSUE-35 ISSUE-36 ISSUE-39 ISSUE-40 ISSUE-50 a chord, a sentence and Enter record an Issue that Issue names in the background", { timeout: 120_000 }, async t => {
   let release!: () => void; const firstReply = new Promise<void>(resolve => { release = resolve; });
   let model!: Awaited<ReturnType<typeof issueModel>>;
   const b = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, {
@@ -49,26 +49,31 @@ test("ISSUE-35 ISSUE-36 ISSUE-39 ISSUE-40 ISSUE-50 a chord, a sentence and ⌘�
   await v.chord(); await b.waitFor("document.body.dataset.sideOpen === 'false'");
 });
 
-test("ISSUE-38 undo takes a new record back and returns the words to an empty composer", { timeout: 90_000 }, async t => {
+test("ISSUE-38 undo takes a new record back and returns the words to an empty composer; Shift+Enter breaks the line, Enter and ⌘+Enter record", { timeout: 90_000 }, async t => {
+  const words = "保存按钮\n点了没反应";
   const b = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, {
     prepareHome: async homeDirectory => { await issueModel(t, homeDirectory); },
   }); if (!b) return;
   const v = await issueView(t, b);
   await v.viewport(1440); await v.go("/");
   await v.chord(); await v.composerFocused();
-  await v.type("保存按钮点了没反应");
+  assert.equal(await v.ask("$('[data-issue-key]').textContent"), "↵", "the record button names Enter as its key");
+  // Shift+Enter breaks the line and records nothing.
+  await v.type("保存按钮"); await v.newline(); await v.type("点了没反应");
   // Focus can arrive before the picture draft is ready; Undo also shows its toast before its picture write finishes.
-  await v.until("d.hasFocus() && d.activeElement === $('[data-issue-composer] [name=description]') && $('[data-issue-composer] [name=description]').value === '保存按钮点了没反应' && !$('[data-issue-submit]').disabled");
+  await v.until(`d.hasFocus() && d.activeElement === $('[data-issue-composer] [name=description]') && $('[data-issue-composer] [name=description]').value === ${JSON.stringify(words)} && !$('[data-issue-submit]').disabled`);
+  assert.equal(await v.ask("!!$('[data-issue-list] [data-state=organizing]')"), false, "Shift+Enter sent nothing");
+  assert.equal((await v.list()).items.length, 0);
   await v.send();
   await v.until("!$('[data-issue-toast]').hidden && $('[data-issue-toast-action]').textContent === '撤销'", 20_000);
   assert.equal((await v.list()).items.length, 1);
   await v.press("[data-issue-toast-action]");
   await v.until("$('[data-issue-toast] span').textContent === '已撤销，内容放回了输入框'");
   assert.equal((await v.list()).items.length, 0);
-  assert.equal(await v.ask("$('[data-issue-composer] [name=description]').value"), "保存按钮点了没反应");
-  // A record changed after it was made is not taken back by an undo.
-  await v.until("d.hasFocus() && d.activeElement === $('[data-issue-composer] [name=description]') && $('[data-issue-composer] [name=description]').value === '保存按钮点了没反应' && !$('[data-issue-submit]').disabled");
-  await v.send(); await v.until("$('[data-issue-toast-action]').textContent === '撤销'", 20_000);
+  assert.equal(await v.ask("$('[data-issue-composer] [name=description]').value"), words);
+  // A record changed after it was made is not taken back by an undo. ⌘+Enter records as plain Enter does.
+  await v.until(`d.hasFocus() && d.activeElement === $('[data-issue-composer] [name=description]') && $('[data-issue-composer] [name=description]').value === ${JSON.stringify(words)} && !$('[data-issue-submit]').disabled`);
+  await v.send(4); await v.until("$('[data-issue-toast-action]').textContent === '撤销'", 20_000);
   const [record] = (await v.list()).items;
   await v.api("/projects/personal/api/plugins/1af96624-4c5a-46a1-a53e-e5e5c6fdb973/update", { id: record!.id, expected_version: 1, title: "后来改过" });
   await v.press("[data-issue-toast-action]");
@@ -161,7 +166,7 @@ test("ISSUE-37 an unfinished capture survives leaving the page and saves once fr
 });
 
 
-test("ISSUE-36 while an input method is composing, ⌘↵ and the IME's own Enter send nothing; what is sent is exactly what the composer holds", { timeout: 90_000 }, async t => {
+test("ISSUE-36 while an input method is composing, Enter (bare or with ⌘) sends nothing; what is sent is exactly what the composer holds", { timeout: 90_000 }, async t => {
   const b = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, {
     prepareHome: async homeDirectory => { await issueModel(t, homeDirectory); },
   }); if (!b) return;
@@ -170,7 +175,7 @@ test("ISSUE-36 while an input method is composing, ⌘↵ and the IME's own Ente
   await v.chord(); await v.composerFocused();
   await v.type("登录页");
   await b.command("Input.imeSetComposition", { text: "jietu", selectionStart: 5, selectionEnd: 5 }, b.sessionId);
-  // ⌘↵ and the IME's commit key arrive while the pinyin is still being composed (key code 229). Whether this Chrome
+  // Enter, with ⌘ and bare, arrives while the pinyin is still being composed (key code 229). Whether this Chrome
   // then commits the pinyin itself is the browser's business; sending is the page's, and it must not happen.
   // IME-SIM-01: 229 is the virtual IME key code. Passing it as a macOS native key code stalls Chrome even in an empty iframe.
   for (const modifiers of [4, 0]) for (const type of ["rawKeyDown", "keyUp"])
@@ -185,6 +190,6 @@ test("ISSUE-36 while an input method is composing, ⌘↵ and the IME's own Ente
   await v.until("!$('[data-issue-submit]').disabled"); await v.send();
   await v.until("$('[data-issue-composer] [name=description]').value === ''");
   await v.until("!$('[data-issue-list] [data-state]') && $('[data-issue-list] .issues-row')", 20_000);
-  const { items } = await v.list(); assert.equal(items.length, 1, "one ⌘↵ after the composition sends once");
+  const { items } = await v.list(); assert.equal(items.length, 1, "one Enter after the composition sends once");
   assert.equal((await v.read(items[0]!.id)).description, held);
 });

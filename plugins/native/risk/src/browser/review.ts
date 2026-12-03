@@ -1,5 +1,4 @@
 import { escapeHtml as esc, renderAlert, renderBadge, renderButton, renderPopover, renderStatusMark } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { RISK_LIMITS } from "../model.js";
 import { act, prose, section, text, when } from "./parts.js";
 import type { RiskPage, RiskRecord, RiskReview } from "./types.js";
 
@@ -35,7 +34,7 @@ function picker(review: RiskReview | null): string {
     esc(text(`review.in-${days}`))}</button>`).join("");
   return renderPopover({ preview: true, className: "rk-pop rk-pop--form", body: `<form class="rk-review-form" data-rk-form="review" novalidate>
     <label class="rk-label" for="rk-review-focus">${esc(text("review.focus"))}</label>
-    <input class="mw-input mw-input--sm" id="rk-review-focus" name="focus" maxlength="${RISK_LIMITS.note}" autocomplete="off" value="${esc(review?.focus ?? "")}"
+    <input class="mw-input mw-input--sm" id="rk-review-focus" name="focus" autocomplete="off" value="${esc(review?.focus ?? "")}"
       placeholder="${esc(text("review.focus-hint"))}">
     <span class="rk-label">${esc(text("review.when"))}</span><div class="rk-actions">${presets}</div>
     <div class="rk-actions"><input class="mw-input mw-input--sm" type="datetime-local" name="at" aria-label="${esc(text("review.custom"))}">${
@@ -44,9 +43,9 @@ function picker(review: RiskReview | null): string {
 }
 
 /** What the task may read: no grant means the round reads no risk, and the person grants it on Schedule's page. */
-function reads(page: RiskPage, review: RiskReview): string {
+function reads(review: RiskReview): string {
   const grants = review.reads;
-  const go = page.state.readOnly ? [] : [{ label: text("review.grant"), icon: "key" as const, attrs: { "data-rk-act": "review-grants", "data-rk-value": review.task_id } }];
+  const go = [{ label: text("review.grant"), icon: "key" as const, attrs: { "data-rk-act": "review-grants", "data-rk-value": review.task_id } }];
   if (!grants) return `<p class="rk-muted">${esc(text("review.reads-unknown"))}</p>`;
   // The task's other categories do not read the risk: only this plugin's own group does.
   if (grants.risk === "none" || grants.risk === "removed") return renderAlert({ tone: "warning", title: text("review.no-reads"), body: text("review.no-reads-body"), actions: go });
@@ -63,7 +62,7 @@ function outcome(review: RiskReview): string {
 }
 
 function controls(page: RiskPage, review: RiskReview | null, risk: RiskRecord): string {
-  if (page.state.readOnly || risk.status === "closed") return "";
+  if (risk.status === "closed") return "";
   const open = page.state.pop === "review";
   const busy = { disabled: page.state.busy };
   const schedule = `<span class="rk-anchor">${act(text(review ? (review.state === "done" ? "review.again" : "review.reschedule") : "review.add"), "pop",
@@ -91,7 +90,7 @@ function reviewBody(page: RiskPage, risk: RiskRecord): string {
   const mark = renderStatusMark({ label: text(`review.${review.state}`), ...REVIEW_MARK[review.state] });
   const at = review.at ? `<span class="rk-review-at">${esc(when(review.at))}</span>` : "";
   const focus = review.focus.trim() ? `<p class="rk-review-focus"><span class="rk-label">${esc(text("review.focus"))}</span>${esc(review.focus)}</p>` : "";
-  return `<div class="rk-review"><div class="rk-review__line">${mark}${at}</div>${focus}${outcome(review)}${reads(page, review)}
+  return `<div class="rk-review"><div class="rk-review__line">${mark}${at}</div>${focus}${outcome(review)}${reads(review)}
     <div class="rk-actions">${controls(page, review, risk)}</div></div>`;
 }
 

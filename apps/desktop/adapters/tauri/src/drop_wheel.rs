@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 pub const INNER_RADIUS: f64 = 64.0;
 pub const OUTER_RADIUS: f64 = 128.0;
 pub const LEAVE_SLOP: f64 = 18.0;
-pub const SLICE_COUNT: usize = 6;
-pub const SLICE_DEGREES: f64 = 60.0;
+pub const SLICE_COUNT: usize = 5;
+pub const SLICE_DEGREES: f64 = 72.0;
 pub const PETAL_GAP: f64 = 8.0;
 pub const TAB_SAFE: f64 = 80.0;
 pub const WINDOW_PADDING: f64 = 44.0;
@@ -56,7 +56,6 @@ pub enum WheelBand {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WheelAction {
     Shelf,
-    Send,
     Summarize,
     Extract,
     Translate,
@@ -65,14 +64,14 @@ pub enum WheelAction {
 
 impl WheelAction {
     /// The recipe a petal runs straight away, with that recipe's default option.
-    /// Shelf only stages; Send goes to the terminal, never to a job.
+    /// Shelf only stages, never runs a job.
     pub fn recipe_id(self) -> Option<&'static str> {
         match self {
             WheelAction::Summarize => Some("summarize"),
             WheelAction::Extract => Some("extract_structure"),
             WheelAction::Translate => Some("translate"),
             WheelAction::ToMarkdown => Some("to_markdown"),
-            WheelAction::Shelf | WheelAction::Send => None,
+            WheelAction::Shelf => None,
         }
     }
 }
@@ -136,17 +135,12 @@ pub fn slice_index(mouse: Point, center: Point) -> Option<usize> {
     }
 }
 
-pub fn slices(has_agent: bool, has_recipe: bool) -> [WheelSlice; SLICE_COUNT] {
+pub fn slices(has_recipe: bool) -> [WheelSlice; SLICE_COUNT] {
     [
         WheelSlice {
             action: WheelAction::Shelf,
             title: "加入材料",
             enabled: true,
-        },
-        WheelSlice {
-            action: WheelAction::Send,
-            title: "发给终端",
-            enabled: has_agent,
         },
         WheelSlice {
             action: WheelAction::Summarize,
@@ -174,7 +168,8 @@ pub fn slices(has_agent: bool, has_recipe: bool) -> [WheelSlice; SLICE_COUNT] {
 pub fn arc_angles(index: usize) -> (f64, f64) {
     let cap = (tile_thickness() / 2.0 / mid_radius()).atan().to_degrees();
     let inset = cap + PETAL_GAP / 2.0;
-    let sector_start = 120.0 - index as f64 * SLICE_DEGREES;
+    // Slice 0 sits centred at the top (90°); the rest run clockwise.
+    let sector_start = 90.0 + SLICE_DEGREES / 2.0 - index as f64 * SLICE_DEGREES;
     let sector_end = sector_start - SLICE_DEGREES;
     (sector_start - inset, sector_end + inset)
 }
@@ -319,7 +314,6 @@ pub fn over_reported_panel(mouse: Point, panel: PanelBox, content: (Point, f64, 
 #[derive(Debug)]
 pub struct DropWheelSession {
     pub show_wheel: bool,
-    pub has_agent: bool,
     pub has_recipe: bool,
     drag_origin: Option<Point>,
     drag_started_at: Option<Instant>,
@@ -333,7 +327,6 @@ impl Default for DropWheelSession {
     fn default() -> Self {
         Self {
             show_wheel: true,
-            has_agent: false,
             has_recipe: false,
             drag_origin: None,
             drag_started_at: None,
@@ -446,7 +439,7 @@ impl DropWheelSession {
     }
 
     pub fn slices(&self) -> [WheelSlice; SLICE_COUNT] {
-        slices(self.has_agent, self.has_recipe)
+        slices(self.has_recipe)
     }
 
     pub fn reset(&mut self) {
@@ -554,32 +547,26 @@ mod tests {
 
     #[test]
     fn the_wheel_reads_left_to_right_the_way_dropagent_lays_it_out() {
-        let petals = slices(true, true);
+        let petals = slices(true);
         assert_eq!(
             petals.map(|petal| petal.title),
-            ["加入材料", "发给终端", "总结", "提取信息", "翻译", "转 MD"]
+            ["加入材料", "总结", "提取信息", "翻译", "转 MD"]
         );
-        // No agent: only 加入材料 stays live. No job entry: the four recipes go dead.
-        let none = slices(false, false);
+        // No recipe available: only 加入材料 stays live.
+        let none = slices(false);
         assert_eq!(
             none.map(|petal| petal.enabled),
-            [true, false, false, false, false, false]
-        );
-        let chat_only = slices(true, false);
-        assert_eq!(
-            chat_only.map(|petal| petal.enabled),
-            [true, true, false, false, false, false]
+            [true, false, false, false, false]
         );
     }
 
     #[test]
-    fn recipe_petals_name_a_recipe_and_the_other_two_do_not() {
+    fn recipe_petals_name_a_recipe_and_shelf_does_not() {
         assert_eq!(WheelAction::Summarize.recipe_id(), Some("summarize"));
         assert_eq!(WheelAction::Extract.recipe_id(), Some("extract_structure"));
         assert_eq!(WheelAction::Translate.recipe_id(), Some("translate"));
         assert_eq!(WheelAction::ToMarkdown.recipe_id(), Some("to_markdown"));
         assert_eq!(WheelAction::Shelf.recipe_id(), None);
-        assert_eq!(WheelAction::Send.recipe_id(), None);
     }
 
     #[test]
@@ -588,10 +575,10 @@ mod tests {
         assert_eq!(band(origin, origin), WheelBand::Hole);
         let up = Point::new(origin.x, origin.y + mid_radius());
         assert_eq!(band(up, origin), WheelBand::Slice(0));
-        assert_eq!(slices(false, false)[0].action, WheelAction::Shelf);
-        assert!(slices(false, false)[0].enabled);
-        assert!(!slices(false, false)[1].enabled);
-        assert!(!slices(false, false)[2].enabled);
+        assert_eq!(slices(false)[0].action, WheelAction::Shelf);
+        assert!(slices(false)[0].enabled);
+        assert!(!slices(false)[1].enabled);
+        assert!(!slices(false)[2].enabled);
     }
 
     #[test]
@@ -604,7 +591,7 @@ mod tests {
         let (frame, size) = window_frame(origin);
         assert!((frame.x + size / 2.0).abs() < 0.5);
         assert!((frame.y + size / 2.0).abs() < 0.5);
-        assert_eq!(slices(true, true).len(), 6);
+        assert_eq!(slices(true).len(), 5);
     }
 
     #[test]
@@ -816,10 +803,10 @@ mod tests {
     }
 
     #[test]
-    fn agent_and_recipe_open_the_other_five_petals() {
-        let open = slices(true, true);
+    fn an_available_recipe_opens_the_other_four_petals() {
+        let open = slices(true);
         assert!(open.iter().all(|slice| slice.enabled));
-        let closed = slices(false, false);
+        let closed = slices(false);
         assert!(closed[0].enabled);
         assert!(closed[1..].iter().all(|slice| !slice.enabled));
     }

@@ -31,19 +31,8 @@ export {
   shelfRecipeTitle,
 } from "./recipes.js";
 export type { ShelfRecipeSpec } from "./recipes.js";
-export {
-  NO_AGENT_REASON,
-  SHELF_ENGINES,
-  detectShelfRuntime,
-  emptyShelfRuntime,
-  isolationFact,
-  shelfRuntimeCatalog,
-  missingJobReason,
-} from "./runtimes.js";
-export type { ShelfEngine, ShelfLocalToolsPort, ShelfRuntimeLookup } from "./runtimes.js";
 export { SAMPLE_PDF_TEXT, createExtractablePdf } from "./pdf.js";
 export {
-  SHELF_JOB_TIMEOUT_MS,
   CLIPBOARD_LIMIT,
   ShelfStore,
   hashBytes,
@@ -81,8 +70,6 @@ export {
 } from "./hotkeys.js";
 export type { HotKeyKeyboardEvent } from "./hotkeys.js";
 export {
-  RUNTIME_PATH_REQUIRED,
-  RUNTIME_TITLE_REQUIRED,
   SETTINGS_EMPTY,
   SHORTCUT_NAME_REQUIRED,
   SHORTCUT_PREFIX,

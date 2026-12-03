@@ -8,7 +8,6 @@ import type {
   ShelfJobRecord,
   ShelfRecipeAvailability,
   ShelfRecipeId,
-  ShelfRuntimeStatus,
   ShelfSettingsPatch,
   ShelfShortcutAction,
 } from "../../contract.js";
@@ -38,15 +37,6 @@ export interface ShelfHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDial
   mountPluginClient(root: Element): ShelfLifetime | null;
 }
 
-/** The terminal bridge terminal.ts leaves on the page while the root lives. */
-export interface ShelfTui { open(): void; send(text: string): boolean; isLive(): boolean }
-
-declare global {
-  // `molisWorkShelfTui` is terminal.ts's own bridge (tests stand in for it); `window.molisDropZone` comes from the SDK's page
-  // globals (imported above, the workbench leaves it on the page), Shelf only asks.
-  var molisWorkShelfTui: ShelfTui | undefined;
-}
-
 /** What the page shows: Shelf's snapshot, with what a page that has not loaded yet lacks. */
 export interface Snapshot {
   materials: readonly Item[];
@@ -54,16 +44,13 @@ export interface Snapshot {
   clipboard: readonly Clip[];
   recipes: readonly Recipe[];
   current_clip_id: string | null;
-  runtime: ShelfRuntimeStatus | null;
+  image_text?: boolean;
   ai?: ShelfAiStatus;
   settings?: ShelfDeviceSettings;
   action_bar_revision?: string;
   running_jobs?: readonly ShelfJobRecord[];
   root?: string;
 }
-
-/** The runtime the page speaks of: the installed one, or the empty words before any is found. */
-export type RuntimeView = Pick<ShelfRuntimeStatus, "runtime_key" | "title" | "can_run_job" | "isolation" | "isolation_fact"> & Partial<Pick<ShelfRuntimeStatus, "executable" | "image_text">>;
 
 /** Where the action bar is: nothing shelved, nothing chosen, a kind of material, or a result or clipboard entry. */
 export type BarKind = "empty" | "none" | "result" | "clipboard" | Item["kind"];

@@ -93,8 +93,8 @@ test("RAC-698 the Shelf and Coding settings pages come out as before when drawn 
   const context = { projects: [{ project_id: "p1", name: "项目一" }, { project_id: "p2", name: "项目二" }],
     project: { project_id: "p1", name: "项目一", href: "/projects/p1/" }, runtimes: [runtime("r-write"), runtime("r-read", ["text-edit", "command"])] };
   const shelf = renderPluginSettingsContribution(SHELF_SETTINGS_UI_CONTRIBUTION_ID, { context, primitives,
-    data: { settings, runtime: undefined, ai: undefined, root: "/tmp/shelf-root" } } satisfies SettingsPageModel<{ settings: typeof settings; runtime: undefined; ai: undefined; root: string }>);
-  assert.equal(shelf, renderShelfSettings({ settings, runtime: undefined, ai: undefined, storage_path: "/tmp/shelf-root", primitives }));
+    data: { settings, ai: undefined, root: "/tmp/shelf-root" } } satisfies SettingsPageModel<{ settings: typeof settings; ai: undefined; root: string }>);
+  assert.equal(shelf, renderShelfSettings({ settings, ai: undefined, storage_path: "/tmp/shelf-root", primitives }));
   const coding = renderPluginSettingsContribution(CODING_SETTINGS_UI_CONTRIBUTION_ID, { context, primitives } satisfies SettingsPageModel);
   assert.equal(coding, renderCodingSettings({
     roles: codingAgentManifest.roles.map(role => ({ ...role, execution: role.execution ?? "read-only" })),

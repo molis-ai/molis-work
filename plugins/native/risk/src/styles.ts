@@ -53,7 +53,6 @@ export const RISK_STYLES = `
 .rk-dl dd{margin:0;min-width:0}
 .rk-gridrow{display:flex;align-items:center;gap:10px}
 .rk-badges{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
-.rk-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0}
 .rk-note{display:flex;gap:6px}
 .rk-note input{flex:1;min-width:0}
 .rk-log{list-style:none;margin:4px 0 0;padding:0;display:flex;flex-direction:column;gap:12px}

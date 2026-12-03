@@ -4,11 +4,11 @@
 
 本包现在有四样：
 - **宿主界面申报与舞台外壳**：`src/surface.ts` 的 `studioSurface`、`src/manifest.ts`、`src/workbench.ts` 与 `src/agent-studio-view.ts`（舞台，暂时只显示「正在重做」）。`src/agent-studio-styles.ts` 只剩舞台占位的三条规则（铺满舞台、底色、一行居中说明，全用工作台的语义变量）；旧样式表与类名前缀随旧创作台删除，新页面在 K2-c 随自己的客户端带样式表。
-- **草稿**（`src/drafts.ts`）：草稿属于本人、不属于项目；`plugin_uuid` 建稿即定。行只在 `home.db` 的 `plugin_studio_drafts` 表里（`PLUGIN_STUDIO_HOME_TABLES`，主人是本包），只经 `@molis-ai/molis-work-storage` 的 `withHomeDatabase` 读写，宿主在 `apps/local-host/src/home-stores.ts` 的 `HOME_DATABASE_TABLES` 里登记。草稿源码目录与 Agent 会话还没接（见下）。
-- **动作**（`src/actions.ts`）：`plugin_builder.drafts.{create,list,get,delete}@1`（`delete` 在效果声明落地前只给本人），提供者 `system.plugin-studio`，作用域 `home`；页面、助理、工作流与 MCP 共用这一份，宿主在 `apps/local-host/src/project-host.ts` 的平台提供者名单里登记一次。
+- **草稿**（`src/drafts.ts`）：草稿属于本人、不属于项目；`plugin_uuid` 建稿即定。行只在 `home.db` 的 `plugin_studio_drafts` 表里（`PLUGIN_STUDIO_HOME_TABLES`，主人是本包），只经 `@molis-ai/molis-work-storage` 的 `withHomeDatabase` 读写，宿主在 `apps/local-host/src/home-stores.ts` 的 `HOME_DATABASE_TABLES` 里登记。源码在个人分区里本包的主人文件下：`<个人分区根>/plugin-files/plugin-studio/drafts/<build_uuid>/`，构建产物在旁边的 `builds/<build_uuid>/`；路径只经 storage 的 `ensurePlatformOwnerFilesBase` 拼（平台包的主人名形如安装 ID 即拒），个人分区根由宿主解析后传入（`ownerFilesRoot(home, "personal")`），草稿 ID 先核对是 UUID 再进路径，`drafts/`、`builds/` 是链接即拒（`C-03`，同属 S-studio-build-contained）。删稿连同源码与构建一起删。
+- **动作**（`src/actions.ts`）：`plugin_builder.drafts.{create,list,get,delete}@1`（`delete` 在效果声明落地前只给本人）与 `plugin_builder.build@1`（`scheduling: "concurrent"`，把调用的 `signal` 与 `beforeEffect` 交给构建，取消或撤权后不换入产物），提供者 `system.plugin-studio`，作用域 `home`；页面、助理、工作流与 MCP 共用这一份，宿主在 `apps/local-host/src/project-host.ts` 的平台提供者名单里登记一次。
 - **构建**（`src/build.ts`）：`buildDraft({ root, out })` 纯函数，用 esbuild 打 `src/index.ts`（node24）与可选的 `src/client.ts`（es2022），复制 `manifest.json` 与 `locales/*.json`。只守 `C-03`（[S-studio-build-contained](../../docs/system/security-invariants/S-studio-build-contained.md)：先把草稿以不跟随链接的方式拷进宿主独占的临时目录，检查与打包都在拷贝上；指向草稿外的链接、硬链接、管道、套接字与设备文件拒绝；草稿的 `tsconfig.json` 不读；import 只能解析到拷贝或两个平台包；输出目录不能和草稿互相包含）。每次构建在 `out` 旁的临时目录里做完再整体换入 `out`，`out` 里只有这一次的产物和描述它的 `build-result.json`（失败时没有可装的旧文件）；`signal` 取消或撤权后不换入。构建消息带稳定的 `code`，调用方按 `code` 分支、不看文案，消息里不带绝对路径。`C-10` 靠「从不执行」守住：不调 npm、安装包里不带 `package.json`，草稿声明的 `scripts` 只作为提示列出。
 
-还没做的（113 批 K 线定稿）：草稿源码目录（`<个人分区根>/plugin-files/plugin-studio/drafts/<build_uuid>/`）要等分区主人文件的路径原语下沉到 `packages/storage`，之后补 `plugin_builder.build@1` 动作；创作台 Agent 走 agent-host 标准起跑，本人建稿时在目录库登记草稿目录并 `setDirectoryAccess` 为可读写（K2-b），要等 P 线把运行目录改为「分区登记过的目录 + 统一权限服务」；页面与刷新走 `invalidate(target)` 单条 SSE（K2-c），要等 C 线合同与 X 线宿主。
+还没做的（113 批 K 线定稿）：创作台 Agent 走 agent-host 标准起跑，本人建稿时在目录库登记草稿目录并 `setDirectoryAccess` 为可读写（K2-b），要等 P 线把运行目录改为「分区登记过的目录 + 统一权限服务」；页面与刷新走 `invalidate(target)` 单条 SSE（K2-c），要等 C 线合同与 X 线宿主。
 
 ## 开发要求
 

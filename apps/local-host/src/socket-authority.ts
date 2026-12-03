@@ -5,6 +5,8 @@ import { webSocketAuthority } from "./web-sessions.js";
 export interface AuthoritySocket {
   close(): void;
   once(event: "close", listener: () => void): unknown;
+  /** A WebSocket's state (2 closing, 3 closed): a socket already closing holds no session open. */
+  readonly readyState?: number;
 }
 
 /** The request the authority reads: the headers the page session and the control token live in. */
@@ -34,5 +36,7 @@ export function bindWebSocketAuthority(request: AuthorityRequest, controlToken: 
   const authority = webSocketAuthority(request as IncomingMessage, controlToken, proof);
   if (!authority) return null;
   bindSocketAuthority(authority, socket);
+  // An open page socket keeps its sessions from expiring until it closes (S-web-sessions, S-account-refresh).
+  authority.hold?.(socket);
   return authority;
 }

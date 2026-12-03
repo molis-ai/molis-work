@@ -43,6 +43,7 @@ export function createScheduleRouteHandlers(options: ScheduleRouteHandlerPorts):
     "schedule.operation.recover": ({ params, request }) => run(scheduleActions.recoverOperation, {
       operation_id: params.operation_id ?? "", decision: request.body.decision as "resume" | "retry" | "skip",
       expected_installation_id: request.body.expected_installation_id as string, expected_generation: request.body.expected_generation as string,
+      ...typeof request.body.occurrence_due_at === "string" ? { occurrence_due_at: request.body.occurrence_due_at } : {},
     }),
     "schedule.task.create": ({ request }) => run(scheduleActions.createTask, task(request.body), 201),
     "schedule.task.update": ({ params, request }) => run(scheduleActions.updateTask, { ...task(request.body), task_id: params.task_id ?? "" }),

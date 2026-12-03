@@ -100,9 +100,8 @@ function action<Input, Output>(id: string, version: number, title: string, descr
     ...(["inbox.pages.generate", "inbox.judgment.evaluate", "inbox.entry.status"].includes(id) ? { scheduling: "concurrent" as const } : {}) }, version);
 }
 
-export interface InboxStatusInput { entry_id: string; status: AttentionStatus; expected_revision: number }
-export interface InboxPagesMaterialRef { entry_id: string; item_id: string; revision: number; content_digest: string }
-export interface InboxPagesInput { request_id: string; entry_ids: string[]; title: string; instructions: string; expected_materials?: InboxPagesMaterialRef[] }
+export interface InboxStatusInput { entry_id: string; status: AttentionStatus }
+export interface InboxPagesInput { request_id: string; entry_ids: string[]; title: string; instructions: string }
 const stage = action<Record<string, never>, InboxStageData>("inbox.stage.read", 1, "读取 Inbox 舞台", "读取当前事项、主体简介和仍有效的下一步建议；缺失主体保留原事项", "query", empty,
   { type: "object", properties: { entries: { type: "array", items: entrySchema },
     subjects: { type: "array", items: { type: "object", properties: { entry_id: text, title: nullableText, source_label: nullableText }, required: ["entry_id", "title", "source_label"] } },
@@ -117,20 +116,16 @@ export const inboxActions = {
   ]),
   list: action<Record<string, never>, { entries: readonly InboxActionEntry[] }>("inbox.list", 1, "待处理事项", "读取当前项目的 Inbox 事项与当前版本", "query",
     empty, { type: "object", properties: { entries: { type: "array", items: entrySchema } }, required: ["entries"] }, ["inbox:read"]),
-  setStatus: action<InboxStatusInput, { entry: InboxActionEntry }>("inbox.entry.status", 1, "更新事项状态", "按读取到的版本更新事项；版本过期时拒绝覆盖", "local_write", {
-    type: "object", properties: { entry_id: { type: "string", minLength: 1 }, status: { enum: ["open", "in_progress", "done", "dismissed"] },
-      expected_revision: { type: "integer", minimum: 1 } }, required: ["entry_id", "status", "expected_revision"],
+  setStatus: action<InboxStatusInput, { entry: InboxActionEntry }>("inbox.entry.status", 1, "更新事项状态", "更新事项的状态，以最后一次操作为准", "local_write", {
+    type: "object", properties: { entry_id: { type: "string", minLength: 1 }, status: { enum: ["open", "in_progress", "done", "dismissed"] } },
+    required: ["entry_id", "status"],
   }, { type: "object", properties: { entry: entrySchema }, required: ["entry"] }, ["inbox:write", "attention:write"]),
   pagesResults: action<Record<string, never>, { results: readonly InboxPagesResult[] }>("inbox.pages.results", 1, "生成的文稿", "读取当前项目由 Inbox 材料生成的文稿和运行状态", "query",
     empty, { type: "object", properties: { results: { type: "array", items: generationSchema } }, required: ["results"] }, ["inbox:read", "pages:read"], undefined, undefined, undefined,
     [DOCUMENT_GENERATION_PROTOCOL["generations.list"]]),
   generatePages: action<InboxPagesInput, InboxGeneratedPages>("inbox.pages.generate", 1, "整理成文稿", "根据所选事项生成文稿；重试同一任务时保持 request_id 不变", "local_write", {
     type: "object", properties: { request_id: { type: "string", pattern: "^[a-zA-Z0-9:_-]{8,128}$" }, entry_ids: ids,
-      title: { type: "string", minLength: 1, maxLength: 80 }, instructions: { type: "string", minLength: 1, maxLength: 4000 },
-      expected_materials: { type: "array", minItems: 1, maxItems: 20, items: { type: "object", properties: {
-        entry_id: { type: "string", minLength: 1 }, item_id: { type: "string", minLength: 1 }, revision,
-        content_digest: { type: "string", pattern: "^[a-f0-9]{64}$" },
-      }, required: ["entry_id", "item_id", "revision", "content_digest"] } } },
+      title: { type: "string", minLength: 1, maxLength: 80 }, instructions: { type: "string", minLength: 1, maxLength: 4000 } },
     required: ["request_id", "entry_ids", "title", "instructions"],
   }, { type: "object", properties: { document: documentSchema, replayed: { type: "boolean" }, request_id: text, entry_ids: strings },
     required: ["document", "replayed", "request_id", "entry_ids"] }, ["inbox:read", "pages:read", "pages:write", "model:invoke"], undefined,
@@ -159,7 +154,7 @@ export const INBOX_ACTION_PERMISSIONS = ["inbox:read", "inbox:write", "pages:rea
 export interface InboxActionPorts {
   listEntries(): readonly InboxActionEntry[];
   stageSubjects?(entries: readonly InboxActionEntry[], caller: ActionExecutionContext): Promise<readonly InboxStageSubject[]>;
-  setStatus(entryId: string, status: AttentionStatus, revision: number, caller: ActionExecutionContext): InboxActionEntry | Promise<InboxActionEntry>;
+  setStatus(entryId: string, status: AttentionStatus, caller: ActionExecutionContext): InboxActionEntry | Promise<InboxActionEntry>;
   pagesResults?(caller: ActionCallContext): readonly InboxPagesResult[] | Promise<readonly InboxPagesResult[]>;
   preparePages?(input: SubjectOffersInput, caller: ActionCallContext): Promise<InboxPagesInput | null>;
   generatePages?(input: InboxPagesInput, caller: ActionExecutionContext): Promise<InboxGeneratedPages>;
@@ -194,7 +189,7 @@ export function createInboxActionHandlers(ports: InboxActionPorts): ActionHandle
       const offers: SubjectActionOffer[] = ([['done', '做完了'], ['dismissed', '忽略']] as const).map(([status, title]) => ({
         offer_id: status === "done" ? "inbox.done" : "inbox.dismiss", title,
         action: { capability_id: inboxActions.setStatus.capability_id, version: inboxActions.setStatus.version },
-        input: { entry_id: entry.entry_id, status, expected_revision: entry.revision },
+        input: { entry_id: entry.entry_id, status },
       }));
       if (entry.subject_type === "feed_item" && ports.preparePages && ports.generatePages) {
         const pages = await ports.preparePages(input, caller);
@@ -204,7 +199,7 @@ export function createInboxActionHandlers(ports: InboxActionPorts): ActionHandle
       return { offers };
     }),
     bind(inboxActions.list, () => ({ entries: ports.listEntries() })),
-    bind(inboxActions.setStatus, async (input, caller) => ({ entry: await ports.setStatus(input.entry_id, input.status, input.expected_revision, caller) })),
+    bind(inboxActions.setStatus, async (input, caller) => ({ entry: await ports.setStatus(input.entry_id, input.status, caller) })),
     bind(inboxActions.pagesResults, async (_input, caller) => ({ results: await ports.pagesResults!(caller) }), !!ports.pagesResults),
     bind(inboxActions.generatePages, (input, caller) => ports.generatePages!(input, caller), !!ports.generatePages),
     bind(inboxActions.readJudgment, (_input, caller) => ports.readJudgment!(caller), !!ports.readJudgment),

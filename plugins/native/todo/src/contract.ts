@@ -114,6 +114,9 @@ export type TodoView = "today" | "waiting" | "unscheduled" | "upcoming" | "all" 
  */
 export type TodoCandidateKind = "request" | "commitment" | "waiting" | "suggestion";
 
+/** Why organizing a material failed: the model's quota ran out, the model could not be used here, or anything else (a failed call, replies that stayed unusable). */
+export type TodoMaterialFailure = "quota" | "permission" | "other";
+
 /** One material an organizing batch read, and how far it got. */
 export interface TodoBatchMaterial {
   readonly index: number;
@@ -123,7 +126,10 @@ export interface TodoBatchMaterial {
   /** When the material was written or received, if known; relative dates are read against it. */
   readonly received_at: string | null;
   readonly read: "read" | "truncated" | "failed";
+  /** The caller's own note on what is missing; empty when it gave none. */
   readonly note: string;
+  /** Set when organizing this material failed; the page says why in the person's language and that it can be organized again. */
+  readonly failure: TodoMaterialFailure | null;
 }
 
 /** A value the material states, as opposed to one the organizer inferred. */

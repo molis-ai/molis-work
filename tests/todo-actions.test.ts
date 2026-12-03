@@ -59,21 +59,28 @@ test("each partition keeps its own todos: a list holds only its own, another par
   assert.deepEqual(titles(await f.agent.invoke(actions.list, {})), ["个人的事"]);
   assert.deepEqual(titles(await f.inA.invoke(actions.list, {})), ["A 项目的事"]);
   await assert.rejects(f.me.invoke(actions.get, { id: inA.id }), { code: "todo.not_found" });
-  await assert.rejects(f.agent.invoke(actions.update, { id: inA.id, title: "越界修改" }), { code: "todo.not_found" });
+  await assert.rejects(f.agent.invoke(actions.update, { id: inA.id, expected_revision: inA.revision, title: "越界修改" }), { code: "todo.not_found" });
   const outside = bindActionClient(f.service, () => ({ actor_id: "web-user", project_id: null, audience: "user" as const, permissions: TODO_ACTION_PERMISSIONS }));
   await assert.rejects(outside.invoke(actions.list, {}), { code: "actions.project_required" });
 });
 
-test("writes land on the todo as it is now; the person's edits are recorded and the Assistant cannot set importance", async t => {
+test("fields land on the todo as it is now, a title or notes rewrite from an older read is refused; the person's edits are recorded and the Assistant cannot set importance", async t => {
   const f = fixture(t);
   const created = await f.agent.invoke(actions.create, { title: "发送新版方案", due_date: "2026-10-02" });
   assert.equal(created.item.sources[0]!.kind, "assistant");
   assert.deepEqual(created.item.edited_fields, []);
-  const byAgent = await f.agent.invoke(actions.update, { id: created.item.id, notes: "预算等小李确认" });
+  // An Agent names the revision it read (the platform refuses a write without it before Todo runs).
+  await assert.rejects(f.agent.invoke(actions.update, { id: created.item.id, notes: "没读过就改" }), { code: "actions.version_required" });
+  const byAgent = await f.agent.invoke(actions.update, { id: created.item.id, expected_revision: 1, notes: "预算等小李确认" });
   assert.deepEqual(byAgent.item.edited_fields, []);
-  const byMe = await f.me.invoke(actions.update, { id: created.item.id, due_date: "2026-10-05", important: true });
+  // Title and notes are whole text: rewriting them from revision 1 would drop the notes written since, so it is refused.
+  await assert.rejects(f.me.invoke(actions.update, { id: created.item.id, expected_revision: 1, title: "旧版本上的修改" }), { code: "todo.conflict" });
+  await assert.rejects(f.me.invoke(actions.update, { id: created.item.id, expected_revision: 1, notes: "旧版本上的备注" }), { code: "todo.conflict" });
+  // Other fields land on the todo as it is now, whatever revision was read.
+  const byMe = await f.me.invoke(actions.update, { id: created.item.id, expected_revision: 1, due_date: "2026-10-05", important: true });
   assert.deepEqual([...byMe.item.edited_fields].sort(), ["due_date", "important"]);
-  await assert.rejects(f.agent.invoke(actions.update, { id: created.item.id, important: false }), { code: "todo.forbidden" });
+  assert.equal(byMe.item.notes, "预算等小李确认");
+  await assert.rejects(f.agent.invoke(actions.update, { id: created.item.id, expected_revision: byMe.item.revision, important: false }), { code: "todo.forbidden" });
   const unchanged = await f.me.invoke(actions.update, { id: created.item.id, due_date: "2026-10-05" });
   assert.equal(unchanged.change_id, null);
   assert.equal(unchanged.item.revision, 3);

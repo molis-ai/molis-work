@@ -156,7 +156,7 @@ test("APR-07/08: publication pins the document's current association, and an exp
   assert.deepEqual(version?.payload, { title: edited.title, page_id: edited.id, goal_id: "", body: edited.body });
 });
 
-test("APR-07/08: actual Pages writes still reject wrong targets without side effects, land on the current document, and ignore undeclared fields", async t => {
+test("APR-07/08: actual Pages writes still reject wrong targets and stale versions without side effects, and ignore undeclared fields", async t => {
   const f = fixture(); t.after(() => f.close());
   const document = (await f.bound.invoke(pagesActions.create, { title: "Original", markdown: "Original" })).document;
   const other = fixture(); t.after(() => other.close());
@@ -166,8 +166,10 @@ test("APR-07/08: actual Pages writes still reject wrong targets without side eff
   ]) await assert.rejects(f.bound.invoke(pagesActions.update, input), { code: "pages.not_found" });
   assert.deepEqual(f.store.get(document.id), document);
   // An undeclared field is dropped before the handler (batch 113 W1-b): the update is the declared one.
-  const edited = (await f.service.invoke(caller, pagesActions.update, { id: document.id, markdown: "Later body", extra: "not declared" }) as { document: typeof document }).document;
+  const edited = (await f.service.invoke(caller, pagesActions.update, { id: document.id, markdown: "Later body", expected_version: document.version, extra: "not declared" }) as { document: typeof document }).document;
   const persisted = f.store.get(document.id);
+  await assert.rejects(f.bound.invoke(pagesActions.update, { id: document.id, markdown: "Must not overwrite", expected_version: document.version }), { code: "pages.conflict" });
+  assert.deepEqual(f.store.get(document.id), persisted);
   assert.deepEqual(persisted.body, { type: "doc", content: [{ type: "paragraph", attrs: { note: "" }, content: [{ type: "text", text: "Later body" }] }] });
   assert.equal(persisted.version, edited.version);
   assert.equal(JSON.stringify(persisted).includes("not declared"), false, "the dropped field is stored nowhere in the page");

@@ -49,9 +49,10 @@ test("official stdio MCP client queries, imports, edits and generates with actua
     assert.equal((await reader.callTool({ name: tool("pages.create", 1), arguments: { title: "Denied" } })).isError, true);
     assert.deepEqual((await call(a, "pages.list", {})).documents.map((page: { id: string }) => page.id), [document.id], "refused calls created nothing");
     assert.deepEqual((await call(b, "pages.list", {})).documents, []);
-    // An AI source (here MCP) changes a document as it is now; a later write lands on top (decision 70).
-    await call(a, "pages.update", { id: document.id, title: "Updated" });
-    assert.equal((await call(a, "pages.update", { id: document.id, title: "Later" })).document.title, "Later");
+    // An AI source (here MCP) sends the version it read when it rewrites a document; a write over a version it has not seen is refused.
+    const updated = (await call(a, "pages.update", { id: document.id, title: "Updated", expected_version: document.version })).document;
+    assert.equal((await a.callTool({ name: tool("pages.update"), arguments: { id: document.id, title: "Stale", expected_version: document.version } })).isError, true);
+    assert.equal((await call(a, "pages.update", { id: document.id, title: "Later", expected_version: updated.version })).document.title, "Later");
     const result = await call(a, "pages.ai", { id: document.id, command: "summarize", text: "MCP content" });
     assert.equal(result.text, "MCP fixture reply"); assert.equal("stub" in result, false);
     const files = [{ name: "import.md", data: Buffer.from("# Imported\nExternal source").toString("base64") }];
@@ -61,7 +62,7 @@ test("official stdio MCP client queries, imports, edits and generates with actua
     assert.deepEqual((await call(a, "pages.import", input)).documents, imported.documents);
     const parsedInput = { request_id: "external-parsed", request_hash: "confirmed-import", documents: [{ title: "Parsed source", body: document.body }] };
     const parsed = await call(a, "pages.documents.import", parsedInput);
-    await call(a, "pages.update", { id: parsed.documents[0].id, title: "Source manually edited" });
+    await call(a, "pages.update", { id: parsed.documents[0].id, title: "Source manually edited", expected_version: parsed.documents[0].version });
     assert.equal((await call(a, "pages.documents.import", parsedInput)).documents[0].title, "Source manually edited");
     const generationInput = { request_id: "external-generation", request_hash: "confirmed-snapshot", title: "Generated", instructions: "Keep source boundary",
       inputs: [{ entry_id: "external-material", item_id: "external-item", revision: 1, title: "Source", body: "Only a summary was read", url: null,
@@ -74,7 +75,7 @@ test("official stdio MCP client queries, imports, edits and generates with actua
     assert.deepEqual(record.inputs, generationInput.inputs);
     assert.equal((await call(reader, "pages.generations.list", {})).records[0].document_id, generated.document.id);
     assert.equal((await call(b, "pages.generations.get", { request_id: generationInput.request_id })).record, null);
-    await call(a, "pages.update", { id: generated.document.id, title: "Generated then edited" });
+    await call(a, "pages.update", { id: generated.document.id, title: "Generated then edited", expected_version: generated.document.version });
     await a.close();
     const restarted = await connect("a");
     const store = openPagesStore(home, projects.a.project_id);
@@ -97,7 +98,7 @@ test("official stdio MCP client queries, imports, edits and generates with actua
       assert.match(JSON.stringify(failed.content), /UNIQUE constraint failed/);
       const unchanged = (await call(reader, "pages.get", { id: document.id })).document;
       assert.deepEqual(unchanged, before);
-      await call(restarted, "pages.update", { id: document.id, title: "Edited during recovery" });
+      await call(restarted, "pages.update", { id: document.id, title: "Edited during recovery", expected_version: unchanged.version });
       db.exec("DROP INDEX fail_mcp_publication");
       await call(restarted, "pages.delete", { id: sentinel.id });
     } finally { db.close(); }

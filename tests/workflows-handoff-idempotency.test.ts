@@ -24,7 +24,7 @@ test("a handoff is delivered once: a lost race delivers nothing and a retry re-s
   const source = createLocalFeedSourceService(db.db, PROJECT).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "twitter-ai-observation" }).source;
   for (const id of ["a", "b"]) feed.ingestItem({ source, externalId: id, title: `消息 ${id}`, summary: "摘要", body: `消息 ${id} 的正文`, occurredAt: new Date().toISOString(), attention: false });
   let prompts = 0;
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: async () => { prompts++; await new Promise(resolve => setTimeout(resolve, 30)); return `整理稿 ${prompts}\n\n只交一次。`; } });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: async () => { prompts++; await new Promise(resolve => setTimeout(resolve, 30)); return `整理稿 ${prompts}\n\n只交一次。`; } });
   const reference = molisWorkHostProjectReference({ databasePath: dbPath, projectId: PROJECT });
   const caller = { actor_id: "test-user", project_id: PROJECT, audience: "user" as const, permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...NATIVE_CONTENT_PERMISSIONS] };
   const actions = bindActionClient(host.actionClient(reference), () => caller);
@@ -71,7 +71,7 @@ test("a handoff is delivered once: a lost race delivers nothing and a retry re-s
     const twice = await lingguang.receive("lingguang", { title: "灵光", body: "只记一次" }, "workflow:retry-instance:2");
     assert.equal(twice.item_id, once.item_id);
     const sparks = openLingguangStore(home, PROJECT);
-    try { assert.equal(sparks.list().filter(spark => spark.body === "只记一次").length, 1); } finally { sparks.close(); }
+    try { assert.equal(sparks.list().filter(spark => spark.summary === "只记一次").length, 1, "the list carries each spark's first line, not its body"); } finally { sparks.close(); }
   } finally {
     await host.close(); db.close();
     rmSync(home, { recursive: true, force: true });
@@ -87,7 +87,7 @@ for (const stage of ["preparation", "response"] as const) test(`workflow AI revo
   const item = createLocalFeedApplication(db.db).ingestItem({ source, externalId: "ai-authority", title: "原材料", summary: "摘要", body: "只能在仍有权限时生成与保存。", occurredAt: new Date().toISOString(), attention: false }).item;
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   let allowed = true, dispatched = 0;
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: async (_prompt, options) => {
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: async (_prompt, options) => {
     if (stage === "preparation") { entered.resolve(); await release.promise; }
     await options?.beforeDispatch?.();
     dispatched++;

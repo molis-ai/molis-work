@@ -41,6 +41,7 @@ export interface Draft {
   readonly title: string;
   readonly body: unknown;
   readonly version: number;
+  readonly server_version: number;
 }
 
 /** A document made blank by this page and the version it has while only the person's own typing has touched it. */

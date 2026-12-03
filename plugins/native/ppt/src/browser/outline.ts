@@ -148,7 +148,7 @@ export function installOutline(page: PptPage): void {
       if (s.outline !== attempt || !box.open || s.selected?.id !== attempt.id || s.editRev !== attempt.revision) return;
       const record = page.open();
       const payload = await page.request<OutlineReply>("POST", page.api + "/" + encodeURIComponent(record.id) + (attempt.mode === "ai" ? "/outline-ai" : "/outline"),
-        { ...(pageId ? { page_id: pageId } : { text }), replace }, attempt.controller.signal);
+        { ...(pageId ? { page_id: pageId } : { text }), replace, read_version: record.version }, attempt.controller.signal);
       if (s.outline !== attempt || !box.open || s.selected?.id !== record.id || s.editRev !== attempt.revision) return;
       // The first new slide; a replace that fell back to adding (the deck changed meanwhile) lands after the kept pages too.
       s.slideKey = payload.presentation.slides[Math.max(0, payload.presentation.slides.length - payload.slide_count)]?.id || s.slideKey;

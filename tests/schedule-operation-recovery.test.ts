@@ -15,7 +15,8 @@ import { scheduledOwnerPlugin, scheduleRuntimeFixture } from './fixtures/schedul
 import { openGoalBrowser } from './fixtures/goal-browser.js';
 
 const inputFor = (view: ScheduledOperationView) => ({ operation_id: view.id, decision: 'skip' as const,
-  expected_installation_id: view.installation!.installationId, expected_generation: view.installation!.generation });
+  expected_installation_id: view.installation!.installationId, expected_generation: view.installation!.generation,
+  occurrence_due_at: view.occurrences.find(item => item.state === 'unknown')!.dueAt });
 
 async function makeUnknown(sdk: BoundActionClient,
   tick: (at: string) => Promise<unknown>) {
@@ -37,6 +38,9 @@ test('operation recovery is a public authorized Host/HTTP action; plugin callers
   await assert.rejects(f.client.invoke({ ...caller, project_id: 'elsewhere' }, scheduleActions.recoverOperation, input), { code: 'actions.scope_mismatch' });
   await assert.rejects(f.client.invoke({ ...caller, permissions: ['schedule:read'] }, scheduleActions.recoverOperation, input), { code: 'actions.forbidden' });
   await assert.rejects(f.client.invoke({ ...caller, validate_authority() { throw new Error('revoked'); } }, scheduleActions.recoverOperation, input), /revoked/);
+  // A retry or skip names the run it was reviewed for: one that does not match the unknown run waiting now leaves it untouched.
+  const other = await bound.invoke(scheduleActions.recoverOperation, { ...input, decision: 'retry', occurrence_due_at: '2000-01-01T00:00:00.000Z' });
+  assert.deepEqual([other.operation.state, other.operation.occurrences.map(item => item.state)], [view.state, view.occurrences.map(item => item.state)]);
   let changes = 0;
   const routes = new SchedulePluginRouteTable(createScheduleRouteHandlers({ actions: bound, changed() { changes++; } }));
   const response = await routes.handle({ method: 'POST', pathname: `/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/operations/${id}/recover`, query: new URLSearchParams(), body: input });

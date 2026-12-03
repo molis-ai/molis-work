@@ -23,6 +23,8 @@
     "jelly.cap.item-create.title": "予定を追加",
     "jelly.cap.item-delete.description": "単発の予定を削除します（元に戻せます）",
     "jelly.cap.item-delete.title": "予定を削除",
+    "jelly.cap.item-discard.description": "追加したばかりの予定を取り消します。その後変更されていれば削除しません",
+    "jelly.cap.item-discard.title": "予定の追加を取り消す",
     "jelly.cap.item-get.description": "単発の予定、または繰り返しの予定とそのルールを読みます",
     "jelly.cap.item-get.title": "予定を読む",
     "jelly.cap.item-subject-read.description": "予定のタイトル・日付・メモを読みます",

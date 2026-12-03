@@ -16,19 +16,13 @@ import { renderShelfWorkbench } from "@molis-ai/molis-work-module-shelf/surface"
 import { pageText, pageTextScript, withPageText } from "./fixtures/page-text.js";
 import { directShelfActions, ShelfPluginRouteTable, openTestShelfFiles } from "./shelf-direct-actions.js";
 
-// The only stub is runtime availability, so client handoffs can be exercised
-// without installing or launching an agent. Storage and HTTP handlers are real.
-class FixtureShelfStore extends ShelfStore {
-  override async runtime() {
-    return { ...await super.runtime(), runtime_key: "fixture", executable: "/fixture/not-launched", title: "Fixture" };
-  }
-}
+// Storage and HTTP handlers are real.
 
 async function openShelfBrowser(t: TestContext) {
   const chrome = locateTestChrome();
   if (!chrome) { t.skip("Chrome is required for Shelf boundary E2E"); return null; }
   const home = await mkdtemp(join(tmpdir(), "shelf-client-boundaries-"));
-  const shelf = new FixtureShelfStore(join(home, "shelf"), openTestShelfFiles(home));
+  const shelf = new ShelfStore(join(home, "shelf"), openTestShelfFiles(home));
   await shelf.admit({ filename: "目录材料.md", bytes: Buffer.from("# Shelf 专用测试页\n"), mime: "text/markdown" });
   const routes = new ShelfPluginRouteTable(createShelfRouteHandlers({ actions: directShelfActions(shelf) }));
   const requests: string[] = [];
@@ -145,23 +139,6 @@ test("Shelf isolated client boundaries use production UI and real file HTTP", { 
     assert.ok(item); itemId = item.item_id;
     assert.equal(shelf.readFile(item.item_id).bytes.toString("utf8"), text);
     assert.ok(requests.includes(`GET /api/platform/shelf/items/${itemId}/file`), "full preview must read the real copy endpoint");
-  });
-
-  await t.test("unsent input is restored, missing bridge preserves the draft, and wheel handoff quotes apostrophes", async () => {
-    await evaluate(`(() => {delete window.molisWorkShelfTui;const field=document.querySelector('[data-shelf-tty-input]');
-      field.value='已有草稿';window.dispatchEvent(new CustomEvent('molis:shelf-tui-unsent',{detail:{texts:['失败文本','https://example.com/中文'],message:'fixture spawn failed'}}));})()`);
-    const restored = "失败文本 https://example.com/中文 已有草稿";
-    assert.equal(await evaluate("document.querySelector('[data-shelf-tty-input]').value"), restored);
-    await evaluate("document.querySelector('[data-shelf-tty-input]').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}))");
-    assert.equal(await evaluate("document.querySelector('[data-shelf-tty-input]').value"), restored);
-    assert.match(await evaluate<string>("document.querySelector('[data-shelf-bar-hint]').textContent"), /终端还没连上，输入都保留着/);
-    await evaluate(`window.terminalCalls=[];window.molisWorkShelfTui={open:()=>window.terminalCalls.push({kind:'open'}),send:text=>{window.terminalCalls.push({kind:'send',text});return true}};
-      window.dispatchEvent(new CustomEvent('molis:shelf-send-tui',{detail:{item_ids:[${JSON.stringify(itemId)}]}}));`);
-    await waitFor("window.terminalCalls.some(call=>call.kind==='send')");
-    const item = shelf.readFile(itemId).item, filePath = join(shelf.root, item.relative_path);
-    assert.ok(filePath.endsWith(filename));
-    const expected = "'" + filePath.slice(0, -filename.length) + "真实 picker'\\''s.md'";
-    assert.deepEqual(await evaluate("window.terminalCalls"), [{ kind: "open" }, { kind: "send", text: expected }]);
   });
 
   await t.test("a mixed folder and file drop admits both and keeps successes visible when another entry fails", async () => {

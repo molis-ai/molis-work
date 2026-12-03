@@ -261,6 +261,11 @@ test("WBR-04 WBR-27 a fixed version is an artifact and read-only; later changes 
   // A second fixed version of the same brief is the next version of the same artifact.
   const second = await call<Fixed>(workBriefActions.fix, { brief_id: id });
   assert.deepEqual(second.artifact, { artifact_id: fixed.artifact.artifact_id, version: 2 });
+  // Two fixes started on the same reading keep each other's mark: each re-reads the marks inside its own transaction.
+  const both = await Promise.all([2, 3].map(version => call<Fixed>(workBriefActions.fix, { brief_id: id, version })));
+  assert.deepEqual(both.map(item => item.artifact.version).sort(), [3, 4]);
+  const marks = (await call<BriefView>(workBriefActions.get, { brief_id: id })).brief!.fixed;
+  assert.deepEqual(Object.keys(marks).sort(), ["1", "2", "3", String(second.version.version)].sort());
 });
 
 test("WBR-05 a change the person makes while a proposal waits is measured against it: it is neither dropped by the merge nor merged in an older wording", { timeout: 90_000 }, async t => {

@@ -37,7 +37,7 @@ export function renderOperationDetail(run: ScheduledOperationView, p: ScheduleUi
   const review = run.state === 'needs_confirmation' || run.state === 'needs_review';
   const canRecover = run.job && target?.operations.some(item => item.id === run.operationId);
   const confirmation = target ? { operation_id: run.id,
-    expected_installation_id: target.installationId, expected_generation: target.generation } : null;
+    expected_installation_id: target.installationId, expected_generation: target.generation, ...unknown ? { occurrence_due_at: unknown.dueAt } : {} } : null;
   const recover = (decision: string, label: string) => `<button class="mw-btn mw-btn--secondary" type="button" data-schedule-operation-decision="${decision}" data-operation-id="${p.escape(run.id)}" data-confirmation="${p.escape(JSON.stringify(confirmation))}">${label}</button>`;
   const controls = review ? (canRecover ? unknown ? recover('skip', uiText.text('schedule.operation.skip')) + recover('retry', uiText.text('schedule.operation.retry')) : recover('resume', uiText.text('schedule.action.confirm-restore')) : '')
     : run.job && run.state !== 'completed' ? `<button class="mw-btn mw-btn--secondary" type="button" data-schedule-enabled-action="${run.state !== 'enabled'}" data-schedule-job-id="${p.escape(run.jobId)}" data-schedule-detail-id="operation:${p.escape(run.id)}">${run.state === 'enabled' ? uiText('schedule.action.pause') : uiText('schedule.action.resume')}</button>` : '';

@@ -146,6 +146,27 @@ export const statusOf = (error: unknown): number | undefined => (error as { stat
 export const codeOf = (error: unknown): string | undefined => (error as { code?: string } | null)?.code;
 export const isAbort = (error: unknown): boolean => (error as { name?: string } | null)?.name === "AbortError";
 
+/** The one input-method guard (UIC-05): a key pressed while a composition is open (Chinese, Japanese…) belongs to the IME. WebKit
+ * reports the Enter that ends a composition with `isComposing` already false but keyCode 229, so both are read. Pages that send on
+ * Enter read it through `composerKey`; some older key handlers still test the two fields themselves. */
+export function composing(event: { isComposing?: boolean; keyCode?: number }): boolean {
+  return event.isComposing === true || event.keyCode === 229;
+}
+
+/**
+ * What a key does in a text area that sends (specs/unified-input-voice §10.5, user 2026-11-16; 2026-12-03 for every input): Enter
+ * sends (a supplement while a turn runs), Shift+Enter breaks the line (the browser's own), nothing sends while an input method is
+ * composing. ⌘/Ctrl+Enter sends too (on an empty field the bottom bar opens the conversation instead) and ⌘/Ctrl+Shift+Enter is
+ * for the next turn (user 2026-11-18); nothing else is the input's (Esc closes its own menu, Tab moves focus). Interrupting has
+ * no key. `submitKeys` false (a decision's reason) leaves every key to writing. The unified composer and a plugin's own input
+ * (Issues) both read it, so no page keeps a second copy.
+ */
+export function composerKey(event: { key: string; metaKey?: boolean; ctrlKey?: boolean; shiftKey?: boolean; altKey?: boolean; isComposing?: boolean; keyCode?: number }, submitKeys = true): "send" | "after-run" | null {
+  if (!submitKeys || composing(event) || event.key !== "Enter" || event.altKey) return null;
+  if (event.metaKey || event.ctrlKey) return event.shiftKey ? "after-run" : "send";
+  return event.shiftKey ? null : "send";
+}
+
 /** Bind the page's missing-element diagnostic once, then query required parts of its markup. */
 export function requiredQuery(missing: (selector: string) => string) {
   return <T extends Element = HTMLElement>(root: ParentNode, selector: string): T => {

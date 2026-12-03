@@ -121,11 +121,12 @@ export type FakeHostTable = { invoke(definition: ActionDefinition, input: never,
  * agent actions, `settings` the project settings reads its table answers. The returned host has the folder ports instead of the table.
  */
 export function withFakeAgentHost<H extends { actions: ReturnType<typeof pluginActions>; agentHost: FakeHostTable }>(host: H, served: readonly ActionDefinition[] = [],
-  settings: readonly ActionDefinition[] = PROJECT_FOLDER_READS): Omit<H, "agentHost"> & ProjectFolderPorts {
+  settings: readonly ActionDefinition[] = PROJECT_FOLDER_READS): Omit<H, "agentHost"> & ProjectFolderPorts & { membersWithoutCatalog: "every shipped plugin" } {
   const { agentHost, ...rest } = host;
   fakeAgentHostActions(host.actions, (definition, input, options) => agentHost.invoke(definition, input as never, options), served);
   withoutRoles(host.actions);
-  return { ...rest, ...fakeProjectSettings(host.actions, definition => agentHost.invoke(definition, [] as never), settings) };
+  // A platform this fixture starts has no Host and so no catalog: every shipped plugin is a member (ProjectPluginPorts.membersWithoutCatalog).
+  return { ...rest, ...fakeProjectSettings(host.actions, definition => agentHost.invoke(definition, [] as never), settings), membersWithoutCatalog: "every shipped plugin" };
 }
 
 /**

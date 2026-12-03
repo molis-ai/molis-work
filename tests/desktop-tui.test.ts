@@ -279,12 +279,12 @@ function addProjectFeedItem(
     store.db.prepare(`
       INSERT INTO feed_materials (
         material_id, item_id, canonical_url, title, source_name,
-        published_at, preview, content_hash, provenance_json, selected_for_context,
+        published_at, preview, content_hash, provenance_json,
         imported_at, updated_at
       ) VALUES (
         'material-test', ?2, 'https://example.com/material',
         ?3, ?4, ?5, '资料预览会进入上下文\nclient_secret=material-secret-value', 'sha256:test',
-        '{"provider":"rss"}', 1, ?5, ?5
+        '{"provider":"rss"}', ?5, ?5
       )
     `).run(project.project_id, itemId, inbox ? "Inbox 来源资料" : "测试来源资料", inbox ? "GitHub" : "测试 RSS", now);
   } finally {
@@ -877,7 +877,9 @@ test("panel APIs and the TUI pane work without a desktop shell marker", async ()
 
     const desktopIndex = await webFetch(`${origin}/?desktop=1`);
     // WAS-01/WAS-06: desktop=1 changes presentation; the only new cookie is the ordinary HttpOnly transport session.
-    assert.match(desktopIndex.headers.get("set-cookie") ?? "", /^molis-work-web-[a-f0-9]+-[a-f0-9]+-[A-Za-z0-9_-]{43}=[A-Za-z0-9_-]+; Path=\/; HttpOnly; SameSite=Strict;/);
+    assert.match(desktopIndex.headers.get("set-cookie") ?? "", /^molis-work-web-[a-f0-9]+-[a-f0-9]+-[A-Za-z0-9_-]{43}=[A-Za-z0-9_-]+; Path=\/; HttpOnly; SameSite=Strict(?:;|$)/);
+    // The page session lasts the browser's session; the Host's idle limit is its only end (#2499).
+    assert.doesNotMatch(desktopIndex.headers.get("set-cookie") ?? "", /Max-Age|Expires/iu);
     assert.doesNotMatch(desktopIndex.headers.get("set-cookie") ?? "", /native|desktop/);
     const desktopIndexHtml = await desktopIndex.text();
     assert.match(desktopIndexHtml, /class="arrival-page immersive-workbench"/);
@@ -891,7 +893,8 @@ test("panel APIs and the TUI pane work without a desktop shell marker", async ()
     assert.match(cookiePage, /添加终端/);
     assert.match(cookiePage, /data-desktop-shell="true"/);
     assert.doesNotMatch(cookiePage, /data-native-desktop="true"|class="navigator-project-meta"/);
-    assert.match(cookieResponse.headers.get("set-cookie") ?? "", /^molis-work-web-[a-f0-9]+-[a-f0-9]+-[A-Za-z0-9_-]{43}=[A-Za-z0-9_-]+; Path=\/; HttpOnly; SameSite=Strict;/);
+    assert.match(cookieResponse.headers.get("set-cookie") ?? "", /^molis-work-web-[a-f0-9]+-[a-f0-9]+-[A-Za-z0-9_-]{43}=[A-Za-z0-9_-]+; Path=\/; HttpOnly; SameSite=Strict(?:;|$)/);
+    assert.doesNotMatch(cookieResponse.headers.get("set-cookie") ?? "", /Max-Age|Expires/iu);
     assert.doesNotMatch(cookieResponse.headers.get("set-cookie") ?? "", /native|desktop/);
 
     const queryPage = await (await webFetch(`${origin}${prefix}/goals/TUI-GOAL?desktop=1`)).text();
@@ -1132,7 +1135,7 @@ test("Feed Item actions create one bound Goal and expose its source context to T
     const addInbox = async () => webFetch(`${origin}${prefix}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/feed-item-test/inbox`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ expected_revision: 1 }),
+      body: "{}",
     });
     const added = await addInbox();
     assert.equal(added.status, 200);
@@ -1144,18 +1147,10 @@ test("Feed Item actions create one bound Goal and expose its source context to T
     assert.doesNotMatch(pageAfterInbox, /data-feed-entry-id="inbox:/);
     assert.match(ownerDocument(htmlAfterInbox, "data-inbox-workbench"), /data-inbox-detail="/);
 
-    const missingRevision = await webFetch(`${origin}${prefix}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/feed-item-test/promote`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: "{}",
-    });
-    assert.equal(missingRevision.status, 400);
-    assert.match(await missingRevision.text(), /刷新 Item/);
-
     const promoted = await webFetch(`${origin}${prefix}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/feed-item-test/promote`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ expected_revision: 1 }),
+      body: "{}",
     });
     assert.equal(promoted.status, 200);
     const promotedBody = await promoted.json() as {
@@ -1168,18 +1163,10 @@ test("Feed Item actions create one bound Goal and expose its source context to T
     // The page builds the Goal's address from its id: Feed's route answers with the Goal, not with a path of the shell (FI-7).
     assert.match(promotedBody.goal_id, /\S/);
 
-    const stalePromote = await webFetch(`${origin}${prefix}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/feed-item-test/promote`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ expected_revision: 1 }),
-    });
-    assert.equal(stalePromote.status, 409);
-    assert.match(await stalePromote.text(), /已经变化/);
-
     const promotedAgain = await webFetch(`${origin}${prefix}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/feed-item-test/promote`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ expected_revision: promotedBody.item.revision }),
+      body: "{}",
     });
     assert.equal(promotedAgain.status, 200);
     const promotedAgainBody = await promotedAgain.json() as { goal_id: string; created: boolean };
@@ -1646,7 +1633,7 @@ test("RAC-2707/RAC-2709 the Feed start route is gone and advance-prompt no longe
     const start = await webFetch(`${origin}${prefix}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/feed-item-chain/start`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ expected_revision: 1 }),
+      body: "{}",
     });
     assert.equal(start.status, 400, "the start route is not an item action any more");
     assert.match(await start.text(), /Feed 动作不存在/);
@@ -1654,7 +1641,7 @@ test("RAC-2707/RAC-2709 the Feed start route is gone and advance-prompt no longe
     const promoted = await webFetch(`${origin}${prefix}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/feed-item-chain/promote`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ expected_revision: 1 }),
+      body: "{}",
     });
     assert.equal(promoted.status, 200);
     const { goal_id: goalId } = await promoted.json() as { goal_id: string };
@@ -1718,7 +1705,7 @@ test("Inbox Message save and promote survives a Web restart without duplicating 
     const completed = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/${inboxEntryId}/status`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ status: "done", expected_revision: 1 }),
+      body: JSON.stringify({ status: "done" }),
     });
     assert.equal(completed.status, 200);
     const completedBody = await completed.json() as { entry: { status: string; revision: number } };
@@ -1728,7 +1715,7 @@ test("Inbox Message save and promote survives a Web restart without duplicating 
     const completedAgain = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/${inboxEntryId}/status`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ status: "done", expected_revision: 2 }),
+      body: JSON.stringify({ status: "done" }),
     });
     assert.equal(completedAgain.status, 200);
     const completedAgainBody = await completedAgain.json() as { entry: { status: string; revision: number } };
@@ -1737,7 +1724,7 @@ test("Inbox Message save and promote survives a Web restart without duplicating 
     const reopened = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/${inboxEntryId}/status`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ status: "open", expected_revision: 2 }),
+      body: JSON.stringify({ status: "open" }),
     });
     assert.equal(reopened.status, 200);
     const reopenedBody = await reopened.json() as { entry: { status: string; revision: number } };
@@ -1747,7 +1734,7 @@ test("Inbox Message save and promote survives a Web restart without duplicating 
     const saved = await webFetch(`${origin}${prefix}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/${itemId}/save`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ expected_revision: revision }),
+      body: "{}",
     });
     assert.equal(saved.status, 200);
     const savedBody = await saved.json() as { item: { disposition: string; revision: number } };
@@ -1757,7 +1744,7 @@ test("Inbox Message save and promote survives a Web restart without duplicating 
     const promoted = await webFetch(`${origin}${prefix}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/${itemId}/promote`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ expected_revision: revision }),
+      body: "{}",
     });
     assert.equal(promoted.status, 200);
     const promotedBody = await promoted.json() as {
@@ -1784,7 +1771,7 @@ test("Inbox Message save and promote survives a Web restart without duplicating 
     const repeated = await webFetch(`${origin}${prefix}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/${itemId}/promote`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ expected_revision: revision }),
+      body: "{}",
     });
     assert.equal(repeated.status, 200);
     const repeatedBody = await repeated.json() as {

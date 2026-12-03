@@ -6,7 +6,7 @@ import { createActionMcpPorts, handleMcpMessage, serveMcpStdio } from "@molis-ai
 // Explicit fixture launch grants. Production client grant management is tested separately.
 const [home, projectId, access] = process.argv.slice(2);
 if (!home || !projectId) throw new Error("Missing fixture identity");
-const host = new MolisWorkLocalHost({ homeDirectory: home });
+const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin" });
 const ref = molisWorkHostProjectReference({ databasePath: join(home, `${projectId}.sqlite`), projectId: projectId });
 // The first MCP discovery opens the project through the real Host. Images does not need a Goals board.
 const ports = createActionMcpPorts({ service: host.actionClient(ref), serverInfo: { name: "images-actions", version: "1" },

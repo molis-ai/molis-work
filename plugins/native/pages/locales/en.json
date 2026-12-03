@@ -499,7 +499,7 @@
     "pages.cap.placement-remove.description": "Removes a document from here after it moved elsewhere, only while it is still the version that was carried.",
     "pages.cap.presentation-values.description": "Read display names for documents and folders under your current permissions, honestly reporting any deleted or unreadable items. Read-only.",
     "pages.cap.presentation-values.title": "Read document and folder names",
-    "pages.cap.promote.description": "Save the current document as a fixed version in Artifacts. You can check the version you read to avoid saving outdated edits.",
+    "pages.cap.promote.description": "Save the document as it is now as a fixed version in Artifacts.",
     "pages.cap.promote.title": "Save document to Artifacts",
     "pages.cap.revert.description": "Revert a document change made by the assistant or a workflow back to before that edit. If the document changed again since then, it won’t be reverted.",
     "pages.cap.revert.title": "Undo document edit",

@@ -7,7 +7,6 @@ import { randomUUID } from "node:crypto";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { placementActions } from "@molis-ai/molis-work-contracts/services/placement";
 import { SHELF_ADMIT_ACTION } from "@molis-ai/molis-work-module-shelf/contract";
-import { resolveManifestText } from "@molis-ai/molis-work-plugin-runtime";
 import { dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
 import { shippedOwnerManifest } from "./host-surfaces.js";
 import { homePageRequestBound } from "./home-page-authority.js";
@@ -21,7 +20,7 @@ import { readWorkbenchText } from "./ui-error-words.js";
 import { manifestWordResolver, registeredBuiltinText } from "./ui-text-provider.js";
 import { projectActionLocaleReaders, resolveActionLibraryWords } from "./web-capabilities.js";
 import { webManagementAuthenticated } from "./web-sessions.js";
-import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const ROUTES = new Map<string, ActionDefinition>([
   ["line", mainlineActions.line as ActionDefinition],

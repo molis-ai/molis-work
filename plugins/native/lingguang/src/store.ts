@@ -1,11 +1,14 @@
 import { createHash } from "node:crypto";
 import { sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
-import type {
-  LingguangConversation,
-  LingguangMessage,
-  LingguangMessageRole,
-  LingguangSpark,
-  LingguangStatus,
+import {
+  LINGGUANG_SUMMARY_CHARS,
+  sparkSummaryText,
+  type LingguangConversation,
+  type LingguangMessage,
+  type LingguangMessageRole,
+  type LingguangSpark,
+  type LingguangSparkSummary,
+  type LingguangStatus,
 } from "./contract.js";
 import { lingguangErrors } from "./error.js";
 import { LINGGUANG_DATABASE } from "./database.js";
@@ -68,9 +71,12 @@ export class LingguangStore {
     this.release();
   }
 
-  list(): LingguangSpark[] {
-    const rows = this.db.all("SELECT * FROM sparks WHERE status = 'inbox' ORDER BY created_at DESC, rowid DESC") as unknown as SparkRow[];
-    return rows.map(row => fromSparkRow(row, this.partition));
+  /** The kept sparks, newest first, each with its first line instead of its body: a list never reads whole bodies. */
+  list(): LingguangSparkSummary[] {
+    // A first line sits at the start, after at most a few blank lines; the head read is enough to find it.
+    const rows = this.db.all(`SELECT id, title, substr(body, 1, ${LINGGUANG_SUMMARY_CHARS * 4}) AS body, source_kind, status, created_at, updated_at
+      FROM sparks WHERE status = 'inbox' ORDER BY created_at DESC, rowid DESC`) as unknown as SparkRow[];
+    return rows.map(row => { const { body, ...spark } = fromSparkRow(row, this.partition); return { ...spark, summary: sparkSummaryText(body) }; });
   }
 
   get(id: string): LingguangSpark {

@@ -1,6 +1,6 @@
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { datasetContent } from "../contract.js";
-import type { Dataset, DatasetPage, Failure, Version } from "./types.js";
+import type { Dataset, DatasetPage, Version } from "./types.js";
 
 const uiText = globalThis.t;
 
@@ -59,14 +59,13 @@ export async function pinFixed(page: DatasetPage, wanted: string): Promise<void>
     payload = await page.request("POST", urlOf(page, id, "/promote"), {});
   } catch (error) {
     if (isAbort(error)) throw error;
-    if ((error as Failure).code !== "dataset.conflict") {
-      const fresh = await page.request<Reply>("GET", urlOf(page, id)).catch(() => null);
-      if (page.scope.alive && fresh && s.selected?.id === id) {
-        s.read = fresh.dataset;
-        page.remember(fresh.dataset, false);
-      }
-      await page.loadList().catch(() => {});
+    // Publication may have committed before the reply was lost: show what the table holds now.
+    const fresh = await page.request<Reply>("GET", urlOf(page, id)).catch(() => null);
+    if (page.scope.alive && fresh && s.selected?.id === id) {
+      s.read = fresh.dataset;
+      page.remember(fresh.dataset, false);
     }
+    await page.loadList().catch(() => {});
     throw error;
   }
   page.placed({ verb: "versioned", title: payload.dataset.title, object: { kind: "dataset", id: payload.dataset.id }, artifact: payload.artifact,

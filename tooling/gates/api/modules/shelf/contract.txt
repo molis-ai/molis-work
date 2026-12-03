@@ -10,7 +10,6 @@ export declare const SHELF_PREFERENCE_FIELDS: {
     readonly "shelf.drop_wheel": readonly ["drop_wheel_enabled"];
     readonly "shelf.hotkeys": readonly ["hotkeys"];
     readonly "shelf.panel_keys": readonly ["panel_keys"];
-    readonly "shelf.engine": readonly ["engine"];
     readonly "shelf.model": readonly ["model_selection"];
     readonly "shelf.action_bar": readonly ["shortcuts", "action_order", "hidden_actions"];
 };
@@ -54,7 +53,6 @@ export interface ShelfAiPorts {
         text: string;
         execution?: BoundedInferenceReceipt;
         coverage?: readonly string[];
-        validateResult?(): void;
     }>;
 }
 
@@ -92,20 +90,11 @@ export interface ShelfClipboardRecord {
     readonly fingerprint: string;
 }
 
-export interface ShelfCustomRuntime {
-    readonly id: string;
-    readonly title: string;
-    readonly executable: string;
-    readonly kind: ShelfRuntimeKind;
-}
-
 export interface ShelfDeviceSettings {
     readonly model_selection?: ShelfModelSelection | null;
     readonly drop_wheel_enabled: boolean;
     readonly hotkeys: ShelfHotKeys;
     readonly panel_keys: ShelfPanelKeys;
-    readonly engine: string;
-    readonly custom_runtimes: readonly ShelfCustomRuntime[];
     readonly shortcuts: readonly ShelfShortcutAction[];
     readonly action_order: readonly string[];
     readonly hidden_actions: readonly string[];
@@ -141,8 +130,6 @@ export interface ShelfHotKeys {
     readonly capture: ShelfHotKeyChord;
     readonly files: ShelfHotKeyChord;
 }
-
-export type ShelfIsolationGrade = "workspace" | "unknown" | "tui" | "none";
 
 export type ShelfItemGroup = "material" | "result" | "clipboard";
 
@@ -266,39 +253,11 @@ export interface ShelfRunJobInput {
     readonly shortcut_id?: string | null;
 }
 
-export interface ShelfRuntimeInstall {
-    readonly runtime_key: string;
-    readonly title: string;
-    readonly executable: string;
-    readonly kind: ShelfRuntimeKind;
-    readonly can_run_job: boolean;
-    readonly capability_pending?: boolean;
-    readonly install_url: string;
-}
-
-export type ShelfRuntimeKind = "tui" | "cli";
-
-export interface ShelfRuntimeStatus {
-    readonly runtime_key: string;
-    readonly title: string;
-    readonly executable: string;
-    readonly kind: ShelfRuntimeKind;
-    readonly isolation: ShelfIsolationGrade;
-    readonly isolation_fact: string;
-    readonly can_run_job: boolean;
-    readonly capability_pending?: boolean;
-    readonly image_text: boolean;
-    readonly installed: readonly string[];
-    readonly catalog: readonly ShelfRuntimeInstall[];
-}
-
 export interface ShelfSettingsPatch {
     readonly model_selection?: ShelfModelSelection | null;
     readonly drop_wheel_enabled?: boolean;
     readonly hotkeys?: Partial<ShelfHotKeys>;
     readonly panel_keys?: Partial<ShelfPanelKeys>;
-    readonly engine?: string;
-    readonly custom_runtimes?: readonly ShelfCustomRuntime[];
     readonly shortcuts?: readonly ShelfShortcutAction[];
     readonly action_order?: readonly string[];
     readonly hidden_actions?: readonly string[];
@@ -318,7 +277,7 @@ export interface ShelfSnapshot {
     readonly clipboard: readonly ShelfClipboardRecord[];
     readonly recipes: readonly ShelfRecipeAvailability[];
     readonly current_clip_id: string | null;
-    readonly runtime: ShelfRuntimeStatus;
+    readonly image_text: boolean;
     readonly running_jobs: readonly ShelfJobRecord[];
     readonly settings: ShelfDeviceSettings;
     readonly action_bar_revision: string;

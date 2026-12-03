@@ -28,7 +28,6 @@ test("W2-18-TODO-DRAFT-01: failed save and empty title preserve every field and 
         if (String(url).endsWith('/items/' + ${JSON.stringify(first!.id)})) {
           if (window.todoMode === 'network') { window.todoFailures.push('network'); throw new TypeError('fixture offline'); }
           if (window.todoMode === '500') { window.todoFailures.push('500'); throw Object.assign(new Error('fixture save refused'), { code: 'fixture.save_refused', status: 500 }); }
-          if (window.todoMode === 'conflict') { window.todoFailures.push('409'); throw Object.assign(new Error('fixture conflict'), { code: 'todo.conflict', status: 409 }); }
           try { return await window.todoRequest(url, options); }
           catch (error) { window.todoFailures.push(String(error.status)); throw error; }
         }
@@ -71,9 +70,6 @@ test("W2-18-TODO-DRAFT-01: failed save and empty title preserve every field and 
   await waitFor("!document.querySelector('[data-todo-stage-workspace]').hidden && document.querySelector('[data-todo-field=title]').value === '保留输入'");
   const concurrent = openTodoStore(homeDirectory, undefined, projectId!);
   try { concurrent.update(first!.id, { notes: "另一入口保存的说明" }, access); } finally { concurrent.close(); }
-  // A save made after another entry's no longer collides (decision 70: it lands on the latest todo). The store's same-statement guard is
-  // what still answers todo.conflict, so the save is answered that way here to keep the page's recovery from it covered.
-  await evaluate("window.todoMode = 'conflict'");
   await evaluate("const notes = document.querySelector('[data-todo-field=notes]'); notes.value = '冲突时保留的输入'; notes.dispatchEvent(new Event('input', { bubbles: true }));");
   await waitFor("window.todoFailures.includes('409') && document.querySelector('[data-todo-detail-note]').textContent.length > 0", 10_000);
   for (const operation of ["back", "other", "link", "search"]) {
@@ -89,7 +85,6 @@ test("W2-18-TODO-DRAFT-01: failed save and empty title preserve every field and 
   }
   const protectedOwner = openTodoStore(homeDirectory, undefined, projectId!);
   try { const item = protectedOwner.get(first!.id, access); assert.equal(item.notes, "另一入口保存的说明"); assert.deepEqual(item.links, []); } finally { protectedOwner.close(); }
-  await evaluate("window.todoMode = 'normal'");
   await evaluate("document.querySelector('[data-todo-reload]').closest('details').open = true");
   await click("[data-todo-reload]"); await waitFor("document.querySelector('[data-todo-confirm]').open");
   await click("[data-todo-confirm] [data-confirm-ok]");
@@ -135,7 +130,7 @@ test("W2-18-TODO-DRAFT-01: failed save and empty title preserve every field and 
   await evaluate("window.molisWorkRequest = window.todoRequest");
 });
 
-test("QA-034: a Todo save the Host refuses as a conflict keeps the draft across tabs, then reload and save without a leftover conflict", { timeout: 240_000 }, async t => {
+test("QA-034: two tabs refuse a stale Todo edit, then reload and save without a leftover conflict", { timeout: 240_000 }, async t => {
   const b = await openGoalBrowser(t, true, undefined, null);
   assert.ok(b?.projectId);
   const projectId = b.projectId;
@@ -186,20 +181,6 @@ test("QA-034: a Todo save the Host refuses as a conflict keeps the draft across 
     try { await Promise.all([attempt(), seen.promise]); }
     finally { clearTimeout(timer); off(); }
     await primary.waitFor(`document.querySelector('[data-todo-save-status]').dataset.mwState === 'unsaved' && !document.querySelector('${detailNote}').hidden`);
-  };
-  // Two tabs no longer collide: the later save lands on the latest todo (decision 70). The store's same-statement guard is what still
-  // answers todo.conflict, so while this is on, this tab's saves of the open todo get that answer at the transport.
-  const refuseSaves = async () => {
-    const off = b.on("Fetch.requestPaused", (event, session) => {
-      if (session !== b.sessionId) return;
-      const requestId = String(event.requestId);
-      void ((event.request as { method: string }).method === "POST"
-        ? b.command("Fetch.fulfillRequest", { requestId, responseCode: 409, responseHeaders: [{ name: "Content-Type", value: "application/json" }],
-          body: Buffer.from(JSON.stringify({ error: "待办已在别处修改，请重新读取后再改", code: "todo.conflict" })).toString("base64") }, b.sessionId)
-        : b.command("Fetch.continueRequest", { requestId }, b.sessionId));
-    });
-    await b.command("Fetch.enable", { patterns: [{ urlPattern: `*api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8${ownerRoute}`, requestStage: "Request" }] }, b.sessionId);
-    return async () => { off(); await b.command("Fetch.disable", {}, b.sessionId); };
   };
   const selectFromHost = (itemId: string) => b.evaluate(`document.querySelector('[data-work-surface=todo]').dispatchEvent(new CustomEvent('molis-work:select-item', { detail: { itemId: ${JSON.stringify(itemId)} } }))`);
   const watchUnreadable = () => b.evaluate(`window.unreadableTodos = []; document.addEventListener('molis-work:item-unreadable', event => window.unreadableTodos.push(event.detail.itemId));`);
@@ -311,7 +292,6 @@ test("QA-034: a Todo save the Host refuses as a conflict keeps the draft across 
           assert.equal(winning.notes, winnerNotes);
 
           await b.command("Page.bringToFront", {}, b.sessionId);
-          const allowSaves = await refuseSaves();
           const draftTitle = "My unsaved title";
           const draftNotes = "Copy this unsaved draft before reloading.";
           await waitForSaveRefusal(409, () => editFields(primary, { title: draftTitle, notes: draftNotes }));
@@ -346,7 +326,6 @@ test("QA-034: a Todo save the Host refuses as a conflict keeps the draft across 
             assert.ok(await primary.evaluate(`${valueIs(quick, quickDraft)} && ${detailOpen(draftTitle)} && ${valueIs(notes, draftNotes)}`));
             assert.deepEqual(read(), winning);
           }
-          await allowSaves();
           const cancelStart = calls.length;
           await askReload();
           await primary.click(confirmCancel);

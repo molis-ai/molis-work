@@ -32,7 +32,7 @@ test("a plugin disabled in the project leaves the results and comes back when en
   await withCatalog({ homeDirectory: home }, catalog => { catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "schedule", actor_id: "owner" }); });
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
   const open = () => {
-    const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null,
+    const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null,
       actionAvailability: projectActionAvailability((options, operation) => withHostCatalog(options, operation), home) });
     // Borrow the Host owner without binding the plugin catalog: this case keeps its original availability-only composition.
     const withHostCatalog: ReturnType<MolisWorkLocalHost["ensureWebCatalog"]>["withCatalog"] = host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog;
@@ -93,7 +93,7 @@ test("an external MCP client searches through the same action with only what it 
   const home = await mkdtemp(join(tmpdir(), "system-search-mcp-"));
   const project = await withCatalog({ homeDirectory: home }, async catalog => { const created = await catalog.createProject({ display_name: "MCP 搜索", actor_id: "user" }); catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "form", actor_id: "user" }); return created; });
   const reference = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   // Served so that the client's grants are saved the way a person saves them.
   const served = await serveTestHost(t, { home, host });
   let sdk: Client | undefined;
@@ -148,7 +148,7 @@ test("the Assistant finds content through search.query and reads the hit through
   const home = await mkdtemp(join(tmpdir(), "system-search-assistant-"));
   const project = await withCatalog({ homeDirectory: home }, async catalog => { const created = await catalog.createProject({ display_name: "助理检索", actor_id: "owner" }); catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "form", actor_id: "owner" }); return created; });
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   try {
     const owner = await host.localPersonContext(reference);
     const form = (await host.actionClient(reference).invoke(owner, formActions.create, { title: "新员工入职问卷" }) as { form: { id: string; version: number } }).form;

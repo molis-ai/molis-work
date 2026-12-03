@@ -76,12 +76,10 @@ const version: Command = {
     try {
       payload = await page.request<Versioned>("POST", path(id, "/promote"), {});
     } catch (error) {
-      if ((error as FormFailure).code !== "form.conflict") {
-        // Refresh the record in case the response was lost after the atomic commit.
-        const fresh = await page.request<FormAnswer>("GET", path(id)).catch(() => null);
-        if (fresh && page.sel?.id === id) remember(page, fresh.form, false);
-        await loadList(page).catch(() => {});
-      }
+      // Refresh the record in case the response was lost after the atomic commit.
+      const fresh = await page.request<FormAnswer>("GET", path(id)).catch(() => null);
+      if (fresh && page.sel?.id === id) remember(page, fresh.form, false);
+      await loadList(page).catch(() => {});
       throw error;
     }
     if (page.noteScope === "publication") showNote(page, "", false);

@@ -199,7 +199,7 @@ const editorControls: Command = async (page, button) => {
       if (state.saving) await state.saving.catch(() => undefined);
       const live = state.selected;
       if (!live) return;
-      try { await page.post(live, "/delete"); } catch (error) { if (code(error) === "todo.conflict") void page.load().catch(() => undefined); throw error; }
+      await page.post(live, "/delete");
     });
     if (!confirmed) return true;
     state.dirtyKeys = new Set();

@@ -9,7 +9,7 @@ import { createInboxActionHandlers, readInboxStageSubjects, type InboxActionEntr
 import { createInboxContentHandlers, inboxOrigin, type InboxContentPorts, type InboxBriefs, type InboxItemBrief } from "./content-actions.js";
 import { createInboxPresentationHandlers } from "./presentation.js";
 import { inboxManifest } from "./manifest.js";
-import { createInboxPagesHandlers } from "./pages.js";
+import { createInboxPagesHandlers, recheckFeedSource } from "./pages.js";
 import { createInboxRouteHandlers } from "./route-handlers.js";
 import { InboxSceneBindings } from "./scene-bindings.js";
 import { createInboxSceneRuntime, type InboxFeedContent } from "./scene-runtime.js";
@@ -147,6 +147,12 @@ export function createInboxPlugin(): PluginDefinition {
         return { entry_id: entryId, item_id: material.item_id, revision: material.revision, title: material.title, body: material.body, url: material.url,
           source_label: material.source_label, captured_at: new Date().toISOString(), provenance: material.provenance } as InboxPagesInputSnapshot;
       },
+      recheckSource: async (entryId, caller) => {
+        await caller.validate_permissions?.(["inbox:read"]);
+        caller.signal?.throwIfAborted();
+        await recheckFeedSource(item_id => ask(FEED.material, { item_id }), entryOf(entryId).subject_id);
+        caller.signal?.throwIfAborted();
+      },
     });
     const content: InboxContentPorts = {
       entries: () => attention.listWaiting(), entry: entryOf, briefs,
@@ -166,7 +172,7 @@ export function createInboxPlugin(): PluginDefinition {
           subject: async entry => (await resolveActionSubject(subjects, caller, inboxOrigin(entry), await directoryOnce())).context,
         });
       },
-      setStatus: async (entryId, status, revision, caller) => {
+      setStatus: async (entryId, status, caller) => {
         const entry = entryOf(entryId);
         // Reopening is admission too: an ignored item's entries stay closed until the person restores the item, and only Feed can say so.
         if ((status === "open" || status === "in_progress") && entry.subject_type === "feed_item") {
@@ -176,7 +182,8 @@ export function createInboxPlugin(): PluginDefinition {
         }
         return recordOf(await database.transaction(() => caller.beforeEffect(), tx => attention.join(tx, writer => {
           entryOf(entryId);
-          return writer.setStatus(entryId, status as AttentionStatus, revision);
+          // On this machine the last action wins (spec slimming §5.8): no revision is compared.
+          return writer.setStatus(entryId, status as AttentionStatus);
         })));
       },
     }), ...createInboxContentHandlers(content), ...createInboxPresentationHandlers(content, sceneRuntime.ports.recommendations)];

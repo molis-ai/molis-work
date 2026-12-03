@@ -475,7 +475,7 @@
     "pages.cap.placement-remove.description": "文档搬到别处以后，从这里移走；只在它还是被带走时的那一版时才移走。",
     "pages.cap.presentation-values.description": "按你当前的访问权限读取文档和文件夹的显示名称；无权查看、已删除或暂时不可读的会如实标明状态，不修改内容。",
     "pages.cap.presentation-values.title": "读取文档与文件夹名称",
-    "pages.cap.promote.description": "把当前文档保存为成果库里的固定版本；可核对读取时的版本号，避免把过期内容存为成果。",
+    "pages.cap.promote.description": "把文档此刻的内容保存为成果库里的固定版本。",
     "pages.cap.promote.title": "文档存为成果",
     "pages.cap.revert.description": "把助理或工作流对文档的一次修改撤回到改动前的样子；如果之后又被改过，会保留现状并说明原因。",
     "pages.cap.revert.title": "撤销文档修改",

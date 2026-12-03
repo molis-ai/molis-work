@@ -39,10 +39,10 @@ test("standard MCP clients share Jelly rows, keep their permissions and can undo
     // Jelly has no model, settings or plans since batch 112-2, and reading files and pages belongs to 灵光.
     for (const name of ["model.settings", "plan.manual", "plan.generate", "workspace.get", "material.extract", "source.read"]) assert.ok(!tools.includes(tool(name)), name);
     // A project named in the arguments is dropped before the handler (W1-b): the note is this Home's own, and another Home sees none of it.
-    const { note } = await call(a, "note.save", { title: "外部笔记", body: "核对真正的结果", day: "2026-10-20", project_id: "other" });
+    const { note } = await call(a, "note.save", { expected_revision: 0, title: "外部笔记", body: "核对真正的结果", day: "2026-10-20", project_id: "other" });
     assert.deepEqual((await call(reader, "note.list", { day: "2026-10-20" })).notes.map((row: { id: string }) => row.id), [note.id]);
     assert.equal((await call(b, "note.list")).notes.length, 0, "another Home sees none of it");
-    assert.equal((await reader.callTool({ name: tool("note.save"), arguments: { title: "Denied" } })).isError, true);
+    assert.equal((await reader.callTool({ name: tool("note.save"), arguments: { expected_revision: 0, title: "Denied" } })).isError, true);
     const { item } = await call(a, "item.create", { item: { title: "外部日程", start_date: "2026-10-20" } });
     assert.deepEqual((await call(reader, "calendar.list", { start: "2026-10-01", end: "2026-10-31" })).items.map((row: { id: string }) => row.id), [item.id]);
     const { restore } = await call(a, "note.delete", { id: note.id });

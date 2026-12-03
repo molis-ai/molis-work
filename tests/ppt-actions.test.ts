@@ -143,8 +143,11 @@ test("PPT outline: pasted Markdown becomes slides locally; the model path needs 
   assert.equal(more.presentation.slides.length, 46);
   assert.equal(more.presentation.slides.at(-1)!.title, "第 46 页");
   await assert.rejects(f.bound.invoke(actions.outline, { id: created.id, text: "   " }), { code: "ppt.invalid" });
-  const late = await f.bound.invoke(actions.outline, { id: created.id, text: "## 晚了" });
-  assert.deepEqual([late.presentation.slides.length, late.presentation.slides.at(-1)!.title], [47, "晚了"], "an outline lands on the deck as it is now");
+  // A replace asked on an older reading does not wipe pages it never saw: it is added after them, both sides kept.
+  const late = await f.bound.invoke(actions.outline, { id: created.id, text: "## 晚了", replace: true, read_version: replaced.presentation.version });
+  assert.deepEqual([late.presentation.slides.length, late.presentation.slides.at(-1)!.title], [47, "晚了"], "a stale replace falls back to adding");
+  const current = await f.bound.invoke(actions.outline, { id: created.id, text: "## 新的一页", replace: true, read_version: late.presentation.version });
+  assert.deepEqual(current.presentation.slides.map(slide => slide.title), ["新的一页"], "a replace on the reading that is current replaces");
   await assert.rejects(f.bound.invoke(actions.outlineAi, { id: created.id, text: "整理一下" }), { code: "actions.connection_required" });
   assert.equal((await f.bound.invoke(actions.list, {})).ai_available, false);
 });

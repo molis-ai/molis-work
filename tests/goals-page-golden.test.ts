@@ -428,6 +428,11 @@ const pages: Record<string, Draw> = {
 // instead carries the prefix the Host projects from the owner (`"prefix": "shelf"`, UiProjectedLocalePack), and the hashed
 // `workbench.<lang>.*.js` bundle name. The 36 fragment and settings records did not change. Recorded with
 // MOLIS_WORK_GOLDEN_RECORD=1 and re-verified with RECORD unset.
+// Batch 113 U (Enter sends in the assistant's input, user 2026-12-03): this branch was drawn with MOLIS_WORK_GOLDEN_DUMP=1 twice, once
+// as it is and once with main's three workbench locale files put back (that draw matched every main record), and compared token by
+// token. The 16 page-* draws differ in one place only: the composer's send button title loses its ⌘ (`发送（⌘↵）` → `发送（↵）`,
+// `Send (⌘↵)` → `Send (↵)`), -1 character in zh and en; the six settings draws differ only in the hashed `workbench.<lang>.*.js`
+// bundle name, which their records leave out. The 16 were recorded with MOLIS_WORK_GOLDEN_RECORD=1 and re-verified with RECORD unset.
 const RECORDED = new URL("golden.json", GOLDEN);
 interface Recorded { sha256: string; length: number }
 const recorded: Record<string, Recorded> = record ? {} : JSON.parse(readFileSync(RECORDED, "utf8"));

@@ -136,7 +136,7 @@ Skill 草稿的未存输入归当前编辑对象：保存失败保持编辑区�
 - 上述跨请求目标、成员刷新、标签恢复或停止反馈改动再加跑：`node scripts/run-tests.mjs tests/tab-workspace-ops.test.ts tests/workbench-current-tabs.e2e.test.ts tests/workbench-browser-targets.e2e.test.ts tests/workbench-async-targets.e2e.test.ts tests/workbench-functions-late.e2e.test.ts tests/workbench-stop-feedback.e2e.test.ts`。浏览器用例只用临时 Home 与本地站点，在原请求/响应上设 barrier，核对页面状态和原对象的 Host/Runtime 事实；须在共同请求助手装配完成后运行。
 - 相关手册：[DESIGN.md](../../DESIGN.md)、[specs/craft-finish/spec.md](../../specs/craft-finish/spec.md)、[docs/platform/UI-PLATFORM.md](../../docs/platform/UI-PLATFORM.md)、[skills/molis-plugin-dev/ui.md](../../skills/molis-plugin-dev/ui.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
 
-独立插件资源每项最多等待 10 秒，失败或挂起超时解除界面等待并提供原资源重试入口；重试不重派业务动作。Host 关闭释放等待中的资源与定时器，旧请求迟到不重复挂载；已打开界面和最近选择沿用原实例。
+独立插件资源和插件界面没有时限（决定 70）：加载 10 秒还没就绪只在界面上说「还在加载」（`slowSurface`，可关；插件界面还能「重新加载」，结束这次尝试、旧尝试迟到的就绪不再挂上），不判失败、不移除脚本或界面，迟到的就绪照常挂上并收起提示；提示在时，加载守卫从界面根挪到除提示外的全部子节点（含之后插入的插件 frame），ready 前插件仍不可点、不可聚焦。真正的失败（资源取不到、入口缺失、插件报 failed、握手被拒）照旧立即失败并提供原资源重试入口；重试不重派业务动作。还在取的脚本不提供重新加载（第二个请求会让同一脚本运行两次）。Host 关闭释放等待中的资源与定时器，旧请求迟到不重复挂载；已打开界面和最近选择沿用原实例。
 
 ## 进一步阅读
 

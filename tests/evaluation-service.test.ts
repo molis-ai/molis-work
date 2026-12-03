@@ -1786,14 +1786,11 @@ test("QRF-01: a same-action retry is attributed to the frozen target and its own
   const create = (title: string) => author.invoke(todoActions.create, { title });
   const a = (await create("目标 A")).item;
   const b = (await create("另一个 B")).item;
-  // Todo writes no longer carry the revision they read (decision 70), so a retry on the same target has no
-  // "previous revision" for the rule to compare with: it is left unknown, while a retry on another object still fails.
-  for (const [label, actualTarget, expected] of [["different", b, "failed"], ["same", a, "unknown"]] as const) {
+  for (const [label, actualTarget, expected] of [["different", b, "failed"], ["same", a, "passed"]] as const) {
     const call_id = `reassess-${label}`;
     const work = bindActionClient(client, () => ({ ...caller, call_id }));
-    // The first attempt is refused by the owner (a time without a date) and leaves A as it was.
-    await assert.rejects(work.invoke(todoActions.update, { id: a.id, title: "目标修改", due_time: "09:00" }), { code: "todo.invalid" });
-    const accepted = await work.invoke(todoActions.update, { id: actualTarget.id, title: "目标修改" });
+    await assert.rejects(work.invoke(todoActions.update, { id: a.id, expected_revision: a.revision + 50, title: "目标修改" }));
+    const accepted = await work.invoke(todoActions.update, { id: actualTarget.id, expected_revision: actualTarget.revision, title: "目标修改" });
     assert.equal(accepted.item.id, actualTarget.id);
     assert.equal((await author.invoke(todoActions.get, { id: a.id })).item.revision, a.revision + (label === "same" ? 1 : 0));
     assert.ok(fixture.host.observation);
@@ -1806,7 +1803,6 @@ test("QRF-01: a same-action retry is attributed to the frozen target and its own
     const result = await author.invoke(evaluationActions.runsExecute, { sample_id: label });
     const judgment = result.expectation_results[0]!;
     assert.equal(judgment.effective_verdict, expected);
-    if (expected === "unknown") assert.deepEqual(judgment.unknown_reasons, ["evidence_missing"]);
     const proof = judgment.evidence_refs.find(ref => ref.fact === "action.call" && ref.outcome === "succeeded" && ref.role === "result" && ref.snapshot);
     assert.ok(proof);
     const evidence = await author.invoke(observationActions.evidenceGet, { record_id: proof.record_id, use: "evaluation", role: "result" });

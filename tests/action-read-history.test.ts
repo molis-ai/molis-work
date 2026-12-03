@@ -4,7 +4,7 @@ import test from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEMO_PROJECT_ID, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { BUILTIN_PLUGIN_IDS, DEMO_PROJECT_ID, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, type MolisWorkProjectCatalog } from "@molis-ai/molis-work-app-local-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { goalEventHistoryKinds, materializeGoalEventHistory } from "./goal-event-history-fixture.js";
@@ -54,14 +54,16 @@ test("Coding state propagates workspace permission and availability failures", a
   let failure = new ActionError("actions.forbidden", "workspace-refusal-fixture");
   let reads = 0;
   // The project's folders are read from the Home catalog (`projects.directories.get@1`, project-workspace-actions.ts), as the production
-  // Host is wired: here the catalog's read of them fails. The project is a standalone copy the catalog has no plugin record of.
-  const catalog: Pick<MolisWorkProjectCatalog, "projectDirectories" | "projectPluginMembership" | "listProjects" | "listPartitions"> = {
+  // Host is wired: here the catalog's read of them fails. The catalog lists the project with every plugin the app ships: a partition it
+  // does not list starts no plugin (UPP-21).
+  const catalog: Pick<MolisWorkProjectCatalog, "projectDirectories" | "projectPluginMembership" | "disabledPartitionPlugins" | "listProjects" | "listPartitions"> = {
     listProjects: () => [],
-    listPartitions: () => [],
+    listPartitions: () => [{ project_id: DEMO_PROJECT_ID }] as ReturnType<MolisWorkProjectCatalog["listPartitions"]>,
     projectDirectories: () => { reads++; throw failure; },
-    projectPluginMembership: () => { throw Object.assign(new Error("standalone project"), { code: "catalog.project_not_found" }); },
+    projectPluginMembership: () => ({ plugins: [...BUILTIN_PLUGIN_IDS] }),
+    disabledPartitionPlugins: () => [],
   };
-  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   host.configurePersonalPlanning(home, async (_options, operation) => operation(catalog as MolisWorkProjectCatalog));
   const ref = molisWorkHostProjectReference({ databasePath: copy, projectId: DEMO_PROJECT_ID });
   const base = { actor_id: "web-user", project_id: DEMO_PROJECT_ID, audience: "user" as const, permissions: [] };

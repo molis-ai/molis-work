@@ -39,7 +39,7 @@ export async function knowledgeWorkspace(t: import("node:test").TestContext) {
   // has no plugin record of, as before (`catalog.project_not_found`, project-action-availability.ts).
   const folders = (projectId: string): ProjectDirectories => ({ project_id: projectId, source_links: [], instructions: { off: false, trusted: false }, revision: "r1",
     directories: projectId === "a" ? [{ ...workspace, roles: ["output"], state: "ok" }] : [] });
-  const catalog: Pick<MolisWorkProjectCatalog, "projectDirectories" | "projectPluginMembership"> = { projectDirectories: folders,
+  const catalog: Pick<MolisWorkProjectCatalog, "projectDirectories" | "listPartitions" | "projectPluginMembership"> = { projectDirectories: folders, listPartitions: () => [],
     projectPluginMembership: () => { throw Object.assign(new Error("standalone project"), { code: "catalog.project_not_found" }); } };
   host.configurePersonalPlanning(join(root, "home"), async (_options, operation) => operation(catalog as MolisWorkProjectCatalog));
   const cards = openKnowledgeCards({ homeDirectory: root });

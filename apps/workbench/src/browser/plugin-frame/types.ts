@@ -145,6 +145,7 @@ export type FrameUp =
   | { type: "document-cancel"; id: number } | { type: "refresh-shell" }
   | { type: "context-intake"; intake_id: string; id: string; title: string; text: string }
   | { type: "copy"; id: number; text: string }
+  | { type: "announce"; text: string; urgent?: boolean }
   | { type: "draft"; id: number; key: string; value?: string | null; expected?: string | null }
   | { type: "draft-flushed"; id: number; error?: string }
   | { type: "shortcut"; keys: string } | { type: "close-side" }

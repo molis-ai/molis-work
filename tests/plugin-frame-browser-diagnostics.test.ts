@@ -541,6 +541,7 @@ test("91-0b feedback runtime covers molisBusy Esc/icon swap, molisToast alert/un
     t: { text: (k: string) => ({ "common.control.undo": "撤销", "common.control.clear": "清除", "common.confirm-box.action-failed": "操作失败" }[k] ?? k) },
     setTimeout: (fn: () => void, ms: number) => { const id = nextTimer++; timers.set(id, { fn, ms }); return id; },
     clearTimeout: (id: number) => { timers.delete(id); },
+    requestAnimationFrame: (fn: () => void) => { fn(); return 1; },
     Date,
   };
   win.window = win;
@@ -579,7 +580,7 @@ test("91-0b feedback runtime covers molisBusy Esc/icon swap, molisToast alert/un
   dialog.dispatchEvent(escAfterBusy);
   assert.equal(escAfterBusy.defaultPrevented, false, "dialog Esc restored after settle");
 
-  // 2. molisToast: role="alert" on error, localized Undo, preserves pause when hovered
+  // 2. molisToast: never changes its role (U-S); its words are said by the page's announcer, a failure urgently. Localized Undo, preserves pause when hovered
   let undone = false;
   (win.molisToast as (m: string, o?: Record<string, unknown>) => void)("已删除", { undo: () => { undone = true; } });
   const toastNode = body.querySelector("[data-molis-host-toast]")!;
@@ -587,8 +588,11 @@ test("91-0b feedback runtime covers molisBusy Esc/icon swap, molisToast alert/un
   assert.equal(toastNode.querySelector("[data-toast-action]")?.textContent, "撤销");
   toastNode.dispatchEvent({ type: "pointerenter" });
   (win.molisToast as (m: string, o?: Record<string, unknown>) => void)("保存失败", { tone: "error", duration: Number.NaN, action: { label: "重试", onClick: () => {} } });
-  assert.equal(toastNode.getAttribute("role"), "alert");
-  assert.equal(toastNode.getAttribute("aria-live"), "assertive");
+  assert.equal(toastNode.getAttribute("role"), "status", "a failure does not turn the toast into another kind of region");
+  assert.equal(toastNode.querySelector("span")?.getAttribute("aria-hidden"), "true", "the toast's own copy of the words is not read a second time");
+  assert.equal(body.querySelector('[data-mw-announce="polite"]')?.textContent, "已删除");
+  assert.equal(body.querySelector('[data-mw-announce="assertive"]')?.textContent, "保存失败");
+  assert.equal(body.querySelector('[data-mw-announce="assertive"]')?.getAttribute("role"), "alert");
   assert.equal(timers.size, 0, "interactive replacement toast keeps paused state while pointer is inside");
   toastNode.dispatchEvent({ type: "pointerleave" });
   assert.equal(timers.size, 1, "leaving hovered interactive toast resumes countdown");

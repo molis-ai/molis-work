@@ -35,7 +35,6 @@ export function renderSideBrowser({ icon }: SidePanelPrimitives): string {
         <div class="side-browser-sheet" data-browser-sheet hidden role="dialog" aria-modal="false" aria-labelledby="side-browser-sheet-title"></div>
       </div>
       <div class="side-browser-control" data-browser-control hidden role="status" aria-live="polite"></div>
-      <p class="side-browser-live" data-browser-live role="status" aria-live="polite"></p>
       <input type="file" data-browser-file hidden tabindex="-1">
     </div>`;
 }
@@ -94,7 +93,6 @@ export const SIDE_BROWSER_STYLES = String.raw`
 .side-browser-sites li{display:flex;align-items:center;gap:8px;font-size:12px}
 .side-browser-toggle{display:flex;align-items:center;gap:8px;font-size:12px}
 .side-browser-sites li span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.side-browser-live{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);margin:0}
 @media(min-width:601px) and (max-width:760px){
   @container side-panel (max-width:420px){
     .side-browser-approval{gap:6px;padding-block:8px}
@@ -133,10 +131,10 @@ export const SIDE_BROWSER_SCRIPT = String.raw`(() => {
   const $=(selector)=>root.querySelector(selector);
   const view=$('[data-browser-view]'),canvas=$('[data-browser-canvas]'),keys=$('[data-browser-keys]'),address=$('[data-browser-address]');
   const cover=$('[data-browser-cover]'),coverCopy=$('[data-browser-cover-copy]'),strip=$('[data-browser-strip]'),sheet=$('[data-browser-sheet]');
-  const control=$('[data-browser-control]'),live=$('[data-browser-live]'),marker=$('[data-browser-marker]'),fileInput=$('[data-browser-file]');
+  const control=$('[data-browser-control]'),marker=$('[data-browser-marker]'),fileInput=$('[data-browser-file]');
   const esc=(value)=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
   const ctx=canvas.getContext('2d');
-  let socket=null,ready=false,state=null,shown=false,panelOpen=false,retry=0,retryTimer=null,pending=null,drawing=false,selection='',announced='',alertHeld=false,queuedAddress='',attached=false,lastMode='person',lastWork=null,reviewTimer=null,reviewing=null,reviewMode=null,reviewRow=null,polled=false;
+  let socket=null,ready=false,state=null,shown=false,panelOpen=false,retry=0,retryTimer=null,pending=null,drawing=false,selection='',announced='',announcedUrgent=false,alertHeld=false,queuedAddress='',attached=false,lastMode='person',lastWork=null,reviewTimer=null,reviewing=null,reviewMode=null,reviewRow=null,polled=false;
   const routePrefix=document.body.dataset.routePrefix||('/projects/'+encodeURIComponent(projectId));
   const approval=$('[data-browser-approval]'),sitesBox=$('[data-browser-sites]');
   const deciding=new Set();
@@ -176,7 +174,8 @@ export const SIDE_BROWSER_SCRIPT = String.raw`(() => {
   };
   // An alert stays until the next alert or the person's own next click or key: a polite line that comes meanwhile
   // (the page finishing, the Assistant's step) is dropped, not queued; the next render says it again if still true.
-  const say=(text,urgent)=>{const role=urgent?'alert':'status';if(!text||(alertHeld&&!urgent)||(text===announced&&live.getAttribute('role')===role))return;announced=text;alertHeld=!!urgent;live.setAttribute('role',role);live.textContent=text;};
+  // Said by the page's one announcer (U-S), an alert in its urgent region; the panel keeps no region of its own.
+  const say=(text,urgent)=>{urgent=!!urgent;if(!text||(alertHeld&&!urgent)||(text===announced&&urgent===announcedUrgent))return;announced=text;announcedUrgent=urgent;alertHeld=urgent;window.molisAnnounce?.(text,{urgent});};
   // Capture phase, so the click that triggers a refusal frees the old alert before the new one is said. These live
   // as long as root, like the panel's other listeners: the script runs once per document and root is never replaced.
   root.addEventListener('pointerdown',()=>{alertHeld=false;},true);

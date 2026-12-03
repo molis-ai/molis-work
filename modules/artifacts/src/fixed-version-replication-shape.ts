@@ -33,11 +33,6 @@ function text(value: unknown): void {
 function timestamp(value: unknown): void {
   if (typeof value !== 'string' || value.length > 40 || !Number.isFinite(Date.parse(value))) fixedVersionInvalid('固定版本时间不合法');
 }
-function portableStrings(value: unknown, depth = 0): void {
-  if (depth > 64) fixedVersionInvalid('固定版本内容嵌套过深');
-  if (typeof value === 'string' && /(?:^|[\s("'])\b(?:file|blob):/i.test(value)) fixedVersionInvalid('固定版本内容仍依赖本机文件');
-  if (value && typeof value === 'object') for (const child of Object.values(value)) portableStrings(child, depth + 1);
-}
 /** Exactly one current shape per store. The library's presentation fields never turn process items into library entries. */
 export function validateFixedVersionBundle<R extends FixedVersionRecord>(input: unknown, context: ArtifactReplicationContext, library: boolean): PortableVersionBundle<R> {
   const row = object(input, ['format', 'spaceId', 'projectId', 'identity', 'versions']);
@@ -58,7 +53,6 @@ export function validateFixedVersionBundle<R extends FixedVersionRecord>(input: 
     previous = record.version; versions.add(record.version);
     if (record.scope !== 'personal') fixedVersionInvalid('团队固定版本尚不支持同步');
     if (record.content_kind !== 'inline' || record.content_ref !== null) fixedVersionInvalid('固定版本附件本体尚未同步');
-    portableStrings(record.payload); portableStrings(record.metadata);
     const serialized = canonicalArtifactJson(normalizeArtifactPayload(record.payload));
     if (record.content_digest !== artifactContentDigest(serialized) || record.size_bytes !== artifactContentSize(serialized)) fixedVersionInvalid('固定版本正文校验失败');
     normalizeArtifactMetadata(record.metadata); timestamp(record.created_at);

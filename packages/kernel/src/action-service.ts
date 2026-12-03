@@ -5,7 +5,7 @@ import { assertSceneHandler, consumeScene, protectSceneReads, runSceneEffect } f
 import { inDirectoryPass, rememberInDirectoryPass } from "./directory-pass.js";
 import { discoveredActionViews, registeredActionMetadata, registeredOneActionMetadata, type ActionSelection, type ObserveActionRegistration } from "./action-metadata.js";
 import {
-  ActionError, requireSynchronous,
+  ActionError, requireSynchronous, workflowIrreversibleRefusal,
   type ActionAvailability, type ActionCallContext, type ActionExecutionContext, type ActionClient, type ActionDefinition,
   type ActionProvider, type ActionProviderRegistration, type ActionReference, type ActionRegistryPort,
   type ActionSceneTarget, type ActionSceneConfigureOptions, type ActionSceneBinding, type ActionSceneDefinition, type ActionSceneHandlerBinding, type ActionSceneSelection, type ActionSceneUsage, type ActionView, type ActionSceneView, type ExactActionReference,
@@ -142,6 +142,8 @@ export class ActionService implements ActionClient, ActionRegistryPort {
           const source = sourceAvailability(context);
           if (!source.available) return source;
           if (!(metadata ? metadataVisible(definition, provider, context) : visibleAction(definition, provider, context))) return unavailable("actions.forbidden", "当前调用者不可使用此能力");
+          const waits = context.audience === "workflow" ? workflowIrreversibleRefusal(definition.action.effect) : undefined;
+          if (waits) return unavailable("actions.unavailable", waits);
           if (definition.action.scope === "project" && !context.project_id) return unavailable("actions.project_required", "请选择项目");
           const own = handler.availability?.(context) ?? { available: true };
           return own.available ? this.dependencyAvailability(context, definition, metadata) : own;

@@ -471,6 +471,15 @@ export type ActionAvailability = { readonly available: true } | {
 /** C-08: what cannot be taken back once it happened, a send out of the Home or a real deletion. Only these two ask by default. */
 export const isIrreversible = (effect: EffectClass): boolean => effect === "external_send" || effect === "destructive";
 /**
+ * Why a workflow cannot run this action yet, or undefined when it can. Until 「执行前先问」 reaches workflow stations (P3b puts them on
+ * the permission service's check(), whose step 5 asks the person), a workflow-audience call (a station, or a plugin's `actions:delegate`
+ * call) does not run what cannot be taken back: it stops with this reason, and nothing was deleted or sent. Goes with that wiring.
+ */
+export function workflowIrreversibleRefusal(effect: EffectClass): string | undefined {
+  return effect === "destructive" ? "这一步是删除类操作，现在不能在流程里自动执行"
+    : effect === "external_send" ? "这一步会把内容发到本机以外，现在不能在流程里自动执行" : undefined;
+}
+/**
  * Whether an action is offered to a caller of this audience. Generated plugins reach every action already offered to
  * agents unless it cannot be undone or opts out; a plugin still needs the person's install-time grant to call it.
  */

@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { isDeepStrictEqual } from "node:util";
 import type { AgentMcpSourceRef, AgentMcpLibrary, AgentMcpServerInput, AgentMcpServerView, AgentMcpToolDescriptor, AgentMcpToolRef, AgentSkillOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 import type { DispatchControl } from "./prologue-node-kit.js";
@@ -18,8 +19,14 @@ export type SaveMcpConnection = (input: { label: string; endpoint: string; secre
 const KIND = "molis-mcp";
 /** Each configuration has a distinct SDK connection identity; old calls cannot target a replacement. */
 export const mcpConnectionId = (ref: AgentMcpSourceRef) => `${ref.server}@${ref.configuration_version}`;
-/** A tool's shape as chosen: the digest of its declared input shape, so a tool whose shape changed is chosen again. */
-export const mcpToolVersion = (tool: { readonly inputShape: unknown }) => createHash("sha256").update(JSON.stringify(tool.inputShape)).digest("hex");
+/**
+ * A tool's shape as chosen, so a tool whose shape changed is chosen again. The earlier package's fingerprint covered the
+ * tool's input shape alone (after its own annotation normalization; the tool's name was matched beside it); this one covers
+ * the name and the input shape as the service declares it now (the package keeps it verbatim), with keys sorted so their
+ * order never counts.
+ */
+export const mcpToolVersion = (tool: { readonly name: string; readonly inputShape: unknown }) =>
+  createHash("sha256").update(canonicalJsonText({ name: tool.name, input: tool.inputShape }, "null")).digest("hex");
 interface Saved extends Omit<AgentMcpServerInput, "auth" | "expected_version">, AgentSkillOwner {
   id: string; credential_ref?: ExactRef<"credential">; auth_connection_id?: string; removed?: boolean;
 }

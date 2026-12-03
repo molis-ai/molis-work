@@ -345,7 +345,7 @@ test("SLIM-05 MLC-16 without a running Host, deleting a project clears its work 
       createIfAbsent: (key, value) => { if (secrets.has(key)) return false; secrets.set(key, value); return true; } }, has),
     env: { platformVersion: "0.test", now: () => new Date(), projectClass: () => "user" } });
     for (const project of [gone, kept]) {
-      layer.observed({ actor_id: "local-person", actor_kind: "user", project_id: project, audience: "user", permissions: [], call_id: `call-${project}` },
+      layer.observed({ actor_id: "local-person", actor_kind: "user", project_id: project, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], call_id: `call-${project}` },
         { capability_id: "notes.create", version: 1, provider_id: "notes-install", operation: "command" },
         { invocation_id: `inv-${project}`, started_at: Date.now() - 5, ended_at: Date.now(), handler_started: true, input: { title: project }, result: { ok: true }, outcome: { ok: true }, aborted: false });
     }

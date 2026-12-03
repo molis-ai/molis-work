@@ -43,7 +43,7 @@ test("S-automation-adoption SCAF-01: only the person's current Host card can tur
   assert.ok(ids.length >= 2);
 
   const client = fixture.host.actionClient(project.reference);
-  const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", permissions: [...SKILLS_PERMISSIONS] };
+  const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...SKILLS_PERMISSIONS] };
   const skills = async () => (await client.invoke(person, skillCatalogActions.list, {}) as { skills: SkillCatalogEntry[] }).skills
     .filter(row => ["review-tests", "coverage-tests"].includes(row.ref.skill_id)).map(row => row.state);
   const refused = async (caller: ActionCallContext, input: unknown, code: string, what: string) => {

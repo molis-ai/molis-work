@@ -22,7 +22,7 @@ test("a serial action a concurrent action calls waits behind the operation that 
   const log: string[] = [];
   let value = 0;
   const client = host.actionClient(reference);
-  const caller: ActionCallContext = { actor_id: "u", project_id: "p1", audience: "user", permissions: [] };
+  const caller: ActionCallContext = { actor_id: "u", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
   host.actionRegistry(reference).registerProvider({ provider: { provider_id: "fixture", title: "Fixture", kind: "system" }, definitions: [edit, save, draft],
     handlers: [
       // A serial read-modify-write that awaits between its read and its write, relying on the project line for exclusivity.
@@ -58,7 +58,7 @@ test("B103-04 a pure read does not wait behind a command that holds the project 
   const log: string[] = [];
   let value = 0;
   const client = host.actionClient(reference);
-  const caller: ActionCallContext = { actor_id: "u", project_id: "p1", audience: "user", permissions: [] };
+  const caller: ActionCallContext = { actor_id: "u", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
   host.actionRegistry(reference).registerProvider({ provider: { provider_id: "fixture", title: "Fixture", kind: "system" }, definitions: [edit, read, marks, touch],
     handlers: [
       { capability_id: edit.capability_id, version: 1, handle: async context => { log.push("edit entered"); editEntered.resolve(); await gate.promise; await context.beforeEffect();
@@ -87,7 +87,7 @@ test("nested calls under an operation that holds the line still run on it: seria
   const reference = { project_id: "p1", storage_key: "memory:p1" };
   const outer = definition("fixture.outer", "project"), middle = definition("fixture.middle", "project", true), inner = definition("fixture.inner", "project");
   const client = host.actionClient(reference);
-  const caller: ActionCallContext = { actor_id: "u", project_id: "p1", audience: "user", permissions: [] };
+  const caller: ActionCallContext = { actor_id: "u", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
   const log: string[] = [];
   host.actionRegistry(reference).registerProvider({ provider: { provider_id: "fixture", title: "Fixture", kind: "system" }, definitions: [outer, middle, inner],
     handlers: [
@@ -110,7 +110,7 @@ test("the Home line is held the same way: a concurrent Home action cannot overta
   const gate = Promise.withResolvers<void>(), editEntered = Promise.withResolvers<void>();
   const log: string[] = [];
   const home = host.homeActionClient();
-  const caller: ActionCallContext = { actor_id: "u", project_id: null, audience: "user", permissions: [] };
+  const caller: ActionCallContext = { actor_id: "u", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
   host.actionRegistry().registerProvider({ provider: { provider_id: "20d3bb94-22c5-41ab-9d67-4b3bae9811b0", title: "Fixture", kind: "system" }, definitions: [edit, save, draft],
     handlers: [
       { capability_id: edit.capability_id, version: 1, handle: async () => { log.push("edit"); editEntered.resolve(); await gate.promise; log.push("edit done"); return {}; } },
@@ -144,8 +144,8 @@ test("HomeLine and project-catalog pure reads run beside a held Home command; wr
   let value = 0;
   const home = host.homeActionClient();
   const catalog = host.actionClient(reference, false, "project-catalog");
-  const homeCaller: ActionCallContext = { actor_id: "u", project_id: null, audience: "user", permissions: [] };
-  const projectCaller: ActionCallContext = { actor_id: "u", project_id: "p1", audience: "user", permissions: [] };
+  const homeCaller: ActionCallContext = { actor_id: "u", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
+  const projectCaller: ActionCallContext = { actor_id: "u", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
   host.actionRegistry().registerProvider({ provider: { provider_id: "20d3bb94-22c5-41ab-9d67-4b3bae9811b0", title: "Fixture", kind: "system" }, definitions: [edit, read, marks, touch, slowRead],
     handlers: [
       { capability_id: edit.capability_id, version: 1, handle: async () => {
@@ -200,7 +200,7 @@ for (const [place, judgeIsConcurrent] of [["project", true], ["home", true], ["p
   test(`a judgment scene run from a concurrent ${place} action waits for the model beside the line, not on it (${judgeIsConcurrent ? "a concurrent" : "a serial"} judgment)`, async () => {
     const host = new LocalHost<{}>({ runtimeFactory: { open: () => ({}), close: () => {} } });
     const reference = { project_id: "p1", storage_key: "memory:p1" };
-    const caller: ActionCallContext = { actor_id: "u", project_id: place === "project" ? "p1" : null, audience: "user", permissions: [] };
+    const caller: ActionCallContext = { actor_id: "u", project_id: place === "project" ? "p1" : null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
     const base = definition("fixture.judge", place, judgeIsConcurrent);
     const judge = { ...base, action: { ...base.action, kind: "judgment" as const, output_schema: { type: "integer" } } } as ActionDefinition;
     const ping = definition("fixture.ping", place), trigger = definition("fixture.trigger", place, true);

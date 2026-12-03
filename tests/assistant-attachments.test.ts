@@ -261,6 +261,33 @@ test("a picture the person brings is kept by the platform's attachments and show
     ]);
     assert.ok(over.status === "rejected" && over.reason instanceof ActionError && over.reason.code === "assistant.limit");
     assert.ok(kept.status === "fulfilled" && attachments.holds(kept.value.file_attachment!), "the offer that fits keeps its attachment");
+    // Two offers of the same new bytes at once, the first one's read failing: the copy it wrote is the second offer's too, and stays.
+    const shared = Buffer.from("同一份新字节", "utf8");
+    const read = attachments.read.bind(attachments);
+    let reads = 0;
+    const firstFails = t.mock.method(attachments, "read", async (...args: Parameters<typeof read>) => {
+      if (reads++ === 0) throw new Error("reader crashed");
+      return read(...args);
+    });
+    const [failed, other] = await Promise.allSettled([
+      service.materialAccess.readAttachment({ name: "shared.txt", data: shared.toString("base64") }),
+      service.materialAccess.readAttachment({ name: "shared.txt", data: shared.toString("base64") }),
+    ]);
+    firstFails.mock.restore();
+    assert.ok(failed.status === "rejected" && failed.reason instanceof ActionError && failed.reason.code === "assistant.invalid");
+    assert.ok(other.status === "fulfilled" && attachments.holds(other.value.file_attachment!), "the first offer letting go leaves the copy the second one found");
+    assert.equal((await attachments.read(other.value.file_attachment!, { as: "text" })).text, "同一份新字节", "the second offer's copy still reads");
+    // Both offers' reads failing: the last to let go takes the copy with it.
+    const neither = Buffer.from("两份都读不出", "utf8");
+    const neitherBlob = join(home, "conversation-attachments", "blobs", createHash("sha256").update(neither).digest("hex"));
+    const bothFail = t.mock.method(attachments, "read", async () => { throw new Error("reader crashed"); });
+    const failures = await Promise.allSettled([
+      service.materialAccess.readAttachment({ name: "neither.txt", data: neither.toString("base64") }),
+      service.materialAccess.readAttachment({ name: "neither.txt", data: neither.toString("base64") }),
+    ]);
+    bothFail.mock.restore();
+    assert.deepEqual(failures.map(one => one.status), ["rejected", "rejected"]);
+    assert.equal(existsSync(neitherBlob), false, "two offers that both let go leave no orphan blob on disk");
     // LH4C-3 text cut to the bound when a Send reads it again says so, as when it was first read.
     const long = await service.materialAccess.readAttachment({ name: "long.txt", data: Buffer.from("长".repeat(60_001), "utf8").toString("base64") });
     assert.equal(long.truncated, true);

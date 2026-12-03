@@ -12,7 +12,7 @@ for (const scope of ["home", "project"] as const) for (const fails of [false, tr
   const entered = gate(), released = gate(); let value = 0, closed = false;
   const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
   const slow = define("test.slow", scope, true), edit = define("test.edit", scope, false);
-  const caller: ActionCallContext = { actor_id: "user", project_id: scope === "project" ? "a" : null, audience: "user", permissions: ["edit"] };
+  const caller: ActionCallContext = { actor_id: "user", project_id: scope === "project" ? "a" : null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["edit"] };
   const registry = host.actionRegistry(scope === "project" ? ref : undefined), client = scope === "project" ? host.actionClient(ref) : host.homeActionClient();
   registry.registerProvider({ provider: { provider_id: "test", title: "test", kind: "plugin" }, definitions: [slow, edit], handlers: [
     { ...slow, handle: async () => { entered.resolve(); await released.promise; if (fails) throw new Error("provider failure"); return value; } },
@@ -36,7 +36,7 @@ for (const scope of ["home", "project"] as const) for (const fails of [false, tr
 for (const scope of ["home", "project"] as const) test(`${scope} caller cannot forge concurrent scheduling on a serial registration`, { timeout: 5000 }, async () => {
   const entered = gate(), released = gate(); let count = 0;
   const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
-  const serial = define("test.serial", scope, false), caller: ActionCallContext = { actor_id: "user", project_id: scope === "project" ? "a" : null, audience: "user", permissions: ["edit"] };
+  const serial = define("test.serial", scope, false), caller: ActionCallContext = { actor_id: "user", project_id: scope === "project" ? "a" : null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["edit"] };
   host.actionRegistry(scope === "project" ? ref : undefined).registerProvider({ provider: { provider_id: "test", title: "test", kind: "plugin" }, definitions: [serial], handlers: [{ ...serial, handle: async () => { count++; if (count === 1) { entered.resolve(); await released.promise; } return count; } }] });
   const client = scope === "project" ? host.actionClient(ref) : host.homeActionClient();
   const first = client.invoke(caller, serial, {});

@@ -7,5 +7,5 @@ export function formTestPorts(store: FormStore, projectId: string, options: Part
   service.registerProvider({ provider: { provider_id: formManifest.plugin_uuid, title: "Form", kind: "plugin", project_id: projectId }, definitions: formManifest.actions!,
     handlers: [...createFormActionHandlers({ ...ownFormStores(run => run(store)), modelAvailability: () => options.completeText ? { available: true } : { available: false, code: "actions.connection_required", reason: "请先配置文字模型" }, ...options }),
       ...createFormContentHandlers(ownFormStores(run => run(store)))] });
-  return { projectId, actions: bindActionClient(service, () => ({ actor_id: "test", project_id: projectId, audience: "user", permissions: FORM_ACTION_PERMISSIONS })) };
+  return { projectId, actions: bindActionClient(service, () => ({ actor_id: "test", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: FORM_ACTION_PERMISSIONS })) };
 }

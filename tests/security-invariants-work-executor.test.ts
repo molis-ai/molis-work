@@ -85,7 +85,7 @@ test("S-51 a follow-up scheduled before its executor plugin is revoked, or the p
     // The executor plugin is one of the project's executors beside Coding; the work this test hands over names it by its plugin id.
     const { platform, install } = await grantPartitionFixture(local, { project_id: reference.project_id, reference }, EXECUTOR_ID);
     assert.deepEqual(install.grants, [USE], "installed, it holds the permission it declares");
-    const views = await local.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: reference.project_id, permissions: [] }, reference);
+    const views = await local.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: reference.project_id, permissions: [] }, reference);
     assert.equal(views.find(view => view.capability_id === `${PREFIX}.state`)?.provider.plugin_id, EXECUTOR_ID, "the person reaches the executor plugin's actions");
 
     // The Assistant as the Host composes it, with the person's own clients.

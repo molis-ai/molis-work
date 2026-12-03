@@ -103,6 +103,23 @@ test("VUX-19 an icon-only copy button answers with a check or a cross in its own
   await page.wait(`document.querySelector("[data-mw-announce=polite]")?.textContent === "コピーしました"`);
 });
 
+test("VUX-19 a copy button on a page without an announcer still copies and answers on the button, without an error", { timeout: 60_000 }, async t => {
+  const page = await openPage(t, `<p><button id="copy">复制</button></p>`);
+  if (!page) return;
+  // The copy program says its result through `window.molisAnnounce`, which the feedback program installs; with none on the page
+  // the press still completes and only the reading is skipped.
+  await page.evaluate(`(() => {
+    delete window.molisAnnounce;
+    window.errors = [];
+    addEventListener("error", event => window.errors.push(String(event.message)));
+    addEventListener("unhandledrejection", event => window.errors.push(String(event.reason)));
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => Promise.resolve() } });
+  })()`);
+  assert.equal(await page.evaluate(`window.molisCopy(document.getElementById("copy"), "正文", { done: "已复制", failed: "复制失败" })`), true, "the text reached the clipboard");
+  await page.wait(`document.getElementById("copy").dataset.copy === "done"`);
+  assert.deepEqual(await page.evaluate(`window.errors`), [], "no error is thrown for the missing announcer");
+});
+
 test("VUX-08 show more: one over the limit is shown, drawn again it keeps one button, and the press reveals and focuses by keyboard", { timeout: 60_000 }, async t => {
   const page = await openPage(t, `<ul id="six"></ul><ul id="nine"></ul><ul id="rows"></ul><style>#rows>li{display:flex}</style>`);
   if (!page) return;

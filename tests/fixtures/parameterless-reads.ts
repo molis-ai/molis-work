@@ -92,7 +92,7 @@ export interface BrokenRead { readonly action: string; readonly code: string; re
 export async function readEveryParameterlessAction(host: MolisWorkLocalHost, databasePath: string, projectId: string, options: ParameterlessReadOptions) {
   const ref = molisWorkHostProjectReference({ databasePath, projectId }), unavailable = options.unavailable ?? unavailableInFixture;
   const broken: BrokenRead[] = [], read = new Set<string>();
-  const base = { actor_id: "web-user", project_id: projectId, audience: "user" as const, permissions: [] };
+  const base = { actor_id: "web-user", project_id: projectId, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
   for (const view of (await host.inspectActions(base, ref)).filter(needsNothing)) {
     if (view.action.scope === "home" && options.homeScope === false) continue;
     const action = `${view.capability_id}@${view.version}`;

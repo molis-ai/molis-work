@@ -17,7 +17,7 @@ import { eventCursorOf, pinnedArtifact } from "./fixtures/artifacts.js";
 // A version the owner lists in search but cannot hand over as text (it is kept only as a file reference): the artifacts
 // subject reader refuses it with `actions.subject_unavailable`, the same code it uses for a version that is gone.
 const projectId = "artifact-search-project";
-const person: ActionCallContext = { actor_id: "web-user", project_id: projectId, audience: "user", permissions: ["artifacts:read", "search:read"] };
+const person: ActionCallContext = { actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifacts:read", "search:read"] };
 
 async function fixture(t: test.TestContext) {
   const home = await mkdtemp(join(tmpdir(), "search-artifact-open-"));

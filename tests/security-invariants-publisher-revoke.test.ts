@@ -40,7 +40,7 @@ test("RAC-392 S-87 only the person at the Host's settings entry takes a publishe
   const service = new PluginInstallService({ ledger, packages: new SandboxPackageStore("/nonexistent"), now: () => LATER, installInProject: async () => undefined, installInHome: async () => undefined, installed: async () => [], control: async () => "disabled" });
   const actions = new ActionService();
   actions.registerProvider(pluginInstallProvider(service));
-  const caller = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: null, permissions: PLUGIN_INSTALL_PERMISSIONS, ...extra });
+  const caller = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: PLUGIN_INSTALL_PERMISSIONS, ...extra });
   for (const audience of ["agent", "mcp", "workflow", "plugin"] as const) {
     assert.deepEqual((await actions.discover(caller({ audience }))).filter(view => view.capability_id === REVOKE.capability_id), [], `${audience} does not see it`);
     await assert.rejects(actions.invoke(caller({ audience }), REVOKE, { key_id: KEY }), error => error instanceof ActionError, `${audience} cannot call it`);

@@ -9,7 +9,7 @@ const action: ActionDefinition<Record<string, never>, null> = { capability_id: "
   title: "Save", description: "A write guarded by its owner", kind: "operation", effect: "local_write", scope: "home", audiences: ["user"], permissions: [], subject_kinds: [],
   input_schema: { type: "object" }, output_schema: { type: "null" },
 } };
-const caller: ActionCallContext = { actor_id: "owner", project_id: null, audience: "user", permissions: [] };
+const caller: ActionCallContext = { actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
 const unavailable: ActionAvailability = { available: false, code: "example.unavailable", reason: "当前环境不能发出成果", kind: "conflict" };
 const rejected = (error: unknown) => {
   assert.ok(error instanceof ActionError);

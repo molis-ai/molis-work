@@ -447,7 +447,7 @@ test("home dock HTTP binds a published function at the scene without executing w
   assert.doesNotMatch(functionsClient, /\/api\/home\/dock-judgment|\/api\/inbox\/judgment/, "the generic editor must not keep native scene dispatch branches");
   const now = new Date();
   const eventResult = await localHost.actionClient(molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path })).invoke(
-    { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", permissions: LOCAL_OWNER_PERMISSIONS },
+    { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: LOCAL_OWNER_PERMISSIONS },
     { capability_id: "home.events.read", version: 1 }, {
       from: new Date(now.getTime() - 86400000).toISOString(), to: new Date(now.getTime() + 86400000).toISOString(), now: now.toISOString(),
     }) as { events: Array<{ suggested_behavior_ids: string[] }> };

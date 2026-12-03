@@ -9,6 +9,7 @@ import { agentHostCapabilities as agent, type AgentRuntimeAdapter } from "@molis
 import { applyRunEvent, emptyCapabilityMatrix, emptyPrologueStreamState, type PrologueEvent } from "@molis-ai/molis-work-service-agent-host";
 import { callerPlugin, startPlugin } from "./fixtures/plugin-callers.js";
 
+import { simulatedPrincipal } from "./fixtures/principals.js";
 /*
  * `agent.evidence.check` (batch 24-3, the evidence contract): what another owner may learn of the commands a round ran, so a Goal's
  * report can cite them. It answers only about the session the Host bound the calling round to, with facts and no output, and runs nothing.
@@ -55,7 +56,7 @@ async function setup(t: TestContext, rounds: Record<string, Round>, sessionProje
   await startPlugin(localHost, reference, store, plugin, { actorId: "web-user" });
   t.after(async () => { composition.dispose(); store.close(); await localHost.closeProject(reference); await localHost.close(); await rm(directory, { recursive: true, force: true }); });
   const caller = (audience: ActionCallContext["audience"], session?: string, delegated?: ActionCallContext["audience"]): ActionCallContext =>
-    ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PROJECT, audience, permissions: [], ...(session ? { runtime_session_id: session } : {}), ...(delegated ? { delegated_by: OWNER_PLUGIN, delegated_audience: delegated } : {}) });
+    ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PROJECT, audience, principal: simulatedPrincipal(audience, LOCAL_PERSON_ACTOR_ID), permissions: [], ...(session ? { runtime_session_id: session } : {}), ...(delegated ? { delegated_by: OWNER_PLUGIN, delegated_audience: delegated } : {}) });
   const check = (as: ActionCallContext, run_id: string, command_call_ids: string[]) => localHost.actionClient(reference).invoke(as, agent.checkEvidence, { run_id, command_call_ids });
   return { check, caller, seen, plugin };
 }

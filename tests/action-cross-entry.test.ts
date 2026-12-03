@@ -13,6 +13,7 @@ import { agentHostCapabilities as service } from "@molis-ai/molis-work-contracts
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { shelfActions } from "@molis-ai/molis-work-module-shelf/surface";
 import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-home.js";
+import { hostOwnCall } from "./fixtures/principals.js";
 import { crossEntrySchedule as subject, crossEntryTodo as todo, isCrossEntryObject } from "./fixtures/cross-entry-subjects.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
@@ -87,7 +88,7 @@ test("W3-09-1-01 T1: page, actual MCP tool and the bound plugin SDK action clien
   results.push({ task: object(fromMcp.body.task), callId: fromMcp.callId, actor: clientId, audience: "mcp" });
   assertChanged(2);
   const beforeLowPort = await home.web.get(subject.path(project.project_id)), lowPortId = newCallId();
-  await withCallId(lowPortId, () => assert.rejects(home.host.client(project.reference).invoke(subject.create, input), { code: "actions.forbidden" }));
+  await withCallId(lowPortId, () => assert.rejects(home.host.actionClient(project.reference).invoke(hostOwnCall(project.reference), subject.create, input), { code: "actions.forbidden" }));
   assert.equal(row(home, lowPortId, subject.create.capability_id).code, "actions.forbidden");
   assert.deepEqual(await home.web.get(subject.path(project.project_id)), beforeLowPort, "the low port borrows no ambient write permission");
   assertChanged(2);
@@ -122,13 +123,13 @@ test("W3-09-1-01 T4: the Agent service records refusals, requires its original p
   };
   const home = await openTestHome(t, { host: { pluginFixtures: { project: [definition] } } });
   const project = await home.createProject("Cross entry typed service", ["schedule"]);
-  await home.host.inspectActions({ actor_id: "web-user", project_id: project.project_id, audience: "user", permissions: [] }, project.reference);
+  await home.host.inspectActions({ actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, project.reference);
   assert.ok(actions, "the production executor opened the fixture's declared service port");
   const changed = t.mock.method(home.host.search!, "changed");
   const fields = (record: ReturnType<typeof row>) => [record.operation, record.actor_id, record.audience, record.ok, record.code, record.refused];
   // A caller that is not a plugin has no plugin identity to open a session for: refused before any Runtime is asked.
   const directId = newCallId();
-  await withCallId(directId, () => assert.rejects(home.host.client(project.reference).invoke(service.createSession, ["prologue", { title: "refused" }] as never),
+  await withCallId(directId, () => assert.rejects(home.host.actionClient(project.reference).invoke(hostOwnCall(project.reference), service.createSession, ["prologue", { title: "refused" }] as never),
     { code: "actions.forbidden" }));
   assert.deepEqual(fields(row(home, directId, service.createSession.capability_id)), ["command", "local-host", "user", false, "actions.forbidden", true]);
   // The plugin's own call cannot name another owner (W1-b): the forged identity is dropped before the service, which answers exactly as it
@@ -232,7 +233,7 @@ test("W3-09-1-01 T6: a stopped Runtime withdraws its actions and rejects page an
     { code: "actions.missing" }));
   // The Host's own project client refuses the withdrawn action as the gateway does: there is no other path to fall back to.
   const hostId = newCallId();
-  await withCallId(hostId, () => assert.rejects(home.host.client(project.reference).invoke(subject.create, input),
+  await withCallId(hostId, () => assert.rejects(home.host.actionClient(project.reference).invoke(hostOwnCall(project.reference), subject.create, input),
     { code: "actions.missing" }));
   assert.equal(row(home, hostId, subject.create.capability_id).code, "actions.missing");
   const diagnostics = await fetch(home.origin + "/settings/diagnostics?call=" + hostId.slice(0, 8));

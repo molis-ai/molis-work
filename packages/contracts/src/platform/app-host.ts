@@ -95,12 +95,6 @@ export interface LocalHostProjectClient {
   availability(capability: import("./actions.js").ActionReference, options?: { readonly consumer?: "plugin" }): import("./actions.js").ActionAvailability;
   /** Open before adapting the request and retain resources through response composition; exposes no Runtime. */
   withScope<Result>(operation: (client: LocalHostProjectClient) => Result | Promise<Result>): Promise<Result>;
-  /** Calls a registered action through the action service, in this project's operation queue. */
-  invoke<Input, Output>(
-    capability: import("./actions.js").ActionDefinition<Input, Output>,
-    input: Input,
-    options?: HostCapabilityCallOptions,
-  ): Promise<Output>;
 }
 
 export { SUPPORTED_RUNTIME_IDS, RUNTIME_DISPLAY_NAMES, type SupportedRuntimeId, type RuntimeConnectionState, type RuntimeIntegrationDetection, type MolisWorkWebServiceState, type MolisWorkWebServiceDetection } from "./installation-detection.js";

@@ -14,7 +14,7 @@ import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 import { workflowsTestPorts, type WorkflowsPortOptions } from "./fixtures/workflows-actions.js";
 import { createActionMcpPorts, actionMcpToolName, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
 
-const caller: ActionCallContext = { actor_id: "owner", project_id: "project-a", audience: "workflow", permissions: ["drafts:read", "drafts:write"] };
+const caller: ActionCallContext = { actor_id: "owner", project_id: "project-a", audience: "workflow", principal: { kind: "workflow", workflow_id: "owner" }, permissions: ["drafts:read", "drafts:write"] };
 const declarations = defineWorkflowContentActions({ id: "unknown-drafts", title: "未知草稿", icon: "note", create: true, subject_kind: "unknown_draft",
   read_permissions: ["drafts:read"], write_permissions: ["drafts:write"] });
 

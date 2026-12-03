@@ -16,7 +16,7 @@ import {
 
 const key = "fixture.budget", unavailableKey = "fixture.unavailable";
 const ownerErrors = defineErrorCodes("settings_fixture", { setting_conflict: "conflict", setting_invalid: "invalid" });
-const caller: ActionCallContext = { actor_id: "person", project_id: "project-a", audience: "user", permissions: [] };
+const caller: ActionCallContext = { actor_id: "person", project_id: "project-a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
 const options = (capability_id: string) => ({ capability_id, version: 1, title: "Fixture settings", description: "Read or write owner settings", permissions: [] });
 const read = options("fixture.settings.read"), write = options("fixture.settings.write");
 const declaration: SettingsDeclaration = {

@@ -272,8 +272,8 @@ test("scene-only plugins obtain local-user discovery and configuration from thei
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-// A plugin registered under its plugin_id is one that ships with the Host (`publisher_trust: "host"`); since batch 109 only a built-in's
-// installation is that, a fixture never (S-75), so Todo stands for it here, in its partition.
+// An in-process installation registers under its plugin_id (`resolveActionProviderId`), and a shipped id is held only by the code the Host
+// owns (`assertInstallIdentity`); Todo, a built-in, stands for it here, in its partition.
 test("a Runtime plugin registered under its plugin_id gets its local-user grants from the installation its registration names, and a Host-assembled provider with the same id gets none", { timeout: 90_000 }, async t => {
   const { host, personal } = await serveHomeRuntime(t);
   const space = await personal(["todo"]), { reference } = space, pluginId = TODO_PLUGIN_ID;

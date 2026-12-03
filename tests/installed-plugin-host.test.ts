@@ -277,7 +277,7 @@ test(`QEA-81 SYS-15-S1 Host restores ${installation} installed actions and sched
         actions: { registry: host.actionRegistry(ref), client: host.actionClient(ref), project_id: DEMO_PROJECT_ID } }));
       await installed.lifecycle('install', release, { consent: true });
       const record = installed.records()[0]!;
-      assert.equal(record.publisher_trust, 'pinned', 'PBU-47-9 a plugin the studio made is installed from its signed package, under the publisher the person pinned');
+      assert.deepEqual([record.execution, record.publisher_signature], ['sandbox', release.packaged!.manifest.publisher.signature], 'PBU-47-9 a plugin the studio made is installed from its signed package, under that package\'s publisher');
       assert.ok(record.grants.includes('capabilities:call'), 'installing granted scheduling with the rest');
     }
     await host.inspectActions(caller, ref);

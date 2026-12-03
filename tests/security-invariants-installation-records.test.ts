@@ -56,7 +56,7 @@ const admit = (definition: PluginDefinition): PluginDefinition => { installedByH
 for (const execution of ["native", "sandbox"] as const) {
   test(`S-45 S-71 RAC-472 a project's uninstall drops its authorizations regardless of retained private data (${execution})`, { timeout: 60_000 }, async t => {
     const r = rows(t), probe = ownerFilesProbe("recordsproject" + execution, "project"), other = ownerFilesProbe("recordsother" + execution, "project");
-    if (execution === "sandbox") { probe.definition.execution = "sandbox"; other.definition.execution = "sandbox"; }
+    if (execution === "sandbox") { probe.sandboxed(); other.sandboxed(); }
     const valuesOnStart: unknown[] = [], marker = "kept private record";
     probe.behavior.start = context => {
       const storage = context.services!.storage!, previous = storage.get("private-marker");
@@ -126,7 +126,7 @@ for (const execution of ["native", "sandbox"] as const) {
   // installation is no longer something there is; its sandboxed installation still goes through the same uninstall cleanup.
   if (execution === "sandbox") test(`S-45 RAC-473 a Home uninstall drops only its original-file authorizations regardless of retained private data (${execution})`, { timeout: 60_000 }, async t => {
     const r = rows(t), probe = ownerFilesProbe("recordshome" + execution, "home"), other = ownerFilesProbe("otherhome" + execution, "home"), actions = new ActionService();
-    if (execution === "sandbox") { probe.definition.execution = "sandbox"; other.definition.execution = "sandbox"; }
+    if (execution === "sandbox") { probe.sandboxed(); other.sandboxed(); }
     const valuesOnStart: unknown[] = [], marker = "kept Home private record";
     probe.behavior.start = context => {
       const storage = context.services!.storage!, previous = storage.get("private-marker");
@@ -192,7 +192,7 @@ for (const scope of ["project", "home"] as const) for (const execution of ["nati
     : `S-45 RAC-473 retaining reinstall refuses failed authorization deletion in the same and a new Runtime (${scope}, ${execution})`;
   for (const point of points) test(`${title} ${point}`, { timeout: 60_000 }, async t => {
     const r = rows(t), probe = ownerFilesProbe(`fault${scope}${execution}${point}`, scope);
-    if (execution === "sandbox") probe.definition.execution = "sandbox";
+    if (execution === "sandbox") probe.sandboxed();
     const valuesOnStart: unknown[] = [], marker = "private data survives authorization cleanup failures";
     probe.behavior.start = context => {
       const storage = context.services!.storage!, previous = storage.get("private-marker");

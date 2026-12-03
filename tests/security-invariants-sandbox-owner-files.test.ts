@@ -61,7 +61,7 @@ async function platformFor(t: test.TestContext, home: string, probe: ReturnType<
 async function rig(t: test.TestContext, options: { name?: string; granted?: string[]; scope?: "project" | "home"; withoutPrivateCleanup?: boolean } = {}) {
   const home = mkdtempSync(join(tmpdir(), "sandbox-owner-files-")), scope = options.scope ?? "project";
   const probe = ownerFilesProbe(options.name ?? "sbxfiles", scope);
-  probe.definition.execution = "sandbox";
+  probe.sandboxed();
   const project = await platformFor(t, home, probe, scope, options.withoutPrivateCleanup);
   // A sandboxed package is installed with the person's grants; it is never a start-list entry.
   const runtime = project.runtime, install = runtime.install({ definition: probe.definition, deployment: "local", grants: options.granted ?? probe.permissions }).install;
@@ -279,7 +279,7 @@ test("S-64 RAC-356 each installation has its own folder, and a platform with no 
   assert.equal(existsSync(join(b.root, "catalog.json")), false);
   // A platform with no Home has nowhere to put the folder: the installation stops before its code starts, with the declaration's own code.
   const home = mkdtempSync(join(tmpdir(), "sandbox-owner-files-nohome-")), probe = ownerFilesProbe("sbxnohome", "project");
-  probe.definition.execution = "sandbox";
+  probe.sandboxed();
   const project = ownerFilesProject(home, probe, { withoutHome: true });
   t.after(async () => { await project.close(); rmSync(home, { recursive: true, force: true }); });
   const { install } = project.platform.runtime.install({ definition: probe.definition, deployment: "local", grants: probe.permissions });
@@ -290,7 +290,7 @@ test("S-64 RAC-356 each installation has its own folder, and a platform with no 
 
 test("S-64 RAC-357 an uninstall that keeps no data removes that installation's folder and nothing else; one that keeps it leaves the folder to the same installation, which a reinstall finds", { timeout: 90_000 }, async t => {
   const r = await rig(t, { name: "sbxa" }), other = ownerFilesProbe("sbxb", "project"), runtime = r.project.runtime, command = operation("command", WRITE), query = operation("query", READ);
-  other.definition.execution = "sandbox";
+  other.sandboxed();
   const beside = runtime.install({ definition: other.definition, deployment: "local", grants: other.permissions }).install;
   await runtime.start(beside.install_id);
   const besideRoot = join(realpathSync(r.home), "projects", r.project.projectId!, "plugin-files", beside.install_id);
@@ -341,8 +341,9 @@ for (const scope of ["project", "home"] as const) test(`S-64 RAC-357-U1 ${scope}
   const command = operation("command", WRITE), other = ownerFilesProbe("uninstallother", scope);
   let stops = 0;
   r.probe.behavior.stop = () => { stops += 1; };
+  other.sandboxed();
   const peers = [
-    { ...other.definition, execution: "sandbox" as const, manifest: { ...other.definition.manifest, publisher: r.probe.definition.manifest.publisher } },
+    { ...other.definition, manifest: { ...other.definition.manifest, publisher: r.probe.definition.manifest.publisher } },
     { ...r.probe.definition, manifest: { ...r.probe.definition.manifest, publisher: { publisher_id: "other-publisher", signature: "owner-files-other-publisher" } } },
   ].map(definition => {
     const record = runtime.install({ definition, deployment: "local", grants: definition.manifest.permissions.map(p => p.permission) }).install;
@@ -537,7 +538,7 @@ test("S-64 RAC-358 on the Home Runtime a sandboxed installation has its own fold
 
 test("S-64 RAC-359 on the Home Runtime each installation has its own folder, an uninstall that keeps no data removes it, and a registered Home store covers the folders for a purge", { timeout: 90_000 }, async t => {
   const r = await rig(t, { scope: "home" }), runtime = r.project.runtime, kept = ownerFilesProbe("sbxhomeb", "home");
-  kept.definition.execution = "sandbox";
+  kept.sandboxed();
   const beside = runtime.install({ definition: kept.definition, deployment: "local", grants: kept.permissions }).install;
   await runtime.start(beside.install_id);
   const besideRoot = join(realpathSync(r.home), "plugin-files", beside.install_id);

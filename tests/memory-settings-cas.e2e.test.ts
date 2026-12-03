@@ -56,7 +56,7 @@ async function open(t: TestContext, answer: (request: Request) => { status?: num
     if (!path.includes("/api/memory/") && !path.includes("/api/contextual/") && !(section === "plugins" && ["/api/plugin-trust/", "/api/settings/plugin-permissions/", "/api/settings/plugin-project-reach/"].some(prefix => path.includes(prefix)))) { response.setHeader("content-type", "text/html; charset=utf-8"); response.end(guidanceFlow && path.endsWith("/settings/guidance") ? guidanceHtmlFor(pageLocale) : htmlFor(pageLocale)); return; }
     response.setHeader("content-type", "application/json");
     if (path.endsWith("/operations")) { response.end(JSON.stringify({ items: [], exhausted: true })); return; }
-    if (path.endsWith("/overview")) { response.end(JSON.stringify(section === "plugins" ? {plugins:[],publishers:[]} : overview)); return; }
+    if (path.endsWith("/overview")) { response.end(JSON.stringify(section === "plugins" ? {plugins:[]} : overview)); return; }
     if (section === "plugins" && path.endsWith("/list")) { response.end(JSON.stringify({ plugins: [], capabilities: [], refused: [], project_name: "测试项目" })); return; }
     if (path.endsWith("/page")) {
       const input = JSON.parse(new URL(request.url!, "http://local").searchParams.get("input") || "{}");

@@ -872,8 +872,8 @@ test("UPP-06 UPP-21 two partitions sharing Home plugin-runtime.db isolate instan
 test("UPP-06 S-partition-isolation S-64 real sandbox ownerFiles and project_database stay confined to each partition; symlinked plugin-files into B is refused on start and on uninstall", async () => withPartitions(async (home, a, b) => {
   const probeA = ownerFilesProbe("iso-files", "project");
   const probeB = ownerFilesProbe("iso-files", "project");
-  probeA.definition.execution = "sandbox";
-  probeB.definition.execution = "sandbox";
+  probeA.sandboxed();
+  probeB.sandboxed();
   const projA = ownerFilesProject(home, probeA, { file: partitionRoot(home, a) + "/molis-work.db", projectId: a });
   const projB = ownerFilesProject(home, probeB, { file: partitionRoot(home, b) + "/molis-work.db", projectId: b });
   try {

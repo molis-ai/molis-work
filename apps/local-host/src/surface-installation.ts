@@ -85,10 +85,13 @@ function installedActions(catalog: SurfaceInstallCatalog, candidate: PluginManif
     if (source && (source.kind !== "app" || source.actions?.length || !sandboxed)) {
       return (source.actions ?? []).filter(action => action.action.scope === scope);
     }
-    // A retained Studio installation may precede its declaration reader during restart. It contributes no provable actions;
-    // the complete catalog still refuses actual references to them, and its pending edition was already removed above.
+    // A retained installation may precede its declaration reader during restart, and a sandboxed one's package may not be on disk.
+    // Either contributes no provable actions; the complete catalog still refuses actual references to them, and its pending edition
+    // was already removed above. A package that is there but does not read still refuses.
     if (!source && !sandboxed) return [];
-    const kept = sandboxed && packages?.load(record.plugin_id, record.publisher_signature, record.version);
+    let kept;
+    try { kept = sandboxed && packages?.load(record.plugin_id, record.publisher_signature, record.version); }
+    catch (error) { if (error instanceof ActionError && error.code === "plugin.package_missing") return []; throw error; }
     if (!kept || !kept.packaged || !hasRelease(kept.packaged.manifest, record)) {
       throw pluginErrors.declaration_invalid(`读不到已装插件 ${record.plugin_id} 的呈现动作声明`);
     }

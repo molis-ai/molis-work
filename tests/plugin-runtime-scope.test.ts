@@ -1,4 +1,5 @@
 import { ISOLATED_OWNERS, ownersOf } from "./fixtures/isolated-host.js";
+import { contentPackageParts } from "./fixtures/content-package.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -90,7 +91,7 @@ test("RAC-961 the Runtime a package is installed into is the one its Manifest na
   assert.equal(projectRuntime.install({ definition: project, deployment: "local", grants: [] }).install.plugin_id, project.manifest.plugin_uuid);
   assert.equal(homeRuntime.install({ definition: home, deployment: "local", grants: [] }).install.plugin_id, home.manifest.plugin_uuid);
   // A personal Skill pack (content, no code) is a member of every partition (user decision 2026-11-28): its Home scope runs in a partition.
-  const content = sandboxed(manifest({ scope: "home" }, { kind: "content" }));
+  const content = sandboxed(contentPackageParts("scope-fixture", { scope: "home" }).manifest);
   assert.equal(runtimeOf("project").install({ definition: content, deployment: "local", grants: [] }).install.plugin_id, content.manifest.plugin_uuid);
   // The Host's own build is placed by the Host and not asked; the Host's in-process fixtures are not asked about the Home's Runtime.
   const ownedHome = definition(manifest({ scope: "home" }));

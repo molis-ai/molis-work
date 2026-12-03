@@ -11,7 +11,7 @@ import { SANDBOX_PACKAGE_FILES, type PluginPackageBundle } from "@molis-ai/molis
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { PluginRuntime, PluginSupervisor, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
-import { DEMO_PROJECT_ID, HomeConsentLedger, MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, SandboxPackageStore, handlePluginTrustHttp, molisWorkHostProjectReference,
+import { DEMO_PROJECT_ID, HomeConsentLedger, MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, handlePluginTrustHttp, molisWorkHostProjectReference,
   pluginControlActions, pluginInstallActions, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { PACKAGE_PLUGIN_ID, type PackageFiles } from "./sandbox-package.js";
@@ -123,7 +123,7 @@ export async function installedPackageHost(options: { catalog?: boolean } = {}) 
   return { home, reference, install, control, plugins, operation, data, ledger: new HomeConsentLedger(home), person,
     get host() { return host; }, get client() { return host.actionClient(reference); },
     async reopen() { await host.close(); host = open(); },
-    service: () => new PluginInstallService({ ledger: new HomeConsentLedger(home), packages: new SandboxPackageStore(home), installInProject: async () => undefined, installed: async () => [], control: async () => ({ state: "disabled" }) }),
+    service: () => new PluginInstallService({ ledger: new HomeConsentLedger(home), packages: new PluginPackageStore(home), installInProject: async () => undefined, installed: async () => [], control: async () => ({ state: "disabled" }) }),
     async close() {
       try { if (door) { const { server } = await door; server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); } await host.close(); }
       finally { await rm(home, { recursive: true, force: true }); }

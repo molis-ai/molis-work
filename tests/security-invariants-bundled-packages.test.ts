@@ -13,7 +13,7 @@ import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platfor
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillBodyReadResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { packBundledContent, packBundledDraft, runPluginCli } from "@molis-ai/molis-work-plugin-cli";
-import { DEMO_PROJECT_ID, MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, SandboxPackageStore, bundledPackagesDirectory, homeAgentDefinitions,
+import { DEMO_PROJECT_ID, MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, bundledPackagesDirectory, homeAgentDefinitions,
   molisWorkHostProjectReference, pluginInstallActions, seedDemoBoard, type BundledPluginList } from "@molis-ai/molis-work-app-local-host";
 import { signedContentPackage } from "./fixtures/content-package.js";
 import { fixturePublisher, newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
@@ -52,7 +52,7 @@ async function bundledFolder() {
 /** An install service over a bundled folder that records what it would install; nothing reaches a Runtime. */
 function service(folder: string | undefined, home: string) {
   const ledger = new MemoryPluginConsentLedger(), installed: string[] = [];
-  const install = new PluginInstallService({ ledger, packages: new SandboxPackageStore(home), now: () => "2026-11-08T00:00:00.000Z", ...(folder ? { bundledDirectory: folder } : {}),
+  const install = new PluginInstallService({ ledger, packages: new PluginPackageStore(home), now: () => "2026-11-08T00:00:00.000Z", ...(folder ? { bundledDirectory: folder } : {}),
     installInProject: async (_project, release) => { installed.push(`project ${release.packaged!.manifest.plugin_uuid}`); },
     installed: async () => [], homeInstalled: async () => [], control: async () => ({ state: "disabled" }) });
   const nothingWritten = () => {

@@ -8,7 +8,8 @@
  * instance: the call that finds it gone loads the code again, starts it with the context it was started with, and runs on the new
  * worker. A call that was running when the worker ended is not repeated: it failed, and said why.
  */
-import { pluginErrors, type PluginContribution, type PluginDefinition, type PluginStartContext } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { join } from 'node:path';
+import { PLUGIN_PACKAGE_FILES, pluginErrors, type PluginContribution, type PluginDefinition, type PluginStartContext } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { pluginStopped, type ExtensionHost } from './extension-host/extension-host.js';
 import { packageAgentBodies } from './installed-agent-bodies.js';
 import type { InstalledRelease } from './installed-release.js';
@@ -38,7 +39,7 @@ const isPlain = (value: unknown): value is Record<string, unknown> =>
 const at = (root: unknown, path: Path): unknown => path.reduce<unknown>((value, step) => (value as Record<string | number, unknown> | undefined)?.[step], root);
 
 export function codePackageDefinition(release: InstalledRelease, ports: CodeDefinitionPorts): PluginDefinition {
-  const packaged = release.packaged!, manifest = packaged.manifest, entry = release.bundlePath;
+  const packaged = release.packaged, manifest = packaged.manifest, entry = join(release.directory, PLUGIN_PACKAGE_FILES.entry);
   const about = { plugin_uuid: manifest.plugin_uuid, name: manifest.name };
   // One definition object per release: two releases of one plugin briefly running side by side (an upgrade) are two instances.
   const own = `${manifest.plugin_uuid}/${++serial}`;

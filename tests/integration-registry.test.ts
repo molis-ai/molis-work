@@ -12,7 +12,7 @@ import type {
   PluginConnectionServiceDeclaration,
   PluginIntegrationDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { IntegrationRegistry, connectorDirectory, homeIntegrationRegistry, oauthEndpointFingerprint, PluginInstallService, readSandboxIntegrationPackage, resolveOAuthSettings, runWithLocale, SandboxPackageStore, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { IntegrationRegistry, connectorDirectory, homeIntegrationRegistry, oauthEndpointFingerprint, PluginInstallService, readSandboxIntegrationPackage, resolveOAuthSettings, runWithLocale, PluginPackageStore, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { MemoryPluginConsentLedger, pluginLocaleReader, signPluginPackage, verifyPluginPackageSignature } from "@molis-ai/molis-work-plugin-runtime";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
 import { newPublisher } from "./fixtures/sandbox-package.js";
@@ -93,7 +93,7 @@ test("RAC2880 signed data-MCP is refused by the real preview and attach, includi
     ? { ...file, content_base64: Buffer.from(JSON.stringify(manifest)).toString("base64") } : file) };
   const bundle = signPluginPackage({ payload, signature: null, publisher_key: null }, publisher.signer);
   const ledger = new MemoryPluginConsentLedger(), installs: string[] = [];
-  const install = new PluginInstallService({ ledger, packages: new SandboxPackageStore(home),
+  const install = new PluginInstallService({ ledger, packages: new PluginPackageStore(home),
     assertIntegrationsFree: async value => registry.assertFree(value),
     installed: async () => [], control: async () => "disabled",
     installInProject: async () => { installs.push("project"); }, installInHome: async () => { installs.push("home"); } });

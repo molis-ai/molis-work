@@ -1,7 +1,6 @@
-import { sandboxPackageBuildId } from '@molis-ai/molis-work-plugin-sdk';
 /**
  * Where the Host keeps the signed packages it installed (the Home's `plugin-packages/`): the package exactly as it was verified and a
- * sandbox plugin's code beside it, written once and read-only. A package is read back with the same checks it was installed with, so
+ * code package's code beside it (`index.mjs`, `client.mjs`), written once and read-only. A package is read back with the same checks it was installed with, so
  * an installed plugin runs from bytes whose signature, form and publisher the Host has checked again, not from a record of having checked;
  * a content package whose files no longer match its declarations (a body, a resource's digest) is not read back, and does not run.
  */
@@ -9,10 +8,9 @@ import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { atomicWriteFileSync, readSnapshotFile } from "@molis-ai/molis-work-storage";
 import { join } from 'node:path';
-import { pluginErrors, PLUGIN_PACKAGE_FILES, SANDBOX_PACKAGE_FILES, type PluginInstanceRecord, type PluginManifest, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
-import type { SandboxPluginContract } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
+import { pluginErrors, PLUGIN_PACKAGE_FILES, type PluginInstanceRecord, type PluginManifest, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { pluginManifestDigest, verifyPluginPackageSignature } from '@molis-ai/molis-work-plugin-runtime';
-import { isCodePackage, isContentPackage, isIntegrationPackage, readKeptPackage, type KeptPackage, type SandboxPackage } from './sandbox-package.js';
+import { isCodePackage, isContentPackage, readKeptPackage, type KeptPackage } from './plugin-package.js';
 import type { InstalledRelease } from './installed-release.js';
 
 /** `ENOENT` is a missing package; any other failure to read a file that should be there is an invalid one. */
@@ -23,44 +21,32 @@ export const BUNDLE_FILE = 'bundle.json';
 
 /** The code files a package keeps beside its bundle, each as the signed payload has it: what the plugin runs from, and what is checked when it is read back. */
 function keptCode(pkg: KeptPackage): Array<readonly [string, Uint8Array]> {
-  if (isCodePackage(pkg)) return [[PLUGIN_PACKAGE_FILES.entry, pkg.code], ...(pkg.client ? [[PLUGIN_PACKAGE_FILES.client, pkg.client] as const] : [])];
-  return 'entrypoint' in pkg ? [[SANDBOX_PACKAGE_FILES.entrypoint, pkg.entrypoint]] : [];
+  if (!isCodePackage(pkg)) return [];
+  return [[PLUGIN_PACKAGE_FILES.entry, pkg.code], ...(pkg.client ? [[PLUGIN_PACKAGE_FILES.client, pkg.client] as const] : [])];
 }
-export const sandboxEditionKey = (pluginId: string, keyId: string, version: string) =>
+export const packageEditionKey = (pluginId: string, keyId: string, version: string) =>
   createHash('sha256').update(JSON.stringify([pluginId, keyId, version])).digest('hex').slice(0, 32);
 
 /**
- * What the Host runs a verified package from: the release. An integration package
- * (BL-530) has no interface and no prompts: its release has none either. A content package has no code and no contract: its release
- * offers no operation, page or prompt, and Plugin Runtime never starts it (declared, not started); its Skills are its methods' bodies.
+ * What the Host runs a verified package from. A content package has no code: Plugin Runtime never starts it (declared, not started), and
+ * its Skills are its methods' bodies.
  */
 export function packagedRelease(pkg: KeptPackage, directory: string, publishedAt: string): InstalledRelease {
   const { manifest } = pkg;
-  const contract: SandboxPluginContract = isContentPackage(pkg) || isCodePackage(pkg)
-    ? { version: 1, pluginId: manifest.plugin_uuid, revision: pluginManifestDigest(manifest), operations: [], entities: [], pages: [], acceptance: [] } : pkg.contract;
-  const app: Pick<SandboxPackage, 'parts' | 'nodes' | 'prompts' | 'presentation' | 'ui'> = isContentPackage(pkg) || isCodePackage(pkg) || isIntegrationPackage(pkg)
-    ? { parts: [], nodes: [], prompts: [] } : pkg;
   const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
-  const blueprint = isContentPackage(pkg) ? pkg.blueprint : undefined;
   return {
-    // Names this plugin under this publisher: its actions are registered as `generated.<first 8>.<operation>`, so two plugins of one publisher must differ.
-    buildId: sandboxPackageBuildId(manifest.plugin_uuid, manifest.publisher.signature), pluginId: manifest.plugin_uuid, version: 1,
-    design: { id: contract.revision, title: manifest.name, description: '', rationale: '', journey: [], contract, parts: app.parts, acceptance: [],
-      ...(app.presentation ? { presentation: app.presentation } : {}), ...(app.ui ? { ui: app.ui } : {}) },
-    nodes: app.nodes, manifest: { version: 1, pluginId: contract.pluginId, revision: contract.revision, effects: pkg.permissions },
-    directory, bundlePath: join(directory, isCodePackage(pkg) ? PLUGIN_PACKAGE_FILES.entry : SANDBOX_PACKAGE_FILES.entrypoint), packagePath: directory,
-    permissions: pkg.permissions, publishedAt, prompts: app.prompts,
-    packaged: { manifest, localePacks: pkg.localePacks, ...('agentBodies' in pkg ? { agentBodies: pkg.agentBodies } : {}), ...(blueprint ? { blueprint } : {}),
-      ...('entrypoint' in pkg ? { entrypointSha256: sha256(pkg.entrypoint) } : {}),
+    pluginId: manifest.plugin_uuid, directory, publishedAt, permissions: pkg.permissions,
+    packaged: { manifest, localePacks: pkg.localePacks, ...('agentBodies' in pkg ? { agentBodies: pkg.agentBodies } : {}),
+      ...(isContentPackage(pkg) && pkg.blueprint ? { blueprint: pkg.blueprint } : {}),
       ...(isCodePackage(pkg) ? { code: { entrySha256: sha256(pkg.code), ...(pkg.client ? { clientSha256: sha256(pkg.client) } : {}) } } : {}) },
   };
 }
 
-export class SandboxPackageStore {
+export class PluginPackageStore {
   constructor(private readonly home: string) {}
 
   private directory(pluginId: string, keyId: string, version: string): string {
-    return join(this.home, 'plugin-packages', sandboxEditionKey(pluginId, keyId, version));
+    return join(this.home, 'plugin-packages', packageEditionKey(pluginId, keyId, version));
   }
 
   /**
@@ -156,7 +142,7 @@ export class SandboxPackageStore {
       if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) continue;
       const { payload } = JSON.parse(readSnapshotFile(path, 64 * 1024 * 1024).toString('utf8')) as PluginPackageBundle;
       if (payload.manifest.plugin_uuid !== pluginId || payload.manifest.publisher.signature !== keyId) continue;
-      releases.push(this.load(pluginId, keyId, payload.manifest.version).packaged!);
+      releases.push(this.load(pluginId, keyId, payload.manifest.version).packaged);
     }
     return releases;
   }
@@ -178,7 +164,7 @@ export class SandboxPackageStore {
       const { payload } = JSON.parse(readSnapshotFile(path, 64 * 1024 * 1024).toString('utf8')) as PluginPackageBundle;
       if (payload.manifest.plugin_uuid !== pluginId) continue;
       const keyId = payload.manifest.publisher.signature;
-      releases.push(this.load(pluginId, keyId, payload.manifest.version).packaged!);
+      releases.push(this.load(pluginId, keyId, payload.manifest.version).packaged);
     }
     return releases;
   }
@@ -186,7 +172,7 @@ export class SandboxPackageStore {
   /** Reads an installed package back, checking it again: its signature, its form, and that it is the package the installation names. */
   /** Offline inspection reads only retained signed bytes and never imports the package or follows symlinks. */
   snapshotManifest(pluginId:string, keyId:string, version:string) {
-    return this.snapshotEdition(pluginId, keyId, sandboxEditionKey(pluginId, keyId, version));
+    return this.snapshotEdition(pluginId, keyId, packageEditionKey(pluginId, keyId, version));
   }
 
   /** An interrupted upgrade keeps the fixed-size edition key even when the signed version string is long. */
@@ -196,12 +182,12 @@ export class SandboxPackageStore {
     if (!lstatSync(path,{throwIfNoEntry:false})) return undefined;
     const {bundle,key_id} = verifyPluginPackageSignature(JSON.parse(readSnapshotFile(path,64 * 1024 * 1024).toString("utf8")));
     const {manifest} = readKeptPackage(bundle.payload);
-    if (key_id !== keyId || manifest.plugin_uuid !== pluginId || sandboxEditionKey(pluginId, keyId, manifest.version) !== edition)
+    if (key_id !== keyId || manifest.plugin_uuid !== pluginId || packageEditionKey(pluginId, keyId, manifest.version) !== edition)
       throw pluginErrors.signer_mismatch("留存发行包的身份与安装记录不符");
     return manifest;
   }
 
-  /** The kept release for lifecycle controls. Only a sandbox installation has one. */
+  /** The kept release for lifecycle controls. Only a package installation has one. */
   packageForControl(record: PluginInstanceRecord | undefined): InstalledRelease | undefined {
     return record?.execution === 'sandbox' ? this.load(record.plugin_id, record.publisher_signature, record.version) : undefined;
   }
@@ -241,12 +227,12 @@ export class SandboxPackageStore {
       const stat = lstatSync(path, { throwIfNoEntry: false });
       if (stat && !stat.isDirectory()) throw pluginErrors.package_invalid('插件包的留存位置无效');
     }
-    const exact = (item: ReturnType<SandboxPackageStore['envelope']>) => {
+    const exact = (item: ReturnType<PluginPackageStore['envelope']>) => {
       if (item.pkg.manifest.publisher.publisher_id !== publisher || pluginManifestDigest(item.pkg.manifest) !== record.manifest_digest)
         throw pluginErrors.package_invalid('插件包内容与原安装不符');
       return item;
     };
-    let kept: ReturnType<SandboxPackageStore['envelope']> | undefined;
+    let kept: ReturnType<PluginPackageStore['envelope']> | undefined;
     try { kept = exact(this.readEnvelope(directory, id, key, version)); }
     catch (error) { if (replacement === undefined) throw error; }
     const source = replacement === undefined ? kept! : exact(this.envelope(replacement, id, key, version));

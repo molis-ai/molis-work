@@ -1,6 +1,5 @@
 import { ACTION_ERROR_CODE } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginInstanceRecord, PluginManifest, PluginPermissionDeclaration } from '@molis-ai/molis-work-contracts/platform/plugin';
-import { projectedPermissionsOf } from './installed-permission-projection.js';
+import type { PluginInstanceRecord, PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { platformPermissionMeaning, type PluginConsentRecord, type PluginInstalledView, type PluginJobView, type PluginPendingDefaultSource, type PluginPermissionView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { systemOutputSource } from '@molis-ai/molis-work-contracts/platform/project-materials';
 import { consentSubject, resolveManifestText, UNINSTALL_PENDING, type ManifestTextResolver, type PluginConsentLedger } from '@molis-ai/molis-work-plugin-runtime';
@@ -19,13 +18,12 @@ function uninstallFields(record: PluginInstanceRecord): Pick<PluginInstalledView
 }
 
 /**
- * What a Manifest asks for, each with the plugin's reason and what the platform says the permission is, and after them the rows the
- * Host projected from a sandboxed package's verified release (`projected`, BL-701). Install means grant (user decision 2026-11-28):
- * an installation holds every one of them while it is enabled, so there is no per-permission state to show.
+ * What a Manifest asks for, each with the plugin's reason and what the platform says the permission is. Install means grant (user
+ * decision 2026-11-28): an installation holds every one of them while it is enabled, so there is no per-permission state to show.
  */
-export const permissionViews = (manifest: PluginManifest, projected: readonly PluginPermissionDeclaration[] = [], resolve?: ManifestTextResolver): PluginPermissionView[] => {
+export const permissionViews = (manifest: PluginManifest, resolve?: ManifestTextResolver): PluginPermissionView[] => {
   const owner = pluginTextOwner(manifest);
-  return [...manifest.permissions, ...projected].map(item => ({
+  return manifest.permissions.map(item => ({
     permission: item.permission,
     reason: resolveManifestText(owner, item.reason, item.reason_text, resolve), meaning: platformPermissionMeaning(item.permission),
   }));
@@ -61,7 +59,7 @@ export function installedPluginViews(entries: readonly InstalledPluginEntry[], l
       name: manifest ? resolveManifestText(pluginTextOwner(manifest), manifest.name, manifest.name_text, resolve) : record.plugin_id, version: record.version, state: record.state,
       // `trust` stays in the contract until W1-f deletes it; it says only where the code runs (batch 113 X-1a: no trust tiers).
       trust: record.execution === 'sandbox' ? 'pinned' : 'host', publisher_signature: record.publisher_signature, publisher_label: null,
-      manifest_available: manifest !== undefined, permissions: manifest ? permissionViews(manifest, projectedPermissionsOf(record), resolve) : [], jobs: manifest ? jobViews(manifest) : [],
+      manifest_available: manifest !== undefined, permissions: manifest ? permissionViews(manifest, resolve) : [], jobs: manifest ? jobViews(manifest) : [],
       consents, pending_defaults: pendingDefaultSources(record, manifest, consents), recovery_error: recoveryCode ? (recoveryCode === "plugin.package_invalid" && record.last_error_code && ACTION_ERROR_CODE.test(record.last_error_code) ? record.last_error_code : recoveryCode) : null,
       ...uninstallFields(record),
     };

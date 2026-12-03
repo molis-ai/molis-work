@@ -5,7 +5,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@mol
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
-import { PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, SandboxPackageStore, installedPluginViews, pluginInstallActions, pluginInstallProvider } from "@molis-ai/molis-work-app-local-host";
+import { PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, installedPluginViews, pluginInstallActions, pluginInstallProvider } from "@molis-ai/molis-work-app-local-host";
 import { PACKAGE_PLUGIN_ID } from "./fixtures/sandbox-package.js";
 
 // PG-002, S-94 (docs/system/SECURITY-INVARIANTS.md), install means grant (user decision 2026-11-28): the one consent given at install allows every
@@ -27,7 +27,7 @@ function fixture() {
   const ordinary: PluginInstanceRecord = { ...record(["storage:private"]), execution: "host", publisher_trust: "host", publisher_signature: "host" };
   manifest.publisher.signature = "host";
   const calls: unknown[][] = [];
-  const service = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new SandboxPackageStore("/nonexistent"), now: () => AT, installInProject: async () => undefined,
+  const service = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore("/nonexistent"), now: () => AT, installInProject: async () => undefined,
     installed: async () => [{ record: ordinary, manifest }],
     homeControl: async (...args) => { calls.push(args); return { state: "disabled" }; } });
   const actions = new ActionService();

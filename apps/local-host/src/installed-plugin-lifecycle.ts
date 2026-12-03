@@ -6,20 +6,20 @@
  */
 import { withPendingPluginEnable } from './plugin-instructions.js';
 import { ActionError, requireSynchronous } from '@molis-ai/molis-work-contracts/platform/actions';
-import { pluginErrors, type PluginManifest, type PluginDefinition, type PluginInstanceRecord, type PluginPrivateStorage } from '@molis-ai/molis-work-contracts/platform/plugin';
-import type { SandboxEffects } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
+import { pluginErrors, type PluginEffects, type PluginManifest, type PluginDefinition, type PluginInstanceRecord, type PluginPrivateStorage } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { PluginRetainedItem, PluginUninstallTarget } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { stageOwnerFiles } from "@molis-ai/molis-work-storage";
 import { ownerFilesRoot } from './plugin-sandbox-owner-files.js';
-import { projectedPermissionDeclarations } from './installed-permission-projection.js';
 import { stagePluginImageBindings } from './plugin-image-generation-service.js';
 import { currentDiscardCleanup, flushPreExposeDiscardCleanup, forgetRetainedInstallationRecords } from './plugin-installation-cleanup.js';
 import { readHolders } from './plugin-holders.js';
 import { collectRetained } from './uninstall-retained.js';
 import { sameInstalledRelease, type InstalledPackageControl, type InstalledRelease } from './installed-release.js';
 import { assertUpgradeOf } from './package-upgrade.js';
-import { installIdentity, UNINSTALL_PENDING, type SqlitePluginPrivateStorage } from '@molis-ai/molis-work-plugin-runtime';
+import { installIdentity, UNINSTALL_PENDING } from '@molis-ai/molis-work-plugin-runtime';
 import type { PluginPlatform } from './plugin-platform.js';
+import { SqlitePluginPrivateStorage } from '@molis-ai/molis-work-plugin-runtime';
+import { BUILDER_PLUGIN_ID, builderManifest } from '@molis-ai/molis-work-plugin-studio';
 
 /** What the install lifecycle uses of a platform: a project's, or the Home's (BL-628). */
 export type InstalledPluginPlatform = Pick<PluginPlatform, 'runtime' | 'supervisor' | 'start' | 'consents' | 'upgrade' | 'rollback'>;
@@ -27,10 +27,19 @@ export type InstalledPluginPlatform = Pick<PluginPlatform, 'runtime' | 'supervis
 export type InstalledLifecycle = (action: 'install' | 'upgrade' | 'disable' | 'enable' | 'uninstall', release: InstalledRelease, grants?: unknown) => Promise<void>;
 import type { PluginSecrets } from './installed-plugin-secrets.js';
 import { changeInstalledVersion } from './installed-plugin-version.js';
-import { installedHomeUpgradeBlocked } from './installed-home-upgrade-recovery.js';
 import type { RecoveryErrors } from './installed-recovery-errors.js';
 
 export const APPROVED_KEY = 'plugin-builder:agent-studio:approved:';
+
+/** The private-storage install id a scope keeps its installations' approvals under. */
+export const approvalStorageInstallation = (projectId: string) => 'agent-studio:' + projectId;
+
+/** The private-storage namespace a scope keeps its installations' approvals in (`APPROVED_KEY` + plugin id). */
+export function approvalStorage(db: ConstructorParameters<typeof SqlitePluginPrivateStorage>[0], projectId: string): PluginPrivateStorage {
+  const context = { install_id: approvalStorageInstallation(projectId), installation_generation: 'studio', provider_id: BUILDER_PLUGIN_ID, plugin_id: BUILDER_PLUGIN_ID,
+    version: builderManifest.version, deployment: 'local' as const, grants: ['storage:private'], project_id: projectId, requireGrant() {} };
+  return new SqlitePluginPrivateStorage(db).forPlugin(context, builderManifest);
+}
 
 /** A signed sandbox tombstone whose uninstall has not finished its Host clean-up (BL-915): listed in the settings, and retried, until it has. */
 export const isPendingUninstall = (item: PluginInstanceRecord): boolean =>
@@ -39,7 +48,7 @@ export const isPendingUninstall = (item: PluginInstanceRecord): boolean =>
 /** The one item, or none when there are none or several: a retry never picks among rows it cannot tell apart. */
 export const onlyOne = <Item>(items: readonly Item[]): Item | undefined => items.length === 1 ? items[0] : undefined;
 
-export const covered = (next: SandboxEffects, approved: SandboxEffects) =>
+export const covered = (next: PluginEffects, approved: PluginEffects) =>
   Object.entries(next).every(([key, values]) => (values as string[]).every(value => ((approved as Record<string, string[]>)[key] ?? []).includes(value)));
 
 export interface InstalledLifecycleContext {
@@ -73,8 +82,8 @@ export interface InstalledLifecycleContext {
   closed(): boolean;
   recordFor(pluginId: string, retryUninstall?: boolean): PluginInstanceRecord | undefined;
   releaseFor(pluginId: string): InstalledRelease | undefined;
-  approvedFor(pluginId: string): SandboxEffects | null;
-  definition(release: InstalledRelease, approved: SandboxEffects): PluginDefinition;
+  approvedFor(pluginId: string): PluginEffects | null;
+  definition(release: InstalledRelease, approved: PluginEffects): PluginDefinition;
   expose(release: InstalledRelease, onFailure?: 'caller', control?: Pick<EnableControl, 'beforeEffect' | 'assertCurrent'>): Promise<void>;
   withdraw(pluginId: string): void;
   registerPrompts(release: InstalledRelease, state: 'enabled' | 'disabled'): void;
@@ -172,7 +181,7 @@ export async function onPlatformOf(c: InstalledLifecycleContext, pluginId: strin
 export function installedLifecycle(c: InstalledLifecycleContext): InstalledLifecycle {
   return async (action, release, input) => {
     const record = c.recordFor(release.pluginId, action === 'uninstall');
-    const manifest = action === 'install' || !record ? release.packaged?.manifest : c.installedManifest?.(record) ?? release.packaged?.manifest;
+    const manifest = action === 'install' || !record ? release.packaged.manifest : c.installedManifest?.(record) ?? release.packaged.manifest;
     const installId = record?.install_id ?? (release.packaged ? installIdentity(release.packaged.manifest) : '');
     return lifecycleOn(await onPlatformOf(c, release.pluginId, installId, manifest))(action, release, input);
   };
@@ -217,10 +226,10 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
   const install = async (release: InstalledRelease, grants: Grants) => {
     const pluginId = release.pluginId, secrets = secretsOf(grants.secrets, release), packaged = release.packaged;
     if (!packaged) throw pluginErrors.definition_conflict('只能安装签名的安装包');
-    // Install means grant (user decision 2026-11-28): the person's one consent gives every permission the declaration has, its Manifest's
-    // rows and the ones the Host projected from the verified release, named here so the supervisor sees a consent and not a default.
+    // Install means grant (user decision 2026-11-28): the person's one consent gives every permission its Manifest declares, named here so
+    // the supervisor sees a consent and not a default.
     const definition = c.definition(release, release.permissions);
-    const declared = [...definition.manifest.permissions, ...projectedPermissionDeclarations(definition) ?? []].map(item => item.permission);
+    const declared = definition.manifest.permissions.map(item => item.permission);
     const entry = { definition, grants: [...new Set(declared)] };
     const found = platform.runtime.list().find(item => item.plugin_id === pluginId && item.publisher_signature === entry.definition.manifest.publisher.signature);
     const earlier = found?.state === 'uninstalled' ? found : undefined, kept = earlier?.retain_private_data === true;
@@ -357,9 +366,6 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
       return install(release, grants);
     }
     if (!record) throw new Error('这个插件还没有安装');
-    if (c.project_id === null && action !== 'disable' && installedHomeUpgradeBlocked(c.home, record)) {
-      throw pluginErrors.upgrade_validation_failed('等待 Home 插件库完成恢复');
-    }
     if (action === 'upgrade') return upgradePackage(release, record, grants);
     grants.assertCurrent?.();
     if (action === 'disable') {
@@ -424,7 +430,6 @@ export async function uninstallInstalledRecord(given: InstalledLifecycleContext,
   if (target && (target.install_id !== record.install_id || target.installation_generation !== record.installation_generation || target.version !== record.version || target.manifest_digest !== record.manifest_digest)) {
     throw pluginErrors.install_replaced('要卸载的已不是这次安装：它已经被重装或升级，请刷新后再试');
   }
-  if (c.project_id === null && installedHomeUpgradeBlocked(c.home, record)) throw pluginErrors.upgrade_validation_failed('等待 Home 插件库完成恢复');
   if (!live) return await removeInstallation(c, pluginId, record, undefined, target, input.assertCurrent);
   input.assertCurrent?.();
   c.withdraw(pluginId); c.platform.supervisor.revoke(pluginId);

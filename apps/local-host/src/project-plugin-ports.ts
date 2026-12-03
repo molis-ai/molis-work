@@ -1,6 +1,6 @@
 import { isInstalledPackage, isPersonalSkillPack, type InstalledPackageRepair } from './installed-plugin-common.js';
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
-import { SandboxPackageStore } from "./sandbox-package-store.js";
+import { PluginPackageStore } from "./plugin-package-store.js";
 import { inLanguagePreview, languagePreviewUnavailable } from "./web-locale.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -377,7 +377,7 @@ export async function personalSpacePlugins(source: ProjectPluginHost, keptFor?: 
   if (!homePlugins || !rows.length) return rows;
   const own = new Set(homePlugins.registered().map(entry => entry.manifest.plugin_uuid));
   const members = new Set((await partitionMembership(source, PERSONAL_SPACE_PROJECT_ID)?.())?.plugins ?? []);
-  const packages = home ? new SandboxPackageStore(home) : undefined;
+  const packages = home ? new PluginPackageStore(home) : undefined;
   return rows.filter(({ record }) => own.has(record.plugin_id) || members.has(record.plugin_id)
     || (isInstalledPackage(record) && isPersonalSkillPack(packages?.installedManifest(record))));
 }

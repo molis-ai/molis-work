@@ -12,7 +12,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginContribution, type PluginManifest, type PluginPackagePayload, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
   assertCodeRoots, codePackageDefinition, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
-  codeClientKey, codeClientRequest, installedCodeClient, isCodePayload, readCodePackage,
+  codeClientKey, codeClientRequest, installedCodeClient, readCodePackage,
 } from "@molis-ai/molis-work-app-local-host";
 
 const PLUGIN = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b";
@@ -37,8 +37,6 @@ test("a code package is read into its Manifest, its code and its page, exactly a
   assert.equal(Buffer.from(read.code).toString(), "export default {};\n");
   assert.equal(Buffer.from(read.client!).toString(), "export default () => {};\n");
   assert.deepEqual(read.permissions, {}, "the package adds nothing to what its Manifest declares");
-  assert.equal(isCodePayload(payload({ [PLUGIN_PACKAGE_FILES.entry]: "export default {};\n" })), true);
-  assert.equal(isCodePayload(payload({})), false);
 });
 
 test("a code package holding a file its format has no place for, a different manifest.json, or empty code is refused", () => {
@@ -73,7 +71,7 @@ async function installed(source: string) {
   const directory = join(home, "plugin-packages", `edition-${++entries}`);
   await mkdir(directory, { recursive: true });
   await writeFile(join(directory, PLUGIN_PACKAGE_FILES.entry), source);
-  const release = { bundlePath: join(directory, PLUGIN_PACKAGE_FILES.entry), packaged: { manifest: manifest(), code: { entrySha256: "test" } } } as unknown as Parameters<typeof codePackageDefinition>[0];
+  const release = { directory, packaged: { manifest: manifest(), code: { entrySha256: "test" } } } as unknown as Parameters<typeof codePackageDefinition>[0];
   return codePackageDefinition(release, { host: async () => host });
 }
 

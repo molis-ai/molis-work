@@ -1,6 +1,6 @@
 import { pluginInteraction } from "./plugin-interaction.js";
 import { installedPageRelease, pluginPagesFor } from "./plugin-page-authority.js";
-import { installedComponentSubmit } from "./installed-action-registration.js";
+import { isInstalledDefinition } from "./installed-plugin-definition.js";
 import { pluginPageActions } from "./plugin-page-actions.js";
 import { pluginPageFiles } from "./plugin-page-files.js";
 import { ActionError, type ActionClient, type ActionRegistryPort } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -15,7 +15,7 @@ import { pluginOwnerFilesFor, removeInstallationFiles } from "./plugin-sandbox-o
 import { discardInstallationOwnerData, forgetInstallationRecords, forgetLeftoverInstallationBindings } from "./plugin-installation-cleanup.js";
 import { readHolders } from "./plugin-holders.js";
 import { homeLibraryFor } from "./plugin-database-entries.js";
-import { SandboxPackageStore } from "./sandbox-package-store.js";
+import { PluginPackageStore } from "./plugin-package-store.js";
 import { noteRetained } from "./uninstall-retained.js";
 import { openInstalledPluginLibrary, removeInstalledPluginLibrary } from "./installed-plugin-libraries.js";
 import { pluginSyncDatabaseDeclaration } from "./plugin-sync-database.js";
@@ -157,11 +157,10 @@ export class HomePluginExecutor implements PluginExecutor {
       }) });
       // What a connection card binds an image target under (§13.5 C2): the namespace this instance's own image service binds under, nothing when it has none.
       const image_generation = imageGeneration ? manifest.image_generation : undefined;
-      const submit = installedComponentSubmit(definition, { registry: this.options.registry, project_id: null }, () => this.options.record(context.install_id));
       withdrawPages = pluginPagesFor(this.options.home).connect({ manifest, install_id: context.install_id, instance: context, project_id: null, actor_id: this.options.actorId, image_generation,
-        release: record && submit ? installedPageRelease(record) : undefined, componentForm: submit?.form,
+        release: record && isInstalledDefinition(definition) ? installedPageRelease(record) : undefined,
         resolveFiles: owned ? pluginPageFiles(this.options.home, owned.declaration, authorize) : undefined,
-        invoke: pluginPageActions(manifest, authorized, { client: this.options.client, actions: hosted.services?.actions, caller, provider: context.provider_id, submit }),
+        invoke: pluginPageActions(manifest, authorized, { client: this.options.client, actions: hosted.services?.actions, caller, provider: context.provider_id }),
         assertCurrent: permission => permission ? authorize(permission) : assertActive() });
       const given = servicesUntilStopped(hosted, () => stopped, this.stoppedCalls);
       const contribution = await runWithPluginText(context, () => background ? background.starting(() => definition.start(given)) : definition.start(given));
@@ -220,7 +219,7 @@ export class HomePluginExecutor implements PluginExecutor {
       removeInstallationFiles(this.options.home, null, record.install_id);
       forgetPluginImageBindings(this.options.home, record.plugin_id);
       // An installed plugin's own library goes too, only the one the ledger and its verified Manifest agree on (BL-915 A).
-      const manifest = new SandboxPackageStore(this.options.home).installedManifest(record), declared = manifest?.databases?.home;
+      const manifest = new PluginPackageStore(this.options.home).installedManifest(record), declared = manifest?.databases?.home;
       const kept = removeInstalledPluginLibrary(this.options.home, record, manifest && declared ? pluginSyncDatabaseDeclaration(manifest, declared) : undefined, pluginHomeFor(this.options.home).stores);
       if (kept) noteRetained(null, record.install_id, { kind: "home_library", reason: kept.reason });
     }

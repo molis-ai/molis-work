@@ -13,7 +13,7 @@ import { randomBytes } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import type { SandboxAgentBody } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginAgentBody } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { skillEntriesOf, SKILL_LIMITS, type PluginMethodDeclaration, type SkillAppliesTo } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { SKILL_CASE_LIMITS, SKILL_CASES_MAX, SKILL_REVISE_INSTRUCTION_CHARS, SKILL_TRIAL_OUTPUT_CHARS, skillErrors,
   type SkillAuthoredFields, type SkillCase, type SkillCaseFields, type SkillCasePutRequest, type SkillCatalogEntry, type SkillDraft, type SkillDraftCreateRequest,
@@ -203,7 +203,7 @@ export class SkillWorkshop {
     for (const release of this.chain(skill)) {
       const declaration = release.manifest.methods?.find(method => method.skill_id === skillId);
       if (!declaration) break;
-      const body = (release.agentBodies as readonly SandboxAgentBody[] | undefined)?.find(item => item.kind === "method" && item.entry_id === skillId)?.body;
+      const body = (release.agentBodies as readonly PluginAgentBody[] | undefined)?.find(item => item.kind === "method" && item.entry_id === skillId)?.body;
       if (body === undefined) continue;
       // Walking back, a version seen again is an older release that held it unchanged: it was adopted no later than that release.
       const at = saved.get(release.manifest.version);

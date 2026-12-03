@@ -21,7 +21,7 @@ import { checkedOwnerFilesBase } from "@molis-ai/molis-work-storage";
 import { ownerFilesRoot } from "./plugin-sandbox-owner-files.js";
 import { LocalProjectDatabase } from "./project-database.js";
 import { partitionPluginScope } from "./partition-plugin-assembly.js";
-import { SandboxPackageStore } from "./sandbox-package-store.js";
+import { PluginPackageStore } from "./plugin-package-store.js";
 
 const exportErrors = defineErrorCodes("host", {
   plugin_data_not_found: "not_found",
@@ -88,7 +88,7 @@ function discoveredSections(discovered: DiscoveredPluginData): Array<{ manifest:
 /** An installation's Manifest as the host can vouch for it: its stored release, else a pinned package whose digest matches the record. */
 export function loadVerifiedManifest(
   db: PluginRuntimeDatabase,
-  packages: SandboxPackageStore,
+  packages: PluginPackageStore,
   row: ReturnType<SqlitePluginRuntimeRepository["list"]>[number],
 ): PluginManifest | undefined {
   let manifest: PluginManifest | undefined = row.state === "uninstalled"
@@ -96,7 +96,7 @@ export function loadVerifiedManifest(
     : installedPluginManifest(db, row.install_id)?.manifest;
   if (!manifest && row.execution === "sandbox") {
     try {
-      const candidate = packages.load(row.plugin_id, row.publisher_signature, row.version).packaged?.manifest;
+      const candidate = packages.load(row.plugin_id, row.publisher_signature, row.version).packaged.manifest;
       if (candidate && pluginManifestDigest(candidate) === row.manifest_digest) {
         manifest = candidate;
       }
@@ -114,7 +114,7 @@ function collectManifests(homeDirectory: string, projectDb?: SqliteDatabase): Ma
   for (const entry of shippedParts()) {
     found.set(entry.manifest.plugin_uuid, { builtin: true, builtinManifest: entry.manifest });
   }
-  const packages = new SandboxPackageStore(homeDirectory);
+  const packages = new PluginPackageStore(homeDirectory);
   const readRepo = (db: PluginRuntimeDatabase, scope: "home" | "project") => {
     for (const row of new SqlitePluginRuntimeRepository(db).list()) {
       if (row.state === "quarantined") {

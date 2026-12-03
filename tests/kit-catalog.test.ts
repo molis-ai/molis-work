@@ -4,7 +4,7 @@ import type { ActionCallContext, ActionView } from "@molis-ai/molis-work-contrac
 import { KIT_REPORT_INPUT_TYPE, KIT_REPORT_OUTPUT_TYPE, type KitEntry, type KitReport, type KitReportedEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import type { KitCatalog, KitPack } from "@molis-ai/molis-work-contracts/services/kit";
 import { skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
-import { pluginAgentRegistration, pluginControlActions, pluginInstallActions, SandboxPackageStore } from "@molis-ai/molis-work-app-local-host";
+import { pluginAgentRegistration, pluginControlActions, pluginInstallActions, PluginPackageStore } from "@molis-ai/molis-work-app-local-host";
 import { AGENT_TOOLS } from "@molis-ai/molis-work-service-agent-host";
 import { gatherKit } from "@molis-ai/molis-work-service-kit";
 import { CONTENT_PLUGIN_ID, MEETING_NOTES, signedContentPackage } from "./fixtures/content-package.js";
@@ -67,7 +67,7 @@ test("CPK-02: the store reports each kept release of this publisher's plugin and
   // The earlier release stays kept as it was signed, so 「上次升级」 can be read without the install record or a store-format version
   // (contract-design §10, user 2026-11-11: no version bump).
   await h.install(signedContentPackage(publisher, { version: "1.1.0", compatibleFrom: ["1.0.0"], skills: [{ ...MEETING_NOTES, version: 2, body: "# 会议纪要 v2\n\n按模板整理。\n" }] }));
-  const store = new SandboxPackageStore(h.f.home), retained = store.retainedVersions(CONTENT_PLUGIN_ID, publisher.identity);
+  const store = new PluginPackageStore(h.f.home), retained = store.retainedVersions(CONTENT_PLUGIN_ID, publisher.identity);
   assert.deepEqual(retained.map(entry => entry.version).sort(), ["1.0.0", "1.1.0"], "every kept release of this plugin and publisher");
   assert.ok(retained.every(entry => /^\d{4}-\d{2}-\d{2}T/u.test(entry.saved_at)), "each says when it was kept");
   assert.deepEqual(store.retainedVersions(CONTENT_PLUGIN_ID, newPublisher().identity), [], "another publisher's releases are not this plugin's");
@@ -80,7 +80,7 @@ test("CPK-02: a pack says which retained version it upgraded from; a first insta
   await h.install(signedContentPackage(publisher, { version: "1.0.0" }));
   assert.equal(packOf(await h.kit(), CONTENT_PLUGIN_ID).upgraded, undefined, "a first install has no earlier release");
   await h.install(signedContentPackage(publisher, { version: "1.1.0", compatibleFrom: ["1.0.0"], skills: [{ ...MEETING_NOTES, version: 2, body: "# 会议纪要 v2\n\n按模板整理。\n" }] }));
-  const retained = new SandboxPackageStore(h.f.home).retainedVersions(CONTENT_PLUGIN_ID, publisher.identity);
+  const retained = new PluginPackageStore(h.f.home).retainedVersions(CONTENT_PLUGIN_ID, publisher.identity);
   const { upgraded } = packOf(await h.kit(), CONTENT_PLUGIN_ID);
   assert.deepEqual(upgraded && Object.keys(upgraded).sort(), ["at", "from", "to"]);
   assert.equal(upgraded?.from, "1.0.0");

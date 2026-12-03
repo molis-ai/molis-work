@@ -39,11 +39,6 @@ export interface OwnedUiContribution<TModel = unknown> {
 
 export declare const PLATFORM_RECEIVE_STATION = "system.shelf";
 
-export declare const PLUGIN_PRESENTATION_CAPABILITY: {
-    readonly capability_id: "ui.plugin-presentation";
-    readonly version: 1;
-};
-
 export interface PluginLocalesDeclaration {
     readonly default: string;
     readonly available: readonly string[];

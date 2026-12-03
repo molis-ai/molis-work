@@ -1,9 +1,8 @@
 /**
- * What the Host runs an installed sandbox plugin from. The studio's release is one kind of it; a signed package read by `readSandboxPackage`
- * is the other (`packaged`). Nothing here names how either was made.
+ * What the Host runs an installed package from: the package as it was kept (`plugin-package-store.ts`), read back with the checks it was
+ * installed with. A code package runs in the ExtensionHost; a content package is declared and never started.
  */
-import type { AgentRelease } from './installed-release-shape.js';
-import type { PluginInstanceRecord, PluginManifest, SandboxAgentBody } from '@molis-ai/molis-work-contracts/platform/plugin';
+import type { PluginAgentBody, PluginEffects, PluginInstanceRecord, PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
 import type { ContentPackage } from '@molis-ai/molis-work-plugin-sdk';
 
@@ -36,30 +35,28 @@ export type PackageInstallChoices = Pick<InstalledPackageControl, 'secrets' | 'e
 
 export const HOME_INSTALL_SCOPE = '~home';
 
-export const releaseVersion = (version: number) => `${version}.0.0`;
-
-/**
- * A packaged release runs under the Manifest it declared (checked against the sandbox form when the package was read).
- */
-export type InstalledRelease = AgentRelease & {
-  readonly packaged?: {
+/** A kept package: it runs under the Manifest it declared, which is the one the package was read and checked with. */
+export interface InstalledRelease {
+  /** The plugin's UUID (`manifest.plugin_uuid`). */
+  readonly pluginId: string;
+  /** Where the package is kept. */
+  readonly directory: string;
+  /** When the package was kept. */
+  readonly publishedAt: string;
+  /** What the package adds to its Manifest: nothing (`{}`), as `readKeptPackage` reads every package; what the person approved is stored as this. */
+  readonly permissions: PluginEffects;
+  readonly packaged: {
     readonly manifest: PluginManifest;
-    readonly entrypointSha256?: string;
     /** A code package's files as kept (`PLUGIN_PACKAGE_FILES`): it runs in the ExtensionHost, its page from `client.mjs`. */
     readonly code?: { readonly entrySha256: string; readonly clientSha256?: string };
-    readonly agentBodies?: readonly SandboxAgentBody[];
+    readonly agentBodies?: readonly PluginAgentBody[];
     readonly blueprint?: ContentPackage['blueprint'];
     readonly localePacks?: PluginLocaleReader | null;
   };
-};
-
-export function installedInstanceOperations(release: InstalledRelease, scope: 'project' | 'home') {
-  const operations = release.design.contract.operations;
-  return scope === 'project' ? operations : operations.filter(operation => !operation.project_instance);
 }
 
 /** The version the plugin's installation record carries. */
-export const installedVersion = (release: InstalledRelease): string => release.packaged?.manifest.version ?? releaseVersion(release.version);
+export const installedVersion = (release: InstalledRelease): string => release.packaged.manifest.version;
 
 type InstalledEdition = Pick<PluginInstanceRecord, 'install_id' | 'installation_generation' | 'version' | 'manifest_digest'>;
 

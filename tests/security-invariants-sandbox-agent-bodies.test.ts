@@ -15,7 +15,7 @@ import { SANDBOX_PACKAGE_FILES, type PluginPackageBundle, type SandboxPackageMan
 import { sandboxRoleIdentity } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginPackageSigningBytes, signPluginPackage, MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { PluginInstallService, SandboxPackageStore, readSandboxPackage, homeAgentDefinitions, assistantServiceFor } from "@molis-ai/molis-work-app-local-host";
+import { PluginInstallService, PluginPackageStore, readSandboxPackage, homeAgentDefinitions, assistantServiceFor } from "@molis-ai/molis-work-app-local-host";
 import { newPublisher, packageFiles, packageMethod, PACKAGE_PLUGIN_ID, type PackageFiles } from "./fixtures/sandbox-package.js";
 import { installedPackageHost, mac } from "./fixtures/signed-package-host.js";
 import { roleOf } from "./fixtures/assistant-roles.js";
@@ -47,7 +47,7 @@ function rawSigned(payload: PluginPackagePayload, publisher: ReturnType<typeof n
 async function previewHarness() {
   const home = await mkdtemp(join(tmpdir(), "signed-text-preview-")), ledger = new MemoryPluginConsentLedger();
   const writes: string[] = [];
-  const service = new PluginInstallService({ ledger, packages: new SandboxPackageStore(home), installed: async () => [], control: async () => "disabled",
+  const service = new PluginInstallService({ ledger, packages: new PluginPackageStore(home), installed: async () => [], control: async () => "disabled",
     installInProject: async () => { writes.push("project"); }, installInHome: async () => { writes.push("home"); } });
   return { home, service, unchanged() { assert.deepEqual(writes, []); assert.equal(existsSync(join(home, "plugin-packages")), false); },
     close: () => rm(home, { recursive: true, force: true }) };

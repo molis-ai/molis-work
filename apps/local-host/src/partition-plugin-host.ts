@@ -4,7 +4,7 @@ import path from "node:path";
 import { PERSONAL_SPACE_DIRECTORY, ProjectsModule, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { installIdentity, registerPluginOffHere, resolveActionProviderId, resolveManifestText, sandboxProviderId } from "@molis-ai/molis-work-plugin-runtime";
-import { installedLocalePacks } from "./installed-action-registration.js";
+import { installedLocalePacks } from "./installed-plugin-definition.js";
 import { manifestWordResolver } from "./ui-text-provider.js";
 import type { PluginDueReminder, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { LocalSqliteStorage } from "@molis-ai/molis-work-storage";

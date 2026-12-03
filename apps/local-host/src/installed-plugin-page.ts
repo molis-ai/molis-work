@@ -3,15 +3,13 @@ import { join } from "node:path";
 import { PLUGIN_PACKAGE_FILES, type PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { readSnapshotFile } from "@molis-ai/molis-work-storage";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { usesPluginFieldWords } from "@molis-ai/molis-work-design-system";
 import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
 import type { InstalledRelease } from "./installed-release.js";
-import { installedInstanceOperations, installedVersion } from "./installed-release.js";
+import { installedVersion } from "./installed-release.js";
 import { pluginPagesFor, type installedPageSelection } from "./plugin-page-authority.js";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { assertStageInstallation } from "./installed-stage-identity.js";
 import { directoryWordResolver } from "./ui-text-provider.js";
-import { inDesignOrder } from "./installed-release-shape.js";
 /** The signed release already selected by this instance, never a catalog lookup by name. Only signed packages are installed (47-1 B). */
 function signed(release: InstalledRelease) {
   if (!release.packaged) throw new ActionError("actions.provider_changed", "插件的已安装版本已更改，请重新打开");
@@ -46,12 +44,7 @@ export function installedPluginPage(input: { home: string; actorId: string; proj
         || current.installation_generation !== installation_generation || current.manifest_digest !== manifest_digest) throw unavailable();
     },
   });
-  const call = prefix + "/api/plugins/" + release.pluginId + "/call";
-  if (release.packaged.code) return { authorization, page: codePage(release, prefix, call, input.controlToken) };
-  const { design } = release, words = installedWords(release);
-  const view = { contract: design.contract, nodes: inDesignOrder(design, release.nodes), presentation: design.presentation,
-    connected: installedInstanceOperations(release, input.scope).map(item => item.id), deriveFieldWords: usesPluginFieldWords(design.contract, words?.pack(words.default)) };
-  return { authorization, page: { mode: "installed", plugin_id: release.pluginId, call, view } };
+  return { authorization, page: codePage(release, prefix, input.controlToken) };
 }
 
 /**
@@ -59,9 +52,9 @@ export function installedPluginPage(input: { home: string; actorId: string; proj
  * exact file installed (its sha256) and carries this Host's key for it, and mounts its default export. A package without one has a page
  * with nothing of its own to draw.
  */
-function codePage(release: InstalledRelease, prefix: string, call: string, controlToken: string) {
-  const sha = release.packaged!.code!.clientSha256;
-  return { mode: "code", plugin_id: release.pluginId, call, ...(sha ? { client: prefix + "/plugins/" + release.pluginId + "/" + PLUGIN_PACKAGE_FILES.client
+function codePage(release: InstalledRelease, prefix: string, controlToken: string) {
+  const sha = release.packaged.code!.clientSha256;
+  return { mode: "code", plugin_id: release.pluginId, ...(sha ? { client: prefix + "/plugins/" + release.pluginId + "/" + PLUGIN_PACKAGE_FILES.client
     + "?v=" + sha + "&k=" + codeClientKey(controlToken, release.pluginId, sha) } : {}) };
 }
 
@@ -88,7 +81,7 @@ export function codeClientRequest(headers: Readonly<Record<string, string | stri
  * hash its installation recorded, so the page runs the bytes that were verified and nothing put there since. Anything else is null.
  */
 export function installedCodeClient(release: InstalledRelease, address: { version: string | null; key: string | null; controlToken: string }): Buffer | null {
-  const sha = release.packaged?.code?.clientSha256;
+  const sha = release.packaged.code?.clientSha256;
   if (!sha || address.version !== sha || !address.key) return null;
   const expected = Buffer.from(codeClientKey(address.controlToken, release.pluginId, sha)), given = Buffer.from(address.key);
   if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;

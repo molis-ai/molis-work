@@ -12,7 +12,7 @@ import { agentMcpKitProvider, mcpAccessKitProvider } from "./kit-mcp-reports.js"
 import { localPublisherKeyId } from "./installed-plugin-publisher.js";
 import { PLUGIN_INSTALL_READ } from "./plugin-install-actions.js";
 import { PRODUCT_VERSION } from "./product-version.js";
-import { SandboxPackageStore } from "./sandbox-package-store.js";
+import { PluginPackageStore } from "./plugin-package-store.js";
 import type { ProjectPluginHost } from "./project-plugin-ports.js";
 import { keptUninstalled, kitPluginSource, kitPluginWords, scopeInstallations } from "./scope-installations.js";
 import { workbenchDisplayReader, workbenchPlatformText } from "./ui-text-provider.js";
@@ -74,7 +74,7 @@ export async function pluginKitHeaders(home: string, source: ProjectPluginHost, 
   const context = { localKey: localPublisherKeyId(home), locale: caller.locale };
   // A sandbox package's earlier releases are still kept as they were signed, so a header can say which version it last upgraded from
   // (§4.2, 9-10); the install record keeps only the current version. One directory read per plugin and publisher, not per installation.
-  const store = new SandboxPackageStore(home), retained = new Map<string, ReturnType<SandboxPackageStore["retainedVersions"]>>();
+  const store = new PluginPackageStore(home), retained = new Map<string, ReturnType<PluginPackageStore["retainedVersions"]>>();
   const keptVersions = (pluginId: string, signature: string) => {
     const key = `${pluginId}\u0000${signature}`, versions = retained.get(key) ?? store.retainedVersions(pluginId, signature);
     retained.set(key, versions);

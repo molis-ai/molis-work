@@ -1,23 +1,19 @@
 /**
  * What a project's installed plugins (`openInstalledPlugins`) and the Home's (`openHomeInstalledPlugins`) share: which rows are theirs,
- * the person's approval, a package read back from the Home's store, the public actions they offer and the catalog
- * those actions are priced against, and bringing every installation back when the host opens. Each host keeps only what has no
- * counterpart in the other: where its approvals and prompts are kept, what its sandbox identity names, and its own admission checks.
+ * the person's approval, a package read back from the Home's store, and bringing every installation back when the host opens. Each host
+ * keeps only what has no counterpart in the other: where its approvals and prompts are kept, and its own admission checks.
  */
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/services/surface-composition';
 import { sameInstalledRelease } from './installed-release.js';
-import { pluginErrors, type PluginInstanceRecord, type PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
-import type { SandboxEffects } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
+import { pluginErrors, type PluginEffects, type PluginInstanceRecord, type PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { isPackageReadFailure } from './installed-recovery-errors.js';
 import { holdsFailedDatabaseUpgrade } from '@molis-ai/molis-work-plugin-runtime';
 import { APPROVED_KEY, isPendingUninstall, onlyOne, type InstalledPluginPlatform } from './installed-plugin-lifecycle.js';
 import type { installedDefinitions } from './installed-plugin-definition.js';
 import type { InstalledRelease } from './installed-release.js';
 import type { RecoveryErrors } from './installed-recovery-errors.js';
-import { installedCapabilityCatalog, type CatalogCapability } from './installed-plugin-catalog.js';
-import { exposedOperationPolicies, type InstalledPluginActions } from './installed-plugin-exposed-actions.js';
-import type { SandboxPackageStore } from './sandbox-package-store.js';
+import type { PluginPackageStore } from './plugin-package-store.js';
 
 type Definition = ReturnType<ReturnType<typeof installedDefinitions>['definition']>;
 
@@ -43,7 +39,7 @@ export function installedRecords(list: () => PluginInstanceRecord[], ours: (reco
 
 /** The effects the person approved for a plugin's installation, kept in the host's own store; null when there is no approval. */
 export function installedApprovals(storage: { get(key: string): string | null }) {
-  return (pluginId: string): SandboxEffects | null => {
+  return (pluginId: string): PluginEffects | null => {
     const raw = storage.get(APPROVED_KEY + pluginId);
     return raw === null ? null : JSON.parse(raw);
   };
@@ -53,7 +49,7 @@ export function installedApprovals(storage: { get(key: string): string | null })
  * A package's release, read back (and checked again) from the Home's package store the first time an installation asks for it.
  * Throws what stops it, for the caller to record.
  */
-export function packagedReleases(packages: SandboxPackageStore) {
+export function packagedReleases(packages: PluginPackageStore) {
   const loaded = new Map<string, InstalledRelease>();
   return (record: PluginInstanceRecord): InstalledRelease => {
     const key = JSON.stringify([record.plugin_id, record.publisher_signature, record.version]);
@@ -64,47 +60,6 @@ export function packagedReleases(packages: SandboxPackageStore) {
     }
     return release;
   };
-}
-
-/** The public actions the host's installations offer now, by plugin id; every offer or withdrawal moves the revision the catalog reads under. */
-export function installedOffers() {
-  const exposed = new Map<string, InstalledPluginActions>();
-  let revision = 0;
-  return {
-    exposed,
-    revision: () => revision,
-    changed: () => { revision++; },
-    withdraw: (pluginId: string) => {
-      exposed.get(pluginId)?.dispose();
-      exposed.delete(pluginId);
-      revision++;
-    },
-  };
-}
-
-/**
- * The capability catalog the host's installations are priced against. Read again when an install, upgrade or withdrawal lands while it
- * is being read, and again while repricing the offered actions changes any of them; a closed host reads nothing.
- */
-export function installedCatalog(home: string, offers: ReturnType<typeof installedOffers>, read: () => Promise<CatalogCapability[]>, closed: () => boolean) {
-  return installedCapabilityCatalog(home, async () => {
-    for (;;) {
-      const revision = offers.revision();
-      let snapshot: CatalogCapability[];
-      try { snapshot = await read(); }
-      catch (error) {
-        if (closed()) return [];
-        if (revision !== offers.revision()) continue;
-        throw error;
-      }
-      if (closed()) return [];
-      if (revision !== offers.revision()) continue;
-      const costs = exposedOperationPolicies([...offers.exposed.values()].map(entry => entry.release), snapshot);
-      let changed = false;
-      for (const [pluginId, entry] of offers.exposed) changed = entry.refresh(costs.get(pluginId)!) || changed;
-      if (!changed) return snapshot;
-    }
-  });
 }
 
 /** Whether an installation comes back switched off: the person switched it off, it is quarantined, or its database upgrade failed. */
@@ -118,12 +73,12 @@ const heldOff = (record: PluginInstanceRecord) => record.state === 'disabled' ||
 export type InstalledPackageRepair = { plugin_id: string; expected_installation: SurfaceInstallationRef; bundle?: unknown };
 
 export function installedPackageRecovery(ctx: {
-  packages: SandboxPackageStore;
+  packages: PluginPackageStore;
   scope: SurfaceInstallationRef['scope'];
   recordFor(pluginId: string): PluginInstanceRecord | undefined;
   records(): PluginInstanceRecord[];
   releaseFor(pluginId: string): InstalledRelease | undefined;
-  approvedFor(pluginId: string): SandboxEffects | null;
+  approvedFor(pluginId: string): PluginEffects | null;
   recoveryErrors: RecoveryErrors;
   registerPrompts(release: InstalledRelease, state: 'enabled' | 'disabled'): void;
   platform: InstalledPluginPlatform;
@@ -131,7 +86,7 @@ export function installedPackageRecovery(ctx: {
   platformOf?(pluginId: string, installId: string, manifest: import("@molis-ai/molis-work-contracts/platform/plugin").PluginManifest | undefined): Promise<InstalledPluginPlatform>;
   /** The platform it runs on now, never opening one. */
   platformNow?(pluginId: string): InstalledPluginPlatform;
-  definition(release: InstalledRelease, approved: SandboxEffects): Definition;
+  definition(release: InstalledRelease, approved: PluginEffects): Definition;
   expose(release: InstalledRelease): Promise<void>;
   /** What the person is told when an installation has no approval to start under. */
   unapproved: string;
@@ -157,7 +112,7 @@ export function installedPackageRecovery(ctx: {
     const switchedOffHere = !heldOff(record) && ctx.heldOffHere?.(record) === true;
     ctx.registerPrompts(release, blocked || heldOff(record) || switchedOffHere || holdsFailedDatabaseUpgrade(record) ? 'disabled' : 'enabled');
     if (blocked) throw blocked;
-    const platform = ctx.platformOf ? await ctx.platformOf(record.plugin_id, record.install_id, release.packaged?.manifest) : ctx.platform;
+    const platform = ctx.platformOf ? await ctx.platformOf(record.plugin_id, record.install_id, release.packaged.manifest) : ctx.platform;
     if (heldOff(record) || switchedOffHere) {
       const restored = ctx.definition(release, approved);
       platform.runtime.register(restored);

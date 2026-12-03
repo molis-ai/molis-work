@@ -284,7 +284,7 @@ async function openFrameGrant(root: HTMLElement, pack: FramePack, scope: FrameSc
   const projected = pack.projection ? await molisWorkRequest<{ authorization: NonNullable<FramePack["authorization"]>; page: { mode: string; plugin_id: string } }>(
     pack.projection, { control: true, headers: { accept: "application/json" }, signal: scope.signal }) : null;
   if (pack.projection && (!projected?.authorization?.page_id || !projected.authorization.storage_scope
-    || (projected.page?.mode !== "installed" && projected.page?.mode !== "code") || projected.page.plugin_id !== pack.plugin_id)) throw new Error("Invalid installed view");
+    || projected.page?.mode !== "code" || projected.page.plugin_id !== pack.plugin_id)) throw new Error("Invalid installed view");
   const grant = pack.authorization ?? projected?.authorization ?? await molisWorkRequest<{ page_id: string; storage_scope: string }>(route("/api/host/plugin-pages"), { body: { plugin_id: pack.plugin_id, ...(mount ? { mount, ...(root.dataset.pluginProducer ? { producer: root.dataset.pluginProducer } : {}) } : {}) }, scope });
   scope.own(() => {
     const closing = leaving();

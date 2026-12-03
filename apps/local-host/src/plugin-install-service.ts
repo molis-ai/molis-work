@@ -6,7 +6,7 @@ import { builtinActiveSkillScenes, SKILL_SCENES_MAX, skillAudienceActive, skillS
 import { directoryWordResolver, manifestWordResolver, registeredInstallationText } from './ui-text-provider.js';
 import { activeLocale } from './web-locale.js';
 /**
- * Installing a plugin from a signed package (ac-trust T2, specs/archive/repository-anti-corruption/slices/ac-trust-install.md §3.1): a sandbox
+ * Installing a plugin from a signed package (ac-trust T2, specs/archive/repository-anti-corruption/slices/ac-trust-install.md §3.1): a code
  * package, or the content package of a plugin with only declarations (specs/skill-packs/contract-design.md §3, §5). One path for every
  * package: a preview that checks it and tells the person what installing means, then a confirmation that keeps the package and installs
  * it. There is no publisher tier (batch 113 X-1a): every package is installed the same way. Nothing is written before the package has been
@@ -15,25 +15,23 @@ import { activeLocale } from './web-locale.js';
  */
 import { randomUUID } from 'node:crypto';
 import { ActionError, requireSynchronous, type ActionExecutionContext } from '@molis-ai/molis-work-contracts/platform/actions';
-import { pluginErrors, type PluginManifest, type PluginPackageBundle, type SandboxAgentBody } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { pluginErrors, type PluginAgentBody, type PluginEffects, type PluginManifest, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { hostLog } from "./host-log.js";
 import { assertPackageDiscardEntry } from "./plugin-consent-settings-entry.js";
 import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/services/surface-composition';
 import type { SkillInstallPreview, SkillSceneChoice } from '@molis-ai/molis-work-contracts/services/skills';
-import type { SandboxEffects } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
 import type { PluginInstalledView, PluginInstallPreview, PluginUninstallTarget, ProjectPluginInstalledView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { assertIdUnowned, assertOwnedNames, declarationsNeedingConsent, keptDataRefusal, verifyPluginPackageSignature, type PluginConsentLedger } from '@molis-ai/molis-work-plugin-runtime';
 import type { InstalledRelease, PackageInstallChoices, PackageInstallSecret } from './installed-release.js';
 import type { LocalPackageSignInput } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
-import { assertSafeManifestPatterns, readKeptPackage, type KeptPackage, type KeptSandboxPackage } from './sandbox-package.js';
+import { assertSafeManifestPatterns, readKeptPackage, type KeptPackage } from './plugin-package.js';
 import { skillInstallPreviews } from './skill-install-preview.js';
-import { packagedRelease, type SandboxPackageStore } from './sandbox-package-store.js';
+import { packagedRelease, type PluginPackageStore } from './plugin-package-store.js';
 import { HOST_CODE_OWNERS } from './host-code-owners.js';
 import { RELEASE_PACKAGE_IDS } from './host-plugin-ids.js';
 import { assertUpgradeOf, upgradeRefusal } from './package-upgrade.js';
 import { isPendingUninstall } from './installed-plugin-lifecycle.js';
 import { installedPluginViews, jobViews, permissionViews, type InstalledPluginEntry } from './plugin-installed-view.js';
-import { sandboxProjectedPermissions } from '@molis-ai/molis-work-plugin-sdk';
 import { assertConnectorText, connectorWords } from "./connector-words.js";
 import { validateInstalledHomeSchema } from './installed-plugin-libraries.js';
 import { assertSurfacePresentation, withSurfacePresentationCheck, type SurfaceInstallCatalog } from './surface-installation.js';
@@ -64,7 +62,7 @@ export interface PluginInstallPorts {
   /** Active plugin scenes registered in the target scope (`null` for Home, or a project id); without it, built-in scenes only. */
   activeSkillScenes?(projectId: string | null, locale?: string): Promise<ReadonlyMap<string, ActiveSkillScene>>;
   ledger: PluginConsentLedger;
-  packages: SandboxPackageStore;
+  packages: PluginPackageStore;
   /** Installs a release in the current project. The owner runs `complete` synchronously after refresh and authority checks, inside its compensation window. */
   installInProject(projectId: string, release: InstalledRelease, assertCurrent?: () => void, complete?: () => void, choices?: PackageInstallChoices): Promise<void>;
   /** The names of the keys already saved for a plugin where the package installs (a project, or the Home: null); never a value. A Host without it says none. */
@@ -127,7 +125,7 @@ export interface PluginInstallPreviewResult {
   runtime_scope: 'home' | 'project';
   preview: PluginInstallPreview;
   /** What the plugin's operations ask for in all: confirming approves exactly this. */
-  effects: SandboxEffects;
+  effects: PluginEffects;
   /** The publisher the Manifest names, and `local` when it is signed with this Home's own publisher identity (a package made on this computer). */
   publisher: { publisher_id: string; key_id: string; local?: true };
   /** The keys the package's requests name (`effects.secretRefs`), each with whether one is saved where it installs; never a value. */
@@ -209,12 +207,12 @@ function requireHeldPreview(held: Held | undefined, who: PreviewOwner): Held {
   return held;
 }
 
-const scopeOf = (manifest: KeptSandboxPackage['manifest']): 'home' | 'project' => manifest.runtime?.scope === 'home' ? 'home' : 'project';
+const scopeOf = (manifest: KeptPackage['manifest']): 'home' | 'project' => manifest.runtime?.scope === 'home' ? 'home' : 'project';
 
 /** A package's role materials as the preview lists them, and in an upgrade how each changed against the installed package's. */
-function rolePreviews(bodies: readonly SandboxAgentBody[], installed?: readonly SandboxAgentBody[]): NonNullable<PluginInstallPreviewResult['agent_bodies']> {
-  const roles = (all: readonly SandboxAgentBody[]) => all.filter(body => body.kind === 'role'), next = roles(bodies), old = installed && roles(installed);
-  const preview = (body: SandboxAgentBody, change?: 'added' | 'changed' | 'removed') => ({ kind: 'role' as const, name: body.name, excerpt: Array.from(body.body).slice(0, 200).join(''), body: body.body, total_chars: Array.from(body.body).length, truncated: Array.from(body.body).length > 200, ...(change ? { change } : {}) });
+function rolePreviews(bodies: readonly PluginAgentBody[], installed?: readonly PluginAgentBody[]): NonNullable<PluginInstallPreviewResult['agent_bodies']> {
+  const roles = (all: readonly PluginAgentBody[]) => all.filter(body => body.kind === 'role'), next = roles(bodies), old = installed && roles(installed);
+  const preview = (body: PluginAgentBody, change?: 'added' | 'changed' | 'removed') => ({ kind: 'role' as const, name: body.name, excerpt: Array.from(body.body).slice(0, 200).join(''), body: body.body, total_chars: Array.from(body.body).length, truncated: Array.from(body.body).length > 200, ...(change ? { change } : {}) });
   const previews = next.map(body => {
     const previous = old?.find(item => item.entry_id === body.entry_id);
     return preview(body, old === undefined ? undefined : !previous ? 'added' : previous.body !== body.body ? 'changed' : undefined);
@@ -223,7 +221,7 @@ function rolePreviews(bodies: readonly SandboxAgentBody[], installed?: readonly 
   return previews;
 }
 
-function checkExistingInstall(entries: readonly InstalledPluginEntry[], manifest: KeptSandboxPackage['manifest'], keyId: string, inHome: boolean): InstalledPluginEntry | undefined {
+function checkExistingInstall(entries: readonly InstalledPluginEntry[], manifest: KeptPackage['manifest'], keyId: string, inHome: boolean): InstalledPluginEntry | undefined {
   const present = entries.find(item => item.record.plugin_id === manifest.plugin_uuid && (!inHome || item.record.execution === 'sandbox'));
   if (present && isPendingUninstall(present.record)) throw pluginErrors.uninstall_cleanup_pending('上次卸载还没有清理完：请先在设置里重试卸载，再安装');
   if (present && present.record.publisher_signature !== keyId) {
@@ -339,11 +337,7 @@ export class PluginInstallService {
       effects: pkg.permissions, publisher: { publisher_id: manifest.publisher.publisher_id, key_id, ...(this.ports.localSigner?.keyId() === key_id ? { local: true as const } : {}) },
       ...(refs.length ? { secrets: refs.map(name => ({ name, saved: saved.includes(name) })) } : {}),
       preview: { plugin_id: manifest.plugin_uuid, version: manifest.version, trust: 'pinned', publisher_signature: manifest.publisher.signature, publisher_pinned: true,
-        permissions: permissionViews(
-          manifest,
-          sandboxProjectedPermissions(manifest, pkg.permissions, 'contract' in pkg ? pkg.contract.permission_reasons : undefined),
-          resolve,
-        ), declarations: declarationsNeedingConsent(manifest, () => undefined), jobs: jobViews(manifest) },
+        permissions: permissionViews(manifest, resolve), declarations: declarationsNeedingConsent(manifest, () => undefined), jobs: jobViews(manifest) },
       ...manifest.connection_services?.length ? { origins: (manifest.connection_services ?? []).flatMap(service => service.origins
         ? [{ service_id: service.service_id, title: word(service.title), origins: [...service.origins] }] : []) } : {} };
     const now = Date.now();
@@ -363,7 +357,7 @@ export class PluginInstallService {
     return this.ports.offers(projectId, reference);
   }
 
-  private async assertIntegrationsFree(manifest: KeptSandboxPackage['manifest']): Promise<void> {
+  private async assertIntegrationsFree(manifest: KeptPackage['manifest']): Promise<void> {
     if (!manifest.integrations?.length) return;
     if (!this.ports.assertIntegrationsFree) throw pluginErrors.home_scope_unavailable('这里装不了集成包：没有可登记它的 Home');
     await this.ports.assertIntegrationsFree(manifest);
@@ -515,7 +509,7 @@ export class PluginInstallService {
   }
 
   /**
-   * A signed sandbox app's saved package is read again for each listing, so one that can no longer be read (`plugin.package_invalid`) is
+   * An installed code package's saved package is read again for each listing, so one that can no longer be read (`plugin.package_invalid`) is
    * shown with that recovery code instead of its permissions.
    */
   private assertPackageReadable(entry: InstalledPluginEntry): void {
@@ -526,7 +520,7 @@ export class PluginInstallService {
   private localeReaderFor(entry: InstalledPluginEntry) {
     if (entry.record.execution !== 'sandbox') return registeredInstallationText(entry.record);
     try {
-      return this.ports.packages.load(entry.record.plugin_id, entry.record.publisher_signature, entry.record.version).packaged?.localePacks ?? null;
+      return this.ports.packages.load(entry.record.plugin_id, entry.record.publisher_signature, entry.record.version).packaged.localePacks ?? null;
     } catch {
       return null;
     }

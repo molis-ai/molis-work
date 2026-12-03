@@ -16,7 +16,7 @@ import { ActionService, type CallOutcome } from "@molis-ai/molis-work-kernel";
 import { MemoryPluginConsentLedger, signPluginPackage, verifyPluginPackageSignature } from "@molis-ai/molis-work-plugin-runtime";
 import { contentPackageDraft, contentPackagePayload, parseContentPackage, skillDeclarationFromFrontmatter, skillFromFolder } from "@molis-ai/molis-work-plugin-sdk";
 import { runPluginCli } from "@molis-ai/molis-work-plugin-cli";
-import { PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, SandboxPackageStore, SkillImportService, homeAgentDefinitions, localSkillScan, pluginInstallActions, pluginInstallProvider, suggestedAppliesTo } from "@molis-ai/molis-work-app-local-host";
+import { PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, SkillImportService, homeAgentDefinitions, localSkillScan, pluginInstallActions, pluginInstallProvider, suggestedAppliesTo } from "@molis-ai/molis-work-app-local-host";
 import { newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
 import { caller, installedPackageHost, mac } from "./fixtures/signed-package-host.js";
 
@@ -55,7 +55,7 @@ async function harness(hooks: { installed?(): Promise<void>; committing?(): Prom
   const root = await mkdtemp(join(tmpdir(), "molis-work-skill-import-")), userHome = join(root, "user"), home = join(root, "home");
   const skills = join(userHome, ".claude", "skills");
   await mkdir(skills, { recursive: true }); await mkdir(home);
-  const ledger = new MemoryPluginConsentLedger(), records: PluginInstanceRecord[] = [], packages = new SandboxPackageStore(home);
+  const ledger = new MemoryPluginConsentLedger(), records: PluginInstanceRecord[] = [], packages = new PluginPackageStore(home);
   const byProject = new Map([[who.project_id, records]]);
   const recordsFor = (projectId: string) => { let rows = byProject.get(projectId); if (!rows) { rows = []; byProject.set(projectId, rows); } return rows; };
   const install = new PluginInstallService({ ledger, packages, now: () => AT,
@@ -369,7 +369,7 @@ for (const scope of ["project", "home"] as const) test(`SKC-10 SPC-15 S-skill-im
       const next = await h.client.invoke(person, confirming, { preview_id: await nextPreview(), ...selected }) as typeof result;
       assert.deepEqual(next, { ...result, version: "2.0.0" });
       assert.equal(await readFile(identityPath(h.home), "utf8"), metadata);
-      const store = new SandboxPackageStore(h.home);
+      const store = new PluginPackageStore(h.home);
       const upgraded = store.load(next.plugin_id, next.publisher_key_id, next.version).packaged!;
       assert.deepEqual(upgraded.manifest.upgrade_compatibility?.compatible_from_versions, ["1.0.0"]);
       assert.deepEqual(upgraded.manifest.methods?.map(method => [method.skill_id, method.version]), [["notes", 2], ["plain", 1]]);
@@ -421,7 +421,7 @@ test("SPC-15 S-skill-import a retained 9.0.0 makes the final import exceed the b
   await assert.rejects(h.client.invoke(person, confirming, { preview_id: next.preview_id, skill_ids: ["notes"], scope: "project" }),
     error => refused("plugin.declaration_invalid")(error) && reasons(error).some(reason => reason.includes("内容包合计超过")));
   assert.equal(existsSync(identityPath(h.home)), false, "a rejected final package never restores publisher metadata");
-  assert.deepEqual(new SandboxPackageStore(h.home).releases(pluginId, publisher_key_id).map(pkg => pkg.manifest.version), ["9.0.0"]);
+  assert.deepEqual(new PluginPackageStore(h.home).releases(pluginId, publisher_key_id).map(pkg => pkg.manifest.version), ["9.0.0"]);
 });
 
 test("SKC-10 S-skill-import cancelled or revoked imports cannot sign or commit after asynchronous reads", async () => {

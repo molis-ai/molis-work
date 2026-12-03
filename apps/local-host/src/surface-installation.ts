@@ -2,13 +2,12 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { ActionError, type ActionReference, type ActionRegistryPort } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginErrors, type PluginInstanceRecord, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginManifestDigest, readPluginReleaseManifest, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
-import { sandboxOperationActions, sandboxUpgradeOperation } from "@molis-ai/molis-work-plugin-sdk";
 import { presentationCatalog, validatePresentationDeclaration } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { HomeLine } from "./home-line.js";
 import { fixtureDeclarationsFor } from "./home-side.js";
 import { installedPluginEntries } from "./plugin-installation-directory.js";
 import { shippedParts } from "./plugin-registry.js";
-import { SandboxPackageStore } from "./sandbox-package-store.js";
+import { PluginPackageStore } from "./plugin-package-store.js";
 
 /** Composition-only read of the system registry. No caller, availability test, or plugin startup. */
 export interface SurfaceInstallRegistry extends ActionRegistryPort {
@@ -69,7 +68,7 @@ function startingManifests(catalog: SurfaceInstallCatalog, scope: "home" | "proj
 }
 
 /** The kept package of a sandboxed installation, or `null` when it is not on disk; a package that is there but does not read refuses. */
-function keptPackage(packages: SandboxPackageStore | undefined, record: PluginInstanceRecord) {
+function keptPackage(packages: PluginPackageStore | undefined, record: PluginInstanceRecord) {
   try {
     return packages?.load(record.plugin_id, record.publisher_signature, record.version);
   } catch (error) {
@@ -81,7 +80,7 @@ function keptPackage(packages: SandboxPackageStore | undefined, record: PluginIn
 function installedActions(catalog: SurfaceInstallCatalog, candidate: PluginManifest, scope: "home" | "project", pending: Map<string, PluginManifest>): ActionReference[] {
   const db = catalog.db;
   if (!db) return [];
-  const packages = catalog.home ? new SandboxPackageStore(catalog.home) : undefined;
+  const packages = catalog.home ? new PluginPackageStore(catalog.home) : undefined;
   return installedPluginEntries(db).flatMap(({ record, manifest }) => {
     const planned = pending.get(record.plugin_id);
     pending.delete(record.plugin_id);
@@ -101,12 +100,11 @@ function installedActions(catalog: SurfaceInstallCatalog, candidate: PluginManif
     if (!source && !sandboxed) return [];
     const kept = sandboxed && keptPackage(packages, record);
     if (kept === null) return [];
-    if (!kept || !kept.packaged || !hasRelease(kept.packaged.manifest, record)) {
+    if (!kept || !hasRelease(kept.packaged.manifest, record)) {
       throw pluginErrors.declaration_invalid(`读不到已装插件 ${record.plugin_id} 的呈现动作声明`);
     }
-    if (kept.packaged.manifest.kind !== "app") return [];
-    return sandboxOperationActions({ contract: kept.design.contract, buildId: kept.buildId, version: kept.version, title: kept.design.title, scope,
-      upgradeOperation: sandboxUpgradeOperation(kept.packaged.manifest), hasProjectDatabase: !!kept.packaged.manifest.databases?.project });
+    // A code package's actions are the ones its Manifest declares, as any plugin's.
+    return (kept.packaged.manifest.actions ?? []).filter(action => action.action.scope === scope);
   });
 }
 

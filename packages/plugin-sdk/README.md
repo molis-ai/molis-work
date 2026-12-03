@@ -74,7 +74,7 @@ Manifest、定义与 Runtime 拒绝共用 `ActionError`；作者捕获 SDK 导�
 
 可从[本地 Plugin 示例](../../examples/plugin-sample/README.md)开始：示例使用 context.services 存取私人状态、发布 Artifact 并注册 UI，完整授权和开发步骤见开发指南。
 
-安装包都是代码包（合同 `PLUGIN_PACKAGE_FILES`：`manifest.json`、默认导出 `PluginDefinition` 的 `index.mjs`、可选的页面脚本 `client.mjs` 与声明的 `locales/<语言>.json`），Manifest 与 `PluginDefinition` 和自带插件同一种写法。操作效果的形状是 contracts `platform/plugin` 的 `PluginEffects`，安装确认与 `covered` 读它。整页呈现的协议标识 `PLUGIN_PRESENTATION_CAPABILITY` 来自 contracts 的 `platform/ui`；渲染器实现仍属于 design-system。
+安装包都是代码包（合同 `PLUGIN_PACKAGE_FILES`：`manifest.json`、默认导出 `PluginDefinition` 的 `index.mjs`、可选的页面脚本 `client.mjs` 与声明的 `locales/<语言>.json`），Manifest 与 `PluginDefinition` 和自带插件同一种写法。操作效果的形状是 contracts `platform/plugin` 的 `PluginEffects`，安装确认与 `covered` 读它。页面由插件自己的 `client.mjs` 画，挂在与自带插件同一个 `srcdoc` 框里。
 
 Integration Manifest 用 `source_presentations` 声明纯展示；`definePollingIntegrationPlugin` 的 `presentSource(id, input)` 只收展示 id 与普通数据，不接收启动 context 或来源 binding。输入只含可选 cursor，返回只含可选 `scope_options`、`conditional_request`、`home_url`（可为 null），由同一 `checkedSourcePresentationInput` / `checkedSourcePresentation` 检查。沙箱展示固定 query、`effects: {}`，不取得拉取的连接效果。回归：`tests/integration-registry.test.ts`、`tests/sandbox-integration.test.ts`。
 

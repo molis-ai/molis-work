@@ -6,7 +6,7 @@ import { signedAgentPackage, newPublisher, PACKAGE_PLUGIN_ID } from "./fixtures/
 import { person } from "./fixtures/home-sandbox.js";
 import { AgentHost, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { assistantServiceFor, MolisWorkLocalHost, pluginInstallActions, pluginControlActions, SandboxPackageStore, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { assistantServiceFor, MolisWorkLocalHost, pluginInstallActions, pluginControlActions, PluginPackageStore, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
 import { cpSync, mkdtempSync, rmSync, chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -451,7 +451,7 @@ test("RAC-2636/2641/2643 signed mixed registrations survive two projects, cold r
     assert.equal(recovered.prompt(prompt.key).body, "我的角色修订"); assert.equal(recovered.prompt(prompt.key).default_ref!.source.plugin_version, "1.2.0");
     const offered = () => consumer().service.reads.methods(null, { project_ref: a.reference });
     assert.ok((await offered()).some(roleOf(PACKAGE_PLUGIN_ID)), "its role is offered before the kept package is changed");
-    const directory = new SandboxPackageStore(h.home).load(PACKAGE_PLUGIN_ID, publisher.identity, "1.2.0").directory;
+    const directory = new PluginPackageStore(h.home).load(PACKAGE_PLUGIN_ID, publisher.identity, "1.2.0").directory;
     await host.close();
     const stored = join(directory, "bundle.json"); chmodSync(stored, 0o600);
     const changed = JSON.parse(readFileSync(stored, "utf8")); changed.payload.files.find((item: { path: string }) => item.path === "agent/role.md").content_base64 = Buffer.from("被篡改的正文").toString("base64"); writeFileSync(stored, JSON.stringify(changed)); chmodSync(stored, 0o400);

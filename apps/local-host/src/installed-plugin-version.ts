@@ -1,16 +1,14 @@
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { pluginManifestDigest } from '@molis-ai/molis-work-plugin-runtime';
-import { HOME_INSTALL_SCOPE, sameInstalledRelease, type InstalledPackageControl } from './installed-release.js';
-import { pluginErrors, type PluginInstanceRecord } from '@molis-ai/molis-work-contracts/platform/plugin';
-import type { SandboxEffects } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
-import { studioStorageInstallation, type AgentRelease } from './installed-release-shape.js';
-import { APPROVED_KEY, finishInstalledPackage, type InstalledLifecycleContext } from './installed-plugin-lifecycle.js';
+import { HOME_INSTALL_SCOPE, sameInstalledRelease, type InstalledPackageControl, type InstalledRelease } from './installed-release.js';
+import { pluginErrors, type PluginEffects, type PluginInstanceRecord } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { APPROVED_KEY, approvalStorageInstallation, finishInstalledPackage, type InstalledLifecycleContext } from './installed-plugin-lifecycle.js';
 import { withSurfaceRestoration } from './surface-installation.js';
 import { logInstalledUpgradeRefusal } from './home-unavailable-owners.js';
 
 /** Runtime owns the version switch; this Host operation owns consent values and its exposure of the new release. */
-export async function changeInstalledVersion(c: InstalledLifecycleContext, release: AgentRelease,
-  record: PluginInstanceRecord, nextApproval: SandboxEffects, inputs: Array<{ name: string; header: string; value: string }>, control?: InstalledPackageControl): Promise<void> {
+export async function changeInstalledVersion(c: InstalledLifecycleContext, release: InstalledRelease,
+  record: PluginInstanceRecord, nextApproval: PluginEffects, inputs: Array<{ name: string; header: string; value: string }>, control?: InstalledPackageControl): Promise<void> {
   const assertStanding = () => {
     if (c.closed() || control?.scopeOpen?.() === false) throw new ActionError('actions.host_closed', '原插件安装范围已经关闭');
   };
@@ -30,7 +28,7 @@ export async function changeInstalledVersion(c: InstalledLifecycleContext, relea
   if (!same(record)) throw new Error('插件安装已变化，请重新核对当前版本');
   const previousManifest = earlier?.packaged?.manifest;
   const key = APPROVED_KEY + pluginId;
-  const persistApproval = { installId: studioStorageInstallation(c.project_id ?? HOME_INSTALL_SCOPE), key, value: JSON.stringify(nextApproval) };
+  const persistApproval = { installId: approvalStorageInstallation(c.project_id ?? HOME_INSTALL_SCOPE), key, value: JSON.stringify(nextApproval) };
   const libraryVersionChanged = (scope: 'project' | 'home' | 'partition') => {
     const previous = previousManifest?.databases?.[scope], nextDatabase = next.manifest.databases?.[scope];
     return !!previous && !!nextDatabase && previous.version !== nextDatabase.version;

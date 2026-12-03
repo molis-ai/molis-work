@@ -21,7 +21,7 @@ import { pluginTextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sd
 import { pluginTextOwnerOfPrefix } from "@molis-ai/molis-work-ui-host";
 import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { MemoryPluginConsentLedger, SqlitePluginRuntimeRepository, pluginPackageSigningBytes, signPluginPackage, type PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
-import { DEMO_PROJECT_ID, HOST_PLUGIN_IDS, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, SandboxPackageStore, molisWorkHostProjectReference,
+import { DEMO_PROJECT_ID, HOST_PLUGIN_IDS, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, molisWorkHostProjectReference,
   pluginConsentProvider, pluginInstallActions, pluginInstallProvider, runLocalPluginDevelopment, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
@@ -53,7 +53,7 @@ async function harness(ledger: PluginConsentLedger = new MemoryPluginConsentLedg
   const home = await mkdtemp(join(tmpdir(), "molis-work-install-"));
   const installed: Array<{ project: string; plugin: string }> = [];
   const projectRecords: PluginInstanceRecord[] = [];
-  const service = new PluginInstallService({ ledger, packages: new SandboxPackageStore(home), now: () => AT,
+  const service = new PluginInstallService({ ledger, packages: new PluginPackageStore(home), now: () => AT,
     installInProject: async (project, release) => {
       installed.push({ project, plugin: release.pluginId });
       if (!recordInstalls) return;
@@ -160,7 +160,7 @@ test("SPC-15 S-84 a real Host signs for preview, and ordinary confirmation insta
     { plugin_id: string; version: string; publisher_key_id: string };
   assert.deepEqual([confirmed.plugin_id, confirmed.version], [localContentId, "1.0.0"]);
   assert.deepEqual((await installed()).map(plugin => plugin.version), ["1.0.0"]);
-  const store = new SandboxPackageStore(h.home);
+  const store = new PluginPackageStore(h.home);
   assert.equal(store.load(localContentId, confirmed.publisher_key_id, "1.0.0").packaged?.manifest.publisher.signature, confirmed.publisher_key_id);
   await assert.rejects(h.client.invoke(h.person, pluginInstallActions.confirm, { preview_id, consent: true }), refused("plugin.preview_unknown"));
   assert.deepEqual(store.releases(localContentId, confirmed.publisher_key_id).map(pkg => pkg.manifest.version), ["1.0.0"]);
@@ -436,7 +436,7 @@ test("S-84 a kept package is read back with the checks it was installed with: it
   try {
     const publisher = newPublisher(), preview = await h.service.preview({ bundle: signedPackage(publisher) }, who);
     await h.service.confirm({ preview_id: preview.preview_id, consent: true }, who);
-    const store = new SandboxPackageStore(h.home), key = [PACKAGE_PLUGIN_ID, publisher.identity, "1.0.0"] as const;
+    const store = new PluginPackageStore(h.home), key = [PACKAGE_PLUGIN_ID, publisher.identity, "1.0.0"] as const;
     assert.deepEqual([store.load(...key).pluginId, store.load(...key).packaged?.manifest.publisher.signature], [PACKAGE_PLUGIN_ID, publisher.identity]);
     assert.throws(() => store.load(PACKAGE_PLUGIN_ID, publisher.identity, "9.9.9"), /找不到已安装的插件包/);
     assert.throws(() => store.load(PACKAGE_PLUGIN_ID, newPublisher().identity, "1.0.0"), /找不到已安装的插件包/, "another publisher's key does not read it");
@@ -571,7 +571,7 @@ test("S-84 previewing another publisher's package that claims an installed plugi
   try {
     assert.equal(await confirmIn(h.service)(keyedPackage(newPublisher(), "notes", PACKAGE_PLUGIN_ID)), "installed");
     const record = h.projectRecords[0]!;
-    const installedWords = () => pluginTextOwner(new SandboxPackageStore(h.home).load(PACKAGE_PLUGIN_ID, record.publisher_signature, record.version).packaged!.manifest);
+    const installedWords = () => pluginTextOwner(new PluginPackageStore(h.home).load(PACKAGE_PLUGIN_ID, record.publisher_signature, record.version).packaged!.manifest);
     const before = installedWords();
     assert.equal(before.prefix, "notes");
     await h.service.preview({ bundle: keyedPackage(newPublisher(), "borrowed", PACKAGE_PLUGIN_ID) }, who).catch(() => undefined);
@@ -624,7 +624,7 @@ test("RAC-1837 S-84 BL-623 in a project, its own publisher's package of an insta
     const a = newPublisher();
     h.projectRecords.push(installedBy(a, PACKAGE_PLUGIN_ID));
     const prior = signedPackage(a);
-    new SandboxPackageStore(h.home).save(prior, readSandboxPackage(prior.payload));
+    new PluginPackageStore(h.home).save(prior, readSandboxPackage(prior.payload));
     const step = confirmStep(h);
     const results: Record<string, { code: string; unchanged: boolean }> = {};
     results["the same version"] = await step(signedPackage(a));

@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { runningProjectPlatform, PluginInstallService, SandboxPackageStore, pluginInstallActions, readSandboxIntegrationPackage, readSandboxPackage } from "@molis-ai/molis-work-app-local-host";
+import { runningProjectPlatform, PluginInstallService, PluginPackageStore, pluginInstallActions, readSandboxIntegrationPackage, readSandboxPackage } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, defineSubjectContextAction, type ActionCallContext, type ActionClient, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION, placementAttachActions, type PlacementCreateRequest } from "@molis-ai/molis-work-contracts/services/placement";
 import { SANDBOX_PACKAGE_FILES, type PluginDefinition, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -69,7 +69,7 @@ function watchConfirmation() {
 
 function assertAbsent(home: string, pluginId: string, publisher: string, record: () => unknown) {
   assert.equal(record(), null);
-  assert.equal(new SandboxPackageStore(home).scopeOf(pluginId, publisher), undefined);
+  assert.equal(new PluginPackageStore(home).scopeOf(pluginId, publisher), undefined);
 }
 
 // Batch 109-3 retired the Home package runtime: a signed package is installed and run in a partition, and a Home-scope one is refused at
@@ -108,7 +108,7 @@ test("S-surface-composition SCS-16 the Runtime refuses a presented definition wi
   assert.deepEqual(repository.list(), []);
   const home = await mkdtemp(join(tmpdir(), "surface-catalog-unavailable-"));
   t.after(() => rm(home, { recursive: true, force: true }));
-  const service = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new SandboxPackageStore(home),
+  const service = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore(home),
     installInProject: async () => assert.fail("unadmitted project installation"),
     installed: async () => [], control: async () => assert.fail("unadmitted control") });
   await assert.rejects(service.preview({ bundle }, { project_id: "project", actor_id: "person" }), { code: "plugin.declaration_invalid" });

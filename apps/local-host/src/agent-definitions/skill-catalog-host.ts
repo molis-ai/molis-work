@@ -12,7 +12,7 @@ import { SKILLS_PROVIDER_ID, skillErrors, type SkillAvailability } from "@molis-
 import { hostTextForCommit, type HostCompleteText } from "../host-complete-text.js";
 import { resolveModelPrompt } from "./instructions.js";
 import { SkillWorkshop } from "./skill-workshop.js";
-import { SandboxPackageStore } from "../sandbox-package-store.js";
+import { PluginPackageStore } from "../plugin-package-store.js";
 import { homeAgentDefinitions } from "./builtin-registrations.js";
 import { skillCatalogProvider } from "./skill-catalog-actions.js";
 import { scopeInstallations, scopeInstallationsFor } from "../scope-installations.js";
@@ -37,7 +37,7 @@ export function systemSkillPackWords(pack: SystemSkillPack, callerLocale?: strin
  * person's configured model.
  */
 export function skillCatalogProviderFor(home: string, source: ProjectPluginHost, systemSkillsDirectory?: string, completion?: HostCompleteText | null) {
-  const definitions = homeAgentDefinitions(home), packages = new SandboxPackageStore(home);
+  const definitions = homeAgentDefinitions(home), packages = new PluginPackageStore(home);
   const ports = skillCatalogPorts(home, source, definitions, scopeInstallations, true, systemSkillsDirectory);
   const model = () => hostTextForCommit(home, completion);
   const workshop = new SkillWorkshop({ drafts: definitions.skillDrafts, withSkills: ports.withSkills,
@@ -60,7 +60,7 @@ export function observedSkillCatalog(home: string, source: ProjectPluginHost, de
 
 function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions: AgentDefinitions, list: typeof scopeInstallations, prepare: boolean,
   systemSkillsDirectory?: string): SkillCatalogPorts {
-  const packages = new SandboxPackageStore(home);
+  const packages = new PluginPackageStore(home);
   // The observation catalog is reserved for candidates with a current installation.
   const systemPacks = () => prepare ? systemSkillPacks(systemSkillsDirectory) : [];
   const withSkills = async <Result>(caller: ActionCallContext, use: (skills: readonly CatalogSkill[], scenes?: ReadonlyMap<string, ActiveSkillScene>) => Result): Promise<Result> => {

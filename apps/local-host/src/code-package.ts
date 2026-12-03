@@ -10,24 +10,23 @@
  */
 import { Buffer } from 'node:buffer';
 import { isDeepStrictEqual } from 'node:util';
-import { PLUGIN_PACKAGE_FILES, pluginErrors, type PluginManifest, type PluginPackagePayload, type SandboxAgentBody } from '@molis-ai/molis-work-contracts/platform/plugin';
-import type { SandboxEffects } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
+import { PLUGIN_PACKAGE_FILES, pluginErrors, type PluginAgentBody, type PluginEffects, type PluginManifest, type PluginPackagePayload } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { UI_FILE_LIMITS } from '@molis-ai/molis-work-contracts/platform/ui';
 import { parsePluginManifest, readPackagedSkills, refuseDeclarations, skillTranslationPath } from '@molis-ai/molis-work-plugin-sdk';
 import { assertPluginLocales, pluginLocaleFilePaths, pluginLocaleReader, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
-import { packagedMethodBodies } from './sandbox-agent-bodies.js';
+import { packagedMethodBodies } from './packaged-method-bodies.js';
 
 export interface CodePackage {
   readonly manifest: PluginManifest;
   readonly localePacks: PluginLocaleReader | null;
   /** Each declared method with the body the package ships. */
-  readonly agentBodies: SandboxAgentBody[];
+  readonly agentBodies: PluginAgentBody[];
   /** The plugin's code (`index.mjs`), as the package ships it. */
   readonly code: Uint8Array;
   /** The plugin's page (`client.mjs`), when it has one. */
   readonly client?: Uint8Array;
   /** Nothing beyond its Manifest: what it may do is what the Manifest declares, read by the install as any Manifest's. */
-  readonly permissions: SandboxEffects;
+  readonly permissions: PluginEffects;
 }
 
 const refuse = (detail: string): never => { throw pluginErrors.declaration_invalid('插件包：' + detail); };
@@ -61,9 +60,6 @@ function methodFilePaths(manifest: PluginManifest): string[] {
   return (manifest.methods ?? []).flatMap(method => [...(method.body ? [method.body] : []),
     ...(method.locales ?? []).map(locale => skillTranslationPath(method.skill_id, locale)), ...(method.resources ?? []).map(resource => resource.path)]);
 }
-
-/** Whether a verified payload is a code package: it ships the plugin's code where the format puts it. */
-export const isCodePayload = (payload: PluginPackagePayload): boolean => payload.files.some(file => file.path === PLUGIN_PACKAGE_FILES.entry);
 
 export function readCodePackage(payload: PluginPackagePayload): CodePackage {
   const manifest = validated('清单', () => parsePluginManifest(payload.manifest));

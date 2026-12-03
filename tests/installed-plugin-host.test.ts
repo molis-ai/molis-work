@@ -19,7 +19,7 @@ import type { PluginDefinition, PluginPackageBundle, PluginProjectStatements } f
 import type { SandboxPluginContract } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
 import { LocalProjectDatabase } from '@molis-ai/molis-work-app-local-host';
 import { seedDemoBoard, DEMO_PROJECT_ID, runningPluginDirectory } from '@molis-ai/molis-work-app-local-host';
-import { acquireUpgradedHomeOwner, HomeConsentLedger, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, projectedPermissionDeclarations, SandboxPackageStore, molisWorkHostProjectReference, pluginControlActions, pluginInstallActions, readMcpToolPreference, releaseProjectPlugins } from '@molis-ai/molis-work-app-local-host';
+import { acquireUpgradedHomeOwner, HomeConsentLedger, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, projectedPermissionDeclarations, PluginPackageStore, molisWorkHostProjectReference, pluginControlActions, pluginInstallActions, readMcpToolPreference, releaseProjectPlugins } from '@molis-ai/molis-work-app-local-host';
 import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import type { ProjectPluginInstalledView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { projectInstallation } from './fixtures/signed-package-host.js';
@@ -955,7 +955,7 @@ async function signedInstallFixture() {
   let host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   const databasePath = join(home, 'project.sqlite'); seedDemoBoard(databasePath);
   const reference = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
-  const ledger = new HomeConsentLedger(home), packages = new SandboxPackageStore(home);
+  const ledger = new HomeConsentLedger(home), packages = new PluginPackageStore(home);
   const person = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: 'user' as const, project_id: DEMO_PROJECT_ID, permissions: PLUGIN_INSTALL_PERMISSIONS,
     user_action: { source: 'management' as const, conversation_ref: 't2-first:install', message_ref: 't2-first:confirm' } };
   const confirm = async (bundle: PluginPackageBundle) => {

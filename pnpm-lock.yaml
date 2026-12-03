@@ -145,9 +145,6 @@ importers:
       '@molis-ai/molis-work-plugin-runtime':
         specifier: workspace:*
         version: link:packages/plugin-runtime
-      '@molis-ai/molis-work-plugin-sandbox':
-        specifier: workspace:*
-        version: link:packages/plugin-sandbox
       '@molis-ai/molis-work-plugin-schedule':
         specifier: workspace:*
         version: link:plugins/native/schedule
@@ -375,6 +372,9 @@ importers:
       '@molis-ai/molis-work-module-judgment-rules':
         specifier: workspace:*
         version: link:../../modules/judgment-rules
+      '@molis-ai/molis-work-module-local-collab':
+        specifier: workspace:*
+        version: link:../../modules/local-collab
       '@molis-ai/molis-work-module-private-work-context':
         specifier: workspace:*
         version: link:../../modules/private-work-context
@@ -438,9 +438,6 @@ importers:
       '@molis-ai/molis-work-plugin-runtime':
         specifier: workspace:*
         version: link:../../packages/plugin-runtime
-      '@molis-ai/molis-work-plugin-sandbox':
-        specifier: workspace:*
-        version: link:../../packages/plugin-sandbox
       '@molis-ai/molis-work-plugin-schedule':
         specifier: workspace:*
         version: link:../../plugins/native/schedule
@@ -459,9 +456,6 @@ importers:
       '@molis-ai/molis-work-plugin-workflows':
         specifier: workspace:*
         version: link:../../plugins/native/workflows
-      '@molis-ai/molis-work-module-local-collab':
-        specifier: workspace:*
-        version: link:../../modules/local-collab
       '@molis-ai/molis-work-service-account':
         specifier: workspace:*
         version: link:../../horizontal/account
@@ -1105,18 +1099,6 @@ importers:
       '@molis-ai/molis-work-contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@molis-ai/molis-work-plugin-sdk':
-        specifier: workspace:*
-        version: link:../plugin-sdk
-
-  packages/plugin-sandbox:
-    dependencies:
-      '@molis-ai/molis-work-contracts':
-        specifier: workspace:*
-        version: link:../contracts
-      '@molis-ai/molis-work-kernel':
-        specifier: workspace:*
-        version: link:../kernel
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:../plugin-sdk

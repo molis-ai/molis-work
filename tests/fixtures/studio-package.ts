@@ -5,7 +5,7 @@ import { effectsFromContract, sandboxPluginManifest } from "@molis-ai/molis-work
 import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { signPluginPackage, verifyPluginPackageSignature } from "@molis-ai/molis-work-plugin-runtime";
-import { readKeptPackage, SandboxPackageStore } from "@molis-ai/molis-work-app-local-host";
+import { readKeptPackage, PluginPackageStore } from "@molis-ai/molis-work-app-local-host";
 import { pluginComponentChoices, pluginTextSlot, pluginTextSlotKey, type PluginComponentPlan } from "@molis-ai/molis-work-design-system";
 import type { SandboxDataOperation, SandboxPluginContract } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
 import { newPublisher, packageFiles, payloadOf } from "./sandbox-package.js";
@@ -46,11 +46,11 @@ export function studioPackage(release: Published, publisher: StudioPublisher, op
 }
 
 /** What the Home's package store reads back for an installation. */
-export type StudioInstalledRelease = ReturnType<SandboxPackageStore["load"]>;
+export type StudioInstalledRelease = ReturnType<PluginPackageStore["load"]>;
 
 /** The release an installation runs: read back from the package kept in the Home. */
 export function packagedStudioRelease(home: string, release: Published, publisher: StudioPublisher, options: { upgradesFrom?: readonly number[]; scope?: "home" } = {}): StudioInstalledRelease {
-  const bundle = studioPackage(release, publisher, options), packages = new SandboxPackageStore(home);
+  const bundle = studioPackage(release, publisher, options), packages = new PluginPackageStore(home);
   packages.save(bundle, readKeptPackage(verifyPluginPackageSignature(bundle).bundle.payload));
   return packages.load(release.pluginId, publisher.identity, release.version + ".0.0");
 }

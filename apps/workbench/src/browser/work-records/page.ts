@@ -1,4 +1,4 @@
-import type { SandboxJson } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
+import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import type {
   ObservationCleanupPreview,
   ObservationCleanupResult,
@@ -281,7 +281,7 @@ export function mountWorkRecords(root: HTMLElement): () => void {
     if (S.busy) return;
     S.busy = true; showError(null); render();
     try {
-      const preference: { key: string; value: SandboxJson } | undefined = patch.retention_mode !== undefined ? { key: "observation.retention", value: patch.retention_mode }
+      const preference: { key: string; value: JsonValue } | undefined = patch.retention_mode !== undefined ? { key: "observation.retention", value: patch.retention_mode }
         : patch.space_reminder_bytes !== undefined ? { key: "observation.space_reminder", value: patch.space_reminder_bytes === null ? {} : { bytes: patch.space_reminder_bytes } }
         : undefined;
       if (preference) {

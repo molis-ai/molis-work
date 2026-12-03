@@ -6,7 +6,7 @@ import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contrac
 import type { Blueprint } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import type { PluginDeclarationProblem, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { HOME_PAGE_CONTENT_TYPE, HOME_PAGE_DRAFT_SCHEMA, homePageActions } from "@molis-ai/molis-work-contracts/services/home";
-import { SandboxPackageStore, homeAgentDefinitions, pluginInstallActions, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
+import { PluginPackageStore, homeAgentDefinitions, pluginInstallActions, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
 
 import { parseContentPackage, parsePluginManifest, parsePluginPackageManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { CONTENT_PLUGIN_ID, contentPackageParts, contentPayload, signedContentPackage } from "./fixtures/content-package.js";
@@ -188,6 +188,6 @@ test("SPC-C04/SPC-C05: a real signed Blueprint-only package installs with unavai
   const [installed] = await records();
   assert.deepEqual([installed?.state, installed?.selected_entrypoint, installed?.execution, installed?.publisher_signature, installed?.grants], ["running", "", "sandbox", publisher.identity, []]);
   assert.deepEqual(homeAgentDefinitions(h.home).methods().filter(method => method.owner_id === CONTENT_PLUGIN_ID), []);
-  const { packaged } = new SandboxPackageStore(h.home).load(CONTENT_PLUGIN_ID, publisher.identity, "1.0.0");
+  const { packaged } = new PluginPackageStore(h.home).load(CONTENT_PLUGIN_ID, publisher.identity, "1.0.0");
   assert.deepEqual(packaged?.blueprint, { default: blueprint(), others: [{ locale: "en", blueprint: blueprint("en") }] });
 });

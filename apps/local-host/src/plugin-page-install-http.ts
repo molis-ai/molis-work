@@ -194,7 +194,7 @@ export async function pagePackageInstall(
           .catch(() => undefined);
     return {
       ...done,
-      ...(release ? { open_surface: sheet.home ? release.pluginId : installedStageSurface(release) } : {}),
+      ...(release ? { open_surface: installedStageSurface(release) } : {}),
     };
   }
   throw invalid("安装单请求无效");

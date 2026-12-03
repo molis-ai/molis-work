@@ -7,16 +7,16 @@ import { skillDisplayWords } from './agent-definitions/skill-display-words.js';
  * `methods` declare, in the declaration's own words with its body's opening, and in an upgrade what changed against the installed
  * package. A sandbox package's methods and a content package's Skills are listed the same way: a method is a Skill.
  */
-import type { PluginManifest, SandboxAgentBody } from '@molis-ai/molis-work-contracts/platform/plugin';
+import type { PluginManifest, PluginAgentBody } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { PluginMethodDeclaration } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
 import { SKILL_EXCERPT_CHARS, type SkillInstallPreview } from '@molis-ai/molis-work-contracts/services/skills';
 import { refuseDeclarations } from '@molis-ai/molis-work-plugin-sdk';
 
-/** A package's Skills as the Host reads them: the Manifest's declarations and each method's body (`SandboxAgentBody` of kind `method`). */
+/** A package's Skills as the Host reads them: the Manifest's declarations and each method's body (`PluginAgentBody` of kind `method`). */
 export interface PackagedSkillSet {
   readonly manifest: Pick<PluginManifest, 'methods'> & Partial<Pick<PluginManifest, 'kind'>>;
   readonly localePacks?: PluginLocaleReader | null;
-  readonly agentBodies?: readonly SandboxAgentBody[];
+  readonly agentBodies?: readonly PluginAgentBody[];
 }
 
 type Skill = { declaration: PluginMethodDeclaration; body: string; reader: PluginLocaleReader | null };

@@ -93,14 +93,12 @@ class CentralAccountService implements AccountService {
     } else if (control.initiatorProofRef !== undefined) throw accountErrors.invalid_request("Unexpected account initiator proof");
     await control.beforeEffect?.();
     await this.recheck(credential, control);
-    const timeout = AbortSignal.timeout(15_000), signal = control.signal ? AbortSignal.any([control.signal, timeout]) : timeout;
     let result: AccountEnvelope;
     try {
-      result = await sendOperation(this.ports.fetch, prepared.url, operation, { method: operation.method, headers, signal,
+      result = await sendOperation(this.ports.fetch, prepared.url, operation, { method: operation.method, headers, ...(control.signal ? { signal: control.signal } : {}),
         ...(snapshot.body === undefined ? {} : { body: JSON.stringify(snapshot.body) }) });
     } finally {
       await this.recheck(credential, control);
-      if (timeout.aborted) throw accountErrors.timeout("Account service timed out");
     }
     this.validateIdentity(result.data, credential);
     return result;

@@ -75,7 +75,7 @@ for (const mode of ['cancelled', 'revoked', 'withdrawn'] as const) test(`install
       } finally { firstRouteFinished.resolve(); }
     }, undefined, { install_id: installId, installation_generation: installed.installation_generation }).dispose;
     withdraw = register();
-    const caller: ActionCallContext = { actor_id: 'owner', project_id: 'p', audience: 'user', permissions: [], signal: controller.signal,
+    const caller: ActionCallContext = { actor_id: 'owner', project_id: 'p', audience: 'user', principal: { kind: "human", entry: "workbench" }, permissions: [], signal: controller.signal,
       validate_authority: () => { if (!allowed) throw new Error('Authority revoked'); } };
     const action = { capability_id: exposedActionId(release, 'save'), version: 1 };
     assert.ok(service.discover({ ...caller, audience: 'workflow' }).some(view => view.capability_id === action.capability_id));
@@ -110,7 +110,7 @@ test('W3-07-8-02 PG-006 a real sandbox reaches the Goal actions through the prod
   const directory = await mkdtemp(join(tmpdir(), 'goal-sandbox-authority-')), databasePath = join(directory, 'project.db');
   await new MolisWorkLocalHost({ homeDirectory: directory, completeText: null }).close();
   seedBoard(databasePath);
-  const host = new MolisWorkLocalHost({ homeDirectory: directory, completeText: null }), ref = molisWorkHostProjectReference({ projectId: DEMO_PROJECT_ID, databasePath });
+  const host = new MolisWorkLocalHost({ homeDirectory: directory, membersWithoutCatalog: "every shipped plugin", completeText: null }), ref = molisWorkHostProjectReference({ projectId: DEMO_PROJECT_ID, databasePath });
   const goal_id = 'SANDBOX-GOAL', ids = [goalPluginActions.contract, goalPluginActions.state, goalPluginActions.progress, goalPluginActions.receipt].map(item => item.capability_id);
   let runner: Awaited<ReturnType<typeof createSandboxRunner>> | undefined;
   try {
@@ -175,7 +175,7 @@ test('PG006-01 PG006-02 PG006-03 PG006-04 PG006-05 S-15 a sandbox reaches a Goal
   const directory = await mkdtemp(join(tmpdir(), 'goal-sandbox-grants-')), databasePath = join(directory, 'project.db'), otherPath = join(directory, 'other.db');
   await new MolisWorkLocalHost({ homeDirectory: directory, completeText: null }).close();
   seedBoard(databasePath); seedBoard(otherPath, 'other-project');
-  const host = new MolisWorkLocalHost({ homeDirectory: directory, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: directory, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const ref = molisWorkHostProjectReference({ projectId: DEMO_PROJECT_ID, databasePath }), otherRef = molisWorkHostProjectReference({ projectId: 'other-project', databasePath: otherPath });
   const goal_id = 'GRANTED-GOAL', progress = goalPluginActions.progress;
   const runners: Awaited<ReturnType<typeof createSandboxRunner>>[] = [];
@@ -185,7 +185,7 @@ test('PG006-01 PG006-02 PG006-03 PG006-04 PG006-05 S-15 a sandbox reaches a Goal
         goalApplicationOf(runtime).goalEvents.createIntent({ project_id: projectId, goal_id, title: '按声明与授权放行', actor_id: 'person', actor_kind: 'user', idempotency_key: 'create' });
       });
       // The project's own plugins (Goals among them) start when its actions are first looked at.
-      await host.inspectActions({ actor_id: 'person', audience: 'user', project_id: projectId, permissions: [] }, reference);
+      await host.inspectActions({ actor_id: 'person', audience: 'user', principal: { kind: "human", entry: "workbench" }, project_id: projectId, permissions: [] }, reference);
     }
     const cursors = async () => [await host.withProject(ref, runtime => goalApplicationOf(runtime).goalEvents.readState(DEMO_PROJECT_ID, goal_id).goal_event_cursor),
       await host.withProject(otherRef, runtime => goalApplicationOf(runtime).goalEvents.readState('other-project', goal_id).goal_event_cursor)];
@@ -258,7 +258,7 @@ test('PG006-01 PG006-02 PG006-03 PG006-04 PG006-05 S-15 a sandbox reaches a Goal
       await Promise.race([reached.promise, pending]);
       const current = seen.at(-1)!;
       assert.equal(current.install_id, identity.installationId);
-      const as = (change: Partial<ActionCallContext>): ActionCallContext => ({ actor_id: current.actor_id, actor_kind: 'runtime', project_id: current.project_id, audience: 'plugin',
+      const as = (change: Partial<ActionCallContext>): ActionCallContext => ({ actor_id: current.actor_id, actor_kind: 'runtime', project_id: current.project_id, audience: 'plugin', principal: { kind: "plugin", plugin_uuid: current.plugin_id },
         permissions: [...progress.action.permissions], plugin_install_id: current.install_id, host_plugin: current, ...change });
       const write = { goal_id, based_on_cursor: recorded[0]!, summary: 'presented elsewhere', idempotency_key: 'elsewhere' };
       await assert.rejects(actions.client.invoke(as({ plugin_install_id: 'another-install' }), progress, write), { code: 'host.plugin_caller_mismatch' }, 'PG006-05 the same caller naming another installation is refused');
@@ -317,7 +317,7 @@ for (const mode of ['cancelled', 'revoked'] as const) test(`PLIB-10 S-18 an inst
     withdraw = exposeInstalledPlugin(actions, release, async (pluginId, operation, input, context) => await platform.router().dispatch({ method: 'POST',
       pathname: '/api/plugins/' + pluginId + '/call', actor_id: context.actor_id, execution: context, body: { operation, input } }) ?? { status: 409 }, undefined,
       { install_id: installId, installation_generation: installed.installation_generation }).dispose;
-    const caller: ActionCallContext = { actor_id: 'owner', project_id: DEMO_PROJECT_ID, audience: 'user', permissions: [], signal: controller.signal,
+    const caller: ActionCallContext = { actor_id: 'owner', project_id: DEMO_PROJECT_ID, audience: 'user', principal: { kind: "human", entry: "workbench" }, permissions: [], signal: controller.signal,
       validate_authority: () => { if (!allowed) throw new Error('Authority revoked'); } };
     const action = { capability_id: exposedActionId(release, 'save'), version: 1 };
     const pending = service.invoke(caller, action, 'late');

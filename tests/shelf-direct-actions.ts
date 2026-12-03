@@ -1,12 +1,13 @@
-import { accessSync, chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import { pluginRouteMatcher } from "@molis-ai/molis-work-plugin-runtime";
 import { ActionError, requireSynchronous, type ActionDefinition, type ActionProviderRegistration, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginOwnerFilesClient, PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { ShelfAiPorts, ShelfMaterialPorts } from "@molis-ai/molis-work-module-shelf/contract";
-import { openShelfStore, SHELF_ENGINES, type ShelfLocalToolsPort, type ShelfRuntimeLookup, type ShelfStore } from "@molis-ai/molis-work-module-shelf";
+import { SHELF_PREFERENCE_FIELDS, type ShelfAiPorts, type ShelfDeviceSettings, type ShelfMaterialPorts, type ShelfSettingsPatch } from "@molis-ai/molis-work-module-shelf/contract";
+import { mergeShelfSettings, normalizeShelfSettings, openShelfStore, type ShelfStore } from "@molis-ai/molis-work-module-shelf";
 import { createShelfActionHandlers, shelfManifest, shelfStorePorts, SHELF_ACTIONS, SHELF_OWNER_FILES, SHELF_PLUGIN_ID, type ShelfActionPorts, type ShelfPluginRouteHandler, type ShelfPluginRouteRequest } from "@molis-ai/molis-work-module-shelf/surface";
+import type { SandboxJson } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
 import { shelfTestAi } from "./shelf-test-ai.js";
 
 /**
@@ -76,29 +77,10 @@ export function openTestShelfFiles(home: string): PluginOwnerFilesClient {
   });
 }
 
-/**
- * The terminal Agents a test Shelf finds: none, or the ones in the directories it pins. The platform's service does the same with
- * `MOLIS_WORK_LOCAL_TOOLS_PATH` (tests/plugin-local-tools-service.test.ts); a test that is not about the service does not meet this
- * machine's CLIs.
- */
-export interface TestShelfAgents { readonly disabled?: true; readonly pathEnvironment?: string }
-
-function testShelfLookup(agents: TestShelfAgents): ShelfRuntimeLookup {
-  if (agents.disabled || !agents.pathEnvironment) return {};
-  const directories = agents.pathEnvironment.split(":").filter(Boolean);
-  const runnable = (file: string) => { try { accessSync(file, constants.X_OK); return statSync(file).isFile(); } catch { return false; } };
-  const tools: ShelfLocalToolsPort = {
-    find: async () => SHELF_ENGINES.map(engine => ({ tool_id: engine.key,
-      executable: directories.flatMap(directory => engine.binaries.map(binary => join(directory, binary))).find(runnable) ?? null })),
-    isExecutable: async path => runnable(path),
-  };
-  return { tools };
-}
-
-/** The Shelf of this Home over `openTestShelfFiles`, with the test's own agents, material and AI ports. */
-export function openTestShelfStore(home: string, agents: TestShelfAgents = {}, materials: ShelfMaterialPorts = {}, ai?: ShelfAiPorts): ShelfStore {
+/** The Shelf of this Home over `openTestShelfFiles`, with the test's own material and AI ports. */
+export function openTestShelfStore(home: string, materials: ShelfMaterialPorts = {}, ai?: ShelfAiPorts): ShelfStore {
   const files = openTestShelfFiles(home);
-  return openShelfStore(files.rootPath(), files, testShelfLookup(agents), materials, ai);
+  return openShelfStore(files.rootPath(), files, materials, ai);
 }
 
 /** Browser boundary tests drive the plugin's own handlers over a fixture store; Host registration is covered by shelf-actions.test.ts. */
@@ -109,7 +91,7 @@ export function directShelfActions(ports: ShelfActionPorts): BoundActionClient {
     invoke: async <Input, Output>(definition: ActionDefinition<Input, Output>, input: Input) => {
       const handler = handlers.find(row => row.capability_id === definition.capability_id && row.version === definition.version);
       if (!handler) throw new Error(`missing ${definition.capability_id}`);
-      return await handler.handle({ actor_id: "test", project_id: null, audience: "user", permissions: [], beforeEffect: async () => {} }, input) as Output;
+      return await handler.handle({ actor_id: "test", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} }, input) as Output;
     },
   };
 }
@@ -139,4 +121,27 @@ export function shelfStoreProvider(store: () => ShelfStore, ai: ShelfAiPorts = s
   return { provider: { provider_id: SHELF_PLUGIN_ID, plugin_id: SHELF_PLUGIN_ID, title: "Shelf", kind: "plugin" },
     definitions: SHELF_ACTIONS.filter(definition => handlers.some(row => row.capability_id === definition.capability_id && row.version === definition.version)),
     handlers };
+}
+
+/**
+ * Seeds this device's Shelf settings the way the platform settings service does: each preference key the patch touches is written
+ * whole through `store.preferences` (the one write path), with its receipt. A partial hotkey or panel-key patch is first merged with
+ * Shelf's own `mergeShelfSettings`, so tests that rely on keeping the other slots still exercise that merge.
+ * It skips the request checks of the settings handlers (`bindSettingsHandlers`: layer, expected revision, receipt replay); Shelf's own
+ * value checks in `writeChange` still run. A test about what a save request refuses goes through `shelf.preferences.write`.
+ */
+export async function saveShelfSettings(store: ShelfStore, patch: ShelfSettingsPatch): Promise<ShelfDeviceSettings> {
+  const next = normalizeShelfSettings(mergeShelfSettings(store.settings(), patch));
+  const touched = Object.entries(SHELF_PREFERENCE_FIELDS).filter(([, fields]) => fields.some(field => Object.hasOwn(patch, field)));
+  await store.preferences.withWriteTransaction({ owner_id: SHELF_PLUGIN_ID, actor_id: "test", project_id: null }, transaction => {
+    for (const [key, fields] of touched) {
+      const value = fields.length === 1 ? next[fields[0]!] : Object.fromEntries(fields.map(field => [field, next[field]]));
+      const set = JSON.parse(JSON.stringify(value ?? null)) as SandboxJson;
+      const request = { key, layer: "personal" as const, change: { set }, expected_revision: transaction.readCurrent(key).revision, request_id: randomUUID() };
+      transaction.writeChange(request);
+      const revision = transaction.readCurrent(key).revision;
+      transaction.saveReceipt(request, { request, result: { values: [{ key, revision, state: "ok", source: "personal", value: set }] } });
+    }
+  });
+  return store.settings();
 }

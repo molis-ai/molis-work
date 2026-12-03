@@ -17,7 +17,7 @@ export async function privateAccountRequest(config: AccountEnvironmentConfig, fe
   if (input.body !== undefined) headers["Content-Type"] = "application/json";
   if (input.idempotencyKey) headers["Idempotency-Key"] = input.idempotencyKey;
   return sendOperation(fetcher, prepared.url, operation, { method: operation.method, headers,
-    signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]), ...(input.body === undefined ? {} : { body: JSON.stringify(input.body) }) });
+    signal, ...(input.body === undefined ? {} : { body: JSON.stringify(input.body) }) });
 }
 export async function identifyAccountTokens(config: AccountEnvironmentConfig, fetcher: typeof fetch, input: unknown, signal: AbortSignal): Promise<{ tokens: SessionTokens; user: UserView; capabilities: readonly string[] }> {
   const tokens = sessionTokens(config, input);

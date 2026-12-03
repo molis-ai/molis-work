@@ -25,7 +25,7 @@ test("Home scene uses original bindings and history, accepts unknown judgments, 
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const databasePath = join(home, "project.db"); seedBoard(databasePath);
   const reference = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
-  const caller: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user", permissions: [...HOME_ACTION_PERMISSIONS, "feed:read", "inbox:read", "inbox:write", "attention:write", "evidence:read", ...GOALS_ACTION_PERMISSIONS] };
+  const caller: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...HOME_ACTION_PERMISSIONS, "feed:read", "inbox:read", "inbox:write", "attention:write", "evidence:read", ...GOALS_ACTION_PERMISSIONS] };
   let effect: (() => void) | undefined;
   let fail = false;
   let calls = 0;
@@ -42,7 +42,7 @@ test("Home scene uses original bindings and history, accepts unknown judgments, 
   const policy = (_caller: ActionCallContext, action: ActionView): ActionAvailability => action.capability_id === denied
     ? { available: false, code: "actions.forbidden", reason: "revoked fixture" } : { available: true };
   const actionAvailability = Object.assign(policy, { snapshotForDiscovery: () => { policyReads++; return policy; } });
-  const makeHost = () => new MolisWorkLocalHost({ homeDirectory: home, functions: options, actionAvailability });
+  const makeHost = () => new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", functions: options, actionAvailability });
   let host = makeHost();
   const history = () => withFunctionsService(home, service => service.listJudgments(), options);
   try {
@@ -194,10 +194,10 @@ test("BCC-07 Home judgment resolves a formally installed plugin's own subjects a
       probabilities: {}, confidence: null, model: record.model }; },
   } };
   const blockedOffers = new Set<string>();
-  const host = new MolisWorkLocalHost({ homeDirectory: home, functions: options,
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", functions: options,
     actionAvailability: (_caller, view) => blockedOffers.has(view.capability_id)
       ? { available: false, code: "actions.forbidden", reason: view.capability_id } : { available: true } });
-  const caller: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user", permissions: ["home:read", "home:write", "model:invoke", "notes:read", "notes:write", "functions:invoke", "functions:manage"] };
+  const caller: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["home:read", "home:write", "model:invoke", "notes:read", "notes:write", "functions:invoke", "functions:manage"] };
   const subject = { kind: "unknown-note", id: "own-note" };
   let runtime: PluginRuntime | undefined, installId = "";
   try {

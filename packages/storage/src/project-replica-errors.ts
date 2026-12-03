@@ -6,7 +6,6 @@ const codes = defineErrorCodes('storage', {
   replica_identity_scope_mismatch: 'forbidden',
   replica_rows_invalid: 'invalid',
   replica_tables_invalid: 'invalid',
-  replica_row_invalid: 'invalid',
   replica_columns_invalid: 'invalid',
   replica_value_invalid: 'invalid',
   replica_scope_mismatch: 'forbidden',

@@ -164,7 +164,7 @@ test("VUX-13: a round's steps say what they did to what, open to where they came
     await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers, ...(text ? { text } : {}) }, sessionId);
     await command("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers }, sessionId);
   };
-  // K3 (UIC-05): the unified composer sends on ⌘↵ / Ctrl+↵; Enter is a new line.
+  // K3 (UIC-05): the unified composer sends on Enter, and on ⌘↵ / Ctrl+↵ too; Shift+Enter is a new line.
   await enter(undefined, 2);
   const texts = () => evaluate<string[]>(`[...document.querySelectorAll(${JSON.stringify(LINES)})].map(node => (node.matches('details') ? node.querySelector(':scope > summary') : node).textContent)`);
 
@@ -344,7 +344,7 @@ test("Memory receipts in a real failed Work show a pending candidate and no chan
   assert.ok(browser.localHost && browser.projectId);
   const { localHost, projectId, web, command, sessionId, click, evaluate, waitFor, navigate, origin } = browser;
   const reference = molisWorkHostProjectReference({ projectId, databasePath: browser.databasePath });
-  const manager = bindActionClient(localHost.actionClient(reference), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user" as const, audience: "user" as const,
+  const manager = bindActionClient(localHost.actionClient(reference), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user" as const, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const },
     project_id: projectId, permissions: [...MEMORY_PERMISSIONS, "goals:read", "goals:write"], user_action: { source: "management" as const, conversation_ref: "test://receipt-browser", message_ref: randomUUID() } }));
   await manager.invoke(memoryActions.savePrefs, { scope: "project", preset: "reviewed" });
   const prefs = (await manager.invoke(memoryActions.prefs, { scope: "project" })).prefs;
@@ -355,7 +355,7 @@ test("Memory receipts in a real failed Work show a pending candidate and no chan
   revoke = () => manager.invoke(memoryActions.savePrefs, { scope: "project", prefs: { consumers: { ...prefs.consumers, assistant: false } } }).then(() => {});
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 950, deviceScaleFactor: 1, mobile: false }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
-  // The unified composer (UIC-05): its input is the composer's, and it sends on ⌘↵ / Ctrl+↵ (Enter is a new line).
+  // The unified composer (UIC-05): its input is the composer's, and it sends on Enter or ⌘↵ / Ctrl+↵ (Shift+Enter is a new line).
   const send = async (text: string) => { await waitFor("Boolean(document.querySelector('[data-assistant-composer] .mw-composer__input'))"); await click("[data-assistant-composer] .mw-composer__input");
     await command("Input.insertText", { text }, sessionId);
     await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: 2 }, sessionId);

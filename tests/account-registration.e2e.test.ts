@@ -96,7 +96,8 @@ test('ASR-04 first installation page stays inert until registration, while its r
           }
           return response;
         };
-        window.dispatchEvent(new Event('focus'));
+        // Another tab's account change asks this page for a fresh status read (focus would wait out its once-a-minute check).
+        const channel=new BroadcastChannel('molis-work-account');channel.postMessage('changed');channel.close();
       }`);
       await browser.waitFor('window.registrationProbe.oldCaptured');
       assert.equal(await browser.evaluate('window.registrationProbe.oldStatus.preparation'),null,'capture a real older Host status before a preparation exists');

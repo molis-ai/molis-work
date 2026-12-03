@@ -54,7 +54,8 @@ const plainRead = async (client: { discover(caller: ActionCallContext): readonly
 const installRecordIn = (store: <Result>(read: (db: DatabaseSync) => Result) => Result) => store(db => readPluginRuntimeRecords(db).find(item => item.plugin_id === ID)!);
 
 async function rig(t: TestContext) {
-  const h = await fixture(t);
+  // Served, so the project is the one the Home's catalog lists (UPP-21).
+  const h = await fixture(t, { listed: true });
   const caller = h.projectCaller();
   const read = await plainRead(h.projectClient(), caller);
   let served = await serveTestHost(null, { home: h.home, host: h.host });

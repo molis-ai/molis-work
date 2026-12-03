@@ -39,7 +39,7 @@ test("PG-026-S1-1 Shelf declares its catalog, copies and jobs, and nothing else"
 
 test("PG-026-S1-7 a real job writes its events through the client, and the catalog keeps every row of work started together", async () => {
   await withHome(async (home, root) => {
-    const store = openTestShelfStore(home, { disabled: true }, {}, shelfTestAi());
+    const store = openTestShelfStore(home, {}, shelfTestAi());
     const [one, two] = await Promise.all([
       store.admit({ filename: "one.md", bytes: Buffer.from("# 一\n第一份材料"), mime: "text/markdown" }),
       store.admit({ filename: "two.md", bytes: Buffer.from("# 二\n第二份材料"), mime: "text/markdown" }),
@@ -63,7 +63,7 @@ test("PG-026-S1-7 a real job writes its events through the client, and the catal
 
 test("PG-026-S1-8 a missing catalog reads as an empty shelf, and the first write creates it", async () => {
   await withHome(async (home, root) => {
-    const store = openTestShelfStore(home, { disabled: true });
+    const store = openTestShelfStore(home);
     assert.doesNotThrow(() => store.settings(), "a missing catalog still gives the default settings");
     const first = await store.snapshot();
     assert.deepEqual([first.materials, first.results, first.clipboard, first.running_jobs], [[], [], [], []]);
@@ -76,7 +76,7 @@ test("PG-026-S1-8 a missing catalog reads as an empty shelf, and the first write
 
 test("PG-026-S2-1 RAC-327 the Home instance lays the sample down once, in its own start: one the person deleted stays gone after a new grant and a restart", async () => {
   await withHome(async (home, root) => {
-    const as = (host: MolisWorkLocalHost) => bindActionClient(host.homeActionClient(), () => ({ actor_id: "owner", project_id: null, audience: "user", permissions: SHELF_ACTION_PERMISSIONS }));
+    const as = (host: MolisWorkLocalHost) => bindActionClient(host.homeActionClient(), () => ({ actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SHELF_ACTION_PERMISSIONS }));
     const names = async (host: MolisWorkLocalHost) => (await as(host).invoke(shelfActions.snapshot, {})).materials.map(item => item.name);
     let host = new MolisWorkLocalHost({ homeDirectory: home });
     try {
@@ -107,7 +107,7 @@ test("PG-026-S1-9 a cancel decides on the run's row as its write finds it: a run
     try {
       let enter!: () => void, release!: () => void;
       const started = new Promise<void>(resolve => { enter = resolve; }), held = new Promise<void>(resolve => { release = resolve; });
-      const real = openTestShelfStore(source, { disabled: true }, {}, shelfTestAi(async () => { enter(); await held; return { text: "摘要", execution: shelfTestReceipt }; }));
+      const real = openTestShelfStore(source, {}, shelfTestAi(async () => { enter(); await held; return { text: "摘要", execution: shelfTestReceipt }; }));
       const item = await real.admit({ filename: "材料.md", bytes: Buffer.from("原材料"), mime: "text/markdown" });
       const pending = real.runJob({ recipe: "summarize", item_id: item.item_id });
       await started;
@@ -145,7 +145,7 @@ test("PG-026-S2-2 the Home instance captures a page on this machine through the 
   await new Promise<void>(resolve => page.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise<void>(resolve => { page.closeAllConnections(); page.close(() => resolve()); }));
   const port = (page.address() as AddressInfo).port, { home, host, origin } = await serveHomeRuntime(t);
-  const actions = bindActionClient(host.homeActionClient(), () => ({ actor_id: "owner", project_id: null, audience: "user", permissions: SHELF_ACTION_PERMISSIONS }));
+  const actions = bindActionClient(host.homeActionClient(), () => ({ actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SHELF_ACTION_PERMISSIONS }));
   const shelve = async (url: string) => {
     const { item } = await actions.invoke(shelfActions.capture, { url });
     return openTestShelfStore(home).readFile(item.item_id).bytes.toString();
@@ -164,7 +164,7 @@ test("PG-026-S2-2 the Home instance captures a page on this machine through the 
 
 test("D0338 two Shelf instances retain concurrent admissions", async () => {
   await withHome(async home => {
-    const one = openTestShelfStore(home, { disabled: true }), two = openTestShelfStore(home, { disabled: true });
+    const one = openTestShelfStore(home), two = openTestShelfStore(home);
     const admitted = await Promise.all(Array.from({ length: 12 }, (_, index) => (index % 2 ? one : two).admit({ filename: `concurrent-${index}.md`, bytes: Buffer.from(`body ${index}`), mime: "text/markdown" })));
     assert.equal(new Set(admitted.map(item => item.item_id)).size, 12);
     assert.equal((await one.snapshot()).materials.filter(item => item.name.startsWith("concurrent-")).length, 12);

@@ -16,6 +16,7 @@ import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { callerPlugin, startPlugin } from "./fixtures/plugin-callers.js";
 
+import { hostOwnCall, hostOwnClient } from "./fixtures/principals.js";
 const workspace = (id: string) => ({ workspace_id: id, canonical_path: "/test/" + id, realpath_verified: true, display_name: id });
 
 // SSC-05: the browsing position is in no contract — its actions and table are gone; a plugin reads the project's folders with
@@ -40,8 +41,8 @@ test("Manifest gates the project's directories; host scopes them to the call's p
   const control = { beforeEffect: async () => {} };
   const get = projectDirectoryActions.get;
   try {
-    const person = host.client(reference(a));
-    const own = await person.invoke(get, {});
+    const hostClient = hostOwnClient(host, reference(a));
+    const own = await hostClient.invoke(get, {});
     assert.equal(own.project_id, a);
     assert.equal(own.directories.filter(item => item.roles.includes("output")).length, 1);
     const registered = host.status().capabilities;
@@ -64,12 +65,12 @@ test("Manifest gates the project's directories; host scopes them to the call's p
     assert.equal(theirs.directories.some(item => own.directories.some(mine => mine.workspace_id === item.workspace_id)), false, "another project's folders are not offered");
     // Another project named in the input is dropped before the read: each caller still reads its own project's folders.
     assert.deepEqual(await files.invoke(get, { project_id: b } as never, control), own);
-    assert.deepEqual(await person.invoke(get, { project_id: b } as never), await person.invoke(get, {}));
+    assert.deepEqual(await hostClient.invoke(get, { project_id: b } as never), await hostClient.invoke(get, {}));
     // Reading keeps no browsing choice in the project's database.
     const database = new DatabaseSync(projectA.database_path, { readOnly: true });
     try { assert.deepEqual(database.prepare("SELECT name FROM sqlite_master WHERE name = 'project_browsing_settings'").all(), []); } finally { database.close(); }
     const unavailable = new MolisWorkLocalHost();
-    try { await assert.rejects(unavailable.client(reference(a)).invoke(get, {}), { code: "actions.service_unavailable" }); }
+    try { await assert.rejects(unavailable.actionClient(reference(a)).invoke(hostOwnCall(reference(a)), get, {}), { code: "actions.service_unavailable" }); }
     finally { await unavailable.close(); }
   } finally { store.close(); await host.close(); await rm(home, { recursive: true, force: true }); }
 });
@@ -79,7 +80,7 @@ test("RAC-454 the project's Runtime pick is the person's own setting: Coding rea
   const host = new MolisWorkLocalHost({ workspacesFor: id => [workspace(id)] });
   const reference = (projectId: string) => molisWorkHostProjectReference({ databasePath: join(home, projectId + ".db"), projectId });
   const a = reference("a");
-  const user = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user" as const, audience: "user" as const, project_id: "a", permissions: ["projects:settings"] };
+  const user = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user" as const, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: "a", permissions: ["projects:settings"] };
   const store = new LocalProjectDatabase(join(home, "plugins.db"));
   // A plugin started in `projectId` through the Host's plugin executor, consuming what `manifest` declares of the Runtime pick.
   const pick = [settings.runtime, settings.selectRuntime].map(item => item.capability_id);

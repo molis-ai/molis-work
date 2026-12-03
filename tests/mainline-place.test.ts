@@ -17,7 +17,7 @@ const event = (id: string) => ({ event_id: id, subject: { kind: "homebg_item", i
 const T1 = { kind: "homebg_task", id: "t1" }, E1 = { kind: "homebg_item", id: "e1" }, E2 = { kind: "homebg_item", id: "e2" };
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
 const person = (projectId: string, permissions: readonly string[] = [MAINLINE_READ_PERMISSION, MAINLINE_PLACE_PERMISSION, "homebg:read"], change: Partial<ActionCallContext> = {}): ActionCallContext =>
-  ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: projectId, permissions: [...permissions], ...change });
+  ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId, permissions: [...permissions], ...change });
 
 async function rigged(t: import("node:test").TestContext) {
   const plugin = backgroundPlugin(() => ({ source: SOURCE, tasks: [] }));
@@ -41,7 +41,7 @@ test("WLN-32, WLN-34 mainline.place hangs a task on an event, moves it, register
   assert.deepEqual(await place({ kind: "event", subject: E2 }), { task: T1, serves: [E2] });
   assert.deepEqual(plugin.state.serves.get("t1"), [E2]);
   // The Assistant places through the same action, as itself.
-  const agent = person(projectId, undefined, { audience: "agent", actor_id: "agent:test" });
+  const agent = person(projectId, undefined, { audience: "agent", principal: { kind: "assistant" }, actor_id: "agent:test" });
   assert.deepEqual(await client.invoke(agent, mainlineActions.place, { task: T1, to: { kind: "none" } }), { task: T1, serves: [] });
   assert.equal(plugin.state.servesCalls.at(-1)!.audience, "agent");
   assert.deepEqual(await client.invoke(agent, mainlineActions.place, { task: T1, to: { kind: "none" } }), { task: T1, serves: [] }, "already nowhere: nothing to do");
@@ -67,7 +67,7 @@ test("WLN-34 mainline.place refuses what the caller cannot read or the owner doe
   // A caller that cannot read the registrant cannot place onto its event; one without the owner's permission finds no owner.
   await refused({ task: T1, to: { kind: "event", subject: E1 }, window: WINDOW }, "mainline.task_not_placeable", "a caller the owner does not answer", person(projectId, [MAINLINE_PLACE_PERMISSION]));
   await refused({ task: T1, to: { kind: "none" } }, "actions.forbidden", "a caller without the placement permission", person(projectId, [MAINLINE_READ_PERMISSION, "homebg:read"]));
-  await refused({ task: T1, to: { kind: "none" } }, "actions.forbidden", "a workflow may not place", person(projectId, undefined, { audience: "workflow" }));
+  await refused({ task: T1, to: { kind: "none" } }, "actions.forbidden", "a workflow may not place", person(projectId, undefined, { audience: "workflow", principal: { kind: "workflow", workflow_id: "test-workflow" } }));
   assert.deepEqual(plugin.state.serves.get("t1"), [], "nothing was recorded by any refused call");
 
   // An owner that does not record what was asked, or answers something else, is not believed.

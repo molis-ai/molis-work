@@ -24,7 +24,7 @@ test("management and MCP active Goal capabilities preserve rejection, canonical 
   catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "goals", actor_id: "user" });
   const { database_path: databasePath, project_id: projectId } = project;
   catalog.close();
-  const host = createMolisWorkLocalHost({ homeDirectory: directory, clock: () => new Date("2026-09-05T01:00:00Z") });
+  const host = createMolisWorkLocalHost({ homeDirectory: directory, membersWithoutCatalog: "every shipped plugin", clock: () => new Date("2026-09-05T01:00:00Z") });
   const reference = molisWorkHostProjectReference({ databasePath, projectId });
   const client = managementGoals(host.actionClient(reference), projectId);
   const runtimeHost = { homeDirectory: directory, runtimeContext: { runtime_id: "codex", stable_work_context_id: "read-entry", host_declares_stable: true } };
@@ -79,7 +79,7 @@ test("management and MCP active Goal capabilities preserve rejection, canonical 
     assert.equal(mcpState.work_status, publicState.work_status);
     assert.equal(mcpState.owner?.kind, publicState.owner?.kind);
     await host.close();
-    const restarted = createMolisWorkLocalHost({ homeDirectory: directory });
+    const restarted = createMolisWorkLocalHost({ homeDirectory: directory, membersWithoutCatalog: "every shipped plugin" });
     try { assert.deepEqual(await managementGoals(restarted.actionClient(reference), projectId).invoke(goalsActions.snapshot, {}), afterMcp); }
     finally { await restarted.close(); }
   } finally {

@@ -84,7 +84,7 @@ async function setup(t: TestContext, probes: readonly Probe[] = [delegateProbe("
     provider: { provider_id: "delegation-targets", title: "Delegation targets", kind: "system" }, definitions: [...definitions],
     handlers: definitions.map(definition => ({ ...definition, availability: (caller: ActionCallContext) => { availabilitySeen.push(caller); return { available: true as const }; },
       handle: async (caller: ActionExecutionContext) => { ran.push(definition.capability_id); targetsSeen.push(caller); await hold.wait?.(); return "done"; } })) });
-  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: project.project_id, permissions: PAGE_PERMISSIONS };
+  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: PAGE_PERMISSIONS };
   const run = (directive: Directive, current: ActionCallContext = caller, which: Probe = probe) => client.invoke(current, which.action, directive);
   return { ...served, project, platform, probe, installation, regrant, client, ran, targetsSeen, availabilitySeen, hold, offer, caller, run,
     log: () => readFileSync(join(served.home, "logs/action-calls.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line) as Record<string, unknown>) };
@@ -239,6 +239,20 @@ test("W5-01-DELEGATE-04 S-43 the nested caller is the original under the workflo
   assert.equal(s.probe.contexts.at(-1)!.grants.includes("delegate:read"), false);
   // The plugin's own action saw the original, not a delegated caller.
   assert.equal(s.probe.seen.at(-1)!.audience, "agent"); assert.equal(s.probe.seen.at(-1)!.delegated_by, undefined);
+});
+
+test("113 W1-e C-05 a plugin that rewrites the principal on its view of the caller and then delegates does not change who the target is called for", async t => {
+  const s = await setup(t); s.offer([OPEN]);
+  s.probe.behavior.handle = async (context, caller) => {
+    // The plugin reads its view of the call; whether or not that view is frozen, nothing the plugin writes into it is read back by the Host.
+    try { Reflect.set(caller, "principal", { kind: "system" }); } catch { /* a frozen view */ }
+    try { Reflect.set(caller.principal, "kind", "system"); } catch { /* a frozen principal */ }
+    return context.services!.actions!.directory!.invoke(ref(OPEN), {});
+  };
+  assert.equal(await s.run({ op: "invoke" }), "done");
+  const nested = s.targetsSeen.at(-1)!;
+  assert.deepEqual(nested.principal, { kind: "human", entry: "workbench" }, "the target is called for the original principal");
+  assert.equal(nested.delegated_by, s.probe.id);
 });
 
 test("T405-FULL17-D S-43 directory delegation removes stage metadata before target availability or dispatch", async t => {

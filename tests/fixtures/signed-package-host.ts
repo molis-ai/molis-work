@@ -27,7 +27,7 @@ export function readsAndWrites(files: PackageFiles) {
 }
 
 export const mac = { skip: process.platform !== "darwin", timeout: 90_000 };
-export const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, permissions: [], project_id: DEMO_PROJECT_ID };
+export const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [], project_id: DEMO_PROJECT_ID };
 
 export function projectInstallation({ install_id, installation_generation, version, manifest_digest }: Omit<SurfaceInstallationRef, "scope">): SurfaceInstallationRef & { scope: "project" } {
   return { scope: "project", install_id, installation_generation, version, manifest_digest };
@@ -51,8 +51,8 @@ export function observeSignedPackageLifecycle(t: TestContext) {
 /**
  * `catalog`: the demo project is one the Home's project catalog holds, as every project of a real Home is, and the Host reads the catalog,
  * so what a partition enables and what the person switched off there (`partition_plugins`) is kept across a restart (batch 109-3, user
- * decision 2026-11-28). Without it the project is a library the catalog has no record of: every installation is there and no switch-off is
- * remembered, which is enough for a case that never restarts.
+ * decision 2026-11-28). Without it the Home has no catalog at all and the Host is built with `membersWithoutCatalog`: every installation is
+ * there and no switch-off is remembered, which is enough for a case that never switches one off.
  */
 export async function installedPackageHost(options: { catalog?: boolean } = {}) {
   const home = await mkdtemp(join(tmpdir(), "publisher-revoke-"));
@@ -62,7 +62,7 @@ export async function installedPackageHost(options: { catalog?: boolean } = {}) 
     try { databasePath = (await catalog.ensureDemoProject({ actor_id: LOCAL_PERSON_ACTOR_ID, user_confirmed: true })).project.database_path; } finally { catalog.close(); }
   }
   const open = () => {
-    const opened = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+    const opened = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, ...options.catalog ? {} : { membersWithoutCatalog: "every shipped plugin" as const } });
     if (options.catalog) opened.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
     return opened;
   };

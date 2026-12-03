@@ -27,7 +27,7 @@ const service = createFunctionsService({ home, env: {}, credential: () => 'fixtu
 for (const primitive of ['choice', 'noul', 'score'] as const) service.create({ primitive, name: primitive === 'choice' ? '筛选值得跟进的消息' : primitive === 'noul' ? '材料是否足够' : '评估紧急程度' });
 const registry = new ActionService();
 registry.registerProvider(functionsActionProvider({ read: run => run(service), run: run => run(service), credentialAvailable: () => true }));
-const actions = bindActionClient(registry, () => ({ actor_id: "fixture", project_id: null, audience: "user", permissions: ["functions:manage", "functions:invoke"] }));
+const actions = bindActionClient(registry, () => ({ actor_id: "fixture", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["functions:manage", "functions:invoke"] }));
 registry.registerProvider({ provider: { provider_id: "4343d67b-0fcc-4a8b-96fe-3bedd46592cb", title: "Isolated preview", kind: "system" },
   definitions: [functionContextActions.catalog, functionContextActions.targets, functionContextActions.usages], handlers: [
     { ...functionContextActions.catalog, handle: async caller => ({ catalog: liveHostJudgmentRuleAuthoringCatalog(await registry.discover(caller)) }) },

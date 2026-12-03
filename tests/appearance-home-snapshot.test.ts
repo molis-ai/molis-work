@@ -9,7 +9,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { APPEARANCE_STATE_PATH, createAppearanceOwner, UI_LOCALE_RELATIVE_PATH } from "@molis-ai/molis-work-service-appearance";
 import { smallSnapshotHome } from "./fixtures/home-snapshot-small.js";
 
-const caller: ActionCallContext = { actor_id: "appearance-person", project_id: null, audience: "user",
+const caller: ActionCallContext = { actor_id: "appearance-person", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" },
   permissions: [APPEARANCE_READ_PERMISSION, APPEARANCE_WRITE_PERMISSION] };
 const isLocale = (value: unknown): value is "zh" | "en" => value === "zh" || value === "en";
 

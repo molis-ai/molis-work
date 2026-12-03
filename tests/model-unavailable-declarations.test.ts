@@ -10,6 +10,7 @@ import { MolisWorkLocalHost, molisWorkHostProjectReference, withConnectorConnect
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 
+import { simulatedPrincipal } from "./fixtures/principals.js";
 // AI entry inventory 7.4: an action that cannot work for want of a model or a connection says so in the directory, so the
 // Assistant sees the reason before it calls. The directory says so to the Assistant, MCP clients, workflows and plugins; the
 // person's own page keeps its own handling (a message is still saved, a stopped run is still recorded, the chosen connection
@@ -19,14 +20,14 @@ async function fixture(t: test.TestContext) {
   const previousBackend = process.env.MOLIS_WORK_SECRET_BACKEND;
   process.env.MOLIS_WORK_SECRET_BACKEND = "file"; resetSecretStoreCache();
   const home = await mkdtemp(join(tmpdir(), "model-unavailable-"));
-  const host = new MolisWorkLocalHost({ homeDirectory: home });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin" });
   t.after(async () => {
     await host.close(); resetSecretStoreCache();
     if (previousBackend === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = previousBackend;
     await rm(home, { recursive: true, force: true });
   });
   const ref = molisWorkHostProjectReference({ databasePath: join(home, "a.sqlite"), projectId: "a" });
-  const caller = (projectId: string | null, audience: ActionAudience): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience,
+  const caller = (projectId: string | null, audience: ActionAudience): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience, principal: simulatedPrincipal(audience, LOCAL_PERSON_ACTOR_ID),
     permissions: [...IMAGES_ACTION_PERMISSIONS] });
   const availability = async (capabilityId: string, audience: ActionAudience) =>
     (await host.inspectActions(caller("a", audience), ref)).find(view => view.capability_id === capabilityId)!.availability;

@@ -10,12 +10,13 @@ import { projectDirectoryActions, type ProjectDirectories } from "@molis-ai/moli
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { callAs, callerPlugin, issuedCaller, registerProbe, startPlugin } from "./fixtures/plugin-callers.js";
 
+import { hostOwnCall } from "./fixtures/principals.js";
 const counter: ActionDefinition<{ amount: number }, number> = { capability_id: "host.counter.add", version: 1, operation: "command",
   action: { title: "累计", description: "累计项目值", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "mcp"],
     permissions: [], subject_kinds: [], input_schema: { type: "object", properties: { amount: { type: "integer" } }, required: ["amount"] },
     output_schema: { type: "integer" } } };
 const ref = (id: string) => ({ project_id: id, storage_key: `memory:${id}` });
-const context = (id: string): ActionCallContext => ({ actor_id: "alice", project_id: id, audience: "user", permissions: [] });
+const context = (id: string): ActionCallContext => ({ actor_id: "alice", project_id: id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] });
 
 test("a Plugin action can await a nested Host action without waiting behind itself", { timeout: 2_000 }, async () => {
   const host = new LocalHost({ runtimeFactory: { open: () => ({ value: 0 }), close: () => {} } });
@@ -24,7 +25,7 @@ test("a Plugin action can await a nested Host action without waiting behind itse
   host.registerAction(read, runtime => runtime.value);
   host.registerAction(counter, async (runtime, input) => {
     runtime.value += input.amount;
-    return host.client(ref("a")).invoke(read, undefined) as Promise<number>;
+    return host.actionClient(ref("a")).invoke(hostOwnCall(ref("a")), read, undefined) as Promise<number>;
   });
   try {
     const client = host.actionClient(ref("a"));
@@ -47,7 +48,7 @@ test("the Host's project client and action callers use one registration, one que
   try {
     assert.equal(host.status().capabilities.length, 1);
     assert.equal((await client.discover(context("a")))[0]!.capability_id, counter.capability_id);
-    const first = host.client(ref("a")).invoke(counter, { amount: 1 });
+    const first = host.actionClient(ref("a")).invoke(hostOwnCall(ref("a")), counter, { amount: 1 });
     await enteredCall;
     const second = client.invoke(context("a"), counter, { amount: 2 });
     release();
@@ -56,7 +57,7 @@ test("the Host's project client and action callers use one registration, one que
     await assert.rejects(client.invoke(context("a"), counter, { amount: "invalid" }), { code: "actions.input_invalid" });
     await assert.rejects(client.invoke(context("b"), counter, { amount: 10 }), { code: "actions.scope_mismatch" });
     await assert.rejects(client.invoke({ ...context("a"), allowed_capability_ids: [] }, counter, { amount: 10 }), { code: "actions.forbidden" });
-    assert.equal(await host.client(ref("a")).invoke(counter, { amount: 0 }), 3);
+    assert.equal(await host.actionClient(ref("a")).invoke(hostOwnCall(ref("a")), counter, { amount: 0 }), 3);
   } finally { release(); await host.close(); }
   assert.equal(closes, 1);
   await assert.rejects(client.invoke(context("a"), counter, { amount: 10 }), { code: "host.closed" });
@@ -132,8 +133,8 @@ test("same Plugin identity can run in two projects and closing one withdraws onl
   try {
     assert.equal(await a.invoke(context("a"), counter, { amount: 1 }), 11);
     assert.equal(await b.invoke(context("b"), counter, { amount: 1 }), 22);
-    assert.equal(await host.client(ref("a")).invoke(counter, { amount: 1 }), 11);
-    assert.equal(await host.client(ref("b")).invoke(counter, { amount: 1 }), 22);
+    assert.equal(await host.actionClient(ref("a")).invoke(hostOwnCall(ref("a")), counter, { amount: 1 }), 11);
+    assert.equal(await host.actionClient(ref("b")).invoke(hostOwnCall(ref("b")), counter, { amount: 1 }), 22);
     assert.throws(() => host.actionRegistry({ ...ref("a"), storage_key: "memory:other" }), { code: "host.project_identity_conflict" });
     assert.throws(() => registryA.registerProvider({ ...registration(1), provider: { ...registration(1).provider, project_id: "b" } }), { code: "actions.scope_mismatch" });
     await host.withRuntime(ref("a"), () => undefined);
@@ -169,7 +170,7 @@ test("existing project workspace capability is discoverable and executable throu
     // An object input and output travel as they are, not wrapped in `input` and `result`.
     const response = await handleMcpMessage({ id: 1, method: "tools/call", params: { name, arguments: {} } }, ports);
     assert.deepEqual((response!.result as { structuredContent: unknown }).structuredContent, folders);
-    assert.deepEqual(await host.client(project).invoke(projectDirectoryActions.get, {}), folders);
+    assert.deepEqual(await host.actionClient(project).invoke(hostOwnCall(project), projectDirectoryActions.get, {}), folders);
     await assert.rejects(service.invoke({ ...c, project_id: "b" }, projectDirectoryActions.get, {}), { code: "actions.scope_mismatch" });
     // The production server discovers common actions too; there is no private Session here.
     const server = new LocalMcpServer(async () => { throw new Error("Unbound catalog should not be accessed"); }, "runtime",
@@ -364,23 +365,23 @@ test("every route into an action is settled exactly once, each operation with it
     const plugin = await pluginCaller(host, project, store);
     const action = { title: "累计", provider_title: "Molis Work", provider_id: "platform", operation: "command", ok: true };
     await settledOnce(() => host.actionClient(project).invoke(caller, counter, { amount: 1 }), { ...action, actor_id: "alice" });
-    await settledOnce(() => host.client(project).invoke(counter, { amount: 1 }), { ...action, actor_id: "local-host" });
+    await settledOnce(() => host.actionClient(project).invoke(hostOwnCall(project), counter, { amount: 1 }), { ...action, actor_id: "local-host" });
     await settledOnce(() => host.homeActionClient().invoke({ ...caller, project_id: null }, homeRead, { amount: 0 }),
       { title: "首页读取", provider_title: "Home", provider_id: "home", operation: "command", ok: true });
     await settledOnce(() => host.syncActionClient(project).invokeSync(plugin, syncCounter, 5),
       { title: "同步累计", provider_title: "Sync", provider_id: "sync", operation: "command", ok: true });
-    await settledOnce(() => host.client(project).invoke(note, { text: "hello" }),
+    await settledOnce(() => host.actionClient(project).invoke(hostOwnCall(project), note, { text: "hello" }),
       { title: "记录", provider_title: "Molis Work", provider_id: "platform", operation: "command", ok: true, actor_id: "local-host" });
     assert.equal(noted[0], rows.at(-1)!.call_id, "the handler of a Host action is given the id its settlement carries");
-    await settledOnce(() => host.client(project).invoke(broken, {}),
+    await settledOnce(() => host.actionClient(project).invoke(hostOwnCall(project), broken, {}),
       { title: "坏掉的", ok: false, code: undefined, refused: undefined, path: undefined, operation: "command" });
     await settledOnce(() => host.actionClient(project).invoke(caller, { capability_id: "host.nowhere", version: 1 }, {}),
       { operation: "unknown", title: "host.nowhere", provider_title: "", ok: false, code: "actions.missing", refused: true });
     await settledOnce(() => host.actionClient(project).invoke(caller, counter, { amount: "x" }), { title: "累计", ok: false, code: "actions.input_invalid", refused: true });
-    await settledOnce(() => host.client(project).invoke({ ...counter, capability_id: "host.counter.unregistered" }, { amount: 1 }),
+    await settledOnce(() => host.actionClient(project).invoke(hostOwnCall(project), { ...counter, capability_id: "host.counter.unregistered" }, { amount: 1 }),
       { operation: "unknown", title: "host.counter.unregistered", ok: false, code: "actions.missing", refused: true, path: undefined });
     // W3-07-5-01: an owner's own coded failure reaches its caller as the owner threw it, never rewritten as a refusal.
-    await assert.rejects(host.client(project).invoke(lookalike, {}), error => error === ownerFailure);
+    await assert.rejects(host.actionClient(project).invoke(hostOwnCall(project), lookalike, {}), error => error === ownerFailure);
     assert.deepEqual([rows.at(-1)!.code, rows.at(-1)!.refused], ["kernel.capability_missing", undefined]);
     assert.equal(new Set(rows.map(row => row.call_id)).size, rows.length, "operations do not share ids");
   } finally { await host.close(); store.close(); await rm(directory, { recursive: true, force: true }); }
@@ -393,7 +394,7 @@ test("a project-client call made while an action is handled belongs to the same 
   host.registerAction(note, (_runtime, input, invocation) => { seen.push(invocation.call_id); return input.text; });
   host.registerAction(counter, async (_runtime, input, invocation) => {
     seen.push(invocation.call_id);
-    await host.client(project).invoke(note, { text: "inner" });
+    await host.actionClient(project).invoke(hostOwnCall(project), note, { text: "inner" });
     return input.amount;
   });
   try {
@@ -418,7 +419,7 @@ test("the host's availability policy refuses before dispatch on every route into
     const plugin = await pluginCaller(host, project, store), setup = rows.length;
     policy = { available: false, code: "actions.plugin_disabled", reason: "插件已停用" };
     await assert.rejects(host.actionClient(project).invoke(context("policy"), counter, { amount: 1 }), { code: "actions.plugin_disabled" });
-    await assert.rejects(host.client(project).invoke(counter, { amount: 1 }), { code: "actions.plugin_disabled" });
+    await assert.rejects(host.actionClient(project).invoke(hostOwnCall(project), counter, { amount: 1 }), { code: "actions.plugin_disabled" });
     await assert.rejects(host.homeActionClient().invoke({ ...context("policy"), project_id: null }, homeRead, { amount: 0 }), { code: "actions.plugin_disabled" });
     assert.throws(() => host.syncActionClient(project).invokeSync(plugin, syncCounter, 1), { code: "actions.plugin_disabled" });
     assert.equal(ran, 0, "no handler was entered");

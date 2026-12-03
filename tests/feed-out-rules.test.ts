@@ -574,7 +574,7 @@ test("Feed rule preview matches recent source messages without writes or backfil
     const service = new ActionService();
     service.registerProvider({ provider: { provider_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", title: "Feed", kind: "plugin", project_id: "preview-project" },
       definitions: Object.values(feedRuleActions), handlers: createFeedRuleHandlers(data.feed, DEMO_PROJECT_ID, item => item) });
-    const routes = feedTestRoutes(bindActionClient(service, () => ({ actor_id: "preview", project_id: "preview-project", audience: "user", permissions: ["feed:read"] })));
+    const routes = feedTestRoutes(bindActionClient(service, () => ({ actor_id: "preview", project_id: "preview-project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["feed:read"] })));
     const writesBefore = data.store.db.prepare("SELECT total_changes() AS n").get();
     const before = data.feed.snapshot(DEMO_PROJECT_ID);
     const request = { method: "POST" as const, pathname: `${FEED_API}/out-rules/preview`, query: new URLSearchParams(), body: { source_id: data.source.source_id, contains: "launch" } };
@@ -586,11 +586,12 @@ test("Feed rule preview matches recent source messages without writes or backfil
     assert.deepEqual(data.feed.snapshot(DEMO_PROJECT_ID), before);
     assert.deepEqual(data.store.db.prepare("SELECT total_changes() AS n").get(), writesBefore);
     await assert.rejects(() => routes.handle({ ...request, body: { source_id: "source-from-another-project", contains: "launch" } }), /请选择当前项目的来源/);
-    await assert.rejects(() => routes.handle({ ...request, body: { source_id: data.source.source_id, contains: "x".repeat(201) } }), { code: "actions.input_invalid" });
+    // The keyword has no length cap of Feed's own: a long phrase is previewed like a short one.
+    assert.equal((await routes.handle({ ...request, body: { source_id: data.source.source_id, contains: "x".repeat(201) } }))?.status, 200);
   } finally { close(data); }
 });
 
-test("Feed rule validation cannot overwrite a rule edited while its selected capability was being checked", async () => {
+test("Feed rule saves the fields it gives and keeps a field edited elsewhere while its selected capability was being checked", async () => {
   const data = harness();
   try {
     const rule = data.feed.outRules.create(DEMO_PROJECT_ID, { name: "原规则", match: { contains: "launch" } });
@@ -603,13 +604,58 @@ test("Feed rule validation cannot overwrite a rule edited while its selected cap
         preview: async () => ({ status: "ok", suggested_behavior_ids: [] }),
         validate: async reference => { entered(); await new Promise<void>(resolve => { release = resolve; }); return reference; },
       }) });
-    const client = bindActionClient(service, () => ({ actor_id: "fixture", project_id: DEMO_PROJECT_ID, audience: "user", permissions: ["feed:read", "feed:write"] }));
+    const client = bindActionClient(service, () => ({ actor_id: "fixture", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["feed:read", "feed:write"] }));
     const pending = client.invoke(feedRuleActions.update, { rule_id: rule.rule_id, patch: {
       judgment: { capability_id: "fixture.judgment", version: 1, provider_id: "fixture" }, name: "旧页面修改" } });
     await ready;
-    data.feed.outRules.update(DEMO_PROJECT_ID, rule.rule_id, { name: "另一窗口的新修改" });
-    release(); await assert.rejects(pending, { code: "feed.revision_conflict" });
+    data.feed.outRules.update(DEMO_PROJECT_ID, rule.rule_id, { match: { contains: "另一窗口的新关键词" } });
+    release(); await pending;
+    // On this machine the last save wins (spec slimming §5.8), field by field: this save's name and judgment land, the other window's keyword stays.
     const saved = data.feed.outRules.list(DEMO_PROJECT_ID).find(value => value.rule_id === rule.rule_id)!;
-    assert.equal(saved.name, "另一窗口的新修改"); assert.equal(saved.judgment, null);
+    assert.equal(saved.name, "旧页面修改"); assert.equal(saved.judgment?.capability_id, "fixture.judgment");
+    assert.equal(saved.match.contains, "另一窗口的新关键词");
+  } finally { close(data); }
+});
+
+test("Feed rule save checks what it writes after the wait: no field it did not give, no unchecked judgment turned on, no automatic admission without inbox:write", async () => {
+  const data = harness();
+  try {
+    const J1 = { capability_id: "fixture.judgment", version: 1, provider_id: "fixture" }, J2 = { capability_id: "fixture.other", version: 1, provider_id: "fixture" };
+    let entered!: () => void, release!: () => void, ready!: Promise<void>;
+    const gate = () => { ready = new Promise<void>(resolve => { entered = resolve; }); };
+    const service = new ActionService();
+    service.registerProvider({ provider: { provider_id: "be12dc48-72ad-4a8e-a0ad-13586feddc6c", title: "Feed", kind: "plugin", project_id: DEMO_PROJECT_ID },
+      definitions: Object.values(feedRuleActions), handlers: createFeedRuleHandlers(data.feed, DEMO_PROJECT_ID, item => item, {
+        catalog: async () => ({ choices: [], usages: [] }), recommendations: async () => ({ recommendations: [] }),
+        preview: async () => ({ status: "ok", suggested_behavior_ids: [] }),
+        validate: async reference => { entered(); await new Promise<void>(resolve => { release = resolve; }); return reference; },
+      }) });
+    const client = bindActionClient(service, () => ({ actor_id: "fixture", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["feed:read", "feed:write"] }));
+    const read = (id: string) => data.feed.outRules.list(DEMO_PROJECT_ID).find(value => value.rule_id === id)!;
+    const turnOn = async (id: string, meanwhile: () => void) => {
+      gate();
+      const pending = client.invoke(feedRuleActions.update, { rule_id: id, patch: { enabled: true } });
+      await ready; meanwhile(); release();
+      return pending;
+    };
+
+    // Turned on while another window renamed it: the checked judgment is the one on the rule, the other window's name stays.
+    const named = data.feed.outRules.create(DEMO_PROJECT_ID, { name: "原规则", match: { contains: "launch" }, enabled: false, judgment: J1 });
+    await turnOn(named.rule_id, () => data.feed.outRules.update(DEMO_PROJECT_ID, named.rule_id, { name: "另一窗口改名" }));
+    assert.equal(read(named.rule_id).enabled, true); assert.equal(read(named.rule_id).name, "另一窗口改名");
+    assert.equal(read(named.rule_id).judgment?.capability_id, "fixture.judgment");
+
+    // Another window put a different judgment on it meanwhile: this save did not give a judgment, so it neither writes the one it read
+    // before nor turns on the new one it never checked.
+    const swapped = data.feed.outRules.create(DEMO_PROJECT_ID, { name: "换判断", match: { contains: "launch" }, enabled: false, judgment: J1 });
+    await assert.rejects(turnOn(swapped.rule_id, () => data.feed.outRules.update(DEMO_PROJECT_ID, swapped.rule_id, { judgment: J2 })),
+      (error: unknown) => error instanceof ActionError && error.code === "actions.binding_changed");
+    assert.equal(read(swapped.rule_id).enabled, false); assert.equal(read(swapped.rule_id).judgment?.capability_id, "fixture.other");
+
+    // Another window set it to admit into Inbox meanwhile: a caller without inbox:write cannot turn on automatic admission.
+    const admitted = data.feed.outRules.create(DEMO_PROJECT_ID, { name: "入箱", match: { contains: "launch" }, enabled: false, judgment: J1, admission: "suggest" });
+    await assert.rejects(turnOn(admitted.rule_id, () => data.feed.outRules.update(DEMO_PROJECT_ID, admitted.rule_id, { admission: "inbox" })),
+      (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden");
+    assert.equal(read(admitted.rule_id).enabled, false); assert.equal(read(admitted.rule_id).admission, "inbox");
   } finally { close(data); }
 });

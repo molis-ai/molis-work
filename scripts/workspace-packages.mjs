@@ -483,7 +483,7 @@ export const WORKSPACE_PACKAGES = [
   entry("horizontal/person-settings", "@molis-ai/molis-work-contracts/services/person-settings", {
     maturity: "slice",
     capabilities: ["person-settings.values.v1"],
-    extraWorkspaceDependencies: ["@molis-ai/molis-work-storage"],
+    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage"],
   }),
   entry("horizontal/observation", "@molis-ai/molis-work-contracts/services/observation", {
     maturity: "slice",

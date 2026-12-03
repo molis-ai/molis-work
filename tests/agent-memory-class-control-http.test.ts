@@ -108,7 +108,7 @@ for (const readAction of [memoryActions.list, memoryActions.recall]) test(`produ
   const action = { capability_id: readAction.capability_id, version: readAction.version, provider_id: MEMORY_PROVIDER_ID };
   await grantMcpAction(served.web, { clientId: "agent:prologue", projectId: null, action });
 
-  const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: project.project_id, permissions: [...MEMORY_PERMISSIONS] };
+  const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: [...MEMORY_PERMISSIONS] };
   const memory = bindActionClient(host.actionClient(project.reference), () => person);
   const written = await memory.invoke(memoryActions.write, { scope: "project", kind: "convention", text: `项目约定：每次交付先核对 ${SENTINEL}` });
   assert.equal(written.outcome, "written"); assert.ok(written.memory);

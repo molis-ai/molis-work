@@ -9,6 +9,7 @@ import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/
 import { personalPromptCommandsCapability, projectPromptCommandsCapability, PROMPT_COMMANDS_READ_PERMISSION, type PromptCommandFile } from "@molis-ai/molis-work-contracts/services/prompt-commands";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 
+import { simulatedPrincipal } from "./fixtures/principals.js";
 // S-prompt-commands (docs/system/security-invariants/S-prompt-commands.md): the person's own commands are only the plain `.md`
 // files in two folders of their home directory; a link is never followed, and only a plugin holding `commands:read` gets them.
 
@@ -81,11 +82,11 @@ test("S-prompt-commands: a plugin without commands:read, a person and an agent a
     const host_plugin: HostPluginCaller = { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: `install-${permissions.length}`, actor_id: "owner", project_id: "project-a",
       declaration: { manifest: codingManifest }, assertActive: () => undefined };
     t.after(issuePluginCaller(host_plugin, permissions));
-    return { actor_id: "owner", project_id: "project-a", audience: "plugin", permissions: [PROMPT_COMMANDS_READ_PERMISSION], plugin_install_id: host_plugin.install_id, host_plugin };
+    return { actor_id: "owner", project_id: "project-a", audience: "plugin", principal: { kind: "plugin", plugin_uuid: host_plugin.plugin_id }, permissions: [PROMPT_COMMANDS_READ_PERMISSION], plugin_install_id: host_plugin.install_id, host_plugin };
   };
   await assert.rejects(client.invoke(plugin([]), personalPromptCommandsCapability, {}), { code: "actions.plugin_permission" }, "claiming the permission is not holding it");
   for (const audience of ["user", "agent"] as const) {
-    await assert.rejects(client.invoke({ actor_id: "owner", project_id: "project-a", audience, permissions: [PROMPT_COMMANDS_READ_PERMISSION] }, personalPromptCommandsCapability, {}),
+    await assert.rejects(client.invoke({ actor_id: "owner", project_id: "project-a", audience, principal: simulatedPrincipal(audience, "owner"), permissions: [PROMPT_COMMANDS_READ_PERMISSION] }, personalPromptCommandsCapability, {}),
       { code: "actions.forbidden" }, `${audience}: only plugins are offered the person's own commands`);
   }
   const allowed = await client.invoke(plugin([PROMPT_COMMANDS_READ_PERMISSION]), personalPromptCommandsCapability, {});
@@ -122,11 +123,11 @@ test("S-prompt-commands: a project's commands go only to a plugin with workspace
     const host_plugin: HostPluginCaller = { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: `install-project-${permissions.length}`, actor_id: "owner", project_id: "project-a",
       declaration: { manifest: codingManifest }, assertActive: () => undefined };
     t.after(issuePluginCaller(host_plugin, permissions));
-    return { actor_id: "owner", project_id: "project-a", audience: "plugin", permissions: ["workspace:read"], plugin_install_id: host_plugin.install_id, host_plugin };
+    return { actor_id: "owner", project_id: "project-a", audience: "plugin", principal: { kind: "plugin", plugin_uuid: host_plugin.plugin_id }, permissions: ["workspace:read"], plugin_install_id: host_plugin.install_id, host_plugin };
   };
   await assert.rejects(client.invoke(plugin([]), projectPromptCommandsCapability, { workspace_id: "work" }), { code: "actions.plugin_permission" }, "claiming workspace:read is not holding it");
   for (const audience of ["user", "agent"] as const) {
-    await assert.rejects(client.invoke({ actor_id: "owner", project_id: "project-a", audience, permissions: ["workspace:read"] }, projectPromptCommandsCapability, { workspace_id: "work" }),
+    await assert.rejects(client.invoke({ actor_id: "owner", project_id: "project-a", audience, principal: simulatedPrincipal(audience, "owner"), permissions: ["workspace:read"] }, projectPromptCommandsCapability, { workspace_id: "work" }),
       { code: "actions.forbidden" }, `${audience}: only plugins are offered a project's commands`);
   }
   await assert.rejects(client.invoke(plugin(["workspace:read"]), projectPromptCommandsCapability, { workspace_id: "elsewhere" }), { code: "actions.forbidden" }, "a folder that is not the current project's is refused");

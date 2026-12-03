@@ -7,10 +7,10 @@ import { imagesActions, IMAGES_ACTION_PERMISSIONS } from "@molis-ai/molis-work-p
 // (`person_settings`), which an MCP client may use but not write. Prints the saved service as JSON on stdout.
 const [home, projectId, baseUrl] = process.argv.slice(2);
 if (!home || !projectId || !baseUrl) throw new Error("Missing fixture identity");
-const host = new MolisWorkLocalHost({ homeDirectory: home });
+const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin" });
 try {
   const ref = molisWorkHostProjectReference({ databasePath: join(home, `${projectId}.sqlite`), projectId });
-  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user" as const, permissions: IMAGES_ACTION_PERMISSIONS };
+  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: IMAGES_ACTION_PERMISSIONS };
   const { connection } = await host.actionClient(ref).invoke(person, imagesActions.saveConnection,
     { name: "MCP provider", api_format: "openai-images", base_url: baseUrl, model: "fixture-image" }) as { connection: { id: string } };
   process.stdout.write(JSON.stringify(connection));

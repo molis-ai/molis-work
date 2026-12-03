@@ -42,13 +42,9 @@ export interface RiskPageState {
   recordError: string;
   review: { state: "ok" | "unavailable"; review: RiskReview | null } | null;
   reviewError: string;
-  /** The person cannot write (a write was refused for permission): the record is shown read-only. */
-  readOnly: boolean;
   /** The record last asked for, so a failed read can be tried again. */
   recordId: string;
   editing: boolean;
-  /** A save refused because someone else changed the risk: theirs and the person's draft, side by side. */
-  conflict: { current: RiskRecord; draft: RiskDraft } | null;
   pop: "" | "status" | "review" | "link" | "linked";
   busy: boolean;
   /** Monotonic counters so late responses from superseded overview or record reads never overwrite the active view. */

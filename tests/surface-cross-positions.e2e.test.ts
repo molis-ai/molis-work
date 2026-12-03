@@ -148,7 +148,7 @@ async function nativeInboxSurface(t: TestContext, late: boolean) {
     await b.waitFor(`document.documentElement.dataset.slotTestRead === "disconnected" && ${scrubbed}`);
     assert.deepEqual([stored().disposition, stored().revision], ["saved", material.revision + 1]);
     assert.equal(committed, 1);
-    const archived = feed.setDisposition(projectId, material.item_id, "archived", stored().revision);
+    feed.setDisposition(projectId, material.item_id, "archived");
     // Refresh the same trusted mount; prevent the child's independent Inbox list refresh from replacing this detail.
     await inbox.evaluate(`document.addEventListener("molis-work:select-item", event => {
       if (event.detail?.invalidate) event.stopPropagation();
@@ -156,7 +156,7 @@ async function nativeInboxSurface(t: TestContext, late: boolean) {
     await b.evaluate(`document.querySelector(${quoted(area)}).dataset.failedRead = "true";
       document.querySelector('iframe[data-plugin-frame="inbox"]').parentElement.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { invalidate: true } }));`);
     await b.waitFor(`document.documentElement.dataset.slotTestRead === "200" && !document.querySelector(${quoted(area + '[data-failed-read]')}) && ${scrubbed}`);
-    const restored = feed.restoreToFeed(projectId, material.item_id, archived.revision);
+    const restored = feed.restoreToFeed(projectId, material.item_id);
     await b.command("Network.setCookie", { name: "molis_work_locale", value: "en", url: b.origin }, b.sessionId);
     await b.command("Page.addScriptToEvaluateOnNewDocument", { source: `{
       const original = window.fetch.bind(window);
@@ -391,7 +391,7 @@ test("IUI-03 SSC-14: an actual Assistant material is composed from its owner whi
   await b.waitFor(`[...document.querySelectorAll('[data-tab-id]')].some(tab => tab.dataset.itemId === ${quoted(goal.goal_id)})`);
 });
 
-test("IUI-07 IUI-08: the original offers execute Inbox done and dismiss with the owner revision and receipt", { timeout: 75_000 }, async t => {
+test("IUI-07 IUI-08: the original offers execute Inbox done and dismiss through the owner's action and receipt", { timeout: 75_000 }, async t => {
   const b = await openGoalBrowser(t, "seeded", undefined, null);
   if (!b) return;
   const { projectId, store } = b;
@@ -418,7 +418,8 @@ test("IUI-07 IUI-08: the original offers execute Inbox done and dismiss with the
     const selected = prepared.offers.find(offer => offer.title === label);
     assert.ok(selected?.availability.available);
     const { availability: _availability, ...offer } = selected;
-    assert.deepEqual(offer.input, { entry_id: entry.entry_id, status, expected_revision: entry.revision });
+    // On this machine the last action wins (spec slimming §5.8): the offer names the entry and the status, no revision (inbox-plugin covers a change made in between).
+    assert.deepEqual(offer.input, { entry_id: entry.entry_id, status });
     assert.equal(feed.getInboxEntry(projectId, entry.entry_id).revision, entry.revision, "preparing the original offer does not write");
     const answer = await post<{ title: string; result: { entry: { status: string; revision: number } } }>("execute", { subject, request_id, offer });
     assert.equal(answer.title, label);
@@ -426,8 +427,9 @@ test("IUI-07 IUI-08: the original offers execute Inbox done and dismiss with the
     assert.deepEqual([feed.getInboxEntry(projectId, entry.entry_id).status, feed.getInboxEntry(projectId, entry.entry_id).revision], [status, entry.revision + 1]);
   }
   await b.click('[data-plugin-strip] [data-plugin-id="inbox"]');
+  // The page shows the owner's new status; the row carries no revision any more (the owner's revision is asserted above).
   for (const { status, entry } of cases) {
-    await inbox.waitFor(`document.querySelector(${quoted('[data-inbox-row][data-inbox-entry-id="' + entry.entry_id + '"][data-inbox-status="' + status + '"]')})?.dataset.inboxEntryRevision === "${entry.revision + 1}"`);
+    await inbox.waitFor(`!!document.querySelector(${quoted('[data-inbox-row][data-inbox-entry-id="' + entry.entry_id + '"][data-inbox-status="' + status + '"]')})`);
   }
 });
 
@@ -563,7 +565,7 @@ test("IUI-07 IUI-08 IUI-10: an Attention peek clears old content on close and a 
   await b.waitFor(scrubbed);
   await peek(0);
   const beforeRefresh = requests.size, gone = samples[0]!.item;
-  feed.setDisposition(projectId, gone.item_id, "saved", gone.revision);
+  feed.setDisposition(projectId, gone.item_id, "saved");
   const immediately = await b.evaluate(`(() => { document.dispatchEvent(new CustomEvent("molis-work:plugins-changed"));
     return [${q("[data-position-peek]")}.childElementCount, ${q("[data-position-offers]")}.childElementCount]; })()`);
   assert.deepEqual(immediately, [0, 0], "the in-flight list refresh already removed old details and actions");

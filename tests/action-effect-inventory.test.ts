@@ -6,6 +6,7 @@ import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { EFFECT_CLASSES, type ActionAudience, type EffectClass } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openTestHome } from "./fixtures/test-home.js";
 
+import { simulatedPrincipal } from "./fixtures/principals.js";
 // 113 W1-d: what each action does is written on it. Which actions ask before they run (`external_send`, `destructive`, C-08) and which
 // start a program on this computer (`exec`) is a decision made per action and reviewed (PR #2477: P line, coordinator, T line); this
 // pins that list against every action a Host with all built-in plugins lists, so moving an action into or out of these classes is a
@@ -25,7 +26,7 @@ test("113 W1-d every listed action declares one of the five effects, and the rev
   };
   for (const entry of BUILTIN_PLUGIN_CATALOG) for (const definition of entry.manifest.actions ?? []) note(definition.capability_id, definition.action.effect);
   for (const audience of AUDIENCES) for (const [scope, projectId] of [[project.reference, project.project_id], [undefined, null]] as const) {
-    for (const view of await home.host.inspectActions({ actor_id: "owner", project_id: projectId, audience, permissions: [] }, scope)) note(view.capability_id, view.action.effect);
+    for (const view of await home.host.inspectActions({ actor_id: "owner", project_id: projectId, audience, principal: simulatedPrincipal(audience, "owner"), permissions: [] }, scope)) note(view.capability_id, view.action.effect);
   }
   assert.ok(effects.size > 1000, `a Host with every built-in plugin lists its actions (${effects.size})`);
   const unmarked = [...effects].filter(([, effect]) => !(EFFECT_CLASSES as readonly unknown[]).includes(effect)).map(([id]) => id);

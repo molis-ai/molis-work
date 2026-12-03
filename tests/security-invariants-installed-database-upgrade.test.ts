@@ -8,6 +8,7 @@ import test, { type TestContext } from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SANDBOX_PACKAGE_FILES, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SandboxPluginContract } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
+import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions, readSandboxPackage } from "@molis-ai/molis-work-app-local-host";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { SANDBOX_VALIDATE_UPGRADE, sandboxOperationActions, sandboxPluginManifest } from "@molis-ai/molis-work-plugin-sdk";
@@ -54,7 +55,7 @@ function packageAt(publisher: ReturnType<typeof newPublisher>, scope: Scope, ver
 }
 
 function person(project: TestProject) {
-  return { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, project_id: project.project_id, permissions: PLUGIN_INSTALL_PERMISSIONS,
+  return { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: project.project_id, permissions: PLUGIN_INSTALL_PERMISSIONS,
     user_action: { source: "management" as const, conversation_ref: "installed-upgrade", message_ref: "confirm" } };
 }
 
@@ -268,6 +269,13 @@ test("UPG-04 UPG-06 UPG-09 an interrupted SQL worker leaves the old owned schema
   assert.deepEqual(await notes(home, projects[0]!), [{ id: "1", text: projects[0]!.project_id }], "the earlier edition keeps working");
 });
 
+/** The resident Host's next start: like the Web server's, it binds the Home's project catalog, so each partition reads its members (UPP-21). */
+function nextStart(home: string): MolisWorkLocalHost {
+  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
+  return host;
+}
+
 /**
  * The Host going away in the middle of a confirmed switch (power lost, the process killed), user decision 2026-11-28 (断电恢复 → 自动恢复).
  * A test cannot kill its own process, so it keeps what the Home's disk holds at the moment of the kill, lets the switch end, closes the Host and
@@ -279,7 +287,7 @@ async function restartedAfterKill(t: TestContext, home: TestHome, crashed: () =>
   await home.host.close();
   crashed();
   // Closed by the test itself, before the fixture removes the Home.
-  return { ...home, host: new MolisWorkLocalHost({ homeDirectory: home.home, completeText: null }) } as TestHome;
+  return { ...home, host: nextStart(home.home) } as TestHome;
 }
 
 test("UPG-04 UPG-09 a Host killed while partition libraries move has them put back at the next start (S-installed-database-upgrade)", mac, async t => {
@@ -482,7 +490,7 @@ test("UPG-03 UPG-04 activation failure after a committed migration retains the e
     t.mock.restoreAll();
     await home.close();
     await home.host.close();
-    const restarted = new MolisWorkLocalHost({ homeDirectory: home.home, completeText: null });
+    const restarted = nextStart(home.home);
     try {
       assert.equal(installRow(home)?.version, "1.1.0");
       const client = restarted.actionClient(project.reference), caller = { ...person(project), permissions: ["storage:private"] };

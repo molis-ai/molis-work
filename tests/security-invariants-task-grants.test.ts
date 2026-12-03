@@ -31,6 +31,7 @@ import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./fixtures/sandb
 import { openTestHome, serveTestHost, type TestHostServer, type TestProject } from "./fixtures/test-home.js";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 
+import { simulatedPrincipal } from "./fixtures/principals.js";
 const READER = "7755b66f-2754-4b61-aba0-a1f865404d12";
 /** The plugin Agent service runs its rounds on the Prologue Runtime; this fixture's Runtime answers under its id. */
 const RUNTIME = "prologue";
@@ -165,7 +166,7 @@ async function world(t: TestContext) {
   Object.assign(composition.agentHost.adapter(RUNTIME), probe);
 
   const person = (project: TestProject, audience: ActionAudience = "user"): ActionCallContext => ({ actor_id: audience === "user" ? LOCAL_PERSON_ACTOR_ID : `${audience}:fixture`,
-    audience, project_id: project.project_id, permissions: ["projects:settings", "agent:run"] });
+    audience, principal: simulatedPrincipal(audience), project_id: project.project_id, permissions: ["projects:settings", "agent:run"] });
   const call = <Output>(project: TestProject, caller: ActionCallContext, action: { capability_id: string; version: number }, input: unknown) =>
     localHost.actionClient(project.reference).invoke(caller, { capability_id: action.capability_id, version: action.version }, input) as Promise<Output>;
   const list = (project: TestProject) => call<TaskGrantListResult>(project, person(project), agentTaskGrantActions.list, {});
@@ -509,7 +510,7 @@ async function regroupable(t: TestContext) {
   const handle = (action: { capability_id: string }, input: unknown) => {
     const handler = provider.handlers.find(entry => entry.capability_id === action.capability_id);
     assert.ok(handler, `the provider handles ${action.capability_id}`);
-    const caller: ActionExecutionContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: reference.project_id, permissions: ["projects:settings"],
+    const caller: ActionExecutionContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: reference.project_id, permissions: ["projects:settings"],
       beforeEffect: async () => {} };
     return Promise.resolve(handler.handle(caller, input));
   };
@@ -690,7 +691,7 @@ test("S-task-grant-subjects uninstalling a plugin takes its tasks' grants with i
     { plugins: Array<{ plugin_id: string; install_id: string; uninstall_target: unknown }> };
   const row = installed.plugins.find(item => item.plugin_id === PACKAGE_PLUGIN_ID), install = row?.install_id;
   assert.ok(row && install, "the package is installed");
-  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: project.project_id, permissions: ["projects:settings"] };
+  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: ["projects:settings"] };
   const listed = await client.invoke(caller, ref(agentTaskGrantActions.list), {}) as TaskGrantListResult;
   const category = listed.categories[0];
   assert.ok(category, "the project offers a category");
@@ -742,7 +743,7 @@ test("agent.task_grants.list localizes read_groups title_text and description_te
   });
   const preview = await client.invoke(installer(project.project_id), ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
   await client.invoke(installer(project.project_id), ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Localized publisher" });
-  const baseCaller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: project.project_id, permissions: ["projects:settings"] };
+  const baseCaller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: ["projects:settings"] };
   const enListed = await client.invoke({ ...baseCaller, locale: "en" }, ref(agentTaskGrantActions.list), {}) as TaskGrantListResult;
   const zhListed = await client.invoke({ ...baseCaller, locale: "zh" }, ref(agentTaskGrantActions.list), {}) as TaskGrantListResult;
   const enGroup = enListed.categories.find(item => item.plugin_id === PACKAGE_PLUGIN_ID && item.group_id === "notes");

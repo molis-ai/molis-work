@@ -1,8 +1,8 @@
 import { choosableRoles, roleKey } from "./assistant-characters.js";
-import { format, say } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { signedRoleData, SIGNED_MATERIAL_NOTICE, type MethodHandoff } from "./assistant-signed-materials.js";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import type { AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_TEXT_MATERIAL_CHARS, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { findSubjectReader, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import type { AssistantMethod, AssistantMethodSelection, AssistantContextSnapshot, AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -39,6 +39,41 @@ function chunked(base: Pick<AgentTextMaterial, "title">, id: string, text: strin
   const parts = materialParts(text);
   return parts.map((part, index) => ({ material_id: parts.length === 1 ? id : `${id}.${index + 1}`,
     title: parts.length === 1 ? base.title : `${base.title}（${index + 1}/${parts.length}）`, text: part }));
+}
+
+/**
+ * The parts this Send's own materials take of a round, as the runtime receives them: every one but a role (signed data, one slot
+ * each), a long one split at `MATERIAL_PART_UNITS`. The Send check and the round's assembly count the same parts.
+ */
+function sentMaterialParts(materials: readonly AssistantMaterial[]): AgentTextMaterial[] {
+  return materials.filter(material => material.method?.kind !== "role").flatMap(material => {
+    const formatted = formatSentMaterialBlock(material);
+    return chunked({ title: formatted.title }, `material-${material.material_id}`, formatted.text);
+  });
+}
+
+/** A round has 30 slots: one for the pinned situation and one per role; the rest is what the Send's other materials share. */
+const roundRoom = (roles: number) => Math.max(0, 30 - roles - 1);
+
+/**
+ * Refuses, before anything starts, a Send whose own materials do not all fit one round: a chosen method's body is not in the text
+ * total, so many long methods can outgrow it. Said to the person; never sent with some left out.
+ */
+export function assertSentMaterialsFit(materials: readonly AssistantMaterial[]): void {
+  const roles = materials.filter(material => material.method?.kind === "role").map(signedPart);
+  if (sentMaterialParts(materials).length > roundRoom(roles.length)) throw assistantErrors.limit(uiText.text("workbench.brought-text.round-too-full"));
+}
+
+/**
+ * A chosen role as the runtime takes it: signed data, so one whole material it cannot split. A role is read from its signed
+ * installation, not brought text, so its limit is the runtime's one material (`AGENT_TEXT_MATERIAL_CHARS`, header as
+ * `agentTextMaterialContent` writes it), not `material_text_chars`.
+ */
+function signedPart(material: AssistantMaterial): AgentTextMaterial {
+  const part = { material_id: `signed-${material.material_id}`, title: material.title, text: material.text ?? "" };
+  const header = JSON.stringify({ title: part.title, material_id: part.material_id });
+  if (!part.text || header.length + 2 + part.text.length > AGENT_TEXT_MATERIAL_CHARS) throw assistantErrors.invalid("签名资料正文超过单份材料预算，请减少内容后重发");
+  return part;
 }
 
 /**
@@ -281,19 +316,19 @@ export class AssistantRoundMaterials {
         const page = formatPageContextLines(context);
         dynamic.push(...chunked({ title: page.title }, "page", page.text), ...await landingMaterials(this.ports, work.scope.kind === "personal" ? null : work.scope.project_id, context));
       }
-      for (const material of materials) {
-        if (material.method?.kind === "role") {
-          if (!material.text || material.text.length > 20_000) throw assistantErrors.invalid("签名资料正文超过单份材料预算，请减少内容后重发");
-          signed.push({ material_id: `signed-${material.material_id}`, title: material.title, text: material.text }); continue;
-        }
-        const formatted = formatSentMaterialBlock(material);
-        dynamic.push(...chunked({ title: formatted.title }, `material-${material.material_id}`, formatted.text));
-      }
+      signed.push(...materials.filter(material => material.method?.kind === "role").map(signedPart));
+      const ownParts = sentMaterialParts(materials);
+      dynamic.push(...ownParts);
       // Reserve 1 slot for pinned `situation` and all `signed-*` items so the 30-item cap never truncates either (Decision 58).
       // Under overflow, prioritize per-turn `dynamic` safety/user materials (`undone`, `unsettled`, `object`, `page`, `material-*`)
       // over `semiStatic` catalogs, while keeping the cold-to-hot assembly order (`semiStatic` -> `situation` -> `dynamic` -> `signed`).
-      const budget = Math.max(0, 30 - signed.length - 1);
-      const keptDynamic = dynamic.slice(0, budget);
+      const budget = roundRoom(signed.length);
+      // What the person (or the work that handed this part out) sent with this Send goes first and whole: the Send was refused
+      // when its parts did not all fit (`assertSentMaterialsFit`, the same count), so only the other dynamic context gives way.
+      if (ownParts.length > budget) throw assistantErrors.limit(uiText.text("workbench.brought-text.round-too-full"));
+      const sent = new Set(ownParts);
+      const others = new Set(dynamic.filter(item => !sent.has(item)).slice(0, budget - sent.size));
+      const keptDynamic = dynamic.filter(item => sent.has(item) || others.has(item));
       const keptSemiStatic = semiStatic.slice(0, Math.max(0, budget - keptDynamic.length));
       const assembled = [...keptSemiStatic, situationMaterial, ...keptDynamic, ...signed];
       const keptSet = new Set(assembled);

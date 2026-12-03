@@ -3,7 +3,7 @@ import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { PERSONAL_SPACE_DIRECTORY, ProjectsModule, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { installIdentity, isHostTrust, registerPluginOffHere, resolveActionProviderId, resolveManifestText, sandboxProviderId } from "@molis-ai/molis-work-plugin-runtime";
+import { installIdentity, isHostTrust, registerPluginOffHere, resolveActionProviderId, sandboxProviderId } from "@molis-ai/molis-work-plugin-runtime";
 import { installedLocalePacks } from "./installed-action-registration.js";
 import { manifestWordResolver } from "./ui-text-provider.js";
 import type { PluginDueReminder, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -21,14 +21,14 @@ import {
 import { onAttentionChangeOf } from "./attention-changes.js";
 import type { PluginPlatform, PluginPlatformEntry } from "./plugin-platform.js";
 import { pluginReachable, projectReachablePlugins } from "./project-action-availability.js";
-import { partitionPluginMembers, type ProjectPluginRefreshResult } from "./project-plugin-enablement.js";
+import { partitionPluginMembers, type PartitionPluginMembers, type ProjectPluginRefreshResult } from "./project-plugin-enablement.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 import type { ProjectPluginPorts } from "./project-plugins.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { REMINDER_LATE_MS, tellPartitionReminder } from "./partition-reminders.js";
 import { dueWakeupRecord, partitionLifecycleRecords } from "./partition-observation.js";
 import type { DueEntryRecord } from "@molis-ai/molis-work-service-scheduler";
-import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
  * The Host's per-partition assembly (specs/unified-partition-plugins §4.2 第 2 条, batch 107): one for each Home, holding the assembly that runs
@@ -217,7 +217,7 @@ export class PartitionPluginHost {
     this.assembly = new PartitionPluginAssembly<PartitionPluginInstance>({
       home,
       library: pluginId => this.entries.get(pluginId)?.definition.manifest.databases?.partition?.store_name ?? null,
-      members: partitionId => this.members(partitionId),
+      members: async partitionId => (await this.members(partitionId)).members,
       installation: pluginId => {
         const entry = this.entries.get(pluginId);
         return entry ? { install_id: installIdentity(entry.definition.manifest) } : null;
@@ -370,8 +370,8 @@ export class PartitionPluginHost {
   }
 
   /** Resolve the enabled plugins through the membership policy for this partition. */
-  private async members(partitionId: string): Promise<readonly string[]> {
-    return partitionPluginMembers(this.home, partitionId, this.plugins());
+  private async members(partitionId: string): Promise<PartitionPluginMembers> {
+    return partitionPluginMembers(this.home, partitionId, this.plugins(), this.open.get(partitionId)?.ports.membersWithoutCatalog === "every shipped plugin");
   }
 
   private installDatabase() {
@@ -527,6 +527,11 @@ export class PartitionPluginHost {
     await this.refresh(partitionId);
   }
 
+  /** Reads every open partition's membership again: the catalog was just bound, so a partition opened before it starts what it enables. */
+  refreshOpen(): Promise<ProjectPluginRefreshResult[]> {
+    return Promise.all([...this.open.keys()].map(partitionId => this.refresh(partitionId)));
+  }
+
   /**
    * Starts what the partition now enables and stops what it no longer does, with its due entries and overview rows there (`pluginDisabled`).
    * Answers the switches it could not finish, as the project's refresh does.
@@ -543,7 +548,9 @@ export class PartitionPluginHost {
   private async reconcile(partitionId: string): Promise<ProjectPluginRefreshResult> {
     const opened = this.open.get(partitionId);
     if (!opened || this.closed || this.releasing.has(partitionId)) return [];
-    const members = new Set(await this.members(partitionId));
+    // Unknown membership (no catalog bound) starts no plugin of the build and stops or disables nothing: a stop here would also drop the
+    // plugin's due entries and overview rows in this partition, a write no one asked for.
+    const read = await this.members(partitionId), members = new Set(read.members);
     if (this.open.get(partitionId) !== opened || this.closed || this.releasing.has(partitionId)) return [];
     const unfinished: { plugin_id: string; desired_enabled: boolean; reason: string }[] = [];
     // The main-library group first: it is up while the partition is open, whatever it enables, and switches its own members.
@@ -607,6 +614,7 @@ export class PartitionPluginHost {
         }
         continue;
       }
+      if (!read.known) continue;
       this.failures.delete(key);
       const running = held !== undefined || this.assembly.hasActiveOrStarting(pluginId, partitionId);
       held?.release();

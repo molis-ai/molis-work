@@ -40,11 +40,12 @@ export async function seedDemoProject(databasePath: string, projectId = DEMO_PRO
   // Loaded lazily: the Host imports the catalog, which imports this seed.
   const { MolisWorkLocalHost, molisWorkHostProjectReference } = await import("./project-host.js");
   const home = await fs.promises.mkdtemp(path.join(os.tmpdir(), "molis-work-demo-seed-"));
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  // A disposable Home with no catalog: the seeding Host says its partition enables every shipped plugin, so each one's sample is written.
+  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, membersWithoutCatalog: "every shipped plugin" });
   try {
     const project = molisWorkHostProjectReference({ projectId, databasePath });
     const assertCurrent = () => { if (host.lifecycle() !== "running") throw new ActionError("actions.host_closed", "示例项目的宿主已关闭"); };
-    await host.inspectActions({ actor_id: DEMO_ACTOR, actor_kind: "user", audience: "user", project_id: projectId, permissions: [] }, project);
+    await host.inspectActions({ actor_id: DEMO_ACTOR, actor_kind: "user", audience: "user", principal: { kind: "system" }, project_id: projectId, permissions: [] }, project);
     const platforms = await host.withProject(project, ({ store }) => runningProjectPluginPlatforms(store, projectId));
     if (!platforms.length) return;
     const client = host.actionClient(project);
@@ -57,7 +58,7 @@ export async function seedDemoProject(databasePath: string, projectId = DEMO_PRO
       if (!definition) continue;
       const installId = state.install_id;
       const meta = host.inspectActionMetadata(
-        { actor_id: DEMO_ACTOR, project_id: projectId, audience: "workflow", permissions: [...definition.action.permissions] },
+        { actor_id: DEMO_ACTOR, project_id: projectId, audience: "workflow", principal: { kind: "system" }, permissions: [...definition.action.permissions] },
         project,
       ).find(row => row.capability_id === ref.capability_id && row.version === ref.version && row.provider.plugin_install_id === installId);
       const providerId = meta?.provider.provider_id ?? state.plugin_id;

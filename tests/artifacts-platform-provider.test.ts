@@ -22,7 +22,7 @@ import { eventCursorOf, pinnedArtifact } from "./fixtures/artifacts.js";
 // id it was called by as a plugin. Grants, workflow references and the search index name a provider by id, so none of them changes.
 
 const projectId = "artifacts-platform-project";
-const person: ActionCallContext = { actor_id: "web-user", project_id: projectId, audience: "user", permissions: ["artifacts:read", "search:read"] };
+const person: ActionCallContext = { actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifacts:read", "search:read"] };
 const FINGERPRINT = `ed25519:sha256:${"c".repeat(64)}`;
 
 /** The registration the Host makes (`artifactActionProvider`), read off the real function with a runtime that has no database behind it. */

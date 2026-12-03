@@ -157,6 +157,11 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
    * owner takes a copy that arrives while a local change of the same key waits to be sent, instead of holding it as a conflict.
    */
   mergesConcurrent?: boolean;
+  /**
+   * Another device's copy as this version reads it: only the fields this version names, a fresh value. A held conflict and the recovery
+   * copy keep this instead of what arrived, so fields this version does not know are never stored. Throws where the copy cannot be read.
+   */
+  readReceived?(key: string, value: unknown): unknown;
 }): SqliteReplica {
   const serial=replicaSerialization(()=>owner.authorize(),owner.protection);
   const comparison=(key:string,event:SyncEvent,local:unknown)=>{
@@ -174,7 +179,15 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
     db.exec('UPDATE replica_state SET applying=0 WHERE id=1');
   };
   const missingDependency=(error:unknown)=>!!error&&typeof error==='object'&&'details' in error&&!!error.details&&typeof error.details==='object'&&'sync_waiting' in error.details&&error.details.sync_waiting===true;
-  const conflict=(event:SyncEvent,reason:string,waiting=false)=>db.prepare('INSERT INTO replica_conflicts(key,event,reason,waiting) VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET event=excluded.event,reason=excluded.reason,waiting=excluded.waiting').run(event.key,serial.write(event,event.key,'conflict'),reason,waiting?1:0);
+  const readable=(event:SyncEvent):SyncEvent=>{
+    if(!owner.readReceived||event.value===null)return event;
+    // A copy this version cannot read is held as it came, so the person can still see it and choose; it was never applied.
+    try{return {...event,value:owner.readReceived(event.key,event.value)};}catch{
+      owner.authorize();
+      return event;
+    }
+  };
+  const conflict=(event:SyncEvent,reason:string,waiting=false)=>db.prepare('INSERT INTO replica_conflicts(key,event,reason,waiting) VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET event=excluded.event,reason=excluded.reason,waiting=excluded.waiting').run(event.key,serial.write(readable(event),event.key,'conflict'),reason,waiting?1:0);
   const read=(key:string,load:()=>unknown=()=>owner.read(key))=>{
     try{authorizeReplicaValue(owner,key);const value=load();authorizeReplicaValue(owner,key,value);return value;}catch(error){owner.authorize();
       const kind=error&&typeof error==='object'?(('kind' in error?error.kind:undefined)??('code' in error&&typeof error.code==='string'?platformErrorKind(error.code):undefined)):undefined;

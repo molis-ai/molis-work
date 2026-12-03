@@ -88,7 +88,7 @@ export function withReaderRole(plugin: CallerPlugin): CallerPlugin {
 
 /** A project's plugins start when its actions are first looked at, as the workbench does when the person opens the project. */
 export async function startProjectPlugins(host: { inspectActions(caller: ActionCallContext, reference: LocalHostProjectReference): Promise<unknown> }, reference: LocalHostProjectReference) {
-  await host.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: reference.project_id, permissions: [] }, reference);
+  await host.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: reference.project_id, permissions: [] }, reference);
 }
 
 /**
@@ -134,7 +134,7 @@ export async function issuedCaller(probe: CallerProbe, plugin: CallerPlugin, pro
 
 /** A plugin-audience call that presents `issued`, as a plugin's SDK makes it, claiming whatever the test says. */
 export const callAs = (issued: HostPluginCaller, permissions: readonly string[], change: Partial<ActionCallContext> = {}): ActionCallContext => ({
-  actor_id: issued.actor_id, actor_kind: "user", project_id: issued.project_id, audience: "plugin", permissions,
+  actor_id: issued.actor_id, actor_kind: "user", project_id: issued.project_id, audience: "plugin", principal: { kind: "plugin", plugin_uuid: issued.plugin_id }, permissions,
   plugin_install_id: issued.install_id, host_plugin: issued, ...change,
 });
 

@@ -18,6 +18,7 @@ import { LocalProjectDatabase, MolisWorkLocalHost } from "@molis-ai/molis-work-a
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { artifactPreview } from "./fixtures/artifact-preview.js";
 
+import { hostOwnClient } from "./fixtures/principals.js";
 /** Reuse the real polling lifecycle with this fixture's own literal connection declaration. */
 function githubFixture(): PluginDefinition {
   const base = createGithubIntegrationPlugin({ providerFor: () => ({
@@ -64,7 +65,7 @@ test("W3-07-6-02: an unknown Runtime plugin cannot revive the removed developer 
   try {
     installId = runtime.install({ trust: { level: "unsigned" }, definition, deployment: "local", grants: definition.manifest.permissions.map(p => p.permission) }).install.install_id;
     await runtime.start(installId);
-    await assert.rejects(port.invoke(protectedEntry, {}), { code: "actions.missing" }, "the normal Host client cannot restore the removed protocol");
+    await assert.rejects(hostOwnClient(host, port.project).invoke(protectedEntry, {}), { code: "actions.missing" }, "the normal Host client cannot restore the removed protocol");
   } finally {
     if (installId && runtime.get(installId).state === "running") await runtime.stop(installId);
     await host.close(); store.close(); rmSync(directory, { recursive: true, force: true });
@@ -288,7 +289,7 @@ test("MEM-V0-C2 current owner invocation discovers its plugin-only command, reta
   const control = { beforeEffect: async () => {}, assert_memory_sources_current: () => { if (!sourceCurrent) throw new ActionError("actions.forbidden", "source no longer current"); } };
   try {
     await runtime.start(installed.install_id);
-    const publicRows = await actions.client.discover({ actor_id: "author", project_id: DEMO_PROJECT_ID, audience: "user", permissions: [] });
+    const publicRows = await actions.client.discover({ actor_id: "author", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] });
     assert.ok(!publicRows.some(row => row.capability_id === ownerAction.capability_id), "user discovery cannot reach the owner command");
     assert.equal(await executor.invokeOwnedAction(expected, reference, {}, control), 1);
     const sourceGate = Promise.withResolvers<void>(); release = sourceGate.promise; entered = Promise.withResolvers<void>();

@@ -210,7 +210,7 @@ test("Feed discovers an installed plugin judgment, previews without admission, s
     await click(section + ' [data-feed-rule-mode="existing"]');
     await waitFor(`document.querySelector('${section} [data-feed-rule-binding-status]')?.textContent !== '已启用'`);
     assert.ok(feed.outRules.list(projectId).find(rule => rule.rule_id === saved.rule_id)!.judgment, "stopping the provider preserves the exact saved reference");
-    const usages = await localHost.sceneClient(reference).usages({ actor_id: "web-user", project_id: projectId, audience: "user", permissions: ["feed:read", "feed:write", "model:invoke"] });
+    const usages = await localHost.sceneClient(reference).usages({ actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["feed:read", "feed:write", "model:invoke"] });
     const usage = usages.find(usage => usage.binding_id === "feed.capture:" + saved.rule_id)!;
     assert.ok(usage.href);
     await navigate(() => command("Page.navigate", { url: origin + usage.href }, sessionId));
@@ -267,7 +267,7 @@ test("FBR-07 FSS-35 the real Feed page reaches later messages and materials and 
     return value(host);
   }:value;return true}});`);
   const project = molisWorkHostProjectReference({ databasePath, projectId });
-  const feedOwner = { actor_id: "owner", audience: "user" as const, project_id: projectId, permissions: [...FEED_ACTION_PERMISSIONS] };
+  const feedOwner = { actor_id: "owner", audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: projectId, permissions: [...FEED_ACTION_PERMISSIONS] };
   // Manual sources leave no enabled wakeup; arm a scheduled wakeup before opening the reader so the empty-tick check below does not itself invalidate the open page.
   await localHost.withProject(project, runtime => {
     assert.equal(scheduleServiceFor(runtime.store.db).list("04e96c4f-993a-405f-8b01-d65d1b47ef51").some(job => job.enabled), false, "manual sources leave no enabled wake job");

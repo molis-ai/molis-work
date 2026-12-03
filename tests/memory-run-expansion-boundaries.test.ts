@@ -95,7 +95,7 @@ test("C1 actual Assistant HTTP list returns ids and text as tool output, without
     assert.ok(!canonical(request).some(entry => entry.text === "ASSISTANT_BODY_ONLY_CONTEXT"), "disabled canonical block leaves the next actual payload");
     return cogniaScriptedResponse(undefined, "已停用那条记忆。");
   }, { loopbackProvider: true });
-  const manager = bindActionClient(f.host.homeActionClient(), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user" as const, permissions: [...MEMORY_PERMISSIONS] }));
+  const manager = bindActionClient(f.host.homeActionClient(), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
   await manager.invoke(memoryActions.write, { scope: "personal", kind: "fact", text: "ASSISTANT_BODY_ONLY_CONTEXT" });
   await manager.invoke(memoryActions.savePrefs, { scope: "personal", prefs: { class_restrictions: [{ selector: { consumer: "assistant", current_scene: "assistant", kind: "fact" }, read: "explicit-only", form: "inherit" }] } });
   const sent = await f.web.post<AssistantSendResult>("/api/assistant/send", { text: "查看已经保存的资料", request_id: randomUUID() });
@@ -120,7 +120,7 @@ test("C1 actual generic gateway Memory Action uses the same body-free expansion 
     } }) : cogniaScriptedResponse(undefined, "完成。");
   }, { loopbackProvider: true });
   const reference = molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: f.project.project_id });
-  const service = f.host.actionClient(reference), manager = bindActionClient(service, () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.project.project_id, audience: "user" as const, permissions: [...MEMORY_PERMISSIONS] }));
+  const service = f.host.actionClient(reference), manager = bindActionClient(service, () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
   await manager.invoke(memoryActions.write, { scope: "project", kind: "convention", text: "GATEWAY_BODY_ONLY_CONTEXT" });
   await manager.invoke(memoryActions.savePrefs, { scope: "project", prefs: { class_restrictions: [{ selector: { consumer: "agent", current_scene: "coding", kind: "convention" }, read: "explicit-only", form: "inherit" }] } });
   const system = ensureSystemAgentService(f.host, f.home); await system.ready; const adapter = system.agentHost.adapter("prologue");
@@ -130,7 +130,7 @@ test("C1 actual generic gateway Memory Action uses the same body-free expansion 
     const chosen = await memory.forRun({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.project.project_id, consumer: "agent", current_scene: "coding", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, {}); assert.ok(chosen);
     const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "gateway-host-test" };
     const session = await adapter.createSession({ ...owner, workspace: "business", title: "Gateway selection" });
-    const context = (signal?: AbortSignal, selection?: { assert_current(): void }) => ({ actor_id: "agent:prologue", actor_kind: "runtime" as const, project_id: f.project.project_id, audience: "agent" as const,
+    const context = (signal?: AbortSignal, selection?: { assert_current(): void }) => ({ actor_id: "agent:prologue", actor_kind: "runtime" as const, project_id: f.project.project_id, audience: "agent" as const, principal: { kind: "assistant" as const },
       permissions: [...MEMORY_PERMISSIONS], runtime_session_id: session.session_id, runtime_memory: { plugin_id: owner.plugin_id, current_scene: chosen.current_scene, class_restrictions: chosen.class_restrictions },
       ...(signal ? { signal } : {}), ...(selection ? { memory_context_selection: selection } : {}) });
     const client: AgentActionClient = { discover: async () => service.discover(context()), invoke: (ref, input, signal, selection) => service.invoke(context(signal, selection), ref, input) };
@@ -173,7 +173,7 @@ test("C1 nonempty readable parent does not grant its undeclared child canonical 
     return cogniaScriptedResponse(undefined, "父任务已核对限制。");
   }, { loopbackProvider: true });
   const reference = molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: f.project.project_id }), service = f.host.actionClient(reference);
-  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.project.project_id, audience: "user" as const, permissions: [...MEMORY_PERMISSIONS] };
+  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] };
   const view = (await service.discover(caller)).find(row => row.capability_id === memoryActions.list.capability_id)!; assert.ok(view);
   const system = ensureSystemAgentService(f.host, f.home); await system.ready; const adapter = system.agentHost.adapter("prologue");
   const approvals: Promise<unknown>[] = [], off = system.agentHost.reviews.observe(request => {
@@ -236,7 +236,7 @@ test("C1 same text kept personally and in the project is listed by its actual sc
   }, { loopbackProvider: true });
   const project = molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: f.project.project_id });
   const manager = bindActionClient(f.host.actionClient(project), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID,
-    project_id: f.project.project_id, audience: "user" as const, permissions: [...MEMORY_PERMISSIONS] }));
+    project_id: f.project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
   for (const scope of ["personal", "project"] as const) {
     await manager.invoke(memoryActions.write, { scope, kind: "fact", text });
     await manager.invoke(memoryActions.savePrefs, { scope, prefs: { class_restrictions: [{
@@ -270,7 +270,7 @@ test("C1 Assistant remember replaces an explicit-only target whose id list-memor
     return cogniaScriptedResponse(undefined, "已核对结果。");
   }, { loopbackProvider: true });
   const manager = bindActionClient(f.host.homeActionClient(), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null,
-    audience: "user" as const, permissions: [...MEMORY_PERMISSIONS] }));
+    audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
   await manager.invoke(memoryActions.write, { scope: "personal", kind: "preference", text: oldText });
   await manager.invoke(memoryActions.savePrefs, { scope: "personal", prefs: { class_restrictions: [{
     selector: { consumer: "assistant", current_scene: "assistant", kind: "preference" }, read: "explicit-only", form: "inherit",
@@ -300,7 +300,7 @@ async function memory35Business(t: TestContext, business: Memory35Business, resp
   const prefix = `/projects/${f.project.project_id}`;
   const manager = (operation?: string) => bindActionClient(host.actionClient(molisWorkHostProjectReference({
     databasePath: f.project.database_path, projectId: f.project.project_id,
-  })), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.project.project_id, audience: "user" as const,
+  })), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const },
     permissions: [...MEMORY_PERMISSIONS], ...(operation ? { memory_operation_id: operation } : {}) }));
   const adapter = async () => { const service = ensureSystemAgentService(host, f.home); await service.ready; return service.agentHost.adapter("prologue"); };
   const start = async (text: string, inputId = randomUUID()) => {

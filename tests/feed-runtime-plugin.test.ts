@@ -183,7 +183,7 @@ async function platform(t: TestContext, options: { afterPlan?: () => Promise<voi
 function caller(permissions: readonly string[], refuseFrom?: number) {
   const abort = new AbortController();
   let checks = 0;
-  const context: ActionCallContext = { actor_id: OWNER, project_id: DEMO_PROJECT_ID, audience: "user", permissions: [...permissions], signal: abort.signal,
+  const context: ActionCallContext = { actor_id: OWNER, project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...permissions], signal: abort.signal,
     // The authority is asked again at every point the platform has to trust the caller; from `refuseFrom` on, it is gone.
     assert_authority_current: () => { checks += 1; if (refuseFrom !== undefined && checks >= refuseFrom) throw new ActionError("actions.forbidden", "the caller was revoked"); } };
   // The Host cancels a call whose connection went away with this reason (action-gateway-http.ts).
@@ -608,7 +608,7 @@ test("F-pm3-07 writing() rejects AsyncFunction command handlers and rolls back s
     .find(binding => binding.capability_id === feedItemActions.inbox.capability_id)!;
   const [wrappedInbox] = createFeedWriter(database, ports).writing([feedItemActions.inbox], [itemBinding]);
   await assert.rejects(
-    wrappedInbox!.handle(context, { item_id: "item-1", expected_revision: 1 }),
+    wrappedInbox!.handle(context, { item_id: "item-1" }),
     { code: "feed.invalid_transition" },
   );
   assert.deepEqual(log, ["before", "begin", "actor:audited", "write:ensure", "rollback"]);
@@ -1018,7 +1018,7 @@ test("RAC-1025 disconnecting an account source takes the person's binding off it
 // T-121 (FI-7b): Feed makes an account source empty and never writes which account it reads with; the person binds one on the platform.
 test("RAC-2665 BL-917 SCAF-06 a Runtime Feed adds a declared, pullable account source and uses the account the person binds", async t => {
   const f = await connecting(t);
-  const add = (input: unknown) => f.client.invoke(caller([...WRITE, "sources:pull_connector"]).context, feedSourceActions.add_account, input) as Promise<{ source: { source_id: string; sync_kind: string; config: Record<string, unknown>; status: string }; registered: boolean }>;
+  const add = (input: unknown) => f.client.invoke(caller([...WRITE, "sources:pull_connector"]).context, feedSourceActions.add_account, input) as Promise<{ source: { source_id: string; sync_kind: string; config: Record<string, unknown>; status: string; enabled: boolean }; registered: boolean }>;
   const added = await add({ service: "github", name: "Work GitHub" });
   assert.deepEqual([added.registered, added.source.sync_kind, added.source.config, added.source.status], [true, "github", {}, "active"]);
   const again = await add({ service: "github", name: "Work GitHub" });
@@ -1049,15 +1049,17 @@ test("RAC-2665 BL-917 SCAF-06 a Runtime Feed adds a declared, pullable account s
   const row = f.store.db.prepare("SELECT config_json, credential_ref FROM feed_sources WHERE source_id = ?").get(added.source.source_id) as { config_json: string; credential_ref: string | null };
   assert.deepEqual([JSON.parse(row.config_json), row.credential_ref], [{}, null], "the source holds nothing of the account");
 
-  // Deleting it (keeping its history) takes the person's binding off it, and the same service and name do not bring it back.
+  // Deleting it (keeping its history) takes the person's binding off it; the same service and name bring it back under its own id, with no account.
   const scope = pluginBindingScope({ install_id: f.installId(), project_id: DEMO_PROJECT_ID, record_key: added.source.source_id });
   const boundNow = () => withConnectorConnections(f.home, store => store.binding(scope, feedManifest.plugin_uuid, "github"))?.connection_id ?? null;
   assert.equal(boundNow(), account.connection_id);
   await f.client.invoke(caller(DELETE).context, feedSourceActions.delete, { source_id: added.source.source_id, history_decision: "retain_history" });
   assert.equal(boundNow(), null, "a deleted source keeps no account");
-  await assert.rejects(add({ service: "github", name: "Work GitHub" }), { code: "feed.source_invalid_state" });
-  const kept = f.store.db.prepare("SELECT status, enabled FROM feed_sources WHERE source_id = ?").get(added.source.source_id) as { status: string; enabled: number };
-  assert.deepEqual([kept.status, kept.enabled], ["disconnected", 0], "the deleted source stays deleted");
+  const deleted = f.store.db.prepare("SELECT status, enabled FROM feed_sources WHERE source_id = ?").get(added.source.source_id) as { status: string; enabled: number };
+  assert.deepEqual([deleted.status, deleted.enabled], ["disconnected", 0]);
+  const revived = await add({ service: "github", name: "Work GitHub" });
+  assert.deepEqual([revived.source.source_id, revived.source.status, revived.source.enabled], [added.source.source_id, "active", true]);
+  assert.equal(boundNow(), null, "the revived source holds no account until the person binds one again");
 });
 
 test("RAC-2664 feed.sources.update@1 changes a source's own fields only: an account is not one of them, and retired @2 is gone", async t => {
@@ -1178,7 +1180,7 @@ const SENDER = "7d418963-cccf-4266-9875-c361543d8e29";
 const delivery = (key: string, sender = SENDER) => ({ notification_id: `n-${key}`, sender_plugin_id: sender, sender_name: "Sender", sender_install_id: "install-1", sender_generation: "g1",
   key, title: `Title ${key}`, summary: "A summary", body: `Body of ${key}`, open_plugin_id: sender, created_at: "2026-10-26T12:00:00.000Z" });
 /** The platform's notification service as a caller: the workflow audience under its own identity, holding what the receiving action declares. */
-function platformCaller(refuseFrom?: number, identity: { actor_id: string; audience: ActionCallContext["audience"] } = { actor_id: PLUGIN_NOTIFICATION_DELIVERY_ACTOR, audience: "workflow" }) {
+function platformCaller(refuseFrom?: number, identity: Pick<ActionCallContext, "actor_id" | "audience" | "principal"> = { actor_id: PLUGIN_NOTIFICATION_DELIVERY_ACTOR, audience: "workflow", principal: { kind: "system" } }) {
   let checks = 0;
   const context: ActionCallContext = { ...identity, project_id: DEMO_PROJECT_ID, permissions: [...RECEIVER.permissions],
     assert_authority_current: () => { checks += 1; if (refuseFrom !== undefined && checks >= refuseFrom) throw new ActionError("actions.forbidden", "the caller was revoked"); } };
@@ -1209,8 +1211,8 @@ test("RAC-1027 only the platform's notification service delivers: a person, a wo
   const f = await platform(t);
   const written = () => f.count("SELECT (SELECT count(*) FROM feed_sources WHERE kind = 'plugin') + (SELECT count(*) FROM feed_items) + (SELECT count(*) FROM attention_entries) AS n");
   const before = written();
-  for (const identity of [{ actor_id: OWNER, audience: "user" as const }, { actor_id: OWNER, audience: "workflow" as const }, { actor_id: PLUGIN_NOTIFICATION_DELIVERY_ACTOR, audience: "user" as const },
-    { actor_id: PLUGIN_NOTIFICATION_DELIVERY_ACTOR, audience: "agent" as const }]) {
+  for (const identity of [{ actor_id: OWNER, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const } }, { actor_id: OWNER, audience: "workflow" as const, principal: { kind: "workflow" as const, workflow_id: OWNER } }, { actor_id: PLUGIN_NOTIFICATION_DELIVERY_ACTOR, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const } },
+    { actor_id: PLUGIN_NOTIFICATION_DELIVERY_ACTOR, audience: "agent" as const, principal: { kind: "assistant" as const } }]) {
     await assert.rejects(f.client.invoke(platformCaller(undefined, identity).context, RECEIVER.reference, delivery("refused")), ActionError, JSON.stringify(identity));
   }
   // The platform's identity without the permissions the action declares is refused too.
@@ -1468,9 +1470,9 @@ test("FI-C-03 a synced item's retained text reaches its capture recommendation, 
   await assert.rejects(recommend(without(JUDGING)), { code: "actions.forbidden" }, "a caller who may not read the bodies is refused, not given a shorter list");
 
   // A caller without evidence:read is refused before Goals is asked or Feed writes anything.
-  await assert.rejects(f.client.invoke(caller(without(PROMOTE)).context, feedItemActions.promote, { item_id: itemId, expected_revision: before.revision }), { code: "actions.forbidden" });
+  await assert.rejects(f.client.invoke(caller(without(PROMOTE)).context, feedItemActions.promote, { item_id: itemId }), { code: "actions.forbidden" });
   assert.deepEqual([f.goalsAsked.created, f.goalsAsked.confirmed, (await read()).linked_goal_id], [[], [], null], "the refused promotion reached nothing");
-  const promoted = await f.client.invoke(caller(PROMOTE).context, feedItemActions.promote, { item_id: itemId, expected_revision: before.revision }) as { goal_id: string; created: boolean };
+  const promoted = await f.client.invoke(caller(PROMOTE).context, feedItemActions.promote, { item_id: itemId }) as { goal_id: string; created: boolean };
   assert.equal(promoted.created, true);
   assert.deepEqual([f.goalsAsked.created, f.goalsAsked.confirmed.map(row => [row.goal_id, row.source_id])], [[promoted.goal_id], [[promoted.goal_id, itemId]]]);
   assert.equal((await read()).linked_goal_id, promoted.goal_id);
@@ -1537,10 +1539,9 @@ test("RAC-1035 admitting an item to the Inbox asks the Inbox and Home to judge t
   // Ignoring the item settles its entry, and restoring it is allowed again: both write the Inbox, so both are actions that may.
   const open = () => f.count("SELECT count(*) AS n FROM attention_entries WHERE entry_id = ? AND status IN ('open', 'in_progress')", admitted.entry_id);
   assert.equal(open(), 1);
-  const revision = async () => (await f.client.invoke(caller(BODIES).context, feedQueryActions.item, { item_id: item.item_id }) as { item: { revision: number } }).item.revision;
-  await f.client.invoke(caller(JUDGING).context, feedItemActions.disposition, { item_id: item.item_id, disposition: "archived", expected_revision: await revision() });
+  await f.client.invoke(caller(JUDGING).context, feedItemActions.disposition, { item_id: item.item_id, disposition: "archived" });
   assert.equal(open(), 0, "ignoring the item closed its entry");
-  await f.client.invoke(caller(JUDGING).context, feedItemActions.restore, { item_id: item.item_id, expected_revision: await revision() });
+  await f.client.invoke(caller(JUDGING).context, feedItemActions.restore, { item_id: item.item_id });
 });
 
 // FI-C-08 (specs/.../feed-inbox-runtime-plugins.md §13): a hand-in that a rule admits to the Inbox, without a judgment, opens the entry in the same
@@ -1747,7 +1748,7 @@ async function sweepSourceChanges(store: LocalProjectDatabase, checks: number, a
   for (let k = 1; k <= checks + 2; k += 1) {
     const change = SOURCE_CHANGES[k % 3]!, { sourceId, call } = attempt(k), before = runs(sourceId), runsBefore = before.length, what = `${change} at check ${k}`;
     let atChange: { tables: string; runs: Array<{ run_id: string; operation_id: string }> } | undefined, seen = 0;
-    const who: ActionCallContext = { actor_id: OWNER, project_id: DEMO_PROJECT_ID, audience: "user", permissions: [...SYNC], assert_authority_current: () => {
+    const who: ActionCallContext = { actor_id: OWNER, project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...SYNC], assert_authority_current: () => {
       if (++seen !== k) return;
       if (db.inTransaction) { tally.inTransaction += 1; return; }
       changeSource(store, sourceId, change);
@@ -2143,7 +2144,7 @@ test("F-pm3-09 notification delivery judges only its own ingested item and entry
   await f.rule({ contains: "judged" }, "notif-rule");
   await f.client.invoke({
     actor_id: "demo-seed",
-    audience: "workflow",
+    audience: "workflow", principal: { kind: "workflow", workflow_id: "demo-seed" },
     project_id: DEMO_PROJECT_ID,
     permissions: ["feed:write", "storage:private", "sources:pull_public_feed", "attention:write", "context-ledger:write", "artifact:write"],
   }, { capability_id: "feed.demo.seed", version: 1 }, {});
@@ -2180,11 +2181,7 @@ test("F-pm3-09 feed.items.inbox flushes the exact manual Inbox entry rather than
   assert.equal(initialEntries[0]!.reason, "source_rule");
 
   f.seen.inbox.length = 0;
-  const current = await f.client.invoke(caller(BODIES).context, feedQueryActions.item, { item_id: written.item_id }) as { item: { revision: number } };
-  await f.client.invoke(caller(JUDGING).context, feedItemActions.inbox, {
-    item_id: written.item_id,
-    expected_revision: current.item.revision,
-  });
+  await f.client.invoke(caller(JUDGING).context, feedItemActions.inbox, { item_id: written.item_id });
   const manualEntry = f.entriesOf(written.item_id).find(entry => entry.reason === "manual");
   assert.ok(manualEntry && manualEntry.entry_id !== initialEntries[0]!.entry_id);
   assert.deepEqual(f.seen.inbox.flat(), [manualEntry.entry_id], "manual admission judges the manual entry, not the older source_rule entry");

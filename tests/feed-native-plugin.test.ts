@@ -658,7 +658,7 @@ test("RAC-2507 RAC-2512 Feed stage and reader keep instance data, current sugges
         return { recommendations: [{ item_id: item.item_id, suggested_behavior_ids: [FEED_SAVE_OPTION_ID] }] };
       }, inboxEntries: async () => waitForInbox ? waitForInbox() : entries, promoteAvailable: async () => promote } }) });
   t.after(dispose);
-  const caller: ActionCallContext = { actor_id: "stage-reader", audience: "user", project_id: projectId, permissions: [...new Set(definitions.flatMap(definition => definition.action.permissions))] };
+  const caller: ActionCallContext = { actor_id: "stage-reader", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId, permissions: [...new Set(definitions.flatMap(definition => definition.action.permissions))] };
   const stage = await service.invoke(caller, feedQueryActions.stage, {});
   assert.deepEqual(stage.source_catalog, catalog); assert.equal(catalogReads, 1);
   assert.equal(stage.connector_auth.github.bound, true);

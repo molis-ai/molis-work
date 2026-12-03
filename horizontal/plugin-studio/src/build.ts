@@ -48,7 +48,7 @@ export interface StudioBuildResult {
 }
 
 /** Entry points a standard plugin has; the client one is optional. */
-const ENTRIES = [["src/index.ts", "index.js"], ["src/client.ts", "client.js"]] as const;
+const ENTRIES = [["src/index.ts", "index.mjs"], ["src/client.ts", "client.mjs"]] as const;
 /** The two platform packages every plugin may import; they resolve from the Studio's own installation, not the draft. */
 const PLATFORM_PACKAGES = ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-contracts"];
 /** Not copied: a repository's history is no part of a plugin and is never bundled. */
@@ -156,11 +156,15 @@ async function snapshot(scope: SnapshotScope, rel: string, target: string, liste
   }
 }
 
-/** A system error from reading the draft (it changed or became unreadable mid-copy) becomes the Studio's own, named inside the draft. */
+/**
+ * A system error from reading the draft (it changed or became unreadable mid-copy) becomes the Studio's own, named inside the draft.
+ * Something gone (ENOENT), a directory that is no longer one (ENOTDIR) or a link that now stands where the listing saw a directory
+ * (ELOOP: the copy never follows one) all mean the draft changed under the build.
+ */
 function withoutPath(error: unknown, rel: string): unknown {
   if (error instanceof ActionError) return error;
   const code = (error as NodeJS.ErrnoException | null)?.code;
-  return code === "ENOENT" || code === "ENOTDIR"
+  return code === "ENOENT" || code === "ENOTDIR" || code === "ELOOP"
     ? studioErrors.build_draft_changed("草稿在构建时被改动了，请再构建一次", { path: rel || "." })
     : studioErrors.build_draft_unreadable("草稿里有读不了的文件", { path: rel || ".", ...(code ? { errno: code } : {}) });
 }

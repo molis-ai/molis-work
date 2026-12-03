@@ -13,7 +13,7 @@ test("BL221-REFUSAL-03 a malformed persisted checker is refused without rewritin
   const workspaces = ["broken", "healthy"].map(id => ({ workspace_id: id, canonical_path: join(root, id), realpath_verified: true, display_name: id }));
   await Promise.all(workspaces.map(workspace => mkdir(workspace.canonical_path)));
   const reference = molisWorkHostProjectReference({ databasePath: join(root, "project.db"), projectId: "checkers" });
-  const person = { actor_id: "web-user", project_id: reference.project_id, audience: "user" as const, permissions: ["projects:settings"] };
+  const person = { actor_id: "web-user", project_id: reference.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["projects:settings"] };
   const checker = { checker_id: "node", display_name: "Node", executable: "node", args: ["--check", "{file}"], applies_to: [".js"], cwd: ".", timeout_ms: 30_000 };
   let models = 0;
   const open = () => {

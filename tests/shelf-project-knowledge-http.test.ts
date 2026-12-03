@@ -78,7 +78,7 @@ test("Shelf saves the confirmed full text into project knowledge, a new version 
     const item = (await request(shelf + "/items", { filename, bytes_base64: bytes.toString("base64") })).body.item;
     assert.equal((await request(`${at(project)}/items/${item.item_id}/project-material`)).status, 400, filename);
   }
-  const sample = await openTestShelfStore(home, { disabled: true }).seedSample();
+  const sample = await openTestShelfStore(home).seedSample();
   assert.equal((await request(`${at(project)}/items/${sample.item_id}/project-material`)).status, 400);
   assert.deepEqual([...new Set(documents().listArtifacts(project.project_id, { artifact_type_id: IMPORTED_DOCUMENT_TYPE }).map(row => row.artifact_id))], [save.body.reference.artifact_id]);
 });

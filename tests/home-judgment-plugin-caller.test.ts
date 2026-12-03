@@ -36,7 +36,7 @@ async function fixture(t: import("node:test").TestContext) {
   } };
   const test = await openTestHome(t, { host: { functions: options } });
   const project = await test.createProject("Home dock plugin caller", ["feed", "inbox"]), reference = project.reference, host = test.host;
-  const user: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user", permissions: [...PERSON, ...GOALS_ACTION_PERMISSIONS] };
+  const user: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...PERSON, ...GOALS_ACTION_PERMISSIONS] };
   const runtime = await host.withProject(reference, runtime => runtime);
   const owned = new Set<string>();
   const registry = host.actionRegistry(reference);

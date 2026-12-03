@@ -21,7 +21,7 @@ import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 const PERSON: ActionCallContext = {
   actor_id: LOCAL_PERSON_ACTOR_ID,
   project_id: null,
-  audience: "user",
+  audience: "user", principal: { kind: "human", entry: "workbench" },
   permissions: [],
 };
 

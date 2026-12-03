@@ -142,14 +142,14 @@ test("RAC-2518 RAC-2519 a replaced or hidden account picker cannot return a late
   } finally { await close(); }
 });
 
-test("a hung UI asset times out, retries and ignores the late first response without remounting or losing the last selection", { timeout: 60_000 }, async t => {
+test("D70: a hung UI asset only says it is still loading; Reload ends that attempt, its late answer mounts nothing, and the client registers and mounts once", { timeout: 60_000 }, async t => {
   const browser = await openGoalBrowser(t, "seeded"); if (!browser) return;
   const { evaluate, click, waitFor, command, sessionId, navigate } = browser;
   const child = await pluginFrameBrowser(t,browser,"pages");
   const sessions = new Set<string>(); let holdAsset = true;
   t.after(browser.on("Target.detachedFromTarget", params => { sessions.delete(String(params.sessionId)); }));
-  await pluginFrameInitScript(t, browser, `window.reviewPagesMounts=0;
-    window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='pages'?(...args)=>{window.reviewPagesMounts++;return value(...args)}:value;return true}});
+  await pluginFrameInitScript(t, browser, `window.reviewPagesMounts=0; window.reviewPagesRegistrations=0;
+    window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){if(key==='pages')window.reviewPagesRegistrations++;target[key]=key==='pages'?(...args)=>{window.reviewPagesMounts++;return value(...args)}:value;return true}});
   `, async session => { sessions.add(session); if (holdAsset) await command("Fetch.enable", { patterns: [{ urlPattern: "*/assets/molis-work-plugins/pages.js", requestStage: "Request" }] }, session); });
   await navigate(() => command("Page.navigate", { url: browser.origin + "/projects/" + browser.projectId + "/" }, sessionId));
   await evaluate(`(() => {
@@ -163,18 +163,27 @@ test("a hung UI asset times out, retries and ignores the late first response wit
     root.dispatchEvent(new CustomEvent('molis-work:select-item', { bubbles: true, detail: { itemId: 'superseded-selection' } }));
     root.dispatchEvent(new CustomEvent('molis-work:select-item', { bubbles: true, detail: { itemId: null } }));
   })()`);
-  await waitFor("document.querySelector('[data-work-surface=pages]').dataset.uiClientState === 'failed'", 13_000);
-  assert.equal(await evaluate("document.querySelector('[data-work-surface=pages]').inert"), false);
-  assert.equal(await evaluate("document.querySelector('[data-work-surface=pages]').hasAttribute('aria-busy')"), false);
-  await click('[data-work-surface=pages] [data-ui-client-retry]');
-  await waitFor("document.querySelector('[data-work-surface=pages]').dataset.uiClientState === 'loading'");
-  // Release both the removed first script's network request and the retry's request.
+  // After 10 s the view only says it is still loading: no failure, the guard stays on the frame.
+  await waitFor("!!document.querySelector('[data-work-surface=pages] > [data-ui-client-slow-notice]')", 20_000);
+  assert.deepEqual(await evaluate(`(() => { const root = document.querySelector('[data-work-surface=pages]'), frame = root.querySelector('iframe[data-plugin-frame]');
+    window.reviewFirstFrame = frame;
+    return [root.dataset.uiClientState, root.getAttribute('aria-busy'), frame.inert, !!root.querySelector('[data-ui-client-retry]')]; })()`),
+  ["loading", "true", true, false]);
+  // A real press on the note's button (the fixture's click waits for every surface to settle, and this one is still loading).
+  const reload = await evaluate<{ x: number; y: number }>(`(() => { const box = document.querySelector('[data-work-surface=pages] [data-ui-client-slow-reload]').getBoundingClientRect();
+    return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()`);
+  for (const type of ["mousePressed", "mouseReleased"]) await command("Input.dispatchMouseEvent", { type, button: "left", clickCount: 1, ...reload }, sessionId);
+  // Reload ends the first attempt: its frame and port are gone, so its held answer can never mount.
+  await waitFor("!window.reviewFirstFrame.isConnected && document.querySelectorAll('[data-work-surface=pages] iframe[data-plugin-frame]').length === 1");
+  assert.equal(await evaluate("document.querySelector('[data-work-surface=pages]').dataset.uiClientState"), "loading");
+  // Release both the first attempt's held request and the new attempt's.
   holdAsset = false;
-  await Promise.all([...sessions].map(session => command("Fetch.disable", {}, session)));
-  await waitFor("document.querySelector('[data-work-surface=pages]').dataset.uiClientState === 'ready'");
-  assert.equal(await child.evaluate("window.reviewPagesMounts"), 1);
+  await Promise.all([...sessions].map(session => command("Fetch.disable", {}, session).catch(() => undefined)));
+  await waitFor("document.querySelector('[data-work-surface=pages]').dataset.uiClientState === 'ready' && !document.querySelector('[data-work-surface=pages] > [data-ui-client-slow-notice]')");
+  assert.deepEqual(await child.evaluate("[window.reviewPagesRegistrations, window.reviewPagesMounts]"), [1, 1], "the client registers once and mounts once");
   assert.deepEqual(await evaluate("window.reviewLastSelection"), { itemId: null });
   assert.equal(await evaluate("document.querySelector('[data-work-surface=pages]').retainedClientRoot"), true);
+  assert.equal(await evaluate("document.querySelectorAll('[data-work-surface=pages] iframe[data-plugin-frame]').length"), 1);
   await click('[data-plugin-strip] [data-plugin-id="home"]');
   await click('[data-plugin-strip] [data-plugin-id="pages"]');
   assert.equal(await child.evaluate("window.reviewPagesMounts"), 1);

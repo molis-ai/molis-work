@@ -299,7 +299,6 @@ export const SIDE_PANE_FACTORY = String.raw`({ops,getState,save=()=>{},remember=
   let selectionRevision=0;
   const ready=(inner,run)=>'loaded' in inner.dataset?run():inner.addEventListener('load',run,{once:true});
   let undoTimer=0;
-  const live=document.createElement('div');live.setAttribute('role','status');live.className='mw-sr-only';document.body.append(live);
   const undoLabel=record=>globalThis.t.text("workbench.side-panel.reopen-plugin",{plugin:record.title});
   const drawUndo=()=>{
     document.querySelector('[data-side-undo]')?.remove();
@@ -393,7 +392,7 @@ export const SIDE_PANE_FACTORY = String.raw`({ops,getState,save=()=>{},remember=
     const tab=tabOf(button?.dataset.sideTab);if(!tab)return;
     const record=ops.closeSideTab(getState(),tab.id);if(!record)return;
     clearTimeout(undoTimer);undoTimer=setTimeout(drawUndo,6020);
-    live.textContent=globalThis.t.text("workbench.side-panel.closed-plugin",{plugin:record.title})+' · '+undoLabel(record);
+    window.molisAnnounce?.(globalThis.t.text("workbench.side-panel.closed-plugin",{plugin:record.title})+' · '+undoLabel(record));
     remember?.(record,()=>reopen(record));
     if(open&&!side().open)setOpen(false);else if(record.active&&open)select(current());else draw();
     save();
@@ -537,7 +536,6 @@ export const SIDE_PANE_FACTORY = String.raw`({ops,getState,save=()=>{},remember=
   // press lands on is still the one that takes the click.
   new MutationObserver(records=>{if(records.some(record=>record.target!==strip))draw();}).observe(strip,{subtree:true,attributes:true,attributeFilter:['hidden']});
   paint();select(current(),undefined,true);
-  addEventListener('molis:shelf-send-tui',event=>{const body=panel.querySelector('[data-side-body^="plugin:shelf/"]'),inner=body?.querySelector('[data-side-frame]');if(!body||!inner||'loaded' in inner.dataset)return;load(body);ready(inner,()=>inner.contentWindow?.postMessage({type:'molis:shelf-desktop-event',name:'molis:shelf-send-tui',detail:event.detail??null},location.origin));});
   // The workspace read another state (a reload's, a reset): the side shows what that one says, without saving it again. A
   // narrow window (760 and under, where only the focused pane shows: the side is a sheet over half the work) loads with the
   // side collapsed, its tabs, current tab and width as kept; the saved open stays, so a wide window opens it again.

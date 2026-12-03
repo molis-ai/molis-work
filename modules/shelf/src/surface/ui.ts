@@ -110,11 +110,6 @@ export function renderShelfWorkbench(model: ShelfListModel): string {
         <span class="shelf-paper" role="button" tabindex="0" data-shelf-use-material>${SHELF_GLYPH.download}${uiText("shelf.bar.use-as-material")}</span>
       </div>
       <div class="shelf-preview" data-shelf-preview></div>
-      <div class="shelf-tty" data-shelf-tty>
-        <div class="shelf-tty-bar"><span class="tone-plum">${uiText("shelf.bar.conversation")}</span> · <span data-shelf-tty-actor>${uiText("shelf.ui.sending-to-the-terminal-is")}</span><span style="margin-left:auto"><span class="shelf-paper quiet" role="button" tabindex="0" data-shelf-fold-talk>${uiText("shelf.ui.collapse-all")}</span></span></div>
-        <div class="shelf-tty-screen" data-shelf-tty-screen></div>
-        <div class="shelf-tty-in"><input data-shelf-tty-input placeholder="${uiText("shelf.ui.send-to-the-current-terminal")}"></div>
-      </div>
       <div class="shelf-drawer" data-shelf-drawer>
         <p class="shelf-confirm-head">
           <span class="shelf-confirm-title" data-shelf-confirm-title>${uiText("shelf.confirm.extract-pdf-text")}</span>
@@ -152,7 +147,7 @@ export function renderShelfWorkbench(model: ShelfListModel): string {
 }
 
 function renderDropOverlay(_p: ShelfUiPrimitives): string {
-  return `<div class="shelf-drop" data-shelf-drop data-drop-target aria-hidden="true"><div class="shelf-drop-veil"></div><div class="shelf-drop-frame"></div><div class="shelf-drop-card">${SHELF_GLYPH.tray}<b>${uiText("shelf.bar.add-to-materials")}</b><p>${uiText("shelf.ui.to-send-a-terminal-drop")}</p></div></div>`;
+  return `<div class="shelf-drop" data-shelf-drop data-drop-target aria-hidden="true"><div class="shelf-drop-veil"></div><div class="shelf-drop-frame"></div><div class="shelf-drop-card">${SHELF_GLYPH.tray}<b>${uiText("shelf.bar.add-to-materials")}</b></div></div>`;
 }
 
 /** DropAgent colours the group's type mark and keeps the label neutral. */

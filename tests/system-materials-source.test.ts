@@ -106,7 +106,7 @@ test("BSH-06 the person agrees to a shipped plugin's default from system.materia
   assert.equal(new HomeConsentLedger(f.home).consents(DIFF_ID).length, rows);
   // Not through the settings entry (a forged audit line, or none): refused before the ledger.
   for (const user_action of [undefined, { source: "web", conversation_ref: "web:settings:plugin-consents", message_ref: "web:request:forged" }] as const) {
-    await assert.rejects(f.host.homeActionClient().invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", permissions: PLUGIN_CONSENT_PERMISSIONS, ...(user_action ? { user_action } : {}) },
+    await assert.rejects(f.host.homeActionClient().invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PLUGIN_CONSENT_PERMISSIONS, ...(user_action ? { user_action } : {}) },
       pluginConsentActions.grantDefaultSource, { plugin_id: DIFF_ID, port: "after" }), (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden");
   }
   assert.ok(!new HomeConsentLedger(f.home).consents(DIFF_ID).some(row => row.subject.startsWith("after<-system.materials") && row.granted_by === "user"));

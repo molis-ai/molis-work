@@ -37,7 +37,7 @@ export function renderPluginSlots(view: Pick<MolisWorkSettingsView, "plugin_slot
           <option value=""${slot.connection_id ? "" : " selected"}>${slot.tenant ? uiText("workbench.settings-plugin-slots.no-account-plugin-cannot-send-requests-service") : uiText("workbench.settings-plugin-slots.no-account-requests-carry-no-credentials")}</option>${options}</select></label>
         ${!accounts.length || reconnect ? `<button class="mw-btn mw-btn--secondary" type="button" data-connector-open="${e(slot.service_id)}">${uiText(reconnect ? "workbench.settings-plugin-slots.reconnect-service" : "workbench.settings-plugin-slots.connect-service", { service })}</button>` : ""}
       </div>
-      <div class="settings-connection-result" data-plugin-slot-result role="status" aria-live="polite" hidden></div>
+      <div class="settings-connection-result" data-plugin-slot-result hidden></div>
     </div>`;
   }).join("");
   const project = view.context_project;

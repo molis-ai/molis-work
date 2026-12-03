@@ -7,7 +7,7 @@ import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 function registeredFunctionActions(service: import("@molis-ai/molis-work-module-judgment-rules").FunctionsService) {
   const actions = new ActionService();
   actions.registerProvider(functionsActionProvider({ read: run => run(service), run: run => run(service), credentialAvailable: () => service.settingsStatus().has_credential }));
-  return bindActionClient(actions, () => ({ actor_id: "test", project_id: null, audience: "user", permissions: ["functions:invoke", "functions:manage"] }));
+  return bindActionClient(actions, () => ({ actor_id: "test", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["functions:invoke", "functions:manage"] }));
 }
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -747,7 +747,7 @@ test("invoke by key goes through the Functions actions, drafts stay hidden, and 
       credential: () => "sk-test", provider: fixtureProvider({ choice: "no" }), env: {},
     } });
     const actions = bindActionClient(actionHost.homeActionClient(), () => ({
-      actor_id: "test-mcp", project_id: null, audience: "mcp", permissions: ["functions:invoke", "functions:manage"],
+      actor_id: "test-mcp", project_id: null, audience: "mcp", principal: { kind: "mcp_client", client_id: "test-mcp" }, permissions: ["functions:invoke", "functions:manage"],
     }));
     const listedMcp = await actions.invoke(functionsActions.list, {}) as { functions: Array<{ function_key: string }> };
     assert.ok(listedMcp.functions.some((item) => item.function_key === live.function_key));

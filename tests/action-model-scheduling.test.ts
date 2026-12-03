@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 
+import { simulatedPrincipal } from "./fixtures/principals.js";
 /**
  * Serial project or Home operations wait for each other. An action that waits on a model inside its handler must run
  * beside that queue (and commit only against what it read), or one slow reply stalls every other operation.
@@ -15,13 +16,13 @@ const configurationOnly = (id: string) => id.startsWith("scenes.enable:");
 
 test("every action that waits on a model runs beside the serial queue unless it is listed with a reason", async () => {
   const home = await mkdtemp(join(tmpdir(), "action-model-scheduling-"));
-  const host = new MolisWorkLocalHost({ homeDirectory: home });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin" });
   const ref = molisWorkHostProjectReference({ databasePath: join(home, "a.sqlite"), projectId: "a" });
   const found = new Map<string, string | undefined>();
   try {
     for (const audience of ["user", "agent", "workflow", "mcp", "plugin"] as const) {
       for (const [project, reference] of [["a", ref], [null, undefined]] as const) {
-        for (const view of await host.inspectActions({ actor_id: "web-user", project_id: project, audience, permissions: [] }, reference)) {
+        for (const view of await host.inspectActions({ actor_id: "web-user", project_id: project, audience, principal: simulatedPrincipal(audience, "web-user"), permissions: [] }, reference)) {
           if ((view.action.execution?.cost === "metered" || view.capability_id === "feed.sources.sync" || view.action.permissions.some(permission => permission === "model:invoke" || permission === "functions:invoke")) && !configurationOnly(view.capability_id)) {
             assert.equal(view.action.execution?.cost, "metered", `${view.capability_id} must disclose its model use`);
             found.set(`${view.capability_id}@${view.version}`, view.action.scheduling);
@@ -39,7 +40,7 @@ test("every action that waits on a model runs beside the serial queue unless it 
 test("real Native AI declarations reach the plugin capability catalog as metered", async () => {
   const { capabilityCatalog } = await import('../apps/local-host/dist/installed-plugin-catalog.js');
   const home = await mkdtemp(join(tmpdir(), 'native-execution-policy-'));
-  const host = new MolisWorkLocalHost({ homeDirectory: home });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin" });
   const ref = molisWorkHostProjectReference({ databasePath: join(home, 'a.sqlite'), projectId: 'a' });
   try {
     const catalog = await capabilityCatalog({ registry: host.actionRegistry(ref), client: host.actionClient(ref), project_id: 'a', inspect: caller => host.inspectActions(caller, ref) }, 'web-user');

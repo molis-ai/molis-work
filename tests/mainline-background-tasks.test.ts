@@ -22,7 +22,7 @@ const task = (id: string, extra: Record<string, unknown> = {}, commands: unknown
   updated_at: "2026-11-14T08:00:00.000Z", executor: { kind: "plugin", label: "示例" }, serves: [], scope: "project", commands, decisions: [], open: null, ...extra });
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
 const person = (projectId: string, permissions: readonly string[] = [MAINLINE_READ_PERMISSION, MAINLINE_CONTROL_PERMISSION, "homebg:read"], change: Partial<ActionCallContext> = {}): ActionCallContext =>
-  ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: projectId, permissions: [...permissions], ...change });
+  ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId, permissions: [...permissions], ...change });
 
 test("SUP-09 a task waiting on more than ten held reviews keeps every one of them on its row", () => {
   const ids = Array.from({ length: 12 }, (_, index) => `review-${index + 1}`);
@@ -87,7 +87,7 @@ test("S-49 WLHR-01 WLHR-02: only the page gets the original proposal and only th
   assert.deepEqual(row.decisions.map(decision => decision.id), ["owned"]);
   assert.match(JSON.stringify(row), /review content from the queue/);
   assert.doesNotMatch(JSON.stringify(row), /other-(?:project|plugin|install|session)\.md|Invented proposal|held_reviews/);
-  const assistant = person(project.project_id, [], { audience: "agent", actor_kind: "runtime", skill_round: { consumer: "assistant", named: [] } });
+  const assistant = person(project.project_id, [], { audience: "agent", principal: { kind: "assistant" }, actor_kind: "runtime", skill_round: { consumer: "assistant", named: [] } });
   const copy = await client.invoke(assistant, { capability_id: "assistant.background.read", version: 1 }, {}) as { tasks: Array<{ subject: { id: string }; asks: string[] }> };
   assert.deepEqual(copy.tasks.find(task => task.subject.id === "held")?.asks, [], "the Assistant's reading copy sees the waiting task without the original proposal title");
   assert.doesNotMatch(JSON.stringify(copy), /owned\.md|review content from the queue/);
@@ -245,8 +245,8 @@ test("WLN-10, PWA-135 background.tasks.decide answers exactly what the task stil
   assert.deepEqual(await client.invoke(me, mainlineActions.decide, ask("q1", "approve") as never), { role: "approve", output: { answered: "yes" } });
   assert.deepEqual(await client.invoke(me, mainlineActions.decide, ask("q2", "approve") as never), { role: "approve", output: { answered: "yes-2" } });
   assert.deepEqual(await client.invoke(me, mainlineActions.decide, ask("q1", "revise", "  标题别改  ") as never), { role: "revise", output: { answered: "no" } });
-  assert.deepEqual(plugin.state.answers, [{ project: a.project_id, job: "j1", verdict: "yes", audience: "user" }, { project: a.project_id, job: "j1", verdict: "yes-2", audience: "user" },
-    { project: a.project_id, job: "j1", verdict: "no", note: "标题别改", audience: "user" }]);
+  assert.deepEqual(plugin.state.answers, [{ project: a.project_id, job: "j1", verdict: "yes", audience: "user", principal: { kind: "human", entry: "workbench" } }, { project: a.project_id, job: "j1", verdict: "yes-2", audience: "user", principal: { kind: "human", entry: "workbench" } },
+    { project: a.project_id, job: "j1", verdict: "no", note: "标题别改", audience: "user", principal: { kind: "human", entry: "workbench" } }]);
 
   const refused = async (input: unknown, expected: string, why: string, caller = me) => {
     const before = plugin.state.answers.length;

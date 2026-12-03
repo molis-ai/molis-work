@@ -142,7 +142,7 @@ for (const invalidation of ["cancel", "revoke", "publication", "provider"] as co
   let withdraw = register(), launchSignal: AbortSignal | undefined;
   const invoke: CharactersInvoke = (signal, reference, input) => {
     if (reference.capability_id === "characters.launch") launchSignal = signal;
-    return service.invoke({ actor_id: "user", project_id: DEMO_PROJECT_ID, audience: "user", permissions: CHARACTER_ACTION_PERMISSIONS, signal }, reference, input);
+    return service.invoke({ actor_id: "user", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: CHARACTER_ACTION_PERMISSIONS, signal }, reference, input);
   };
   const server = createServer((request, response) => { void handleCharactersHttp(request, response, new URL(request.url!, "http://localhost"), invoke)
     .then(handled => { if (!handled) { response.writeHead(404); response.end("{}"); } }); });

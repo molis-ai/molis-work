@@ -29,14 +29,7 @@ fn tray_words() {
         "stopped",
         "stopped-tip",
     ];
-    let wheel_fields = [
-        "shelf",
-        "send",
-        "summarize",
-        "extract",
-        "translate",
-        "to-markdown",
-    ];
+    let wheel_fields = ["shelf", "summarize", "extract", "translate", "to-markdown"];
     let dialog_fields = [
         "choose-folder-prompt",
         "choose-folder-message",

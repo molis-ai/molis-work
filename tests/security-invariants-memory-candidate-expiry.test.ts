@@ -89,9 +89,12 @@ test(`QEA-51/QEA-52 · read-only actions and abandoned Assistant reads never set
 
   holdWrite = true;
   let revoked = false;
-  const upkeep = client.invoke({ ...person, signal: writeController.signal, validate_authority: reference => {
-    if (revoked && reference.capability_id === memoryActions.upkeep.capability_id) throw new ActionError("actions.permission_revoked", "fixture authority revoked");
-  } }, memoryActions.upkeep, {});
+  // One authority, as a real caller holds it: revoking it is seen by the asynchronous check and the synchronous one before the commit alike.
+  const authority = (reference?: { capability_id: string }) => {
+    if (revoked && reference?.capability_id === memoryActions.upkeep.capability_id) throw new ActionError("actions.permission_revoked", "fixture authority revoked");
+  };
+  const upkeep = client.invoke({ ...person, signal: writeController.signal, validate_authority: async reference => authority(reference),
+    assert_authority_current: reference => authority(reference) }, memoryActions.upkeep, {});
   const cancelled = assert.rejects(upkeep);
   await writeEntered.promise;
   const ledger = openMemoryLedger({ homeDirectory: home.home });

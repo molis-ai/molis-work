@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { RISK_READ, RISK_WRITE, riskActions, riskPresentationActions, riskReviewActions, riskSearchActions, toRiskReview, type RiskRecord, type RiskReview } from "@molis-ai/molis-work-plugin-risk";
+import { SEARCH_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/search";
 import { scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -44,14 +45,13 @@ test("AC-M1-01 Risk replicates first delivery, edits, conflicts and tombstones a
   assert.equal(first.events.length, 3);
   assert.deepEqual(first.links.map(link => (link as { subject: unknown }).subject), [subject]);
   assert.equal(b.withReplica(replica => replica.next()), null);
-  const update = (device: typeof source, expected_revision: number, title: string) => call(device, riskActions.update, { ...fields, expected_revision, title });
-  await call(source, riskActions.setStatus, { ...fields, expected_revision: 3, status: "mitigating" });
+  const update = (device: typeof source, title: string) => call(device, riskActions.update, { ...fields, title });
+  await call(source, riskActions.setStatus, { ...fields, status: "mitigating" });
   await transfer(next(), 2);
   const imported = (await call(target, riskActions.get, fields)).risk;
   assert.equal(imported.status, "mitigating");
-  assert.equal(await code(update(target, first.risk.revision, "Stale")), "risk.conflict");
-  await update(target, imported.revision, "Local choice");
-  await update(source, 4, "Remote choice");
+  await update(target, "Local choice");
+  await update(source, "Remote choice");
   await transfer(next(), 3);
   const conflict = b.withReplica(replica => replica.inspectConflict!(initial.key));
   assert.ok(conflict);
@@ -110,30 +110,32 @@ async function fixture(t: Parameters<typeof serveHomeRuntime>[0]) {
   return { here, call, caller };
 }
 
-test("RISK-01 RISK-02 a risk is recorded, read back with its history, changed at the revision read, and closed", { timeout: 60_000 }, async t => {
+test("RISK-01 RISK-02 a risk is recorded, read back with its history, changed with the last save winning, and closed", { timeout: 60_000 }, async t => {
   const { call } = await fixture(t);
   const { risk } = await call<{ risk: RiskRecord }>(riskActions.create, { title: " 供应商延期 ", statement: "交付可能晚两周", impact: "high", likelihood: "medium", owner_name: "小李" });
   assert.equal(risk.title, "供应商延期");
   assert.equal(risk.status, "open");
   assert.equal(risk.revision, 1);
   assert.equal(risk.treatment, "");
-  const updated = await call<{ risk: RiskRecord }>(riskActions.update, { risk_id: risk.risk_id, expected_revision: 1, treatment: "找备选供应商" });
+  const updated = await call<{ risk: RiskRecord }>(riskActions.update, { risk_id: risk.risk_id, treatment: "覆盖" });
   assert.equal(updated.risk.revision, 2);
-  // Stale revision: refused with the current record, nothing overwritten.
-  const stale = await call(riskActions.update, { risk_id: risk.risk_id, expected_revision: 1, treatment: "覆盖" }).catch((error: ActionError) => error);
-  assert.ok(stale instanceof ActionError);
-  assert.equal(stale.code, "risk.conflict");
-  assert.equal((stale.details as { current: RiskRecord }).current.treatment, "找备选供应商");
+  // On this machine the last save wins (spec slimming §5.8): nothing is compared, the later save replaces the earlier one.
+  const later = await call<{ risk: RiskRecord }>(riskActions.update, { risk_id: risk.risk_id, treatment: "找备选供应商" });
+  assert.equal(later.risk.treatment, "找备选供应商");
+  assert.equal(later.risk.revision, 3);
+  // No length of the risk's own words is capped (spec slimming §5.4): a statement past the old 8,000 characters is stored as written.
+  const long = "很".repeat(8_001);
+  assert.equal((await call<{ risk: RiskRecord }>(riskActions.update, { risk_id: risk.risk_id, statement: long })).risk.statement, long);
   await call(riskActions.addNote, { risk_id: risk.risk_id, text: "已联系备选" });
-  const closed = await call<{ risk: RiskRecord }>(riskActions.setStatus, { risk_id: risk.risk_id, expected_revision: 3, status: "closed", note: "已按期交付" });
+  const closed = await call<{ risk: RiskRecord }>(riskActions.setStatus, { risk_id: risk.risk_id, status: "closed", note: "已按期交付" });
   assert.equal(closed.risk.status, "closed");
   assert.ok(closed.risk.closed_at);
-  assert.equal(await code(call(riskActions.update, { risk_id: risk.risk_id, expected_revision: 4, title: "改" })), "risk.closed");
+  assert.equal(await code(call(riskActions.update, { risk_id: risk.risk_id, title: "改" })), "risk.closed");
   assert.equal(await code(call(riskActions.addNote, { risk_id: risk.risk_id, text: "关掉之后又写一笔" })), "risk.closed", "a closed risk is read-only for notes too");
   const read = await call<{ events: Array<{ kind: string; detail: Record<string, unknown> }> }>(riskActions.get, { risk_id: risk.risk_id });
-  assert.deepEqual(read.events.map(event => event.kind), ["status", "note", "updated", "created"]);
+  assert.deepEqual(read.events.map(event => event.kind), ["status", "note", "updated", "updated", "updated", "created"]);
   assert.deepEqual(read.events[0]!.detail, { status: "closed", previous_status: "open", text: "已按期交付" }, "values and the person's words, no translated sentence");
-  assert.deepEqual(read.events[2]!.detail, { fields: ["treatment"] });
+  assert.deepEqual(read.events.slice(2, 5).map(event => event.detail), [{ fields: ["statement"] }, { fields: ["treatment"] }, { fields: ["treatment"] }]);
   assert.equal(await code(call(riskActions.get, { risk_id: "risk-missing" })), "risk.not_found");
 });
 
@@ -143,7 +145,7 @@ test("RISK-02 the overview lists open risks by default, filters, and pages by cu
   for (const [title, impact] of [["一", "high"], ["二", "low"], ["三", "high"]] as const) {
     made.push((await call<{ risk: RiskRecord }>(riskActions.create, { title, statement: "s", impact, likelihood: "low", owner_name: title === "二" ? "小王" : null })).risk);
   }
-  await call(riskActions.setStatus, { risk_id: made[1]!.risk_id, expected_revision: 1, status: "closed" });
+  await call(riskActions.setStatus, { risk_id: made[1]!.risk_id, status: "closed" });
   type Page = { risks: Array<RiskRecord & { links: unknown[] }>; owners: string[]; next_cursor: string | null };
   const open = await call<Page>(riskActions.list, {});
   assert.deepEqual(open.risks.map(risk => risk.title).sort(), ["一", "三"]);
@@ -187,6 +189,11 @@ test("RISK-03 a risk links an object only through its owner's reader, and never 
     links: [{ kind: "risk", id: "risk-gone" }] })), "risk.invalid", "create refuses an unreadable link like links.add");
   const removed = await call<{ links: unknown[] }>(riskActions.removeLink, { risk_id: a.risk_id, subject: { kind: "risk", id: b.risk_id } });
   assert.deepEqual(removed.links, []);
+  // No count of links is capped (spec slimming §5.4): a 21st object is linked like the first.
+  const others = [];
+  for (let index = 0; index < 21; index++) others.push((await call<{ risk: RiskRecord }>(riskActions.create, { title: `第 ${index} 个`, statement: "s", impact: "low", likelihood: "low" })).risk);
+  for (const other of others) await call(riskActions.addLink, { risk_id: a.risk_id, subject: { kind: "risk", id: other.risk_id } });
+  assert.equal((await call<{ links: unknown[] }>(riskActions.get, { risk_id: a.risk_id })).links.length, 21);
 });
 
 test("RISK-05 other plugins read risks through the public source: reader, search and presentation", { timeout: 60_000 }, async t => {
@@ -207,6 +214,17 @@ test("RISK-05 other plugins read risks through the public source: reader, search
   const home = await call<{ subjects: unknown[] }>(overview!, {}, reader);
   assert.deepEqual(home.subjects, [{ kind: "risk", id: risk.risk_id }]);
   assert.equal(await code(call(riskActions.create, { title: "x", statement: "s", impact: "low", likelihood: "low" }, reader)), "actions.forbidden", "reading does not let one write");
+  // RISK-09 the link pickers search as the person (actions:delegate): every source they can read, not only the ones Risk consumes.
+  type Found = { candidates: Array<{ kind: string; id: string; label: string }> };
+  const finder = person([...RISK_READ, SEARCH_READ_PERMISSION], here.project_id);
+  const found = await call<Found>(riskActions.findLinks, { query: "上线延期", limit: 8 }, finder);
+  assert.deepEqual(found.candidates.filter(item => item.kind === "risk").map(item => [item.id, item.label]), [[risk.risk_id, "上线延期"]]);
+  const byKind = await call<Found>(riskActions.findLinks, { query: "上线", kinds: ["risk"], limit: 8 }, finder);
+  assert.deepEqual(byKind.candidates.map(item => [item.kind, item.id]), [["risk", risk.risk_id]]);
+  // Only the person's own page uses it: an agent, MCP client or workflow searches with search.query itself (a plugin too: an action
+  // without the agent audience reaches no plugin, actionReachesAudience).
+  for (const audience of ["agent", "workflow", "mcp"] as const)
+    assert.equal(await code(call(riskActions.findLinks, { query: "上线延期", limit: 8 }, { ...finder, audience })), "actions.forbidden", `${audience} is not offered risk.links.find`);
 });
 
 test("RISK-07 a risk's review is a one-off Schedule task about it: scheduled, moved, paused, read with its grant state, cancelled, and archived on close", { timeout: 60_000 }, async t => {
@@ -245,7 +263,7 @@ test("RISK-07 a risk's review is a one-off Schedule task about it: scheduled, mo
   assert.deepEqual(await as(riskReviewActions.cancel, { risk_id: risk.risk_id }), { cancelled: false });
 
   await as(riskReviewActions.schedule, { risk_id: risk.risk_id, at });
-  const closed = await as<{ risk: RiskRecord; review_left?: unknown }>(riskActions.setStatus, { risk_id: risk.risk_id, expected_revision: risk.revision, status: "closed" });
+  const closed = await as<{ risk: RiskRecord; review_left?: unknown }>(riskActions.setStatus, { risk_id: risk.risk_id, status: "closed" });
   assert.equal(closed.risk.status, "closed");
   assert.equal(closed.review_left, undefined);
   assert.deepEqual(await as(riskReviewActions.get, { risk_id: risk.risk_id }), { state: "ok", review: null }, "closing a risk archives its review");

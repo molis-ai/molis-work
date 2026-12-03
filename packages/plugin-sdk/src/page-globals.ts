@@ -137,8 +137,8 @@ export interface InteractionClient {
 /**
  * The unified input (specs/unified-input-voice/implementation-plan.md §3.2, slice K0): what `window.molisComposer(root, options)`
  * takes and gives. The options are this one instance's own and are seen by no other plugin; a source another plugin offers in the
- * `+` menu is registered as an action (`composer_source`) instead. The keys are the platform's (Enter breaks the line, ⌘/Ctrl+Enter
- * sends or supplements, ⌘/Ctrl+Shift+Enter is for the next turn, Esc closes a menu, Tab moves focus): nothing here rebinds them,
+ * `+` menu is registered as an action (`composer_source`) instead. The keys are the platform's (`composerKey`: Enter sends or supplements,
+ * Shift+Enter breaks the line, ⌘/Ctrl+Shift+Enter is for the next turn, Esc closes a menu, Tab moves focus): nothing here rebinds them,
  * and neither commands nor controls see them. ＋ is drawn only when something is behind it: `attachments`, registered sources
  * (`sources`), or `commands`. The words are `labels`, the same object the first screen (`renderComposer`) takes.
  *

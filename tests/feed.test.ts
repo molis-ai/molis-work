@@ -117,11 +117,11 @@ test("Attention overlay no longer changes Feed Item type or blocks markRead", as
       assert.equal(feed.getItem(DEMO_PROJECT_ID, "inbox-message-1").item_type, "feed");
       const read = feed.markRead(DEMO_PROJECT_ID, "inbox-message-1");
       assert.ok(read.read_at);
-      const archived = feed.setDisposition(DEMO_PROJECT_ID, "inbox-message-1", "archived", 1);
+      const archived = feed.setDisposition(DEMO_PROJECT_ID, "inbox-message-1", "archived");
       assert.equal(archived.disposition, "archived");
       assert.ok(archived.read_at);
       assert.throws(
-        () => feed.setDisposition(DEMO_PROJECT_ID, "inbox-message-1", "saved", archived.revision),
+        () => feed.setDisposition(DEMO_PROJECT_ID, "inbox-message-1", "saved"),
         /已忽略的 Feed Item/,
       );
       assert.throws(
@@ -136,7 +136,7 @@ test("Attention overlay no longer changes Feed Item type or blocks markRead", as
   }
 });
 
-test("Feed disposition updates reject stale revisions and archived shortcuts", async () => {
+test("Feed disposition updates reject archived shortcuts", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-feed-transition-"));
   const molisWorkPath = join(directory, "molis-work.sqlite");
   try {
@@ -146,16 +146,16 @@ test("Feed disposition updates reject stale revisions and archived shortcuts", a
       insertRssFeedItem(store, "feed-item-1");
       const feed = createLocalFeedApplication(store.db);
       const item = feed.getItem(DEMO_PROJECT_ID, "feed-item-1");
-      const archived = feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "archived", item.revision);
+      feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "archived");
       assert.throws(
-        () => feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "saved", archived.revision),
+        () => feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "saved"),
         /已忽略的 Feed Item/,
       );
       assert.throws(
         () => feed.linkGoal(DEMO_PROJECT_ID, item.item_id, "CORE", "promoted"),
         /已忽略的 Feed Item/,
       );
-      const restored = feed.restoreToFeed(DEMO_PROJECT_ID, item.item_id, archived.revision);
+      const restored = feed.restoreToFeed(DEMO_PROJECT_ID, item.item_id);
       assert.equal(restored.disposition, "inbox");
       assert.equal(feed.getItem(DEMO_PROJECT_ID, item.item_id).item_type, "feed");
       assert.equal(
@@ -163,11 +163,11 @@ test("Feed disposition updates reject stale revisions and archived shortcuts", a
           .filter((entry) => entry.subject_id === item.item_id && entry.status === "open").length,
         0,
       );
-      const addedToInbox = feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "inbox", restored.revision);
+      const addedToInbox = feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "inbox");
       assert.equal(addedToInbox.revision, restored.revision, "creating the reference does not rewrite the Feed fact");
       assert.equal(feed.getItem(DEMO_PROJECT_ID, item.item_id).item_type, "feed");
       assert.equal(addedToInbox.disposition, "inbox");
-      feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "inbox", addedToInbox.revision);
+      feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "inbox");
       const inboxEntries = feed.listInboxEntries(DEMO_PROJECT_ID)
         .filter((entry) => entry.subject_id === item.item_id);
       assert.equal(
@@ -193,7 +193,6 @@ test("Feed disposition updates reject stale revisions and archived shortcuts", a
         DEMO_PROJECT_ID,
         item.item_id,
         "inbox",
-        addedToInbox.revision,
       );
       assert.equal(reopenedByManualInbox.revision, addedToInbox.revision);
       assert.equal(feed.getInboxEntry(DEMO_PROJECT_ID, completed.entry_id).status, "open");
@@ -201,10 +200,8 @@ test("Feed disposition updates reject stale revisions and archived shortcuts", a
         feed.snapshot(DEMO_PROJECT_ID).feed_items.some((candidate) => candidate.item_id === item.item_id),
         "an Inbox reference never removes the canonical item from Feed",
       );
-      assert.throws(
-        () => feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "saved", item.revision),
-        /已经变化/,
-      );
+      // On this machine the last action wins: a later save lands without naming the revision it read (spec slimming §5.8).
+      assert.equal(feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "saved").disposition, "saved");
     } finally {
       store.close();
     }

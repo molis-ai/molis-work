@@ -4,12 +4,15 @@ import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { TODO_ACTION_PERMISSIONS, todoOrganizeActions } from "@molis-ai/molis-work-plugin-todo";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { shouldSaveReviewScreenshots, specEvidenceDirectory } from "./fixtures/review-evidence.js";
 
+// One Chrome for the file; each test still gets its own Home and browser context (#2459).
+const chrome = sharedGoalChrome();
+
 for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, complete and undo, batch, detail editing, delete`, { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, true);
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, homeDirectory } = browser;
   const child = await pluginFrameBrowser(t, browser, "todo");
@@ -153,7 +156,7 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
 });
 
 test("Todo reminders and the project home: a due reminder shows once, later and got-it act on it, the project home shows Todo's undeclared card", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, true);
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, homeDirectory } = browser;
   const child = await pluginFrameBrowser(t, browser, "todo");
@@ -217,7 +220,7 @@ test("Organizing results wait in Todo: the person ticks, edits, adds and ignores
     ],
     reference_only: [{ summary: "下周团建改到周四（通知）", material: 1 }],
   });
-  const browser = await openGoalBrowser(t, true, undefined, async () => answer);
+  const browser = await openGoalBrowser(t, true, undefined, async () => answer, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, homeDirectory, localHost } = browser;
   const child = await pluginFrameBrowser(t, browser, "todo");
@@ -275,7 +278,7 @@ test("390px: opening an organize result by id keeps that batch in view", { timeo
     ],
     reference_only: [],
   });
-  const browser = await openGoalBrowser(t, true, undefined, async () => answer);
+  const browser = await openGoalBrowser(t, true, undefined, async () => answer, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, localHost } = browser;
   const child = await pluginFrameBrowser(t, browser, "todo");

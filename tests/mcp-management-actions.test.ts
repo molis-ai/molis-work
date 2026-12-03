@@ -33,7 +33,7 @@ async function setup(t: TestContext) {
     if (failures.length) throw new AggregateError(failures, "Management MCP test cleanup failed");
   });
   const host = () => {
-    const value = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, onRuntimeClose: ref => { closed.push(ref.project_id); } });
+    const value = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, onRuntimeClose: ref => { closed.push(ref.project_id); } });
     hosts.push(value); return value;
   };
   const server = (host: MolisWorkLocalHost, audience: "runtime" | "management" = "management") => {

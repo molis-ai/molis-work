@@ -33,7 +33,6 @@ export function nativeLanguagePublisher(language: () => NativeDocumentLanguage) 
       quit_confirm_cancel: t.text("workbench.native-tray.quit-confirm-cancel"),
     }, wheel: {
       shelf: t.text("workbench.native-wheel.shelf"),
-      send: t.text("workbench.native-wheel.send"),
       summarize: t.text("workbench.native-wheel.summarize"),
       extract: t.text("workbench.native-wheel.extract"),
       translate: t.text("workbench.native-wheel.translate"),

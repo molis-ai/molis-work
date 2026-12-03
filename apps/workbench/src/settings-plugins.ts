@@ -1,4 +1,4 @@
-import type { PluginRetainedKind } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import type { PluginRetainedKind, PluginRetainedReason } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { t as uiText, renderButton, renderSettingsSection, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 /**
  * 插件 in a project's settings (ac-trust T7, specs/archive/repository-anti-corruption/slices/ac-trust-install.md): what is installed in the project
@@ -15,6 +15,11 @@ import { t as uiText, renderButton, renderSettingsSection, type PluginIconName }
  */
 /** The mark each kind of thing an uninstall left behind is shown with (BL-915); the page draws them from these templates. */
 export const PLUGIN_RETAINED_ICONS = { home_library: "database", owner_files: "folder", network_credential: "key", installation_binding: "link", task_grant: "shield", declared_rule: "tune", model_choice: "sparkles" } as const satisfies Record<PluginRetainedKind, PluginIconName>;
+
+/** What each kind of thing an uninstall left behind is called, and why it was left (BL-915): typed over the contract's unions so a new kind or reason
+ * cannot ship without its words; the page program reads these maps. */
+export const PLUGIN_RETAINED_WORDS = { home_library: "workbench.settings-plugins.library", owner_files: "workbench.settings-plugins.files-saved", network_credential: "workbench.settings-plugins.network-credentials-used", installation_binding: "workbench.settings-plugins.account-connections", task_grant: "workbench.settings-plugins.task-permissions-given", declared_rule: "workbench.settings-plugins.judgment-rules-brought", model_choice: "workbench.settings-plugins.models-chosen-for-it" } as const satisfies Record<PluginRetainedKind, string>;
+export const PLUGIN_RETAINED_REASON_WORDS = { ownership_unverified: "workbench.settings-plugins.couldn-t-confirm-plugin-s-so-left", other_holder: "workbench.settings-plugins.same-plugin-elsewhere-another-project-personal-space", inventory_unavailable: "workbench.settings-plugins.some-data-couldn-t-read-check-whether" } as const satisfies Record<PluginRetainedReason, string>;
 
 export function renderPluginTrustSettings({ projectId, chevron, kinds }: { readText(text: string): string; projectId: string; chevron: string; kinds: Readonly<Record<string, string>> }): string {
   // One part of the page: its title outside, one card under it. The install card's one step sits at its title's end.
@@ -60,8 +65,8 @@ const STATE = { installed: "workbench.settings-plugins.installed", running: "wor
 const KIND = { default_wiring: "workbench.settings-plugins.default-wiring", default_group: "workbench.settings-plugins.default-input-group", local_directory: "workbench.settings-plugins.local-folders" };
 const SYSTEM_SOURCES = { "system.materials": "workbench.settings-plugins.sys-materials" };
 // What an uninstall that deleted data left in place, and why (BL-915): each owner's own kind and reason, never a path, an id or a credential.
-const KEPT = { home_library: "workbench.settings-plugins.library", owner_files: "workbench.settings-plugins.files-saved", network_credential: "workbench.settings-plugins.network-credentials-used", installation_binding: "workbench.settings-plugins.account-connections", task_grant: "workbench.settings-plugins.task-permissions-given", declared_rule: "workbench.settings-plugins.judgment-rules-brought", model_choice: "workbench.settings-plugins.models-chosen-for-it" };
-const WHY = { ownership_unverified: "workbench.settings-plugins.couldn-t-confirm-plugin-s-so-left", other_holder: "workbench.settings-plugins.same-plugin-elsewhere-another-project-personal-space", inventory_unavailable: "workbench.settings-plugins.some-data-couldn-t-read-check-whether" };
+const KEPT = ${JSON.stringify(PLUGIN_RETAINED_WORDS)};
+const WHY = ${JSON.stringify(PLUGIN_RETAINED_REASON_WORDS)};
 const EFFECT = { storage: "workbench.settings-plugins.saves-data", artifacts: "workbench.settings-plugins.artifact-library", capabilities: "workbench.settings-plugins.calls-actions", events: "workbench.settings-plugins.sends-receives-events", networkDomains: "workbench.settings-plugins.network", secretRefs: "workbench.settings-plugins.secrets", resources: "workbench.settings-plugins.resources" };
 const day = (iso) => String(iso || "").slice(0, 10);
 const short = (id) => String(id).replace(/^ed25519:sha256:/, "").slice(0, 12);

@@ -466,7 +466,7 @@ test("S-97 RAC-1023: through the platform, a plugin pulls with the person's bind
     async start(value) { contexts.push({ services: value.services }); return { kind: "app", actions: [{ ...run, handle: (caller: ActionExecutionContext) => work(value.services!, caller) }] }; } };
     const report = await platform.start([{ definition, trust: { level: "host" } }]); assert.deepEqual(report.failed, []);
     const install = platform.runtime.list().find(record => record.plugin_id === id)!;
-    const user = (held: string[]): ActionCallContext => ({ actor_id: "owner", project_id: reference.project_id, audience: "user", permissions: held });
+    const user = (held: string[]): ActionCallContext => ({ actor_id: "owner", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: held });
     return { install, services: () => contexts.at(-1)!.services!, in: (body: typeof work) => { work = body; return client.invoke(user(permissions), run, {}); } };
   };
   const both = await start("connsrcboth", [CONNECTIONS, CONNECTOR]), onlyConnections = await start("connsrcnone", [CONNECTIONS]), second = await start("connsrcsecond", [CONNECTIONS, CONNECTOR]);

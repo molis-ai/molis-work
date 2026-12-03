@@ -183,7 +183,7 @@ async function platform(t: TestContext, options: { afterPlan?: () => Promise<voi
 function caller(permissions: readonly string[], refuseFrom?: number) {
   const abort = new AbortController();
   let checks = 0;
-  const context: ActionCallContext = { actor_id: OWNER, project_id: DEMO_PROJECT_ID, audience: "user", permissions: [...permissions], signal: abort.signal,
+  const context: ActionCallContext = { actor_id: OWNER, project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...permissions], signal: abort.signal,
     // The authority is asked again at every point the platform has to trust the caller; from `refuseFrom` on, it is gone.
     assert_authority_current: () => { checks += 1; if (refuseFrom !== undefined && checks >= refuseFrom) throw new ActionError("actions.forbidden", "the caller was revoked"); } };
   // The Host cancels a call whose connection went away with this reason (action-gateway-http.ts).
@@ -1180,7 +1180,7 @@ const SENDER = "7d418963-cccf-4266-9875-c361543d8e29";
 const delivery = (key: string, sender = SENDER) => ({ notification_id: `n-${key}`, sender_plugin_id: sender, sender_name: "Sender", sender_install_id: "install-1", sender_generation: "g1",
   key, title: `Title ${key}`, summary: "A summary", body: `Body of ${key}`, open_plugin_id: sender, created_at: "2026-10-26T12:00:00.000Z" });
 /** The platform's notification service as a caller: the workflow audience under its own identity, holding what the receiving action declares. */
-function platformCaller(refuseFrom?: number, identity: { actor_id: string; audience: ActionCallContext["audience"] } = { actor_id: PLUGIN_NOTIFICATION_DELIVERY_ACTOR, audience: "workflow" }) {
+function platformCaller(refuseFrom?: number, identity: Pick<ActionCallContext, "actor_id" | "audience" | "principal"> = { actor_id: PLUGIN_NOTIFICATION_DELIVERY_ACTOR, audience: "workflow", principal: { kind: "system" } }) {
   let checks = 0;
   const context: ActionCallContext = { ...identity, project_id: DEMO_PROJECT_ID, permissions: [...RECEIVER.permissions],
     assert_authority_current: () => { checks += 1; if (refuseFrom !== undefined && checks >= refuseFrom) throw new ActionError("actions.forbidden", "the caller was revoked"); } };
@@ -1211,8 +1211,8 @@ test("RAC-1027 only the platform's notification service delivers: a person, a wo
   const f = await platform(t);
   const written = () => f.count("SELECT (SELECT count(*) FROM feed_sources WHERE kind = 'plugin') + (SELECT count(*) FROM feed_items) + (SELECT count(*) FROM attention_entries) AS n");
   const before = written();
-  for (const identity of [{ actor_id: OWNER, audience: "user" as const }, { actor_id: OWNER, audience: "workflow" as const }, { actor_id: PLUGIN_NOTIFICATION_DELIVERY_ACTOR, audience: "user" as const },
-    { actor_id: PLUGIN_NOTIFICATION_DELIVERY_ACTOR, audience: "agent" as const }]) {
+  for (const identity of [{ actor_id: OWNER, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const } }, { actor_id: OWNER, audience: "workflow" as const, principal: { kind: "workflow" as const, workflow_id: OWNER } }, { actor_id: PLUGIN_NOTIFICATION_DELIVERY_ACTOR, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const } },
+    { actor_id: PLUGIN_NOTIFICATION_DELIVERY_ACTOR, audience: "agent" as const, principal: { kind: "assistant" as const } }]) {
     await assert.rejects(f.client.invoke(platformCaller(undefined, identity).context, RECEIVER.reference, delivery("refused")), ActionError, JSON.stringify(identity));
   }
   // The platform's identity without the permissions the action declares is refused too.
@@ -1748,7 +1748,7 @@ async function sweepSourceChanges(store: LocalProjectDatabase, checks: number, a
   for (let k = 1; k <= checks + 2; k += 1) {
     const change = SOURCE_CHANGES[k % 3]!, { sourceId, call } = attempt(k), before = runs(sourceId), runsBefore = before.length, what = `${change} at check ${k}`;
     let atChange: { tables: string; runs: Array<{ run_id: string; operation_id: string }> } | undefined, seen = 0;
-    const who: ActionCallContext = { actor_id: OWNER, project_id: DEMO_PROJECT_ID, audience: "user", permissions: [...SYNC], assert_authority_current: () => {
+    const who: ActionCallContext = { actor_id: OWNER, project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...SYNC], assert_authority_current: () => {
       if (++seen !== k) return;
       if (db.inTransaction) { tally.inTransaction += 1; return; }
       changeSource(store, sourceId, change);
@@ -2144,7 +2144,7 @@ test("F-pm3-09 notification delivery judges only its own ingested item and entry
   await f.rule({ contains: "judged" }, "notif-rule");
   await f.client.invoke({
     actor_id: "demo-seed",
-    audience: "workflow",
+    audience: "workflow", principal: { kind: "workflow", workflow_id: "demo-seed" },
     project_id: DEMO_PROJECT_ID,
     permissions: ["feed:write", "storage:private", "sources:pull_public_feed", "attention:write", "context-ledger:write", "artifact:write"],
   }, { capability_id: "feed.demo.seed", version: 1 }, {});

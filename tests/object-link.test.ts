@@ -52,7 +52,7 @@ test("WLN-11 no product source joins a workbench address by hand: objectLink is 
   assert.deepEqual(joined, [], "write the address with objectLink / objectLinkAt / objectLinkTemplate (contracts platform/object-link, or the plugin SDK)");
 });
 
-const CALLER: ActionCallContext = { actor_id: "person", audience: "user", project_id: "p1", permissions: [] };
+const CALLER: ActionCallContext = { actor_id: "person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "p1", permissions: [] };
 function reader(kind: string, available = true): ActionView {
   return { ...defineSubjectContextAction(`${kind}.context.read`, 1, kind, `读 ${kind}`, []), provider: { provider_id: testPluginUuid(`io.example.${kind}`), title: kind, kind: "plugin" },
     availability: available ? { available: true } : { available: false, code: "actions.plugin_disabled", reason: "这个插件没有开启" } };

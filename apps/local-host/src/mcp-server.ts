@@ -162,9 +162,9 @@ export class LocalMcpServer {
   private currentActions() {
     const connection = this.runtimeConnection;
     const reference = connection ? molisWorkHostProjectReference(connection) : null;
-    const context: ActionCallContext = { actor_id: this.runtimeContextHost
-      ? `runtime:${this.runtimeContextHost.runtimeContext.runtime_id}` : "local-mcp",
-      project_id: reference?.project_id ?? null, audience: "mcp", permissions: [] };
+    const clientId = this.runtimeContextHost ? `runtime:${this.runtimeContextHost.runtimeContext.runtime_id}` : "local-mcp";
+    const context: ActionCallContext = { actor_id: clientId, project_id: reference?.project_id ?? null, audience: "mcp",
+      principal: { kind: "mcp_client", client_id: clientId }, permissions: [] };
     const service = reference ? this.localHost.actionClient(reference) : this.localHost.homeActionClient();
     return { service, context };
   }

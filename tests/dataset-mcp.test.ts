@@ -39,7 +39,7 @@ test("W5-01-DATASET-02: Dataset standard MCP preserves tables and publications a
   type Tool = ReturnType<typeof createActionMcpPorts>;
   const connect = (clientId: string, projectId: string): Tool => createActionMcpPorts({ serverInfo: { name: "external-dataset", version: "1" },
     service: new LocalActionGatewayClient({ url: web!.origin, homeDirectory: home, clientId, projectId, controlToken: web!.controlToken }),
-    context: () => ({ actor_id: clientId, project_id: projectId, audience: "mcp", permissions: [] }) });
+    context: () => ({ actor_id: clientId, project_id: projectId, audience: "mcp", principal: { kind: "mcp_client", client_id: clientId }, permissions: [] }) });
   // W4-6-07 RAC-633-MIG-01 N26: the reset keeps every current tool at version 1.
   const tool = (name: string) => `dataset.${name}__v1`;
   const answer = async (client: Tool, name: string, args: Record<string, unknown>) =>

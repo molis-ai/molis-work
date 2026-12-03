@@ -94,7 +94,7 @@ async function fixture(t: TestContext) {
   const post = (path: string, body: unknown = {}, headers?: Record<string, string>) => f.request(prefix + path, { method: "POST", body, headers });
   const read = (body: unknown = {}) => post(route, body).then(response => json<SurfaceDescription>(response));
   const click = (owner_plugin_id: string, target: unknown) => post(route + "/click", { owner_plugin_id, target });
-  const warm = async () => { await f.host.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, permissions: [], audience: "user" }, project.reference); };
+  const warm = async () => { await f.host.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, permissions: [], audience: "user", principal: { kind: "human", entry: "workbench" } }, project.reference); };
   return { ...f, project, prefix, post, read, click, warm, dual, crashing, counts: () => ({ reads, starts, modelCalls }),
     holdOverview() { return wait = { entered: deferred(), release: deferred() }; } };
 }

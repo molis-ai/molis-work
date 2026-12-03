@@ -27,7 +27,7 @@ test("APR-08: fixed SDK action reviews keep the original MCP grant generation an
     input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } } };
   local.actionRegistry(project).registerProvider({ provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, definitions: [definition],
     handlers: [{ ...definition, handle: (_context, input) => { db.prepare("INSERT INTO notes VALUES (?)").run((input as { text: string }).text); return { saved: true }; } }] });
-  const caller = { actor_id: "agent:prologue", actor_kind: "runtime" as const, audience: "agent" as const, project_id: project.project_id, permissions: [] };
+  const caller = { actor_id: "agent:prologue", actor_kind: "runtime" as const, audience: "agent" as const, principal: { kind: "assistant" as const }, project_id: project.project_id, permissions: [] };
   const view = (await local.inspectActions(caller, project))[0]!, grant = createMcpActionGrant(caller.actor_id, project.project_id, view, true);
   const selected = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
   let callNext = false;
@@ -95,7 +95,7 @@ test("real SDK actions use original Host grants, write original SQLite, reject r
     handlers: [{ ...definition, handle(context, input) { const text = (input as { text: string }).text;
       db.prepare("INSERT INTO notes VALUES (?, ?, ?)").run(text, context.project_id, context.actor_id); return { saved: text }; } },
     { ...query, handle(_context, input) { assert.deepEqual(input, []); reads++; return Number(db.prepare("SELECT COUNT(*) n FROM notes").get()!.n); } }] });
-  const caller = { actor_id: "agent:prologue", actor_kind: "runtime" as const, audience: "agent" as const, project_id: project.project_id, permissions: [] };
+  const caller = { actor_id: "agent:prologue", actor_kind: "runtime" as const, audience: "agent" as const, principal: { kind: "assistant" as const }, project_id: project.project_id, permissions: [] };
   const catalog = await local.inspectActions(caller, project), view = catalog.find(row => row.capability_id === definition.capability_id)!;
   const grant = createMcpActionGrant(caller.actor_id, project.project_id, view, true);
   await writeMcpActionGrant(home, grant, { host_reason: "fixture" });
@@ -225,7 +225,7 @@ test("real SDK binds identical tools to separate callers and cancellation reache
   const host = new AgentHost(); host.register(adapter);
   const owner = { project_id: "p", plugin_id: "caller", install_id: "i", actor_id: "user" }, directory = { canonical_path: home, realpath_verified: true };
   const authority = async (actor: string): Promise<AgentStartAuthority> => {
-    const caller = { actor_id: actor, audience: "agent" as const, project_id: "p", permissions: [] };
+    const caller = { actor_id: actor, audience: "agent" as const, principal: { kind: "assistant" as const }, project_id: "p", permissions: [] };
     await writeMcpActionGrant(home, createMcpActionGrant(actor, "p", (await local.inspectActions(caller, project))[0]!, true), { host_reason: "fixture" });
     return { authorizedDirectories: [home], manifest: { roles: [{ role_id: "reader", version: 1, name: "Reader", prompts: [], host_tools: [] }], prompts: [] },
       actions: async (_runtime, validate) => {
@@ -267,7 +267,7 @@ test("Agent tool declarations preserve provider deadlines within the Agent ceili
     action: { title: 'tool', description: 'tool', kind: 'query', effect: "read", scope: 'home', audiences: ['agent'], permissions: [], subject_kinds: [], input_schema: { type: 'object' },
       ...(timeout_ms === undefined ? {} : { execution: { timeout_ms } }) } }));
   service.registerProvider({ provider: { provider_id: 'fixture', title: 'fixture', kind: 'system' }, definitions, handlers: definitions.map(definition => ({ ...definition, handle: () => ({}) })) });
-  const context = { actor_id: 'agent', project_id: null, audience: 'agent' as const, permissions: [] };
+  const context = { actor_id: 'agent', project_id: null, audience: 'agent' as const, principal: { kind: "assistant" as const }, permissions: [] };
   const tools = service.discover(context);
   const actions = { tools, client: { discover: () => service.discover(context), invoke: (ref: ExactActionReference, input: unknown, signal?: AbortSignal) => service.invoke({ ...context, signal }, ref, input) } };
   const projected = prologueActionTools(actions, 60_000);
@@ -294,7 +294,7 @@ test("a round's action pack id names one declaration: the suggest tool and each 
   const { ActionService } = await import('@molis-ai/molis-work-kernel');
   const definition: ActionDefinition = { capability_id: 'arbitrary.read', version: 1, operation: 'query',
     action: { title: 'read', description: 'read', kind: 'query', effect: "read", scope: 'home', audiences: ['agent'], permissions: [], subject_kinds: [], input_schema: { type: 'object' } } };
-  const context = { actor_id: 'agent', project_id: null, audience: 'agent' as const, permissions: [] };
+  const context = { actor_id: 'agent', project_id: null, audience: 'agent' as const, principal: { kind: "assistant" as const }, permissions: [] };
   const actions = (title: string) => {
     const service = new ActionService();
     service.registerProvider({ provider: { provider_id: 'fixture', title, kind: 'system' }, definitions: [definition], handlers: [{ ...definition, handle: () => ({}) }] });

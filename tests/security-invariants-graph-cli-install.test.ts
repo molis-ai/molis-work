@@ -6,7 +6,7 @@ import { connectorCliActions, connectorManagementActions, connectorRecordActions
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openTestHome } from "./fixtures/test-home.js";
 
-const caller: ActionCallContext = { actor_id: "graph-installer", audience: "agent", project_id: null,
+const caller: ActionCallContext = { actor_id: "graph-installer", audience: "agent", principal: { kind: "assistant" }, project_id: null,
   permissions: ["connectors:management:read", "connectors:management:write", CONNECTOR_RECORDS_READ] };
 
 test("S-36 ASC-07 ASC-14 ASC-22: Graph uses its private module and login paths with a matching existing PowerShell, reads through the owner, and removes only its own files", { timeout: 30_000 }, async t => {

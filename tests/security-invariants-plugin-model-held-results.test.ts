@@ -85,7 +85,7 @@ async function openProbe() {
   // This fixture Host ships the definition; the stable plugin-id provider requires the Host's evidence.
   const installed = runtime.install({ trust: { level: "host" }, definition, deployment: "local", grants: [MODEL] }).install;
   await runtime.start(installed.install_id);
-  const caller: ActionCallContext = { actor_id: "alice", audience: "user", project_id: "project-one", permissions: [MODEL] };
+  const caller: ActionCallContext = { actor_id: "alice", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "project-one", permissions: [MODEL] };
   return { service, caller, ask: ask.definition, start: start.definition, seen, rows, settled: () => background };
 }
 

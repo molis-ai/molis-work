@@ -86,7 +86,7 @@ async function world(t: TestContext) {
   /** Each round the Runtime started, with the suggestions its model made: what `read` answers for `agent.offers.run`. */
   const held: Array<{ ref: AgentRunRef; frozen: AgentRunHandle["frozen"]; offers: AgentRunOffer[] }> = [];
   // The project's plugins start when its actions are first looked at, as the workbench does when the person opens the project.
-  await localHost.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: project.project_id, permissions: [] }, project.reference);
+  await localHost.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: [] }, project.reference);
   const plugin = keeper.contexts.at(-1);
   assert.ok(plugin?.actor_id, "the plugin whose sessions these are has started");
   const actions = plugin.services?.actions, control = { beforeEffect: async () => {} };

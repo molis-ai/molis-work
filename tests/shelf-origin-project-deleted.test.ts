@@ -48,7 +48,7 @@ test("BL-680 RAC-1066 a copy from a deleted project stays on the Shelf and is ma
   const served = await serveHomeRuntime(t);
   await served.host.homePlugins!.ready();
   const kept = (await served.project("BL-680 kept")).project_id, gone = (await served.project("BL-680 gone")).project_id;
-  const user: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", permissions: SHELF_ACTION_PERMISSIONS };
+  const user: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SHELF_ACTION_PERMISSIONS };
   const shelf = bindActionClient(served.host.homeActionClient(), () => user);
   const store = openTestShelfStore(served.home);
   const fromKept = await store.admit({ filename: "kept.md", bytes: Buffer.from("from the project that stays"), mime: "text/markdown", artifact_source: sourceOf(kept, "a-kept") });

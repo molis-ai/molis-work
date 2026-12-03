@@ -80,7 +80,7 @@ async function savedByThePerson(checkers: readonly AgentWriteChecker[]): Promise
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, workspaceFor: async () => workspace, workspacesFor: async () => [workspace] });
   try {
     const client = host.actionClient(molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }));
-    const person: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", permissions: ["projects:settings"] };
+    const person: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["projects:settings"] };
     return ((await client.invoke(person, agentWriteCheckerActions.save, { workspace_id: "app", expected_version: 0, checkers: [...checkers] })) as AgentWriteCheckerList).checkers;
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 }

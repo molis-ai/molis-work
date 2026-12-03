@@ -34,7 +34,7 @@ test("ASC-01 ASC-02 ASC-32: a connected external MCP tool is one directory actio
   const owner = { project_id: project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" };
   let library = adapter.mcpLibrary!;
   const runtime = await host.withProject(reference, project => project) as MolisWorkProjectRuntime;
-  const user: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...NATIVE_CONTENT_PERMISSIONS, EXTERNAL_MCP_PERMISSION] };
+  const user: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...NATIVE_CONTENT_PERMISSIONS, EXTERNAL_MCP_PERMISSION] };
   const client = host.actionClient(reference);
   const notes = async () => (await readFile(join(home, "mcp-notes.jsonl"), "utf8").catch(() => "")).trim().split("\n").filter(Boolean).map(line => JSON.parse(line).note);
   try {
@@ -172,7 +172,7 @@ test("listing the servers again while an external tool is being called replaces 
   const owner = { project_id: "p1", plugin_id: "coding" };
   const sync = () => directory.sync(runtime, "prologue", library as never, owner);
   const client = host.actionClient(place);
-  const user: ActionCallContext = { actor_id: "web-user", project_id: "p1", audience: "user", permissions: [EXTERNAL_MCP_PERMISSION] };
+  const user: ActionCallContext = { actor_id: "web-user", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [EXTERNAL_MCP_PERMISSION] };
   const find = async (name: string) => (await client.discover(user)).find(row => row.capability_id.endsWith(`.${name}`));
   try {
     await sync();

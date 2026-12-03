@@ -79,7 +79,7 @@ async function setupOnboardingHarness(t: TestContext) {
     const client = bindActionClient(host.actionClient(reference), () => ({
       actor_id: "sec-test",
       project_id: projectId,
-      audience: "user",
+      audience: "user", principal: { kind: "human", entry: "workbench" },
       permissions: ["artifacts:read"],
     }));
     const result = await client.invoke(artifactsActions.browser, {});

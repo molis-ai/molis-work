@@ -85,7 +85,7 @@ function hostProcess(directory: string) {
     ui: new UiHost(), home: null, privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
   });
   const caller = (validate?: (reference: ActionReference) => void): ActionCallContext => ({
-    actor_id: "tester", project_id: DEMO_PROJECT_ID, audience: "user", permissions: [WRITE], ...(validate ? { validate_authority: validate } : {}) });
+    actor_id: "tester", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [WRITE], ...(validate ? { validate_authority: validate } : {}) });
   const installOf = (pluginId: string) => platform.runtime.list().find(record => record.plugin_id === pluginId)!;
   return { store, platform, actions, registered, caller, installOf };
 }

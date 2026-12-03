@@ -2084,7 +2084,7 @@ test("RAC-342: in the real assembly a second goals.*@v cannot stand beside Goals
     assert.throws(() => host.actionRegistry(project).registerProvider(offer(REPLACEMENT)), { code: "kernel.capability_duplicate" }, "in the same project");
     assert.throws(() => host.actionRegistry().registerProvider(offer(REPLACEMENT)), { code: "kernel.capability_duplicate" }, "at the Home");
     host.actionRegistry(other).registerProvider(offer(REPLACEMENT));
-    const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: project.project_id, permissions: read.action.permissions };
+    const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: read.action.permissions };
     assert.deepEqual((await host.actionClient(project).discover(caller)).filter(view => view.capability_id === read.capability_id).map(view => view.provider.provider_id),
       [GOALS_PLUGIN_ID], "the project's directory shows its own Goals only");
   } finally { await host.close(); }

@@ -36,7 +36,7 @@ export function pagesTestPorts(store: PagesStore, projectId: string, options: Pa
   const complete = rest.complete ?? (completeText ? async (prompt: Parameters<NonNullable<PagesActionPorts["complete"]>>[0], callOptions: CompleteOptions) =>
     ({ text: await completeText(prompt, callOptions), validateResult: () => {} }) : undefined);
   const service = new ActionService();
-  const actions = bindActionClient(service, () => ({ actor_id: "test", project_id: projectId, audience: "user", permissions: PAGES_ACTION_PERMISSIONS }));
+  const actions = bindActionClient(service, () => ({ actor_id: "test", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PAGES_ACTION_PERMISSIONS }));
   service.registerProvider({ provider: { provider_id: pagesManifest.plugin_uuid, title: "Pages", kind: "plugin", project_id: projectId },
     definitions: pagesManifest.actions!, handlers: [...createPagesActionHandlers({ ...stores, prepareImport: (files, caller) => preparePagesFileImport(files, { signal: caller.signal }),
       ...(complete ? { complete } : {}),

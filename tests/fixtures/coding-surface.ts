@@ -38,7 +38,7 @@ export function codingFixtureRoutes(context: PluginStartContext, sessions: Codin
         if (others) return others.invoke(definition, input, control);
         throw new Error(`The fixture has no action ${definition.capability_id}@${definition.version}`);
       }
-      return handler.handle({ actor_id: fixture.actor_id as string, project_id: "fixture", audience: "user", permissions: [], beforeEffect: async () => { await control?.beforeEffect?.(); } }, input);
+      return handler.handle({ actor_id: fixture.actor_id as string, project_id: "fixture", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => { await control?.beforeEffect?.(); } }, input);
     },
   };
   return surface.routes.map(route => ({ ...route, handle: (request: PluginRouteRequest) => route.handle({ query: {}, ...request, actor_id: fixture.actor_id as string }) }));

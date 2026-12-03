@@ -347,7 +347,7 @@ test("S-67 RAC-236 the sandbox path reaches the real Host client which refuses o
   assert.deepEqual((await platform.start([{ definition: probe.definition, grants: probe.permissions }])).running, [probe.id]);
   assert.ok(broker, "the sandboxed definition received the actual Host services");
   await assert.rejects(broker.invoke(launch, new AbortController().signal, "background.start", ["work", "outside"]), { code: "plugin.background_action_required" });
-  const caller: ActionCallContext = { actor_id: "tester", project_id: DEMO_PROJECT_ID, audience: "user", permissions: probe.permissions };
+  const caller: ActionCallContext = { actor_id: "tester", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: probe.permissions };
   for (const action of [probe.undeclared, probe.serial, probe.query]) {
     await assert.rejects(shared.client.invoke(caller, action, { id: "refused" }), { code: "plugin.background_undeclared" });
     assert.deepEqual(ran, [], "the real Host refused before any lane work was accepted");

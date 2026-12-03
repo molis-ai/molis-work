@@ -498,6 +498,16 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **其他公开形状：** `JudgmentRuleAuthoringOption.effect` 改为可选的 `EffectClass`，读不到目标动作时不给。工作台项目首页的动作描述在读不到动作时也不带 `effect`。`SandboxOperationFields` 加 `effect?: SandboxCommandEffect`，`SettingsActionsOptions.write` 必须写 `effect`。
   - **对调用方：** 插件作者给每个动作写上 `effect`：沙箱命令写 `local_write` 或 `destructive`，设置写动作同样只能是这两种之一。读效果的代码按五个值处理，判断要不要先问用 `isIrreversible`。回放语料 `generated-list` 的 v1/v2 补了命令效果，换了临时测试发布者重新签名。
   - **快照：** `pnpm api:update` 重生成 `contracts/platform/actions`、`plugin`、`permissions`、`plugin-sandbox`，`contracts/services/assistant`、`memory`，`contracts/modules/functions`，`plugin-sdk/index`、`ui`，以及 Goals 的 `contract`。
+- **第 113 批 W1-e：每次调用都带宿主签发的调用主体 `principal`，删掉宿主的捷径调用**（[合同与身份设计](../../specs/slimming-and-unified-permissions/contract-identity-design.md) §4.1）：开发前阶段，原地改、不留兼容。
+  - **`platform/actions`：** `ActionCallContext` 加必填 `principal: CallPrincipal`（七种：本人 `human{entry}`、`assistant`、`scheduled_task`、`workflow`、`plugin{plugin_uuid}`、`mcp_client{client_id}`、`system`）。宿主在每个构造点写明，不从输入读，也不按 `audience` 推。委托与场景里的嵌套调用原样带原调用者的主体，另由 `delegated_by` / `scene_binding` 说明；判断本人直接操作只用 `isDirectHuman`。
+  - **`platform/permissions`：** `PermissionCaller` 改为 `Pick<ActionCallContext, "principal" | "project_id" | "delegated_by" | "scene_binding" | "user_action" | "call_id">`，不再另外声明 `principal`。
+  - **`platform/app-host`：** 删除 `LocalHostProjectClient.invoke`（连同宿主内部的 `LocalHost.invoke` 与 `project-call-caller.ts`）。产品代码里已没有调用方；它以一个没有主体的「本人」身份调用，留着就是一条绕过构造点的路。宿主自己要调用时经 `actionClient(reference)` 并写明 `system`（现在只有 `workspace-settings-events.ts` 一处）。
+  - **宿主的拒绝：**
+    - 分发入口（内核 `bindCall`）收到没有 `principal` 的上下文抛 `TypeError`。这是宿主自己的编程错误（JavaScript 路径或强转绕过了类型），不是对用户的拦截，不进错误码表。
+    - 带宿主发出的插件身份（`host_plugin`）的调用，主体必须是该插件 `plugin{plugin_uuid}`，否则 `host.plugin_caller_mismatch`（C-05、S-15）。
+  - **插件看得见的上下文：** `principal` 留在插件读到的调用上下文里，只读；宿主从不读回插件手上的那份，插件改了它再委托，目标收到的仍是原主体（有拒绝用例）。
+  - **对调用方：** 外部插件不构造调用上下文，不受影响。仓内所有构造点同 PR 改完，逐个写明的主体见 PR 正文的表。测试改用 `actionClient` 加显式调用上下文；按受众参数化的用例用 `tests/fixtures/principals.ts` 的 `simulatedPrincipal`，宿主自己的调用用 `hostOwnCall` / `hostOwnClient`（主体 `system`）。
+  - **快照：** `pnpm api:update` 重生成 `contracts/platform/actions`、`app-host`、`permissions`；`plugin`、`plugin-onboarding` 与 Goals 的 `contract` 只是联合类型的成员顺序变了。
 - **第 113 批 B 线：操作卡认领后被取消或撤权不再永远转圈，键与 `RELATIVE_DAYS` 收紧**（`packages/plugin-sdk/src/action-cards.ts`；总规范 A-36）。
   - **新增导出：** `actionCardStatus(card)`：存着 `running`、本进程已不在执行、又没有转交后台工作的卡读作 `unknown`，读不改存储。`actionCardRunInFlight(key)` 与 `trackActionCardRun(key, run)`：本进程在飞执行的唯一记录，Work Brief 的下一步也用它，删掉了自己那份。
   - **`ActionCard` 新增可选字段：** `started_work?: true`，在 `ports.started` 返回真时与 `running` 一起写下。`actionCardView` 的 `status` 改为 `actionCardStatus` 的结果。

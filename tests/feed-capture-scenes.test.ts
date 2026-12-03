@@ -18,7 +18,7 @@ async function fixture() {
   const project = catalog.getProject(created.project_id);
   catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "feed", actor_id: "test" });
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
-  const caller: ActionCallContext = { actor_id: "test", project_id: project.project_id, audience: "user",
+  const caller: ActionCallContext = { actor_id: "test", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
     permissions: [...FEED_ACTION_PERMISSIONS, "functions:invoke"] };
   const inputs: string[] = [];
   const functions: FunctionsHostOptions = { env: { TYPESAFE_API_KEY: "fixture" }, provider: { async evaluate(_key, record, input) {
@@ -194,7 +194,7 @@ test("BRC-05 S-89 a Feed choice from a real GET cannot bind, preview, or run aft
   const invalid = { code: "actions.binding_invalid", message: /原引用不能自动替换/ };
   await assert.rejects(home.web.post(rules, { ...input, name: "Refused binding" }), invalid);
   await assert.rejects(home.web.post(preview, previewInput), invalid);
-  const caller: ActionCallContext = { actor_id: "owner", project_id: project.project_id, audience: "user", permissions: FEED_ACTION_PERMISSIONS };
+  const caller: ActionCallContext = { actor_id: "owner", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: FEED_ACTION_PERMISSIONS };
   await assert.rejects(host.sceneClient(project.reference).runScene(caller, feedCaptureScene, feedSceneBindingId(saved.rule_id), {
     rule_id: saved.rule_id, item_id: item.item_id,
   }), { code: "actions.scene_incompatible", message: /原引用不能自动替换/ });

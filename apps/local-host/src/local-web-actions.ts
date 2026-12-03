@@ -33,7 +33,7 @@ export type LocalWebEntry = Pick<ActionCallContext, "original_file"> & { readonl
 function localPersonCaller(reference: LocalHostProjectReference | undefined, permissions: readonly string[], signal?: AbortSignal,
   originalFile?: ActionCallContext["original_file"]): ActionCallContext {
   const locale = activeLocale();
-  return { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: reference?.project_id ?? null, audience: "user", permissions, signal,
+  return { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: reference?.project_id ?? null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions, signal,
     ...(locale ? { locale } : {}), ...(originalFile ? { original_file: originalFile } : {}),
     ...(inLanguagePreview() ? { read_only_effects: true } : {}) };
 }
@@ -264,7 +264,7 @@ export function bindLocalWebActions(host: MolisWorkLocalHost, reference: LocalHo
  */
 export function bindLocalWebProjectAiActions(host: MolisWorkLocalHost, reference: LocalHostProjectReference,
   permissions: readonly string[], entry: LocalWebEntry & { readonly signal?: AbortSignal } = {}): BoundActionClient {
-  return boundLocalWebClient(host, reference, permissions, entry, caller => ({ ...caller, audience: "agent", permissions: caller.permissions.filter(permission => permissions.includes(permission)) }));
+  return boundLocalWebClient(host, reference, permissions, entry, caller => ({ ...caller, audience: "agent", principal: { kind: "assistant" }, permissions: caller.permissions.filter(permission => permissions.includes(permission)) }));
 }
 
 /**

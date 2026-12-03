@@ -318,9 +318,23 @@ test("PG110-12 S-15 an issued caller speaks only for a plugin-audience call: a p
   for (const audience of ["user", "agent", "workflow"] as const) {
     await assert.rejects(client.invoke(callAs(issued, [READ], { audience }), probe.peek, {}), { code: "host.plugin_caller_mismatch" }, audience);
   }
-  await assert.rejects(client.discover(callAs(issued, [READ], { audience: "user" })), { code: "host.plugin_caller_mismatch" }, "discovery too");
+  await assert.rejects(client.discover(callAs(issued, [READ], { audience: "user", principal: { kind: "human", entry: "workbench" } })), { code: "host.plugin_caller_mismatch" }, "discovery too");
   assert.equal(probe.state.callers.length, reached, "no refused call reached the provider");
   assert.equal(await client.invoke(callAs(issued, [READ]), probe.peek, {}), null, "the same caller on a plugin call passes");
+});
+
+test("113 W1-e C-05 S-15 an issued caller speaks only as its own plugin: a call carrying it under another principal is refused before the provider runs", async t => {
+  const one = consumer("principalone", "project", "required"), two = consumer("principaltwo", "project", "required");
+  const { probe, space, client } = await homeSetup(t, [one, two]);
+  const issued = await issuedCaller(probe, one, space.project_id), other = await issuedCaller(probe, two, space.project_id), reached = probe.state.callers.length;
+  for (const [label, principal] of [
+    ["the person", { kind: "human", entry: "workbench" }], ["the assistant", { kind: "assistant" }], ["the Host", { kind: "system" }],
+    ["an outside client", { kind: "mcp_client", client_id: "runtime:shape" }], ["another plugin", { kind: "plugin", plugin_uuid: other.plugin_id }],
+  ] as const) {
+    await assert.rejects(client.invoke(callAs(issued, [READ], { principal }), probe.peek, {}), { code: "host.plugin_caller_mismatch" }, label);
+  }
+  assert.equal(probe.state.callers.length, reached, "no refused call reached the provider");
+  assert.equal(await client.invoke(callAs(issued, [READ]), probe.peek, {}), null, "its own principal passes");
 });
 
 test("PG110-13 S-15 S-35 a caller captured while its call waits is refused once its session stops: presented directly, and by the waiting call's own write", async t => {

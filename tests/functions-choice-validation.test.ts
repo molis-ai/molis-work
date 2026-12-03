@@ -14,7 +14,7 @@ test("W2-18-FUNCTION-CHOICE-01 raw out-of-enum answers cannot save a preview, pu
   const service = createFunctionsService({ home, credential: () => "fixture", provider: createTypeSafeProvider(async request => {
     calls++; return { model: request.model, answers: { [Object.keys(request.questions)[0]!]: { type: "choice", choice, probabilities: {} } } };
   }) });
-  const owner: ActionCallContext = { actor_id: "owner", project_id: null, audience: "user", permissions: ["functions:invoke", "functions:manage"] };
+  const owner: ActionCallContext = { actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["functions:invoke", "functions:manage"] };
   const refused = (error: unknown) => typeof error === "object" && error !== null && "code" in error && error.code === "functions.provider_failed";
   try {
     const draft = service.createChoice({ name: "Choice" });

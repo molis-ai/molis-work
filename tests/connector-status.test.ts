@@ -5,7 +5,7 @@ import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contra
 import { ensureSystemAgentService, MolisWorkLocalHost, connectorManagementActions, connectorRecordActions, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { openTestHome } from "./fixtures/test-home.js";
 
-const caller: ActionCallContext = { actor_id: "status-user", audience: "agent", project_id: null,
+const caller: ActionCallContext = { actor_id: "status-user", audience: "agent", principal: { kind: "assistant" }, project_id: null,
   permissions: ["connectors:management:read", "connectors:management:write", "connectors:records:read", "connectors:account:read"] };
 const reply = (body: unknown, status = 200) => Response.json(body, { status, headers: { "x-oauth-scopes": "read:user, notifications" } });
 type Status = {

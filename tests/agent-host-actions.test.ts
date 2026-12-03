@@ -14,6 +14,7 @@ import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { setInstallGrant } from "./fixtures/runtime-grants.js";
 
+import { simulatedPrincipal, hostOwnCall } from "./fixtures/principals.js";
 /*
  * R8 (PG-035, BL-364): the agent Host's letters between sessions and background commands are its actions. A plugin that consumes
  * one reaches it through its action client, in the project the Host started it in; nothing but plugins sees or calls them; and an
@@ -68,7 +69,7 @@ async function lettersSetup(t: TestContext) {
   return { localHost, reference, seen, owner, consumer, bystander, runtime };
 }
 
-const person = (audience: ActionCallContext["audience"]): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PROJECT, audience, permissions: [] });
+const person = (audience: ActionCallContext["audience"]): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PROJECT, audience, principal: simulatedPrincipal(audience, LOCAL_PERSON_ACTOR_ID), permissions: [] });
 
 test("RAC-188 the seven are plugin-only actions needing no permission, and a consuming plugin reaches each in its own project", async t => {
   for (const definition of SEVEN as ActionDefinition[]) {
@@ -851,7 +852,7 @@ test("RAC-182 the runtime directory, roles and actions are plugin-only reads tha
     for (const audience of ["user", "agent", "workflow", "mcp"] as const)
       await assert.rejects(localHost.actionClient(reference).invoke(person(audience), definition, [LIBRARY]), { code: "actions.forbidden" }, `${definition.capability_id} ${audience}`);
   }
-  await assert.rejects(localHost.client(reference).invoke(agent.listRuntimes, []), { code: "actions.forbidden" }, "nor the Host's own client");
+  await assert.rejects(localHost.actionClient(reference).invoke(hostOwnCall(reference), agent.listRuntimes, []), { code: "actions.forbidden" }, "nor the Host's own client");
   assert.equal(seen.length, before, "no refused call reached the Runtime");
 });
 

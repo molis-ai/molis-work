@@ -1,4 +1,4 @@
-import { WEB_PAGE_SESSION_HEADER, webPageToken } from './web-sessions.js';
+import { WEB_PAGE_SESSION_HEADER, webPageToken, type WebSessionConnection } from './web-sessions.js';
 import { createPersonalAccountProtocol } from './personal-account-protocol.js';
 import { createPersonalPageHttp } from './personal-page-http.js';
 import { AccountRefreshPages } from './account-refresh-pages.js';
@@ -322,6 +322,8 @@ export function createPersonalAccountHttp(isNativeRequest: (request:IncomingMess
     async restore(){await getAuth()?.currentIdentity();},
     preparing(){const service=getAuth();return !!service?.identity()&&!!refreshPages.snapshot(service.accountLease());},
     current(){const service=getAuth();return service?.identity()?nativeAttachment.session(service):null;},
+    /** The page's own request that the common HTTP guard let through is use of its account session (S-account-refresh). */
+    renew(request:IncomingMessage,connection?:WebSessionConnection){if(!isNativeRequest(request))webSessions.renew(request.headers.cookie,request,connection);},
     context(request:IncomingMessage,nativeOnly=false){
       const current=isNativeRequest(request)?(auth?nativeAttachment.session(auth):null):webSessions.get(request.headers.cookie);
       return current?.authenticated&&current.auth.identity()&&(!nativeOnly||nativeAttachment.owns(current))?current:null;

@@ -8,6 +8,7 @@ import { controlTokenMatches } from "./web-control-token.js";
 export const WEB_PAGE_SESSION_HEADER = "x-molis-work-page-session";
 export const UI_LANGUAGE_PREVIEW_HEADER = "x-molis-work-ui-locale";
 const COOKIE_PREFIX = "molis-work-web-";
+/** How long a page session lives without being used. Each accepted HTTP request moves its end to now + TTL (the user's choice, 2026-12-02). */
 const TTL = 8 * 60 * 60 * 1000;
 
 interface Session {
@@ -17,10 +18,17 @@ interface Session {
   scope: string;
   expires: number;
   abort: AbortController;
-  timer: ReturnType<typeof setTimeout>;
+  timer?: ReturnType<typeof setTimeout>;
+  /** Open connections (an event stream, a WebSocket) the guard let through for this session: while one is open it does not expire. */
+  live: number;
 }
+/** A connection a session holds open: an HTTP response (an event stream) or a WebSocket. */
+export interface WebSessionConnection { once(event: "close", listener: () => void): unknown; readonly closed?: boolean; readonly readyState?: number }
+/** Already closed: a response that ended, or a WebSocket closing or closed (readyState 2 or 3). */
+export const connectionClosed = (connection: WebSessionConnection): boolean => connection.closed === true || (connection.readyState ?? 0) > 1;
 interface RequestSession { owner: WebSessions; session: Session | null; candidates: readonly Session[]; expected: string; statusRead: boolean }
 const requestSessions = new WeakMap<IncomingMessage, RequestSession>();
+const requestUses = new WeakMap<IncomingMessage, (connection?: WebSessionConnection) => void>();
 const currentRequest = new AsyncLocalStorage<IncomingMessage>();
 
 /** A public revision marker, never accepted as authorization. */
@@ -58,18 +66,28 @@ export class WebSessions {
     });
   }
   private valid(session: Session): boolean {
-    return this.sessions.get(session.id) === session && !session.abort.signal.aborted && session.expires > this.now();
+    return this.sessions.get(session.id) === session && !session.abort.signal.aborted && (session.live > 0 || session.expires > this.now());
   }
   private remove(session: Session): void {
     this.sessions.delete(session.id); clearTimeout(session.timer); session.abort.abort();
+  }
+  /** The timer is only a sweep: when it fires it reads the session's end, which use may have moved, and waits again or removes it. */
+  private expireAt(session: Session, delay: number): void {
+    session.timer = setTimeout(() => {
+      if (this.sessions.get(session.id) !== session) return;
+      const left = session.expires - this.now();
+      // A page still connected is in use: its 8 idle hours start when its last connection closes (the user's choice, 2026-12-02).
+      if (session.live > 0) this.expireAt(session, this.ttl); else if (left > 0) this.expireAt(session, left); else this.remove(session);
+    }, delay);
+    session.timer.unref();
   }
   private create(origin: string, control: string): Session {
     for (const session of this.sessions.values()) if (!this.valid(session)) this.remove(session);
     if (this.sessions.size >= 256) throw new Error("Web session capacity exceeded");
     const scope = webPageScope(control), id = randomBytes(32).toString("base64url");
     const session: Session = { id, origin, scope, proof: randomBytes(32).toString("base64url") + "." + scope,
-      expires: this.now() + this.ttl, abort: new AbortController(), timer: setTimeout(() => this.remove(session), this.ttl) };
-    session.timer.unref(); this.sessions.set(id, session); return session;
+      expires: this.now() + this.ttl, abort: new AbortController(), live: 0 };
+    this.expireAt(session, this.ttl); this.sessions.set(id, session); return session;
   }
   /** Issuance happens only for a trusted page navigation, never an API or socket request. */
   bind(request: IncomingMessage, expected: string, response?: ServerResponse): void {
@@ -99,7 +117,14 @@ export class WebSessions {
       if (session) this.remove(session);
       session = this.create(origin, expected);
       candidates.push(session);
-      response.appendHeader("Set-Cookie", this.cookieName(session) + "=" + session.id + "; Path=/; HttpOnly; SameSite=Strict; Max-Age=" + Math.floor(this.ttl / 1000));
+      response.appendHeader("Set-Cookie", this.cookieName(session) + "=" + session.id + "; Path=/; HttpOnly; SameSite=Strict");
+      // Cookies last the browser's session and each session has its own name, so a name whose session has ended is cleared here;
+      // a live session of another scope (another window) keeps its cookie.
+      const prefix = this.name(origin) + "-";
+      for (const value of request.headers.cookie?.split(";").map(part => part.trim()).filter(part => part.startsWith(prefix) && part.includes("=")) ?? []) {
+        const known = this.sessions.get(value.slice(value.indexOf("=") + 1));
+        if (!known || !this.valid(known)) response.appendHeader("Set-Cookie", value.slice(0, value.indexOf("=")) + "=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0");
+      }
     }
     requestSessions.set(request, { owner: this, session, candidates, expected, statusRead: request.method === "GET" && url.pathname === "/api/personal/status" });
     if (response && session && !url.pathname.startsWith("/api/personal/") && url.pathname !== "/account/callback") {
@@ -116,6 +141,22 @@ export class WebSessions {
   accepts(context: Pick<RequestSession, "session" | "expected">, proof: unknown, statusRead = false): boolean {
     const session = context.session;
     return !!session && this.valid(session) && (statusRead || session.scope === webPageScope(context.expected)) && controlTokenMatches(session.proof, proof);
+  }
+  /** Use moves a session's end to now + TTL: only a session still valid, of the current scope and of this proof, so nothing ended comes back. */
+  renew(context: Pick<RequestSession, "session" | "expected">, proof: unknown): boolean {
+    if (!context.session || !this.accepts(context, proof)) return false;
+    context.session.expires = this.now() + this.ttl;
+    return true;
+  }
+  /** A connection the guard let through keeps its session from expiring while open; its 8 idle hours start when the last one closes.
+   * A revoked or removed session is not brought back: its connections were aborted with it. */
+  hold(session: Session, connection: WebSessionConnection): void {
+    if (connectionClosed(connection) || !this.valid(session)) return;
+    session.live++;
+    connection.once("close", () => {
+      session.live--;
+      if (session.live === 0 && this.sessions.get(session.id) === session) session.expires = Math.max(session.expires, this.now() + this.ttl);
+    });
   }
   revoke(request: IncomingMessage): void {
     const context = requestSessions.get(request);
@@ -159,13 +200,18 @@ export function handleWebSessionHttp(request: IncomingMessage, response: ServerR
 }
 
 /** Socket authority retains the original session; expiry/revocation closes it and never adopts a successor. */
-export function webSocketAuthority(request: IncomingMessage, control: string, proof: unknown): { valid(): boolean; signal?: AbortSignal } | null {
+export function webSocketAuthority(request: IncomingMessage, control: string, proof: unknown): { valid(): boolean; signal?: AbortSignal; hold?(connection: WebSessionConnection): void } | null {
   const context = requestSessions.get(request);
   const session = context?.candidates.find(value => controlTokenMatches(value.proof, proof));
   const selected = context && session ? { ...context, session } : null;
   if (selected?.expected === control && selected.owner.accepts(selected, proof)) {
     if (request.headers.origin !== selected.session.origin) return null;
-    return { valid: () => selected.owner.accepts(selected, proof), signal: selected.session.abort.signal };
+    return { valid: () => selected.owner.accepts(selected, proof), signal: selected.session.abort.signal,
+      hold: connection => {
+        if (!pageOwnRequest(request) || !selected.owner.renew(selected, proof)) return;
+        selected.owner.hold(selected.session, connection);
+        requestUses.get(request)?.(connection);
+      } };
   }
   if (request.headers.cookie?.includes(COOKIE_PREFIX) || request.headers["sec-fetch-site"] !== undefined || !controlTokenMatches(control, proof)) return null;
   return { valid: () => true };
@@ -180,6 +226,35 @@ export function shellPageRead(request: IncomingMessage, origin: string): boolean
     && request.headers["x-molis-plugin-page"] === undefined && request.headers["x-molis-context-page"] === undefined && request.headers["x-molis-home-page"] === undefined
     && (request.headers.origin === undefined || request.headers.origin === origin)
     && (request.headers["sec-fetch-site"] === undefined || request.headers["sec-fetch-site"] === "same-origin");
+}
+
+/**
+ * Called by the common HTTP guard once it lets a request through, never before: a request refused anywhere in the guard does not
+ * renew. The page's proof, when it sent one, must be its session's; a read that carries only the cookie (a navigation, an image) is
+ * the cookie's session. Only a request the browser attributes to the page itself or to the person (no Sec-Fetch-Site, same-origin or
+ * none) is use: another site, or another port of this machine, cannot keep an idle session alive by sending its cookie.
+ */
+export function renewWebSession(request: IncomingMessage, response: ServerResponse): void {
+  const context = requestSessions.get(request);
+  // Only an event stream (EventSource always asks for text/event-stream) holds its session open; an ordinary request in flight does
+  // not, so a session that ends while a request waits still refuses that request's effect.
+  const stream = request.method === "GET" && request.headers.accept?.includes("text/event-stream") ? response : undefined;
+  const renewed = !!context?.session && pageOwnRequest(request) && context.owner.renew(context, request.headers[WEB_PAGE_SESSION_HEADER] ?? context.session.proof);
+  if (renewed && stream) context!.owner.hold(context!.session!, stream);
+  // The account session is held open only by a page's stream: one whose page session the guard just accepted.
+  requestUses.get(request)?.(renewed ? stream : undefined);
+}
+
+/** Another session this request may use (the account session): renewed, and held by the request's connection, where the guard
+ * renews the page session, never earlier. */
+export function renewOnWebSessionUse(request: IncomingMessage, renew: (connection?: WebSessionConnection) => void): void {
+  requestUses.set(request, renew);
+}
+
+/** The browser sent this request for the page itself or for the person, not for another site or another local port (S-web-sessions, S-account-refresh). */
+export function pageOwnRequest(request: IncomingMessage): boolean {
+  const site = request.headers["sec-fetch-site"];
+  return site === undefined || site === "same-origin" || site === "none";
 }
 
 export function revokeWebSession(request: IncomingMessage): void { requestSessions.get(request)?.owner.revoke(request); }

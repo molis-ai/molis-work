@@ -408,7 +408,7 @@ SDK 的 `defineAction` 加一个不写 `Input`、从 schema 推的重载。收�
 
 - `FlatUnion` 的定义。处理器拿到联合，`kind: "new"` 时类型说 `title` 是 `string`，schema 不保证。`agent.session.create`、`agent.run.start`、`git.inspect` 都是。
 - §4.4 名单上的定义。接口没人钉，`artifact` 帮手的 schema 只有 `{ type: "object" }`。
-- 「只取已知字段」的代码。类型不说有没有多的键，先看 schema 封口没有，否则多的键会进存储。顶层没封口的 8 个：`shelf.settings.write`、`shelf.results.copy`、`coding.sessions.update`、`coding.runs.start`、`coding.runs.control`、`coding.plans.save`、`coding.plans.confirm`、`coding.executor.run.control`；嵌套的对象节点还有 13 个，同样先看。
+- 「只取已知字段」的代码。类型不说有没有多的键，先看 schema 封口没有，否则多的键会进存储。顶层没封口的 7 个：`shelf.results.copy`、`coding.sessions.update`、`coding.runs.start`、`coding.runs.control`、`coding.plans.save`、`coding.plans.confirm`、`coding.executor.run.control`；嵌套的对象节点还有 13 个，同样先看。
 - `text.length` 搬成 `maxLength`。Ajv 按码点数，`maxLength: 1` 放行一个 emoji（`.length` 是 2），第 2 步的「只搬」在这里有差别，要写明。
 - 注册的定义和绑定的定义不是一份时。kernel 校验注册的那份，只按 id、version 和处理器配对。
 

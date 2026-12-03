@@ -27,8 +27,7 @@ export function createInboxRouteHandlers(options: InboxRouteHandlerPorts): Recor
     "inbox.list": () => run(inboxActions.list, {}),
     "inbox.entry.status": ({ params, request }) => {
       if (!params.entry_id) throw inboxErrors.entry_not_found("Inbox Entry 不存在");
-      return run(inboxActions.setStatus, { ...request.body, entry_id: params.entry_id,
-        expected_revision: request.body.expected_revision == null ? null : Number(request.body.expected_revision) } as InboxStatusInput);
+      return run(inboxActions.setStatus, { ...request.body, entry_id: params.entry_id } as InboxStatusInput);
     },
     "inbox.pages.results": () => run(inboxActions.pagesResults, {}),
     "inbox.pages.generate": ({ request }) => run(inboxActions.generatePages, request.body as unknown as InboxPagesInput),

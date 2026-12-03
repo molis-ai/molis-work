@@ -1,6 +1,6 @@
 import { redrawInPlace } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { escText, escapeAttr } from "./dom.js";
-import { actIdFor, agentMissing, ai, actionOrder, batch, hasFile, hiddenActions, recipeFor, runtime, shortcutFor, stageBusy } from "./model.js";
+import { actIdFor, agentMissing, ai, actionOrder, batch, hasFile, hiddenActions, recipeFor, shortcutFor, stageBusy } from "./model.js";
 import { opSvg } from "./rows.js";
 import type { BarKind, Item, Recipe, ShelfPage, Shortcut } from "./types.js";
 
@@ -8,15 +8,15 @@ const uiText = globalThis.t;
 
 const RECIPE_ICON: Record<string, string> = { extract: "file", summarize: "rows", extract_structure: "code", translate: "globe", redact: "shield", to_markdown: "note", combine: "impact" };
 
-const defaultIcon = (id: string): string => id === "use" || id === "join" ? "download" : id === "talk" ? "message" : id === "pick" ? "plus" : "list";
-const defaultTone = (id: string): string => id === "extract" ? "clay" : id === "use" || id === "join" ? "ochre" : id === "talk" ? "plum" : "slate";
+const defaultIcon = (id: string): string => id === "use" || id === "join" ? "download" : id === "pick" ? "plus" : "list";
+const defaultTone = (id: string): string => id === "extract" ? "clay" : id === "use" || id === "join" ? "ochre" : "slate";
 
 export const recipeSvg = (id: string, tone?: string): string =>
   '<svg class="tone-' + (tone || defaultTone(id)) + '" aria-hidden="true"><use href="#icon-' + (RECIPE_ICON[id] || defaultIcon(id)) + '"></use></svg>';
 
-export function actButton(page: ShelfPage, label: string, id: string, enabled: boolean, title?: string, tone?: string, userLabel = false): string {
+export function actButton(label: string, id: string, enabled: boolean, title?: string, tone?: string, userLabel = false): string {
   const words = escText(label);
-  return '<span class="shelf-act' + (id === "talk" && page.stage.classList.contains("is-talk") ? " is-on" : "") + '" role="button" tabindex="' + (enabled ? "0" : "-1") + '" data-shelf-act="' + escapeAttr(id) + '"'
+  return '<span class="shelf-act" role="button" tabindex="' + (enabled ? "0" : "-1") + '" data-shelf-act="' + escapeAttr(id) + '"'
     + (enabled ? "" : ' aria-disabled="true"') + (title ? ' title="' + escapeAttr(title) + '"' : "") + ">" + recipeSvg(id, tone)
     + (userLabel ? '<span translate="no">' + words + '</span>' : words) + "</span>";
 }
@@ -27,7 +27,7 @@ function actChip(page: ShelfPage, id: string, label: string, enabled: boolean, t
     ? '<span class="shelf-act-hide" role="button" tabindex="0" data-shelf-hide-act="' + escapeAttr(key) + '" title="' + escapeAttr(uiText.text("shelf.bar.remove-from-bar")) + '">' + opSvg("hide") + "</span>"
     : "";
   const grip = page.arranging ? '<span class="shelf-act-grip" aria-hidden="true"></span>' : "";
-  return '<span class="shelf-act-wrap" data-shelf-act-slot="' + escapeAttr(key) + '"' + (page.arranging ? ' draggable="true"' : "") + ">" + grip + actButton(page, label, id, enabled, title, tone, userLabel) + hide + "</span>";
+  return '<span class="shelf-act-wrap" data-shelf-act-slot="' + escapeAttr(key) + '"' + (page.arranging ? ' draggable="true"' : "") + ">" + grip + actButton(label, id, enabled, title, tone, userLabel) + hide + "</span>";
 }
 
 function moreButton(page: ShelfPage): string {
@@ -61,7 +61,7 @@ function actionChip(page: ShelfPage, slot: string, picked: Item[], hidden: Set<s
     return page.arranging ? '<span class="shelf-act" role="button" tabindex="0" data-shelf-restore-act="' + escapeAttr(slot) + '">' + recipeSvg(spec.id, spec.tone) + escText(uiText.text("shelf.bar.add-back-to-bar")) + "</span>" : "";
   }
   const imageOnly = recipe?.recipe === "extract_text" && picked.some((item) => item.kind === "image");
-  const needsVision = imageOnly && runtime(page).image_text === false;
+  const needsVision = imageOnly && page.snapshot.image_text === false;
   const available = action ? ai(page).available === true : recipe?.available !== false && !needsVision;
   return actChip(page, spec.id, spec.label, available && enough && !stageBusy(page), chipTitle(page, action, recipe, enough, needsVision), spec.tone, slot, Boolean(action));
 }
@@ -82,10 +82,10 @@ function paintHint(page: ShelfPage, kind: BarKind): void {
 /** The actions of the bar for the kind of thing chosen. */
 function barActions(page: ShelfPage, kind: BarKind): string[] {
   const { selected } = page;
-  if (kind === "result") return [actButton(page, uiText.text("shelf.bar.use-as-material"), "use", hasFile(selected))];
+  if (kind === "result") return [actButton(uiText.text("shelf.bar.use-as-material"), "use", hasFile(selected))];
   if (kind === "clipboard") {
     const count = Math.max(page.clipSelection.size, page.selClip ? 1 : 0);
-    return [actButton(page, count > 1 ? uiText.text("shelf.bar.add-to-materials") + " · " + count : uiText.text("shelf.bar.add-to-materials"), "join", true)];
+    return [actButton(count > 1 ? uiText.text("shelf.bar.add-to-materials") + " · " + count : uiText.text("shelf.bar.add-to-materials"), "join", true)];
   }
   const picked = batch(page);
   const hidden = hiddenActions(page);
@@ -98,10 +98,9 @@ export function renderBar(page: ShelfPage, kind: BarKind, inPlace = false): void
   if (!page.lifetime.alive) return;
   page.lastBarKind = kind;
   paintHint(page, kind);
-  const html = kind === "empty" ? actButton(page, uiText.text("shelf.bar.new"), "pick", true)
+  const html = kind === "empty" ? actButton(uiText.text("shelf.bar.new"), "pick", true)
     : '<div class="shelf-bar-scroll">' + barActions(page, kind).join("") + "</div>"
       + '<span class="shelf-act-rule" data-shelf-act-rule aria-hidden="true"></span>'
-      + actButton(page, uiText.text("shelf.bar.conversation"), "talk", true, uiText.text("shelf.bar.open-the-terminal-session-this"))
       + moreButton(page);
   if (inPlace) redrawInPlace(bar, html);
   else bar.innerHTML = html;

@@ -1,12 +1,11 @@
-import { SHELF_PREFERENCE_FIELDS } from "../contract.js";
 import { objectSchema as object, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionAvailability, type ActionResultView, type ActionAudience, type ActionCallContext, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
-  ShelfClipboardRecord, ShelfDeviceSettings, ShelfItemRecord, ShelfJobOutcome, ShelfJobRecord, ShelfRecipeId, ShelfSettingsPatch, ShelfSnapshot,
+  ShelfClipboardRecord, ShelfDeviceSettings, ShelfItemRecord, ShelfJobOutcome, ShelfJobRecord, ShelfRecipeId, ShelfSnapshot,
   ShelfAdmitFolderInput, ShelfAdmitInput, ShelfRunJobInput, ShelfExecutionControl, ShelfAdmitActionInput,
 } from "../contract.js";
 import { SHELF_ADMIT_ACTION } from "../contract.js";
-import { hashBytes, isHttpUrl, parseSettingsWriteBody, shelfErrors, SHELF_RECIPES, SHELF_SHORTCUT_RECIPE, SHELF_JOB_TIMEOUT_MS } from "../index.js";
+import { hashBytes, isHttpUrl, shelfErrors, SHELF_RECIPES, SHELF_SHORTCUT_RECIPE } from "../index.js";
 import { shelfTextMaterial } from "./material.js";
 import { createShelfSearchHandlers, shelfClipboardSearchEntriesAction, shelfFileContentAction, shelfFileEntriesAction, shelfSearchEntriesAction, shelfSubjectAction } from "./search.js";
 
@@ -39,14 +38,13 @@ function jobDefinition(name: string, version: number, title: string, description
     object({ recipe: { type: "string", enum: recipes }, item_id: id, item_ids: { type: "array", minItems: 1, maxItems: 50, items: id },
       option_id: nullableText, shortcut_id: nullableText }, ["recipe"]),
     object({ job, result: { anyOf: [item, { type: "null" }] }, origin_hash: text }), permissions, SHARED);
-  return { ...definition, action: { ...definition.action, execution: { cost, timeout_ms: SHELF_JOB_TIMEOUT_MS } } };
+  return { ...definition, action: { ...definition.action, execution: { cost } } };
 }
 const AI_RECIPES = [...SHELF_RECIPES, SHELF_SHORTCUT_RECIPE].filter(recipe => recipe.requires_agent).map(recipe => recipe.recipe);
 
 export type { ShelfAdmitActionInput };
 export interface ShelfTextView { item_id: string; title: string; text: string; content_hash: string; fingerprint: string }
 export const shelfActions = {
-  terminal: define<Record<string, never>, { panelId: string }>("terminal.open", 1, "打开置物架终端", "在置物架副本目录打开本机 Agent", "exec", object({}), object({ panelId: id }), [...read, "terminal:run"], LOCAL),
   snapshot: define<Record<string, never>, ShelfSnapshot>("snapshot", 1, "读取置物架面板",
     "读取置物架全部状态，含剪贴板历史、设备设置与本机目录，仅供本机界面使用", "query", object({}), { type: "object", required: ["materials", "results", "clipboard"] }, read, LOCAL),
   list: define<Record<string, never>, { materials: ShelfItemRecord[]; results: ShelfItemRecord[]; running_jobs: ShelfJobRecord[] }>("items.list", 1, "Shelf 材料列表",
@@ -81,8 +79,7 @@ export const shelfActions = {
   generate: jobDefinition("jobs.generate", 1, "用 AI 处理 Shelf 材料", "通过配置的模型和共享 Prologue 生成结果，可能产生模型费用；不执行终端命令", AI_RECIPES, "metered", [...write, "model:invoke", "materials:read", "materials:original"]),
   extract: jobDefinition("jobs.extract", 1, "在本机提取 Shelf 文字", "在本机提取 PDF 或图片文字，不调用模型或联网", ["extract_text"], "none", [...write, "materials:read", "materials:original"]),
   cancelJob: define<{ job_id: string }, { job: ShelfJobRecord }>("jobs.cancel", 1, "取消 Shelf 任务", "中止一个运行中的处理任务并把它标为已取消；已经结束的任务原样返回，不报错", "local_write", object({ job_id: id }), object({ job }), write, SHARED),
-  settings: define<Record<string, never>, ShelfDeviceSettings>("settings.read", 1, "读取 Shelf 设置", "读取本机快捷键、动作排序与运行时设置", "query", object({}), { type: "object" }, read, LOCAL),
-  saveSettings: define<Record<string, unknown>, ShelfDeviceSettings>("settings.write", 1, "保存 Shelf 设置", "登记或移除本机工具；设备偏好经 shelf.preferences.write 保存", "local_write", { type: "object" }, { type: "object" }, write, LOCAL),
+  settings: define<Record<string, never>, ShelfDeviceSettings>("settings.read", 1, "读取 Shelf 设置", "读取本机快捷键、动作排序与模型选择", "query", object({}), { type: "object" }, read, LOCAL),
   clip: define<{ text: string; concealed?: boolean; types?: string[] }, { clip: ShelfClipboardRecord | null }>("clipboard.add", 1, "记录剪贴板",
     "记录本机剪贴板；密码等标记为隐藏的内容不会保存", "local_write",
     object({ text: { type: "string", maxLength: 2_000_000 }, concealed: { type: "boolean" }, types: { type: "array", maxItems: 50, items: { type: "string", maxLength: 200 } } }, ["text"]),
@@ -105,7 +102,6 @@ export interface ShelfActionPorts {
   aiAvailability?(): ActionAvailability;
   snapshot(): ShelfSnapshot | Promise<ShelfSnapshot>;
   settings(): ShelfDeviceSettings;
-  saveSettings(patch: ShelfSettingsPatch): ShelfDeviceSettings | Promise<ShelfDeviceSettings>;
   admit(input: ShelfAdmitInput, control?: ShelfExecutionControl): ShelfItemRecord | Promise<ShelfItemRecord>;
   admitText(body: string, title?: string, capture?: boolean, control?: ShelfExecutionControl): Promise<ShelfItemRecord>;
   captureUrl(url: string, control?: ShelfExecutionControl): Promise<ShelfItemRecord>;
@@ -194,13 +190,6 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
     })),
     bind(shelfActions.cancelJob, async input => ({ job: await ports.cancelJob(input.job_id) })),
     bind(shelfActions.settings, () => ports.settings()),
-    bind(shelfActions.saveSettings, input => {
-      if (Object.values(SHELF_PREFERENCE_FIELDS).flat().some(field => Object.hasOwn(input, field)))
-        throw shelfErrors.invalid("设备偏好请通过 shelf.preferences.write 按所见版本保存；此入口仅登记本机工具");
-      const parsed = parseSettingsWriteBody(input);
-      if ("error" in parsed) throw shelfErrors.invalid(parsed.error);
-      return ports.saveSettings(parsed.ok);
-    }),
     bind(shelfActions.clip, async input => ({ clip: await ports.addClipboard(input.text, { concealed: input.concealed === true, types: input.types ?? [] }) })),
     bind(shelfActions.deleteClip, async input => { await ports.deleteClipboard(input.clip_id); return { deleted: true as const }; }),
     bind(shelfActions.clipToMaterial, async (input, caller) => ({ item: await ports.clipboardToMaterial(input.clip_id, { signal: caller.signal, beforeEffect: () => caller.beforeEffect() }) })),

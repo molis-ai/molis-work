@@ -10031,7 +10031,6 @@
     "workbench.mainline.running-badge": "{n} running",
     "workbench.mainline.no-match": "No matching work items",
     "workbench.native-wheel.shelf": "Add files",
-    "workbench.native-wheel.send": "To terminal",
     "workbench.native-wheel.summarize": "Summarize",
     "workbench.native-wheel.extract": "Extract data",
     "workbench.native-wheel.translate": "Translate",

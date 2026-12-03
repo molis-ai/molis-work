@@ -283,8 +283,8 @@ function normalizeAdmission(value: unknown): "suggest" | "inbox" {
 
 function normalizeName(value: string): string {
   const name = value.trim();
-  if (name.length < 1 || name.length > 80) {
-    throw feedErrors.out_rule_invalid("规则名称需要 1–80 个字");
+  if (!name) {
+    throw feedErrors.out_rule_invalid("请填写规则名称");
   }
   return name;
 }
@@ -295,9 +295,6 @@ function normalizeMatch(match: FeedOutRuleMatch): FeedOutRuleMatch {
   const sourceKind = match.source_kind?.trim() ?? "";
   if (!contains && !sourceId && !sourceKind) {
     throw feedErrors.out_rule_invalid("请填写包含关键字，或选择来源过滤");
-  }
-  if (contains.length > 200) {
-    throw feedErrors.out_rule_invalid("包含关键字不能超过 200 个字");
   }
   return {
     ...(contains ? { contains } : {}),

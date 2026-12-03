@@ -2121,6 +2121,7 @@ export interface AgentStartExecution extends ActionCallOrigin {
     subagentGateway?(role: AgentFrozenSubagentRole, session: AgentSessionRef): Promise<NonNullable<AgentFrozenRole["action_gateway"]>>;
     assertSubagent?(role: Pick<AgentFrozenSubagentRole, "role_id" | "version" | "execution" | "host_tools">): void;
     assertBeforeDispatch?(): void;
+    handing?(): void;
     images?: ReadonlyArray<{
         material_id: string;
         bytes: Uint8Array;

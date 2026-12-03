@@ -92,7 +92,6 @@
     "lingguang.reading.partial": "只读到了部分内容，请核对原文",
     "lingguang.reading.stopped": "已停止读取",
     "lingguang.reading.title": "读取内容",
-    "lingguang.reading.too-large": "文件不能超过 25 MB",
     "lingguang.save.failed": "保存失败",
     "lingguang.save.retry": "重试保存",
     "lingguang.save.saved": "已保存",

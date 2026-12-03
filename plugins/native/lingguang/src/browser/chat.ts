@@ -130,10 +130,10 @@ export function installChat(page: LingguangPage): void {
       if (submit) submit.disabled = false;
     }
   });
+  // Enter sends and Shift+Enter starts a new line; the Enter that ends an input-method composition never sends.
   el.chatForm.addEventListener("keydown", (event) => {
-    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-      event.preventDefault();
-      el.chatForm.requestSubmit();
-    }
+    if (event.key !== "Enter" || event.target !== el.chatInput || event.shiftKey || event.altKey || event.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
+    el.chatForm.requestSubmit();
   });
 }

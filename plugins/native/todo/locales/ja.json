@@ -369,7 +369,7 @@
     "todo.actions.items-link.title": "タスクに関連付け",
     "todo.actions.items-link.description": "タスクに対して目標、資料、他のタスク、成果物、アシスタント作業などの関連付けを追加または解除します。",
     "todo.actions.reminders-due.title": "期限の来たリマインダー",
-    "todo.actions.reminders-due.description": "通知時刻を過ぎて未確認かつ未完了のタスクを一覧表示します。48 時間以上過ぎたものは対象外です。",
+    "todo.actions.reminders-due.description": "通知時刻を過ぎて未確認かつ未完了のタスクを一覧表示します。",
     "todo.actions.reminders-acknowledge.title": "リマインダーを確認済みにする",
     "todo.actions.reminders-acknowledge.description": "今回の通知を非表示にします。タスク本体や設定時刻は変更しません。",
     "todo.actions.events.title": "タスクの動き",

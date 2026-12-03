@@ -147,6 +147,12 @@ test("batches apply all or nothing and undo together; an undo never discards a l
   const undone = await f.me.invoke(actions.revert, { change_id: status.change_id! });
   assert.equal(undone.items[0]!.status, "open");
   assert.equal(undone.items[0]!.completed_at, null);
+
+  // B2 T2: a batch holds as many todos as the person selected; nothing caps it at 200.
+  const many: string[] = [];
+  for (let i = 0; i < 201; i++) many.push((await f.me.invoke(actions.create, { title: "批量 " + i })).item.id);
+  const all = await f.me.invoke(actions.batch, { ids: many, change: { status: "doing" } });
+  assert.equal(all.changed_count, 201);
 });
 
 test("undoing a create removes it; request_id replays instead of creating twice; delete removes history", async t => {
@@ -309,15 +315,16 @@ test("quick entry reads due dates, planned days and reminders without a model, a
   assert.equal(monthEnd.parts[0]!.date, "2026-09-30");
 });
 
-test("reminders: due once, late when missed, not delivered after 48 hours, gone once acknowledged or done", async t => {
+test("reminders: due once, late when missed, still delivered days later (B2 T1), gone once acknowledged or done", async t => {
   let clock = new Date("2026-09-28T10:30:00+08:00");
   const f = fixture(t, () => clock);
   const soon = (await f.me.invoke(actions.create, { title: "交报销单", remind_at: "2026-09-28T10:00:00+08:00" })).item;
   const missed = (await f.me.invoke(actions.create, { title: "给妈妈打电话", remind_at: "2026-09-27T20:00:00+08:00" })).item;
-  await f.me.invoke(actions.create, { title: "太久以前", remind_at: "2026-09-25T09:00:00+08:00" });
+  const old = (await f.me.invoke(actions.create, { title: "三天前", remind_at: "2026-09-25T09:00:00+08:00" })).item;
   await f.me.invoke(actions.create, { title: "还没到", remind_at: "2026-09-28T18:00:00+08:00" });
   const due = await f.me.invoke(actions.dueReminders, {});
-  assert.deepEqual(due.reminders.map(entry => [entry.item.title, entry.late]), [["给妈妈打电话", true], ["交报销单", false]]);
+  assert.deepEqual(due.reminders.map(entry => [entry.item.title, entry.late]), [["三天前", true], ["给妈妈打电话", true], ["交报销单", false]]);
+  await f.me.invoke(actions.acknowledgeReminder, { id: old.id, remind_at: old.remind_at! });
   const acked = await f.me.invoke(actions.acknowledgeReminder, { id: soon.id, remind_at: soon.remind_at! });
   assert.ok(acked.item.reminder_acknowledged_at);
   assert.equal(acked.item.revision, soon.revision, "知道了不改待办本身");

@@ -98,7 +98,6 @@
     "lingguang.reading.partial": "Only part of it could be read; check the original",
     "lingguang.reading.stopped": "Reading stopped",
     "lingguang.reading.title": "Load content",
-    "lingguang.reading.too-large": "Files can be up to 25 MB",
     "lingguang.save.failed": "Save failed",
     "lingguang.save.retry": "Retry save",
     "lingguang.save.saved": "Saved",

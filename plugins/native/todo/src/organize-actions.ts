@@ -122,22 +122,39 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
         const chars = [...prompt.data].length;
         if (chars > TODO_ORGANIZE_DATA_MAX_CHARS) throw todoErrors.invalid(`这批材料与已有待办转成提示后 ${chars} 字，超过数据位 ${TODO_ORGANIZE_DATA_MAX_CHARS} 字，多 ${chars - TODO_ORGANIZE_DATA_MAX_CHARS} 个字；请减少材料，或先整理、归档一些已有待办后重试`);
       }
+      // Materials of a part whose replies stayed unusable: the parts that worked are kept (paid for), these are marked to organize again (Q4).
+      const unorganized = new Set<number>();
+      let failure: unknown;
       for (const [part] of parts.entries()) {
         caller.signal?.throwIfAborted();
         caller.on_progress?.({ stage: "organizing", progress: part / Math.max(parts.length, 1) });
         let parsed;
-        // A reply that is not the requested JSON is asked for once more before giving up.
-        for (let attempt = 0; !parsed; attempt += 1) {
-          const raw = await ports.completeText(prompts[part]!, { signal: caller.signal });
-          try { parsed = parseOrganizeOutput(raw, input.materials, byId, today); }
-          catch { if (attempt >= 1) throw todoErrors.model_invalid("模型没有给出可用的整理结果，请再试一次"); }
+        // A reply that is not the requested JSON is asked for once more before giving up on this part; a model call that fails (not a
+        // cancel) gives up on this part too, so the parts already organized are still kept.
+        for (let attempt = 0; !parsed && attempt < 2; attempt += 1) {
+          let raw: string;
+          try {
+            raw = await ports.completeText(prompts[part]!, { signal: caller.signal });
+          } catch (error) {
+            caller.signal?.throwIfAborted();
+            failure = error;
+            break;
+          }
+          try { parsed = parseOrganizeOutput(raw, input.materials, byId, today); } catch { /* asked once more, then this part is marked */ }
+        }
+        if (!parsed) {
+          for (const index of parts[part]!) unorganized.add(index);
+          continue;
         }
         drafts.push(...parsed.candidates.map(draft => ({ ...draft, ref: `p${part}-${draft.ref}`, depends_on: draft.depends_on.map(ref => `p${part}-${ref}`) })));
         reference.push(...parsed.reference_only);
         unverified += parsed.unverified;
       }
+      if (unorganized.size && parts.every(indexes => indexes.every(index => unorganized.has(index)))) throw failure ?? todoErrors.model_invalid("模型没有给出可用的整理结果，请再试一次");
+      const materials = input.materials.map((material, index) => unorganized.has(index)
+        ? { ...material, read: "failed" as const, note: "这次没整理出来，可以把这份材料再整理一次" } : material);
       return writing(caller, value => value.create({ title: input.title ?? "", origin: input.origin === "onboarding" ? "onboarding" : caller.audience === "agent" ? "assistant" : "manual", method: method.prompt_id,
-        materials: input.materials, candidates: drafts, reference_only: reference, unverified, request_id: input.request_id }, access));
+        materials, candidates: drafts, reference_only: reference, unverified, request_id: input.request_id }, access));
   };
   return [
     bind(todoOrganizeActions.extract, extract, { availability: () => ports.modelAvailability() }),

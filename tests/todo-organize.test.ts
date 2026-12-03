@@ -302,6 +302,31 @@ test("organizing needs a model, replays a request, and keeps a project's batches
   assert.match(context.content, /\[要你处理\] 发送新版方案/u);
 });
 
+test("B2 T3 (Q4): when one part's replies stay unusable or its model call fails, the organized parts are kept and that part's materials are marked to organize again", async t => {
+  const materials = [{ title: "甲", text: "甲".repeat(40_000) }, { title: "乙", text: "乙".repeat(40_000) }];
+  let calls = 0;
+  const f = fixture(t, () => ++calls === 1 ? JSON.stringify({ candidates: [], reference_only: [{ summary: "甲只是参考", material: 1 }] }) : "没有 JSON");
+  const { batch } = await f.me.invoke(organize.extract, { materials });
+  assert.equal(f.prompts.length, 3, "the second part was asked once more, then marked");
+  assert.deepEqual(batch.materials.map(material => material.read), ["read", "failed"]);
+  assert.match(batch.materials[1]!.note, /再整理一次/u);
+  assert.deepEqual(batch.reference_only.map(entry => entry.summary), ["甲只是参考"], "the part that worked is kept");
+  const none = fixture(t, () => "没有 JSON");
+  await assert.rejects(none.me.invoke(organize.extract, { materials }), { code: "todo.model_invalid" }, "nothing usable at all is still a failure, with no batch");
+  assert.equal((await none.me.invoke(organize.list, {})).batches.length, 0);
+  // A model call that fails on a later part (the provider errors or times out) marks that part the same way, without asking again.
+  let tries = 0;
+  const flaky = fixture(t, () => { if (++tries > 1) throw Object.assign(new Error("provider down"), { code: "actions.connection_required" }); return JSON.stringify({ candidates: [], reference_only: [{ summary: "甲只是参考", material: 1 }] }); });
+  const kept = (await flaky.me.invoke(organize.extract, { materials })).batch;
+  assert.equal(flaky.prompts.length, 2);
+  assert.deepEqual(kept.materials.map(material => material.read), ["read", "failed"]);
+  assert.deepEqual(kept.reference_only.map(entry => entry.summary), ["甲只是参考"]);
+  // Every part failing that way reports the model's own error, with no batch.
+  const down = fixture(t, () => { throw Object.assign(new Error("provider down"), { code: "actions.connection_required" }); });
+  await assert.rejects(down.me.invoke(organize.extract, { materials }), { code: "actions.connection_required" });
+  assert.equal((await down.me.invoke(organize.list, {})).batches.length, 0);
+});
+
 test("a reply with fences, notes or reasoning around the JSON still yields the organizing result", async () => {
   const { organizeJson } = await import("@molis-ai/molis-work-plugin-todo");
   const body = '{"candidates":[{"ref":"c1","title":"含 } 括号的标题"}],"reference_only":[]}';

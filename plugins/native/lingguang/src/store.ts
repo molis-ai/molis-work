@@ -76,7 +76,10 @@ export class LingguangStore {
     // A first line sits at the start, after at most a few blank lines; the head read is enough to find it.
     const rows = this.db.all(`SELECT id, title, substr(body, 1, ${LINGGUANG_SUMMARY_CHARS * 4}) AS body, source_kind, status, created_at, updated_at
       FROM sparks WHERE status = 'inbox' ORDER BY created_at DESC, rowid DESC`) as unknown as SparkRow[];
-    return rows.map(row => { const { body, ...spark } = fromSparkRow(row, this.partition); return { ...spark, summary: sparkSummaryText(body) }; });
+    return rows.map(row => {
+      const { body, ...spark } = fromSparkRow(row, this.partition);
+      return { ...spark, summary: sparkSummaryText(body) };
+    });
   }
 
   get(id: string): LingguangSpark {

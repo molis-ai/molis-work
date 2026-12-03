@@ -299,8 +299,9 @@ export class AssistantService {
       return result;
     } catch (error) {
       inputHold?.release();
-      // The model preflight explicitly rejects before the Runtime can admit any Run.
-      const uncertain = handed && !(error instanceof ActionError && error.code === "agent.model_not_configured");
+      // Unknown only once the input left this Host (the runtime took the round, or a running round was sent the words): a refusal
+      // before that, a missing model included, is a known no and frees the request; after it, nothing is replayed.
+      const uncertain = handed;
       if (!uncertain) this.store.requests.releaseRequest(this.actorId, input.request_id);
       if (stillCurrent && !stillCurrent()) throw error;
       // Nothing the person typed is lost: an unsent message stays as the work's draft (a re-ask's words are the Host's: the draft stays).

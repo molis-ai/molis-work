@@ -110,7 +110,7 @@ export function ensureStopGuard(runtime: Runtime, state: RoundState, sessionId: 
     };
     if (guard.business && !record.held.has("written") && writesToolCallAsText(text)) return hold(["written"], WRITTEN_CALL_HELD);
     if (guard.business && guard.reader === "person" && !record.held.has("ids")) {
-      const ids = mentionsInternalIds(text, [...(state.gatewayKnown.get(sessionId) ?? []), ...facts.ids], guard.task);
+      const ids = mentionsInternalIds(text, facts.ids, guard.task);
       if (ids.length) return hold(["ids"], internalIdsHeld(ids));
     }
     // Reviewed once for what the round has done so far: after a hold, only new calls make a new review worth its cost.

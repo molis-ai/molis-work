@@ -1360,28 +1360,33 @@ test("a capability identity the round never found is answered as unknown, not as
 });
 
 // Project-knowledge recall evaluation (specs/project-knowledge §14): MiniMax-M3 sent a known capability under a provider id
-// that offers nothing by that name, was told the capability was taken away, and gave up.
-test("a known capability under a provider or version that offers nothing by that name is answered as a wrong identity, not as taken away", async () => {
+// that offers nothing by that name, was told the capability was taken away, and gave up. Batch 113 W1-f: the gateway keeps no
+// record of what a round found, so a wrong provider and a provider that has gone get the same answer, which names who offers it
+// and warns against switching providers for something already started.
+test("a known capability under a provider or version that offers nothing by that name is answered as a wrong identity, never with a stand-in", async () => {
   const view = { capability_id: "fixture.notes.write", version: 1, operation: "command", provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" },
     action: write.action, availability: { available: true } } as ActionView;
   let views = [view];
   const ran: unknown[] = [];
   const client = { discover: async () => views, check: async () => {}, invoke: async (...call: unknown[]) => { ran.push(call); return {}; } };
-  const { executors, offered } = prologueActionGateway({ client, operate: true } as never);
-  await executors["find-capabilities"]!({ args: { query: "Notes" } } as never);
+  const { executors } = prologueActionGateway({ client, operate: true } as never);
   const call = (args: Record<string, unknown>) => executors["change-capability"]!({ args: { input: { text: "x" }, ...args } } as never);
+  const wrongProvider = /^actions\.missing: Provider "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c" offers no capability with that id; nothing ran\. It is offered here by provider "51356ef3-5972-4da7-acd6-9636384c01ff", which is a different capability of the same name\. If you used this one earlier in this work, do not switch to another provider.*find-capabilities/;
   await assert.rejects(call({ capability_id: "fixture.notes.write", version: 1, provider_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c" }),
-    (error: Error) => /^actions\.missing: Provider "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c" offers no capability with that id; nothing ran\. It is offered here by provider "51356ef3-5972-4da7-acd6-9636384c01ff"\..*find-capabilities/.test(error.message)
-      && !/any more|Do not use a different capability/.test(error.message));
-  // Through the review hook too, with the identities the round has seen.
-  assert.match(await gatewayProblem({ client, operate: true } as never, "change-capability", { capability_id: "fixture.notes.write", version: 1, provider_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", input: { text: "x" } },
-    new Set(), offered) ?? "", /^Provider "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c" offers no capability with that id/);
+    (error: Error) => wrongProvider.test(error.message));
+  // Through the review hook too.
+  assert.match(await gatewayProblem({ client, operate: true } as never, "change-capability", { capability_id: "fixture.notes.write", version: 1, provider_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", input: { text: "x" } }) ?? "",
+    /^Provider "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c" offers no capability with that id/);
   await assert.rejects(call({ capability_id: "fixture.notes.write", version: 3, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" }),
     (error: Error) => /not offered here at version 3; nothing ran\. Its provider now offers version 1/.test(error.message));
-  // An identity the round really saw offered and that is gone keeps "taken away": no stand-in from another provider.
+  // The provider has gone and another offers the same id: no stand-in is run, and the answer says not to switch.
   views = [{ ...view, provider: { ...view.provider, provider_id: "8dde6ab3-5a5b-4a86-a630-59b4f05a4ec8" } } as ActionView];
   await assert.rejects(call({ capability_id: "fixture.notes.write", version: 1, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" }),
-    (error: Error) => /not offered here any more \(switched off.*Do not use a different capability/.test(error.message));
+    (error: Error) => /offered here by provider "8dde6ab3-5a5b-4a86-a630-59b4f05a4ec8", which is a different capability of the same name\. If you used this one earlier in this work, do not switch/.test(error.message));
+  // Nothing by that id at all: the plain answer.
+  views = [];
+  await assert.rejects(call({ capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" }),
+    (error: Error) => /No capability with that exact identity is offered here.*If you used it earlier in this work, do not use a different capability/.test(error.message));
   assert.deepEqual(ran, [], "nothing ran");
 });
 
@@ -1677,12 +1682,67 @@ test("ASC-28: malformed capability identity names the field and type before disc
   const client = { discover: async () => { discovered++; return []; }, invoke: async () => { invoked++; } };
   const gateway = { client, operate: true };
   const reference = { capability_id: "fixture.notes.write", version: 1, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" };
-  assert.match(await gatewayProblem(gateway, "change-capability", { ...reference, version: "1" }) ?? "", /version must be a JSON integer.*not the string "1"/);
+  // W1-f: only what the tool's own version schema admits passes; "1" is one of those (VERSION_PARAMETER), "01", 0 and 1.5 are not.
+  for (const version of ["01", "x", 0, 1.5, null])
+    assert.match(await gatewayProblem(gateway, "change-capability", { ...reference, version }) ?? "", /version must be a whole number of at least 1/, JSON.stringify(version));
   assert.match(await gatewayProblem(gateway, "read-capability", { ...reference, capability_id: 1 }) ?? "", /capability_id must be a non-empty string/);
   assert.match(await gatewayProblem(gateway, "change-capability", { ...reference, provider_id: null }) ?? "", /provider_id must be a non-empty string/);
   assert.equal(discovered, 0); assert.equal(invoked, 0);
   assert.match(await gatewayProblem(gateway, "change-capability", reference) ?? "", /No capability with that exact identity/);
   assert.equal(discovered, 1, "a correctly typed identity reaches the existing catalog lookup");
+  assert.match(await gatewayProblem(gateway, "change-capability", { ...reference, version: "1" }) ?? "", /No capability with that exact identity/);
+  assert.equal(discovered, 2, "the version written as text is read by the schema and looked up as the number");
+});
+
+// Batch 113 W1-f: a capability is called by its identity, with no find before it; the version may be left out for the provider's
+// current one, and is read the one way the tool's schema declares it.
+test("W1-f a capability is called directly by its identity without a find, with the version as a number, as text, or left out", async () => {
+  const view = (version: number) => ({ capability_id: "fixture.notes.write", version, operation: "command", provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" },
+    action: write.action, availability: { available: true } }) as ActionView;
+  let views = [view(1)];
+  const ran: Array<{ version: number; provider_id: string }> = [];
+  const client = { discover: async () => views, check: async () => {}, invoke: async (reference: { version: number; provider_id: string }) => { ran.push(reference); return { saved: true }; } };
+  const { executors } = prologueActionGateway({ client, operate: true } as never);
+  const identity = { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "会后发纪要" } };
+  for (const version of [1, "1", undefined]) {
+    const args = version === undefined ? identity : { ...identity, version };
+    assert.equal(await gatewayProblem({ client, operate: true } as never, "change-capability", args), null, `review hook, version ${JSON.stringify(version)}`);
+    await executors["change-capability"]!({ args } as never);
+  }
+  assert.deepEqual(ran.map(reference => [reference.version, reference.provider_id]), Array.from({ length: 3 }, () => [1, identity.provider_id]), "each call ran once, at the current version");
+  // Two versions offered at once and none named: nothing is picked for the round.
+  views = [view(1), view(2)];
+  assert.match(await gatewayProblem({ client, operate: true } as never, "change-capability", identity) ?? "", /offers this capability at versions 1, 2; nothing ran\. Say which one with version/);
+  assert.equal(await gatewayProblem({ client, operate: true } as never, "change-capability", { ...identity, version: 2 }), null);
+});
+
+// Batch 113 W1-f: find pages by cursor; one capability's providers are never split across pages, and nothing is held back.
+test("W1-f find-capabilities pages with next_cursor and keeps every provider of one capability on the same page", async () => {
+  const provider = (provider_id: string) => ({ provider_id, kind: "plugin" as const, title: `Notes ${provider_id.slice(0, 4)}` });
+  const row = (capability_id: string, provider_id: string) => ({ capability_id, version: 1, operation: "command", provider: provider(provider_id),
+    action: { ...write.action, title: `Notes ${capability_id}` }, availability: { available: true } }) as ActionView;
+  // Seven distinct capabilities, then one offered by three providers: a page of eight would cut the last group, so the page grows instead.
+  const providers = ["c3a1e8f0-0000-4000-8000-000000000003", "a1a1e8f0-0000-4000-8000-000000000001", "b2a1e8f0-0000-4000-8000-000000000002"];
+  const views = [...Array.from({ length: 7 }, (_, index) => row(`fixture.notes.n${index}`, providers[1]!)), ...providers.map(id => row("fixture.notes.shared", id)),
+    row("fixture.notes.tail", providers[1]!)];
+  const { executors } = prologueActionGateway({ client: { discover: async () => views }, operate: true } as never);
+  const find = async (args: Record<string, unknown>) => JSON.parse(String(await executors["find-capabilities"]!({ args: { query: "Notes", ...args } } as never)));
+  const seen: string[] = [];
+  let page = await find({}), pages = 0;
+  for (;;) {
+    pages++;
+    assert.equal(page.found, views.length, "found counts every match, across pages");
+    assert.equal("shown" in page, false, "no hidden remainder: what is left is behind next_cursor");
+    const shared = page.capabilities.filter((one: { capability_id: string }) => one.capability_id === "fixture.notes.shared");
+    if (shared.length) assert.deepEqual(shared.map((one: { provider_id: string }) => one.provider_id), [...providers].sort(), "every provider, by provider id, on one page");
+    seen.push(...page.capabilities.map((one: { capability_id: string; provider_id: string }) => `${one.capability_id}/${one.provider_id}`));
+    if (page.next_cursor === null) break;
+    assert.match(page.next_cursor, /^[1-9][0-9]*$/);
+    page = await find({ cursor: page.next_cursor });
+  }
+  assert.ok(pages >= 2, "more than one page");
+  assert.deepEqual([...seen].sort(), views.map(one => `${one.capability_id}/${one.provider.provider_id}`).sort(), "every row once, none repeated or left out");
+  await assert.rejects(find({ cursor: "-1" }));
 });
 
 test("a revision or other number written as text is passed on as written, and the refusal names the place and what was there (adoption §6.0g)", async () => {

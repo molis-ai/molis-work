@@ -56,7 +56,7 @@ node scripts/run-tests.mjs tests/cli-protocol.test.ts
 - 公开入口：`@molis-ai/molis-work-app-cli`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/platform/app-host`。
 - 依赖：`@molis-ai/molis-work-contracts`。方向：apps → 组合根 → 公开合同（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 不变量：
-  - 不是数据库入口：命令只调平台受保护审阅动作（`project.approvals.request.read@1`、`project.approvals.request.decide@1`），不在处理器里直接打开 Store；不自己构造调用者（身份与出处由 Host 的受保护管理端口定，门禁 `checkGoalTransportCallers` 与 `platform-plugin-imports` 守着 CLI 不 import 任何插件包、不持有任何 Host 客户端）。
+  - 不是数据库入口：命令只调平台受保护审阅动作（`project.approvals.request.read@1`、`project.approvals.request.decide@1`），不在处理器里直接打开 Store；不自己构造调用者（身份与出处由 Host 的受保护管理端口定，`platform-plugin-imports` 守着 CLI 不 import 任何插件包；越权与绕路由 `tests/cli-goals-actions.test.ts` 的拒绝用例证明）。
   - JSON 与文件输入的解析、错误呈现留在 CLI；状态变化由实际 owner 完成。
   - 参数优先级、输出格式与退出码按 `src/protocol.ts`，改动同步更新协议测试。
   - 项目命令必须有明确的 `--db PATH`，没有默认路径：不按当前目录猜库，没给（缺值、空白，或后面紧跟另一个 `--` 旗标）就在打开任何东西之前报错。

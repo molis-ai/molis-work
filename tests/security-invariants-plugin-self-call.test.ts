@@ -105,6 +105,21 @@ test("113 W1-e C-05 S-73 a delegated or scene call stays delegated or a scene ca
   assert.equal(isDirectHuman(probe.saw(probe.actions.inner).at(-1)!), true);
 });
 
+test("113 W1-e C-05 S-73 a plugin that rewrites the principal on its view and then calls its own action does not change who that action is called for", async t => {
+  const probe = selfCallProbe("rewrites");
+  const s = await setup(t, [probe]);
+  probe.behavior.outer = (context, caller) => {
+    // The plugin's view is its own copy: what it writes into the principal is never read back by the Host.
+    try { Reflect.set(caller.principal, "kind", "system"); } catch { /* a frozen principal */ }
+    try { Reflect.set(caller.principal, "entry", "cli"); } catch { /* a frozen principal */ }
+    return context.services!.actions!.invoke(probe.actions.inner, {}, caller) as Promise<unknown>;
+  };
+  const outer = s.caller("user"), original = structuredClone(outer.principal);
+  assert.equal(await s.client.invoke(outer, probe.actions.outer, {}), "done");
+  assert.deepEqual(outer.principal, original, "the Host's own caller is unchanged");
+  assert.deepEqual(probe.saw(probe.actions.inner).at(-1)!.principal, original, "the inner action is called for the original principal");
+});
+
 test("RAC-584 S-73 an Agent's, an MCP client's or a workflow's call cannot reach, through the plugin's own code, an action offered to the person alone", async t => {
   const probe = selfCallProbe("userlock");
   const s = await setup(t, [probe]);

@@ -94,8 +94,7 @@ test("W5-15-04 W5-15-05 a built-in plugin declares a narrow block; every other p
     }
     // The name comes from its own package.json, the kind from the path; neither is copied into a second file.
     assert.equal(item.name, manifest.name, item.path);
-    const expectedKind = item.path === "server" ? "module"
-      : item.path.startsWith("apps/") ? "app"
+    const expectedKind = item.path.startsWith("apps/") ? "app"
       : item.path.startsWith("packages/") ? "foundation"
       : item.path.startsWith("modules/") ? "module"
       : item.path.startsWith("horizontal/") ? "horizontal"

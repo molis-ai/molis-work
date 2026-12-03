@@ -46,5 +46,9 @@ export function createDrafts(storage: BrowserStorage) {
     storage.write(key, null);
     return true;
   }
-  return { load, save, edit, quote, objects, clearMessage, clearTopic, get: (target: string) => messages[target] };
+  function scrubRoom(room:string){
+    for(const [target,draft] of Object.entries(messages))if(target===room||target.startsWith(room+"/"))messages[target]={body:draft.body,client_id:draft.client_id};
+    save();
+  }
+  return { load, save, scrubRoom, edit, quote, objects, clearMessage, clearTopic, get: (target: string) => messages[target] };
 }

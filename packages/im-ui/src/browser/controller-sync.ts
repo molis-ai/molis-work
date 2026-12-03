@@ -10,7 +10,7 @@ export function createImSync(base: ImBaseCtx, context: () => ImCtx): Pick<ImCtx,
     const c = context();
     s.events?.close();
     s.events = null;
-    if (!s.roomId)
+    if (!s.roomId || base.cloud.active() && (s.authLost || !s.hostVisible || document.hidden || !document.hasFocus() && !parent.document.hasFocus()))
       return;
     const captured = s.roomId;
     s.events = subscribe(c.pathFor(s.roomId), {
@@ -18,7 +18,27 @@ export function createImSync(base: ImBaseCtx, context: () => ImCtx): Pick<ImCtx,
         if (captured !== s.roomId)
           return; c.connection((uiText.text("im-ui.status.connected"))); scheduleRefresh();
       },
-      revoked() { s.authLost = true; c.connection((uiText.text("im-ui.status.access-expired")), true); c.syncError((uiText.text("im-ui.status.reconnect-expired"))); s.roomState = null; c.syncComposer("group"); c.syncComposer("thread"); c.refreshObjects?.(); },
+      delivered(sent) {
+        const kind = sent.thread ? "thread" : "group";
+        const target = sent.thread ? sent.room + "/" + sent.thread : sent.room;
+        if (base.drafts.clearMessage(target, sent.client) && target === c.target(kind)) {
+          c.inputFor(kind).value = "";
+          c.syncComposer(kind);
+        }
+      },
+      revoked() {
+        if (base.cloud.active()) {
+          rootRevoked();
+          return;
+        }
+        s.authLost = true;
+        c.connection(uiText.text("im-ui.status.access-expired"), true);
+        c.syncError(uiText.text("im-ui.status.reconnect-expired"));
+        s.roomState = null;
+        c.syncComposer("group");
+        c.syncComposer("thread");
+        c.refreshObjects?.();
+      },
       offline() {
         if (captured === s.roomId) {
           c.connection((uiText.text("im-ui.status.reconnecting")), true);
@@ -26,6 +46,33 @@ export function createImSync(base: ImBaseCtx, context: () => ImCtx): Pick<ImCtx,
         }
       },
     });
+  }
+  function rootRevoked(){
+    if (s.authLost) return;
+    s.authLost = true;
+    s.epoch++;
+    s.events?.close();
+    clearTimeout(s.refreshTimer);
+    clearTimeout(s.readTimer);
+    // Drop stored quote excerpts and keep the author's draft text.
+    if (s.member) base.drafts.scrubRoom(s.roomId);
+    s.groupMessages = [];
+    s.threadMessages = [];
+    s.streamCache.clear();
+    s.roomState = null;
+    s.threadState = null;
+    s.roomId = "";
+    s.threadId = "";
+    s.rooms = [];
+    const ownDrafts = [...base.root.querySelectorAll<HTMLTextAreaElement>("[data-composer] textarea")]
+      .map(el => el.value).filter(Boolean);
+    const notice = document.createElement("p");
+    notice.textContent = uiText.text("im-ui.status.access-expired");
+    base.root.replaceChildren(notice, ...ownDrafts.map(value => {
+      const draft = document.createElement("textarea");
+      draft.value = value;
+      return draft;
+    }));
   }
   function scheduleRefresh() {
     clearTimeout(s.refreshTimer);
@@ -75,6 +122,10 @@ export function createImSync(base: ImBaseCtx, context: () => ImCtx): Pick<ImCtx,
       const error = cause as ApiError;
       if (version === s.epoch) {
         if (error.status === 403) {
+          if (base.cloud.active()) {
+            rootRevoked();
+            return;
+          }
           s.authLost = true;
           s.events?.close();
           c.syncComposer('group');

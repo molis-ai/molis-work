@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import { memberClientId } from "@molis-ai/molis-work-server";
+import { memberClientId } from "@molis-ai/molis-work-module-local-collab";
 import { isLoopbackHttpOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { hostContinuityActions } from "./continuity-gateway.js";
 import { changeMcpClientCredential } from "./mcp-client-credentials.js";

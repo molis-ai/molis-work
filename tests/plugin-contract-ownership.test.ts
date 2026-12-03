@@ -107,7 +107,7 @@ test("RAC-825: the onboarding journey, Inbox and the continuity demo call Todo a
   const files = [
     ...readdirSync(join(root, "apps/local-host/src")).filter(name => name.startsWith("context-onboarding")).map(name => `apps/local-host/src/${name}`),
     ...readdirSync(join(root, "plugins/native/inbox/src")).filter(name => name.endsWith(".ts")).map(name => `plugins/native/inbox/src/${name}`),
-    "server/tooling/continuity-demo.mts",
+    "modules/local-collab/tooling/continuity-demo.mts",
   ];
   assert.ok(files.length > 6, "the scan found the files it is about");
   for (const file of files) {

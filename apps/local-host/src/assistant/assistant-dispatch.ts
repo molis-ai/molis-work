@@ -256,11 +256,12 @@ export class AssistantDispatch {
     let base = await roundAuthority();
     const original_input = !intent?.byHost ? intent?.original_input : undefined;
 
+    /** The work is still the Assistant's, live, in the same project or personal space as when this send began. */
+    const stillHeld = (current: StoredWork) => !current.archived && !current.delegated_by?.taken_back_at && current.executor.kind === "assistant" && ownerOf(current) === ownerOf(work);
     const assertDispatchCurrent = () => {
       requireSynchronous(base.assertBeforeDispatch?.(), "最终授权检查必须同步完成");
       const current = this.store.get(this.actorId, work.work_id);
-      if (current.archived || current.delegated_by?.taken_back_at || current.executor.kind !== "assistant" || current.session_id !== work.session_id
-        || ownerOf(current) !== ownerOf(work)) throw assistantErrors.state("原工作的执行归属已经变化，不能继续批准");
+      if (!stillHeld(current) || current.session_id !== work.session_id) throw assistantErrors.state("原工作的执行归属已经变化，不能继续批准");
     };
     const assertStartCurrent = () => {
       this.store.permissionTransitions.assertWorkPermissionTransitionFree(work.work_id);
@@ -281,9 +282,12 @@ export class AssistantDispatch {
     if (!work.session_id) {
       const session = await host.createSession(RUNTIME, { project_id: ownerOf(work), plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID,
         actor_id: this.actorId, title: work.title, workspace: "business", role_id: role }, authority);
-      // The session exists once created (the runtime keeps no way to take one back): it is the work's before anything is checked
-      // again, so a send refused while it was being made leaves a session the next send uses, not one nobody holds.
-      work = this.store.update(this.actorId, work.work_id, null, { session_id: session.session_id });
+      // The session exists once created (the runtime keeps no way to take one back): recording it on the work is a fact that already
+      // happened, so a send refused while it was being made leaves a session the next send uses, not one nobody holds. Only while the
+      // work is still where and whose it was: a work moved to another project, handed to another executor or taken back meanwhile is not
+      // given a session made for the old one (the next send would carry it there, and the later checks compare the work with itself).
+      // That rare case is refused below and leaves the empty session behind.
+      if (stillHeld(this.store.get(this.actorId, work.work_id))) work = this.store.update(this.actorId, work.work_id, null, { session_id: session.session_id });
       assertStartCurrent();
       // Action ownership includes the newly created session, also on the very first round.
       base = await roundAuthority(); authority = startAuthority();

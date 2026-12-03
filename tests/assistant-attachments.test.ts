@@ -191,6 +191,23 @@ test("a picture the person brings is kept by the platform's attachments and show
     assert.equal(creating.mock.callCount(), 1, "the next send makes no second session");
     assert.equal(store.get("web-user", made).session_id, held);
     creating.mock.restore();
+    // LH4C-2 …but only while the work is still the Assistant's where it was: handed to another executor (or taken back, archived) while
+    // the session was being made, the work gets no session made for the old one, and the send is refused.
+    for (const [what, patch] of [["handed to a plugin", { executor: { kind: "plugin" as const, plugin_id: "coding", title: "Coding", session_id: null } }],
+      ["archived", { archived: true }]] as const) {
+      const all = () => store.list("web-user", { archived: "any" });
+      const before = new Set(all().map(item => item.work_id));
+      const fresh = () => all().find(item => !before.has(item.work_id))!;
+      const moving = t.mock.method(host, "createSession", async (...args: Parameters<typeof createSession>) => {
+        const made = await createSession(...args);
+        store.update("web-user", fresh().work_id, null, patch, false);
+        return made;
+      });
+      const requestId = `session-moved-${what.replace(/\W+/g, "-")}`;
+      await assert.rejects(service.send({ text: `建会话时${what}`, request_id: requestId, scope: { kind: "personal" } }, {}), (error: unknown) => error instanceof ActionError);
+      assert.equal(fresh().session_id, null, `${what}: no session recorded on the work`);
+      moving.mock.restore();
+    }
 
     // A reference the Assistant never attached is refused before anything starts.
     vision = undefined;

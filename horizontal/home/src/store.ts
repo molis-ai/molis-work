@@ -32,7 +32,10 @@ import { homeTransaction, type HomeTables } from "@molis-ai/molis-work-storage";
 
 /** The home pages' tables in `home.db`: registered by the Host's list, opened only through `withHomeDatabase`. No version. */
 export const HOME_PAGES_HOME_TABLES: HomeTables = {
+  block: "home",
   owner: "horizontal/home",
+  // Generated home pages, versions, blobs and approval receipts of the deleted project go in one transaction (Batch 37).
+  forgetProject: { id: "home-pages", label: null, forget: (db, projectId) => purgeHomePagesProject(db, projectId) },
   schema: `
 CREATE TABLE IF NOT EXISTS home_selections (
   project_id TEXT NOT NULL PRIMARY KEY,
@@ -96,7 +99,7 @@ CREATE TABLE IF NOT EXISTS home_page_pruned (
 };
 
 /** Removes every generated homepage, version, blob, approval and receipt belonging to `projectId`. Runs inside caller transaction. */
-export function purgeHomePagesProject(db: DatabaseSync, projectId: string): void {
+function purgeHomePagesProject(db: DatabaseSync, projectId: string): void {
   for (const table of [
     "home_page_pruned",
     "home_page_receipts",

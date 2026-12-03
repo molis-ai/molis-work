@@ -11,16 +11,13 @@ import { existsSync } from "node:fs";
 import { rm, rmdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import { memoryErrors, purgeProjectMemories } from "@molis-ai/molis-work-service-memory";
-import { clearObservationProjectFile } from "@molis-ai/molis-work-service-observation";
 import { AdoptionStore } from "@molis-ai/molis-work-service-blueprints";
-import { clearEvaluationProjectFile } from "@molis-ai/molis-work-service-evaluation";
-import { MAINLINE_HOME_TABLES, purgeMainlineProject } from "@molis-ai/molis-work-service-mainline";
-import { HOME_PAGES_HOME_TABLES, purgeHomePagesProject } from "@molis-ai/molis-work-service-home";
 import { clearExternalSessionsProjectFile, sessionsProjectData } from "@molis-ai/molis-work-service-sessions";
 import { randomUUID } from "node:crypto";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { HOME_DATABASE_STORE, MEMORY_LEDGER_STORE, TEXT_SEARCH_STORE, clearKnowledgeProject, hasStorageBusinessFiles, homeSqlitePath, openMemoryLedger, withHomeTransaction, type HomeTables, type PartitionLibrary } from "@molis-ai/molis-work-storage";
-import type { ProjectDeletedOwner } from "./project-deleted-hooks.js";
+import { MEMORY_LEDGER_STORE, TEXT_SEARCH_STORE, clearKnowledgeProject, forgetHomeProject, hasStorageBusinessFiles, homeSqlitePath, openMemoryLedger, type HomeBlock, type HomeProjectForgetting, type HomeTables } from "@molis-ai/molis-work-storage";
+import { HOME_DATABASE_TABLES } from "./home-stores.js";
+import { WORK_RECORDS_PRIORITY, type ProjectDeletedOwner } from "./project-deleted-hooks.js";
 import { ProjectDeletedDeferred } from "./project-deleted-deferred.js";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { namedProjectDataLabel, projectDataLabel } from "./project-deletion-words.js";
@@ -35,9 +32,6 @@ import { forgetTaskGrantSubjects } from "./task-grant-subjects.js";
 /** The two owners whose data sits in a running service: what each says in the deletion receipt and, if it has one, in the dialog. */
 export const MEMORY_OWNER = { id: "memory", label: { key: "workbench.project-deletion.memory" } } as const;
 export const SEARCH_OWNER = { id: "search", label: null } as const;
-/** The work records of the project (observation-collection §6): a running Host's layer takes this id over, to drop its queue too. */
-export const OBSERVATION_OWNER = { id: "observation", label: { key: "workbench.project-deletion.observation" } } as const;
-export const EVALUATION_OWNER = { id: "evaluation", label: null } as const;
 /** External sessions' per-project AI read permit and filing suggestions (sessions-rebuild §8.5); a running Host updates its open index too. */
 export const EXTERNAL_SESSIONS_OWNER = { id: "external-sessions", label: sessionsProjectData.label } as const;
 
@@ -130,20 +124,14 @@ function declaredProjectOwners(home: string): ProjectDeletedOwner[] {
     .map(({ order: _order, position: _position, ...owner }) => owner);
 }
 
-/** Runs one owner's purge of the project in one `home.db` transaction; a Home that never made `home.db` has nothing to open. */
-function purgeInHomeDatabase(home: string, tables: HomeTables, purge: (db: PartitionLibrary["writer"]) => void): void {
-  if (!existsSync(homeSqlitePath(home, HOME_DATABASE_STORE))) return;
-  withHomeTransaction(home, tables, purge);
-}
-
-/** Every person's work items in the project go. */
-function purgeMainline(home: string, projectId: string): void {
-  purgeInHomeDatabase(home, MAINLINE_HOME_TABLES, db => purgeMainlineProject(db, projectId));
-}
-
-/** Generated home pages, versions, blobs and approval receipts of the deleted project go atomically. */
-function purgeHomePages(home: string, projectId: string): void {
-  purgeInHomeDatabase(home, HOME_PAGES_HOME_TABLES, db => purgeHomePagesProject(db, projectId));
+/**
+ * The owners of tables in one of the Home's blocks that forget a deleted project, read from the Host's one list (`HOME_DATABASE_TABLES`) in its
+ * order: each runs in one transaction of its block, and no owner is named here.
+ */
+function homeBlockProjectOwners(home: string, block: HomeBlock): ProjectDeletedOwner[] {
+  return HOME_DATABASE_TABLES.filter((tables): tables is HomeTables & { readonly forgetProject: HomeProjectForgetting } => tables.block === block && tables.forgetProject !== undefined)
+    .map(tables => ({ id: tables.forgetProject.id, label: tables.forgetProject.label, ...block === "observation" ? { priority: WORK_RECORDS_PRIORITY } : {},
+      clear: (projectId: string) => forgetHomeProject(home, tables, projectId) }));
 }
 
 /** A module of the Host's own: its label is in the Host's words. */
@@ -163,10 +151,8 @@ export function homeProjectOwners(home: string): ProjectDeletedOwner[] {
     ...declaredProjectOwners(home),
     // The running Assistant closes original work permissions; another process leaves that step pending.
     { id: "assistant", label: { key: "workbench.project-deletion.assistant" }, clear: async projectId => { await purgeAssistantProject(home, projectId); } },
-    // The work items of the project's mainline (specs/work-mainline §6): containers and references only; what they held stays with its owners.
-    { id: "mainline", label: { key: "workbench.project-deletion.mainline" }, clear: projectId => { purgeMainline(home, projectId); } },
-    // Generated home pages, versions, blobs and approval receipts owned by horizontal/home (Batch 37).
-    { id: "home-pages", label: null, clear: projectId => { purgeHomePages(home, projectId); } },
+    // What the owners of tables in home.db keep of the project (mainline, home pages, onboarding journeys), as each declares it.
+    ...homeBlockProjectOwners(home, "home"),
     // Project knowledge's cards (what the person edited on them, and what organizing used) are a plain library any process clears.
     { id: "knowledge", label: { key: "workbench.project-deletion.knowledge" }, clear: projectId => { clearKnowledgeProject(home, projectId); } },
     // Where a project's plugins may read an imported file again: only the Host's record of the place goes, never the person's file.
@@ -178,14 +164,15 @@ export function homeProjectOwners(home: string): ProjectDeletedOwner[] {
     // What the person let the project's background tasks read (task grant subjects of this project, in the Home's action grants).
     { id: "task-grants", label: null, clear: async projectId => { await forgetTaskGrantSubjects(home, subject => subject.project_id === projectId, "project_deleted"); } },
     { id: "automation-recommendations", label: null, clear: projectId => { forgetAutomationPreferences(home, projectId); forgetAutomationOffers(home, projectId); } },
-    { ...OBSERVATION_OWNER, clear: projectId => { clearObservationProjectFile(home, projectId); } },
     { id: "blueprints", label: null, clear: projectId => new AdoptionStore(home).clearProject(projectId) },
     // The platform's records of the partition (batch 106): its due entries, its overview rows and its evidence holds; the bodies stay in the pool.
     { id: "partition-platform", label: null, clear: projectId => { forgetPartitionPlatformRecords(home, projectId); } },
-    { ...EVALUATION_OWNER, clear: projectId => { clearEvaluationProjectFile(home, projectId); } },
     { ...EXTERNAL_SESSIONS_OWNER, clear: projectId => { clearExternalSessionsProjectFile(home, projectId); } },
     // Their services exist only in a Host: here they wait for it (the Host's own owners take these ids over while it runs).
     memoryOwnerWithoutService(home),
     searchOwnerWithoutService(home),
+    // The project's work records and their evaluation (observation.db): last of all (`WORK_RECORDS_PRIORITY`), since any step before may still
+    // record work of the project. A running Host's observation layer and evaluation service take these steps over by id, with the same priority.
+    ...homeBlockProjectOwners(home, "observation"),
   ];
 }

@@ -8,7 +8,7 @@ import {
   ActionError, requireSynchronous,
   type ActionAvailability, type ActionCallContext, type ActionExecutionContext, type ActionClient, type ActionDefinition,
   type ActionProvider, type ActionProviderRegistration, type ActionReference, type ActionRegistryPort,
-  type ActionSceneTarget, type ActionSceneConfigureOptions, type ActionSceneBinding, type ActionSceneDefinition, type ActionSceneHandlerBinding, type ActionSceneSelection, type ActionSceneUsage, type ActionView, type ActionSceneView, type ExactActionReference,
+  type ActionSceneTarget, type ActionSceneConfigureOptions, type ActionSceneBinding, type ActionSceneDefinition, type ActionSceneHandlerBinding, type ActionSceneSelection, type ActionSceneUsage, type ActionView, type ActionSceneView, type EffectClass, type ExactActionReference,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { CapabilityRegistry } from "./capability-registry.js";
@@ -68,6 +68,17 @@ const NOTED_FIELDS = 20, NOTED_FIELD_CHARACTERS = 100;
 function notedFields(dropped: readonly string[]): string[] {
   const names = dropped.slice(0, NOTED_FIELDS).map(name => cutCharacters(name, NOTED_FIELD_CHARACTERS));
   return dropped.length > NOTED_FIELDS ? [...names, `…+${dropped.length - NOTED_FIELDS}`] : names;
+}
+
+/**
+ * Why a workflow cannot run this action yet, or undefined when it can. Until 「执行前先问」 reaches workflow-audience calls (a station, a
+ * plugin's `actions:delegate` call, notification delivery, demo seeding; P3b puts them on the permission service's check(), whose step 5
+ * asks the person), what cannot be taken back does not run: the call stops with this reason and nothing was deleted or sent. Kept inside
+ * the kernel on purpose — it is removed in the P3b PR together with the workflows step-list filter, so no caller may depend on it.
+ */
+function workflowIrreversibleRefusal(effect: EffectClass): string | undefined {
+  return effect === "destructive" ? "这一步是删除类操作，现在不能在流程里自动执行。请把这一步从流程里去掉，需要时自己动手删除。"
+    : effect === "external_send" ? "这一步会把内容发到本机以外，现在不能在流程里自动执行。请把这一步从流程里去掉，需要时自己动手发送。" : undefined;
 }
 
 export class ActionService implements ActionClient, ActionRegistryPort {
@@ -141,6 +152,8 @@ export class ActionService implements ActionClient, ActionRegistryPort {
           const source = sourceAvailability(context);
           if (!source.available) return source;
           if (!(metadata ? metadataVisible(definition, provider, context) : visibleAction(definition, provider, context))) return unavailable("actions.forbidden", "当前调用者不可使用此能力");
+          const waits = context.audience === "workflow" ? workflowIrreversibleRefusal(definition.action.effect) : undefined;
+          if (waits) return unavailable("actions.unavailable", waits);
           if (definition.action.scope === "project" && !context.project_id) return unavailable("actions.project_required", "请选择项目");
           const own = handler.availability?.(context) ?? { available: true };
           return own.available ? this.dependencyAvailability(context, definition, metadata) : own;

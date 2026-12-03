@@ -1,8 +1,8 @@
-# Personal sync Worker — pre-deployment verification
+# Cloud Worker verification
 
-This directory is the Cloudflare composition root, not the owner of server business logic. `src/lib.rs` registers `fetch` and `scheduled` events and forwards them to [`server/src/sync`](../../server/src/sync/README.md), built using `server/Cargo.toml`. The D1 baseline lives in `server/migrations/sync`; this App retains the build/configuration and actual-runtime integration tests. The module still uses Cloudflare APIs; this move does not make Node IM deployable on Workers or change any live resource.
+The Worker registers the fetch and scheduled events for the [Rust service](../../server/README.md). Personal sync and project discussions share the `DB` binding and deployment. Local collaboration runs in the desktop Host. D1 migrations live in `server/migrations`.
 
-The Wrangler configurations watch the App and `server/src/sync` during local development, so changing either source rebuilds the Worker. Existing private Wrangler configs must also update `build.watch_dir` and `migrations_dir` to match the templates; do not replace their actual resource IDs.
+The Wrangler configurations watch the App and `server/src` during local development, so changing either source rebuilds the Worker. Existing private Wrangler configs must also update `build.watch_dir` and `migrations_dir` to match the templates; do not replace their actual resource IDs.
 
 The Workflows collection carries definitions and run history. Imported runs remain observation-only and cannot dispatch work on the receiving device. Jelly transfers the personal calendar, notes and their links; device-specific import receipts, undo history and previews stay local.
 
@@ -50,7 +50,9 @@ Production configuration enables invocation logs at 100% sampling and Issues, wi
 
 ## D1 baseline and accounting
 
-The current fresh D1 baseline is **v1**, recorded by `sync_schema.version` in `../../server/migrations/sync/0001_sync.sql` (including the `sync_heads_revision(space, namespace, revision)` covering index for `/v1/round`). It includes immutable losing-branch archives, retained-version pins, exact restore-source receipts and 30-day retention of replaced owner graphs. Requests require the exact baseline and never create or alter tables. The local `sync/sync.db` is also **v1** for parts, receipts, permanent quarantine, protected per-namespace downloads, persistent retry deadlines and stream cursors. During pre-development (2026-11-26 decision 68), incompatible dev databases are refused and recreated cleanly rather than migrated.
+Before releasing a Worker with team discussions, apply `server/migrations/0002_im.sql` to that environment’s `DB` binding. From `apps/sync-worker`, use `wrangler d1 migrations list DB --remote --config <environment-config>` to check the pending files, then `wrangler d1 migrations apply DB --remote --config <environment-config>`. Use the same config for the Worker release and verify the migration is recorded in `d1_migrations`. For a branch with automatic Workers Builds, complete this step before the Git push or merge that triggers the release.
+
+The current fresh D1 baseline is **v1**, recorded by `sync_schema.version` in `../../server/migrations/0001_sync.sql` (including the `sync_heads_revision(space, namespace, revision)` covering index for `/v1/round`). It includes immutable losing-branch archives, retained-version pins, exact restore-source receipts and 30-day retention of replaced owner graphs. Requests require the exact baseline and never create or alter tables. The local `sync/sync.db` is also **v1** for parts, receipts, permanent quarantine, protected per-namespace downloads, persistent retry deadlines and stream cursors. During pre-development (2026-11-26 decision 68), incompatible dev databases are refused and recreated cleanly rather than migrated.
 
 `GET /v1/quota` returns `{limitBytes:100000000,usedBytes}` for the authenticated account across projects/devices. Retained non-null canonical UTF-8 values and unique raw blob bytes count; control metadata and null tombstones do not. Completion/reuse/replay never charge twice. A smaller revision still adds bytes while history is retained. Soft deletion retains content for 30 server-clock days; unreferenced reservations become eligible after 24 hours. Capacity is not released until the corresponding persisted cleanup succeeds.
 

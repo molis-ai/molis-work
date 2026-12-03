@@ -119,7 +119,7 @@ export async function enablePersonalPlugin(web: LocalHostHttpClient, pluginId: s
 
 export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "empty" | "seeded" | "user" = false, seed: (databasePath: string, projectId?: string) => void | Promise<void> = seedDemoGoals, completion?: HostCompleteText | null,
   functions?: NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]>["functions"], workspaceFor?: NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]>["workspaceFor"],
-  webOptions: Pick<WebServerOptions, "chooseDirectory"> & { prepareHome?: (homeDirectory: string) => void | Promise<void>; projectPlugins?: readonly string[];
+  webOptions: Pick<WebServerOptions, "chooseDirectory" | "cloudImLease"> & { prepareHome?: (homeDirectory: string) => void | Promise<void>; projectPlugins?: readonly string[];
     /** The file's shared Chrome: this call then opens its page in a browser context of its own instead of starting Chrome. */
     chrome?: SharedGoalChrome } = {},
   pluginFixtures?: NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]>["pluginFixtures"], chromeArgs?: readonly string[], profileTimeouts = false) {

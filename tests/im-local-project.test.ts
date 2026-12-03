@@ -5,7 +5,7 @@ import {mkdtemp,readdir,rm,stat} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {randomUUID} from 'node:crypto';
-import {openServerDatabase} from '@molis-ai/molis-work-server';
+import {openServerDatabase} from '@molis-ai/molis-work-module-local-collab';
 import {createLocalImServer} from '../apps/local-host/dist/im-server.js';
 import {authorizeLocalWebRequest, homeStores, installHostUiText} from '@molis-ai/molis-work-app-local-host';
 import {PERSONAL_SPACE_PROJECT_ID} from '@molis-ai/molis-work-contracts/platform/actions';

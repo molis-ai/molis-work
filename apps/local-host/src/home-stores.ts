@@ -1,3 +1,4 @@
+import { CLOUD_IM_TABLES } from "./cloud-im-cache.js";
 import { DUE_REGISTRY_HOME_STORE } from "@molis-ai/molis-work-service-scheduler";
 import { EVIDENCE_HOME_STORE } from "@molis-ai/molis-work-service-evidence";
 import { PERSON_SETTINGS_HOME_STORE } from "@molis-ai/molis-work-service-person-settings";
@@ -51,7 +52,7 @@ const owned = (owner: string, ...stores: readonly HomeStoreDeclaration[]): HomeS
  * restore knows them even in a process that never opened a block, and a project deletion runs each owner's `forgetProject` from here.
  */
 export const HOME_DATABASE_TABLES: readonly HomeTables[] = [PERMISSIONS_HOME_TABLES, MAINLINE_HOME_TABLES, HOME_PAGES_HOME_TABLES, CONTEXT_ONBOARDING_HOME_TABLES,
-  PLUGIN_STUDIO_HOME_TABLES, OBSERVATION_HOME_TABLES, EVALUATION_HOME_TABLES];
+  PLUGIN_STUDIO_HOME_TABLES, CLOUD_IM_TABLES, OBSERVATION_HOME_TABLES, EVALUATION_HOME_TABLES];
 for (const tables of HOME_DATABASE_TABLES) registerHomeTables(tables);
 const at = (...paths: string[]): HomeStoreDeclaration[] => paths.map(path => ({ path }));
 
@@ -90,7 +91,7 @@ export function homeStores(homeDirectory?: string): HomeStoreRegistry {
     ...owned("packages/storage", MEMORY_LEDGER_HOME_STORE,
       MEMORY_FORGETTING_HOME_STORE, TEXT_SEARCH_HOME_STORE,
       KNOWLEDGE_CARDS_HOME_STORE, ...at(HOME_SECURITY_DIRNAME)),
-    ...owned("server", DISCUSSION_HOME_STORE),
+    ...owned("modules/local-collab", DISCUSSION_HOME_STORE),
     ...shippedParts().flatMap(entry => {
       const declared = entry.manifest.databases?.home;
       const library = declared && pluginSyncDatabaseDeclaration(entry.manifest, declared);

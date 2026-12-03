@@ -68,6 +68,7 @@ process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:m.id,result})+'\\n');}
   const result = await connectLocalMcp(dir, { displayName: "Grouped program", launch: { executable: realpathSync(process.execPath), args: ["group.mjs"], cwd: dir, environment_names: [] }, environment: {} }, { beforeDispatch() {} });
   assert.equal(result.status, "connected");
   await waitFor(() => pids("helpers.log").length === 1 && !alive(pids("helpers.log")[0]!));
+  await home.host.homeActionClient().invoke(caller, connectorManagementActions.check, { connection_id: result.connectionId });
   const [a, b] = [await home.createProject("Project A"), await home.createProject("Project B")];
   const pidFor = async (client: ReturnType<typeof home.host.homeActionClient>, who: ActionCallContext) =>
     /pid (\d+)/u.exec(JSON.stringify(await client.invoke(who, reference(result.connectionId), { text: "who" })))![1];
@@ -78,8 +79,9 @@ process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:m.id,result})+'\\n');}
   assert.equal(await pidFor(home.host.actionClient(a.reference), inA), first, "calls in one project share its program");
   const other = await pidFor(home.host.actionClient(b.reference), inB);
   assert.equal(new Set([person, first, other]).size, 3, "another project, and the Home outside any project, each get a program of their own");
-  const started = [...pids("pids.log"), ...pids("helpers.log")];
-  assert.equal(started.length, 8, "setup and three programs, each with what it started");
+  const programs = pids("pids.log"), started = [...programs, ...pids("helpers.log")];
+  assert.ok([person, first, other].every(pid => programs.includes(Number(pid))));
+  assert.equal(pids("helpers.log").length, programs.length, "every program started one of its own");
   withConnectorConnections(dir, store => store.setEnabled(result.connectionId, false));
   await waitFor(() => started.every(pid => !alive(pid)));
 });

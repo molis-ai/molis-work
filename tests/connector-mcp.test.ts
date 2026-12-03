@@ -16,7 +16,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import { ListToolsRequestSchema, CallToolRequestSchema, ListResourcesRequestSchema, ReadResourceRequestSchema, McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 import { createPrologueNodeAdapter, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
-import { callMcpConnectionTool as callOnDefaultHost, createConnectorMcpHost, mcpSessionOwner, type McpConfiguration, type McpServerConfiguration } from "../apps/local-host/dist/connector-mcp.js";
+import { MCP_PERSON_PRINCIPAL, callMcpConnectionTool as callOnDefaultHost, createConnectorMcpHost, mcpSessionOwner, type McpConfiguration, type McpServerConfiguration } from "../apps/local-host/dist/connector-mcp.js";
 import { ActionError, actionReachesAudience, bindActionClient, isIrreversible } from "@molis-ai/molis-work-contracts/platform/actions";
 import { formatMcpToolError } from "@molis-ai/molis-work-app-mcp";
 import { captureHostLog, stdioMcpLaunch, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
@@ -596,9 +596,10 @@ test("D5-01: an HTTP connection opens once for the calls after it, per project, 
     assert.equal(remote.stats().initializationCount, opened + 1, "one initialize serves both calls and the read");
     assert.equal(remote.stats().callCount, 2);
     // Projects stay apart: a call made in a project opens a session of its own there, which that project's later calls share.
-    await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "project a" }, { partition: "project-a" });
-    await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "project b" }, { partition: "project-b" });
-    await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "project a again" }, { partition: "project-a" });
+    const inProject = (project: string) => ({ project, principal: MCP_PERSON_PRINCIPAL });
+    await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "project a" }, { session: inProject("project-a") });
+    await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "project b" }, { session: inProject("project-b") });
+    await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "project a again" }, { session: inProject("project-a") });
     assert.equal(remote.stats().initializationCount, opened + 3, "one session outside any project, one for each project");
     assert.deepEqual(host.openMcpConnections(temp), [connection.connectionId]);
     for (const release of releases) release();
@@ -643,7 +644,10 @@ test("D5-01: when the server has dropped the session, a read it did not handle i
     assert.match(JSON.stringify(result), /after the restart/u, "the read goes through instead of being reported as of unknown outcome");
     assert.equal(remote.stats().initializationCount, opened + 1, "on one new session");
     assert.equal(remote.stats().callCount, called + 1, "and the server handled it exactly once");
-    // A write already sent is never sent twice: a server or proxy that answers 404 may have done it anyway.
+    // A write already sent is never sent twice: a server or proxy that answers 404 may have done it anyway. Once the new session's
+    // event stream is open the listing is kept, so the write itself is the request that meets the 404.
+    await waitFor(() => remote.stats().latestSessionStreaming);
+    await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "lists with the stream open" });
     opened = remote.stats().initializationCount; called = remote.stats().callCount;
     remote.forgetSessions();
     await assert.rejects(host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "a write" }), { code: "actions.outcome_unknown" });

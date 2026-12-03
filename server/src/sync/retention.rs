@@ -1,4 +1,4 @@
-use crate::protocol::{ApiResult, Failure, body, fields, integer, require, string};
+use super::protocol::{ApiResult, Failure, body, fields, integer, require, string};
 use serde_json::{Value, json};
 use wasm_bindgen::JsValue;
 use worker::{D1Database, Request};
@@ -50,7 +50,7 @@ pub(crate) async fn restore(req: &mut Request, db: &D1Database, space: &str) -> 
     }
     let row=db.prepare("SELECT e.value,e.attachments FROM sync_events e WHERE e.space=? AND e.namespace=? AND e.key=? AND e.revision<? AND e.value<>'null' AND e.action<>'archive' AND EXISTS(SELECT 1 FROM sync_events d WHERE d.space=e.space AND d.namespace=e.namespace AND d.key=e.key AND d.revision=? AND d.value='null') ORDER BY e.revision DESC LIMIT 1")
         .bind(&[space.into(),namespace.into(),key.into(),JsValue::from_f64(revision as f64),JsValue::from_f64(revision as f64)])?.first::<Value>(None).await?.ok_or(Failure(404,"SYNC_RECOVERY_MISSING"))?;
-    crate::changes::upload_value(json!({"namespace":namespace,"policyRevision":integer(&value,"policyRevision")?,"mutation":{"operationId":operation,"key":key,"base":revision,"value":serde_json::from_str::<Value>(string(&row,"value",524288)?)?},"attachments":serde_json::from_str::<Value>(string(&row,"attachments",524288)?)?}),db,space,"restore",None).await
+    super::changes::upload_value(json!({"namespace":namespace,"policyRevision":integer(&value,"policyRevision")?,"mutation":{"operationId":operation,"key":key,"base":revision,"value":serde_json::from_str::<Value>(string(&row,"value",524288)?)?},"attachments":serde_json::from_str::<Value>(string(&row,"attachments",524288)?)?}),db,space,"restore",None).await
 }
 pub(crate) async fn purge(req: &mut Request, db: &D1Database, space: &str) -> ApiResult<Value> {
     let value = body(req).await?;
@@ -71,7 +71,7 @@ pub(crate) async fn purge(req: &mut Request, db: &D1Database, space: &str) -> Ap
         .ok_or(Failure(404, "SYNC_RECOVERY_MISSING"))?;
     require(head["revision"] == revision, 409, "SYNC_RETENTION_CONFLICT")?;
     if head["purged_at"].is_null() {
-        crate::maintenance::claim(db, space, namespace, key, revision).await?;
+        super::maintenance::claim(db, space, namespace, key, revision).await?;
         worker::console_log!("sync.trash_purged");
     }
     Ok(json!({"accepted":true}))

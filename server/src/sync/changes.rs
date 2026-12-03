@@ -1,4 +1,4 @@
-use crate::protocol::{ApiResult, Failure, body, event, fields, integer, require, string};
+use super::protocol::{ApiResult, Failure, body, event, fields, integer, require, string};
 use serde_json::{Value, json};
 use wasm_bindgen::JsValue;
 use worker::{D1Database, Request};
@@ -113,7 +113,7 @@ pub(crate) async fn fingerprint_for(
     let mut seen = std::collections::HashSet::new();
     for reference in references {
         fields(reference, &["digest", "size"])?;
-        let digest = crate::blobs::digest(reference)?;
+        let digest = super::blobs::digest(reference)?;
         require(seen.insert(digest), 400, "INVALID_BLOBS")?;
         require(
             (1..=100000000).contains(&integer(reference, "size")?),
@@ -145,7 +145,7 @@ pub(crate) async fn fingerprint_for(
     if let Some(source) = source_revision {
         identity.as_array_mut().unwrap().push(json!(source));
     }
-    crate::blob_store::checksum(identity.to_string().as_bytes()).await
+    super::blob_store::checksum(identity.to_string().as_bytes()).await
 }
 
 pub(crate) async fn upload_value(

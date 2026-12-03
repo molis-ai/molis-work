@@ -2,7 +2,7 @@
 import { writeFileSync } from "node:fs";
 import { Server } from "node:http";
 import * as host from "@molis-ai/molis-work-app-local-host";
-import { ServerEvents } from "@molis-ai/molis-work-server";
+import { ServerEvents } from "@molis-ai/molis-work-module-local-collab";
 
 const mode = process.env.MOLIS_WORK_TEST_DESKTOP_FAULT;
 const observed = { transport: 0, transportClosed: false, host: 0, hostClosed: false, args: [], order: [] };

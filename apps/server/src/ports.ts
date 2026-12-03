@@ -1,5 +1,5 @@
 import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ActionFactory } from "@molis-ai/molis-work-server";
+import type { ActionFactory } from "@molis-ai/molis-work-module-local-collab";
 export interface ServerCompositionPorts {
   continuityActions?: readonly ActionReference[];
   gatewayFactory(options: { url: string; homeDirectory: string }): ActionFactory;

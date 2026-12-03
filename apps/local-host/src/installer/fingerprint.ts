@@ -14,7 +14,6 @@ const BUILD_INPUTS = ["package.json", "tsconfig.json"] as const;
 // These are the package levels declared by pnpm-workspace.yaml. Never walk node_modules or build output.
 const WORKSPACE_MANIFESTS = [
   "apps/*/package.json",
-  "server/package.json",
   "packages/*/package.json",
   "modules/*/package.json",
   "horizontal/*/package.json",

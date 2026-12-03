@@ -187,7 +187,7 @@ async function openAssistant(j: Journey, currentProject: string | null, target: 
   assert.equal(target.kind, "assistant"); await j.navigate(currentProject ? `/projects/${currentProject}/` : "/");
   await j.page.wait("document.querySelector('[data-assistant-composer] .mw-composer__input')");
   // An empty send opens the existing work list; it never sends another model request. The unified composer (#1991, UIC-05)
-  // sends on ⌘↵ / Ctrl+↵; Enter alone is a new line.
+  // sends on Enter (⌘↵ / Ctrl+↵ too); on an empty box ⌘↵ opens the conversation instead.
   await j.page.click("[data-assistant-composer] .mw-composer__input");
   const listAt = j.requests.length;
   await j.page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: 2 });

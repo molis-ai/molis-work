@@ -35,7 +35,7 @@ test("SCC-03: Shelf lists and receives a genuine fixed Coding report, preserves 
     producer:{plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',plugin_version:'1.20.0',binding_signature:'official-coding-binding'},
     content:{kind:'inline' as const,payload:{title:'已固定的原报告',run_id:'run-original',source:{session_id:'session-original'},body_markdown:'## 完整原文\r\n含 ``` 与 <script>，不重新请求模型。\n最后一行🌲'}}};
   const original=library.artifacts.commands.registerVersion(input).artifact;
-  const shelf=openTestShelfStore(home,{disabled:true});
+  const shelf=openTestShelfStore(home);
   const base='/api/platform/shelf',path=base+'/project-result';
   const read=()=>request(path+'?artifact_id='+encodeURIComponent(reference.artifact_id)+'&version=1');
   const catalog=await request(base+'/project-results'); assert.equal(catalog.status,200,JSON.stringify(catalog.body)); assert.equal(catalog.body.results.length,1);
@@ -71,7 +71,7 @@ test("SCC-03: Shelf lists and receives a genuine fixed Coding report, preserves 
   const published=await request(materialPath,{expected_fingerprint:material.body.fingerprint}); assert.equal(published.status,200,JSON.stringify(published.body));
   const saved=library.artifacts.query.getArtifactVersion(projectId,published.body.reference)!;
   assert.equal(saved.artifact_type_id,'io.molis.work.document'); assert.ok(JSON.stringify(saved.payload).includes('只改 Shelf 副本，来源保持。'));
-  const restarted=openTestShelfStore(home,{disabled:true}); assert.deepEqual(restarted.readFile(item.item_id).item.artifact_source,item.artifact_source);
+  const restarted=openTestShelfStore(home); assert.deepEqual(restarted.readFile(item.item_id).item.artifact_source,item.artifact_source);
   await shelf.hide(item.item_id); assert.equal((await request(path,confirmation)).body.item.item_id,item.item_id); assert.equal((await shelf.snapshot()).materials.find(i=>i.item_id===item.item_id)?.hidden,false);
   await new Promise<void>(resolve=>server.close(()=>resolve()));
   server=createMolisWorkWebServer({ homeDirectory: home, controlToken: token });
@@ -83,7 +83,9 @@ test("SCC-03: Shelf lists and receives a genuine fixed Coding report, preserves 
   assert.deepEqual(library.artifacts.query.getArtifactVersion(projectId,reference),original);
   library.artifacts.commands.registerVersion({...input,artifact_id:'coding-report:forged:run-original'});
   library.artifacts.commands.registerVersion({...input,version:2});
-  assert.equal((await request(base+'/project-results')).body.results.length,1);
+  // The list opens no body: every consumable version of a producer that declares a document role is offered, and one that will not read is refused when it is previewed.
+  assert.deepEqual((await request(base+'/project-results')).body.results.map((row:{reference:{artifact_id:string;version:number}})=>`${row.reference.artifact_id}@${row.reference.version}`).sort(),
+    [`${reference.artifact_id}@1`,`${reference.artifact_id}@2`,'coding-report:forged:run-original@1'].sort());
   refused(await request(path+'?artifact_id='+encodeURIComponent(reference.artifact_id)+'&version=2'),'coding.shelf_material_invalid');
   refused(await request(path+'?artifact_id=unknown&version=1'),'shelf.unavailable');
   app.initializeBoard({project_id:'foreign',actor_id:'web-user',idempotency_key:'other'});
@@ -101,6 +103,8 @@ test("SCC-03: Shelf lists and receives a genuine fixed Coding report, preserves 
   assert.equal((await shelf.snapshot()).materials.length,before+1);
   library.artifacts.commands.archiveVersion({project_id:projectId,actor_id:'web-user',...reference});
   refused(await read(),'artifacts.plugin_incompatible'); refused(await request(path,confirmation),'artifacts.plugin_incompatible');
-  assert.equal((await request(base+'/project-results')).body.results.length,0);
+  // Archiving version 1 takes only that row off the list; the other consumable rows stay offered.
+  assert.deepEqual((await request(base+'/project-results')).body.results.map((row:{reference:{artifact_id:string;version:number}})=>`${row.reference.artifact_id}@${row.reference.version}`).sort(),
+    [`${reference.artifact_id}@2`,'coding-report:forged:run-original@1'].sort());
   assert.equal(shelf.readFile(item.item_id).bytes.toString('utf8'),'只改 Shelf 副本，来源保持。','source archival does not rewrite the independent copy');
 });

@@ -20,7 +20,7 @@ test("background startup shares its instance with later UI execution adapters an
   // The Agent service is attached to the Host after the project's plugins start; until it is, nothing provides its actions, and a
   // call to one is refused as a call to any action nobody provides is.
   let agentCalls = 0, capabilityCalls = 0;
-  const ports = { store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, actorId: "web-user", homeDirectory: home, actions,
+  const ports = { store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, actorId: "web-user", homeDirectory: home, membersWithoutCatalog: "every shipped plugin" as const, actions,
     capabilities: { async invoke<I, O>(_definition: { capability_id: string }, _input: I): Promise<O> {
       capabilityCalls++;
       return { workspaces: [], selected: null } as O;
@@ -87,7 +87,7 @@ async function openProject() {
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   seedDemoBoard(file);
   const store = new LocalProjectDatabase(file);
-  const ports = { store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, actorId: "web-user", homeDirectory: home, actions: pluginActions(store, DEMO_PROJECT_ID) };
+  const ports = { store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, actorId: "web-user", homeDirectory: home, membersWithoutCatalog: "every shipped plugin" as const, actions: pluginActions(store, DEMO_PROJECT_ID) };
   return { home, store, ports };
 }
 

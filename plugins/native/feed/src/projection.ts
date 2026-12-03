@@ -72,9 +72,8 @@ function bounded(value: string, maximum: number): string {
 }
 
 export function feedItemContext(item: FeedItemRecord): string {
+  // Every material the item has: none is dropped for how many there are (spec slimming §5.4, "feed 5+ 资料丢弃").
   const materials = item.materials
-    .filter((material) => material.selected_for_context || item.materials.length <= 4)
-    .slice(0, 6)
     .map((material, index) => {
       const location = material.canonical_url ? `\n   链接：${material.canonical_url}` : "";
       const preview = material.preview ? `\n   摘要：${bounded(material.preview, 900)}` : "";

@@ -15,7 +15,7 @@ const configurationOnly = (id: string) => id.startsWith("scenes.enable:");
 
 test("every action that waits on a model runs beside the serial queue unless it is listed with a reason", async () => {
   const home = await mkdtemp(join(tmpdir(), "action-model-scheduling-"));
-  const host = new MolisWorkLocalHost({ homeDirectory: home });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin" });
   const ref = molisWorkHostProjectReference({ databasePath: join(home, "a.sqlite"), projectId: "a" });
   const found = new Map<string, string | undefined>();
   try {
@@ -39,7 +39,7 @@ test("every action that waits on a model runs beside the serial queue unless it 
 test("real Native AI declarations reach the plugin capability catalog as metered", async () => {
   const { capabilityCatalog } = await import('../apps/local-host/dist/installed-plugin-catalog.js');
   const home = await mkdtemp(join(tmpdir(), 'native-execution-policy-'));
-  const host = new MolisWorkLocalHost({ homeDirectory: home });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin" });
   const ref = molisWorkHostProjectReference({ databasePath: join(home, 'a.sqlite'), projectId: 'a' });
   try {
     const catalog = await capabilityCatalog({ registry: host.actionRegistry(ref), client: host.actionClient(ref), project_id: 'a', inspect: caller => host.inspectActions(caller, ref) }, 'web-user');

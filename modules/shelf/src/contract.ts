@@ -35,7 +35,7 @@ export interface ShelfAiPorts {
     recipe: Exclude<ShelfRecipeId, "extract_text">; option_id: string | null; shortcut_prompt?: string;
     selection: ShelfModelSelection; files: PluginOwnerFilesReader; root: string;
     sources: readonly { relative_path: string; name: string; kind: ShelfItemKind; mime: string }[];
-  }, control: ShelfExecutionControl): Promise<{ text: string; execution?: BoundedInferenceReceipt; coverage?: readonly string[]; validateResult?(): void }>;
+  }, control: ShelfExecutionControl): Promise<{ text: string; execution?: BoundedInferenceReceipt; coverage?: readonly string[] }>;
 }
 
 /** Provenance of an explicitly imported personal copy, never an execution authority. */
@@ -215,38 +215,6 @@ export interface ShelfRecipeAvailability {
   readonly default_choice: string;
 }
 
-/** Isolation grade spoken on the confirmation drawer, word for word from DropAgent. */
-export type ShelfIsolationGrade = "workspace" | "unknown" | "tui" | "none";
-
-/** The terminal Agent this device can hand a job to. */
-export interface ShelfRuntimeInstall {
-  readonly runtime_key: string;
-  readonly title: string;
-  readonly executable: string;
-  readonly kind: ShelfRuntimeKind;
-  readonly can_run_job: boolean;
-  /** An executable was found; job support is checked only when a job is requested. */
-  readonly capability_pending?: boolean;
-  readonly install_url: string;
-}
-
-export interface ShelfRuntimeStatus {
-  readonly runtime_key: string;
-  readonly title: string;
-  readonly executable: string;
-  readonly kind: ShelfRuntimeKind;
-  readonly isolation: ShelfIsolationGrade;
-  readonly isolation_fact: string;
-  readonly can_run_job: boolean;
-  /** An executable was found; job support is checked only when a job is requested. */
-  readonly capability_pending?: boolean;
-  /** Whether this device can read text out of an image on its own. */
-  readonly image_text: boolean;
-  readonly installed: readonly string[];
-  /** Every runtime this Mac could use, plus where to get the missing ones. */
-  readonly catalog: readonly ShelfRuntimeInstall[];
-}
-
 export interface ShelfSnapshot {
   readonly ai?: ShelfAiStatus;
   readonly materials: readonly ShelfItemRecord[];
@@ -254,10 +222,11 @@ export interface ShelfSnapshot {
   readonly clipboard: readonly ShelfClipboardRecord[];
   readonly recipes: readonly ShelfRecipeAvailability[];
   readonly current_clip_id: string | null;
-  readonly runtime: ShelfRuntimeStatus;
+  /** Whether this device can read text out of an image on its own. */
+  readonly image_text: boolean;
   /** Jobs still going, so another surface can show progress or cancel them. */
   readonly running_jobs: readonly ShelfJobRecord[];
-  /** Device settings the workbench needs to paint: actions, order, runtimes. */
+  /** Device settings the workbench needs to paint: actions and their order. */
   readonly settings: ShelfDeviceSettings;
   /** The revision of the action bar shown in this snapshot, for compare-and-set edits. */
   readonly action_bar_revision: string;
@@ -277,16 +246,6 @@ export interface ShelfHotKeys {
   readonly toggle: ShelfHotKeyChord;
   readonly capture: ShelfHotKeyChord;
   readonly files: ShelfHotKeyChord;
-}
-
-/** A TUI takes a send; only a CLI-shaped runtime can close a job. */
-export type ShelfRuntimeKind = "tui" | "cli";
-
-export interface ShelfCustomRuntime {
-  readonly id: string;
-  readonly title: string;
-  readonly executable: string;
-  readonly kind: ShelfRuntimeKind;
 }
 
 /** One line of instruction the user keeps; it runs on the copy like a recipe. */
@@ -315,9 +274,6 @@ export interface ShelfDeviceSettings {
   readonly drop_wheel_enabled: boolean;
   readonly hotkeys: ShelfHotKeys;
   readonly panel_keys: ShelfPanelKeys;
-  /** "auto", an engine key, or `custom:<id>`. */
-  readonly engine: string;
-  readonly custom_runtimes: readonly ShelfCustomRuntime[];
   readonly shortcuts: readonly ShelfShortcutAction[];
   /** Action bar order: recipe ids and `shortcut:<id>`. */
   readonly action_order: readonly string[];
@@ -329,8 +285,6 @@ export interface ShelfSettingsPatch {
   readonly drop_wheel_enabled?: boolean;
   readonly hotkeys?: Partial<ShelfHotKeys>;
   readonly panel_keys?: Partial<ShelfPanelKeys>;
-  readonly engine?: string;
-  readonly custom_runtimes?: readonly ShelfCustomRuntime[];
   readonly shortcuts?: readonly ShelfShortcutAction[];
   readonly action_order?: readonly string[];
   readonly hidden_actions?: readonly string[];

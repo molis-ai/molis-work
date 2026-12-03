@@ -698,12 +698,12 @@
       "ai",
       "clipboard",
       "current_clip_id",
+      "image_text",
       "materials",
       "recipes",
       "results",
       "root",
       "running_jobs",
-      "runtime",
       "settings"
     ]
   },

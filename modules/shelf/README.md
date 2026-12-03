@@ -32,7 +32,7 @@ Host 把用户 Home 下的 `shelf/`（声明的条目是 `catalog.json`、`files
 
 `replica()` 只在个人空间兑现：每个材料/结果及终态任务是独立键。完整正文、二进制及文件夹显式清单经共同内容 codec/R2 传输，不上传本机目录、原路径、剪贴板、运行器设置、运行回执或在途任务。文件先校验并保存到不可变版本位置，再原子替换目录；条件失败不改原目录和原副本。冻结上传包含完整字节，之后编辑或删除不损失待确认内容。任务历史保留引用，不因关联对象缺失而执行或伪造对象。接收的成果来源保留稳定项目和版本，未解析的本机 `project_path` 为空，不作为授权；重复接收按稳定项目和版本识别。
 
-远端删材料只删业务定位，不在目录提交前删除文件；共用同步历史负责版本恢复。不可达的暂存文件清理仍须在统一回收验收中确认。原件暂不可用保留队列，其他材料继续。正在执行的任务及其材料拒绝替换并等待，恢复不探测终端、不自动生成示例或执行任务。
+远端删材料只删业务定位，不在目录提交前删除文件；共用同步历史负责版本恢复。不可达的暂存文件清理仍须在统一回收验收中确认。原件暂不可用保留队列，其他材料继续。正在执行的任务及其材料拒绝替换并等待，恢复不自动生成示例或执行任务。
 
 网页材料通过 Host 注入的 `ShelfMaterialPorts.readWebsite` 读取，Module 只保存标题、链接和产品 Markdown。纯 Module 调用未注入时只保留链接，不隐式联网；抓取失败同样保留链接并注明没有正文。异步入库传递 `ShelfExecutionControl`，取消/撤权不入库，剪贴板在最终写入前重新核对来源。HTML 通用解析不由 Shelf 导出。
 
@@ -59,11 +59,11 @@ node scripts/run-tests.mjs tests/shelf-plugin.test.ts
 - 不变量：
   - 文字编辑必须携带所读完整字节的 SHA-256；`writeCopy` 在同步写入前核对，旧编辑拒绝，不能临保存时重取指纹替旧输入补前提。原导入 hash 不因编辑改变，不能当作当前版本。
   - 不写回原件；原路径只用于事后 Hash 校验，不进 Prompt 或 API。
-  - 架子上的文件只经注入的文件客户端读写（没有 `node:fs` 的路径）；每个逻辑操作是一次 `files.write(run)`，`run` 同步完成、先读现行目录再改，所以同时开始的两个操作不会互相覆盖目录行。`events.jsonl` 按整文件替换追加一行。仍直接用 `node:fs` 的只有运行时探测（`runtimes.ts`）；原件 Hash 的核对经平台读原件（`copy-checks.ts` 的 `assertOriginsUntouched`），不碰路径；另外交给模型的冻结 `input/` 是一条真实目录路径（模型读它），Module 自己不用 fs 去碰它。
+  - 架子上的文件只经注入的文件客户端读写（没有 `node:fs` 的路径）；每个逻辑操作是一次 `files.write(run)`，`run` 同步完成、先读现行目录再改，所以同时开始的两个操作不会互相覆盖目录行。`events.jsonl` 按整文件替换追加一行。仍直接用 `node:fs` 的只有两个页面客户端读自己旁边的打包脚本（`surface/client.ts`、`surface/settings-client.ts`）；原件 Hash 的核对经平台读原件（`copy-checks.ts` 的 `assertOriginsUntouched`），不碰路径；另外交给模型的冻结 `input/` 是一条真实目录路径（模型读它），Module 自己不用 fs 去碰它。
   - 不写项目数据库、不自动发布 Artifact；同项目、同成果、同版本再次接收返回已有副本并保留编辑。
   - 平台部件 `system.shelf` 的 [Home 实例](src/surface/home-plugin.ts)在启动时、首次查询前调用 [`initializeShelfFiles`](src/shelve.ts)：若 `seeded_sample` 为假且架子为空，放入一份「试用示例.pdf」（真实可抽字的 PDF，由 `src/pdf.ts` 生成，经 `shelveItem` 上架）；读快照不写。这是有意的首次使用引导，不是演示数据：任何材料入库或示例放入后 `seeded_sample` 为真，之后删除、隐藏都不会自动放回；用户可在设置的「使用指南」主动再放一份（动作 `shelf.sample.seed`，经 `seedSample`）；不写项目库。
-  - 自动任务只通过注入的 ShelfAiPorts，冻结 input 副本只读；领域模块不启动模型或终端进程。
-  - 不探测 CLI 能力：`ShelfStore.runtime()` 每次都经平台的本机工具服务重新找可执行文件（`detectShelfRuntime`，`src/runtimes.ts`），不启动 CLI、不缓存；找到的报 `capability_pending: true`，执行能力在执行时才检查。
+  - 自动任务只通过注入的 ShelfAiPorts，冻结 input 副本只读；领域模块不启动模型或任何进程。
+  - 置物架没有终端或外部 AI 工具入口：不找、不启动本机 CLI，Manifest 不声明 `local_tools`，也不申请终端权限；处理只走上方 AI 模型或本机提取。
   - 任务使用 SDK 的执行生命周期；在途执行按 Home/root/job 隔离。异步等待后复查原 Action、任务和原件/副本 hash，再写输出、成果或失败记录。已取消/撤权的执行不补写失败；终止或重启后的旧 running 记录不自动重跑，也不继续阻塞材料。显式取消可以关闭原记录。
   - 失败都是 `ActionError`：码是 `shelf.<原因>`（`shelfErrors`），状态只由 kind 推出，模块没有错误类和状态表。带着模型运行回执的失败是 `ShelfFailure`（多一个 `execution`），任务记录据此留下回执；`isShelfFailure` 按码认自己的失败，不用 `instanceof`。
 - 运行前构建：`pnpm --filter @molis-ai/molis-work-module-shelf run build`；若改过源码或共享依赖，先在仓库根目录运行 `pnpm build`。
@@ -78,9 +78,9 @@ node scripts/run-tests.mjs tests/shelf-plugin.test.ts
 - [置物架立项需求（历史）](../../specs/archive/shelf-plugin/spec.md)
 
 
-## 被动发现与真实执行
+## 执行
 
-`runtime()` / `snapshot()` 和 Agent 目录只问平台的本机工具服务（`services.localTools`，PG-112：九个引擎和额外目录写在平台部件 `system.shelf` 的 Manifest `local_tools`（`modules/shelf/src/surface/local-tools.ts`）里），不读环境变量、不启动 CLI，也不再问 `--help`。人工终端与自动模型选择独立，`runJob()` 不探测或启动 CLI。未提供这项服务时即报找不到（第 44B 批后不再存在项目侧双实例）。AI 可用性由 Host 的模型目录提供；未注入 AI 端口时明确不可用，本机提取仍可执行。
+`snapshot()` 只报材料、任务、剪贴板与设备设置，外加 `image_text`（这台机器有没有本机文字识别）；不读环境变量、不启动 CLI。`runJob()` 不探测或启动 CLI。AI 可用性由 Host 的模型目录提供；未注入 AI 端口时明确不可用，本机提取仍可执行。
 
 自动生成合同是 `ShelfAiPorts`，由平台部件 `system.shelf` 经 `services.model` 与 `services.materials` 实现（`modules/shelf/src/surface/ai.ts`），冻结副本经 Shelf 自己的 owner files 读；Module 拥有任务、输入 hash、结果和回执保存。模型端口返回后仍须通过原 Action 的 beforeEffect 并复查来源。AI 改动另跑 `tests/shelf-ai-host.test.ts` 与 `tests/shelf-actions.test.ts`。
 

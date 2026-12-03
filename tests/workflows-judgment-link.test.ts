@@ -37,7 +37,7 @@ test("a judgment link hands content on only for the ticked results and records w
     return service.publish(draft.id, service.get(draft.id).updated_at);
   }, functions);
   judged.length = 0;
-  const host = new MolisWorkLocalHost({ homeDirectory: home, functions, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", functions, completeText: null });
   const reference = molisWorkHostProjectReference({ databasePath: dbPath, projectId: PROJECT });
   const caller = { actor_id: "test-user", project_id: PROJECT, audience: "user" as const, permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...NATIVE_CONTENT_PERMISSIONS, "functions:invoke"] };
   const actions = bindActionClient(host.actionClient(reference), () => caller);

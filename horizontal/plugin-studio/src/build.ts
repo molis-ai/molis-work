@@ -156,11 +156,15 @@ async function snapshot(scope: SnapshotScope, rel: string, target: string, liste
   }
 }
 
-/** A system error from reading the draft (it changed or became unreadable mid-copy) becomes the Studio's own, named inside the draft. */
+/**
+ * A system error from reading the draft (it changed or became unreadable mid-copy) becomes the Studio's own, named inside the draft.
+ * Something gone (ENOENT), a directory that is no longer one (ENOTDIR) or a link that now stands where the listing saw a directory
+ * (ELOOP: the copy never follows one) all mean the draft changed under the build.
+ */
 function withoutPath(error: unknown, rel: string): unknown {
   if (error instanceof ActionError) return error;
   const code = (error as NodeJS.ErrnoException | null)?.code;
-  return code === "ENOENT" || code === "ENOTDIR"
+  return code === "ENOENT" || code === "ENOTDIR" || code === "ELOOP"
     ? studioErrors.build_draft_changed("草稿在构建时被改动了，请再构建一次", { path: rel || "." })
     : studioErrors.build_draft_unreadable("草稿里有读不了的文件", { path: rel || ".", ...(code ? { errno: code } : {}) });
 }

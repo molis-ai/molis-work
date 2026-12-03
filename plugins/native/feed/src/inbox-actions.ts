@@ -42,7 +42,7 @@ export const feedInboxActions = {
     closed({ item_id: id }, ["item_id"]),
     closed({ item_id: { type: "string" }, admissible: { type: "boolean" }, reason: { type: ["string", "null"] } }, ["item_id", "admissible", "reason"])),
   material: read<{ item_id: string }, FeedMaterial>("feed.items.material", 1, "读取可整理的材料",
-    "读取一条消息当前可读的原文：来源仍然有效、消息没有被忽略，检查期间消息和来源没有变化，并有正文",
+    "读取一条消息当前可读的原文：来源仍然有效、检查期间没有变化，消息没有被忽略，并有正文；读到的是消息现在的样子",
     closed({ item_id: id }, ["item_id"]),
     closed({ item_id: { type: "string" }, revision: { type: "integer" }, title: { type: "string" }, body: { type: "string" }, url: { type: ["string", "null"] },
       source_label: { type: ["string", "null"] }, provenance: { type: "array" } }, ["item_id", "revision", "title", "body", "url", "source_label", "provenance"])),
@@ -89,12 +89,17 @@ export function createFeedInboxHandlers(feed: FeedApplication, board: string, po
     bind(feedInboxActions.material, async ({ item_id }, caller) => {
       caller.signal?.throwIfAborted();
       const original = feed.getFeedItem(board, item_id);
-      if (isIgnored(original) || !original.source_id) throw new ActionError("actions.subject_unavailable", "原材料已归档或移除");
+      // The source is answered for before the item: whoever rechecks a source before keeping a paid result (C-09) learns that it is gone
+      // or no longer allowed even when the item was ignored meanwhile. Only then is an ignored item, or one with no body, not available.
+      if (!original.source_id) throw new ActionError("actions.subject_unavailable", "原材料已归档或移除");
       const source = feed.sources.get(board, original.source_id);
       const authorization = await ports.authorize(source);
       if (!authorization.authorized) throw new ActionError("actions.source_unavailable", authorization.reason ?? "原材料来源已不可用");
       const current = feed.getFeedItem(board, item_id), latest = feed.sources.get(board, original.source_id);
-      if (current.revision !== original.revision || sourceState(latest) !== sourceState(source)) throw new ActionError("actions.offer_changed", "检查期间原材料或来源已变化，请重新载入");
+      // The source changed while it was checked (paused, disconnected, reconfigured): what it allowed may no longer hold, so read again. The
+      // item itself being edited meanwhile is no reason to refuse: the material returned is the item as it is now (spec slimming §5.8).
+      if (sourceState(latest) !== sourceState(source)) throw new ActionError("actions.offer_changed", "检查期间来源已变化，请重新载入");
+      if (isIgnored(current)) throw new ActionError("actions.subject_unavailable", "原材料已归档或移除");
       caller.signal?.throwIfAborted();
       const item = await ports.hydrate(current);
       const body = item.body || item.materials.map(material => material.content || material.preview).join("\n\n") || item.summary;

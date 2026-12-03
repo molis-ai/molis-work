@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { HomeConsentLedger, MolisWorkLocalHost, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { newPublisher, signedPackage, type PackageFiles } from "./fixtures/sandbox-package.js";
 import { residentManagement } from "./fixtures/resident-management.js";
@@ -86,6 +87,8 @@ test("RAC-792 W4-01 the probe installed from a signed package through the reside
   // The resident Host restarts: the same installation runs again from its kept package, with its data.
   await env.stop();
   const restarted = new MolisWorkLocalHost({ homeDirectory: env.home, completeText: null });
+  // Like the resident Host's next start, it binds the Home's project catalog, so the partition reads its members (UPP-21).
+  restarted.configurePersonalPlanning(env.home, withMolisWorkProjectCatalog);
   try {
     const found = await discovered(restarted);
     assert.deepEqual(await records(), [{ trust: "pinned", state: "installed", version: "1.0.0" }]);

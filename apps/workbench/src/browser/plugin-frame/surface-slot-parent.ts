@@ -12,10 +12,11 @@ type Rendered = { render: string; display: SurfaceHomeDisplay; controls: FramedS
 type Activated = { preparation?: string; label?: string; consequence?: string[]; choices?: FramedSurfaceControl[]; description?: string;
   result?: { kind?: string; row?: SurfaceHomeRowDisplay; label?: string; receipt?: { title: string } } };
 /** The slot's own status words; labels and confirmations arrive already in the person's language from the Host. */
-const slotNotes = { unavailable: "common.presentation.unreadable", completed: "common.presentation.done", unknown: "workbench.position.unknown", changed: "workbench.position.changed" } as const;
+const slotNotes = { unavailable: "common.presentation.unreadable", completed: "common.presentation.done", unknown: "workbench.position.unknown", changed: "workbench.position.changed",
+  timeout: "common.error.timeout" } as const;
 type SlotNote = { kind: keyof typeof slotNotes; title?: string };
 type Entry = { id: number; slot_id: string; subjects: unknown; box: FrameBox | null; slot?: string; area?: FramedArea;
-  read?: AbortController; operation?: AbortController; render?: Rendered; ready?: boolean; press?: string; preparation?: string;
+  read?: AbortController; operation?: AbortController; pending?: { id: string; shown: boolean }; render?: Rendered; ready?: boolean; press?: string; preparation?: string;
   corrections: Map<string, SurfaceDisplayCorrection>; correcting?: SurfaceDisplayCorrection; correctionNote?: string; recovery?: SurfaceDisplayCorrection["subject"];
   peek?: SurfaceHomeRowDisplay; choices?: FramedSurfaceControl[]; description?: string; note?: SlotNote; commandSource?: string; focusAfter?: { original: HTMLElement; selector: string; fallback?: string } };
 
@@ -66,6 +67,7 @@ function drawSurfaceSlot(entry: Entry, unsettled: ReturnType<typeof unsettledSur
     else if (entry.corrections.has(button.dataset.presentationAction ?? "")) button.dataset.framedControl = button.dataset.presentationAction!;
   }
   area.redraw(template.innerHTML, true);
+  markPending(entry);
   const focus = entry.focusAfter, doc = area.surface.ownerDocument;
   entry.focusAfter = undefined;
   if (focus && (doc.activeElement === doc.body || doc.activeElement === focus.original))
@@ -83,6 +85,32 @@ function correctionFocus(input: SurfaceDisplayCorrection, original: HTMLElement)
 
 function clearSlotChoice(entry: Entry) {
   entry.commandSource = undefined; entry.peek = undefined; entry.choices = undefined; entry.description = undefined;
+}
+
+/**
+ * The pressed control stays busy for as long as its request runs, through every redraw of the area; after the usual 250 ms it
+ * shows its spinner. A second press on it reaches nothing (`data-loading` takes no pointer), so it never starts a second read.
+ */
+function markPending(entry: Entry, done?: string) {
+  const surface = entry.area?.surface;
+  if (!surface) return;
+  for (const button of surface.querySelectorAll<HTMLElement>("[data-presentation-action], [data-framed-control]")) {
+    const id = button.dataset.presentationAction ?? button.dataset.framedControl;
+    if (entry.pending && id === entry.pending.id) {
+      button.setAttribute("aria-busy", "true");
+      if (!entry.pending.shown || button.hasAttribute("data-loading")) continue;
+      button.setAttribute("data-loading", "");
+      const spinner = button.ownerDocument.createElement("span");
+      spinner.className = "mw-spinner";
+      spinner.setAttribute("aria-hidden", "true");
+      spinner.dataset.slot = "button-loading-indicator";
+      button.prepend(spinner);
+    } else if (id === done) {
+      button.removeAttribute("aria-busy");
+      button.removeAttribute("data-loading");
+      button.querySelector(":scope > .mw-spinner")?.remove();
+    }
+  }
 }
 
 function forgetSlot(entry: Entry) {
@@ -167,9 +195,15 @@ export function pageSurfaceSlots(port: MessagePort, scope: FrameScope, areas: Pa
       : { intent: "activate", slot, render: render.render, control: id };
     if ((id === "confirm" || id === "cancel") && !preparation) return;
     const navigate = host.positionNavigationFrom?.(root);
-    const operation = entry.operation = new AbortController();
+    const operation = entry.operation = new AbortController(), pending: NonNullable<Entry["pending"]> = { id, shown: false };
+    entry.pending = pending;
     if (finishing && preparation) unsettled.keep(finishing, preparation);
-    hit.setAttribute("aria-busy", "true");
+    markPending(entry);
+    const loading = setTimeout(() => {
+      if (entry.pending !== pending) return;
+      pending.shown = true;
+      markPending(entry);
+    }, 250);
     try {
       const result = await api<Activated>(request, operation.signal);
       if (!shown(entry) || entry.render !== render) return;
@@ -199,11 +233,18 @@ export function pageSurfaceSlots(port: MessagePort, scope: FrameScope, areas: Pa
         entry.preparation = undefined;
         entry.choices = undefined; entry.description = undefined;
         if (correction) entry.correctionNote = "failed";
-        else entry.note = { kind: uncertain ? "unknown" : "changed" };
+        // A read that ran out of time says so (the Host's words for it), not that the object changed.
+        else entry.note = uncertain ? { kind: "unknown" } : code === "actions.timeout"
+          ? { kind: "timeout", ...(error instanceof Error && error.message ? { title: error.message } : {}) } : { kind: "changed" };
         draw(entry);
       }
     } finally {
       if (entry.operation === operation) entry.operation = undefined;
+      clearTimeout(loading);
+      if (entry.pending === pending) {
+        entry.pending = undefined;
+        markPending(entry, id);
+      }
       hit.removeAttribute("aria-busy");
       if (id === "confirm") entry.commandSource = undefined;
       if ((id === "confirm" || correction) && shown(entry)) void read(entry);

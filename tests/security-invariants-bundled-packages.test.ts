@@ -239,7 +239,8 @@ test("44C P-13: Home and project retain the prior signed release across restart 
           name: "Notebook review", body: "Read notebook edition " + revision + " in " + scope + "." }] });
       await writeFile(join(folder, PLUGIN_ID + ".json"), JSON.stringify(bundle));
     };
-    const open = () => new MolisWorkLocalHost({ homeDirectory: home, completeText: null, bundledPluginsDirectory: folder });
+    // A board with no Home catalog: every installation is a member of it, across each restart.
+    const open = () => new MolisWorkLocalHost({ homeDirectory: home, completeText: null, bundledPluginsDirectory: folder, membersWithoutCatalog: "every shipped plugin" });
     await issue(1);
     let host = open();
     try {
@@ -364,7 +365,8 @@ test("S-reserved-host-prefix custom bundled directory IDs are recognized and a c
     // AP-02: a custom bundled directory carries an ID not in the default release folder, and installs under its verified signer only.
     await writeFile(join(folder, `${customSignedId}.json`), JSON.stringify(signedContentPackage(publisher, { pluginId: customSignedId })));
     await packBundledDraft(PACK, folder);
-    const host1 = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, bundledPluginsDirectory: folder });
+    // The project is a board with no Home catalog: every installation is a member of it, so what fails to start is the signer binding alone.
+    const host1 = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, bundledPluginsDirectory: folder, membersWithoutCatalog: "every shipped plugin" });
     const databasePath = join(home, "project.sqlite");
     seedDemoBoard(databasePath);
     const reference = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
@@ -386,7 +388,7 @@ test("S-reserved-host-prefix custom bundled directory IDs are recognized and a c
 
     // AP-01: with a corrupt <id>.json lying beside <id>.draft.json, the reopened Host MUST fail closed instead of falling back to localKey().
     await writeFile(join(folder, `${PLUGIN_ID}.json`), "{corrupt-json");
-    const host2 = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, bundledPluginsDirectory: folder });
+    const host2 = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, bundledPluginsDirectory: folder, membersWithoutCatalog: "every shipped plugin" });
     try {
       // Both packs were installed in the project (batch 109-3); what its installed list says of each is the person's view of the refusal.
       const client = host2.actionClient(molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: DEMO_PROJECT_ID }));

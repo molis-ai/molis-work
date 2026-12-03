@@ -2,6 +2,7 @@ import { pluginRouteBase } from "@molis-ai/molis-work-contracts/platform/plugin"
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageTaskFloat, type TaskFrame, type TaskFrameContext } from "./task-parent.js";
 import { collapsePage } from "./view.js";
+import { slowSurface } from "../../scripts/client/slow-surface.js";
 import { accountTransition } from "../account-transition.js";
 import { pagePlacement } from "./placement.js";
 import { pageReviews } from "./reviews.js";
@@ -146,7 +147,7 @@ function openPlugin(host: FrameHost, surface: unknown, prefix: string, claimRelo
   shell.location.assign(prefix + "/?openSurface=" + encodeURIComponent(surface));
 }
 
-type ShelfEventName = "molis:shelf-refresh" | "molis:shelf-send-tui" | "molis:shelf-notice";
+type ShelfEventName = "molis:shelf-refresh" | "molis:shelf-notice";
 function relayShelfEvents(pluginId: string, scope: FrameScope, port: MessagePort, isReady: () => boolean): () => void {
   if (pluginId !== "system.shelf") return () => {};
   const queue: Array<{ name: ShelfEventName; detail: unknown }> = [];
@@ -162,7 +163,6 @@ function relayShelfEvents(pluginId: string, scope: FrameScope, port: MessagePort
     }
   };
   scope.listen(window, "molis:shelf-refresh", relay("molis:shelf-refresh"));
-  scope.listen(window, "molis:shelf-send-tui", relay("molis:shelf-send-tui"));
   scope.listen(window, "molis:shelf-notice", relay("molis:shelf-notice"));
   return () => {
     while (queue.length && scope.alive) {
@@ -338,12 +338,14 @@ function taskMessages(root: HTMLElement, frame: HTMLIFrameElement, host: FrameHo
   };
 }
 
-export async function mountFrame(root: HTMLElement, host: FrameHost, pack: FramePack, task?: TaskFrameContext): Promise<TaskFrame> {
+export async function mountFrame(root: HTMLElement, host: FrameHost, pack: FramePack, task?: TaskFrameContext, reloaded?: { own: boolean }): Promise<TaskFrame> {
   if (accountTransition().preparing) throw new Error("Account is switching");
   const route = host.route ?? (path => path), scope = host.mountPluginClient(root);
   if (!scope) throw new Error("View is already mounted");
   // The owner's deferred client already wrote the same guard before it called this; only the raw mounts own it.
   let own = false;
+  // The person's「重新加载」on the still-loading note ends this attempt; its scope closes, so a late ready of it lands nowhere.
+  const reload = new Error("View reloaded");
   try {
   const mount = root.dataset.pluginContribution && root.dataset.pluginSurface && root.dataset.pluginSlot
     ? { contribution_id: root.dataset.pluginContribution, surface: root.dataset.pluginSurface, target_slot_id: root.dataset.pluginSlot } : null;
@@ -401,15 +403,25 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   let childExpanded: string | null = null;
   let readyResolve!: () => void, readyReject!: (error: Error) => void;
   const ready = new Promise<void>((resolve, reject) => { readyResolve = resolve; readyReject = reject; });
+  // A view not ready after 10 s only says it is still loading (decision 70); it keeps waiting and a late ready mounts as usual.
   // A running account preparation holds the view's connection back (bindFrameDocument), so it does not count against the view.
-  const notReady = () => {
-    if (transition.preparing) deadline = setTimeout(notReady, 10000);
-    else readyReject(new Error(uiText.text("common.parent.view-not-ready")));
+  let dismissSlow: (() => void) | undefined;
+  const slow = () => {
+    if (transition.preparing) {
+      deadline = setTimeout(slow, 10000);
+      return;
+    }
+    if (scope.alive && !childReady) dismissSlow = slowSurface(root, uiText.text, () => readyReject(reload));
   };
-  let deadline = setTimeout(notReady, 10000);
+  let deadline = setTimeout(slow, 10000);
+  const settleSlow = () => {
+    clearTimeout(deadline);
+    dismissSlow?.();
+  };
   scope.own(() => {
     if (closing) collapsePage(root);
-    clearTimeout(deadline); readyReject(new Error("View closed")); port.postMessage({ type: "dispose" }); port.close(); frame.remove();
+    settleSlow();
+    readyReject(new Error("View closed")); port.postMessage({ type: "dispose" }); port.close(); frame.remove();
   });
   let invalidated = false, shellRefreshed = false, ownInvalidation = false;
   const claimReload = () => {
@@ -443,7 +455,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   if (clientMount) observeFrameRevision(scope, route, pack.plugin_id, grant.page_id,
     () => port.postMessage({ type: "select", detail: { invalidate: true }, itemTab: ownItemTab(root, pack) }));
   const fail = (error: Error) => {
-    clearTimeout(deadline);
+    settleSlow();
     if (own) { root.inert = false; root.removeAttribute("aria-busy"); root.dataset.uiClientState = "failed"; }
     readyReject(error);
   };
@@ -575,7 +587,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
         printPageDocument(message.html, scope);
       }
       else if (message.type === "ready") {
-        clearTimeout(deadline);
+        settleSlow();
         childReady = true;
         if (own) { root.inert = false; root.removeAttribute("aria-busy"); root.dataset.uiClientState = "ready"; }
         const sideRoot = root.closest<HTMLElement>("[data-side-view-root]");
@@ -620,13 +632,17 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     page: page ?? host.page?.() ?? null,
     storage,
   }), fail, () => { childConnected = true; });
-  own = root.dataset.uiClientState !== "loading";
+  own = reloaded ? reloaded.own : root.dataset.uiClientState !== "loading";
   if (own) { root.inert = true; root.setAttribute("aria-busy", "true"); root.dataset.uiClientState = "loading"; }
   frame.hidden = Boolean(root.dataset.previewTab);
   root.append(frame);
   const assetLayout = pageFrameAssets(port, scope, root, frame);
   await ready; return { frame, scope, pageId: grant.page_id, taskInput(input) { if (scope.alive && task) port.postMessage({ type: "task-input", input: { ...input } }); } };
   } catch (error) {
+    if (error === reload) {
+      scope.dispose();
+      return mountFrame(root, host, pack, task, { own });
+    }
     if (own) { root.inert = false; root.removeAttribute("aria-busy"); root.dataset.uiClientState = "failed"; }
     scope.dispose(); throw error;
   }

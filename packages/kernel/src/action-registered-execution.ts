@@ -8,8 +8,7 @@ import { assertCallerProvenance } from "./action-authorship.js";
 import { type ActionValidator, validateActionValue } from "./action-schema.js";
 import { assertCurrentAuthority, runActionHandler } from "./action-settlement.js";
 import { consumeTrustedDecision } from "./action-trusted-decision.js";
-import { inDirectoryPass } from "./directory-pass.js";
-import { validateActionInput } from "./version-precondition.js";
+import { outsideDirectoryPass } from "./directory-pass.js";
 
 export interface ActionExecutionEffects {
   beforeEffect?(context: ActionCallContext, reference: ActionReference): void | Promise<void>;
@@ -38,7 +37,7 @@ export function registerActionExecution({ registeredDefinition, handler, validat
   return (context: ActionCallContext, input: unknown) => {
     assertReadOnlyEffects(context, definition);
     context.signal?.throwIfAborted(); assertCallerProvenance(definition.action, context);
-    validateActionInput(validateInput, definition, context, input);
+    validateActionValue(validateInput, input, "input");
     const checkDecision = definition.action.requires_trusted_decision ? consumeTrustedDecision(context, reference, input) : undefined;
     const policy = definition.action.execution;
     if (policy?.max_calls_per_minute) {
@@ -56,7 +55,7 @@ export function registerActionExecution({ registeredDefinition, handler, validat
       timeout: { milliseconds: policy.timeout_ms, reason: new ActionError("actions.timeout", "这项能力执行超时，已停止本机等待；请检查结果后决定是否重试") } });
     const registration = registry.registrationToken(registeredDefinition);
     let executing = true;
-    const assertCurrent = () => inDirectoryPass(() => {
+    const assertCurrent = () => outsideDirectoryPass(() => {
       if (!executing) throw new ActionError("actions.expired", "原调用已经结束，不能继续产生副作用");
       lifetime?.assertActive();
       context.signal?.throwIfAborted();
@@ -73,7 +72,7 @@ export function registerActionExecution({ registeredDefinition, handler, validat
           await checkDecision.beforeEffect!(); await effects.beforeEffect?.(caller, target);
         } : (caller, target) => effects.beforeEffect?.(caller, target), registry, ref => resolve(context, ref), effects.assertCurrent), ...(lifetime ? { signal: lifetime.signal } : {}) };
       checkDecision?.attach(execution);
-      const checked = prepareSubjectStateResult(execution, definition, provider, input, registry, () => executing, value => checkedActionResult(definition, validateOutput, value), () => inDirectoryPass(() => {
+      const checked = prepareSubjectStateResult(execution, definition, provider, input, registry, () => executing, value => checkedActionResult(definition, validateOutput, value), () => outsideDirectoryPass(() => {
         assertCurrent();
         assertCurrentAuthority(context, reference, definition.action.permissions);
       }));

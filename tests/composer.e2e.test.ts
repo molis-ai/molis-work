@@ -583,7 +583,7 @@ test("§3.1: a sandboxed plugin frame fetches the program only once its page mou
 });
 
 const AI_EN: MwComposerAiLabels = {
-  input: "Message to the Assistant", send: "Send", sendTitle: "Send (⌘↵)", add: "Add files and materials", more: "More",
+  input: "Message to the Assistant", send: "Send", sendTitle: "Send (↵)", add: "Add files and materials", more: "More",
   files: "Files and images", filesHint: "Pick from this computer, or drop them into the box", dropRefused: "Only files go here", commands: "Commands",
   searching: "Looking…", nothing: "Nothing found", unavailable: "{name} is unavailable now", reading: "Reading {name}", remove: "Remove {name}", retryFile: "Retry {name}",
   blocked: "Remove the item that cannot attach, then send", restored: "Restored your unsent draft · {time}", clear: "Clear draft",
@@ -593,7 +593,7 @@ const AI_EN: MwComposerAiLabels = {
   notSent: "Checked: it did not arrive. Your text is still here",
   to: "Send to:", stop: "Stop", stopTitle: "Stop this turn", delivery: "Choose how it is delivered", deliveryGroup: "Delivery",
   modes: {
-    "next-boundary": { name: "Add", title: "Add (⌘↵)", description: "Read once the current reply or batch of tools ends; nothing is interrupted" },
+    "next-boundary": { name: "Add", title: "Add (↵)", description: "Read once the current reply or batch of tools ends; nothing is interrupted" },
     interrupt: { name: "Interrupt and redirect", title: "Interrupt and redirect", description: "Drops the reply being written and follows this instead; what is done stays done" },
     "after-run": { name: "Next turn", title: "Next turn (⌘⇧↵)", description: "Queued for the start of the next turn you begin" },
   },

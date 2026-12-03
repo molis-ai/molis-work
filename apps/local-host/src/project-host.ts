@@ -154,8 +154,8 @@ export interface MolisWorkLocalHostOptions {
    * While this Host never binds a catalog, every plugin the app ships counts as a member of its partitions. Only for a Host whose Home
    * never has a catalog, so nothing there was ever switched off and C-09 is not at stake: a test's, the one that seeds a demo project in a
    * fresh temporary Home, and the plugin-development door's on its own development Home. Left out, a partition whose membership cannot
-   * be read (no catalog bound yet, or the Home side already released while closing) starts no plugin the app ships and stops none (C-09);
-   * a bound catalog always wins over it. In production only `demo-seed.ts` and `local-plugin-development.ts` pass it; no Host that serves
+   * be read (no catalog bound yet, the Home side already released while closing, or a bound catalog that does not list the project)
+   * starts no plugin the app ships or installed package and stops none (C-09); a bound catalog always wins over it. In production only `demo-seed.ts` and `local-plugin-development.ts` pass it; no Host that serves
    * a person's Home (web, MCP, CLI, desktop) does (RAC-995, `tests/plugin-in-process-call-sites.test.ts`).
    */
   membersWithoutCatalog?: "every shipped plugin";

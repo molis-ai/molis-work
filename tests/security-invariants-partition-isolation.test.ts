@@ -712,6 +712,79 @@ test("UPP-21 S-partition-isolation a partition whose membership cannot be read s
   } finally { await second.close(); }
 });
 
+// Binding the catalog reads every open partition again once (`refreshOpen`), with no retry of its own: a round that fails there is made up
+// by the next request into the partition, which reads membership again before it answers (rounds are serialized per partition, so no storm).
+test("UPP-21 a failed round when the catalog is bound converges on the next request into the partition", { timeout: 120_000 }, async t => {
+  const f = await serveHomeRuntime(t);
+  const a = await f.project("分区 A", ["dataset"]);
+  await f.host.close();
+  const second = new MolisWorkLocalHost({ homeDirectory: f.home, completeText: null });
+  try {
+    const list = () => second.actionClient(a.reference).invoke(runtimePerson(DATASET_ACTION_PERMISSIONS, a.project_id), datasetActions.list, {});
+    await assert.rejects(list(), { code: /^actions\./ }, "membership cannot be read yet");
+    const host = existingPartitionPluginHost(f.home);
+    assert.ok(host);
+    const startedIn = () => host.assembly.instances().filter(item => item.partition_id === a.project_id && item.plugin_id !== "partition-main").map(item => item.plugin_id);
+    const refreshOpen = t.mock.method(host, "refreshOpen", () => Promise.reject(new Error("the binding round failed")));
+    second.configurePersonalPlanning(f.home, withMolisWorkProjectCatalog);
+    assert.equal(refreshOpen.mock.callCount(), 1);
+    assert.deepEqual(startedIn(), [], "the failed round started nothing");
+    await list();
+    assert.deepEqual(startedIn(), [DATASET], "the next request read membership again and started the member");
+    assert.equal(refreshOpen.mock.callCount(), 1, "nothing retried the binding round on its own");
+  } finally { await second.close(); }
+});
+
+// A bound catalog that no longer lists the project (recycled here or by sync) is not a membership of nothing: the read is unknown, so the
+// running member keeps running, nothing is disabled or unwired, and a group instance started then enables no shipped plugin. A project that
+// is really deleted is wound down only by the project deletion service.
+test("UPP-21 S-partition-isolation a partition the bound catalog no longer lists is unknown: its running member keeps running, nothing is disabled or unwired, and a new group instance there enables no shipped plugin", { timeout: 120_000 }, async t => {
+  const f = await serveHomeRuntime(t);
+  const a = await f.project("分区 A", ["dataset"]);
+  await f.host.actionClient(a.reference).invoke(runtimePerson(DATASET_ACTION_PERMISSIONS, a.project_id), datasetActions.create, { title: "A" });
+  const host = existingPartitionPluginHost(f.home), services = host?.services;
+  assert.ok(host && services, "the Host started the partition services");
+  const installId = installIdentity((await import("@molis-ai/molis-work-plugin-dataset")).datasetManifest);
+  services.registerDue({ install_id: installId, plugin_id: DATASET, partition_id: a.project_id }, { entry_key: "k", due_at: new Date(Date.now() + 3_600_000).toISOString() });
+  const disabled = t.mock.method(services, "pluginDisabled");
+  const shipped = new Set(host.plugins());
+  const startedIn = () => host.assembly.instances().filter(item => item.partition_id === a.project_id && item.plugin_id !== "partition-main").map(item => item.plugin_id).sort();
+  const enabledIn = () => f.host.withProject(a.reference, async runtime => {
+    const state = await runningProjectPluginState(runtime.store, a.project_id);
+    return [state?.platform, ...state?.partitions?.platforms() ?? []].flatMap(platform => platform ? [...platform.supervisor.enabledPluginIds()] : []).filter(id => shipped.has(id)).sort();
+  });
+  const dueIn = () => { const due = openDueRegistry(f.home); try { return due.entries().filter(entry => entry.install_id === installId).map(entry => entry.partition_id); } finally { due.close(); } };
+  const wiringRows = () => f.host.withProject(a.reference, runtime => ["plugin_port_bindings", "plugin_input_groups"].flatMap(table => {
+    try { return runtime.store.db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all().map(row => JSON.stringify({ table, row })); }
+    catch (error) { if (/no such table/u.test(String(error))) return []; throw error; }
+  }));
+  assert.deepEqual(startedIn(), [DATASET]);
+  const enabledBefore = await enabledIn(), wiringBefore = await wiringRows();
+  assert.ok(enabledBefore.includes(DATASET));
+
+  const catalog = f.host.ensureWebCatalog(f.home, openMolisWorkProjectCatalog);
+  await catalog.withCatalog({ homeDirectory: f.home }, value => value.commit(() => value.recycle.change({ project_id: a.project_id, actor_id: "test", operation_id: "recycle-a",
+    expected_state: value.recycle.inspect(a.project_id).state, recycled: true, confirmed: true }, () => {})));
+  assert.equal(await catalog.withCatalog({ homeDirectory: f.home }, value => value.listPartitions().some(item => item.project_id === a.project_id)), false, "the catalog no longer lists A");
+
+  assert.deepEqual(await host.refresh(a.project_id), [], "a round with unknown membership switches nothing");
+  assert.deepEqual(await f.host.withProject(a.reference, runtime => refreshRunningProjectPlugins(runtime.store, a.project_id)), []);
+  assert.deepEqual(startedIn(), [DATASET], "the running member is not stopped");
+  assert.deepEqual(await enabledIn(), enabledBefore, "and still counted enabled");
+  assert.equal(disabled.mock.callCount(), 0, "nothing was disabled: no due entry or overview row is dropped");
+  assert.deepEqual(dueIn(), [a.project_id]);
+  assert.deepEqual(await wiringRows(), wiringBefore, "no wiring row was bound or taken off");
+
+  // The main-library group starts again while A is unlisted: it enables no shipped plugin of its own.
+  await host.assembly.stopPlugin("partition-main", a.project_id);
+  await host.refresh(a.project_id);
+  assert.ok(host.assembly.started("partition-main", a.project_id), "the group is up again");
+  assert.deepEqual(await enabledIn(), [DATASET], "the new group instance enables no shipped plugin; only the member that was already running is");
+  assert.equal(disabled.mock.callCount(), 0);
+  assert.deepEqual(dueIn(), [a.project_id]);
+  assert.deepEqual(await wiringRows(), wiringBefore);
+});
+
 test("UPP-21 batch 107 an instance read as enabled and switched off before it starts never starts; a new instance waits for the old one to finish stopping", async () => withPartitions(async (home, a) => {
   // A use that read the membership before a stop reads it again: the plugin was switched off there in between.
   let enabled = true, release!: () => void;

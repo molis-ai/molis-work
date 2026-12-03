@@ -491,6 +491,42 @@ test('a disabled installation switches versions and stays disabled, before and a
   } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
+// C-09: an installed package reads its partition's membership through the same read as a shipped plugin. Unknown (no catalog bound) lists and
+// starts none of it, so a 「停用」 kept in the catalog cannot be skipped by a Host that has not read it yet; once a catalog is bound, the next
+// request into the partition (here the action listing, `refreshPublicActions`) reads it and starts the member.
+test('UPP-21 S-partition-isolation a signed package follows the membership read of the shipped plugins: unknown lists and starts none, a bound catalog starts the member and keeps a switched-off one off', mac, async () => {
+  const home = await mkdtemp(join(tmpdir(), 'installed-membership-unknown-'));
+  await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
+  const fixture = await cataloguedFixture(home, 'project'), here = { ...caller, project_id: fixture.projectId };
+  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: 'user' as const, project_id: fixture.projectId, permissions: PLUGIN_INSTALL_PERMISSIONS,
+    user_action: { source: 'management' as const, conversation_ref: 'installed:unknown', message_ref: 'installed:unknown' } };
+  const control = async (host: MolisWorkLocalHost) => (await openedByHost(host, fixture.ref)).withProject(fixture.ref, runtime => ensureInstalledPlugins({ store: runtime.store,
+    projectId: fixture.projectId, homeDirectory: home, actions: { registry: host.actionRegistry(fixture.ref), client: { ...host.actionClient(fixture.ref), ...host.syncActionClient(fixture.ref) }, project_id: fixture.projectId } }));
+  const listed = (installed: Awaited<ReturnType<typeof control>>) => installed.installations().filter(row => row.pluginId === fixture.release.pluginId).map(row => row.state);
+  const generated = async (host: MolisWorkLocalHost) => (await host.actionClient(fixture.ref).discover(here)).filter(view => view.capability_id.startsWith('generated.')).length;
+  const read = { capability_id: exposedActionId(fixture.release, 'read'), version: fixture.release.version, provider_id: 'plugin:' + fixture.release.pluginId };
+  let host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  try {
+    assert.deepEqual(listed(await control(host)), [], 'membership cannot be read: the package is not listed here');
+    assert.equal(await generated(host), 0, 'and none of its actions is offered');
+    await assert.rejects(host.actionClient(fixture.ref).invoke(here, read, null));
+    host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
+    assert.ok(await generated(host) > 0, 'the next request after binding reads the catalog and offers the member\'s actions');
+    assert.deepEqual(listed(await control(host)), ['running'], 'a bound catalog lists the member and starts it');
+    await host.actionClient(fixture.ref).invoke(person, pluginControlActions.disable, { plugin_id: fixture.release.pluginId });
+    await host.close();
+
+    // The person switched it off here: a Host that cannot read membership yet does not bring it back.
+    host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+    assert.deepEqual(listed(await control(host)), [], 'unknown membership lists nothing of it');
+    assert.equal(await generated(host), 0);
+    await assert.rejects(host.actionClient(fixture.ref).invoke(here, read, null));
+    host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
+    assert.equal(await generated(host), 0, 'the next request after binding reads the 「停用」: nothing of it is offered');
+    assert.deepEqual(listed(await control(host)), ['disabled'], 'the bound catalog reads the 「停用」 and keeps it off');
+  } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
+});
+
 test('a version of a disabled installation that uses more is approved as its package declares it: the approval moves with the version', mac, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-disabled-consent-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();

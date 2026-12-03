@@ -3,7 +3,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
 
-const source=readFileSync(new URL('../server/public/client.js',import.meta.url),'utf8');
+const source=readFileSync(new URL('../modules/local-collab/public/client.js',import.meta.url),'utf8');
 const projection={project:{id:'a',title:'Private project',role:'owner'},items:[{item_id:'goal',title:'Private goal',summary:'Confidential progress',status:'open',can_record:true}],artifacts:[],members:[]};
 const response=(body:unknown,status=200)=>({ok:status===200,status,json:async()=>body});
 async function client(){

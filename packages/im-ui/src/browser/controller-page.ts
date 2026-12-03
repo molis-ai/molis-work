@@ -33,6 +33,7 @@ export function createImPage(c: ImCtx) {
   addEventListener('message', event => {
     if (event.source === parent && event.origin === location.origin && event.data?.type === 'molis:im-visibility') {
       s.hostVisible = Boolean(event.data.visible);
+      if(c.cloud.active())c.connectEvents();
       if (s.hostVisible)
         c.scheduleRead();
       else
@@ -74,7 +75,18 @@ export function createImPage(c: ImCtx) {
       c.scheduleRefresh();
     }
   });
+  const foreground = () => {
+    if (c.cloud.active()) c.connectEvents();
+  };
+  parent.addEventListener('focus', foreground);
+  parent.addEventListener('blur', foreground);
+  addEventListener('pagehide', () => {
+    parent.removeEventListener('focus', foreground);
+    parent.removeEventListener('blur', foreground);
+    s.events?.close();
+  }, { once: true });
   document.addEventListener('visibilitychange', () => {
+    foreground();
     if (document.visibilityState === 'visible' && s.roomId) {
       c.scheduleRefresh();
       c.scheduleRead();

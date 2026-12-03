@@ -1,11 +1,11 @@
 [package]
-name = "molis-work-server-sync"
+name = "molis-work-server"
 version = "0.1.0"
 edition = "2024"
 publish = false
 
 [lib]
-path = "src/sync/lib.rs"
+path = "src/lib.rs"
 
 [dependencies]
 worker = { version = "=0.8.6", features = ["d1"] }

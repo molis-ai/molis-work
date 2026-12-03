@@ -13,6 +13,7 @@ export function createImStartup(base: ImBaseCtx, context: () => ImCtx): Pick<ImC
       s.events?.close();
       s.streamCache.clear();
       resetHistory();
+      await base.cloud.init();
       let result = await api<ImSessionState>('/session');
       // The authenticated host may recover its existing local project owner before asking for a new name.
       if (projectId && parent !== window) {

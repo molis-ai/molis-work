@@ -29,7 +29,6 @@ const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)
 
 /** The layer a package belongs to, decided by its path; the boundary rules and CODEOWNERS roles read it. */
 function kindOfPath(packagePath) {
-  if (packagePath === "server") return "module";
   if (packagePath.startsWith("apps/")) return "app";
   if (packagePath.startsWith("packages/")) return "foundation";
   if (packagePath.startsWith("modules/")) return "module";
@@ -110,11 +109,11 @@ export const WORKSPACE_PACKAGES = [
   entry("apps/server", "@molis-ai/molis-work-contracts/platform/app-host", {
     maturity: "experimental",
     extraWorkspaceDependencies: [
-      "@molis-ai/molis-work-server",
+      "@molis-ai/molis-work-module-local-collab",
       "@molis-ai/molis-work-im-ui"
     ]
   }),
-  entry("server", "@molis-ai/molis-work-contracts/platform/app-host", {
+  entry("modules/local-collab", "@molis-ai/molis-work-contracts/platform/app-host", {
     maturity: "production",
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-storage",
@@ -182,7 +181,7 @@ export const WORKSPACE_PACKAGES = [
     registeredPluginDependencies: true,
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-module-sync-replication",
-      "@molis-ai/molis-work-server",
+      "@molis-ai/molis-work-module-local-collab",
       "@molis-ai/molis-work-im-ui",
       "@molis-ai/molis-work-plugin-sandbox",
       // The platform's plugin studio (47-1 C): its workflow, drafts and the surface the Host serves.
@@ -677,7 +676,6 @@ export const WORKSPACE_PACKAGES = [
 ];
 
 export const WORKSPACE_GLOBS = [
-  "server",
   "apps/*",
   "packages/*",
   "modules/*",
@@ -777,7 +775,6 @@ export function checkWorkspacePackages(repositoryRoot) {
   errors.push(...checkPackageOwners(repositoryRoot, WORKSPACE_PACKAGES));
 
   const packageJsonFiles = [
-    ...filesUnder(path.join(repositoryRoot, "server"), "package.json"),
     ...filesUnder(path.join(repositoryRoot, "apps"), "package.json"),
     ...filesUnder(path.join(repositoryRoot, "packages"), "package.json"),
     ...filesUnder(path.join(repositoryRoot, "modules"), "package.json"),

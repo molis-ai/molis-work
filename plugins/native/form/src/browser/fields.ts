@@ -71,6 +71,13 @@ export const buildFields = (container: Element, questions: readonly FormQuestion
   });
 };
 
+/** Whether the questions an answer was filled against differ from the form's questions now, compared by what they ask (not a version). */
+export const questionsDiffer = (shown: readonly FormQuestion[], now: readonly FormQuestion[]) => {
+  const asked = (questions: readonly FormQuestion[]) =>
+    JSON.stringify(questions.map(question => [question.id, question.type, question.title, question.required, (question.options ?? []).map(option => option.label)]));
+  return asked(shown) !== asked(now);
+};
+
 export const collectAnswers = (container: Element) => {
   const answers: Record<string, string> = Object.create(null);
   container.querySelectorAll<HTMLElement>("[data-answer-id]").forEach((node) => {

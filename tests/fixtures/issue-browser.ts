@@ -46,8 +46,8 @@ export async function issueView(t: TestContext, b: IssueBrowser, evidence = "iss
     within, ask, until, api, frame: child,
     /** ⌘⇧I: the summon chord. */
     chord: () => key("KeyI", 4 | 8),
-    /** ⌘↵ in the focused form. */
-    send: () => key("Enter", 4),
+    /** Enter in the focused field (user 2026-12-03: Enter records and saves, Shift+Enter breaks the line). */
+    send: () => key("Enter"),
     escape: () => key("Escape"),
     type: (text: string) => b.command("Input.insertText", { text }, b.sessionId),
     composerFocused: async () => {

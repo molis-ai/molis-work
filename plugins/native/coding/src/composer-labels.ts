@@ -3,11 +3,11 @@ import type { MwComposerAiLabels } from "@molis-ai/molis-work-plugin-sdk/ui";
 /**
  * Coding's words for the unified input (unified-input-voice K4): one set for the first screen (ui.ts, the Host's `p.text`) and the
  * page's `molisComposer` (browser, `host.translate`), so the two never say it differently. The keys are Coding's own
- * (`coding.composer.*` in messages.ts); `{name}` and the like stay in them for the composer to fill. The key glyphs follow the
- * platform: ⌘ on a Mac, Ctrl elsewhere.
+ * (`coding.composer.*` in messages.ts); `{name}` and the like stay in them for the composer to fill. Send and 补充 are the plain
+ * Enter (user 2026-12-03); 下一轮再做 is ⌘⇧↵ on a Mac and Ctrl+Shift+↵ elsewhere.
  */
 export function codingComposerLabels(readText: (key: string) => string, mac: boolean): MwComposerAiLabels {
-  const keys = (text: string) => mac ? text : text.replace("⌘⇧↵", "Ctrl+Shift+↵").replace("⌘↵", "Ctrl+↵");
+  const keys = (text: string) => mac ? text : text.replace("⌘⇧↵", "Ctrl+Shift+↵");
   return {
     input: readText("coding.composer.task-label"), send: readText("coding.composer.send"), sendTitle: keys(readText("coding.composer.send-title")), add: readText("coding.attach.title"),
     more: readText("coding.composer.more"), files: readText("coding.composer.files"), filesHint: readText("coding.composer.files-hint"), dropRefused: readText("coding.composer.drop-refused"),

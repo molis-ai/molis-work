@@ -1,6 +1,6 @@
 import { installCapture, remembered } from "./capture.js";
 import { installDetail } from "./detail.js";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { composerKey, messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { statusOf } from "./dom.js";
 import { installImages } from "./images.js";
 import { installList } from "./list.js";
@@ -65,10 +65,11 @@ function listenToKeys(page: IssuesPage) {
   scope.listen(el.editor, "submit", (event) => { event.preventDefault(); page.run(page.save); });
   scope.listen(el.root, "keydown", (event) => {
     const key = event as KeyboardEvent;
-    if (key.key === "Enter" && (key.metaKey || key.ctrlKey) && !key.isComposing) {
-      const form = (key.target as Element).closest?.("form");
-      if (form === el.composer || form === el.editor) { key.preventDefault(); form.requestSubmit(); }
-    } else if (key.key === "Escape" && !el.detail.hidden && !state.editing && !el.root.querySelector("dialog[open]")) { key.preventDefault(); page.run(page.back); }
+    // In the description and title the platform's keys (user 2026-12-03): Enter records or saves, Shift+Enter breaks the line,
+    // nothing while an input method composes. Enter on a button still presses that button.
+    const field = key.target instanceof HTMLTextAreaElement || key.target instanceof HTMLInputElement ? key.target : null;
+    if (field?.form && (field.form === el.composer || field.form === el.editor) && composerKey(key) === "send") { key.preventDefault(); field.form.requestSubmit(); }
+    else if (key.key === "Escape" && !el.detail.hidden && !state.editing && !el.root.querySelector("dialog[open]")) { key.preventDefault(); page.run(page.back); }
   });
   scope.listen(el.root, "input", (event) => {
     const target = event.target;
@@ -108,7 +109,7 @@ export function mountIssues(host: IssuesHost): void {
   const page = issuesPage(host);
   if (!page) return;
   const { el, scope } = page;
-  page.$("key").textContent = page.mac ? "⌘↵" : "Ctrl↵";
+  page.$("key").textContent = "↵";
   installList(page);
   installDetail(page);
   installImages(page);

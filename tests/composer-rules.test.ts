@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  COMPOSER_DRAFT_PREFIX, composerDeliveries, composerDraft, composerDraftKey, composerGenerations, composerKey, composing, parseComposerDraftKey,
+  COMPOSER_DRAFT_PREFIX, composerDeliveries, composerDraft, composerDraftKey, composerGenerations, parseComposerDraftKey,
   pickComposerDelivery, renderComposerDeliveryMenu, staleComposerDrafts, type ComposerStorage,
 } from "@molis-ai/molis-work-design-system";
+import { composerKey, composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { COMPOSER_AI_LABELS } from "./fixtures/composer-labels.js";
 
 // The unified input's rules (specs/unified-input-voice/implementation-plan.md §3.1–3.5, slice K2): the page program

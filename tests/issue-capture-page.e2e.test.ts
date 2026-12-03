@@ -7,7 +7,7 @@ import { issueView } from "./fixtures/issue-browser.js";
 // Issue's glyph on the right side of the titlebar carries its state ring (its titlebar button left in 07-1 S4b).
 const button = "document.querySelector('[data-side-tab=\"plugin:issues/capture\"]')";
 
-test("ISSUE-35 ISSUE-36 ISSUE-39 ISSUE-40 ISSUE-50 a chord, a sentence and ⌘↵ record an Issue that Issue names in the background", { timeout: 120_000 }, async t => {
+test("ISSUE-35 ISSUE-36 ISSUE-39 ISSUE-40 ISSUE-50 a chord, a sentence and Enter record an Issue that Issue names in the background", { timeout: 120_000 }, async t => {
   let release!: () => void; const firstReply = new Promise<void>(resolve => { release = resolve; });
   let model!: Awaited<ReturnType<typeof issueModel>>;
   const b = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, {
@@ -161,7 +161,7 @@ test("ISSUE-37 an unfinished capture survives leaving the page and saves once fr
 });
 
 
-test("ISSUE-36 while an input method is composing, ⌘↵ and the IME's own Enter send nothing; what is sent is exactly what the composer holds", { timeout: 90_000 }, async t => {
+test("ISSUE-36 while an input method is composing, Enter (bare or with ⌘) sends nothing; what is sent is exactly what the composer holds", { timeout: 90_000 }, async t => {
   const b = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, {
     prepareHome: async homeDirectory => { await issueModel(t, homeDirectory); },
   }); if (!b) return;
@@ -170,7 +170,7 @@ test("ISSUE-36 while an input method is composing, ⌘↵ and the IME's own Ente
   await v.chord(); await v.composerFocused();
   await v.type("登录页");
   await b.command("Input.imeSetComposition", { text: "jietu", selectionStart: 5, selectionEnd: 5 }, b.sessionId);
-  // ⌘↵ and the IME's commit key arrive while the pinyin is still being composed (key code 229). Whether this Chrome
+  // Enter, with ⌘ and bare, arrives while the pinyin is still being composed (key code 229). Whether this Chrome
   // then commits the pinyin itself is the browser's business; sending is the page's, and it must not happen.
   // IME-SIM-01: 229 is the virtual IME key code. Passing it as a macOS native key code stalls Chrome even in an empty iframe.
   for (const modifiers of [4, 0]) for (const type of ["rawKeyDown", "keyUp"])
@@ -185,6 +185,6 @@ test("ISSUE-36 while an input method is composing, ⌘↵ and the IME's own Ente
   await v.until("!$('[data-issue-submit]').disabled"); await v.send();
   await v.until("$('[data-issue-composer] [name=description]').value === ''");
   await v.until("!$('[data-issue-list] [data-state]') && $('[data-issue-list] .issues-row')", 20_000);
-  const { items } = await v.list(); assert.equal(items.length, 1, "one ⌘↵ after the composition sends once");
+  const { items } = await v.list(); assert.equal(items.length, 1, "one Enter after the composition sends once");
   assert.equal((await v.read(items[0]!.id)).description, held);
 });

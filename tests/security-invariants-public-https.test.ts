@@ -17,6 +17,8 @@ import { createServer as createHttpsServer } from "node:https";
 import { createServer, type AddressInfo, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Readable } from "node:stream";
+import { createGzip, gzipSync } from "node:zlib";
 import test, { type TestContext } from "node:test";
 import { publicOAuthFetch, sendPublicHttps, sendPublicHttpsResponse, type PublicHttpsFailure, type PublicLookup } from "@molis-ai/molis-work-app-local-host";
 
@@ -167,7 +169,8 @@ interface Seen { host: string; method: string; path: string; headers: IncomingHt
 
 /**
  * A TLS site answering as a.example and b.example on 127.0.0.1. `/go?status=…&to=…` answers that redirect, `/loop` redirects to itself,
- * anything else answers 200. Every request it got is in `seen`, in order.
+ * `/gzip` answers gzip, `/endless` a gzip stream of zeros that never ends, anything else answers 200. Every request it got is in `seen`,
+ * in order.
  */
 async function redirectingSite(t: TestContext): Promise<{ seen: Seen[]; testServer: { port: number; ca: Buffer } }> {
   const dir = mkdtempSync(join(tmpdir(), "public-https-"));
@@ -184,6 +187,15 @@ async function redirectingSite(t: TestContext): Promise<{ seen: Seen[]; testServ
       seen.push({ host: String(request.headers.host).replace(/:\d+$/u, ""), method: request.method!, path: url.pathname, headers: request.headers, body: Buffer.concat(chunks).toString("utf8") });
       if (url.pathname === "/go" && to) { response.writeHead(Number(url.searchParams.get("status") ?? 302), { location: to }); response.end(); return; }
       if (url.pathname === "/loop") { response.writeHead(302, { location: "/loop" }); response.end(); return; }
+      if (url.pathname === "/gzip") { response.writeHead(200, { "content-type": "text/plain", "content-encoding": "gzip" }); response.end(gzipSync("landed, compressed")); return; }
+      if (url.pathname === "/endless") {
+        response.writeHead(200, { "content-encoding": "gzip" });
+        const zeros = new Readable({ read() { this.push(Buffer.alloc(64 * 1024)); } });
+        const gzip = createGzip();
+        response.on("close", () => { zeros.destroy(); gzip.destroy(); });
+        zeros.pipe(gzip).pipe(response);
+        return;
+      }
       response.writeHead(200, { "content-type": "text/plain" }); response.end("landed");
     });
   });
@@ -267,6 +279,40 @@ test("C-04 S-10 every redirect hop is resolved and checked again: a hop to an ad
       assert.deepEqual(seen.slice(before).map(entry => [entry.method, entry.path]), [[method, "/go"]], `${door} ${method}: the next hop was never sent`);
     }
   }
+});
+
+test("C-04 S-10 A-54 any port is open, no address is: a name that resolves to an address that is not public is refused on every port, and so is a redirect to one on another port", async t => {
+  const { port, connections } = await site(t);
+  for (const sitePort of ["", ":8443", ":22", ":6379", ":11434"]) {
+    for (const answer of NOT_PUBLIC) {
+      await assert.rejects(sendPublicHttps({
+        url: new URL(`https://self-hosted.example${sitePort}/v1`), method: "GET", headers: {}, signal: new AbortController().signal,
+        lookup: resolver(answer), testServer: { port, ca: "" }, current: () => undefined, redirect: "manual", failure,
+      }), refusedAs("private_address"), `${sitePort || ":443"} ${JSON.stringify(answer)}`);
+    }
+  }
+  assert.equal(connections(), 0, "no refused request opened a connection");
+  const { seen, testServer } = await redirectingSite(t);
+  for (const door of DOORS) {
+    for (const to of ["https://private.example:8443/x", "https://[::1]:6379/", "https://10.0.0.1:11434/api"]) {
+      const before = seen.length;
+      await assert.rejects(through(door, { url: go(to), redirect: FOLLOW, lookup: names(), testServer }), plainAs("private_address"), `${door} → ${to}`);
+      assert.deepEqual(seen.slice(before).map(entry => entry.path), ["/go"], `${door} → ${to}: only the first hop was sent`);
+    }
+  }
+});
+
+test("C-04 S-10 A-54 sendPublicHttps asks for the encodings it decodes, whatever the caller wrote, and stops a compressed answer at 1 MiB decoded: an endless one is refused as too large, not by the time limit", async t => {
+  const { seen, testServer } = await redirectingSite(t);
+  const send = (path: string, headers: Record<string, string>) => sendPublicHttps({ url: new URL(`https://a.example${path}`), method: "GET", headers, signal: new AbortController().signal,
+    lookup: names(), allowAddress: LOCAL_ONLY, testServer, current: () => undefined, redirect: "manual", failure });
+  const answer = await send("/gzip", { "Accept-Encoding": "identity" });
+  assert.equal(answer.body, "landed, compressed");
+  assert.equal(answer.headers["content-encoding"], undefined, "the text that comes back is decoded, and says so");
+  assert.equal(seen.at(-1)!.headers["accept-encoding"], "gzip, deflate, br", "the caller's accept-encoding is the door's");
+  // The answer never ends: only a door that counts the decoded bytes and stops at the bound refuses it as too large; one that kept reading
+  // would end at the time limit instead.
+  await assert.rejects(send("/endless", {}), (error: unknown) => error instanceof Refused && error.reason === "too_large" && /解压后太大（超过 1MB）/u.test(error.message));
 });
 
 test("C-04 S-10 a redirect that is not https to https, or has credentials or nothing usable in its address, is not followed: its 3xx comes back as it is", async t => {

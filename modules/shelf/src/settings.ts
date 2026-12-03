@@ -1,5 +1,4 @@
 import type {
-  ShelfCustomRuntime,
   ShelfModelSelection,
   ShelfDeviceSettings,
   ShelfHotKeys,
@@ -12,14 +11,11 @@ import type {
 } from "./contract.js";
 import { defaultShelfHotKeys, normalizeHotKeys, parseHotkeysPatch, SHELF_HOTKEY_SLOTS } from "./hotkeys.js";
 import { SHELF_RECIPE_ORDER } from "./recipes.js";
-import { SHELF_ENGINES } from "./runtimes.js";
 
 export const SETTINGS_EMPTY = "请提供要保存的设置";
 export const SHORTCUT_PREFIX = "shortcut:";
 export const SHORTCUT_NAME_REQUIRED = "给这个动作起个名字";
 export const SHORTCUT_PROMPT_REQUIRED = "写一句话说明要做什么";
-export const RUNTIME_TITLE_REQUIRED = "给这个 Runtime 起个名字";
-export const RUNTIME_PATH_REQUIRED = "填可执行文件的完整路径";
 
 export const SHELF_PANEL_KEY_SLOTS = ["hide", "paste", "copy", "delete"] as const satisfies readonly ShelfPanelKeySlot[];
 
@@ -118,9 +114,7 @@ export function defaultShelfDeviceSettings(): ShelfDeviceSettings {
     drop_wheel_enabled: true,
     hotkeys: defaultShelfHotKeys(),
     panel_keys: defaultPanelKeys(),
-    engine: "auto",
     model_selection: null,
-    custom_runtimes: [],
     shortcuts: [],
     action_order: defaultActionOrder(),
     hidden_actions: [],
@@ -136,9 +130,7 @@ export function normalizeShelfSettings(raw: unknown): ShelfDeviceSettings {
     drop_wheel_enabled: record.drop_wheel_enabled !== false,
     hotkeys: normalizeHotKeys(record.hotkeys),
     panel_keys: normalizePanelKeys(record.panel_keys),
-    engine: normalizeEngine(record.engine),
     model_selection: parseModelSelection(record.model_selection),
-    custom_runtimes: normalizeRuntimes(record.custom_runtimes),
     shortcuts,
     action_order: normalizeOrder(record.action_order, shortcuts),
     hidden_actions: normalizeStrings(record.hidden_actions),
@@ -147,7 +139,7 @@ export function normalizeShelfSettings(raw: unknown): ShelfDeviceSettings {
 
 /**
  * Whether stored settings have the current shape: every field and key slot, nothing else, each passing the checks a
- * write passes. Only the shape: an engine or recipe slot this build no longer offers is not a format change, and
+ * write passes. Only the shape: a recipe slot this build no longer offers is not a format change, and
  * normalizeShelfSettings still settles it on read.
  */
 export function isCurrentShelfSettings(raw: unknown): raw is ShelfDeviceSettings {
@@ -158,8 +150,8 @@ export function isCurrentShelfSettings(raw: unknown): raw is ShelfDeviceSettings
   const texts = (value: unknown) => Array.isArray(value) && value.every(item => typeof item === "string");
   return exactly(record, Object.keys(defaultShelfDeviceSettings()))
     && exactly(record.hotkeys, SHELF_HOTKEY_SLOTS) && exactly(record.panel_keys, SHELF_PANEL_KEY_SLOTS)
-    && typeof record.engine === "string" && texts(record.action_order) && texts(record.hidden_actions)
-    && "ok" in parseSettingsWriteBody({ ...record, engine: "auto" });
+    && texts(record.action_order) && texts(record.hidden_actions)
+    && "ok" in parseSettingsWriteBody(record);
 }
 
 export function mergeShelfSettings(current: ShelfDeviceSettings, patch: ShelfSettingsPatch): ShelfDeviceSettings {
@@ -172,9 +164,7 @@ export function mergeShelfSettings(current: ShelfDeviceSettings, patch: ShelfSet
       files: patch.hotkeys?.files ?? current.hotkeys.files,
     },
     panel_keys: { ...current.panel_keys, ...patch.panel_keys },
-    engine: patch.engine ?? current.engine,
     model_selection: patch.model_selection === undefined ? current.model_selection ?? null : patch.model_selection,
-    custom_runtimes: patch.custom_runtimes ?? current.custom_runtimes,
     shortcuts,
     action_order: patch.action_order ?? current.action_order,
     hidden_actions: patch.hidden_actions ?? current.hidden_actions,
@@ -190,9 +180,7 @@ export function parseSettingsWriteBody(body: unknown): { ok: ShelfSettingsPatch 
     drop_wheel_enabled?: boolean;
     hotkeys?: Partial<ShelfHotKeys>;
     panel_keys?: Partial<ShelfPanelKeys>;
-    engine?: string;
     model_selection?: ShelfModelSelection | null;
-    custom_runtimes?: readonly ShelfCustomRuntime[];
     shortcuts?: readonly ShelfShortcutAction[];
     action_order?: readonly string[];
     hidden_actions?: readonly string[];
@@ -217,17 +205,6 @@ export function parseSettingsWriteBody(body: unknown): { ok: ShelfSettingsPatch 
     const selection = parseModelSelection(record.model_selection);
     if (record.model_selection !== null && !selection) return { error: "请选择有效的 AI 模型" };
     patch.model_selection = selection;
-  }
-  if ("engine" in record) {
-    if (typeof record.engine !== "string" || !isKnownEngine(record.engine)) {
-      return { error: "这个 Runtime 不在名单里" };
-    }
-    patch.engine = record.engine;
-  }
-  if ("custom_runtimes" in record) {
-    const parsed = parseRuntimes(record.custom_runtimes);
-    if ("error" in parsed) return parsed;
-    patch.custom_runtimes = parsed.ok;
   }
   if ("shortcuts" in record) {
     const parsed = parseShortcuts(record.shortcuts);
@@ -263,16 +240,6 @@ export function shortcutOutputName(sourceName: string, actionName: string): stri
   return `${base}-${action}.md`;
 }
 
-function isKnownEngine(value: string): boolean {
-  if (value === "auto") return true;
-  if (value.startsWith("custom:")) return value.length > "custom:".length;
-  return SHELF_ENGINES.some((engine) => engine.key === value);
-}
-
-function normalizeEngine(raw: unknown): string {
-  return typeof raw === "string" && isKnownEngine(raw) ? raw : "auto";
-}
-
 function normalizeStrings(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
   const seen = new Set<string>();
@@ -293,31 +260,6 @@ function normalizeOrder(raw: unknown, shortcuts: readonly ShelfShortcutAction[])
     if (!listed.includes(slot)) listed.push(slot);
   }
   return listed;
-}
-
-function normalizeRuntimes(raw: unknown): ShelfCustomRuntime[] {
-  const parsed = parseRuntimes(raw);
-  return "ok" in parsed ? [...parsed.ok] : [];
-}
-
-function parseRuntimes(raw: unknown): { ok: ShelfCustomRuntime[] } | { error: string } {
-  if (!Array.isArray(raw)) return { error: "custom_runtimes 无效" };
-  const out: ShelfCustomRuntime[] = [];
-  for (const entry of raw.slice(0, 20)) {
-    if (!entry || typeof entry !== "object") return { error: "custom_runtimes 无效" };
-    const record = entry as Record<string, unknown>;
-    const title = String(record.title ?? "").trim();
-    const executable = String(record.executable ?? "").trim();
-    if (!title) return { error: RUNTIME_TITLE_REQUIRED };
-    if (!executable.startsWith("/")) return { error: RUNTIME_PATH_REQUIRED };
-    out.push({
-      id: String(record.id ?? "").trim() || newId("runtime"),
-      title: title.slice(0, 60),
-      executable,
-      kind: record.kind === "cli" ? "cli" : "tui",
-    });
-  }
-  return { ok: out };
 }
 
 function normalizeShortcuts(raw: unknown): ShelfShortcutAction[] {

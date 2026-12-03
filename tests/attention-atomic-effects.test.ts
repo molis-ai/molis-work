@@ -25,11 +25,11 @@ test("W2-18-ATTENTION-TX-01 independent Feed admission and multi-entry deletion 
       journal: store.db.prepare("SELECT * FROM events ORDER BY seq").all() });
     const before = snapshot();
     store.db.exec("CREATE TRIGGER refuse_attention BEFORE INSERT ON events WHEN NEW.object_type = 'inbox_entry' BEGIN SELECT RAISE(ABORT, 'journal refused'); END;");
-    assert.throws(() => feed.addToInbox(DEMO_PROJECT_ID, item.item_id, item.revision), /journal refused/);
+    assert.throws(() => feed.addToInbox(DEMO_PROJECT_ID, item.item_id), /journal refused/);
     assert.deepEqual(snapshot(), before);
     store.db.exec("DROP TRIGGER refuse_attention");
-    feed.addToInbox(DEMO_PROJECT_ID, item.item_id, item.revision);
-    feed.addToInbox(DEMO_PROJECT_ID, item.item_id, feed.getFeedItem(DEMO_PROJECT_ID, item.item_id).revision);
+    feed.addToInbox(DEMO_PROJECT_ID, item.item_id);
+    feed.addToInbox(DEMO_PROJECT_ID, item.item_id);
     assert.equal(feed.listInboxEntries(DEMO_PROJECT_ID).filter(row => row.subject_id === item.item_id).length, 1);
     assert.equal(store.db.prepare("SELECT COUNT(*) AS n FROM attention_events WHERE subject_id = ?").get(item.item_id)?.n, 1);
     assert.equal(store.db.prepare("SELECT COUNT(*) AS n FROM events WHERE object_type = 'inbox_entry'").get()?.n, 1);

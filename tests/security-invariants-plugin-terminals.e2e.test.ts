@@ -122,36 +122,19 @@ test("PSD-06 desktop file copy reaches the shell from the workbench side panel",
   assert.ok(file.pageId);
 });
 
-test("SYS-15-F2/F3 Shelf isolated page copies owned files through the shell and reopens its actual terminal", { timeout: 90_000 }, async t => {
+test("SYS-15-F2 Shelf isolated page copies owned files through the shell", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, true); if (!browser) return;
-  const child = await pluginFrameBrowser(t, browser, "shelf"), bin = join(browser.homeDirectory, "shelf-test-bin"); await mkdir(bin);
-  await writeFile(join(bin, "codex"), "#!/bin/sh\nprintf 'SHELF_TERMINAL_READY\\n'\nexec /bin/cat\n", { mode: 0o700 });
-  const priorPath = process.env.MOLIS_WORK_LOCAL_TOOLS_PATH;
-  process.env.MOLIS_WORK_LOCAL_TOOLS_PATH = bin;
-  t.after(() => { if (priorPath === undefined) delete process.env.MOLIS_WORK_LOCAL_TOOLS_PATH; else process.env.MOLIS_WORK_LOCAL_TOOLS_PATH = priorPath; });
+  const child = await pluginFrameBrowser(t, browser, "shelf");
   // Only the final desktop IPC is captured. Real page authorization, owner-file resolution and trusted mouse activation run.
   await browser.command("Page.addScriptToEvaluateOnNewDocument", { source: "if(parent===window){globalThis.nativeCalls=[];globalThis.__TAURI__={core:{invoke:async(name,input)=>{nativeCalls.push({name,input})}}}}" }, browser.sessionId);
   const api = `/projects/${browser.projectId}/api/platform/shelf`;
   const added = await browser.web.post<{ item: { item_id: string; relative_path: string } }>(api + "/items", { filename: "frame-copy.txt", bytes_base64: Buffer.from("owned file handed off through the shell").toString("base64") });
-  const open = async () => {
-    await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/side/shelf/side` }, browser.sessionId));
-    await child.waitFor(`document.querySelector('[data-shelf-item="${added.item.item_id}"]') && globalThis.molisWorkShelfTui`);
-    await child.click(`[data-shelf-item="${added.item.item_id}"]`);
-    await child.waitFor("document.querySelector('[data-shelf-preview]')?.textContent.includes('owned file handed off')");
-  };
-  await open(); assert.equal(await child.evaluate("typeof globalThis.__TAURI__"), "undefined");
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/side/shelf/side` }, browser.sessionId));
+  await child.waitFor(`document.querySelector('[data-shelf-item="${added.item.item_id}"]')`);
+  await child.click(`[data-shelf-item="${added.item.item_id}"]`);
+  await child.waitFor("document.querySelector('[data-shelf-preview]')?.textContent.includes('owned file handed off')");
+  assert.equal(await child.evaluate("typeof globalThis.__TAURI__"), "undefined");
   await child.click(`[data-shelf-item="${added.item.item_id}"] [data-shelf-row-action="copy"]`); await browser.waitFor("globalThis.nativeCalls.some(call=>call.name==='files_copy')");
   const copied = await browser.evaluate<{ name: string; input: { paths: string[] } }>("globalThis.nativeCalls.find(call=>call.name==='files_copy')");
   assert.equal(copied.name, "files_copy"); assert.deepEqual(copied.input.paths, [added.item.relative_path], "the window hands the shell the relative path, not a file path");
-  // The row's copy key is on the list, the page behind an open file (36A-3); the file is opened again for the talk key.
-  await child.click(`[data-shelf-item="${added.item.item_id}"]`);
-  await child.waitFor("document.querySelector('[data-shelf-preview]')?.textContent.includes('owned file handed off')");
-  await child.click('[data-shelf-act="talk"]');
-  await child.waitFor("document.querySelector('.xterm-rows')?.textContent.includes('SHELF_TERMINAL_READY')");
-  await child.click("[data-shelf-tty-input]");
-  await browser.command("Input.insertText", { text: "SHELF_KEYBOARD_INPUT" }, browser.sessionId);
-  await browser.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" }, browser.sessionId);
-  await child.waitFor("document.querySelector('.xterm-rows')?.textContent.includes('SHELF_KEYBOARD_INPUT')");
-  await open(); await child.click('[data-shelf-act="talk"]');
-  await child.waitFor("document.querySelector('.xterm-rows')?.textContent.includes('SHELF_KEYBOARD_INPUT')");
 });

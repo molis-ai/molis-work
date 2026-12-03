@@ -192,7 +192,6 @@ export function sideViewBridgeScript(_routePrefix: string): string {
         const dispatchShelf = (name, detail) => {
           const init = detail !== null && detail !== undefined ? { detail } : undefined;
           if (name === "molis:shelf-refresh") window.dispatchEvent(new CustomEvent("molis:shelf-refresh", init));
-          else if (name === "molis:shelf-send-tui") window.dispatchEvent(new CustomEvent("molis:shelf-send-tui", init));
           else if (name === "molis:shelf-notice") window.dispatchEvent(new CustomEvent("molis:shelf-notice", init));
         };
         const flush = () => {
@@ -216,7 +215,7 @@ export function sideViewBridgeScript(_routePrefix: string): string {
           }
           if (event.data.type === "molis:shelf-desktop-event") {
             const name = event.data.name;
-            if (name !== "molis:shelf-refresh" && name !== "molis:shelf-send-tui" && name !== "molis:shelf-notice") return;
+            if (name !== "molis:shelf-refresh" && name !== "molis:shelf-notice") return;
             if (surface && surface.hasAttribute("data-deferred-surface")) { pendingShelf.push({ name, detail: event.data.detail }); return; }
             dispatchShelf(name, event.data.detail);
           }

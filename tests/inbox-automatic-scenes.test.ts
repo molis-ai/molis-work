@@ -69,7 +69,7 @@ test("HTTP admission, ingestion, workflow and scheduler events use the saved Inb
     const admit = async (item: { item_id: string; revision: number }) => {
       const response = await fetch(`${origin}/projects/${project.project_id}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/${item.item_id}/inbox`, {
         method: "POST", headers: { origin, "content-type": "application/json", "x-molis-work-control-token": token,
-          "x-molis-work-idempotency-key": `automatic-admit-${sequence++}` }, body: JSON.stringify({ expected_revision: item.revision }),
+          "x-molis-work-idempotency-key": `automatic-admit-${sequence++}` }, body: JSON.stringify({}),
       });
       assert.equal(response.status, 200, await response.text());
       return feed.listInboxEntries(runtime.project_id).find(entry => entry.subject_id === item.item_id)!;

@@ -1,4 +1,4 @@
-import { PLUGIN_LOCAL_TOOLS_PERMISSION, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platform/ui";
 import { shelfPreferences, shelfSettings } from "./device-preferences.js";
 import { SHELF_UI_CONTRIBUTION_ID } from "./ui.js";
@@ -7,7 +7,6 @@ import { SHELF_RUNTIME_ACTIONS } from "./runtime-actions.js";
 import { SHELF_ACTIONS, SHELF_PROJECT_ACTIONS } from "./actions.js";
 import { SHELF_HOME_ROUTES } from "./routes.js";
 import { SHELF_OWNER_FILES } from "./owner-files.js";
-import { SHELF_LOCAL_TOOLS } from "./local-tools.js";
 /** Shelf is a platform part the runtime hosts (44B, decision 66): its id is the platform's, which no package may install. */
 export const SHELF_PLUGIN_ID = "system.shelf" satisfies typeof PLATFORM_RECEIVE_STATION;
 /** The key the workbench and the Host name the Shelf surface by. */
@@ -26,7 +25,6 @@ export const shelfManifest: PluginManifest = {
     { permission: "storage:private", reason: "本机置物架文件与摘录", reason_text: { key: "shelf.permission.storage-private.reason" } },
     { permission: "artifact:read", reason: "读取明确选择接收的项目成果", reason_text: { key: "shelf.permission.artifact-read.reason" } },
     { permission: "shelf:read", reason: "读取置物架的副本和处理状态", reason_text: { key: "shelf.permission.shelf-read.reason" } },
-    { permission: "terminal:run", reason: "打开资料架对话终端", reason_text: { key: "shelf.permission.terminal-run.reason" } },
     { permission: "shelf:write", reason: "添加和整理置物架副本", reason_text: { key: "shelf.permission.shelf-write.reason" } },
     { permission: "materials:read", reason: "解析已选择的材料", reason_text: { key: "shelf.permission.materials-read.reason" } },
     { permission: "materials:fetch", reason: "获取已选择的网页内容", reason_text: { key: "shelf.permission.materials-fetch.reason" } },
@@ -38,14 +36,11 @@ export const shelfManifest: PluginManifest = {
     { permission: "projects:exist", reason: "副本来自的项目被删除后，在副本上标出「项目已删除」", reason_text: { key: "shelf.permission.projects-exist.reason" } },
     { permission: "actions:invoke", reason: "调用已授权的成果与资料能力", reason_text: { key: "shelf.permission.actions-invoke.reason" } },
     { permission: "model:read", reason: "读取当前可用模型", reason_text: { key: "shelf.permission.model-read.reason" } },
-    { permission: PLUGIN_LOCAL_TOOLS_PERMISSION, reason: "查找这台电脑上已安装的外部 AI 工具", reason_text: { key: "shelf.permission.local-tools.reason" } },
   ],
   capabilities: { provides: [], consumes: [] },
   // One instance, in the Home: a project's results are read for the project each call is for (`services.artifacts`).
   runtime: { scope: "home" },
   owner_files: SHELF_OWNER_FILES,
-  // The platform's look for the terminal Agents on this machine (`services.localTools`).
-  local_tools: SHELF_LOCAL_TOOLS,
   settings_entries: shelfSettings,
   actions: [shelfPreferences.read, shelfPreferences.write, ...SHELF_ACTIONS, ...SHELF_PROJECT_ACTIONS, ...SHELF_RUNTIME_ACTIONS],
   sync:{protocol_version:1,collections:[{id:'copies',title:'材料、结果与终态任务',schema_version:1,requires:[]}]},

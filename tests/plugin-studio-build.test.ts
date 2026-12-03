@@ -4,10 +4,13 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ActionService } from "@molis-ai/molis-work-kernel";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
 import { buildDraft, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, type StudioBuildResult, type StudioDraft } from "@molis-ai/molis-work-plugin-studio";
+import { DatabaseSync } from "node:sqlite";
+import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { assistantAuthority, AssistantService, AssistantStore, installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-host";
+import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
+import { answeringEndingReviews } from "./fixtures/ending-review.js";
 
 // The Host registers these at load (apps/local-host/src/home-stores.ts); this file opens bare Homes, so it registers them itself.
 registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
@@ -84,8 +87,8 @@ test("drafts are the person's: rows in home.db, files under the Studio's owner f
     // Each action states what it does (113-3 W1-d): creating and building write this Home's own files, deleting cannot be undone.
     assert.deepEqual(provider.definitions.map(definition => [definition.operation, definition.action.effect]),
       [["command", "local_write"], ["query", "read"], ["query", "read"], ["command", "destructive"], ["command", "local_write"]]);
-    // Only the person deletes a draft; opening it to other callers is the user's decision.
-    assert.deepEqual(provider.definitions.find(definition => definition.capability_id === "plugin_builder.drafts.delete")?.action.audiences, ["user"]);
+    // Every caller reaches every action, deleting too: a delete the person did not press asks them first (destructive, user 12-03).
+    assert.deepEqual(provider.definitions.map(definition => definition.action.audiences), Array(5).fill(["user", "agent", "workflow", "mcp"]));
     type Answer = { draft: StudioDraft; drafts: StudioDraft[]; removed: boolean; errors: unknown[] };
     const call = async (index: number, input: unknown) => provider.handlers[index]!.handle({} as never, input) as Promise<Answer>;
     const { draft } = await call(0, { title: "Counter" });
@@ -199,21 +202,48 @@ test("a draft's .git is not copied or read; node_modules installed as plain file
   } finally { d.done(); }
 });
 
-test("only the person deletes a draft: the action gateway refuses an Agent, a workflow and MCP", async () => {
-  const home = mkdtempSync(join(tmpdir(), "molis-work-studio-home-"));
+async function until<T>(read: () => T | Promise<T>, what: string): Promise<NonNullable<T>> {
+  for (let i = 0; i < 400; i++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 20)); }
+  throw new Error(`Expected ${what} not reached`);
+}
+
+test("C-08 a draft delete the person did not press (the Assistant's) asks them first: refused on the direct route, nothing deleted until they approve", { timeout: 60_000 }, async t => {
+  // The Assistant's rounds word their materials in the language they run in: the Host's text context, as a running Host has it.
+  installHostUiText();
+  const home = mkdtempSync(join(tmpdir(), "molis-work-studio-ask-"));
   const partition = join(realpathSync(home), "personal-space");
+  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+  const unregister = local.actionRegistry().registerProvider(pluginStudioActionProvider(home, () => partition));
+  const drafts = new StudioDrafts(home, () => partition);
+  const { build_uuid } = await drafts.create("Counter");
+  const source = join(partition, "plugin-files", "plugin-studio", "drafts", build_uuid);
+  const remove = { capability_id: "plugin_builder.drafts.delete", version: 1, provider_id: PLUGIN_STUDIO_PROVIDER_ID, input: { build_uuid } };
+  const script = [
+    // The route that runs a change without asking is not open to a destructive one; the ordinary route asks the person.
+    () => reply({ name: "change-reversible", input: remove }),
+    () => reply({ name: "change-capability", input: remove }),
+    () => reply(undefined, "已提交删除，等你确认。"),
+  ];
+  let turn = 0;
+  t.mock.method(globalThis, "fetch", answeringEndingReviews(text => reply(undefined, text), async () => (script[turn++] ?? (() => reply(undefined, "删好了。")))()));
+  const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
+  const adapter = await createPrologueNodeAdapter({ app: { appId: "system.plugin-studio-ask-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+  host.register(adapter);
+  const store = new AssistantStore(new DatabaseSync(":memory:"));
+  const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
+    authority: async work => assistantAuthority(local, work, () => store.disabledActions("web-user")),
+    projectTitle: async () => "", timeZone: "Asia/Shanghai" }, "web-user");
   try {
-    const service = new ActionService();
-    service.registerProvider(pluginStudioActionProvider(home, () => partition));
-    const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", project_id: null, audience: "user", permissions: [] };
-    const reference = (capability_id: string) => ({ provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id, version: 1 });
-    const { draft: created } = await service.invoke(person, reference("plugin_builder.drafts.create"), { title: "Counter" }) as { draft: StudioDraft };
-    for (const audience of ["agent", "workflow", "mcp"] as const) {
-      await assert.rejects(service.invoke({ ...person, actor_kind: audience === "mcp" ? "user" : "runtime", audience }, reference("plugin_builder.drafts.delete"),
-        { build_uuid: created.build_uuid }), (error: { code?: string }) => error.code === "actions.missing" || error.code === "actions.forbidden", audience);
-    }
-    assert.equal(new StudioDrafts(home, () => partition).list().length, 1);
-    assert.equal(existsSync(join(partition, "plugin-files", "plugin-studio", "drafts", created.build_uuid, "manifest.json")), true);
-    assert.deepEqual(await service.invoke(person, reference("plugin_builder.drafts.delete"), { build_uuid: created.build_uuid }), { removed: true });
-  } finally { rmSync(home, { recursive: true, force: true }); }
+    const sent = await service.send({ text: "把 Counter 这份插件草稿删掉", request_id: "studio-delete-1" }, {});
+    const waiting = await until(async () => { const view = await service.read(sent.work.work_id); return view.reviews.length ? view : undefined; }, "the person's confirmation");
+    assert.equal(waiting.rounds[0]!.activity[0]!.state, "failed", "the direct route is refused for a destructive action");
+    assert.match(waiting.reviews[0]!.summary, /删除插件草稿/);
+    assert.equal(existsSync(source), true, "nothing is deleted before the person confirms");
+    assert.deepEqual(drafts.list().map(row => row.build_uuid), [build_uuid]);
+    await service.outcomes.decide(sent.work.work_id, { review_id: waiting.reviews[0]!.review_id, version: waiting.reviews[0]!.version, decision: "approve" });
+    await until(async () => (await service.read(sent.work.work_id)).work.state === "completed", "the round after approval");
+    assert.equal(existsSync(source), false, "the person's approval deletes it");
+    assert.deepEqual(drafts.list(), []);
+  } finally { unregister(); service.continuations.close(); await adapter.close(); await local.close(); rmSync(home, { recursive: true, force: true }); }
 });

@@ -134,6 +134,21 @@ test("changes that shrink or only move things pass against the merge-base", () =
   assert.equal(gate("--update", "--base", "main").code, 0);
 });
 
+test("the report prints test internal imports per file, comments and strings are not imports, --top cuts the list", () => {
+  git("checkout", "-q", "-f", "main");
+  assert.equal(gate("--update").code, 0);
+  const text = gate("--report").out;
+  assert.match(text, /Test internal imports: 1 in 1 files/);
+  assert.match(text, /\s+1\s+tests\/old\.test\.ts/);
+  const json = JSON.parse(gate("--report", "--json", "--base", "main").out);
+  assert.deepEqual(json.head.testImports, { "tests/old.test.ts": 1 }, "an import inside a comment or a string is not an import");
+  assert.deepEqual(json.head, json.base);
+  branch("report-top", () => put("tests/second.test.ts", 'import { alpha } from "../packages/alpha/src/index";\nexport const used = alpha;\n'));
+  const cut = gate("--report", "--base", "main", "--top", "1").out;
+  assert.match(cut, /Test internal imports: 2 in 2 files/);
+  assert.match(cut, /… 1 more \(omit --top to see all\)/);
+});
+
 test("an unusable --base is an error, never a silent pass", () => {
   git("checkout", "-q", "-f", "main");
   assert.equal(gate("--update").code, 0);

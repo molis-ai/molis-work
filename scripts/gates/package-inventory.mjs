@@ -36,7 +36,7 @@ export const DEPTHS = ["深", "中", "浅"];
 export const REVIEWS = ["待审", "已审"];
 
 // ---- what is measured --------------------------------------------------------------------------------------------------
-// Same definition of a source file as the giant-unit gate (check-health-gates.mjs): TypeScript that is not a declaration,
+// Same definition of a source file as `isSource` in giant-units.mjs (also used by check-health-gates.mjs): TypeScript that is not a declaration,
 // a test or a fixture. The table counts the ones under `<package>/src/`; the import graph looks at the whole package.
 const isCode = (file) => /\.(ts|mts)$/.test(file) && !file.endsWith(".d.ts")
   && !/(^|\/)(tests?|dist|node_modules|fixtures)\//.test(file) && !/\.test\.(ts|mts)$/.test(file);

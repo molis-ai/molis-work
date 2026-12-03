@@ -43,7 +43,7 @@ test("a key given two different values is a conflict, and so is an array both si
   const nested = mergeJsonText(base, base.replace(`"c": 1`, `"c": 2`), base.replace(`"c": 1`, `"c": 3`));
   assert.deepEqual("conflicts" in nested && nested.conflicts, ["b.c"]);
   const arrays = mergeJsonText(base, base.replace("[1, 2]", "[1, 2, 3]"), base.replace("[1, 2]", "[0, 1, 2]"));
-  assert.deepEqual("conflicts" in arrays && arrays.conflicts, ["list"], "an array without declared identities is not merged");
+  assert.deepEqual("conflicts" in arrays && arrays.conflicts, ["list"], "an array both sides changed is not merged");
   const deleted = mergeJsonText(base, base.replace(`  "a": 1,\n`, ""), base.replace(`"a": 1`, `"a": 5`));
   assert.deepEqual("conflicts" in deleted && deleted.conflicts, ["a"], "deleted on one side and changed on the other");
   const both = ok(mergeJsonText(base, base.replace(`"a": 1`, `"a": 2`), base.replace(`"a": 1`, `"a": 2`).replace(`"c": 1`, `"c": 4`)));

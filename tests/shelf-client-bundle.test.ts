@@ -83,7 +83,7 @@ test("RAC-165 the Shelf page's client is typed browser code bundled by esbuild, 
   assert.equal(pkg.devDependencies?.esbuild, root.devDependencies.esbuild, "esbuild is the package's own dev dependency, at the root's version");
   assert.doesNotThrow(() => new Function(`return ${SHELF_CLIENT_FACTORY_SCRIPT}`), "the bundle is a function expression");
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /^\(host\) => \{/u);
-  for (const mark of ["data-assistant-context", "application/x-molis-shelf", "data-shelf-act-rule", "molis:shelf-refresh", "molis:shelf-send-tui", "molis:placement-request", "shelf.request.shelf-request-failed"]) {
+  for (const mark of ["data-assistant-context", "application/x-molis-shelf", "data-shelf-act-rule", "molis:shelf-refresh", "molis:placement-request", "shelf.request.shelf-request-failed"]) {
     assert.ok(SHELF_CLIENT_FACTORY_SCRIPT.includes(mark), `the bundle carries ${mark}`);
   }
   assert.doesNotMatch(SHELF_CLIENT_FACTORY_SCRIPT, /molisWorkControlHeaders|[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/u, "requests go through molisWorkRequest and the plugin id comes from the host");

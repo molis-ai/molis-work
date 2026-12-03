@@ -10,7 +10,7 @@ import { SHELF_ACTIONS, SHELF_ACTION_PERMISSIONS, SHELF_PLUGIN_ID, SHELF_PROJECT
 import { createActionMcpPorts, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, seedDemoBoard, seedDemoHomeSamples, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
-import { openTestShelfStore } from "./shelf-direct-actions.js";
+import { openTestShelfStore, saveShelfSettings } from "./shelf-direct-actions.js";
 import { shelfTestAi, shelfTestReceipt } from "./shelf-test-ai.js";
 
 test("SYS-15-F1 the personal Shelf runs in Home Runtime; clipboard, settings and local paths stay with the local user", { timeout: 60_000 }, async () => {
@@ -53,7 +53,7 @@ test("SYS-15-F1 the personal Shelf runs in Home Runtime; clipboard, settings and
     await bound.invoke(a.delete, { item_id: admitted.item.item_id });
     await assert.rejects(bound.invoke(a.admit, {}), { code: "shelf.invalid" });
 
-    for (const local of [a.snapshot, a.clip, a.settings, a.saveSettings, a.file, a.admitFolder, a.original, a.sample, a.deleteClip, a.clipToMaterial, a.clipboardSearchEntries]) {
+    for (const local of [a.snapshot, a.clip, a.settings, a.file, a.admitFolder, a.original, a.sample, a.deleteClip, a.clipToMaterial, a.clipboardSearchEntries]) {
       await assert.rejects(client.invoke({ ...user, audience: "agent" }, local, {}), (error: { code?: string }) => error.code === "actions.forbidden",
         `${local.capability_id} must not be callable by an Agent`);
     }
@@ -145,14 +145,14 @@ for (const mode of ["cancel", "abort", "revoke"] as const) {
     const held = new Promise<void>(resolve => { release = resolve; });
     let valid = true;
     const controller = new AbortController();
-    const store = openTestShelfStore(home, { disabled: true }, {}, shelfTestAi(async () => {
+    const store = openTestShelfStore(home, {}, shelfTestAi(async () => {
       enter();
       await held;
       return { text: "Late output", execution: shelfTestReceipt };
     }));
     try {
       const item = await store.admit({ filename: "材料.md", bytes: Buffer.from("原材料") });
-      await store.saveSettings({ shortcuts: [{ id: "custom", name: "摘要", prompt: "总结", kinds: ["markdown"] }] });
+      await saveShelfSettings(store, { shortcuts: [{ id: "custom", name: "摘要", prompt: "总结", kinds: ["markdown"] }] });
       const pending = store.runJob({ recipe: "summarize", item_id: item.item_id },
         { signal: controller.signal, beforeEffect: async () => { if (!valid) throw new Error("revoked"); } });
       const rejected = assert.rejects(pending);
@@ -183,19 +183,19 @@ for (const mode of ["source", "model", "shortcut"] as const) {
     let release!: () => void;
     const started = new Promise<void>(resolve => { enter = resolve; });
     const held = new Promise<void>(resolve => { release = resolve; });
-    const store = openTestShelfStore(home, { disabled: true }, {}, shelfTestAi(async () => {
+    const store = openTestShelfStore(home, {}, shelfTestAi(async () => {
       enter();
       await held;
       return { text: "Late output", execution: shelfTestReceipt };
     }));
     try {
       const item = await store.admit({ filename: "材料.md", bytes: Buffer.from("原材料") });
-      await store.saveSettings({ shortcuts: [{ id: "custom", name: "摘要", prompt: "总结", kinds: ["markdown"] }] });
+      await saveShelfSettings(store, { shortcuts: [{ id: "custom", name: "摘要", prompt: "总结", kinds: ["markdown"] }] });
       const pending = store.runJob({ recipe: mode === "shortcut" ? "shortcut" : "summarize", item_id: item.item_id, shortcut_id: "custom" });
       await started;
       if (mode === "source") writeFileSync(join(store.root, item.relative_path), "changed");
-      if (mode === "model") await store.saveSettings({ model_selection: { provider_id: "test", model_id: "other" } });
-      if (mode === "shortcut") await store.saveSettings({ shortcuts: [{ id: "custom", name: "摘要", prompt: "已改变的任务", kinds: ["markdown"] }] });
+      if (mode === "model") await saveShelfSettings(store, { model_selection: { provider_id: "test", model_id: "other" } });
+      if (mode === "shortcut") await saveShelfSettings(store, { shortcuts: [{ id: "custom", name: "摘要", prompt: "已改变的任务", kinds: ["markdown"] }] });
       release();
       const out = await pending;
       assert.equal(out.job.status, "succeeded");
@@ -212,7 +212,7 @@ for (const mode of ["source", "model", "shortcut"] as const) {
 for (const [label, failure] of [["timeout", () => new ActionError("actions.timeout", "模型调用超时")], ["model", () => new Error("模型不可用")]] as const) {
   test(`Shelf records a ${label} failure as a failed job with its reason`, async () => {
     const home = await mkdtemp(join(tmpdir(), "shelf-failed-"));
-    const store = openTestShelfStore(home, { disabled: true }, {}, shelfTestAi(async () => { throw failure(); }));
+    const store = openTestShelfStore(home, {}, shelfTestAi(async () => { throw failure(); }));
     try {
       const item = await store.admit({ filename: "材料.md", bytes: Buffer.from("原材料") });
       await assert.rejects(store.runJob({ recipe: "summarize", item_id: item.item_id }));
@@ -237,7 +237,7 @@ test("F-modules-server-19 recordFailure preserves cancelled status under concurr
     let calls = 0;
     const cancelHome = await mkdtemp(join(tmpdir(), "shelf-f19-cancel-"));
     try {
-      const store = openTestShelfStore(cancelHome, { disabled: true }, {}, shelfTestAi(async () => {
+      const store = openTestShelfStore(cancelHome, {}, shelfTestAi(async () => {
         throw new Error("model error");
       }));
       const doc = await store.admit({ filename: "doc.md", bytes: Buffer.from("body") });

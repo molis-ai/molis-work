@@ -212,7 +212,7 @@ function fixtureModel(f: { requests: Request[] }, answer: () => string): PluginM
 
 test("partial extraction remains visible on JSON results, and unsupported folder contents never silently disappear", async () => fixture(async f => {
   const materials = { extract: (source: Parameters<typeof extractMaterial>[0], options: Parameters<typeof extractMaterial>[1]) => extractMaterial(source, { ...options, limits: { ...options?.limits, maxCharacters: 5 } }) };
-  const store = openTestShelfStore(f.home, { disabled: true }, materials, shelfAiPorts(fixtureModel(f, () => '{"facts":true}'), materials));
+  const store = openTestShelfStore(f.home, materials, shelfAiPorts(fixtureModel(f, () => '{"facts":true}'), materials));
   const pdf = await store.admit({ filename: "partial.pdf", bytes: createExtractablePdf("A long PDF document with important facts.") });
   const out = await store.runJob({ recipe: "extract_structure", item_id: pdf.item_id, option_id: "json" });
   assert.deepEqual(JSON.parse(store.readFile(out.result!.item_id).bytes.toString()), { facts: true });
@@ -237,7 +237,7 @@ test("a folder run reads each file a fixed number of times, however many files i
       const files = openTestShelfFiles(home);
       let reads = 0;
       const counted = Object.freeze({ ...files, read: (relative: string) => { reads += 1; return files.read(relative); } });
-      const store = openShelfStore(counted.rootPath(), counted, {}, materials, shelfAiPorts(fixtureModel({ requests: [] }, () => "# 摘要\n\nfacts."), materials));
+      const store = openShelfStore(counted.rootPath(), counted, materials, shelfAiPorts(fixtureModel({ requests: [] }, () => "# 摘要\n\nfacts."), materials));
       const folder = await store.admitFolder({ name: "many", entries: Array.from({ length: count }, (_, index) => ({ relative: `note-${index}.md`, bytes: Buffer.from(`fact ${index}`) })) });
       reads = 0;
       assert.equal((await store.runJob({ recipe: "summarize", item_id: folder.item_id })).job.status, "succeeded");

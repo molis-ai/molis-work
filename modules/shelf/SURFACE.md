@@ -26,7 +26,6 @@
 | [locales/zh.json](locales/zh.json)、[locales/en.json](locales/en.json) | 页面文字的稳定键（中英文），`tests/shelf-client-bundle.test.ts`（RAC-164 至 RAC-166）钉住 |
 | [src/routes.ts](src/surface/routes.ts) | HTTP 路由表 |
 | [src/settings-ui.ts](src/surface/settings-ui.ts) | 六段用途堆叠的设置页 |
-| [src/browser/terminal.ts](src/surface/browser/terminal.ts) | 「对话」的终端井：请求自己的后端开终端，经平台给插件框架的终端句柄接上；渲染部件是平台的，第一次挂载时才加载 |
 
 可对照 [apps/workbench/src/shell-page-renderer.ts](../../apps/workbench/src/shell-page-renderer.ts) 与 [src/route-handlers.ts](src/surface/route-handlers.ts)。
 
@@ -67,7 +66,7 @@ pnpm test:run tests/shelf-plugin.test.ts tests/shelf-project-knowledge-http.test
   - 网页只抓公开地址和本机回环：本机页面经 `materials.readLocalPage`，其余经 `materials.readSource`；局域网地址不抓（① 裁定 D5，2026-10-22）。
   - 用 AI 处理经 `services.model`（`src/ai.ts`），材料经 `services.materials` 提取；任务的冻结副本经 owner files 读，不把真实路径交给模型或外部工具。
   - 失败都是 `ActionError`：码是 `shelf.<原因>`（`shelfErrors`，声明在 Shelf 模块 `modules/shelf/src/errors.ts`，因为模块和本插件都用它）；状态只由 kind 推出，本插件没有错误类和状态表。失败的任务随错误带回整份置物架快照（`snapshot` 在响应体顶层，紧挨 `error` 和 `code`），面板据此重画那一行失败记录。生成动作没有可用文字模型时，目录里写的是平台的 `actions.connection_required`（和 Jelly、Todo、Form、Dataset 一样），不再是 `shelf.no_model`；任务已经开始后才发现没有模型选择，仍抛 `shelf.no_model`（409）。
-- 改动后必跑：`node scripts/run-tests.mjs tests/shelf-plugin.test.ts tests/shelf-actions.test.ts tests/shelf-owner-files.test.ts tests/shelf-project-knowledge-http.test.ts tests/shelf-project-results-http.test.ts tests/shelf-terminal-recovery.test.ts tests/shelf-jelly-cognia-images-error-model.test.ts tests/plugin-host-services.test.ts tests/shelf-coding-results.test.ts tests/shelf-coding-results-platform.test.ts tests/shelf-ai-host.test.ts`
+- 改动后必跑：`node scripts/run-tests.mjs tests/shelf-plugin.test.ts tests/shelf-actions.test.ts tests/shelf-owner-files.test.ts tests/shelf-project-knowledge-http.test.ts tests/shelf-project-results-http.test.ts tests/shelf-jelly-cognia-images-error-model.test.ts tests/plugin-host-services.test.ts tests/shelf-coding-results.test.ts tests/shelf-coding-results-platform.test.ts tests/shelf-ai-host.test.ts`
 - 界面改动加跑（需要本机 Chrome）：`node scripts/run-tests.mjs tests/shelf-plugin.e2e.test.ts`
 - 相关手册：[docs/modules/shelf.md](../../docs/modules/shelf.md)、[skills/molis-plugin-dev/SKILL.md](../../skills/molis-plugin-dev/SKILL.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
 

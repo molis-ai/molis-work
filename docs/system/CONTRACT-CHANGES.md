@@ -495,3 +495,9 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **其他公开形状：** `JudgmentRuleAuthoringOption.effect` 改为可选的 `EffectClass`，读不到目标动作时不给。工作台项目首页的动作描述在读不到动作时也不带 `effect`。`SandboxOperationFields` 加 `effect?: SandboxCommandEffect`，`SettingsActionsOptions.write` 必须写 `effect`。
   - **对调用方：** 插件作者给每个动作写上 `effect`：沙箱命令写 `local_write` 或 `destructive`，设置写动作同样只能是这两种之一。读效果的代码按五个值处理，判断要不要先问用 `isIrreversible`。回放语料 `generated-list` 的 v1/v2 补了命令效果，换了临时测试发布者重新签名。
   - **快照：** `pnpm api:update` 重生成 `contracts/platform/actions`、`plugin`、`permissions`、`plugin-sandbox`，`contracts/services/assistant`、`memory`，`contracts/modules/functions`，`plugin-sdk/index`、`ui`，以及 Goals 的 `contract`。
+- **第 113 批（B 线）：置物架不再带终端**（用户 2026-12-01「也收进助理」）：置物架只暂存材料、跑配方，不再找本机终端 Agent、不开终端。开发前阶段，原地改、不留兼容。
+  - **动作与入口：** 删除 `shelf.terminal.open` 与宿主 `/api/platform/shelf/settings` 写入口（`shelf.settings.write`）。置物架 Manifest 不再声明 `local_tools`，也不再申请 `local-tools:read`。平台的 `local_tools` 能力保留，置物架原是它唯一的使用者，去留交 113-8 定。
+  - **`modules/shelf` 合同：** 删除 `ShelfRuntimeStatus`、`ShelfRuntimeInstall`、`ShelfRuntimeKind`、`ShelfIsolationGrade`、`ShelfCustomRuntime`，设置里的 `engine`、`custom_runtimes` 与偏好键 `shelf.engine`。快照上原来的 `runtime` 只留下 `image_text`（本机能否从图片读字），平铺到快照上。
+  - **`platform/dom-events`：** 删除 `molis:shelf-send-tui` 与 `molis:shelf-tui-unsent`。原生放置轮盘不再有「发给终端」，改为「加入材料」加四个配方，配方按快照 `recipes[]` 的可用性显示。
+  - **对调用方：** 仓内调用方与测试同批改完；外部插件不受影响（这些都是置物架自己的合同）。
+  - **快照：** `contracts/platform/dom-events.txt`、`modules/shelf/contract.txt` 重生成。

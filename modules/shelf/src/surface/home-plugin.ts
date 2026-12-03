@@ -5,7 +5,7 @@ import { PLUGIN_PROJECTS_EXIST_LIMITS, type PluginDefinition, type PluginMateria
 import type { MaterialWebsiteReader } from "@molis-ai/molis-work-contracts/services/materials";
 import type { ShelfDeviceSettings, ShelfItemRecord, ShelfMaterialPorts, ShelfModelSelection, ShelfSnapshot } from "../contract.js";
 import { openShelfStore, type ShelfStore } from "../index.js";
-import { createShelfActionHandlers, createShelfProjectActionHandlers, SHELF_PROJECT_ACTIONS, shelfActions, type ShelfActionPorts } from "./actions.js";
+import { createShelfActionHandlers, createShelfProjectActionHandlers, SHELF_PROJECT_ACTIONS, type ShelfActionPorts } from "./actions.js";
 import { bindShelfPreferences } from "./device-preferences.js";
 import { shelfAiPorts } from "./ai.js";
 import { shelfManifest } from "./manifest.js";
@@ -62,20 +62,21 @@ export async function withOriginState(snapshot: ShelfSnapshot, projects: Pick<Pl
 }
 
 /**
- * The store's methods as the actions call them; each call opens the store fresh, so it reads the current agent PATH.
+ * The store's methods as the actions call them; each call opens the store fresh.
  * Availability is asked outside any action (a workflow listing its steps asks it inside its own), where Shelf's files cannot be
  * read: it answers from the model choice the last action read or saved (only this instance's actions save that choice), and before
  * any has, from whether any model is configured.
  */
 export function shelfStorePorts(store: () => ShelfStore, availability: (selection: ShelfModelSelection | null) => ActionAvailability,
-  projects?: Pick<PluginProjectsClient, "exist">, invalidate?: () => void) {
+  projects?: Pick<PluginProjectsClient, "exist">) {
   let selection: ShelfModelSelection | null = null;
   const remember = (settings: ShelfDeviceSettings) => { selection = settings.model_selection ?? null; return settings; };
   return {
     remember, aiAvailability: () => availability(selection),
-    snapshot: async () => { const snapshot = await store().snapshot(); remember(snapshot.settings); return withOriginState(snapshot, projects); },
+    // Only the panel shows which origin projects are gone; listing and search read the catalog as it stands.
+    snapshot: () => { const snapshot = store().snapshot(); remember(snapshot.settings); return withOriginState(snapshot, projects); },
+    contents: () => { const snapshot = store().snapshot(); remember(snapshot.settings); return snapshot; },
     settings: () => remember(store().settings()),
-    saveSettings: async patch => { const settings = remember(await store().saveSettings(patch)); invalidate?.(); return settings; },
     admit: (input, control) => store().admitFile(input, control),
     admitText: (text, title, capture, control) => store().admitText(text, title, capture, control),
     captureUrl: (url, control) => store().admitUrl(url, control),
@@ -103,23 +104,9 @@ export function createHomeShelfPlugin(): PluginDefinition {
     const { store, model, actions, projects } = shelfServices(context);
     // The sample goes on a shelf that has never held anything, once: the instance writes it itself, under its own current grants.
     await store().initialize();
-    const ports = shelfStorePorts(store, selection => model.availability(selection ?? undefined), projects, () => context.services?.ui?.invalidate());
+    const ports = shelfStorePorts(store, selection => model.availability(selection ?? undefined), projects);
     const handlers = [...createShelfActionHandlers(ports), ...bindShelfPreferences(context, store, ports.remember)];
     return { kind: "app", views: [shelfUiContribution, shelfSettingsUiContribution], actions: [...handlers,
-      { ...shelfActions.terminal, async handle(caller) {
-        await caller.beforeEffect();
-        const runtime = (await store().snapshot()).runtime;
-        if (!runtime.executable || !context.services?.terminal) throw new ActionError("actions.unavailable", "电脑上未检测到外部 AI 工具。");
-        const terminal = context.services.terminal, command = runtime.executable;
-        const open = () => terminal.open({ key: "conversation", program: { command }, title: runtime.title, directory: { root: "owner_files" } });
-        // The conversation keeps the Agent it was started with; after the person picked another one, the ended conversation is closed and started anew.
-        const { panelId } = await open().catch(async (error: unknown) => {
-          if (!(error instanceof ActionError) || error.code !== "actions.conflict") throw error;
-          await terminal.close({ key: "conversation" });
-          return open();
-        });
-        return { panelId };
-      } },
       ...shelfRuntimeActionHandlers(context, store),
       ...SHELF_PROJECT_ACTIONS.map(definition => ({ ...definition, handle: (caller: ActionExecutionContext, input: unknown) => {
         if (!caller.project_id) throw new ActionError("actions.project_required", "请在项目中打开 Shelf，再保存项目资料");
@@ -155,11 +142,11 @@ function resultRoutes(context: PluginStartContext) {
 
 /** The store opens on each call, inside the action that asks: the files service, and the folder behind it, answer only there. */
 function shelfServices(context: PluginStartContext) {
-  const services = context.services, files = services?.ownerFiles, model = services?.model, materials = services?.materials, actions = services?.actions, tools = services?.localTools;
+  const services = context.services, files = services?.ownerFiles, model = services?.model, materials = services?.materials, actions = services?.actions;
   if (!files || !model || !materials?.extract || !materials.readSource || !materials.readLocalPage || !actions?.dependencies) throw new ActionError("actions.unredeemed", "Shelf 需要公共文件、模型、材料与动作服务");
   const readers = shelfMaterialPorts(materials), ai = shelfAiPorts(model, readers);
   const scope=context.sync;
   if(scope&&!scope.documents?.copies)throw new ActionError("actions.unredeemed","Shelf 同步文档服务未提供");
   const sync=scope?{spaceId:scope.spaceId,storage:scope.documents!.copies!,authorize:()=>scope.assertActive()}:undefined;
-  return { actions, model, projects: services?.projects, store: () => openShelfStore(files.rootPath(), files, { ...(tools ? { tools } : {}) }, readers, ai, sync) };
+  return { actions, model, projects: services?.projects, store: () => openShelfStore(files.rootPath(), files, readers, ai, sync) };
 }

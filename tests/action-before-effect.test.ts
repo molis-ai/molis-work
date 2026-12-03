@@ -124,7 +124,7 @@ function persisted(home: string, kind: Kind, input: Record<string, unknown>) {
 // the case's limit. One throwaway Host and action pay it here; the cases' limits are unchanged.
 test.before(async () => {
   const home = await mkdtemp(join(tmpdir(), "effect-warm-"));
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: async () => "" });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: async () => "" });
   try {
     const client = host.actionClient(molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "a" }));
     await prepare("form", bindActionClient(client, () => caller));

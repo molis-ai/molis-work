@@ -57,7 +57,6 @@
     "pages.folders.delete",
     "plugin_builder.drafts.delete",
     "plugins.installed.uninstall",
-    "plugins.publishers.revoke",
     "ppt.delete",
     "shelf.clipboard.delete",
     "shelf.items.delete",

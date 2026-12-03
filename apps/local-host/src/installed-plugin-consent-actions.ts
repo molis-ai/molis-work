@@ -7,7 +7,6 @@ import { systemOutputSource } from "@molis-ai/molis-work-contracts/platform/proj
 import { builtinPluginByManifestId } from "./plugin-registry.js";
 import { consentsChanged } from "./consent-revision.js";
 import { assertPluginConsentSettingsEntry } from "./plugin-consent-settings-entry.js";
-import { pluginInstallActions } from "./plugin-install-actions.js";
 
 // Taking an agreement back (ac-trust T5, specs/archive/repository-anti-corruption/slices/ac-trust-install.md §3.3, S-77). The Home's consent ledger
 // holds one row for each declaration of a plugin that changes what it does elsewhere (常开, a default wiring, a default input group). Only
@@ -90,9 +89,8 @@ export function pluginConsentHandlers(ledger: PluginConsentLedger, now: () => st
 
 /** Refuse plugin resolution before directory filtering can turn this entry restriction into a missing-dependency error. */
 export function assertPluginConsentActionEntry(caller: ActionCallContext, reference: ActionReference): void {
-  // Taking a publisher back is a withdrawal like taking an agreement back: the same entry, the same refusal (S-77, S-87).
   const named = (action: { capability_id: string; version: number }) => action.capability_id === reference.capability_id && action.version === reference.version;
-  if ([...Object.values(pluginConsentActions), pluginInstallActions.revokePublisher].some(named)) assertPluginConsentSettingsEntry(caller);
+  if (Object.values(pluginConsentActions).some(named)) assertPluginConsentSettingsEntry(caller);
 }
 
 /** The Host's own provider of the person's agreements; it grants nothing to a plugin. */

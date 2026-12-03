@@ -11,13 +11,9 @@ export interface PluginRuntimeDatabase {
   };
 }
 
-/**
- * The installation records table, as one current schema; the host composes it into the project database baseline. `publisher_trust`
- * is the record's own field kept as a column so the table refuses a row without the Host's evidence (ac-trust).
- */
+/** The installation records table, as one current schema; the host composes it into the project database baseline. */
 export const PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL = `
-    CREATE TABLE IF NOT EXISTS plugin_runtime_installs (install_id TEXT PRIMARY KEY, record_json TEXT NOT NULL,
-      publisher_trust TEXT NOT NULL CHECK (publisher_trust IN ('host', 'pinned', 'unsigned')));
+    CREATE TABLE IF NOT EXISTS plugin_runtime_installs (install_id TEXT PRIMARY KEY, record_json TEXT NOT NULL);
 `;
 
 /** Read existing installation records without constructing a repository that creates the table. */
@@ -74,11 +70,10 @@ export class SqlitePluginRuntimeRepository implements PluginRuntimeRepository {
   }
 
   save(record: PluginInstanceRecord): void {
-    if (!["host", "pinned", "unsigned"].includes(record.publisher_trust)) throw pluginErrors.state_invalid("安装记录需要宿主给出的信任等级（publisher_trust）");
     const raw = JSON.stringify(record);
-    (this.saveStmt ??= this.db.prepare(`INSERT INTO ${this.table} (install_id, record_json, publisher_trust) VALUES (?, ?, ?)
-      ON CONFLICT (install_id) DO UPDATE SET record_json = excluded.record_json, publisher_trust = excluded.publisher_trust`))
-      .run(record.install_id, raw, record.publisher_trust);
+    (this.saveStmt ??= this.db.prepare(`INSERT INTO ${this.table} (install_id, record_json) VALUES (?, ?)
+      ON CONFLICT (install_id) DO UPDATE SET record_json = excluded.record_json`))
+      .run(record.install_id, raw);
     this.parsed.set(record.install_id, { raw, record: cloneInstallRecord(record) });
     advanceReadCheckGeneration();
   }

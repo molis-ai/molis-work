@@ -5,7 +5,6 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { defineArtifactPreviewAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginHostServices } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { UNSIGNED_TRUST } from "@molis-ai/molis-work-plugin-runtime";
 import { homeStoreRegistry } from "@molis-ai/molis-work-storage";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, homeStores, openProjectVersionStores, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
@@ -38,7 +37,7 @@ function plugin(id: string, shape: Shape, started: Map<string, PluginHostService
   } } as PluginDefinition;
 }
 /** The entry a project's start list gives: the definition, and the release row that keeps its Manifest on disk. */
-const entry = (definition: PluginDefinition) => ({ definition, trust: UNSIGNED_TRUST, releaseArtifact: { capture: () => "export {}", restore: () => definition } });
+const entry = (definition: PluginDefinition) => ({ definition, releaseArtifact: { capture: () => "export {}", restore: () => definition } });
 
 /** A project of a fresh Home with the real platform; the version stores ask its own supervisor's installs before they write. */
 function project(t: TestContext) {
@@ -53,7 +52,7 @@ function project(t: TestContext) {
     finally { store.close(); rmSync(home, { recursive: true, force: true }); }
   });
   return { platform, versions, supervisor: platform.supervisor,
-    install: (definition: PluginDefinition) => platform.runtime.install({ definition, deployment: "local", trust: UNSIGNED_TRUST, grants: ["artifact:read", "artifact:write"] }) };
+    install: (definition: PluginDefinition) => platform.runtime.install({ definition, deployment: "local", grants: ["artifact:read", "artifact:write"] }) };
 }
 
 const excerpt = (artifact_id: string, title: string) => ({ artifact_id, version: 1, artifact_type_id: EXCERPT, schema_version: 1,

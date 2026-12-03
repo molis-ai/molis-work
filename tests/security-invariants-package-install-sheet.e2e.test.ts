@@ -11,7 +11,7 @@ import { LocalHostHttpClient, projectPluginRevision } from "@molis-ai/molis-work
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { mac } from "./fixtures/home-sandbox.js";
-import { SHEET_KEY_VALUE, SHEET_PLUGIN_ID, checkDiscardChoice, chooseWithKeyboard, pinSheetPublisher, retainedSheetNotes, sheetPackage } from "./fixtures/install-sheet.js";
+import { SHEET_KEY_VALUE, SHEET_PLUGIN_ID, checkDiscardChoice, chooseWithKeyboard, retainedSheetNotes, sheetPackage } from "./fixtures/install-sheet.js";
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 import { SANDBOX_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
@@ -88,7 +88,7 @@ async function open(t: TestContext) {
   return { browser, child, client, homeDirectory, ask, answer, sent, confirms, down, stage, staged, control, centre, press, settle, ready, installed };
 }
 
-test("S-package-install-sheet PBU-47-6 made-up messages draw nothing, an untrusted publisher is not installed from a page, the sheet lists every permission with no switch, and only the person's own press puts the install off", { timeout: 180_000 }, async t => {
+test("S-package-install-sheet PBU-47-6 made-up messages draw nothing, the sheet lists every permission with no switch, and only the person's own press puts the install off", { timeout: 180_000 }, async t => {
   const p = await open(t); if (!p) return;
   const { browser, child } = p, publisher = newPublisher(), bundle = sheetPackage(publisher);
 
@@ -106,18 +106,7 @@ test("S-package-install-sheet PBU-47-6 made-up messages draw nothing, an untrust
   assert.deepEqual(await p.sent(), [], "a made-up open reaches no route");
   assert.equal(await browser.evaluate(`document.querySelectorAll(${JSON.stringify(SHEET)}).length`), 0, "no sheet is drawn");
 
-  // A publisher the person has not trusted: the sheet says so and has nothing to confirm with.
-  await p.ask("sheet", "left:24px;top:24px;width:720px", bundle);
-  await p.staged("untrusted");
-  assert.equal(await browser.evaluate(`document.querySelectorAll(${JSON.stringify(p.control("confirm"))}).length`), 0, "an untrusted publisher's sheet offers no confirmation");
-  await p.ready();
-  await p.press(p.control("dismiss"));
-  assert.equal(await p.answer("sheet"), JSON.stringify({ status: "failed", code: "host.package_install.publisher_untrusted" }));
-  assert.deepEqual(await p.confirms(), [], "nothing was asked of the Host but the preview");
-  assert.equal(await p.installed(), undefined);
-
-  // Trusted by the person: the sheet shows what the Host verified, at the height its rows add up to, with nothing scrolling.
-  pinSheetPublisher(p.homeDirectory, publisher);
+  // The sheet shows what the Host verified, at the height its rows add up to, with nothing scrolling.
   await browser.evaluate("window.isDown = []");
   await p.ask("sheet", "left:24px;top:24px;width:720px", bundle);
   await p.staged("review");
@@ -128,7 +117,7 @@ test("S-package-install-sheet PBU-47-6 made-up messages draw nothing, an untrust
       publisher: sheet.querySelector(".install-chip").textContent, name: sheet.querySelector(".install-sheet__name strong").textContent }; })()`);
   assert.equal(drawn.tiles.length, 3, "every permission the package asks for is a tile: " + JSON.stringify(drawn.tiles));
   assert.equal(drawn.switches, 0, "install means grant: no tile is a switch");
-  assert.match(drawn.publisher, /Sheet publisher/u, "the publisher is the pin's own label");
+  assert.match(drawn.publisher, /example/u, "the publisher is the one the Manifest names");
   assert.ok(drawn.scrolls <= 0, "one screen: the sheet's middle does not scroll");
   await child.waitFor(`document.getElementById('sheet').getBoundingClientRect().height === ${drawn.height}`);
   assert.ok(drawn.height > 200 && drawn.height <= 580, `the page's element is as tall as the sheet (${drawn.height})`);
@@ -155,7 +144,6 @@ test("S-package-install-sheet PBU-47-6 made-up messages draw nothing, an untrust
 test("S-package-install-sheet PBU-47-7 the person's press installs once, with every permission the package asks for and the key they typed, and the page hears only the plugin and its version", mac, async t => {
   const p = await open(t); if (!p) return;
   const { browser, child } = p, publisher = newPublisher();
-  pinSheetPublisher(p.homeDirectory, publisher);
   await p.ask("sheet", "left:24px;top:24px;width:720px", sheetPackage(publisher));
   await p.staged("review");
   await p.ready();
@@ -187,7 +175,6 @@ test("B47-F6 PBU-47-5 the sheet localizes a bad signature and an actual startup 
   const p = await open(t);
   if (!p) return;
   const { browser } = p, publisher = newPublisher();
-  pinSheetPublisher(p.homeDirectory, publisher);
   const broken = signedPackage(publisher, files => { files[SANDBOX_PACKAGE_FILES.entrypoint] = "throw new Error('controlled startup failure');"; }, { pluginId: SHEET_PLUGIN_ID });
   const badSignature = structuredClone(broken);
   badSignature.signature!.value_base64 = Buffer.alloc(64).toString("base64");

@@ -17,16 +17,6 @@ import {
  * stays the whole contract.
  */
 
-/** Which redemption a start owes: every declared item, always; only state machines depend on who wrote the code. */
-export interface RedemptionScope {
-  /**
-   * Whether the code owes the Manifest's state machines (specs/state-machine-platform §4.3). A plugin shipped with the Host
-   * writes both sides, so every declared machine must come back from `start()`. Elsewhere (a development plugin, a sandboxed one
-   * whose Manifest the Host wrote) code that returns machines is checked, and code that returns none owes none.
-   */
-  readonly state_machines_owed?: boolean;
-}
-
 export function viewContributionId(manifest: PluginManifest, viewId: string): string {
   const declared = (manifest.ui.views ?? []).find((view) => view.view_id === viewId);
   return declared?.contribution_id ?? `${manifest.plugin_uuid}.${viewId}`;
@@ -119,10 +109,9 @@ function assertHandlers(manifest: PluginManifest, contribution: PluginAppContrib
 export function assertContributionMatchesManifest(
   manifest: PluginManifest,
   contribution: PluginContribution,
-  scope: RedemptionScope = {},
 ): void {
   assertKind(manifest, contribution);
-  const problems = [...assertActions(manifest, contribution), ...assertStateMachines(manifest, contribution, scope)];
+  const problems = [...assertActions(manifest, contribution), ...assertStateMachines(manifest, contribution)];
   if (manifest.overview_projection?.rolling_window && (contribution.kind !== "app" || typeof contribution.onDue !== "function")) {
     problems.push("声明了滚动总览窗口但没有提供 onDue");
   }
@@ -149,16 +138,30 @@ function sameMachine(declared: StateMachineDeclaration, delivered: StateMachineD
 }
 
 /**
- * State machines are redeemed like everything else the Manifest declares: a machine the code runs but the Manifest does not
- * declare, or declares differently, fails the start and names the machine. Triggers are not part of the declaration and are
- * never looked up (SMP-15).
+ * How many machines the Manifest declares that code returning none leaves unrun. Never a reason to refuse the start (decision 70, D-07):
+ * the Runtime only reports it (`PluginStartNotice`).
  */
-function assertStateMachines(manifest: PluginManifest, contribution: PluginContribution, scope: RedemptionScope): string[] {
+export interface PluginStartNotice {
+  readonly code: "plugin.state_machines_undelivered";
+  readonly plugin_id: string;
+  readonly install_id: string;
+  /** How many declared machines its code left unrun; never their ids, states or anything the plugin holds. */
+  readonly machines: number;
+}
+
+export function undeliveredStateMachines(manifest: PluginManifest, contribution: PluginContribution): number {
+  return contribution.state_machines === undefined ? manifest.state_machines?.length ?? 0 : 0;
+}
+
+/**
+ * State machines are redeemed like everything else the Manifest declares: a machine the code runs but the Manifest does not
+ * declare, or declares differently, fails the start and names the machine. Code that returns none owes none, whoever wrote it
+ * (decision 70: state machines are declared by choice). Triggers are not part of the declaration and are never looked up (SMP-15).
+ */
+function assertStateMachines(manifest: PluginManifest, contribution: PluginContribution): string[] {
   const declared = new Map((manifest.state_machines ?? []).map(machine => [machine.machine_id, machine]));
   const delivered = contribution.state_machines;
-  if (delivered === undefined) {
-    return scope.state_machines_owed ? [...declared.keys()].map(id => `声明的状态机 ${id} 没有兑现`) : [];
-  }
+  if (delivered === undefined) return [];
   if (!Array.isArray(delivered) || delivered.length > STATE_MACHINE_DECLARATION_LIMITS.machines) return ["运行时的 state_machines 不是有效清单"];
   const problems: string[] = [], seen = new Set<string>();
   for (const [index, machine] of delivered.entries()) {

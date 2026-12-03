@@ -18,7 +18,7 @@ import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { buildPtyEnvironment } from "@molis-ai/molis-work-service-runtime-host";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import { setInstallGrant } from "./fixtures/runtime-grants.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
@@ -493,12 +493,14 @@ test("RAC-2556 S-103 revoking terminal:run or workspace:read, or cancelling the 
 
 test("RAC-2557 S-103 a sandboxed package that asks for terminal:run is stopped before its code starts, in a project and in the Home", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "terminal-sandbox-"));
-  const manifest = (id: string): PluginManifest => ({ plugin_uuid: id, version: "1.0.0", name: "terminal probe", kind: "app",
+  // A sandboxed package goes into the Runtime its Manifest names (S-80): the Home half declares the Home, so the only refusal left is S-103's.
+  const manifest = (id: string, home: boolean): PluginManifest => ({ plugin_uuid: id, version: "1.0.0", name: "terminal probe", kind: "app",
+    ...(home ? { runtime: { scope: "home" as const } } : {}),
     publisher: { publisher_id: "example", signature: `sandbox-${id}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: [{ permission: "storage:private", reason: "probe" }, { permission: TERMINAL, reason: "probe" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } });
   const started: string[] = [];
-  const sandboxed = (id: string): PluginDefinition => ({ manifest: manifest(id), execution: "sandbox",
+  const sandboxed = (id: string, home: boolean): PluginDefinition => ({ manifest: manifest(id, home), execution: "sandbox",
     async start(context) { started.push(context.plugin_id); return { kind: "app" }; } });
   // Install means grant: a package that declares terminal:run holds it from install, and is still stopped before its code starts.
   const asks = [["162a796d-11b8-4ce9-a09c-be2b5a74cf2c", ["storage:private", TERMINAL]]] as const;
@@ -511,14 +513,14 @@ test("RAC-2557 S-103 a sandboxed package that asks for terminal:run is stopped b
   const actions = { registry: local.actionRegistry(project), client: { ...local.actionClient(project), ...local.syncActionClient(project) }, project_id: project.project_id };
   const executor = new PluginHostExecutor({ actions, project_id: project.project_id, actor_id: "web-user", artifacts, processItems, ui: new UiHost(), dependencyCheck: hostDependencyCheck(local.client(project)),
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
-  const runtime = new PluginRuntime(undefined, executor, { hostIds: ISOLATED_HOST_IDS });
+  const runtime = new PluginRuntime(undefined, executor, { owners: ISOLATED_OWNERS });
   const homeActions = new ActionService();
   const homeHost = new HomePluginHost({ home, actorId: LOCAL_PERSON_ACTOR_ID, registry: homeActions, client: homeActions, entries: [] });
   t.after(async () => { try { await homeHost.close(); await local.close(); store.close(); } finally { await rm(home, { recursive: true, force: true }); } });
   const homeRuntime = (await homeHost.ready()).runtime;
   for (const [where, target] of [["project", runtime], ["Home", homeRuntime]] as const) {
     for (const [id, grants] of asks) {
-      const { install } = target.install({ trust: { level: "unsigned" }, definition: sandboxed(testPluginUuid(`${id}:${where}`)), deployment: "local", grants: [...grants] });
+      const { install } = target.install({ definition: sandboxed(testPluginUuid(`${id}:${where}`), where === "Home"), deployment: "local", grants: [...grants] });
       await assert.rejects(target.start(install.install_id), { code: "plugin.executor_failed" });
       assert.deepEqual({ state: target.get(install.install_id).state, code: target.get(install.install_id).last_error_code }, { state: "crashed", code: "sandbox.service_not_given" },
         `${where}: declared terminal:run`);

@@ -1,4 +1,3 @@
-import { isDeepStrictEqual } from "node:util";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AutomationCandidate, ScanServiceHints } from "@molis-ai/molis-work-service-automation-recommender";
@@ -10,7 +9,6 @@ import { projectAgentDefinitionEntries } from "./agent-definitions/kit-report.js
 import { connectorDirectory } from "./connector-directory.js";
 import { builtinIntegrationDeclarations, existingIntegrationRegistry, type IntegrationDeclarationsView } from "./builtin-integrations.js";
 import { withConnectorConnections } from "./connector-connection-store.js";
-import { HomeConsentLedger } from "./home-plugin-store.js";
 import type { ProjectPluginHost } from "./project-plugin-ports.js";
 import { observedScopeInstallations, type ScopeInstallation } from "./scope-installations.js";
 import { readWorkbenchText } from "./ui-error-words.js";
@@ -97,12 +95,10 @@ export async function automationCandidates(home: string, source: ProjectPluginHo
   const connectors = connectorCandidates(home, registry ?? builtinIntegrationDeclarations(), locale);
   rows.push(...connectors.rows);
 
-  const definitions = openedAgentDefinitions(home), ledger = new HomeConsentLedger(home);
+  const definitions = openedAgentDefinitions(home);
   const tracked = new Map<string, ScopeInstallation>();
   const settingsRevisions = new Map<string, number>();
   const settingsKey = (install: string, skill: string) => install + "\0" + skill;
-  const pins = ledger.observedPublishers();
-  const byPublisher = new Map(pins.map(pin => [pin.key_id, pin]));
   if (definitions) {
     const scope = await observedScopeInstallations(source, project);
     const installations = new Map(scope.installations.map(row => [row.record.install_id, row]));
@@ -110,14 +106,10 @@ export async function automationCandidates(home: string, source: ProjectPluginHo
       const row = installations.get(id), record = row?.record;
       if (!row || !record || row.recoveryCode || record.state !== "running" || projectAllows(record.plugin_id) === false
         || generation !== undefined && record.installation_generation !== generation) return false;
-      if (record.publisher_trust === "pinned") {
-        const pin = byPublisher.get(record.publisher_signature);
-        if (!pin || pin.revoked_at) return false;
-      }
       tracked.set(id, row);
       return true;
     };
-    const catalog = observedSkillCatalog(home, source, definitions, scope, byPublisher);
+    const catalog = observedSkillCatalog(home, source, definitions, scope);
     const skills = await catalog.list({ actor_id: caller.actor_id, project_id: caller.project_id, audience: "user", principal: caller.principal, locale: caller.locale, signal: caller.signal,
       permissions: [SKILLS_READ_PERMISSION] }, {});
     for (const skill of skills.skills) {
@@ -125,7 +117,7 @@ export async function automationCandidates(home: string, source: ProjectPluginHo
       settingsRevisions.set(settingsKey(skill.ref.install_id, skill.ref.skill_id), skill.settings_revision);
       rows.push(skillCandidate(skill, locale));
     }
-    const roles = projectAgentDefinitionEntries(home, definitions, scope.installations, caller.locale, pins);
+    const roles = projectAgentDefinitionEntries(home, definitions, scope.installations, caller.locale);
     for (const row of roles.entries) {
       if (row.kind !== "role" || row.ref.kind !== "plugin" || !row.role.subagent || !row.availability.available
         || !technical.test(row.name + " " + row.description) || row.source?.kind !== "plugin" || !track(row.source.install_id)) continue;
@@ -138,14 +130,9 @@ export async function automationCandidates(home: string, source: ProjectPluginHo
   } else gaps.push({ code: "directory-unavailable", category: "skills" }, { code: "directory-unavailable", category: "roles" });
   gaps.push({ code: "directory-unavailable", category: "hooks" }, { code: "directory-unavailable", category: "commands" });
   return { rows, gaps, hints: connectors.hints, assertCurrent: () => {
-    const livePins = new Map(ledger.observedPublishers().map(pin => [pin.key_id, pin]));
     const settings = new Map(definitions?.skills.settings(project.project_id).map(row => [settingsKey(row.install_id, row.skill_id), row.revision]));
     for (const [key, revision] of settingsRevisions) if ((settings.get(key) ?? 0) !== revision) throw changed();
-    for (const row of tracked.values()) {
-      row.assertCurrent();
-      const id = row.record.publisher_signature;
-      if (row.record.publisher_trust === "pinned" && !isDeepStrictEqual(livePins.get(id), byPublisher.get(id))) throw changed();
-    }
+    for (const row of tracked.values()) row.assertCurrent();
     connectors.assertCurrent();
   } };
 }

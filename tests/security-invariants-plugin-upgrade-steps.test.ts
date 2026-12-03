@@ -13,11 +13,11 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseDeclaration, PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLATFORM_PLUGIN_REGISTRATIONS, pluginSyncNamespace } from "@molis-ai/molis-work-app-local-host";
 import {
-  HOST_BUILD_TRUST, PLUGIN_PROJECT_DATABASES_SCHEMA_SQL, PluginRuntime, UNSIGNED_TRUST, assertPluginUpgradeSteps, openPluginProjectDatabase, pluginUpgradeSteps,
+  PLUGIN_PROJECT_DATABASES_SCHEMA_SQL, PluginRuntime, assertPluginUpgradeSteps, openPluginProjectDatabase, pluginUpgradeSteps,
   upgradePluginProjectTables, type PluginUpgradeInspector,
 } from "@molis-ai/molis-work-plugin-runtime";
 import { describeSqliteSchema, listSqliteObjects, LocalSqliteStorage, nativeSqliteOwnerBoundary, nativeSqliteSchemaBoundary } from "@molis-ai/molis-work-storage";
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_OWNERS, ownersOf } from "./fixtures/isolated-host.js";
 import {
   declaration, ledgerRow, libraryState, libraryTemplate, openCode, othersOf, probeManifest, projectLibrary, tracking, upgradeCode, type LibraryState,
 } from "./fixtures/plugin-upgrade-library.js";
@@ -190,16 +190,18 @@ test("S-upgrade-plugin-steps-scope: UPG-09 built-in and installed plugins admit 
   const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
   const legal = declaration(2, "CREATE TABLE probe_notes (id INTEGER PRIMARY KEY, note TEXT, tag TEXT);", [{ from: 1, sql: "ALTER TABLE probe_notes ADD COLUMN tag TEXT" }]);
   const outOfScope = declaration(2, legal.schema, [{ from: 1, sql: "DROP TABLE IF EXISTS goals" }]);
-  const install = (trust: typeof HOST_BUILD_TRUST, project: PluginDatabaseDeclaration) =>
-    new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS }).install({ definition: definition(manifest("1.0.2", project)), deployment: "local", grants: ["probe:read", "probe:write"], trust });
-  assert.equal(install(UNSIGNED_TRUST, legal).install.publisher_trust, "unsigned");
-  assert.throws(() => install(UNSIGNED_TRUST, outOfScope), code(OUT_OF_SCOPE), "a step no plugin may write says so first");
-  assert.throws(() => install(HOST_BUILD_TRUST, outOfScope), code(OUT_OF_SCOPE), "the Host's own build gets the same check");
-  assert.equal(install(HOST_BUILD_TRUST, legal).install.publisher_trust, "host");
+  const install = (owned: boolean, project: PluginDatabaseDeclaration) => {
+    const value = definition(manifest("1.0.2", project));
+    return new PluginRuntime(undefined, undefined, { owners: owned ? ownersOf([value]) : ISOLATED_OWNERS }).install({ definition: value, deployment: "local", grants: ["probe:read", "probe:write"] });
+  };
+  assert.equal(install(false, legal).install.publisher_trust, "unsigned");
+  assert.throws(() => install(false, outOfScope), code(OUT_OF_SCOPE), "a step no plugin may write says so first");
+  assert.throws(() => install(true, outOfScope), code(OUT_OF_SCOPE), "the Host's own code gets the same check");
+  assert.equal(install(true, legal).install.publisher_trust, "host");
 
-  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS });
+  const runtime = new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS });
   const installed = runtime.install({ definition: definition(manifest("1.0.1", declaration(1, "CREATE TABLE probe_notes (id INTEGER PRIMARY KEY, note TEXT);"))), deployment: "local",
-    grants: ["probe:read", "probe:write"], trust: UNSIGNED_TRUST });
+    grants: ["probe:read", "probe:write"] });
   await assert.rejects(runtime.upgrade({ install_id: installed.install.install_id, definition: definition(manifest("1.0.2", outOfScope)), grants: ["probe:read", "probe:write"] }),
     code(OUT_OF_SCOPE));
 });

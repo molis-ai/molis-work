@@ -187,7 +187,7 @@
     "ppt.cap.search-entries.title": "List searchable decks",
     "ppt.cap.subject-read.description": "Read a presentation’s current content, version, and linked items for explicit reference. Read-only.",
     "ppt.cap.subject-read.title": "Read deck details and links",
-    "ppt.cap.update.description": "Update a presentation’s title, color theme, or slides. Checks the version you read to avoid overwriting other edits.",
+    "ppt.cap.update.description": "Update a presentation’s title, color theme, or slides. With the version you read, slides added or changed elsewhere since are kept, and a slide changed on both sides is kept twice; with the version but no list of edited slides, every difference counts as your change.",
     "ppt.cap.update.title": "Edit presentation",
     "ppt.permission.actions-delegate.reason": "Read text from installed document plugins in the project to generate a slide outline",
     "ppt.permission.artifact-read.reason": "Read saved presentation versions for numbering or recovering an unfinished save",

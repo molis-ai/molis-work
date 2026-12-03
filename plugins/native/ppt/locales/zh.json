@@ -169,7 +169,7 @@
     "ppt.cap.search-entries.title": "列出可搜索的演示稿",
     "ppt.cap.subject-read.description": "读取演示稿的当前内容、版本号与关联项，供引用时核对真实内容；不修改内容。",
     "ppt.cap.subject-read.title": "读取演示稿内容与关联",
-    "ppt.cap.update.description": "更新演示稿的标题、配色或整组幻灯片；需核对读取时的版本号，避免覆盖其他编辑。",
+    "ppt.cap.update.description": "更新演示稿的标题、配色或整组幻灯片。带上读到的版本时，别处之后加的、改的幻灯片会留下，同一页两边都改了就两份都留；只带版本不带改过的幻灯片时，不同之处都算这次改的。",
     "ppt.cap.update.title": "编辑演示稿",
     "ppt.permission.actions-delegate.reason": "从项目里已安装的文档插件读取文字来生成大纲",
     "ppt.permission.artifact-read.reason": "读取已固定的演示稿版本，用于版本编号或恢复未完成的保存",

@@ -97,7 +97,7 @@ test("browsing does not set a current Goal; archive actions recover, persist on 
   // The catalog's project owns the Goal: its pages and Runtime plugin routes are served under the project prefix.
   const prefix = `/projects/${projectId}`;
   const openWork = async () => {
-    if (await evaluate("document.querySelector('[data-frame-goal-work]')?.getBoundingClientRect().width > 0")) await click("[data-frame-goal-work]");
+    await browser.openGoalWork();
     await waitFor("document.querySelector('.goal-more > summary')?.getBoundingClientRect().width > 0");
   };
   await command("Network.enable", {}, sessionId);

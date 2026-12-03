@@ -26,7 +26,6 @@ async function addGoal(origin: string, prefix: string, goalId: string) {
 
 async function openDocument(b: NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>) {
   await b.openGoalWork();
-  if (await b.evaluate("document.querySelector('[data-goal-details-toggle]')?.getAttribute('aria-expanded') === 'false'")) await b.click('[data-goal-details-toggle]');
   await b.waitFor("document.querySelector('[data-document-pane] [data-work-surface=goals]')?.checkVisibility({visibilityProperty:true})");
 }
 

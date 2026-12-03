@@ -126,9 +126,6 @@ test("BSH-08 SSC-28 a Goal follows a project-folder file with what was read, and
     const item = '[data-goal-view="V1"]:not([hidden])';
     const entry = `${item} [data-goal-materials-entry]:not([hidden] *)`;
     const info = `${item} [data-goal-info]:not([open]) > summary:not([hidden] *)`;
-    const workspace = '[data-frame-goal-work]:not([hidden] *)';
-    await waitFor(`${shown(entry)} || ${shown(info)} || ${shown(workspace)}`, 15_000);
-    if (!await evaluate(shown(entry)) && !await evaluate(shown(info))) await click(workspace);
     await waitFor(`${shown(entry)} || ${shown(info)}`, 15_000);
     if (!await evaluate(shown(entry))) await click(info);
     await waitFor(shown(entry));

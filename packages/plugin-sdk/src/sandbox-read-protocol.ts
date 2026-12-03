@@ -1,9 +1,9 @@
 import {
-  defineWorkflowContentActions, definePlacementRelationAction, defineSearchEntriesAction, defineResumeSummaryAction, defineSubjectContextAction, defineWorkTerminalPromptAction,
+  defineWorkflowContentActions, definePlacementRelationAction, defineSearchEntriesAction, defineResumeSummaryAction, defineSubjectContextAction,
   IMAGE_GENERATION_PROTOCOL, IMAGE_GENERATION_ROLES, IMAGE_GENERATION_SCHEMAS, type ImageGenerationRole,
   PLACEMENT_RELATION_ROLES, type ActionDefinition, type ActionMetadata, type PlacementRelationRole, type PlacementRelationTarget,
 } from '@molis-ai/molis-work-contracts/platform/actions';
-import { isUiSubjectContextKind, pluginErrors } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { pluginErrors } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { SandboxProtocolOperation, SandboxReadOperation } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
 import { defineArtifactPreviewAction } from '@molis-ai/molis-work-contracts/platform/actions';
 import { definePresentationOverviewAction, definePresentationValuesAction, PRESENTATION_LIMITS } from '@molis-ai/molis-work-contracts/platform/presentation';
@@ -53,9 +53,6 @@ function definitionOf(protocol: unknown, { pluginId, capabilityId, version, titl
     && protocol.subject_kinds.length > 0 && protocol.subject_kinds.length <= 20
     && protocol.subject_kinds.every(subjectKind) && new Set(protocol.subject_kinds).size === protocol.subject_kinds.length) {
     return defineResumeSummaryAction(capabilityId, version, protocol.subject_kinds, title, [...permissions]);
-  }
-  if (protocol.kind === 'work_terminal_prompt' && keys.length === 2 && isUiSubjectContextKind(protocol.subject_kind)) {
-    return defineWorkTerminalPromptAction(capabilityId, version, protocol.subject_kind, title, [...permissions]);
   }
   throw invalid('read_protocol must name one of the platform read protocols with its subject kinds');
 }

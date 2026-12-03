@@ -228,12 +228,6 @@ export function sandboxPluginManifest(input: SandboxManifestInput): PluginManife
     actions: group.operations.map(opId => sandboxActionId(actionIdentity.buildId, opId)),
   }));
   const permissionReasons = input.permissionReasons ?? input.contract?.permission_reasons;
-  const workTerminals = input.contract?.operations
-    .filter(operation => operation.read_protocol?.kind === 'work_terminal_prompt')
-    .map(operation => ({
-      subject_kind: (operation.read_protocol as { kind: 'work_terminal_prompt'; subject_kind: string }).subject_kind,
-      prompt_action: sandboxActionId(actionIdentity.buildId, operation.id),
-    }));
   const settingsEntries = (() => {
     const declared = input.contract?.settings_entries;
     if (!declared) return undefined;
@@ -256,7 +250,6 @@ export function sandboxPluginManifest(input: SandboxManifestInput): PluginManife
     publisher: input.publisher,
     ...(actions ? { actions } : {}),
     ...(readGroups ? { read_groups: readGroups } : {}),
-    ...(workTerminals?.length ? { work_terminals: workTerminals } : {}),
     ...(settingsEntries ? { settings_entries: settingsEntries } : {}),
     ...(input.contract?.presentation === undefined ? {} : { presentation: input.contract.presentation }),
     ...directoryFields(input.textDeclarations),

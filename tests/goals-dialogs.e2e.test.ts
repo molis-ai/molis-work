@@ -129,7 +129,7 @@ test("Goal dialogs create once after retry, cancel without writes, and trash/res
   assert.deepEqual(newRelations(), expectedRelations);
   const openTrash = '[data-goal-view="' + goalId + '"] [data-open-goal-trash]';
   const openTrashMenu = async () => {
-    if (await evaluate("document.querySelector('[data-frame-goal-work]')?.getBoundingClientRect().width > 0")) await click("[data-frame-goal-work]");
+    await browser.openGoalWork();
     if (!await evaluate(dom(".goal-more") + ".open")) await click(".goal-more > summary");
     await click(openTrash);
   };
@@ -301,7 +301,7 @@ test("D0209 the trash dialog settles focus after the board refresh: Escape retur
   await navigate(() => command("Page.navigate", { url: origin + prefix + "/goals/INTERFACES" }, sessionId));
   await waitFor(dom(rowTrigger("INTERFACES")));
   const openTrash = async () => {
-    if (await evaluate("document.querySelector('[data-frame-goal-work]')?.getBoundingClientRect().width > 0")) await click("[data-frame-goal-work]");
+    await browser.openGoalWork();
     if (!await evaluate(dom(".goal-more") + ".open")) await click(".goal-more > summary");
     await click(rowTrigger("INTERFACES"));
     await waitFor(dom("[data-goal-trash-dialog]") + ".open");

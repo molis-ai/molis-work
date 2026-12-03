@@ -1,4 +1,3 @@
-import { GOALS_PLUGIN_ID } from "../identity.js";
 import { dialogsClient } from "./dialogs.js";
 import { documentClient } from "./document.js";
 import { elementOf } from "./dom.js";
@@ -145,19 +144,7 @@ export function goalsPageClient(host: PageHost) {
   });
   const tree = treeClient({ treeFilter, treeFilterTrigger, treeScroll, updateGraphVisibility: momentum.updateGraphVisibility, queueSave, saveUiState });
 
-  const announceSelection = (goalId: string, item: { goal: { title: string }; status?: string; status_label?: string; status_meaning?: string; status_icon?: string; terminal_read_only?: unknown } | undefined, tui: HTMLElement | null) => {
-    const terminalPluginId = tui?.dataset.tuiPluginId || GOALS_PLUGIN_ID;
-    const terminalSubjectKind = tui?.dataset.tuiSubjectKind || "goal";
-    if (tui) {
-      tui.setAttribute("data-tui-plugin-id", terminalPluginId);
-      tui.setAttribute("data-tui-subject-kind", terminalSubjectKind);
-      tui.setAttribute("data-tui-subject-id", goalId);
-    }
-    document.dispatchEvent(new CustomEvent("molis-work:work-terminal-subject-changed", { detail: {
-      pluginId: terminalPluginId, subjectKind: terminalSubjectKind, subjectId: goalId,
-      title: item?.goal.title || goalId, status: item?.status || "", statusLabel: item?.status_label || "", statusMeaning: item?.status_meaning || "",
-      statusIconMarkup: item?.status_icon || "", readOnly: item?.terminal_read_only || null,
-    } }));
+  const announceSelection = (goalId: string, item: { goal: { title: string } } | undefined) => {
     document.dispatchEvent(new CustomEvent("molis-work:record-selected", { detail: {
       plugin: q('[data-work-surface="goals"]')?.dataset.workSurface || "goals", itemId: goalId, title: item?.goal.title || goalId,
     } }));
@@ -167,7 +154,7 @@ export function goalsPageClient(host: PageHost) {
     if (!item) return false;
     page.selected = goalId;
     momentum.rememberMomentumGoal();
-    announceSelection(goalId, item, q("[data-tui-pane]"));
+    announceSelection(goalId, item);
     tree.selectTreeGoal(goalId);
     if (workspace.dataset.navigatorView === "graph") momentum.updateGraphVisibility();
     const titleState = tabs()?.state?.();
@@ -374,9 +361,7 @@ export function goalsPageClient(host: PageHost) {
   }, { signal: languageAbort.signal });
 
   if (document.body.classList.contains("immersive-workbench")) workFrame = workFrameClient({
-    documentPane, projectId, setWorkspaceMode, setMobileView,
-    getSelected: () => page.selected, getState: () => page.state,
-    syncShell: (presenceOnly) => { if (presenceOnly) immersive()?.syncPresence(); else immersive()?.sync(); },
+    documentPane, getSelected: () => page.selected, getState: () => page.state,
   });
   frameContainer = frameContainerClient({
     showToast,
@@ -392,7 +377,6 @@ export function goalsPageClient(host: PageHost) {
     route,
     pluginTitle: (surface) => tabs()?.pluginTitle?.(surface),
     openGoalTab: (id) => tabs()?.openItem("goals", id, undefined, "frame"),
-    openGoalWork: (paneId) => tabs()?.setItemView("goals", "work", paneId),
     activateGoalsMother: () => {
       const current = tabs()?.state?.();
       const pane = current?.panes?.find((item) => item.id === current.focusedPaneId);
@@ -404,7 +388,7 @@ export function goalsPageClient(host: PageHost) {
   return pageHooks({
     host, page, goalData, documentPane, treeScroll, collectionView, documentCollection, directGoalRequested, storageKey, goalMoveReceiptKey,
     frameContainer, workFrame, stageList, visibleGoals, applySelection, restoreLastGoal, activateFocusSection, revealFocusTarget, loadGoalDocument, loadGoalDocumentInto, ensureCopiedEventDocument,
-    announceSelection, eventDocument, panels, dialogs, lifecycle, momentum, tree, relation, navigation, refresh,
+    eventDocument, panels, dialogs, lifecycle, momentum, tree, relation, navigation, refresh,
   });
 }
 

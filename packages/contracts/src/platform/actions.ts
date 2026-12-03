@@ -44,7 +44,6 @@ export * from "./local-person.js";
 export * from "./placement.js";
 export * from "./work-items.js";
 export * from "./work-executors.js";
-export * from "./work-terminal.js";
 export * from "./plugin-role-protocols.js";
 
 export type { ActionSchema } from "./action-schema.js";

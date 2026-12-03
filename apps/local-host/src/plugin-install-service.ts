@@ -92,7 +92,7 @@ export interface PluginInstallPorts {
   homeControl?(pluginId: string, action: 'disable' | 'enable' | 'uninstall', input: { keep_data: boolean; target?: PluginUninstallTarget }, caller?: InstallAuthority): Promise<PackageControlOutcome>;
   /** The release's folder of the packages it ships uninstalled (`bundledPackagesDirectory`); a Host without one ships none. */
   bundledDirectory?: string;
-  /** Synchronously notified when a publisher pin is revoked so live work terminals and open installations stop immediately (S-87). */
+  /** Synchronously notified when a publisher pin is revoked so open installations stop immediately (S-87). */
   onPublisherRevoked?(keyId: string): void;
   now?(): string;
 }

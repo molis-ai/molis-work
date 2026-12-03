@@ -15,7 +15,6 @@ import { homeIntegrationRegistry } from "./builtin-integrations.js";
 import { HomeConsentLedger } from "./home-plugin-store.js";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
 import { controlPackageInProject, installationPresentationCatalog, savedPackageSecrets, installedHomePlugins, installedPluginsInProject, installPackageInProject, personalSpacePlugins, repairInstalledPackage, type ProjectPluginHost } from "./project-plugin-ports.js";
-import { disposeWorkTerminalsForPublisher } from "./work-terminal-service.js";
 import { SandboxPackageStore } from "./sandbox-package-store.js";
 import { PLUGIN_INSTALL_PROVIDER_ID, pluginInstallDefinitions, pluginInstallHandlers, pluginInstallPerson } from "./plugin-install-actions.js";
 import { PluginInstallService, assertInstallAuthority } from "./plugin-install-service.js";
@@ -163,8 +162,7 @@ function pluginInstallServiceFor(home: string, source: ProjectPluginHost): Plugi
     control: (projectId, input) => controlPackageInProject(source, projectId, input),
     homeInstalled: keptFor => installedHomePlugins(source.homePlugins(), keptFor),
     personalSpaceInstalled: () => personalSpacePlugins(source),
-    onPublisherRevoked: keyId => {
-      disposeWorkTerminalsForPublisher(home, keyId);
+    onPublisherRevoked: () => {
       // Stopping what it signed continues after this returns; a failure is logged (the next entry or restart reconciles again), never lost.
       for (const project of source.host.projects()) {
         void source.host.withExistingRuntime(project, async runtime => {

@@ -168,7 +168,7 @@ export interface InvalidateTarget {
 | **S15** | 插件间事件总线与精准失效广播 | `events`（publishes / subscribes，去版本锁、支持宽容来源订阅与 `BlobHandle` 大载荷） | 统一精准作用域 `invalidate(target)` 打通服务端事件 → 壳层单 SSE → 目标前端帧/首页切片，消除全局失效风暴 |
 | **S16** | 插件间类型化端口连线 | `ports`（inputs / outputs / input_groups） | 取消 `default_source` 内置特权与签名锁，按类型与 `plugin_uuid` 对等连线，同分区默认放行 `scope_default` |
 | **S17** | 对象放置与跨项目搬运/复制/转成 | `placement`（convertible_from / copy_adapter / relations） | 复用推送/同步对象导出原语，流式项目复制零 50K / 512MiB 硬顶与静默标题截断，遇未启目标插件支持原地一键启用 |
-| **S18** | 对象工作终端 | `work_terminals`（subject_kind / prompt_action） | 对所有插件 100% 平权开放，支持项目内任意已授权只读/可读写目录，零专属插件样式或特权分支 |
+| **S18** | 终端的对象上下文（决定 77） | 不设 `work_terminals`；对象上下文走 `ui.subject_context`（`S06`），插件自己开终端走 `services.terminal`（`terminal:run`） | 人用的工作终端入口只在个人助理里；插件终端与助理终端共用同一套底层 |
 | **S19** | 项目引导与场景蓝图采纳 | 通用 `onboarding_intakes` ＋ `adopts`（删除 `demo_seed` / `regenerable_demo` 特殊种姓） | 去 30/80 硬顶与封闭 Schema 锁，引导文案按发现的 `manifest.name` 动态插值，绝不硬写具体插件名 |
 | **S20** | 判断规则消费场景与成果验收 | `action_scenes`（含可选默认规则，全员平权无 `host` 保留键）＋ `acceptance`（subject_kinds） | 统一经标准事件挂接平台逐项审阅栏，去硬编码条数上限与 `home_dock_default` 特例 |
 | **S21** | 外部账号连接、集成驱动与本机工具 | `integrations`（开放 source / document_import / web_search / mailbox / repository 全驱动类型）＋ `connection_services` ＋ `local_tools` | 移除平台封闭服务表与沙箱禁令（按 `C-04` 源策略校验），流式代理零 256KB/512KB 硬顶，OAuth 完成走单 SSE，生图并入统一模型提供方 |
@@ -212,7 +212,6 @@ export interface UnifiedPluginManifestSkeleton {
   readonly events?: unknown;
   readonly ports?: unknown;
   readonly placement?: unknown;
-  readonly work_terminals?: readonly unknown[];
   readonly adopts?: readonly unknown[];
   readonly action_scenes?: readonly unknown[];
   readonly acceptance?: { readonly subject_kinds: readonly string[] };

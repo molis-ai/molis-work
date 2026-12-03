@@ -52,7 +52,7 @@ test("event document pointer path covers the requirement review entry, concern b
   const history = () => app.goalEvents.listEvents(DEMO_PROJECT_ID, goalId, { limit: 100 }).events;
   async function openGoal() {
     await navigate(() => command("Page.navigate", { url: `${origin}${prefix}/goals/${goalId}` }, sessionId));
-    if (await evaluate("document.querySelector('[data-frame-goal-work]')?.getBoundingClientRect().width > 0")) await click("[data-frame-goal-work]");
+    await browser.openGoalWork();
     await waitFor(`document.querySelector('[data-goal-event-document]')?.dataset.goalView === ${JSON.stringify(goalId)}`);
   }
   async function planning() {

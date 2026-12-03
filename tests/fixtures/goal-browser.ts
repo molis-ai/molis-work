@@ -349,10 +349,6 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
           }
           const rail = element.closest('.plugin-rail-items');
           if (rail && !element.getClientRects().length && !rail.classList.contains('is-tools-open')) rail.querySelector('[data-rail-tools-toggle]')?.click();
-          // A Goal tab opens on its Frame; its workspace (directory, records, timeline) is behind 打开工作区.
-          const goalWork = element.closest('[data-goal-node-workspace], [data-goal-event-document], [data-goal-stage-list]');
-          const workEntry = [...document.querySelectorAll('[data-frame-goal-work]')].find(button => button.getClientRects().length);
-          if (goalWork && !element.getClientRects().length && workEntry) workEntry.click();
           const sourceRail = element.closest('[data-feed-source-rail]');
           if (sourceRail && !sourceRail.getClientRects().length) sourceRail.parentElement?.querySelector('[data-feed-rail-toggle]')?.click();
           const menu = element.closest('details:not([open])');
@@ -443,9 +439,21 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
       node.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window, detail: 2 }));
     })()`);
   }
-  /** Open the current Goal tab's workspace view, the way a person clicks 打开工作区 on its Frame. */
-  async function openGoalWork() {
-    await evaluate(`[...document.querySelectorAll('[data-frame-goal-work]')].find(button => button.getClientRects().length)?.click()`);
+  /** Open a Goal's work view (its directory, records and timeline): a Goal tab opens on its Frame, and the work view is that tab's
+   * `work` view, reached by a link that names it (`openView=work`) as placement's and the Feed's links do. Without an id it is the
+   * Goal shown now (its Frame, its document, or the `/goals/<id>` page); a Goal already showing its work view stays as it is. */
+  async function openGoalWork(goalId?: string) {
+    const target = await evaluate<string | null>(`(() => {
+      const shown = [...document.querySelectorAll('[data-goal-frame-surface]')].find(surface => !surface.hidden && surface.dataset.frameGoal);
+      const id = ${JSON.stringify(goalId ?? "")} || shown?.dataset.frameGoal || document.querySelector('[data-goal-event-document]')?.dataset.goalView
+        || decodeURIComponent(location.pathname.match(/\\/goals\\/([^/]+)/)?.[1] ?? '');
+      if (!id) throw new Error('No Goal is shown to open the work view of');
+      const workspace = document.querySelector('[data-goal-node-workspace]');
+      if (workspace?.getClientRects().length && workspace.dataset.expandedGoal === id) return null;
+      const url = new URL(location.pathname.match(/^\\/projects\\/[^/]+\\//)?.[0] ?? '/', location.origin);
+      url.search = new URLSearchParams({ openPlugin: 'goals', openItem: id, openView: 'work' }).toString();
+      return url.href; })()`);
+    if (target) await navigate(() => command("Page.navigate", { url: target }, sessionId));
     await waitFor("Boolean(document.querySelector('[data-goal-node-workspace]')?.getClientRects().length) && Boolean(document.querySelector('[data-goal-node-workspace]').dataset.expandedGoal)");
   }
   async function showGoalStageList() {

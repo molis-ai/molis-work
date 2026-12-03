@@ -5,8 +5,7 @@
     "connectors.cli.install",
     "connectors.connection.check",
     "connectors.local.execute",
-    "shelf.terminal.open",
-    "work_terminals.open"
+    "shelf.terminal.open"
   ],
   "external_send": [
     "account.invitation.accept",
@@ -75,7 +74,6 @@
     "assistant.panel.followups.remove",
     "goals.deliverables.remove",
     "goals.artifact_inputs.remove",
-    "risk.links.remove",
-    "work_terminals.close"
+    "risk.links.remove"
   ]
 }

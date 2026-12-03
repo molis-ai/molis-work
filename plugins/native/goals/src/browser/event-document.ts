@@ -160,10 +160,6 @@ export function eventDocumentClient(host: EventDocumentHost) {
     if (!article) return;
     const editing = article.classList.contains("is-editing-goal");
     article.querySelector(".goal-workspace-hero")?.toggleAttribute("inert", editing && narrow());
-    const frame = article.closest("[data-goal-node-workspace]");
-    if (frame?.querySelector("[data-goal-work-main]")) {
-      article.dispatchEvent(new CustomEvent("molis-work:record-panel-presence", { bubbles: true }));
-    } else frame?.querySelector("[data-tui-pane]")?.toggleAttribute("inert", editing);
     article.querySelector(".timeline-pane")?.toggleAttribute("inert", editing && narrow());
   };
   const hidePanels = (restoreFocus = false) => {

@@ -495,3 +495,12 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **其他公开形状：** `JudgmentRuleAuthoringOption.effect` 改为可选的 `EffectClass`，读不到目标动作时不给。工作台项目首页的动作描述在读不到动作时也不带 `effect`。`SandboxOperationFields` 加 `effect?: SandboxCommandEffect`，`SettingsActionsOptions.write` 必须写 `effect`。
   - **对调用方：** 插件作者给每个动作写上 `effect`：沙箱命令写 `local_write` 或 `destructive`，设置写动作同样只能是这两种之一。读效果的代码按五个值处理，判断要不要先问用 `isIrreversible`。回放语料 `generated-list` 的 v1/v2 补了命令效果，换了临时测试发布者重新签名。
   - **快照：** `pnpm api:update` 重生成 `contracts/platform/actions`、`plugin`、`permissions`、`plugin-sandbox`，`contracts/services/assistant`、`memory`，`contracts/modules/functions`，`plugin-sdk/index`、`ui`，以及 Goals 的 `contract`。
+- **第 113 批 X-T：删除按对象开的工作终端这一层**（[决定 77](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-77)，`113-6`）
+  - **`platform/plugin`（Manifest）：** 删 `work_terminals` 字段与它的检查；残留的 `work_terminals` 按未知顶层键忽略，不多出动作、不改变检查结果。
+  - **`platform/actions`、`platform/work-terminal`：** 删 `work_terminals.open/list/close/prompt@1`（提供方 `system.work-terminal`）、`WORK_TERMINAL_PATH`、`defineWorkTerminalPromptAction`、`isWorkTerminalPromptAction` 与相关类型；`/projects/:id/api/work-terminals/…` 答 404。
+  - **`plugin-sdk`：** 删 `assembleWorkTerminalPrompt`、`workTerminalDeclarationFor`、`workTerminalDeclarationProblems`；沙箱读取协议删 `work_terminal_prompt`。
+  - **`platform/ui`、`platform/dom-events`：** 删 `StageTerminalPaneModel`、`StageTerminalChoice`、`StageTerminalReadOnlyGuard`、`renderTerminalPane`、`terminal_client`、`workspace_classes`，以及 `molis-work:work-terminal-subject-changed`、`molis-work:work-terminal-subject-ready`、`molis-work:record-panel-presence` 三个事件。
+  - **Goals：** 删 `goals.work_prompt` 与页面里的终端区。
+  - **保留：** 插件自己开终端的 `services.terminal`（`terminal:run`，S-103）、`/pty` 只附着通道、页面终端零件与 `horizontal/runtime-host`。
+  - **对调用方：** 插件不再写 `work_terminals`；要给个人助理的工作终端（`117-10`）提供对象上下文，用 `ui.subject_context`。
+  - **快照：** `pnpm api:update` 重生成。

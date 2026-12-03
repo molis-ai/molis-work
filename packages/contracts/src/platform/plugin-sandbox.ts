@@ -168,8 +168,7 @@ export type SandboxReadProtocol = { kind: 'subject_context'; subject_kind: strin
   | { kind: 'presentation_overview' }
   | { kind: 'artifact_preview' }
   | { kind: 'search_entries'; kinds: readonly { kind: string; title: string; glyph?: string }[] }
-  | { kind: 'resume_summary'; subject_kinds: readonly string[] }
-  | { kind: 'work_terminal_prompt'; subject_kind: string };
+  | { kind: 'resume_summary'; subject_kinds: readonly string[] };
 
 /** The fixed public action schemas are used verbatim, outside the ordinary sandbox schema subset. */
 export interface SandboxReadOperation extends SandboxOperationFields {

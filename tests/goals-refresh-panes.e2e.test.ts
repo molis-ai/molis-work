@@ -20,12 +20,10 @@ test("QEA-113 split Goal documents follow actual pane visibility through focus, 
     }
   };
   const fresh = () => b.waitFor(`${panes}.every(pane => ${doc} && ${doc} !== pane.__beforeProjection)`, 12_000);
-  await b.navigate(() => b.command("Page.navigate", { url: b.origin + prefix + "/goals/V1?desktop=1" }, b.sessionId));
+  // V1's work view is split, so both panes show its document.
+  await b.openGoalWork("V1");
   await b.click('[data-layout-open]'); await b.click('[data-layout-split=right]');
-  await b.waitFor(`${panes}.length === 2 && document.querySelectorAll('iframe.tab-content-frame').length === 0 && ${panes}.every(pane => pane.querySelector('[data-goal-frame-surface]')?.hidden === false)`, 15_000);
-  await b.evaluate(`${panes}.forEach(pane => pane.querySelector('[data-frame-goal-work]').click())`);
-  await b.waitFor(`${panes}.every(pane => pane.querySelector('[data-goal-node-workspace]')?.hidden === false)`);
-  await b.evaluate(`${panes}.forEach(pane => { const toggle = pane.querySelector('[data-goal-details-toggle]'); if (toggle?.getAttribute('aria-expanded') === 'false') toggle.click(); })`);
+  await b.waitFor(`${panes}.length === 2 && document.querySelectorAll('iframe.tab-content-frame').length === 0 && ${panes}.every(pane => pane.querySelector('[data-goal-node-workspace]')?.hidden === false)`, 15_000);
   await b.waitFor(`${panes}.every(pane => pane.checkVisibility({visibilityProperty:true}) && pane.querySelector('[data-document-pane] [data-work-surface=goals]')?.checkVisibility({visibilityProperty:true}) && pane.querySelector('[data-goal-event-document]'))`, 15_000);
   assert.equal(await b.evaluate(`${panes}.filter(pane => pane.classList.contains('is-focused')).length`), 1);
   await mark(); await add("SPLIT-VISIBLE"); await collection("SPLIT-VISIBLE"); await fresh();

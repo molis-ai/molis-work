@@ -95,7 +95,7 @@ type Draw = (view: MolisWorkWebView) => string;
 const pages: Record<string, Draw> = {
   "page-current": (view) => renderers.renderMolisWorkWeb(view, "V1", false, false, TOKEN, false),
   "page-current-decision": (view) => renderers.renderMolisWorkWeb(view, "DECIDE", false, false, TOKEN, false),
-  "page-current-desktop": (view) => renderers.renderMolisWorkWeb(view, "V1", false, false, TOKEN, true, { claude: true }),
+  "page-current-desktop": (view) => renderers.renderMolisWorkWeb(view, "V1", false, false, TOKEN, true),
   "page-current-none": (view) => renderers.renderMolisWorkWeb(view, undefined, false, false, TOKEN, false),
   "page-archive": (view) => renderers.renderMolisWorkWeb(view, "GRAPH", true, false, TOKEN, false),
   "page-archive-none": (view) => renderers.renderMolisWorkWeb({ ...view, archived_goals: [] }, undefined, true, false, TOKEN, false),
@@ -428,6 +428,13 @@ const pages: Record<string, Draw> = {
 // instead carries the prefix the Host projects from the owner (`"prefix": "shelf"`, UiProjectedLocalePack), and the hashed
 // `workbench.<lang>.*.js` bundle name. The 36 fragment and settings records did not change. Recorded with
 // MOLIS_WORK_GOLDEN_RECORD=1 and re-verified with RECORD unset.
+// Batch 113 X-T (decision 77, the object work terminal removed): the Goal's work tab no longer draws the platform terminal pane, its
+// `terminal_read_only` client data, the runtime menu or the Goal view switch, and the Goals words for them (goal view, goal info and
+// timeline, the not-yet-connected conversation, open workspace, the terminal's parent-Goal notes) left the locale packs. Those four keys
+// left stable-keys.json and moved-words.json at the same index; the browser owner check now reads the retained `goals.chrome.back-goal-canvas`.
+// The 16 page-* records were re-recorded with MOLIS_WORK_GOLDEN_RECORD=1 and re-verified with RECORD unset: the four current pages per language
+// lose the pane (-9154 to -9202 bytes in English, -8649 to -8683 in Chinese), the four archive and trash pages 3 bytes each; view.json,
+// view-words-en.json and the 36 refresh, momentum, document and settings records did not change.
 const RECORDED = new URL("golden.json", GOLDEN);
 interface Recorded { sha256: string; length: number }
 const recorded: Record<string, Recorded> = record ? {} : JSON.parse(readFileSync(RECORDED, "utf8"));
@@ -537,13 +544,11 @@ test("RAC-2680 exact dictionary comparison checks assignment boundaries and reta
 const keys = JSON.parse(readFileSync(new URL("stable-keys.json", GOLDEN), "utf8")) as Record<"words" | "interpolation", string[]>;
 
 const reviewedChinese: Readonly<Record<string, string>> = {
-  "goals.chrome.goal-view": "目标视图",
   "goals.capsule-items.open-goal-see-latest-progress-next-step": "打开这个目标，查看最新进展和下一步。",
   "goals.guidance-document.long-term-guidance-shared-all-work-project-assistant": "这是整个项目共享的长期做事说明：项目里的个人助理、各插件 AI 和你连接的外部 AI 工具都会参考它。这里只展示当前生效的内容，可随时修改并查看历史版本。",
   "goals.guidance-document.write-complete-instruction-future-runtime-can-understand-follow": "写清楚背景和要求，方便 AI 不用猜就能直接照着做",
   "goals.guidance-document.how-runtime-uses": "AI 会怎么参考这份说明",
   "goals.guidance-document.only-active-revisions-sent-placed-before-round-s": "每次只把当前生效的说明发给 AI（放在具体任务之前）；修改或停用后，从下一次对话起生效。",
-  "goals.chrome.goal-info-timeline": "目标信息与时间线",
   "goals.inputs.create-goal": "或为这个目标新建",
   "goals.workbench-stage.goal-workspace": "目标工作区",
 };
@@ -600,15 +605,15 @@ test("FSS-36 RAC-2686 moved words retain the actual Goals reader on the Host and
     const actual = await page.evaluate<{ words: string[]; wrong: string }>(`(() => {
       ${script}
       return { words:${JSON.stringify(cases)}.map(({key,args})=>t.text(key,args)),
-        wrong:say.text({owner:"workbench",key:"goals.chrome.goal-view"}) };
+        wrong:say.text({owner:"workbench",key:"goals.chrome.back-goal-canvas"}) };
     })()`);
     assert.deepEqual(actual.words, expected, locale + " exact browser owners");
     const missing = locale === "en" ? "This text cannot be shown right now" : "这句话暂时显示不了";
     assert.equal(actual.wrong, missing, "the platform owner cannot borrow a Goals word");
-    const wrong = runWithLocale(locale, () => say.text({ owner: "workbench", key: "goals.chrome.goal-view" }));
+    const wrong = runWithLocale(locale, () => say.text({ owner: "workbench", key: "goals.chrome.back-goal-canvas" }));
     assert.equal(wrong, missing);
-    assert.deepEqual(hostTextProblems().at(-1), { code: "ui.text_missing", owner: "workbench", key: "goals.chrome.goal-view", locale });
+    assert.deepEqual(hostTextProblems().at(-1), { code: "ui.text_missing", owner: "workbench", key: "goals.chrome.back-goal-canvas", locale });
   }
   const drawnEnglish = drawn["page-current.en"] ?? runWithLocale("en", () => pages["page-current"]!(viewFor("en")));
-  assert.ok(markup(drawnEnglish).includes('aria-label="Goal view"'), "the actual Goals contribution draws its English label");
+  assert.ok(markup(drawnEnglish).includes('aria-label="Back to Goal canvas"'), "the actual Goals contribution draws its English label");
 });

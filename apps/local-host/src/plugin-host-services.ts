@@ -61,8 +61,6 @@ import { partitionOwnerFilesFor, sandboxOwnerFilesFor } from "./plugin-sandbox-o
 import { pluginMaterialsFor } from "./plugin-materials-service.js";
 import { pluginLocalToolsFor } from "./plugin-local-tools-service.js";
 import { pluginConnectionsFor } from "./plugin-connections-service.js";
-import { HomeConsentLedger } from "./home-plugin-store.js";
-import { publisherStanding } from "./installed-publisher-standing.js";
 import { pluginSourcePullFor } from "./plugin-source-pull-service.js";
 import { pluginBackgroundFor } from "./plugin-background-service.js";
 import { syncActivation, copyActivation } from "./sync-activation.js";
@@ -71,7 +69,6 @@ import { servicesUntilStopped } from "./plugin-stopped-services.js";
 import { refuseUngivenSandboxServices } from "./plugin-sandbox-start.js";
 import { pluginTerminalFor } from "./plugin-terminal-service.js";
 import { createVcsWriteClient, pluginVcsFor, pluginVcsInstall } from "./plugin-vcs-service.js";
-import { disposeWorkTerminalsForOwner, hasLiveWorkTerminals, registerWorkTerminalOwner } from "./work-terminal-service.js";
 import { pluginTextReader, registerPluginText } from "@molis-ai/molis-work-ui-host";
 import type { PluginContribution } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { runWithPluginText } from "./web-locale.js";
@@ -127,7 +124,6 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
     try {
       terminal?.dispose();
       void vcs?.dispose();
-      if (options.home) disposeWorkTerminalsForOwner({ home: options.home.directory, install_id: context.install_id, project_id: options.project_id });
     } finally {
       try {
         withdrawPages?.(); directory?.dispose(); scheduler?.dispose(); agents?.dispose(); background?.close(); withdrawCaller?.();
@@ -215,25 +211,9 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       invoke: pluginPageActions(manifest, context, { client: options.actions.client, actions: hosted.services?.actions, caller: pluginCaller, provider: providerId, submit }),
       // A page whose installation does not hold the permission it uses has lost its authority: the same 403 a Home instance's page answers.
       assertCurrent: permission => { assertActive(); if (permission) pageGrant(context, permission); } }) : undefined;
-    if (options.home) {
-      const currentRecord = readRecord();
-      const standing = currentRecord?.publisher_trust === "pinned" ? publisherStanding(new HomeConsentLedger(options.home.directory)) : undefined;
-      registerWorkTerminalOwner({
-        home: options.home.directory, install_id: context.install_id, project_id: options.project_id,
-        installation_generation: context.installation_generation, plugin_id: manifest.plugin_uuid,
-        publisher_key_id: currentRecord?.publisher_trust === "pinned" ? currentRecord.publisher_signature : null,
-        assertActive: () => {
-          assertActive();
-          if (!pluginActivationOpen(context)) throw new ActionError("actions.forbidden", "此插件实例已停止，请重新打开");
-          if (standing && currentRecord && !standing.trusted(currentRecord)) throw new ActionError("actions.forbidden", "此插件发布者已被撤销信任");
-        },
-        requireGrant: permission => { assertActive(); context.requireGrant(permission); },
-      });
-    }
     return { context: servicesUntilStopped(hosted, () => stopped, stoppedCalls), starting: run => background ? background.starting(run) : run(),
       stopProjectJobs: async projectId => { await background?.stopProjectJobs(projectId); },
-      hasProjectWork: projectId => !!background?.hasProjectWork(projectId) || !!terminal?.live()
-        || (!!options.home && hasLiveWorkTerminals({ home: options.home.directory, install_id: context.install_id, project_id: projectId })),
+      hasProjectWork: projectId => !!background?.hasProjectWork(projectId) || !!terminal?.live(),
       activeWorkCount: () => background?.activeWorkCount() ?? 0,
       revoke: () => {
         active = false;
@@ -242,7 +222,6 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
         try {
           terminal?.dispose();
           void vcs?.dispose();
-          if (options.home) disposeWorkTerminalsForOwner({ home: options.home.directory, install_id: context.install_id, project_id: options.project_id });
         } finally {
           withdrawPages?.();
           directory?.dispose();

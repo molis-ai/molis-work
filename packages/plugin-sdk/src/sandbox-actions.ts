@@ -157,7 +157,7 @@ export function sandboxOperationActions(input: { contract: SandboxPluginContract
       return 'project';
     }
     if (operation.effects.scenes?.length || operation.effects.artifacts?.length || operation.read_protocol?.kind === 'artifact_preview') return 'project';
-    if (operation.read_protocol?.kind === 'work_terminal_prompt' || operation.read_protocol?.kind === 'resume_summary'
+    if (operation.read_protocol?.kind === 'resume_summary'
       || operation.action_protocol?.kind === 'placement_relation') return 'project';
     if (operation.project_instance) {
       if (input.scope === 'home') throw pluginErrors.declaration_invalid('project_instance requires a project instance');

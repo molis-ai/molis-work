@@ -140,7 +140,7 @@ test("RAC-2566 the workbench's terminal client only attaches: no spawn carries a
     }
     assert.doesNotMatch(text, /\/api\/panels|\/api\/goals\//u, `${file} names a Host panel route`);
   }
-  assert.ok(attaches >= 2, "the page terminal and the work terminal both attach");
+  assert.ok(attaches >= 1, "the page terminal attaches");
 });
 
 test("RAC-902 a surface's terminal client rides in that surface's own bundle and reaches the terminal only through the platform's", () => {

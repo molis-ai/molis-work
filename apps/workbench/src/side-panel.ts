@@ -405,7 +405,7 @@ export const SIDE_PANE_FACTORY = String.raw`({ops,getState,save=()=>{},remember=
   // took (Pages clears formatting with it) is the editor's, and a terminal keeps Ctrl+\ for itself.
   addEventListener('keydown',e=>{
     if(e.repeat||e.isComposing||e.defaultPrevented||e.key!=='\\'||!(MAC?e.metaKey:e.ctrlKey)||e.shiftKey||e.altKey)return;
-    if(e.target?.closest?.('[data-tui-pane],.xterm'))return;
+    if(e.target?.closest?.('.xterm'))return;
     e.preventDefault();toggle();
   });
   addEventListener('keydown',e=>{

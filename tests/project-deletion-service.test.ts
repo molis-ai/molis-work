@@ -17,7 +17,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contrac
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LocalMcpServer, LocalProjectDatabase, ProjectDeletionService, createWebCatalogAccess, createMolisWorkLocalHost, installHostUiText, molisWorkHostProjectReference, runWithLocale, type ProjectDeletionPorts } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
-import { addTerminalGoal, goalTerminalsPath, linkTerminalFolder } from "./fixtures/goal-terminal.js";
+import { grantProjectTerminal, linkOutputFolder, projectTerminalProbe, startProjectTerminal, type ProjectTerminalProbe } from "./fixtures/project-terminal.js";
 
 /**
  * Deleting a project is one Host service whichever door asks: the settings page, the MCP tool and the CLI's `demo remove` (when a
@@ -128,9 +128,9 @@ test("the service lets go of the project's runtime before the directory moves, a
   assert.equal(ports.asked.length, asked);
 });
 
-/** A running Web server (the resident Host) for the Home, with no terminal. */
-async function residentHost(t: TestContext, home: string) {
-  const localHost = createMolisWorkLocalHost({ homeDirectory: home });
+/** A running Web server (the resident Host) for the Home, with no terminal; `probe` runs in its projects when given. */
+async function residentHost(t: TestContext, home: string, probe?: ProjectTerminalProbe) {
+  const localHost = createMolisWorkLocalHost({ homeDirectory: home, ...(probe ? { pluginFixtures: probe.fixtures } : {}) });
   // No injected token: the server writes the Home's own token file, which is where an MCP process finds it.
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -146,16 +146,17 @@ async function residentHost(t: TestContext, home: string) {
 }
 
 test('PCSYNC-20 recycle refuses active work and fences Runtime and PTY starts until commit; recycled projects cannot reopen', {timeout:60_000}, async t => {
-  const {home}=await scratchHome(t);
-  const resident=await residentHost(t,home);let socket:WebSocket|undefined;
+  const {directory,home}=await scratchHome(t);
+  const probe=projectTerminalProbe();
+  const resident=await residentHost(t,home,probe);let socket:WebSocket|undefined;
   t.after(async()=>{socket?.terminate();await resident.stop();});
   const {withCatalog}=resident.localHost.ensureWebCatalog(home,openMolisWorkProjectCatalog);
   const catalog=await withCatalog({homeDirectory:home},catalog=>catalog);
   const project=await catalog.createProject({display_name:'生命周期保护',actor_id:'test-user'});
   const panel=await catalog.commit(()=>catalog.terminalPanels.insert({panel_id:'plugin-reserved-terminal',install_id:'fixture-install',project_id:project.project_id,
     actor_id:'test-user',key:'reserved',subject:'goal',runtime:'command',launch_command:'/bin/cat',launch_args:[],title:'cat'},home));
-  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "goals", actor_id: "test-user" });
-  await linkTerminalFolder(catalog,project.project_id,home);addTerminalGoal(project,'goal');
+  const folder=join(directory,'workspace');await mkdir(folder);
+  await linkOutputFolder(catalog,project.project_id,await realpath(folder));await grantProjectTerminal(resident.localHost,project,probe);
   const reference=molisWorkHostProjectReference({databasePath:project.database_path,projectId:project.project_id});
   let endWork!:()=>void,started!:()=>void;
   const startedWork=new Promise<void>(resolve=>{started=resolve;});
@@ -178,20 +179,23 @@ test('PCSYNC-20 recycle refuses active work and fences Runtime and PTY starts un
   socket=new WebSocket(resident.origin.replace('http:','ws:')+'/pty');await once(socket,'open');
   const exchange=async(message:Record<string,unknown>)=>{const response=once(socket!,'message');socket!.send(JSON.stringify(message));return JSON.parse(String((await response)[0]));};
   assert.equal((await exchange({type:'auth',token:resident.token})).type,'ready');
-  const startTerminal=()=>fetch(resident.origin+goalTerminalsPath(project.project_id,'goal'),{method:'POST',
+  // The two doors to a new terminal: the probe's own command (S-103), and the project's page route a plugin page opens through.
+  const startTerminal=()=>startProjectTerminal(resident.localHost,project,probe,{key:'reservation-probe',command:'/bin/cat'}).then(
+    ()=>assert.fail('a terminal started'),(error:unknown)=>`${(error as {code?:string}).code} ${(error as Error).message}`);
+  const openPage=()=>fetch(resident.origin+`/projects/${project.project_id}/api/host/plugin-pages`,{method:'POST',
     headers:{'content-type':'application/json',origin:resident.origin,'x-molis-work-control-token':resident.token,'x-molis-work-idempotency-key':randomUUID()},
-    body:JSON.stringify({key:'reservation-probe',command:'/bin/cat'})});
+    body:JSON.stringify({plugin_id:probe.id})});
   const changing=service.changeRecycled(home,input,()=>{});
   try {
     await releasing;
     await assert.rejects(resident.localHost.withProject(reference,()=>undefined,{activatePlugins:false}),{code:'host.sync_execution_busy'});
-    const blocked=await startTerminal();
-    assert.notEqual(blocked.status,200);assert.match(await blocked.text(),/生命周期|sync_execution_busy/);
+    assert.match(await startTerminal(),/生命周期|sync_execution_busy/);
     assert.equal(catalog.recycle.inspect(project.project_id).recycled,false,'reservation alone changes no owner facts');
   } finally {finishRelease();}
   const archived=await changing;assert.equal(archived.recycled,true);
   await assert.rejects(resident.localHost.withProject(reference,()=>undefined,{activatePlugins:false}),{code:'host.project_closing'});
-  const blocked=await startTerminal();
+  assert.match(await startTerminal(),/project_closing|找不到.*项目|project_not_found/);
+  const blocked=await openPage();
   assert.notEqual(blocked.status,200);assert.match(await blocked.text(),/找不到.*项目|project_not_found/);
   assert.equal(existsSync(project.database_path),true);
   const restored=await service.changeRecycled(home,{...input,operation_id:'restore-live',expected_state:archived.state,recycled:false},()=>{});
@@ -203,10 +207,12 @@ test('PCSYNC-20 recycle refuses active work and fences Runtime and PTY starts un
 
 });
 
-/** A running Web server (the resident Host) with one live terminal on the project: a Goal's, started by Goals in a folder linked to the project. RAC-2568: the
- * Host refuses to delete the project while it runs, whichever door asks, and the record goes with the project once it is closed. */
+/** A running Web server (the resident Host) with one live terminal on the project: a plugin's, started through `services.terminal` in the project's output
+ * folder, with its work context aliased to it as an MCP client's is. RAC-2568: the Host refuses to delete the project while it runs, whichever door asks,
+ * and the record and its aliases go with the project once it is closed. */
 async function residentHostWithTerminal(t: TestContext, home: string, project: { project_id: string; database_path: string }, directory: string) {
-  const { localHost, origin, token, stop } = await residentHost(t, home);
+  const probe = projectTerminalProbe();
+  const { localHost, origin, token, stop } = await residentHost(t, home, probe);
   let socket: WebSocket | undefined;
   t.after(async () => {
     socket?.terminate();
@@ -216,18 +222,12 @@ async function residentHostWithTerminal(t: TestContext, home: string, project: {
   await mkdir(folder, { recursive: true });
   const withCatalog = localHost.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog;
   const canonical = await realpath(folder);
-  await withCatalog({ homeDirectory: home }, async catalog => {
-    if (!catalog.projectPluginMembership(project.project_id).plugins.includes("goals")) {
-      catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "goals", actor_id: "test-user" });
-    }
-    await linkTerminalFolder(catalog, project.project_id, canonical);
-  });
-  addTerminalGoal(project, "goal-terminal");
-  const opened = await fetch(origin + goalTerminalsPath(project.project_id, "goal-terminal"), { method: "POST",
-    headers: { "content-type": "application/json", origin, "x-molis-work-control-token": token, "x-molis-work-idempotency-key": randomUUID() },
-    body: JSON.stringify({ key: "deletion", command: "/bin/cat" }) });
-  assert.equal(opened.status, 200, await opened.clone().text());
-  const panel = { panel_id: (await opened.json() as { panel_id: string }).panel_id };
+  await withCatalog({ homeDirectory: home }, catalog => linkOutputFolder(catalog, project.project_id, canonical));
+  await grantProjectTerminal(localHost, project, probe);
+  const panel = { panel_id: await startProjectTerminal(localHost, project, probe, { key: "deletion", command: "/bin/cat" }) };
+  await withCatalog({ homeDirectory: home }, catalog => catalog.commit(() => {
+    catalog.terminalPanels.aliasSession({ panel_id: panel.panel_id, runtime_id: "codex", host_session_id: "deletion-terminal-session" });
+  }));
   socket = new WebSocket(origin.replace("http:", "ws:") + "/pty");
   await once(socket, "open");
   const message = (value: Record<string, unknown>, type: string) => {
@@ -246,7 +246,7 @@ async function residentHostWithTerminal(t: TestContext, home: string, project: {
     return received;
   };
   await message({ type: "auth", token }, "ready");
-  assert.equal((await message({ type: "spawn", panelId: panel.panel_id, attachOnly: true }, "spawned")).attached, true, "Goals started it");
+  assert.equal((await message({ type: "spawn", panelId: panel.panel_id, attachOnly: true }, "spawned")).attached, true, "the plugin started it");
   const closeTerminal = async () => {
     socket.send(JSON.stringify({ type: "kill", panelId: panel.panel_id }));
     assert.equal((await message({ type: "spawn", panelId: panel.panel_id, attachOnly: true }, "spawned")).attached, false);
@@ -267,14 +267,14 @@ test("the MCP tool asks the resident Host: a live terminal stops it (409), and o
   const project = (await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "有终端的项目", actor_id: "test-user" })));
   const { localHost, origin, closeTerminal, panelId } = await residentHostWithTerminal(t, home, project, directory);
   withCatalog = localHost.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog;
-  // The terminal's own work context is an alias of it; deleting the project takes the alias with it (RAC-2568).
+  // A terminal answers to its own work context and to the runtime session it reported: two aliases; deleting the project takes both (RAC-2568).
   const aliases = () => {
     // The catalog's own connection, as the Host in this process opens it.
     const db = openTestSqlite(join(home, "projects", "catalog.db"), { readonly: true });
     try { return Number((db.prepare("SELECT COUNT(*) AS count FROM plugin_terminal_panel_aliases WHERE panel_id = ?").get(panelId) as { count: number }).count); }
     finally { db.close(); }
   };
-  assert.equal(aliases(), 1);
+  assert.equal(aliases(), 2);
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
   // The forwarding process assembles protocol metadata without opening a Home or project runtime of its own.
   const mcpHost = createMolisWorkLocalHost({});

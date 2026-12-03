@@ -451,7 +451,6 @@ tests/web-mutation-key-settle.test.ts
 tests/web-route-table.test.ts
 tests/web-service-settings-client.test.ts
 tests/work-placement.test.ts
-tests/work-terminal-client.test.ts
 tests/workbench-asset-cache.test.ts
 tests/served-script-text.test.ts
 tests/workbench-local-links.test.ts
@@ -513,7 +512,6 @@ tests/goal-events-state.test.ts
 
 tests/desktop-account-entry.test.ts
 tests/project-guidance-actions.test.ts
-tests/goals-terminal.test.ts
 tests/anysearch-single-owner.test.ts
 
 # Security refusals only the full suite ran (user 12-02): fast, non-browser files that assert a C-xx / S-xx refusal itself and that no

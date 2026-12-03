@@ -38,16 +38,6 @@ test("Goal Frame keeps the outer tabs and layout offers explicit bottom splittin
     const state = await command("Runtime.evaluate", { expression: "(()=>({surface:document.body?.dataset.desktopSurface,panes:[...document.querySelectorAll('[data-tab-pane]')].map(p=>({id:p.dataset.tabPane,current:p.querySelector('.tab-item[aria-current]')?.outerHTML.slice(0,200),goal:p.querySelector('[data-goal-frame-surface]:not([hidden])')?.dataset.frameGoal}))}))()", returnByValue: true }, sessionId, 1500).catch(observation => ({ unavailable: String(observation) }));
     t.diagnostic("T405 product after split " + JSON.stringify({ paneReads, state })); throw error;
   }
-  const paneIds = await evaluate<string[]>("[...document.querySelectorAll('[data-tab-pane]')].map(p=>p.dataset.tabPane)");
-  const [paneId, otherPaneId] = paneIds;
-  const pane = (id: string) => `document.querySelector('[data-tab-pane="${id}"]')`;
-  await evaluate(`${pane(paneId)}.querySelector('[data-frame-goal-work]').click()`);
-  // 打开工作区 turns that pane, and only that pane, to the Goal's work view, and the workspace remembers it for the pane's tab.
-  await waitFor(`${pane(paneId)}.querySelector('[data-goal-frame-surface]')?.hidden !== false && ${pane(paneId)}.querySelector('[data-goal-node-workspace]')?.hidden === false`);
-  await waitFor(`(() => { const saved = JSON.parse(localStorage.getItem('molis-work-tab-workspace:${projectId}'))?.panes.find(p=>p.id==='${paneId}'); return saved?.tabs.find(tab=>tab.id===saved.activeTabId)?.view==='work'; })()`);
-  assert.equal(await evaluate(`!${pane(otherPaneId)}.querySelector('[data-goal-frame-surface]').hidden && ${pane(otherPaneId)}.querySelector('[data-goal-frame-surface]').dataset.frameGoal==='CORE'`), true);
-  // The Goal's document then loads into that pane; it is a full document read, slower than the switch itself.
-  await waitFor(`${pane(paneId)}.querySelector('[data-goal-view]')?.dataset.goalView==='CORE' && !${pane(paneId)}.querySelector('[data-document-pane]').hasAttribute('aria-busy')`, 8_000);
 });
 
 test("Feed task creation is a scoped panel with validation and persistent schedule", { timeout: 60_000 }, async t => {

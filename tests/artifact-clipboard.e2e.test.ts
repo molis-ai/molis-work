@@ -71,10 +71,10 @@ test("migrated result reference copies exact text and handles denied clipboard p
   await command("Browser.grantPermissions", { origin, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
   await command("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
-  await command("Page.navigate", { url: origin + "/goals/V1" }, sessionId);
+  // V1's records live in its Goal tab's work view, opened by a link that names that view.
+  await command("Page.navigate", { url: origin + "/?openPlugin=goals&openItem=V1&openView=work" }, sessionId);
   await command("Page.bringToFront", {}, sessionId);
-  await waitFor("document.readyState === 'complete' && document.querySelector('[data-goal-event-document]')");
-  if (await evaluate("document.querySelector('[data-frame-goal-work]')?.getBoundingClientRect().width > 0")) await click("[data-frame-goal-work]");
+  await waitFor("document.readyState === 'complete' && document.querySelector('[data-goal-event-document]') && document.querySelector('[data-goal-node-workspace]')?.getClientRects().length > 0");
   await click('[data-goal-event-document]:not([hidden]) [data-event-reader="description"]');
   await waitFor("document.querySelector('[data-event-panel=\"description\"]')?.hidden === false");
   const copySelector = `[data-copy-value=${JSON.stringify(reference)}]`;

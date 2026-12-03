@@ -22,6 +22,7 @@ import { activeLocale } from './web-locale.js';
 import { sandboxTextPacks } from './ui-text-provider.js';
 import { capabilityLimits, capabilityPolicyBinding, latestCapability, slowOperations, type Lane, type CapabilityExecution } from './installed-plugin-capabilities.js';
 import { projectInstalledPermissions } from './installed-permission-projection.js';
+import { packageAgentBodies } from './installed-agent-bodies.js';
 
 /** A sandbox error after which the process is not used again: the next call starts a new one. */
 export const GONE = new Set(['sandbox.process_exit', 'sandbox.stopped', 'sandbox.cancelled', 'sandbox.start_failed', 'sandbox.start_timeout', 'sandbox.operation_timeout', 'sandbox.memory_limit', 'sandbox.cpu_limit', 'sandbox.channel_limit', 'sandbox.channel_error', 'sandbox.protocol_error']);
@@ -55,19 +56,6 @@ export interface SandboxedPluginHost {
   /** Throws when the installation (or the publisher behind it) is no longer one that may act; asked before every effect of every service, storage included. */
   assertLive?(identity: Readonly<SandboxIdentity>): void;
   grantedCapabilities?(identity: Readonly<SandboxIdentity>): readonly string[];
-}
-
-function packageAgentBodies(release: InstalledRelease): Pick<PluginDefinition, "agent_prompt_names" | "agent_prompts" | "methods"> {
-  const packaged = release.packaged, bodies = packaged?.agentBodies;
-  if (!bodies) return {};
-  const roles = bodies.filter(item => item.kind === 'role');
-  return {
-    agent_prompt_names: Object.fromEntries(roles.map(item => [item.prompt_id!, { title: item.name, purpose: item.purpose }])),
-    agent_prompts: roles.map(item => ({ prompt_id: item.prompt_id!, version: 1, layer: 'role', body: item.body })),
-    methods: packaged!.manifest.methods?.map(({ body: _path, ...declared }) => ({
-      ...declared, body: bodies.find(item => item.kind === 'method' && item.entry_id === declared.skill_id)?.body ?? '',
-    })) ?? [],
-  };
 }
 
 /** The candidate sees one read-only broker on the original installation, before the SQL worker is called. */

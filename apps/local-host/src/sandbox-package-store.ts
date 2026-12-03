@@ -9,10 +9,10 @@ import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { atomicWriteFileSync, readSnapshotFile } from "@molis-ai/molis-work-storage";
 import { join } from 'node:path';
-import { pluginErrors, SANDBOX_PACKAGE_FILES, type PluginInstanceRecord, type PluginManifest, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { pluginErrors, PLUGIN_PACKAGE_FILES, SANDBOX_PACKAGE_FILES, type PluginInstanceRecord, type PluginManifest, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { SandboxPluginContract } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
 import { pluginManifestDigest, verifyPluginPackageSignature } from '@molis-ai/molis-work-plugin-runtime';
-import { isContentPackage, isIntegrationPackage, readKeptPackage, type KeptPackage, type SandboxPackage } from './sandbox-package.js';
+import { isCodePackage, isContentPackage, isIntegrationPackage, readKeptPackage, type KeptPackage, type SandboxPackage } from './sandbox-package.js';
 import type { InstalledRelease } from './installed-release.js';
 
 /** `ENOENT` is a missing package; any other failure to read a file that should be there is an invalid one. */
@@ -20,6 +20,12 @@ const missingOr = (error: unknown, said: string) => (error as { code?: unknown }
 
 
 export const BUNDLE_FILE = 'bundle.json';
+
+/** The code files a package keeps beside its bundle, each as the signed payload has it: what the plugin runs from, and what is checked when it is read back. */
+function keptCode(pkg: KeptPackage): Array<readonly [string, Uint8Array]> {
+  if (isCodePackage(pkg)) return [[PLUGIN_PACKAGE_FILES.entry, pkg.code], ...(pkg.client ? [[PLUGIN_PACKAGE_FILES.client, pkg.client] as const] : [])];
+  return 'entrypoint' in pkg ? [[SANDBOX_PACKAGE_FILES.entrypoint, pkg.entrypoint]] : [];
+}
 export const sandboxEditionKey = (pluginId: string, keyId: string, version: string) =>
   createHash('sha256').update(JSON.stringify([pluginId, keyId, version])).digest('hex').slice(0, 32);
 
@@ -30,9 +36,11 @@ export const sandboxEditionKey = (pluginId: string, keyId: string, version: stri
  */
 export function packagedRelease(pkg: KeptPackage, directory: string, publishedAt: string): InstalledRelease {
   const { manifest } = pkg;
-  const contract: SandboxPluginContract = isContentPackage(pkg)
+  const contract: SandboxPluginContract = isContentPackage(pkg) || isCodePackage(pkg)
     ? { version: 1, pluginId: manifest.plugin_uuid, revision: pluginManifestDigest(manifest), operations: [], entities: [], pages: [], acceptance: [] } : pkg.contract;
-  const app: Pick<SandboxPackage, 'parts' | 'nodes' | 'prompts' | 'presentation' | 'ui'> = isContentPackage(pkg) || isIntegrationPackage(pkg) ? { parts: [], nodes: [], prompts: [] } : pkg;
+  const app: Pick<SandboxPackage, 'parts' | 'nodes' | 'prompts' | 'presentation' | 'ui'> = isContentPackage(pkg) || isCodePackage(pkg) || isIntegrationPackage(pkg)
+    ? { parts: [], nodes: [], prompts: [] } : pkg;
+  const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
   const blueprint = isContentPackage(pkg) ? pkg.blueprint : undefined;
   return {
     // Names this plugin under this publisher: its actions are registered as `generated.<first 8>.<operation>`, so two plugins of one publisher must differ.
@@ -40,9 +48,11 @@ export function packagedRelease(pkg: KeptPackage, directory: string, publishedAt
     design: { id: contract.revision, title: manifest.name, description: '', rationale: '', journey: [], contract, parts: app.parts, acceptance: [],
       ...(app.presentation ? { presentation: app.presentation } : {}), ...(app.ui ? { ui: app.ui } : {}) },
     nodes: app.nodes, manifest: { version: 1, pluginId: contract.pluginId, revision: contract.revision, effects: pkg.permissions },
-    directory, bundlePath: join(directory, SANDBOX_PACKAGE_FILES.entrypoint), packagePath: directory, permissions: pkg.permissions, publishedAt, prompts: app.prompts,
+    directory, bundlePath: join(directory, isCodePackage(pkg) ? PLUGIN_PACKAGE_FILES.entry : SANDBOX_PACKAGE_FILES.entrypoint), packagePath: directory,
+    permissions: pkg.permissions, publishedAt, prompts: app.prompts,
     packaged: { manifest, localePacks: pkg.localePacks, ...('agentBodies' in pkg ? { agentBodies: pkg.agentBodies } : {}), ...(blueprint ? { blueprint } : {}),
-      ...('entrypoint' in pkg ? { entrypointSha256: createHash('sha256').update(pkg.entrypoint).digest('hex') } : {}) },
+      ...('entrypoint' in pkg ? { entrypointSha256: sha256(pkg.entrypoint) } : {}),
+      ...(isCodePackage(pkg) ? { code: { entrySha256: sha256(pkg.code), ...(pkg.client ? { clientSha256: sha256(pkg.client) } : {}) } } : {}) },
   };
 }
 
@@ -71,7 +81,7 @@ export class SandboxPackageStore {
     const write = (name: string, content: string | Uint8Array) => {
       atomicWriteFileSync(join(directory, name), typeof content === 'string' ? content : Buffer.from(content), { mode: 0o400, durable: true });
     };
-    if ('entrypoint' in pkg) write(SANDBOX_PACKAGE_FILES.entrypoint, pkg.entrypoint);
+    for (const [name, bytes] of keptCode(pkg)) write(name, bytes);
     write(BUNDLE_FILE, text);
     return directory;
   }
@@ -242,17 +252,17 @@ export class SandboxPackageStore {
     const source = replacement === undefined ? kept! : exact(this.envelope(replacement, id, key, version));
     if (kept && source.bundle.signature?.value_base64 !== kept.bundle.signature?.value_base64)
       throw pluginErrors.package_invalid('请选择本次安装使用的原签名包');
-    if ('entrypoint' in source.pkg) atomicWriteFileSync(join(directory, SANDBOX_PACKAGE_FILES.entrypoint), Buffer.from(source.pkg.entrypoint), { mode: 0o400, durable: true });
+    for (const [name, bytes] of keptCode(source.pkg)) atomicWriteFileSync(join(directory, name), Buffer.from(bytes), { mode: 0o400, durable: true });
     if (!kept) atomicWriteFileSync(join(directory, BUNDLE_FILE), JSON.stringify(source.bundle), { mode: 0o400, durable: true });
   }
 
   private read(pluginId: string, keyId: string, version: string) {
     const directory = this.directory(pluginId, keyId, version);
     const { pkg, bundle } = this.readEnvelope(directory, pluginId, keyId, version);
-    if ('entrypoint' in pkg) {
-      let entry: Buffer;
-      try { entry = readSnapshotFile(join(directory, SANDBOX_PACKAGE_FILES.entrypoint), 16 * 1024 * 1024); } catch (error) { throw missingOr(error, '找不到已安装插件的代码：' + pluginId + ' ' + version); }
-      if (!entry.equals(Buffer.from(pkg.entrypoint))) throw pluginErrors.package_invalid('已存的插件代码被改过：' + pluginId + ' ' + version);
+    for (const [name, bytes] of keptCode(pkg)) {
+      let kept: Buffer;
+      try { kept = readSnapshotFile(join(directory, name), bytes.length + 1); } catch (error) { throw missingOr(error, '找不到已安装插件的代码：' + pluginId + ' ' + version); }
+      if (!kept.equals(Buffer.from(bytes))) throw pluginErrors.package_invalid('已存的插件代码被改过：' + pluginId + ' ' + version);
     }
     return { pkg, bundle, directory };
   }

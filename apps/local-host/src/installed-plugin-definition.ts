@@ -2,6 +2,8 @@ import type { PluginDefinition, PluginManifest } from '@molis-ai/molis-work-cont
 import type { SandboxEffects, SandboxIdentity } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
 import type { SandboxServices, SandboxServiceContext } from '@molis-ai/molis-work-plugin-sandbox';
 import { sandboxedPluginDefinition } from './installed-plugin-sandbox-definition.js';
+import { codePackageDefinition } from './installed-code-definition.js';
+import type { ExtensionHost } from './extension-host/extension-host.js';
 import type { CatalogCapability } from './installed-plugin-catalog.js';
 import type { InstalledRelease } from './installed-release.js';
 import { covered } from './installed-plugin-lifecycle.js';
@@ -22,6 +24,8 @@ export interface InstalledDefinitionPorts {
   grantedCapabilities(identity: Readonly<SandboxIdentity>): readonly string[];
   /** A project package's executor has no Home services; hold only its verified Agent declarations while this definition runs. */
   holdAgentDefinitions?(definition: PluginDefinition, installId: string): (() => void) | undefined;
+  /** The Home's ExtensionHost, where every code package's code runs. */
+  extensionHost?(): Promise<ExtensionHost>;
   /** An integration package's definition (BL-530): only the Home's instance runs them, so only the Home gives this. */
   integration?(release: InstalledRelease, approved: SandboxEffects, assertLive: (identity: Readonly<SandboxIdentity>) => void): PluginDefinition;
 }
@@ -41,6 +45,13 @@ export function installedDefinitions(ports: InstalledDefinitionPorts) {
       if (!covered(release.permissions, approved)) throw new Error('此版本的安装批准不足，请重新确认权限');
       const prior = definitions.get(keyOf(release));
       if (prior) return prior.value;
+      if (release.packaged.code) {
+        if (!ports.extensionHost) throw new Error('这个宿主没有接上插件进程');
+        const value = codePackageDefinition(release, { host: ports.extensionHost, hold: ports.holdAgentDefinitions });
+        rememberInstalledActionSource(value, release, ports.grantedCapabilities); projectInstalledPermissions(value, release);
+        definitions.set(keyOf(release), { pluginId: release.pluginId, value });
+        return value;
+      }
       if (release.packaged.manifest.kind === 'integration') {
         if (!ports.integration) throw new Error('这个宿主没有接上集成包的运行');
         const value = ports.integration(release, release.permissions, ports.assertInstalled);

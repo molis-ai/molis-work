@@ -1,0 +1,131 @@
+/**
+ * The code package (`PLUGIN_PACKAGE_FILES`), the one install format every plugin is built to, and the definition the Host runs it
+ * by: its code runs in the Home's ExtensionHost, one worker per running instance, started again on the next use when it ended.
+ */
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PLUGIN_PACKAGE_FILES, type PluginContribution, type PluginManifest, type PluginPackagePayload, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import {
+  assertCodeRoots, codePackageDefinition, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
+  isCodePayload, readCodePackage,
+} from "@molis-ai/molis-work-app-local-host";
+
+const PLUGIN = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b";
+
+function manifest(over: Partial<PluginManifest> = {}): PluginManifest {
+  return { plugin_uuid: PLUGIN, version: "1.0.0", name: "Counter", kind: "app",
+    publisher: { publisher_id: "example", signature: "code-package-test" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+    permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...over };
+}
+
+function payload(files: Record<string, string>, declared = manifest()): PluginPackagePayload {
+  const all = { [PLUGIN_PACKAGE_FILES.manifest]: JSON.stringify(declared), ...files };
+  return { manifest: declared, files: Object.entries(all).map(([path, content]) => ({ path, content_base64: Buffer.from(content).toString("base64") })) };
+}
+
+const refused = (run: () => unknown, detail: RegExp) => assert.throws(run, (error: unknown) =>
+  error instanceof ActionError && error.code === "plugin.declaration_invalid" && detail.test(JSON.stringify({ message: error.message, details: error.details })));
+
+test("a code package is read into its Manifest, its code and its page, exactly as shipped", () => {
+  const read = readCodePackage(payload({ [PLUGIN_PACKAGE_FILES.entry]: "export default {};\n", [PLUGIN_PACKAGE_FILES.client]: "export default () => {};\n" }));
+  assert.equal(read.manifest.plugin_uuid, PLUGIN);
+  assert.equal(Buffer.from(read.code).toString(), "export default {};\n");
+  assert.equal(Buffer.from(read.client!).toString(), "export default () => {};\n");
+  assert.deepEqual(read.permissions, {}, "the package adds nothing to what its Manifest declares");
+  assert.equal(isCodePayload(payload({ [PLUGIN_PACKAGE_FILES.entry]: "export default {};\n" })), true);
+  assert.equal(isCodePayload(payload({})), false);
+});
+
+test("a code package holding a file its format has no place for, a different manifest.json, or empty code is refused", () => {
+  const entry = { [PLUGIN_PACKAGE_FILES.entry]: "export default {};\n" };
+  refused(() => readCodePackage(payload({ ...entry, "extra.js": "1" })), /extra\.js/);
+  const shipped = payload(entry);
+  shipped.files = shipped.files.map(file => file.path === PLUGIN_PACKAGE_FILES.manifest
+    ? { ...file, content_base64: Buffer.from(JSON.stringify(manifest({ name: "Other" }))).toString("base64") } : file);
+  refused(() => readCodePackage(shipped), /manifest\.json/);
+  refused(() => readCodePackage(payload({ [PLUGIN_PACKAGE_FILES.entry]: "" })), /index\.mjs/);
+  refused(() => readCodePackage(payload({ ...entry, [PLUGIN_PACKAGE_FILES.client]: "" })), /client\.mjs/);
+});
+
+let home: string;
+let host: ExtensionHost;
+let entries = 0;
+
+before(async () => {
+  home = await realpath(await mkdtemp(join(tmpdir(), "code-package-home-")));
+  await mkdir(join(home, "plugin-packages"));
+  const roots = assertCodeRoots(extensionHostCodeRoots(home), { home, allowedInHome: [join(home, "plugin-packages")] });
+  const launch = process.platform === "darwin" ? await extensionHostLaunch(roots) : { command: process.execPath, args: confinedNodeArgs(roots), cwd: EXTENSION_HOST_DIRECTORY };
+  host = new ExtensionHost({ launch, silenceMs: 1_000 });
+});
+after(async () => {
+  await host.stop();
+  await rm(home, { recursive: true, force: true });
+});
+
+/** A code package's code as installed, and the definition the Host runs it by. */
+async function installed(source: string) {
+  const directory = join(home, "plugin-packages", `edition-${++entries}`);
+  await mkdir(directory, { recursive: true });
+  await writeFile(join(directory, PLUGIN_PACKAGE_FILES.entry), source);
+  const release = { bundlePath: join(directory, PLUGIN_PACKAGE_FILES.entry), packaged: { manifest: manifest(), code: { entrySha256: "test" } } } as unknown as Parameters<typeof codePackageDefinition>[0];
+  return codePackageDefinition(release, { host: async () => host });
+}
+
+// Each start of the code counts in its own worker: a count of 1 after a restart is a fresh worker.
+const COUNTER = `let starts = 0, calls = 0;
+export default {
+  start(context) {
+    starts += 1;
+    return { kind: "app", views: [], actions: [{ capability_id: "counter.count", handle() { calls += 1; return { starts, calls, project: context.project_id }; } },
+      { capability_id: "counter.hang", handle() { for (;;) {} } }] };
+  },
+  stop() { starts = -1; },
+};\n`;
+
+const context = (project_id: string) => ({ install_id: "install-1", project_id }) as unknown as PluginStartContext;
+const action = (contribution: PluginContribution, id: string) =>
+  (contribution as { actions: Array<{ capability_id: string; handle(input?: unknown): unknown }> }).actions.find(item => item.capability_id === id)!.handle;
+
+test("each partition's instance of a code package runs its code in a worker of its own", async () => {
+  const definition = await installed(COUNTER);
+  assert.equal(definition.execution, "sandbox", "the code does not run in the Host process");
+  const first = await definition.start(context("p1")), second = await definition.start(context("p2"));
+  assert.deepEqual(await action(first, "counter.count")(), { starts: 1, calls: 1, project: "p1" });
+  assert.deepEqual(await action(first, "counter.count")(), { starts: 1, calls: 2, project: "p1" });
+  assert.deepEqual(await action(second, "counter.count")(), { starts: 1, calls: 1, project: "p2" }, "nothing is shared with the other partition's instance");
+  await definition.stop!(context("p1"));
+  await definition.stop!(context("p2"));
+});
+
+test("a code package's instance that stopped answering is started again on its next use; the hanging call is not repeated", async () => {
+  const definition = await installed(COUNTER);
+  const contribution = await definition.start(context("p1"));
+  assert.deepEqual(await action(contribution, "counter.count")(), { starts: 1, calls: 1, project: "p1" });
+  assert.throws(() => action(contribution, "counter.hang")(), (error: unknown) => error instanceof ActionError && error.code === "extension_host.not_answering");
+  // The same function the Runtime holds reaches a new worker, started with the context the instance was started with.
+  assert.deepEqual(await action(contribution, "counter.count")(), { starts: 1, calls: 1, project: "p1" });
+  assert.deepEqual(await action(contribution, "counter.count")(), { starts: 1, calls: 2, project: "p1" });
+  await definition.stop!(context("p1"));
+});
+
+test("a stopped instance of a code package is not started again by a call it handed out", async () => {
+  const definition = await installed(COUNTER);
+  const contribution = await definition.start(context("p1"));
+  await definition.stop!(context("p1"));
+  assert.throws(() => action(contribution, "counter.count")(), (error: unknown) => error instanceof ActionError && error.code === "extension_host.plugin_stopped");
+  // Started again by the Runtime, it runs as new.
+  const again = await definition.start(context("p1"));
+  assert.deepEqual(await action(again, "counter.count")(), { starts: 1, calls: 1, project: "p1" });
+  await definition.stop!(context("p1"));
+});
+
+test("a code package whose start fails leaves no worker running and can be started again", async () => {
+  const definition = await installed(`let tries = 0; export default { start() { tries += 1; throw new Error("not ready"); } };\n`);
+  await assert.rejects(definition.start(context("p1")), /not ready/);
+  await assert.rejects(definition.start(context("p1")), /not ready/, "a failed start leaves nothing behind that refuses the next");
+});

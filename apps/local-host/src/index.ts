@@ -508,4 +508,7 @@ export { assistantSettingActions, assistantSettingOwner } from "./assistant/assi
 export { HOME_PLATFORM_SURFACE_ROUTES } from "./platform-surface-routes.js";
 export { pluginDatabaseClient } from "./plugin-database-client.js";
 export { EXTENSION_HOST_SILENCE_MS, ExtensionHost, type ExtensionHostOptions } from "./extension-host/extension-host.js";
+export { homeExtensionHost, closeHomeExtensionHost } from "./extension-host/home-extension-host.js";
+export { isCodePayload, readCodePackage, type CodePackage } from "./code-package.js";
+export { codePackageDefinition, type CodeDefinitionPorts } from "./installed-code-definition.js";
 export { assertCodeRoots, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, extensionHostCodeRoots, extensionHostLaunch, type ExtensionHostLaunch } from "./extension-host/launch.js";

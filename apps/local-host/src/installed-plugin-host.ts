@@ -39,6 +39,7 @@ import { installedApprovals, installedCatalog, installedOffers, installedRecords
 import { forgetTaskGrantSubjects } from './task-grant-subjects.js';
 import { RecoveryErrors } from './installed-recovery-errors.js';
 import { hostLog } from './host-log.js';
+import { homeExtensionHost } from './extension-host/home-extension-host.js';
 import type { PluginUninstallTarget } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 
 export interface InstalledPluginHostOptions {
@@ -229,6 +230,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   const expose: typeof exposeActions = (release, onFailure) => release.packaged?.manifest.kind === 'integration' ? integrations.attach(release) : exposeActions(release, onFailure);
   const connections = createCallConnectionsPort(homeDirectory);
   const { definition, manifestOf, forget: forgetDefinitions } = installedDefinitions({ home: homeDirectory, catalog, capabilityFor, network, assertInstalled, grantedCapabilities,
+    extensionHost: () => homeExtensionHost(homeDirectory),
     integration: (release, approved, assertLive) => sandboxedIntegrationDefinition(release, approved, { home: homeDirectory, connections, assertLive }),
     holdAgentDefinitions: (definition, installId) => registerPluginAgentDefinitions(pluginHomeFor(homeDirectory), definition, installId, platform.runtime.get(installId)) });
   const declared = declaredOnlyHolds(pluginHomeFor(homeDirectory));

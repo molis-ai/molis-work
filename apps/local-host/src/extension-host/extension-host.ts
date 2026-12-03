@@ -53,7 +53,15 @@ receiveErrorsAs(sent => new ActionError(sent.code!, sent.message, {
 sendDatabaseBridges();
 
 const refused = (message: string) => new ActionError("extension_host.call_refused", message, { kind: "forbidden" });
-const stopped = (plugin: string) => new ActionError("extension_host.plugin_stopped", "The plugin stopped", { kind: "unavailable", details: { plugin_uuid: plugin } });
+/** A call into a plugin instance that is not running, or that stopped while the call ran. */
+export const pluginStopped = (plugin_uuid: string) => new ActionError("extension_host.plugin_stopped", "The plugin stopped", { kind: "unavailable", details: { plugin_uuid } });
+
+/** Which plugin an instance runs, for what the person and the logs are told about it. */
+export interface ExtensionHostPlugin {
+  readonly plugin_uuid: string;
+  /** The plugin's name as its Manifest gives it. */
+  readonly name: string;
+}
 
 /** A Host call a plugin is running in: the token the plugin carries back, and the Host context its calls run in. */
 class HostCall implements ServedCall {
@@ -87,7 +95,7 @@ class PluginChannel {
   readonly peer: Peer<HostCall>;
   loading?: { resolve(definition: PluginDefinition): void; reject(error: unknown): void };
 
-  constructor(readonly plugin: string, readonly name: string, private readonly host: PluginChannelHost) {
+  constructor(readonly plugin: string, readonly about: ExtensionHostPlugin, private readonly host: PluginChannelHost) {
     this.activation = this.#hostCall();
     this.calls.set(this.activation.token, this.activation);
     this.peer = new Peer<HostCall>({
@@ -154,8 +162,19 @@ interface RunningProcess {
   readonly started: { ready(): void; failed(error: unknown): void };
 }
 
+/**
+ * The name of one worker on the wire: the instance and a number no earlier worker had. An instance unloaded and loaded again gets a new
+ * worker before the old one has finished ending, and nothing the old one still sends (its exit included) reaches the new.
+ */
+const workerOf = (instance: string, serial: number) => `${instance}#${serial}`;
+const instanceOf = (worker: string) => worker.slice(0, worker.lastIndexOf("#"));
+
 export class ExtensionHost {
+  /** Each running worker's channel, by its name on the wire. */
   readonly #plugins = new Map<string, PluginChannel>();
+  /** Each instance's current worker. */
+  readonly #instances = new Map<string, string>();
+  #serial = 0;
   /** Messages that arrived while the Host was blocked on another plugin: handled once the Host's stack has unwound. */
   readonly #deferred: FromRelay[] = [];
   #process?: RunningProcess;
@@ -163,23 +182,45 @@ export class ExtensionHost {
   constructor(private readonly options: ExtensionHostOptions) {}
 
   /**
-   * Start the plugin's worker and load its code; the definition's functions call into it. `name` is the plugin's name as its Manifest
-   * gives it, for what the person is told about it. A plugin stopped or ended may be loaded again.
+   * Start a worker for one running instance of a plugin (`instance`, the Host's own key: one per partition the plugin runs in) and load
+   * the plugin's code in it; the definition's functions call into it. Unloading the instance ends its worker and drops every Host function
+   * handed to it, so an instance stopped in one partition holds nothing of the Host's. An instance stopped or ended may be loaded again.
    */
-  async load(plugin: string, entry: string, name: string): Promise<PluginDefinition> {
-    if (this.#plugins.has(plugin)) throw new Error(`The plugin ${plugin} is already loaded`);
-    await this.#ensure().ready;
-    const channel = new PluginChannel(plugin, name, {
+  async load(instance: string, entry: string, about: ExtensionHostPlugin): Promise<PluginDefinition> {
+    if (this.running(instance)) throw new Error(`The plugin instance ${instance} is already loaded`);
+    const worker = workerOf(instance, ++this.#serial);
+    this.#instances.set(instance, worker);
+    try { await this.#ensure().ready; } catch (error) { this.#forget(worker); throw error; }
+    // Unloaded, or loaded again, while the process was starting.
+    if (this.#instances.get(instance) !== worker) throw pluginStopped(about.plugin_uuid);
+    const channel = new PluginChannel(worker, about, {
       send: message => this.#send(message), next: id => this.#next(id), silenceMs: this.#silenceMs, notAnswering: id => this.#notAnswering(id),
     });
-    this.#plugins.set(plugin, channel);
+    this.#plugins.set(worker, channel);
     const loaded = new Promise<PluginDefinition>((resolve, reject) => { channel.loading = { resolve, reject }; });
-    this.#send({ t: "load", plugin, entry });
+    this.#send({ t: "load", plugin: worker, entry });
     return loaded;
   }
 
-  /** End the plugin's worker. Its calls still running fail; nothing it sends afterwards reaches the Host. */
-  unload(plugin: string): void { this.#end(plugin, stopped(plugin)); }
+  /** End the instance's worker. Its calls still running fail; nothing it sends afterwards reaches the Host. */
+  unload(instance: string): void {
+    const worker = this.#instances.get(instance);
+    if (worker === undefined) return;
+    this.#instances.delete(instance);
+    this.#end(worker, this.#stopped(worker));
+  }
+
+  /** Whether the instance's worker is running (loaded, or loading). */
+  running(instance: string): boolean { return this.#instances.has(instance); }
+
+  /** Drop a worker that ended: its channel, and its instance's name for it when it is still the current one. */
+  #forget(worker: string): void {
+    this.#plugins.delete(worker);
+    const instance = instanceOf(worker);
+    if (this.#instances.get(instance) === worker) this.#instances.delete(instance);
+  }
+
+  #stopped(plugin: string): ActionError { return pluginStopped(this.#plugins.get(plugin)?.about.plugin_uuid ?? plugin); }
 
   get #silenceMs(): number { return this.options.silenceMs ?? EXTENSION_HOST_SILENCE_MS; }
 
@@ -189,18 +230,18 @@ export class ExtensionHost {
    * person, in their language, with the plugin's name.
    */
   #notAnswering(plugin: string): Error {
-    const name = this.#plugins.get(plugin)?.name ?? plugin, text_key = "workbench.extension-host.plugin-not-answering", text_args = { plugin: name };
+    const about = this.#plugins.get(plugin)?.about, text_key = "workbench.extension-host.plugin-not-answering", text_args = { plugin: about?.name ?? plugin };
     const error = new ActionError("extension_host.not_answering", readWorkbenchText(text_key, null, textArgs(text_args)), {
-      kind: "timeout", details: { plugin_uuid: plugin }, text_key, text_args,
+      kind: "timeout", details: { plugin_uuid: about?.plugin_uuid ?? plugin }, text_key, text_args,
     });
-    if (this.#end(plugin, error)) this.options.onExit?.(plugin, error);
+    if (this.#end(plugin, error)) this.options.onExit?.(instanceOf(plugin), error);
     return error;
   }
 
   #end(plugin: string, error: Error): boolean {
     const channel = this.#plugins.get(plugin);
     if (!channel) return false;
-    this.#plugins.delete(plugin);
+    this.#forget(plugin);
     this.#send({ t: "unload", plugin });
     this.#fail(channel, error);
     return true;
@@ -210,7 +251,7 @@ export class ExtensionHost {
   async stop(): Promise<void> {
     const running = this.#process;
     this.#process = undefined;
-    for (const plugin of [...this.#plugins.keys()]) this.unload(plugin);
+    for (const instance of [...this.#instances.keys()]) this.unload(instance);
     if (!running) return;
     running.port.postMessage({ t: "stop" });
     await running.relay.terminate();
@@ -240,7 +281,7 @@ export class ExtensionHost {
     const waiting = this.#deferred.findIndex(message => message.t === "from_worker" && message.plugin === plugin && isCallMessage(message.message));
     if (waiting >= 0) return (this.#deferred.splice(waiting, 1)[0] as Extract<FromRelay, { t: "from_worker" }>).message as CallMessage;
     const running = this.#process;
-    if (!running) throw stopped(plugin);
+    if (!running) throw this.#stopped(plugin);
     // Only a word from this plugin starts the wait over: another plugin's messages, set aside meanwhile, do not keep it going.
     const deadline = Date.now() + this.#silenceMs;
     for (;;) {
@@ -248,8 +289,9 @@ export class ExtensionHost {
       if (!message) throw this.#notAnswering(plugin);
       if (message.t === "from_worker" && message.plugin === plugin && isCallMessage(message.message)) return message.message;
       if ((message.t === "exited" && message.plugin === plugin) || message.t === "process_exited") {
+        const error = this.#stopped(plugin);
         this.#route(message, running);
-        throw stopped(plugin);
+        throw error;
       }
       this.#defer(message);
     }
@@ -278,7 +320,7 @@ export class ExtensionHost {
         if (sent.t === "load_failed") {
           channel.loading?.reject(channel.peer.receive(sent.error));
           channel.loading = undefined;
-          this.unload(message.plugin);
+          this.#end(message.plugin, this.#stopped(message.plugin));
           return;
         }
         channel.peer.dispatch(sent);
@@ -287,20 +329,20 @@ export class ExtensionHost {
       case "exited": {
         const channel = this.#plugins.get(message.plugin);
         if (!channel) return;
-        this.#plugins.delete(message.plugin);
-        const error = stopped(message.plugin);
+        const error = pluginStopped(channel.about.plugin_uuid);
+        this.#forget(message.plugin);
         this.#fail(channel, error);
-        this.options.onExit?.(message.plugin, error);
+        this.options.onExit?.(instanceOf(message.plugin), error);
         return;
       }
       case "process_exited": {
         if (running && this.#process === running) this.#process = undefined;
         running?.started.failed(new Error(`The ExtensionHost process ended (${message.error ?? message.signal ?? message.code})`));
         for (const [plugin, channel] of [...this.#plugins]) {
-          this.#plugins.delete(plugin);
-          const error = stopped(plugin);
+          this.#forget(plugin);
+          const error = pluginStopped(channel.about.plugin_uuid);
           this.#fail(channel, error);
-          this.options.onExit?.(plugin, error);
+          this.options.onExit?.(instanceOf(plugin), error);
         }
         return;
       }

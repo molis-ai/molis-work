@@ -47,7 +47,7 @@ async function load(source: string, plugin = `00000000-0000-4000-8000-${String(+
   const directory = join(home, "plugin-packages", plugin);
   await mkdir(directory, { recursive: true });
   await writeFile(join(directory, "index.mjs"), source);
-  const definition: Record<string, PluginFn> = Object.fromEntries(Object.entries(await host.load(plugin, join(directory, "index.mjs"), `Plugin ${plugin.slice(-4)}`)));
+  const definition: Record<string, PluginFn> = Object.fromEntries(Object.entries(await host.load(plugin, join(directory, "index.mjs"), { plugin_uuid: plugin, name: `Plugin ${plugin.slice(-4)}` })));
   return { plugin, definition };
 }
 

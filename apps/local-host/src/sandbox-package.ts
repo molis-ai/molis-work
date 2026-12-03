@@ -16,6 +16,7 @@ import { assertContract } from '@molis-ai/molis-work-plugin-sandbox';
 import { sandboxUiTextRefs, usesPluginFieldWords, validatePluginComponentNodes, validatePluginComponentPlans, validatePluginPresentation,
   type PluginComponentNode, type PluginComponentPlan, type PluginPresentation } from '@molis-ai/molis-work-design-system';
 import { packagedMethodBodies, readSandboxAgentBodies, sandboxAgentBodyPaths } from './sandbox-agent-bodies.js';
+import { isCodePayload, readCodePackage, type CodePackage } from './code-package.js';
 import { assertPluginUpgradeSteps, assertPluginLocales, pluginLocaleFilePaths, pluginLocaleReader, type PluginLocaleManifest, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
 import { UI_FILE_LIMITS } from '@molis-ai/molis-work-contracts/platform/ui';
 
@@ -354,9 +355,10 @@ export interface ContentKeptPackage {
   readonly permissions: SandboxEffects;
 }
 
-/** Every package the Host keeps and installs: a sandbox package, or a content package. */
-export type KeptPackage = KeptSandboxPackage | ContentKeptPackage;
+/** Every package the Host keeps and installs: a code package, a sandbox package, or a content package. */
+export type KeptPackage = CodePackage | KeptSandboxPackage | ContentKeptPackage;
 export const isContentPackage = (pkg: KeptPackage): pkg is ContentKeptPackage => pkg.manifest.kind === 'content';
+export const isCodePackage = (pkg: KeptPackage): pkg is CodePackage => 'code' in pkg;
 
 /**
  * Reads a verified package by its Manifest's kind: a content package through the SDK's `parseContentPackage` (every declared file there,
@@ -366,7 +368,7 @@ export const isContentPackage = (pkg: KeptPackage): pkg is ContentKeptPackage =>
 export function readKeptPackage(payload: PluginPackagePayload): KeptPackage {
   assertSafeManifestPatterns(payload.manifest);
   refuseVcsDeclaration(payload.manifest);
-  if (payload.manifest?.kind !== 'content') return readKeptSandboxPackage(payload);
+  if (payload.manifest?.kind !== 'content') return isCodePayload(payload) ? readCodePackage(payload) : readKeptSandboxPackage(payload);
   const { manifest, skills, blueprint, locale_files } = parseContentPackage(payload);
   const localePacks = pluginLocaleReader(manifest, path => locale_files?.[path] ?? null);
   return { manifest, localePacks, agentBodies: packagedMethodBodies(manifest.methods ?? [], skills), permissions: {}, ...(blueprint ? { blueprint } : {}) };

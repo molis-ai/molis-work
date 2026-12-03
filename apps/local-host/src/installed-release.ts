@@ -45,6 +45,8 @@ export type InstalledRelease = AgentRelease & {
   readonly packaged?: {
     readonly manifest: PluginManifest;
     readonly entrypointSha256?: string;
+    /** A code package's files as kept (`PLUGIN_PACKAGE_FILES`): it runs in the ExtensionHost, its page from `client.mjs`. */
+    readonly code?: { readonly entrySha256: string; readonly clientSha256?: string };
     readonly agentBodies?: readonly SandboxAgentBody[];
     readonly blueprint?: ContentPackage['blueprint'];
     readonly localePacks?: PluginLocaleReader | null;

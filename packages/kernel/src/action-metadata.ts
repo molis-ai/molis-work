@@ -41,7 +41,7 @@ export function registeredActionMetadata(registry: Pick<CapabilityRegistry<Actio
     operation: definition.operation as ActionView["operation"], action: definition.action!, provider: definition.action_provider! }));
 }
 
-/** O(1) metadata lookup for one registered action under the same visibility rules as `registeredActionMetadata`. */
+/** One registered action's metadata through the one resolver (`resolveAction`), under the same visibility rules as `registeredActionMetadata`. */
 export function registeredOneActionMetadata(
   registry: Pick<CapabilityRegistry<ActionCallContext>, "descriptor">,
   context: ActionCallContext,
@@ -52,7 +52,6 @@ export function registeredOneActionMetadata(
   if (!descriptor?.action || !provider || !context.actor_id || (provider.project_id && provider.project_id !== context.project_id)
     || !homePageAllows(descriptor, context)
     || !actionReachesAudience(descriptor.action, context.audience)
-    || (reference.provider_id && provider.provider_id !== reference.provider_id)
     || (also && !also(descriptor as ActionDefinition, provider))) return undefined;
   return { capability_id: descriptor.capability_id, version: descriptor.version,
     operation: descriptor.operation as ActionView["operation"], action: descriptor.action, provider };

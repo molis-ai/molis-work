@@ -205,7 +205,7 @@ test('Host discovery and invocation refresh generated cost without rewriting ins
     dispose = host.actionRegistry(fixture.ref).registerProvider({ provider: { provider_id: 'fixture', title: 'Fixture', kind: 'system', project_id: DEMO_PROJECT_ID }, definitions: [definition],
       handlers: [{ ...definition, handle: () => { calls++; return 'looked up'; } }] });
   };
-  const action = (id: string, version = 1) => ({ capability_id: exposedActionId(fixture.release, id), version, provider_id: 'plugin:' + fixture.release.pluginId });
+  const action = (id: string, version = 1) => ({ capability_id: exposedActionId(fixture.release, id), version, provider_id: fixture.release.pluginId });
   try {
     register('none');
     assert.equal((await client.discover(caller)).find(view => view.capability_id === action('lookup').capability_id)!.action.execution?.cost, 'none');
@@ -270,7 +270,7 @@ test(`QEA-81 SYS-15-S1 Host restores ${installation} installed actions and sched
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await publishedFixture(home, 'project', false, [], installation === 'lifecycle'), { release, ref } = fixture;
   let host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin" });
-  const action = (operation: string) => ({ capability_id: exposedActionId(release, operation), version: 1, provider_id: 'plugin:' + release.pluginId });
+  const action = (operation: string) => ({ capability_id: exposedActionId(release, operation), version: 1, provider_id: release.pluginId });
   try {
     if (installation === 'lifecycle') {
       const installed = await (await openedByHost(host, ref)).withProject(ref, runtime => ensureInstalledPlugins({ store: runtime.store, projectId: DEMO_PROJECT_ID, homeDirectory: home,
@@ -366,7 +366,7 @@ test('explicitly disabled installations stay disabled after Host restart and onl
     assert.equal(promptState(), 'enabled');
     assert.deepEqual(await rig.switchedOff(), []);
     assert.equal(await rig.generated(), 3);
-    const action = (operation: string) => ({ capability_id: exposedActionId(fixture.release, operation), version: 1, provider_id: 'plugin:' + fixture.release.pluginId });
+    const action = (operation: string) => ({ capability_id: exposedActionId(fixture.release, operation), version: 1, provider_id: fixture.release.pluginId });
     await rig.host.actionClient(fixture.ref).invoke(here, action('save'), { value: 'kept across reinstall' });
     await restored.lifecycle('uninstall', fixture.release, { keepData: true });
     assert.equal(registry.hasPrompt(fixture.release.pluginId, 'summary'), false);
@@ -450,7 +450,7 @@ test('a disabled installation switches versions and stays disabled, before and a
     // Read with the Host closed: the catalog is opened on its own.
     off: (await withMolisWorkProjectCatalog({ homeDirectory: home }, catalog => catalog.disabledPartitionPlugins(fixture.projectId))).includes(fixture.release.pluginId) });
   const rows = (installed: Awaited<ReturnType<typeof rig.control>>) => installed.installations().map(({ state, version }) => ({ state, version }));
-  const action = (release: AgentRelease, operation: string) => ({ capability_id: exposedActionId(release, operation), version: release.version, provider_id: 'plugin:' + release.pluginId });
+  const action = (release: AgentRelease, operation: string) => ({ capability_id: exposedActionId(release, operation), version: release.version, provider_id: release.pluginId });
   try {
     const installed = await rig.control();
     await rig.switchOff();
@@ -504,7 +504,7 @@ test('UPP-21 S-partition-isolation a signed package follows the membership read 
     projectId: fixture.projectId, homeDirectory: home, actions: { registry: host.actionRegistry(fixture.ref), client: { ...host.actionClient(fixture.ref), ...host.syncActionClient(fixture.ref) }, project_id: fixture.projectId } }));
   const listed = (installed: Awaited<ReturnType<typeof control>>) => installed.installations().filter(row => row.pluginId === fixture.release.pluginId).map(row => row.state);
   const generated = async (host: MolisWorkLocalHost) => (await host.actionClient(fixture.ref).discover(here)).filter(view => view.capability_id.startsWith('generated.')).length;
-  const read = { capability_id: exposedActionId(fixture.release, 'read'), version: fixture.release.version, provider_id: 'plugin:' + fixture.release.pluginId };
+  const read = { capability_id: exposedActionId(fixture.release, 'read'), version: fixture.release.version, provider_id: fixture.release.pluginId };
   let host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   try {
     assert.deepEqual(listed(await control(host)), [], 'membership cannot be read: the package is not listed here');
@@ -602,7 +602,7 @@ test('a reinstall that cannot read the data an uninstall kept is refused until t
   const home = await mkdtemp(join(tmpdir(), 'installed-discard-kept-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await publishedFixture(home, 'project'), rig = await hostWithProject(home, fixture);
-  const action = (release: AgentRelease, operation: string) => ({ capability_id: exposedActionId(release, operation), version: release.version, provider_id: 'plugin:' + release.pluginId });
+  const action = (release: AgentRelease, operation: string) => ({ capability_id: exposedActionId(release, operation), version: release.version, provider_id: release.pluginId });
   const kept = () => rig.host.withProject(fixture.ref, runtime => new SqlitePluginPrivateStorage(runtime.store.db).snapshotInstallationData(fixture.install.install_id).length);
   try {
     const installed = await rig.control(), client = rig.host.actionClient(fixture.ref);
@@ -630,7 +630,7 @@ test('an install that fails over kept data puts the uninstalled record back exac
   const home = await mkdtemp(join(tmpdir(), 'installed-failed-over-kept-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await publishedFixture(home, 'project'), rig = await hostWithProject(home, fixture);
-  const action = (release: AgentRelease, operation: string) => ({ capability_id: exposedActionId(release, operation), version: release.version, provider_id: 'plugin:' + release.pluginId });
+  const action = (release: AgentRelease, operation: string) => ({ capability_id: exposedActionId(release, operation), version: release.version, provider_id: release.pluginId });
   const broken = "throw new Error('broken bundle');";
   const rows = () => rig.host.withProject(fixture.ref, runtime => new SqlitePluginPrivateStorage(runtime.store.db).snapshotInstallationData(fixture.install.install_id));
   const row = (installed: Awaited<ReturnType<typeof rig.control>>) => installed.platform.runtime.get(fixture.install.install_id);
@@ -700,7 +700,7 @@ test('an install that fails after another install replaced it leaves that instal
   const home = await mkdtemp(join(tmpdir(), 'installed-failed-replaced-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await publishedFixture(home, 'project', false, ['weather']), rig = await hostWithProject(home, fixture);
-  const action = (operation: string) => ({ capability_id: exposedActionId(fixture.release, operation), version: 1, provider_id: 'plugin:' + fixture.release.pluginId });
+  const action = (operation: string) => ({ capability_id: exposedActionId(fixture.release, operation), version: 1, provider_id: fixture.release.pluginId });
   const secret = { name: 'weather', header: 'X-Api-Key', value: 'k-123' }, approvalKey = 'plugin-builder:agent-studio:approved:' + fixture.release.pluginId;
   try {
     const installed = await rig.control(), client = rig.host.actionClient(fixture.ref), pluginId = fixture.release.pluginId, installId = fixture.install.install_id;
@@ -741,7 +741,7 @@ test('a first-ever install that fails after the person uninstalled it and instal
   const home = await mkdtemp(join(tmpdir(), 'installed-first-failed-replaced-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await publishedFixture(home, 'project', false, ['weather'], true), rig = await hostWithProject(home, fixture);
-  const action = (operation: string) => ({ capability_id: exposedActionId(fixture.release, operation), version: 1, provider_id: 'plugin:' + fixture.release.pluginId });
+  const action = (operation: string) => ({ capability_id: exposedActionId(fixture.release, operation), version: 1, provider_id: fixture.release.pluginId });
   const secret = { name: 'weather', header: 'X-Api-Key', value: 'k-123' }, approvalKey = 'plugin-builder:agent-studio:approved:' + fixture.release.pluginId;
   try {
     const installed = await rig.control(), client = rig.host.actionClient(fixture.ref), pluginId = fixture.release.pluginId, installId = fixture.install.install_id;
@@ -781,7 +781,7 @@ test('an install that fails over kept data does not undo the person\'s choice to
   const home = await mkdtemp(join(tmpdir(), 'installed-failed-discarded-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await publishedFixture(home, 'project', false, ['weather']), rig = await hostWithProject(home, fixture);
-  const action = (operation: string) => ({ capability_id: exposedActionId(fixture.release, operation), version: 1, provider_id: 'plugin:' + fixture.release.pluginId });
+  const action = (operation: string) => ({ capability_id: exposedActionId(fixture.release, operation), version: 1, provider_id: fixture.release.pluginId });
   const rows = () => rig.host.withProject(fixture.ref, runtime => new SqlitePluginPrivateStorage(runtime.store.db).snapshotInstallationData(fixture.install.install_id));
   try {
     const installed = await rig.control(), client = rig.host.actionClient(fixture.ref), installId = fixture.install.install_id;
@@ -813,7 +813,7 @@ test('RAC-609-UNINSTALL-01 after an uninstall the directory loses the real insta
   const home = await mkdtemp(join(tmpdir(), 'installed-reinstall-newer-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await publishedFixture(home, 'project'), rig = await hostWithProject(home, fixture);
-  const action = (release: AgentRelease, operation: string) => ({ capability_id: exposedActionId(release, operation), version: release.version, provider_id: 'plugin:' + release.pluginId });
+  const action = (release: AgentRelease, operation: string) => ({ capability_id: exposedActionId(release, operation), version: release.version, provider_id: release.pluginId });
   try {
     const installed = await rig.control(), client = rig.host.actionClient(fixture.ref);
     const listed = () => runningPluginDirectory(installed.platform.supervisor).some(entry => entry.plugin_id === fixture.release.pluginId);

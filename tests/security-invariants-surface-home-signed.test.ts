@@ -166,7 +166,7 @@ test("S-surface-composition SCS-11 project signed form resolves its actual edito
   const f = await fixture(t, "project");
   const first = await f.card(), form = first.start?.[0];
   assert.ok(first.open && form?.kind === "form", JSON.stringify(first));
-  assert.equal(form.action.provider_id, "plugin:" + owner);
+  assert.equal(form.action.provider_id, owner);
   assert.equal(form.installation.scope, "project");
   const navigation = await body<Navigation>(await f.click(form));
   assert.deepEqual(navigation.selection, { surface: "workbench", id: "app", panel: "editor", intent: "open" });

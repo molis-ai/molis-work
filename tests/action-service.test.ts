@@ -367,7 +367,8 @@ test("single capability lookups keep metadata and project isolation without copy
   assert.equal(registry.directoryCopies, 1, "one full directory copy serves discovery; dependency checks do not copy it again");
   assert.notDeepEqual(service.discover({ ...context, project_id: "a" })[0]!.action.input_schema.required, ["changed"]);
   await assert.rejects(service.invoke({ ...context, project_id: "foreign" }, write, {}), { code: "actions.scope_mismatch" });
-  await assert.rejects(service.invoke({ ...context, project_id: "a" }, { ...write, provider_id: "notes-b" }, {}), { code: "actions.provider_changed" });
+  // W1-f: the named provider is registered, only in another project, so the one resolver says so (it is not "changed").
+  await assert.rejects(service.invoke({ ...context, project_id: "a" }, { ...write, provider_id: "notes-b" }, {}), { code: "actions.scope_mismatch" });
   stopA(); assert.equal(registry.descriptor(read, "a"), undefined);
   assert.deepEqual(await service.invoke({ ...context, project_id: "b" }, write, {}), { project: "b" }); stopB();
 });
@@ -786,4 +787,55 @@ test("D-29 no caller is made to send a read version: left out it goes through, g
   for (const audience of ["agent", "mcp", "user"] as const)
     await assert.rejects(service.invoke(as(audience), required, { value: "缺必填版本" }), { code: "actions.input_invalid" }, audience);
   assert.equal(saved.length, before, "an input mistake writes nothing");
+});
+
+// Batch 113 W1-f: one capability id and version from two providers is two registrations, and every path reads the same answer through
+// `resolveAction`. A reference that names its provider gets that one; one that names none gets every candidate, in provider-id order only.
+test("W1-f two providers of the same capability and version agree across directory, metadata, dependency check and invoke; no provider named is ambiguous", async () => {
+  const service = new ActionService();
+  const echo: ActionDefinition = { capability_id: "shared.echo", version: 1, operation: "query", action: { title: "Echo", description: "Say who answered",
+    kind: "query", effect: "read", scope: "project", audiences: ["user", "agent", "mcp", "workflow"], permissions: [], subject_kinds: [],
+    input_schema: { type: "object" }, output_schema: { type: "object", properties: { by: { type: "string" } }, required: ["by"] } } };
+  const register = (provider_id: string, extra: Record<string, unknown> = {}) => service.registerProvider({
+    provider: { provider_id, title: provider_id.toUpperCase(), kind: "plugin", ...extra } as Parameters<ActionService["registerProvider"]>[0]["provider"],
+    definitions: [echo], handlers: [{ ...echo, handle: () => ({ by: provider_id }) }] });
+  // Registered "b" first and labelled official: neither registration order nor a label decides anything.
+  register("prov-b", { official: true });
+  register("prov-a");
+  const dependent = (name: string, provider_id?: string): ActionDefinition => ({ ...echo, capability_id: `consumer.${name}`,
+    action: { ...echo.action, required_actions: [{ capability_id: echo.capability_id, version: 1, ...(provider_id ? { provider_id } : {}) }] } });
+  const named = dependent("named", "prov-a"), unnamed = dependent("unnamed");
+  service.registerProvider({ provider: { provider_id: "consumer", title: "Consumer", kind: "plugin" }, definitions: [named, unnamed],
+    handlers: [named, unnamed].map(definition => ({ ...definition, handle: () => ({ by: "consumer" }) })) });
+
+  // Directory and metadata both list the two registrations, one capability's providers together, by provider id.
+  const providersOf = (views: readonly { capability_id: string; provider: { provider_id: string } }[]) =>
+    views.filter(view => view.capability_id === echo.capability_id).map(view => view.provider.provider_id);
+  assert.deepEqual(providersOf(service.discover(context)), ["prov-a", "prov-b"]);
+  assert.deepEqual(providersOf(service.inspect(context)), ["prov-a", "prov-b"]);
+  for (const provider_id of ["prov-a", "prov-b"]) {
+    const reference = { capability_id: echo.capability_id, version: 1, provider_id };
+    assert.equal(service.discoverOne(context, reference)?.provider.provider_id, provider_id);
+    assert.deepEqual(await service.invoke(context, reference, {}), { by: provider_id }, `${provider_id} answers its own call`);
+  }
+
+  // A dependency that names its provider is checked against that one; one that names none is the visible ambiguity, never a first pick.
+  const availabilityOf = (definition: ActionDefinition) => service.discover(context).find(view => view.capability_id === definition.capability_id)!.availability;
+  assert.deepEqual(availabilityOf(named), { available: true });
+  const dependency = availabilityOf(unnamed);
+  assert.deepEqual([dependency.available, dependency.available ? undefined : dependency.code], [false, "actions.provider_ambiguous"]);
+  assert.deepEqual(await service.invoke(context, named, {}), { by: "consumer" });
+  await assert.rejects(service.invoke(context, unnamed, {}), { code: "actions.provider_ambiguous" });
+
+  // No provider named: every candidate, by provider id, and the "official" label does not move prov-b ahead.
+  for (const call of [() => service.invoke(context, echo, {}), () => Promise.resolve().then(() => service.discoverOne(context, echo))]) {
+    await assert.rejects(call(), (error: ActionError) => {
+      assert.equal(error.code, "actions.provider_ambiguous");
+      const candidates = (error.details as { candidates: { provider_id: string; title: string }[] }).candidates;
+      assert.deepEqual(candidates.map(candidate => [candidate.provider_id, candidate.title]), [["prov-a", "PROV-A"], ["prov-b", "PROV-B"]]);
+      return true;
+    });
+  }
+  // A saved reference to a provider that is gone is never routed to the providers that remain: it says the provider changed.
+  await assert.rejects(service.invoke(context, { ...echo, provider_id: "prov-c" }, {}), { code: "actions.provider_changed" });
 });

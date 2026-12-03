@@ -169,7 +169,7 @@ function actionable(id: string, signature: string, calls: string[]) {
   return { plugin, action };
 }
 
-test("RAC-396 S-75 an installation's actions are registered under its install id, or as its package in the sandbox, and under its plugin id only when it is of the Host's build", async () => {
+test("RAC-396 S-75 an installation's actions are registered under its install id, and under its bare plugin UUID only when it is of the Host's build or runs in the sandbox", async () => {
   const id = "54b72863-5464-4221-bf2d-5fbae3fd2d8d";
   for (const { trust, execution } of [{ trust: UNSIGNED_TRUST }, { trust: PINNED }, { trust: UNSIGNED_TRUST, execution: "sandbox" as const },
     { trust: PINNED, execution: "sandbox" as const }, { trust: HOST_BUILD_TRUST }]) {
@@ -180,11 +180,11 @@ test("RAC-396 S-75 an installation's actions are registered under its install id
     const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS,
       actions: { registry, project_id: "p", providerId: () => id } as NonNullable<ConstructorParameters<typeof PluginRuntime>[2]["actions"]> });
     const installed = runtime.install({ definition: { ...fixture.plugin, ...(execution ? { execution } : {}) }, deployment: "local", trust, grants: [] }).install;
-    const own = trust.level === "host" ? id : execution === "sandbox" ? `plugin:${id}` : installed.install_id;
+    const own = trust.level === "host" || execution === "sandbox" ? id : installed.install_id;
     await runtime.start(installed.install_id);
     assert.deepEqual(registered, [own]);
     assert.equal(resolveActionProviderId(runtime.get(installed.install_id)), own);
-    if (trust.level !== "host") {
+    if (own !== id) {
       await assert.rejects(Promise.resolve(service.invoke(caller, { ...fixture.action, provider_id: id }, {})), code("actions.provider_changed"));
       assert.deepEqual(calls, [`start:${id}`], "nothing answers under the plugin id");
     }
@@ -192,7 +192,7 @@ test("RAC-396 S-75 an installation's actions are registered under its install id
     await runtime.stop(installed.install_id);
   }
   const impostor = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS });
-  assert.throws(() => install(impostor, `plugin:${id}`, "label"), code("plugin.manifest_invalid"), "no plugin id can be spelled as a package's provider");
+  assert.throws(() => install(impostor, `plugin:${id}`, "label"), code("plugin.manifest_invalid"), "a plugin is its UUID: no other spelling installs, so none can pose as another provider");
 });
 
 test("RAC-399 S-75 a record whose UUID the Host's build later ships crashes before activation in the same or a new Runtime", async () => {

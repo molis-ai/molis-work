@@ -1,4 +1,5 @@
 export { CapabilityRegistry, type CapabilityHandler } from "./capability-registry.js";
+export { providerReplaced, referenceError, requireResolvedAction, resolutionAvailability, resolutionError, resolveAction, type ActionCandidate, type ActionResolution, type ActionResolutionReference, type ActionResolutionSource } from "./action-resolution.js";
 export { subjectOfferChoices, subjectOfferChoiceKey, judgmentRecommendationKeys, subjectOfferCompatibilityReason, type SubjectOfferChoiceView } from "./subject-offer-choices.js";
 export { ActionService, actionSceneCompatibilityReason } from "./action-service.js";
 export { markTrustedDecisionRolledBack, markTrustedDecisionSubmitted, trustedDecisionSubmitted, withTrustedDecision } from "./action-trusted-decision.js";

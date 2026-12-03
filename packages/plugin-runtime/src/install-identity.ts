@@ -68,16 +68,12 @@ export function assertStartIdentity(record: PluginInstanceRecord, definition: Pl
 export const isIdentityFailure = (error: unknown): error is ActionError => error instanceof ActionError
   && (error.code === "plugin.signer_mismatch" || error.code === "plugin.id_namespace_conflict" || error.code === "plugin.in_process_denied");
 
-/** The provider a package running in the sandbox answers as: no `plugin_id` holds a colon, so it can never be another plugin's id. */
-export const sandboxProviderId = (pluginId: string): string => `plugin:${pluginId}`;
-
 /**
- * The id an installation's actions are registered under, and the only place it is worked out (S-75.5): its `plugin_id` if it is of the
- * Host's build, `plugin:<plugin_id>` if it runs in the sandbox (stable across its versions, projects and halves), its installation id
- * otherwise. It is read from the record the install left, never from the definition or a caller, so no other installation can be the
- * provider a `plugin_id` names.
+ * The id an installation's actions are registered under, and the only place it is worked out (S-75.5): its bare `plugin_id` (the plugin's
+ * UUID, batch 113 W1-f) if it is of the Host's build or runs in the sandbox (stable across its versions, projects and halves), its
+ * installation id otherwise. It is read from the record the install left, never from the definition or a caller, so no other
+ * installation can be the provider a `plugin_id` names.
  */
 export function resolveActionProviderId(record: Pick<PluginInstanceRecord, "plugin_id" | "install_id" | "publisher_trust" | "execution">): string {
-  if (record.publisher_trust === "host") return record.plugin_id;
-  return record.execution === "sandbox" ? sandboxProviderId(record.plugin_id) : record.install_id;
+  return record.publisher_trust === "host" || record.execution === "sandbox" ? record.plugin_id : record.install_id;
 }

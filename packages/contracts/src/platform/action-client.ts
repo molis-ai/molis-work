@@ -34,12 +34,18 @@ const matchesActionReference = (view: ActionView, reference: ActionReference): b
 /**
  * The view a directory shows for `reference`: the same id and version, and the same provider when the reference names one. The one
  * match rule, for a client whose directory has no lookup of one action (a transport that only lists) and for test doubles; a
- * directory with two such providers names none (`actions.provider_ambiguous`).
+ * directory with two such providers names none and answers as the registry does (`resolveAction`, batch 113 W1-f): the visible
+ * `actions.provider_ambiguous` with every candidate, in provider-id order.
  */
 export function actionViewFor(views: readonly ActionView[], reference: ActionReference): ActionView | undefined {
   const matches = views.filter(view => matchesActionReference(view, reference));
   // Two providers of the same id and version, the reference naming neither: none is picked for the caller.
-  if (matches.length > 1) throw new ActionError("actions.provider_ambiguous", "声明消费的动作在当前项目没有唯一提供方");
+  if (matches.length > 1) {
+    const candidates = matches.map(view => ({ provider_id: view.provider.provider_id, ...(view.provider.plugin_id ? { plugin_id: view.provider.plugin_id } : {}),
+      title: view.provider.title, ...(view.action.description ? { summary: view.action.description } : {}) }))
+      .sort((left, right) => left.provider_id < right.provider_id ? -1 : left.provider_id > right.provider_id ? 1 : 0);
+    throw new ActionError("actions.provider_ambiguous", "同名能力有多个提供方，请指明 provider_id", { details: { candidates } });
+  }
   return matches[0];
 }
 

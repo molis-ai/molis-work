@@ -233,7 +233,7 @@
     "form.cap.search-entries.title": "List searchable forms",
     "form.cap.subject-read.description": "Read a form’s current content, version, and linked items for explicit reference. Read-only.",
     "form.cap.subject-read.title": "Read form details and links",
-    "form.cap.submit.description": "Submit answers against the form’s questions as they are now (if a question was reworded while filling in, the answer is kept under the new wording; answers that no longer fit — a removed question, a choice no longer offered, a changed question type — are refused and nothing is written), truthfully recording where they came from and avoiding duplicates on retry. Regular fill-in pages, the assistant, workflows, plugins, and MCP can submit only while collecting; otherwise only your local test fill is allowed.",
+    "form.cap.submit.description": "Submit answers against the form’s current questions (a reworded question keeps the answer; answers that no longer fit, like a removed question or a choice no longer offered, are refused and nothing is written), recording the real source and avoiding duplicates on retry. Fill pages, the assistant, workflows, plugins, and MCP submit only while collecting; otherwise only your local test fill.",
     "form.cap.submit.title": "Submit response",
     "form.cap.update.description": "Update a form’s title, details, or question list. Checks the version you read to avoid overwriting other edits.",
     "form.cap.update.title": "Edit form",

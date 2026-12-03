@@ -7,12 +7,8 @@ import { CONVERSATION_ATTACHMENT_LIMITS, CONVERSATION_ATTACHMENT_SUBJECT_KIND } 
 import { assistantErrors } from "./assistant-errors.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
-/** What one Send may carry beside its words: how many materials, how much text in all, and how many images. */
-const MAX_MATERIALS = 20;
-export const MAX_MATERIAL_TEXT = 100_000;
-export const MAX_ATTACHMENT_TEXT = 60_000;
-/** Images per Send, within what the model providers take. */
-const MAX_IMAGES = CONVERSATION_ATTACHMENT_LIMITS.round_images;
+/** What one Send may carry beside its words (how many materials, how much text in all, how many images): the contract's one copy, which the composer reads too. */
+const { round_materials: MAX_MATERIALS, round_text_chars: MAX_MATERIAL_TEXT, round_images: MAX_IMAGES } = CONVERSATION_ATTACHMENT_LIMITS;
 
 /** A search hit, or a piece of project knowledge (its kind and id, as the knowledge picker gives them). */
 function pickedReference(value: unknown): AssistantMaterial["reference"] | null {

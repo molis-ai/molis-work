@@ -1,4 +1,6 @@
+import { ASSISTANT_MESSAGE_MATERIAL_LIMITS } from "@molis-ai/molis-work-contracts/services/assistant";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { SidePanelPrimitives } from "./side-panel.js";
 
 /**
@@ -130,6 +132,7 @@ export const SIDE_BROWSER_SCRIPT = String.raw`(() => {
   const root=document.querySelector('[data-browser]'),projectId=document.body.dataset.projectId;
   if(!root||!projectId)return;
   const readText=globalThis.t.text;
+  const cutWhole=${cutHead};
   const $=(selector)=>root.querySelector(selector);
   const view=$('[data-browser-view]'),canvas=$('[data-browser-canvas]'),keys=$('[data-browser-keys]'),address=$('[data-browser-address]');
   const cover=$('[data-browser-cover]'),coverCopy=$('[data-browser-cover-copy]'),strip=$('[data-browser-strip]'),sheet=$('[data-browser-sheet]');
@@ -370,9 +373,13 @@ export const SIDE_BROWSER_SCRIPT = String.raw`(() => {
         const capture=(await post('capture',{})).capture;
         const at=globalThis.t.text("common.generated.formatted", { value: { kind: "date", at: capture.captured_at, style: "datetime-with-seconds" } });
         const title=(capture.selection?globalThis.t.text("workbench.side-panel-browser.selection-page"):globalThis.t.text("workbench.side-panel-browser.web-page-2"))+' · '+(capture.title||capture.origin);
-        const text=globalThis.t.text("workbench.side-panel-browser.source-url",{url:capture.url})+'\n'+globalThis.t.text("workbench.side-panel-browser.taken-side-panel-browser",{at})+(capture.truncated?'\n'+globalThis.t.text("workbench.side-panel-browser.page-long-only-its-beginning-was-taken"):'')+'\n\n'+capture.text;
+        // Where and when stay whole; only the page's words are cut, to what one page message may bring, and the head says so.
+        const head=globalThis.t.text("workbench.side-panel-browser.source-url",{url:capture.url})+'\n'+globalThis.t.text("workbench.side-panel-browser.taken-side-panel-browser",{at});
+        const note='\n'+globalThis.t.text("workbench.side-panel-browser.page-long-only-its-beginning-was-taken");
+        const body=cutWhole(capture.text,Math.max(0,${ASSISTANT_MESSAGE_MATERIAL_LIMITS.text_chars}-head.length-note.length-2));
+        const text=head+(capture.truncated||body.length<capture.text.length?note:'')+'\n\n'+body;
         window.dispatchEvent(new CustomEvent('molis:assistant-message',{detail:{message_id:crypto.randomUUID(),purpose:'suggest',source:{surface:'browser',title:globalThis.t.text("workbench.side-panel-browser.side-panel-browser")},
-          text:'',materials:[{title,text:text.slice(0,20000)}]}}));
+          text:'',materials:[{title,text}]}}));
         say(globalThis.t.text("workbench.side-panel-browser.handed-page-assistant-confirm-above-bar-put-input"));
       }catch(error){fail(error);}
       return;

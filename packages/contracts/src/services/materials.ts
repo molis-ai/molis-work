@@ -132,7 +132,14 @@ export function codeRootFile(path: string): boolean {
  */
 export const CONVERSATION_ATTACHMENT_SUBJECT_KIND = "conversation_attachment";
 export const CONVERSATION_ATTACHMENT_LIMITS = {
+  /** Pictures one Send shows the model. */
   round_images: 6,
+  /** Materials one Send carries beside its words (files, pictures, picks and passages together). */
+  round_materials: 20,
+  /** All the text one Send's materials give the model together, in UTF-16 units (a pick is read by its owner and not counted). */
+  round_text_chars: 100_000,
+  /** The most of one file's text a round is given, in UTF-16 units: a longer one brings its beginning and says so. */
+  material_text_chars: 60_000,
   /** A picture: what the model providers take in one image. */
   image_bytes: 5 * 1024 * 1024,
   /** A document read for its text (PDF, Office, text, a picture's words). */

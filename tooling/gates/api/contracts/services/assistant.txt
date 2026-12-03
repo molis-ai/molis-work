@@ -8,6 +8,11 @@ export declare const ASSISTANT_INSTALL_ID = "system";
 
 export declare const ASSISTANT_MESSAGE_EVENT = "molis:assistant-message";
 
+export declare const ASSISTANT_MESSAGE_MATERIAL_LIMITS: {
+    readonly materials: 4;
+    readonly text_chars: 20000;
+};
+
 export declare const ASSISTANT_NEXT_STEP_REVIEW = "next-step";
 
 export declare const ASSISTANT_PERSONAL_OWNER = "home";

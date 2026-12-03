@@ -1,14 +1,16 @@
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantMaterial, type AssistantMaterialText } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { ConversationAttachment, MaterialUpload } from "@molis-ai/molis-work-contracts/services/materials";
+import { CONVERSATION_ATTACHMENT_LIMITS, type ConversationAttachment, type MaterialUpload } from "@molis-ai/molis-work-contracts/services/materials";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { randomUUID } from "node:crypto";
 import { assistantErrors } from "./assistant-errors.js";
-import { checkHeldImages, checkMaterials, MAX_ATTACHMENT_TEXT, MAX_MATERIAL_TEXT } from "./assistant-send-materials.js";
+import { checkHeldImages, checkMaterials } from "./assistant-send-materials.js";
 import { isExternalSessionMaterial } from "./assistant-external-sessions.js";
 import type { AssistantStore } from "./assistant-store.js";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { attachConversationFile, forgetOwnedAttachments, holdsConversationAttachment, readConversationAttachment, type AttachmentOwner, type AttachmentRead, type AttachmentReadResult } from "../material-attachments.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+
+const { material_text_chars: MAX_ATTACHMENT_TEXT, round_text_chars: MAX_MATERIAL_TEXT } = CONVERSATION_ATTACHMENT_LIMITS;
 
 /**
  * The Assistant's files, kept by the platform's material service like any plugin's (platform capability audit §6): the Assistant is a
@@ -91,7 +93,7 @@ export class AssistantMaterialAccess {
       const title = uiText.text("common.punctuation.quoted", { value: name });
       throw assistantErrors.invalid(`${title}里没有读到文字${details}`);
     }
-    const text = whole.slice(0, MAX_ATTACHMENT_TEXT), truncated = whole.length > MAX_ATTACHMENT_TEXT || attached.text?.truncated === true;
+    const text = cutHead(whole, MAX_ATTACHMENT_TEXT), truncated = whole.length > MAX_ATTACHMENT_TEXT || attached.text?.truncated === true;
     const pages = attached.text?.pages ?? undefined;
     const note = pages ? `${pages} 页${truncated ? "，只取了前面一部分" : ""}` : truncated ? "只取了前面一部分" : "";
     return { material_id: `file-${randomUUID()}`, kind: "file", title: name + (note ? `（${note}）` : ""),
@@ -113,7 +115,7 @@ export class AssistantMaterialAccess {
         if (text === undefined) {
           const read = await this.attachments?.read(ref, { as: "text" }).catch(() => null);
           if (read?.attachment.kind !== "document" || !read.text?.trim()) throw assistantErrors.invalid(`文件「${item.title}」已读不到，请重新添加`);
-          text = read.text.slice(0, MAX_ATTACHMENT_TEXT);
+          text = cutHead(read.text, MAX_ATTACHMENT_TEXT);
           textById.set(key, text);
         }
       }
@@ -136,7 +138,7 @@ export class AssistantMaterialAccess {
   async material(workId: string, materialId: string): Promise<AssistantMaterialText> {
     const found = this.sentMaterial(workId, materialId);
     const read = found.file_attachment ? await this.attachments?.read(found.file_attachment, { as: "text" }) : undefined;
-    const text = read ? (read.text ?? "").slice(0, MAX_ATTACHMENT_TEXT) : typeof found.text === "string" ? found.text
+    const text = read ? cutHead(read.text ?? "", MAX_ATTACHMENT_TEXT) : typeof found.text === "string" ? found.text
       : isExternalSessionMaterial(found) ? "（外部会话内容仅在发送当轮提供给模型，不在助理记录中留存原文）" : undefined;
     // A page brought from the browser says where it came from on its first line.
     const url = text?.match(/^来源：\s*(https?:\/\/\S+)/u)?.[1];

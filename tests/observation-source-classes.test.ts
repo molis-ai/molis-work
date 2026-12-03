@@ -7,6 +7,7 @@ import { createConnectorSourcePort, createHostObservation, homeIntegrationRegist
 import type { IntegrationProviderPort } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
 import { currentObservationSource, readRecords } from "@molis-ai/molis-work-service-observation";
+import { observed } from "./fixtures/observation-block.js";
 
 // OCL-02, OCL-13 (specs/observation-collection/spec.md; design §3, contract-design §5): a pull from a bound account says what it read. With no
 // cursor it is the first read of what the account already held; with a rebuilt cursor, a catch-up of what a break missed; any other pull is
@@ -31,7 +32,7 @@ async function boundSource(t: test.TestContext) {
   const run = { signal: new AbortController().signal, current() {}, async beforeEffect() {}, retainProvider() {} };
   const pullFor = (to: typeof target, cursor: unknown, sync_mode?: string) => port.pull(to, { integration_id: "github", cursor, ...(sync_mode ? { intent: { sync_mode } } : {}) }, run);
   const pull = (cursor: unknown, sync_mode?: string) => pullFor(target, cursor, sync_mode);
-  const records = () => { observation.layer.flush(); return readRecords(observation.layer.writer.database()!.db, { fact: "connections.pull" }); };
+  const records = () => { observation.layer.flush(); return observed(observation.layer, db => readRecords(db, { fact: "connections.pull" }))!.value; };
   return { pull, pullFor, records, seen, account, target };
 }
 

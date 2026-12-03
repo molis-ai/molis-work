@@ -10,6 +10,7 @@ import type { AgentRunHandle, AgentRunView, AgentStartRequest } from "@molis-ai/
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ObservationRecorder } from "@molis-ai/molis-work-contracts/services/observation";
 import { ObservationLayer, observationKeys, readRecords, snapshotText } from "@molis-ai/molis-work-service-observation";
+import { observationBlock } from "./fixtures/observation-block.js";
 
 // OCL-01, OCL-03, OCL-05, OCL-06 (specs/observation-collection/spec.md; contract-design §4): an Agent round is recorded by agent-host through the
 // recorder the Host binds when the round starts, from the runtime's own events, joined to the call that started it. Real Node, HTTP and
@@ -72,7 +73,7 @@ test("OCL-01 OCL-03 OCL-05 OCL-06: an Agent round records its start, the prompt 
   });
   assert.deepEqual(starts, [{ owner, call_id: "call-start-1" }], "bound once, when the round started, to its session's owner and the starting call");
   layer.flush();
-  const db = layer.writer.database()!.db, records = readRecords(db, { run_id: handle.ref.run_id });
+  const db = observationBlock(t, layerHome, () => layer)(), records = readRecords(db, { run_id: handle.ref.run_id });
   const facts = records.map(record => `${record.fact}:${record.stage ?? ""}:${record.outcome}`);
   assert.equal(facts[0], "agent.run:started:succeeded");
   assert.equal(facts.at(-1), "agent.run:ended:succeeded");
@@ -128,6 +129,8 @@ test("OCL-15: a recorder that fails never stops or changes the round it records,
 test("OCL-01 OCL-05 OCL-09: a subagent's start, end and every request it sent are recorded, joined to the round that dispatched it", { timeout: 60_000 }, async t => {
   const secrets = new Map<string, string>(), home = await mkdtemp(join(tmpdir(), "observation-subagent-"));
   const keys = observationKeys({ get: key => secrets.get(key) ?? null, createIfAbsent: (key, value) => { if (secrets.has(key)) return false; secrets.set(key, value); return true; } }, () => false);
+  // The layer's Home exists, as every Home does: a block is never made in a Home that is not there.
+  await mkdir(join(home, "layer"));
   const layer = new ObservationLayer({ home: join(home, "layer"), env: { platformVersion: "0.test", now: () => new Date(), projectClass: () => "user" }, keys: () => keys, flushDelayMs: 5 });
   const childBodies: string[] = [];
   let parentCalls = 0;
@@ -174,7 +177,7 @@ test("OCL-01 OCL-05 OCL-09: a subagent's start, end and every request it sent ar
   }
   const [child] = await adapter.subagents!.list(handle.ref); assert.ok(child);
   layer.flush();
-  const db = layer.writer.database()!.db, parent = readRecords(db, { run_id: handle.ref.run_id }), own = readRecords(db, { run_id: child.child_run.run_id });
+  const db = observationBlock(t, join(home, "layer"), () => layer)(), parent = readRecords(db, { run_id: handle.ref.run_id }), own = readRecords(db, { run_id: child.child_run.run_id });
   const dispatched = parent.filter(record => record.fact === "agent.subagent").map(record => [record.stage, record.outcome, record.detail.child_run_id, record.subjects[1]]);
   assert.deepEqual(dispatched, [["started", "succeeded", child.child_run.run_id, { kind: "agent_session", id: child.child_run.session_id }],
     ["ended", "succeeded", child.child_run.run_id, { kind: "agent_session", id: child.child_run.session_id }]]);
@@ -256,7 +259,7 @@ test("OCL-01 OCL-05: a nested grandchild subagent's model request routes along i
   } as never, () => ["run-unfollowed"]);
 
   layer.flush();
-  const db = layer.writer.database()!.db;
+  const db = observationBlock(t, home, () => layer)();
   const grandchildRecords = readRecords(db, { run_id: "run-grandchild" });
   assert.equal(grandchildRecords.length, 1, "recorded under the grandchild's own run_id via the nearest followed ancestor");
   const [req] = grandchildRecords;

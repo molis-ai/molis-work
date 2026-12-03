@@ -1,10 +1,7 @@
-import type { HomeStoreDeclaration, SqliteBaseline } from "@molis-ai/molis-work-storage";
+import type { HomeTables } from "@molis-ai/molis-work-storage";
 
-/** The Home store of the evaluation service: `<Home>/evaluation/evaluation.db` (evaluation-path-design §3). */
-export const EVALUATION_STORE = "evaluation";
-
-const EVALUATION_V1_SCHEMA_SQL = `
-  CREATE TABLE evaluation_samples (
+const EVALUATION_SCHEMA_SQL = `
+  CREATE TABLE IF NOT EXISTS evaluation_samples (
     sample_id TEXT NOT NULL,
     version INTEGER NOT NULL,
     purpose TEXT NOT NULL,
@@ -17,9 +14,9 @@ const EVALUATION_V1_SCHEMA_SQL = `
     created_at TEXT NOT NULL,
     PRIMARY KEY (sample_id, version)
   );
-  CREATE INDEX evaluation_samples_project ON evaluation_samples (project_id, purpose, work_mode);
+  CREATE INDEX IF NOT EXISTS evaluation_samples_project ON evaluation_samples (project_id, purpose, work_mode);
 
-  CREATE TABLE evaluation_runs (
+  CREATE TABLE IF NOT EXISTS evaluation_runs (
     run_id TEXT PRIMARY KEY,
     sample_id TEXT NOT NULL,
     sample_version INTEGER NOT NULL,
@@ -35,10 +32,10 @@ const EVALUATION_V1_SCHEMA_SQL = `
     outcome_counts TEXT NOT NULL DEFAULT '{}',
     run_json TEXT NOT NULL
   );
-  CREATE INDEX evaluation_runs_sample ON evaluation_runs (sample_id, sample_version, evaluated_at DESC);
-  CREATE INDEX evaluation_runs_project ON evaluation_runs (project_id, sample_purpose, evaluated_at DESC);
+  CREATE INDEX IF NOT EXISTS evaluation_runs_sample ON evaluation_runs (sample_id, sample_version, evaluated_at DESC);
+  CREATE INDEX IF NOT EXISTS evaluation_runs_project ON evaluation_runs (project_id, sample_purpose, evaluated_at DESC);
 
-  CREATE TABLE evaluation_reviews (
+  CREATE TABLE IF NOT EXISTS evaluation_reviews (
     review_id TEXT PRIMARY KEY,
     run_id TEXT NOT NULL,
     expectation_id TEXT,
@@ -49,15 +46,20 @@ const EVALUATION_V1_SCHEMA_SQL = `
     cited_record_ids TEXT NOT NULL,
     created_at TEXT NOT NULL
   );
-  CREATE INDEX evaluation_reviews_run ON evaluation_reviews (run_id, created_at ASC);
+  CREATE INDEX IF NOT EXISTS evaluation_reviews_run ON evaluation_reviews (run_id, created_at ASC);
 `;
 
-export const EVALUATION_BASELINE: SqliteBaseline = {
-  version: 1,
-  schema: EVALUATION_V1_SCHEMA_SQL,
-};
-
-export const EVALUATION_HOME_STORE: HomeStoreDeclaration = {
-  path: EVALUATION_STORE,
-  library: { baseline: EVALUATION_BASELINE },
+/**
+ * The evaluation's tables in the Home's `observation` block (113-4 ②), next to the work records they are about: registered by the Host's
+ * list, opened only through `withHomeDatabase`, no version. A deleted project's samples, runs and reviews go in one transaction of the block.
+ */
+export const EVALUATION_HOME_TABLES: HomeTables = {
+  block: "observation",
+  owner: "horizontal/evaluation",
+  schema: EVALUATION_SCHEMA_SQL,
+  forgetProject: { id: "evaluation", label: null, forget: (db, projectId) => {
+    db.prepare("DELETE FROM evaluation_reviews WHERE run_id IN (SELECT run_id FROM evaluation_runs WHERE project_id = ?)").run(projectId);
+    db.prepare("DELETE FROM evaluation_runs WHERE project_id = ?").run(projectId);
+    db.prepare("DELETE FROM evaluation_samples WHERE project_id = ?").run(projectId);
+  } },
 };

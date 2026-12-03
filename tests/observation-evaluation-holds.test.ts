@@ -16,6 +16,7 @@ import {
   readRecords,
   type ObservationEnvironment,
 } from "@molis-ai/molis-work-service-observation";
+import { observationBlock } from "./fixtures/observation-block.js";
 
 function memorySecrets() {
   const values = new Map<string, string>();
@@ -82,7 +83,7 @@ function createFixture(t: test.TestContext, initialNow = "2026-11-15T12:00:00.00
       layer?.close();
       return mount();
     },
-    db: () => layer!.writer.database()!.db,
+    db: observationBlock(t, home, () => layer!),
   };
 }
 

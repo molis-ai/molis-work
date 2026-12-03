@@ -21,13 +21,13 @@
 
 | 启动处 | 基础环境 | 名单怎么用 | 程序查找 |
 | --- | --- | --- | --- |
-| 终端：插件终端、对象工作终端、角色本机执行（`buildPtyEnvironment`） | 登录 shell 环境原样带上（后台读一次；读到前是最小环境；用户 2026-12-03 定），加调用方给的变量；`MOLIS_WORK_*` 只来自调用方；`PATH` 是登录与调用方的合并，相对段留着（本人终端里自己敲的命令照本人的 PATH 找） | 登录环境不过名单；调用方给的变量逐个过名单，名单上的去掉；两处另去掉终端的清洁表：宿主应用自己的环境（`CI`、`CONTINUOUS_INTEGRATION`、`XPC_SERVICE_NAME`、`__CFBundleIdentifier`，前缀 `VSCODE_`、`CURSOR_`、`__CURSOR`、`__NEXT`、`ELECTRON_`）与 JavaScript 运行时和包管理器整族（`NODE_`、`NPM_`、`BUN_`、`DENO_`、`VITE_`、`COMPOSER_`），C-06 规格（`specs/slimming-and-unified-permissions/spec.md` 第 51 行）点名要停止误杀的 `CLAUDE*`、`CODEX_*`、`PNPM_*`、`NODE_EXTRA_CA_CERTS` 照传（`CLAUDECODE` 在内）；清洁表在 `terminal-pty-env.ts`、不是 C-06 名单 | 平台代起的程序用 `resolveLocalExecutable(name, localSearchPath())`，`localSearchPath()` 是终端 PATH 的绝对段 |
+| 终端：插件终端、对象工作终端、角色本机执行（`buildPtyEnvironment`） | 登录 shell 环境原样带上（后台读一次；读到前是最小环境；用户 2026-12-03 定），加调用方给的变量；`MOLIS_WORK_*` 只来自调用方；`PATH` 是登录与调用方的合并，相对段留着（本人终端里自己敲的命令照本人的 PATH 找） | 登录环境不过名单；调用方给的变量逐个过名单，名单上的去掉；两处另去掉终端的清洁表：宿主应用自己的环境（`CI`、`CONTINUOUS_INTEGRATION`、`XPC_SERVICE_NAME`、`__CFBundleIdentifier`，前缀 `VSCODE_`、`CURSOR_`、`__CURSOR`、`__NEXT`、`ELECTRON_`）与 JavaScript 运行时和包管理器整族（`NODE_`、`NPM_`、`BUN_`、`DENO_`、`VITE_`、`COMPOSER_`），以及 C-06 规格（`specs/slimming-and-unified-permissions/spec.md` 第 51 行）点名要停止误杀的 `CLAUDE*`、`CODEX_*`、`PNPM_*`、`NODE_EXTRA_CA_CERTS`——这四类只在登录环境一路照传（`CLAUDECODE` 在内），调用方给的照清洁表去掉；清洁表在 `terminal-pty-env.ts`、不是 C-06 名单 | 平台代起的程序用 `resolveLocalExecutable(name, localSearchPath())`，`localSearchPath()` 是终端 PATH 的绝对段 |
 | 本机 stdio MCP（`connectLocalMcp`） | MCP SDK 的最小白名单（`getDefaultEnvironment()`）经 `inheritableEnvironment()`，加本人声明的变量；不继承登录环境 | 声明的名字在准备与启动时逐个过名单，名单上的按名拒绝、子进程不起；传输层 `McpProcessGroupTransport.start()` 再拒一次；声明另按前缀成族拒绝（`CLASSPATH`、`JAVA_*`、`JDK_*`、`PYTHON*`、`PERL*`、`RUBY*`、`NODE_*`、`DOTNET_*`、`PHP*`、`LUA_*`、`NPM_CONFIG_*`，运行时以后新增的同族变量也在内；`connector-local-mcp.ts`，用户 2026-12-03 定保持整类不让设，不是 C-06 名单） | 程序必须是绝对路径 |
 | 官方 stdio MCP（飞书/Lark，`stdioMcpLaunch`） | 同上的最小白名单，加 Host 的代理变量与驱动给的变量 | `McpProcessGroupTransport.start()` 按名拒绝，子进程不起 | 用 Host 自己的 Node 跑固定包 |
 | 外部会话（`sessions-ports.ts`） | 自己的白名单：`PATH`、`HOME`（Home 根）、`NO_COLOR`、`USER`、`LOGNAME`、`LANG`、`LC_ALL`、`TMPDIR`、`XDG_CONFIG_HOME`、Windows 三项，加登记表声明的工具目录变量；默认 `PATH` 是 Host 自己的 PATH 在前、`localSearchPath()` 在后，只留绝对段 | 白名单里没有名单上的名字 | `resolveLocalExecutable`，用同一份 `PATH` |
-| 官方 CLI（`connector-cli.ts`） | Host 环境，去掉 `*_SECRET` 与 `MOLIS_WORK_*`，加 `NO_COLOR` 与服务定义的变量 | 继承的不过名单（与 main 一致）；服务定义的变量是平台写死的 | `resolveLocalExecutable(binary, Host 的 PATH)` |
+| 官方 CLI（`connector-cli.ts`） | Host 环境经 `inheritableEnvironment()`（去掉名单上的、`*_SECRET` 与相对 `PATH` 段），再去掉 `MOLIS_WORK_*`，加 `NO_COLOR` 与服务定义的变量 | 继承的过名单；服务定义的变量是平台写死的 | `resolveLocalExecutable(binary, Host 的 PATH)` |
 
-Windows 不在支持范围：名单按大小写比对（npm 设置除外），不认 `Path` 键，也不看 `PATHEXT`。
+Windows 不在支持范围：名单按大小写比对（npm 与 pnpm 设置除外），不认 `Path` 键，也不看 `PATHEXT`。
 - `apps/local-host/src/pty-socket.ts` 负责 WebSocket 鉴权和 UI 消息翻译，经公开入口调用 `MolisWorkPtyHost`。
 
 ## 公开调用规则

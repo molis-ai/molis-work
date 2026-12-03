@@ -64,20 +64,25 @@ const STARTUP_CODE_NAMES = new Set([
   "NPM_CONFIG_PREFIX", // the global npmrc is `<prefix>/etc/npmrc`
   "NPM_CONFIG_GIT", // the git npm runs to fetch a git dependency (`npx` installs on the way)
   "NPM_CONFIG_NODE_GYP", // the node-gyp npm runs to build a native dependency
+  "PNPM_CONFIG_SCRIPT_SHELL", // the shell pnpm runs every script with
+  "PNPM_CONFIG_NODE_OPTIONS", // pnpm hands it to every script as `NODE_OPTIONS`
+  "PNPM_CONFIG_PNPMFILE", // a `.pnpmfile.cjs` pnpm loads and runs at every install
+  "PNPM_CONFIG_GLOBAL_PNPMFILE",
+  "PNPM_CONFIG_NPM_PATH", // the npm pnpm runs for the commands it passes on
 ]);
 
 /**
- * Whether `name` is on C-06's block list. npm reads its settings whatever their case and with `-` or `_` between words, so
- * `npm_config_script-shell` is matched as `NPM_CONFIG_SCRIPT_SHELL`.
+ * Whether `name` is on C-06's block list. npm and pnpm read their settings whatever their case and with `-` or `_` between words, so
+ * `npm_config_script-shell` is matched as `NPM_CONFIG_SCRIPT_SHELL` and `pnpm_config_script_shell` as `PNPM_CONFIG_SCRIPT_SHELL`.
  */
 export function isStartupCodeVariable(name: string): boolean {
-  const npm = name.toUpperCase().replaceAll("-", "_");
-  const key = npm.startsWith("NPM_CONFIG_") ? npm : name;
+  const normalized = name.toUpperCase().replaceAll("-", "_");
+  const key = normalized.startsWith("NPM_CONFIG_") || normalized.startsWith("PNPM_CONFIG_") ? normalized : name;
   return STARTUP_CODE_NAMES.has(key) || STARTUP_CODE_PREFIXES.some((prefix) => key.startsWith(prefix));
 }
 
 /** A secret the Host's own environment carries (`*_SECRET`): it is not passed on by inheritance; one a person declares for a program is. */
-export function isInheritedSecretVariable(name: string): boolean {
+function isInheritedSecretVariable(name: string): boolean {
   return name.toUpperCase().endsWith("_SECRET");
 }
 

@@ -6,7 +6,7 @@ import type { submitConnectorActivation } from "./connector-authorization-commit
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { resolve } from "node:path";
-import { isInheritedSecretVariable, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
+import { inheritableEnvironment, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 import { promisify } from "node:util";
 import { withConnectorRequest } from "./connector-lifecycle.js";
 import { loadNodePty, type NodePty } from "@molis-ai/molis-work-service-runtime-host";
@@ -42,11 +42,11 @@ function safeValue(value: unknown): unknown {
 }
 function parse(raw: string): unknown { try { return safeValue(JSON.parse(raw)); } catch { return clean(raw); } }
 /**
- * A client on `PATH` gets the Host's environment without inherited `*_SECRET` names or the Host's own `MOLIS_WORK_*` settings (its
- * encryption key among them); a managed installation's launch brings its own environment.
+ * A client on `PATH` gets the Host's environment without C-06's block list, inherited `*_SECRET` names, relative `PATH` entries or the
+ * Host's own `MOLIS_WORK_*` settings (its encryption key among them); a managed installation's launch brings its own environment.
  */
 function cliEnvironment(service: string, launch?: ManagedCliLaunch): NodeJS.ProcessEnv {
-  const inherited = launch?.environment ?? Object.fromEntries(Object.entries(process.env).filter(([name]) => !isInheritedSecretVariable(name) && !name.startsWith("MOLIS_WORK_")));
+  const inherited = launch?.environment ?? Object.fromEntries(Object.entries(inheritableEnvironment(process.env)).filter(([name]) => !name.startsWith("MOLIS_WORK_")));
   return { ...inherited, NO_COLOR: "1", ...definition(service).environment };
 }
 async function run(service: string, args: readonly string[], signal?: AbortSignal, launch?: ManagedCliLaunch): Promise<unknown> {

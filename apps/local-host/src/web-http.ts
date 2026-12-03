@@ -347,7 +347,18 @@ export function authorizeLocalWebRequest(
   return true;
 }
 
-export function readLocalWebBody(request: IncomingMessage, maximumBytes = 256_000): Promise<Record<string, unknown>> {
+/**
+ * A platform route's JSON body: an object, or `{}` when empty. Anything else (`null`, an array, a number, a string) is an input error,
+ * refused like JSON that does not parse, before the route's handler reads a field of it.
+ */
+export async function readLocalWebBody(request: IncomingMessage, maximumBytes = 256_000): Promise<Record<string, unknown>> {
+  const body = await readLocalWebJson(request, maximumBytes);
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw new ActionError("actions.input_invalid", "请求内容必须是 JSON 对象", { kind: "invalid" });
+  return body as Record<string, unknown>;
+}
+
+/** Any JSON value as it was sent (`{}` when empty), bounded in UTF-8 bytes. A plugin route's input is the plugin's to check, whatever its shape. */
+export function readLocalWebJson(request: IncomingMessage, maximumBytes = 256_000): Promise<unknown> {
   return new Promise((resolve, reject) => {
     let body = "", bytes = 0, rejected = false;
     request.setEncoding("utf8");
@@ -360,7 +371,7 @@ export function readLocalWebBody(request: IncomingMessage, maximumBytes = 256_00
     request.on("end", () => {
       if (rejected) return;
       try {
-        resolve(body ? (JSON.parse(body) as Record<string, unknown>) : {});
+        resolve(body ? JSON.parse(body) as unknown : {});
       } catch {
         reject(new ActionError("actions.input_invalid", "请求不是有效 JSON", { kind: "invalid" }));
       }

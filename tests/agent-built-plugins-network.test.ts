@@ -5,6 +5,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { brotliCompressSync, gzipSync } from 'node:zlib';
 import type { AddressInfo } from 'node:net';
 import { pluginSecrets } from '../apps/local-host/src/installed-plugin-secrets.js';
 import { hostNetwork, NETWORK_STAND_IN, publicAddress } from '../apps/local-host/src/installed-plugin-network.js';
@@ -39,12 +40,13 @@ test('the network door reaches the public addresses of 192.0.0.0/16, refuses its
   for (const address of ['2606:4700:4700::1111', '2a00:1450:4001:81b::200e']) assert.equal(publicAddress(address), true, address);
 });
 
-test('checks get a stand-in; a trial only reads; the address, port and scheme are the host\'s rules', async () => {
+test('checks get a stand-in; a trial only reads; the address and scheme are the host\'s rules, any port is the site\'s (A-54)', async () => {
   const network = hostNetwork({ reach: identity => identity.namespace === 'installed' ? 'all' : identity.namespace === 'preview' ? 'read' : 'none', lookup: lookupTo('127.0.0.1') });
   assert.deepEqual(await network.request(context('checks'), { url: 'https://api.weather.example/today' }, approved), NETWORK_STAND_IN);
   assert.deepEqual(await network.request(context('preview'), { url: 'https://api.weather.example/today', method: 'POST', body: '{}' }, approved), NETWORK_STAND_IN, 'a trial never sends a write');
   await assert.rejects(network.request(context(), { url: 'http://api.weather.example/today' }, approved), /只能访问 https/);
-  await assert.rejects(network.request(context(), { url: 'https://api.weather.example:8443/today' }, approved), /标准 https 端口/);
+  // A self-hosted service on its own port is reachable like any approved site: the port passes, the address check still runs.
+  await assert.rejects(network.request(context(), { url: 'https://api.weather.example:8443/today' }, approved), /不能访问本机或内网地址/);
   await assert.rejects(network.request(context(), { url: 'https://other.example/today' }, approved), /没有批准访问 other\.example/);
   await assert.rejects(network.request(context(), { url: 'https://127.0.0.1/x' }, { domains: ['127.0.0.1'], secretRefs: [] }), /不能直接访问 IP/);
   await assert.rejects(network.request(context(), { url: 'https://api.weather.example/today' }, approved), /不能访问本机或内网地址/, 'an approved name that resolves to a private address is refused');
@@ -60,7 +62,7 @@ test('an approved https request goes out with the saved secret, comes back bound
     const [key, cert] = await Promise.all([readFile(join(dir, 'key.pem')), readFile(join(dir, 'cert.pem'))]);
     const seen: Array<Record<string, unknown>> = [], hops: Array<Record<string, unknown>> = [];
     const server = createServer({ key, cert }, (request, response) => {
-      seen.push({ path: request.url, method: request.method, authorization: request.headers.authorization, cookie: request.headers.cookie, accept: request.headers.accept });
+      seen.push({ path: request.url, method: request.method, authorization: request.headers.authorization, cookie: request.headers.cookie, accept: request.headers.accept, encodings: request.headers['accept-encoding'] });
       hops.push({ host: request.headers.host, path: request.url, method: request.method, authorization: request.headers.authorization, key: request.headers['x-api-key'], length: request.headers['content-length'], type: request.headers['content-type'] });
       if (request.url === '/moved') { response.writeHead(302, { location: 'https://elsewhere.example/', 'set-cookie': 'a=b' }); response.end(); return; }
       if (request.url === '/to-cdn') { response.writeHead(302, { location: 'https://cdn.weather.example/today' }); response.end(); return; }
@@ -71,6 +73,10 @@ test('an approved https request goes out with the saved secret, comes back bound
       if (request.url === '/to-cdn-and-back') { response.writeHead(302, { location: 'https://cdn.weather.example/back' }); response.end(); return; }
       if (request.url === '/back') { response.writeHead(302, { location: 'https://api.weather.example/today' }); response.end(); return; }
       if (request.url === '/huge') { response.writeHead(200); response.end(Buffer.alloc(1024 * 1024 + 10, 97)); return; }
+      if (request.url === '/gzip') { response.writeHead(200, { 'content-type': 'text/plain', 'content-encoding': 'gzip' }); response.end(gzipSync('晴，21 度')); return; }
+      if (request.url === '/br') { response.writeHead(200, { 'content-type': 'text/plain', 'content-encoding': 'br' }); response.end(brotliCompressSync('多云')); return; }
+      if (request.url === '/bomb') { response.writeHead(200, { 'content-encoding': 'gzip' }); response.end(gzipSync(Buffer.alloc(4 * 1024 * 1024))); return; }
+      if (request.url === '/zstd') { response.writeHead(200, { 'content-encoding': 'zstd' }); response.end('x'); return; }
       response.writeHead(200, { 'content-type': 'application/json', 'set-cookie': 'secret=1' }); response.end('{"temperature":21}');
     });
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -87,7 +93,7 @@ test('an approved https request goes out with the saved secret, comes back bound
         secret: (installation, reference) => secrets.resolve(installation, reference) });
       const ok = await network.request(context(), { url: 'https://api.weather.example/today', headers: { Accept: 'application/json', Cookie: 'x=1', Authorization: 'forged' }, secretRefs: ['weather'] }, { ...approved, secretRefs: ['weather'] });
       assert.deepEqual(undated(ok), { status: 200, headers: { 'content-type': 'application/json' }, body: '{"temperature":21}' }, 'no cookies come back');
-      assert.deepEqual(seen[0], { path: '/today', method: 'GET', authorization: 'Bearer s3cret', cookie: undefined, accept: 'application/json' }, 'the saved secret replaces what the plugin wrote; cookies never leave');
+      assert.deepEqual(seen[0], { path: '/today', method: 'GET', authorization: 'Bearer s3cret', cookie: undefined, accept: 'application/json', encodings: 'gzip, deflate, br' }, 'the saved secret replaces what the plugin wrote; cookies never leave');
       // A redirect to a domain the person did not approve is not followed: it comes back as it is (A-54, S-10).
       assert.deepEqual(undated(await network.request(context(), { url: 'https://api.weather.example/moved' }, approved)), { status: 302, headers: { location: 'https://elsewhere.example/' }, body: '' });
       assert.equal(seen.length, 2, 'nothing was sent to the unapproved domain');
@@ -110,6 +116,13 @@ test('an approved https request goes out with the saved secret, comes back bound
         await entered.promise; allowed = false; release.resolve(); await rejected;
         assert.equal(seen.length, 3, `revocation during ${phase} resolution prevents the outgoing request`);
       }
+      // A-54: a compressed answer is decoded by the door, which asks for the encodings it decodes whatever the plugin wrote, and is bounded once decoded.
+      const zipped = await network.request(context(), { url: 'https://api.weather.example/gzip', headers: { 'Accept-Encoding': 'zstd' } }, approved);
+      assert.deepEqual(undated(zipped), { status: 200, headers: { 'content-type': 'text/plain' }, body: '晴，21 度' });
+      assert.equal(seen.at(-1)!.encodings, 'gzip, deflate, br', "the plugin's own accept-encoding is the host's");
+      assert.equal((await network.request(context(), { url: 'https://api.weather.example/br' }, approved)).body, '多云');
+      await assert.rejects(network.request(context(), { url: 'https://api.weather.example/bomb' }, approved), /解压后太大（超过 1MB）/, 'a small compressed answer cannot unfold past the limit');
+      await assert.rejects(network.request(context(), { url: 'https://api.weather.example/zstd' }, approved), /读不了的压缩格式（zstd）/);
       // A redirect to another approved domain is followed, the saved secret left behind with the origin it was saved for.
       hops.length = 0;
       const both = { domains: ['api.weather.example', 'cdn.weather.example'], secretRefs: ['weather'] };
@@ -123,12 +136,14 @@ test('an approved https request goes out with the saved secret, comes back bound
       hops.length = 0;
       assert.deepEqual(undated(await network.request(context(), { url: 'https://api.weather.example/posted', method: 'POST', body: '{}' }, approved)), { status: 303, headers: { location: 'https://elsewhere.example/' }, body: '' });
       assert.deepEqual(hops.map(hop => [hop.method, hop.path]), [['POST', '/posted']]);
-      // Every hop meets the first request's rules: an approved name on another port, or an address, is not followed either.
+      // Every hop meets the first request's rules: an address is not followed. An approved name on another port is (A-54), as another
+      // origin: the saved secret stays behind.
       hops.length = 0;
-      for (const [path, location] of [['/to-port', 'https://api.weather.example:8443/today'], ['/to-ip', 'https://93.184.216.34/today']]) {
-        assert.deepEqual(undated(await network.request(context(), { url: `https://api.weather.example${path}` }, both)), { status: 302, headers: { location }, body: '' }, path);
-      }
-      assert.deepEqual(hops.map(hop => hop.path), ['/to-port', '/to-ip'], 'neither redirect was followed');
+      assert.deepEqual(undated(await network.request(context(), { url: 'https://api.weather.example/to-ip' }, both)), { status: 302, headers: { location: 'https://93.184.216.34/today' }, body: '' });
+      assert.deepEqual(hops.map(hop => hop.path), ['/to-ip'], 'the redirect to an address was not followed');
+      hops.length = 0;
+      assert.equal((await network.request(context(), { url: 'https://api.weather.example/to-port' }, both)).status, 200);
+      assert.deepEqual(hops.map(hop => [hop.path, hop.authorization]), [['/to-port', 'Bearer s3cret'], ['/today', undefined]], 'followed to the other port without the secret');
       // A secret saved for a header of the plugin's own naming is left behind on another origin too, and not added back on the way back.
       secrets.save(installId, { name: 'keyed', header: 'X-Api-Key', value: 'key-1' });
       hops.length = 0;

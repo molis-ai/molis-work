@@ -8,14 +8,17 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
+import { BrowserHost, MolisWorkLocalHost, molisWorkHostProjectReference, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { UiViewRegistry } from "@molis-ai/molis-work-ui-host";
 import { UI_VIEW_SLOTS } from "@molis-ai/molis-work-contracts/platform/ui";
 import { browserSiteDeclarations } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { inspectActionDeclarations, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { spawnSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
+import { createServer as createTcpServer, type AddressInfo } from "node:net";
+import { WebSocketServer } from "ws";
 import { fileURLToPath } from "node:url";
 import { mkdir, realpath, writeFile } from "node:fs/promises";
 import { readWorkspaceFile } from "../apps/local-host/dist/workspace-files.js";
@@ -98,6 +101,42 @@ test("PAS-08: the side slot places a plugin's tab only while the plugin is enabl
   assert.match(strip, /data-side-tasks[^>]*>[\s\S]*data-background-tasks-count/u, "the background tasks' tab carries the count of tasks not finished");
   assert.doesNotMatch(withoutTasks, /data-side-tab="tasks"/u, "only a page that reads the tasks offers their tab");
   assert.doesNotMatch(html + strip, /assistant-/u, "the panel stays out of the Assistant's classes");
+});
+
+test("LH4D: a browser whose DevTools connection or first command fails is stopped at once, and a browser that never started leaves no pid", { timeout: 30_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "side-browser-launch-"));
+  const refusing = new WebSocketServer({ host: "127.0.0.1", port: 0 }); await once(refusing, "listening");
+  refusing.on("connection", socket => socket.on("message", bytes => {
+    const frame = JSON.parse(String(bytes)) as { id: number };
+    socket.send(JSON.stringify({ id: frame.id, error: { code: -32000, message: "refused" } }));
+  }));
+  const closed = createTcpServer().listen(0, "127.0.0.1"); await once(closed, "listening");
+  const closedPort = (closed.address() as AddressInfo).port; await new Promise<void>(resolve => closed.close(() => resolve()));
+  const started: number[] = [];
+  t.after(async () => {
+    for (const pid of started) try { process.kill(pid, "SIGKILL"); } catch { /* already gone */ }
+    for (const socket of refusing.clients) socket.terminate();
+    await new Promise<void>(resolve => refusing.close(() => resolve()));
+    await rm(root, { recursive: true, force: true });
+  });
+  const endpoints = { unreachable: `ws://127.0.0.1:${closedPort}/devtools/browser/x`, refusing: `ws://127.0.0.1:${(refusing.address() as AddressInfo).port}/devtools/browser/x` };
+  for (const [name, endpoint] of Object.entries(endpoints)) {
+    const home = join(root, name), executable = join(root, `${name}-browser`);
+    await mkdir(home);
+    await writeFile(executable, `#!${process.execPath}\nprocess.stderr.write(${JSON.stringify(`DevTools listening on ${endpoint}\n`)});\nsetInterval(() => {}, 60000);\n`, { mode: 0o700 });
+    const host = new BrowserHost({ homeDirectory: home, locate: () => ({ path: executable, name }) });
+    await assert.rejects(host.browser());
+    const pid = Number(readFileSync(join(home, "browser", "browser.pid"), "utf8"));
+    assert.ok(Number.isInteger(pid) && pid > 1, name); started.push(pid);
+    assert.throws(() => process.kill(pid, 0), { code: "ESRCH" }, `${name}: the started browser is gone before the failure is reported`);
+    assert.equal(host.hostProblem?.code, "browser.start_failed");
+    await host.close();
+  }
+  const home = join(root, "missing");
+  const host = new BrowserHost({ homeDirectory: home, locate: () => ({ path: join(root, "no-such-browser"), name: "Missing" }) });
+  await assert.rejects(host.browser(), { code: "browser.start_failed" });
+  assert.equal(existsSync(join(home, "browser", "browser.pid")), false);
+  await host.close();
 });
 
 test("the address bar opens web addresses, searches the rest and refuses other schemes", () => {

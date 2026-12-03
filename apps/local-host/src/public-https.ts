@@ -10,7 +10,8 @@
  *   every address checked again, the call rechecked before it connects, a new connection, and the credentials left behind when the
  *   origin changes (C-04, S-10). A redirect that may not be followed (not https, credentials in its address, outside the caller's own
  *   rule, a body to carry to another origin) is not followed: its 3xx comes back as it is and nothing more is sent;
- * - bounded time (one limit for all hops) and, for the buffered door, response size (1 MiB).
+ * - bounded time (one limit for all hops) and, for the buffered door, response size (1 MiB, on the wire and once decoded: the buffered
+ *   door asks for gzip, deflate or br itself, whatever the caller wrote, and hands back the decoded text).
  *
  * Both doors (`sendPublicHttps` buffers the answer, `sendPublicHttpsResponse` streams it) open every hop with `openPinned` and follow
  * with `follow`; there is no other way out. It holds no error codes of its own: each caller turns a failure into its own refusal (`failure`).
@@ -19,7 +20,8 @@ import { lookup as dnsLookup, type LookupAddress } from 'node:dns';
 import { request as httpsRequest } from 'node:https';
 import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
 import { isIP } from 'node:net';
-import { Readable } from 'node:stream';
+import { Readable, type Transform } from 'node:stream';
+import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import { isPublicAddress } from '@molis-ai/molis-work-contracts/platform/public-address';
 
 const TIMEOUT_MS = 15_000, MAX_BODY = 1024 * 1024;
@@ -31,6 +33,75 @@ const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const ORIGIN_CREDENTIALS = ['authorization', 'cookie', 'proxy-authorization'];
 /** Headers that describe a body, dropped with it when a redirect turns the request into a GET (WHATWG fetch). */
 const BODY_HEADERS = ['content-type', 'content-encoding', 'content-language', 'content-location', 'content-length'];
+/** What the buffered door accepts, set by it on every request: it decodes each of these (`readEncodedBody`). */
+const ACCEPT_ENCODING = 'gzip, deflate, br';
+
+/** Why a body could not be read: over the limit (on the wire, or once decoded), an encoding nobody decodes, a broken one, or the stream. */
+export interface EncodedBodyFailures {
+  tooLarge(decoded: boolean): Error;
+  unsupported(encoding: string): Error;
+  invalid(message: string): Error;
+  interrupted(): Error;
+  read(error: Error): Error;
+}
+
+/**
+ * Reads a body sent with `content-encoding` `encoding` (none, identity, gzip, br or deflate) into its decoded bytes. Both the bytes on the
+ * wire and the decoded bytes stay within `maxBytes`, so a small compressed answer cannot unfold past it. An empty body is empty whatever
+ * its encoding says (a HEAD, a 204 or a 304 may name one).
+ */
+export function readEncodedBody(source: Readable, encoding: string, maxBytes: number, failures: EncodedBodyFailures): Promise<Buffer> {
+  const normalized = encoding.trim().toLowerCase();
+  const decoded = decoderOf(normalized, source);
+  if (!decoded) {
+    source.destroy();
+    return Promise.reject(failures.unsupported(normalized));
+  }
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let wireBytes = 0;
+    let decodedBytes = 0;
+    const chunks: Buffer[] = [];
+    const settle = (error: Error | undefined, result: Buffer) => {
+      if (settled) return;
+      settled = true;
+      if (error) source.destroy();
+      if (decoded !== source) decoded.destroy();
+      if (error) reject(error);
+      else resolve(result);
+    };
+    const fail = (error: Error) => settle(error, Buffer.alloc(0));
+    source.on('error', error => fail(failures.read(error)));
+    source.on('aborted', () => fail(failures.interrupted()));
+    source.on('data', (chunk: Buffer) => {
+      wireBytes += chunk.length;
+      if (wireBytes > maxBytes) fail(failures.tooLarge(false));
+    });
+    if (decoded !== source) {
+      // Registered before the pipe's own: an empty body ends here, before the decoder is told it ended with nothing to decode.
+      source.on('end', () => {
+        if (wireBytes === 0) settle(undefined, Buffer.alloc(0));
+      });
+      decoded.on('error', error => fail(failures.invalid(error.message)));
+    }
+    decoded.on('data', (chunk: Buffer) => {
+      decodedBytes += chunk.length;
+      if (decodedBytes > maxBytes) fail(failures.tooLarge(true));
+      else chunks.push(chunk);
+    });
+    decoded.on('end', () => settle(undefined, Buffer.concat(chunks)));
+    if (decoded !== source) source.pipe(decoded as Transform);
+  });
+}
+
+/** The stream that yields the decoded bytes: the body itself when it is not encoded, a decoder, or `null` for an encoding nobody decodes. */
+function decoderOf(encoding: string, source: Readable): Readable | null {
+  if (!encoding || encoding === 'identity') return source;
+  if (encoding === 'gzip' || encoding === 'x-gzip') return createGunzip();
+  if (encoding === 'br') return createBrotliDecompress();
+  if (encoding === 'deflate') return createInflate();
+  return null;
+}
 
 /**
  * Loopback, private, link-local, shared, multicast and reserved ranges, in both families: the sandbox proxy's own policy
@@ -265,19 +336,23 @@ export async function sendPublicHttps(request: PublicHttpsRequest): Promise<Publ
     ...(request.testServer ? { testServer: request.testServer } : {}), ...(request.beforeEffect ? { beforeEffect: () => request.beforeEffect!() } : {}),
     current: () => request.current(), timedOut: () => timeout.aborted, timeoutDetail: '网站在 15 秒内没有响应',
     outcome, failure: problem };
+  // The door reads what it asked for, so it asks itself: a caller's own accept-encoding could name one it cannot decode.
+  const headers: Record<string, string> = { 'accept-encoding': ACCEPT_ENCODING };
+  for (const [name, value] of Object.entries(request.headers)) if (name.toLowerCase() !== 'accept-encoding') headers[name] = value;
   try {
-    const response = await follow({ url, method, headers: request.headers, ...(body === undefined ? {} : { body }) }, request.redirect, way);
-    return await Promise.race([new Promise<PublicHttpsResponse>((done, fail) => {
-      const chunks: Buffer[] = [];
-      let size = 0;
-      response.on('data', (chunk: Buffer) => {
-        size += chunk.length;
-        if (size > MAX_BODY) { response.destroy(); fail(problem('too_large', '网站返回的内容太大（超过 1MB）')); return; }
-        chunks.push(chunk);
-      });
-      response.on('end', () => done({ status: response.statusCode ?? 0, headers: response.headers, body: Buffer.concat(chunks).toString('utf8') }));
-      response.on('error', error => fail(signal.aborted ? signal.reason : problem('read', '读取网站返回的内容失败：' + error.message)));
+    const response = await follow({ url, method, headers, ...(body === undefined ? {} : { body }) }, request.redirect, way);
+    const encoding = String(response.headers['content-encoding'] ?? '');
+    const data = await Promise.race([readEncodedBody(response, encoding, MAX_BODY, {
+      tooLarge: decoded => problem('too_large', decoded ? '网站返回的内容解压后太大（超过 1MB）' : '网站返回的内容太大（超过 1MB）'),
+      unsupported: name => problem('read', `网站返回的内容用了读不了的压缩格式（${name}）`),
+      invalid: message => problem('read', '网站返回的压缩内容解不开：' + message),
+      interrupted: () => signal.aborted ? signal.reason : problem('read', '读取网站返回的内容时连接中断'),
+      read: error => signal.aborted ? signal.reason : problem('read', '读取网站返回的内容失败：' + error.message),
     }), stopped]);
+    // What comes back is the decoded text: the headers that described the encoded bytes no longer do.
+    const { 'content-encoding': _encoding, 'content-length': _length, ...decodedHeaders } = response.headers;
+    const encoded = encoding.trim() !== '' && encoding.trim().toLowerCase() !== 'identity';
+    return { status: response.statusCode ?? 0, headers: encoded ? decodedHeaders : response.headers, body: data.toString('utf8') };
   } finally { stop.removeEventListener('abort', abort); }
 }
 

@@ -78,7 +78,7 @@ function decoded(upload: MaterialUpload): { name: string; bytes: Buffer } {
   return { name, bytes };
 }
 
-/** A document's text, read by the platform's own readers, kept within the bound a round may carry. */
+/** A document's text, read by the platform's own readers, kept within the bound an attachment stores. */
 async function documentText(name: string, bytes: Buffer, signal: AbortSignal | undefined): Promise<{ text: string; meta: NonNullable<ConversationAttachment["text"]> }> {
   const extension = path.extname(name).toLowerCase();
   const max = CONVERSATION_ATTACHMENT_LIMITS.text_chars;

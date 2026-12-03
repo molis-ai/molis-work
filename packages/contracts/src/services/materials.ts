@@ -144,7 +144,7 @@ export const CONVERSATION_ATTACHMENT_LIMITS = {
   image_bytes: 5 * 1024 * 1024,
   /** A document read for its text (PDF, Office, text, a picture's words). */
   document_bytes: 25 * 1024 * 1024,
-  /** The most of a document's text that is kept and given to a round. */
+  /** The most of a document's text that is read out and kept with the attachment. */
   text_chars: 200_000,
   /** A name as the person sees it. */
   title_chars: 200,

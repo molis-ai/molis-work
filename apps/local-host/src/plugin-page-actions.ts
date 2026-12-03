@@ -53,8 +53,9 @@ function submitComponent(request: Extract<PageActionRequest, { mode: "component_
     };
     check();
     // The installation's own grants and exact capability approvals have both been proved. Only this action can use its exposure policy.
+    // The page is the plugin's script: its principal is the plugin, with the person's audience (113 W1-e).
     const caller: ActionCallContext = { actor_id: options.caller.actor_id, project_id: request.project_id,
-      audience: "user", principal: { kind: "human", entry: "workbench" }, permissions, allowed_actions: [reference], signal: request.signal, locale: activeLocale() ?? undefined, assert_authority_current: check };
+      audience: "user", principal: { kind: "plugin", plugin_uuid: options.caller.plugin_id }, permissions, allowed_actions: [reference], signal: request.signal, locale: activeLocale() ?? undefined, assert_authority_current: check };
     const view = await pluginActionView(options.client, caller, reference);
     const scope = options.caller.project_id;
     if (view.provider.kind !== "plugin" || view.provider.plugin_id !== context.plugin_id || view.provider.plugin_install_id !== context.install_id
@@ -86,13 +87,14 @@ export function pluginPageActions(manifest: PluginManifest, context: PluginStart
       for (const permission of permissions) context.requireGrant(permission);
     };
     const roleRefs: ActionReference[] = own?.action.required_roles?.length
-      ? (await options.client.discover({ actor_id: options.caller.actor_id, project_id: request.project_id, permissions: context.grants, audience: "user", principal: { kind: "human", entry: "workbench" }, signal: request.signal }))
+      ? (await options.client.discover({ actor_id: options.caller.actor_id, project_id: request.project_id, permissions: context.grants, audience: "user", principal: { kind: "plugin", plugin_uuid: options.caller.plugin_id }, signal: request.signal }))
         .filter(candidate => own.action.required_roles!.some(role => candidate.action.input_type === role.input_type && candidate.action.output_type === role.output_type))
         .map(candidate => ({ capability_id: candidate.capability_id, version: candidate.version, provider_id: candidate.provider.provider_id }))
       : [];
     const caller: ActionCallContext = { actor_id: options.caller.actor_id, project_id: request.project_id, permissions: context.grants,
-      // The page calling its own plugin's action is the person's click; calling another plugin's is this plugin's call (113 W1-e, P3).
-      audience: own ? "user" : "plugin", principal: own ? { kind: "human", entry: "workbench" } : { kind: "plugin", plugin_uuid: options.caller.plugin_id }, signal: request.signal, locale: activeLocale() ?? undefined,
+      // The page is the plugin's own script, so the Host cannot prove a person clicked: the principal is always the plugin (113 W1-e).
+      // Calling its own action keeps the person's audience (what the action is offered to); another plugin's is a plugin call (P3).
+      audience: own ? "user" : "plugin", principal: { kind: "plugin", plugin_uuid: options.caller.plugin_id }, signal: request.signal, locale: activeLocale() ?? undefined,
       ...(!own ? { host_plugin: routedPluginCaller(options.caller, request.project_id), plugin_install_id: context.install_id } : {}),
       ...(own ? { allowed_actions: [{ ...reference, provider_id: options.provider }, ...(own.action.required_actions ?? []), ...roleRefs] }
         : { allowed_capability_ids: manifest.capabilities.consumes }),

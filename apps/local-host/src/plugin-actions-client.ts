@@ -166,6 +166,11 @@ export function pluginHostActions(context: PluginStartContext, manifest: PluginM
     return {
       actor_id: outer?.caller.actor_id ?? options.actor_id, project_id: projectId,
       ...(outer ? { actor_kind: outer.caller.actor_kind, audit_actor_id: outer.caller.audit_actor_id, runtime_session_id: outer.caller.runtime_session_id, runtime_memory: outer.caller.runtime_memory } : {}),
+      // How the outer call came stays with it (C-05): a delegated or scene call that passes through the plugin's own action is still
+      // delegated or a scene call, never the person acting directly (`isDirectHuman`).
+      ...(outer?.caller.delegated_by !== undefined ? { delegated_by: outer.caller.delegated_by } : {}),
+      ...(outer?.caller.delegated_audience !== undefined ? { delegated_audience: outer.caller.delegated_audience } : {}),
+      ...(outer?.caller.scene_binding !== undefined ? { scene_binding: outer.caller.scene_binding } : {}),
       // The principal follows the outer call like its audience (113 W1-e); with none, the plugin's own code made the call.
       audience: outer?.caller.audience ?? "user", principal: outer?.caller.principal ?? { kind: "plugin", plugin_uuid: options.pluginCaller.plugin_id }, permissions: context.grants, query_only: pluginInvocationReadOnly(outer), signal: outer?.caller.signal, locale: activeLocale() ?? undefined,
       allowed_actions: [...(manifest.actions ?? []).map(action => ({ ...action, provider_id: ownProvider })), ...required],

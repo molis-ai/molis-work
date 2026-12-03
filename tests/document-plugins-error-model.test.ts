@@ -65,7 +65,7 @@ const SPECS: Readonly<Record<Owner, OwnerSpec>> = {
   ppt: { pkg: "@molis-ai/molis-work-plugin-ppt", declarations: "pptErrors", removed: ["PptError", "pptRouteErrorResponse"],
     status: { invalid: 400, not_found: 404, conflict: 409, unavailable: 409, publication_pending: 409, publication_conflict: 409 } },
   dataset: { pkg: "@molis-ai/molis-work-plugin-dataset", declarations: "datasetErrors", removed: ["DatasetError", "datasetRouteErrorResponse"],
-    status: { invalid: 400, not_found: 404, conflict: 409, unavailable: 409, publication_pending: 409, publication_conflict: 409 } },
+    status: { invalid: 400, not_found: 404, conflict: 409, too_large: 413, unavailable: 409, publication_pending: 409, publication_conflict: 409 } },
   form: { pkg: "@molis-ai/molis-work-plugin-form", declarations: "formErrors", removed: ["FormError", "formRouteErrorResponse"],
     status: { invalid: 400, not_found: 404, conflict: 409, unavailable: 409, closed: 409, request_conflict: 409, publication_pending: 409, publication_conflict: 409, answer_invalid: 400 } },
   lingguang: { pkg: "@molis-ai/molis-work-plugin-lingguang", declarations: "lingguangErrors", removed: ["LingguangError", "lingguangRouteErrorResponse"],
@@ -114,8 +114,8 @@ test("a failure with no code of ours is a bug or an outage: 500 actions.executio
   }
 });
 
-// The declared body limit of each Runtime edge; Lingguang accepts files up to 36 MB.
-const BODY_LIMIT: Readonly<Record<Owner, number>> = { pages: 1_000_000, ppt: 1_000_000, dataset: 1_000_000, form: 1_000_000, lingguang: 36_000_000, workflows: 400_000 };
+// The declared body limit of each Runtime edge's create route; Lingguang accepts files up to 36 MB, a Dataset table route a whole table of 8 MB.
+const BODY_LIMIT: Readonly<Record<Owner, number>> = { pages: 1_000_000, ppt: 1_000_000, dataset: 8_000_000, form: 1_000_000, lingguang: 36_000_000, workflows: 400_000 };
 
 test("a request body that is too large answers 413 and one that is not JSON answers 400, each with its platform code", async t => {
   const factories = { pages: pagesRoutes, ppt: pptRoutes, dataset: datasetRoutes, form: formRoutes, workflows: workflowsRoutes };
@@ -384,13 +384,14 @@ test("real routes: Form's Runtime edge reads up to the 1 MB its routes declare, 
   assert.equal((imported.body as { rejected: unknown[] }).rejected.length, 1, "read and judged by Form, not refused at the edge");
 });
 
-test("real routes: Dataset's Runtime edge reads up to the 1 MB its routes declare, answers more with 413 and a broken body with 400", async t => {
+test("real routes: Dataset's Runtime edge reads up to the 8 MB its table routes declare, answers more with 413 and a broken body with 400", async t => {
   const datasets = await datasetRoutes(t);
-  const large = await datasets.raw("", JSON.stringify({ title: "大", padding: " ".repeat(1_000_000) }));
+  // Create, update and import carry a whole table, so they take up to 8,000,000 bytes; the other routes keep 1,000,000.
+  const large = await datasets.raw("", JSON.stringify({ title: "大", padding: " ".repeat(8_000_000) }));
   assert.deepEqual([large.status, large.body], [413, { error: "请求内容过大", code: "actions.input_too_large" }]);
   const broken = await datasets.raw("", "{not json");
   assert.deepEqual([broken.status, broken.body.code], [400, "actions.input_invalid"], JSON.stringify(broken.body));
-  // Below the route's 1,000,000, a CSV of 300,000 characters still comes in (the action takes 2,000,000 characters).
+  // Below the route's 8,000,000, a CSV of 300,000 characters still comes in.
   const created = await datasets.post("", { title: "导入" });
   const table = (created.body as { dataset: { id: string; version: number } }).dataset;
   const imported = await datasets.raw(`/${table.id}/import-csv`, JSON.stringify({ csv: "名称\n" + "a".repeat(300_000), expected_version: table.version }));

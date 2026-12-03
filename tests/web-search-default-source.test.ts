@@ -6,6 +6,7 @@ import test from "node:test";
 import { MolisWorkLocalHost, homeConnectorDirectory, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionAudience } from "@molis-ai/molis-work-contracts/platform/actions";
 import { WEB_SEARCH_BUILTIN_SOURCE, type WebSearchSettingsView, type WebSearchQueryResponse } from "@molis-ai/molis-work-contracts/services/web-search";
+import { drivers as catalogDrivers } from "@molis-ai/molis-work-integration-catalog/drivers";
 import { scriptAnysearchNetwork } from "./fixtures/source-network.js";
 
 /**
@@ -262,3 +263,25 @@ test("P2: resolveApiConnection failure propagates actions.forbidden instead of m
     assert.equal(seen.length, 0);
   });
 });
+
+// SLIM-09 (113): every source is searched through a `WebSearchDriver`. A catalog service is reached only with the account's key, and
+// the call's own signal ends the request it sent.
+test("SLIM-09: a catalog search sends nothing without a key, and the call's signal ends the request it sent", async () => {
+  const tavily = catalogDrivers.web_search!.tavily!;
+  const sent: AbortSignal[] = [];
+  const fetchImpl = (async (_input: string | URL | Request, init?: RequestInit) => {
+    sent.push(init!.signal!);
+    return new Promise<Response>((_resolve, reject) => init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason), { once: true }));
+  }) as typeof fetch;
+  const refused = await tavily.search({ query: "molis", count: 3, fetch: fetchImpl }).then(() => null, (error: unknown) => error);
+  assert.equal(tavily.failure(refused)?.kind, "needs_auth", "no key is said as needing the account, not as the service failing");
+  assert.equal(sent.length, 0, "nothing is sent without a key");
+  const stop = new AbortController();
+  const pending = tavily.search({ token: "tvly-test-key", query: "molis", count: 3, fetch: fetchImpl, signal: stop.signal }).then(() => null, (error: unknown) => error);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(sent.length, 1);
+  stop.abort(new Error("stopped"));
+  assert.ok(sent[0]!.aborted, "the request ends when the call stops, not after the service's own 25 s");
+  assert.notEqual(await pending, null);
+});
+

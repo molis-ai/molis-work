@@ -1,6 +1,7 @@
 import { SearchError, type SearchProviderExecutionRequest } from "@adeptify/search-evidence-layer";
 import { createAnySearchProvider } from "@adeptify/search-evidence-layer/providers/anysearch";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { WebSearchDriver } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
 import {
   WEB_SEARCH_BUILTIN_SOURCE, WEB_SEARCH_MAX_RESULTS, type WebSearchQueryResponse, type WebSearchResult, type WebSearchSettingsView,
   type WebSearchSourceView,
@@ -89,7 +90,11 @@ interface SearchCall {
   readonly signal: AbortSignal; readonly audience: string; beforeEffect(): Promise<void>;
 }
 
-/** A search through the default source as it is when the search starts. */
+/**
+ * A search through the default source as it is when the search starts. Every source is searched by a `WebSearchDriver` with the same
+ * ports and its refusal said the same way: the built-in AnySearch driver needs no account; a connected account's driver is first given
+ * its key, and the account must stay as it was for the whole search.
+ */
 export async function runWebSearch(home: string, input: { query: string; count?: number }, call: SearchCall): Promise<WebSearchQueryResponse> {
   const query = input.query.trim();
   if (query.length < 2) throw webSearchErrors.query_invalid("搜索词至少两个字");
@@ -98,25 +103,53 @@ export async function runWebSearch(home: string, input: { query: string; count?:
   const source = chosen === WEB_SEARCH_BUILTIN_SOURCE ? builtin : findSource(home, chosen, await searchServices(home));
   if (!source) throw webSearchErrors.source_unusable("默认的网页搜索来源已经不在了：去设置的「网页搜索」换一个，不会自动改用别的来源");
   if (source.state !== "ready") throw webSearchErrors.source_unusable(`默认的网页搜索来源 ${source.title} 现在用不了：去服务连接修好，或在「网页搜索」换一个；不会自动改用别的来源`);
-  if (source.kind !== "builtin") return connectedSearch(home, source, query, count, call);
-  return finishSearch(home, source, await anySearch(query, count, call), call);
+  const driver = source.kind === "builtin" ? anySearchDriver(() => call.beforeEffect()) : webSearchDriver(source.service_id!);
+  if (!driver) throw webSearchErrors.source_unusable(`${source.title} 的搜索还不能由平台调用`);
+  const maximum = driver.max_query_characters;
+  if (maximum && [...query].length > maximum) throw webSearchErrors.query_invalid(`${source.title} 每次最多搜索 ${maximum} 个字符，请缩短搜索词`);
+  if (source.kind !== "connection") {
+    const current = () => call.signal.throwIfAborted();
+    return searchThrough(home, source, driver, { query, count, fetch: controlledConnectorFetch(globalThis.fetch, { signal: call.signal, beforeEffect: () => call.beforeEffect(), current }) }, call, current);
+  }
+  return connectedSearch(home, source, driver, { query, count }, call);
 }
 
-async function finishSearch(home: string, source: WebSearchSourceView, results: WebSearchResult[], call: SearchCall, current?: () => void): Promise<WebSearchQueryResponse> {
+async function finishSearch(home: string, source: WebSearchSourceView, results: WebSearchResult[], call: SearchCall, current: () => void): Promise<WebSearchQueryResponse> {
   const searchedAt = new Date().toISOString();
   await call.beforeEffect(); call.signal.throwIfAborted();
-  current?.();
+  current();
   const used = { source_id: source.source_id, ...(source.service_id ? { service_id: source.service_id } : {}), title: source.title, ...(source.kind === "connection" ? { account_label: source.account_label ?? null } : {}) };
   writeWebSearchLastUse(home, { source_id: source.source_id, title: source.title, account_label: source.account_label ?? null, used_at: searchedAt, audience: call.audience });
   return { source: used, results, searched_at: searchedAt };
 }
 
-async function connectedSearch(home: string, source: WebSearchSourceView, query: string, count: number, call: SearchCall): Promise<WebSearchQueryResponse> {
+/** One search through a driver, and its failure in the person's words. `revision` is the account's, when the source is one. */
+async function searchThrough(home: string, source: WebSearchSourceView, driver: WebSearchDriver,
+  ports: { readonly query: string; readonly count: number; readonly token?: string; readonly fetch: typeof fetch }, call: SearchCall, current: () => void, revision?: string): Promise<WebSearchQueryResponse> {
+  let results: WebSearchResult[];
+  try {
+    results = await driver.search({ ...ports, signal: call.signal });
+  } catch (error) {
+    // A call stopped or no longer allowed fails inside the service's request too, which reads it as a network failure: say it as it is.
+    current(); await call.beforeEffect(); call.signal.throwIfAborted(); current();
+    const failure = driver.failure(error);
+    if (!failure) throw webSearchErrors.network(`没连上 ${source.title}，稍后再试`);
+    if (failure.kind === "needs_auth") {
+      if (failure.status === 401 && revision !== undefined) rememberConnectorCheck(home, source.source_id, { at: new Date().toISOString(), revision, outcome: "failed",
+        authorization: "required", code: SEARCH_AUTH_REFUSED });
+      throw webSearchErrors.needs_auth(`${source.title} 拒绝了这把密钥（${failure.status ?? ""}），请在服务连接里换一把`);
+    }
+    if (failure.kind === "rate_limited") throw webSearchErrors.rate_limited(`${source.title} 说查得太快了${failure.retryAfterAt ? `，${failure.retryAfterAt} 之后再试` : "，稍后再试"}`);
+    if (failure.status === 402) throw webSearchErrors.provider(`${source.title} 账户余额不足，充值后再搜`);
+    if (failure.kind === "network") throw webSearchErrors.network(`没连上 ${source.title}，稍后再试`);
+    throw webSearchErrors.provider(`${source.title} 没能完成这次搜索（${failure.status ?? "无效回复"}），稍后再试`);
+  }
+  return finishSearch(home, source, results, call, current);
+}
+
+/** A connected account's search: its key, its guarded fetch, and the account unchanged from the start of the search to its last use. */
+async function connectedSearch(home: string, source: WebSearchSourceView, driver: WebSearchDriver, request: { query: string; count: number }, call: SearchCall): Promise<WebSearchQueryResponse> {
   const id = source.source_id, serviceId = source.service_id!;
-  const driver = webSearchDriver(serviceId);
-  if (!driver) throw webSearchErrors.source_unusable(`${source.title} 的搜索还不能由平台调用`);
-  const maximum = driver.max_query_characters;
-  if (maximum && [...query].length > maximum) throw webSearchErrors.query_invalid(`${source.title} 每次最多搜索 ${maximum} 个字符，请缩短搜索词`);
   const revision = withConnectorConnections(home, store => store.require(id, serviceId).updated_at, "required");
   const current = () => {
     call.signal.throwIfAborted();
@@ -138,55 +171,36 @@ async function connectedSearch(home: string, source: WebSearchSourceView, query:
       throw webSearchErrors.needs_auth(`${source.title} 的密钥用不了，请在服务连接里换一把`);
     });
     if (!access) throw webSearchErrors.needs_auth(`${source.title} 的密钥用不了，请在服务连接里换一把`);
-    let results: WebSearchResult[];
-    try {
-      results = await driver.search({ token: access.token, query, count, fetch: controlledConnectorFetch(access.fetchImpl ?? globalThis.fetch, { ...control, signal }) });
-    } catch (error) {
-      // A call stopped or no longer allowed fails inside the service's request too, which reads it as a network failure: say it as it is.
-      current(); await call.beforeEffect(); signal.throwIfAborted(); current();
-      const failure = driver.failure(error);
-      if (!failure) throw webSearchErrors.network(`没连上 ${source.title}，稍后再试`);
-      if (failure.kind === "needs_auth") {
-        if (failure.status === 401) rememberConnectorCheck(home, id, { at: new Date().toISOString(), revision, outcome: "failed",
-          authorization: "required", code: SEARCH_AUTH_REFUSED });
-        throw webSearchErrors.needs_auth(`${source.title} 拒绝了这把密钥（${failure.status ?? ""}），请在服务连接里换一把`);
-      }
-      if (failure.kind === "rate_limited") throw webSearchErrors.rate_limited(`${source.title} 说查得太快了${failure.retryAfterAt ? `，${failure.retryAfterAt} 之后再试` : "，稍后再试"}`);
-      if (failure.status === 402) throw webSearchErrors.provider(`${source.title} 账户余额不足，充值后再搜`);
-      if (failure.kind === "network") throw webSearchErrors.network(`没连上 ${source.title}，稍后再试`);
-      throw webSearchErrors.provider(`${source.title} 没能完成这次搜索（${failure.status ?? "无效回复"}），稍后再试`);
-    }
-    return finishSearch(home, source, results, { ...call, signal }, current);
+    return searchThrough(home, source, driver, { ...request, token: access.token, fetch: controlledConnectorFetch(access.fetchImpl ?? globalThis.fetch, { ...control, signal }) },
+      { ...call, signal }, current, revision);
   });
 }
 
 /**
- * The built-in source: one AnySearch `search` call through the one AnySearch transport (`anysearch-transport.ts`, S-10), read with the
- * search layer's own AnySearch adapter. Nothing is stored and no result page is fetched: the snippet is the one AnySearch returns.
+ * The built-in source's driver: one AnySearch `search` call through the one AnySearch transport (`anysearch-transport.ts`, S-10), read
+ * with the search layer's own AnySearch adapter. It needs no key, and it does not use the `fetch` it is given: AnySearch is reached only
+ * through that transport, which pins the public address it resolved. `beforeDispatch` is the call's own check, run before anything is
+ * sent. Nothing is stored and no result page is fetched: the snippet is the one AnySearch returns.
  */
-async function anySearch(query: string, count: number, call: { signal: AbortSignal; beforeEffect(): Promise<void> }): Promise<WebSearchResult[]> {
-  // The adapter turns whatever the transport throws into its own error, so a refusal of this call (lost authority) is kept here as it is.
-  let refused: unknown;
-  const transport = createAnySearchTransport({ beforeDispatch: async () => {
-    try { await call.beforeEffect(); call.signal.throwIfAborted(); } catch (error) { refused ??= error; throw error; }
-  }, assertCurrent: () => call.signal.throwIfAborted() });
-  const execute = (request: SearchProviderExecutionRequest) => transport.execute({ appId: "molis-work", signal: call.signal,
-    binding: { providerId: "anysearch", providerVersion: ANYSEARCH_PROVIDER.descriptor.version, bindingRevision: 1, transportProfileFingerprint: ANYSEARCH_TRANSPORT_PROFILE_ID,
-      transportProfileId: ANYSEARCH_TRANSPORT_PROFILE_ID },
-    request: { providerId: request.providerId, operation: request.operation, body: request.body } });
-  try {
-    const { candidates } = await ANYSEARCH_PROVIDER.search!({ lane: { id: "web", query: query.slice(0, 2000) }, limit: count, signal: call.signal }, { execute });
-    call.signal.throwIfAborted();
-    return candidates.filter(item => /^https?:\/\//iu.test(item.url)).slice(0, count)
-      .map(item => ({ title: item.title, url: item.url, snippet: snippetOf(item.snippet, query) }));
-  } catch (error) {
-    call.signal.throwIfAborted();
-    if (refused !== undefined) throw refused;
-    if (error instanceof SearchError && error.code === "rate_limited") throw webSearchErrors.rate_limited("AnySearch 说查得太快了，稍后再试");
-    throw webSearchErrors.provider("AnySearch 这次没有返回结果，稍后再试");
-  } finally {
-    await transport.shutdown?.().catch(() => undefined);
-  }
+function anySearchDriver(beforeDispatch: () => Promise<void>): WebSearchDriver {
+  return {
+    async search({ query, count, signal = new AbortController().signal }) {
+      const transport = createAnySearchTransport({ beforeDispatch: async () => { await beforeDispatch(); signal.throwIfAborted(); }, assertCurrent: () => signal.throwIfAborted() });
+      const execute = (request: SearchProviderExecutionRequest) => transport.execute({ appId: "molis-work", signal,
+        binding: { providerId: "anysearch", providerVersion: ANYSEARCH_PROVIDER.descriptor.version, bindingRevision: 1, transportProfileFingerprint: ANYSEARCH_TRANSPORT_PROFILE_ID,
+          transportProfileId: ANYSEARCH_TRANSPORT_PROFILE_ID },
+        request: { providerId: request.providerId, operation: request.operation, body: request.body } });
+      try {
+        const { candidates } = await ANYSEARCH_PROVIDER.search!({ lane: { id: "web", query }, limit: count, signal }, { execute });
+        return candidates.filter(item => /^https?:\/\//iu.test(item.url)).slice(0, count)
+          .map(item => ({ title: item.title, url: item.url, snippet: snippetOf(item.snippet, query) }));
+      } finally {
+        await transport.shutdown?.().catch(() => undefined);
+      }
+    },
+    // The adapter turns whatever the transport throws into its own error; a refusal of the call is found again by the caller's own check.
+    failure: error => error instanceof SearchError ? { kind: error.code === "rate_limited" ? "rate_limited" : "provider" } : null,
+  };
 }
 
 /** The paragraph of the result text that says most about the query, without images, link targets or headings marks; at most 300 characters. */

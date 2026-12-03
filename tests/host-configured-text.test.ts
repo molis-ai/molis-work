@@ -22,6 +22,7 @@ import { asideReply } from "./fixtures/ending-review.js";
 import { AGENT_PROMPT_MAX_CHARS } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILLS_PERMISSIONS, skillAuthoringActions, skillDraftActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { observed } from "./fixtures/observation-block.js";
 
 const listen = async (server: Server) => {
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -114,13 +115,12 @@ test("B42-F01 Skills and Feed use the same work records for their Prologue recei
 
   const observation = f.host.observation!.layer;
   observation.flush();
-  const db = observation.writer.database()!.db;
-  const usage = readRecords(db, { fact: "agent.usage", project_id }).filter(record => record.stage === "inference");
+  const usage = observed(observation, db => readRecords(db, { fact: "agent.usage", project_id }))!.value.filter(record => record.stage === "inference");
   assert.deepEqual(usage.map(record => [record.detail.prompt_id, record.source_class]), [
     ["skills.draft", "real"], ["skills.revise", "real"], ["skills.trial", "trial"], ["skills.trial-judge", "trial"], ["feed.information-plan", "real"],
   ]);
   assert.equal(new Set(usage.map(record => record.work.run_id)).size, 5);
-  const calls = readRecords(db, { fact: "action.call", project_id });
+  const calls = observed(observation, db => readRecords(db, { fact: "action.call", project_id }))!.value;
   for (const record of usage) {
     assert.equal(record.conditions.model?.model_id, "configured-model");
     assert.deepEqual([record.detail.reported_model, record.detail.input_tokens, record.detail.output_tokens, record.detail.input_tokens_source,
@@ -156,7 +156,7 @@ test("B42-F01 a Prologue preflight refusal has no usage, and a response held bac
     assert.deepEqual(receipts.map(receipt => [receipt.state, receipt.usage.length]), [["failed", 0], ["completed", 1]]);
     const observation = f.host.observation!.layer;
     observation.flush();
-    const usage = readRecords(observation.writer.database()!.db, { fact: "agent.usage", project_id });
+    const usage = observed(observation, db => readRecords(db, { fact: "agent.usage", project_id }))!.value;
     assert.deepEqual(usage.map(record => [record.work.run_id, record.detail.reported_model, record.detail.input_tokens, record.detail.output_tokens]),
       [[receipts[1]!.run_ref.id, "provider-reported", 4, 4]]);
     assert.doesNotMatch(JSON.stringify(usage), /private input|private answer/);

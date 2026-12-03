@@ -1,6 +1,6 @@
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
-import { HOME_DATABASE_STORE, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
+import { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -807,7 +807,7 @@ for (const refuse of [false, true]) test(`QEA-76 reselecting expired materials c
   const {seed,view,go,click,evaluate,waitFor,homeDirectory}=journey;
   const old=seed(item=>{item.phase="review";item.staging_removed=true;item.sources=[{kind:"browser",selected:true,text:"Previously chosen material"}];});
   await view(1440);await go(`/onboarding?mode=new-project&journey=${old}`);await waitFor(obView("reselect"));
-  const db=openHomeSqliteDatabase(homeDirectory,HOME_DATABASE_STORE);
+  const db=openHomeSqliteDatabase(homeDirectory,"home");
   try {
     if(refuse){
       db.exec("CREATE TRIGGER qea76_refuse_create BEFORE INSERT ON context_onboarding_journeys BEGIN SELECT RAISE(ABORT, 'qea76_create_refused'); END");

@@ -9,7 +9,7 @@ import {
 } from "../platform/blueprints.js";
 import { objectSchema } from "../platform/object-schema.js";
 import type { ContractDescriptor } from "../platform/package.js";
-import type { SandboxJson } from "../platform/plugin-sandbox.js";
+import type { JsonValue } from "../platform/json.js";
 import { SETTINGS_CONSEQUENCES, SETTINGS_LAYERS, SETTINGS_SOURCES, type SettingConsequence, type SettingLayer, type SettingSource } from "../platform/settings.js";
 import { LOCALE_TAG, OWNED_TEXT_REF_SCHEMA, TEXT_REF_SCHEMA, type OwnedTextRef, type TextRef } from "../platform/ui-text.js";
 
@@ -73,7 +73,7 @@ export interface BlueprintPackSaveInput { source: DraftSource | { kind: "adoptio
 export interface BlueprintPackSaveResult { preview_id: string }
 
 export type BlueprintCurrentValue =
-  | { state: "present"; value: SandboxJson; origin: BlueprintPartOrigin | null; revision?: AdoptionRevision; setting_source?: SettingSource; value_unavailable?: string }
+  | { state: "present"; value: JsonValue; origin: BlueprintPartOrigin | null; revision?: AdoptionRevision; setting_source?: SettingSource; value_unavailable?: string }
   | { state: "missing" }
   | { state: "unavailable"; reason: string };
 

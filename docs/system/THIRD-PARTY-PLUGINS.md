@@ -16,7 +16,7 @@
 
 **已实现（生产能力）**：
 
-- `tooling/plugin-cli`：提供 `create`、`validate`、`pack`、`pack-sandbox`、`pack-content`、`pack-bundled`、`identity`、`sign`、`verify`、`dev` 与 `install`（`tooling/plugin-cli/src/cli.ts`）。打包拒绝符号链接、越界路径与超限包，不执行 glob 或生命周期脚本（`package-files.ts`）。
+- `tooling/plugin-cli`：提供 `create`、`validate`、`pack`、`pack-content`、`pack-bundled`、`identity`、`sign`、`verify`、`dev` 与 `install`（`tooling/plugin-cli/src/cli.ts`）。打包拒绝符号链接、越界路径与超限包，不执行 glob 或生命周期脚本（`package-files.ts`）。
 - 发布者身份与同意账本：发布者身份为包内公钥的 Ed25519 指纹 `ed25519:sha256:<spki 哈希>`（`packages/plugin-runtime/src/package-verification.ts`），只用来核对包没被改、同一插件不被另一个发布者替换；Home 级存储 `plugin-runtime/plugin-runtime.db` 只有声明同意账本 `plugin_consents`，没有发布者表。
 - 宿主安装服务与设置入口：`apps/local-host/src/plugin-install-service.ts` 提供 `plugins.install.preview@1`、`plugins.install.confirm@1` 等系统动作；工作台设置页（`apps/workbench/src/settings-plugins.ts`）与原处安装单（`S-package-install-sheet`）及 `molis-work plugin install` 经同一安装服务验签并安装（安全边界见 S-84、S-85）。
 - 沙箱执行与同等合同：第三方签名包一律以 `execution: "sandbox"` 运行，由 `packages/plugin-sandbox` 在 macOS 上经 `sandbox-exec`（Seatbelt）隔离执行（禁止创建进程、联网和一切文件写入，网络与存储只经宿主服务）；界面由平台组件目录渲染，不向浏览器注入插件脚本。第 44／47 批起，签名的沙箱第三方包与内置插件同等支持 `dual_instance`、`work_terminals`、`resume_summary`、`placement_relation`、`settings_entries`、`memory_scene`、`state_machines` 与多语言 `ui.locales`。

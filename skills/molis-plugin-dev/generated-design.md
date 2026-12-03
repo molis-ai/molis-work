@@ -41,7 +41,7 @@
 
 ## 界面
 
-需要账号才能提交时，从任务的 `connectionServices` 选择服务，写 `connections.slots`（如 `[{"slot_id":"source","service_id":"github","reason":"读取你选择的仓库"}]`），在命令的 `effects.connections` 列出槽。action 或 input 部件绑定该命令并写 `connectionNeed: {"slot_id":"source"}`。按记录绑定的槽声明 `binding:"per_record"`，部件另给 `recordField` 指向提交输入里的记录编号。外壳负责登录、取消和接续。草稿没有已安装账号，示例验证未连接，真实连接在安装后验。后端通过 `sdk.connections.describe/request` 使用槽，不接收密钥。
+需要账号才能提交时，从任务的 `connectionServices` 选择服务，写 `connections.slots`（如 `[{"slot_id":"source","service_id":"github","reason":"读取你选择的仓库"}]`），在命令的 `effects.connections` 列出槽。action 或 input 部件绑定该命令并写 `connectionNeed: {"slot_id":"source"}`。按记录绑定的槽声明 `binding:"per_record"`，部件另给 `recordField` 指向提交输入里的记录编号。外壳负责登录、取消和接续。草稿没有已安装账号，示例验证未连接，真实连接在安装后验。后端通过 `context.services.connections` 的 `describe`/`request` 使用槽，不接收密钥。
 
 个人空间的图片插件可写 `connectionNeed: {"kind":"image","slot_id":"drawing","base_url":"https://images.example/v1"}`。同一条命令的 `effects.imageGeneration` 声明 bind 和实际要用的能力，`networkDomains` 写服务域名。
 

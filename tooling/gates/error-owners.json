@@ -345,12 +345,6 @@
       ],
       "reason": "The Runtime host adapters (Codex app server transport): runtime_host.*"
     },
-    "sandbox": {
-      "paths": [
-        "packages/plugin-sandbox/"
-      ],
-      "reason": "The plugin sandbox (SandboxError): its UPPER_CASE codes become sandbox.* (spec W3-02 J6)."
-    },
     "extension_host": {
       "paths": [
         "apps/local-host/src/extension-host/"

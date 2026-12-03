@@ -1,6 +1,6 @@
 import { ActionError, type ActionCallContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { SandboxSchema } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
+import type { JsonSchema } from "@molis-ai/molis-work-contracts/platform/json";
 import type { SettingsDeclaration, SettingEntryDeclaration } from "@molis-ai/molis-work-contracts/platform/settings";
 import { bindSettingsHandlers, defineSettingsActions } from "@molis-ai/molis-work-plugin-sdk";
 import { shelfErrors, type ShelfStore } from "../index.js";
@@ -17,13 +17,13 @@ export const shelfPreferences = {
     title_text: { key: "shelf.action.preferences-write.title" }, description_text: { key: "shelf.action.preferences-write.description" } } },
 };
 
-const bool: SandboxSchema = { type: "boolean" }, text: SandboxSchema = { type: "string", minLength: 1 };
-const object = (properties: Record<string, SandboxSchema>, required = Object.keys(properties)): SandboxSchema => ({ type: "object", properties, required });
-const array = (items: SandboxSchema): SandboxSchema => ({ type: "array", items });
+const bool: JsonSchema = { type: "boolean" }, text: JsonSchema = { type: "string", minLength: 1 };
+const object = (properties: Record<string, JsonSchema>, required = Object.keys(properties)): JsonSchema => ({ type: "object", properties, required });
+const array = (items: JsonSchema): JsonSchema => ({ type: "array", items });
 const hotkey = object({ key_code: { type: "integer", minimum: 0, maximum: 255 }, carbon_modifiers: { type: "integer", minimum: 1, maximum: 65535 } });
 const panel = object({ code: text, meta: bool, ctrl: bool, shift: bool, alt: bool });
 const shortcut = object({ id: text, name: text, kinds: array(text), prompt: text });
-function device(key: ShelfPreferenceKey, title: string, schema: SandboxSchema, consequence?: SettingEntryDeclaration["consequence"]): SettingEntryDeclaration {
+function device(key: ShelfPreferenceKey, title: string, schema: JsonSchema, consequence?: SettingEntryDeclaration["consequence"]): SettingEntryDeclaration {
   return { key, title: { key: "shelf.settings-ui." + title }, layers: ["personal"], device_only: true, schema, ...(consequence && { consequence }) };
 }
 export const shelfSettings: SettingsDeclaration = {

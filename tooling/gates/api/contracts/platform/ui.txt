@@ -21,7 +21,7 @@ export interface InteractionNextStep {
 
 export declare const LOCALE_TAG: RegExp;
 
-export declare const OWNED_TEXT_REF_SCHEMA: SandboxSchema;
+export declare const OWNED_TEXT_REF_SCHEMA: JsonSchema;
 
 export type OwnedTextRef = {
     readonly owner: string;
@@ -487,7 +487,7 @@ export declare const TEXT_REF_LIMITS: {
     readonly owner: 200;
 };
 
-export declare const TEXT_REF_SCHEMA: SandboxSchema;
+export declare const TEXT_REF_SCHEMA: JsonSchema;
 
 export type TextArg = {
     readonly name: string;

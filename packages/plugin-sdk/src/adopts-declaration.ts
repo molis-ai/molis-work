@@ -4,16 +4,16 @@ import {
   contentAdoptionInputSchema, contentAdoptionReadInputSchema, contentAdoptionReadOutputSchema,
 } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import { pluginErrors, type PluginDeclarationProblem } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { SandboxSchema } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
+import type { JsonSchema } from "@molis-ai/molis-work-contracts/platform/json";
 import { isId } from "./action-declarations.js";
 import { isBlueprintContentType } from "./blueprints.js";
 import { validVersion } from "./declaration-problems.js";
 import { canonicalJsonText } from "./json-value.js";
-import { assertJson, assertSchema, isJsonObject, type SandboxSchemaFailure } from "./sandbox-schema.js";
+import { assertJson, assertJsonSchema, isJsonObject, type JsonSchemaFailure } from "./json-schema.js";
 import { textRefProblems, tryOwnedTextRef } from "./ui/text-ref.js";
 import { draftTextOwner, type TextOwner } from "./ui/text-owner.js";
 
-const schemaFailure: SandboxSchemaFailure = (_kind, reason) => { throw pluginErrors.declaration_invalid(reason); };
+const schemaFailure: JsonSchemaFailure = (_kind, reason) => { throw pluginErrors.declaration_invalid(reason); };
 const entryFields = ["type", "title", "schema", "adopt", "read", "revert"];
 const refFields = ["capability_id", "version"];
 
@@ -41,7 +41,7 @@ function inspectEntry(entry: unknown, path: string, owner: TextOwner | null, act
   else seen.add(entry.type);
   problems.push(...titleProblems(entry.title, owner, `${path}.title`));
   const body = entry.schema;
-  try { assertSchema(body, schemaFailure); }
+  try { assertJsonSchema(body, schemaFailure); }
   catch (error) {
     return [...problems, { path: `${path}.schema`, reason: error instanceof Error ? error.message : "内容正文 schema 无效" }];
   }
@@ -61,7 +61,7 @@ function extraFields(value: Record<string, unknown>, allowed: readonly string[],
 
 type Endpoint = "adopt" | "read" | "revert";
 
-function endpointProblems(entry: Record<string, unknown>, path: string, body: SandboxSchema, actions: readonly Record<string, unknown>[]): PluginDeclarationProblem[] {
+function endpointProblems(entry: Record<string, unknown>, path: string, body: JsonSchema, actions: readonly Record<string, unknown>[]): PluginDeclarationProblem[] {
   const problems: PluginDeclarationProblem[] = [];
   const writeScope = inspectEndpoint(entry.adopt, actions, "adopt", `${path}.adopt`, contentAdoptionInputSchema(body), CONTENT_ADOPTION_RESULT_SCHEMA, problems);
   const readScope = inspectEndpoint(entry.read, actions, "read", `${path}.read`, contentAdoptionReadInputSchema(body), contentAdoptionReadOutputSchema(), problems);

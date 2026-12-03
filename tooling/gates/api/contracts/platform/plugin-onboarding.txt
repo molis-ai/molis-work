@@ -160,7 +160,7 @@ export declare const ONBOARDING_DRAFT_GET_RESULT_SCHEMA: {
                     readonly notes: {
                         readonly type: "array";
                         readonly maxItems: 50;
-                        readonly items: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+                        readonly items: import("@molis-ai/molis-work-contracts/platform/json").JsonSchema;
                     };
                     readonly reference_only: {
                         readonly type: "integer";
@@ -187,7 +187,7 @@ export declare const ONBOARDING_DRAFT_GET_RESULT_SCHEMA: {
                                 readonly label: {
                                     readonly type: "object";
                                     readonly properties: {
-                                        readonly text: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+                                        readonly text: import("@molis-ai/molis-work-contracts/platform/json").JsonSchema;
                                         readonly state: {
                                             readonly type: "string";
                                             readonly enum: ("partial" | "idle" | "connected" | "running" | "done" | "waiting" | "answer" | "paused" | "blocked" | "syncing" | "retrying" | "failed" | "interrupted" | "verify" | "stale" | "disconnected" | "unsaved" | "unread" | "read" | "archived" | "trashed")[];
@@ -198,7 +198,7 @@ export declare const ONBOARDING_DRAFT_GET_RESULT_SCHEMA: {
                                 readonly meta: {
                                     readonly type: "array";
                                     readonly maxItems: 4;
-                                    readonly items: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+                                    readonly items: import("@molis-ai/molis-work-contracts/platform/json").JsonSchema;
                                 };
                                 readonly evidence: {
                                     readonly type: "string";
@@ -322,7 +322,7 @@ export declare const ONBOARDING_DRAFT_KEEP_RESULT_SCHEMA: {
                 readonly notes: {
                     readonly type: "array";
                     readonly maxItems: 50;
-                    readonly items: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+                    readonly items: import("@molis-ai/molis-work-contracts/platform/json").JsonSchema;
                 };
                 readonly reference_only: {
                     readonly type: "integer";
@@ -349,7 +349,7 @@ export declare const ONBOARDING_DRAFT_KEEP_RESULT_SCHEMA: {
                             readonly label: {
                                 readonly type: "object";
                                 readonly properties: {
-                                    readonly text: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+                                    readonly text: import("@molis-ai/molis-work-contracts/platform/json").JsonSchema;
                                     readonly state: {
                                         readonly type: "string";
                                         readonly enum: ("partial" | "idle" | "connected" | "running" | "done" | "waiting" | "answer" | "paused" | "blocked" | "syncing" | "retrying" | "failed" | "interrupted" | "verify" | "stale" | "disconnected" | "unsaved" | "unread" | "read" | "archived" | "trashed")[];
@@ -360,7 +360,7 @@ export declare const ONBOARDING_DRAFT_KEEP_RESULT_SCHEMA: {
                             readonly meta: {
                                 readonly type: "array";
                                 readonly maxItems: 4;
-                                readonly items: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+                                readonly items: import("@molis-ai/molis-work-contracts/platform/json").JsonSchema;
                             };
                             readonly evidence: {
                                 readonly type: "string";
@@ -418,7 +418,7 @@ export declare const ONBOARDING_DRAFT_RESULT_SCHEMA: {
                 readonly notes: {
                     readonly type: "array";
                     readonly maxItems: 50;
-                    readonly items: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+                    readonly items: import("@molis-ai/molis-work-contracts/platform/json").JsonSchema;
                 };
                 readonly reference_only: {
                     readonly type: "integer";
@@ -445,7 +445,7 @@ export declare const ONBOARDING_DRAFT_RESULT_SCHEMA: {
                             readonly label: {
                                 readonly type: "object";
                                 readonly properties: {
-                                    readonly text: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+                                    readonly text: import("@molis-ai/molis-work-contracts/platform/json").JsonSchema;
                                     readonly state: {
                                         readonly type: "string";
                                         readonly enum: ("partial" | "idle" | "connected" | "running" | "done" | "waiting" | "answer" | "paused" | "blocked" | "syncing" | "retrying" | "failed" | "interrupted" | "verify" | "stale" | "disconnected" | "unsaved" | "unread" | "read" | "archived" | "trashed")[];
@@ -456,7 +456,7 @@ export declare const ONBOARDING_DRAFT_RESULT_SCHEMA: {
                             readonly meta: {
                                 readonly type: "array";
                                 readonly maxItems: 4;
-                                readonly items: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+                                readonly items: import("@molis-ai/molis-work-contracts/platform/json").JsonSchema;
                             };
                             readonly evidence: {
                                 readonly type: "string";

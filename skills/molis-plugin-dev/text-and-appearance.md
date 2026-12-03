@@ -92,7 +92,7 @@
 背景说明默认收起、按需展开；做决定必需的事实直接留在操作前，不藏进帮助：
 
 - **声明按需帮助**：原生与外部插件在 Manifest 的 `ui.help` 声明主题（`default_topic` 与 `topics[].{ id, title, first_visit_tip?, sections[] }`），全部文案用本插件语言键（`TextRef`），宿主自动在插件页右上挂载统一的 `「帮助」` 入口（关闭回到入口、按 `Esc` 归还焦点、可点「在右栏继续看」移入右侧栏不挡正文）。可用 `@molis-ai/molis-work-plugin-sdk/ui` 的 `uiHelpDeclarationProblems(manifest)` 校验声明，或用 `renderHelpButton` / `renderHelpContent` / `renderHelpFirstVisitTip` 放置自定义入口与可跳过一次的首访提示。
-- **创作台生成与外部插件**：第 `113-5` 批起插件创作台重塑为特化 Coding Agent，与官方及外部插件统一写标准 `PluginDefinition` 与 `manifest.ui.help`（过渡期仍沿用现役声明式合同包的插件暂在 `contract.json` 的 `help` 声明同样结构）；未单独声明时，渲染器只从已声明的能力推导真实范围，绝不虚构未声明的能力。
+- **创作台生成与外部插件**：与官方插件同为代码包，统一写标准 `PluginDefinition` 与 `manifest.ui.help`；未单独声明时，渲染器只从已声明的能力推导真实范围，绝不虚构未声明的能力。
 - **执行前事实常驻可见**：涉及外部发送、模型/生图计费、权限范围扩大或不可逆删除的操作，用 SDK 的 `renderPreActionFacts`（`.mw-facts`）把事实直接写在按钮之前；合上帮助时这些事实依然可见。生成插件的宿主渲染器也会按操作声明的 `effects` 自动补齐执行前事实。
 - **状态沿用七义与语义令牌**：公开状态对齐平台七义（`可开始`、`进行中`、`等你`、`等别人`、`走不通`、`已完成`、`歇着`），颜色与图标由设计系统语义令牌成对给出，不靠纯色或自造缩写表达状态。
 
@@ -249,7 +249,7 @@ plugin_state="$(mktemp -d)"
 
 集成插件的连接服务标题、简介、提示、能力标签、链接标题，以及凭据和 OAuth 设置的标签与占位文字，也可以用同一份 `TextRef`。默认语言必须有本插件的每个声明键，这些字段不带参数，也不取复数词条。授权端点、域名、范围、枚举值和设置字段名照原合同写；语言切换不改变授权。所有官方与外部插件统一在 `manifest.json` 的 `ui.locales` 声明语言文件，打包随包分发（零运行期签名与沙箱双轨）。
 
-**权限、读取分组与动作的本地化字段**：除上述字段外，现行公共合同已对权限说明（`permissions[].reason_text`，≤200 字）、读取分组（`read_groups[].title_text` ≤80 字 / `description_text` ≤200 字）与能力目录动作展示（`actions[].action.title_text` ≤80 字 / `description_text` ≤400 字）统一支持可选 `TextRef`，并在 `packages/plugin-sdk` 与 `SandboxPluginContract`（`permission_reasons`、`read_groups[].{title_text,description_text}`、`operations[].{title_text,description_text}`）中对内置、创作台与第三方插件同等开放；所有键均为无参单行短句、默认语言不得缺词，且原文与多语言译文都须遵循本节的白话、无黑话写作规范。
+**权限、读取分组与动作的本地化字段**：除上述字段外，现行公共合同已对权限说明（`permissions[].reason_text`，≤200 字）、读取分组（`read_groups[].title_text` ≤80 字 / `description_text` ≤200 字）与能力目录动作展示（`actions[].action.title_text` ≤80 字 / `description_text` ≤400 字）统一支持可选 `TextRef`，并经 Manifest 与 `packages/plugin-sdk` 对内置、创作台与第三方插件同等开放；所有键均为无参单行短句、默认语言不得缺词，且原文与多语言译文都须遵循本节的白话、无黑话写作规范。
 
 ## 给模型的内容
 

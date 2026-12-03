@@ -16,7 +16,7 @@ export function checkedSourcePresentationInput(value: unknown): SourcePresentati
   return { cursor: structuredClone(value.cursor) };
 }
 
-/** Closed output shared by in-process and signed sandbox integrations. */
+/** Closed output shared by every integration plugin. */
 export function checkedSourcePresentation(value: unknown): SourcePresentation {
   if (!record(value) || Object.keys(value).some(key => !["scope_options", "conditional_request", "home_url"].includes(key))) return invalid();
   const { scope_options: options, conditional_request: conditional, home_url: home } = value;

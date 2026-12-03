@@ -5,7 +5,7 @@
  * runs only inside `execute` after a recorded approval and only through the services handed to it there.
  *
  * Trusted identity comes from the call: the platform reads the calling plugin and installation from the running invocation, never from the
- * request. A sandboxed package is refused the service (`sandbox.service_not_given`).
+ * request.
  */
 import type { ActionReference } from "./actions.js";
 import type { OwnedTextRef } from "./ui-text.js";

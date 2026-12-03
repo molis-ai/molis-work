@@ -22,6 +22,7 @@ interface Session {
 }
 interface RequestSession { owner: WebSessions; session: Session | null; candidates: readonly Session[]; expected: string; statusRead: boolean }
 const requestSessions = new WeakMap<IncomingMessage, RequestSession>();
+const requestUses = new WeakMap<IncomingMessage, () => void>();
 const currentRequest = new AsyncLocalStorage<IncomingMessage>();
 
 /** A public revision marker, never accepted as authorization. */
@@ -110,6 +111,13 @@ export class WebSessions {
       session = this.create(origin, expected);
       candidates.push(session);
       response.appendHeader("Set-Cookie", this.cookieName(session) + "=" + session.id + "; Path=/; HttpOnly; SameSite=Strict");
+      // Cookies last the browser's session and each session has its own name, so a name whose session has ended is cleared here;
+      // a live session of another scope (another window) keeps its cookie.
+      const prefix = this.name(origin) + "-";
+      for (const value of request.headers.cookie?.split(";").map(part => part.trim()).filter(part => part.startsWith(prefix) && part.includes("=")) ?? []) {
+        const known = this.sessions.get(value.slice(value.indexOf("=") + 1));
+        if (!known || !this.valid(known)) response.appendHeader("Set-Cookie", value.slice(0, value.indexOf("=")) + "=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0");
+      }
     }
     requestSessions.set(request, { owner: this, session, candidates, expected, statusRead: request.method === "GET" && url.pathname === "/api/personal/status" });
     if (response && session && !url.pathname.startsWith("/api/personal/") && url.pathname !== "/account/callback") {
@@ -205,6 +213,12 @@ export function shellPageRead(request: IncomingMessage, origin: string): boolean
 export function renewWebSession(request: IncomingMessage): void {
   const context = requestSessions.get(request);
   if (context?.session && pageOwnRequest(request)) context.owner.renew(context, request.headers[WEB_PAGE_SESSION_HEADER] ?? context.session.proof);
+  requestUses.get(request)?.();
+}
+
+/** Another session this request may use (the account session): renewed where the guard renews the page session, never earlier. */
+export function renewOnWebSessionUse(request: IncomingMessage, renew: () => void): void {
+  requestUses.set(request, renew);
 }
 
 /** The browser sent this request for the page itself or for the person, not for another site or another local port (S-web-sessions, S-account-refresh). */

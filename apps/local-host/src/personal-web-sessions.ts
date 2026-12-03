@@ -19,8 +19,8 @@ export class PersonalWebSessions {
   private sweep():void {
     for(const session of this.sessions.values())if(session.expires<=this.now())this.remove(session);
   }
-  /** Reads the cookie's session. Only `use`, the page's own request (see pageOwnRequest), renews it: the Host's own reads and the login callback's check never do. */
-  get(cookie:string|undefined,use?:IncomingMessage):WebAccountSession|null {
+  /** Reads the cookie's session and never renews it: the Host's own and repeated checks (sync, attachments, sweeps) are not use. */
+  get(cookie:string|undefined):WebAccountSession|null {
     this.sweep();
     const values=cookie?.split(';').map(part=>part.trim()).filter(part=>part.startsWith(WEB_ACCOUNT_COOKIE+'='))??[];
     if(values.length!==1)return null;
@@ -29,10 +29,15 @@ export class PersonalWebSessions {
     if(session.generation!==session.auth.accountGeneration()){this.remove(session);return null;}
     try{session.lease?.assertCurrent();}
     catch{this.remove(session);return null;}
-    // Only a session that passed every check above is in use: one of another account generation or with a lease no longer current
-    // was removed, and renewing never stands in for the lease's own refresh with Auth.
-    if(use&&pageOwnRequest(use))session.expires=this.now()+TTL;
     return session;
+  }
+  /** Use moves the session's end to now + TTL. Called once per request, after the common HTTP guard let it through, and only for
+   * the page's own request (see pageOwnRequest). Only a session that passes every check of `get` is renewed: one of another account
+   * generation or with a lease no longer current is removed, and renewing never stands in for the lease's own refresh with Auth. */
+  renew(cookie:string|undefined,use:IncomingMessage):void {
+    if(!pageOwnRequest(use))return;
+    const session=this.get(cookie);
+    if(session)session.expires=this.now()+TTL;
   }
   /** The timer is only a sweep: when it fires it reads the session's end, which use may have moved, and waits again or removes it. */
   private expireAt(session:WebAccountSession,delay:number):void {

@@ -126,6 +126,10 @@ test("WAS-05 a page session in use outlives its lifetime; idle for a lifetime it
   now += lifetime + 1;
   assert.equal((await write(page)).status, 403, "idle for a lifetime");
   const next = await readPage(origin, page.cookie); assert.notEqual(next.proof, page.proof);
+  // Each session has its own cookie name and no cookie expires on its own: the ended one's name is cleared as the new one is set.
+  const ended = page.cookie.slice(0, page.cookie.indexOf("="));
+  assert.ok(next.cookies.some(value => value.startsWith(ended + "=;") && /Max-Age=0/u.test(value)), JSON.stringify(next.cookies));
+  assert.ok(!next.cookies.some(value => value.startsWith(next.cookie.slice(0, next.cookie.indexOf("=") + 1)) && /Max-Age=0/u.test(value)), "the new cookie is kept");
 
   // A request the guard refuses never renews: no Origin (refused after the session's own proof was checked), a proof that is not the
   // session's, no one-time key. A lifetime after the last request let through, the session has ended.
@@ -134,6 +138,7 @@ test("WAS-05 a page session in use outlives its lifetime; idle for a lifetime it
   assert.equal((await write(next, {})).status, 403, "a write without Origin");
   assert.equal((await write({ cookie: next.cookie, proof: "x" + next.proof.slice(1) })).status, 403, "another proof");
   assert.equal((await fetch(origin + "/api/test", { method: "POST", headers: { origin, cookie: next.cookie, [HEADER]: next.proof } })).status, 400, "no one-time key");
+  assert.equal((await fetch(origin + "/api/account", { headers: { cookie: next.cookie, [HEADER]: next.proof } })).status, 403, "an account read with neither Origin nor Referer");
   // Nor does a read let through that another local port or another site sent with the cookie: it is not the page in use.
   const elsewhere = (site: string) => fetch(origin + "/", { headers: { cookie: next.cookie, "sec-fetch-site": site } });
   assert.equal((await elsewhere("same-site")).status, 200, "another local port reads"); assert.equal((await elsewhere("cross-site")).status, 200, "another site reads");
@@ -146,8 +151,15 @@ test("WAS-05 a page session in use outlives its lifetime; idle for a lifetime it
   sessions.revokeScope(control);
   assert.equal((await write(kept)).status, 403, "logged out within its lifetime");
   assert.equal((await read(kept)).status, 403, "and a read does not revive it");
+  // A read the guard lets through for a session of another scope (a page left open on another account's token) does not renew it.
+  const scoped = await readPage(origin, kept.cookie);
+  now += 1_000; assert.equal((await write(scoped)).status, 200);
+  control = "synthetic-other-scope-token-0123456789";
+  now += 30_000; assert.equal((await fetch(origin + "/api/test", { headers: { cookie: scoped.cookie } })).status, 200, "a read with the cookie alone is let through");
+  control = first;
+  now += 30_001; assert.equal((await write(scoped)).status, 403, "that read did not move its end");
   // A switch (A→B, then back to A's token) ends A's session, and coming back to A does not bring it back.
-  const a = await readPage(origin, kept.cookie);
+  const a = await readPage(origin, scoped.cookie);
   now += 1_000; assert.equal((await write(a)).status, 200);
   sessions.revokeScope(control); control = "synthetic-second-account-token-0123456789";
   assert.equal((await write(a)).status, 403, "after a switch to B");

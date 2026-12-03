@@ -229,7 +229,7 @@ export function createPersonalAccountHttp(isNativeRequest: (request:IncomingMess
     if(request.method==='POST' && url.pathname==='/api/personal/local'){
       sendLocalWebJson(response,400,{error:readErrorWord('common.error.account-local-only-disabled')});return true;
     }
-    let session=desktop?null:webSessions.get(request.headers.cookie,request);
+    let session=desktop?null:webSessions.get(request.headers.cookie);
     if(request.method==='GET' && url.pathname==='/api/personal/status' && !desktop && !session){
       respondAnonymousPersonalStatus(response, request.headers.cookie, auth?.accountGeneration());return true;
     }
@@ -322,8 +322,10 @@ export function createPersonalAccountHttp(isNativeRequest: (request:IncomingMess
     async restore(){await getAuth()?.currentIdentity();},
     preparing(){const service=getAuth();return !!service?.identity()&&!!refreshPages.snapshot(service.accountLease());},
     current(){const service=getAuth();return service?.identity()?nativeAttachment.session(service):null;},
+    /** The page's own request that the common HTTP guard let through is use of its account session (S-account-refresh). */
+    renew(request:IncomingMessage){if(!isNativeRequest(request))webSessions.renew(request.headers.cookie,request);},
     context(request:IncomingMessage,nativeOnly=false){
-      const current=isNativeRequest(request)?(auth?nativeAttachment.session(auth):null):webSessions.get(request.headers.cookie,request);
+      const current=isNativeRequest(request)?(auth?nativeAttachment.session(auth):null):webSessions.get(request.headers.cookie);
       return current?.authenticated&&current.auth.identity()&&(!nativeOnly||nativeAttachment.owns(current))?current:null;
     },
     close(){pageHttp.close();refreshPages.close();webSessions.close();auth?.suspend();desktopNavigation=null;nativeAttachment.clear();},

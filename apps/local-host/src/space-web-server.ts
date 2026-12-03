@@ -1,4 +1,4 @@
-import { WebSessions, webRequestAuthenticated, webPageToken, webPageScope, withWebSessionRequest, revokeWebSession } from "./web-sessions.js";
+import { WebSessions, webRequestAuthenticated, webPageToken, webPageScope, withWebSessionRequest, revokeWebSession, renewOnWebSessionUse } from "./web-sessions.js";
 import { attachHostPresence } from "./host-endpoint.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { awaitWebServerShutdown } from "./web-server-close.js";
@@ -455,6 +455,7 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
           return;
         }
         const selected=selection(request);
+        renewOnWebSessionUse(request,()=>account.renew(request));
         let token=selected.space.kind==='local'?rootToken:tokenFor(selected);
         const callback=url.pathname==='/account/callback';
         // Protocol markers only route the request; the selected Home verifies the pending attempt.

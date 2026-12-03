@@ -47,12 +47,12 @@ test('V2U-04 entry nonce is local, canceled before reuse, and never a remote cod
 test('S-account-refresh an account page session in use outlives 8 hours, ends 8 idle hours later, and a lease no longer current refuses it however recently it was used',async()=>{
  const f=fixture();await login(f.auth);let now=0;const web=new PersonalWebSessions(()=>now),hours=60*60*1000;
  const request=(site?:string)=>{const sent=new IncomingMessage(new Socket());if(site)sent.headers['sec-fetch-site']=site;return sent;};
- const use=(cookie:string,site?:string)=>web.get(cookie,request(site));
+ const use=(cookie:string,site?:string)=>{web.renew(cookie,request(site));return web.get(cookie);};
  try{
   const used=web.adopt(f.auth),cookie=web.cookie(used,false).split(';')[0];
   for(let step=1;step<=5;step++){now+=5*hours;assert.equal(use(cookie,step%2?'same-origin':undefined),used,`in use after ${step*5} hours`);}
   // Only the page's own request is use: a read by the Host itself, or a request another site or another local port sends with the cookie, finds the session and does not move its end.
-  now+=5*hours;assert.equal(web.get(cookie),used);assert.equal(use(cookie,'cross-site'),used);assert.equal(use(cookie,'same-site'),used);
+  now+=5*hours;for(let read=0;read<3;read++)assert.equal(web.get(cookie),used);assert.equal(use(cookie,'cross-site'),used);assert.equal(use(cookie,'same-site'),used);
   now+=3*hours;assert.equal(use(cookie),null,'idle for 8 hours, however often others sent its cookie');
   const kept=web.adopt(f.auth),keptCookie=web.cookie(kept,false).split(';')[0];
   now+=hours;assert.equal(use(keptCookie),kept);

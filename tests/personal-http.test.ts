@@ -253,7 +253,7 @@ test("S-account-refresh an account session's timer does not end a session used s
   const session=sessions.adopt(auth),cookie=sessions.cookie(session,false).split(';')[0];
   // Removing a session clears its pending navigation: that is how this test sees the timer act, without a read that would renew it.
   session.navigation={id:'synthetic-navigation',returnTo:'/',complete:false,expires:Number.MAX_SAFE_INTEGER};
-  now=5*hours;assert.equal(sessions.get(cookie,new IncomingMessage(new Socket())),session);
+  now=5*hours;sessions.renew(cookie,new IncomingMessage(new Socket()));assert.equal(sessions.get(cookie),session);
   // Its first 8 hours run out: the timer finds the end moved to 13 hours and waits again.
   now=8*hours+1;t.mock.timers.tick(8*hours);
   assert.notEqual(session.navigation,null,'a session used since it was made outlives its first timer');
@@ -261,6 +261,24 @@ test("S-account-refresh an account session's timer does not end a session used s
   now=13*hours+1;t.mock.timers.tick(8*hours);
   assert.equal(session.navigation,null,'a session idle for 8 hours is removed by its timer');
   assert.equal(sessions.get(cookie),null);
+});
+
+// S-account-refresh: the Host keeps the request that opened a space and checks it again on its own (sweeps after any account request,
+// sync, attachments). Those re-checks read the session and never renew it: only the page's own requests do, so a page closed while the
+// Host keeps working still ends 8 idle hours after its last request.
+test("S-account-refresh the Host's own re-checks of an old page request do not keep an account session alive",async t=>{
+ const f=await accountRefreshFixture(t,accountProbeCore);let now=Date.now();t.mock.method(Date,'now',()=>now);const hours=60*60*1000;
+ try{
+  const {identity}=await f.login('alice');assert.equal(identity.userId,'alice');
+  assert.equal((await f.request('/')).status,200,'the page opens its space, which keeps this request to check later');
+  // The page's own requests renew it.
+  now+=5*hours;assert.equal((await f.status()).identity?.userId,'alice');
+  now+=5*hours;assert.equal((await f.status()).identity?.userId,'alice','in use 10 hours after login');
+  // Then the page is closed. Another browser's account requests make the Host sweep, which checks the kept request again each time.
+  for(let step=0;step<7;step++){now+=hours;assert.equal((await fetch(f.origin+'/api/personal/status',{headers:{Origin:f.origin}})).status,200);}
+  now+=hours+60_000;
+  assert.equal((await f.status()).identity??null,null,"8 idle hours after the page's last request, however often the Host checked it");
+ }finally{await f.close();}
 });
 
 test('account scripts parse and return destinations reject external and auth routes',()=>{
@@ -575,6 +593,17 @@ test('PCSYNC-OPT-06 internal forwarded writes and /api/sync/copy/execute immedia
     assert.equal((JSON.parse(created) as { status: string }).status, 'bound');
     const afterMcp = await (await req('/api/sync?view=indicator')).json();
     assert.ok(afterMcp.progress.pending >= 1, `internal forwarded MCP write must notify sync indicator, got ${JSON.stringify(afterMcp.progress)}`);
+
+    // S-account-refresh: each forwarded write checks the sync's kept page request again (notifySyncChange → active()). With the page
+    // closed, those checks never renew its account session: 8 idle hours after the page's last request it has ended.
+    let now = Date.now(); t.mock.method(Date, 'now', () => now); const hours = 60 * 60 * 1000;
+    now += 5 * hours; assert.equal((await (await req('/api/personal/status')).json()).identity?.userId, 'alice', "the page's own request renews it");
+    for (let step = 0; step < 7; step++) {
+      now += hours;
+      assert.equal((JSON.parse(await mcpServer.callTool('molis_work_v1_context_create_and_bind', { display_name: 'MCP转发触发同步项目', user_confirmed: true, idempotency_key: 'mcp-notify-create' })) as { status: string }).status, 'bound');
+    }
+    now += hours + 60_000;
+    assert.equal((await (await req('/api/personal/status')).json()).identity ?? null, null, "8 idle hours after the page's last request, however many sync checks ran");
   } finally {
     await mcpServer?.close();
     if (server) await close(server);

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { Issue } from "@molis-ai/molis-work-plugin-issues";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
-import { ISSUES_PAGE, issueView } from "./fixtures/issue-browser.js";
+import { ISSUE_FRAME, ISSUES_PAGE, issueView } from "./fixtures/issue-browser.js";
 
 const composer = "[data-issue-composer] [name=description]";
 const editor = "[data-issue-editor]";
@@ -42,6 +42,35 @@ test("W2-18-HOME-LOCALE-01: Home and project Issue controls follow locale while 
     placeholder: "遇到什么问题？写下来，截图可以直接粘贴", screenshot: "添加截图", list: "我的 Issue" });
   assert.equal(await v.ask(`$('${composer}').value`), "问题描述");
   assert.deepEqual(await v.read(record.id), record, "locale switches and opening editors do not write the stored record");
+});
+
+// CI once left the top's focus on the side frame while the side document had none, so the Issue frame mounted after it never got the
+// focus (issue-home-locale, #2486 shard 15). A side document loaded again stands for any remount there: the new Issue frame takes the focus
+// back while its side frame is still the top's focus target, and never takes it from anywhere else.
+test("issue-home-locale side focus: a remounted Issue frame takes the focus back only while its side frame still holds the top's focus", { timeout: 90_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", undefined, null); if (!b) return;
+  const v = await issueView(t, b, "issue-home-locale");
+  const side = `document.querySelector(${JSON.stringify(ISSUE_FRAME)})`;
+  // The new side document's Issue frame has reported ready: its owner hands the focus over (or not) in that same task.
+  const remounted = `(()=>{const w=${side}?.contentWindow;return Boolean(w&&!w.__before&&w.document.querySelector('iframe[data-plugin-frame=issues]')?.closest('[data-ui-client-state]')?.dataset.uiClientState==='ready');})()`;
+  const reloadSide = async () => { await b.evaluate(`(${side}.contentWindow.__before = true, ${side}.contentWindow.location.reload(), true)`); await b.waitFor(remounted, 20_000); };
+  const issueFocused = () => v.ask<boolean>("d.hasFocus() && d.activeElement === $('[data-issue-composer] [name=description]')");
+  await v.viewport(1440); await v.go(`/projects/${b.projectId}/?desktop=1`);
+  await b.click(issueGlyph); await b.waitFor(sideOpen); await v.composerFocused();
+  await reloadSide();
+  await v.composerFocused();
+  // The person moved on to the titlebar: the remounted frame leaves the focus there.
+  const moved = "(window.__moved ??= [...document.querySelectorAll('button')].find(button => !button.closest('[data-side-panel]') && !button.disabled && button.checkVisibility()), window.__moved.focus(), document.activeElement === window.__moved)";
+  assert.equal(await b.evaluate(moved), true);
+  await reloadSide();
+  assert.equal(await issueFocused(), false);
+  assert.equal(await b.evaluate("document.activeElement === window.__moved"), true, "the focus stays where the person put it");
+  // A closed side view hands nothing over either.
+  await b.click(issueGlyph); await b.waitFor(sideOpen); await v.composerFocused();
+  await b.evaluate("dispatchEvent(new KeyboardEvent('keydown', { key: '\\\\', metaKey: true, ctrlKey: true })), true");
+  await b.waitFor("document.body.dataset.sideOpen === 'false'");
+  await reloadSide();
+  assert.equal(await b.evaluate(`${side}.contentDocument.hasFocus() || document.activeElement === ${side}`), false, "a closed side view does not take the focus");
 });
 
 // Issues runs in the personal space since batch 108: its settings link opens the workbench's settings in place, as every partition plugin's does

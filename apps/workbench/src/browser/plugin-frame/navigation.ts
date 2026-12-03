@@ -75,8 +75,15 @@ export function pageNavigation(scope: FrameScope, port: MessagePort, side: boole
   // The channel keeps focus after the visibility message, including a previously hidden side view.
   // Hand DOM and WindowProxy focus into the opaque child iframe only after it reports ready so an
   // uncommitted OOPIF swap never drops focus while Chromium 158+ still allows its internal .focus() call.
+  // This document may have lost the focus while its side frame is still the shell's focus target: the plugin frame below was
+  // mounted again, or the window was not focused when it got ready. The handoff follows the target, so a frame mounted again
+  // gets the focus back, and a focus the person moved anywhere else is never taken back. An unreachable shell is no target.
+  const targeted = () => {
+    if (document.hasFocus()) return true;
+    try { return frameElement !== null && parent.document.activeElement === frameElement; } catch { return false; }
+  };
   const focus = () => {
-    if (!side || !scope.visible || !isReady() || !document.hasFocus()) return;
+    if (!side || !scope.visible || !isReady() || !targeted()) return;
     if (frame && frame.isConnected) {
       if (document.activeElement !== frame) frame.focus({ preventScroll: true });
       try { frame.contentWindow?.focus(); } catch { /* Ignore cross-origin focus handoff refusal. */ }

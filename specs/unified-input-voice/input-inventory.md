@@ -2,6 +2,8 @@
 
 状态：盘点记录（2026-11-03），基于 main `735e99425`。只记现状，不改[统一输入体验](spec.md)的验收；第 10 批定样与实现拿它对照。结论与待拍板的点在[第 10 批本批核账](../post-anticorruption-roadmap/reference/batches/10.md#batch-10-audit)。
 
+**键位更新（2026-12-03）**：用户定助理与灵光两处输入框都是**回车发送、Shift+回车换行，输入法组字时回车不发送**（同[需求](spec.md) §10.5）。助理一行已对上：键位只在 design-system 的 `composerKey`（`packages/design-system/src/composer-rules.ts`），发送按钮的提示写「发送（↵）」「补充（↵）」；空输入框按 ⌘↵ 仍是打开对话（`assistant-composer.ts`）。灵光一行由 B2 线改。下表其余各行仍是盘点当天的现状。
+
 方法：只读源码，行号为盘点当天。查不到的写「未发现」，没核实的写在第 6 节。表里的 `file:line` 都是主人文件。
 
 ## 1. 范围口径
@@ -17,7 +19,7 @@
 
 | 输入框 | 元素与主人文件 | 文字与草稿 | 附件 | 发送键与输入法 | 送达（运行中再发） | 目标显示 | 扩展 | 语音 | 共用 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 助理（首页底栏） | `assistant-dock.ts:87`；脚本 `scripts/client/assistant-island.ts`、`assistant-composer.ts`、`assistant-send.ts` | 底栏固定高度；草稿存宿主、按「工作」分（`/works/:id/draft`），刷新恢复 | 有：`data-assistant-attach` 菜单（`assistant-attachments.ts`） | **Enter 发**，Shift+Enter 换行；防 isComposing 与 229（`assistant-island.ts:634`） | 运行中发送即「补充」，带回执（`createInputReceipts`）；输入框旁**没有**送达方式菜单；停止在别处 | 「下一次发送给哪项工作」文字与 × | `/` 命令菜单、`@` 提及（`assistant-mention.ts`）；仅内部，无公开注册点 | 无 | 回执、`data-fit` 回退脚本、`molisDropZone` |
+| 助理（首页底栏） | `assistant-dock.ts:87`；脚本 `scripts/client/assistant-island.ts`、`assistant-composer.ts`、`assistant-send.ts` | 底栏固定高度；草稿存宿主、按「工作」分（`/works/:id/draft`），刷新恢复 | 有：`data-assistant-attach` 菜单（`assistant-attachments.ts`） | **Enter 发**，Shift+Enter 换行；防 isComposing 与 229（盘点当天在 `assistant-island.ts:634`；现由 design-system `composerKey` 统一判断） | 运行中发送即「补充」，带回执（`createInputReceipts`）；输入框旁**没有**送达方式菜单；停止在别处 | 「下一次发送给哪项工作」文字与 × | `/` 命令菜单、`@` 提及（`assistant-mention.ts`）；仅内部，无公开注册点 | 无 | 回执、`data-fit` 回退脚本、`molisDropZone` |
 | Coding 主任务框 | `plugins/native/coding/src/ui.ts`（`form[data-coding-composer]`）；`browser/main/mount-submit.ts`、`draft.ts`、`slash-menu.ts`、`input-receipts.ts` | 长高；草稿存服务端、按会话分（`routes-sessions.ts` 的 `draft:<session_id>`），sessionStorage 只是本窗口的缓冲（`browser/draft.ts:18-54`）；2026-11-04 更正，原写「关标签页即丢」不对 | 有：「补充上下文」菜单 | **Cmd/Ctrl+Enter 发**，Enter 换行；防 isComposing（`mount-submit.ts:29`），斜杠菜单另防 229（`slash-menu.ts:213`） | **有**送达方式下拉：补充（这步做完后读）／打断（丢弃当前回复）／下一轮再做（`messages.ts:103-105`，`ui.ts:341`），带回执 | 会话、模型、方式选择 | `/` 命令菜单；仅内部 | 无 | 回执、`data-fit` |
 | Coding 委托子任务 | `coding/src/ui.ts:217` `data-coding-delegate-task`，对话框内 | 固定 5 行，用主任务框内容预填；无草稿 | 无 | 按钮；无键位 | 不适用（一次性） | 对话框说明 | 无 | 无 | 无 |
 | IM 群聊／话题回复 | `packages/im-ui/src/page.ts:5-12`；`browser/controller-page.ts`、`controller-navigate.ts`、`drafts.ts` | 长高但被自己的 CSS 压到 130px／75px；草稿 localStorage、按成员＋房间／话题分，刷新恢复，发送成功才清 | 无 | **Enter 发**，Shift+Enter 换行；防 isComposing 与 229（`controller-page.ts:41-46`）；Esc 在输入框内关掉整个讨论面板（`:52-60`） | 无（对象是同伴，不是 AI） | 文字标签「发到 主群」「回复 话题名」 | `@` 按钮弹成员列表；引用回复；私有 | 无 | `data-fit` |
@@ -54,7 +56,7 @@
 
 | 需求 | 现状 |
 | --- | --- |
-| §4 / UIV-01：Enter 换行，Cmd/Ctrl+Enter 发送 | **Enter 直接发送**的有助理、IM、创作台、Shelf 终端行；Cmd/Ctrl+Enter 的有 Coding、灵光、Issues、Pages。同一产品里两种习惯并存 |
+| §4 / UIV-01：Enter 换行，Cmd/Ctrl+Enter 发送（2026-11-16 起改为 Enter 发送、Shift+Enter 换行，见需求 §10.5；12-03 用户再确认助理与灵光都回车发送） | **Enter 直接发送**的有助理、IM、创作台、Shelf 终端行；Cmd/Ctrl+Enter 的有 Coding、灵光、Issues、Pages。同一产品里两种习惯并存 |
 | §4：Esc 只退局部菜单 | IM 输入框内按 Esc 关掉整个讨论面板（`controller-page.ts:52-60`） |
 | UIV-02：输入法选词不误发 | 灵光、工作流交接、通用动作表单（`plugin-component-part.ts:113`）的 Cmd/Ctrl+Enter 不查 isComposing；创作台、Issues、Pages、Shelf、Coding 发送键缺 229 |
 | UIV-03：失败保留、结果不确定有提示、空内容与忙时有反馈 | IM 完整满足；灵光、创作台空内容与忙时静默返回，无「不确定」状态；灵光运行中再发被静默丢弃 |

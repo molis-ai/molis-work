@@ -55,7 +55,6 @@ export interface ComputerRecord {
   readonly ended_at: string | null;
   /** completed / failed / stopped; null while the round runs. */
   readonly outcome: "completed" | "failed" | "stopped" | null;
-  readonly conclusion: string;
   readonly unfinished: readonly string[];
   readonly steps: readonly ComputerStep[];
   /** Set when the screenshots were removed at the end of the retention period. */
@@ -88,7 +87,7 @@ export class ComputerRecords {
 
   start(input: { readonly session_id: string; readonly run_id: string | null; readonly project_id: string | null; readonly goal: string }): ComputerRecord {
     return this.save({ version: COMPUTER_RECORD_VERSION, id: randomUUID(), session_id: input.session_id, run_id: input.run_id, project_id: input.project_id,
-      goal: input.goal.slice(0, 4_000), started_at: new Date().toISOString(), ended_at: null, outcome: null, conclusion: "", unfinished: [],
+      goal: input.goal.slice(0, 4_000), started_at: new Date().toISOString(), ended_at: null, outcome: null, unfinished: [],
       steps: [], shots_removed_at: null });
   }
 
@@ -122,10 +121,10 @@ export class ComputerRecords {
     return this.save({ ...record, steps: [...record.steps, next].slice(-MAX_STEPS) });
   }
 
-  finish(id: string, input: { readonly outcome: "completed" | "failed" | "stopped"; readonly conclusion: string; readonly unfinished: readonly string[] }): ComputerRecord | null {
+  finish(id: string, input: { readonly outcome: "completed" | "failed" | "stopped"; readonly unfinished: readonly string[] }): ComputerRecord | null {
     const record = this.get(id);
     if (!record || record.ended_at) return record;
-    return this.save({ ...record, ended_at: new Date().toISOString(), outcome: input.outcome, conclusion: input.conclusion.slice(0, 4_000),
+    return this.save({ ...record, ended_at: new Date().toISOString(), outcome: input.outcome,
       unfinished: input.unfinished.slice(0, 50) });
   }
 

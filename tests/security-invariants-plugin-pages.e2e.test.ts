@@ -138,7 +138,7 @@ test("WBR-24 S-47 a page link opens another project's home and nothing else of i
   await navigate(() => follow(`/projects/${other}/`).catch(() => undefined));
   await waitFor(`location.pathname === ${JSON.stringify(`/projects/${other}/`)} && window.__ownerMarker === undefined`, 15_000);
   assert.equal(await evaluate<string>("location.search"), "", "the home, with nothing named in it");
-  assert.ok(Date.now() - Number(await evaluate<string>("sessionStorage.getItem('molis-work:page-project-jump')")) < 60_000, "the jump is recorded, so a second one within five seconds is refused");
+  assert.ok(Date.now() - Number(await evaluate<string>("sessionStorage.getItem('molis-work:page-project-jump')")) < 60_000, "the jump is recorded, so a second one within half a second is refused");
 });
 
 test("SYS-15-F1 SYS-15-F2 desktop search releases only the file selected by a trusted click, then opens its owned copy", { timeout: 60_000 }, async t => {

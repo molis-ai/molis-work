@@ -225,7 +225,7 @@ export const SIDE_COMPUTER_SCRIPT = String.raw`(() => {
       const result=await env.request(env.routePrefix+'/api/computer/records/'+encodeURIComponent(id));
       const record=result.record;if(!record)throw new Error(globalThis.t.text("workbench.side-panel-computer.could-not-add-shelf"));
       const outcome=record.outcome==='completed'?globalThis.t.text("common.control.done"):record.outcome==='failed'?globalThis.t.text("workbench.side-panel-computer.failed"):record.outcome==='stopped'?globalThis.t.text("workbench.side-panel-computer.stopped"):globalThis.t.text("workbench.side-panel-computer.progress");
-      const lines=[record.goal?globalThis.t.text("workbench.side-panel-computer.goal-goal",{goal:record.goal}):'',globalThis.t.text("workbench.side-panel-computer.result-outcome",{outcome}),record.conclusion?record.conclusion:'',
+      const lines=[record.goal?globalThis.t.text("workbench.side-panel-computer.goal-goal",{goal:record.goal}):'',globalThis.t.text("workbench.side-panel-computer.result-outcome",{outcome}),
         '',globalThis.t.text("workbench.side-panel-computer.steps-n",{n:record.steps.length}),...record.steps.slice(-40).map(step=>'- '+(step.app?('『'+step.app.name+'』'):'')+step.summary)].filter(Boolean);
       const startedAt=new Date(record.started_at);
       const startedText=Number.isNaN(startedAt.getTime())?String(record.started_at):(globalThis.format&&typeof globalThis.format.date==='function'?globalThis.format.date(startedAt.toISOString(),'datetime'):startedAt.toISOString().slice(0,16).replace('T',' '));

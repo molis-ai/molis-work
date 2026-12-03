@@ -50,7 +50,7 @@ test("UIC-13: plain is the editor layer only: no receiver row, no stop, no deliv
   const plain = renderComposer({ kind: "plain", labels: PLAIN_LABELS, text: "评论" });
   assert.doesNotMatch(plain, /mw-composer__to|mw-btn-group|data-compose-menu-toggle|danger-outline/);
   assert.match(plain, /mw-composer__text.*mw-composer__foot/s);
-  assert.match(plain, /aria-label="发送"[^>]*title="发送（⌘↵）"|title="发送（⌘↵）"[^>]*aria-label="发送"/, "send carries its key in the tooltip");
+  assert.match(plain, /aria-label="发送"[^>]*title="发送（↵）"|title="发送（↵）"[^>]*aria-label="发送"/, "send carries its key in the tooltip");
   assert.doesNotMatch(plain, /data-state=/, "no attribute is the ordinary state");
   const ai = renderComposer({ kind: "ai", labels: LABELS, receiver: { label: "Coding · 注册接口", resetLabel: "改回发给助理" } });
   // Who it goes to is a tag in the bottom bar, after ＋ (user 2026-11-10, one input): "发给：" is spoken, the tag shows the name.

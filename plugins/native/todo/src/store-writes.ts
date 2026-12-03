@@ -1,10 +1,11 @@
+import { liveMarks, mergeLine, mergeLines } from "@molis-ai/molis-work-plugin-sdk";
 import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { TODO_STATUSES, TODO_SUBJECT_KIND, type TodoItem, type TodoLink, type TodoSource, type TodoStatus } from "./contract.js";
 import { todoErrors } from "./error.js";
 import { TodoStoreBase } from "./store-base.js";
 import { EDITABLE, LINK_KINDS, RELATIONS, normalizeFields, normalizeOpen, normalizeSources } from "./store-normalize.js";
-import { assertRevision, conflict, invalid, text } from "./store-support.js";
-import { todoRequestKey, type TodoAccess, type TodoCreateInput, type TodoFields, type TodoLinkInput } from "./store-types.js";
+import { conflict, invalid, text } from "./store-support.js";
+import { todoRequestKey, type TodoAccess, type TodoCreateInput, type TodoFields, type TodoLinkInput, type TodoRead } from "./store-types.js";
 
 /** The single-todo writes: each is one change on one todo, recorded in its history. */
 export abstract class TodoStoreWrites extends TodoStoreBase {
@@ -37,6 +38,8 @@ export abstract class TodoStoreWrites extends TodoStoreBase {
       sources,
       links: [],
       edited_fields: [],
+      other_title: null,
+      notes_marks: [],
       archived_at: null,
       completed_at: status === "done" ? at : null,
       created_at: at,
@@ -55,10 +58,13 @@ export abstract class TodoStoreWrites extends TodoStoreBase {
     return { item, change_id: changeId, replayed: false };
   }
 
-  /** `expectedRevision` guards only the whole-text fields (title, notes); every other field lands on the current todo. */
-  update(id: string, patch: TodoFields, access: TodoAccess, batchId: string | null = null, expectedRevision?: number): { item: TodoItem; change_id: string | null } {
+  /**
+   * `read` is what the caller read before editing (roadmap item 75): when the todo has moved on since, the title and notes merge with what
+   * was written meanwhile instead of overwriting it. Without it the given fields land as given. Every other field lands on the current todo.
+   */
+  update(id: string, patch: TodoFields, access: TodoAccess, batchId: string | null = null, read?: TodoRead): { item: TodoItem; change_id: string | null } {
     let result!: { item: TodoItem; change_id: string | null };
-    this.transaction(() => { result = this.applyUpdate(id, patch, access, batchId, expectedRevision); });
+    this.transaction(() => { result = this.applyUpdate(id, patch, access, batchId, read); });
     return result;
   }
 
@@ -131,15 +137,21 @@ export abstract class TodoStoreWrites extends TodoStoreBase {
     return { item: next, change_id: changeId };
   }
 
-  protected applyUpdate(id: string, patch: TodoFields, access: TodoAccess, batchId: string | null, expectedRevision?: number): { item: TodoItem; change_id: string | null } {
+  protected applyUpdate(id: string, patch: TodoFields, access: TodoAccess, batchId: string | null, read?: TodoRead): { item: TodoItem; change_id: string | null } {
     const current = this.get(id, access);
-    // Title and notes are whole text: rewriting them from an older reading would drop an edit made since. Other fields land as given.
-    if ("title" in patch || "notes" in patch) assertRevision(current, expectedRevision);
-    let next: TodoItem = { ...current, ...normalizeFields(patch, current, access) };
+    // Title and notes are whole text: written from an older reading, they merge with what changed since instead of dropping it.
+    const stale = read !== undefined && read.revision !== current.revision;
+    const title = typeof patch.title === "string"
+      ? stale ? mergeLine({ base: read.title?.trim(), mine: patch.title.trim(), theirs: current.title }) : { text: patch.title, other: null }
+      : { text: current.title, other: current.other_title };
+    const notes = typeof patch.notes === "string" && stale ? mergeLines({ base: read.notes, mine: patch.notes, theirs: current.notes }) : null;
+    const merged: TodoFields = { ...patch, ...(typeof patch.title === "string" ? { title: title.text } : {}), ...(notes ? { notes: notes.text } : {}) };
+    let next: TodoItem = { ...current, ...normalizeFields(merged, current, access) };
     if (!next.title) throw invalid("请写下要做什么");
     if (next.due_time && !next.due_date) throw invalid("有截止时间时要同时有截止日期");
+    next = { ...next, other_title: title.other, notes_marks: liveMarks(next.notes, [...current.notes_marks, ...(notes?.marks ?? [])]) };
     const before: Record<string, unknown> = {}, after: Record<string, unknown> = {};
-    for (const field of EDITABLE) {
+    for (const field of [...EDITABLE, "other_title", "notes_marks"] as const) {
       if (JSON.stringify(current[field]) !== JSON.stringify(next[field])) { before[field] = current[field]; after[field] = next[field]; }
     }
     if (!Object.keys(after).length) return { item: current, change_id: null };

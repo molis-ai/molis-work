@@ -9,6 +9,13 @@ export interface TodoAccess {
   readonly actorId: string;
 }
 
+/** What a caller read before editing a todo (roadmap item 75): the revision, and the title and notes as they were then. */
+export interface TodoRead {
+  readonly revision: number;
+  readonly title?: string;
+  readonly notes?: string;
+}
+
 export interface TodoFields {
   readonly title?: string;
   readonly notes?: string;

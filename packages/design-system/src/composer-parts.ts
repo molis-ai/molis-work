@@ -10,9 +10,10 @@ import { renderMenu, renderMenuGroup, renderMenuItem } from "./primitives/overla
 
 const MODES: readonly [AgentSteerMode, Parameters<typeof icon>[0]][] = [["next-boundary", "message"], ["interrupt", "zap"], ["after-run", "clock"]];
 
-/** The keys written beside a delivery: ⌘ on a Mac, Ctrl elsewhere; interrupting has none (§1 item 2). */
+/** The keys written beside a delivery: 补充 is the plain Enter that sends (user 2026-12-03), 下一轮再做 ⌘⇧↵ on a Mac and Ctrl+Shift+↵
+ * elsewhere; interrupting has none (§1 item 2). */
 export function composerShortcuts(mac: boolean): Readonly<Partial<Record<AgentSteerMode, string>>> {
-  return mac ? { "next-boundary": "⌘↵", "after-run": "⌘⇧↵" } : { "next-boundary": "Ctrl+↵", "after-run": "Ctrl+Shift+↵" };
+  return mac ? { "next-boundary": "↵", "after-run": "⌘⇧↵" } : { "next-boundary": "↵", "after-run": "Ctrl+Shift+↵" };
 }
 
 /**

@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -27,7 +28,7 @@ export function atomicWriteFileSync(
   else if (!fs.existsSync(directory)) { fs.mkdirSync(directory, { recursive: true, mode: 0o700 }); syncPath(path.dirname(directory)); }
   const temporaryPath = path.join(
     directory,
-    `.${path.basename(targetPath)}.${process.pid}.${Date.now()}.tmp`,
+    `.${path.basename(targetPath)}.${process.pid}.${Date.now()}.${randomBytes(4).toString("hex")}.tmp`,
   );
   let created = false;
   try {

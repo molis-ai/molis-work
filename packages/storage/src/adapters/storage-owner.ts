@@ -149,7 +149,13 @@ function acquireOwner(directory: string, recovering: boolean): StorageOwner {
       held.database.close();
       held.released = true;
       heldHere.delete(held.directory);
-      for (const listener of held.onRelease) listener();
+      // The lock is already gone and a listener cannot change that: each one runs, one that throws is reported, never dropped.
+      for (const listener of held.onRelease) {
+        try { listener(); } catch (error) {
+          process.emitWarning(`a listener of a storage owner's release failed: ${error instanceof Error ? error.message : String(error)}`,
+            { code: "MOLIS_STORAGE_OWNER_RELEASE_LISTENER_FAILED", detail: error instanceof Error ? error.stack : undefined });
+        }
+      }
       held.onRelease.clear();
     } });
     owners.set(proof, held);

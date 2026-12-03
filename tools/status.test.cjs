@@ -209,8 +209,10 @@ test('moved redirect batches stay non-claimable and batch 91/92-105 dependencies
   assert.deepEqual(nodes['91.3'].hard, ['91.1', '91.2', '36A.1', '36A.2', '36A.3', '37.2', ...U66]);
   assert.deepEqual(nodes['91.4'].hard, ['91.0c', '91.1', '91.2', '35.2', '36A.4', ...U66]);
   assert.deepEqual(nodes['91.5'].hard, ['91.0a', '91.0b']);
-  for (const id of ['91B.1', '91B.2', '91B.3']) assert.deepEqual(nodes[id].hard, ['91.0b', '91.0c', '101.1', '101.2', ...U66]);
-  assert.deepEqual(nodes['91B.4'].hard, ['91B.1', '91B.2', '91B.3', '91.4']);
+  assert.deepEqual(nodes['91B.0'].hard, [...U66, '91.0b', '91.0c', '91.2', '91.3', '91.4']);
+  assert.deepEqual(nodes['91B.1'].hard, ['91B.0']);
+  for (const id of ['91B.2', '91B.3']) assert.deepEqual(nodes[id].hard, ['91B.1']);
+  assert.deepEqual(nodes['91B.4'].hard, ['91B.1', '91B.2', '91B.3']);
   assert.deepEqual(nodes['100.1'].hard, []);
   assert.deepEqual(nodes['100.2'].hard, ['100.1']);
   assert.deepEqual(nodes['101.1'].hard, ['100.2']);
@@ -219,7 +221,7 @@ test('moved redirect batches stay non-claimable and batch 91/92-105 dependencies
   assert.deepEqual(nodes['102.2'].hard, ['100.2']);
   assert.deepEqual(nodes['103.1'].hard, ['101.1', '101.2']);
   assert.deepEqual(nodes['103.2'].hard, ['101.1', '101.2']);
-  assert.deepEqual(nodes['104.1'].hard, ['91.2', '112.2', '127.1']);
+  for (const id of [...U66, '112.2', '113.6', '91.2', '91.3', '91.4', '127.1']) assert.ok(nodes['104.1'].hard.includes(id));
   assert.deepEqual(nodes['104.2'].hard, ['104.1', '101.1']);
   assert.deepEqual(nodes['105.1'].hard, ['39.1', '39.2', '100.2', '91.2', ...U66]);
   assert.ok(nodes['62.1'].hard.includes('105.1'));
@@ -241,7 +243,7 @@ test('moved redirect batches stay non-claimable and batch 91/92-105 dependencies
     assert.notEqual(b.stage, 'S', `batch ${bid} must not be classified as server stage S`);
   }
   for (const b of snapshot.batches) {
-    for (const c of b.cond) assert.ok(!/决定 \d+（待定）：\s*$/.test(c), `empty pending decision in ${b.id}: ${c}`);
+    for (const c of b.cond) assert.ok(!/决定 \d+ ·\s*$/.test(c), `empty decision in ${b.id}: ${c}`);
   }
 });
 
@@ -291,18 +293,22 @@ test('decision 66/70 chain 44B → 106～109 → 113 → 110～111 is a hard ser
   for (const x of seen) assert.ok(/^(44B|10[6-9]|11[0-3])\./.test(x), `111 ancestor outside chain: ${x}`);
   // 决定 66 点名的下游批次：整批或指定项等 111
   const waits = id => assert.ok(U66.every(h => nodes[id].hard.includes(h)), `${id} must wait for 111`);
-  ['91.2', '91.3', '91.4', '91B.1', '91B.2', '91B.3', '105.1', '105.2', '57', '63.1', '63.2', '76', '114.1',
+  ['91.2', '91.3', '91.4', '91B.0', '104.1', '105.1', '105.2', '57', '63.1', '63.2', '76', '114.1',
     '56.3', '73.3', '75.1', 'REL-2.1', 'REL-3.1', 'REL-4.1', 'REL-5', 'SRV-3', 'SRV-4', 'SRV-8.1', 'SRV-8.2', 'SRV-8.3'].forEach(waits);
   // 决定 73 的 115～126 专项由第 1 步等 111
   for (let b = 115; b <= 126; b++) waits(`${b}.1`);
   // 48、68、77、78、82 与 73-A、83-A 已于 11-29 并入 114（决定 71），由 114.1 等 111
   for (const b of ['43', '45', '46', '52', '53', '55', '62', '63A', '65', '66', '69', '71', '83', '84', '89']) {
-    for (const n of snapshot.batches.find(x => x.id === b).nodes) if (!n.moved) waits(n.id);
+    for (const n of snapshot.batches.find(x => x.id === b).nodes) {
+      if (n.moved) continue;
+      if (['62.4a', '62.4b'].includes(n.id)) assert.deepEqual(n.hard, ['62.1']);
+      else waits(n.id);
+    }
   }
   // 只有部分条目等 111 的单元用部分前置，不整项挡住
   for (const id of ['SRV-1', 'SRV-2', 'SRV-5', 'SRV-6', 'SRV-7']) assert.ok(nodes[id].partial.includes('111.3'), `${id} partial 111`);
   // 56.2、64.1 等批内没点名的项不被误挡
-  for (const id of ['56.1', '64.1', '67.2', '73.1', '104.1']) assert.ok(!nodes[id].hard.includes('111.3'), `${id} should not wait for 111 directly`);
+  for (const id of ['56.1', '64.1', '67.2', '73.1']) assert.ok(!nodes[id].hard.includes('111.3'), `${id} should not wait for 111 directly`);
 });
 
 
@@ -363,10 +369,10 @@ test('batch 113 (decision 70) inserts cleanly as 109 → 113 → 110 → 111 wit
   assert.equal(D3.batches.find(b => b.id === '110').ready.map(i => i.id).join(), '1');
   assert.equal(D3.state['110'], 'open');
   // Dated decisions (34..70, including decision 70 · 11-28) parse into cond tooltips
-  const dec70 = b113.cond.find(c => c.startsWith('决定 70（待定）：'));
+  const dec70 = b113.cond.find(c => c.startsWith('决定 70 · '));
   assert.ok(dec70 && dec70.includes('双仓全量体验瘦身'), `missing parsed Decision 70 tooltip in batch 113: ${JSON.stringify(b113.cond)}`);
-  assert.ok(byId['112'].cond.some(c => c.startsWith('决定 68（待定）：') && c.length > 20), 'missing parsed Decision 68 tooltip in batch 112');
-  assert.ok(byId['REL-5'].cond.some(c => c.startsWith('决定 70（待定）：')), 'missing parsed Decision 70 tooltip in REL-5');
+  assert.ok(byId['112'].cond.some(c => c.startsWith('决定 68 · ') && c.length > 20), 'missing parsed Decision 68 tooltip in batch 112');
+  assert.ok(byId['REL-5'].cond.some(c => c.startsWith('决定 70 · ')), 'missing parsed Decision 70 tooltip in REL-5');
   assert.ok(template.includes('开工时间另定，01～127 不等它'), 'template.html STAGES should cover 01～127');
 });
 
@@ -381,7 +387,7 @@ test('batch 114 (decision 71) is a serial chain and the studio batches it absorb
     assert.equal(nodes[id].moved, 1, `${id} moved`);
     assert.deepEqual(nodes[id].hard, [], `${id} has no prerequisites left`);
   }
-  for (const [id, need] of [['115.13', '114.2'], ['126.3', '114.4'], ['73.3', '114.4'], ['121.4', '114.8'], ['120.5', '114.7'], ['89.3', '114.8']]) {
+  for (const [id, need] of [['126.3', '114.4'], ['73.3', '114.4'], ['121.4', '114.8'], ['120.5', '114.7'], ['89.3', '114.8']]) {
     assert.ok(nodes[id].hard.includes(need), `${id} waits for ${need}`);
   }
 });
@@ -389,10 +395,11 @@ test('batch 114 (decision 71) is a serial chain and the studio batches it absorb
 test('decision 73 module lines 115～126 are serial chains, absorb the moved items, and cross-line step waits stay partial at batch level', () => {
   const byId = Object.fromEntries(snapshot.batches.map(b => [b.id, b]));
   const nodes = Object.fromEntries(snapshot.batches.flatMap(b => b.nodes.map(n => [n.id, n])));
-  const steps = { 115: 15, 116: 5, 117: 9, 118: 7, 119: 8, 120: 6, 121: 5, 122: 4, 123: 6, 124: 7, 125: 5, 126: 3 };
+  const steps = { 115: 16, 116: 5, 117: 10, 118: 7, 119: 8, 120: 6, 121: 5, 122: 4, 123: 6, 124: 7, 125: 5, 126: 3 };
   for (const [b, n] of Object.entries(steps)) {
     assert.equal(byId[b].items.length, n, `item count of ${b}`);
-    for (let i = 2; i <= n; i++) assert.equal(nodes[`${b}.${i}`].hard[0], `${b}.${i - 1}`, `${b}.${i} follows ${b}.${i - 1}`);
+    const order = byId[b].items.map(i => `${b}.${i.id}`);
+    for (let i = 1; i < n; i++) assert.ok(nodes[order[i]].hard.includes(order[i - 1]), `${order[i]} follows ${order[i - 1]}`);
     for (const h of ['113.8', '111.3']) assert.ok(nodes[`${b}.1`].hard.includes(h), `${b}.1 waits for ${h}`);
   }
   for (const id of ['43.1', '43.2', '45.1', '46.1', '52.1', '53.2', '54', '55.1', '56.1', '56.2', '60.1', '62.3', '63A.0', '64.4', '65.1', '67.2', '69.1', '70b', '70e', '70g', '71.1', '75.3', '83.3', '84.1', '85', '86.1', '86.2', '89.1', '89.2']) {
@@ -465,12 +472,82 @@ test('dependency review 11-30: module lines wait for 63 only where their items d
   for (const [id, need] of [['115.15', '63.2'], ['118.7', '63.2'], ['126.3', '63.2'], ['115.13', '63.2'], ['121.4', '63.2'], ['117.5', '63.1'], ['122.3', '63.1']]) {
     assert.ok(nodes[id].hard.includes(need), `${id} waits for ${need}`);
   }
-  // 57（M1）只靠硬前置走到的点里没有阶段 3 的 62、63
+  // 阶段 2 的消费步现需 62-4A/B，但阶段 3 的评测收口仍不挡 57。
   const seen = new Set(); const stack = [...nodes['57'].hard];
   while (stack.length) { const x = stack.pop(); if (seen.has(x)) continue; seen.add(x); stack.push(...nodes[x].hard); }
-  assert.ok(![...seen].some(x => /^6[23]\./.test(x)), 'M1 does not wait for 62/63');
+  assert.ok(seen.has('62.4a') && seen.has('62.4b'));
+  assert.ok(![...seen].some(x => /^63\./.test(x)), '57 does not wait for stage-3 evaluation');
   for (const k of ['104.2', '105.2', '91.4', '91B.4', '127.5']) assert.ok(nodes['57'].hard.includes(k), `57 waits for ${k}`);
   assert.ok(nodes['62.0'].hard.includes('104.2'), '62 waits for 104');
-  assert.deepEqual(nodes['89.3'].hard.slice(0, 3), ['115.13', '114.8', '63.2']);
+  assert.deepEqual(nodes['89.3'].hard, ['114.8', '63.2', ...U66]);
   assert.equal(byId['REL-5'].stage, 'S');
+});
+
+// 全部其余工作都合入后，验证点名的前置能实际放行或阻塞某个交付项。
+function readyAmong(...pending) {
+  const statuses = Object.fromEntries(snapshot.batches.flatMap(b =>
+    b.items.map(i => [`${b.id}-${i.id}`, '已合入'])));
+  for (const id of pending) statuses[id] = '待认领';
+  const D = apply(snapshot, statuses);
+  return D.batches.flatMap(b => b.ready.map(i => `${b.id}-${i.id}`)).sort();
+}
+
+test('图-01/02 pipeline, independent 62 branches and terminal acceptance release the right items', () => {
+  const batch = id => snapshot.batches.find(b => b.id === id);
+  for (const [b, id, track] of [['62', '4a', 'C2'], ['62', '4b', 'C2'], ['91B', '0', 'D'], ['115', '2a', 'B'], ['117', '10', 'A']]) {
+    const i = batch(b).items.find(i => i.id === id);
+    assert.equal(i.anchor, `batch-${b.toLowerCase()}-item-${id}`);
+    assert.equal(i.track, track);
+    assert.deepEqual(batch(b).nodes.find(n => n.id === `${b}.${id}`).items, [batch(b).items.indexOf(i)]);
+  }
+  assert.deepEqual(readyAmong('91B-0', '91B-1', '91B-2', '91B-3'), ['91B-0']);
+  assert.deepEqual(readyAmong('91B-1', '91B-2', '91B-3', '62-0'), ['91B-1']);
+  assert.deepEqual(readyAmong('62-4a', '62-4b', '65-0', '116-1'), ['62-4a', '62-4b']);
+  assert.match(batch('65').items.find(i => i.id === '0').prereq, /决定 78.*62-4A、62-4B/);
+  assert.deepEqual(readyAmong('62-2', '62-4a', '62-4b'), ['62-2', '62-4a', '62-4b']);
+  assert.deepEqual(readyAmong('62-4a', '62-4b', '118-1', '119-1', '121-1', '124-1', '125-1'),
+    ['118-1', '119-1', '121-1', '124-1', '125-1', '62-4a', '62-4b']);
+  assert.deepEqual(readyAmong('62-4a', '118-2', '119-2', '119-5', '121-2', '124-3', '125-4'),
+    ['118-2', '119-2', '121-2', '62-4a']);
+  assert.deepEqual(readyAmong('62-4b', '118-2', '119-2', '119-5', '121-2', '124-3', '125-4'), ['62-4b']);
+  assert.deepEqual(readyAmong('115-2a', '115-3'), ['115-2a']);
+  assert.deepEqual(readyAmong('117-9', '117-10', '126-3'), ['117-10']);
+  assert.deepEqual(readyAmong('117-9', '126-3'), ['117-9']);
+  assert.ok(batch('126').pre.includes('117'));
+  assert.ok(batch('118').soft.some(s => s.id === '62' && s.k === 'p'));
+  assert.ok(!batch('118').pre.includes('62'));
+});
+
+test('图-02 Coding benchmarks, skill evaluation and prompt consumers use their own prerequisites', () => {
+  const node = id => snapshot.batches.flatMap(b => b.nodes).find(n => n.id === id);
+  assert.deepEqual(node('115.5').hard, ['115.4', '116.4', '70a']);
+  assert.deepEqual(node('115.7').hard, ['115.6', '120.3', '121.2', '122.2']);
+  assert.deepEqual(node('115.9').hard, ['115.8', '124.2', '63.2']);
+  assert.deepEqual(node('119.7').hard, ['119.6', '115.5', '112.2']);
+  assert.deepEqual(node('115.13').hard, ['115.12', '63.2']);
+  assert.deepEqual(readyAmong('115-13', '89-3'), ['115-13', '89-3']);
+  assert.deepEqual(readyAmong('63-2', '115-13', '89-3'), ['63-2']);
+  assert.ok(node('116.1').hard.includes('65.0'));
+  assert.ok(node('123.1').hard.includes('127.1') && !node('123.1').hard.some(n => n.startsWith('104.') || n === '91B.4'));
+  assert.ok(node('REL-4.1').hard.includes('90') && !node('REL-4.2').hard.includes('90'));
+});
+
+test('图-03 a reused number cannot inherit another delivery’s merge, owner or PR; stale wait lists do not replace roadmap inputs', () => {
+  const b = snapshot.batches.find(b => b.id === '115');
+  const fork = b.items.find(i => i.id === '5'), benchmark = b.items.find(i => i.id === '13');
+  const wrong = boardRow('115', { ...fork, t: '旧的外部会话交接' }, '已合入', 'Codex-旧-本机', '#999', '（原 `60-1`）');
+  const stale = boardRow('115', benchmark, '待认领（等 `115-12`、`114-2`、`117-5`、`70-10`；已备样本）');
+  const live = read(snapshot, [wrong, stale].join('\n')).D.batches.find(b => b.id === '115');
+  const old = live.items.find(i => i.id === '5'), current = live.items.find(i => i.id === '13');
+  assert.equal(old.boardMissing, true);
+  assert.equal(old.s, '');
+  assert.equal(old.who, '');
+  assert.equal(old.prs.length, 0);
+  assert.equal(current.prereq, '115-12、63-2');
+  assert.equal(current.note, '已备样本');
+  const oldBoard = { ...snapshot, board: wrong, claimers: { '115-1': 'former-owner' } };
+  const confirmed = read(oldBoard, boardRow('115', fork, '实施中', 'Codex（本机）', '#1000', '（原 `84-A`）')).D;
+  const revised = confirmed.batches.find(b => b.id === '115').items.find(i => i.id === '5');
+  assert.equal(revised.s, '实施中');
+  assert.equal(revised.login, '');
 });

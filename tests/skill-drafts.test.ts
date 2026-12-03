@@ -15,6 +15,7 @@ import { signedContentPackage } from "./fixtures/content-package.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { newPublisher } from "./fixtures/sandbox-package.js";
 import { caller, mac } from "./fixtures/signed-package-host.js";
+import { observed } from "./fixtures/observation-block.js";
 
 // Batch 42 (specs/skill-packs/authoring-path-design.md; 定样 docs/design/skill-improvement, scheme B): making a Skill better. Every
 // change is a draft first and only adopting it makes a version; an Assistant may open a draft from a piece of work, with the known
@@ -332,7 +333,7 @@ test("PWA-83 the replay's own action call is recorded as a trial, not as real wo
     const opened = await h.draft({ scope: "project", target: { kind: "new" }, fields: fields("周报整理"), case: KNOWN });
     await h.call(h.person, skillDraftActions.runTrial, { draft_id: opened.draft_id, expected_revision: opened.revision, case_id: opened.cases[0]!.case_id });
     h.host.observation!.layer.flush();
-    const calls = readRecords(h.host.observation!.layer.writer.database()!.db, { fact: "action.call" });
+    const calls = observed(h.host.observation!.layer, db => readRecords(db, { fact: "action.call" }))!.value;
     const trial = calls.find(record => record.detail.action === "skills.trials.run@1");
     assert.equal(trial?.source_class, "trial", "the replay's action.call is a trial; the model calls' source scope does not reach the kernel exit");
     assert.ok(calls.filter(record => record.detail.action === "skills.trials.run@1").every(record => record.source_class === "trial"));

@@ -1,10 +1,5 @@
-import type { HomeStoreDeclaration, SqliteBaseline } from "@molis-ai/molis-work-storage";
-
-/** The Home store of the observation layer: `<Home>/observation/observation.db` (contract-design §2). */
-export const OBSERVATION_STORE = "observation";
-
-const OBSERVATION_V1_SCHEMA_SQL = `
-  CREATE TABLE records (
+const RECORDS_SCHEMA_SQL = `
+  CREATE TABLE IF NOT EXISTS records (
     seq INTEGER PRIMARY KEY,
     record_id TEXT NOT NULL UNIQUE,
     owner_kind TEXT NOT NULL,
@@ -37,26 +32,26 @@ const OBSERVATION_V1_SCHEMA_SQL = `
     coalesced_count INTEGER,
     coalesced_last_at TEXT
   );
-  CREATE INDEX records_project_time ON records (project_id, occurred_at);
-  CREATE INDEX records_call ON records (call_id);
-  CREATE INDEX records_invocation ON records (invocation_id);
-  CREATE INDEX records_run ON records (run_id);
-  CREATE INDEX records_fact_time ON records (fact, occurred_at);
-  CREATE INDEX records_provider ON records (provider_id);
-  CREATE TABLE evidence_blobs (
+  CREATE INDEX IF NOT EXISTS records_project_time ON records (project_id, occurred_at);
+  CREATE INDEX IF NOT EXISTS records_call ON records (call_id);
+  CREATE INDEX IF NOT EXISTS records_invocation ON records (invocation_id);
+  CREATE INDEX IF NOT EXISTS records_run ON records (run_id);
+  CREATE INDEX IF NOT EXISTS records_fact_time ON records (fact, occurred_at);
+  CREATE INDEX IF NOT EXISTS records_provider ON records (provider_id);
+  CREATE TABLE IF NOT EXISTS evidence_blobs (
     digest TEXT PRIMARY KEY,
     bytes INTEGER NOT NULL,
     media_type TEXT NOT NULL,
     body BLOB NOT NULL,
     stored_at TEXT NOT NULL
   );
-  CREATE TABLE record_evidence (
+  CREATE TABLE IF NOT EXISTS record_evidence (
     seq INTEGER NOT NULL,
     digest TEXT NOT NULL,
     PRIMARY KEY (seq, digest)
   );
-  CREATE INDEX record_evidence_digest ON record_evidence (digest);
-  CREATE TABLE coverage (
+  CREATE INDEX IF NOT EXISTS record_evidence_digest ON record_evidence (digest);
+  CREATE TABLE IF NOT EXISTS coverage (
     owner TEXT NOT NULL,
     fact TEXT NOT NULL,
     entry TEXT NOT NULL,
@@ -71,7 +66,7 @@ const OBSERVATION_V1_SCHEMA_SQL = `
     updated_at TEXT NOT NULL,
     PRIMARY KEY (owner, fact, entry, project_id)
   );
-  CREATE TABLE coverage_gaps (
+  CREATE TABLE IF NOT EXISTS coverage_gaps (
     gap_id INTEGER PRIMARY KEY,
     owner TEXT NOT NULL,
     fact TEXT NOT NULL,
@@ -83,22 +78,22 @@ const OBSERVATION_V1_SCHEMA_SQL = `
     count INTEGER NOT NULL,
     reason TEXT NOT NULL
   );
-  CREATE INDEX coverage_gaps_project ON coverage_gaps (project_id, started_at);
-  CREATE TABLE report_quota (
+  CREATE INDEX IF NOT EXISTS coverage_gaps_project ON coverage_gaps (project_id, started_at);
+  CREATE TABLE IF NOT EXISTS report_quota (
     reporter TEXT NOT NULL,
     day TEXT NOT NULL,
     facts INTEGER NOT NULL,
     bytes INTEGER NOT NULL,
     PRIMARY KEY (reporter, day)
   );
-  CREATE TABLE writer_state (
+  CREATE TABLE IF NOT EXISTS writer_state (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
   );
 `;
 
 const EVALUATION_HOLDS_SCHEMA_SQL = `
-  CREATE TABLE evaluation_holds (
+  CREATE TABLE IF NOT EXISTS evaluation_holds (
     hold_id TEXT PRIMARY KEY,
     owner TEXT NOT NULL,
     sample_id TEXT NOT NULL,
@@ -108,28 +103,21 @@ const EVALUATION_HOLDS_SCHEMA_SQL = `
     expires_at TEXT,
     note TEXT
   );
-  CREATE INDEX evaluation_holds_sample ON evaluation_holds (sample_id);
-  CREATE INDEX evaluation_holds_project ON evaluation_holds (project_id);
-  CREATE TABLE evaluation_hold_records (
+  CREATE INDEX IF NOT EXISTS evaluation_holds_sample ON evaluation_holds (sample_id);
+  CREATE INDEX IF NOT EXISTS evaluation_holds_project ON evaluation_holds (project_id);
+  CREATE TABLE IF NOT EXISTS evaluation_hold_records (
     hold_id TEXT NOT NULL,
     record_id TEXT NOT NULL,
     seq INTEGER,
     PRIMARY KEY (hold_id, record_id)
   );
-  CREATE INDEX evaluation_hold_records_seq ON evaluation_hold_records (seq);
-  CREATE INDEX evaluation_hold_records_record ON evaluation_hold_records (record_id);
+  CREATE INDEX IF NOT EXISTS evaluation_hold_records_seq ON evaluation_hold_records (seq);
+  CREATE INDEX IF NOT EXISTS evaluation_hold_records_record ON evaluation_hold_records (record_id);
 `;
 
 /**
  * Records, their evidence snapshots, the coverage register, and evaluation sample holds (contract-design §3, §6, §8;
- * evaluation-path-design §2). Only this package reads or writes these tables. 1 → 2 adds `evaluation_holds` and `evaluation_hold_records`
- * while preserving all existing records, encrypted snapshots, coverage rows, and `writer_state`.
+ * evaluation-path-design §2), in the Home's `observation` block (`<Home>/observation/observation.db`, 113-4 ②). Only this package reads or
+ * writes these tables; the block has no version (`OBSERVATION_HOME_TABLES` in lifecycle.ts registers them).
  */
-export const OBSERVATION_BASELINE: SqliteBaseline = {
-  version: 1,
-  schema: `${OBSERVATION_V1_SCHEMA_SQL}${EVALUATION_HOLDS_SCHEMA_SQL}`,
-  upgrades: [],
-};
-
-/** The library as the Home's store registry lists it: snapshotted with the Home (its evidence sealed), removed by a purge of user data. */
-export const OBSERVATION_HOME_STORE: HomeStoreDeclaration = { path: OBSERVATION_STORE, library: { baseline: OBSERVATION_BASELINE } };
+export const OBSERVATION_SCHEMA_SQL = `${RECORDS_SCHEMA_SQL}${EVALUATION_HOLDS_SCHEMA_SQL}`;

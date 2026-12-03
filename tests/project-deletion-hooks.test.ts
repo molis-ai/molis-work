@@ -7,7 +7,11 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { DEMO_PROJECT_ID, createMolisWorkLocalHost, projectDeletedHooksFor, type ProjectDeletedOwner } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, HOME_DATABASE_TABLES, WORK_RECORDS_PRIORITY, closeHomeEvaluation, createHostObservation, createMolisWorkLocalHost, evaluationForHome,
+  homeProjectOwners, projectDeletedHooksFor, type ProjectDeletedOwner } from "@molis-ai/molis-work-app-local-host";
+import { EVALUATION_HOME_TABLES } from "@molis-ai/molis-work-service-evaluation";
+import { OBSERVATION_HOME_TABLES, ObservationLayer, observationKeys } from "@molis-ai/molis-work-service-observation";
+import { releaseHeldHomeSqlite, withHomeDatabase, withHomeTransaction, type HomeTables } from "@molis-ai/molis-work-storage";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
 type Catalog = Awaited<ReturnType<typeof openMolisWorkProjectCatalog>>;
@@ -323,4 +327,87 @@ test("an English request gets the dialog's sentence and every plugin's data labe
   assert.match(englishDialog, /Data that plugins keep for this project is deleted with it\./);
   assert.match(englishDialog, /Pages documents and folders.*Forms and every answer they received/su);
   assert.doesNotMatch(englishDialog.slice(0, englishDialog.indexOf("</p>")), /各插件里属于这个项目的数据也会一起删除。/);
+});
+
+/** Rows per project in each table of the `observation` block that has a project column. */
+function observationCounts(home: string): Record<string, Record<string, number>> {
+  const tables = ["records", "coverage", "evaluation_holds", "evaluation_samples", "evaluation_runs"];
+  return withHomeDatabase(home, OBSERVATION_HOME_TABLES, ({ reader }) => Object.fromEntries(tables.map(table => [table, Object.fromEntries(
+    (reader.prepare(`SELECT project_id, count(*) AS n FROM ${table} WHERE project_id IS NOT NULL GROUP BY project_id`).all() as { project_id: string; n: number }[])
+      .map(row => [row.project_id, row.n]))])));
+}
+
+test("SLIM-05 MLC-16 without a running Host, deleting a project clears its work records and evaluation in observation.db and keeps the other project's", async t => {
+  await withHome(async ({ home, catalog, gone, kept }) => {
+    t.after(() => releaseHeldHomeSqlite(home));
+    const secrets = new Map<string, string>();
+    const layer = new ObservationLayer({ home, keys: has => observationKeys({ get: key => secrets.get(key) ?? null,
+      createIfAbsent: (key, value) => { if (secrets.has(key)) return false; secrets.set(key, value); return true; } }, has),
+    env: { platformVersion: "0.test", now: () => new Date(), projectClass: () => "user" } });
+    for (const project of [gone, kept]) {
+      layer.observed({ actor_id: "local-person", actor_kind: "user", project_id: project, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], call_id: `call-${project}` },
+        { capability_id: "notes.create", version: 1, provider_id: "notes-install", operation: "command" },
+        { invocation_id: `inv-${project}`, started_at: Date.now() - 5, ended_at: Date.now(), handler_started: true, input: { title: project }, result: { ok: true }, outcome: { ok: true }, aborted: false });
+    }
+    layer.close();
+    withHomeTransaction(home, EVALUATION_HOME_TABLES, db => {
+      for (const project of [gone, kept]) {
+        db.prepare(`INSERT INTO evaluation_holds (hold_id, owner, sample_id, project_id, created_at, updated_at) VALUES (?, 'local-person', ?, ?, '2026-12-02T00:00:00Z', '2026-12-02T00:00:00Z')`)
+          .run(`hold-${project}`, `sample-${project}`, project);
+        db.prepare(`INSERT INTO evaluation_samples (sample_id, version, purpose, work_mode, project_id, frozen_digest, spec_json, created_at)
+          VALUES (?, 1, 'regression', 'assistant', ?, 'd', '{}', '2026-12-02T00:00:00Z')`).run(`sample-${project}`, project);
+        db.prepare(`INSERT INTO evaluation_runs (run_id, sample_id, sample_version, sample_purpose, work_mode, project_id, execution_kind, automated_verdict,
+          effective_verdict, verdict_source, evaluated_at, duration_ms, run_json) VALUES (?, ?, 1, 'regression', 'assistant', ?, 'replay', 'pass', 'pass', 'automated', '2026-12-02T00:00:00Z', 1, '{}')`)
+          .run(`run-${project}`, `sample-${project}`, project);
+      }
+    });
+    const before = observationCounts(home);
+    for (const [table, rows] of Object.entries(before)) for (const project of [gone, kept]) assert.ok((rows[project] ?? 0) > 0, `${table}: ${project} has rows before the deletion`);
+    await catalog.deleteProject(deletion(gone));
+    const after = observationCounts(home);
+    for (const table of Object.keys(before)) {
+      assert.equal(after[table]![gone], undefined, `${table}: nothing of the deleted project`);
+      assert.equal(after[table]![kept], before[table]![kept], `${table}: the other project is kept`);
+    }
+  });
+});
+
+test("SLIM-05 the observation block's steps run after every other step, also when another owner registers later and when a running Host takes them over", async t => {
+  await withHome(async ({ home }) => {
+    t.after(() => releaseHeldHomeSqlite(home));
+    const blockSteps = HOME_DATABASE_TABLES.filter(tables => tables.block === "observation").map(tables => tables.forgetProject!.id);
+    assert.deepEqual(blockSteps, ["observation", "evaluation"]);
+    const tail = () => projectDeletedHooksFor(home).owners().slice(-blockSteps.length);
+    const late = projectDeletedHooksFor(home).register(recorder("test-registered-later").owner);
+    try {
+      assert.deepEqual(tail().map(owner => [owner.id, owner.priority]), blockSteps.map(id => [id, WORK_RECORDS_PRIORITY]));
+      const observation = createHostObservation(home);
+      evaluationForHome(home, () => { throw new Error("no client in this test"); });
+      try {
+        const owners = projectDeletedHooksFor(home).owners();
+        assert.deepEqual(owners.slice(-blockSteps.length).map(owner => [owner.id, owner.priority]), blockSteps.map(id => [id, WORK_RECORDS_PRIORITY]),
+          "the running services' steps keep the last place");
+        assert.ok(owners.slice(0, -blockSteps.length).every(owner => (owner.priority ?? 0) < WORK_RECORDS_PRIORITY));
+      } finally { observation.close(); closeHomeEvaluation(home); }
+    } finally { late(); }
+  });
+});
+
+test("SLIM-05 every table registered in a Home block with a project column has its owner forget a deleted project, under a step id no other step uses", async () => {
+  await withHome(async ({ home }) => {
+    const projectColumn = (tables: HomeTables) => {
+      const db = new DatabaseSync(":memory:");
+      try {
+        db.exec(tables.schema);
+        const names = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map(row => row.name);
+        return names.filter(name => (db.prepare(`PRAGMA table_info(${name})`).all() as { name: string }[]).some(column => column.name === "project_id"));
+      } finally { db.close(); }
+    };
+    for (const tables of HOME_DATABASE_TABLES) {
+      const withProject = projectColumn(tables);
+      if (withProject.length) assert.ok(tables.forgetProject, `${tables.owner}: ${withProject.join(", ")} keep a project, so the owner declares forgetProject`);
+    }
+    const ids = homeProjectOwners(home).map(owner => owner.id);
+    assert.deepEqual(ids.filter((id, at) => ids.indexOf(id) !== at), [], "every deletion step has its own id, block steps included");
+  });
 });

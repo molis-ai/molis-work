@@ -5611,6 +5611,7 @@
     "workbench.settings-connector-guide.when-company-requires-its-own-registered-app": "公司要求用自己注册的应用时",
     "workbench.settings-connector-local.arguments": "启动参数",
     "workbench.settings-connector-local.check-installed-client": "检查已安装客户端",
+    "workbench.settings-connector-local.error.startup-code-variable": "环境变量 {name} 会让程序一启动就执行或加载别处的代码，所以不能带着它启动。去掉它再试一次。",
     "workbench.settings-connector-local.command": "启动命令",
     "workbench.settings-connector-local.executable": "可执行文件",
     "workbench.settings-connector-local.install-check-client": "安装并检查客户端",

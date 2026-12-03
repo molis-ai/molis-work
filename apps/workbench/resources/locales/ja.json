@@ -5456,6 +5456,7 @@
     "workbench.settings-connector-guide.when-company-requires-its-own-registered-app": "会社で登録済みの専用アプリの利用が求められる場合",
     "workbench.settings-connector-local.arguments": "起動引数",
     "workbench.settings-connector-local.check-installed-client": "インストール済みクライアントを確認",
+    "workbench.settings-connector-local.error.startup-code-variable": "環境変数 {name} があると、プログラムが起動した直後に別のコードを実行または読み込むため、ここでは設定できません。外してからもう一度お試しください。",
     "workbench.settings-connector-local.command": "起動コマンド",
     "workbench.settings-connector-local.executable": "実行ファイル",
     "workbench.settings-connector-local.install-check-client": "クライアントをインストールして確認",

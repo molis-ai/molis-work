@@ -1,0 +1,95 @@
+import fs from "node:fs";
+import path from "node:path";
+
+/**
+ * C-06's one block list, shared by every place the Home starts a local program (terminals, local and declared stdio MCP servers, CLI
+ * clients). Each place keeps its own base environment; this only says which names never reach the child.
+ *
+ * 判据：不经程序自己要求、解释器或加载器一启动就会执行或加载指定代码的变量。
+ *
+ * So a search path or a setting (`PYTHONPATH`, `NODE_PATH`, `JAVA_HOME`, `CLASSPATH`, `NODE_EXTRA_CA_CERTS`, `PERL5LIB`, `RUBYLIB`) is not
+ * on it: whoever declares one has already chosen the command that runs. A variable a program reads only when it decides to (`EDITOR`,
+ * `GIT_SSH_COMMAND`) is not on it either.
+ */
+const STARTUP_CODE_PREFIXES = [
+  "LD_", // the dynamic linker (`LD_PRELOAD`, `LD_LIBRARY_PATH`, `LD_AUDIT`)
+  "DYLD_", // macOS's dynamic linker (`DYLD_INSERT_LIBRARIES`, `DYLD_LIBRARY_PATH`)
+  "LUA_INIT", // Lua runs `LUA_INIT` and `LUA_INIT_5_x` before the script
+] as const;
+const STARTUP_CODE_NAMES = new Set([
+  "NODE_OPTIONS", // `--require` / `--import` code before the entry
+  "ELECTRON_RUN_AS_NODE", // turns an Electron app into a Node that runs the given script
+  "BASH_ENV", // bash sources it in every non-interactive shell
+  "ENV", // sh and interactive bash source it
+  "ZDOTDIR", // zsh reads its start-up files from there
+  "GCONV_PATH", // glibc loads conversion modules from there
+  "JAVA_TOOL_OPTIONS", // the JVM reads options (`-javaagent`) from it
+  "_JAVA_OPTIONS",
+  "JDK_JAVA_OPTIONS",
+  "PERL5OPT", // `-M` modules before the script
+  "RUBYOPT", // `-r` libraries before the script
+  "PYTHONSTARTUP", // run at an interactive start
+  "DOTNET_STARTUP_HOOKS", // assemblies run before `Main`
+  "CORECLR_ENABLE_PROFILING", // loads the profiler library `CORECLR_PROFILER_PATH` names
+  "COR_ENABLE_PROFILING",
+  "PHPRC", // php.ini, whose `auto_prepend_file` runs before the script
+  "PHP_INI_SCAN_DIR",
+  "NPM_CONFIG_SCRIPT_SHELL", // the shell npm runs every script with
+  "NPM_CONFIG_NODE_OPTIONS", // npm hands it to every script as `NODE_OPTIONS`
+]);
+
+/** Whether `name` is on C-06's block list. npm reads its settings whatever their case, so `npm_config_*` is matched in upper case. */
+export function isStartupCodeVariable(name: string): boolean {
+  const key = name.toUpperCase().startsWith("NPM_CONFIG_") ? name.toUpperCase() : name;
+  return STARTUP_CODE_NAMES.has(key) || STARTUP_CODE_PREFIXES.some((prefix) => key.startsWith(prefix));
+}
+
+/** A secret the Host's own environment carries (`*_SECRET`): it is not passed on by inheritance; one a person declares for a program is. */
+export function isInheritedSecretVariable(name: string): boolean {
+  return name.toUpperCase().endsWith("_SECRET");
+}
+
+/** `searchPath` without `.`, empty or relative entries, which would find programs in whatever directory the child happens to start in. */
+export function absoluteSearchPath(searchPath: string): string {
+  return searchPath.split(path.delimiter).filter((directory) => path.isAbsolute(directory)).join(path.delimiter);
+}
+
+/**
+ * An inherited environment as a child may receive it: no block-list name, no `*_SECRET`, and an absolute-only `PATH`. Declared variables
+ * are not passed through here; they are checked one by one with {@link isStartupCodeVariable}, and a refused one is reported by name.
+ */
+export function inheritableEnvironment(source: Readonly<Record<string, string | undefined>>): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [name, value] of Object.entries(source)) {
+    if (value === undefined || isStartupCodeVariable(name) || isInheritedSecretVariable(name)) continue;
+    env[name] = name === "PATH" ? absoluteSearchPath(value) : value;
+  }
+  return env;
+}
+
+export function isExecutableFile(filePath: string): boolean {
+  try {
+    const stat = fs.statSync(filePath);
+    return stat.isFile() && (stat.mode & 0o111) !== 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The one way the Home turns a program name into a file to run (C-06): an absolute path names itself; a bare name is looked up on
+ * `searchPath` (usually `localSearchPath()`), skipping `.`, empty and relative entries. Anything else (a relative path, a separator or
+ * NUL inside a name) finds nothing, as does a name with no regular executable file behind it.
+ */
+export function resolveLocalExecutable(name: string, searchPath: string): string | null {
+  const command = name.trim();
+  if (!command || command.includes("\0")) return null;
+  if (path.isAbsolute(command)) return isExecutableFile(command) ? command : null;
+  if (command.includes("/") || command.includes("\\") || command === "." || command === "..") return null;
+  for (const directory of absoluteSearchPath(searchPath).split(path.delimiter)) {
+    if (!directory) continue;
+    const candidate = path.join(directory, command);
+    if (isExecutableFile(candidate)) return candidate;
+  }
+  return null;
+}

@@ -1,6 +1,5 @@
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { accessSync, constants, statSync } from "node:fs";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -20,6 +19,7 @@ import {
   sessionsErrors,
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import type { PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
+import { localSearchPath, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 import {
   identifySessionDirectory,
   identifySessionDirectoryAsync,
@@ -129,23 +129,6 @@ export function assertReadOnlyToolArgv(tool: ExternalToolEntry, argv: readonly s
   }
 }
 
-function findExecutableOnPath(commands: readonly string[], searchPath: string): string | null {
-  for (const name of commands) {
-    if (!name || name.includes("/") || name.includes("\\") || name.includes("\0")) continue;
-    for (const dir of searchPath.split(path.delimiter)) {
-      if (!dir) continue;
-      const candidate = path.join(dir, name);
-      try {
-        accessSync(candidate, constants.X_OK);
-        if (statSync(candidate).isFile()) return candidate;
-      } catch {
-        // Continue PATH scan.
-      }
-    }
-  }
-  return null;
-}
-
 function declaredEnvKeysForTool(tool: ExternalToolEntry): string[] {
   const keys = new Set<string>();
   const collect = (spec: ExternalToolPath | null | undefined): void => {
@@ -192,7 +175,7 @@ async function resolveVerifiedToolBinary(
   const candidates = explicitCommand
     ? [explicitCommand]
     : (tool.detect?.commands?.length ? tool.detect.commands : tool.terminal ? [tool.terminal.command] : []);
-  const found = findExecutableOnPath(candidates, searchPath);
+  const found = candidates.map(name => resolveLocalExecutable(name, searchPath)).find(Boolean);
   if (!found) {
     throw sessionSourceFailure("tool_missing", `本机未找到 ${tool.display_name} 可执行文件`, false);
   }
@@ -449,7 +432,8 @@ export function createHostSessionsPorts(
 ): SessionsPorts {
   const homeRoot = path.resolve(options.homeRoot ?? os.homedir());
   const sourceEnv = options.env ?? process.env;
-  const searchPath = options.commandPath ?? sourceEnv.PATH ?? "";
+  // The Home's own search path, unless the caller handed in the environment it stands for.
+  const searchPath = options.commandPath ?? (options.env ? sourceEnv.PATH ?? "" : localSearchPath());
 
   const defaultPorts: SessionsPorts = {
     files: createHostSessionFilesPort(homeRoot, sourceEnv),

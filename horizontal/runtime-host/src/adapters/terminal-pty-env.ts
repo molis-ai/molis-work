@@ -1,52 +1,14 @@
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { absoluteSearchPath, inheritableEnvironment, isExecutableFile, isStartupCodeVariable } from "../local-executable.js";
+
 const UNIX_PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
 
-const BLOCKED_ENV_KEYS = new Set([
-  "CI",
-  "CLAUDECODE",
-  "CONTINUOUS_INTEGRATION",
-  "ELECTRON_NO_ASAR",
-  "ELECTRON_RUN_AS_NODE",
-  "NODE_CHANNEL_FD",
-  "NODE_COMPILE_CACHE",
-  "NODE_DEBUG",
-  "NODE_OPTIONS",
-  "NODE_PATH",
-  "NODE_PENDING_DEPRECATION",
-  "NODE_SKIP_PLATFORM_CHECK",
-  "NODE_UNIQUE_ID",
-  "VSCODE_INSPECTOR_OPTIONS",
-  "XPC_SERVICE_NAME",
-  "__CFBundleIdentifier",
-]);
-
-const BLOCKED_ENV_PREFIXES = [
-  "VSCODE_",
-  "CURSOR_",
-  "ELECTRON_",
-  "NPM_",
-  "PNPM_",
-  "BUN_",
-  "DENO_",
-  "VITE_",
-  "NODE_",
-  "COMPOSER_",
-  "CLAUDE",
-  "CODEX_",
-];
-
 let cachedLoginEnv: Record<string, string> | null = null;
-
-export function isBlockedPtyEnvKey(key: string): boolean {
-  if (BLOCKED_ENV_KEYS.has(key)) return true;
-  if (key.startsWith("__CURSOR")) return true;
-  const upper = key.toUpperCase();
-  return upper.startsWith("__NEXT") || BLOCKED_ENV_PREFIXES.some((prefix) => upper.startsWith(prefix));
-}
+let pendingLoginEnv: Promise<Record<string, string> | null> | null = null;
 
 function parseNulEnv(raw: string): Record<string, string> {
   const env: Record<string, string> = {};
@@ -55,7 +17,6 @@ function parseNulEnv(raw: string): Record<string, string> {
     const separator = chunk.indexOf("=");
     if (separator <= 0) continue;
     const key = chunk.slice(0, separator);
-    if (isBlockedPtyEnvKey(key)) continue;
     env[key] = chunk.slice(separator + 1);
   }
   return env;
@@ -71,27 +32,39 @@ function loginProbeEnvironment(): NodeJS.ProcessEnv {
     SHELL: "/bin/zsh",
     TERM: "dumb",
     PATH: UNIX_PATH,
-    LANG: lang && !isBlockedPtyEnvKey("LANG") ? lang : "C.UTF-8",
+    LANG: lang || "C.UTF-8",
   };
 }
 
-function loginShellEnvironment(): Record<string, string> {
-  if (cachedLoginEnv) return cachedLoginEnv;
-  try {
-    const result = spawnSync("/bin/zsh", ["-l", "-c", "env -0"], {
-      env: loginProbeEnvironment(),
-      timeout: 8000,
-      maxBuffer: 1024 * 1024,
+/**
+ * Reads the person's login shell environment once, off the Host's thread: a success is kept for the process, a failure (no shell, a slow
+ * profile, a non-zero exit) is not, so the next terminal tries again instead of living with an empty environment until restart.
+ */
+export function loadLoginShellEnvironment(): Promise<Record<string, string> | null> {
+  if (cachedLoginEnv) return Promise.resolve(cachedLoginEnv);
+  pendingLoginEnv ??= new Promise<Record<string, string> | null>((resolve) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    const child = spawn("/bin/zsh", ["-l", "-c", "env -0"], { env: loginProbeEnvironment(), stdio: ["ignore", "pipe", "ignore"], timeout: 8000 });
+    child.stdout.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > 1024 * 1024) child.kill();
+      else chunks.push(chunk);
     });
-    if (result.status === 0 && result.stdout.length > 0) {
-      cachedLoginEnv = parseNulEnv(result.stdout.toString("utf8"));
-      return cachedLoginEnv;
-    }
-  } catch {
-    // Fall through to a minimal environment.
-  }
-  cachedLoginEnv = {};
-  return cachedLoginEnv;
+    child.on("error", () => resolve(null));
+    child.on("close", (code) => resolve(code === 0 && size > 0 && size <= 1024 * 1024 ? parseNulEnv(Buffer.concat(chunks).toString("utf8")) : null));
+  }).then((env) => {
+    pendingLoginEnv = null;
+    if (env) cachedLoginEnv = env;
+    return env;
+  });
+  return pendingLoginEnv;
+}
+
+/** The login environment as far as it is known now; when it is not yet read, the read starts and this terminal gets the minimal one. */
+function loginShellEnvironment(): Record<string, string> {
+  if (!cachedLoginEnv) void loadLoginShellEnvironment();
+  return cachedLoginEnv ?? {};
 }
 
 function isInsideDirectory(root: string, target: string): boolean {
@@ -232,7 +205,7 @@ function mergePath(...parts: Array<string | undefined>): string {
   const merged: string[] = [];
   for (const part of parts) {
     if (!part) continue;
-    for (const directory of part.split(":")) {
+    for (const directory of absoluteSearchPath(part).split(":")) {
       if (!directory || seen.has(directory)) continue;
       seen.add(directory);
       merged.push(directory);
@@ -241,40 +214,21 @@ function mergePath(...parts: Array<string | undefined>): string {
   return merged.join(":");
 }
 
-export function isExecutableFile(filePath: string): boolean {
-  try {
-    const stat = fs.statSync(filePath);
-    return stat.isFile() && (stat.mode & 0o111) !== 0;
-  } catch {
-    return false;
-  }
+/** The one search path the Home finds local programs on: the one its terminals start with (the person's toolchains, login PATH, system). */
+export function localSearchPath(): string {
+  return buildPtyEnvironment().PATH ?? "";
 }
 
-export function resolveCommand(command: string, pathEnv: string): string {
-  if (!command || command.includes("/") || command.includes("\\")) return command;
-  for (const directory of pathEnv.split(":")) {
-    if (!directory) continue;
-    const candidate = path.join(directory, command);
-    if (isExecutableFile(candidate)) return candidate;
-  }
-  return command;
-}
-
-export function resolvePtyCommand(command: string, pathEnv = buildPtyEnvironment().PATH ?? ""): string {
-  return resolveCommand(command, pathEnv);
-}
-
-export function isPtyCommandAvailable(command: string, pathEnv = buildPtyEnvironment().PATH ?? ""): boolean {
-  return Boolean(command?.trim()) && isExecutableFile(resolveCommand(command.trim(), pathEnv));
-}
-
-/** A terminal's environment: the person's login shell environment (`login`, read once by default), cleaned, and the caller's `overlay`. */
+/**
+ * A terminal's environment: the person's login shell environment (`login`, read once by default) without C-06's block list, inherited
+ * `*_SECRET` names or relative `PATH` entries, and the caller's `overlay`, which goes through the block list too.
+ */
 export function buildPtyEnvironment(overlay: Record<string, string> = {}, login: Record<string, string> = loginShellEnvironment()): Record<string, string> {
   const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(login)) {
+  for (const [key, value] of Object.entries(inheritableEnvironment(login))) {
     // A terminal's Molis Work variables come only from its caller's overlay: those the person's login shell configuration exports
     // (a `MOLIS_WORK_ENCRYPTION_KEY`, a secret backend, test switches) are not carried in (S-103).
-    if (!isBlockedPtyEnvKey(key) && !key.startsWith("MOLIS_WORK_")) env[key] = value;
+    if (!key.startsWith("MOLIS_WORK_")) env[key] = value;
   }
   env.HOME ||= os.homedir();
   env.USER ||= os.userInfo().username;
@@ -289,15 +243,10 @@ export function buildPtyEnvironment(overlay: Record<string, string> = {}, login:
   if (tmpdir) env.TMPDIR = tmpdir;
   delete env.TERM_PROGRAM;
   delete env.TERM_PROGRAM_VERSION;
-  delete env.NODE_PATH;
-  delete env.NODE_OPTIONS;
   delete env.PWD;
   delete env.OLDPWD;
   for (const [key, value] of Object.entries(overlay)) {
-    if (!isBlockedPtyEnvKey(key)) env[key] = value;
-  }
-  for (const key of Object.keys(env)) {
-    if (isBlockedPtyEnvKey(key)) delete env[key];
+    if (!isStartupCodeVariable(key)) env[key] = value;
   }
   return env;
 }

@@ -8,19 +8,17 @@ import type {
   PtySpawnResult,
 } from "@molis-ai/molis-work-contracts/services/runtime-host";
 
+import { resolveLocalExecutable } from "../local-executable.js";
 import {
   buildPtyEnvironment,
-  isExecutableFile,
-  resolveCommand,
+  loadLoginShellEnvironment,
 } from "./terminal-pty-env.js";
 
 export type { PtyHostHandlers, PtySpawnRequest, PtySpawnResult } from "@molis-ai/molis-work-contracts/services/runtime-host";
 export {
   buildPtyEnvironment,
-  isBlockedPtyEnvKey,
-  isPtyCommandAvailable,
+  localSearchPath,
   resolveNvmBinDirectory,
-  resolvePtyCommand,
 } from "./terminal-pty-env.js";
 
 const REPLAY_LIMIT = 200_000;
@@ -149,7 +147,10 @@ export class MolisWorkPtyHost {
   private readonly replay = new Map<string, string>();
   private readonly dying = new Map<PtyProcess, ReturnType<typeof setTimeout>>();
 
-  constructor(private readonly handlers: PtyHostHandlers) {}
+  /** The Host starts its terminals here, so the login shell environment is read now, in the background, before the first one opens. */
+  constructor(private readonly handlers: PtyHostHandlers) {
+    void loadLoginShellEnvironment();
+  }
 
   alive(panelId: string): boolean {
     return this.sessions.has(panelId);
@@ -171,8 +172,8 @@ export class MolisWorkPtyHost {
     const env = buildPtyEnvironment(request.env ?? {});
     env.PWD = cwd;
     delete env.OLDPWD;
-    const command = resolveCommand(commandName, env.PATH);
-    if (!isExecutableFile(command)) throw new Error(`找不到命令：${commandName}，请先安装，或确认它在 PATH 中。`);
+    const command = resolveLocalExecutable(commandName, env.PATH);
+    if (!command) throw new Error(`找不到命令：${commandName}，请先安装，或确认它在 PATH 中。`);
     if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) {
       throw new Error(`工作目录不存在：${cwd}，请检查项目绑定的目录。`);
     }

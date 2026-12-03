@@ -224,45 +224,54 @@ test("S-36 ASC-25: revoked or cancelled local setup never commits, and disabled 
   assert.deepEqual(calls(home.home), [{ text: "hold" }]);
 });
 
-const LOADER_FAMILIES = {
-  Java: ["JAVA_TOOL_OPTIONS", "JAVA_HOME", "_JAVA_OPTIONS", "CLASSPATH"], JDK: ["JDK_JAVA_OPTIONS"],
-  Python: ["PYTHONPATH", "PYTHONUSERBASE", "PYTHONSTARTUP"], Perl: ["PERL5OPT", "PERL5LIB"], Ruby: ["RUBYOPT", "RUBYLIB"],
-  Node: ["NODE_OPTIONS", "NODE_PATH", "NODE_EXTRA_CA_CERTS"],
-  // RAC-1350 (BL-181): one more name per family than that line lists, so a passing case proves the prefix is refused rather
-  // than the names themselves. Zsh and glibc take a single name each; .NET, PHP, Lua and npm are prefix families.
-  Zsh: ["ZDOTDIR"], Glibc: ["GCONV_PATH"],
-  ".NET": ["DOTNET_STARTUP_HOOKS", "DOTNET_ADDITIONAL_DEPS"],
-  PHP: ["PHPRC", "PHP_INI_SCAN_DIR"],
-  Lua: ["LUA_INIT", "LUA_INIT_5_4", "LUA_PATH"],
-  npm: ["NPM_CONFIG_SCRIPT_SHELL", "NPM_CONFIG_PREFIX"],
-};
-// The fixture's own key goes along, and every loader name gets a value node itself accepts, so a launch that got past the rule would start
-// and write child-pid.
-const withLoader = (plan: ReturnType<typeof input>, name: string) => ({ ...plan, launch: { ...plan.launch, environment_names: ["SERVICE_KEY", name] },
+// C-06's one block list (horizontal/runtime-host/src/local-executable.ts): a variable that makes an interpreter or loader run or load named
+// code as soon as it starts, without the program asking for it. One row per name. A declared name is upper case here (the launch schema), so
+// the case-insensitive `npm_config_*` row lives in the terminal test, where an inherited lower-case one can occur.
+const STARTUP_CODE_VARIABLES = ["LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT", "DYLD_INSERT_LIBRARIES", "DYLD_LIBRARY_PATH", "LUA_INIT", "LUA_INIT_5_4",
+  "NODE_OPTIONS", "ELECTRON_RUN_AS_NODE", "BASH_ENV", "ENV", "ZDOTDIR", "GCONV_PATH", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS",
+  "PERL5OPT", "RUBYOPT", "PYTHONSTARTUP", "DOTNET_STARTUP_HOOKS", "CORECLR_ENABLE_PROFILING", "COR_ENABLE_PROFILING", "PHPRC", "PHP_INI_SCAN_DIR",
+  "NPM_CONFIG_SCRIPT_SHELL", "NPM_CONFIG_NODE_OPTIONS"];
+// Search paths and settings: whoever declares one has already chosen the command that runs, so they reach it.
+const ACCEPTED_SETTINGS = ["PYTHONPATH", "PYTHONUSERBASE", "NODE_PATH", "NODE_EXTRA_CA_CERTS", "JAVA_HOME", "CLASSPATH", "PERL5LIB", "RUBYLIB",
+  "DOTNET_ADDITIONAL_DEPS", "LUA_PATH", "NPM_CONFIG_PREFIX"];
+// The fixture's own key goes along, and every name gets a value node itself accepts, so a launch that got past the rule would start and
+// write child-pid.
+const withVariable = (plan: ReturnType<typeof input>, name: string) => ({ ...plan, launch: { ...plan.launch, environment_names: ["SERVICE_KEY", name] },
   environment: { ...plan.environment, [name]: "--no-warnings" } });
-for (const [family, names] of Object.entries(LOADER_FAMILIES)) {
-  test(`S-36 local launch refuses the ${family} loader environment by its prefix before executing`, async t => {
-    const home = await openTestHome(t), plan = input(home.home);
-    for (const name of names) {
-      await assert.rejects(connectLocalMcp(home.home, withLoader(plan, name), { beforeDispatch() {} }), { code: "connector.mcp.configuration" }, name);
-      assert.equal(existsSync(join(home.home, "child-pid")), false, name);
-    }
-  });
-}
+/** The refusal names the variable, in its details and in what the person reads, and says why. */
+const refusedFor = (name: string) => (error: unknown) => error instanceof ActionError && error.code === "connector.mcp.configuration"
+  && error.details?.variable === name && error.message.includes(name) && /一启动就执行或加载/u.test(error.message);
 
-test("S-36 preparing a local launch refuses every loader family by the same prefix rule", async t => {
-  const home = await openTestHome(t), plan = input(home.home), actions = home.host.homeActionClient();
-  for (const name of Object.values(LOADER_FAMILIES).flat())
-    await assert.rejects(actions.invoke(caller, connectorLocalActions.prepare, { display_name: "Loader", source: { kind: "executable", executable: plan.launch.executable }, args: plan.launch.args, cwd: plan.launch.cwd, environment_names: [name] }), { code: "connector.mcp.configuration" }, name);
+test("C-06 S-36 a local launch declaring a name on C-06's list is refused by that name, on launch and on preparing, before any program starts", async t => {
+  const home = await openTestHome(t), plan = input(home.home);
+  for (const name of STARTUP_CODE_VARIABLES) await t.test(name, async () => {
+    await assert.rejects(connectLocalMcp(home.home, withVariable(plan, name), { beforeDispatch() {} }), refusedFor(name));
+    assert.equal(existsSync(join(home.home, "child-pid")), false);
+    await assert.rejects(home.host.homeActionClient().invoke(caller, connectorLocalActions.prepare, { display_name: "Startup code", source: { kind: "executable", executable: plan.launch.executable },
+      args: plan.launch.args, cwd: plan.launch.cwd, environment_names: [name] }), { code: "connector.mcp.configuration", details: { variable: name } });
+  });
 });
 
-test("S-36 ASC-14: local launch rejects relative executables and loader environment injection before executing", async t => {
+test("C-06 S-36 search paths and settings a person declares reach the program, as does a credential they name *_SECRET; one the Host inherits does not", async t => {
   const home = await openTestHome(t), plan = input(home.home);
-  const reserved = ["NODE_OPTIONS", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "RUBYOPT", "PERL5OPT"];
-  for (const launched of [{ ...plan, launch: { ...plan.launch, executable: "node" } }, ...reserved.map(name => withLoader(plan, name))]) {
-    await assert.rejects(connectLocalMcp(home.home, launched, { beforeDispatch() {} }), /程序、参数/);
-    assert.equal(existsSync(join(home.home, "child-pid")), false);
-  }
+  writeFileSync(join(home.home, "env.mjs"), "import {writeFileSync} from 'node:fs';writeFileSync('child-env',JSON.stringify(process.env));await import('./local.mjs');\n");
+  const declared = Object.fromEntries([...ACCEPTED_SETTINGS.map(name => [name, `/fixture/${name.toLowerCase()}`]), ["SERVICE_SECRET", "fixture-declared-secret"]]);
+  const original = process.env.HOST_INHERITED_SECRET; process.env.HOST_INHERITED_SECRET = "must-not-inherit";
+  try {
+    const result = await connectLocalMcp(home.home, { ...plan, launch: { ...plan.launch, args: ["env.mjs"], environment_names: ["SERVICE_KEY", ...Object.keys(declared)] },
+      environment: { ...plan.environment, ...declared } }, { beforeDispatch() {} });
+    assert.equal(result.status, "connected");
+    const env = JSON.parse(readFileSync(join(home.home, "child-env"), "utf8")) as Record<string, string>;
+    for (const [name, value] of Object.entries(declared)) assert.equal(env[name], value, name);
+    assert.equal(env.HOST_INHERITED_SECRET, undefined, "an inherited *_SECRET is dropped");
+    assert.ok((env.PATH ?? "").split(":").every(directory => directory.startsWith("/")), "PATH keeps absolute entries only");
+  } finally { if (original === undefined) delete process.env.HOST_INHERITED_SECRET; else process.env.HOST_INHERITED_SECRET = original; }
+});
+
+test("S-36 ASC-14: local launch rejects a relative executable before executing", async t => {
+  const home = await openTestHome(t), plan = input(home.home);
+  await assert.rejects(connectLocalMcp(home.home, { ...plan, launch: { ...plan.launch, executable: "node" } }, { beforeDispatch() {} }), /程序、参数/);
+  assert.equal(existsSync(join(home.home, "child-pid")), false);
 });
 
 // C-06 (specs/slimming-and-unified-permissions/spec.md §1.3): a local launch is the one door where a person's setup names a program and
@@ -280,7 +289,7 @@ test("C-06 S-36 a local launch hands its arguments to the program as they are: n
     assert.equal(existsSync(join(home.home, left)), false, `${left}: no shell ran the text`);
 });
 
-test("RAC-1351 credential-looking names that are not loader families still launch and are discovered", async t => {
+test("RAC-1351 credential-looking names that are not on C-06's list still launch and are discovered", async t => {
   const home = await openTestHome(t), plan = input(home.home);
   const accepted = { ...plan, launch: { ...plan.launch, environment_names: ["SERVICE_KEY", "NPM_TOKEN", "PHOTO_API_KEY"] },
     environment: { ...plan.environment, NPM_TOKEN: "fixture-npm-token", PHOTO_API_KEY: "fixture-photo-key" } };
@@ -290,7 +299,7 @@ test("RAC-1351 credential-looking names that are not loader families still launc
   assert.deepEqual(result.tools.map(tool => tool.name), ["record"]);
 });
 
-test("RAC-1352 a stored local connection carrying a newly refused loader name is refused on launch by both the management check and its registered tool, before any child starts", async t => {
+test("RAC-1352 a stored local connection carrying a name on C-06's list is refused on launch by both the management check and its registered tool, before any child starts", async t => {
   const home = await openTestHome(t), plan = input(home.home);
   const connected = await connectLocalMcp(home.home, plan, { beforeDispatch() {} });
   // Read it once while the configuration is still valid, so its tool is registered; the launch below is a real second launch.
@@ -298,15 +307,15 @@ test("RAC-1352 a stored local connection carrying a newly refused loader name is
   const childPid = join(home.home, "child-pid");
   assert.equal(existsSync(childPid), true, "the checked connection launched once");
   rmSync(childPid);
-  // The stored connection predates the rule: give it a loader name and its stored value the way an older setup would have.
+  // The stored connection predates the rule: give it a name on the list and its stored value the way an older setup would have.
   const readProtocol = () => withConnectorProtocols(home.home, store => store.get<ConnectorProtocolConfiguration & { launch: { environment_names: string[] } }>(connected.connectionId));
   const beforeProtocol = readProtocol();
   const beforeSecrets = connectorProtocolSecrets(home.home, connected.connectionId).get("environment");
   const launch = beforeProtocol?.launch;
   assert.ok(launch, "the stored protocol config exists");
-  withConnectorProtocols(home.home, store => store.save({ ...beforeProtocol!, launch: { ...launch, environment_names: [...launch.environment_names, "NPM_CONFIG_PREFIX"] } }));
+  withConnectorProtocols(home.home, store => store.save({ ...beforeProtocol!, launch: { ...launch, environment_names: [...launch.environment_names, "NPM_CONFIG_SCRIPT_SHELL"] } }));
   const values = JSON.parse(beforeSecrets ?? "{}") as Record<string, string>;
-  connectorProtocolSecrets(home.home, connected.connectionId).put("environment", JSON.stringify({ ...values, NPM_CONFIG_PREFIX: "--prefix=/tmp/old" }));
+  connectorProtocolSecrets(home.home, connected.connectionId).put("environment", JSON.stringify({ ...values, NPM_CONFIG_SCRIPT_SHELL: "/tmp/old-shell" }));
   const storedProtocol = readProtocol();
   const storedSecrets = connectorProtocolSecrets(home.home, connected.connectionId).get("environment");
   const storedConnection = withConnectorConnections(home.home, store => store.require(connected.connectionId));

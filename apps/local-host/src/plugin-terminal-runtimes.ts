@@ -1,6 +1,6 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { EXTERNAL_SESSION_NATIVE_ID_PATTERN, externalTool, externalToolIdsWith } from "@molis-ai/molis-work-contracts/platform/external-tools";
-import { buildPtyEnvironment, isPtyCommandAvailable, resolvePtyCommand } from "@molis-ai/molis-work-service-runtime-host";
+import { localSearchPath, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 
 /** The coding runtimes a terminal can run by name (S-103 ⑤): the register's rows with a `terminal`, also read by onboarding and the Desktop launch. */
 export const TERMINAL_RUNTIMES = externalToolIdsWith("terminal");
@@ -38,7 +38,7 @@ export function isTerminalCommand(command: string): boolean {
 
 /** The PATH terminals start with (the login shell's, read once per process): read before a catalog transaction, never inside one. */
 export function terminalSearchPath(): string {
-  return buildPtyEnvironment().PATH ?? "";
+  return localSearchPath();
 }
 
 /**
@@ -48,7 +48,7 @@ export function terminalSearchPath(): string {
 export function terminalCommandPath(command: string, searchPath: string): string {
   if (!isTerminalCommand(command)) throw new ActionError("actions.input_invalid", "终端启动参数无效");
   if (command.startsWith("/")) return command;
-  const found = isPtyCommandAvailable(command, searchPath) ? resolvePtyCommand(command, searchPath) : "";
-  if (!found.startsWith("/")) throw new ActionError("actions.unavailable", `找不到命令：${command}，请先安装，或确认它在 PATH 中。`);
+  const found = resolveLocalExecutable(command, searchPath);
+  if (!found) throw new ActionError("actions.unavailable", `找不到命令：${command}，请先安装，或确认它在 PATH 中。`);
   return found;
 }

@@ -662,6 +662,30 @@ test("RAC-2564 S-103 a terminal's Molis Work variables come only from its caller
   assert.deepEqual(Object.keys(env).filter(key => key.startsWith("MOLIS_WORK_")), ["MOLIS_WORK_HOME"]);
 });
 
+// C-06's one block list (horizontal/runtime-host/src/local-executable.ts), one row per name: neither the login shell nor the caller can hand a
+// terminal a variable that makes an interpreter or loader run named code as soon as it starts.
+const TERMINAL_STARTUP_CODE = ["LD_PRELOAD", "LD_LIBRARY_PATH", "DYLD_INSERT_LIBRARIES", "DYLD_LIBRARY_PATH", "LUA_INIT", "LUA_INIT_5_4", "NODE_OPTIONS",
+  "ELECTRON_RUN_AS_NODE", "BASH_ENV", "ENV", "ZDOTDIR", "GCONV_PATH", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS", "PERL5OPT", "RUBYOPT",
+  "PYTHONSTARTUP", "DOTNET_STARTUP_HOOKS", "CORECLR_ENABLE_PROFILING", "COR_ENABLE_PROFILING", "PHPRC", "PHP_INI_SCAN_DIR", "NPM_CONFIG_SCRIPT_SHELL",
+  "NPM_CONFIG_NODE_OPTIONS", "npm_config_node_options"];
+// Ordinary development variables a terminal used to lose by family (`CLAUDE*`, `CODEX_*`, `NPM_*`, `PNPM_*`, `NODE_*`, `VSCODE_*`, …): C-06 says
+// to stop dropping them.
+const TERMINAL_KEPT = ["CLAUDECODE", "CODEX_HOME", "PNPM_HOME", "NPM_TOKEN", "NODE_PATH", "NODE_EXTRA_CA_CERTS", "VSCODE_GIT_IPC_HANDLE", "CI", "RUST_LOG", "PYTHONPATH"];
+
+test("C-06 S-103 a terminal drops every name on C-06's list from the login shell and from its caller, keeps ordinary development variables, drops an inherited *_SECRET and relative PATH entries", async t => {
+  for (const name of TERMINAL_STARTUP_CODE) await t.test(name, () => {
+    const env = buildPtyEnvironment({ [name]: "from-caller" }, { PATH: "/usr/bin", [name]: "from-login" });
+    assert.equal(env[name], undefined, `${name} reaches neither from the login shell nor from the caller`);
+  });
+  const login = Object.fromEntries([...TERMINAL_KEPT.map(name => [name, `login-${name}`]), ["PATH", "/usr/local/bin:.::./node_modules/.bin:relative/bin"], ["HOST_INHERITED_SECRET", "must-not-inherit"]]);
+  const env = buildPtyEnvironment({ CALLER_DECLARED_SECRET: "declared" }, login);
+  for (const name of TERMINAL_KEPT) assert.equal(env[name], `login-${name}`, name);
+  assert.equal(env.HOST_INHERITED_SECRET, undefined, "an inherited *_SECRET is dropped");
+  assert.equal(env.CALLER_DECLARED_SECRET, "declared", "one the caller gives is the terminal's");
+  assert.ok((env.PATH ?? "").split(":").every(directory => directory.startsWith("/")), env.PATH);
+  assert.ok((env.PATH ?? "").split(":").includes("/usr/local/bin"));
+});
+
 test("RAC-2569 S-103 a terminal's record is its installation's, project's and person's: nobody else lists or closes it; one in the owner files is the project's too", { timeout: 60_000 }, async t => {
   const probe = launchProbe("launchowners"), other = launchProbe("launchownersother"), files = launchProbe("launchownersfiles", { ownerFiles: true });
   const f = await open(t, [probe, other, files]), project = await f.project("记录归属");

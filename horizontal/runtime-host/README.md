@@ -1,6 +1,6 @@
 # 终端进程适配
 
-把本机终端（PTY）进程的启动、接入、写入、缩放、结束统一到公开端口，使产品用例不绑定某个进程实现。Codex 会话适配器与路由已随 Sessions 下线删除。
+把本机终端（PTY）进程的启动、接入、写入、缩放、结束统一到公开端口，使产品用例不绑定某个进程实现；Home 找本机程序也只经这里的一个 `resolveLocalExecutable()`。Codex 会话适配器与路由已随 Sessions 下线删除。
 
 包名：`@molis-ai/molis-work-service-runtime-host`。工作区内部包，通过仓库构建和 Host 装配使用。
 
@@ -15,6 +15,8 @@
 | 文件 | 用途 |
 | --- | --- |
 | [src/adapters/terminal-pty.ts](src/adapters/terminal-pty.ts) | PTY 生命周期 |
+| [src/adapters/terminal-pty-env.ts](src/adapters/terminal-pty-env.ts) | 终端环境与登录 shell 环境 |
+| [src/local-executable.ts](src/local-executable.ts) | 唯一的本机程序查找 `resolveLocalExecutable()`、C-06 的环境变量名单 `isStartupCodeVariable()` 与可继承环境 `inheritableEnvironment()` |
 
 可对照现有调用方 [apps/local-host/src/pty-socket.ts](../../apps/local-host/src/pty-socket.ts) 阅读装配方式。
 
@@ -43,7 +45,7 @@ node scripts/run-tests.mjs tests/runtime-host.test.ts
 
 ## 开发要求
 
-- 负责：本机终端（PTY）进程的启动、接入、写入、缩放、结束与有限回放。
+- 负责：本机终端（PTY）进程的启动、接入、写入、缩放、结束与有限回放；把程序名解析成要运行的本机文件（终端、插件终端配方、外部会话、官方 CLI 共用这一处）。
 - 不负责：Goal、Session、工作目录、对话谱系、Artifact。
 - 公开入口：`@molis-ai/molis-work-service-runtime-host`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/services/runtime-host`。
 - 依赖：`@molis-ai/molis-work-contracts`；第三方依赖见 `package.json`。方向：只依赖合同与同目录适配端口；不决定业务状态（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
@@ -51,6 +53,9 @@ node scripts/run-tests.mjs tests/runtime-host.test.ts
   - 终端进程退出后必须清理句柄；`killAll` 结束全部进程；重放缓冲有上限。
   - 一个面板只认它当前的进程：被 `kill` 停掉或重启时换下的旧进程，之后的输出不进重放、不转给面板，退出也不报告。
   - 终端环境里的 `MOLIS_WORK_*` 只来自调用方在 `env` 里给的那几个；用户登录 shell 配置里导出的（密钥、存储后端、测试开关等）一律不带进去，每一个终端都是（S-103，`tests/security-invariants-plugin-terminal-launch.test.ts` 的 RAC-2564，登录环境由用例给定，CI 上照样跑）。
+  - 找本机程序只有 `resolveLocalExecutable(name, searchPath)`（C-06）：绝对路径只认普通可执行文件；裸名只在调用方给的搜索路径的绝对目录里找，`.`、空段与相对段一律跳过；相对路径、带 `/`、`\` 或 NUL 的名字什么也找不到。终端与插件终端配方用 `localSearchPath()`（终端起时的 PATH：用户工具链、登录 shell 的 PATH、系统路径），官方 CLI 用 Host 自己的 PATH。
+  - 本机程序的环境变量只有一份名单（C-06，`isStartupCodeVariable()`）：判据是「不经程序自己要求、解释器或加载器一启动就会执行或加载指定代码的变量」（`LD_*`、`DYLD_*`、`NODE_OPTIONS`、`BASH_ENV`、`JAVA_TOOL_OPTIONS` 等）；搜索路径与设置（`PYTHONPATH`、`NODE_PATH`、`JAVA_HOME`、`NODE_EXTRA_CA_CERTS`）不在上面。各处只共用名单，基础环境各自不变：终端是登录环境、本机与官方 stdio MCP 是 MCP SDK 的最小白名单、外部会话是自己的白名单、CLI 是 Host 环境；继承的部分经 `inheritableEnvironment()` 去掉名单上的、`*_SECRET` 与相对 `PATH` 段，声明的变量逐个过名单、被拒时说出变量名。
+  - 登录 shell 环境在终端宿主建好时于后台读一次，不阻塞 Host；读成功的留到进程结束，读失败（没有 shell、配置太慢、非零退出）不留，下一个终端再读。还没读到时开的终端用最小环境与默认 PATH。
   - 外部不导入本包 `src/**`；本包也不导入 Web Server 或任何业务 Store。
 - 改动后必跑：`node scripts/run-tests.mjs tests/runtime-host.test.ts tests/desktop-tui.test.ts`
 - 相关手册：[docs/horizontal/runtime-host.md](../../docs/horizontal/runtime-host.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。

@@ -1164,11 +1164,26 @@
     "workbench.assistant-attachments.file-over-25-mb-bring-only-part-need": "文件超过 25 MB，请只带需要的部分",
     "workbench.assistant-attachments.file-too-large-bring-only-part-need": "文件太大，请只带需要的部分",
     "workbench.assistant-attachments.image-over-5-mb-compress-crop-part-need": "图片超过 5 MB，请压缩或截取需要的部分",
-    "workbench.assistant-attachments.most-images-time": "一次最多带 {count} 张图片",
-    "workbench.assistant-attachments.most-materials-time": "一次最多带 {count} 份材料",
+    "workbench.assistant-attachments.most-images-time": {
+      "plural_arg": "count",
+      "forms": {
+        "other": "一次最多带 {count} 张图片"
+      }
+    },
+    "workbench.assistant-attachments.most-materials-time": {
+      "plural_arg": "count",
+      "forms": {
+        "other": "一次最多带 {count} 份材料"
+      }
+    },
     "workbench.assistant-attachments.only-png-jpeg-gif-web-p-images-can": "只能带 PNG、JPEG、GIF 或 WebP 图片",
     "workbench.assistant-attachments.only-text-documents-images-can-be-read": "可以带文字、PDF、Word 和图片；音视频不转写",
-    "workbench.assistant-attachments.text-over-total-bring-only-part-need": "这次带的文字合计超过 {count} 字，请只带需要的部分",
+    "workbench.assistant-attachments.text-over-total-bring-only-part-need": {
+      "plural_arg": "count",
+      "forms": {
+        "other": "这次带的文字合计超过 {count} 字，请只带需要的部分"
+      }
+    },
     "workbench.assistant-board-frame.assistant-specimen": "助理样例",
     "workbench.assistant-board-frame.bring-three-files-simulated": "带上三个文件（模拟）",
     "workbench.assistant-board-frame.move-one-step-simulated": "推进一步（模拟）",

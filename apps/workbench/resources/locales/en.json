@@ -1184,11 +1184,29 @@
     "workbench.assistant-attachments.file-over-25-mb-bring-only-part-need": "The file is over 25 MB; bring only the part you need",
     "workbench.assistant-attachments.file-too-large-bring-only-part-need": "File too large; bring only the part you need",
     "workbench.assistant-attachments.image-over-5-mb-compress-crop-part-need": "The image is over 5 MB; compress it or crop to the part you need",
-    "workbench.assistant-attachments.most-images-time": "At most {count} images at a time",
-    "workbench.assistant-attachments.most-materials-time": "At most {count} items at a time",
+    "workbench.assistant-attachments.most-images-time": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "At most {count} image at a time",
+        "other": "At most {count} images at a time"
+      }
+    },
+    "workbench.assistant-attachments.most-materials-time": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "At most {count} item at a time",
+        "other": "At most {count} items at a time"
+      }
+    },
     "workbench.assistant-attachments.only-png-jpeg-gif-web-p-images-can": "Only PNG, JPEG, GIF or WebP images can be added",
     "workbench.assistant-attachments.only-text-documents-images-can-be-read": "You can bring text, PDF, Word and images. Audio and video are not transcribed.",
-    "workbench.assistant-attachments.text-over-total-bring-only-part-need": "The text brought this time is over {count} characters in all; bring only the part you need",
+    "workbench.assistant-attachments.text-over-total-bring-only-part-need": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "The text brought this time is over {count} character in all; bring only the part you need",
+        "other": "The text brought this time is over {count} characters in all; bring only the part you need"
+      }
+    },
     "workbench.assistant-board-frame.assistant-specimen": "Assistant specimen",
     "workbench.assistant-board-frame.bring-three-files-simulated": "Bring three files (simulated)",
     "workbench.assistant-board-frame.move-one-step-simulated": "Move on one step (simulated)",

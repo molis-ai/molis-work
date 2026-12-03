@@ -37,7 +37,7 @@ test("UIC-04: the board has a composer section with every state on one attribute
   // The running specimen's ▾ menu is the client's own (renderComposerDeliveryMenu): three modes, each with its consequence; the
   // two with keys show them and interrupting has none.
   const running = composer.slice(composer.indexOf('data-state="running"'));
-  for (const [mode, label, shortcut] of [["next-boundary", "补充", "⌘↵"], ["interrupt", "打断并改向", ""], ["after-run", "下一轮再做", "⌘⇧↵"]] as const) {
+  for (const [mode, label, shortcut] of [["next-boundary", "补充", "↵"], ["interrupt", "打断并改向", ""], ["after-run", "下一轮再做", "⌘⇧↵"]] as const) {
     const item = new RegExp(`<button type="button" class="mw-menu__item mw-menu__item--described" role="menuitem" aria-labelledby="catalog-composer-running-delivery-${mode}-label" aria-describedby="catalog-composer-running-delivery-${mode}-desc" data-composer-delivery="${mode}">.*?</button>`, "s").exec(running)?.[0];
     assert.ok(item, mode);
     assert.match(item, new RegExp(`<span id="catalog-composer-running-delivery-${mode}-label">${label}</span><small class="mw-menu__desc"`));

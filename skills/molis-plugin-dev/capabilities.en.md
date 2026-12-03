@@ -1,4 +1,4 @@
-# Capabilities: read, write and irreversible
+# Capabilities: five effect classes and who can call
 
 The unified action service (`ActionService`) is the only directory of system capabilities, installed plugins' actions, MCP and connectors. Do not create a second capability table or tool list for a plugin.
 
@@ -9,12 +9,12 @@ State transitions still go through write actions, authorization, and pre-write c
 | Field | Meaning |
 |---|---|
 | `audiences` | Who can see and call it: `user`, `agent`, `workflow`, `mcp`, `plugin`. |
-| `effect` | What the invocation changes: `read` is read-only, `write` changes something that can be reversed, and `irreversible` cannot be undone. |
+| `effect` | Required. What calling it does: `read` (read only), `local_write` (changes local data that can be changed back or rebuilt), `exec` (starts a process on this computer), `external_send` (sends something out of the Home; cannot be taken back) or `destructive` (deletes what cannot be recovered). |
 | `plugin: false` | Do not offer it to generated plugins, even if it is available to an agent. |
 
-When there is no explicit effect, a query or navigation is read-only. A capability ID containing a verb segment such as delete, trash, purge, destroy, erase, wipe, reset, uninstall or remove is inferred to be irreversible; other actions are inferred to write. If the name sounds destructive but the action is reversible (removing a tag, a pre-delete preview or moving to a recoverable trash), declare it with `withActionEffect(definition, "write")`. If the earlier inference was what kept it out of generated plugins, also write `plugin: false` to keep it unavailable.
+The platform never infers `effect` from a name: a missing or unknown value is a Manifest problem. In `createActionDefinition(id, shape, …)`, `shape` is `"query"` or one of the five classes above. Write the real consequence: removing a tag or moving to a recoverable trash is `local_write`; a real delete with no way back in the product is `destructive`. `destructive` and `external_send` actions cannot declare `undo`. `external: true` (content leaves the Home) is a separate field and does not mean `external_send`.
 
-An action with the `agent` audience is also offered to generated plugins, except if it is irreversible or specifies `plugin: false`. Irreversible actions are never offered to plugins.
+An action with the `agent` audience is also offered to generated plugins, except if it is `external_send` or `destructive`, or specifies `plugin: false`. Those two classes are never offered to plugins.
 
 ## First-party plugins
 

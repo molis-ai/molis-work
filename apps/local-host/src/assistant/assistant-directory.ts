@@ -1,5 +1,5 @@
 import type { KnowledgeDispatchControl, PreparedKnowledgeCatalog } from "../knowledge-dispatch.js";
-import { actionEffect, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isIrreversible, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions, knowledgeCatalogText } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { directEligible } from "./assistant-authority.js";
 
@@ -20,8 +20,8 @@ export function agentActions(views: readonly ActionView[], limit: number): { off
 export function capabilityDirectory(offered: readonly ActionView[], unavailable: readonly ActionView[], confirm: ReadonlySet<string>): string {
   const groups = new Map<string, string[]>();
   for (const view of offered) {
-    const effect = actionEffect(view.action, view.capability_id);
-    const mark = effect === "read" ? "" : effect === "irreversible" ? "（不可撤回）" : directEligible(view, offered, confirm) ? "（可撤销）" : "（修改）";
+    const effect = view.action.effect;
+    const mark = effect === "read" ? "" : isIrreversible(effect) ? "（不可撤回）" : directEligible(view, offered, confirm) ? "（可撤销）" : "（修改）";
     groups.set(view.provider.title, [...groups.get(view.provider.title) ?? [], view.action.title + mark]);
   }
   const usable = offered.length

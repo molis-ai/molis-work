@@ -77,7 +77,7 @@ test("PG062-12: the row is in the page's language — Coding's follow-ups in Cod
 
 // specs/ai-interaction-experience §15.11 (AC-06, H4): the result of the round's card that ran last, in Coding's row.
 const ranCard = (id: string, status: ActionCard["status"], at: string): Card => ({ card_id: id, revision: 1, run_id: "run-1", title: "新建待办",
-  summary: "把「报销」记成待办", provider: "待办", capability_title: "新建待办", effect: "write", reference: { capability_id: "todo.items.create", version: 1, provider_id: "todo" },
+  summary: "把「报销」记成待办", provider: "待办", capability_title: "新建待办", effect: "local_write", reference: { capability_id: "todo.items.create", version: 1, provider_id: "todo" },
   input: {}, input_schema: {}, editable: [], missing: [], status,
   ...(status === "done" ? { presentation: { summary: "已建好", title: "报销", link: { label: "打开待办", href: "/todo?item=t1" } } } : {}),
   created_at: "2026-10-13T00:00:00.000Z", updated_at: at });

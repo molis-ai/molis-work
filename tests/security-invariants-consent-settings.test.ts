@@ -49,7 +49,7 @@ function consentProbe() {
   const id = "5f33cbcb-4959-4d5e-8ad8-164bc098b9a2", run = "consententry:run", seen: ActionExecutionContext[] = [];
   const permissions = [run, "actions:delegate", ...PLUGIN_CONSENT_PERMISSIONS];
   const action: ActionDefinition<Directive, unknown> = { capability_id: "consententry.run", version: 1, operation: "command", action: {
-    scope: "home", title: "Check consent entry", description: "Exercise the real plugin action clients", kind: "operation", scheduling: "concurrent",
+    scope: "home", title: "Check consent entry", description: "Exercise the real plugin action clients", kind: "operation", effect: "local_write", scheduling: "concurrent",
     audiences: ["user"], permissions: [run], subject_kinds: [], input_schema: { type: "object", required: ["mode", "action", "input"],
       properties: { mode: { enum: ["own", "invoke", "query", "delegate"] }, action: { enum: ["list", "revoke"] }, input: { type: "object" } } },
   } };

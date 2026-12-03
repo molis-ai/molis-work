@@ -31,7 +31,7 @@ const provider = (provider_id: string, title: string) => ({ provider_id, title }
 const view = (p: ActionView["provider"], capability_id: string, extra: Partial<ActionView["action"]> = {}, available = true): ActionView => ({
   capability_id, version: 1, provider_id: p.provider_id, operation: extra.fragment_offer_choices ? "query" : "command", provider: p,
   availability: available ? { available: true } : { available: false, code: "actions.disabled", reason: `${p.title} 已停用` },
-  action: { title: capability_id, description: capability_id, kind: "query", scope: "project", audiences: ["user"], permissions: [], subject_kinds: ["doc"], input_schema: { type: "object" }, ...extra } as ActionView["action"],
+  action: { title: capability_id, description: capability_id, kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: ["doc"], input_schema: { type: "object" }, ...extra } as ActionView["action"],
 });
 const pages = provider("94020ba8-1177-4976-a21a-f2ee58b702e2", "Pages"), goals = provider("1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", "Goals");
 const choice = (offer_id: string, intent: FragmentOfferChoice["intent"], capability_id: string, extra: Partial<FragmentOfferChoice> = {}): FragmentOfferChoice =>
@@ -478,8 +478,8 @@ test("renaming a task that was already checked is not a completion; ticking one 
 });
 
 test("what a click does follows the target's effect: writing actions confirm first, irreversible ones are not offered", () => {
-  const writing = view(goals, "goals.relations.add", { kind: "operation" });
-  const gone = view(goals, "goals.trash.set", { kind: "operation", effect: "irreversible" });
+  const writing = view(goals, "goals.relations.add", { kind: "operation", effect: "local_write" });
+  const gone = view(goals, "goals.trash.set", { kind: "operation", effect: "destructive" });
   const withEffects = [
     offers(goals, "goals.fragment.offers", [choice("relate", "relate", "goals.relations.add"), choice("trash", "organize", "goals.trash.set")]),
     writing, gone,
@@ -733,7 +733,7 @@ const FEED_CHOICES = [
 ];
 const subjectDirectory = (available = true): ActionView[] => [
   view(feed, "feed.subject.offers", { ...defineSubjectOffersAction("feed.subject.offers", 1, ["feed_item"], "Feed 事项动作", [], FEED_CHOICES).action }),
-  view(feed, "feed.items.todo", { kind: "operation", subject_kinds: ["feed_item"],
+  view(feed, "feed.items.todo", { kind: "operation", effect: "local_write", subject_kinds: ["feed_item"],
     input_schema: { type: "object", properties: { item_id: { type: "string" } }, required: ["item_id"] } } as Partial<ActionView["action"]>, available),
   view(feed, "feed.items.summary", { kind: "query", subject_kinds: ["feed_item"] }),
 ];

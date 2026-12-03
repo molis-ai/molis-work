@@ -139,7 +139,8 @@ export interface JudgmentRuleAuthoringOption {
   readonly option_id: string;
   readonly title: string;
   readonly hint?: string;
-  readonly effect: "read" | "write";
+  /** The offered action's effect; absent when that action is not in the directory (the option is then unavailable). */
+  readonly effect?: import("../platform/effect-class.js").EffectClass;
   readonly source: "system" | "plugin" | "mcp";
   /** The owning plugin's id (`provider.plugin_id`, else the provider id of a Host-assembled provider), never an installation id. */
   readonly plugin_id: string;

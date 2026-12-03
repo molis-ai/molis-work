@@ -222,7 +222,7 @@ test("ISSUE-52 ISSUE-53 Issue's rules are written once: the naming instruction a
 test("ISSUE-50 ISSUE-51 only the person's page calls the naming actions, each one model call inside Issue's own action; the Assistant no longer saves page drafts", () => {
   const { nameDraft, suggestName, capture } = issuesActions;
   assert.deepEqual([nameDraft.capability_id, nameDraft.version, nameDraft.action.effect, nameDraft.action.audiences, nameDraft.action.permissions, nameDraft.action.scheduling],
-    ["issues.name_draft", 1, "write", ["user"], ["issues:write", "model:invoke"], "concurrent"]);
+    ["issues.name_draft", 1, "local_write", ["user"], ["issues:write", "model:invoke"], "concurrent"]);
   assert.deepEqual([suggestName.capability_id, suggestName.version, suggestName.action.effect, suggestName.action.audiences, suggestName.action.permissions, suggestName.action.scheduling],
     ["issues.suggest_name", 1, "read", ["user"], ["issues:read", "model:invoke"], "concurrent"]);
   // A metered model call is not a query that may be replayed: a command whose effect is read, as pages.ai is.

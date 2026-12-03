@@ -88,7 +88,7 @@ test("action field labels, booleans and list joiners localize via readText while
     reference: { capability_id: "todo.items.create", version: 1, provider_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" },
     provider: "Todo",
     capability_title: "Create",
-    effect: "write",
+    effect: "local_write",
     input: { title: "Ship release", tags: ["a", "b"], starred: true },
     editable: [],
     missing: [],

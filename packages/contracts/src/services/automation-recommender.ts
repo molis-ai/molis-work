@@ -75,7 +75,7 @@ const closed = (properties: Record<string, ActionSchema>): ActionSchema =>
 
 function action<I, O>(name: string, version: number, title: string, operation: "query" | "command", input_schema: ActionSchema): ActionDefinition<I, O> {
   return { capability_id: name, version, provider_id: AUTOMATION_PROVIDER_ID, operation,
-    action: { title, description: title, scope: "project", kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "write",
+    action: { title, description: title, scope: "project", kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write",
       scheduling: "concurrent", audiences: ["user"], permissions: [], subject_kinds: [], input_schema, output_schema: { type: "object" } } };
 }
 /** Where a saved report went: the document the keeping plugin made, and where it opens (that plugin's own `open`). */
@@ -155,7 +155,7 @@ const named = { type: "array", items: { type: "object", properties: { id: { type
 const adoption = (name: string, version: number, title: string, description: string, input_schema: ActionSchema, output_schema: ActionSchema,
   extra: Partial<ActionDefinition["action"]>): ActionDefinition => ({
   capability_id: name, version, provider_id: AUTOMATION_ADOPTION_PROVIDER_ID, operation: "command",
-  action: { title, description, scope: "project", kind: "operation", effect: "write", scheduling: "concurrent", audiences: ["user"], permissions: [], subject_kinds: [],
+  action: { title, description, scope: "project", kind: "operation", effect: "local_write", scheduling: "concurrent", audiences: ["user"], permissions: [], subject_kinds: [],
     input_schema, output_schema, ...extra },
 });
 export const automationAdoptionActions = {

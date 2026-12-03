@@ -221,7 +221,7 @@ const todo = provider("e09bb1cc-e709-492a-a1f8-b27ed89514c8", "Todo"), pages = p
 const view = (p: ActionView["provider"], capability_id: string, action: Partial<ActionView["action"]> = {}, operation: ActionView["operation"] = "command", available = true): ActionView => ({
   capability_id, version: 1, provider_id: p.provider_id, operation, provider: p,
   availability: available ? { available: true } : { available: false, code: "actions.disabled", reason: `${p.title} 已停用` },
-  action: { title: capability_id, description: capability_id, kind: operation === "query" ? "query" : "operation", scope: "project", audiences: ["user"], permissions: [],
+  action: { title: capability_id, description: capability_id, kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", scope: "project", audiences: ["user"], permissions: [],
     subject_kinds: [], input_schema: { type: "object" }, ...action },
 } as ActionView);
 const intake = (id: string, over: Record<string, unknown> = {}) => ({ intake_id: id, item_kind: `${id}_item`, title: id === "todo" ? "待办" : "想法", verb: id === "todo" ? "记成待办" : "记下想法",

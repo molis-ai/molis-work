@@ -607,7 +607,7 @@ type EvidenceOutcome = { outcome: string; message?: string; value?: unknown };
 function evidenceProbe() {
   const action = (name: string, operation: "command" | "query" = "command", permissions: readonly string[] = ["evidence:collect"]): ActionDefinition => ({
     capability_id: `evidenceprobe.${name}`, version: 1, operation,
-    action: { title: name, description: "Evidence probe", kind: operation === "query" ? "query" : "operation", scope: "project", audiences: ["user"],
+    action: { title: name, description: "Evidence probe", kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", scope: "project", audiences: ["user"],
       permissions: [...permissions], scheduling: "concurrent", subject_kinds: [], input_schema: { type: "object" } } });
   // A command declaring `evidence:collect`, a query declaring it, and a command declaring something else (S-98's two refusals).
   const actions = { command: action("command"), query: action("query", "query"), undeclared: action("undeclared", "command", ["storage:private"]) };

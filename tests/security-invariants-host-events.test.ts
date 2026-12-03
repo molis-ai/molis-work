@@ -48,7 +48,7 @@ function manifestFor(pluginId: string, subscribes: PluginEventSubscribeDeclarati
 function probe(pluginId: string, subscribes: PluginEventSubscribeDeclaration[], permissions: PluginPermissionDeclaration[] = []) {
   const settleNow: ActionDefinition<{ review_id: string }, boolean> = { capability_id: `${pluginId}.settle-now`, version: 1, operation: "command",
     action: { scope: "project", audiences: ["user"], permissions: [], subject_kinds: [], title: "结算一项审查", description: "结算一项审查",
-      kind: "operation", input_schema: { type: "object", required: ["review_id"], properties: { review_id: { type: "string" } } },
+      kind: "operation", effect: "local_write", input_schema: { type: "object", required: ["review_id"], properties: { review_id: { type: "string" } } },
       output_schema: { type: "boolean" } } };
   const state = {
     heard: [] as { record: PluginEventRecord; context: PluginEventDeliveryContext; action: unknown }[],

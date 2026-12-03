@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
-import type { ActionAvailability, ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionAvailability, ActionSchema, EffectClass } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /**
  * What every MCP tool shares when it enters the action directory, whichever way it was connected
@@ -71,6 +71,29 @@ export function writeJsonFile(file: string, value: unknown): void {
  * Versions that follow a tool's shape: the same shape keeps its number across restarts, a new one gets the next,
  * so a saved reference never silently runs a tool whose input changed.
  */
+/** The three hints an MCP tool may give about itself (MCP `ToolAnnotations`); anything else it says is not kept. */
+export interface McpToolAnnotations { readonly readOnlyHint?: boolean; readonly destructiveHint?: boolean; readonly openWorldHint?: boolean }
+
+/** Only the hints, and only when they are booleans: a listing is the server's word, never more than that. */
+export function mcpToolAnnotations(value: unknown): McpToolAnnotations | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const hints = value as Record<string, unknown>, kept: Record<string, boolean> = {};
+  for (const key of ["readOnlyHint", "destructiveHint", "openWorldHint"] as const) if (typeof hints[key] === "boolean") kept[key] = hints[key];
+  return Object.keys(kept).length ? kept : undefined;
+}
+
+/**
+ * What an MCP tool does, by the service's own annotations (user 2026-12-02), never by its name. Read-only is `read`; a tool that
+ * says it is not destructive and stays inside its own world is `local_write`; one that says it is not destructive but reaches out is
+ * `external_send`; one that is destructive, or says nothing, is `destructive` (the MCP defaults: `destructiveHint` and `openWorldHint`
+ * are true unless the tool says otherwise). Both of the last two are asked before the AI uses the tool.
+ */
+export function mcpToolEffect(annotations: McpToolAnnotations | undefined): EffectClass {
+  if (annotations?.readOnlyHint === true) return "read";
+  if (annotations?.destructiveHint !== false) return "destructive";
+  return annotations.openWorldHint === false ? "local_write" : "external_send";
+}
+
 export function createMcpVersionBook(file: string | undefined) {
   let memory: Record<string, string[]> = {};
   return {

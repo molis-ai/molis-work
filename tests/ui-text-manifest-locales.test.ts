@@ -169,7 +169,7 @@ test("localized declaration TextRefs on permissions, read_groups and actions par
       title_text: { key: "declaration-rules.action.list.title" },
       description: "读取项目里的条目",
       description_text: { key: "declaration-rules.action.list.description" },
-      kind: "query" as const,
+      kind: "query" as const, effect: "read" as const,
       scope: "project" as const,
       permissions: ["items:read"],
       subject_kinds: [],

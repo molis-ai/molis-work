@@ -14,7 +14,7 @@ import { pagePack } from "./fixtures/page-text.js";
 const chinese = createTextReader({ locale: "zh", packs: [pagePack("workbench", "zh")] }).text;
 
 const definition: ActionDefinition = { capability_id: "fixture.receipt.write", version: 1, operation: "command", action: {
-  title: "Save receipt", description: "Persist a receipt", kind: "operation", scope: "project", audiences: ["agent"],
+  title: "Save receipt", description: "Persist a receipt", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"],
   permissions: ["receipts:write"], subject_kinds: [], input_schema: { type: "object", properties: {} },
   output_schema: { type: "object", properties: { saved: { type: "boolean" } }, required: ["saved"] } } };
 

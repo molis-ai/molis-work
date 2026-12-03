@@ -1,4 +1,4 @@
-import { actionEffect, type ActionCallContext, type ActionView, type ExactActionReference, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, type ActionView, type ExactActionReference, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { MolisWorkLocalHost } from "../project-host.js";
 import { actionKey } from "./assistant-authority.js";
@@ -18,7 +18,7 @@ function policyOf(view: Metadata, policies: ReturnType<AssistantStore["policies"
   const key = actionKey(action), reversible = Boolean(view.action.undo && view.operation === "command");
   return { ...action, ...policies.forAction(key), reversible,
     provider: view.provider.title, title: view.action.title, description: view.action.description,
-    operation: view.operation, effect: actionEffect(view.action, view.capability_id), scope: view.action.scope };
+    operation: view.operation, effect: view.action.effect, scope: view.action.scope };
 }
 
 /**

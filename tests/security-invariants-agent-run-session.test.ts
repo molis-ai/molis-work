@@ -30,7 +30,7 @@ const RUNTIME = "probe";
 const CLIENT = `agent:${RUNTIME}`;
 
 const note: ActionDefinition = { capability_id: "fixture.agent.note", version: 1, operation: "command", action: { title: "Note", description: "Records who called it",
-  kind: "operation", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object", properties: {} } } };
+  kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object", properties: {} } } };
 
 /** An item id is unique across the project's proposals, so the same idempotency key in another session carries an item of its own. */
 const proposal = (key: string, item = key) => ({ summary: "拆一个子目标", idempotency_key: key, items: [{ item_id: `item-${item}`, kind: "goal" as const, operation: "create" as const,

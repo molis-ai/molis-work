@@ -21,7 +21,7 @@ const define = <Input, Output>(
 ): ActionDefinition<Input, Output> =>
   createActionDefinition<Input, Output>(
     capability_id,
-    kind === "query" ? "query" : "command",
+    kind === "query" ? "query" : "local_write",
     {
       title,
       title_text: { key: textKeys[0] },

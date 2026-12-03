@@ -128,7 +128,7 @@ const hit = { type: "object", properties: { hit_id: { type: "string", minLength:
 const sources = { type: "array", items: sourceStatus };
 
 const metadata = {
-  kind: "query" as const, scope: "home" as const, scheduling: "concurrent" as const, subject_kinds: [] as string[],
+  kind: "query" as const, effect: "read" as const, scope: "home" as const, scheduling: "concurrent" as const, subject_kinds: [] as string[],
   audiences: ["user", "agent", "workflow", "mcp", "plugin"] as ("user" | "agent" | "workflow" | "mcp" | "plugin")[],
 };
 
@@ -178,7 +178,7 @@ export const searchActions = {
     title: "搜索索引状态", description: "查看当前范围内各插件的索引状态：已就绪、首次索引中、读取失败或已停用。",
     input_schema: { type: "object", properties: { scope } },
     output_schema: { type: "object", properties: { sources }, required: ["sources"] } } } as ActionDefinition<{ scope?: SearchScope }, SearchStatusResponse>,
-  rebuild: { capability_id: "search.rebuild", version: 1, operation: "command", action: { ...metadata, kind: "operation" as const, effect: "write" as const, audiences: ["user"] as ("user")[],
+  rebuild: { capability_id: "search.rebuild", version: 1, operation: "command", action: { ...metadata, kind: "operation" as const, effect: "local_write" as const, audiences: ["user"] as ("user")[],
     permissions: [SEARCH_MANAGE_PERMISSION], title: "重建搜索索引", description: "删除当前范围的搜索索引并按各插件原数据重新建立；不修改任何业务数据。",
     input_schema: { type: "object", properties: { scope } },
     output_schema: { type: "object", properties: { cleared: { type: "integer", minimum: 0 }, sources }, required: ["cleared", "sources"] } } } as ActionDefinition<SearchRebuildRequest, SearchRebuildResponse>,

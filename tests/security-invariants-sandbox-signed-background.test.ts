@@ -48,7 +48,7 @@ function observeBackground(t:test.TestContext) {
 /** The actual Runtime/kernel dependency; its provider can be replaced while the signed target is waiting. */
 function dependency() {
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-  const action: ActionDefinition = {capability_id:'fixture.bgwait',version:1,operation:'command',action:{title:'Held effect',description:'Controlled real dependency',kind:'operation',scope:'home',
+  const action: ActionDefinition = {capability_id:'fixture.bgwait',version:1,operation:'command',action:{title:'Held effect',description:'Controlled real dependency',kind:'operation', effect: "local_write",scope:'home',
     scheduling:'concurrent',permissions:['fixture:write'],audiences:['user','plugin'],subject_kinds:[],input_schema:{type:'string'},output_schema:{type:'string'},execution:{cost:'none',timeout_ms:60000}}};
   const definition: PluginDefinition = {manifest:{plugin_uuid:'8c663829-2025-43ec-bc02-3ad6f366d63b',version:'1.0.0',name:'Dependency',kind:'app',
     publisher:{publisher_id:'fixture',signature:'fixture-background398'},entrypoints:[{deployment:'local',entrypoint:'./entry.mjs'}],permissions:[{permission:'fixture:write',reason:'Controlled fixture effect'}],

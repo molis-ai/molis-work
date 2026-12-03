@@ -1,6 +1,6 @@
 import { canonicalJsonText, isRecord } from "./json-value.js";
 import {
-  DELIVERED_MATERIAL_KINDS, FRAGMENT_OFFERS_INPUT_TYPE, WORKFLOW_CONTENT_SCHEMAS, ITEM_ATTACH_POSITIONS, ITEM_DECLARATION_LIMITS, actionEffect, isArtifactContinueAction, isSubjectReader,
+  DELIVERED_MATERIAL_KINDS, FRAGMENT_OFFERS_INPUT_TYPE, WORKFLOW_CONTENT_SCHEMAS, ITEM_ATTACH_POSITIONS, ITEM_DECLARATION_LIMITS, isArtifactContinueAction, isIrreversible, isSubjectReader,
   type ActionMetadata, type DeliveredMaterialKind,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_NOTIFICATION_DELIVERY_INPUT_SCHEMA, PLUGIN_NOTIFICATION_DELIVERY_RECEIPT_SCHEMA, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -45,9 +45,8 @@ function destinationValid(value: Record<string, unknown>): boolean {
 }
 
 /** A destination writes: a command that can be taken back or confirmed, never one that cannot be undone. */
-function writes(key: string, operation: unknown, action: Record<string, unknown>): boolean {
-  const effect = action.effect === "read" || action.effect === "write" || action.effect === "irreversible" ? action.effect : undefined;
-  return operation === "command" && actionEffect({ kind: action.kind as ActionMetadata["kind"], ...(effect ? { effect } : {}) }, key.split("@")[0]!) !== "irreversible";
+function writes(operation: unknown, action: Record<string, unknown>): boolean {
+  return operation === "command" && !isIrreversible(action.effect as ActionMetadata["effect"]);
 }
 
 /** Key order aside, the same JSON: a delivered intake's input and output are exactly the platform's. */
@@ -115,7 +114,7 @@ function personIntakeProblems(key: string, operation: unknown, action: Record<st
     && (value.effect === undefined || value.effect === "creates" || value.effect === "proposes")
     && (value.multiple === undefined || typeof value.multiple === "boolean") && startValid(value.start);
   const problems = valid ? [] : [`能力 ${key} 的创建入口声明无效：需要稳定的 id、对象种类、名称、动词、说明与一到三条示例（不收文字时可以没有），起点要有名称与提示，字段都有长度上限`];
-  if (!writes(key, operation, action)) problems.push(`能力 ${key} 的创建入口必须声明在写入动作（command）上，且不能是不可撤回的`);
+  if (!writes(operation, action)) problems.push(`能力 ${key} 的创建入口必须声明在写入动作（command）上，且不能是不可撤回的`);
   if (typeof value.material_field === "string" && !(value.material_field in inputFields(action))) problems.push(`能力 ${key} 的创建入口的 material_field 必须是输入里的顶层字段`);
   if (new Set(kinds).size !== kinds.length || accepts.some(material => !(isText(material) || isArtifactMaterial(material)))) {
     problems.push(`能力 ${key} 的创建入口只能收选中的文字或成果（accepts 省略、[]、[{ kind: "text" }] 或 [{ kind: "artifact", artifact_types, file? }]）；把对象挂到别的对象上走放置关联（placement_relation）`);
@@ -160,7 +159,7 @@ function attachProblems(key: string, operation: unknown, action: Record<string, 
   const positionsValid = positions === undefined || (Array.isArray(positions) && positions.length > 0 && positions.every(position => POSITIONS.has(String(position))) && new Set(positions).size === positions.length);
   const valid = isRecord(attach) && destinationValid(value) && ownId(value.attach_id) && words(value.item_kind, 80) && positionsValid;
   const problems = valid ? [] : [`能力 ${key} 的追加声明无效：需要稳定的 id、对象种类、名称、动词与说明，位置只能是光标、选区、文末`];
-  if (!writes(key, operation, action)) problems.push(`能力 ${key} 的追加必须声明在写入动作（command）上，且不能是不可撤回的`);
+  if (!writes(operation, action)) problems.push(`能力 ${key} 的追加必须声明在写入动作（command）上，且不能是不可撤回的`);
   if (isRecord(attach) && typeof value.material_field === "string" && !(value.material_field in inputFields(action))) problems.push(`能力 ${key} 的追加的 material_field 必须是输入里的顶层字段`);
   // A write at a cursor or over a selection is only safe against the document the person was looking at.
   if (positionsValid && Array.isArray(positions) && (positions.includes("cursor") || positions.includes("selection")) && !("expected_version" in inputFields(action))) {

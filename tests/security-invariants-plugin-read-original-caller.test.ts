@@ -16,7 +16,7 @@ import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 
 const action = (capability_id: string, permission: string, operation: "query" | "command"): ActionDefinition => ({
   capability_id, version: 1, operation, action: {
-    title: "BL-943 probe", description: "Reads or writes the probe's own library", kind: operation === "query" ? "query" : "operation",
+    title: "BL-943 probe", description: "Reads or writes the probe's own library", kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write",
     scope: "project", scheduling: "concurrent", audiences: ["mcp"], permissions: [permission], subject_kinds: [],
     input_schema: { type: "object", properties: { id: { type: "integer" } } },
     output_schema: { type: "object", required: ["id"], properties: { id: { type: "integer" } } },

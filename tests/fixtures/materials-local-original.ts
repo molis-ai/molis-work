@@ -20,7 +20,7 @@ export function localOriginalProbe(name = "localoriginal", options: { permission
   const contexts: PluginStartContext[] = [];
   const action = (suffix: string, needed: string[]): ActionDefinition<Input, unknown> => ({
     capability_id: `${name}.${suffix}`, version: 1, operation: "command", action: {
-      title: suffix, description: "本机页面与原始文件的真实探针动作", scope: "home", kind: "operation", subject_kinds: [],
+      title: suffix, description: "本机页面与原始文件的真实探针动作", scope: "home", kind: "operation", effect: "local_write", subject_kinds: [],
       audiences: ["user", "agent", "workflow", "mcp", "plugin"], permissions: needed.filter(permission => permissions.includes(permission)),
       scheduling: "concurrent" as const,
       input_schema: { type: "object", properties: { url: { type: "string" }, key: { type: "string" }, max: { type: "integer" } } },

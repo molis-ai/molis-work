@@ -1,5 +1,5 @@
 import { objectSchema as object, createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, type ActionDefinition, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionDefinition, type ActionHandlerBinding, type ActionSchema, type EffectClass } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Issue, IssueCreate, IssueDelete, IssueList, IssueListResult, IssueUpdate, IssueStore } from "./store.js";
 import { IssueCaptures, type IssueDraft, type IssueCapture, type IssueNamed } from "./capture.js";
@@ -19,20 +19,20 @@ const properties = { id, title, type, description, image_count: { type: "integer
 };
 const issue = object({ ...properties, images });
 const rules = "当前分区（个人空间或项目）的问题记录。保留用户原话与追问答复，不润色、分析或给解决办法；按描述和截图起简洁标题，类型为 Bug、体验问题或功能需求。新记录可撤销，之后可在详情里修改。只在用户明确要求时修改或删除；先读取当前版本。取消、冲突或提交结果未知时不自动重复写入。";
-function action<Input, Output>(name: string, contractVersion: number, label: string, effect: "read" | "write" | "irreversible", input_schema: ActionSchema, output_schema: ActionSchema,
+function action<Input, Output>(name: string, contractVersion: number, label: string, effect: EffectClass, input_schema: ActionSchema, output_schema: ActionSchema,
   audiences: ActionDefinition<Input, Output>["action"]["audiences"] = ["user", "agent", "mcp"], extra: Partial<ActionDefinition<Input, Output>["action"]> = {}): ActionDefinition<Input, Output> {
-  return createActionDefinition<Input, Output>(`issues.${name}`, effect === "read" ? "query" : "command", { effect, kind: effect === "read" ? "query" : "operation", scope: "project", audiences, subject_kinds: ["issue"], title: label, description: rules,
+  return createActionDefinition<Input, Output>(`issues.${name}`, effect === "read" ? "query" : effect, { kind: effect === "read" ? "query" : "operation", scope: "project", audiences, subject_kinds: ["issue"], title: label, description: rules,
       permissions: [effect === "read" ? "issues:read" : "issues:write"], input_schema, output_schema, ...extra }, contractVersion);
 }
 // A new record can be taken back while nobody has changed it, so an Assistant asked to record one may save it directly.
 const undo = { capability_id: "issues.discard", version: 1, input: { id: "id", expected_version: "version" } };
 const page = object({ url: { type: ["string", "null"], maxLength: 500 }, title: { type: ["string", "null"], maxLength: 200 } });
-const prepare = action<IssueDraft, { draft_id: string }>("prepare", 1, "准备问题草稿", "write", object({ draft_id: id, description, images, page }, ["draft_id", "description"]), object({ draft_id: id }), ["user"]);
-const cancel = action<{ draft_id: string }, { saved_id: string | null }>("cancel_capture", 1, "取消问题草稿", "write", object({ draft_id: id }), object({ saved_id: { type: ["string", "null"] } }), ["user"]);
+const prepare = action<IssueDraft, { draft_id: string }>("prepare", 1, "准备问题草稿", "local_write", object({ draft_id: id, description, images, page }, ["draft_id", "description"]), object({ draft_id: id }), ["user"]);
+const cancel = action<{ draft_id: string }, { saved_id: string | null }>("cancel_capture", 1, "取消问题草稿", "local_write", object({ draft_id: id }), object({ saved_id: { type: ["string", "null"] } }), ["user"]);
 // The page's own naming (ISSUE-50, ISSUE-51): one bounded call to the Host's text model, made inside the action.
 const naming = (permission: string) => ({ permissions: [permission, "model:invoke"], scheduling: "concurrent" as const, execution: { cost: "metered" as const } });
 const question = object({ status: { const: "needs_input" }, question: { type: "string", minLength: 1, maxLength: 200 } });
-const nameDraft = action<{ draft_id: string }, IssueNamed>("name_draft", 1, "整理并保存录入的问题", "write", object({ draft_id: id }), { anyOf: [object({ status: { const: "saved" }, issue }), question] }, ["user"], { ...naming("issues:write"), description: "按 Issue 的规则给页面录入的草稿起标题、判类型，并一次存成新记录（可撤销）；依据不足时只返回一句追问，不写入。调用当前文字模型。" });
+const nameDraft = action<{ draft_id: string }, IssueNamed>("name_draft", 1, "整理并保存录入的问题", "local_write", object({ draft_id: id }), { anyOf: [object({ status: { const: "saved" }, issue }), question] }, ["user"], { ...naming("issues:write"), description: "按 Issue 的规则给页面录入的草稿起标题、判类型，并一次存成新记录（可撤销）；依据不足时只返回一句追问，不写入。调用当前文字模型。" });
 // Writes nothing, but a metered model call is not a query that may be replayed or run where no cost is allowed: a command whose effect is read, as pages.ai is.
 const asCommand = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, operation: "command", action: { ...definition.action, kind: "operation" } });
 const suggestName = asCommand(action<IssueNamingInput, IssueNaming>("suggest_name", 1, "重新整理标题和类型", "read", object({ description, images, page }, ["description"]), { anyOf: [object({ status: { const: "named" }, title, type }), question] }, ["user"], { ...naming("issues:read"), description: "按 Issue 的规则给编辑中的问题描述和截图建议标题与类型，不写入；依据不足时只返回一句追问。调用当前文字模型。" }));
@@ -40,13 +40,13 @@ const suggestName = asCommand(action<IssueNamingInput, IssueNaming>("suggest_nam
 export const issuesActions = {
   prepare, cancel, nameDraft, suggestName,
   // Saves a page's draft as a new record named by the person on that page.
-  capture: action<IssueCapture, Issue>("capture", 1, "保存录入的问题", "write", object({ draft_id: { ...id, title: "录入草稿" }, title: { ...title, title: "标题" }, type: { ...type, title: "问题类型" } }), issue, ["user"], { undo }),
-  discard: action<IssueDelete, { id: string; discarded: true }>("discard", 1, "撤销记录", "write", object({ id, expected_version: version }), object({ id, discarded: { const: true } }), ["user", "agent"], { description: "撤回刚记录的 Issue：只在记录后没有改过时删除；改过就不删并说明。" }),
+  capture: action<IssueCapture, Issue>("capture", 1, "保存录入的问题", "local_write", object({ draft_id: { ...id, title: "录入草稿" }, title: { ...title, title: "标题" }, type: { ...type, title: "问题类型" } }), issue, ["user"], { undo }),
+  discard: action<IssueDelete, { id: string; discarded: true }>("discard", 1, "撤销记录", "local_write", object({ id, expected_version: version }), object({ id, discarded: { const: true } }), ["user", "agent"], { description: "撤回刚记录的 Issue：只在记录后没有改过时删除；改过就不删并说明。" }),
   list: action<IssueList, IssueListResult>("list", 1, "查看问题列表", "read", object({ type, limit: { type: "integer", minimum: 1, maximum: 100 }, cursor }, []), object({ items: { type: "array", items: object(properties), maxItems: 100 }, next_cursor: { anyOf: [{ type: "null" }, cursor] } })),
   read: action<{ id: string }, Issue>("read", 1, "查看问题详情", "read", object({ id }), issue),
-  create: action<IssueCreate, Issue>("create", 1, "记录问题", "write", object({ title, type, description, images }, ["title", "type", "description"]), issue, undefined, { undo }),
-  update: action<IssueUpdate, Issue>("update", 1, "修改问题", "write", object({ id, expected_version: version, title, type, description, images }, ["id", "expected_version"]), issue),
-  delete: action<IssueDelete, { id: string; deleted: true }>("delete", 1, "删除问题", "irreversible", object({ id, expected_version: version }), object({ id, deleted: { const: true } })),
+  create: action<IssueCreate, Issue>("create", 1, "记录问题", "local_write", object({ title, type, description, images }, ["title", "type", "description"]), issue, undefined, { undo }),
+  update: action<IssueUpdate, Issue>("update", 1, "修改问题", "local_write", object({ id, expected_version: version, title, type, description, images }, ["id", "expected_version"]), issue),
+  delete: action<IssueDelete, { id: string; deleted: true }>("delete", 1, "删除问题", "destructive", object({ id, expected_version: version }), object({ id, deleted: { const: true } })),
 };
 export const ISSUES_ACTIONS = Object.values(issuesActions);
 /** Words and screenshots being edited on a saved record, checked as a capture's are; nothing about them is kept. */

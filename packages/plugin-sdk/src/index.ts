@@ -31,7 +31,7 @@ export { inspectCharacterTemplateAdoption, inspectRoleTemplate, type RoleTemplat
 export { inspectBlueprint, inspectBlueprintLocales } from "./blueprints.js";
 export { validateAdoptsDeclaration } from "./adopts-declaration.js";
 export { inspectHomePageDraft } from "./home-page.js";
-export { defineSettingsActions, validateSettingsDeclaration, type SettingsActions, type SettingsActionsOptions } from "./settings-declaration.js";
+export { defineSettingsActions, validateSettingsDeclaration, type SettingsActions, type SettingsActionsOptions, type SettingsWriteEffect } from "./settings-declaration.js";
 export { bindSettingsHandlers, resolveEffectiveSetting, type SettingSnapshot, type SettingsOwner, type SettingsFileOwner, type SettingsOwnerScope,
   type SettingsRequestIdentity, type SettingsTransaction, type SettingsWriteReceipt } from "./settings.js";
 export { skillDeclarationFromFrontmatter, type SkillFrontmatterOptions } from "./skill-frontmatter.js";
@@ -65,7 +65,7 @@ export { cardInputValues, instantIn, isTimeZone, wallClockIn, zonedParts } from 
 export { QUESTION_LIMITS, questionProblems, questionSetFlaw } from "./question-rules.js";
 export { sceneConfigurationActions } from "@molis-ai/molis-work-contracts/platform/actions";
 export { localizeManifestActions, localizeManifestPermissions } from "./manifest-text.js";
-export { createActionDefinition, defineAction, hostBoundSession } from "./actions.js";
+export { createActionDefinition, defineAction, hostBoundSession, type ActionShape } from "./actions.js";
 export { bindActionHandler, inputSchemaFor, type FlatUnion, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 /** The two binders: an HTTP route over an action, and an action over the local owner's personal state. A route answers a failure by its kind. */
 export { PLUGIN_ROUTE_STREAM_LIMITS, bindPluginActionRoute, bindOwnerPluginAction, projectRouteFields } from "./routes.js";
@@ -334,7 +334,6 @@ export { defineObjectExportAction, defineObjectPutAction, defineObjectRemoveActi
 export type { PlacementExportInput, PlacementExport, PlacementPutInput, PlacementRemoveInput, PlacementRemoved, PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /** Say what an action really does where its id would be misread (a `delete_preview` deletes nothing); `plugin: false` keeps it from generated plugins. */
-export { withActionEffect } from "@molis-ai/molis-work-contracts/platform/actions";
 
 const manifestFailures = {
   "plugin.manifest_invalid": pluginErrors.manifest_invalid,

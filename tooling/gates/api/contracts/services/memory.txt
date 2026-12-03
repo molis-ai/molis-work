@@ -896,6 +896,10 @@ export declare const memoryActions: {
     change: ActionDefinition<MemoryChangeRequest & {
         expected_version: number;
     }, MemoryChangeResult>;
+    remove: ActionDefinition<{
+        memory_id: string;
+        expected_version: number;
+    }, MemoryChangeResult>;
     history: ActionDefinition<{
         memory_id: string;
     }, MemoryHistoryResponse>;

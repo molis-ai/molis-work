@@ -47,7 +47,7 @@ function launchProbe(name: string, options: { terminal?: boolean; ownerFiles?: b
   // An action that starts a terminal in the owner files also makes the folder it starts in.
   const declared = [...(options.terminal === false ? [] : [TERMINAL]), ...(options.ownerFiles ? [files.read, files.write] : [])];
   const define = (where: Where, suffix: string, operation: "command" | "query", audiences: ActionDefinition["action"]["audiences"], permissions: string[]): ActionDefinition =>
-    ({ capability_id: `${name}.${where}-${suffix}`, version: 1, operation, action: { title: `${where} ${suffix}`, description: "启动终端探针", kind: operation === "query" ? "query" : "operation",
+    ({ capability_id: `${name}.${where}-${suffix}`, version: 1, operation, action: { title: `${where} ${suffix}`, description: "启动终端探针", kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write",
       scope: where, audiences, permissions, ...(operation === "command" ? { scheduling: "concurrent" as const } : {}), subject_kinds: [], input_schema: { type: "object" } } });
   const actionsOf = (where: Where) => ({ run: define(where, "run", "command", ["user"], declared), undeclared: define(where, "undeclared", "command", ["user"], []),
     query: define(where, "query", "query", ["user"], declared), others: define(where, "others", "command", ["agent", "workflow", "mcp", "plugin"], declared) });
